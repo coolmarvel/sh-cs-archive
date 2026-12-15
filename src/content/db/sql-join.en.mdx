@@ -1,0 +1,335 @@
+import { JoinDemo } from "@/animations/sql-join/join-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { SQL_JOIN_QUIZ } from "./sql-join.quiz";
+
+Say you build an employee list screen by joining an employees table with a departments table. There are four employees, but only three show up. The query has no errors and nothing throws. The missing person is the one whose department has not been decided yet, so their `dept_id` is NULL. This lesson covers how a join pairs up the rows of two tables, what INNER and OUTER joins keep, why NULL pairs with nothing, why the position of a condition (ON or WHERE) changes the result, and how a database actually runs a join (nested loop, hash join, merge join).
+
+## Example tables
+
+These two tables are used throughout the lesson (names and values are examples).
+
+```sql
+CREATE TABLE departments (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT NOT NULL, dept_id INTEGER);
+
+INSERT INTO departments VALUES (10, 'Dev'), (20, 'Sales'), (30, 'HR');
+INSERT INTO employees VALUES (1, 'Kim', 10), (2, 'Lee', 20), (3, 'Park', 10), (4, 'Choi', NULL);
+```
+
+| employees.id | name | dept_id |
+|---|---|---|
+| 1 | Kim | 10 |
+| 2 | Lee | 20 |
+| 3 | Park | 10 |
+| 4 | Choi | NULL |
+
+| departments.id | name |
+|---|---|
+| 10 | Dev |
+| 20 | Sales |
+| 30 | HR |
+
+Two gaps are there on purpose. Choi has no department (`dept_id` is NULL), and nobody belongs to HR. Whether these two survive depends on the kind of join. Every result in this lesson was produced by running the query in SQLite 3.45.1 while writing it.
+
+## A join pairs rows: make every pair, then filter
+
+The meaning of a join is easiest in two steps. First make **every pair** of a left row and a right row (that is `CROSS JOIN`, the Cartesian product). Then keep only the pairs for which the join condition is **true**. The PostgreSQL documentation says a CROSS JOIN of tables with N and M rows has N * M rows, and the SQLite documentation explains that every join starts from the Cartesian product of its two sides and that the ON expression is evaluated for each row of that product, keeping only rows where it is true.
+
+The example has 4 employees and 3 departments, so 12 pairs. Here is the condition `e.dept_id = d.id` evaluated for each pair.
+
+| Employee (dept_id) | Dev (10) | Sales (20) | HR (30) |
+|---|---|---|---|
+| Kim (10) | true | false | false |
+| Lee (20) | false | true | false |
+| Park (10) | true | false | false |
+| Choi (NULL) | unknown | unknown | unknown |
+
+Three cells are true, and those three are exactly the INNER JOIN result. Choi's row is not false but "unknown"; the NULL section below explains why.
+
+> In Java terms this is a nested for loop. The outer loop walks the employees, the inner loop walks the departments, and the inner `if` adds a pair to the result only when it is true. But this is what a join **means**. Whether the database really compares all 12 pairs depends on how it executes the join (see "How a database actually runs a join" below).
+
+## INNER JOIN: only rows with a partner
+
+```sql
+SELECT e.name, d.name
+FROM employees e
+INNER JOIN departments d ON e.dept_id = d.id
+ORDER BY e.id;
+```
+
+| e.name | d.name |
+|---|---|
+| Kim | Dev |
+| Lee | Sales |
+| Park | Dev |
+
+As the PostgreSQL documentation defines it, each left row produces one result row for each right row that satisfies the join condition with it. Choi and HR have no partner at all, so they are not in the result. Dev has two employees, so Dev appears twice. A join does not merge rows; it produces **one row per matching pair**.
+
+- `INNER` is optional. Plain `JOIN` means INNER JOIN (PostgreSQL documentation).
+- For an INNER JOIN you can also list the tables with a comma (`FROM employees e, departments d`) and put the condition in `WHERE e.dept_id = d.id` (PostgreSQL documentation). Running it gives the same three rows. This equivalence holds only for INNER JOIN; with an OUTER JOIN it breaks, as the "ON versus WHERE" section shows.
+
+## NULL is equal to nothing
+
+Choi drops out of the INNER JOIN because their `dept_id` is NULL. The PostgreSQL documentation says ordinary comparison operators yield NULL ("unknown"), neither true nor false, when either input is NULL: `7 = NULL` is NULL, and so is `7 <> NULL`. It also warns against writing `expression = NULL`, because NULL stands for an unknown value and it is not known whether two unknown values are equal.
+
+```sql
+SELECT NULL = NULL, NULL IS NULL, 10 = NULL;
+```
+
+```text
+NULL | 1 | NULL
+```
+
+That is SQLite's output (1 means true). Even `NULL = NULL` is not true. And ON and WHERE keep only rows where the condition is **true**: the PostgreSQL documentation says a row is discarded when the WHERE condition is false or null, and the SQLite documentation says only rows for which the ON expression is true are included. So Choi's three comparisons are all unknown, and none of them survives.
+
+| Comparison | Result | In ON or WHERE |
+|---|---|---|
+| `10 = 10` | true | kept |
+| `10 = 20` | false | discarded |
+| `NULL = 10` | unknown (NULL) | discarded |
+| `NULL = NULL` | unknown (NULL) | discarded |
+
+> This is where Java developers trip most. In Java `Objects.equals(null, null)` is `true`, but in SQL `NULL = NULL` is not true. To test for NULL, use `IS NULL`. To treat two NULLs as equal, use `IS NOT DISTINCT FROM`: the PostgreSQL documentation says it is true when both inputs are NULL and false when only one is, and in SQLite 3.45.1 `NULL IS NOT DISTINCT FROM NULL` returned 1.
+
+## OUTER JOIN: keeping rows without a partner
+
+Use an OUTER JOIN when rows without a partner should stay in the result. The PostgreSQL documentation defines all three kinds the same way: first an inner join is performed, then the rows that found no partner are added with NULLs filled in.
+
+```sql
+SELECT e.name, d.name
+FROM employees e
+LEFT JOIN departments d ON e.dept_id = d.id
+ORDER BY e.id;
+```
+
+| Kind | Unmatched rows added from | Example result |
+|---|---|---|
+| `INNER JOIN` | neither side | Kim Dev, Lee Sales, Park Dev (3 rows) |
+| `LEFT JOIN` | the left (employees) | those 3 + Choi NULL (4 rows) |
+| `RIGHT JOIN` | the right (departments) | those 3 + NULL HR (4 rows) |
+| `FULL JOIN` | both sides | those 3 + Choi NULL + NULL HR (5 rows) |
+
+- **LEFT JOIN**: every left row appears at least once, partner or not. Choi's row has NULL in the right-hand column (`d.name`). If "employees without a department must still be listed", this is the one.
+- **RIGHT JOIN**: the mirror image of LEFT (PostgreSQL documentation). `employees RIGHT JOIN departments` produces the same rows as `departments LEFT JOIN employees` (with the same condition). People usually swap the tables and write LEFT.
+- **FULL JOIN**: keeps the unmatched rows of both sides.
+- `OUTER` is optional: `LEFT OUTER JOIN` and `LEFT JOIN` are the same.
+
+Adding `IS NULL` to a LEFT JOIN selects "only the rows without a partner". This finds employees with no department:
+
+```sql
+SELECT e.name
+FROM employees e
+LEFT JOIN departments d ON e.dept_id = d.id
+WHERE d.id IS NULL;
+```
+
+The result is the single row Choi.
+
+## ON versus WHERE: the outer join trap
+
+Suppose the goal is "list every employee, and show the department name only when it is Dev". Where the condition `d.name = 'Dev'` goes changes the result.
+
+```sql
+-- in ON
+SELECT e.name, d.name FROM employees e
+LEFT JOIN departments d ON e.dept_id = d.id AND d.name = 'Dev'
+ORDER BY e.id;
+
+-- in WHERE
+SELECT e.name, d.name FROM employees e
+LEFT JOIN departments d ON e.dept_id = d.id
+WHERE d.name = 'Dev'
+ORDER BY e.id;
+```
+
+| In ON (4 rows) | In WHERE (2 rows) |
+|---|---|
+| Kim Dev | Kim Dev |
+| Lee NULL | |
+| Park Dev | Park Dev |
+| Choi NULL | |
+
+The PostgreSQL documentation gives the reason: a restriction in the ON clause is processed **before** the join, while a restriction in the WHERE clause is processed **after** it. That makes no difference for inner joins but a big one for outer joins.
+
+- In ON it means "only try to pair with the Dev department". Lee and Choi find no partner, but the LEFT JOIN keeps them with NULLs.
+- In WHERE, the LEFT JOIN first builds all four rows and **then** filters. Lee's `d.name` is 'Sales', so false; Choi's `d.name` is NULL, so `NULL = 'Dev'` is unknown. Both are discarded.
+
+So **a LEFT JOIN followed by a WHERE filter on a right-table column drops every NULL-filled row and ends up behaving like an INNER JOIN.** Most "why does my LEFT JOIN lose rows?" questions come down to this.
+
+A similar trap appears when counting people per department:
+
+```sql
+SELECT d.name, count(*), count(e.id)
+FROM departments d LEFT JOIN employees e ON e.dept_id = d.id
+GROUP BY d.id ORDER BY d.id;
+```
+
+| d.name | `count(*)` | `count(e.id)` |
+|---|---|---|
+| Dev | 2 | 2 |
+| Sales | 1 | 1 |
+| HR | **1** | 0 |
+
+HR has nobody, yet `count(*)` says 1. The LEFT JOIN kept one NULL-filled row for HR, and `count(*)` counts rows. The SQLite documentation says `count(X)` returns the number of times X is not NULL, while `count(*)` returns the total number of rows in the group. To count people, count a right-table column (`count(e.id)`).
+
+## How a database actually runs a join
+
+"Make every pair, then filter" defines **what** the result is. A database does not literally build all 12 pairs. PostgreSQL has a planner that devises a query plan for each query, and `EXPLAIN` shows that plan. The PostgreSQL documentation lists three strategies for joining two tables.
+
+| Strategy | What it does (summary of the PostgreSQL docs) | In Java terms |
+|---|---|---|
+| Nested loop join | Scans the right table once for every left row. Easy to implement but can be slow. A good strategy when the right side can be searched with an index | a nested for loop |
+| Hash join | Scans the right table first and loads it into a hash table keyed by the join columns, then scans the left table and looks up matches with its values | `put` into a `HashMap`, then `get` |
+| Merge join | Sorts both tables on the join columns, then scans them in parallel, pairing matches. Each table is scanned only once | merging two sorted lists with two pointers |
+
+The planner generates possible plans and picks the one it **estimates** to be cheapest (PostgreSQL documentation). The same query may therefore use a different strategy as data volume or indexes change.
+
+### Nested loop join
+
+```java
+record Emp(int id, String name, Integer deptId) {}
+record Dept(int id, String name) {}
+
+// LEFT JOIN departments d ON e.dept_id = d.id as a nested loop
+for (Emp e : employees) {                 // outer: the left table
+    boolean matched = false;
+    for (Dept d : departments) {          // inner: the whole right table
+        if (e.deptId() != null && e.deptId() == d.id()) {   // NULL is unknown -> no match
+            out.add(e.name() + " | " + d.name());
+            matched = true;
+        }
+    }
+    if (!matched) out.add(e.name() + " | NULL");   // LEFT JOIN only: unmatched left row
+}
+```
+
+That is 4 employees x 3 departments = 12 comparisons. With 10,000 rows on each side it would be 100 million, so this gets slow on big tables. It changes when the inner table can be searched with an index: the value from the current outer row is used directly as the key of an index lookup on the inner table (PostgreSQL documentation). SQLite always runs joins as nested loops. By default the left-most table in FROM forms the outer loop, and SQLite reorders the loops when that lets it use better indexes, but it never reorders outer joins (SQLite documentation).
+
+### Hash join
+
+```java
+// step 1, build: scan the right table (departments) once, id -> row
+Map<Integer, Dept> byId = new HashMap<>();
+for (Dept d : departments) byId.put(d.id(), d);
+
+// step 2, probe: scan the left table (employees) once and look up
+for (Emp e : employees) {
+    if (e.deptId() == null) continue;     // NULL equals no key
+    Dept d = byId.get(e.deptId());
+    if (d != null) out.add(e.name() + " | " + d.name());
+}
+```
+
+Put 3 departments in (build), look up each of 4 employees once (probe), and it is done. `HashMap` `get` and `put` take constant time assuming the hash spreads keys well (Java documentation), so N x M comparisons shrink to roughly N + M puts and lookups. The price is the memory for the hash table.
+
+A hash table can only find **equal** values. The PostgreSQL documentation says that, in practice, an operator usable for hash joins or merge joins must represent equality. A condition such as `e.salary < d.budget` cannot use a hash join.
+
+SQLite has no separate hash join. Instead it may build an **automatic index** that lives for a single statement, and the SQLite documentation describes this as almost the same thing as a hash join, except that it uses a B-tree instead of a hash table.
+
+### Checking with EXPLAIN
+
+In SQLite, prefix a query with `EXPLAIN QUERY PLAN` to see its plan.
+
+```text
+sqlite> EXPLAIN QUERY PLAN SELECT e.name, d.name FROM employees e JOIN departments d ON e.dept_id = d.id;
+SCAN e
+SEARCH d USING INTEGER PRIMARY KEY (rowid=?)
+```
+
+It scans the employees table from start to end (`SCAN e`, the outer loop) and, for each employee, looks up the department by primary key (`SEARCH d`, the inner loop): a nested loop that uses an index. With `departments.id` as an ordinary column instead of the primary key, the same join's `SEARCH` line switched to an `AUTOMATIC COVERING INDEX`, the automatic index described above. The SQLite documentation warns that this output format may change between releases and is meant for interactive debugging only. PostgreSQL's `EXPLAIN` shows plans with nodes named `Nested Loop`, `Hash Join` and `Merge Join` (examples in the PostgreSQL documentation).
+
+## Following it in the animation
+
+The scene below puts the example employees table (top left) and departments table (top right) side by side and runs the join one step at a time. The code panel on the left (on top on narrow screens) holds the Java code from above, with the running line highlighted. The outer loop's employee row is filled blue, and the department row being compared gets a bright border. The line between the two rows is the comparison result: a solid green line for true, a grey dashed line for false, and a yellow dashed line for unknown. The bottom right shows the comparison count, the expression and the verdict, and new rows appear in the result table at the bottom left with a green border. In the hash join the bottom right becomes the hash table.
+
+<JoinDemo />
+
+- **INNER JOIN**: a nested loop takes one employee row at a time as the outer row and compares it with each of the three department rows. Each pair gets a comparison result (true, false or unknown), and a true pair adds one row to the result table. There are 12 comparisons in all, and the result is Kim Dev, Lee Sales, Park Dev. All three of Choi's comparisons are unknown.
+- **LEFT JOIN**: the comparisons are the same, but when Choi's inner scan ends without a partner, a row for Choi with NULLs is added to the result (4 rows).
+- **Hash join**: first the departments table is scanned into a hash table keyed by id (3 puts), then each employee row looks it up once (4 probes). Choi's key is NULL, so there is nothing to look up. The result is the same three rows as the INNER JOIN.
+
+## Result order is not promised
+
+Every example above has an `ORDER BY`. The PostgreSQL documentation says that if sorting is not chosen, rows come back in an unspecified order that depends on the scan and join plan types and the order on disk, and must not be relied on. The SQLite documentation likewise says the order of a SELECT without ORDER BY is undefined.
+
+A nested loop tends to produce rows in the outer table's order and a hash join in the probing side's order, but which strategy is used is itself the planner's choice. As data grows and the plan changes, the order can change too. When order matters, always write `ORDER BY`.
+
+## USING and NATURAL
+
+When the join columns have the same name in both tables, `USING` is a shorthand. `USING (dept_id)` means `ON a.dept_id = b.dept_id`, and the column appears only once in the output (PostgreSQL documentation).
+
+```sql
+CREATE TABLE emp (emp_id INTEGER, name TEXT, dept_id INTEGER);
+CREATE TABLE dept (dept_id INTEGER, name TEXT);
+-- same data inserted
+SELECT * FROM emp JOIN dept USING (dept_id);   -- 3 rows
+SELECT * FROM emp NATURAL JOIN dept;           -- 0 rows
+```
+
+`NATURAL` builds a USING list from **every** column name the two tables share. These tables share `name` as well as `dept_id`, so `NATURAL JOIN` looks for pairs with the same department number **and the same name**. An employee name never equals a department name, and running it returns 0 rows. The PostgreSQL documentation calls NATURAL considerably more risky because a new column with a matching name in either table silently joins the condition, and the SQLite documentation says most experienced practitioners consider NATURAL joins bad design and recommends avoiding them in any database engine. An `ON` clause, where the condition is visible, is the safe choice.
+
+## Reading join results in Java (JDBC)
+
+```java
+String sql = """
+        SELECT e.name AS emp_name, d.name AS dept_name
+        FROM employees e
+        LEFT JOIN departments d ON e.dept_id = d.id
+        ORDER BY e.id
+        """;
+try (PreparedStatement ps = con.prepareStatement(sql);
+     ResultSet rs = ps.executeQuery()) {
+    while (rs.next()) {
+        String emp = rs.getString("emp_name");
+        String dept = rs.getString("dept_name");   // null when there is no partner
+        System.out.println(emp + " | " + (dept == null ? "(no department)" : dept));
+    }
+}
+```
+
+- A `ResultSet` cursor starts **before** the first row; `next()` moves to the next row and returns `false` when there are no more rows, which is why `while (rs.next())` works (Java documentation).
+- Both tables have a `name` column. The Java documentation says that when a getter is called with a column name shared by several columns, the value of the **first** matching column is returned, and recommends making names unique with the SQL `AS` clause. That is why the code renames them `emp_name` and `dept_name`.
+- In a LEFT JOIN, the right-hand columns of an unmatched row are NULL. `getString` returns `null` for SQL NULL, but `getInt` returns **0** (Java documentation). Reading a department number with `getInt` cannot tell "no department" from "department 0", so check `wasNull()` afterwards or pass `Integer.class` to `getObject` to get an `Integer`.
+- The snippet assumes `con` is a `Connection` obtained elsewhere.
+
+## Try it yourself
+
+With the `sqlite3` command-line tool you can try everything in memory, without a file.
+
+```bash
+sqlite3
+```
+
+```sql
+.mode box
+.nullvalue NULL
+CREATE TABLE departments (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT NOT NULL, dept_id INTEGER);
+INSERT INTO departments VALUES (10, 'Dev'), (20, 'Sales'), (30, 'HR');
+INSERT INTO employees VALUES (1, 'Kim', 10), (2, 'Lee', 20), (3, 'Park', 10), (4, 'Choi', NULL);
+
+SELECT e.name, d.name FROM employees e JOIN departments d ON e.dept_id = d.id ORDER BY e.id;
+SELECT e.name, d.name FROM employees e LEFT JOIN departments d ON e.dept_id = d.id ORDER BY e.id;
+SELECT e.name, d.name FROM employees e LEFT JOIN departments d ON e.dept_id = d.id WHERE d.name = 'Dev';
+SELECT NULL = NULL, NULL IS NULL;
+EXPLAIN QUERY PLAN SELECT e.name, d.name FROM employees e JOIN departments d ON e.dept_id = d.id;
+.quit
+```
+
+- `.mode box` draws the results as a grid, and `.nullvalue NULL` shows NULL as the text `NULL` instead of an empty cell (SQLite command-line shell documentation).
+- You should see 3 rows, 4 rows (Choi NULL), 2 rows (Kim, Park), `NULL | 1`, and the `SCAN e`, `SEARCH d ...` plan.
+- Without the `sqlite3` command, Python's built-in `sqlite3` module runs the same SQL: connect with `sqlite3.connect(":memory:")`, run the CREATE and INSERT statements with `executescript`, and the SELECTs with `execute(...).fetchall()` (Python documentation).
+- Finally, remove the LEFT JOIN's `WHERE d.name = 'Dev'`, append `AND d.name = 'Dev'` to the ON clause, and run it again. You get 4 rows back.
+
+## Quiz
+
+<Quiz questions={SQL_JOIN_QUIZ} />
+
+## Sources
+
+- PostgreSQL documentation, [Table Expressions: Joined Tables](https://www.postgresql.org/docs/current/queries-table-expressions.html). CROSS JOIN has N * M rows, `INNER` and `OUTER` are optional, the definitions of INNER, LEFT, RIGHT and FULL (an inner join first, then unmatched rows added with NULLs), ON matches when true, USING and NATURAL (why NATURAL is riskier), restrictions in ON are processed before the join and in WHERE after it, with an example of different outer join results, inner join conditions may go in WHERE, and a row is discarded when the WHERE condition is false or null.
+- PostgreSQL documentation, [Comparison Functions and Operators](https://www.postgresql.org/docs/current/functions-comparison.html). Comparisons with a NULL input yield NULL ("unknown"), do not write `expression = NULL`, `IS [NOT] DISTINCT FROM`.
+- PostgreSQL documentation, [Planner/Optimizer](https://www.postgresql.org/docs/current/planner-optimizer.html) (the nested loop, merge and hash join strategies; the plan estimated to be cheapest is chosen), [Using EXPLAIN](https://www.postgresql.org/docs/current/using-explain.html) (a plan for each query, seen with EXPLAIN; Nested Loop, Hash Join and Merge Join node examples), [Operator Optimization Information](https://www.postgresql.org/docs/current/xoper-optimization.html) (operators for hash and merge joins must in practice represent equality), [Sorting Rows (ORDER BY)](https://www.postgresql.org/docs/current/queries-order.html) (unspecified order without sorting).
+- SQLite documentation, [SELECT](https://www.sqlite.org/lang_select.html) (joins start from the Cartesian product, only rows where ON is true, LEFT, RIGHT and FULL JOIN, the advice to avoid NATURAL, undefined order without ORDER BY), [The SQLite Query Optimizer Overview](https://www.sqlite.org/optoverview.html) (joins as nested loops, the left-most table as the outer loop, outer joins not reordered, automatic indexes and hash joins), [EXPLAIN QUERY PLAN](https://www.sqlite.org/eqp.html) (SCAN and SEARCH, the warning that the format may change), [Built-in Aggregate Functions](https://www.sqlite.org/lang_aggfunc.html) (`count(X)` and `count(*)`), [Command Line Shell](https://www.sqlite.org/cli.html) (`.mode box`, `.nullvalue`).
+- Java 21 documentation, [ResultSet](https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/ResultSet.html) (the cursor and `next`, the first of several same-named columns, the `AS` advice, `getString` returns null, `getInt` returns 0, `wasNull`, `getObject(String, Class)`), [HashMap](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html) (constant-time `get` and `put`). Python documentation, [sqlite3](https://docs.python.org/3/library/sqlite3.html).
+- Every result for the example tables (the 12-row CROSS JOIN, INNER, LEFT, RIGHT, FULL, ON versus WHERE, `IS NULL`, NULL comparisons, `count`, EXPLAIN QUERY PLAN, USING and NATURAL) was checked by running it in SQLite 3.45.1 while writing this lesson.

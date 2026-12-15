@@ -1,0 +1,335 @@
+import { JoinDemo } from "@/animations/sql-join/join-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { SQL_JOIN_QUIZ } from "./sql-join.quiz";
+
+직원 목록 화면을 만들면서 직원 표와 부서 표를 조인했더니, 직원이 넷인데 화면에는 셋만 나온다고 해 봅시다. 쿼리에는 오류가 없고 예외도 나지 않았습니다. 사라진 한 명은 아직 부서가 정해지지 않아 `dept_id` 가 NULL 인 직원입니다. 이 레슨은 조인이 두 표의 행을 어떻게 짝짓는지, INNER 와 OUTER 가 무엇을 남기는지, NULL 이 왜 아무와도 짝이 되지 않는지, ON 과 WHERE 의 자리가 왜 결과를 바꾸는지, 그리고 데이터베이스가 조인을 실제로 어떻게 실행하는지(중첩 루프, 해시 조인, 병합 조인)를 차례로 다룹니다.
+
+## 예시 테이블
+
+레슨 내내 쓰는 두 표입니다(이름과 값은 설명용 예시입니다).
+
+```sql
+CREATE TABLE departments (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT NOT NULL, dept_id INTEGER);
+
+INSERT INTO departments VALUES (10, 'Dev'), (20, 'Sales'), (30, 'HR');
+INSERT INTO employees VALUES (1, 'Kim', 10), (2, 'Lee', 20), (3, 'Park', 10), (4, 'Choi', NULL);
+```
+
+| employees.id | name | dept_id |
+|---|---|---|
+| 1 | Kim | 10 |
+| 2 | Lee | 20 |
+| 3 | Park | 10 |
+| 4 | Choi | NULL |
+
+| departments.id | name |
+|---|---|
+| 10 | Dev |
+| 20 | Sales |
+| 30 | HR |
+
+일부러 두 군데를 비워 두었습니다. Choi 는 부서가 없고(`dept_id` 가 NULL), HR 에는 아무도 속하지 않습니다. 조인 종류마다 이 둘이 결과에 남는지 사라지는지가 다릅니다. 이 레슨의 모든 결과는 이 글을 쓸 때 SQLite 3.45.1 로 직접 돌린 값입니다.
+
+## 조인은 짝짓기다: 모든 짝을 만들고 거른다
+
+조인의 뜻은 두 단계로 생각하면 쉽습니다. 먼저 왼쪽 표의 행과 오른쪽 표의 행으로 만들 수 있는 **모든 짝**을 만들고(이것이 `CROSS JOIN`, 곧 데카르트 곱입니다), 그다음 조인 조건이 **참**인 짝만 남깁니다. PostgreSQL 문서는 행이 N 개, M 개인 두 표의 CROSS JOIN 이 N * M 행이라고 적고, SQLite 문서도 모든 조인이 왼쪽과 오른쪽의 데카르트 곱에서 출발하며 ON 식을 그 곱의 행마다 평가해 참인 행만 넣는다고 설명합니다.
+
+예시는 직원 4행, 부서 3행이라 짝이 12개입니다. 칸마다 조건 `e.dept_id = d.id` 를 평가한 결과를 적으면 이렇습니다.
+
+| 직원 (dept_id) | Dev (10) | Sales (20) | HR (30) |
+|---|---|---|---|
+| Kim (10) | 참 | 거짓 | 거짓 |
+| Lee (20) | 거짓 | 참 | 거짓 |
+| Park (10) | 참 | 거짓 | 거짓 |
+| Choi (NULL) | 알 수 없음 | 알 수 없음 | 알 수 없음 |
+
+참인 칸이 셋입니다. 이 셋이 곧 INNER JOIN 의 결과입니다. Choi 의 줄은 거짓도 아니고 "알 수 없음"인데, 이유는 아래 NULL 절에서 봅니다.
+
+> 자바로 치면 이중 for 문입니다. 바깥 루프가 직원 목록을, 안쪽 루프가 부서 목록을 돌고, 안쪽에서 `if` 가 참일 때만 결과 목록에 짝을 더합니다. 다만 이것은 조인의 **뜻**이고, 데이터베이스가 정말 이렇게 12번을 다 비교하는지는 실행 방식에 달렸습니다(아래 "데이터베이스는 실제로 어떻게 조인할까").
+
+## INNER JOIN: 짝이 있는 행만
+
+```sql
+SELECT e.name, d.name
+FROM employees e
+INNER JOIN departments d ON e.dept_id = d.id
+ORDER BY e.id;
+```
+
+| e.name | d.name |
+|---|---|
+| Kim | Dev |
+| Lee | Sales |
+| Park | Dev |
+
+PostgreSQL 문서의 정의대로, 왼쪽 표의 행마다 조인 조건을 만족하는 오른쪽 행 하나에 결과 한 행이 생깁니다. 짝이 하나도 없는 Choi 와 HR 은 결과에 없습니다. Dev 에는 직원이 둘이라 Dev 가 두 번 나옵니다. 조인은 행을 합치는 것이 아니라 **짝마다 한 행**을 만듭니다.
+
+- `INNER` 는 생략할 수 있습니다. 그냥 `JOIN` 이라고 쓰면 INNER JOIN 입니다(PostgreSQL 문서).
+- INNER JOIN 은 표를 쉼표로 나열하고(`FROM employees e, departments d`) 조건을 `WHERE e.dept_id = d.id` 로 써도 같은 결과입니다(PostgreSQL 문서). 실제로 돌려 보면 같은 세 행이 나옵니다. 이 동치는 INNER JOIN 에서만 성립합니다. OUTER JOIN 에서는 아래 "ON 과 WHERE" 절처럼 달라집니다.
+
+## NULL 은 무엇과도 같지 않다
+
+Choi 가 INNER JOIN 에서 빠진 이유는 `dept_id` 가 NULL 이기 때문입니다. PostgreSQL 문서는 보통의 비교 연산자가 한쪽이라도 NULL 이면 참도 거짓도 아닌 NULL("알 수 없음")을 낸다고 적습니다. `7 = NULL` 도, `7 <> NULL` 도 NULL 입니다. 또 NULL 은 "알 수 없는 값"이라 두 NULL 이 같은지도 알 수 없으므로 `식 = NULL` 이라고 쓰지 말라고 합니다.
+
+```sql
+SELECT NULL = NULL, NULL IS NULL, 10 = NULL;
+```
+
+```text
+NULL | 1 | NULL
+```
+
+SQLite 에서 돌린 결과입니다(1 은 참). `NULL = NULL` 조차 참이 아닙니다. 그리고 ON 과 WHERE 는 조건이 **참**인 행만 남깁니다. PostgreSQL 문서는 WHERE 조건이 거짓이거나 NULL 이면 그 행을 버린다고 적고, SQLite 문서는 ON 식이 참인 행만 넣는다고 적습니다. 그래서 Choi 와 부서 세 개의 비교는 모두 "알 수 없음"이고, 하나도 남지 않습니다.
+
+| 비교 | 결과 | ON, WHERE 에서 |
+|---|---|---|
+| `10 = 10` | 참 | 남는다 |
+| `10 = 20` | 거짓 | 버린다 |
+| `NULL = 10` | 알 수 없음 (NULL) | 버린다 |
+| `NULL = NULL` | 알 수 없음 (NULL) | 버린다 |
+
+> 자바 개발자가 가장 헷갈리는 곳입니다. 자바에서는 `Objects.equals(null, null)` 이 `true` 이지만 SQL 의 `NULL = NULL` 은 참이 아닙니다. NULL 인지 확인하려면 `IS NULL` 을 씁니다. NULL 끼리도 같다고 치고 싶으면 `IS NOT DISTINCT FROM` 을 씁니다. PostgreSQL 문서는 이 술어가 둘 다 NULL 이면 참, 하나만 NULL 이면 거짓을 낸다고 적고, SQLite 3.45.1 에서도 `NULL IS NOT DISTINCT FROM NULL` 이 1 이었습니다.
+
+## OUTER JOIN: 짝이 없는 행도 남기기
+
+짝이 없는 행도 결과에 남기고 싶을 때 OUTER JOIN 을 씁니다. PostgreSQL 문서는 세 가지를 모두 "먼저 INNER JOIN 을 하고, 그다음 짝이 없던 행을 NULL 로 채워 더한다"고 정의합니다.
+
+```sql
+SELECT e.name, d.name
+FROM employees e
+LEFT JOIN departments d ON e.dept_id = d.id
+ORDER BY e.id;
+```
+
+| 종류 | 짝 없는 행을 더하는 쪽 | 예시 결과 |
+|---|---|---|
+| `INNER JOIN` | 없음 | Kim Dev, Lee Sales, Park Dev (3행) |
+| `LEFT JOIN` | 왼쪽(직원) | 위 3행 + Choi NULL (4행) |
+| `RIGHT JOIN` | 오른쪽(부서) | 위 3행 + NULL HR (4행) |
+| `FULL JOIN` | 양쪽 | 위 3행 + Choi NULL + NULL HR (5행) |
+
+- **LEFT JOIN**: 왼쪽 표의 행은 짝이 없어도 하나씩은 꼭 남습니다. 짝이 없는 Choi 의 줄은 오른쪽 열(`d.name`)이 NULL 입니다. "부서가 없는 직원도 목록에 보여야 한다"면 이것입니다.
+- **RIGHT JOIN**: LEFT 의 거울입니다(PostgreSQL 문서). `employees RIGHT JOIN departments` 는 `departments LEFT JOIN employees` 와 같은 행을 냅니다(조건은 같을 때). 보통은 표 순서를 바꿔 LEFT 로 씁니다.
+- **FULL JOIN**: 양쪽의 짝 없는 행을 모두 남깁니다.
+- `OUTER` 는 생략할 수 있습니다. `LEFT OUTER JOIN` 과 `LEFT JOIN` 은 같습니다.
+
+LEFT JOIN 에 `IS NULL` 을 붙이면 "짝이 없는 행만" 고를 수 있습니다. 부서가 정해지지 않은 직원을 찾는 쿼리입니다.
+
+```sql
+SELECT e.name
+FROM employees e
+LEFT JOIN departments d ON e.dept_id = d.id
+WHERE d.id IS NULL;
+```
+
+결과는 Choi 한 행입니다.
+
+## ON 과 WHERE: OUTER JOIN 의 함정
+
+"모든 직원을 보이되, 부서가 Dev 인 경우에만 부서 이름을 붙이고 싶다"고 해 봅시다. 조건 `d.name = 'Dev'` 를 어디에 두느냐에 따라 결과가 달라집니다.
+
+```sql
+-- ON 에 둔다
+SELECT e.name, d.name FROM employees e
+LEFT JOIN departments d ON e.dept_id = d.id AND d.name = 'Dev'
+ORDER BY e.id;
+
+-- WHERE 에 둔다
+SELECT e.name, d.name FROM employees e
+LEFT JOIN departments d ON e.dept_id = d.id
+WHERE d.name = 'Dev'
+ORDER BY e.id;
+```
+
+| ON 에 둘 때 (4행) | WHERE 에 둘 때 (2행) |
+|---|---|
+| Kim Dev | Kim Dev |
+| Lee NULL | |
+| Park Dev | Park Dev |
+| Choi NULL | |
+
+PostgreSQL 문서는 그 이유를 이렇게 설명합니다. ON 에 둔 조건은 조인 **전에** 처리되고, WHERE 에 둔 조건은 조인 **뒤에** 처리된다. INNER JOIN 에서는 차이가 없지만 OUTER JOIN 에서는 크게 다르다.
+
+- ON 에 두면 "Dev 부서하고만 짝을 지어 보라"는 뜻입니다. Lee 와 Choi 는 짝을 못 찾았지만 LEFT JOIN 이라 NULL 을 채워 남습니다.
+- WHERE 에 두면 LEFT JOIN 으로 4행을 다 만든 **뒤에** 거릅니다. Lee 의 `d.name` 은 'Sales' 라 거짓, Choi 의 `d.name` 은 NULL 이라 `NULL = 'Dev'` 가 알 수 없음이 되어 둘 다 버려집니다.
+
+결과적으로 **LEFT JOIN 을 써 놓고 WHERE 에서 오른쪽 표의 열을 거르면, 짝이 없어 NULL 이 채워진 행이 모두 떨어져 나가 INNER JOIN 과 같아집니다.** "왜 LEFT JOIN 인데 행이 빠지지?" 하는 문제의 대부분이 이것입니다.
+
+비슷한 함정이 하나 더 있습니다. 부서별 인원을 셀 때입니다.
+
+```sql
+SELECT d.name, count(*), count(e.id)
+FROM departments d LEFT JOIN employees e ON e.dept_id = d.id
+GROUP BY d.id ORDER BY d.id;
+```
+
+| d.name | `count(*)` | `count(e.id)` |
+|---|---|---|
+| Dev | 2 | 2 |
+| Sales | 1 | 1 |
+| HR | **1** | 0 |
+
+HR 에는 아무도 없는데 `count(*)` 는 1 입니다. LEFT JOIN 이 HR 에 NULL 로 채운 행을 하나 남겼고, `count(*)` 는 행 수를 세기 때문입니다. SQLite 문서는 `count(X)` 가 X 가 NULL 이 아닌 횟수를, `count(*)` 가 그룹의 전체 행 수를 돌려준다고 적습니다. 인원을 세려면 오른쪽 표의 열(`count(e.id)`)을 셉니다.
+
+## 데이터베이스는 실제로 어떻게 조인할까
+
+앞의 "모든 짝을 만들고 거른다"는 결과가 **무엇인지**를 정하는 설명입니다. 데이터베이스가 정말 12개의 짝을 다 만드는 것은 아닙니다. PostgreSQL 은 쿼리마다 실행 계획(query plan)을 세우는 플래너가 있고, `EXPLAIN` 으로 그 계획을 볼 수 있습니다. PostgreSQL 문서가 꼽는 두 표의 조인 방식은 세 가지입니다.
+
+| 방식 | 하는 일 (PostgreSQL 문서 요약) | 자바로 치면 |
+|---|---|---|
+| 중첩 루프 조인 (nested loop) | 왼쪽 행 하나마다 오른쪽을 한 번씩 훑는다. 만들기 쉽지만 오래 걸릴 수 있다. 오른쪽을 인덱스로 찾을 수 있으면 좋은 방법이 된다 | 이중 for 문 |
+| 해시 조인 (hash join) | 오른쪽을 먼저 훑어 조인 열을 키로 해시 표에 넣고, 왼쪽을 훑으며 그 값으로 해시 표에서 짝을 찾는다 | `HashMap` 에 넣고 `get` |
+| 병합 조인 (merge join) | 두 표를 조인 열로 정렬한 뒤 나란히 훑으며 짝을 맞춘다. 표마다 한 번씩만 훑는다 | 정렬된 두 리스트를 포인터 두 개로 합치기 |
+
+플래너는 가능한 계획을 만들어 보고 비용이 가장 적다고 **추정한** 것을 고릅니다(PostgreSQL 문서). 그래서 같은 쿼리라도 데이터 양이나 인덱스에 따라 방식이 바뀔 수 있습니다.
+
+### 중첩 루프 조인
+
+```java
+record Emp(int id, String name, Integer deptId) {}
+record Dept(int id, String name) {}
+
+// LEFT JOIN departments d ON e.dept_id = d.id 를 중첩 루프로
+for (Emp e : employees) {                 // 바깥: 왼쪽 표
+    boolean matched = false;
+    for (Dept d : departments) {          // 안쪽: 오른쪽 표를 처음부터 끝까지
+        if (e.deptId() != null && e.deptId() == d.id()) {   // NULL 이면 알 수 없음 -> 짝 아님
+            out.add(e.name() + " | " + d.name());
+            matched = true;
+        }
+    }
+    if (!matched) out.add(e.name() + " | NULL");   // LEFT JOIN 만: 짝 없는 왼쪽 행
+}
+```
+
+비교는 직원 4 x 부서 3 = 12번입니다. 행이 1만, 1만이면 1억 번이니 표가 크면 느립니다. 그런데 안쪽 표를 인덱스로 찾을 수 있으면 사정이 달라집니다. 바깥 행의 값으로 안쪽 표의 인덱스를 바로 찾으면 되기 때문입니다(PostgreSQL 문서). SQLite 는 조인을 늘 중첩 루프로 실행하는데, 기본적으로 FROM 의 가장 왼쪽 표가 바깥 루프가 되고, 더 좋은 인덱스를 쓸 수 있으면 순서를 바꿉니다. 다만 OUTER JOIN 은 순서를 바꾸지 않습니다(SQLite 문서).
+
+### 해시 조인
+
+```java
+// 1단계 build: 오른쪽 표(부서)를 한 번 훑어 id -> 행 으로 넣는다
+Map<Integer, Dept> byId = new HashMap<>();
+for (Dept d : departments) byId.put(d.id(), d);
+
+// 2단계 probe: 왼쪽 표(직원)를 한 번 훑으며 찾아본다
+for (Emp e : employees) {
+    if (e.deptId() == null) continue;     // NULL 은 어떤 키와도 같지 않다
+    Dept d = byId.get(e.deptId());
+    if (d != null) out.add(e.name() + " | " + d.name());
+}
+```
+
+부서 3개를 넣고(build) 직원 4명을 한 번씩 찾아보면(probe) 끝납니다. `HashMap` 의 `get` 과 `put` 은 해시가 고르게 흩어진다는 가정에서 상수 시간이므로(자바 문서), 비교를 N x M 번 하는 대신 대략 N + M 번의 넣기와 찾기로 줄어듭니다. 대신 해시 표를 담을 메모리가 듭니다.
+
+해시 표로 찾을 수 있는 것은 **같은 값**뿐입니다. PostgreSQL 문서도 해시 조인과 병합 조인을 쓸 수 있는 연산자는 실제로는 같음(equality)을 나타내야 한다고 적습니다. `e.salary < d.budget` 같은 조건에는 해시 조인을 쓸 수 없습니다.
+
+SQLite 에는 해시 조인이 따로 없습니다. 대신 쿼리 하나 동안만 쓰는 **자동 인덱스**를 만드는데, SQLite 문서는 이것이 해시 표 대신 B-트리를 쓴다는 점만 빼면 해시 조인과 거의 같다고 설명합니다.
+
+### EXPLAIN 으로 확인하기
+
+SQLite 에서 `EXPLAIN QUERY PLAN` 을 앞에 붙이면 계획이 나옵니다.
+
+```text
+sqlite> EXPLAIN QUERY PLAN SELECT e.name, d.name FROM employees e JOIN departments d ON e.dept_id = d.id;
+SCAN e
+SEARCH d USING INTEGER PRIMARY KEY (rowid=?)
+```
+
+직원 표를 처음부터 끝까지 훑고(`SCAN e`, 바깥 루프), 직원마다 부서 표를 기본 키로 바로 찾습니다(`SEARCH d`, 안쪽 루프). 인덱스를 쓰는 중첩 루프입니다. `departments.id` 를 기본 키가 아닌 보통 열로 만든 표에서는 같은 조인의 `SEARCH` 줄이 `AUTOMATIC COVERING INDEX` 를 쓰는 것으로 바뀌었습니다. 위에서 말한 자동 인덱스입니다. SQLite 문서는 이 출력 형식이 버전마다 바뀔 수 있으니 사람이 읽는 용도로만 쓰라고 경고합니다. PostgreSQL 의 `EXPLAIN` 은 `Nested Loop`, `Hash Join`, `Merge Join` 같은 이름의 노드로 계획을 보여 줍니다(PostgreSQL 문서의 예).
+
+## 애니메이션으로 따라가기
+
+아래 장면은 예시의 직원 표(왼쪽 위)와 부서 표(오른쪽 위)를 나란히 놓고 조인을 한 단계씩 실행합니다. 왼쪽 코드 패널(좁은 화면에서는 위)은 앞에서 본 자바 코드이고, 지금 실행하는 줄이 강조됩니다. 바깥 루프의 직원 행은 파랗게 칠해지고, 지금 비교하는 부서 행은 밝은 테두리로 표시됩니다. 두 행을 잇는 선이 비교 결과입니다. 참이면 초록 실선, 거짓이면 회색 점선, 알 수 없음이면 노란 점선입니다. 오른쪽 아래에는 비교 횟수와 식, 판정이 나오고, 왼쪽 아래 결과 표에는 새로 붙은 행이 초록 테두리로 나타납니다. 해시 조인에서는 오른쪽 아래가 해시 표로 바뀝니다.
+
+<JoinDemo />
+
+- **INNER JOIN**: 중첩 루프로 직원 행을 하나씩 바깥에 두고, 부서 행 세 개와 차례로 비교합니다. 짝마다 비교 결과(참, 거짓, 알 수 없음)가 나오고, 참일 때 결과 표에 한 행이 붙습니다. 비교는 모두 12번, 결과는 Kim Dev, Lee Sales, Park Dev 세 행입니다. Choi 의 비교 세 번은 모두 알 수 없음입니다.
+- **LEFT JOIN**: 비교는 같지만, Choi 의 안쪽 훑기가 짝 없이 끝나면 Choi 에 NULL 을 채운 행이 결과에 붙습니다(4행).
+- **해시 조인**: 먼저 부서 표를 훑어 id 를 키로 해시 표를 만들고(넣기 3번), 직원 행마다 한 번씩 해시 표를 찾아봅니다(찾기 4번). Choi 는 키가 NULL 이라 찾을 것이 없습니다. 결과는 INNER JOIN 과 같은 세 행입니다.
+
+## 결과 순서는 약속되지 않는다
+
+위 예시들은 모두 `ORDER BY` 를 붙였습니다. PostgreSQL 문서는 정렬을 고르지 않으면 행이 정해지지 않은 순서로 나오며, 실제 순서는 스캔과 조인 계획의 종류, 디스크에 놓인 순서에 따라 달라지므로 기대면 안 된다고 적습니다. SQLite 문서도 ORDER BY 가 없는 SELECT 의 순서는 정의되지 않는다고 적습니다.
+
+중첩 루프는 바깥 표의 순서대로, 해시 조인은 찾아보는 쪽의 순서대로 결과를 내기 쉽지만, 어느 방식을 쓸지부터가 플래너의 선택입니다. 데이터가 늘어 계획이 바뀌면 순서도 바뀔 수 있습니다. 순서가 필요하면 늘 `ORDER BY` 를 씁니다.
+
+## USING 과 NATURAL
+
+두 표의 조인 열 이름이 같으면 `USING` 으로 줄여 쓸 수 있습니다. `USING (dept_id)` 는 `ON a.dept_id = b.dept_id` 와 같고, 결과에는 그 열이 한 번만 나옵니다(PostgreSQL 문서).
+
+```sql
+CREATE TABLE emp (emp_id INTEGER, name TEXT, dept_id INTEGER);
+CREATE TABLE dept (dept_id INTEGER, name TEXT);
+-- 같은 데이터를 넣고
+SELECT * FROM emp JOIN dept USING (dept_id);   -- 3행
+SELECT * FROM emp NATURAL JOIN dept;           -- 0행
+```
+
+`NATURAL` 은 두 표에 같은 이름으로 있는 **모든** 열로 USING 을 만듭니다. 위 표에는 `dept_id` 말고도 `name` 이 양쪽에 있어서, `NATURAL JOIN` 은 "부서 번호도 같고 **이름도** 같은" 짝을 찾습니다. 직원 이름과 부서 이름이 같을 리 없으니 실제로 돌려 보면 0행입니다. PostgreSQL 문서는 어느 한쪽 표에 같은 이름의 열이 새로 생기면 그 열까지 조인 조건에 들어가므로 NATURAL 이 훨씬 위험하다고 적고, SQLite 문서는 경험 많은 개발자 대부분이 NATURAL 조인을 나쁜 설계로 본다며 어느 데이터베이스에서든 피하라고 권합니다. 조건이 눈에 보이는 `ON` 을 쓰는 것이 안전합니다.
+
+## 자바에서 조인 결과 읽기 (JDBC)
+
+```java
+String sql = """
+        SELECT e.name AS emp_name, d.name AS dept_name
+        FROM employees e
+        LEFT JOIN departments d ON e.dept_id = d.id
+        ORDER BY e.id
+        """;
+try (PreparedStatement ps = con.prepareStatement(sql);
+     ResultSet rs = ps.executeQuery()) {
+    while (rs.next()) {
+        String emp = rs.getString("emp_name");
+        String dept = rs.getString("dept_name");   // 짝이 없으면 null
+        System.out.println(emp + " | " + (dept == null ? "(부서 없음)" : dept));
+    }
+}
+```
+
+- `ResultSet` 의 커서는 처음에 첫 행 **앞**에 있고, `next()` 가 다음 행으로 옮기며 더 이상 행이 없으면 `false` 를 돌려줍니다. 그래서 `while (rs.next())` 로 돕니다(자바 문서).
+- 두 표에 모두 `name` 열이 있습니다. 자바 문서는 이름으로 값을 읽을 때 같은 이름의 열이 여럿이면 **첫 번째** 열의 값을 돌려준다고 적고, SQL 의 `AS` 로 이름을 구별해 두라고 권합니다. 위 코드가 `emp_name`, `dept_name` 으로 이름을 바꾼 이유입니다.
+- LEFT JOIN 에서 짝이 없는 행의 오른쪽 열은 NULL 입니다. `getString` 은 SQL NULL 이면 `null` 을 돌려주지만, `getInt` 는 **0** 을 돌려줍니다(자바 문서). 부서 번호를 `getInt` 로 읽으면 "부서 없음"과 "0번 부서"가 구별되지 않으니, 읽은 뒤 `wasNull()` 로 확인하거나 `getObject` 에 `Integer.class` 를 넘겨 `Integer` 로 받습니다.
+- `con` 은 어딘가에서 얻은 `Connection` 이라고 가정한 조각입니다.
+
+## 직접 해 보기
+
+`sqlite3` 명령(SQLite 명령줄 도구)이 있으면 파일 없이 메모리에서 바로 해 볼 수 있습니다.
+
+```bash
+sqlite3
+```
+
+```sql
+.mode box
+.nullvalue NULL
+CREATE TABLE departments (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT NOT NULL, dept_id INTEGER);
+INSERT INTO departments VALUES (10, 'Dev'), (20, 'Sales'), (30, 'HR');
+INSERT INTO employees VALUES (1, 'Kim', 10), (2, 'Lee', 20), (3, 'Park', 10), (4, 'Choi', NULL);
+
+SELECT e.name, d.name FROM employees e JOIN departments d ON e.dept_id = d.id ORDER BY e.id;
+SELECT e.name, d.name FROM employees e LEFT JOIN departments d ON e.dept_id = d.id ORDER BY e.id;
+SELECT e.name, d.name FROM employees e LEFT JOIN departments d ON e.dept_id = d.id WHERE d.name = 'Dev';
+SELECT NULL = NULL, NULL IS NULL;
+EXPLAIN QUERY PLAN SELECT e.name, d.name FROM employees e JOIN departments d ON e.dept_id = d.id;
+.quit
+```
+
+- `.mode box` 는 결과를 칸으로 그려 주고, `.nullvalue NULL` 은 NULL 을 빈칸 대신 `NULL` 글자로 보여 줍니다(SQLite 명령줄 도구 문서).
+- 차례로 3행, 4행(Choi NULL), 2행(Kim, Park), `NULL | 1`, 그리고 `SCAN e`, `SEARCH d ...` 계획이 나옵니다.
+- `sqlite3` 명령이 없으면 Python 에 들어 있는 `sqlite3` 모듈로 같은 SQL 을 돌릴 수 있습니다. `sqlite3.connect(":memory:")` 로 연결하고 `executescript` 로 CREATE 와 INSERT 를, `execute(...).fetchall()` 로 SELECT 를 실행합니다(Python 문서).
+- 마지막으로 LEFT JOIN 의 `WHERE d.name = 'Dev'` 를 지우고 ON 절 끝에 `AND d.name = 'Dev'` 를 붙여 다시 돌려 보세요. 4행으로 돌아옵니다.
+
+## 확인 퀴즈
+
+<Quiz questions={SQL_JOIN_QUIZ} />
+
+## 출처
+
+- PostgreSQL 문서 [Table Expressions: Joined Tables](https://www.postgresql.org/docs/current/queries-table-expressions.html). CROSS JOIN 은 N * M 행, `INNER` 와 `OUTER` 생략, INNER, LEFT, RIGHT, FULL 의 정의(먼저 INNER JOIN 을 하고 짝 없는 행을 NULL 로 채워 더함), ON 은 참일 때 짝, USING 과 NATURAL(NATURAL 이 더 위험한 이유), ON 에 둔 조건은 조인 전에, WHERE 에 둔 조건은 조인 뒤에 처리되어 OUTER JOIN 에서 결과가 달라지는 예, INNER JOIN 조건은 WHERE 에 써도 같음, WHERE 조건이 거짓이거나 NULL 이면 행을 버림.
+- PostgreSQL 문서 [Comparison Functions and Operators](https://www.postgresql.org/docs/current/functions-comparison.html). 한쪽이 NULL 이면 비교 결과는 NULL("알 수 없음"), `식 = NULL` 을 쓰지 말 것, `IS [NOT] DISTINCT FROM`.
+- PostgreSQL 문서 [Planner/Optimizer](https://www.postgresql.org/docs/current/planner-optimizer.html)(중첩 루프, 병합, 해시 세 가지 조인 방식, 추정 비용이 가장 적은 계획을 고름), [Using EXPLAIN](https://www.postgresql.org/docs/current/using-explain.html)(쿼리마다 계획을 세우고 EXPLAIN 으로 봄, Nested Loop, Hash Join, Merge Join 노드 예), [Operator Optimization Information](https://www.postgresql.org/docs/current/xoper-optimization.html)(해시 조인과 병합 조인의 연산자는 실제로 같음을 나타내야 함), [Sorting Rows (ORDER BY)](https://www.postgresql.org/docs/current/queries-order.html)(정렬하지 않으면 정해지지 않은 순서).
+- SQLite 문서 [SELECT](https://www.sqlite.org/lang_select.html)(조인은 데카르트 곱에서 출발, ON 식이 참인 행만, LEFT, RIGHT, FULL JOIN, NATURAL 을 피하라는 권고, ORDER BY 가 없으면 순서는 정의되지 않음), [The SQLite Query Optimizer Overview](https://www.sqlite.org/optoverview.html)(조인은 중첩 루프, 가장 왼쪽 표가 바깥 루프, OUTER JOIN 은 순서를 바꾸지 않음, 자동 인덱스와 해시 조인), [EXPLAIN QUERY PLAN](https://www.sqlite.org/eqp.html)(SCAN 과 SEARCH, 출력 형식이 바뀔 수 있다는 경고), [Built-in Aggregate Functions](https://www.sqlite.org/lang_aggfunc.html)(`count(X)` 와 `count(*)`), [Command Line Shell](https://www.sqlite.org/cli.html)(`.mode box`, `.nullvalue`).
+- 자바 21 문서 [ResultSet](https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/ResultSet.html)(커서와 `next`, 같은 이름의 열은 첫 번째 값, `AS` 권고, `getString` 은 null, `getInt` 는 0, `wasNull`, `getObject(String, Class)`), [HashMap](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html)(`get` 과 `put` 은 상수 시간). Python 문서 [sqlite3](https://docs.python.org/3/library/sqlite3.html).
+- 예시 테이블의 모든 결과(CROSS JOIN 12행, INNER, LEFT, RIGHT, FULL, ON 과 WHERE, `IS NULL`, NULL 비교, `count`, EXPLAIN QUERY PLAN, USING 과 NATURAL)는 이 글을 쓸 때 SQLite 3.45.1 로 직접 돌려 확인했다.

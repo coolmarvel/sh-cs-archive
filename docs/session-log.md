@@ -12,6 +12,16 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-15 - 데이터베이스 레슨 "SQL 조인: 행이 짝지어지는 방법" 공개 (v0.10.0, MINOR: 새 레슨)
+
+- **레슨**: 예시 표(직원 4, 부서 3, Choi 의 NULL 과 빈 HR), 조인은 모든 짝을 만들고 거르는 것(12칸 판정 표), INNER, NULL 의 세 값(`NULL = NULL`, `IS NOT DISTINCT FROM`, 자바 `Objects.equals` 와 비교), OUTER 셋(LEFT, RIGHT, FULL 표), LEFT + `IS NULL`, ON 과 WHERE 의 함정, `count(*)` 와 `count(e.id)`, 실제 실행(중첩 루프, 해시, 병합 표와 자바 코드, 같음 연산자만 해시, SQLite 자동 인덱스), EXPLAIN QUERY PLAN, 결과 순서, USING 과 NATURAL(0행 함정), JDBC ResultSet, 직접 해 보기, 퀴즈 6문항. 제목을 "SQL 조인 실행 과정"에서 바꿈.
+- **장면** (`src/animations/sql-join/`): 코드 패널 옆 viewBox 400 x 324. 장면 설명 문단은 리드가 색과 선의 뜻을 적어 다시 씀(초안은 한 문장). 왼쪽 employees 와 결과 표, 오른쪽 departments 와 비교 칸 또는 해시 표, 지금 짝을 잇는 선(참, 거짓, 알 수 없음 색). 시나리오 셋: INNER(14단계), LEFT(15단계, Choi NULL 채우기), 해시 조인(9단계, 넣기 3, 찾아보기 4). 코드 패널은 레슨 본문의 자바 코드와 같다.
+- **병행 작업**: 본문과 퀴즈 초안은 하위 작업이 PostgreSQL, SQLite, Java 21 문서와 대조하고 모든 SQL 결과를 SQLite 3.45.1 로 직접 실행해 썼다(SQL 표준은 열지 못해 출처에서 뺌, 자바는 JDK 가 없어 눈으로만). 같은 시간에 리드가 장면을 쓰고, DFS 본문 초안(하위 작업)이 도착했고 리눅스 파일 서술자 초안을 맡겼다.
+- **테스트**: frames.test 6건(SQL 의 세 값, CASE-034 판정 순서와 결과와 코드 줄, CASE-035 LEFT 채우기, CASE-036 넣기와 찾기, 코드 줄 범위, 배치), e2e 한국어(Choi 알 수 없음 단계와 코드 줄, 세 시나리오 결과, 해시의 Choi 건너뜀, 퀴즈, 스크린샷 join-player)와 영어, 겹침 검사 경로와 표 칸 상자 검사.
+- **문서**: DB-001 다시 씀(출처 교체, checked), CASE-008 대체 표시, CASE-034, CASE-035, CASE-036, DESIGN 17.4(조인 장면), 로드맵(체크, 다음 차례에 GROUP BY), todo(대표 레슨 남은 1개), changelog, 버전 0.10.0.
+- **검증**: `npm run verify:full`: typecheck, lint, format:check, Vitest 141, 훅 31건, build, Docker 갱신, e2e 118 통과, 2 의도적 건너뜀(장면 설명 문단을 다시 쓴 뒤 한 번 더 돌려 같은 결과). 화면 확인: e2e 스크린샷 desktop, mobile(Choi 알 수 없음 단계).
+- **다음**: DFS(본문 초안 도착, 장면 작성), 리눅스 파일 서술자와 파이프(초안 작업 중), GROUP BY.
+
 ## 2026-12-15 - 운영체제 레슨 "윈도우 환경 변수와 PATH" 공개 (v0.9.0, MINOR: 새 레슨)
 
 - **레슨**: 환경 블록(`이름=값\0` 형식, 정렬, 이름 규칙, 크기), 자식은 부모의 사본(자바 `new HashMap<>(parentEnv)` 비유), 숨은 `=C:`, 시스템/사용자/프로세스 범위와 레지스트리 키, 새 변수가 열린 창에 안 보이는 이유(`setx` vs `set`, `WM_SETTINGCHANGE`), PATH 와 PATHEXT(문서의 확장자 우선순위와 관찰이 다름), cmd 의 `.;%PATH%` 와 폴더 먼저 고르기(자바 이중 for 문), PowerShell 의 명령 종류 순서와 현재 디렉터리 제외, `where` 와 `where.exe`, CreateProcess 여섯 곳과 `.exe` 하나, 세 방식 비교표, 함정(같은 이름, 현재 디렉터리의 같은 이름 파일과 `NoDefaultCurrentDirectoryInExePath`, 따옴표 없는 공백 경로, setx 로 PATH 고치기), 명령 표, 자바 `getenv` 대소문자와 `ProcessBuilder` 함정, 직접 해 보기, 퀴즈 6문항. 새 묶음 운영체제 > 윈도우 > 셸과 실행.

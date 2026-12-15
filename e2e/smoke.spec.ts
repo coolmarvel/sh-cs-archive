@@ -793,6 +793,69 @@ test("Windows PATH lesson in English", async ({ page }) => {
   await expect(player.getByRole("img", { name: "run C:\\lab\\p3\\tool.exe" })).toBeVisible();
 });
 
+test("데이터베이스 레슨: 중첩 루프 INNER, LEFT, 해시 조인 재생기와 NULL 비교, 퀴즈 (CASE-034, CASE-035, CASE-036)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/db/sql-join/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "SQL 조인: 행이 짝지어지는 방법" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "조인: 직원과 부서의 행을 짝짓기 (예시 테이블)",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // Choi 의 dept_id 는 NULL: 비교는 알 수 없음이고 결과에 넣지 않는다
+  await slider.fill("10");
+  await expect(player.getByRole("img", { name: "Choi Dev unknown" })).toBeVisible();
+  await expect(player.getByText("NULL = 10, 알 수 없음")).toBeVisible();
+  await expect(player.locator(".anim__code [aria-current=step]")).toContainText(
+    "e.deptId() != null",
+  );
+  await snap(page, "join-player", testInfo.project.name);
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", { name: "result Kim Dev, Lee Sales, Park Dev" }),
+  ).toBeVisible();
+  // LEFT JOIN: Choi 의 안쪽 훑기가 끝나면 NULL 로 채운 행
+  await player.getByRole("radio", { name: "LEFT JOIN", exact: true }).click();
+  await slider.fill("13");
+  await expect(player.getByRole("img", { name: "Choi NULL fill" })).toBeVisible();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", { name: "result Kim Dev, Lee Sales, Park Dev, Choi NULL" }),
+  ).toBeVisible();
+  // 해시 조인: 키가 NULL 이면 찾지 않는다, 결과는 INNER 와 같다
+  await player.getByRole("radio", { name: "해시 조인", exact: true }).click();
+  await slider.fill("7");
+  await expect(player.getByRole("img", { name: "skip Choi" })).toBeVisible();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", { name: "result Kim Dev, Lee Sales, Park Dev" }),
+  ).toBeVisible();
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: "3행" }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("SQL join lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/db/sql-join/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "SQL joins: how rows are paired" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "A join pairs employee and department rows (example tables)",
+  });
+  await player.getByRole("radio", { name: "Hash join", exact: true }).click();
+  const slider = player.getByRole("slider", { name: "Position" });
+  await slider.fill("4");
+  await expect(player.getByRole("img", { name: "get 10 Dev" })).toBeVisible();
+});
+
 test("Linux lesson in English", async ({ page }) => {
   await page.goto("/en/learn/os/linux-directories/");
   await expect(
@@ -910,6 +973,8 @@ const SCENE_PAGES = [
   "/en/learn/dsa/bfs/",
   "/learn/os/windows-env-path/",
   "/en/learn/os/windows-env-path/",
+  "/learn/db/sql-join/",
+  "/en/learn/db/sql-join/",
 ];
 
 for (const path of SCENE_PAGES) {
@@ -964,7 +1029,7 @@ for (const path of SCENE_PAGES) {
                 }
                 // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                 for (const t of svg.querySelectorAll(
-                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label",
+                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label",
                 )) {
                   const rect = t.previousElementSibling;
                   if (!(rect instanceof SVGRectElement)) continue;
