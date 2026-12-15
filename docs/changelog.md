@@ -9,6 +9,10 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v0.32.0 (2026-12-16)
+
+- 네트워크 레슨 "ICMP 와 ping, traceroute": 유형과 코드, 오류에 담기는 원래 헤더, ping 의 Echo 바이트와 식별자, UDP 탐침과 Port Unreachable 로 끝나는 traceroute, 속도 제한, Frag Needed 로 찾는 경로 MTU 와 블랙홀, ICMPv6, 자바 isReachable. 장면은 ping, traceroute, 경로 MTU 세 시나리오
+
 ## v0.31.2 (2026-12-16)
 
 - 코드 패널: 칸보다 긴 줄이 접히면 다음 줄을 그 줄의 들여쓰기보다 4칸 안에서 시작하고, 줄 번호는 첫 줄 옆에 둔다

@@ -1,0 +1,337 @@
+import { IcmpDemo } from "@/animations/icmp/icmp-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { ICMP_PING_QUIZ } from "./icmp-ping.quiz";
+
+In [The IP header and TTL](/en/learn/network/ip-header/) we watched a router drop a packet whose TTL reached 0 and send back an ICMP Time Exceeded. That lesson was about the TTL. This one is about ICMP itself, the protocol that carries such messages: what an ICMP message looks like, what an error message carries so the sender knows which socket it concerns, what `ping` and Linux `traceroute` do with these messages, how a router's Frag Needed message lets hosts find the path MTU, and what breaks when ICMP is blocked wholesale. We follow bytes captured while writing this lesson in a small network built from Docker containers.
+
+## ICMP is part of IP
+
+RFC 792 introduces ICMP like this. ICMP uses IP as if it were a higher-level protocol, but it is actually an integral part of IP and must be implemented by every IP module. An ICMP message rides behind an ordinary IP header whose Protocol field is 1. Routers and destination hosts use it to tell the source host about a problem they hit while processing a datagram.
+
+The same document states that the purpose of these messages is feedback about problems in the communication environment, not to make IP reliable. There is no guarantee that a datagram is delivered, nor that a control message comes back. In Java terms it is less like an exception that always propagates to the caller and more like a returned-mail slip that may or may not arrive. If reliable delivery is needed, a higher layer such as [TCP](/en/learn/network/tcp-udp/) must provide it.
+
+## Message format: type, code, checksum
+
+Every ICMP message starts with the same 4 bytes: a 1-byte type, a 1-byte code and a 2-byte checksum. What follows depends on the type. The checksum is the one's complement of the 16-bit one's complement sum of the message starting at the type field (RFC 792). It is the same arithmetic as the IP header checksum, but it covers the whole ICMP message.
+
+| Type | Name | Class |
+|---|---|---|
+| 0 | Echo Reply | query |
+| 3 | Destination Unreachable | error |
+| 5 | Redirect | error |
+| 8 | Echo | query |
+| 11 | Time Exceeded | error |
+| 12 | Parameter Problem | error |
+| 13, 14 | Timestamp, Timestamp Reply | query |
+
+RFC 1122 section 3.2.2 splits the messages into two classes, error messages and query messages, which is the last column above. Type 4 Source Quench from RFC 792 was deprecated by RFC 6633, and types 15 and 16 Information Request and Reply were deprecated by RFC 6918 because mechanisms such as DHCP superseded them. A host that receives an ICMP message of unknown type must silently discard it (RFC 1122, MUST).
+
+Type 3 Destination Unreachable uses the code to give the reason.
+
+| Code | Meaning | Usually sent by |
+|---|---|---|
+| 0 | net unreachable | router |
+| 1 | host unreachable | router |
+| 2 | protocol unreachable | destination host |
+| 3 | port unreachable | destination host |
+| 4 | fragmentation needed and DF set | router |
+| 13 | communication administratively prohibited | router |
+
+Codes 0 to 4 come from RFC 792 and code 13 from RFC 1812. RFC 792 says codes 0, 1, 4 and 5 may be received from a gateway and codes 2 and 3 from a host. RFC 1812 section 5.2.7.1 explains that a router sends code 0 when it has no route at all and code 1 when a host on a directly connected network does not answer ARP. No route means that no row of the table from [Subnets and the routing table](/en/learn/network/subnet-routing/) matches. In the lab network the first router, whose default route had been removed, had no row matching 10.0.9.1 and sent back `Destination Net Unreachable`, and for 10.0.3.99, which did not exist on an attached network, the last router sent `Destination Host Unreachable` after trying ARP for about 3 seconds.
+
+RFC 1122 requires that codes 0, 1 and 5 be treated as only a hint, not proof, that the destination is unreachable, because they may come from a routing transient (MUST).
+
+## What an error message carries
+
+An ICMP error is only useful if the receiver can tell which of its packets caused it. So RFC 792 has error messages carry the original datagram's IP header and the first 64 bits, that is 8 bytes, of its data. The sending host uses them to match the message to the right process, and if the higher-level protocol uses port numbers, they are assumed to be in those 64 bits. TCP and UDP headers both begin with the source and destination ports.
+
+RFC 1122 says at least the first 8 data bytes are included, more may be (MAY), and the quoted header and data must be unchanged from the received datagram (MUST). RFC 1812 section 4.3.2.3 notes that 8 bytes are no longer enough because of IP-in-IP tunneling and says a router should include as much of the original datagram as possible without the ICMP datagram exceeding 576 bytes (SHOULD). The router does not have to undo changes it already made while forwarding, such as lowering the TTL. The exception is a Parameter Problem that points at one of those changed fields, which must then be undone (section 4.3.3.5).
+
+In the lab, an 84-byte `ping` sent with TTL 2 was dropped by the second router, R2, and this Time Exceeded came back:
+
+```text
+IP (tos 0xc0, ttl 63, id 12455, offset 0, flags [none], proto ICMP (1), length 112)
+    10.0.2.2 > 10.0.1.10: ICMP time exceeded in-transit, length 92
+	IP (tos 0x0, ttl 1, id 11386, offset 0, flags [DF], proto ICMP (1), length 84)
+    10.0.1.10 > 10.0.3.10: ICMP echo request, id 28204, seq 1, length 64
+	0x0000:  45c0 0070 30a7 0000 3f01 331b 0a00 0202
+	0x0010:  0a00 010a 0b00 f4ff 0000 0000 4500 0054
+```
+
+- 112 bytes in total = IP header 20 + ICMP header 8 (type `0b` = 11, code `00`, checksum, 4 unused zero bytes) + the whole 84-byte original datagram. It is under 576, so all of it fit.
+- The quoted header shows TTL 1. A sent 2, R1 lowered it to 1, and that is the value R2 received. It is not 0.
+- The error message's own TTL is a fresh 64 set by R2, seen as 63 at A after passing R1. RFC 1812 section 4.3.2.2 says a router must initialize the TTL of an ICMP message and must not take it from the packet that triggered it.
+- The source 10.0.2.2 is the address of the interface R2 uses toward A (RFC 1812 section 4.3.2.4).
+- ToS 0xc0 is IP precedence 6 (internetwork control). RFC 1812 section 4.3.2.5 says Destination Unreachable, Redirect, Time Exceeded and Parameter Problem should use precedence 6 or 7 (SHOULD).
+
+## No errors about errors
+
+RFC 792 says that, to avoid an infinite regress of messages about messages, no ICMP messages are sent about ICMP messages. RFC 1122 section 3.2.2 makes this concrete. An ICMP error message must not be sent in response to (MUST NOT):
+
+- an ICMP error message
+- a datagram destined to an IP broadcast or multicast address
+- a datagram sent as a link-layer broadcast
+- a non-initial fragment
+- a datagram whose source address does not define a single host (a zero, loopback, broadcast or multicast address and so on)
+
+The reason is broadcast storms. As the same section explains, a single broadcast UDP datagram to a non-existent port could make every machine on the network return a Destination Unreachable, and on a large Ethernet the collisions could make the network useless for a second or more. Note that the rule is about error messages. Echo is a query, so a `ping` whose TTL runs out does get a Time Exceeded.
+
+## ping: Echo and Echo Reply
+
+Type 8 Echo and type 0 Echo Reply have code 0, and after the checksum come a 2-byte identifier, a 2-byte sequence number and the data. Per RFC 792, a reply is formed by swapping the source and destination addresses, changing the type to 0 and recomputing the checksum, and the data received must be returned. It gives the example that the identifier might be used like a TCP or UDP port to identify a session and the sequence number incremented on each request.
+
+RFC 1122 section 3.2.2.6 requires every host to implement an Echo server (MUST) and to include all of the received data in the reply. The only time it truncates is when the reply would need fragmenting and the host does not implement intentional fragmentation. RFC 1812 section 4.3.3.6 requires routers to implement one too; a router should have an option to silently ignore all Echo Requests, and if it does, the option must default to answering.
+
+Here are the bytes captured on B when A sent `ping -c 1` to B across two routers. A is 10.0.1.10 and B is 10.0.3.10.
+
+```text
+IP 10.0.1.10 > 10.0.3.10: ICMP echo request, id 28200, seq 1, length 64
+	0x0000:  4500 0054 1d32 4000 3e01 0764 0a00 010a
+	0x0010:  0a00 030a 0800 60e5 6e28 0001 6652 216b
+	0x0020:  0000 0000 e060 0200 0000 0000 1011 1213
+IP 10.0.3.10 > 10.0.1.10: ICMP echo reply, id 28200, seq 1, length 64
+	0x0000:  4500 0054 1c42 0000 4001 4654 0a00 030a
+	0x0010:  0a00 010a 0000 68e5 6e28 0001 6652 216b
+	0x0020:  0000 0000 e060 0200 0000 0000 1011 1213
+```
+
+- Request IP header: total length `0054` = 84, flags `4000` mean DF is set, TTL `3e` = 62 (it left at 64 and crossed two routers), Protocol `01`.
+- ICMP: `08 00` is type 8, code 0. `60e5` is the checksum, `6e28` = 28200 the identifier, `0001` sequence 1. Then 56 bytes of data: the first 16 are the send time that `ping` uses to measure the round trip, the rest are filler bytes 0x10, 0x11, and so on.
+- Reply: the addresses are swapped and the type is `00`. Identifier, sequence and the 56 data bytes are unchanged. The checksum went from `60e5` to `68e5`, exactly 0x0800 more. Only the type byte changed, by 8, so the sum lost 0x0800 and its one's complement grew by 0x0800.
+- The reply's TTL is a fresh 64 from B and DF is off. A receives it with TTL 62 and prints `64 bytes from 10.0.3.10: icmp_seq=1 ttl=62`. The arithmetic behind `56(84)` and `64 bytes` is in "Try it yourself" of [the IP header lesson](/en/learn/network/ip-header/).
+
+### Which ping a reply belongs to
+
+ICMP has no ports, so when two `ping` processes run on one machine their replies have to be told apart. The ID COLLISIONS section of the iputils `ping(8)` manual says ICMP uses the 16-bit identifier instead of a port to find the recipient, that `ping` uses its PID as the unique number, and that on systems with `pid_max` above 65535 collisions are bound to happen.
+
+Besides raw sockets, Linux has ICMP datagram sockets, often called ping sockets. The `traceroute(8)` manual explains that since kernel 3.0 these sockets let unprivileged users send Echo, and that the administrator chooses the allowed groups with `net/ipv4/ping_group_range`. The kernel documentation gives the default as `1 0`, which lets nobody create one. In the lab containers the value was `0 2147483647` instead of the default, and both a `ping` run as root and one run as uid 1000 used a ping socket rather than a raw socket. While `ping` ran, `/proc/net/icmp` listed a socket whose local port (0x6E29, 0x6E2A) equaled the identifier of the Echo that `ping` sent, 28201 and 28202, and `/proc/net/raw` was empty. Successive `ping` runs used identifiers 28200, 28201, 28202, one up each time. The kernel source `net/ipv4/ping.c` shows that a ping socket picks a number the way a UDP socket picks a port, puts that value in the Echo identifier field when sending, and finds the socket for an incoming reply by its identifier. So the PID that the manual mentions applies to sending through a raw socket; with a ping socket the number the kernel picked goes out whatever `ping` put there.
+
+The identifier also plays the role of a port outside the machine. As the [NAT and private addresses](/en/learn/network/nat-private/) lesson showed, NAPT maps the pair (inside address, ICMP query identifier) to (outside address, new identifier) to keep pings from different machines apart (RFC 3022 section 2.2).
+
+### No ping does not mean down
+
+According to the Linux kernel documentation, enabling `net.ipv4.icmp_echo_ignore_all` makes the kernel ignore all Echo Requests sent to it. There is also `icmp_echo_ignore_broadcasts`, which ignores only those sent to broadcast or multicast addresses. Firewalls often block Echo as well. So a failing `ping` says nothing about whether the host's web server is fine. The "In Java" section below shows how this difference shows up in practice.
+
+## traceroute: TTL and Port Unreachable
+
+The Windows `tracert` from [the IP header lesson](/en/learn/network/ip-header/) sends ICMP Echo with TTL 1, 2, 3 and so on. Linux `traceroute` works differently by default. Its `traceroute(8)` manual says the default probes are UDP datagrams to "unlikely" destination ports: the first probe goes to port 33434 and each following probe to the next port up. Since nothing should be listening there, the destination host finally answers with ICMP Port Unreachable, which tells `traceroute` it has arrived. By default there are 3 probes per TTL (`-q`), at most 30 hops (`-m`), and a probe size of 60 bytes for IPv4.
+
+Here is the result in the lab network (A, R1, R2, B):
+
+```text
+$ traceroute -n 10.0.3.10
+traceroute to 10.0.3.10 (10.0.3.10), 30 hops max, 60 byte packets
+ 1  10.0.1.1  2.007 ms  1.821 ms  1.225 ms
+ 2  10.0.2.2  1.069 ms  0.951 ms  0.922 ms
+ 3  10.0.3.10  0.585 ms  0.458 ms  0.416 ms
+```
+
+The packets captured on A at the same time:
+
+| Probe TTL | Destination ports | Message back | From |
+|---|---|---|---|
+| 1 | 33434, 33435, 33436 | Time Exceeded (11, 0) | R1 10.0.1.1 |
+| 2 | 33437, 33438, 33439 | Time Exceeded (11, 0) | R2 10.0.2.2 |
+| 3 | 33440, 33441, 33442 | Port Unreachable (3, 3) | B 10.0.3.10 |
+
+- The probes were 60 bytes in total with DF off and 32 bytes of UDP data, and each probe had a different source port.
+- Every message back was 88 bytes: 20 + 8 + the whole 60-byte probe. `traceroute` matches an answer to its probe by the ports in the quoted UDP header.
+- 10.0.2.2 on line 2 is R2's address on the R1 side, the interface R2 sent the error out of toward A. The Linux `icmp(7)` manual says that with `icmp_errors_use_inbound_ifaddr` disabled, the default, ICMP errors use the primary address of the exiting interface, and with it enabled they use the address of the interface the packet came in on. When the path out and the path back are the same, as here, the two coincide. Microsoft's `tracert` documentation likewise says the addresses shown are the router interfaces nearest the sending host.
+
+`traceroute` can also probe with ICMP Echo (`-I`) or TCP SYN (`-T`). The manual says these methods exist for networks whose firewalls filter the "unlikely" UDP ports or even Echo. In the lab, `-I` stopped at an Echo Reply from the last hop and `-T -p 80` at a RST from B's port 80. Markers such as `!H`, `!N`, `!P`, `!F` and `!X` after a time mean a Destination Unreachable for host, network or protocol unreachable, fragmentation needed, or administratively prohibited.
+
+### Asterisks and sending fast
+
+A probe with no answer in time prints `*`. Some routers do not send Time Exceeded and firewalls may filter it. There is one more cause. By default `traceroute` sends 16 probes at once (`-N`), and the NOTES section of its manual warns that this creates a "storm of packages" in the reply direction and that routers or hosts that throttle ICMP may lose some replies, in which case `-N 1` helps.
+
+That is exactly what happened in the lab. Before the answers to the first TTL 3 probes came back, `traceroute` had already sent TTL 4 and 5 probes, and those reached B too. B received 10 probes but sent only 6 Port Unreachables, and its `nstat` counters showed `IcmpOutRateLimitHost 4`. The next section explains why.
+
+## Rate limiting: errors are not sent without limit
+
+RFC 1812 section 4.3.2.8 says a router should be able to limit the rate at which it sends error messages such as Destination Unreachable, Redirect, Time Exceeded and Parameter Problem (SHOULD), because they consume bandwidth on the reverse path and router memory and CPU. It lists three mechanisms: one message per N dropped packets (count-based), at most one per T milliseconds to a host (timer-based), or a fraction of the link bandwidth (bandwidth-based). For IPv6, RFC 4443 section 2.4 is stricter: a node must limit the rate of the ICMPv6 errors it originates (MUST), and it recommends a token bucket so that bursty traffic such as `traceroute` is handled.
+
+Linux does this with two sysctls described in `icmp(7)` and the kernel documentation:
+
+- `net.ipv4.icmp_ratelimit`: the minimum spacing in milliseconds between ICMP messages to the same target, for types in `icmp_ratemask`. Default 1000; 0 disables limiting.
+- `net.ipv4.icmp_ratemask`: a bit mask of the limited types. The default 6168, that is 0x1818, has the bits of Destination Unreachable 3, Source Quench 4, Time Exceeded 11 and Parameter Problem 12 set. Echo Reply 0 is not in the default mask.
+
+The kernel source `inet_peer_xrlim_allow` in `net/ipv4/inetpeer.c` keeps a token bucket per target whose size is 6 times the interval (`XRLIM_BURST_FACTOR 6`), and a target seen for the first time is created with 0 tokens but with its last-update time set 60 seconds back (`inet_getpeer`), so the first calculation fills the bucket. So with the defaults up to 6 messages go out at once, and after that one token comes back per second. `net/ipv4/icmp.c` exempts Frag Needed from this limit with the comment "Don't limit PMTU discovery".
+
+In the lab, A sent datagrams back to back to 20 closed UDP ports on B, 40000 to 40019:
+
+| B's setting | Port Unreachables received by A | B's counters |
+|---|---|---|
+| `icmp_ratelimit = 1000` (default) | 6 (ports 40000 to 40005) | `IcmpOutRateLimitHost 14` |
+| same, another 20 about 3.5 s later | 5 | tokens refilled during the pause |
+| `icmp_ratelimit = 0` | 20 | no limiting |
+
+Echo Reply is not in the default mask, so the last hop's answers to `traceroute -I` were not limited.
+
+## Finding the path MTU: DF and Frag Needed
+
+Here the DF (Don't Fragment) flag from [the IP header lesson](/en/learn/network/ip-header/) comes into play. RFC 792 says that when a router would have to fragment a datagram to forward it but DF is set, it must discard the datagram and may return a Destination Unreachable with code 4. Path MTU Discovery, PMTUD for short, provokes this message on purpose. As RFC 1191 describes, a host assumes the path MTU is the MTU of its first hop and sends every datagram with DF set. If one is too big, some router drops it and returns this message, and the host lowers its estimate.
+
+The original code 4 message did not say how far to lower it. Section 4 of RFC 1191 requires a router to put the MTU of the next-hop network in the low-order 16 bits of the previously unused 4-byte field (MUST). The value includes the IP header but not lower-level headers and is never less than 68. The host must lower its path MTU estimate based on it (MUST), must never go below 68, and must not try a larger size until at least 5 minutes after receiving a Frag Needed (10 minutes recommended).
+
+In the lab only the R1-R2 link had MTU 1400, and A sent a 1500-byte `ping` with DF set. `-M do` sets DF and subjects the packet to the kernel's PMTU checks, and `-s 1472` is the data size (1472 + 8 + 20 = 1500).
+
+```text
+$ ip route get 10.0.3.10
+10.0.3.10 via 10.0.1.1 dev eth0 src 10.0.1.10 uid 0
+    cache
+$ ping -c 1 -M do -s 1472 10.0.3.10
+PING 10.0.3.10 (10.0.3.10) 1472(1500) bytes of data.
+From 10.0.1.1 icmp_seq=1 Frag needed and DF set (mtu = 1400)
+$ ip route get 10.0.3.10
+10.0.3.10 via 10.0.1.1 dev eth0 src 10.0.1.10 uid 0
+    cache expires 599sec mtu 1400
+$ ping -c 1 -M do -s 1472 10.0.3.10
+PING 10.0.3.10 (10.0.3.10) 1472(1500) bytes of data.
+ping: sendmsg: Message too large
+$ ping -c 1 -M do -s 1372 10.0.3.10
+PING 10.0.3.10 (10.0.3.10) 1372(1400) bytes of data.
+1380 bytes from 10.0.3.10: icmp_seq=1 ttl=62
+```
+
+The start of the message R1 sent back:
+
+```text
+IP (tos 0xc0, ttl 64, id 18314, offset 0, flags [none], proto ICMP (1), length 576)
+    10.0.1.1 > 10.0.1.10: ICMP 10.0.3.10 unreachable - need to frag (mtu 1400), length 556
+	IP (tos 0x0, ttl 64, id 0, offset 0, flags [DF], proto ICMP (1), length 1500)
+    10.0.1.10 > 10.0.3.10: ICMP echo request, id 28205, seq 1, length 1480
+	0x0000:  45c0 0240 478a 0000 4001 1a69 0a00 0101
+	0x0010:  0a00 010a 0304 f056 0000 0578 4500 05dc
+```
+
+- `03 04` is type 3, code 4. Then `0000` is the unused half and `0578` = 1400 the next-hop MTU, exactly the RFC 1191 layout.
+- Total length `0240` = 576: only the first 548 of the original 1500 bytes were included to stay within the 576 limit. The quoted header still shows TTL 64, so R1 checked the MTU before lowering the TTL.
+- A's kernel remembered the value, so `ip route get` showed `mtu 1400`, and it expires after 600 seconds, the default of `net.ipv4.route.mtu_expires` (`DEFAULT_MTU_EXPIRES` is 10 minutes in the kernel source `route.c`, and the lab containers showed 600). Until then, trying to send the same size with DF is refused before anything leaves, as the `ping(8)` manual says for `-M do`. TCP instead uses the value to cut its segments smaller and resend; the "unchanged" row of the black hole experiment below is that case.
+
+Linux sets DF on ordinary packets too. The Echo Request in the earlier `ping` had `4000`, DF, even without `-M`, because `ip_no_pmtu_disc` is off by default in the kernel documentation (FALSE, and 0 in the lab containers), so PMTUD is in use.
+
+What if DF is off (`-M dont`)? From a different host with nothing remembered, a 1500-byte packet without DF reached B as two fragments with the same identification: a 1396-byte fragment and a 124-byte fragment at offset 1376. R1 fragmented and B reassembled. RFC 1812 section 5.2.6 says a router must not reassemble a datagram before forwarding it, because fragments may take different paths.
+
+On Windows the equivalent is `ping /f /l 1472 target`. Per Microsoft's documentation, `/f` sets DF (IPv4 only) and `/l` sets the data size (default 32).
+
+## Block all ICMP and you get a PMTUD black hole
+
+RFC 2923 section 2.1 explains what an "ICMP is dangerous, block it all" setting breaks. Firewalls are often misconfigured to suppress all ICMP, and then PMTUD fails. The upper layer keeps sending large packets, never learns it has to shrink them, and the packets disappear into a "PMTUD black hole". The same section notes this is especially hard to debug because `ping` and some interactive TCP connections work, while bulk transfers stall at the first large packet and eventually time out.
+
+The lab reproduced it. B served a 200,000-byte file over HTTP and a client on A's side fetched it through R2. B's link is 1500 and the middle link beyond R2 is 1400, so B's large TCP segments make R2 send Frag Needed.
+
+| R2's setting | Result |
+|---|---|
+| unchanged | `200 200000 bytes 0.004047s`. Afterwards B's `ip route get` showed `mtu 1400` |
+| `iptables -A OUTPUT -p icmp --icmp-type fragmentation-needed -j DROP` | `200 0 bytes 10.026130s`, `curl` exit status 28 (timeout). R2 dropped eight 576-byte Frag Needed messages |
+
+With the rule in place the small HTTP response header arrived but not one byte of the body, and B kept resending the same large segment. Only Frag Needed was blocked, every other ICMP message passed, and the connection still stalled.
+
+There are two ways out. One is to not block Frag Needed, or Packet Too Big in IPv6. RFC 4890 on filtering ICMPv6 lists Destination Unreachable (all codes), Packet Too Big, Time Exceeded code 0 and Parameter Problem codes 1 and 2 as error messages that must not be dropped. The other is a method that does not rely on ICMP. RFC 4821 defines PLPMTUD, in which a layer such as TCP probes the path itself with progressively larger packets, and Linux's `net.ipv4.tcp_mtu_probing` enables it (default 0 is off, 1 only when an ICMP black hole is detected, 2 always).
+
+## ICMPv6 in IPv6
+
+IPv6 uses ICMPv6 from RFC 4443. It is identified by a Next Header value of 58 in the preceding header, different from IPv4's 1. If the high-order bit of the type is 0 (0 to 127) the message is an error, if 1 (128 to 255) it is informational. The basic errors are 1 Destination Unreachable, 2 Packet Too Big, 3 Time Exceeded and 4 Parameter Problem, and the basic informational messages 128 Echo Request and 129 Echo Reply.
+
+Two differences from IPv4 matter:
+
+- In IPv6, routers do not fragment. RFC 8200 says fragmentation is performed only by source nodes and requires every link to have an MTU of at least 1280. So Packet Too Big is a message a router must send for a packet too large for the next link (RFC 4443 section 3.2, MUST), and it is an exception that is sent even for packets with a multicast destination.
+- Neighbor Discovery from RFC 4861 runs on ICMPv6. It does the job of IPv4's [ARP](/en/learn/network/ethernet-arp/), ICMP Router Discovery and Redirect combined, with message types 133 to 137. Block ICMPv6 entirely and a host cannot even find the address of a neighbor on its own link.
+
+## In Java: InetAddress.isReachable
+
+The closest thing to `ping` in Java is `InetAddress.isReachable(int timeout)`. The Java 21 documentation says a typical implementation uses ICMP ECHO REQUESTs if the privilege can be obtained, otherwise it tries to establish a TCP connection on port 7 (Echo) of the destination host, and that firewalls and server configuration may make a host look unreachable while some ports are accessible.
+
+The OpenJDK 21 source `Inet4AddressImpl.c` shows that on Linux it first tries to create a raw ICMP socket, and only if it cannot create one does it try a TCP connection to port 7. If the socket was created, the Echo result is returned as is, with no TCP retry. It returns true if the connection succeeds or is refused (ECONNREFUSED), since a RST means the host is alive.
+
+```java
+import java.net.InetAddress;
+
+public class Reach {
+    public static void main(String[] args) throws Exception {
+        System.out.println("java.runtime.version=" + System.getProperty("java.runtime.version")
+                + " user=" + System.getProperty("user.name"));
+        for (String host : args) {
+            long start = System.nanoTime();
+            boolean ok = InetAddress.getByName(host).isReachable(2000);
+            long ms = (System.nanoTime() - start) / 1_000_000;
+            System.out.printf("%s isReachable(2000) = %b (%d ms)%n", host, ok, ms);
+        }
+    }
+}
+```
+
+We ran it in an OpenJDK 21.0.13.1 (Eclipse Temurin) container attached to A's network, once as root and once as uid 1000. BI is a host set to ignore Echo with `icmp_echo_ignore_all = 1`; its address is 10.0.3.12.
+
+| Target | root (raw socket allowed) | uid 1000 (no raw socket) |
+|---|---|---|
+| B 10.0.3.10 | true. Sent Echo Request, got Echo Reply | true. SYN to port 7, RST came back |
+| BI 10.0.3.12 | false (2001 ms). Two Echo Requests, no answer | true (0 ms). SYN to port 7, RST came back |
+| missing host 10.0.3.99 | false | false |
+
+Same code, same target, and the answer for BI depended on who ran it. Root treats a host that ignores Echo as down; an ordinary user sees the RST and calls it alive. If what you want to know is whether a service is up, calling `connect(SocketAddress endpoint, int timeout)` on a `Socket` to that service's port answers the question more precisely than `isReachable`. Per the Java 21 documentation, that method connects to the server within the given timeout, and 0 means wait forever.
+
+## Following the animation
+
+The scene below uses the same network as the lab. A, R1, R2 and B sit in a row and only the middle R1-R2 link has MTU 1400. The addresses are A 10.0.1.10, R1 10.0.1.1 and 10.0.2.1, R2 10.0.2.2 and 10.0.3.1, B 10.0.3.10. The engine makes each router decide in the same order as the Linux kernel: the route is looked up first on input and a missing route gives Net Unreachable, then, as in `ip_forward`, TTL of 1 or less gives Time Exceeded, DF set and larger than the next link gives Frag Needed, otherwise the TTL is lowered by one and the packet forwarded. Because the MTU check comes before the TTL is lowered, the TTL quoted in Frag Needed reads 64. The chip is the packet now on the wire, and its arrowhead points where it is going. The box below shows the chip's IP header, its ICMP or UDP part and, for an error message, the quoted original datagram. A highlighted box border marks a step that built a new ICMP message, and a "dropped" tag marks the router that discarded the packet. In a router box, the address of the left link sits on the left and the address of the right link on the right. At the bottom is A's terminal, and each traceroute hop line ends with the message that revealed it.
+
+<IcmpDemo />
+
+- ping: the Echo Request leaves with TTL 64 and reaches B with 62; B's Echo Reply goes from 64 back down to 62 on its way to A. Identifier and sequence stay the same.
+- traceroute: the scene sends only one probe per TTL (`-q 1`). TTL 1 gets a Time Exceeded from R1, TTL 2 from R2, and TTL 3 reaches B and gets a Port Unreachable. The quoted header shows TTL 1 all three times. The probes' source ports are example values.
+- MTU: 1500 bytes are stopped at R1 and a Frag Needed with next-hop MTU 1400 comes back; A's kernel remembers 1400. The same size is refused by the kernel and a request cut to 1400 bytes makes the round trip.
+
+## Try it yourself
+
+The lab network is three Docker networks and four containers. The image is `alpine` plus `iputils traceroute tcpdump iproute2`, called `icmp-lab` below.
+
+```bash
+# Three links, only the middle one with MTU 1400. Docker's gateway moves to .254 so router containers can use .1 and .2
+for n in 1 2 3; do
+  opt=""; [ $n = 2 ] && opt="--opt com.docker.network.driver.mtu=1400"
+  docker network create --subnet 10.0.$n.0/24 --gateway 10.0.$n.254 \
+    --opt com.docker.network.bridge.enable_ip_masquerade=false $opt icmplab-n$n
+done
+C="--cap-add NET_ADMIN --cap-add NET_RAW -d"
+docker run $C --name a  --network icmplab-n1 --ip 10.0.1.10 icmp-lab sleep infinity
+docker run $C --name r1 --sysctl net.ipv4.ip_forward=1 --network icmplab-n1 --ip 10.0.1.1 icmp-lab sleep infinity
+docker network connect --ip 10.0.2.1 icmplab-n2 r1
+docker run $C --name r2 --sysctl net.ipv4.ip_forward=1 --network icmplab-n2 --ip 10.0.2.2 icmp-lab sleep infinity
+docker network connect --ip 10.0.3.1 icmplab-n3 r2
+docker run $C --name b  --network icmplab-n3 --ip 10.0.3.10 icmp-lab sleep infinity
+docker exec a  ip route replace default via 10.0.1.1
+docker exec r1 sh -c 'ip route del default; ip route replace 10.0.3.0/24 via 10.0.2.2'
+docker exec r2 sh -c 'ip route del default; ip route replace 10.0.1.0/24 via 10.0.2.1'
+docker exec b  ip route replace default via 10.0.3.1
+```
+
+At first we used `--internal` networks to stay cut off from the outside, and no `ping` came back at all: Docker's isolation rules for internal networks drop packets whose addresses lie outside that network's subnet. Ordinary bridges with address translation off and the routers' default route removed, as above, do not leak outside.
+
+```bash
+docker exec a ping -c 1 10.0.3.10                      # ttl=62
+docker exec a ping -c 1 -t 2 10.0.3.10                 # From 10.0.2.2 ... Time to live exceeded
+docker exec a traceroute -n 10.0.3.10
+docker exec a ping -c 1 -M do -s 1472 10.0.3.10        # Frag needed and DF set (mtu = 1400)
+docker exec a ip route get 10.0.3.10                   # cache expires ...sec mtu 1400
+docker exec b sh -c 'nstat -n; sleep 5; nstat | grep -i icmp'   # run traceroute on a meanwhile
+docker exec b tcpdump -n -v -X -i eth0 icmp            # watch the bytes in another window
+```
+
+On Windows, `ping /i 2 target` sets the TTL, `ping /f /l 1472 target` sets DF and the size, and `tracert target` shows the path. When done, remove everything with `docker rm -f a r1 r2 b` and `docker network rm icmplab-n1 icmplab-n2 icmplab-n3`.
+
+## Quiz
+
+<Quiz questions={ICMP_PING_QUIZ} />
+
+## Sources
+
+- [RFC 792 (ICMP)](https://www.rfc-editor.org/rfc/rfc792). Introduction (part of IP, implemented by every IP module, not meant to make IP reliable, no ICMP about ICMP, fragment zero only), message formats (Protocol 1, type, code, checksum), Destination Unreachable codes 0 to 5 and who sends them, discarding when DF is set, Time Exceeded codes, the internet header plus 64 bits of original data, Echo and Echo Reply (swapped addresses, type 0, data returned, identifier and sequence), summary of message types.
+- [RFC 1122 (host requirements)](https://www.rfc-editor.org/rfc/rfc1122) section 3.2.2. Error and query classes, unknown types silently discarded, at least 8 bytes unchanged, when not to send errors and broadcast storms, 3.2.2.1 codes 0, 1, 5 only a hint, 3.2.2.6 Echo server required and all data returned.
+- [RFC 1812 (IPv4 router requirements)](https://www.rfc-editor.org/rfc/rfc1812). 4.3.2.2 ICMP message TTL, 4.3.2.3 up to 576 bytes and no need to undo the TTL, 4.3.2.4 source address, 4.3.2.5 precedence 6 or 7, 4.3.2.7 when not to send, 4.3.2.8 rate limiting and three mechanisms, 4.3.3.6 router Echo server and ignore option, 5.2.6 no reassembly before forwarding, 5.2.7.1 Destination Unreachable codes and 13.
+- [RFC 1191 (Path MTU Discovery)](https://www.rfc-editor.org/rfc/rfc1191). Section 2 method, section 3 host (lower, never below 68, 5 and 10 minutes), section 4 next-hop MTU field.
+- [RFC 4443 (ICMPv6)](https://www.rfc-editor.org/rfc/rfc4443). 2.1 Next Header 58 and type ranges, 2.4 (f) rate limiting MUST and token bucket, 3.2 Packet Too Big. [RFC 8200 (IPv6)](https://www.rfc-editor.org/rfc/rfc8200) 4.5 only source nodes fragment, 5 minimum MTU 1280. [RFC 8201](https://www.rfc-editor.org/rfc/rfc8201) Path MTU Discovery for IPv6. [RFC 4861](https://www.rfc-editor.org/rfc/rfc4861) Neighbor Discovery and types 133 to 137.
+- [RFC 3022](https://www.rfc-editor.org/rfc/rfc3022) 2.2 NAPT rewriting ICMP query identifiers. [RFC 2923](https://www.rfc-editor.org/rfc/rfc2923) 2.1 PMTUD black hole. [RFC 4890](https://www.rfc-editor.org/rfc/rfc4890) 4.3.1 ICMPv6 that must not be dropped. [RFC 4821](https://www.rfc-editor.org/rfc/rfc4821) PLPMTUD. [RFC 6633](https://www.rfc-editor.org/rfc/rfc6633) Source Quench deprecated. [RFC 6918](https://www.rfc-editor.org/rfc/rfc6918) obsolete ICMPv4 types deprecated.
+- Linux manuals [icmp(7)](https://man7.org/linux/man-pages/man7/icmp.7.html) (`icmp_ratelimit`, `icmp_ratemask`, `icmp_echo_ignore_all`, `icmp_errors_use_inbound_ifaddr`), [ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html) (`-M`, `-s`, `-t`, ICMP PACKET DETAILS, ID COLLISIONS), [traceroute(8)](https://man7.org/linux/man-pages/man8/traceroute.8.html) (default UDP method and 33434, `-q`, `-m`, `-N`, `-I`, `-T`, `!` markers, NOTES). Kernel documentation [ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html) (`ping_group_range`, `icmp_echo_ignore_broadcasts`, `ip_no_pmtu_disc`, `mtu_expires`, `tcp_mtu_probing`). Kernel source [net/ipv4/icmp.c](https://github.com/torvalds/linux/blob/master/net/ipv4/icmp.c) (`icmpv4_mask_allow`), [net/ipv4/ping.c](https://github.com/torvalds/linux/blob/master/net/ipv4/ping.c) (ping socket port and Echo identifier), [net/ipv4/ip_forward.c](https://github.com/torvalds/linux/blob/master/net/ipv4/ip_forward.c) (order of the TTL and MTU checks in `ip_forward`), [net/ipv4/route.c](https://github.com/torvalds/linux/blob/master/net/ipv4/route.c) (`ip_error` when there is no route, `DEFAULT_MTU_EXPIRES`), [net/ipv4/inetpeer.c](https://github.com/torvalds/linux/blob/master/net/ipv4/inetpeer.c) (`inet_peer_xrlim_allow`, `XRLIM_BURST_FACTOR`).
+- Java 21 documentation [InetAddress](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/InetAddress.html) (`isReachable`), [Socket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Socket.html) (`connect` with a timeout), OpenJDK 21 source [Inet4AddressImpl.c](https://github.com/openjdk/jdk21u/blob/master/src/java.base/unix/native/libnet/Inet4AddressImpl.c) (`isReachable0`, `tcp_ping4`).
+- Microsoft documentation [ping](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/ping) (`/f`, `/l`, `/i`), [tracert](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/tracert) (near-side interfaces).
+- Observations: Alpine 3.24.4 containers on three Docker 29.7.2 bridges (middle link MTU 1400), iputils 20250605 `ping`, traceroute 2.1.6, tcpdump 4.99.6, iptables 1.8.13, curl 8.23.0, Linux kernel 6.18. Echo and Echo Reply bytes and checksums, ping sockets and identifiers, Time Exceeded for TTL 1 and 2 (112 bytes, quoted TTL 1, ToS 0xc0), Net and Host Unreachable, `traceroute` UDP ports and Port Unreachable, `-I` and `-T`, concurrent probes and `IcmpOutRateLimitHost`, 6 and 20 answers to 20 closed ports, a 576-byte Frag Needed with next-hop MTU 1400 and the path MTU cache, fragments of a 1500-byte packet without DF, a download that stalled with only Frag Needed blocked, and `isReachable` on Eclipse Temurin OpenJDK 21.0.13.1 as root and as uid 1000. All checked while writing this lesson.

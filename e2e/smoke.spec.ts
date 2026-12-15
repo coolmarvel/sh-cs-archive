@@ -1931,6 +1931,91 @@ test("Race conditions lesson in English", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("네트워크 레슨: ICMP 재생기의 ping 왕복, traceroute 의 Time Exceeded 와 Port Unreachable, Frag Needed 와 경로 MTU, 퀴즈 (CASE-102, CASE-103, CASE-104)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/network/icmp-ping/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "ICMP 와 ping, traceroute" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "ICMP: ping, traceroute, 경로 MTU 찾기 (A, R1, R2, B 실험 망)",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // ping: B 가 주소를 맞바꾼 Echo 응답을 TTL 64 로 새로 보내고, A 에는 라우터 둘을 지나 62 로 닿는다
+  await expect(async () => {
+    await slider.fill("4");
+    await expect(player.getByRole("img", { name: "B echoReply 0/0 ttl 64 len 84" })).toBeVisible({
+      timeout: 1000,
+    });
+  }).toPass();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "A arrive 0/0 ttl 62 len 84" })).toBeVisible();
+  await expect(player.locator(".stage-icmp-term--last:visible")).toHaveText(
+    "64 bytes from 10.0.3.10: icmp_seq=1 ttl=62",
+  );
+  // traceroute: TTL 1 탐침을 R1 이 버리고 Time Exceeded, 담긴 원래 헤더의 TTL 은 1
+  await player.getByRole("radio", { name: "traceroute" }).click();
+  await slider.fill("2");
+  await expect(
+    player.getByRole("img", { name: "R1 timeExceeded 11/0 ttl 64 len 88" }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-icmp-val--key:visible")).toHaveText(["TTL 1, 60 B"]);
+  await expect(player.locator(".stage-icmp-drop-label:visible")).toHaveText("버림");
+  await snap(page, "icmp-player", testInfo.project.name);
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "A arrive 3/3 ttl 62 len 88" })).toBeVisible();
+  await expect(player.locator(".stage-icmp-term-note:visible")).toHaveText([
+    "Time Exceeded, R1",
+    "Time Exceeded, R2",
+    "Port Unreachable, B",
+  ]);
+  // 경로 MTU: R1 이 다음 홉 MTU 1400 을 담은 Frag Needed, 담긴 TTL 은 줄기 전 64. 같은 크기는 커널이 거절
+  await player.getByRole("radio", { name: "경로 MTU" }).click();
+  await slider.fill("2");
+  await expect(player.getByRole("img", { name: "R1 fragNeeded 3/4 ttl 64 len 576" })).toBeVisible();
+  await expect(player.locator(".stage-icmp-val--key:visible")).toHaveText([
+    "다음 홉 MTU 1400",
+    "TTL 64, 1500 B",
+  ]);
+  await slider.fill("4");
+  await expect(player.getByRole("img", { name: "A refuse pmtu 1400" })).toBeVisible();
+  await expect(player.locator(".stage-icmp-term-pmtu:visible")).toHaveText(
+    "경로 MTU 기억: 1400 (600초)",
+  );
+  await expect(player.locator(".stage-icmp-term--last:visible")).toHaveText(
+    "ping: sendmsg: Message too large",
+  );
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: "1", exact: true }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("ICMP lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/network/icmp-ping/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "ICMP, ping and traceroute" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "ICMP: ping, traceroute and path MTU discovery (the A, R1, R2, B lab network)",
+  });
+  await player.getByRole("radio", { name: "Path MTU" }).click();
+  const slider = player.getByRole("slider", { name: "Position" });
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "A arrive 0/0 ttl 62 len 1400" })).toBeVisible();
+  await expect(player.locator(".stage-icmp-term--last:visible")).toHaveText(
+    "1380 bytes from 10.0.3.10: icmp_seq=1 ttl=62",
+  );
+  await expect(player.locator(".stage-icmp-term-pmtu:visible")).toHaveText(
+    "Path MTU cache: 1400 (600 s)",
+  );
+});
+
 test("Linux processes and signals lesson in English", async ({ page }) => {
   await page.goto("/en/learn/os/linux-signals/");
   await expect(
@@ -2311,6 +2396,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/os/linux-permissions/",
     "/learn/os/race-mutex/",
     "/learn/network/osi-layers/",
+    "/learn/network/icmp-ping/",
   ]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();
@@ -2439,6 +2525,8 @@ const SCENE_PAGES = [
   "/en/learn/os/systemd-units/",
   "/learn/os/race-mutex/",
   "/en/learn/os/race-mutex/",
+  "/learn/network/icmp-ping/",
+  "/en/learn/network/icmp-ping/",
   "/learn/os/windows-registry/",
   "/en/learn/os/windows-registry/",
   "/learn/os/windows-services/",
@@ -2520,7 +2608,7 @@ for (const path of SCENE_PAGES) {
                   }
                   // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                   for (const t of svg.querySelectorAll(
-                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-nat-chip-label, .stage-nat-field-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value",
+                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-nat-chip-label, .stage-nat-field-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label",
                   )) {
                     const rect = t.previousElementSibling;
                     if (!(rect instanceof SVGRectElement)) continue;

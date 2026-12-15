@@ -26,12 +26,12 @@ domain: content
 
 ## 다음 차례 (위에서부터)
 
-1. 데이터베이스 > 트랜잭션 > 잠금과 교착 상태 (MVCC 레슨 다음, 행 잠금, SELECT FOR UPDATE, 교착 감지와 40P01)
-2. 네트워크 > 인터넷 계층 > ICMP 와 ping, traceroute (TTL 을 하나씩 늘려 라우터 찾기, NAT 레슨의 ICMP 질의 ID 를 이어서. 2026-12-15 포크가 초안 작성 중)
-3. 네트워크 > 응용 계층 > HTTPS 와 TLS 핸드셰이크 (HTTP 레슨 다음, 인증서, 키 교환)
-4. 운영체제 > 리눅스 > cron 과 systemd timer (systemd 레슨 다음, 정해진 시각의 작업, OnCalendar=, 놓친 실행)
-5. 운영체제 > 동기화 > 교착 상태와 잠금 순서 (경쟁 상태 레슨 다음, 두 잠금을 거꾸로 잡는 두 스레드, jstack 의 Found one Java-level deadlock, 순서 정하기와 tryLock)
-6. 운영체제 > 동기화 > 세마포어와 생산자 소비자 (BlockingQueue, wait 와 notify, 조건 변수)
+1. 데이터베이스 > 트랜잭션 > 잠금과 교착 상태 (MVCC 레슨 다음, 행 잠금, SELECT FOR UPDATE, 교착 감지와 40P01. 2026-12-15 포크가 초안 작성 중)
+2. 네트워크 > 응용 계층 > HTTPS 와 TLS 핸드셰이크 (HTTP 레슨 다음, 인증서, 키 교환)
+3. 운영체제 > 리눅스 > cron 과 systemd timer (systemd 레슨 다음, 정해진 시각의 작업, OnCalendar=, 놓친 실행)
+4. 운영체제 > 동기화 > 교착 상태와 잠금 순서 (경쟁 상태 레슨 다음, 두 잠금을 거꾸로 잡는 두 스레드, jstack 의 Found one Java-level deadlock, 순서 정하기와 tryLock)
+5. 운영체제 > 동기화 > 세마포어와 생산자 소비자 (BlockingQueue, wait 와 notify, 조건 변수)
+6. 네트워크 > 네트워크 계층 > IP 조각화와 MTU (ICMP 레슨의 DF 없는 1500바이트 조각 1396 + 124 를 이어서, MF, Fragment Offset, 다시 맞추기)
 
 ## 목록
 
@@ -79,7 +79,7 @@ domain: content
 - [x] 응용 계층 > DNS 이름 풀이 v0.24.0
 - [ ] 전송 계층 > TCP 흐름 제어와 혼잡 제어
 - [ ] 전송 계층 > 포트와 소켓 (ServerSocket, 임시 포트, 4개 값으로 연결 구분, ss, netstat)
-- [~] 네트워크 계층 > ICMP 와 ping, traceroute (TTL 을 하나씩 늘려 라우터 찾기)
+- [x] 네트워크 계층 > ICMP 와 ping, traceroute (유형과 코드, 담긴 원래 헤더, Echo 바이트와 식별자, UDP 탐침과 Port Unreachable, 속도 제한, Frag Needed 와 경로 MTU, 블랙홀, ICMPv6, 자바 isReachable, v0.32.0)
 - [x] 인터넷 계층 > NAT 와 사설 주소 (NAPT 표, 같은 포트의 두 PC, 포트 포워딩, 체크섬 고치기, 타이머, CGN, WSL) v0.28.0
 - [ ] 인터넷 계층 > NAT 통과: STUN, TURN, ICE (RFC 8489, 8656, 8445)
 - [ ] 네트워크 계층 > IP 조각화와 MTU (DF, MF, Fragment Offset)
