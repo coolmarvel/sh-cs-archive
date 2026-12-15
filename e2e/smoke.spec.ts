@@ -2474,6 +2474,92 @@ test("Deadlock lesson in English", async ({ page }) => {
   ]);
 });
 
+test("운영체제 레슨: 세마포어 재생기의 바른 순서, 뮤텍스 먼저, if 로 기다림, 퀴즈 (CASE-117, CASE-118, CASE-119)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/os/semaphore-producer-consumer/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "세마포어와 생산자 소비자" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "생산자와 소비자: 세마포어 둘과 뮤텍스, 그리고 모니터의 wait (예시 시각)",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // 바른 순서: 버퍼가 차면 생산자가 empty 에서 기다리고, 소비자는 mutex 를 쥐고 꺼낸다
+  await expect(async () => {
+    await slider.fill("13");
+    await expect(
+      player.getByRole("img", {
+        name: "t 13ms; q [1,2]; empty 0 full 1 mutex 0; P WAITING wants empty; C RUNNABLE holds mutex",
+      }),
+    ).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await expect(player.locator(".stage-sem-value:visible")).toHaveText(["1", "2"]);
+  // 뮤텍스 먼저: 모두 기다리는데 덤프는 교착 상태를 보고하지 않는다
+  await player.getByRole("radio", { name: "뮤텍스 먼저" }).click();
+  await slider.fill("4");
+  await expect(
+    player.getByRole("img", {
+      name: "t 1003ms; q []; empty 2 full 0 mutex 0; P WAITING wants mutex; C WAITING holds mutex wants full; all waiting; no deadlock found",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
+    "WAITING",
+    "WAITING",
+    "mutex",
+    "C",
+    "P",
+    "모두 기다림",
+    "교착 상태 보고 없음",
+  ]);
+  await snap(page, "semaphore-player", testInfo.project.name);
+  // if 로 기다림: notifyAll 로 깬 두 소비자가 입구에 서고, 늦게 들어간 쪽이 빈 버퍼에서 꺼낸다
+  await player.getByRole("radio", { name: "if 로 기다림" }).click();
+  await slider.fill("8");
+  await expect(
+    player.getByRole("img", {
+      name: "t 8ms; q [1]; monitor P entry C2,C1 waitset -; P RUNNABLE holds q; C1 BLOCKED wants monitor; C2 BLOCKED wants monitor",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-dl-state--blocked:visible")).toHaveCount(4);
+  await slider.fill("14");
+  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
+    "TERMINATED",
+    "TERMINATED",
+    "NoSuchElementException",
+    "TERMINATED",
+  ]);
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: /^3\. release 는 부를 때마다/ }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("Semaphore lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/os/semaphore-producer-consumer/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Semaphores and producer-consumer" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "Producer and consumer: two semaphores and a mutex, then a monitor's wait (example times)",
+  });
+  await player.getByRole("radio", { name: "Mutex first" }).click();
+  await player.getByRole("slider", { name: "Position" }).fill("4");
+  await expect(player.locator(".stage-iso-chip-label:visible")).toContainText([
+    "all waiting",
+    "no deadlock found",
+  ]);
+  await expect(player.locator(".stage-dl-owner:visible")).toHaveText([
+    "permits",
+    "permits",
+    "permits",
+  ]);
+});
+
 test("Linux processes and signals lesson in English", async ({ page }) => {
   await page.goto("/en/learn/os/linux-signals/");
   await expect(
@@ -2859,6 +2945,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/network/https-tls/",
     "/learn/os/cron-timers/",
     "/learn/os/deadlock-lock-order/",
+    "/learn/os/semaphore-producer-consumer/",
   ]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();
@@ -3083,6 +3170,8 @@ const SCENE_PAGES = [
   "/en/learn/os/cron-timers/",
   "/learn/os/deadlock-lock-order/",
   "/en/learn/os/deadlock-lock-order/",
+  "/learn/os/semaphore-producer-consumer/",
+  "/en/learn/os/semaphore-producer-consumer/",
 ];
 
 for (const path of SCENE_PAGES) {
@@ -3150,7 +3239,7 @@ for (const path of SCENE_PAGES) {
                   }
                   // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                   for (const t of svg.querySelectorAll(
-                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-nat-chip-label, .stage-nat-field-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-https-key-label, .stage-https-pending-label, .stage-https-chip-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday, .stage-dl-code",
+                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-nat-chip-label, .stage-nat-field-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-https-key-label, .stage-https-pending-label, .stage-https-chip-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday, .stage-dl-code, .stage-sem-value",
                   )) {
                     const rect = t.previousElementSibling;
                     if (!(rect instanceof SVGRectElement)) continue;

@@ -12,6 +12,18 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-16 - 운영체제 레슨 "세마포어와 생산자 소비자" (v0.38.0, MINOR: 새 레슨 공개)
+
+- **요청/피드백**: 로드맵 "다음 차례" 1번. 포크가 Temurin OpenJDK 21.0.13.1 컨테이너(`--network none`)에서 실험하고 본문, 퀴즈, 프레임 엔진(바른 순서 17, 뮤텍스 먼저 5, if 로 기다림 15 단계)을 스크래치에 썼다. 실험: 허가 3개에 100ms 작업 10개가 410ms, 주인 없는 `release` 두 번에 허가 3, 공정 모드는 비공정보다 얻은 횟수가 수백 배 적음, `mutex` 먼저인 버퍼는 세 번 모두 멈추는데 덤프에 교착 상태 보고가 없고 `findDeadlockedThreads` 는 null(Semaphore 의 Sync 는 `setExclusiveOwnerThread` 를 부르지 않음, `javap`), `if` 로 기다리면 5번 모두 `NoSuchElementException`, `while` 에 `notify` 는 칸 1에 셋 이상 또는 칸 2에 여섯이면 10번 모두 멈추고 `notifyAll` 과 Condition 둘은 모두 끝남, `ArrayBlockingQueue` 칸 2와 1024 의 100만 값 시간.
+- **주장 재대조**: 주장 73개의 인용 102개를 원문 주소에서 받은 글자본과 기계 대조해 모두 그대로(공백, 합자, 굽은 따옴표만 맞춤, 바꾼 사본은 놓침으로 잡힘). 레슨의 실험 숫자를 lab 출력과 대조해 하나를 고침.
+- **장면** `src/animations/semaphore/`: `layout.ts`(세마포어 시나리오 넓은 640 x 252, 좁은 400 x 548, if 로 기다림 넓은 640 x 298, 좁은 400 x 480), `semaphore-demo.tsx`. 스레드 칸, 상태 칩, 코드 줄, 상자는 교착 상태 장면의 `stage-dl-*` 를 함께 쓰고 `globals.css` 에 `stage-dl-state--blocked`(채우지 않은 warning 테두리)와 `stage-sem-*`(버퍼 칸, 값, 허가 숫자, 시각)만 더함. 포크 메모의 제안(WAITING 을 점선 칩으로)은 교착 상태 장면과 같은 색을 지키려고 따르지 않음.
+- **본문**: 장면 문단에 쥔 것 칩, 다음 줄 막대, 실행한 줄 테두리, 판정 칩 설명을 더하고 "가운데 버퍼" 를 고침(if 로 기다림에서는 왼쪽 아래).
+- **테스트**: 배치 시험 34(두 배치마다 칸 겹침, 코드와 예외 칩, 칸 머리, 버퍼, 세마포어 상자, 모니터 상자, 판정 칩) + 엔진 27(포크). e2e 한국어(세 시나리오의 요약 글자, 칩 글자, BLOCKED 칩 수, 예외 칩, 퀴즈 1번)와 영어, 장면 겹침 목록, 두 배치 목록, 칸 안 검사에 `stage-sem-value`. catalog 시험의 운영체제 레슨 수 14.
+- **문서**: domain-contract OS-014(checked, 괄호 뒤 조사 셋 고쳐 씀), CASE-117 ~ 119, DESIGN 17.4 세마포어 장면, 로드맵, changelog, current-state.
+- **확인**: 1440 뮤텍스 먼저 4단계, if 로 기다림 8, 14단계, 412 뮤텍스 먼저 4단계, if 로 기다림 8단계.
+- **줄바꿈 사고**: 첫 `verify:full` 에서 CASE-025 가 모바일 본문의 "입니다." 를 갈라진 조각으로 잡았다. 원인은 점이 없는 긴 코드 `AbstractQueuedSynchronizer$ConditionObject`(42자) 로, `keepCode` 의 끊는 자리(점 뒤)가 없어 줄을 넘치고 뒤 마침표만 다음 줄로 밀렸다. 본문을 "`AbstractQueuedSynchronizer` 안의 클래스 `ConditionObject` (덤프에는 `$` 로 이어 붙여 나옴)" 로 고쳐 씀(두 언어). 본문 칸 안의 가로 넘침은 지금 e2e 가 문서 전체만 재서 놓친다: todo P3 에 적음.
+- **검증**: `npm run verify:full` 통과(두 번째): Vitest 60 파일 648 시험, Playwright 334 통과 4 건너뜀(7.7분). 모바일 semaphore-player 스크린샷 확인.
+
 ## 2026-12-16 - 묶음 페이지 요약 한 줄 (v0.37.1, PATCH: 공개한 화면 다듬기)
 
 - **요청/피드백**: todo P2 "묶음 요약 문구". 두 레슨 포크(세마포어, IP 조각화)가 스크래치에서 도는 동안 저장소에서 한 일.

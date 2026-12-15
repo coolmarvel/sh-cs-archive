@@ -1,0 +1,398 @@
+import { SemaphoreDemo } from "@/animations/semaphore/semaphore-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { SEMAPHORE_PRODUCER_CONSUMER_QUIZ } from "./semaphore-producer-consumer.quiz";
+
+A service makes thumbnails of uploaded images. Request threads put a job in a queue and answer right away, and a few worker threads take jobs from the queue and process them. When requests pile up, the queue must not grow until memory runs out, and when the queue is empty, the workers must not burn CPU by peeking at it over and over. What is needed is a way to sleep "until there is room" and "until there is work". The lock from the [Race conditions and mutexes](/en/learn/os/race-mutex/) lesson only lets one thread in at a time; it does not make anyone wait for anything. And as the [Deadlock and lock ordering](/en/learn/os/deadlock-lock-order/) lesson showed, waits tied together the wrong way stop forever. This lesson looks at semaphores, the producer-consumer problem and the bounded buffer, condition variables in the form of `wait` and `notify`, and Java's `Condition` and `BlockingQueue`, and then follows three cases step by step in an animation.
+
+## Two tools for waiting
+
+The simplest way to wait until a condition is true is to keep reading a variable. OSTEP shows a parent thread that checks a shared variable to see whether its child has finished, and says this will generally work but is hugely inefficient as the parent spins. So operating systems and languages give tools that put a thread to sleep and wake it later.
+
+- Semaphore: an integer; a thread sleeps when it is 0 and wakes when another thread raises it. Good for counting resources.
+- Condition variable: a queue paired with a lock. When the condition does not hold, a thread releases the lock and sleeps in the queue, and a thread that changes the state wakes it. In Java this is `wait` and `notify` on every object, and `Condition`.
+
+OSTEP describes how Dijkstra and colleagues invented the semaphore as a single primitive for all things related to synchronization. The two can indeed imitate each other, but each fits different jobs.
+
+## Semaphores: one integer and two operations
+
+By OSTEP's definition, a semaphore is an object with an integer value that is manipulated with two routines, and in POSIX those routines are `sem_wait()` and `sem_post()`. Dijkstra called them `P()` and `V()`, names that come from Dutch words. Java's `java.util.concurrent.Semaphore` describes the same thing as a number of permits.
+
+| OSTEP, POSIX | Java `Semaphore` | What it does |
+|---|---|---|
+| `sem_wait()`, `P()` | `acquire()` | Takes a permit if there is one, or sleeps until there is |
+| `sem_post()`, `V()` | `release()` | Returns a permit and wakes one sleeping thread if there is one |
+| Initial value | `new Semaphore(n)` | How many permits it can hand out at first |
+
+The `Semaphore` documentation says that conceptually a semaphore maintains a set of permits, but no actual permit objects are used; it just keeps a count. To choose the initial value, use OSTEP's tip: count how many resources you are willing to give away right after initialization.
+
+- 1: a lock. It can be given to one thread right away.
+- 0: ordering. There is nothing to give yet; it appears when another thread finishes its work and calls `release()`.
+- n: n resources. Anything you can count, such as n connections or n concurrent jobs.
+
+### Only n at a time: a counting semaphore
+
+If an external API accepts at most 3 concurrent requests, a semaphore with 3 permits holds the line.
+
+```java
+static final Semaphore calls = new Semaphore(3);   // up to 3 at once
+
+static byte[] fetch(URI uri) throws Exception {
+    calls.acquire();                 // sleeps here if no permit is left
+    try {
+        return download(uri);        // the slow part
+    } finally {
+        calls.release();             // always give it back
+    }
+}
+```
+
+While writing this lesson I wrapped a 100 ms task this way and ran it on 10 threads. In all three runs at most 3 threads were inside, and each run took about 410 ms: the 10 tasks went in four waves of 100 ms. At 50 ms, `availablePermits()` was 0 and `getQueueLength()` was 7. OSTEP calls limiting the number of threads inside a region with a semaphore throttling, and considers it a form of admission control.
+
+In OSTEP's semaphore, a negative value equals the number of waiting threads. Java shows the remaining permits with `availablePermits()` and an estimate of the number of waiting threads with `getQueueLength()`, separately.
+
+### One permit: a binary semaphore, still not a lock
+
+With one permit, a semaphore can serve as a lock. Both OSTEP and the `Semaphore` documentation call this a binary semaphore. But the documentation goes on to say that, unlike many `Lock` implementations, the "lock" can be released by a thread other than the owner, because semaphores have no notion of ownership. There is also no requirement that a thread that releases a permit must have acquired it.
+
+```text
+Semaphore(1), release() twice without acquire: availablePermits 3
+A acquired, permits 0
+main released A's permit: permits 1 (no exception)
+```
+
+Calling `release()` twice more on a one-permit semaphore left 3 permits, and `main` returning the permit that thread A acquired raised no exception. `ReentrantLock` throws `IllegalMonitorStateException` when a thread that does not hold it calls `unlock()`. So use `ReentrantLock` or `synchronized` for mutual exclusion, and semaphores for counting. Having no owner comes back later, when we try to find a deadlock.
+
+### Fair semaphores
+
+The second argument, as in `new Semaphore(n, true)`, chooses fairness. With `false`, the documentation says there is no guarantee about the order in which threads get permits, and barging is allowed: a newly arriving thread can get a permit ahead of a thread that has been waiting. With `true`, permits go out in the order `acquire` was called. I had four threads take and release one permit over and over for 0.5 seconds.
+
+| Fairness | Total acquires | Owner changes | Acquires in a row by one thread |
+|---|---|---|---|
+| `false` (default) | 12.52M to 12.73M | 19,723 to 23,795 | 526 to 645 |
+| `true` | 19,314 to 26,797 | 18,829 to 26,455 | 1.0 |
+
+With the nonfair semaphore, the thread that had just released took the permit right back, so one thread got it more than 500 times in a row on average; with the fair one, it always passed to the next thread. In exchange, every handoff had to wake a thread, and there were about 500 times fewer acquires. Over 0.5 seconds the four threads got even shares in both cases. The documentation says semaphores that control resource access should generally be fair so that no thread is starved, while for other kinds of synchronization control the throughput advantages of nonfair ordering often outweigh fairness. The untimed `tryAcquire()` ignores the fairness setting and takes any permit that is available.
+
+## Producers, consumers and the bounded buffer
+
+Producers make values and put them in a buffer, and consumers take them out. When the buffer has a fixed number of slots, it is a bounded buffer. Three things must hold.
+
+- When the buffer is empty, consumers wait.
+- When the buffer is full, producers wait.
+- Only one thread at a time changes the buffer (`ArrayDeque` is not thread-safe).
+
+### Three semaphores
+
+This is OSTEP's solution in Figure 31.12, in Java. `empty` counts free slots, `full` counts filled slots, and `mutex` is the lock held while changing the buffer.
+
+```java
+class SemaphoreBuffer {
+    private final ArrayDeque<Integer> q = new ArrayDeque<>();
+    private final Semaphore empty = new Semaphore(2);   // free slots
+    private final Semaphore full  = new Semaphore(0);   // filled slots
+    private final Semaphore mutex = new Semaphore(1);   // one thread changes the buffer
+
+    void put(int x) throws InterruptedException {
+        empty.acquire();          // sleep until a slot is free
+        mutex.acquire();
+        q.add(x);
+        mutex.release();
+        full.release();           // one more filled slot
+    }
+
+    int take() throws InterruptedException {
+        full.acquire();           // sleep until a slot is filled
+        mutex.acquire();
+        int x = q.remove();
+        mutex.release();
+        empty.release();          // one more free slot
+        return x;
+    }
+}
+```
+
+The permits of `empty` and `full`, plus the slots being filled or emptied right now, always add up to the 2 slots. A put moves a permit from free to filled, and a take moves it back. With two producers and two consumers passing a million values, all three runs finished and the sum of the values taken was correct. They took a long 30 to 33 seconds: with only two slots, someone sleeps and wakes almost every time. Buffer size comes back in the `BlockingQueue` section.
+
+### With the mutex outside
+
+At first glance it looks safer to wrap all of `put` and `take` in the `mutex`. OSTEP's Figure 31.11 is exactly that change, and the result is a deadlock.
+
+```java
+void put(int x) throws InterruptedException {
+    mutex.acquire();              // lock first
+    empty.acquire();              // then wait for a free slot inside
+    q.add(x);
+    full.release();
+    mutex.release();
+}
+// take also does mutex.acquire() before full.acquire()
+```
+
+As OSTEP explains, if the consumer runs first, it gets the `mutex` and sleeps on `full`. There is no data, so that is expected, but the sleeping consumer still holds the `mutex`. When the producer then waits for the `mutex` to put a value, the consumer waits for the producer's `full.release()` and the producer waits for the consumer's `mutex.release()`: a cycle. The lab results:
+
+| Variant | Result |
+|---|---|
+| Consumer started 0.1 s early, 1 producer and 1 consumer | Stuck in all three runs, 0 values taken, `empty 2 full 0 mutex 0` |
+| Producers started first, 2 producers and 2 consumers | Stuck in all three runs, 0 values taken, `empty 0 full 2 mutex 0` |
+| Producer started first, 1 producer and 1 consumer | Stuck in all three runs, 0 values taken, `empty 0 full 2 mutex 0` |
+
+When the producer ran first, it filled both slots and went to sleep on `empty` while holding the `mutex`, so no consumer ever got in. A consumer at an empty buffer or a producer at a full one: as soon as someone sleeps holding the lock, everything stops. The correct version wraps only the line that changes the buffer in the `mutex`, and keeps `empty.acquire()` and `full.acquire()`, which can sleep, outside it. OSTEP calls this reducing the scope of the lock.
+
+### The dump does not see this deadlock
+
+Here is the stuck program, dumped with `jcmd <pid> Thread.print -l`. Header lines and stacks are shortened.
+
+```text
+"C1" #28 [1132] prio=5 os_prio=0 ... waiting on condition
+   java.lang.Thread.State: WAITING (parking)
+	- parking to wait for  <0x0000000750a16620> (a java.util.concurrent.Semaphore$NonfairSync)
+	at java.util.concurrent.Semaphore.acquire(java.base@21.0.13.1/Semaphore.java:318)
+	at SemBuffer.take(SemBuffer.java:18)
+   Locked ownable synchronizers:
+	- None
+
+"P1" #29 [1133] prio=5 os_prio=0 ... waiting on condition
+   java.lang.Thread.State: WAITING (parking)
+	- parking to wait for  <0x0000000750a16650> (a java.util.concurrent.Semaphore$NonfairSync)
+	at SemBuffer.put(SemBuffer.java:13)
+```
+
+Both threads are `WAITING (parking)`, and even C1, which took the `mutex` permit, has `None` under `Locked ownable synchronizers`. The dump did not end with `Found one Java-level deadlock`, and `ThreadMXBean.findDeadlockedThreads()` returned `null`. In the [Deadlock and lock ordering](/en/learn/os/deadlock-lock-order/) lesson these checks found a `ReentrantLock` deadlock, but a semaphore has no owner, so they cannot draw the arrow "P1 waits for what C1 holds". Looking at JDK 21.0.13.1 with `javap` while writing this lesson, the inner classes of `ReentrantLock` call `setExclusiveOwnerThread`, which records the owner thread, and the inner classes of `Semaphore` never do. A deadlock built from semaphores has to be found by a person reading the stacks and the code.
+
+## Condition variables: wait and notify
+
+OSTEP defines a condition variable as an explicit queue that threads can put themselves on when some condition is not as desired. Another thread that changes the state wakes one or more of the waiting threads.
+
+In Java every object carries one condition variable. JLS 17.2 says every object has a wait set as well as a monitor, and wait sets are manipulated only through `Object.wait`, `Object.notify` and `Object.notifyAll`.
+
+- `wait()`: only a thread that owns the object's monitor may call it. The thread joins the wait set and releases the object's lock, and when woken it gets the lock back before returning.
+- `notify()`: takes one thread out of the wait set. The documentation says the choice is arbitrary and up to the implementation.
+- `notifyAll()`: takes every thread out of the wait set.
+
+A woken thread does not run right away. As the `notify` documentation says, the awakened thread cannot proceed until the notifying thread releases the lock, and it competes in the usual manner with other threads trying to get the monitor. I recorded the states in between.
+
+```text
+1. in wait(): WAITING
+1. after notifyAll, notifier still holds monitor: BLOCKED
+1. after notifier left synchronized: TERMINATED
+```
+
+Inside `wait()` the thread was `WAITING`, and after `notifyAll()` woke it, while the notifier was still inside `synchronized`, it was `BLOCKED`. The `Thread.State` documentation for `BLOCKED` includes waiting to reenter a `synchronized` block after calling `Object.wait`.
+
+Rewritten with a monitor, the semaphore buffer looks like this.
+
+```java
+class MonitorBuffer {
+    private final ArrayDeque<Integer> q = new ArrayDeque<>();
+
+    synchronized void put(int x) throws InterruptedException {
+        while (q.size() == 2) wait();    // sleep while full
+        q.add(x);
+        notifyAll();                     // wake every waiting thread
+    }
+
+    synchronized int take() throws InterruptedException {
+        while (q.isEmpty()) wait();      // sleep while empty
+        int x = q.remove();
+        notifyAll();
+        return x;
+    }
+}
+```
+
+`wait()` releases the object's monitor, so a sleeping consumer does not block the producer. The problem of sleeping with the `mutex` held, from the semaphore version, cannot happen in this shape. A thread in `wait` looks like this in a dump.
+
+```text
+"Consumer" #28 [2360] prio=5 os_prio=0 ... in Object.wait()
+   java.lang.Thread.State: WAITING (on object monitor)
+	- waiting on <0x0000000750a14578> (a java.lang.Object)
+	at Hold.lambda$main$0(Hold.java:8)
+	- locked <0x0000000750a14578> (a java.lang.Object)
+```
+
+The same object shows both `waiting on` and `locked`. The `locked` line records that this frame entered `synchronized`; as the documentation says, a thread in `wait` has released the lock on that object. In the lab above, another thread entered `synchronized` on the same object meanwhile and called `notifyAll()`.
+
+### while, not if
+
+What if the check uses `if` once instead of `while`? This is OSTEP's Figure 30.9. Consumer Tc1 sees an empty buffer and sleeps; the producer puts a value and wakes Tc1. But before Tc1 runs again, another consumer, Tc2, sneaks in and takes the value. Tc1 does not look at the `if` again and fails when it takes from the empty buffer.
+
+OSTEP explains that signaling a thread only wakes it up; it is a hint that the state has changed, with no guarantee that the state is still as desired when the woken thread runs. This meaning of a signal is called Mesa semantics, and OSTEP notes that virtually every system ever built employs it. So there is one rule: always check a condition variable with `while`.
+
+The other reason is the spurious wakeup. The `Object.wait` documentation says a thread can wake up without being notified, interrupted, or timing out; this rarely occurs in practice, but applications must guard against it by testing the condition again. JLS 17.2 also permits implementations to perform spurious wake-ups, and notes that this is why Java code uses `wait` only within loops that end only when the awaited condition holds.
+
+I passed 100,000 values through a capacity-2 monitor buffer and changed only the consumers' `while` to `if` (1 producer, 2 consumers).
+
+| Wait | Wake | Result (5 runs) |
+|---|---|---|
+| `if` | `notifyAll()` | `NoSuchElementException` in all 5, after 1,114 to 3,735 values |
+| `if` | `notify()` | `NoSuchElementException` in all 5, after 1,276 to 2,292 values |
+| `while` | `notifyAll()` | All 5 finished the 100,000 values |
+
+The `if` version called `remove()` on an empty queue within a few thousand values every time. Once in a few thousand is rare enough to slip past a short test.
+
+### When one notify is not enough
+
+A monitor has only one wait set, so producers and consumers sleep in the same one. `notify()` wakes an arbitrary one of them, so the `notify()` a consumer calls after taking a value can wake another consumer instead of a producer. OSTEP's Figure 30.11 walks through how, with a one-slot buffer, one producer and two consumers, this leaves all three threads asleep, and concludes that a consumer should wake only producers, not other consumers, and vice versa. I kept `while` and changed only the wakeup (100,000 values; no progress for 1 second counts as stuck).
+
+| Capacity | Producers, consumers | `notify()` | `notifyAll()` |
+|---|---|---|---|
+| 1 | 1, 2 | Stuck in all 10 (9 after 1 value) | All 5 finished |
+| 1 | 2, 2 | Stuck in all 10 (after 1 to 39 values) | All 5 finished |
+| 2 | 1, 2 / 1, 3 / 2, 1 / 2, 2 | All 10 finished, for each | 1, 2 and 2, 2 finished all 5 |
+| 2 | 3, 3 | Stuck in all 10 (after 136 to 16,289 values) | All 5 finished |
+
+In the stuck runs, every producer and consumer was `WAITING`. With capacity 2, up to four threads had no trouble in 10 runs each, and with six it got stuck every time. A bug like this shows up only in production, where thread counts and buffer sizes change.
+
+There are two fixes.
+
+- `notifyAll()`: if everyone wakes, the thread that should wake surely does. OSTEP notes that Lampson and Redell call such a condition a covering condition, and that the price is waking threads that need not wake, which re-check the condition and go back to sleep.
+- Split the queue in two: if producers and consumers sleep in different queues, one `signal` wakes only the right side. This is OSTEP's solution, and in Java it is the `Condition` of the next section.
+
+The Java tutorial also says that because `notify` does not let you choose the thread that wakes, it is useful only in massively parallel applications with many threads doing similar chores, where it does not matter which one wakes.
+
+### A notify sent first is lost
+
+A semaphore remembers a value; a condition variable remembers nothing.
+
+```text
+3. notify() before wait(1000): wait returned after 1000 ms (timeout, the notify was lost)
+release before acquire: acquire returned after 0 ms
+```
+
+A `notify()` sent while no thread was waiting simply vanished, and the thread that called `wait(1000)` afterwards waited the full second. The semaphore kept the early `release()` as a permit, so the later `acquire()` returned at once. With a condition variable, the memory is the state that the `while` checks, here the size of the queue. That is why the check and the `wait()` must happen under the same lock. If another thread changes the state and calls `notify()` between the check and going to sleep, nobody receives that notification.
+
+## ReentrantLock and two Conditions
+
+The `Condition` documentation says `Condition` factors out the `Object` monitor methods `wait`, `notify` and `notifyAll` into distinct objects to give the effect of multiple wait sets per object, and that conditions are also known as condition queues or condition variables. As `Lock` replaces `synchronized`, `Condition` replaces the monitor methods. The documentation's example happens to be a bounded buffer: keeping waiting `put` threads and `take` threads in separate wait sets allows the optimization of notifying only one thread at a time.
+
+```java
+private final ReentrantLock lock = new ReentrantLock();
+private final Condition notFull  = lock.newCondition();   // producers sleep here
+private final Condition notEmpty = lock.newCondition();   // consumers sleep here
+
+void put(int x) throws InterruptedException {
+    lock.lock();
+    try {
+        while (q.size() == 2) notFull.await();
+        q.add(x);
+        notEmpty.signal();           // wake one consumer only
+    } finally {
+        lock.unlock();
+    }
+}
+// take is the mirror: while (q.isEmpty()) notEmpty.await(); then notFull.signal();
+```
+
+The two cases where the `notify()` version got stuck every time, capacity 1 with 1 producer and 2 consumers and capacity 2 with 3 producers and 3 consumers, finished all 5 runs with this version, calling a single `signal()` each time. The `notFull.signal()` a consumer calls wakes one thread from a queue where only producers sleep.
+
+- Like `wait()`, `await()` releases the lock and sleeps, and the documentation calls this the key property of waiting for a condition. Calling `signal()` without holding the lock threw `IllegalMonitorStateException`.
+- The documentation says spurious wakeups are permitted for a `Condition` too, so always wait in a loop.
+- A thread in `await()` was `WAITING`, and after it was signaled, while the signaling thread still held the lock, it was still `WAITING`, not `BLOCKED`. Waiting for a `ReentrantLock` means sleeping in `LockSupport.park`, so unlike a monitor it never shows `BLOCKED`.
+
+`java.util.concurrent.ArrayBlockingQueue` is exactly this structure. In the JDK 21 source it has one lock, `lock`, and two `Condition`s, `notEmpty` and `notFull`; `put` runs `while (count == items.length) notFull.await();` and then inserts the value and calls `notEmpty.signal()`. The `Condition` documentation ends its example by saying `ArrayBlockingQueue` provides this functionality, so there is no reason to implement it yourself.
+
+## BlockingQueue: a bounded buffer already built
+
+The `BlockingQueue` documentation describes it as a `Queue` that additionally supports operations that wait for the queue to become non-empty when retrieving and wait for space when storing, designed to be used primarily for producer-consumer queues. Its methods come in four forms, depending on what they do when the operation cannot happen right away. The results in the table come from an `ArrayBlockingQueue` with capacity 2.
+
+| | Throws exception | Special value | Blocks | Times out |
+|---|---|---|---|---|
+| Insert | `add(e)`: `IllegalStateException: Queue full` when full | `offer(e)`: `false` | `put(e)`: `WAITING` | `offer(e, time, unit)`: given 1000 ms, waited in `TIMED_WAITING` and returned `false` at 1001 ms |
+| Remove | `remove()`: `NoSuchElementException` when empty | `poll()`: `null` | `take()`: `WAITING` | `poll(time, unit)`: given 500 ms, returned `null` at 500 ms |
+| Examine | `element()`: `NoSuchElementException` when empty | `peek()`: `null` | not applicable | not applicable |
+
+`null` is the sign that `poll` failed, so a `BlockingQueue` does not accept `null`, and `put(null)` threw `NullPointerException`. The thumbnail service written with it:
+
+```java
+static final BlockingQueue<Job> jobs = new ArrayBlockingQueue<>(100);
+static final Job POISON = new Job(null);           // means "stop"
+
+// request thread (producer): reject if no room within 200 ms
+if (!jobs.offer(job, 200, TimeUnit.MILLISECONDS))
+    throw new RejectedExecutionException("busy");
+
+// worker thread (consumer)
+while (true) {
+    Job j = jobs.take();           // sleeps while empty
+    if (j == POISON) break;
+    j.run();
+}
+
+// to stop: put one per worker
+for (int i = 0; i < workers; i++) jobs.put(POISON);
+```
+
+- As the documentation says, a `BlockingQueue` has no close or shutdown operation, and a common tactic is for producers to insert special end-of-stream or poison objects. Put one per consumer so that every consumer stops. A thread sleeping in `take()` woke up with `InterruptedException` when interrupted.
+- The documentation guarantees that actions in a thread before putting an object into the queue happen-before actions after another thread accesses or removes that element. If the producer fills in all fields of a `job` before putting it, the consumer sees those values without `volatile` (happens-before in the [Race conditions and mutexes](/en/learn/os/race-mutex/) lesson).
+- `ArrayBlockingQueue` is, as the documentation says, a classic bounded buffer whose capacity cannot be changed once created. Fairness is optional, and the documentation says it generally decreases throughput but reduces variability and avoids starvation.
+
+A producer sleeping in `put` shows up in a dump as `WAITING (parking)`, and the target of its `parking to wait for` line is a `ConditionObject`, the class inside `AbstractQueuedSynchronizer` (the dump joins the two names with `$`). `notFull.await()` released the lock, so `Locked ownable synchronizers` is `None`.
+
+### Queue size
+
+I timed one producer and one consumer passing a million values through an `ArrayBlockingQueue`, changing only the capacity.
+
+| Capacity | 1st | 2nd | 3rd |
+|---|---|---|---|
+| 2 | 10535 ms | 10400 ms | 14049 ms |
+| 1024 | 381 ms | 189 ms | 266 ms |
+
+With two slots, almost every value made one side sleep and the other wake it, which was tens of times slower. Removing the limit hides pressure instead, as a trap below shows. The capacity of a queue decides how far behind things may fall, and goes together with deciding what a producer does when it is full: wait with `put`, wait a little and then give up with a timed `offer`, or give up at once with `offer`.
+
+## Follow along with the animation
+
+The scene below runs one two-slot buffer with producers and consumers, one step at a time. Each thread shows its code and the next line, a chip with its Java `Thread.State`, and what it holds (a `mutex` permit or the monitor of `q`), and the buffer `q` has two slots. The next line to run has a blue bar on its left, and the line run in this step has a blue outline. The first two scenarios show the remaining permits and waiting threads of the semaphores `empty`, `full` and `mutex`; the third shows the monitor's owner, the threads waiting at its entrance in `BLOCKED`, and its wait set. Time is counted in ms from the first step, and which thread moves when follows a fixed order per scenario. When a permit or the monitor is released, the first waiting thread takes it over in the same step. When no thread can run, a red "all waiting" chip appears, and when a thread dump reports no deadlock, a yellow chip appears.
+
+<SemaphoreDemo />
+
+- Right order: at the empty buffer the consumer waits on `full`, and after filling both slots the producer waits on `empty`. Nobody sleeps holding the `mutex`, so every block clears soon.
+- Mutex first: the consumer sleeps on `full` holding the `mutex`, and the producer cannot get in. A dump a second later reports no deadlock.
+- Wait in if: before the woken consumer C1 gets the monitor back, C2 takes the value, and C1, which checked with `if`, calls `remove()` on the empty buffer and ends with `NoSuchElementException`.
+
+## Common traps
+
+### Calling wait outside synchronized
+
+Only a thread that owns an object's monitor may call `wait()` and `notify()` on it. In the lab, `wait()` and `notify()` outside `synchronized` both threw `IllegalMonitorStateException: current thread is not owner`. If you `synchronized` on some other object and then call a bare `wait()`, it means `this.wait()`, and unless you also own the monitor of `this`, you get the same exception. Check that the object you lock is the object you wait on.
+
+### Waiting while holding another lock
+
+The `Object.wait` documentation says only the locks on this object are released; any other objects the thread is synchronized on stay locked while it waits. Calling `b.wait()` inside an outer `synchronized (a)` sleeps holding `a`, and if the thread that would wake it is waiting for `a`, you get the same deadlock as the semaphore buffer with the mutex outside. The only lock held when you wait should be the lock of the object you wait on.
+
+### Hiding pressure behind an unbounded queue
+
+A `LinkedBlockingQueue` created without a capacity has a capacity of `Integer.MAX_VALUE`, and in the lab `remainingCapacity()` was 2147483647. Such a queue never tells producers that consumers have slowed down. While the queue grows, responses look normal, and then memory runs out and everything falls over at once. Set a limit and decide what happens when the queue is full.
+
+## Try it yourself
+
+Somewhere with a JDK, change `put` and `take` of `SemaphoreBuffer` above to the mutex-first version, save it as `SemBuffer.java`, and start the consumer thread first. Use a throwaway container or virtual machine for experiments.
+
+```bash
+javac SemBuffer.java
+java SemBuffer &              # stays stuck
+jps                           # find the pid of SemBuffer
+jcmd <pid> Thread.print -l    # two threads waiting on Semaphore$NonfairSync, no Found one
+kill <pid>
+```
+
+- Change the `mutex` to cover only the line that changes the buffer, run it again, and see whether the program finishes.
+- Change `while` to `if` in `MonitorBuffer` above and start two consumers to see `NoSuchElementException`; change `notifyAll()` to `notify()` and shrink the buffer to one slot to see everything stop. When it stops, check with `jcmd <pid> Thread.print` that every thread is `WAITING (on object monitor)`.
+- Time the same work with an `ArrayBlockingQueue` of capacity 2 and of capacity 1024.
+
+## Quiz
+
+<Quiz questions={SEMAPHORE_PRODUCER_CONSUMER_QUIZ} />
+
+## Sources
+
+- [OSTEP chapter 30, Condition Variables](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-cv.pdf) (Operating Systems: Three Easy Pieces). Why spinning is inefficient, the definition of a condition variable, `wait` releasing the lock, sleeping and re-acquiring before it returns, `if` and Mesa semantics in Figure 30.9, always `while`, spurious wakeups, all three threads asleep in Figure 30.11, two condition variables, covering conditions.
+- [OSTEP chapter 31, Semaphores](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-sema.pdf). The definition of a semaphore, `P()` and `V()`, a negative value is the number of waiting threads, binary semaphores, the tip for the initial value, the deadlock in Figure 31.11 and the solution in Figure 31.12, throttling.
+- [The Java Language Specification, Java SE 21, 17.2](https://docs.oracle.com/javase/specs/jls/se21/html/jls-17.html). The wait set of every object, no guarantee about which thread `notify` selects, threads woken by `notifyAll` lock the monitor one at a time, spurious wake-ups and the loop practice.
+- [Semaphore](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/Semaphore.html). Permits and their count, binary semaphores and no ownership, no requirement that a releasing thread acquired the permit, fairness and barging, fair for resource access, untimed `tryAcquire()` ignores fairness, `getQueueLength()` is an estimate.
+- [Object](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Object.html). `wait` needs the monitor and releases only this object's locks, the choice in `notify` is arbitrary, a woken thread competes in the usual manner, spurious wakeups and the `while` loop.
+- [Thread.State](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Thread.State.html). `BLOCKED` while reentering after `wait`, `WAITING` for `Object.wait` and `LockSupport.park`.
+- [Condition](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/locks/Condition.html) (monitor methods factored out into multiple wait sets, also known as condition variables, atomically releases the lock and suspends, the bounded buffer example with `notFull` and `notEmpty`, spurious wakeups and loops), [ReentrantLock](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/locks/ReentrantLock.html) (`unlock()` without holding throws `IllegalMonitorStateException`).
+- [BlockingQueue](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/BlockingQueue.html) (the table of four forms, no `null` elements, producer-consumer queues, no close operation and poison objects, happens-before), [ArrayBlockingQueue](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ArrayBlockingQueue.html) (classic bounded buffer, fixed capacity, fairness), [LinkedBlockingQueue](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/LinkedBlockingQueue.html) (`Integer.MAX_VALUE` when no capacity is given), [ArrayDeque](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/ArrayDeque.html) (not thread-safe).
+- The Java tutorial [Guarded Blocks](https://docs.oracle.com/javase/tutorial/essential/concurrency/guardmeth.html). Invoke `wait` inside a loop that tests the condition; `notify` is useful only in massively parallel applications.
+- OpenJDK [ArrayBlockingQueue.java in jdk21u](https://github.com/openjdk/jdk21u/blob/master/src/java.base/share/classes/java/util/concurrent/ArrayBlockingQueue.java). One lock with `notEmpty` and `notFull`, `while` and `await` in `put` and `take`, `signal` on insert and removal.
+- A semaphore with 3 permits, `release` without an owner, fair and nonfair, the bounded buffer with three semaphores and with the mutex outside, its dump and `findDeadlockedThreads`, `if` and `while` and `notify` and `notifyAll` in the monitor buffer, two `Condition`s, thread states, the four forms of `BlockingQueue`, timing by queue capacity, and the class structure seen with `javap` were run and observed in a throwaway container while writing this lesson. OpenJDK 21.0.13.1 Eclipse Temurin, 16 CPUs, no network. When things stop and how long they take changes from run to run.
