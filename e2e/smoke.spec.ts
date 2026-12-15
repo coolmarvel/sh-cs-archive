@@ -124,6 +124,8 @@ test("홈은 주제 표와 공개 레슨 링크를 보여 준다", async ({ page
 });
 
 test("기본 글꼴은 맑은 고딕이고 어느 페이지에도 굵게가 없다", async ({ page }) => {
+  // 모든 페이지를 돈다. 레슨이 늘수록 길어져 기본 30초를 넘었다(v0.9.0)
+  test.slow();
   for (const path of ALL_PAGES) {
     await page.goto(path);
     const family = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
@@ -737,6 +739,60 @@ test("BFS lesson in English", async ({ page }) => {
   await expect(player.getByRole("img", { name: "done 7" })).toBeVisible();
 });
 
+test("윈도우 레슨: 같은 폴더에서 cmd, PowerShell, CreateProcess 가 서로 다른 tool 을 고르는 재생기, 퀴즈 (CASE-037)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/os/windows-env-path/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "윈도우 환경 변수와 PATH" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", { name: "tool 하나를 찾는 세 가지 순서 (예시 폴더)" });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // 명령 프롬프트: 현재 디렉터리에서 .BAT 까지 붙여 보고 멈춘다
+  await slider.fill("1");
+  await expect(player.getByRole("img", { name: "cmd: C:\\lab\\cur hit" })).toBeVisible();
+  await snap(page, "winpath-player", testInfo.project.name);
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "run C:\\lab\\cur\\tool.bat" })).toBeVisible();
+  // 빈 폴더에서: 폴더를 먼저 고르므로 p3 의 tool.com 이 아니라 p2 의 tool.bat
+  await player.getByRole("radio", { name: "cmd, 빈 폴더에서", exact: true }).click();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "run C:\\lab\\p2\\tool.bat" })).toBeVisible();
+  // PowerShell: 현재 디렉터리는 건너뛴다
+  await player.getByRole("radio", { name: "PowerShell", exact: true }).click();
+  await slider.fill("2");
+  await expect(player.getByRole("img", { name: "ps: C:\\lab\\cur skip" })).toBeVisible();
+  await expect(player.getByText(".\\tool")).toBeVisible();
+  // CreateProcess: .exe 하나만 붙여 p3 의 tool.exe
+  await player.getByRole("radio", { name: "CreateProcess", exact: true }).click();
+  await slider.fill("2");
+  await expect(player.getByText("tool.bat 파일이 있지만")).toBeVisible();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "run C:\\lab\\p3\\tool.exe" })).toBeVisible();
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: "현재 디렉터리의 tool.bat" }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("Windows PATH lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/os/windows-env-path/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Windows environment variables and PATH" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "Three search orders for one name, tool (example folders)",
+  });
+  await player.getByRole("radio", { name: "CreateProcess", exact: true }).click();
+  const slider = player.getByRole("slider", { name: "Position" });
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "run C:\\lab\\p3\\tool.exe" })).toBeVisible();
+});
+
 test("Linux lesson in English", async ({ page }) => {
   await page.goto("/en/learn/os/linux-directories/");
   await expect(
@@ -834,100 +890,108 @@ test("스페이스바: 재생기에 초점이 있으면 재생/일시정지, 밖
   await expect(status).toHaveText("정지");
 });
 
-test("재생기 장면의 글자는 어느 단계에서도 서로 겹치거나 그림 밖으로 나가지 않는다", async ({
-  page,
-}) => {
-  test.slow();
-  // 움직임 줄이기: Motion 이 바로 끝 위치로 그려서 단계마다 기다릴 필요가 없다
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  // 두 언어 모두: 영어 문구가 더 길어 넘치는 일이 있었다
-  for (const path of [
-    "/learn/os/process-states/",
-    "/learn/network/osi-layers/",
-    "/learn/os/linux-directories/",
-    "/en/learn/os/process-states/",
-    "/en/learn/network/osi-layers/",
-    "/en/learn/os/linux-directories/",
-    "/learn/os/windows-paths/",
-    "/en/learn/os/windows-paths/",
-    "/learn/network/tcp-udp/",
-    "/en/learn/network/tcp-udp/",
-    "/learn/network/ip-header/",
-    "/en/learn/network/ip-header/",
-    "/learn/os/linux-permissions/",
-    "/en/learn/os/linux-permissions/",
-    "/learn/dsa/bfs/",
-    "/en/learn/dsa/bfs/",
-  ]) {
-    await page.goto(path);
-    const players = page.locator("figure.anim");
-    for (let p = 0; p < (await players.count()); p++) {
-      const player = players.nth(p);
-      // 옵션 줄(시나리오 단추)이 재생기 폭을 넘지 않는다
-      const fig = (await player.boundingBox())!;
-      for (const seg of await player.locator(".anim__options .sh-segment button").all()) {
-        const b = (await seg.boundingBox())!;
-        expect(b.x + b.width, `${path} 재생기 ${p} 시나리오 단추`).toBeLessThanOrEqual(
-          fig.x + fig.width + 0.5,
-        );
-      }
-      const radios = player.locator(".anim__options [role=radio]");
-      const scenarios = Math.max(1, await radios.count());
-      for (let s = 0; s < scenarios; s++) {
-        if ((await radios.count()) > 0) await radios.nth(s).click();
-        const slider = player.getByRole("slider");
-        const last = Number(await slider.getAttribute("max"));
-        for (let i = 0; i <= last; i++) {
-          await slider.fill(String(i));
-          const problems = await player
-            .locator("svg.stage-svg")
-            .first()
-            .evaluate(async (svg) => {
-              // Motion 은 움직임 줄이기에서도 새 위치를 다음 그림 틀에 놓는다. 두 틀을 기다린 뒤 잰다(휴대폰에서 옛 위치를 잰 일)
-              await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-              const box = svg.getBoundingClientRect();
-              const texts = [...svg.querySelectorAll("text")]
-                .map((t) => ({ text: t.textContent ?? "", r: t.getBoundingClientRect() }))
-                .filter((t) => t.text.trim() !== "" && t.r.width > 0);
-              const out: string[] = [];
-              for (const t of texts) {
-                if (
-                  t.r.left < box.left - 1 ||
-                  t.r.right > box.right + 1 ||
-                  t.r.top < box.top - 1 ||
-                  t.r.bottom > box.bottom + 1
-                )
-                  out.push(`밖: ${t.text}`);
-              }
-              // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
-              for (const t of svg.querySelectorAll(
-                ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue",
-              )) {
-                const rect = t.previousElementSibling;
-                if (!(rect instanceof SVGRectElement)) continue;
-                const tr = t.getBoundingClientRect();
-                const rr = rect.getBoundingClientRect();
-                if (tr.left < rr.left - 0.5 || tr.right > rr.right + 0.5)
-                  out.push(`상자 넘침: ${t.textContent}`);
-              }
-              for (let a = 0; a < texts.length; a++)
-                for (let b = a + 1; b < texts.length; b++) {
-                  const x =
-                    Math.min(texts[a].r.right, texts[b].r.right) -
-                    Math.max(texts[a].r.left, texts[b].r.left);
-                  const y =
-                    Math.min(texts[a].r.bottom, texts[b].r.bottom) -
-                    Math.max(texts[a].r.top, texts[b].r.top);
-                  if (x > 2 && y > 2) out.push(`겹침: ${texts[a].text} / ${texts[b].text}`);
+// 두 언어 모두: 영어 문구가 더 길어 넘치는 일이 있었다. 경로마다 테스트 하나(레슨이 늘어 한 테스트로는 90초를 넘었다, v0.9.0)
+const SCENE_PAGES = [
+  "/learn/os/process-states/",
+  "/learn/network/osi-layers/",
+  "/learn/os/linux-directories/",
+  "/en/learn/os/process-states/",
+  "/en/learn/network/osi-layers/",
+  "/en/learn/os/linux-directories/",
+  "/learn/os/windows-paths/",
+  "/en/learn/os/windows-paths/",
+  "/learn/network/tcp-udp/",
+  "/en/learn/network/tcp-udp/",
+  "/learn/network/ip-header/",
+  "/en/learn/network/ip-header/",
+  "/learn/os/linux-permissions/",
+  "/en/learn/os/linux-permissions/",
+  "/learn/dsa/bfs/",
+  "/en/learn/dsa/bfs/",
+  "/learn/os/windows-env-path/",
+  "/en/learn/os/windows-env-path/",
+];
+
+for (const path of SCENE_PAGES) {
+  test(`재생기 장면의 글자는 어느 단계에서도 서로 겹치거나 그림 밖으로 나가지 않는다 ${path}`, async ({
+    page,
+  }) => {
+    test.slow();
+    // 움직임 줄이기: Motion 이 바로 끝 위치로 그려서 단계마다 기다릴 필요가 없다
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    {
+      await page.goto(path);
+      const players = page.locator("figure.anim");
+      for (let p = 0; p < (await players.count()); p++) {
+        const player = players.nth(p);
+        // 옵션 줄(시나리오 단추)이 재생기 폭을 넘지 않는다
+        const fig = (await player.boundingBox())!;
+        for (const seg of await player.locator(".anim__options .sh-segment button").all()) {
+          const b = (await seg.boundingBox())!;
+          expect(b.x + b.width, `${path} 재생기 ${p} 시나리오 단추`).toBeLessThanOrEqual(
+            fig.x + fig.width + 0.5,
+          );
+        }
+        const radios = player.locator(".anim__options [role=radio]");
+        const scenarios = Math.max(1, await radios.count());
+        for (let s = 0; s < scenarios; s++) {
+          if ((await radios.count()) > 0) await radios.nth(s).click();
+          const slider = player.getByRole("slider");
+          const last = Number(await slider.getAttribute("max"));
+          for (let i = 0; i <= last; i++) {
+            await slider.fill(String(i));
+            const problems = await player
+              .locator("svg.stage-svg")
+              .first()
+              .evaluate(async (svg) => {
+                // Motion 은 움직임 줄이기에서도 새 위치를 다음 그림 틀에 놓는다. 두 틀을 기다린 뒤 잰다(휴대폰에서 옛 위치를 잰 일)
+                await new Promise((done) =>
+                  requestAnimationFrame(() => requestAnimationFrame(done)),
+                );
+                const box = svg.getBoundingClientRect();
+                const texts = [...svg.querySelectorAll("text")]
+                  .map((t) => ({ text: t.textContent ?? "", r: t.getBoundingClientRect() }))
+                  .filter((t) => t.text.trim() !== "" && t.r.width > 0);
+                const out: string[] = [];
+                for (const t of texts) {
+                  if (
+                    t.r.left < box.left - 1 ||
+                    t.r.right > box.right + 1 ||
+                    t.r.top < box.top - 1 ||
+                    t.r.bottom > box.bottom + 1
+                  )
+                    out.push(`밖: ${t.text}`);
                 }
-              return out;
-            });
-          expect(problems, `${path} 재생기 ${p} 시나리오 ${s} 단계 ${i}`).toEqual([]);
+                // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
+                for (const t of svg.querySelectorAll(
+                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label",
+                )) {
+                  const rect = t.previousElementSibling;
+                  if (!(rect instanceof SVGRectElement)) continue;
+                  const tr = t.getBoundingClientRect();
+                  const rr = rect.getBoundingClientRect();
+                  if (tr.left < rr.left - 0.5 || tr.right > rr.right + 0.5)
+                    out.push(`상자 넘침: ${t.textContent}`);
+                }
+                for (let a = 0; a < texts.length; a++)
+                  for (let b = a + 1; b < texts.length; b++) {
+                    const x =
+                      Math.min(texts[a].r.right, texts[b].r.right) -
+                      Math.max(texts[a].r.left, texts[b].r.left);
+                    const y =
+                      Math.min(texts[a].r.bottom, texts[b].r.bottom) -
+                      Math.max(texts[a].r.top, texts[b].r.top);
+                    if (x > 2 && y > 2) out.push(`겹침: ${texts[a].text} / ${texts[b].text}`);
+                  }
+                return out;
+              });
+            expect(problems, `${path} 재생기 ${p} 시나리오 ${s} 단계 ${i}`).toEqual([]);
+          }
         }
       }
     }
-  }
-});
+  });
+}
 
 test("목차 트리는 여러 단계로 접고 펼친다", async ({ page, isMobile }) => {
   await page.goto("/");

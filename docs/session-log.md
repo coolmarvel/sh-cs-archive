@@ -12,6 +12,17 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-15 - 운영체제 레슨 "윈도우 환경 변수와 PATH" 공개 (v0.9.0, MINOR: 새 레슨)
+
+- **레슨**: 환경 블록(`이름=값\0` 형식, 정렬, 이름 규칙, 크기), 자식은 부모의 사본(자바 `new HashMap<>(parentEnv)` 비유), 숨은 `=C:`, 시스템/사용자/프로세스 범위와 레지스트리 키, 새 변수가 열린 창에 안 보이는 이유(`setx` vs `set`, `WM_SETTINGCHANGE`), PATH 와 PATHEXT(문서의 확장자 우선순위와 관찰이 다름), cmd 의 `.;%PATH%` 와 폴더 먼저 고르기(자바 이중 for 문), PowerShell 의 명령 종류 순서와 현재 디렉터리 제외, `where` 와 `where.exe`, CreateProcess 여섯 곳과 `.exe` 하나, 세 방식 비교표, 함정(같은 이름, 현재 디렉터리의 같은 이름 파일과 `NoDefaultCurrentDirectoryInExePath`, 따옴표 없는 공백 경로, setx 로 PATH 고치기), 명령 표, 자바 `getenv` 대소문자와 `ProcessBuilder` 함정, 직접 해 보기, 퀴즈 6문항. 새 묶음 운영체제 > 윈도우 > 셸과 실행.
+- **장면** (`src/animations/windows-path-search/`): viewBox 660. 친 명령, PATH 와 PATHEXT 줄, 찾는 곳마다 한 줄(역할, 폴더, 붙여 보는 이름 칩, 그 폴더의 실제 tool 파일). 시나리오 넷: 명령 프롬프트(cur 의 tool.bat), cmd 빈 폴더(p2 의 tool.bat, p3 의 tool.com 까지 안 감), PowerShell(이름 표, cur 건너뜀, p2 의 tool.bat), CreateProcess(여섯 곳, .exe 만, p3 의 tool.exe). 레슨의 실험 폴더를 그대로 쓴다.
+- **병행 작업**: 본문과 퀴즈 초안은 하위 작업이 Win32, Windows 명령, PowerShell, .NET, Java 21 문서와 대조하고 윈도우 11(Windows PowerShell 5.1, 자바 17)에서 실험 폴더로 직접 확인해 썼다. 리드가 장면 설명 문단을 실험 폴더 시나리오로 다시 쓰고(초안은 다른 예시 시스템을 설명했다), 확인 퀴즈 제목을 더하고, 환경 블록 예의 사용자 폴더 이름을 설명용 `kim` 으로 바꿨다.
+- **테스트**: frames.test 5건(CASE-037 네 시나리오의 실행 파일, 단계 수, 상태, 배치: 글자 폭 어림으로 역할, 폴더, 칩, 파일 열이 겹치지 않음), catalog.test 운영체제 레슨 수 5, e2e 한국어(cmd 2단계 hit, 네 시나리오 결과, PowerShell 건너뜀과 `.\tool`, CreateProcess 건너뛴 .bat, 퀴즈, 스크린샷 winpath-player)와 영어, 겹침 검사 경로 목록과 칩 상자 검사.
+- **검증 중 고친 것**: 첫 `npm run verify:full` 에서 e2e 4건 실패. (1) 새 테스트가 재생기 슬라이더를 1부터 센다고 잘못 가정(값은 프레임 번호, 0부터) -> 단계 값을 하나씩 당김. (2) 모든 페이지를 도는 "굵게 없음" 테스트가 기본 30초를, 장면 겹침 검사가 90초를 넘음(레슨이 늘어서) -> 굵게 테스트는 `test.slow()`, 겹침 검사는 경로마다 테스트 하나로 나눠 병렬로(18 경로 x 2 뷰포트). 화면 확인에서 PATH 와 PATHEXT 사이 두 칸 공백이 SVG 에서 하나로 줄어 붙어 보임 -> `tspan` 두 개와 `dx` 간격.
+- **문서**: domain-contract OS-005(checked), CASE-037, DESIGN 17.4(실행 파일 찾기 장면), 로드맵(체크, 다음 차례에 레지스트리), changelog, 버전 0.9.0.
+- **검증**: 위 고침 뒤 `npm run verify:full`: typecheck, lint, format:check, Vitest 135, 훅 31건, build, Docker 갱신, e2e 110 통과(겹침 검사를 경로마다 나눠 수가 늘었다), 2 의도적 건너뜀. 화면 확인: 실행 파일 찾기 장면 1440(CreateProcess 끝), 412 영어(PowerShell), e2e 스크린샷 desktop, mobile(가로 스크롤, 알려진 P2 방식).
+- **다음**: SQL 조인(본문 초안 도착, 장면 작성), DFS(본문 초안 작업 중), 리눅스 파일 서술자와 파이프.
+
 ## 2026-12-15 - 자료구조 레슨 "너비 우선 탐색(BFS)" 공개 (v0.8.0, MINOR: 새 레슨 + 다듬기 둘)
 
 - **레슨**: 그래프(정점, 간선, 인접 목록과 인접 행렬 비교표), 겹 단위 탐색, 알고리즘과 자바 `Bfs` 클래스(algs4 `BreadthFirstPaths` 이름), 단계 표, 넣을 때 표시하는 이유(꺼낼 때 표시하면 D, E 가 두 번씩, 검사를 둬도 offer 6번), 최단 경로인 이유(큐의 거리는 많아야 두 가지), edgeTo 로 되짚기, O(V + E) 와 행렬의 O(V^2), 격자 미로(칸 번호 r * cols + c), BFS 와 DFS 표, 쓰임(몇 다리, 홉 수는 IP 헤더 레슨으로 링크, 지도), 자바 메모(Queue 두 벌 메서드, ArrayDeque), 직접 해 보기(jshell), 퀴즈 6문항, 출처.

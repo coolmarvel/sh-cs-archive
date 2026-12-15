@@ -1,0 +1,334 @@
+import { PathSearchDemo } from "@/animations/windows-path-search/path-search-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { WINDOWS_ENV_PATH_QUIZ } from "./windows-env-path.quiz";
+
+When you type `java -version` in the Command Prompt, which `java.exe` on the disk does Windows run? If two JDKs are installed, which one wins? And after you install a tool and add its folder to PATH, why does a window you already had open still say the command cannot be found? All of these come down to **environment variables** and **search order**. This lesson covers what an environment variable is, where it is stored and how it passes between processes, and how the Command Prompt (cmd), PowerShell and the Win32 function `CreateProcess` that programs call each turn a bare name into an executable file, in different orders.
+
+## Environment variables: a name=value list in every process
+
+The Win32 documentation says that "every process has an environment block that contains a set of environment variables and their values." The block is a run of `name=value` strings, each ending in a NUL character (value 0), with one more NUL at the very end. Below, `\0` stands for NUL.
+
+```text
+Path=C:\Windows\system32;C:\Windows;C:\Tools\0
+PATHEXT=.COM;.EXE;.BAT;.CMD\0
+TEMP=C:\Users\kim\AppData\Local\Temp\0
+\0
+```
+
+- A name cannot contain `=`, because `=` is what separates the name from the value.
+- The strings in the block must be sorted alphabetically by name. The sort ignores case.
+- On Windows, names are not case-sensitive: `Path` and `PATH` are the same variable. The PowerShell documentation notes that "unlike Windows, environment variable names on macOS and Linux are case-sensitive."
+- A user-defined environment variable can be at most 32,767 characters. Since Windows Vista there is no technical limit on the size of the whole block.
+
+### A child gets a copy of its parent's
+
+The Win32 documentation says that "by default, a child process inherits the environment variables of its parent process," and another page puts it more precisely: the child inherits "a copy of the environment block of the parent process." When the parent creates the child (`CreateProcess`), it can also pass a newly built block instead of the copy. But there is a firm rule: "A process can never directly change the environment variables of another process that is not a child of that process." The moment a child is created is the only chance to decide another process's environment.
+
+> In Java terms, the parent copies its map with `new HashMap<>(parentEnv)` and passes the copy to the child's constructor. If the child edits its copy, the parent's map stays the same, and there is no way to push a value into a parent or sibling that already exists.
+
+### The hidden variable =C:
+
+The [Windows drives and paths](/en/learn/os/windows-paths/) lesson said that Windows remembers a separate current directory for each drive, and that the Command Prompt hands these to its children in a hidden environment variable. This is that variable. According to the `CreateProcess` documentation, there is an environment variable named `=C:` whose value is the current directory on drive C. The documentation explains that such strings typically go at the front of the block because of the sort order. It also says that when a program passes a new block to a child, this information is not carried over automatically, so the program must build these strings and put them in itself.
+
+## User, system and process variables
+
+The Win32 documentation divides environment variables into two types: **user environment variables**, set for each user, and **system environment variables**, set for everyone. The PowerShell documentation adds the **Process scope** of the current process and describes three scopes.
+
+| Scope | Applies to | Stored in |
+|---|---|---|
+| System (Machine) | Every user of this computer | Registry, under `HKEY_LOCAL_MACHINE` |
+| User | That user | Registry, `HKEY_CURRENT_USER\Environment` |
+| Process | This one process | The environment block in memory |
+
+The full names of the two registry keys are:
+
+```text
+System variables: HKEY_LOCAL_MACHINE\System\CurrentControlSet\Control\Session Manager\Environment
+User variables:   HKEY_CURRENT_USER\Environment
+```
+
+- The Process scope is inherited from the parent, and it is built from the variables in the Machine and User scopes (PowerShell documentation). The .NET documentation also explains that when you create a user or system variable, the operating system stores it in the registry, not in the current process, and copies it from the registry into a process **when a new process starts**.
+- Changing the Machine scope requires permission. Without it, the command fails (PowerShell documentation).
+- The Environment Variables dialog (System, Advanced system settings) can edit both scopes. Windows writes the values to the registry so they survive a restart.
+
+> In Java terms, system variables are a shared default settings file, user variables are a per-user settings file, and process variables are the settings object a program builds from both when it starts. Editing the files after the object is built does not change the object.
+
+## Why a new variable does not show up in an open window
+
+Because the place you change and the place a program reads are different. Persistent variables live in the registry, and a running process reads the copy it received when it started.
+
+- The `setx` documentation: "This command writes variables to the master environment in the registry. Variables set with setx variables are available in future command windows only, not in the current command window."
+- The Win32 documentation says that a program changing system variables should write them to the registry key above and then broadcast a `WM_SETTINGCHANGE` message with `lParam` set to the string `"Environment"`. That lets applications such as the shell pick up the update.
+
+Put together, a value flows like this:
+
+```text
+User and system variables in the registry
+  -> the shell (Explorer): picks up the new values on WM_SETTINGCHANGE
+       -> a Command Prompt opened after that: gets a copy when it starts
+            -> java.exe run inside it: gets the Command Prompt's copy
+  a Command Prompt that was already open: keeps its old copy
+```
+
+So to see a new variable you open a new window, and for a terminal inside an IDE you restart the IDE, because the IDE passes on the copy it received when it started.
+
+`set` does the opposite: it changes only the current window's copy. The Win32 documentation says that "environment variables created with the set command apply only to the command window in which they are set, and to its child processes." In PowerShell, a change made through `$Env:` also "affects only the current session," which the documentation compares to `set` in the Command Prompt.
+
+## PATH and PATHEXT
+
+**PATH** is the list of folders the operating system searches for executable files. On Windows the folders are separated by `;`, on Linux and macOS by `:` (PowerShell documentation). The Command Prompt's `path` command with no parameters shows the current PATH, and `path ;` clears it so that only the current directory is searched.
+
+**PATHEXT** is the list of file extensions that Windows considers executable (PowerShell documentation). When a name is given without an extension, the extensions in this list are tried in turn. The `where` documentation also says that "if you do not specify a file name extension, the extensions listed in the PATHEXT environment variable are appended to the pattern." While writing this lesson, `echo %PATHEXT%` on Windows 11 printed:
+
+```text
+.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC;.CPL
+```
+
+### Extension order: the documentation and reality
+
+The `path` command documentation says that "the Windows operating system searches using default file name extensions in the following order of precedence: .exe, .com, .bat, and .cmd." Its example: if `acct.bat` and `acct.exe` are in the same folder, you must type the `.bat` extension to run the batch file. But that order differs from the PATHEXT order above, where `.COM` comes before `.EXE`.
+
+While writing this lesson, a folder on Windows 11 was given both `tool.com` and `tool.exe`, and typing `tool` in the Command Prompt ran `tool.com`. After reordering with `set PATHEXT=.EXE;.COM;.BAT;.CMD`, it ran `tool.exe`. The Command Prompt followed the order written in PATHEXT. Since the documentation and the real behavior can differ, when several files share a name, the safe habit is to check with `where`, covered below.
+
+## The Command Prompt's search order
+
+According to the documentation of the function `NeedCurrentDirectoryForExePath`, cmd.exe "does its own path resolution before calling CreateProcess." The folders it searches are `.;%PATH%`, that is, the current directory and then the folders in PATH. The `path` documentation agrees: "The current directory is always searched before the directories specified in the command path."
+
+While writing this lesson, four folders were set up on Windows 11. The folder `cur`, used as the current directory, holds `tool.bat`, and PATH lists `p1`, `p2` and `p3` in that order. `p1` is empty, `p2` holds `tool.bat` and `tool.cmd`, and `p3` holds `tool.com` and `tool.exe`.
+
+| Situation | File run by typing `tool` |
+|---|---|
+| Current directory is `cur` | `cur\tool.bat` |
+| Current directory is an empty folder | `p2\tool.bat` |
+| PATH reduced to `p3` alone | `p3\tool.com` |
+
+The second row is the important one. In PATHEXT, `.COM` comes before `.BAT`, yet `p2\tool.bat` ran, not `p3\tool.com`. The Command Prompt picks **the folder first**, and only then tries each extension inside that folder. The observed order, written in Java:
+
+```java
+Path find(String name, List<Path> dirs, List<String> pathext) {
+    for (Path dir : dirs) {              // current directory, then the PATH folders
+        for (String ext : pathext) {     // .COM, .EXE, .BAT, .CMD, ...
+            Path p = dir.resolve(name + ext);
+            if (Files.isRegularFile(p)) return p;
+        }
+    }
+    return null;                         // not found: an error
+}
+```
+
+If you type the extension too (`acct.bat`), that file runs. That is the case in the `path` documentation's example.
+
+## PowerShell's search order
+
+PowerShell differs in two ways.
+
+1. **It does not search the current directory.** The about_Command_Precedence documentation says: "As a security feature, PowerShell doesn't run executable commands, including PowerShell scripts and native commands, unless the command is located in a path listed in the `$Env:PATH` environment variable." To run a file in the current directory, give the full path or prefix it with `.\`.
+2. **When several commands share a name, the kind decides.** For a bare name, PowerShell looks for an alias, then a function, then a cmdlet, then external executable files (including PowerShell scripts).
+
+The same folders in Windows PowerShell 5.1 on Windows 11 gave these results:
+
+- In `cur`, typing `tool` ran `p2\tool.bat` from PATH, not `cur\tool.bat`. Typing `.\tool` ran `cur\tool.bat`.
+- With no `tool` anywhere in PATH, it failed with `CommandNotFoundException` even though `cur` had the file.
+- After `function tool { 'function' }` defined a function, `tool` ran the function.
+- `Get-Command tool -All` listed `tool.bat` and `tool.cmd` in `p2`, then `tool.com` and `tool.exe` in `p3`. The folder-first order is the same as in the Command Prompt.
+
+On Windows, PowerShell also treats the extensions listed in `$Env:PATHEXT` as executable. Files that are not Windows executables are handed to Windows, which runs them with the program associated with the extension (about_Command_Precedence).
+
+### where and where.exe
+
+In PowerShell, typing `where` does not run `where.exe`, the file finder; it runs the alias for `Where-Object`, because aliases come before external executables. The documentation's example shows `Get-Command where -All` returning two lines, `Alias where -> Where-Object` and `Application where.exe`, and says to type the extension, `where.exe`, to run the executable.
+
+## When a program uses CreateProcess
+
+Programs that do not go through a shell start other programs with the Win32 function `CreateProcess`. When the name is passed only in the command line, without the first argument, and contains no folder, the documentation says the system searches in this order:
+
+1. The directory from which the application (the parent) loaded
+2. The current directory for the parent process
+3. The 32-bit Windows system directory: the folder `GetSystemDirectory` returns, usually `C:\Windows\System32`
+4. The 16-bit Windows system directory, named `System`. No function returns it, but it is searched
+5. The Windows directory: the folder `GetWindowsDirectory` returns, usually `C:\Windows`
+6. The folders in PATH
+
+A few more rules apply.
+
+- If the name has no extension, `.exe` is appended, so a `.com` file must be named with its extension. If the name ends in a period or contains a path, nothing is appended.
+- The documentation says nothing about PATHEXT. With the folders above, Java 17's `new ProcessBuilder("tool")` skipped `cur\tool.bat`, `p2\tool.bat` and `p2\tool.cmd` and ran `p3\tool.exe`.
+- The per-application paths registered under the App Paths registry key are not searched. `ShellExecute` searches them.
+- To run a batch file, the documentation says to start `cmd.exe` and pass `/c` plus the name of the batch file.
+
+Rule 1 has an amusing consequence. While writing this lesson, with the JDK's `bin` folder left out of PATH, `java.exe` was started by its full path and ran `new ProcessBuilder("javac", "-version")`. It printed `javac 17.0.8.1`, because `javac.exe` sits in the same folder as its parent, `java.exe`.
+
+Side by side, the three look like this:
+
+| | Command Prompt | PowerShell | CreateProcess |
+|---|---|---|---|
+| Current directory | Searched first | Not searched (needs `.\`) | Searched after the parent's folder |
+| Extensions tried | PATHEXT, in order | PATHEXT | `.exe` only |
+| Checked before PATH | The current directory | Aliases, functions, cmdlets | Parent's folder, current directory, system folders, Windows folder |
+
+## Following it in the animation
+
+The animation below uses the test folders from above. PATH is `C:\lab\p1;C:\lab\p2;C:\lab\p3`, and PATHEXT is cut down to its first four entries, `.COM;.EXE;.BAT;.CMD`. Each row is one place to search. The middle cells are the names tried there, and the right column lists the `tool` files that really are in that folder. A tried name turns into a dashed cell (not there) or a blue cell (found).
+
+<PathSearchDemo />
+
+- **Command Prompt**: in the current directory `C:\lab\cur` there is no `tool.com` or `tool.exe`, and `tool.bat` is found. PATH is never looked at.
+- **cmd, empty folder**: with an empty current directory the search moves on to PATH. `p1` is empty and `p2` has `tool.bat`. The `tool.com` in `p3` comes first in extension order but loses on folder order.
+- **PowerShell**: command names (aliases, functions, cmdlets) come first. The current directory is greyed out and skipped, and PATH yields `tool.bat` in `p2`.
+- **CreateProcess**: starting from the folder of the parent `java.exe`, the six documented places are tried in turn with only `.exe` appended. The `.bat` and `.cmd` files in `cur` and `p2` are passed over, and `tool.exe` in `p3` runs.
+
+## Common traps
+
+### When two files share a name, the earlier one wins
+
+With two JDKs installed and `C:\Jdk17\bin` ahead of `C:\Jdk21\bin` in PATH, `java` is always 17. Adding a new folder at the end of PATH does nothing if the same name appears earlier. The `where` command lists every matching file in the current directory and the PATH folders, so you can see at once which one wins. Here is `where tool` run in `cur` of the test folders above (folder names shortened). It matches the Command Prompt's search order, and the first line is the file that actually ran.
+
+```text
+C:\lab\cur\tool.bat
+C:\lab\p2\tool.bat
+C:\lab\p2\tool.cmd
+C:\lab\p3\tool.com
+C:\lab\p3\tool.exe
+```
+
+In PowerShell, use `where.exe tool` or `Get-Command tool -All`.
+
+### A same-named file in the current directory
+
+The Command Prompt and `CreateProcess` look in the current directory before PATH. If a folder of downloads contains some other program named `git.exe`, typing `git` in that folder can run it. PowerShell skips the current directory as a security feature against exactly this.
+
+The Command Prompt and `CreateProcess` can skip the current directory too. It is enough for the environment variable below to **exist**. According to the `NeedCurrentDirectoryForExePath` documentation, only its existence is checked, not its value, and when it exists cmd.exe searches `%PATH%` instead of `.;%PATH%`.
+
+```text
+set NoDefaultCurrentDirectoryInExePath=1
+```
+
+While writing this lesson on Windows 11, creating this variable made both the Command Prompt and Java 17's `ProcessBuilder` skip the `tool` in the current directory and find it in PATH. Writing a path such as `.\tool` still ran the file in the current directory.
+
+### Paths with spaces and no quotes
+
+If a path is passed to `CreateProcess` without quotes, the name could end at any space, so it can be read several ways. In the documentation's example, `c:\program files\sub dir\program name` is tried in this order:
+
+```text
+c:\program.exe
+c:\program files\sub.exe
+c:\program files\sub dir\program.exe
+c:\program files\sub dir\program name.exe
+```
+
+The documentation warns that if someone creates a program called `Program.exe`, any program that incorrectly calls a program under `Program Files` will run it instead. Always quote paths with spaces.
+
+### Editing PATH with setx
+
+The `setx` documentation has two warnings.
+
+- A value can hold at most 1024 characters. Anything longer is cut, the cut value is what gets stored, and writing it over an existing variable can lose the old data.
+- Writing to an existing variable stores it with variable references expanded. If PATH contained `%JAVADIR%`, it becomes the value at that moment, so later changes to `JAVADIR` no longer reach PATH.
+
+Writing `setx PATH "%PATH%;C:\Tools"` adds one more problem. The current window's `%PATH%` is the process value built from system and user variables together, so writing it to the user variable copies the system folders into the user variable as well. For a long value like PATH, the Environment Variables dialog is the safer place to edit.
+
+## Reading and changing variables
+
+| Task | Command Prompt | PowerShell |
+|---|---|---|
+| Show all | `set` | `Get-ChildItem Env:` |
+| Read one | `echo %PATH%` | `$Env:PATH` |
+| Change for this window only | `set NAME=value` | `$Env:NAME = 'value'` |
+| Remove for this window only | `set NAME=` | `Remove-Item Env:\NAME` |
+| Persist (user) | `setx NAME value` | Code block below |
+| Persist (system) | `setx NAME value /m` | Code block below |
+
+In PowerShell, pass the scope as the third argument to the .NET `Environment` class:
+
+```text
+[Environment]::SetEnvironmentVariable('NAME', 'value', 'User')
+[Environment]::SetEnvironmentVariable('NAME', 'value', 'Machine')
+[Environment]::SetEnvironmentVariable('NAME', '', 'User')
+```
+
+- Setting the value to an empty string, as in the third line, deletes the variable from the user or machine scope (PowerShell documentation).
+- The system scope (`/m`, `'Machine'`) needs permission.
+- As seen above, a persistent change shows up from the next window you open.
+- In the Command Prompt, `set` followed by some letters shows every variable that begins with them. `set path` shows both `Path` and `PATHEXT`.
+
+## Environment variables and PATH in Java
+
+```java
+System.getenv("PATH");                    // on Windows, asking for "path" gives the same value
+System.getenv().get("path");              // may be null: this Map is case-sensitive
+System.getenv().put("X", "1");            // UnsupportedOperationException: read-only
+
+ProcessBuilder pb = new ProcessBuilder("C:\\Tools\\tool.exe");
+pb.environment().put("MY_SETTING", "A");  // reaches only the child; my environment stays
+pb.start();
+```
+
+- **Case**: the Java documentation says of `System.getenv(String)` that "on UNIX systems the alphabetic case of name is typically significant, while on Microsoft Windows systems it is typically not." But the maps returned by `System.getenv()` and `ProcessBuilder.environment()` are "typically case-sensitive on all platforms." While writing this lesson, on Java 17 on Windows 11, `System.getenv("path")` returned a value, while `System.getenv().get("path")` and `pb.environment().get("path")` returned `null`.
+- **A copy**: `environment()` starts as "a copy of the current process environment," and changes to it never reach any other `ProcessBuilder` or `System.getenv`. It is the same shape as the Windows inheritance rule above.
+- **System properties first**: the Java documentation notes that environment variables are visible to all descendants of a process and so have a wider effect, and recommends system properties (`-Dname=value`) for passing information to a Java subprocess where possible.
+
+A bare name, as in `new ProcessBuilder("tool")`, has more traps. These were checked on Java 17 on Windows 11 while writing this lesson.
+
+- When nothing is found, it throws `IOException` with a message starting `Cannot run program "tool": CreateProcess error=2,` (the rest is a description in the Windows display language). As the message suggests, the search followed the `CreateProcess` order above.
+- `pb.directory(dir)` sets only the child's current directory. Putting `tool.exe` in `dir` did not make it findable. Rule 2 in the documentation means the current directory of the **parent**, the Java process.
+- Changing the child's PATH with `pb.environment().put("PATH", ...)` was not used for the search. The Java process's own PATH was.
+
+So the surest way is to give the program's full path.
+
+## Try it yourself
+
+In the Command Prompt (cmd):
+
+```text
+path
+echo %PATHEXT%
+set path
+where java
+where cmd
+```
+
+- `path`: the current PATH.
+- `set path`: the variables whose names start with path, that is, `Path` and `PATHEXT` together.
+- `where java`: every executable named `java`, in search order. The first line is the file that runs when you type `java`.
+
+In PowerShell:
+
+```text
+$Env:PATH -split ';'
+Get-Command java -All
+Get-Command where -All
+$Env:PATH += ';C:\Tools'
+```
+
+- `$Env:PATH -split ';'`: PATH with one folder per line.
+- `Get-Command where -All`: two lines, the alias `where` and `where.exe`.
+- `$Env:PATH += ';C:\Tools'`: adds a folder to the end of PATH for this window only. It is gone when the window closes.
+
+Seeing the copy with two windows:
+
+```text
+setx DEMO_VAR hello
+echo %DEMO_VAR%
+```
+
+- Run `setx` in the first window and then `echo` in the same window: `hello` does not appear yet. Open a new Command Prompt and run `echo %DEMO_VAR%`: now `hello` appears.
+- When you are done, remove it in PowerShell by setting `'DEMO_VAR'` to an empty string, like the third line above.
+
+## Quiz
+
+<Quiz questions={WINDOWS_ENV_PATH_QUIZ} />
+
+## Sources
+
+- Win32 documentation [Environment Variables](https://learn.microsoft.com/en-us/windows/win32/procthread/environment-variables). The environment block in every process, the user and system types, inheritance by children, the block format and names without `=`, the registry key for system variables and `WM_SETTINGCHANGE`, 32,767 characters and the block size.
+- Win32 documentation [Changing Environment Variables](https://learn.microsoft.com/en-us/windows/win32/procthread/changing-environment-variables). The case-insensitive sort, no direct changes to a process that is not a child, changes only at child creation.
+- Win32 documentation [User Environment Variables](https://learn.microsoft.com/en-us/windows/win32/shell/user-environment-variables). A copy of the parent's environment block, variables made with `set` apply only to that window and its children.
+- .NET documentation [EnvironmentVariableTarget](https://learn.microsoft.com/en-us/dotnet/api/system.environmentvariabletarget). `HKEY_CURRENT_USER\Environment` for user variables, the key for system variables, copying from the registry when a new process starts.
+- Win32 documentation [CreateProcessA](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessa). The six-step search, appending `.exe`, App Paths not searched, how paths with spaces are read and the security warning, batch files through `cmd.exe /c`, the `=C:` variable, the environment block passed to a child.
+- Win32 documentation [NeedCurrentDirectoryForExePathW](https://learn.microsoft.com/en-us/windows/win32/api/processenv/nf-processenv-needcurrentdirectoryforexepathw). cmd.exe doing its own resolution, `.;%PATH%` and `%PATH%`, the variable that removes the current directory is checked only for existence.
+- Windows Commands documentation [path](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/path). The current directory searched first, the wording on default extension order and the `acct` example, `path ;`.
+- Windows Commands documentation [where](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/where), [set](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/set_1), [setx](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/setx). `where` appending PATHEXT, listing variables by prefix, the 1024-character limit of `setx`, expanded references, and no effect on the current window.
+- PowerShell documentation [about_Environment_Variables](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_environment_variables). The three scopes, `$Env:` affecting only the current session, name case on Windows, the `;` separator, PATHEXT, `SetEnvironmentVariable` with a scope.
+- PowerShell documentation [about_Command_Precedence](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_command_precedence). Not searching the current directory as a security feature and `.\`, the alias, function, cmdlet, external executable order, `where` and `where.exe`, PATHEXT.
+- Java documentation [ProcessBuilder](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/ProcessBuilder.html), [System](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/System.html). `environment()` as a copy and case-sensitive maps, `getenv(String)` typically case-insensitive on Windows, the advice to prefer system properties.
+- The PATHEXT value, the extension and folder order, the output of `where`, the behavior of Windows PowerShell 5.1, the behavior of Java 17's `ProcessBuilder` (`javac`, `directory`, `environment`, `error=2`, case), and the effect of the variable that removes the current directory were checked on Windows 11 while writing this lesson.
