@@ -2,7 +2,13 @@
 
 // 모든 애니메이션이 함께 쓰는 단계 재생기.
 // 화면 틀(제목 띠, 도구모음, 상태 줄)은 sh-classic 부품 그대로, 움직임은 무대(.anim__stage) 안에서만 허용한다.
-import { useEffect, useReducer, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useReducer,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 import { MotionConfig } from "motion/react";
 import {
   SPEEDS,
@@ -42,9 +48,22 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
 
   if (!frame) return null;
 
+  // 키보드는 초점이 재생기 안에 있을 때만 받는다 (keydown 이 figure 까지 올라온 경우).
+  // 스페이스바: 단추와 선택칸 위에서는 원래 동작(누르기, 펼치기)에 맡기고, 그 밖(무대, 진행 막대,
+  // 재생기 자체)에서는 재생/일시정지로 쓰고 페이지 스크롤을 막는다. 재생기 밖에서는 브라우저 기본 스크롤 그대로.
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)
+    const target = event.target;
+    if (event.key === " ") {
+      if (target instanceof HTMLButtonElement || target instanceof HTMLSelectElement) return;
+      if (event.repeat) {
+        event.preventDefault();
+        return;
+      }
+      dispatch({ type: "toggle" });
+      event.preventDefault();
       return;
+    }
+    if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) return;
     if (event.key === "ArrowRight") dispatch({ type: "next" });
     else if (event.key === "ArrowLeft") dispatch({ type: "prev" });
     else if (event.key === "Home") dispatch({ type: "reset" });
@@ -54,15 +73,21 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
 
   const status = player.playing ? m.playing : player.index === last ? m.end : m.stopped;
 
+  // 무대를 누르면 재생기에 초점을 준다. 그 뒤 스페이스바, 화살표가 재생기로 간다 (동영상 플레이어처럼)
+  const onStagePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    const figure = event.currentTarget.closest("figure");
+    if (figure instanceof HTMLElement) figure.focus({ preventScroll: true });
+  };
+
   return (
-    <figure className="anim sh-panel" aria-label={title} onKeyDown={onKeyDown}>
+    <figure className="anim sh-panel" aria-label={title} tabIndex={-1} onKeyDown={onKeyDown}>
       <figcaption className="sh-panel__title">{title}</figcaption>
       {options ? (
         <div className="sh-toolbar sh-toolbar--option anim__options">{options}</div>
       ) : null}
       <div className={code ? "anim__body" : "anim__body anim__body--single"}>
         {code ? <CodePanel lines={code} active={frame.line} /> : null}
-        <div className="anim__stage">
+        <div className="anim__stage" onPointerDown={onStagePointerDown}>
           {/* 장면 칸: 좁은 화면에서 그림이 너무 작아지지 않게 이 칸만 가로로 스크롤한다 */}
           <div className="anim__scene">
             <MotionConfig reducedMotion="user">{renderStage(frame)}</MotionConfig>
@@ -96,7 +121,7 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
           type="button"
           className="sh-tool"
           aria-label={player.playing ? m.pause : m.play}
-          title={player.playing ? m.pause : m.play}
+          title={player.playing ? m.pauseKey : m.playKey}
           aria-pressed={player.playing}
           disabled={player.total <= 1}
           onClick={() => dispatch({ type: "toggle" })}

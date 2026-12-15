@@ -6,32 +6,22 @@ import { useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { StepPlayer } from "@/components/player/step-player";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
+import { LAYER_NAMES, OSI_SCENARIOS, PDU_NAMES, osiFrames, type OsiState } from "./frames";
 import {
-  LAYER_NAMES,
-  OSI_SCENARIOS,
-  PDU_NAMES,
-  osiFrames,
-  type OsiState,
-  type Part,
-} from "./frames";
-
-const STACK_W = 128;
-const ROW_H = 32;
-const TOP = 40;
-const LEFT_X = 8;
-const RIGHT_X = 504;
-const MID_X = 320;
-const PART_H = 24;
-const WIRE_Y = 300;
-
-function rowY(layer: number): number {
-  return TOP + (7 - layer) * ROW_H;
-}
-
-function partWidth(part: Part): number {
-  if (part.kind === "data") return Math.max(56, Math.round(part.label.length * 7.4) + 16);
-  return part.kind === "trailer" ? 36 : 40;
-}
+  LEFT_X,
+  MID_X,
+  PART_H,
+  RIGHT_X,
+  ROW_H,
+  STACK_W,
+  VIEW_H,
+  VIEW_W,
+  WIRE_LABEL_Y,
+  WIRE_Y,
+  bitsWidth,
+  partWidth,
+  rowY,
+} from "./layout";
 
 function Stack({
   x,
@@ -96,7 +86,7 @@ function OsiStage({ state, label, sample }: { state: OsiState; label: string; sa
         : `Layer ${state.layer} PDU: ${pduName}`;
 
   return (
-    <svg className="stage-svg" viewBox="0 0 640 330" role="img" aria-label={label}>
+    <svg className="stage-svg" viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} role="img" aria-label={label}>
       <Stack
         x={LEFT_X}
         title={ko ? "보내는 쪽 (캡슐화)" : "Sender (encapsulate)"}
@@ -113,7 +103,7 @@ function OsiStage({ state, label, sample }: { state: OsiState; label: string; sa
         d={`M${LEFT_X + STACK_W / 2} ${rowY(1) + ROW_H} V${WIRE_Y} H${RIGHT_X + STACK_W / 2} V${rowY(1) + ROW_H}`}
         className={state.side === "wire" ? "stage-edge stage-edge--active" : "stage-edge"}
       />
-      <text className="stage-edge-label" x={MID_X} y={WIRE_Y + 24} textAnchor="middle">
+      <text className="stage-edge-label" x={MID_X} y={WIRE_LABEL_Y} textAnchor="middle">
         {ko ? "매체 (케이블, 광섬유, 전파)" : "Medium (cable, fiber, radio)"}
       </text>
 
@@ -126,9 +116,9 @@ function OsiStage({ state, label, sample }: { state: OsiState; label: string; sa
           <g>
             <rect
               className="stage-pdu stage-pdu--bits"
-              x={MID_X - total / 2}
+              x={MID_X - bitsWidth(state.parts, sample) / 2}
               y={0}
-              width={total}
+              width={bitsWidth(state.parts, sample)}
               height={PART_H}
             />
             <text className="stage-pdu-label" x={MID_X} y={16}>
@@ -147,7 +137,8 @@ function OsiStage({ state, label, sample }: { state: OsiState; label: string; sa
             return (
               <motion.g
                 key={part.id}
-                initial={{ opacity: 0 }}
+                // 새 조각은 제자리에서 나타난다(왼쪽 끝에서 계층 더미를 가로질러 날아오지 않게). 기존 조각만 옆으로 비킨다
+                initial={{ opacity: 0, x: xs[i] }}
                 animate={{ opacity: 1, x: xs[i] }}
                 transition={{ type: "spring", stiffness: 260, damping: 30 }}
               >
@@ -177,8 +168,8 @@ function OsiStage({ state, label, sample }: { state: OsiState; label: string; sa
 }
 
 const PRESET_LABELS = {
-  ko: { web: "웹 요청 (TCP/IP)", osi: "OSI 모델 그대로" },
-  en: { web: "Web request (TCP/IP)", osi: "Pure OSI model" },
+  ko: { tcpip: "TCP/IP 로 보내기", osi: "OSI 모델 그대로" },
+  en: { tcpip: "Send over TCP/IP", osi: "Pure OSI model" },
 } as const;
 
 export function OsiLayersDemo() {

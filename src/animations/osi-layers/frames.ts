@@ -59,45 +59,46 @@ interface LayerStep {
 }
 
 export interface OsiScenario {
-  id: "web" | "osi";
+  id: "tcpip" | "osi";
   data: string;
   steps: readonly LayerStep[];
   bitsSample: string;
 }
 
-/** 실제 웹 요청: 응용 프로그램(HTTP)이 5~7계층 역할을 함께 맡고, 4~2계층만 헤더를 붙인다 */
-const WEB: OsiScenario = {
-  id: "web",
-  data: "GET / HTTP/1.1",
-  bitsSample: "01000111 01000101 01010100 ...",
+/** 실제 인터넷(TCP/IP): 응용 프로그램이 5~7계층 일을 함께 맡고, 4~2계층만 헤더를 붙인다 */
+const TCPIP: OsiScenario = {
+  id: "tcpip",
+  data: "Hello World",
+  // 1계층에서는 프레임 전체가 비트가 된다. 그림에는 그중 데이터 'Hel' 부분(ASCII H=0x48, e=0x65, l=0x6C)을 보인다
+  bitsSample: "... 01001000 01100101 01101100 ...",
   steps: [
     {
       layer: 7,
       down: {
-        ko: "보내는 쪽 7계층(응용): 브라우저가 HTTP 요청 'GET / HTTP/1.1' 을 만든다. 이 PDU 는 데이터",
-        en: "Sender layer 7 (application): the browser builds the HTTP request 'GET / HTTP/1.1'. This PDU is data",
+        ko: "보내는 쪽 7계층(응용): 채팅 프로그램이 보낼 데이터 'Hello World' 를 만든다. 이 계층의 PDU 는 그냥 데이터",
+        en: "Sender layer 7 (application): a chat program creates the data to send, 'Hello World'. At this layer the PDU is just data",
       },
       up: {
-        ko: "받는 쪽 7계층(응용): 웹 서버가 'GET / HTTP/1.1' 을 읽는다. 보낸 쪽 7계층이 만든 데이터 그대로다",
-        en: "Receiver layer 7 (application): the web server reads 'GET / HTTP/1.1', exactly the data the sender's layer 7 built",
+        ko: "받는 쪽 7계층(응용): 서버 프로그램이 'Hello World' 를 받는다. 보낸 쪽 7계층이 만든 데이터 그대로다",
+        en: "Receiver layer 7 (application): the server program receives 'Hello World', exactly the data the sender's layer 7 created",
       },
     },
     {
       layer: 6,
       down: {
-        ko: "6계층(표현): 이 예에서는 HTTP 가 문자 인코딩 같은 표현 일을 함께 맡아 따로 헤더를 붙이지 않는다",
-        en: "Layer 6 (presentation): here HTTP itself handles presentation work such as character encoding, so no separate header is added",
+        ko: "6계층(표현): 글자를 바이트로 바꾸는 일(문자 인코딩)은 프로그램이 직접 해서 따로 헤더를 붙이지 않는다",
+        en: "Layer 6 (presentation): turning characters into bytes (character encoding) is done by the program itself, so no separate header is added",
       },
       up: {
-        ko: "6계층(표현): 붙은 헤더가 없으니 그대로 위로 올린다",
-        en: "Layer 6 (presentation): no header was added, so the data goes up unchanged",
+        ko: "6계층(표현): 붙은 헤더가 없으니 그대로 위로 올린다. 바이트를 글자로 되돌리는 일은 서버 프로그램이 한다",
+        en: "Layer 6 (presentation): no header was added, so it goes up unchanged. The server program turns the bytes back into characters",
       },
     },
     {
       layer: 5,
       down: {
-        ko: "5계층(세션): 연결 관리는 응용 프로그램과 TCP 가 맡아 이 계층도 헤더를 붙이지 않는다",
-        en: "Layer 5 (session): connection handling is done by the application and TCP, so this layer adds no header either",
+        ko: "5계층(세션): 연결을 열고 닫는 일은 프로그램과 TCP 가 맡아 이 계층도 헤더를 붙이지 않는다",
+        en: "Layer 5 (session): opening and closing the connection is handled by the program and TCP, so this layer adds no header either",
       },
       up: {
         ko: "5계층(세션): 역시 떼어 낼 헤더가 없다",
@@ -108,12 +109,12 @@ const WEB: OsiScenario = {
       layer: 4,
       header: "TCP",
       down: {
-        ko: "4계층(전송): TCP 헤더(출발 포트 50000, 도착 포트 80)를 붙여 세그먼트가 된다",
-        en: "Layer 4 (transport): a TCP header (source port 50000, destination port 80) is added, making a segment",
+        ko: "4계층(전송): TCP 헤더(출발 포트 50000, 도착 포트 5000)를 붙여 세그먼트가 된다. 포트는 컴퓨터 안의 어느 프로그램인지 가리킨다",
+        en: "Layer 4 (transport): a TCP header (source port 50000, destination port 5000) is added, making a segment. A port says which program inside the computer",
       },
       up: {
-        ko: "4계층(전송): 도착 포트 80 을 보고 웹 서버 프로그램에 넘길 것을 알고 TCP 헤더를 뗀다",
-        en: "Layer 4 (transport): destination port 80 says this belongs to the web server, and the TCP header is removed",
+        ko: "4계층(전송): 도착 포트 5000 을 보고 그 포트에서 기다리는 서버 프로그램에 넘길 것을 알고 TCP 헤더를 뗀다",
+        en: "Layer 4 (transport): destination port 5000 says which waiting server program gets it, and the TCP header is removed",
       },
     },
     {
@@ -158,8 +159,8 @@ const WEB: OsiScenario = {
 /** OSI 모델 그대로: 7계층부터 2계층까지 계층마다 자기 헤더를 붙인다 (교과서 그림) */
 const OSI: OsiScenario = {
   id: "osi",
-  data: "DATA",
-  bitsSample: "10110010 01101100 ...",
+  data: "Hello World",
+  bitsSample: "... 01001000 01100101 01101100 ...",
   steps: [7, 6, 5, 4, 3, 2, 1].map((layer) => {
     const header =
       layer >= 2 ? (["", "", "DH", "NH", "TH", "SH", "PH", "AH"][layer] as string) : undefined;
@@ -195,7 +196,7 @@ const OSI: OsiScenario = {
   }),
 };
 
-export const OSI_SCENARIOS: readonly OsiScenario[] = [WEB, OSI];
+export const OSI_SCENARIOS: readonly OsiScenario[] = [TCPIP, OSI];
 
 const WIRE: Localized = {
   ko: "매체: 신호가 케이블이나 전파를 지나 받는 쪽에 도착한다. 이제부터 거꾸로 1계층부터 올라간다",

@@ -302,7 +302,7 @@ test("네트워크 레슨: OSI 7계층 캡슐화 재생기와 퀴즈", async ({ 
   // 4번째 장면: 보내는 쪽 4계층이 TCP 헤더를 붙인다 (CASE-014)
   await player.getByRole("slider", { name: "진행 위치" }).fill("3");
   await expect(
-    player.getByText(/4계층\(전송\): TCP 헤더\(출발 포트 50000, 도착 포트 80\)/),
+    player.getByText(/4계층\(전송\): TCP 헤더\(출발 포트 50000, 도착 포트 5000\)/),
   ).toBeVisible();
   await expect(player.getByRole("img", { name: /^보내는 쪽 4계층: TCP \| / })).toBeVisible();
   await snap(page, "osi-player", testInfo.project.name);
@@ -351,6 +351,110 @@ test("상태도 장면은 줄어들지 않는다 (넓은 화면 1.2배 이상, �
     } else {
       expect(m.scale, path).toBeGreaterThanOrEqual(1.2);
       expect(m.scrolls, path).toBe(false);
+    }
+  }
+});
+
+test("스페이스바: 재생기에 초점이 있으면 재생/일시정지, 밖이면 페이지 스크롤", async ({ page }) => {
+  await page.goto("/learn/network/osi-layers/");
+  const main = page.locator("#main");
+  const player = page.getByRole("figure", { name: "OSI 7계층 캡슐화와 역캡슐화" });
+  const status = player.locator(".sh-statusbar .sh-pane--grow");
+  await player.scrollIntoViewIfNeeded();
+
+  // 무대를 누르면 재생기가 초점을 받고, 스페이스바는 재생/일시정지만 하고 스크롤하지 않는다
+  await player.locator(".anim__stage").click({ position: { x: 20, y: 20 } });
+  const top = await main.evaluate((el) => el.scrollTop);
+  await page.keyboard.press("Space");
+  await expect(status).toHaveText("재생 중");
+  await page.keyboard.press("Space");
+  await expect(status).toHaveText("정지");
+  expect(await main.evaluate((el) => el.scrollTop)).toBe(top);
+
+  // 진행 막대에 초점이 있어도 같다
+  await player.getByRole("slider", { name: "진행 위치" }).focus();
+  await page.keyboard.press("Space");
+  await expect(status).toHaveText("재생 중");
+  await page.keyboard.press("Space");
+  await expect(status).toHaveText("정지");
+  expect(await main.evaluate((el) => el.scrollTop)).toBe(top);
+
+  // 재생 단추에 초점이 있으면 단추의 원래 동작(누르기)으로 한 번만 바뀐다
+  await player.getByRole("button", { name: "재생" }).focus();
+  await page.keyboard.press("Space");
+  await expect(status).toHaveText("재생 중");
+  await page.keyboard.press("Space");
+  await expect(status).toHaveText("정지");
+
+  // 재생기 밖(본문 글)에 초점이 있으면 브라우저 기본 동작대로 본문이 내려가고 재생기는 그대로
+  await page.locator(".lesson__body p").first().click();
+  const before = await main.evaluate((el) => el.scrollTop);
+  await page.keyboard.press("Space");
+  await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBeGreaterThan(before);
+  await expect(status).toHaveText("정지");
+});
+
+test("재생기 장면의 글자는 어느 단계에서도 서로 겹치거나 그림 밖으로 나가지 않는다", async ({
+  page,
+}) => {
+  test.slow();
+  // 움직임 줄이기: Motion 이 바로 끝 위치로 그려서 단계마다 기다릴 필요가 없다
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const path of ["/learn/os/process-states/", "/learn/network/osi-layers/"]) {
+    await page.goto(path);
+    const players = page.locator("figure.anim");
+    for (let p = 0; p < (await players.count()); p++) {
+      const player = players.nth(p);
+      const radios = player.locator(".anim__options [role=radio]");
+      const scenarios = Math.max(1, await radios.count());
+      for (let s = 0; s < scenarios; s++) {
+        if ((await radios.count()) > 0) await radios.nth(s).click();
+        const slider = player.getByRole("slider");
+        const last = Number(await slider.getAttribute("max"));
+        for (let i = 0; i <= last; i++) {
+          await slider.fill(String(i));
+          const problems = await player
+            .locator("svg.stage-svg")
+            .first()
+            .evaluate((svg) => {
+              const box = svg.getBoundingClientRect();
+              const texts = [...svg.querySelectorAll("text")]
+                .map((t) => ({ text: t.textContent ?? "", r: t.getBoundingClientRect() }))
+                .filter((t) => t.text.trim() !== "" && t.r.width > 0);
+              const out: string[] = [];
+              for (const t of texts) {
+                if (
+                  t.r.left < box.left - 1 ||
+                  t.r.right > box.right + 1 ||
+                  t.r.top < box.top - 1 ||
+                  t.r.bottom > box.bottom + 1
+                )
+                  out.push(`밖: ${t.text}`);
+              }
+              // 상자 안 글자(PDU 조각, 프로세스 표)는 바로 앞 형제 rect 안에 들어가야 한다
+              for (const t of svg.querySelectorAll(".stage-pdu-label, .stage-token-label")) {
+                const rect = t.previousElementSibling;
+                if (!(rect instanceof SVGRectElement)) continue;
+                const tr = t.getBoundingClientRect();
+                const rr = rect.getBoundingClientRect();
+                if (tr.left < rr.left - 0.5 || tr.right > rr.right + 0.5)
+                  out.push(`상자 넘침: ${t.textContent}`);
+              }
+              for (let a = 0; a < texts.length; a++)
+                for (let b = a + 1; b < texts.length; b++) {
+                  const x =
+                    Math.min(texts[a].r.right, texts[b].r.right) -
+                    Math.max(texts[a].r.left, texts[b].r.left);
+                  const y =
+                    Math.min(texts[a].r.bottom, texts[b].r.bottom) -
+                    Math.max(texts[a].r.top, texts[b].r.top);
+                  if (x > 2 && y > 2) out.push(`겹침: ${texts[a].text} / ${texts[b].text}`);
+                }
+              return out;
+            });
+          expect(problems, `${path} 재생기 ${p} 시나리오 ${s} 단계 ${i}`).toEqual([]);
+        }
+      }
     }
   }
 });
