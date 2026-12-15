@@ -3,6 +3,7 @@
 // 왼쪽 목차(클래식 연결선 트리)와 위쪽 검색칸, 좁은 화면용 [목차] 버튼.
 // 넓은 화면에서는 목차가 늘 보이고, 좁은 화면에서는 버튼으로 연다. 두 부품은 NavStateProvider 로 상태를 나눈다.
 // 검색어가 있으면 트리 대신 검색 결과를 보여 준다. 검색 규칙은 src/lib/search.ts.
+// 트리는 주제만 펼치고 그 아래는 지금 페이지까지 가는 길만 펼친다. 펼침 규칙은 src/lib/nav-tree.ts (ADR-0012).
 // 키보드: 검색칸에서 아래 화살표는 첫 결과로, 결과에서 위아래 화살표는 이웃 결과로(준비 중 결과는 건너뜀),
 // 첫 결과에서 위 화살표와 결과에서 Esc 는 검색칸으로, 검색칸의 Enter 는 첫 결과를 연다.
 import Link from "next/link";
@@ -19,6 +20,7 @@ import {
 import { useMessages } from "@/lib/i18n/locale-context";
 import { searchDocs, type HitKind, type SearchDoc } from "@/lib/search";
 import { keepText } from "@/lib/keep-words";
+import { isExpanded, pathKeys, toggled, type Toggles } from "@/lib/nav-tree";
 
 /** 목차 트리 마디. 주제와 묶음은 group(이름은 그 페이지 링크), 레슨은 lesson. 묶음은 몇 단계든 중첩된다 */
 export type NavNode =
@@ -76,15 +78,17 @@ function Highlight({ text, query }: { text: string; query: string }) {
 /** 트리 마디 하나. 묶음이면 [+]/[-] 상자와 자식 목록을, 레슨이면 링크(준비 중은 회색 글자)를 그린다 */
 function TreeNode({
   node,
+  depth,
   pathname,
-  closed,
+  isOpen,
   onToggle,
   onNavigate,
 }: {
   node: NavNode;
+  depth: number;
   pathname: string;
-  closed: readonly string[];
-  onToggle: (key: string) => void;
+  isOpen: (key: string, depth: number) => boolean;
+  onToggle: (key: string, expandedNow: boolean) => void;
   onNavigate: () => void;
 }) {
   const m = useMessages();
@@ -111,7 +115,7 @@ function TreeNode({
       </li>
     );
   }
-  const expanded = !closed.includes(node.key);
+  const expanded = isOpen(node.key, depth);
   return (
     <li data-expanded={expanded}>
       <div className="sh-tree__row">
@@ -120,7 +124,7 @@ function TreeNode({
           className="sh-tree__toggle"
           aria-expanded={expanded}
           aria-label={`${node.title} ${expanded ? m.nav.collapse : m.nav.expand}`}
-          onClick={() => onToggle(node.key)}
+          onClick={() => onToggle(node.key, expanded)}
         />
         {/* 이름은 주제(묶음) 페이지 링크, [+]/[-] 상자는 접고 펼치기 (피드백 2026-12-15) */}
         <Link
@@ -139,8 +143,9 @@ function TreeNode({
             <TreeNode
               key={child.key}
               node={child}
+              depth={depth + 1}
               pathname={pathname}
-              closed={closed}
+              isOpen={isOpen}
               onToggle={onToggle}
               onNavigate={onNavigate}
             />
@@ -160,7 +165,7 @@ export function SiteNav({ nodes, docs }: { nodes: NavNode[]; docs: SearchDoc[] }
   const pathname = usePathname();
   const m = useMessages();
   const { open, setOpen } = useNavState();
-  const [closedGroups, setClosedGroups] = useState<string[]>([]);
+  const [toggles, setToggles] = useState<Toggles>({});
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -180,10 +185,10 @@ export function SiteNav({ nodes, docs }: { nodes: NavNode[]; docs: SearchDoc[] }
     return () => document.removeEventListener("keydown", onKey);
   }, [setOpen]);
 
-  const toggleGroup = (key: string) =>
-    setClosedGroups((prev) =>
-      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
-    );
+  const onPath = useMemo(() => pathKeys(nodes, pathname), [nodes, pathname]);
+  const isOpen = (key: string, depth: number) => isExpanded(key, depth, onPath, toggles, pathname);
+  const toggleGroup = (key: string, expandedNow: boolean) =>
+    setToggles((prev) => toggled(prev, key, expandedNow, pathname));
 
   const kindLabel: Record<HitKind, string> = {
     page: m.search.page,
@@ -289,8 +294,9 @@ export function SiteNav({ nodes, docs }: { nodes: NavNode[]; docs: SearchDoc[] }
               <TreeNode
                 key={node.key}
                 node={node}
+                depth={0}
                 pathname={pathname}
-                closed={closedGroups}
+                isOpen={isOpen}
                 onToggle={toggleGroup}
                 onNavigate={() => setOpen(false)}
               />

@@ -77,7 +77,7 @@ algomaster.io 의 단계 재생 방식만 참고하고 내용은 모두 직접 �
 | `docs/session-log.md` | 세션별 진행 이력. **"언제 무슨 일" SSOT** (최신이 위) |
 | `docs/todo.md` | 미해결·향후 작업만 (P1~P4). 완료분은 session-log 로 |
 | `docs/changelog.md` | 릴리스 단위 사람용 요약 |
-| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로, 0004 묶음 페이지, 0005 줄바꿈, 0006 역슬래시 글리프, 0007 쪽 목차, 0008 좁은 장면 배치, 0009 터치 크기, 0010 단계 주소, 0011 재생기 전체 화면 |
+| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로, 0004 묶음 페이지, 0005 줄바꿈, 0006 역슬래시 글리프, 0007 쪽 목차, 0008 좁은 장면 배치, 0009 터치 크기, 0010 단계 주소, 0011 재생기 전체 화면, 0012 목차 기본 펼침 |
 | `docs/plans/*.md` | 앞으로 만들 것 - 0001 MVP(M1, v1.0, 로드맵), 0002 참고 사이트 관찰, 0003 콘텐츠 로드맵(자율 확장 순서) |
 | `docs/guides/*.md` | 현재 구현된 동작·코드 위치 (기능별, 아직 없음) |
 | `docs/feedback-archive/` | 처리 완료한 사용자 피드백 보관소 |
@@ -110,7 +110,7 @@ src/
 ├── components/
 │   ├── pages/                          # RootDocument(html 골격), HomePage, LearnPage(주소 해석: 레슨 또는 묶음), LessonPage(MDX 동적 import, 이전/다음), SectionPage(주제, 묶음 표), CatalogTable(레슨 표 공용), Crumbs(갈피)
 │   ├── player/                         # StepPlayer(조작 줄, 상태 줄, 키보드, 주소 복사, 전체 화면), step-link-dom(단계 주소 적용), CodePanel, 아이콘
-│   ├── shell/                          # AppShell(메뉴바, 상태 줄, 검색 색인 생성), SiteNav(검색칸 + 여러 단계 목차 트리, 좁은 화면 서랍), NavSplitter(목차 폭 끌기), LanguageSwitch
+│   ├── shell/                          # AppShell(메뉴바, 상태 줄, 검색 색인 생성), SiteNav(검색칸 + 여러 단계 목차 트리, 주제만 펼치고 지금 길을 펼침, 좁은 화면 서랍), NavSplitter(목차 폭 끌기), LanguageSwitch
 │   ├── quiz/quiz.tsx                   # 확인 퀴즈 (데이터는 레슨 옆 <slug>.quiz.ts)
 │   └── mdx/                            # code-block(Shiki, 빌드 시 HTML), external-link(바깥 링크: 글자 + 사이트 칩 + 새 탭), lesson-table(표, "A -> B" 열 정렬), step-link(글 안의 단계 링크 [5단계](?s=1&step=5#anim-1), ADR-0010)
 ├── content/
@@ -127,6 +127,7 @@ src/
 │   ├── keep-words.tsx                  # 줄바꿈 다듬기: 하이픈, 슬래시, 괄호가 든 짧은 조각을 span.nobr 로, 긴 코드 한 줄은 점 뒤 wbr (ADR-0005)
 │   ├── quiz.ts                         # 퀴즈 채점, 문항 데이터 검사
 │   ├── nav-width.ts                    # 목차 폭 범위 (상한 = 창 폭 - 본문 열 폭, 200~480)
+│   ├── nav-tree.ts                     # 목차 펼침 규칙 (주제만 펼침, 지금 길 펼침, 누른 상자 기억, ADR-0012)
 │   └── player/player.ts                # Frame<S>, 재생 상태 reducer (순수 함수, 자바의 상태 머신 클래스 역할). step-link.ts 는 단계 주소 해석과 조립 (ADR-0010)
 ├── animations/<name>/                  # frames.ts(프레임 생성, locale 인자로 단계 설명) + frames.test.ts + <name>-demo.tsx(SVG 장면)
 └── mdx-components.tsx                  # MDX 요소 대응: pre -> CodeBlock, table -> sh-table, h2/h3 -> 앵커 id

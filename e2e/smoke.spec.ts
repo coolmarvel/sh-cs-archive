@@ -3575,20 +3575,49 @@ for (const path of SCENE_PAGES) {
   });
 }
 
-test("목차 트리는 여러 단계로 접고 펼친다", async ({ page, isMobile }) => {
-  await page.goto("/");
-  if (isMobile) await page.getByRole("button", { name: "목차" }).click();
+test("목차 트리: 주제만 펼쳐 두고 지금 페이지까지 가는 길을 펼치며, 묶음마다 여러 단계로 접고 펼친다 (ADR-0012)", async ({
+  page,
+  isMobile,
+}) => {
+  const openNav = async () => {
+    if (isMobile) await page.getByRole("button", { name: "목차" }).click();
+  };
   const tree = page.getByRole("list", { name: "레슨 목차" });
+  // 레슨 주소로 바로 열면 그 레슨까지 가는 길(운영체제 > 리눅스 > 파일 시스템)만 펼쳐진다
+  await page.goto("/learn/os/linux-directories/");
+  await openNav();
+  await expect(tree.getByRole("link", { name: "리눅스 디렉터리 구조와 마운트" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(tree.getByRole("button", { name: "윈도우 펼치기" })).toBeVisible();
+  await expect(tree.getByText("프로세스 상태 전이")).toBeHidden();
+
+  // 홈: 주제 아래 묶음 이름까지만 보인다
+  await page.goto("/");
+  await openNav();
+  await expect(tree.getByRole("link", { name: "리눅스", exact: true })).toBeVisible();
+  await expect(tree.getByText("리눅스 디렉터리 구조와 마운트")).toBeHidden();
+  // 가운데 단계(리눅스)를 펼치면 그 아래 묶음이 보이고, 맨 안쪽(파일 시스템)을 펼쳐야 레슨이 보인다
+  await tree.getByRole("button", { name: "리눅스 펼치기" }).click();
+  await tree.getByRole("button", { name: "파일 시스템 펼치기" }).click();
   await expect(tree.getByText("리눅스 디렉터리 구조와 마운트")).toBeVisible();
-  // 가운데 단계(리눅스)를 접으면 그 아래 묶음과 레슨이 숨는다
+  // 가운데 단계를 접으면 그 아래 묶음과 레슨이 함께 숨는다
   await tree.getByRole("button", { name: "리눅스 접기" }).click();
   await expect(tree.getByText("리눅스 디렉터리 구조와 마운트")).toBeHidden();
-  await expect(tree.getByText("프로세스 상태 전이")).toBeVisible();
-  await tree.getByRole("button", { name: "리눅스 펼치기" }).click();
-  // 맨 안쪽 단계(파일 시스템)만 접을 수도 있다
-  await tree.getByRole("button", { name: "파일 시스템 접기" }).first().click();
-  await expect(tree.getByText("리눅스 디렉터리 구조와 마운트")).toBeHidden();
-  await expect(tree.getByText("윈도우 드라이브와 경로")).toBeVisible();
+
+  // 길 밖에서 펼친 묶음(전송 계층)은 다른 레슨으로 가도 펼쳐져 있고, 새 레슨의 길(인터넷 계층)도 펼쳐진다
+  await tree.getByRole("button", { name: "전송 계층 펼치기" }).click();
+  await tree.getByRole("button", { name: "인터넷 계층 펼치기" }).click();
+  await tree.getByRole("link", { name: "IP 조각화와 MTU" }).click();
+  await expect(page).toHaveURL(/\/learn\/network\/ip-fragmentation-mtu\/$/);
+  await openNav();
+  await expect(tree.getByRole("link", { name: "IP 조각화와 MTU" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(tree.getByText("TCP 와 UDP: 세그먼트와 데이터그램")).toBeVisible();
+  await expect(tree.getByRole("button", { name: "리눅스 펼치기" })).toBeVisible();
 });
 
 test("레슨 출처의 바깥 링크는 글자 링크 + 사이트 이름 + 새 탭", async ({ page }, testInfo) => {
