@@ -1,0 +1,257 @@
+// OSI 7계층 캡슐화: 보내는 쪽에서 7계층부터 1계층까지 내려가며 헤더(와 트레일러)가 붙고,
+// 매체를 지나 받는 쪽에서 1계층부터 7계층까지 올라가며 떨어지는 과정을 Frame 으로 남긴다.
+// 규칙: docs/domain-contract.md NET-002. 층 N 의 PDU 가 아래층 N-1 로 내려가면 그 층의 SDU 가 되고,
+// N-1 은 거기에 자기 헤더(2계층은 트레일러도)를 붙여 N-1 PDU 를 만든다. 받는 쪽은 거꾸로 하나씩 뗀다.
+import type { Locale, Localized } from "@/lib/i18n/config";
+import type { Frame } from "@/lib/player/player";
+
+export type Side = "sender" | "wire" | "receiver";
+export type PartKind = "data" | "header" | "trailer";
+
+export interface Part {
+  id: string;
+  /** 무대에 쓰는 짧은 이름 (TCP, IP, ETH, FCS, AH ...) */
+  label: string;
+  kind: PartKind;
+  /** 이 조각을 붙이는 계층 */
+  layer: number;
+}
+
+export interface OsiState {
+  side: Side;
+  /** 지금 처리 중인 계층. 매체 위에서는 null */
+  layer: number | null;
+  /** 바깥쪽부터 차례대로: [ETH, IP, TCP, 데이터, FCS] */
+  parts: readonly Part[];
+  /** 지금 PDU 를 비트로 보고 있는가 (1계층과 매체) */
+  bits: boolean;
+  /** 이번 단계에 붙거나 떨어진 조각 id */
+  changed: readonly string[];
+}
+
+export const LAYER_NAMES: Record<number, Localized> = {
+  7: { ko: "응용", en: "Application" },
+  6: { ko: "표현", en: "Presentation" },
+  5: { ko: "세션", en: "Session" },
+  4: { ko: "전송", en: "Transport" },
+  3: { ko: "네트워크", en: "Network" },
+  2: { ko: "데이터 링크", en: "Data link" },
+  1: { ko: "물리", en: "Physical" },
+};
+
+/** 계층별 PDU 이름 (사람들이 흔히 부르는 이름) */
+export const PDU_NAMES: Record<number, Localized> = {
+  7: { ko: "데이터", en: "data" },
+  6: { ko: "데이터", en: "data" },
+  5: { ko: "데이터", en: "data" },
+  4: { ko: "세그먼트", en: "segment" },
+  3: { ko: "패킷", en: "packet" },
+  2: { ko: "프레임", en: "frame" },
+  1: { ko: "비트", en: "bits" },
+};
+
+interface LayerStep {
+  layer: number;
+  header?: string;
+  trailer?: string;
+  down: Localized;
+  up: Localized;
+}
+
+export interface OsiScenario {
+  id: "web" | "osi";
+  data: string;
+  steps: readonly LayerStep[];
+  bitsSample: string;
+}
+
+/** 실제 웹 요청: 응용 프로그램(HTTP)이 5~7계층 역할을 함께 맡고, 4~2계층만 헤더를 붙인다 */
+const WEB: OsiScenario = {
+  id: "web",
+  data: "GET / HTTP/1.1",
+  bitsSample: "01000111 01000101 01010100 ...",
+  steps: [
+    {
+      layer: 7,
+      down: {
+        ko: "보내는 쪽 7계층(응용): 브라우저가 HTTP 요청 'GET / HTTP/1.1' 을 만든다. 이 PDU 는 데이터",
+        en: "Sender layer 7 (application): the browser builds the HTTP request 'GET / HTTP/1.1'. This PDU is data",
+      },
+      up: {
+        ko: "받는 쪽 7계층(응용): 웹 서버가 'GET / HTTP/1.1' 을 읽는다. 보낸 쪽 7계층이 만든 데이터 그대로다",
+        en: "Receiver layer 7 (application): the web server reads 'GET / HTTP/1.1', exactly the data the sender's layer 7 built",
+      },
+    },
+    {
+      layer: 6,
+      down: {
+        ko: "6계층(표현): 이 예에서는 HTTP 가 문자 인코딩 같은 표현 일을 함께 맡아 따로 헤더를 붙이지 않는다",
+        en: "Layer 6 (presentation): here HTTP itself handles presentation work such as character encoding, so no separate header is added",
+      },
+      up: {
+        ko: "6계층(표현): 붙은 헤더가 없으니 그대로 위로 올린다",
+        en: "Layer 6 (presentation): no header was added, so the data goes up unchanged",
+      },
+    },
+    {
+      layer: 5,
+      down: {
+        ko: "5계층(세션): 연결 관리는 응용 프로그램과 TCP 가 맡아 이 계층도 헤더를 붙이지 않는다",
+        en: "Layer 5 (session): connection handling is done by the application and TCP, so this layer adds no header either",
+      },
+      up: {
+        ko: "5계층(세션): 역시 떼어 낼 헤더가 없다",
+        en: "Layer 5 (session): nothing to remove here either",
+      },
+    },
+    {
+      layer: 4,
+      header: "TCP",
+      down: {
+        ko: "4계층(전송): TCP 헤더(출발 포트 50000, 도착 포트 80)를 붙여 세그먼트가 된다",
+        en: "Layer 4 (transport): a TCP header (source port 50000, destination port 80) is added, making a segment",
+      },
+      up: {
+        ko: "4계층(전송): 도착 포트 80 을 보고 웹 서버 프로그램에 넘길 것을 알고 TCP 헤더를 뗀다",
+        en: "Layer 4 (transport): destination port 80 says this belongs to the web server, and the TCP header is removed",
+      },
+    },
+    {
+      layer: 3,
+      header: "IP",
+      down: {
+        ko: "3계층(네트워크): IP 헤더(출발 192.0.2.10, 도착 198.51.100.20)를 붙여 패킷이 된다",
+        en: "Layer 3 (network): an IP header (source 192.0.2.10, destination 198.51.100.20) is added, making a packet",
+      },
+      up: {
+        ko: "3계층(네트워크): 도착 IP 가 자기 주소인지 확인하고, 프로토콜 번호 6(TCP)을 보고 4계층으로 올리며 IP 헤더를 뗀다",
+        en: "Layer 3 (network): it checks the destination IP is its own, sees protocol number 6 (TCP), and removes the IP header",
+      },
+    },
+    {
+      layer: 2,
+      header: "ETH",
+      trailer: "FCS",
+      down: {
+        ko: "2계층(데이터 링크): 앞에 이더넷 헤더(MAC 주소, 종류 0x0800 = IPv4), 뒤에 오류 검사용 FCS 를 붙여 프레임이 된다",
+        en: "Layer 2 (data link): an Ethernet header (MAC addresses, type 0x0800 = IPv4) goes in front and an FCS for error checking at the end, making a frame",
+      },
+      up: {
+        ko: "2계층(데이터 링크): FCS 로 오류를 검사하고 도착 MAC 이 자기 것인지 본 뒤, 종류 0x0800 을 보고 IPv4 로 올리며 헤더와 FCS 를 뗀다",
+        en: "Layer 2 (data link): it checks the FCS and the destination MAC, sees type 0x0800 (IPv4), and removes the header and FCS",
+      },
+    },
+    {
+      layer: 1,
+      down: {
+        ko: "1계층(물리): 프레임을 비트로 보고 전기, 빛, 전파 신호로 바꿔 내보낸다. 새 헤더는 붙지 않는다",
+        en: "Layer 1 (physical): the frame is treated as bits and turned into electrical, optical or radio signals. No new header",
+      },
+      up: {
+        ko: "받는 쪽 1계층(물리): 신호를 비트로 읽어 프레임을 되살린다",
+        en: "Receiver layer 1 (physical): the signal is read back as bits, rebuilding the frame",
+      },
+    },
+  ],
+};
+
+/** OSI 모델 그대로: 7계층부터 2계층까지 계층마다 자기 헤더를 붙인다 (교과서 그림) */
+const OSI: OsiScenario = {
+  id: "osi",
+  data: "DATA",
+  bitsSample: "10110010 01101100 ...",
+  steps: [7, 6, 5, 4, 3, 2, 1].map((layer) => {
+    const header =
+      layer >= 2 ? (["", "", "DH", "NH", "TH", "SH", "PH", "AH"][layer] as string) : undefined;
+    const trailer = layer === 2 ? "DT" : undefined;
+    const name = LAYER_NAMES[layer];
+    if (layer === 1) {
+      return {
+        layer,
+        down: {
+          ko: "1계층(물리): 2계층 프레임 전체를 비트로 보내기만 한다. 물리 계층은 헤더를 붙이지 않는다",
+          en: "Layer 1 (physical): it just sends the whole layer 2 frame as bits. The physical layer adds no header",
+        },
+        up: {
+          ko: "받는 쪽 1계층(물리): 비트를 받아 2계층에 넘긴다",
+          en: "Receiver layer 1 (physical): bits are received and handed to layer 2",
+        },
+      };
+    }
+    const added = trailer ? `${header} + ${trailer}` : header;
+    return {
+      layer,
+      header,
+      trailer,
+      down: {
+        ko: `${layer}계층(${name.ko}): 위에서 받은 것(SDU) 앞에 ${added} 를 붙여 ${layer}계층 PDU 를 만든다`,
+        en: `Layer ${layer} (${name.en}): ${added} is added to what came from above (the SDU), making the layer ${layer} PDU`,
+      },
+      up: {
+        ko: `${layer}계층(${name.ko}): 보낸 쪽 ${layer}계층이 붙인 ${added} 를 읽고 떼어 위로 올린다`,
+        en: `Layer ${layer} (${name.en}): it reads and removes the ${added} added by the sender's layer ${layer}, then passes the rest up`,
+      },
+    };
+  }),
+};
+
+export const OSI_SCENARIOS: readonly OsiScenario[] = [WEB, OSI];
+
+const WIRE: Localized = {
+  ko: "매체: 신호가 케이블이나 전파를 지나 받는 쪽에 도착한다. 이제부터 거꾸로 1계층부터 올라간다",
+  en: "Medium: the signal crosses the cable or radio link to the receiver. From here it goes back up from layer 1",
+};
+
+export function osiFrames(scenario: OsiScenario, locale: Locale = "ko"): Frame<OsiState>[] {
+  const data: Part = { id: "data", label: scenario.data, kind: "data", layer: 7 };
+  let parts: Part[] = [data];
+  const frames: Frame<OsiState>[] = [];
+
+  // 보내는 쪽: 7 -> 1, 위층 PDU 를 감싼다
+  for (const step of scenario.steps) {
+    const changed: string[] = [];
+    if (step.layer === 7) changed.push("data");
+    if (step.header) {
+      parts = [
+        { id: `h${step.layer}`, label: step.header, kind: "header", layer: step.layer },
+        ...parts,
+      ];
+      changed.push(`h${step.layer}`);
+    }
+    if (step.trailer) {
+      parts = [
+        ...parts,
+        { id: `t${step.layer}`, label: step.trailer, kind: "trailer", layer: step.layer },
+      ];
+      changed.push(`t${step.layer}`);
+    }
+    frames.push({
+      state: { side: "sender", layer: step.layer, parts, bits: step.layer === 1, changed },
+      caption: step.down[locale],
+    });
+  }
+
+  frames.push({
+    state: { side: "wire", layer: null, parts, bits: true, changed: [] },
+    caption: WIRE[locale],
+  });
+
+  // 받는 쪽: 1 -> 7, 바깥 조각부터 뗀다
+  for (const step of [...scenario.steps].reverse()) {
+    const removed = parts
+      .filter((p) => p.kind !== "data" && p.layer === step.layer)
+      .map((p) => p.id);
+    frames.push({
+      state: {
+        side: "receiver",
+        layer: step.layer,
+        parts,
+        bits: step.layer === 1,
+        changed: removed,
+      },
+      caption: step.up[locale],
+    });
+    parts = parts.filter((p) => !removed.includes(p.id));
+  }
+  return frames;
+}

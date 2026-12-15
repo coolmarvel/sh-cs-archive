@@ -298,7 +298,7 @@ export const TOPICS: readonly Topic[] = [
               "L4",
             ],
           },
-          status: "planned",
+          status: "published",
         }),
       ]),
       group("transport", { ko: "전송 계층", en: "Transport layer" }, [

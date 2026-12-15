@@ -289,6 +289,47 @@ test("Operating systems lesson in English", async ({ page }) => {
   await expect(quiz.getByTestId("quiz-score")).toHaveText("1 correct, 1 / 4 answered");
 });
 
+test("네트워크 레슨: OSI 7계층 캡슐화 재생기와 퀴즈", async ({ page }, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/network/osi-layers/");
+  await expect(page.getByRole("heading", { level: 1, name: "OSI 7계층과 캡슐화" })).toBeVisible();
+  await expect(page.getByText("네트워크 > 계층 모델", { exact: true })).toBeVisible();
+
+  const player = page.getByRole("figure", { name: "OSI 7계층 캡슐화와 역캡슐화" });
+  const counter = player.getByTestId("step-counter");
+  await player.scrollIntoViewIfNeeded();
+  await expect(counter).toHaveText("단계 0 / 14");
+  // 4번째 장면: 보내는 쪽 4계층이 TCP 헤더를 붙인다 (CASE-014)
+  await player.getByRole("slider", { name: "진행 위치" }).fill("3");
+  await expect(
+    player.getByText(/4계층\(전송\): TCP 헤더\(출발 포트 50000, 도착 포트 80\)/),
+  ).toBeVisible();
+  await expect(player.getByRole("img", { name: /^보내는 쪽 4계층: TCP \| / })).toBeVisible();
+  await snap(page, "osi-player", testInfo.project.name);
+
+  await player.getByRole("radio", { name: "OSI 모델 그대로" }).click();
+  await expect(counter).toHaveText("단계 0 / 14");
+  await player.getByRole("button", { name: "다음 단계" }).click();
+  await expect(player.getByRole("img", { name: /^보내는 쪽 6계층: PH \| AH \| / })).toBeVisible();
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 5" });
+  await q1.getByRole("radio", { name: "세그먼트" }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  await expect(quiz.getByTestId("quiz-score")).toHaveText("맞힌 문제 1개, 푼 문제 1 / 5");
+  expect(errors).toEqual([]);
+});
+
+test("Network lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/network/osi-layers/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "OSI 7 layers and encapsulation" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", { name: "OSI 7-layer encapsulation and decapsulation" });
+  await player.getByRole("slider", { name: "Position" }).fill("14");
+  await expect(player.getByRole("img", { name: /^Receiver layer 7: / })).toBeVisible();
+});
+
 test("목차 트리는 여러 단계로 접고 펼친다", async ({ page, isMobile }) => {
   await page.goto("/");
   if (isMobile) await page.getByRole("button", { name: "목차" }).click();
