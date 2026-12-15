@@ -1,0 +1,254 @@
+import { WalDemo } from "@/animations/wal/wal-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { WAL_CRASH_RECOVERY_QUIZ } from "./wal-crash-recovery.quiz";
+
+When `connection.commit()` returns without an exception, Java code moves on believing the row will still be there even if the power fails the very next moment. Up to [Locks and deadlocks](/en/learn/db/locks-deadlock/) the lessons were about keeping concurrent transactions apart. This lesson is about that belief, the D (durability) in ACID, and how a database keeps it. The answer is to not write the changed data pages right away, and to push a log of what changed to disk first. PostgreSQL calls this log the Write-Ahead Log, WAL for short. Using PostgreSQL as the main example, the lesson goes through what a commit waits for, LSNs, dirty pages and checkpoints, redo after a crash, torn pages and `full_page_writes`, the non-waiting commit `synchronous_commit = off`, and why `fsync = off` is a different story. Every position, log line and timing was observed on the official PostgreSQL 17.12 Docker image.
+
+## What a commit promises
+
+The PostgreSQL documentation states one side of reliability like this: all data recorded by a committed transaction should be stored in a nonvolatile area that is safe from power loss, operating system failure and hardware failure. Writing it successfully to the computer's permanent storage ordinarily meets that requirement.
+
+The catch is what "writing it successfully" means. When a program calls `write`, the bytes first sit in the operating system's buffer cache. The documentation explains that several layers of caching exist between main memory and the disk platters, that all operating systems give applications a way to force writes from the buffer cache to disk, and that PostgreSQL uses those features. Java draws the same line. The documentation of `OutputStream.flush()` says that if the destination is an abstraction provided by the operating system, such as a file, flushing only guarantees that the bytes are passed to the operating system, not that they are actually written to a physical device such as a disk drive. Getting them to the device is the job of `FileDescriptor.sync()` or `FileChannel.force()`, and the `sync` documentation gives the example of a class providing a simple transaction facility that uses `sync` to make sure all changes a transaction made to a file are recorded on the storage medium. That is exactly what a database commit does.
+
+The simplest design would flush every data page a transaction changed at each commit. Tables and indexes live in many files, so each commit would write to many scattered places, and a run of transactions touching the same page would write that page again and again.
+
+## Log first
+
+The PostgreSQL documentation puts WAL's central concept this way: changes to data files, where tables and indexes reside, must be written only after those changes have been logged, that is, after the WAL records describing them have been flushed to permanent storage. Keep that order and there is no need to flush data pages at every commit. After a crash the database can be recovered from the log: any change not yet applied to the data pages is redone from the WAL records. The documentation calls this roll-forward recovery, also known as REDO.
+
+The documentation also lists the gain. To guarantee a commit, only the WAL file has to be flushed, not every data file the transaction changed, and since the WAL file is written sequentially, syncing it costs much less than flushing data pages. With many small concurrent transactions, one fsync of the WAL file may commit many transactions together.
+
+In Java terms, WAL is an append-only event log, and the tables and indexes are a cache holding the result of applying that log. Lose the cache, replay the log from the last point known to be safely stored, and you get the same state back.
+
+### Experiment: inserting one row and committing
+
+On an empty table `accounts (id int, balance int)`, after a `CHECKPOINT`, one transaction inserted a row, and three WAL positions were read before and after the commit. `pg_current_wal_insert_lsn()` is the insert location, `pg_current_wal_lsn()` the write location, and `pg_current_wal_flush_lsn()` the flush location.
+
+| When | insert | write | flush |
+|---|---|---|---|
+| After `CHECKPOINT` | 0/15B45A8 | 0/15B45A8 | 0/15B45A8 |
+| After `INSERT`, before `COMMIT` | 0/15B45E8 | 0/15B45A8 | 0/15B45A8 |
+| After `COMMIT` | 0/15B4610 | 0/15B4610 | 0/15B4610 |
+
+The `INSERT` record moved only the insert location, by 64 bytes; the write and flush locations stayed put. The record was still only in the server's memory, the WAL buffers. When `COMMIT` returned, all three positions matched: the commit answered only after flushing everything up to and including its own record. The documentation separates the three: the insert location is the logical end of WAL at that instant, the write location is the end of what has actually been written out from the server's internal buffers, and the flush location is the last location known to be written to durable storage.
+
+Here are the records in between, as `pg_waldump` shows them. The `prev` field and part of the line ends are cut.
+
+```text
+rmgr: XLOG        len (rec/tot):     30/    30, tx:          0, lsn: 0/015B44D8, desc: CHECKPOINT_REDO wal_level replica
+rmgr: Standby     len (rec/tot):     50/    50, tx:          0, lsn: 0/015B44F8, desc: RUNNING_XACTS nextXid 742 latestCompletedXid 741 oldestRunningXid 742
+rmgr: XLOG        len (rec/tot):    114/   114, tx:          0, lsn: 0/015B4530, desc: CHECKPOINT_ONLINE redo 0/15B44D8; tli 1; prev tli 1; fpw true; ...
+rmgr: Heap        len (rec/tot):     63/    63, tx:        742, lsn: 0/015B45A8, desc: INSERT+INIT off: 1, flags: 0x00, blkref #0: rel 1663/5/16438 blk 0
+rmgr: Transaction len (rec/tot):     34/    34, tx:        742, lsn: 0/015B45E8, desc: COMMIT 2026-12-15 19:42:22.864627 UTC
+```
+
+Transaction 742 left two records: `INSERT+INIT`, which puts the first row into block 0 of file `rel 1663/5/16438` (`INIT` means the page is initialized as part of the insert), and `COMMIT`. Yet after the commit, `pg_buffercache` showed this block with `isdirty` true: changed in memory, not yet written to the file. The data file `base/5/16438` was 8192 bytes long and every byte was zero. The table had grown by one block, but the committed row existed only in WAL.
+
+## LSN: a byte position in WAL
+
+A value like 0/15B45A8 is an LSN, a Log Sequence Number. According to the documentation an LSN is a byte offset into the WAL, increasing monotonically with each new record. Internally it is a 64-bit integer, printed as two hexadecimal numbers of up to 8 digits separated by a slash. Subtracting two LSNs gives the number of WAL bytes between them, which is how replication and recovery progress are measured. In the experiment the records were 63, 34 and 114 bytes long, and the next records started 64, 40 and 120 bytes later. Every record started at a multiple of 8.
+
+WAL is stored as segment files under the `pg_wal` directory, normally 16 MB each, named with numbers counting up from 000000010000000000000001. The experiment's `wal_segment_size` was 16MB too, and all of the records above were in the first file.
+
+Data pages carry LSNs as well. The transaction README in the PostgreSQL source (`src/backend/access/transam/README`) states WAL's basic assumption as log entries reaching stable storage before the data-page changes they describe. To enforce this, every data page, heap or index, is stamped with the LSN of the last WAL record that changed it, and before the buffer manager writes out a dirty page it must make sure WAL has been flushed at least up to the page's LSN. In the experiment, `pageinspect` read a page LSN of 0/15B45E8 on block 0: the end of the `INSERT` record. In Java terms, every object in the cache carries a version number, and the object may be written back to disk only once the log up to that version is on disk.
+
+## Dirty pages and checkpoints
+
+Changed pages stay in shared buffers and go out to the data files later. The size of the shared buffers is `shared_buffers`; the experiment's default was 16384 pages of 8kB, which is 128MB. The documentation describes a server process called the background writer whose job is to write dirty shared buffers: when clean buffers look scarce, it writes some dirty ones to the file system and marks them clean. And at set times a checkpoint flushes every dirty page.
+
+By the documentation's definition, a checkpoint is a point in the transaction sequence at which all heap and index data files are guaranteed to have been updated with all information written before it. At checkpoint time all dirty data pages are flushed to disk and a special checkpoint record is written to WAL. After a crash, recovery looks at the latest checkpoint record to find the WAL position to start REDO from, the redo record. Changes before it are guaranteed to be on disk already, so after a checkpoint the WAL segments preceding the one containing the redo record are no longer needed and can be recycled or removed.
+
+A checkpoint begins every `checkpoint_timeout` seconds, or when `max_wal_size` is about to be exceeded, whichever comes first. The defaults are 5 minutes and 1 GB, and if no WAL has been written since the previous checkpoint, new checkpoints are skipped even when the time is up. Writing every dirty page at once would cause an I/O spike, so the writes are spread over part of the checkpoint interval; that fraction is `checkpoint_completion_target`, 0.9 by default. The `CHECKPOINT` command forces one immediately, but its documentation says it is not intended for use during normal operation.
+
+The same state was rebuilt and a `CHECKPOINT` sent.
+
+| What | Before `CHECKPOINT` | After `CHECKPOINT` |
+|---|---|---|
+| Block 0 `isdirty` | true | false |
+| Nonzero bytes in the data file | 0 | 32 |
+| Latest checkpoint location in `pg_control` | 0/15B4530 | 0/15B46D0 |
+| REDO location in `pg_control` | 0/15B44D8 | 0/15B4678 |
+
+The server log got `checkpoint starting: immediate force wait` and `checkpoint complete: wrote 2 buffers (0.0%); ... lsn=0/15B46D0, redo lsn=0/15B4678`. WAL gained a `CHECKPOINT_REDO` record at 0/15B4678 and a `CHECKPOINT_ONLINE redo 0/15B4678` record at 0/15B46D0. `pg_controldata` shows these two positions as `Latest checkpoint location` and `Latest checkpoint's REDO location`.
+
+The checkpoint interval is a trade-off. The documentation says that reducing `checkpoint_timeout` or `max_wal_size` makes checkpoints more frequent and after-crash recovery faster because less work has to be redone, but that this must be balanced against the cost of flushing dirty pages more often and, as shown below, the extra WAL from full page images.
+
+## After a crash: redo from the REDO point
+
+The documentation describes recovery like this. After a checkpoint has been made and WAL flushed, the checkpoint's position is saved in the file `pg_control`. At the start of recovery the server first reads `pg_control` and then the checkpoint record, and performs REDO by scanning forward from the WAL location the checkpoint record points to.
+
+Right after committing the two rows, before any checkpoint, the server was killed with `docker kill -s KILL`. The postmaster, the container's first process, receives SIGKILL and every server process disappears at once. Looking into the stopped data directory before the restart, `pg_controldata` reported `Database cluster state: in production` with REDO location 0/15B44D8, and the data file was still all zeros. The two rows existed only in the WAL on disk. On restart the log said:
+
+```text
+LOG:  database system was interrupted; last known up at 2026-12-15 19:48:09 UTC
+LOG:  database system was not properly shut down; automatic recovery in progress
+LOG:  redo starts at 0/15B44D8
+LOG:  invalid record length at 0/15B4678: expected at least 24, got 0
+LOG:  redo done at 0/15B4650 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+LOG:  checkpoint starting: end-of-recovery immediate wait
+LOG:  checkpoint complete: wrote 4 buffers (0.0%); ... lsn=0/15B4678, redo lsn=0/15B4678
+LOG:  database system is ready to accept connections
+```
+
+Redo started at the REDO location 0/15B44D8 from `pg_control`. At 0/15B4678 it found a record of length 0, took that as the end of WAL, and finished at 0/15B4650, the last record it redid, T743's `COMMIT`. The end-of-recovery checkpoint then wrote the rebuilt pages to the data file and moved the REDO location to 0/15B4678. Both rows were there, with page LSN 0/15B4650.
+
+The page LSN is also what keeps redo from applying the same change twice. The transaction README says that during WAL replay the page LSN tells whether a record's change has already been applied: it has, if the page LSN is at or past the record's WAL location. In the source, `xlogutils.c` compares the page LSN with the position where the record ends. Page LSNs are stamped with record end positions too, which is why the `INSERT` that started at 0/15B45A8 in the experiment left a page LSN of 0/15B45E8. If the background writer had already written some page after the checkpoint, the records at or before that page's LSN count as already applied for it.
+
+For comparison, the server was stopped with `docker stop`. This image stops the server with SIGINT. The server ran a shutdown checkpoint, `checkpoint starting: shutdown immediate`, and exited; `pg_controldata` showed `shut down`, and on restart the log had the single line `database system was shut down at ...` and then accepted connections with no redo. The documentation also notes that an immediate-mode shutdown, `pg_ctl stop -m immediate`, is equivalent to a server crash.
+
+## Torn pages and full_page_writes
+
+A WAL record for a row change is small, along the lines of "put this row into this slot of this page". Redoing it requires the page on disk to be an intact copy of some moment before the crash. The documentation explains why it may not be. Disk platters are divided into sectors, commonly 512 bytes each, and physical reads and writes work in whole sectors, but PostgreSQL typically writes 8192 bytes, or 16 sectors, at a time. A power failure in the middle of that write can leave a page where some sectors are new and some old. Such a torn page cannot be repaired with row-level change records alone.
+
+So with `full_page_writes` on, the default, the server writes the whole content of each page to WAL during the first modification of that page after a checkpoint. Redo always starts at a checkpoint, so the first change after it is enough, and during redo the stored image is restored instead of replaying the change. The documentation warns that turning this off might lead to either unrecoverable data corruption or silent data corruption after a system failure.
+
+In the experiment, after a `CHECKPOINT`, the two rows were updated one at a time. The first `UPDATE` record showed `len (rec/tot): 65/197` with `blkref #0: rel 1663/5/16438 blk 0 FPW`, a page image making it 197 bytes; the second `UPDATE` to the same page was `71/71`, with no image. `wal_fpi` in `pg_stat_wal` went up by 1. With only two rows on the page the image was small, but in an earlier run, eight `PRUNE_ON_ACCESS` records cleaning up pages of the function catalog `pg_proc` right after a checkpoint were 5549 to 8009 bytes each because of their page images.
+
+Each WAL record is protected by a CRC-32C check value, so recovery can tell whether a record's contents are correct. Data pages, on the other hand, are not checksummed by default in PostgreSQL 17 (the experiment's `data_checksums` was off), though the full page images recorded in WAL records are protected.
+
+## synchronous_commit: answering before the flush
+
+Normally a commit waits. The documentation explains that the server waits for the transaction's WAL records to be flushed to permanent storage before returning success, so a transaction reported as committed survives even if the server crashes right after. For short transactions this wait is a large share of the total time.
+
+`synchronous_commit = off` is asynchronous commit. Success is returned as soon as the transaction is logically complete, before its WAL records reach disk. The price is a short risk window between the reply and the moment the transaction is really safe; if the server crashes in it, the transaction is gone. The window is bounded. A background process, the WAL writer, flushes unwritten WAL every `wal_writer_delay` milliseconds, and because it writes whole pages at a time when busy, the actual maximum window is three times that. The default is 200ms.
+
+What the documentation stresses is that the risk is data loss, not inconsistency. After a crash, recovery replays up to the last flushed record, so the state is self-consistent and only the unflushed transactions are missing. Transactions are replayed in commit order, so if transaction B made changes relying on the effects of an earlier transaction A, it is not possible for A's effects to be lost while B's are kept. The documentation's example: a bank would certainly not use asynchronous commit for a transaction recording an ATM's dispensing of cash, but in many scenarios, such as event logging, no guarantee that strong is needed.
+
+### Experiment: a commit that was acknowledged and then lost
+
+To make the risk window visible, a server started with `wal_writer_delay` raised to 10 seconds ran the same two commits as before, then `SET synchronous_commit = off`, and inserted two more rows.
+
+| When | xid | insert | write | flush |
+|---|---|---|---|---|
+| After T743 commit (normal) | 743 | 0/15B4678 | 0/15B4678 | 0/15B4678 |
+| After T744 commit (async) | 744 | 0/15B46E0 | 0/15B4678 | 0/15B4678 |
+| After T745 commit (async) | 745 | 0/15B4748 | 0/15B4678 | 0/15B4678 |
+
+Both `COMMIT`s answered at once, but the flush location never moved from 0/15B4678. Block 0's page LSN was then 0/15B4720, ahead of the flush location; by the WAL rule, WAL would have to be flushed up to 0/15B4720 before this page could go to disk. About 20ms later the server was killed and restarted. The log showed `redo starts at 0/15B44D8` and `redo done at 0/15B4650`, and the table held only ids 1 and 2. T744 and T745, whose clients had been told the commit succeeded, never got past even the write location and vanished with the server's memory. No half-applied row was left. The same sequence ran twice on fresh clusters with the same results and positions.
+
+The crash in this experiment killed only the server processes. WAL already handed to the operating system (written) stays in the OS cache and survives this kind of crash. If the operating system crashes or the power fails, the WAL between the write and flush locations is lost as well. A normal commit waits for the flush location, so it survives both. The `synchronous_commit` documentation likewise says that with off, an operating system or database crash might lose some recent transactions that were reported as committed.
+
+The speed difference was measured in the same container with `pgbench`: one connection committing a one-row `INSERT` for 10 seconds. `wal_sync` in `pg_stat_wal` counts how many times WAL was synced to disk. The numbers depend heavily on the storage of the computer this lesson was written on.
+
+| `synchronous_commit` | Transactions | Average latency | Transactions per second | `wal_sync` |
+|---|---|---|---|---|
+| on | 10888 | 0.918ms | 1089 | 10888 |
+| off | 157600 | 0.063ms | 15764 | 52 |
+
+The normal commit synced exactly once per commit; the asynchronous one synced 52 times in 10 seconds, about once every 200ms, the default `wal_writer_delay`.
+
+`synchronous_commit` can be chosen per transaction. The documentation says the mode used for a transaction depends on the setting when its commit begins, and gives the example that to make a single transaction commit asynchronously when the default is the opposite, you issue `SET LOCAL synchronous_commit TO OFF` within it. Certain utility commands, for instance `DROP TABLE`, and the two-phase commit commands such as `PREPARE TRANSACTION`, always commit synchronously whatever the setting.
+
+## fsync = off is a different story
+
+`fsync = off` looks similar but is something else entirely. With `fsync` on, the server uses system calls such as `fsync()` to make sure updates are physically written to disk, so the cluster can recover to a consistent state after an operating system or hardware crash. Turned off, it can cause unrecoverable data corruption on a power failure or system crash. The documentation says to turn it off only if the entire database can easily be recreated from external data, and states that high quality hardware alone is not a sufficient justification. Examples of safe uses are initially loading a new cluster from a backup file, or a database for batch processing that is thrown away and recreated afterwards.
+
+The asynchronous commit documentation sums up the difference. `fsync` is a server-wide setting that affects every transaction, and it disables all of PostgreSQL's logic for coordinating writes to different parts of the database, so a system crash, meaning a hardware or operating system crash rather than a failure of PostgreSQL itself, could result in arbitrarily bad corruption of the database state. It adds that in many cases asynchronous commit provides most of the performance gain of turning off `fsync`, without the risk of data corruption. A crash that kills only the server processes, as in the experiment above, cannot show this difference: as long as the operating system is alive, what was handed to it is not lost.
+
+Even with `fsync` on, storage that lies defeats it. The documentation warns that disk drives which falsely report a successful write to the kernel, when they have only cached the data, can undermine WAL, and that a power failure in that state might lead to irrecoverable corruption. The same chapter notes that consumer-grade drives and many SSDs can have volatile write-back caches that do not survive a power failure.
+
+## In Java
+
+With autocommit off, `commit()` in JDBC returns after the driver receives the server's reply. With the default settings, that reply comes after WAL has been flushed. To keep important work like orders as it is and commit only lossable work like click logs asynchronously, send `SET LOCAL` first inside that transaction.
+
+```java
+connection.setAutoCommit(false);
+try (Statement s = connection.createStatement();
+        PreparedStatement p = connection.prepareStatement("INSERT INTO events (body) VALUES (?)")) {
+    s.execute("SET LOCAL synchronous_commit TO OFF"); // this transaction only
+    p.setString(1, "clicked");
+    p.executeUpdate();
+}
+connection.commit(); // returns before WAL is flushed
+```
+
+The effect of `SET LOCAL` lasts only until the end of the current transaction, committed or not, so nothing is left behind on a connection returned to the pool. In the experiment, Temurin OpenJDK 21.0.13.1 with PostgreSQL JDBC 42.7.15 committed the same `INSERT` transaction 2000 times per mode, alternating modes. The normal commit took 1.020ms and 0.879ms per transaction; the commit preceded by `SET LOCAL ... OFF` took 0.192ms and 0.294ms despite the extra statement, and `SHOW synchronous_commit` after the last commit said `on`.
+
+Ending with `close()` instead of `commit()` is not an answer. The `java.sql.Connection` documentation strongly recommends explicitly committing or rolling back an active transaction before calling `close`, and says the result of calling `close` with an active transaction is implementation-defined.
+
+The idea of WAL in Java code looks like this. After `write` the bytes have been handed to the operating system, the equivalent of PostgreSQL's write location; only when `force` returns are they on the device, the flush location. `force(false)` forces only the file's content; `force(true)` also forces its metadata.
+
+```java
+// Append-only log: get the record to the device before changing the state
+FileChannel log = FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.APPEND);
+log.write(ByteBuffer.wrap(record));   // as far as the OS cache
+log.force(false);                      // to the storage device: "committed" once this returns
+cache.put(key, value);                 // change the in-memory state instead of a table
+```
+
+## MySQL InnoDB
+
+InnoDB uses the same idea under other names. The MySQL 8.4 manual describes the redo log as a disk-based data structure used during crash recovery to correct data written by incomplete transactions, and says that modifications which did not finish updating the data files before an unexpected shutdown are replayed automatically during initialization, before connections are accepted.
+
+The counterpart of `synchronous_commit` is `innodb_flush_log_at_trx_commit`. The default, 1, is required for full ACID compliance: the log is written and flushed to disk at each commit. With 0 the log is written and flushed once per second; with 2 it is written after each commit and flushed once per second. With 0 and 2, transactions whose log has not been flushed can be lost in a crash, and the manual says flushing once per second can lose up to a second of transactions. Even so, it adds, InnoDB crash recovery works regardless of the setting, and transactions are either applied entirely or erased entirely: the same property as PostgreSQL's asynchronous commit.
+
+For torn pages, InnoDB's answer is the doublewrite buffer. InnoDB first writes pages flushed from the buffer pool to this storage area, and only then to their proper positions in the data files. If the operating system, the storage subsystem or the mysqld process stops in the middle of a page write, crash recovery can find a good copy of the page in the doublewrite buffer. `innodb_doublewrite` defaults to `ON`. It solves the same problem that PostgreSQL solves by putting page images into WAL, just in a different place. The InnoDB material in this section was checked against the documentation only.
+
+## Common pitfalls
+
+- Believing a committed row is in the data file: in the experiment, the two committed rows were not in the data file until the checkpoint. That is why copying a running server's data directory with `tar` does not make a usable backup. The documentation says the server must be shut down and names the server's internal buffering as one reason. A backup taken from a file system snapshot opens like a crashed server, replaying WAL, so it must include the WAL files.
+- Using `fsync = off` as a performance setting: a single operating system crash can corrupt the database. If fast commits are needed, use `synchronous_commit = off` only on the transactions that can afford it.
+- Committing money transactions asynchronously: if the client heard "success" and then did something outside, such as handing out cash or sending an email, it cannot be undone when that transaction disappears.
+- Checkpointing too often: recovery gets faster, but every checkpoint puts page images back into WAL, increasing WAL and disk writes. Too rarely, and there is more WAL to redo after a crash.
+- Thinking WAL makes backups unnecessary: crash recovery only uses WAL from the last checkpoint, and older segments are recycled. Data files and WAL on the same disk are lost with that disk. Returning to a point in time needs a base backup and archived WAL kept elsewhere.
+- Expecting `pg_waldump` to show only your SQL: even in the experiment, `RUNNING_XACTS` records from the Standby rmgr, `PRUNE_ON_ACCESS` records cleaning up catalogs, and records changing the statistics catalog `pg_statistic` in the untouched `template1` database got mixed in. The documentation also notes that `pg_waldump` can give wrong results while the server is running.
+- Forgetting the drive's write cache: if a disk reports a write as done while it is only cached, neither `fsync` nor WAL can protect the data.
+
+## Following the animation
+
+The scene below replays the experiments above, one step at a time. The chips on the top row are the transactions as the client sees them: running (blue), waiting (yellow), committed (green) or lost (red). Transactions committed asynchronously carry an off tag. The memory side on the left holds the server state chip, block 0 of `accounts` in shared buffers, the WAL buffers and the WAL position, which is the two values insert and flush. The disk side on the right holds block 0 of the data file, the WAL file and `pg_control`, which records the cluster state, the latest checkpoint location and the REDO location. A block shows its page LSN and rows, and a block not yet written to the data file carries a dirty chip. Each WAL record is one line: start LSN, kind and transaction id. Records only in memory are in the WAL buffers, flushed records are in the WAL file, and the WAL file is drawn from the latest checkpoint's REDO location on. A record line created or flushed to disk in this step and a box that changed get a blue outline, and during recovery a blue bar stands to the left of the record being redone. When the server dies the memory side empties, and while the server is not accepting connections (crashed, recovering) the WAL position is drawn as -. The strip at the bottom shows the server log line printed at that step, or says there is none. Positions, transaction ids and log lines match the experiment; the two `RUNNING_XACTS` records that were in the experiment's WAL are left out.
+
+<WalDemo />
+
+- Commit and checkpoint: T742's `INSERT` sits only in the WAL buffers, and the reply comes only after `COMMIT` has flushed up to 0/15B4610. T743 goes the same way. With both rows committed the data file is still all zeros, until `CHECKPOINT` writes the page and moves the REDO location to 0/15B4678. Jump to: [step 1](?s=0&step=1#anim-1), [step 3](?s=0&step=3#anim-1), [step 8](?s=0&step=8#anim-1).
+- Crash and redo: after the same two commits the server dies with no checkpoint. On restart, the four records from REDO location 0/15B44D8 are redone one at a time, the end of WAL is found at 0/15B4678, and after the end-of-recovery checkpoint both rows are there. Jump to: [step 7](?s=1&step=7#anim-1), [step 11](?s=1&step=11#anim-1), [step 12](?s=1&step=12#anim-1).
+- Commit without waiting: T744 and T745 get their replies as soon as their records are in the WAL buffers. The server dies 20ms later, those four records are gone, and after recovery only the rows of T742 and T743 remain. Jump to: [step 3](?s=2&step=3#anim-1), [step 4](?s=2&step=4#anim-1), [step 8](?s=2&step=8#anim-1).
+
+## Try it yourself
+
+With Docker you can start PostgreSQL briefly and see the positions around a commit, then redo. `wal_writer_delay` is set to 10 seconds for the asynchronous commit experiment at the end.
+
+```bash
+docker run -d --name wal-pg -e POSTGRES_PASSWORD=pw postgres:17 -c wal_writer_delay=10s
+docker exec -it wal-pg psql -U postgres
+```
+
+```sql
+CREATE EXTENSION pg_buffercache;
+CREATE TABLE accounts (id int, balance int);
+CHECKPOINT;
+SELECT redo_lsn FROM pg_control_checkpoint();
+BEGIN;
+INSERT INTO accounts VALUES (1, 100);
+SELECT pg_current_wal_insert_lsn(), pg_current_wal_flush_lsn();   -- they differ
+COMMIT;
+SELECT pg_current_wal_insert_lsn(), pg_current_wal_flush_lsn();   -- now equal
+SELECT relblocknumber, isdirty FROM pg_buffercache
+ WHERE relfilenode = pg_relation_filenode('accounts');
+```
+
+From another terminal, look at the records, then kill the server, restart it and read the log. Use the `redo_lsn` read above as the start position for `pg_waldump`.
+
+```bash
+docker exec wal-pg pg_waldump -p /var/lib/postgresql/data/pg_wal -s 0/15B44D8
+docker kill -s KILL wal-pg
+docker start wal-pg
+docker logs wal-pg 2>&1 | tail -8      # not properly shut down, redo starts at, redo done at
+```
+
+For asynchronous commit, send `SET synchronous_commit = off;` in psql, run `INSERT INTO accounts VALUES (3, 300);` a few times, and run `docker kill -s KILL wal-pg` within 10 seconds. After restarting, check what is left with `SELECT * FROM accounts;`. The documentation says the WAL writer can be woken sooner by an asynchronously committing transaction, so depending on the server's state some of the earlier rows may survive. When done, remove it with `docker rm -f wal-pg`.
+
+## Quiz
+
+<Quiz questions={WAL_CRASH_RECOVERY_QUIZ} />
+
+## Sources
+
+- PostgreSQL 17 documentation [28.1. Reliability](https://www.postgresql.org/docs/17/wal-reliability.html): committed data in a nonvolatile area safe from power, OS and hardware failure, layers of caching and forced writes, write caches and SSDs, 512-byte sectors and 8192-byte writes, torn pages and full page images, CRC-32C on every WAL record, data pages not checksummed by default.
+- PostgreSQL 17 documentation [28.3. Write-Ahead Logging (WAL)](https://www.postgresql.org/docs/17/wal-intro.html): write data files only after logging, no need to flush data pages at each commit, REDO, only the WAL file is flushed, sequential writes and one fsync for many transactions. [28.4. Asynchronous Commit](https://www.postgresql.org/docs/17/wal-async-commit.html): a normal commit waits for the flush, asynchronous commit and the risk window, data loss and not corruption, replay in commit order, per-transaction choice, always-synchronous commands, `wal_writer_delay` and three times it, immediate shutdown equals a crash, the difference from `fsync = off`. [28.5. WAL Configuration](https://www.postgresql.org/docs/17/wal-configuration.html): checkpoint definition and the redo record, recycling earlier segments, `checkpoint_timeout` and `max_wal_size` defaults of 5 minutes and 1 GB, skipping when no WAL was written, the interval trade-off and full page writes, `checkpoint_completion_target`. [28.6. WAL Internals](https://www.postgresql.org/docs/17/wal-internals.html): LSN as a byte offset, 16 MB segments in `pg_wal` and their names, recovery starting from `pg_control`, drives that falsely report a successful write.
+- PostgreSQL 17 documentation [19.5. Write Ahead Log](https://www.postgresql.org/docs/17/runtime-config-wal.html): `fsync`, the values of `synchronous_commit` and the `SET LOCAL` example, `full_page_writes`, `wal_buffers`, `wal_writer_delay` default 200ms, `checkpoint_timeout`, `max_wal_size`. [19.4. Resource Consumption](https://www.postgresql.org/docs/17/runtime-config-resource.html): the background writer. [CHECKPOINT](https://www.postgresql.org/docs/17/sql-checkpoint.html): not intended for normal operation. [SET](https://www.postgresql.org/docs/17/sql-set.html): `SET LOCAL` lasts until the end of the transaction. [25.2. File System Level Backup](https://www.postgresql.org/docs/17/backup-file.html): the server must be shut down for a usable backup, snapshot backups replay WAL on start. [9.28. System Administration Functions](https://www.postgresql.org/docs/17/functions-admin.html): insert, write and flush locations. [8.20. pg_lsn Type](https://www.postgresql.org/docs/17/datatype-pg-lsn.html): 64-bit integer, two hexadecimal numbers with a slash, subtraction.
+- PostgreSQL 17 documentation [pg_waldump](https://www.postgresql.org/docs/17/pgwaldump.html): for debugging and education, can give wrong results while the server runs. [pg_controldata](https://www.postgresql.org/docs/17/app-pgcontroldata.html). [pg_buffercache](https://www.postgresql.org/docs/17/pgbuffercache.html): `isdirty`. [pageinspect](https://www.postgresql.org/docs/17/pageinspect.html): `lsn` in `page_header`. [27.2. The Cumulative Statistics System](https://www.postgresql.org/docs/17/monitoring-stats.html): `pg_stat_wal`.
+- PostgreSQL source, branch REL_17_STABLE, [src/backend/access/transam/README](https://github.com/postgres/postgres/blob/REL_17_STABLE/src/backend/access/transam/README): log entries before the data-page changes, each page carries the LSN of its last record, flush WAL up to that LSN before writing a dirty page, a page LSN at or past the record location means already applied during replay, a page image on the first change after a checkpoint, asynchronous commit only records an LSN. [src/backend/access/transam/xlogutils.c](https://github.com/postgres/postgres/blob/REL_17_STABLE/src/backend/access/transam/xlogutils.c): replay compares the record's end, `EndRecPtr`, with the page LSN.
+- Java 21 API documentation [OutputStream.flush](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/OutputStream.html): passed to the OS, not guaranteed on a physical device. [FileDescriptor.sync](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/FileDescriptor.html): the simple transaction facility example. [FileChannel.force](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/channels/FileChannel.html): the `metaData` argument. [java.sql.Connection](https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/Connection.html): commit or roll back before `close`.
+- MySQL 8.4 manual [Redo Log](https://dev.mysql.com/doc/refman/8.4/en/innodb-redo-log.html), [Doublewrite Buffer](https://dev.mysql.com/doc/refman/8.4/en/innodb-doublewrite-buffer.html), [InnoDB Startup Options and System Variables](https://dev.mysql.com/doc/refman/8.4/en/innodb-parameters.html): `innodb_flush_log_at_trx_commit` values 0, 1, 2 and default 1, how much can be lost, transactions applied or erased entirely, `innodb_doublewrite` default `ON`.
+- Observed: the positions, `pg_waldump` and `pg_controldata` output, server logs, `pgbench` numbers and Java timings in this lesson were observed while writing it, on the official PostgreSQL 17.12 Docker image `postgres:17` with networking disabled. Running the same script on a fresh cluster reproduced the positions exactly. The Java experiment used Eclipse Temurin OpenJDK 21.0.13.1 and PostgreSQL JDBC 42.7.15. Timings and throughput vary greatly from machine to machine.

@@ -2659,6 +2659,131 @@ test("IP fragmentation lesson in English", async ({ page }) => {
   ]);
 });
 
+test("데이터베이스 레슨: WAL 재생기의 커밋과 체크포인트, 장애 뒤 다시 하기, 기다리지 않는 커밋, 퀴즈 (CASE-123, CASE-124, CASE-125)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/db/wal-crash-recovery/");
+  await expect(page.getByRole("heading", { level: 1, name: "WAL 과 장애 복구" })).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "WAL 과 장애 복구: 커밋, 체크포인트, 장애 뒤 다시 하기, 기다리지 않는 커밋 (PostgreSQL 17, 실험의 LSN)",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  const log = async () =>
+    (await player.locator(".stage-wal-logtext:visible").allTextContents()).join(" ");
+  // 커밋: WAL 을 0/15B4610 까지 내린 뒤에야 답하고, 바뀐 페이지는 아직 메모리에만 있다(dirty)
+  await expect(async () => {
+    await slider.fill("3");
+    await expect(
+      player.getByRole("img", {
+        name: "server running; insert 0/15B4610 flush 0/15B4610; wal REDO@0/15B44D8 CKPT@0/15B4530 INSERT 742@0/15B45A8 COMMIT 742@0/15B45E8; buffer [1] lsn 0/15B45E8 dirty; disk [] lsn 0/0; control in production ckpt 0/15B4530 redo 0/15B44D8; tx 742 committed",
+      }),
+    ).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
+    "742 커밋됨",
+    "서버 도는 중",
+    "dirty",
+  ]);
+  await expect(
+    player.locator(".stage-dl-small:visible", { hasText: "0 으로 채운 페이지" }),
+  ).toHaveCount(1);
+  // 체크포인트: 더러운 페이지를 쓰고 REDO 위치를 0/15B4678 로 옮긴다
+  await slider.fill("8");
+  await expect(
+    player.getByRole("img", {
+      name: "server running; insert 0/15B4748 flush 0/15B4748; wal REDO@0/15B4678 CKPT@0/15B46D0; buffer [1,2] lsn 0/15B4650 clean; disk [1,2] lsn 0/15B4650; control in production ckpt 0/15B46D0 redo 0/15B4678; tx 742 committed, 743 committed",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-wal-mono:visible", { hasText: /^REDO\s0\// })).toHaveText([
+    "REDO 0/15B4678",
+  ]);
+  await expect
+    .poll(log)
+    .toBe(
+      "LOG:  checkpoint complete: wrote 2 buffers (0.0%); ... lsn=0/15B46D0, redo lsn=0/15B4678",
+    );
+  // 장애와 다시 하기: 복구가 REDO 위치 0/15B44D8 부터 읽고, 접속을 받지 않는 동안 WAL 위치는 -
+  await player.getByRole("radio", { name: "장애와 다시 하기" }).click();
+  await slider.fill("7");
+  await expect(
+    player.getByRole("img", {
+      name: "server recovering; insert 0/15B4678 flush 0/15B4678; wal REDO@0/15B44D8 CKPT@0/15B4530 INSERT 742@0/15B45A8 COMMIT 742@0/15B45E8 INSERT 743@0/15B4610 COMMIT 743@0/15B4650; buffer none; disk [] lsn 0/0; control in crash recovery ckpt 0/15B4530 redo 0/15B44D8; replay 0/15B44D8; tx 742 committed, 743 committed",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
+    "742 커밋됨",
+    "743 커밋됨",
+    "복구 중",
+  ]);
+  await expect(player.locator(".stage-dl-pc:visible")).toHaveCount(1);
+  await expect(player.locator(".stage-wal-mono:visible", { hasText: /^insert/ })).toHaveText([
+    "insert -",
+  ]);
+  await expect
+    .poll(log)
+    .toBe("LOG:  database system was not properly shut down; automatic recovery in progress");
+  await snap(page, "wal-player", testInfo.project.name);
+  await slider.fill("12");
+  await expect(
+    player.getByRole("img", {
+      name: "server running; insert 0/15B46F0 flush 0/15B46F0; wal CKPT_SHUTDOWN@0/15B4678; buffer [1,2] lsn 0/15B4650 clean; disk [1,2] lsn 0/15B4650; control in production ckpt 0/15B4678 redo 0/15B4678; tx 742 committed, 743 committed",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-dl-pc:visible")).toHaveCount(0);
+  // 기다리지 않는 커밋: 메모리에만 있던 기록 넷이 장애로 사라지고 T744, T745 의 행은 없다
+  await player.getByRole("radio", { name: "기다리지 않는 커밋" }).click();
+  await slider.fill("3");
+  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
+    "742 커밋됨",
+    "743 커밋됨",
+    "744 커밋됨 off",
+    "745 커밋됨 off",
+    "서버 도는 중",
+    "dirty",
+  ]);
+  await slider.fill("8");
+  await expect(
+    player.getByRole("img", {
+      name: "server running; insert 0/15B46F0 flush 0/15B46F0; wal CKPT_SHUTDOWN@0/15B4678; buffer [1,2] lsn 0/15B4650 clean; disk [1,2] lsn 0/15B4650; control in production ckpt 0/15B4678 redo 0/15B4678; tx 742 committed, 743 committed, 744 lost, 745 lost",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
+    "742 커밋됨",
+    "743 커밋됨",
+    "744 사라짐 off",
+    "745 사라짐 off",
+    "서버 도는 중",
+  ]);
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: /공유\s버퍼의\s더러운\s페이지다$/ }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("WAL lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/db/wal-crash-recovery/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "WAL and crash recovery" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "WAL and crash recovery: commit, checkpoint, redo after a crash, commit without waiting (PostgreSQL 17, LSNs from the lab)",
+  });
+  await player.getByRole("radio", { name: "Commit without waiting" }).click();
+  await player.getByRole("slider", { name: "Position" }).fill("8");
+  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
+    "742 committed",
+    "743 committed",
+    "744 lost off",
+    "745 lost off",
+    "server running",
+  ]);
+  await expect(player.locator(".stage-dl-name:visible")).toHaveText(["Memory", "Disk"]);
+});
+
 test("Linux processes and signals lesson in English", async ({ page }) => {
   await page.goto("/en/learn/os/linux-signals/");
   await expect(
@@ -3046,6 +3171,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/os/deadlock-lock-order/",
     "/learn/os/semaphore-producer-consumer/",
     "/learn/network/ip-fragmentation-mtu/",
+    "/learn/db/wal-crash-recovery/",
   ]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();
@@ -3350,6 +3476,8 @@ const SCENE_PAGES = [
   "/en/learn/os/semaphore-producer-consumer/",
   "/learn/network/ip-fragmentation-mtu/",
   "/en/learn/network/ip-fragmentation-mtu/",
+  "/learn/db/wal-crash-recovery/",
+  "/en/learn/db/wal-crash-recovery/",
 ];
 
 for (const path of SCENE_PAGES) {
