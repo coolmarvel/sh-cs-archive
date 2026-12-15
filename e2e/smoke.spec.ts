@@ -1577,15 +1577,36 @@ test("Network lesson in English", async ({ page }) => {
   await expect(player.getByRole("img", { name: /^Receiver layer 7: / })).toBeVisible();
 });
 
-test("상태도 장면은 줄어들지 않는다 (넓은 화면 1.2배 이상, 좁은 화면은 1배 + 가로 스크롤)", async ({
+test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 한 배치는 넓은 화면 1.2배 이상, 좁은 화면 1배 + 가로 스크롤)", async ({
   page,
   isMobile,
 }) => {
+  // 두 배치 장면(ADR-0008): 보이는 쪽만 잰다. 휴대폰은 좁은 배치(400)가 0.95배 이상, 가로 스크롤 없음
   for (const path of [
     "/learn/os/process-states/",
-    "/learn/network/osi-layers/",
-    "/learn/os/linux-directories/",
+    "/learn/network/ethernet-arp/",
+    "/learn/os/linux-signals/",
+    "/learn/os/windows-registry/",
+    "/learn/network/tcp-handshake/",
   ]) {
+    await page.goto(path);
+    const scene = page.locator(".anim__body--single .anim__scene").first();
+    await scene.scrollIntoViewIfNeeded();
+    const m = await scene.evaluate((el) => {
+      const svg = [...el.querySelectorAll<SVGSVGElement>("svg.stage-svg")].find(
+        (s) => s.getBoundingClientRect().width > 0,
+      )!;
+      return {
+        narrow: svg.classList.contains("stage-only-narrow"),
+        scale: svg.getBoundingClientRect().width / svg.viewBox.baseVal.width,
+        scrolls: el.scrollWidth > el.clientWidth,
+      };
+    });
+    expect(m.narrow, path).toBe(isMobile);
+    expect(m.scale, path).toBeGreaterThanOrEqual(isMobile ? 0.95 : 1);
+    expect(m.scrolls, path).toBe(false);
+  }
+  for (const path of ["/learn/network/osi-layers/", "/learn/os/linux-directories/"]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();
     await scene.scrollIntoViewIfNeeded();

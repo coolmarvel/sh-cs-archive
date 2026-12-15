@@ -2,11 +2,13 @@
 
 // 프로세스 상태도 장면. 상태 상자 다섯 개와 전이 화살표 여섯 개를 고정으로 그리고,
 // 프로세스 표(P1, P2)만 상자 사이를 Motion 으로 옮긴다. 이번 단계의 전이 화살표는 강조한다.
+// 넓은 배치(640)와 좁은 배치(400)를 함께 그리고 재생기 폭으로 하나만 보인다(layout.ts, ADR-0008).
 import { useId, useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { StepPlayer } from "@/components/player/step-player";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { keepText } from "@/lib/keep-words";
+import { NARROW, TOKEN_H, TOKEN_W, WIDE, pathOf, type PsLayout } from "./layout";
 import {
   PROCESS_PRESETS,
   STATE_NAMES,
@@ -16,34 +18,6 @@ import {
   type ProcessStatesState,
   type Reason,
 } from "./frames";
-
-// 무대 기하 (viewBox 단위)
-const BOX_W = 120;
-const BOX_H = 48;
-const TOKEN_W = 28;
-const TOKEN_H = 16;
-const CENTER: Record<ProcState, [number, number]> = {
-  new: [90, 46],
-  terminated: [550, 46],
-  ready: [190, 150],
-  running: [450, 150],
-  waiting: [320, 252],
-};
-
-interface Edge {
-  reason: Reason;
-  d: string;
-  label: [number, number, "start" | "middle" | "end"];
-}
-
-const EDGES: readonly Edge[] = [
-  { reason: "admit", d: "M112 70 L162 124", label: [128, 104, "end"] },
-  { reason: "dispatch", d: "M250 140 L388 140", label: [320, 132, "middle"] },
-  { reason: "timeout", d: "M390 162 L252 162", label: [320, 180, "middle"] },
-  { reason: "io-request", d: "M436 174 L380 230", label: [420, 216, "start"] },
-  { reason: "io-done", d: "M260 230 L204 176", label: [220, 216, "end"] },
-  { reason: "exit", d: "M470 126 L526 72", label: [506, 104, "start"] },
-];
 
 const EDGE_LABELS: Record<"ko" | "en", Record<Reason, string>> = {
   ko: {
@@ -65,9 +39,13 @@ const EDGE_LABELS: Record<"ko" | "en", Record<Reason, string>> = {
 };
 
 /** 상태 상자 안에서 프로세스 표가 놓일 자리. Ready 는 준비 큐 순서대로 */
-function tokenPosition(state: ProcessStatesState, name: string): [number, number] {
+export function tokenPosition(
+  state: ProcessStatesState,
+  name: string,
+  l: PsLayout,
+): [number, number] {
   const proc = state.procs.find((p) => p.name === name)!;
-  const [cx, cy] = CENTER[proc.state];
+  const [cx, cy] = l.center[proc.state];
   const group =
     proc.state === "ready"
       ? [...state.readyQueue]
@@ -77,14 +55,29 @@ function tokenPosition(state: ProcessStatesState, name: string): [number, number
   return [cx - span / 2 + i * (TOKEN_W + 4) - TOKEN_W / 2, cy + 4];
 }
 
-function ProcessStage({ state, label }: { state: ProcessStatesState; label: string }) {
+function ProcessStage({
+  state,
+  label,
+  l,
+  className,
+}: {
+  state: ProcessStatesState;
+  label: string;
+  l: PsLayout;
+  className: string;
+}) {
   const locale = useLocale();
   const ko = locale === "ko";
   const markerId = `ps-arrow-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const active = state.transition;
 
   return (
-    <svg className="stage-svg" viewBox="0 0 640 290" role="img" aria-label={label}>
+    <svg
+      className={`stage-svg ${className}`}
+      viewBox={`0 0 ${l.w} ${l.h}`}
+      role="img"
+      aria-label={label}
+    >
       <defs>
         <marker
           id={markerId}
@@ -110,22 +103,32 @@ function ProcessStage({ state, label }: { state: ProcessStatesState; label: stri
         </marker>
       </defs>
 
-      <text className="stage-label" x={320} y={26} textAnchor="middle">
+      <text className="stage-label" x={l.infoX} y={l.infoY[0]} textAnchor="middle">
         t = <tspan className="stage-sum">{state.time}</tspan>
       </text>
-      <text className="stage-label stage-label--small" x={320} y={48} textAnchor="middle">
+      <text
+        className="stage-label stage-label--small"
+        x={l.infoX}
+        y={l.infoY[1]}
+        textAnchor="middle"
+      >
         CPU: {state.running ?? (ko ? "비어 있음" : "idle")}
       </text>
-      <text className="stage-label stage-label--small" x={320} y={68} textAnchor="middle">
+      <text
+        className="stage-label stage-label--small"
+        x={l.infoX}
+        y={l.infoY[2]}
+        textAnchor="middle"
+      >
         {ko ? "준비 큐" : "Ready queue"}: [{state.readyQueue.join(", ")}]
       </text>
 
-      {EDGES.map((edge) => {
+      {l.edges.map((edge) => {
         const on = active?.reason === edge.reason;
         return (
           <g key={edge.reason}>
             <path
-              d={edge.d}
+              d={pathOf(edge)}
               className={on ? "stage-edge stage-edge--active" : "stage-edge"}
               markerEnd={`url(#${on ? `${markerId}-on` : markerId})`}
             />
@@ -141,17 +144,17 @@ function ProcessStage({ state, label }: { state: ProcessStatesState; label: stri
         );
       })}
 
-      {(Object.keys(CENTER) as ProcState[]).map((s) => {
-        const [cx, cy] = CENTER[s];
+      {(Object.keys(l.center) as ProcState[]).map((s) => {
+        const [cx, cy] = l.center[s];
         const on = active?.to === s;
         return (
           <g key={s}>
             <rect
               className={on ? "stage-cell stage-cell--target" : "stage-cell"}
-              x={cx - BOX_W / 2}
-              y={cy - BOX_H / 2}
-              width={BOX_W}
-              height={BOX_H}
+              x={cx - l.boxW / 2}
+              y={cy - l.boxH / 2}
+              width={l.boxW}
+              height={l.boxH}
             />
             <text className="stage-state-name" x={cx} y={cy - 6} textAnchor="middle">
               {STATE_NAMES[s]}
@@ -161,7 +164,7 @@ function ProcessStage({ state, label }: { state: ProcessStatesState; label: stri
       })}
 
       {state.procs.map((p, i) => {
-        const [x, y] = tokenPosition(state, p.name);
+        const [x, y] = tokenPosition(state, p.name, l);
         return (
           <motion.g
             key={p.name}
@@ -213,7 +216,18 @@ export function ProcessStatesDemo() {
       renderStage={(frame) => {
         const s = frame.state;
         const where = s.procs.map((p) => `${p.name} ${STATE_NAMES[p.state]}`).join(", ");
-        return <ProcessStage state={s} label={`t=${s.time}, ${where}`} />;
+        const label = `t=${s.time}, ${where}`;
+        return (
+          <>
+            <ProcessStage state={s} label={label} l={WIDE} className="stage-only-wide" />
+            <ProcessStage
+              state={s}
+              label={label}
+              l={NARROW}
+              className="stage-svg--narrow stage-only-narrow"
+            />
+          </>
+        );
       }}
       options={
         <>

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PROCESS_PRESETS, processStatesFrames, type ProcessStatesState } from "./frames";
+import { NARROW, TOKEN_H, TOKEN_W, WIDE } from "./layout";
+import { tokenPosition } from "./process-states-demo";
 
 const preset = (id: string) => PROCESS_PRESETS.find((p) => p.id === id)!.scenario;
 const moves = (frames: { state: ProcessStatesState }[]) =>
@@ -110,5 +112,89 @@ describe("processStatesFrames", () => {
     expect(en[4].caption).toBe(
       "t=3  P1 requests I/O: Running -> Waiting. The I/O takes 2 and the CPU is given up meanwhile",
     );
+  });
+});
+
+describe("프로세스 상태도 배치 (넓은 640, 좁은 400, ADR-0008)", () => {
+  // 글자 폭 어림: 한글 1em, 그 밖 0.6em
+  const textW = (s: string, px: number) =>
+    [...s].reduce((w, c) => w + (/[ㄱ-힣]/.test(c) ? px : px * 0.6), 0);
+  const LABELS = {
+    ko: ["승인", "디스패치", "인터럽트", "입출력 대기", "입출력 완료", "종료"],
+    en: ["admit", "dispatch", "interrupt", "I/O wait", "I/O done", "exit"],
+  };
+  type Box = { x0: number; y0: number; x1: number; y1: number };
+  const labelBox = (x: number, y: number, anchor: string, w: number): Box => {
+    const x0 = anchor === "start" ? x : anchor === "end" ? x - w : x - w / 2;
+    return { x0, y0: y - 10, x1: x0 + w, y1: y + 2 };
+  };
+  const hitsSegment = (b: Box, a: [number, number], c: [number, number]) => {
+    for (let t = 0; t <= 1; t += 0.02) {
+      const x = a[0] + (c[0] - a[0]) * t;
+      const y = a[1] + (c[1] - a[1]) * t;
+      if (x > b.x0 - 2 && x < b.x1 + 2 && y > b.y0 - 2 && y < b.y1 + 2) return true;
+    }
+    return false;
+  };
+
+  it("상자, 화살표 이름, 맨 위 세 줄이 그림 안에 있고 이름은 어느 화살표와도 닿지 않는다", () => {
+    for (const l of [WIDE, NARROW]) {
+      const boxes = Object.values(l.center).map(([cx, cy]) => ({
+        x0: cx - l.boxW / 2,
+        y0: cy - l.boxH / 2,
+        x1: cx + l.boxW / 2,
+        y1: cy + l.boxH / 2,
+      }));
+      for (const b of boxes) {
+        expect(b.x0).toBeGreaterThanOrEqual(4);
+        expect(b.x1).toBeLessThanOrEqual(l.w - 4);
+        expect(b.y1).toBeLessThanOrEqual(l.h - 4);
+        // 맨 위 세 줄(마지막 줄 기준선 + 4)보다 아래, 단 넓은 배치의 New, Terminated 는 세 줄 옆
+        if (l === NARROW) expect(b.y0).toBeGreaterThan(l.infoY[2] + 4);
+      }
+      for (const loc of ["ko", "en"] as const)
+        l.edges.forEach((e, i) => {
+          const b = labelBox(e.label[0], e.label[1], e.label[2], textW(LABELS[loc][i], 12));
+          expect(b.x0, `${l.w} ${loc} ${e.reason}`).toBeGreaterThanOrEqual(2);
+          expect(b.x1, `${l.w} ${loc} ${e.reason}`).toBeLessThanOrEqual(l.w - 2);
+          for (const other of l.edges)
+            expect(
+              hitsSegment(b, other.from, other.to),
+              `${l.w} ${loc} ${e.reason} x ${other.reason}`,
+            ).toBe(false);
+          for (const box of boxes)
+            expect(
+              b.x1 < box.x0 || b.x0 > box.x1 || b.y1 < box.y0 || b.y0 > box.y1,
+              `${l.w} ${loc} ${e.reason} box`,
+            ).toBe(true);
+        });
+    }
+  });
+
+  it("좁은 배치의 화살표: 승인과 종료는 세로, 디스패치와 인터럽트는 가로, 입출력 둘은 좌우 대칭", () => {
+    const e = Object.fromEntries(NARROW.edges.map((x) => [x.reason, x]));
+    expect(e.admit.from[0]).toBe(e.admit.to[0]);
+    expect(e.exit.from[0]).toBe(e.exit.to[0]);
+    expect(e.dispatch.from[1]).toBe(e.dispatch.to[1]);
+    expect(e.timeout.from[1]).toBe(e.timeout.to[1]);
+    expect(e["io-request"].from[0] + e["io-done"].to[0]).toBe(NARROW.w);
+    expect(e["io-request"].to[0] + e["io-done"].from[0]).toBe(NARROW.w);
+    // 화살표 끝은 상자 테두리에서 2px 안쪽까지 (화살촉이 상자를 뚫지 않는다)
+    const [, ry] = NARROW.center.ready;
+    expect(e.admit.to[1]).toBeLessThanOrEqual(ry - NARROW.boxH / 2);
+  });
+
+  it("준비 큐가 가장 길 때도 표가 상자 안에 든다", () => {
+    for (const l of [WIDE, NARROW])
+      for (const { scenario } of PROCESS_PRESETS)
+        for (const f of processStatesFrames(scenario, "ko")) {
+          for (const p of f.state.procs) {
+            const [x, y] = tokenPosition(f.state, p.name, l);
+            const [cx, cy] = l.center[p.state];
+            expect(x).toBeGreaterThanOrEqual(cx - l.boxW / 2 + 2);
+            expect(x + TOKEN_W).toBeLessThanOrEqual(cx + l.boxW / 2 - 2);
+            expect(y + TOKEN_H).toBeLessThanOrEqual(cy + l.boxH / 2);
+          }
+        }
   });
 });
