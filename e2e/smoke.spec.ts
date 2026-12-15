@@ -1558,8 +1558,13 @@ test("Linux lesson in English", async ({ page }) => {
     page.getByRole("heading", { level: 1, name: "Linux directories and mounts" }),
   ).toBeVisible();
   const resolve = page.getByRole("figure", { name: "Following path resolution (example system)" });
-  await resolve.getByRole("slider", { name: "Position" }).fill("4");
-  await expect(resolve.getByRole("img", { name: "/mnt/usb/photos/cat.jpg (vfat)" })).toBeVisible();
+  // 무거운 전체 실행에서 React 가 붙기 전에 막대를 옮기면 값만 바뀌고 장면은 그대로다(2026-12-15 한 번 실패). 붙을 때까지 다시
+  await expect(async () => {
+    await resolve.getByRole("slider", { name: "Position" }).fill("4");
+    await expect(resolve.getByRole("img", { name: "/mnt/usb/photos/cat.jpg (vfat)" })).toBeVisible({
+      timeout: 1000,
+    });
+  }).toPass();
 });
 
 test("Network lesson in English", async ({ page }) => {

@@ -12,6 +12,16 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-15 - 터치 화면 크기 (v0.21.1, PATCH: 공개한 화면의 휴대폰 다듬기)
+
+- **잰 것**: Pixel 7 흉내(Playwright, `(pointer: coarse)` 에 걸림)에서 보이는 누르기 요소의 크기를 모두 재는 스크립트로 시작. 메뉴바 21px, 트리 줄 17px, 트리 [+]/[-] 9 x 9, 재생기 단추 24 x 26, 진행 막대와 속도 24px, 시나리오 단추 22px, 퀴즈 보기 24px, 홈 표 링크 17px.
+- **기준**: `/omd:feel` Targets 축(WCAG 2.5.8 AA 24, 2.5.5 AAA 44, Apple HIG 44pt, 이웃 사이 8px, 끄는 조작의 누르기 대안). 설치한 sh-design-system 토큰에 DESIGN 9절의 touch 테마가 없어 프로젝트 규칙으로(ADR-0009).
+- **고침** `globals.css` 끝 `@media (pointer: coarse)`: `--app-touch-target` 44px 로 크기 토큰을 덮음(버튼, 입력, 세그먼트, 퀴즈 보기, 메뉴바, 트리 줄이 함께 커짐), 메뉴바와 트리 이름은 테두리만큼 더해 44 를 채움. 트리 들여쓰기 32, [+]/[-] 는 그림 9px 그대로 두고 들여쓰기 한 칸(32 x 44)을 누르기 칸으로(44 정사각형은 이름 글자를 덮어 잘못 누르게 된다). 재생기 조작 줄 두 줄(단추 사이 8, 진행 막대 아래 줄 전체 폭, 손잡이 20 x 32). 갈피와 홈 표 링크 높이 44. 다시 재니 44 미만은 트리 상자(32 x 44, 의도)뿐.
+- **함께 고친 기존 문제**: 휴대폰 목차 서랍이 분할 막대 폭(창 폭 - 본문 열 폭, 최소 200)을 따라 늘 200px 이라 레슨 이름이 잘렸다(터치 전 스크린샷에서도 잘림). 서랍은 본문 위에 뜨므로 화면의 85%, 최대 384px. 첫 시도에서 맨 위 단계 [+]/[-] 가 트리 밖으로 밀려 사라진 것도 스크린샷으로 잡아 고침.
+- **e2e 흔들림**: 첫 verify:full 에서 데스크톱 "Linux lesson in English" 가 한 번 실패(막대를 4 로 옮겼는데 장면 이름이 안 바뀜). 혼자 10번 돌리면 모두 통과해, 무거운 전체 실행에서 React 가 붙기 전에 막대를 옮긴 경쟁으로 보고 `expect(...).toPass()` 로 다시 시도하게 함. 터치 CSS 는 데스크톱(`pointer: fine`)에 걸리지 않는다.
+- **문서**: ADR-0009, DESIGN 17.8(레이아웃 변수 목록에 `--app-toc-width`, `--app-touch-target`), 17.10(터치 화면 크기), todo(P1 터치 항목 지움, P3 iOS 입력칸 확대 확인), changelog, CLAUDE.md ADR 색인, 버전 0.21.1.
+- **검증**: `npm run verify:full` EXIT 0 (Vitest 206, e2e 199 통과, 3 건너뜀). 휴대폰 스크린샷(목차 서랍, 힙 재생기)과 Pixel 7 누르기 칸 재기 스크립트로 44 미만이 트리 상자(32 x 44)뿐임을 확인
+
 ## 2026-12-15 - 자료구조 레슨 "힙과 우선순위 큐" 공개 (v0.21.0, MINOR: 새 레슨)
 
 - **본문**: 하위 작업이 초안(자바 21 PriorityQueue, Timer, Comparator, Integer 문서와 OpenJDK 21 PriorityQueue, AbstractQueue, DelayQueue 소스, algs4 2.4, 2.5, TopM 을 원문으로 받아 대조. 예시 값은 OpenJDK 의 sift 를 옮긴 파이썬으로 두 번 계산). 이 기기에 JDK 가 없어 자바 코드와 jshell 출력은 실행하지 못했고 본문 출처 절에 그렇게 적혀 있다. 원문에서 얻은 두 가지가 본문에 들어감: OpenJDK 의 sift 는 바꾸지 않고 구멍을 옮긴다, `PriorityQueue(Collection)` 생성자는 O(n) 만들기지만 `addAll` 은 하나씩 넣는다.
