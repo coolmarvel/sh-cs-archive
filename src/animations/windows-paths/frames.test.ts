@@ -15,19 +15,15 @@ import {
   VOLUMES,
 } from "./frames";
 import {
-  DEVICE_COL,
-  DRIVE_COL,
-  GROUP_H,
-  GROUP_W,
-  GROUP_X,
-  GROUP_Y,
-  NAME_X,
-  PANEL_X,
+  DEVICE_DX,
+  DRIVE_DX,
+  NARROW,
   STEP_H,
-  STEP_RIGHT,
-  VIEW_H,
-  VIEW_W,
+  TABLE_ROW,
+  WIDE,
   charX,
+  linkPath,
+  rowBox,
   stepTop,
   textWidth,
 } from "./layout";
@@ -176,50 +172,102 @@ describe("CASE-023 시나리오 단계", () => {
   });
 });
 
-describe("CASE-023 배치: 글자가 칸과 그림 밖으로 나가지 않는다", () => {
+describe.each([
+  ["넓은 배치", WIDE],
+  ["좁은 배치", NARROW],
+] as const)("CASE-023 배치 (%s): 글자가 칸과 그림 밖으로 나가지 않는다", (_, l) => {
   const MONO = 0.6; // Cascadia Mono, Consolas 글자 폭 / 글자 크기
-  it("위 띠 경로 두 줄은 그림 폭 안에 든다", () => {
+  it("위 띠 경로 두 줄은 그림 폭 안에 들고, 고정 간격은 글자 폭 이상이다", () => {
+    expect(l.ch).toBeGreaterThanOrEqual(l.pathSize * MONO);
     for (const sc of WIN_SCENARIOS)
       for (const { state } of winFrames(sc, "ko")) {
-        expect(charX(state.path.length), state.path).toBeLessThanOrEqual(VIEW_W - 8);
-        expect(charX((state.before ?? "").length)).toBeLessThanOrEqual(VIEW_W - 8);
+        expect(charX(l, state.path.length), state.path).toBeLessThanOrEqual(l.w - 8);
+        expect(charX(l, (state.before ?? "").length)).toBeLessThanOrEqual(l.w - 8);
       }
+  });
+
+  it("이름표: 넓은 배치는 글자 시작 앞에서 끝나고, 좁은 배치는 경로 위 줄에 따로 있다 (두 언어)", () => {
+    for (const locale of ["ko", "en"] as const)
+      for (const name of [
+        SCENE_TEXT[locale].input,
+        SCENE_TEXT[locale].before,
+        SCENE_TEXT[locale].after,
+      ]) {
+        if (l.narrow) {
+          expect(l.label1 + 3).toBeLessThanOrEqual(l.line1 - l.pathSize);
+          expect(l.label2 + 3).toBeLessThanOrEqual(l.line2 - l.pathSize);
+        } else expect(l.labelX + textWidth(name, 13), name).toBeLessThanOrEqual(l.textX - 4);
+      }
+    // 두 줄과 강조 칸이 겹치지 않고, 연결선은 아래 줄 강조 칸 밑을 지난다
+    if (l.narrow) expect(l.line1 - l.pathSize + l.hlH).toBeLessThanOrEqual(l.label2 - 13);
+    else expect(l.line1 + 4).toBeLessThanOrEqual(l.line2 - l.pathSize);
+    expect(l.linkY).toBeGreaterThanOrEqual(l.line2 - l.pathSize + l.hlH);
+    expect(l.linkY).toBeLessThan(l.groupY);
   });
 
   it("단계 이름과 결과 한 줄은 단계 묶음 틀 안에 든다 (두 언어)", () => {
     for (const locale of ["ko", "en"] as const) {
       for (const name of STAGE_NAMES[locale])
-        expect(NAME_X + textWidth(name, 13), name).toBeLessThanOrEqual(STEP_RIGHT);
+        expect(l.nameX + textWidth(name, 13), name).toBeLessThanOrEqual(l.stepRight);
       for (const sc of WIN_SCENARIOS)
         for (const { state } of winFrames(sc, locale))
           for (const note of state.notes)
-            if (note) expect(NAME_X + textWidth(note, 12), note).toBeLessThanOrEqual(STEP_RIGHT);
+            if (note) expect(l.nameX + textWidth(note, 12), note).toBeLessThanOrEqual(l.stepRight);
       const label = SCENE_TEXT[locale].group;
-      expect(GROUP_X + 8 + textWidth(label, 12), label).toBeLessThanOrEqual(GROUP_X + GROUP_W);
+      expect(l.groupX + 8 + textWidth(label, 12), label).toBeLessThanOrEqual(l.groupX + l.groupW);
     }
   });
 
-  it("오른쪽 표: 이름은 장치 칸 앞에서 끝나고 장치와 현재 디렉터리는 그림 폭 안", () => {
+  it("오른쪽(좁은 배치는 아래) 표: 이름은 다음 칸 앞에서 끝나고 모든 글자는 그림 폭 안", () => {
     for (const locale of ["ko", "en"] as const) {
+      const t = SCENE_TEXT[locale];
       for (const v of VOLUMES) {
-        expect(PANEL_X + v.name.length * 12 * MONO, v.name).toBeLessThanOrEqual(DEVICE_COL - 8);
+        expect(l.panelX + v.name.length * 12 * MONO, v.name).toBeLessThanOrEqual(
+          l.panelX + DEVICE_DX - 8,
+        );
         const device = v.device[locale];
         const w = /[ㄱ-힣]/.test(device) ? textWidth(device, 12) : device.length * 12 * MONO;
-        expect(DEVICE_COL + w, device).toBeLessThanOrEqual(VIEW_W - 4);
+        expect(l.panelX + DEVICE_DX + w, device).toBeLessThanOrEqual(l.w - 4);
       }
-      expect(DEVICE_COL + textWidth(SCENE_TEXT[locale].device, 12)).toBeLessThanOrEqual(VIEW_W - 4);
+      expect(l.panelX + DEVICE_DX + textWidth(t.device, 12)).toBeLessThanOrEqual(l.w - 4);
       for (const dir of Object.values(DRIVE_CWD))
-        expect(DRIVE_COL + dir.length * 12 * MONO).toBeLessThanOrEqual(VIEW_W - 4);
-      expect(PANEL_X + PROCESS_CWD.length * 12 * MONO).toBeLessThanOrEqual(VIEW_W - 4);
+        expect(l.drivesX + DRIVE_DX + dir.length * 12 * MONO).toBeLessThanOrEqual(l.w - 4);
+      expect(l.drivesX + textWidth(t.drives, 13), t.drives).toBeLessThanOrEqual(l.w - 4);
+      expect(l.cwdX + PROCESS_CWD.length * 12 * MONO).toBeLessThanOrEqual(l.w - 4);
+      expect(l.cwdX + textWidth(t.cwd, 13), t.cwd).toBeLessThanOrEqual(l.w - 4);
+      expect(l.volumesTop + (VOLUMES.length - 1) * TABLE_ROW + 6).toBeLessThanOrEqual(l.h);
     }
   });
 
-  it("단계 줄 위치: 다섯 단계는 묶음 틀 안, 볼륨 찾기는 틀 아래이고 그림 높이 안", () => {
+  it("단계 이름과 결과 한 줄은 줄 높이 안에서 서로 떨어져 있다", () => {
+    // 휴대폰(좁은 배치)은 글자 상자를 정수 px 로 올려 재므로 두 기준선 사이를 17 이상
+    expect(l.noteDy - l.nameDy).toBeGreaterThanOrEqual(l.narrow ? 17 : 15);
+    expect(l.nameDy - 13).toBeGreaterThanOrEqual(0);
+    expect(l.noteDy + 4).toBeLessThanOrEqual(STEP_H);
+  });
+
+  it("단계 줄 위치: 다섯 단계는 묶음 틀 안, 볼륨 찾기는 틀 아래이고 표보다 위", () => {
     for (let i = 1; i <= 5; i += 1) {
-      expect(stepTop(i)).toBeGreaterThanOrEqual(GROUP_Y + 16);
-      expect(stepTop(i) + STEP_H).toBeLessThanOrEqual(GROUP_Y + GROUP_H);
+      expect(stepTop(l, i)).toBeGreaterThanOrEqual(l.groupY + 16);
+      expect(stepTop(l, i) + STEP_H).toBeLessThanOrEqual(l.groupY + l.groupH);
     }
-    expect(stepTop(6)).toBeGreaterThan(GROUP_Y + GROUP_H);
-    expect(stepTop(6) + STEP_H).toBeLessThanOrEqual(VIEW_H);
+    expect(stepTop(l, 6)).toBeGreaterThan(l.groupY + l.groupH);
+    expect(stepTop(l, 6) + STEP_H).toBeLessThanOrEqual(l.narrow ? l.cwdLabelY - 13 : l.h);
+  });
+
+  it("강조 상자와 연결선: 상자는 그림 안, 연결선은 단계 묶음을 가로지르지 않는다", () => {
+    for (const row of ["process", "C", "D", 0, 1, 2, 3] as const) {
+      const b = rowBox(l, row);
+      expect(b.x).toBeGreaterThanOrEqual(0);
+      expect(b.x + b.w).toBeLessThanOrEqual(l.w);
+      const d = linkPath(l, b, charX(l, 10));
+      // 세로로 올라가는 x: 넓은 배치는 두 칸 사이 홈, 좁은 배치는 그림 가장자리
+      const up = Number(/H(\d+(?:\.\d+)?) V/.exec(d)![1]);
+      if (l.narrow) expect(up < l.groupX || up > l.groupX + l.groupW).toBe(true);
+      else {
+        expect(up).toBeGreaterThan(l.groupX + l.groupW);
+        expect(up).toBeLessThan(l.cwdX - 6);
+      }
+    }
   });
 });

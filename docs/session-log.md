@@ -12,6 +12,16 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-15 - 윈도우 경로 장면의 좁은 배치 (v0.27.2, PATCH: 공개 장면 다듬기)
+
+- **까닭**: todo P2 의 좁은 배치 옮기기(ADR-0008). 윈도우 경로 장면은 640 한 배치라 휴대폰에서 1배 + 가로 스크롤이었다.
+- **배치** `src/animations/windows-paths/layout.ts`: 상수 묶음을 `WinLayout` 객체 둘(WIDE 640 은 값 그대로, NARROW 400)로. 가장 긴 경로가 49자(`\Device\HarddiskVolume3\Mnt\DDrive\photos\cat.jpg`)라 좁은 배치는 이름표를 경로 위 줄로 올리고 경로를 12px mono, 간격 7.2 로(10 + 49 x 7.2 = 363). 처음에는 현재 디렉터리와 드라이브별 현재 디렉터리를 두 단으로 놓으려 했지만 영어 이름표(13px 의 "Current directory (process)")가 단 폭 184 를 넘을 수 있어 세 칸을 쌓았다. 강조 줄 상자는 `rowBox`, 연결선은 `linkPath(l, row, x)` 로 두 배치가 함께 쓰고, 좁은 배치의 연결선은 그림 왼쪽 가장자리(x 4)로 올라가 단계 묶음을 피한다.
+- **장면** `windows-paths-demo.tsx`: `PathLine`, `WindowsStage` 가 배치를 받고, 두 배치를 함께 그려 CSS 가 하나만 보인다(`stage-only-wide`, `stage-svg--narrow stage-only-narrow`). CSS `.stage-path.stage-path--narrow` 12px.
+- **테스트**: CASE-023 배치 검사를 두 배치로(`describe.each`): 경로 폭과 고정 간격이 글자 폭 이상, 이름표 자리, 띠 두 줄과 연결선 높이, 단계 글자, 표 글자, 단계 줄 위치, 강조 상자와 연결선이 단계 묶음을 가로지르지 않음. 24개 통과. e2e 두 배치 배율 목록에 윈도우 경로를 더함.
+- **확인**: 412 폭 한국어 D:파일 2단계, 영어 상대 경로 끝 단계, 1440 폭 상대 경로 끝 단계 스크린샷(넓은 배치는 이전과 같음).
+- **e2e 가 잡은 것**: 첫 `verify:full` 에서 휴대폰의 장면 글자 검사가 단계 이름(13px)과 결과 한 줄(12px)의 겹침 2.5px 를 잡았다(두 언어). 측정하니 휴대폰은 글자 상자 높이를 17, 16 의 정수로 올려 잰다(배율 0.965). 넓은 배치의 15 간격을 좁은 배치만 17 로(이름 16, 결과 33) 벌리고, `nameDy`, `noteDy` 를 배치 값으로 옮겨 단위 테스트(좁은 배치 17 이상)를 더했다.
+- **검증**: `npm run verify:full` 1차는 verify 단계(Vitest 254) 통과, e2e 245 통과 2 실패(휴대폰 장면 글자 검사의 겹침, 위 항목). 고친 뒤 2차 `verify:full` 통과(Vitest 256, e2e 247 통과 3 건너뜀). mobile `windows-player` 스크린샷 확인.
+
 ## 2026-12-15 - 레슨 21개의 자바 코드를 JDK 컨테이너에서 실행 (v0.27.1, PATCH: 공개 레슨 수정)
 
 - **방법**: `eclipse-temurin:21-jdk`(OpenJDK 21.0.13.1) 일회용 컨테이너. 레슨 코드 블록을 그대로 묶어 `java X.java`, jshell 은 표준 입력으로. 바꿔 보기 문장은 코드를 그대로 고쳐 돌렸다.
