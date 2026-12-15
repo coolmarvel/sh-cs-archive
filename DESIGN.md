@@ -927,7 +927,7 @@ PACS 뷰어, 메신저 PC 판)의 문법을 지금 기술로 다시 만든다.
 - 구성: `.sh-panel` 제목 띠 -> 옵션 줄(`.sh-toolbar` + `.sh-segment` 입력 선택 + 입력값) -> 본문(코드 패널, 무대) -> 조작 줄(`.sh-toolbar`: 처음으로, 이전, 재생/일시정지, 다음, 구분선, 진행 막대, 속도 `.sh-select`) -> `.sh-statusbar`(상태, `단계 n / N`).
 - 재생기 폭이 720px 미만이면(컨테이너 쿼리) 코드 패널을 무대 위로 쌓는다.
 - 코드 패널: 줄 번호 + mono 12px. 현재 줄은 `accent-subtle` 면, `aria-current="step"`.
-- 무대: 배경 `stage-image`. 셀 기본 `stage-checker-a`, 지난 셀 `stage-viewer`, 현재 셀 `accent` + `hover-edge` 테두리. 값 글자 `on-accent`, 보조 글자 `text-disabled`, 포인터 `hover-edge`. SVG 최대 높이 240px. 단계 설명은 무대 아래 14px `on-accent` 글자, `aria-live="polite"`.
+- 무대: 배경 `stage-image`. 셀 기본 `stage-checker-a`, 지난 셀 `stage-viewer`, 현재 셀 `accent` + `hover-edge` 테두리. 값 글자 `on-accent`, 보조 글자 `text-disabled`, 포인터 `hover-edge`. SVG 최대 높이 240px(코드 패널 옆 장면). 코드 패널이 없는 장면(viewBox 폭 640)은 높이 제한 없이 무대 폭을 다 쓴다(넓은 화면에서 약 1.3배). 재생기가 680px 미만이면 그림을 640px(1배) 아래로 줄이지 않고 장면 칸(`.anim__scene`)만 가로로 스크롤한다. 장면 글자는 지정 크기(가장 작은 것 11px) 아래로 줄지 않는다(피드백 2026-12-15: 0.7배로 줄어 글자가 뭉개짐, e2e 가 배율 검사). 단계 설명은 무대 아래 14px `on-accent` 글자, `aria-live="polite"`.
 - 진행 막대: sh-classic 에 슬라이더가 없어 확장했다. 파인 홈(4px, `sunken` + 1px `border-strong`) + 베벨 손잡이(12x20, `gradient-bevel` + 1px `border-strong`), 반경 0.
 - 아이콘: 16px 단색 `currentColor`, 직접 그린다(7절 웹 문서 허용 범위).
 - 키보드: 왼쪽/오른쪽 화살표 = 이전/다음, Home = 처음으로. 입력칸이나 선택칸에 초점이 있으면 가로채지 않는다.

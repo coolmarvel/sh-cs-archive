@@ -63,7 +63,10 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
       <div className={code ? "anim__body" : "anim__body anim__body--single"}>
         {code ? <CodePanel lines={code} active={frame.line} /> : null}
         <div className="anim__stage">
-          <MotionConfig reducedMotion="user">{renderStage(frame)}</MotionConfig>
+          {/* 장면 칸: 좁은 화면에서 그림이 너무 작아지지 않게 이 칸만 가로로 스크롤한다 */}
+          <div className="anim__scene">
+            <MotionConfig reducedMotion="user">{renderStage(frame)}</MotionConfig>
+          </div>
           <p className="anim__caption" aria-live="polite">
             {frame.caption}
           </p>

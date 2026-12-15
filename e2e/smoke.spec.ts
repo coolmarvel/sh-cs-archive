@@ -330,6 +330,31 @@ test("Network lesson in English", async ({ page }) => {
   await expect(player.getByRole("img", { name: /^Receiver layer 7: / })).toBeVisible();
 });
 
+test("상태도 장면은 줄어들지 않는다 (넓은 화면 1.2배 이상, 좁은 화면은 1배 + 가로 스크롤)", async ({
+  page,
+  isMobile,
+}) => {
+  for (const path of ["/learn/os/process-states/", "/learn/network/osi-layers/"]) {
+    await page.goto(path);
+    const scene = page.locator(".anim__body--single .anim__scene").first();
+    await scene.scrollIntoViewIfNeeded();
+    const m = await scene.evaluate((el) => {
+      const svg = el.querySelector("svg.stage-svg") as SVGSVGElement;
+      return {
+        scale: svg.getBoundingClientRect().width / svg.viewBox.baseVal.width,
+        scrolls: el.scrollWidth > el.clientWidth,
+      };
+    });
+    if (isMobile) {
+      expect(m.scale, path).toBeGreaterThanOrEqual(0.99);
+      expect(m.scrolls, path).toBe(true);
+    } else {
+      expect(m.scale, path).toBeGreaterThanOrEqual(1.2);
+      expect(m.scrolls, path).toBe(false);
+    }
+  }
+});
+
 test("목차 트리는 여러 단계로 접고 펼친다", async ({ page, isMobile }) => {
   await page.goto("/");
   if (isMobile) await page.getByRole("button", { name: "목차" }).click();

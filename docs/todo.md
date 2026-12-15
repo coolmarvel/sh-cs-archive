@@ -21,6 +21,8 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 ## P2 - 가까운 로드맵
 
+- [ ] 좁은 화면 상태도: 지금은 1배 + 가로 스크롤. 휴대폰용 세로 배치 장면이나 현재 상자로 자동 스크롤 검토 - `src/animations/*/…-demo.tsx`
+
 - [ ] 콘텐츠 확장은 `plans/0003-content-roadmap.md` 순서로 (소챕터마다 커밋, 푸시)
 - [ ] 목차 기본 펼침: 레슨이 많아지면 현재 레슨이 든 묶음만 펼치는 방식 검토 - `src/components/shell/site-nav.tsx`
 
