@@ -12,6 +12,14 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-16 - 커널 문서 링크를 7.3 판으로 고정 (v0.46.1, PATCH: 공개한 레슨의 출처 수정)
+
+- **요청/피드백**: todo P3 "docs.kernel.org 링크 고정".
+- **조사(에이전트)**: docs.kernel.org 는 7.4.0-rc7 빌드(`/doc/html/latest/` 와 같음)이고 13쪽 모두 2026-12-13 에 바뀌어, 레슨을 쓴 12-15, 12-16 에 읽은 글이 이 빌드다. rc 빌드는 판 주소가 없고 v7.4 는 404. v7.3 과 v7.2 를 본문 글자만 뽑아 줄 단위로 비교: 9쪽은 7.3 과 같고, 나머지 넷은 레슨이 인용하지 않은 문단만 다름: ip-sysctl 약 34줄, proc 13줄, nf_conntrack-sysctl 1줄, bridge 11줄(예: `tcp_synack_retries` 상한, `nf_conntrack_expect_max` 기본값, proc 의 오타 수정). 레슨이 인용한 `ip_local_port_range` 32768 60999, `ipfrag_*`, `min_pmtu`, `ping_group_range`, conntrack 시간 432000, 120, 30, 120, 브리지 학습과 플러딩과 `300 * USER_HZ`, proc 의 `clear_refs`, `smaps_rollup`, `AnonHugePages` 는 7.3 에서도 같다. 7.2 는 transhuge 까지 달라 7.3 보다 가깝지 않음. 리드가 레슨과 계약에서 다른 문단의 낱말을 grep 해 인용 없음을 확인.
+- **수정**: 18개 MDX 의 `https://docs.kernel.org/` 34개를 `https://www.kernel.org/doc/html/v7.3/` 으로. 링크 글자에는 판 이름이 없어 그대로. 사이트 칩은 `kernel.org` 가 된다. `links.test.ts` 의 고정 검사에 "커널 문서 판 없음" 규칙을 더함: docs.kernel.org, `/doc/html/latest/`, `/doc/html/next/`. 자체 검사도 셋 더함.
+- **결과**: 바깥 문서 링크는 모두 읽은 판으로 고정. todo P3 항목 닫음. 7.4 가 나오면 7.4 판과 다시 비교해 더 가까우면 옮길 수 있다.
+- **검증**: `npm run verify:full` 통과(Vitest 73 파일 992 시험, Playwright 387 통과, 5 건너뜀, 9.8분).
+
 ## 2026-12-16 - 운영체제 레슨 "페이지 교체" (v0.46.0, MINOR: 새 레슨)
 
 - **요청/피드백**: 로드맵 "다음 차례" (페이징 다음).

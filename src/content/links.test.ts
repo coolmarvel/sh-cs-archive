@@ -36,6 +36,7 @@ const UNPINNED: readonly [string, RegExp][] = [
   ["systemd man latest", /freedesktop\.org\/software\/systemd\/man\/latest\//],
   ["Spring 문서 current", /docs\.spring\.io\/[^)\s]*\/(?:current|snapshot)\//],
   ["Read the Docs latest", /readthedocs\.io\/[a-z-]+\/(?:latest|stable)\//],
+  ["커널 문서 판 없음", /docs\.kernel\.org\/|kernel\.org\/doc\/html\/(?:latest|next)\//],
 ];
 
 export function unpinned(text: string): string[] {
@@ -81,6 +82,13 @@ describe("바깥 문서 링크의 판", () => {
       "Read the Docs latest",
     ]);
     expect(unpinned("https://bind9.readthedocs.io/en/v9.20.31/manpages.html")).toEqual([]);
+    expect(unpinned("https://docs.kernel.org/networking/ip-sysctl.html")).toEqual([
+      "커널 문서 판 없음",
+    ]);
+    expect(unpinned("https://www.kernel.org/doc/html/latest/mm/page_tables.html")).toEqual([
+      "커널 문서 판 없음",
+    ]);
+    expect(unpinned("https://www.kernel.org/doc/html/v7.3/mm/page_tables.html")).toEqual([]);
   });
 });
 
