@@ -34,6 +34,8 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 ## P3 - 품질
 
+- [ ] 휴대폰에서 재생기 옵션 줄의 긴 입력 코드(윈도우 장면 `cwd = ...; open(...)`)가 오른쪽 선을 넘는다. 공백에서만 줄을 바꾸게(keepText + min-width 0) - `src/app/globals.css` `.anim__input`
+
 - [ ] 줄바꿈 e2e(CASE-025)는 재생기의 첫 단계 설명과 답하기 전 퀴즈만 본다. 모든 단계 설명과 퀴즈 해설도 검사 - `e2e/smoke.spec.ts` `findBrokenWords`
 
 - [ ] `global-not-found` 는 Next 실험 기능. Next 를 올릴 때 404.html 생성과 e2e `없는 주소는 두 언어 404 화면` 을 다시 확인 - ADR-0003

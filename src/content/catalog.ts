@@ -229,7 +229,7 @@ export const TOPICS: readonly Topic[] = [
                 "mounted folder",
               ],
             },
-            status: "planned",
+            status: "published",
           }),
         ]),
       ]),

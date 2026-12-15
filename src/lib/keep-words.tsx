@@ -5,8 +5,8 @@
 // 자바로 치면 문자열을 split 한 뒤 조건에 맞는 토큰만 감싸 다시 join 하는 유틸이다.
 import { Children, type ReactNode } from "react";
 
-/** 브라우저가 그 앞뒤에서 줄을 바꿀 수 있는 글자 */
-const BREAKABLE = /[-‐/\\()[\]{}|]/;
+/** 브라우저가 그 앞뒤에서 줄을 바꿀 수 있는 글자. U+2010(하이픈), U+20A9(₩, 한국어 글꼴의 역슬래시 표기 C:₩Users) */
+const BREAKABLE = /[-‐/\\()[\]{}|₩]/;
 /** 한 덩어리로 묶을 최대 폭(한글, 한자는 2, 나머지 1). 32 단위는 본문 15px 에서 약 260px */
 export const MAX_KEEP_UNITS = 32;
 

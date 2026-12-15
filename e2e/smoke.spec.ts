@@ -38,7 +38,7 @@ async function snap(page: Page, name: string, projectName: string) {
 
 /**
  * 페이지에서 줄 사이에 갈라진 단어(공백으로 나눈 조각)를 찾는다. 담는 칸보다 긴 조각은 갈라질 수밖에 없으니 뺀다.
- * svg 글자, 코드 블록(pre), 화면 읽기 전용 글자는 보지 않는다. (CASE-025)
+ * svg 글자, 코드 블록(pre), 화면 읽기 전용 글자, keepText 가 묶지 않는 32단위 넘는 조각은 보지 않는다. (CASE-025)
  */
 function findBrokenWords() {
   const found: string[] = [];
@@ -59,6 +59,13 @@ function findBrokenWords() {
       const lines: number[] = [];
       for (const r of rects) if (!lines.some((top) => Math.abs(top - r.top) < 3)) lines.push(r.top);
       if (lines.length < 2) continue;
+      // keepText 의 한도(32단위, 한글 2)보다 긴 조각은 좁은 화면에서 넘치지 않게 일부러 묶지 않는다
+      const units = [...m[0]].reduce(
+        (sum, ch) =>
+          sum + (/[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3\u4e00-\u9fff]/.test(ch) ? 2 : 1),
+        0,
+      );
+      if (units > 32) continue;
       let block = n.parentElement!;
       while (block.parentElement && getComputedStyle(block).display.startsWith("inline"))
         block = block.parentElement;
@@ -108,7 +115,8 @@ test("기본 글꼴은 맑은 고딕이고 어느 페이지에도 굵게가 없�
   for (const path of ALL_PAGES) {
     await page.goto(path);
     const family = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
-    expect(family.startsWith('"Malgun Gothic"'), path).toBe(true);
+    // 맨 앞 sh-backslash 는 역슬래시 한 글자(U+005C)만 맡는다 (ADR-0006)
+    expect(family.replace(/"/g, "").startsWith("sh-backslash, Malgun Gothic"), path).toBe(true);
     const heavy = await page.evaluate(() =>
       Array.from(document.querySelectorAll("body *"))
         .filter((el) => Number(getComputedStyle(el).fontWeight) > 400)
@@ -434,6 +442,78 @@ test("운영체제 레슨: 리눅스 디렉터리, 마운트와 경로 해석 �
   expect(errors).toEqual([]);
 });
 
+test("운영체제 레슨: 윈도우 드라이브와 경로 정규화 재생기, 퀴즈 (CASE-023)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/os/windows-paths/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "윈도우 드라이브와 경로" }),
+  ).toBeVisible();
+
+  const norm = page.getByRole("figure", { name: "윈도우 경로 정규화 다섯 단계 (예시 시스템)" });
+  await norm.scrollIntoViewIfNeeded();
+  const slider = norm.getByRole("slider", { name: "진행 위치" });
+  // 드라이브 상대: 2단계에서 프로세스 현재 디렉터리가 아니라 D: 의 마지막 현재 디렉터리가 붙는다
+  await norm.getByRole("radio", { name: "D:파일" }).click();
+  await slider.fill("2");
+  await expect(
+    norm.getByRole("img", { name: "현재 디렉터리 붙이기: D:\\data\\report.txt" }),
+  ).toBeVisible();
+  // 상대 경로: 끝까지 가면 C: 가 볼륨 장치 이름으로 바뀐다
+  await norm.getByRole("radio", { name: "상대 경로" }).click();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    norm.getByRole("img", {
+      name: "볼륨 찾기: \\Device\\HarddiskVolume3\\Users\\Public\\notes.txt",
+    }),
+  ).toBeVisible();
+  await snap(page, "windows-player", testInfo.project.name);
+  // \\?\ 는 2-5단계를 건너뛰어 끝 마침표가 남는다
+  await norm.getByRole("radio", { name: "\\\\?\\" }).click();
+  await slider.fill("2");
+  await expect(norm.getByRole("img", { name: /: \\\\\?\\C:\\temp\\hidden\.$/ })).toBeVisible();
+
+  // 탑재된 폴더: C: 볼륨의 \Mnt\DDrive 아래는 D: 볼륨에서 찾는다
+  const mounted = page.getByRole("figure", { name: "탑재된 폴더를 지나는 경로" });
+  await mounted.scrollIntoViewIfNeeded();
+  const mountedSlider = mounted.getByRole("slider", { name: "진행 위치" });
+  await mountedSlider.fill(String(await mountedSlider.getAttribute("max")));
+  await expect(
+    mounted.getByRole("img", { name: "볼륨 찾기: \\Device\\HarddiskVolume4\\photos\\cat.jpg" }),
+  ).toBeVisible();
+
+  // 역슬래시는 ₩ 가 아니라 역슬래시 모양으로 (ADR-0006): 한 글자 글꼴이 실제로 쓰였다
+  const backslashFont = await page.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts]
+      .filter((f) => f.family.replace(/"/g, "") === "sh-backslash")
+      .map((f) => f.status);
+  });
+  expect(backslashFont).toContain("loaded");
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: "D:\\data\\report.txt" }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("Windows lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/os/windows-paths/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Windows drives and paths" }),
+  ).toBeVisible();
+  const norm = page.getByRole("figure", {
+    name: "The five steps of Windows path normalization (example system)",
+  });
+  await norm.getByRole("radio", { name: "UNC" }).click();
+  await norm.getByRole("slider", { name: "Position" }).fill("4");
+  await expect(
+    norm.getByRole("img", { name: "Evaluate . and ..: \\\\server\\share\\x.txt" }),
+  ).toBeVisible();
+});
+
 test("Linux lesson in English", async ({ page }) => {
   await page.goto("/en/learn/os/linux-directories/");
   await expect(
@@ -536,6 +616,8 @@ test("재생기 장면의 글자는 어느 단계에서도 서로 겹치거나 �
     "/en/learn/os/process-states/",
     "/en/learn/network/osi-layers/",
     "/en/learn/os/linux-directories/",
+    "/learn/os/windows-paths/",
+    "/en/learn/os/windows-paths/",
   ]) {
     await page.goto(path);
     const players = page.locator("figure.anim");
