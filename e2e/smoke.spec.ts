@@ -1030,6 +1030,82 @@ test("리눅스 프로세스와 시그널 레슨: 좀비와 거두기, SIGTERM �
   expect(errors).toEqual([]);
 });
 
+test("윈도우 레지스트리 레슨: HKCU 별칭과 하이브, HKCR 합친 보기, 32비트 리디렉션", async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/learn/os/windows-registry/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "윈도우 레지스트리 구조" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "윈도우 레지스트리: 키 경로를 따라 값 찾기 (예시 키와 SID)",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // HKCU 는 HKEY_USERS 의 SID 키, 값 Path 는 REG_EXPAND_SZ 글자 그대로
+  await slider.fill("4");
+  await expect(
+    player.getByRole("img", {
+      name: "find | - | HKEY_CURRENT_USER:alias S-1-5-21-...-1001\\Environment:hit | key Environment | hit Path",
+    }),
+  ).toBeVisible();
+  const scene = player.locator("svg.stage-svg:visible");
+  await expect(scene).toContainText("C:\\Users\\user\\NTUSER.DAT");
+  await expect(scene).toContainText("(기본값)");
+  await expect(player.locator(".stage-reg-cell--hit:visible").first()).toHaveCSS(
+    "stroke-width",
+    "2px",
+  );
+  await snap(page, "registry-player", testInfo.project.name);
+  // HKCR: 사용자 쪽이 이기고, 없으면 기계 쪽
+  await player.getByRole("radio", { name: "HKCR 합친 보기", exact: true }).click();
+  await slider.fill("2");
+  await expect(
+    player.getByRole("img", {
+      name: "shadow | - | HKEY_CLASSES_ROOT:alias Classes\\.txt:hit Classes\\.txt:shadow | key .txt | hit -",
+    }),
+  ).toBeVisible();
+  await slider.fill("5");
+  await expect(scene).toContainText(".log 키 없음");
+  await expect(scene).toContainText("(기본값) = txtfile");
+  // 32비트 프로그램은 WOW6432Node 아래로
+  await player.getByRole("radio", { name: "32비트 리디렉션", exact: true }).click();
+  await slider.fill("3");
+  await expect(
+    player.getByRole("img", {
+      name: "read32 | 32 | WOW6432Node\\ExampleApp:hit | key ExampleApp | hit InstallDir",
+    }),
+  ).toBeVisible();
+  await expect(scene).toContainText("C:\\Program Files (x86)\\ExampleApp");
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: "사용자 프로필 폴더의 NTUSER.DAT", exact: true }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("Windows registry lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/os/windows-registry/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Windows registry structure" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "Windows registry: following a key path to a value (example keys and SID)",
+  });
+  await player.getByRole("radio", { name: "32-bit redirection", exact: true }).click();
+  const slider = player.getByRole("slider", { name: "Position" });
+  await slider.fill("4");
+  await expect(
+    player.getByRole("img", {
+      name: "flag | 32 | SOFTWARE\\ExampleApp:hit | key ExampleApp | hit InstallDir",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".anim__caption")).toContainText("KEY_WOW64_64KEY");
+});
+
 test("Linux processes and signals lesson in English", async ({ page }) => {
   await page.goto("/en/learn/os/linux-signals/");
   await expect(
@@ -1486,6 +1562,8 @@ const SCENE_PAGES = [
   "/en/learn/network/ethernet-arp/",
   "/learn/os/linux-signals/",
   "/en/learn/os/linux-signals/",
+  "/learn/os/windows-registry/",
+  "/en/learn/os/windows-registry/",
 ];
 
 for (const path of SCENE_PAGES) {
@@ -1546,7 +1624,7 @@ for (const path of SCENE_PAGES) {
                 }
                 // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                 for (const t of svg.querySelectorAll(
-                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label",
+                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label",
                 )) {
                   const rect = t.previousElementSibling;
                   if (!(rect instanceof SVGRectElement)) continue;

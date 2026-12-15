@@ -1,0 +1,333 @@
+import { WindowsRegistryDemo } from "@/animations/registry/registry-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { WINDOWS_REGISTRY_QUIZ } from "./windows-registry.quiz";
+
+[윈도우 환경 변수와 PATH](/learn/os/windows-env-path/) 레슨에서 사용자 변수는 `HKEY_CURRENT_USER\Environment` 키에, 시스템 변수는 `HKEY_LOCAL_MACHINE` 아래 키에 저장된다고 했습니다. 그런데 이 이름들은 정확히 무엇일까요? `HKEY_USERS` 라는 뿌리도 따로 있는데 "현재 사용자" 키는 왜 또 있을까요? 32비트 설치 프로그램이 `HKLM\SOFTWARE` 아래에 썼다는 키를 regedit 에서 찾으면 왜 보이지 않을까요? 이 레슨은 윈도우의 설정 저장소인 레지스트리를 키와 값의 나무로 읽고, 다섯 개의 뿌리 키 가운데 어느 것이 진짜 저장소이고 어느 것이 다른 곳을 비추는 보기인지, 그 나무가 디스크의 어느 파일에 사는지, 그리고 같은 이름을 열어도 프로그램에 따라 다른 곳을 읽게 되는 두 장치(HKCR 의 합친 보기, 32비트 리디렉션)를 애니메이션으로 따라갑니다.
+
+## 레지스트리: 키와 값의 나무
+
+Win32 문서는 레지스트리를 나무 모양의 계층 데이터베이스로 설명합니다. 나무의 마디 하나하나가 키(key)이고, 키는 하위 키와 값(value)을 담을 수 있습니다. 파일 시스템에 견주면 이렇습니다.
+
+| 레지스트리 | 파일 시스템 | 예 |
+|---|---|---|
+| 뿌리 키 | 드라이브 | `HKEY_CURRENT_USER` |
+| 키, 하위 키 | 폴더 | `Environment` |
+| 값 | 파일 | `Path` |
+| 값의 종류와 데이터 | 파일 형식과 내용 | `REG_EXPAND_SZ`, `%USERPROFILE%\bin` |
+| 키 경로 | 폴더 경로 | `HKEY_CURRENT_USER\Environment` |
+
+값은 이름, 종류, 데이터 세 가지를 가집니다. 키에는 하위 키만 있고 값이 하나도 없을 수도 있고, 값만 있고 하위 키가 없을 수도 있습니다.
+
+이름 규칙도 파일 시스템과 닮았습니다.
+
+- 키 이름의 대소문자는 가리지 않는다. `environment` 와 `Environment` 는 같은 키다.
+- 키 이름에는 역슬래시(`\`)를 쓸 수 없다. 역슬래시가 경로를 나누는 글자이기 때문이다. 값의 이름과 데이터에는 쓸 수 있다.
+- 같은 부모 아래에서 하위 키 이름은 겹칠 수 없다.
+- 크기 한도(Registry Element Size Limits 문서): 키 이름은 255자(문서는 이 길이에 `HKEY_LOCAL_MACHINE` 같은 뿌리 키부터 쓴 절대 경로가 들어간다고 적는다), 값 이름은 16,383자, 나무의 깊이는 512단계까지다.
+
+> 자바로 치면 키는 `Map<String, Key>` 로 하위 키를 거느리고 `Map<String, Value>` 로 값을 거느리는 마디이고, 값은 `record Value(String name, Type type, byte[] data)` 입니다. 두 맵의 열쇠는 `String.CASE_INSENSITIVE_ORDER` 로 비교하는 `TreeMap` 이라고 보면 대소문자 규칙까지 맞습니다.
+
+### 이름 없는 값: 기본값
+
+키마다 이름이 없는 값이 하나 있을 수 있습니다. `RegSetValueEx` 함수 문서에 따르면 값 이름을 NULL 이나 빈 문자열로 넘기면 그 키의 이름 없는 값, 곧 기본값(default value)을 정합니다. 이 글을 쓸 때 한국어 윈도우 11 에서 `reg query` 명령은 기본값을 `(기본값)` 으로 보여 줬고(영어 윈도우에서는 `(Default)`), 데이터를 넣지 않은 기본값은 이렇게 보였습니다.
+
+```text
+C:\> reg query HKCU\Environment /ve
+
+HKEY_CURRENT_USER\Environment
+    (기본값)    REG_SZ    (값 설정 안 됨)
+```
+
+`/ve` 옵션이 "비어 있는 값 이름"을 묻는 옵션입니다. 기본값은 파일 확장자 키처럼 키 자체가 무엇을 뜻하는지 하나만 적으면 되는 곳에서 많이 씁니다. 아래 HKCR 절에서 `.txt` 키의 기본값이 바로 그 예입니다.
+
+### 값의 종류
+
+값의 데이터는 종류 표시가 붙은 바이트일 뿐입니다. Win32 문서 Registry Value Types 가 정한 종류 가운데 자주 보는 것들입니다.
+
+| 종류 | 데이터 | `reg query` 가 보여 주는 모양 |
+|---|---|---|
+| `REG_SZ` | NUL 로 끝나는 문자열 | `txtfile` |
+| `REG_EXPAND_SZ` | 펼치지 않은 환경 변수 참조가 든 문자열 | `%USERPROFILE%\bin` |
+| `REG_MULTI_SZ` | NUL 로 끝나는 문자열을 이어 놓고 빈 문자열로 끝냄 | `A\0B\0C` |
+| `REG_DWORD` | 32비트 정수 | `0x1` |
+| `REG_QWORD` | 64비트 정수 | `0x100000000` |
+| `REG_BINARY` | 아무 모양의 바이트 | `FE340EAD` |
+
+- `REG_EXPAND_SZ` 는 데이터 안의 `%이름%` 을 저장할 때 펼치지 않는다. 문서는 참조를 펼치려면 `ExpandEnvironmentStrings` 함수를 쓰라고 한다. 펼치는 것은 값을 읽는 프로그램의 몫이다.
+- `REG_MULTI_SZ` 는 문서의 예로 `String1\0String2\0String3\0LastString\0\0` 처럼 생겼다. `reg query` 는 문자열 사이를 `\0` 두 글자로 보여 주고, `/se` 옵션으로 다른 구분 글자를 고를 수 있다.
+- 종류는 약속일 뿐 검사가 아니다. 문서는 `REG_DWORD` 가 리틀 엔디안 32비트라고 정하지만, 프로그램이 4바이트가 아닌 데이터를 그 종류로 써도 레지스트리는 막지 않는다. 그래서 읽는 쪽은 종류와 길이를 함께 확인한다.
+
+> 자바로 치면 `REG_SZ` 는 `String`, `REG_MULTI_SZ` 는 `List<String>`, `REG_DWORD` 와 `REG_QWORD` 는 `int` 와 `long`, `REG_BINARY` 는 `byte[]` 입니다. `REG_EXPAND_SZ` 는 `"${user.home}/bin"` 처럼 자리표시자가 남은 템플릿 문자열이라, 읽은 쪽이 직접 치환해야 완성됩니다.
+
+## 다섯 개의 뿌리 키
+
+regedit 을 열면 맨 위에 뿌리 키 다섯 개가 보입니다. Win32 문서 Predefined Keys 의 설명을 줄이면 이렇습니다.
+
+| 뿌리 키 | 줄임 | 담는 것 | 정체 |
+|---|---|---|---|
+| `HKEY_LOCAL_MACHINE` | HKLM | 이 컴퓨터 전체: 하드웨어, 설치된 소프트웨어, 시스템 설정 | 진짜 뿌리 |
+| `HKEY_USERS` | HKU | 이 컴퓨터에 불러온 모든 사용자 프로필과 새 사용자의 기본 설정 | 진짜 뿌리 |
+| `HKEY_CURRENT_USER` | HKCU | 지금 사용자의 설정 | `HKEY_USERS\<사용자 SID>` 를 비추는 보기 |
+| `HKEY_CLASSES_ROOT` | HKCR | 파일 형식과 COM 클래스 정보 | HKLM 과 HKCU 의 `Software\Classes` 를 합친 보기 |
+| `HKEY_CURRENT_CONFIG` | HKCC | 지금 하드웨어 프로필 | `HKLM\System\CurrentControlSet\Hardware Profiles\Current` 를 비추는 보기 |
+
+다섯 가운데 데이터를 직접 담는 것은 HKLM 과 HKU 둘뿐이고, 나머지 셋은 그 안의 어딘가를 다른 이름으로 보여 줍니다. `reg add /?` 의 도움말도 이것을 드러냅니다. 원격 컴퓨터의 레지스트리에는 HKLM 과 HKU 만 쓸 수 있다고 적혀 있습니다. "현재 사용자" 는 원격 컴퓨터 쪽에서는 정할 수 없는 개념이기 때문입니다.
+
+> 자바로 치면 HKLM 과 HKU 는 실제 객체이고, HKCU 와 HKCC 는 그 안의 한 객체를 가리키는 참조 변수, HKCR 는 두 맵을 겹쳐 보여 주는 뷰(앞의 맵에 없으면 뒤의 맵을 보는 조회)에 가깝습니다.
+
+### HKCU 는 HKEY_USERS 의 한 가지
+
+`HKEY_USERS` 아래에는 사용자마다 SID(보안 식별자) 이름의 키가 있습니다. 이 글을 쓸 때 윈도우 11 에서 `reg query HKU` 를 실행한 결과는 이런 모양이었습니다(사용자 SID 는 예시 값으로 바꿨습니다).
+
+```text
+HKEY_USERS\.DEFAULT
+HKEY_USERS\S-1-5-19
+HKEY_USERS\S-1-5-20
+HKEY_USERS\S-1-5-21-1111111111-2222222222-3333333333-1001
+HKEY_USERS\S-1-5-21-1111111111-2222222222-3333333333-1001_Classes
+HKEY_USERS\S-1-5-18
+```
+
+- `S-1-5-21-...-1001` 키가 로그온한 사용자의 설정이다. 이 사용자가 실행한 프로그램이 HKCU 를 열면 이 키로 간다.
+- `_Classes` 가 붙은 키는 같은 사용자의 `Software\Classes` 다. 아래 하이브 절과 HKCR 절에서 다시 나온다.
+- `S-1-5-18`, `S-1-5-19`, `S-1-5-20` 은 서비스가 쓰는 계정(LocalSystem, LocalService, NetworkService)의 잘 알려진 SID 다.
+- `.DEFAULT` 는 이름 때문에 새 사용자의 틀로 오해받지만, 실제로는 LocalSystem(`S-1-5-18`) 계정이 쓰는 하이브다. 이 글을 쓸 때 아래 `hivelist` 에는 `S-1-5-18` 의 파일 줄이 따로 없었고, `HKU\S-1-5-18` 과 `HKU\.DEFAULT` 는 하위 키 수(8개)도 같았다. 새 사용자 프로필의 틀은 `C:\Users\Default` 폴더의 `NTUSER.DAT` 파일이다. 레이먼드 첸의 글 [The .Default user is not the default user](https://devblogs.microsoft.com/oldnewthing/20070302-00/?p=27783) 도 `.DEFAULT` 는 Local System 계정의 프로필이고 `HKEY_USERS\S-1-5-18` 의 별명이며, 새 사용자의 설정은 여기서 오지 않는다고 적는다.
+- 내 SID 는 `whoami /user` 로 볼 수 있다.
+
+Predefined Keys 문서는 한 가지를 더 짚습니다. HKCU 와 HKU 사이의 연결은 프로세스마다 정해지고, 프로세스가 HKCU 를 처음 쓰는 순간 그 스레드의 보안 문맥(어느 사용자로 실행 중인가)을 보고 정해지며, 한 번 정해지면 스레드의 보안 문맥이 바뀌어도 그대로라는 것입니다. 그래서 서비스처럼 다른 사용자인 척(impersonation)하며 일하는 프로그램이 HKCU 를 쓰면 엉뚱한 사용자의 키를 볼 수 있습니다. `RegOpenCurrentUser` 함수 문서는 그런 프로그램이 지금 흉내 내는 사용자의 키를 열 때 이 함수를 쓰라고 합니다.
+
+## 하이브: 레지스트리는 파일에 산다
+
+레지스트리 나무는 하나로 보이지만 디스크에서는 여러 파일로 나뉘어 있습니다. Win32 문서 Registry Hives 는 레지스트리의 논리적 묶음 하나를 하이브(hive)라 부르고, 하이브마다 그 내용을 담은 파일이 있어 윈도우가 시작할 때나 사용자가 로그온할 때 메모리로 불러온다고 설명합니다.
+
+| 하이브(레지스트리 위치) | 파일 |
+|---|---|
+| `HKLM\SYSTEM` | `%SystemRoot%\System32\config\SYSTEM` |
+| `HKLM\SOFTWARE` | `%SystemRoot%\System32\config\SOFTWARE` |
+| `HKLM\SAM` | `%SystemRoot%\System32\config\SAM` |
+| `HKLM\SECURITY` | `%SystemRoot%\System32\config\SECURITY` |
+| `HKU\.DEFAULT` | `%SystemRoot%\System32\config\DEFAULT` |
+| `HKU\<SID>` (HKCU) | 사용자 프로필 폴더의 `NTUSER.DAT` |
+| `HKU\<SID>_Classes` (HKCU 의 `Software\Classes`) | 프로필의 `AppData\Local\Microsoft\Windows\UsrClass.dat` |
+| `HKLM\HARDWARE` | 없음. 부팅할 때 하드웨어를 찾아 메모리에만 만든다 |
+
+지금 어느 하이브가 어느 파일에 붙어 있는지는 레지스트리 안에 적혀 있습니다. 이 글을 쓸 때 윈도우 11 에서 본 `hivelist` 키의 일부입니다(사용자 이름과 SID 는 예시 값으로 바꿨습니다).
+
+```text
+C:\> reg query HKLM\SYSTEM\CurrentControlSet\Control\hivelist
+
+    \REGISTRY\MACHINE\HARDWARE    REG_SZ
+    \REGISTRY\MACHINE\SYSTEM      REG_SZ    \Device\HarddiskVolume3\Windows\System32\config\SYSTEM
+    \REGISTRY\MACHINE\SOFTWARE    REG_SZ    \Device\HarddiskVolume3\Windows\System32\config\SOFTWARE
+    \REGISTRY\USER\S-1-5-21-1111111111-2222222222-3333333333-1001    REG_SZ    \Device\HarddiskVolume3\Users\user\NTUSER.DAT
+    \REGISTRY\USER\S-1-5-21-1111111111-2222222222-3333333333-1001_Classes    REG_SZ    \Device\HarddiskVolume3\Users\user\AppData\Local\Microsoft\Windows\UsrClass.dat
+```
+
+- 왼쪽은 커널이 쓰는 레지스트리의 진짜 이름이다. 뿌리가 `\REGISTRY` 하나이고 그 아래 `MACHINE` 과 `USER` 둘이 있다. 위에서 진짜 뿌리가 HKLM 과 HKU 둘이라고 한 것이 이 모양이다.
+- 오른쪽 파일 경로는 [윈도우 드라이브와 경로](/learn/os/windows-paths/) 레슨에서 본 장치 이름(`\Device\HarddiskVolumeN`)으로 적혀 있다. 드라이브 문자는 사용자 쪽의 별명이기 때문이다.
+- HARDWARE 줄은 파일 칸이 비어 있다. 휘발성 하이브라 재부팅하면 새로 만든다.
+- 이 글을 쓸 때 `HKCU\Software\Classes` 와 `HKU\<SID>_Classes` 는 하위 키 수(801개)까지 같았다. 두 이름이 같은 나무, 곧 `UsrClass.dat` 파일을 보여 준다.
+
+사용자 하이브는 그 사용자가 로그온할 때 불러오고 로그오프하면 내립니다. 그래서 HKU 아래에는 이 컴퓨터의 모든 사용자가 아니라 지금 불러온 사용자만 보입니다. 하이브가 파일이므로 관리자는 다른 사용자의 `NTUSER.DAT` 를 `reg load HKU\Temp <파일 경로>` 로 잠시 붙여 읽고 `reg unload HKU\Temp` 로 뗄 수도 있습니다. 하이브 파일은 쓰는 중에는 잠겨 있어 그냥 복사할 수 없고, 백업은 `reg save` 나 `reg export` 로 합니다.
+
+`HKLM\SAM`(로컬 계정)과 `HKLM\SECURITY`(보안 정책)는 기본 권한으로는 관리자도 안을 거의 볼 수 없습니다. 이 글을 쓸 때 일반 권한의 `reg query HKLM\SAM\SAM` 은 "액세스가 거부되었습니다" 오류로 끝났습니다. 레지스트리 키에도 파일처럼 접근 권한(ACL)이 있습니다.
+
+> 자바로 치면 하이브는 직렬화된 객체 그래프 파일 하나이고, 레지스트리는 여러 파일을 읽어 들여 한 나무로 꿰어 둔 메모리 속 객체입니다. 로그온은 `ObjectInputStream` 으로 그 사용자의 파일을 읽어 나무의 `HKU` 마디 아래 붙이는 일입니다.
+
+## HKCR: 두 곳을 합친 보기
+
+파일 형식과 COM 클래스 정보는 두 곳에 있습니다. Win32 문서 HKEY_CLASSES_ROOT Key 에 따르면 `HKLM\Software\Classes` 는 이 컴퓨터의 모든 사용자에게 적용되는 기본 설정, `HKCU\Software\Classes` 는 지금 사용자에게만 적용되는 설정이고, `HKEY_CLASSES_ROOT` 는 두 곳을 합쳐 보여 주는 보기입니다. 같은 키가 양쪽에 다 있으면 사용자 쪽이 이깁니다(Merged View of HKEY_CLASSES_ROOT: 합친 보기에는 겹치는 하위 키의 HKLM 쪽 내용이 들어가지 않는다).
+
+```text
+HKCR\.txt 를 읽으면
+  1. HKCU\Software\Classes\.txt 가 있으면 그것을 읽는다
+  2. 없으면 HKLM\Software\Classes\.txt 를 읽는다
+```
+
+자바로 적으면 두 맵의 조회 순서입니다.
+
+```java
+Value readClassesRoot(String path) {
+    Value v = hkcuClasses.get(path);      // 사용자 설정 먼저
+    return v != null ? v : hklmClasses.get(path);   // 없으면 컴퓨터 기본값
+}
+```
+
+이 덕분에 관리자 권한이 없는 사용자도 자기 계정에서만 쓰는 파일 연결을 HKCU 쪽에 만들어 컴퓨터 기본값을 덮을 수 있습니다. 설치 프로그램이 "이 사용자에게만 설치" 를 고르면 HKCU 쪽에 쓰는 것도 같은 이유입니다.
+
+쓰기는 조금 복잡합니다. HKEY_CLASSES_ROOT Key 문서에 따르면 HKCR 아래에 새 키를 만들면 HKLM 쪽에 저장되고, 이미 HKCU 쪽에 있는 키에 값을 쓰면 HKCU 쪽에 저장됩니다. HKLM 쪽에 쓰려면 관리자 권한이 필요하므로, 프로그램은 HKCR 대신 어느 쪽에 쓸지 직접 골라 `HKCU\Software\Classes` 나 `HKLM\Software\Classes` 를 여는 편이 분명합니다. 서비스처럼 대화형 사용자가 아닌 다른 사용자를 상대하는 프로세스에게는 `RegOpenUserClassesRoot` 함수가 그 사용자의 합친 보기를 준다고 Merged View of HKEY_CLASSES_ROOT 문서가 적습니다.
+
+`.txt` 키의 기본값(보통 `txtfile`)은 그 확장자가 어떤 파일 형식(ProgID)인지를 적은 것이고, 그 형식을 무엇으로 여는지는 `txtfile` 키 아래의 `shell\open\command` 같은 하위 키에 적혀 있습니다. 탐색기에서 더블클릭했을 때 실제로 열리는 프로그램은 사용자가 "연결 프로그램" 에서 고른 선택 같은 다른 정보도 함께 보고 정하므로, 이 레슨은 HKCR 의 값을 읽는 부분만 다룹니다.
+
+## 32비트 프로그램과 WOW6432Node
+
+64비트 윈도우에서도 32비트 프로그램이 돕니다. 이 프로그램들을 돌리는 계층이 WOW64 이고, [윈도우 드라이브와 경로](/learn/os/windows-paths/) 레슨에서 32비트 프로세스가 `System32` 를 열면 `SysWOW64` 로 돌려진다고 했습니다. 레지스트리에도 같은 장치가 있습니다. Win32 문서 Registry Redirector 에 따르면 WOW64 의 레지스트리 리디렉터는 레지스트리의 일부를 32비트용과 64비트용 두 개의 논리적 보기로 나누고, 32비트 프로그램의 호출을 32비트 보기의 실제 위치로 바꿔 보냅니다. 문서는 이 바꿔 보내기가 프로그램에게 투명하다고 적습니다. 프로그램은 자기가 연 이름 그대로를 열었다고 믿습니다.
+
+```text
+같은 이름 HKLM\SOFTWARE\ExampleApp 을 열 때
+  64비트 프로그램 -> HKLM\SOFTWARE\ExampleApp
+  32비트 프로그램 -> HKLM\SOFTWARE\WOW6432Node\ExampleApp
+```
+
+- 돌려지는 대표 키가 `HKLM\SOFTWARE` 이고, 32비트 보기의 실제 위치가 그 아래 `WOW6432Node` 키다. 돌려지지 않고 두 보기가 함께 쓰는 하위 키도 있다(문서 Registry Keys Affected by WOW64 의 목록).
+- 문서는 `WOW6432Node` 같은 실제 위치는 시스템이 쓰는 자리이니 프로그램이 직접 열지 말라고 한다. 위치가 바뀔 수 있기 때문이다. 대신 키를 열 때 `KEY_WOW64_64KEY`(64비트 보기)나 `KEY_WOW64_32KEY`(32비트 보기) 플래그를 접근 권한에 OR 로 더해, 원하는 보기를 고른다(문서 Accessing an Alternate Registry View, 두 플래그를 함께 주면 실패한다). 32비트 윈도우에서는 두 플래그가 무시된다(문서 Registry Key Security and Access Rights).
+- `reg` 명령은 `/reg:32` 와 `/reg:64` 옵션으로 보기를 고른다. 64비트 윈도우의 `C:\Windows\System32\reg.exe` 는 64비트 프로그램이라 옵션이 없으면 64비트 보기다.
+
+이 글을 쓸 때 윈도우 11 에서 윈도우가 처음부터 두 보기에 다르게 적어 두는 값 하나로 확인해 봤습니다.
+
+```text
+C:\> reg query HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion /v ProgramFilesDir /reg:64
+
+HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion
+    ProgramFilesDir    REG_SZ    C:\Program Files
+
+C:\> reg query HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion /v ProgramFilesDir /reg:32
+
+HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion
+    ProgramFilesDir    REG_SZ    C:\Program Files (x86)
+```
+
+둘째 결과의 머리 줄에 `WOW6432Node` 가 없다는 것이 투명하다는 말의 뜻입니다. 같은 이름을 물었는데 값만 다릅니다. `HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion` 을 직접 물으면 같은 `C:\Program Files (x86)` 이 나왔습니다. 32비트 PowerShell(`C:\Windows\SysWOW64\WindowsPowerShell\v1.0\powershell.exe`)로 같은 키를 읽어도 `(x86)` 쪽이 나왔고, .NET 의 `RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64)` 로 64비트 보기를 열자 `C:\Program Files` 가 나왔습니다. `RegistryView.Registry64` 가 바로 `KEY_WOW64_64KEY` 를 쓰는 길입니다.
+
+> 자바로 치면 리디렉터는 32비트 호출자에게만 끼어드는 프록시입니다. `registry.open("SOFTWARE\\ExampleApp")` 를 부르면 프록시가 경로 앞에 `WOW6432Node` 를 몰래 붙여 넘기고, 돌려주는 키 객체의 `getName()` 은 원래 이름 그대로입니다.
+
+## 환경 변수는 어디에: 앞 레슨 잇기
+
+앞 레슨의 두 키를 이제 레지스트리 말로 읽을 수 있습니다.
+
+```text
+사용자 변수: HKCU\Environment
+             = HKU\<내 SID>\Environment, 파일은 내 프로필의 NTUSER.DAT
+시스템 변수: HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment
+             파일은 %SystemRoot%\System32\config\SYSTEM
+```
+
+이 글을 쓸 때 윈도우 11 에서 두 키의 `Path` 값은 모두 `REG_EXPAND_SZ` 였습니다. 시스템 쪽 `Path` 에는 `%SystemRoot%\system32` 같은 참조가 펼쳐지지 않은 채 들어 있었습니다. 펼치는 것은 읽는 쪽의 몫이라서, 같은 값이 도구에 따라 다르게 보입니다.
+
+- `reg query` 는 저장된 글자를 그대로 보여 준다. 이 글을 쓸 때 시스템 `Path` 의 결과에는 `%` 가 10개 있었다.
+- PowerShell 의 `Get-ItemProperty` 는 펼친 값을 돌려준다. 같은 값에서 `%` 가 0개였다. .NET 의 `RegistryKey.GetValue` 가 `REG_EXPAND_SZ` 를 기본으로 펼치기 때문이다.
+- 펼치지 않은 글자가 필요하면 `GetValue("Path", $null, "DoNotExpandEnvironmentNames")` 처럼 펼치지 말라는 옵션을 준다. 이 방법으로 읽은 값에는 `%` 가 다시 10개였다.
+- Win32 의 `RegGetValue` 함수도 `RRF_NOEXPAND` 플래그를 주지 않으면 `REG_EXPAND_SZ` 를 펼쳐서 돌려준다. `RegQueryValueEx` 는 저장된 데이터를 그대로 돌려주므로, 펼치려면 Registry Value Types 문서대로 `ExpandEnvironmentStrings` 를 직접 부른다.
+
+앞 레슨에서 본 대로, 이 키에 값을 쓴 프로그램은 `lParam` 을 `"Environment"` 로 둔 `WM_SETTINGCHANGE` 메시지를 방송해야 셸(탐색기)이 새 값을 가져갑니다. `reg add` 로 직접 고친 값은 레지스트리에만 쓰이므로, 방송이 없으면 탐색기에서 새로 연 창도 예전 값을 물려받을 수 있습니다. 그래서 환경 변수는 환경 변수 창이나 `setx`, `[Environment]::SetEnvironmentVariable` 처럼 쓰고 나서 알려 주는 도구로 바꾸는 편이 안전합니다.
+
+## 애니메이션으로 따라가기
+
+아래 장면은 이 레슨의 예시 값으로 만든 작은 레지스트리를 읽습니다(사용자 `user`, SID `S-1-5-21-1111111111-2222222222-3333333333-1001`, 프로그램 키 `ExampleApp`). 맨 위 줄은 지금 실행한 명령이고, 32비트 리디렉션 시나리오에서는 오른쪽 끝에 읽는 프로그램의 비트 수(64비트는 파랑, 32비트는 주황)가 붙습니다. 왼쪽은 regedit 같은 키 나무입니다. 나무에는 그 시나리오에 필요한 키만 있고, SID 는 줄여서 `S-1-5-21-...-1001` 로 씁니다. 찾은 키는 파란 줄, 리디렉션된 키는 주황 줄, 별칭(HKCU, HKCR)은 점선 테두리, 가려진 키는 취소선, 찾다가 없던 곳은 빨간 점선이고, 줄 오른쪽 끝에 짧은 꼬리표가 붙습니다. 오른쪽(좁은 화면에서는 나무 아래)은 메모(별칭이 가리키는 곳, 하이브 파일, 리디렉션된 경로)와 결과, 맨 아래는 찾은 키의 값 표(이름, 종류, 데이터)입니다.
+
+<WindowsRegistryDemo />
+
+- **HKCU 값 읽기**: `reg query HKCU\Environment /v Path` 를 실행합니다. 먼저 HKCU 가 별칭이라는 것: 메모에 `HKEY_USERS\S-1-5-21-...-1001` 이 뜨고 나무에서 그 키가 열립니다. 다음 메모는 그 키의 하이브 파일 `C:\Users\user\NTUSER.DAT` 입니다. `Environment` 키를 열면 값 표에 이름 없는 `(기본값)`(값 설정 안 됨), `JAVA_HOME`, `Path` 세 줄이 보이고 `Path` 줄(`REG_EXPAND_SZ`, `%USERPROFILE%\bin`)이 강조됩니다. 결과는 먼저 reg 가 보여 주는 저장된 글자 그대로이고, 다음 단계에서 읽는 프로그램이 펼친 모양 `C:\Users\user\bin` 이 됩니다.
+- **HKCR 합친 보기**: `reg query HKCR\.txt /ve` 를 실행합니다. 사용자 쪽 `HKCU\Software\Classes\.txt` 가 있어 `(기본값) = MyEditor.txt` 를 찾고, 기계 쪽 `HKLM\SOFTWARE\Classes\.txt`(기본값 `txtfile`)는 가려짐 꼬리표와 취소선으로 남습니다. 이어서 `reg query HKCR\.log /ve` 는 사용자 쪽 `Classes` 줄에 ".log 키 없음" 꼬리표가 붙고, 기계 쪽 `.log` 의 `(기본값) = txtfile` 을 씁니다.
+- **32비트 리디렉션**: `reg query HKLM\SOFTWARE\ExampleApp /v InstallDir` 를 64비트 reg 로 실행하면 `SOFTWARE\ExampleApp` 키에 닿아 `C:\Program Files\ExampleApp` 을 읽습니다. 32비트 reg 로 같은 명령을 치면 `SOFTWARE\ExampleApp` 줄은 가려지고 `WOW6432Node\ExampleApp` 줄이 리디렉션으로 바뀌며, 값은 `C:\Program Files (x86)\ExampleApp` 입니다. 마지막으로 `/reg:64`(프로그램에서는 `KEY_WOW64_64KEY`)를 더하면 32비트 reg 도 64비트 쪽 키를 읽습니다.
+
+> 애니메이션의 SID 는 숫자 자리를 일부러 1, 2, 3 으로 채운 예시 값이고, `ExampleApp`, `MyEditor.txt`, `user` 도 예시 이름입니다.
+
+## 흔한 함정
+
+### reg add 로 Path 를 고치면 생기는 일
+
+`Path` 에 폴더 하나를 더하려고 명령 프롬프트에서 이렇게 치면 세 가지가 한꺼번에 어긋납니다.
+
+```text
+reg add HKCU\Environment /v Path /d "%USERPROFILE%\bin" /f
+```
+
+- 종류: `reg add /?` 의 도움말은 `/t` 를 생략하면 `REG_SZ` 로 간주한다고 적는다. `REG_EXPAND_SZ` 였던 `Path` 가 `REG_SZ` 로 바뀐다.
+- 글자: 명령 프롬프트는 명령을 실행하기 전에 `%USERPROFILE%` 을 먼저 펼친다. 그래서 저장되는 것은 참조가 아니라 `C:\Users\user\bin` 이라는 글자다.
+- 내용: `/d` 는 값 전체를 바꾼다. 원래 `Path` 에 있던 폴더들은 사라지고 `/f` 때문에 묻지도 않는다.
+
+참조를 남기려면 `/t REG_EXPAND_SZ` 를 주고, `%` 를 펼치지 않는 PowerShell 에서 작은따옴표로 넘겨야 합니다(`/d '%USERPROFILE%\bin'`). 그래도 값 전체를 바꾸는 것은 같으므로, 환경 변수는 앞 절에서 말한 도구로 바꾸는 편이 안전합니다.
+
+### 32비트 프로그램이 쓴 키가 안 보인다
+
+32비트 설치 프로그램이 `HKLM\SOFTWARE\ExampleApp` 에 썼다고 하는데 64비트 regedit 에서는 그 자리에 없다면, `HKLM\SOFTWARE\WOW6432Node\ExampleApp` 에 있을 가능성이 큽니다. 반대로 64비트 도구로 설정을 넣었는데 32비트 프로그램이 못 읽는 일도 생깁니다. 어느 보기를 쓰는지는 프로그램의 비트 수가 정하므로, `reg` 로 확인할 때는 `/reg:32`, `/reg:64` 를 붙여 두 보기를 모두 봅니다.
+
+### 오래된 프로그램의 VirtualStore
+
+Win32 문서 Registry Virtualization 에 따르면, 윈도우 비스타부터 관리자 권한 없이 `HKLM\Software` 에 쓰려는 오래된 32비트 대화형 프로그램은 실패하는 대신 사용자별 위치(`HKU\<SID>_Classes\VirtualStore\Machine\Software`)로 돌려질 수 있습니다. 64비트 프로그램, 매니페스트에 실행 권한 수준을 적은 프로그램, 서비스에는 적용되지 않습니다. 같은 프로그램이 사용자마다 다른 설정을 보는 이상한 일이 생기면 이 위치를 확인합니다.
+
+### 고치기 전에 내보내기
+
+레지스트리에는 되돌리기가 없습니다. 고치기 전에 `reg export HKCU\Environment env-backup.reg` 처럼 그 키를 파일로 내보내 두면, 잘못 고쳤을 때 `reg import` 나 파일 더블클릭으로 되돌릴 수 있습니다.
+
+## 자바에서 레지스트리
+
+표준 자바에는 레지스트리의 아무 키나 읽고 쓰는 API 가 없습니다. 가까운 것은 `java.util.prefs.Preferences` 입니다. 자바 문서는 설정이 구현에 따라 다른 저장소(평범한 파일, 운영 체제의 레지스트리, 디렉터리 서버, SQL 데이터베이스 등)에 저장된다고 적고, 윈도우용 OpenJDK 구현(`WindowsPreferences`)은 그 저장소로 레지스트리를 씁니다.
+
+```java
+import java.util.prefs.Preferences;
+
+Preferences p = Preferences.userRoot().node("example/app");
+p.put("theme", "dark");     // HKCU\Software\JavaSoft\Prefs\example\app 아래 값 theme
+p.flush();
+Preferences.systemRoot();   // HKLM\Software\JavaSoft\Prefs 쪽, 쓰려면 관리자 권한
+```
+
+- 사용자 쪽은 `HKCU\Software\JavaSoft\Prefs`, 시스템 쪽은 `HKLM\Software\JavaSoft\Prefs` 아래다(OpenJDK 소스 `WindowsPreferences.java`). 사용자 쪽은 HKCU 이므로 결국 그 사용자의 `NTUSER.DAT` 파일에 저장된다.
+- OpenJDK 구현은 이름을 그대로 쓰지 않고 바꿔 적는다. 대문자 앞에 `/` 를 붙인다(`Theme` 는 `/Theme`). 레지스트리 키 이름이 대소문자를 가리지 않는데 자바의 노드 이름은 가리기 때문이다.
+- 다른 프로그램이 만든 키를 읽어야 하면 `reg query` 를 `ProcessBuilder` 로 실행해 출력을 읽거나, JNA 같은 외부 라이브러리로 Win32 함수를 부른다. 32비트 JVM 이면 리디렉션도 그대로 받는다.
+
+## 직접 해 보기
+
+명령 프롬프트(cmd)에서 읽기만 하는 명령들입니다.
+
+```text
+reg query HKCU\Environment
+reg query HKCU\Environment /v Path
+reg query HKCR\.txt /ve
+reg query HKU
+whoami /user
+reg query HKLM\SYSTEM\CurrentControlSet\Control\hivelist
+reg query HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion /v ProgramFilesDir /reg:64
+reg query HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion /v ProgramFilesDir /reg:32
+```
+
+- `reg query HKCU\Environment`: 사용자 환경 변수 전부. 값마다 이름, 종류, 데이터가 한 줄이다.
+- `reg query HKCR\.txt /ve`: `.txt` 키의 기본값, 곧 텍스트 파일의 형식 이름.
+- `reg query HKU` 와 `whoami /user`: HKU 아래 SID 가운데 어느 것이 나인지 맞춰 본다.
+- `hivelist`: 지금 붙어 있는 하이브와 파일.
+- 마지막 두 줄: 같은 이름, 다른 보기. 값이 다르게 나온다.
+
+PowerShell 에서는 레지스트리가 드라이브처럼 보입니다. about_Registry_Provider 문서에 따르면 기본 드라이브는 `HKLM:` 과 `HKCU:` 둘이고, 다른 뿌리는 `Registry::` 경로로 엽니다.
+
+```text
+Get-PSDrive -PSProvider Registry
+Get-ChildItem HKCU:\Software
+Get-ItemProperty HKCU:\Environment
+(Get-Item HKCU:\Environment).GetValue('Path', $null, 'DoNotExpandEnvironmentNames')
+(Get-Item HKCU:\Environment).GetValueKind('Path')
+Get-ChildItem Registry::HKEY_USERS
+```
+
+- `Get-PSDrive -PSProvider Registry`: 이 글을 쓸 때 `HKCU`, `HKLM` 두 줄이 나왔다.
+- `Get-ItemProperty`: 값을 펼쳐서 보여 준다. 넷째 줄과 비교하면 `%USERPROFILE%` 같은 참조가 어떻게 바뀌는지 보인다.
+- `GetValueKind`: 값의 종류. `Path` 라면 `ExpandString`(`REG_EXPAND_SZ`).
+- `Registry::HKEY_USERS`: 드라이브가 없는 뿌리를 여는 경로.
+
+쓰는 명령(`reg add`, `reg delete`, `Set-ItemProperty`)은 위 함정 절을 읽고, 먼저 `reg export` 로 백업한 뒤에 씁니다. 연습은 `HKCU\Software` 아래에 자기만의 키를 하나 만들어서 하고, 끝나면 그 키를 지웁니다.
+
+## 확인 퀴즈
+
+<Quiz questions={WINDOWS_REGISTRY_QUIZ} />
+
+## 출처
+
+- Win32 문서 [Structure of the Registry](https://learn.microsoft.com/en-us/windows/win32/sysinfo/structure-of-the-registry). 나무 모양의 키와 값, 키 이름에 역슬래시 금지, 값 이름과 데이터에는 허용, 같은 부모 아래 이름은 겹치지 않음, 키 이름은 대소문자를 가리지 않음.
+- Win32 문서 [Predefined Keys](https://learn.microsoft.com/en-us/windows/win32/sysinfo/predefined-keys). 다섯 뿌리 키가 담는 것, HKCC 가 `HKLM\System\CurrentControlSet\Hardware Profiles\Current` 의 별명, HKCU 와 HKU 의 연결은 프로세스마다 처음 쓸 때 정해지고 그 뒤로 유지됨.
+- Win32 문서 [RegOpenCurrentUser](https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-regopencurrentuser). 다른 사용자인 척하는 프로그램이 그 사용자의 HKCU 를 여는 함수.
+- 윈도우 서버 문서 [Understand security identifiers](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-security-identifiers). 잘 알려진 SID 표의 `S-1-5-18` System(LocalSystem), `S-1-5-19` LocalService, `S-1-5-20` NetworkService.
+- 레이먼드 첸 [The .Default user is not the default user](https://devblogs.microsoft.com/oldnewthing/20070302-00/?p=27783)(The Old New Thing, 2007-03-02). `.DEFAULT` 는 Local System 계정의 프로필이고 `HKEY_USERS\S-1-5-18` 의 별명, 새 사용자의 설정은 여기서 오지 않음.
+- Win32 문서 [Registry Hives](https://learn.microsoft.com/en-us/windows/win32/sysinfo/registry-hives). 하이브의 뜻, 시작과 로그온 때 불러오는 파일, 표준 하이브와 파일 이름(SAM, SECURITY, SOFTWARE, SYSTEM, DEFAULT, NTUSER.DAT), 사용자 프로필 하이브.
+- Win32 문서 [Merged View of HKEY_CLASSES_ROOT](https://learn.microsoft.com/en-us/windows/win32/sysinfo/merged-view-of-hkey-classes-root). HKLM 과 HKCU 의 `Software\Classes` 를 합친 보기, 사용자 쪽이 우선, `RegOpenUserClassesRoot`. [HKEY_CLASSES_ROOT Key](https://learn.microsoft.com/en-us/windows/win32/sysinfo/hkey-classes-root-key). HKLM 쪽은 모든 사용자의 기본 설정, HKCU 쪽은 대화형 사용자의 설정, HKCR 에 쓸 때 저장되는 곳.
+- Win32 문서 [Registry Value Types](https://learn.microsoft.com/en-us/windows/win32/sysinfo/registry-value-types). `REG_SZ`, `REG_EXPAND_SZ`(펼치기는 `ExpandEnvironmentStrings`), `REG_MULTI_SZ` 의 모양, `REG_DWORD`, `REG_QWORD`, `REG_BINARY`.
+- Win32 문서 [Registry Element Size Limits](https://learn.microsoft.com/en-us/windows/win32/sysinfo/registry-element-size-limits). 키 이름 255자(뿌리 키부터의 절대 경로 포함), 값 이름 16,383자, 깊이 512단계.
+- Win32 문서 [RegSetValueExW](https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-regsetvalueexw)(이름이 NULL 이나 빈 문자열이면 기본값), [RegGetValueW](https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-reggetvaluew)(`RRF_NOEXPAND` 가 없으면 `REG_EXPAND_SZ` 를 펼침).
+- Win32 문서 [Registry Redirector](https://learn.microsoft.com/en-us/windows/win32/winprog64/registry-redirector), [Registry Keys Affected by WOW64](https://learn.microsoft.com/en-us/windows/win32/winprog64/shared-registry-keys), [Accessing an Alternate Registry View](https://learn.microsoft.com/en-us/windows/win32/winprog64/accessing-an-alternate-registry-view). 32비트와 64비트 논리적 보기, 투명한 바꿔 보내기, `WOW6432Node` 를 직접 쓰지 말 것, 돌려지는 키와 함께 쓰는 키의 표, `KEY_WOW64_64KEY` 와 `KEY_WOW64_32KEY`. [Registry Key Security and Access Rights](https://learn.microsoft.com/en-us/windows/win32/sysinfo/registry-key-security-and-access-rights). 두 플래그는 OR 로 더하고 32비트 윈도우에서는 무시.
+- Win32 문서 [Registry Virtualization](https://learn.microsoft.com/en-us/windows/win32/sysinfo/registry-virtualization). 오래된 32비트 대화형 프로그램의 HKLM 쓰기를 사용자별 VirtualStore 로, 적용되지 않는 프로세스.
+- Windows 명령 문서 [reg query](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/reg-query), [reg add](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/reg-add), [reg export](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/reg-export), [reg load](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/reg-load). `/v`, `/ve`, `/s`, `/se`, `/t`(생략하면 `REG_SZ`), `/d`, `/f`, `/reg:32`, `/reg:64`, 원격은 HKLM 과 HKU 만.
+- PowerShell 문서 [about_Registry_Provider](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_registry_provider). 기본 드라이브 `HKLM:` 과 `HKCU:`, `Registry::` 경로, `Get-ItemProperty`.
+- .NET 문서 [RegistryKey.GetValue](https://learn.microsoft.com/en-us/dotnet/api/microsoft.win32.registrykey.getvalue), [RegistryValueOptions](https://learn.microsoft.com/en-us/dotnet/api/microsoft.win32.registryvalueoptions), [RegistryView](https://learn.microsoft.com/en-us/dotnet/api/microsoft.win32.registryview). `REG_EXPAND_SZ` 를 기본으로 펼침, `DoNotExpandEnvironmentNames`, `Registry64` 와 `Registry32`.
+- Win32 문서 [Environment Variables](https://learn.microsoft.com/en-us/windows/win32/procthread/environment-variables). 시스템 변수의 키와 `WM_SETTINGCHANGE` 방송.
+- 자바 문서 [Preferences](https://docs.oracle.com/en/java/javase/21/docs/api/java.prefs/java/util/prefs/Preferences.html)(구현에 따라 다른 저장소, 운영 체제 레지스트리 포함), OpenJDK 소스 [WindowsPreferences.java](https://github.com/openjdk/jdk/blob/master/src/java.prefs/windows/classes/java/util/prefs/WindowsPreferences.java)(`Software\JavaSoft\Prefs`, 대문자 앞의 `/`).
+- `reg query` 의 출력 모양(`(기본값)`, `(값 설정 안 됨)`, `\0`, `0x1`), `reg add /?` 와 `reg query /?` 의 도움말, `HKU` 의 하위 키, `hivelist` 의 하이브와 파일, `HKCU\Software\Classes` 와 `HKU\<SID>_Classes` 의 하위 키 수, `ProgramFilesDir` 의 두 보기와 32비트 PowerShell, `RegistryView.Registry64`, 두 `Path` 값의 종류와 `%` 개수, `Get-PSDrive` 결과, `HKLM\SAM\SAM` 의 접근 거부, `HKU\.DEFAULT` 와 `HKU\S-1-5-18` 의 하위 키는 이 글을 쓸 때 윈도우 11 에서 읽기 명령으로만 직접 확인했다(사용자 이름과 SID 는 예시 값으로 바꿈).

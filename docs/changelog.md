@@ -9,6 +9,12 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v0.19.0 (2026-12-15)
+
+- 새 레슨: 운영체제 > 윈도우 > 시스템(새 묶음) > 윈도우 레지스트리 구조. 키와 값과 기본값, 값의 종류(REG_SZ, REG_EXPAND_SZ, REG_MULTI_SZ, REG_DWORD), 다섯 뿌리 키 가운데 진짜와 보기, HKEY_USERS 와 SID, 하이브 파일(NTUSER.DAT, UsrClass.dat), HKCR 합친 보기, 32비트 프로그램의 WOW6432Node 리디렉션, reg 와 PowerShell 로 읽고 쓰기, 자바 Preferences
+- 새 장면: 윈도우 레지스트리(HKCU 값 읽기, HKCR 합친 보기, 32비트 리디렉션). regedit 같은 키 나무, 별칭과 하이브 메모, 값 표. 처음부터 넓은 배치와 좁은 배치
+- 퀴즈 6문항
+
 ## v0.18.0 (2026-12-15)
 
 - 새 레슨: 운영체제 > 리눅스 > 프로세스와 시그널(새 묶음) > 리눅스 프로세스와 시그널. fork, exec, wait, 종료 상태와 128+N, 좀비와 고아(subreaper), ps 상태 글자, 시그널의 처리 방식과 잡을 수 없는 SIGKILL, SIGSTOP, kill 과 프로세스 그룹, 터미널 키와 작업 제어, 점잖게 끝내기(docker stop, systemd, 쿠버네티스), 자바의 종료 훅

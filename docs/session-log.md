@@ -12,6 +12,25 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-15 - 운영체제 레슨 "윈도우 레지스트리 구조" 공개 (v0.19.0, MINOR: 새 레슨)
+
+- **본문**: 하위 작업이 초안(Microsoft Learn Win32 레지스트리 문서, reg 명령, PowerShell, .NET, OpenJDK 소스. 윈도우 쪽에서는 읽기 명령만 돌려 출력 모양을 봄). 리드가 web-fetch 하위 작업으로 원문을 다시 대조해 고친 것:
+  - 키 이름 255자에는 뿌리 키부터의 절대 경로가 들어간다(문서 문장).
+  - HKCC 경로 대소문자를 문서대로 `HKLM\System\...`.
+  - `S-1-5-19`, `S-1-5-20` 이름은 Well-known SIDs 페이지에 없고 윈도우 서버 Understand security identifiers 에 있다: 출처를 바꿈. `.DEFAULT` 는 레이먼드 첸의 글을 출처로 더함.
+  - HKCR 의 "HKLM 쪽은 모든 사용자 기본, HKCU 쪽은 대화형 사용자" 와 쓰기 규칙은 Merged View 가 아니라 HKEY_CLASSES_ROOT Key 페이지: 인용 문서명을 고침. `RegOpenUserClassesRoot` 문장은 Merged View 의 실제 문장대로.
+  - `KEY_WOW64_*` 의 "OR 로 더함", "32비트 윈도우는 무시" 는 Registry Key Security and Access Rights 페이지. 둘을 함께 주면 실패(Accessing an Alternate Registry View).
+  - `RegQueryValueEx` 는 문서가 펼침을 말하지 않는다: "저장된 그대로, 펼치기는 ExpandEnvironmentStrings(Registry Value Types)" 로.
+  - 사용자 환경 변수 키 `HKCU\Environment` 는 문서에 없어 관찰로 표시.
+  - 애니메이션 절을 장면에 맞춰 다시 씀(명령 줄과 비트 칩, 나무의 줄 표시, 꼬리표, 메모와 결과, 값 표, 좁은 배치).
+- **장면** `src/animations/registry/`: HKCU 값 읽기(7단계), HKCR 합친 보기(7), 32비트 리디렉션(6). 처음부터 넓은 배치(640 x 410)와 좁은 배치(400 x 642). 나무에는 시나리오에 필요한 키만, SID 는 `S-1-5-21-...-1001` 로 줄임. HKCR 이 12줄을 다 써서 나무 자리는 12줄로 고정(시나리오를 바꿔도 높이가 같다).
+- **CSS**: `stage-reg-*` 를 조인 블록 뒤에 두고, 공용 표 칸 수식은 `.stage-join-cell.stage-reg-cell--hit` 처럼 겹친 선택자(v0.18.0 규칙).
+- **새 묶음**: 운영체제 > 윈도우 > 시스템(`system`, 셸과 실행 다음). catalog.test 의 운영체제 레슨 수 8.
+- **연결**: catalog, globals.css, e2e 한국어(세 시나리오, 하이브 파일, 찾은 값 테두리 굵기, `.log 키 없음`, 퀴즈 1번, 스크린샷 registry-player)와 영어(`/reg:64` 단계), SCENE_PAGES, 상자 검사에 비트 칩 글자.
+- **문서**: OS-008(checked), CASE-063, 064, 065, DESIGN 17.4(레지스트리 장면), todo P2, 로드맵(다음 차례에 윈도우 서비스와 프로세스 추가), changelog, 버전 0.19.0.
+- **검증**: `npm run verify:full` EXIT 0 (Vitest 193, e2e 183 통과, 3 건너뜀). 장면은 anim-shot 으로 desktop 1440(세 시나리오), mobile 412(HKCU, 32비트) 직접 확인, e2e 스크린샷 registry-player 두 뷰포트 확인
+- **다음**: TCP 3-way 핸드셰이크(본문 초안을 하위 작업이 쓰는 중, 장면은 리드).
+
 ## 2026-12-15 - 운영체제 레슨 "리눅스 프로세스와 시그널" 공개, 넓은 장면의 좁은 배치 (v0.18.0, MINOR: 새 레슨 + 화면 기능)
 
 - **본문**: 하위 작업이 초안(man7.org man-pages 6.20, bash 설명서, POSIX, 도커, systemd, 쿠버네티스, 자바 문서와 OpenJDK 21 소스 대조. 우분투 24.04 WSL 에서 좀비, 128+N, trap 일꾼, SigIgn/SigCgt, 작업 제어를 실제로 돌림. 자바, 도커, 실제 터미널 키는 실행 못 함)을 쓰고 리드가 고쳤다.
