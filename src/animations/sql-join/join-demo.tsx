@@ -79,14 +79,15 @@ export const SQL_LINE: Record<JoinScenario, string> = {
 
 const show = (v: number | string | null) => (v === null ? "NULL" : String(v));
 
-/** 표 한 칸: 칸 사각형 바로 뒤에 글자 (e2e 상자 검사가 앞 형제 사각형을 본다) */
-function Cell({
+/** 표 한 칸: 칸 사각형 바로 뒤에 글자 (e2e 상자 검사가 앞 형제 사각형을 본다). GROUP BY 장면도 쓴다 */
+export function Cell({
   x,
   y,
   w,
   h,
   value,
   cls = "",
+  valueCls = "",
 }: {
   x: number;
   y: number;
@@ -94,12 +95,14 @@ function Cell({
   h: number;
   value: number | string | null;
   cls?: string;
+  /** 글자 class 덧붙임 (예: 걸러진 행은 흐리게) */
+  valueCls?: string;
 }) {
   return (
     <>
       <rect className={`stage-join-cell${cls}`} x={x} y={y} width={w} height={h} />
       <text
-        className={`stage-join-value${value === null ? " stage-join-value--null" : ""}`}
+        className={`stage-join-value${value === null ? " stage-join-value--null" : valueCls}`}
         x={x + w / 2}
         y={y + h / 2 + 4}
       >
@@ -109,7 +112,7 @@ function Cell({
   );
 }
 
-function Head({
+export function Head({
   x,
   y,
   cols,

@@ -873,6 +873,64 @@ test("fd lesson in English", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("데이터베이스 레슨: GROUP BY 재생기의 해시로 묶기, WHERE 와 HAVING, 정렬해서 묶기, 퀴즈 (CASE-047, CASE-048, CASE-049)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/db/sql-group-by/");
+  await expect(page.getByRole("heading", { level: 1, name: "SQL GROUP BY 와 집계" })).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "GROUP BY: 직원 행을 부서 무리로 묶기 (예시 테이블)",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // 해시로 묶기: Park 은 이미 있는 10 무리에 더해진다
+  await slider.fill("3");
+  await expect(player.getByRole("img", { name: "add Park | 10:2/700 20:1/200" })).toBeVisible();
+  await expect(player.locator(".anim__code [aria-current=step]")).toContainText(
+    "acc.sum += e.salary();",
+  );
+  await snap(page, "group-by-player", testInfo.project.name);
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", { name: "end | 10:2/700 20:1/200 NULL:1/250" }),
+  ).toBeVisible();
+  // WHERE 와 HAVING: Lee 는 묶기 전에 빠지고, NULL 무리는 HAVING 에서 지워진다
+  await player.getByRole("radio", { name: "WHERE 와 HAVING", exact: true }).click();
+  await slider.fill("2");
+  await expect(player.getByRole("img", { name: "skip Lee | 10:1/300" })).toBeVisible();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "end | 10:2/700" })).toBeVisible();
+  // 정렬해서 묶기: 키가 바뀌는 Kim 단계에서 NULL 무리가 처음 결과에 나온다
+  await player.getByRole("radio", { name: "정렬해서 묶기", exact: true }).click();
+  await slider.fill("3");
+  await expect(
+    player.getByRole("img", { name: "emit Kim | 10:1/300 | result NULL:1/250" }),
+  ).toBeVisible();
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: "3행. NULL 도 한 무리가 된다" }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("GROUP BY lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/db/sql-group-by/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "SQL GROUP BY and aggregates" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "GROUP BY gathers employee rows into department groups (example tables)",
+  });
+  await player.getByRole("radio", { name: "Sort, then group", exact: true }).click();
+  const slider = player.getByRole("slider", { name: "Position" });
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", { name: "end | NULL:1/250 10:2/700 20:1/200" }),
+  ).toBeVisible();
+});
+
 test("BFS lesson in English", async ({ page }) => {
   await page.goto("/en/learn/dsa/bfs/");
   await expect(
@@ -1127,6 +1185,8 @@ const SCENE_PAGES = [
   "/en/learn/dsa/dfs/",
   "/learn/os/linux-fd-pipes/",
   "/en/learn/os/linux-fd-pipes/",
+  "/learn/db/sql-group-by/",
+  "/en/learn/db/sql-group-by/",
 ];
 
 for (const path of SCENE_PAGES) {

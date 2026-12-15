@@ -1,0 +1,365 @@
+import { GroupByDemo } from "@/animations/sql-group-by/group-by-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { SQL_GROUP_BY_QUIZ } from "./sql-group-by.quiz";
+
+Say you use `GROUP BY` to count employees per department and get one extra row with an empty department number. Then, to keep only departments with two or more people, you add `WHERE count(*) >= 2`, and this time the query stops with an error. Both make sense once you know **when** and **how** GROUP BY groups rows. This lesson covers how aggregate functions turn many rows into one value, how GROUP BY splits rows into groups, how NULL is treated when grouping, which columns SELECT may and may not use, why WHERE and HAVING filter at different times, the order in which the clauses are processed, and the two ways a database actually groups rows (sorting and hashing).
+
+## Example tables
+
+These are the two tables from the [SQL joins lesson](/en/learn/db/sql-join/), with one extra column, `salary`, on the employees table (names and values are examples).
+
+```sql
+CREATE TABLE departments (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT NOT NULL, dept_id INTEGER, salary INTEGER NOT NULL);
+
+INSERT INTO departments VALUES (10, 'Dev'), (20, 'Sales'), (30, 'HR');
+INSERT INTO employees VALUES (1, 'Kim', 10, 300), (2, 'Lee', 20, 200), (3, 'Park', 10, 400), (4, 'Choi', NULL, 250);
+```
+
+| employees.id | name | dept_id | salary |
+|---|---|---|---|
+| 1 | Kim | 10 | 300 |
+| 2 | Lee | 20 | 200 |
+| 3 | Park | 10 | 400 |
+| 4 | Choi | NULL | 250 |
+
+As in the joins lesson, Choi has no department (`dept_id` is NULL) and nobody is in HR. Every result in this lesson was produced by running it on SQLite 3.45.1 while writing.
+
+## Aggregate functions: one value from many rows
+
+The PostgreSQL documentation describes an aggregate function as one that computes a single result from multiple input rows, and lists `count`, `sum`, `avg`, `max` and `min` as examples. With aggregates but no GROUP BY, the whole table is one group and the result is one row.
+
+```sql
+SELECT count(*), count(dept_id), sum(salary), avg(salary) FROM employees;
+```
+
+| count(*) | count(dept_id) | sum(salary) | avg(salary) |
+|---|---|---|---|
+| 4 | 3 | 1150 | 287.5 |
+
+- `count(*)` counts **rows**; `count(dept_id)` counts rows where that column is **not** NULL (PostgreSQL and SQLite documentation). Choi's `dept_id` is NULL, so the answers are 4 and 3.
+- `sum`, `avg`, `max` and `min` also look only at non-NULL values. Both documents describe them as the sum, average, maximum and minimum "of the non-null input values".
+- `avg(salary)` is 287.5, but `sum(salary) / count(*)` is 287. Dividing one integer by another drops the fraction (PostgreSQL documentation: integer division truncates towards zero), just like `int / int` in Java. The SQLite documentation says `avg` always returns a floating point value even if all inputs are integers, and PostgreSQL's `avg(integer)` returns `numeric`.
+
+### When there are no rows
+
+What if no row matches?
+
+```sql
+SELECT count(*), sum(salary), avg(salary), max(salary) FROM employees WHERE salary > 1000;
+```
+
+```text
+0 | NULL | NULL | NULL
+```
+
+Only `count` is 0; the rest are NULL. The PostgreSQL documentation notes that, except for `count`, aggregates return NULL when no rows are selected, and in particular that `sum` of no rows returns NULL, not zero as one might expect; it suggests `coalesce(sum(salary), 0)`. The SQLite documentation explains that `sum` returns NULL because the standard requires it, and adds a non-standard function, `total()`, that always returns a floating point value (0.0 for no input).
+
+> Java streams make the difference visible. `IntStream.sum()` is equivalent to `reduce(0, Integer::sum)`, so an empty stream gives 0, but `average()` on an empty stream returns an empty `OptionalDouble` (Java documentation). SQL's NULL `avg` is like `average()`; SQL's NULL `sum` is not like Java.
+
+One more thing: an aggregate query without GROUP BY **always returns exactly one row**, even with zero input rows (SQLite documentation). The query above had no matching rows and still returned one row.
+
+## GROUP BY: rows with the same value form a group
+
+```sql
+SELECT dept_id, count(*), sum(salary)
+FROM employees
+GROUP BY dept_id
+ORDER BY dept_id;
+```
+
+| dept_id | count(*) | sum(salary) |
+|---|---|---|
+| NULL | 1 | 250 |
+| 10 | 2 | 700 |
+| 20 | 1 | 200 |
+
+The PostgreSQL documentation defines it this way: GROUP BY gathers the rows that have the same values in all the listed columns and combines each such set into **one group row** that represents all rows in the group. Aggregates are computed separately for each group. That is why 4 rows became 3, and the two people in Dev (10) became one row with `count` 2 and `sum` 700.
+
+- List several columns and rows are grouped by the combination of their values; the order of the columns does not matter (PostgreSQL documentation).
+- You can group by an expression instead of a column. `GROUP BY salary / 100 * 100` puts salaries into bands of 100: two people in the 200 band (Lee, Choi), one in 300 and one in 400 (integer division truncates here too). A GROUP BY expression cannot contain an aggregate function, though (PostgreSQL documentation).
+- GROUP BY without any aggregate effectively computes the set of distinct values, the same as `DISTINCT` (a tip in the PostgreSQL documentation).
+
+### When grouping, NULLs form one group
+
+The first result row, `NULL | 1 | 250`, is Choi. In the [joins lesson](/en/learn/db/sql-join/), `NULL = NULL` was "unknown" rather than true, so NULLs never paired with each other. Grouping is different. The SQLite documentation says that **NULL values are considered equal** for the purposes of grouping rows. If three employees had no department, all three would land in one `NULL` group. The PostgreSQL documentation likewise says NULL values are considered equal when `DISTINCT` removes duplicates.
+
+| Where | NULL versus NULL | Result |
+|---|---|---|
+| Comparison `=` (join ON, WHERE) | unknown | no pair; the row is filtered out |
+| GROUP BY, DISTINCT | equal | one group, one row |
+| `count(dept_id)`, `count(DISTINCT dept_id)` | not counted | 3, 2 |
+
+The last row is the trap. `SELECT DISTINCT dept_id` returns 3 rows including NULL, but `count(DISTINCT dept_id)` is 2 because it does not count NULL. To drop the no-department group from the result, filter it before grouping with `WHERE dept_id IS NOT NULL`.
+
+> In Java terms, this is putting `dept_id` as the key of a `HashMap` whose values are accumulators. The Java documentation says `HashMap` permits the null key, so null becomes one slot (one group) like any other key. The `Collectors` documentation has exactly this example: `groupingBy(Employee::getDepartment, summingInt(Employee::getSalary))` computes the sum of salaries by department. However, the `groupingBy` documentation does not promise what happens when the classifier returns null, so if nulls can appear, map them to a default value first.
+
+## Which columns SELECT may use
+
+Each group produces one result row, so every value in the SELECT list must be **a single value per group**. The PostgreSQL documentation says that when a table is grouped, columns not listed in GROUP BY can only be used inside aggregate functions, because the group may hold several values for that column.
+
+```sql
+SELECT dept_id, name, count(*) FROM employees GROUP BY dept_id;
+```
+
+The Dev group holds Kim and Park. Which name goes in the `name` cell? There is no single answer, so PostgreSQL rejects this query. There is one exception: if the grouped column is the table's primary key, the other columns of that table depend on it (functional dependency) and have one value per group, so they are allowed (PostgreSQL documentation). That is why grouping by `d.id` and selecting `d.name` is fine.
+
+SQLite accepts the query. The SQLite documentation calls a column that is neither inside an aggregate nor in GROUP BY a "bare column". Its value comes from **one of** the rows in the group, but you usually do not know which one. In a real run, the Dev group's `name` came out as Kim, but that is not a promise.
+
+There is one special case. If the query has exactly one `max()` or `min()`, bare columns take their values from the row that holds the maximum or minimum (SQLite documentation).
+
+```sql
+SELECT dept_id, name, max(salary) FROM employees GROUP BY dept_id ORDER BY dept_id;
+```
+
+| dept_id | name | max(salary) |
+|---|---|---|
+| NULL | Choi | 250 |
+| 10 | Park | 400 |
+| 20 | Lee | 200 |
+
+Getting "the top earner per department" in one line looks handy, but when several rows share the maximum the choice is arbitrary, and the SQLite documentation itself says most other database engines raise an error. To get the same answer everywhere, compute the maximum per department and join back.
+
+```sql
+SELECT e.dept_id, e.name, e.salary
+FROM employees e
+JOIN (SELECT dept_id, max(salary) AS top FROM employees GROUP BY dept_id) m
+  ON e.dept_id = m.dept_id AND e.salary = m.top;
+```
+
+This query returns only two rows, Park 400 and Lee 200. Choi is gone. When grouping, the NULLs formed one group, but the join back, `e.dept_id = m.dept_id`, is a comparison, so NULL does not pair with NULL. This is exactly where the two rows of the table above collide. To keep the NULL group, change the comparison to `e.dept_id IS NOT DISTINCT FROM m.dept_id` (PostgreSQL documentation; it also runs on SQLite 3.45.1 and returns 3 rows including Choi).
+
+## WHERE and HAVING: filtering rows or filtering groups
+
+Back to the error from the start.
+
+```sql
+SELECT dept_id, count(*) FROM employees WHERE count(*) >= 2 GROUP BY dept_id;
+```
+
+```text
+misuse of aggregate: count()
+```
+
+SQLite reports that an aggregate function was used in the wrong place. The PostgreSQL documentation explains why precisely: WHERE decides **which rows go into the aggregate**, so it must be evaluated before aggregates are computed, and therefore WHERE cannot contain aggregate functions. A condition on groups goes in HAVING.
+
+```sql
+SELECT dept_id, count(*) FROM employees GROUP BY dept_id HAVING count(*) >= 2;
+```
+
+```text
+10 | 2
+```
+
+The PostgreSQL documentation sums up the fundamental difference: WHERE selects input rows **before** groups and aggregates are computed, whereas HAVING selects group rows **after** groups and aggregates are computed.
+
+| | WHERE | HAVING |
+|---|---|---|
+| Filters | individual rows | groups |
+| When | before GROUP BY | after GROUP BY and aggregates |
+| Aggregate functions | not allowed | allowed |
+| What is removed | never enters the aggregate | is dropped from the result |
+
+Use both and they happen in order.
+
+```sql
+SELECT dept_id, count(*), sum(salary)
+FROM employees
+WHERE salary >= 250
+GROUP BY dept_id
+HAVING count(*) >= 2;
+```
+
+1. WHERE drops Lee, whose salary is 200. The Sales (20) group has no rows left, so it is **never created**.
+2. The three remaining rows group into 10 (2 people, 700) and NULL (1 person, 250).
+3. HAVING drops the NULL group, whose `count(*)` is 1. The result is the single row `10 | 2 | 700`.
+
+### Where you put a condition changes the question
+
+WHERE changes which rows go into the aggregate, so the same numbers can ask different questions.
+
+```sql
+-- departments with 2 or more people earning 350 or more
+SELECT dept_id, count(*) FROM employees WHERE salary >= 350 GROUP BY dept_id HAVING count(*) >= 2;
+-- departments with 2 or more people, at least one of whom earns 350 or more
+SELECT dept_id, count(*) FROM employees GROUP BY dept_id HAVING count(*) >= 2 AND max(salary) >= 350;
+```
+
+The first query returns 0 rows: only Park earns 350 or more, so the Dev group has one person. The second returns `10 | 2`.
+
+- A condition that needs no aggregate gives the same result in HAVING. `HAVING dept_id = 10` and `WHERE dept_id = 10` both return `10 | 2`. But the PostgreSQL documentation says WHERE is more efficient, because it avoids grouping and aggregating rows that would be thrown away anyway.
+- To filter the input of a single aggregate, use `FILTER`. `count(*) FILTER (WHERE salary >= 300)` removes rows only from that `count` and leaves other aggregates alone (PostgreSQL and SQLite documentation). Next to `count(*)` per department it gives NULL `1, 0`, 10 `2, 2` and 20 `1, 0`.
+- HAVING without GROUP BY still makes a grouped query. All rows form one group, so the result is one row if the condition is true and zero rows otherwise (PostgreSQL documentation). `SELECT count(*) FROM employees HAVING count(*) > 10` returns 0 rows.
+
+## The order in which clauses are processed
+
+You write SELECT first, but the result is defined in a different order. Here is the processing order from PostgreSQL's SELECT documentation, trimmed to what GROUP BY needs.
+
+| Step | Clause | What it does |
+|---|---|---|
+| 1 | FROM (including joins) | builds the input table |
+| 2 | WHERE | drops rows that fail the condition |
+| 3 | GROUP BY | groups rows and computes aggregates |
+| 4 | HAVING | drops groups that fail the condition |
+| 5 | SELECT list | computes output values for each remaining row or group |
+| 6 | DISTINCT | removes duplicate rows |
+| 7 | ORDER BY | sorts; without it, whatever order the system finds fastest |
+| 8 | LIMIT, OFFSET | returns only part of the rows |
+
+This order defines what the result is; the planner may execute it in a faster way (see "How does a database actually group?" below). Still, this one table explains every rule so far. WHERE (2) comes before aggregation (3), so it cannot use aggregates; HAVING (4) comes after, so it can.
+
+### Where aliases can be used
+
+A name given in the SELECT list, like `count(*) AS n`, appears at step 5. So the PostgreSQL documentation says an output column's name can be used in ORDER BY and GROUP BY, but not in WHERE or HAVING, where you must write out the expression instead (GROUP BY is the exception that accepts output column names and numbers).
+
+On SQLite 3.45.1, both `HAVING n >= 2` and `WHERE yearly >= 3000` (with `salary * 12 AS yearly`) actually ran. But PostgreSQL does not accept them, so for queries that should move between databases, write the expression itself, as in `HAVING count(*) >= 2`.
+
+## ORDER BY and LIMIT: sorting the grouped result
+
+ORDER BY is step 7, so it can sort by aliases and aggregate results. "The department with the largest salary total" looks like this.
+
+```sql
+SELECT dept_id, count(*) AS n, sum(salary) AS total
+FROM employees
+GROUP BY dept_id
+ORDER BY total DESC
+LIMIT 1;
+```
+
+```text
+10 | 2 | 700
+```
+
+### Where does the NULL group sort?
+
+Even the same `ORDER BY dept_id` puts NULL in different places on different databases.
+
+- SQLite documentation: NULL is considered **smaller** than any other value for sorting, so it comes first in ascending order and last in descending order. That is why the NULL group was the first row in the result above.
+- PostgreSQL documentation: the default is `NULLS LAST` for ascending order and `NULLS FIRST` for descending, that is, it sorts as though NULL were **larger** than any value. Run the same query on PostgreSQL and the NULL group comes last.
+
+If the position matters, say so with `ORDER BY dept_id NULLS LAST`. Both databases accept this syntax (on SQLite it gives 10, 20, NULL).
+
+Without ORDER BY, no order is promised (PostgreSQL documentation: whatever order the system finds fastest). On the same SQLite, `GROUP BY dept_id` came out sorted as NULL, 10, 20 with no ORDER BY, but `SELECT DISTINCT dept_id` came out as 10, 20, NULL. Output that looks sorted is just a by-product of how the rows were grouped (next section).
+
+## With a join: count(*) versus count(column)
+
+To count employees per department and still show HR with 0, do a [LEFT JOIN](/en/learn/db/sql-join/) and then group. This is where `count(*)` and `count(e.id)` part ways.
+
+```sql
+SELECT d.name, count(*), count(e.id), sum(e.salary)
+FROM departments d
+LEFT JOIN employees e ON e.dept_id = d.id
+GROUP BY d.id, d.name
+ORDER BY d.id;
+```
+
+| d.name | count(*) | count(e.id) | sum(e.salary) |
+|---|---|---|---|
+| Dev | 2 | 2 | 700 |
+| Sales | 1 | 1 | 200 |
+| HR | 1 | 0 | NULL |
+
+HR's `count(*)` is 1. The LEFT JOIN adds **one row** for the unmatched HR with the employee columns filled with NULL, and `count(*)` counts rows, so it counts that row too. To count employees, pass `count` a column from the right table that cannot be NULL in a real row (here the primary key `e.id`), and you get 0. `sum(e.salary)` is NULL as well; `coalesce(sum(e.salary), 0)` turns it into `HR | 0 | 0`.
+
+`GROUP BY d.id, d.name` lists `d.name` so it works on any database. On PostgreSQL, `d.id` is the primary key, so `GROUP BY d.id` alone is enough (the functional dependency from earlier).
+
+## How does a database actually group? Sorting and hashing
+
+There are two broad ways to gather rows with the same value.
+
+- **Sort, then group**: sort the rows by the grouping column and the rows of each group sit next to each other. Then read from the top and only check **whether the key equals the previous row's key**. The moment the key changes, the previous group has ended, so emit its one result row. Only one group's accumulator is needed at a time, and results come out in key order.
+- **Hash grouping**: put keys into a hash table with one accumulator (count, sum) per group, exactly like a Java `HashMap` from each key to its accumulator. No sorting is needed, but every group's accumulator must be held at once, and results come out in hash table order.
+
+SQLite's query plan shows the sorting approach.
+
+```sql
+EXPLAIN QUERY PLAN SELECT dept_id, count(*) FROM employees GROUP BY dept_id;
+```
+
+```text
+SCAN employees
+USE TEMP B-TREE FOR GROUP BY
+```
+
+(In the `sqlite3` command, `QUERY PLAN` appears on top and tree lines are drawn in front of each line.) The SQLite documentation explains that SQLite may use a temporary b-tree to sort rows for ORDER BY, GROUP BY or DISTINCT, and that the plan then shows a `USE TEMP B-TREE FOR GROUP BY` line. An index can avoid this sort. After `CREATE INDEX emp_dept ON employees(dept_id);`, the plan becomes the single line `SCAN employees USING COVERING INDEX emp_dept` and the temporary b-tree line disappears, because the index is already in `dept_id` order and rows of the same group come out consecutively. The SQLite optimizer overview says the same: if rows that are equivalent for the GROUP BY can be made consecutive, the GROUP BY logic can tell whether the current row is in the same group simply by comparing it with the previous row.
+
+PostgreSQL also uses hashing. The EXPLAIN documentation shows a plan with a `HashAggregate` node and `Group Key: foo` under it, and the `enable_hashagg` setting is described as enabling or disabling hashed aggregation plan types. As with joins, the planner weighs the costs and picks a method. So do not rely on results coming out in key order; when order matters, always write ORDER BY.
+
+## Following it in the animation
+
+The scene below reads the four rows of the example employees table one at a time and builds groups. The code panel on the left (on top on narrow screens) is Java code that does the same work, with the line being executed highlighted. The employee row being read is painted blue, the group table piles up a count and a sum for each key (`dept_id`), and the cells that just changed get an outline. Each group that is emitted appears as one row in the result table. The judgment box at the bottom right shows the expression being checked (`get(10)`, `300 >= 250`, `count 2 >= 2`, `NULL -> 10`) and its outcome (new group, add, true, false, key changed). Rows filtered out by WHERE and groups removed by HAVING stay behind as dashed cells with dim text.
+
+<GroupByDemo />
+
+- **Hash grouping**: Kim (10) creates group 10, Lee (20) creates group 20, and Park (10) is added to the existing group 10, making count 2 and sum 700. Choi's key is NULL, but Choi is not dropped; Choi creates a new NULL group (the `HashMap` null key). At the end the three groups become three result rows. The result order is the hash table's order, so without ORDER BY it is not promised.
+- **WHERE and HAVING**: `WHERE salary >= 250` judges each row first. Lee (200) is false, stays behind as a dashed row and never enters the group table, so group 20 is never created. After grouping, `HAVING count(*) >= 2` judges each group: group 10 stays and the NULL group is removed. The result is the single row `10 | 2 | 700`.
+- **Sort, then group**: first the rows are sorted by `dept_id` (NULL first, as in SQLite). Then each row is compared with the previous row's key, and every time the key changes the previous group is emitted as a result. Only one accumulator is open at a time, and the results come out as NULL, 10, 20. In the Java code, `Objects.equals` treats null and null as equal, so the NULL rows also form one group.
+
+## Reading aggregate results in Java (JDBC)
+
+```java
+String sql = """
+        SELECT d.name AS dept, count(e.id) AS n, sum(e.salary) AS total
+        FROM departments d
+        LEFT JOIN employees e ON e.dept_id = d.id
+        GROUP BY d.id, d.name
+        ORDER BY d.id
+        """;
+try (PreparedStatement ps = con.prepareStatement(sql);
+     ResultSet rs = ps.executeQuery()) {
+    while (rs.next()) {
+        String dept = rs.getString("dept");
+        long n = rs.getLong("n");            // count is never NULL
+        long total = rs.getLong("total");    // HR is SQL NULL, so this returns 0
+        boolean noSalary = rs.wasNull();     // was the value just read NULL?
+        System.out.println(dept + " " + n + " " + (noSalary ? "-" : total));
+    }
+}
+```
+
+- Always name aggregate columns with `AS`. The Java documentation says the column label is the name given with the SQL `AS` clause, or the column name if there is none, and the name of an aggregate expression is up to the database. SQLite labeled it `count(*)`, while the PostgreSQL documentation's example shows a column named `sum`.
+- `count` is 0 even with no rows, so reading it with `getLong` is fine. But `sum` can be NULL, as for HR, and `getLong` returns **0** for SQL NULL (Java documentation). To tell "the sum is 0" apart from "there was nothing to add", call `wasNull()` right after reading, or decide the meaning in SQL with `coalesce`.
+- `con` is assumed to be a `Connection` obtained elsewhere.
+
+## Try it yourself
+
+If you have the `sqlite3` command (the SQLite command-line shell), you can try this in memory without a file. Without it, Python's `sqlite3` module runs the same SQL (see "Try it yourself" in the [SQL joins lesson](/en/learn/db/sql-join/)).
+
+```bash
+sqlite3
+```
+
+```sql
+.mode box
+.nullvalue NULL
+CREATE TABLE departments (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT NOT NULL, dept_id INTEGER, salary INTEGER NOT NULL);
+INSERT INTO departments VALUES (10, 'Dev'), (20, 'Sales'), (30, 'HR');
+INSERT INTO employees VALUES (1, 'Kim', 10, 300), (2, 'Lee', 20, 200), (3, 'Park', 10, 400), (4, 'Choi', NULL, 250);
+
+SELECT count(*), count(dept_id), sum(salary), avg(salary), sum(salary) / count(*) FROM employees;
+SELECT dept_id, count(*), sum(salary) FROM employees GROUP BY dept_id ORDER BY dept_id;
+SELECT dept_id, count(*) FROM employees WHERE count(*) >= 2 GROUP BY dept_id;
+SELECT dept_id, count(*), sum(salary) FROM employees WHERE salary >= 250 GROUP BY dept_id HAVING count(*) >= 2;
+SELECT d.name, count(*), count(e.id) FROM departments d LEFT JOIN employees e ON e.dept_id = d.id GROUP BY d.id, d.name;
+EXPLAIN QUERY PLAN SELECT dept_id, count(*) FROM employees GROUP BY dept_id;
+.quit
+```
+
+- In order you get `4 | 3 | 1150 | 287.5 | 287`, three group rows (NULL, 10, 20), the `misuse of aggregate: count()` error, `10 | 2 | 700`, `1 | 0` for HR, and the plan `SCAN employees` with `USE TEMP B-TREE FOR GROUP BY`.
+- Then run `CREATE INDEX emp_dept ON employees(dept_id);` and repeat the last EXPLAIN. The temporary b-tree line disappears.
+- Also try `SELECT dept_id, name, count(*) FROM employees GROUP BY dept_id;`. SQLite returns a result, but the values in the `name` column are not promised.
+
+## Quiz
+
+<Quiz questions={SQL_GROUP_BY_QUIZ} />
+
+## Sources
+
+- PostgreSQL documentation, [Table Expressions: The GROUP BY and HAVING Clauses](https://www.postgresql.org/docs/current/queries-table-expressions.html#QUERIES-GROUP). GROUP BY combines rows with the same values in all listed columns into one group row, the column order does not matter, ungrouped columns only inside aggregates, functional dependency on a primary key, grouping by expressions (no aggregates), GROUP BY without aggregates is like DISTINCT, HAVING eliminates group rows, aggregates without GROUP BY still form one group.
+- PostgreSQL documentation, [SELECT](https://www.postgresql.org/docs/current/sql-select.html). The processing order of SELECT (FROM, WHERE, GROUP BY and HAVING, output expressions, DISTINCT, ORDER BY, LIMIT), without ORDER BY rows come in whatever order the system finds fastest, WHERE filters rows before GROUP BY while HAVING filters group rows created by GROUP BY, HAVING alone makes a grouped query (one row or none), output column names only in ORDER BY and GROUP BY, NULLS LAST by default for ascending order.
+- PostgreSQL documentation, [Aggregate Functions (tutorial)](https://www.postgresql.org/docs/current/tutorial-agg.html) (what an aggregate is, why WHERE cannot contain aggregates, the fundamental difference between WHERE and HAVING, WHERE is more efficient for conditions that need no aggregate, FILTER), [Aggregate Functions](https://www.postgresql.org/docs/current/functions-aggregate.html) (`count(*)` and `count(expression)`, `sum`, `avg`, `max`, `min` over non-null inputs, `avg(integer)` returns numeric, aggregates other than count return NULL for no rows, use `coalesce`), [Mathematical Functions and Operators](https://www.postgresql.org/docs/current/functions-math.html) (integer division truncates towards zero), [Select Lists: DISTINCT](https://www.postgresql.org/docs/current/queries-select-lists.html) (NULL values are considered equal in DISTINCT).
+- PostgreSQL documentation, [EXPLAIN](https://www.postgresql.org/docs/current/sql-explain.html) (an example plan with `HashAggregate` and `Group Key`), [Query Planning settings](https://www.postgresql.org/docs/current/runtime-config-query.html) (`enable_hashagg`: hashed aggregation plan types), [Comparison Functions and Operators](https://www.postgresql.org/docs/current/functions-comparison.html) (`IS NOT DISTINCT FROM`).
+- SQLite documentation, [SELECT](https://www.sqlite.org/lang_select.html) (what an aggregate query is, an aggregate query without GROUP BY returns exactly one row even with zero input rows, NULL values are considered equal when grouping, HAVING is evaluated once per group, bare columns and the special handling of `min()` and `max()`, most other engines reject bare columns, NULL is the smallest value when sorting, `NULLS LAST`), [Built-in Aggregate Functions](https://www.sqlite.org/lang_aggfunc.html) (`avg` always floating point, `count(X)` and `count(*)`, `count(DISTINCT X)`, FILTER, with no rows `sum` is NULL and `total` is 0.0), [EXPLAIN QUERY PLAN](https://www.sqlite.org/eqp.html) (`USE TEMP B-TREE FOR GROUP BY`, avoiding the sort with an index), [The SQLite Query Optimizer Overview](https://www.sqlite.org/optoverview.html) (when rows of a group are consecutive, compare only with the previous row).
+- Java 21 documentation, [HashMap](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html) (permits the null key, no order guarantee), [Collectors](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Collectors.html) (the example computing the sum of salaries by department with `groupingBy` and `summingInt`), [IntStream](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/IntStream.html) (`sum` is `reduce(0, Integer::sum)`, `average` of an empty stream is an empty OptionalDouble), [ResultSet](https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/ResultSet.html) (the column label is the `AS` name, `getLong` returns 0 for SQL NULL, `wasNull`).
+- Every result for the example tables (aggregates, empty input, GROUP BY, grouping by an expression, bare columns with `max`, joining back and `IS NOT DISTINCT FROM`, the aggregate-in-WHERE error, WHERE and HAVING, FILTER, aliases, NULL ordering and `NULLS LAST`, order without ORDER BY, LEFT JOIN with count, EXPLAIN QUERY PLAN and the index) was checked by running it on SQLite 3.45.1 while writing this lesson.

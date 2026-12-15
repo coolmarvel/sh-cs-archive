@@ -12,6 +12,16 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-15 - 데이터베이스 레슨 "SQL GROUP BY 와 집계" 공개 (v0.14.0, MINOR: 새 레슨)
+
+- **레슨**: 예시 테이블(조인 레슨 + salary), 집계 함수와 NULL(행이 없을 때), GROUP BY 와 NULL 무리, SELECT 에 쓸 수 있는 열(PostgreSQL 의 규칙과 SQLite 의 bare column, max 특수 경우), WHERE 와 HAVING(조건 자리가 질문을 바꿈), 절의 처리 순서와 별칭, ORDER BY 와 NULL 정렬 자리, 조인과 count(*) 대 count(열), 정렬과 해시로 묶기(EXPLAIN), 자바 JDBC 로 읽기(wasNull), 직접 해 보기, 퀴즈 6문항.
+- **장면** (`src/animations/sql-group-by/`): 코드 패널(같은 일을 하는 자바) 옆 viewBox 400 x 300. 조인 장면의 `Cell`, `Head` 를 내보내 재사용(글자 class 덧붙임 `valueCls` 추가). 시나리오 셋: 해시로 묶기(8단계, 무리는 10, 20, NULL 순서), WHERE 와 HAVING(8단계, Lee 가 빠져 20 무리 없음, NULL 무리 지움), 정렬해서 묶기(7단계, 키가 바뀔 때 내보냄, 결과 NULL, 10, 20). 오른쪽 아래 판정 칸에 식과 결론.
+- **병행 작업**: 본문, 퀴즈, 규칙과 사례 초안은 하위 작업이 PostgreSQL, SQLite, Java 21 문서와 대조하고 예시 결과는 SQLite 3.45.1(파이썬 sqlite3)로 돌려 썼다(PostgreSQL, sqlite3 명령, JDK 없음). 리드가 장면을 만들고 설명 문단에 판정 칸과 점선 칸을 더했다. 같은 하위 작업이 v0.11.0 영어 BFS 링크 사고를 찾아 v0.13.0 에서 고쳤다. 제안 사례 번호 044~046 은 쪽 목차와 링크 검사가 먼저 써서 047~049 로 옮겼다.
+- **테스트**: frames.test 5건(CASE-047, 048, 049, 코드 줄, 배치), e2e 한국어(세 시나리오, 코드 줄, 퀴즈 1번, 스크린샷 group-by-player)와 영어, 겹침 검사 경로. 링크 검사가 새 레슨의 안쪽 링크도 본다.
+- **문서**: DB-002(checked), CASE-047, CASE-048, CASE-049, DESIGN 17.4(GROUP BY 장면), 로드맵(체크, 다음에 인덱스와 B-트리), changelog, 버전 0.14.0.
+- **검증**: `npm run verify:full`: 첫 실행은 e2e 줄바꿈 검사(CASE-025) 2건 실패. 본문 목록의 인라인 코드 `HashMap<키, 누적값>` 이 공백에서 갈라졌다(1024, 휴대폰). 네 곳(두 언어)을 `HashMap` 만 코드로 두게 고쳐 다시 돌려 통과: typecheck, lint, format:check, Vitest 161, 훅 31건, build, Docker 갱신, e2e 143 통과, 3 의도적 건너뜀. 화면 확인: e2e 스크린샷 desktop, mobile(Park 단계).
+- **다음**: 다익스트라(장면은 스크래치에서 작성, 값은 초안 표와 일치 확인), 이더넷과 ARP.
+
 ## 2026-12-15 - 레슨 오른쪽 쪽 목차, 레슨 안 링크 검사 (v0.13.0, MINOR: 새 화면 기능 + 고침)
 
 - **쪽 목차** (`src/components/pages/lesson-toc.tsx`, todo P1): 빌드 때 뽑은 절 제목(`lessonOutline`)을 레슨 본문 열 오른쪽 여백에 늘어놓고, 본문 칸 스크롤 위치로 지금 절을 고른다(기준선 96px, 끝까지 내리면 마지막 절). 본문 칸을 CSS 컨테이너로 두고 목차 상자 폭을 여백 폭으로 계산해, 여백이 140px 보다 좁으면 숨긴다. 그래서 1440 기본 화면과 휴대폰의 배치, 본문 열 폭(피드백으로 정한 값)은 그대로이고, 기본 목차 폭으로 창 약 1900px 부터 보인다. 본문 열 폭을 줄여 1440 에서도 보이게 하는 안은 장면 크기와 이전 폭 피드백을 건드려 택하지 않았다.
