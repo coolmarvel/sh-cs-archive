@@ -1,0 +1,331 @@
+import { RoutingDemo } from "@/animations/routing/routing-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { SUBNET_ROUTING_QUIZ } from "./subnet-routing.quiz";
+
+In the [Ethernet frames, MAC and ARP](/en/learn/network/ethernet-arp/) lesson, host A at 192.168.0.10/24 compared the first 24 bits of the destination address with its own: if they were equal it sent straight to the destination, otherwise it handed the packet to its default gateway R at 192.168.0.1. This lesson widens that decision in two directions. The first is what the number `/24` means, and how to compute the network address, the broadcast address and the usable range from it. The second is what happens when there is more than one road. With a VPN switched on, or on a network with two routers, the answer is no longer just "same subnet or not": the operating system has to pick the matching row from its routing table.
+
+## An IPv4 address is a 32-bit number
+
+An IPv4 address is a single 32-bit, four-byte number. Four decimal numbers separated by dots, as in `192.168.0.10`, are just a way of writing it byte by byte for people; what devices compare and compute with are the 32 bits. In Java terms it is one `int`, not a `String`.
+
+| Byte | Decimal | Binary |
+|---|---|---|
+| First | 192 | 11000000 |
+| Second | 168 | 10101000 |
+| Third | 0 | 00000000 |
+| Fourth | 10 | 00001010 |
+
+These 32 bits are read as a network part at the front and a host part at the back. Addresses with the same network part belong to one block, a subnet, and the host part names one machine inside it. Where the split falls cannot be read from the address alone; a separately given prefix length decides it.
+
+## Prefix length and netmask
+
+CIDR notation, from RFC 4632 section 3.1, writes a slash after the address followed by a decimal number from 0 to 32 that says how many leading bits are the network part. `192.168.0.10/24` means "the first 24 bits are the network, the last 8 bits the host".
+
+The same information can be written as a 32-bit mask: ones in the first n bits and zeros in the rest. Written in dotted decimal, that is the netmask. The mask for `/24` has 24 ones and 8 zeros, so it is `255.255.255.0`. RFC 4632 section 5.1 says the mask must be contiguous. RFC 950 in 1985 allowed subnet bits that were not adjacent while recommending that they be contiguous at the front; today's routing tables deal only with contiguous masks.
+
+| Length | Netmask | Addresses | Note |
+|---|---|---|---|
+| /8 | 255.0.0.0 | 16,777,216 | Size of the old Class A |
+| /16 | 255.255.0.0 | 65,536 | Size of the old Class B |
+| /20 | 255.255.240.0 | 4,096 | Boundary inside the third byte (worked below) |
+| /24 | 255.255.255.0 | 256 | Size of the old Class C |
+| /26 | 255.255.255.192 | 64 | A /24 split in four |
+| /30 | 255.255.255.252 | 4 | The traditional point-to-point link |
+| /31 | 255.255.255.254 | 2 | Point-to-point link (RFC 3021) |
+| /32 | 255.255.255.255 | 1 | Host route to a single address |
+
+The number of addresses is always 2 to the power of (32 - length). The old class sizes follow the "legacy" labels in RFC 4632's table, and the same table labels /32 "host route", /31 "p2p link" and /0 "default route".
+
+### From classes to CIDR
+
+Lengths were not written out from the start. In the original scheme summarized in RFC 4632 section 2, the first few bits of an address fixed the size of its network. Class A had only 128 networks of 16,777,216 addresses each; Class B, starting with bits 10, had 16,384 networks of 65,536 addresses; Class C, starting with 110, had 2,097,152 networks with 254 usable addresses each. With only three sizes, an organization needing 1,000 addresses found Class C too small and was left with more than 60,000 unused addresses in a Class B.
+
+When Class B space was running out fast in the early 1990s and Internet routing tables were growing beyond what routers could handle, the IETF dropped classes in favour of CIDR, which states the length explicitly (RFC 1519 in 1993, now RFC 4632 from 2006). Any power-of-two block can now be handed out, and several neighbouring blocks can be summarized by one shorter prefix to keep routing tables small. The price, as RFC 4632 section 5 says, is that the mask can no longer be inferred from the first bits of an address, so routing protocols and forwarding tables must always carry the prefix together with its length.
+
+## Working one out: 10.20.30.77/26
+
+The first 26 bits are the network part. Looking only at the last byte, the mask has its first 2 bits set: `11000000`, which is 192.
+
+| What | Binary | Dotted decimal |
+|---|---|---|
+| Address | 00001010.00010100.00011110.01001101 | 10.20.30.77 |
+| Mask /26 | 11111111.11111111.11111111.11000000 | 255.255.255.192 |
+| Address AND mask | 00001010.00010100.00011110.01000000 | 10.20.30.64 (network address) |
+| All host bits set to 1 | 00001010.00010100.00011110.01111111 | 10.20.30.127 (broadcast address) |
+
+- The network address is the bitwise AND of the address and the mask. Its host part is all zeros.
+- The broadcast address is the network address with the host part filled with ones. In Java, `net | ~mask`.
+- In between, 10.20.30.65 to 10.20.30.126 can be given to machines: 2 to the 6th, 64, minus two, so 62 addresses.
+
+Both ends are excluded by an old convention. The Assigned Numbers memo that RFC 950 quotes reads an all-zeros field as "this", as in this network, and an all-ones field as "all", as in all hosts. So the address whose host part is all zeros names the subnet itself, the one whose host part is all ones names every machine on it, and neither is given to a single machine.
+
+The method is the same when the boundary falls inside the third byte. For `172.16.200.9/20` the third byte of the mask is `11110000`, 240, and 200 is `11001000`, so the AND gives `11000000`, 192. The network address is 172.16.192.0; the broadcast address, with the low 4 bits of the third byte and the whole fourth byte set, is 172.16.207.255; and 4,094 addresses are usable. By hand, 256 - 240 = 16 is the block size, so you can also look for the largest multiple of 16 that does not exceed 200, which is 192.
+
+### /31 and /32
+
+- A /32 holds one address. It is used less as a subnet than as a routing table entry for "the road to this one address". Microsoft's `route` documentation also calls routes with netmask 255.255.255.255 host routes.
+- A /30 has 4 addresses; take away the network and broadcast addresses and 2 remain. A point-to-point link between two routers has only two ends, so links traditionally got a /30 each. For 198.51.100.4/30 only .5 and .6 are used.
+- A /31 is the length RFC 3021 allows on point-to-point links only. With a single host bit there are just two addresses, and the RFC says they MUST be read as two host addresses, not as network and broadcast. For 198.51.100.6/31, .6 and .7 go to the two ends. Each link saves two addresses, and broadcasts on such a link use only the limited broadcast address 255.255.255.255.
+
+## Splitting a /24 in four
+
+Making the prefix two bits longer splits one block into four. Splitting 192.0.2.0/24 into four /26 blocks gives:
+
+| Subnet | Network address | Broadcast | Usable addresses |
+|---|---|---|---|
+| 192.0.2.0/26 | 192.0.2.0 | 192.0.2.63 | .1 to .62 (62) |
+| 192.0.2.64/26 | 192.0.2.64 | 192.0.2.127 | .65 to .126 (62) |
+| 192.0.2.128/26 | 192.0.2.128 | 192.0.2.191 | .129 to .190 (62) |
+| 192.0.2.192/26 | 192.0.2.192 | 192.0.2.255 | .193 to .254 (62) |
+
+The same /24 splits into 2 blocks as /25, or 8 blocks of 30 usable addresses as /27. Each extra bit doubles the number of blocks and halves the addresses in each, and the usable count is always that address count minus 2. Every block spends one address on its network address and one on its broadcast, so the finer you split, the more addresses you lose.
+
+The word subnet comes from RFC 950 in 1985. In the class era, an organization that had been given one network number could split it across several physical networks by borrowing the leading bits of the host part as a subnet number. After CIDR the idea of "splitting inside a class" disappeared; wherever you cut, you just speak of prefixes and lengths.
+
+## Addresses anyone may use, addresses only for books
+
+RFC 1918 set aside three blocks for use inside organizations. They can be used without asking anyone, but machines using them cannot talk IP directly with machines outside the organization and reach outside services through mediating gateways. Routers of Internet service providers are expected to filter out routing information about these addresses.
+
+| Block | Range | Addresses |
+|---|---|---|
+| 10.0.0.0/8 | 10.0.0.0 to 10.255.255.255 | 16,777,216 |
+| 172.16.0.0/12 | 172.16.0.0 to 172.31.255.255 | 1,048,576 |
+| 192.168.0.0/16 | 192.168.0.0 to 192.168.255.255 | 65,536 |
+
+The second block is a /12, so it runs from 172.16 to 172.31. 172.32.0.1 is outside it, a public address.
+
+RFC 5737 reserves three blocks for documentation and examples: 192.0.2.0/24 is TEST-NET-1, 198.51.100.0/24 is TEST-NET-2 and 203.0.113.0/24 is TEST-NET-3. These SHOULD NOT appear on the public Internet, and they are not meant for local use either. Every example in this lesson uses addresses from these two RFCs.
+
+## Same subnet or not: change the mask and the answer changes
+
+RFC 1122 section 3.3.1 says that a host sends directly to the destination if it is on a connected network and otherwise to a gateway on a connected network, and section 3.3.1.1 fixes how to decide: mask your own address and the destination with the same mask; if the results are equal, it is the same network. This is the rule the ARP lesson used.
+
+With masks other than /24, eyeballing goes wrong easily. Suppose a machine at 192.0.2.10/26 sends to 192.0.2.70. The first three bytes match, so it looks like the same network, but with /26, .10 lies in the .0 to .63 block and .70 in the .64 to .127 block. The masked values, 192.0.2.0 and 192.0.2.64, differ, so the machine asks ARP for the gateway's MAC address, not for 192.0.2.70's. Two machines on the same cable with different masks configured will see each other as different networks and try to go through a router.
+
+## The routing table: a next hop for each destination
+
+"Same subnet: send directly, otherwise: default gateway" is the rule for a single road. Real operating systems generalize it into a routing table. Each row records:
+
+- Destination prefix: which addresses the row is for. A network address and a length (or netmask).
+- Next hop: the address of the neighbouring router that packets for those addresses are handed to. If the destination is on a connected subnet there is no next hop and the packet goes straight to the destination; in the words of RFC 1812 section 5.2.4.3, "the next hop address is the same as the IP Destination Address".
+- Interface: which network card to send it out of.
+- Metric: the cost when there are several roads to the same destination. Smaller is used first.
+
+A next hop cannot be just any address; it must be a neighbour you reach directly. Microsoft's `route` documentation likewise says that for remote routes the gateway is a "directly reachable" address of a neighbouring router. Once the next hop is chosen, the rest is the ARP lesson again: ask for the MAC of the next hop, or of the destination itself when sending directly, and send the IP packet in a frame addressed to that MAC. The IP destination inside the packet does not change.
+
+The scene in this lesson uses a table that gives the ARP lesson's host A, 192.168.0.10/24, a few more roads. These are example values that assume a second router R2 at 192.168.0.254 on the same LAN and a VPN program that has created a tunnel interface `tun0`.
+
+| Destination | Next hop | Interface | Meaning |
+|---|---|---|---|
+| 0.0.0.0/0 | 192.168.0.1 (R) | eth0 | Default route: when no other row matches |
+| 10.20.0.0/16 | none (into the tunnel) | tun0 | The whole company network, over the VPN |
+| 10.20.30.64/26 | 192.168.0.254 (R2) | eth0 | Just the lab block inside it, via R2 |
+| 192.168.0.0/24 | none (direct) | eth0 | The subnet I am attached to |
+| 203.0.113.9/32 | 192.168.0.254 (R2) | eth0 | One server only, via R2 (host route) |
+
+10.20.30.77 matches the default route, the /16 and the /26. Which row does it follow?
+
+### The longest prefix wins
+
+RFC 1812 section 5.2.4.3 describes how a router picks a next hop as starting with the whole table as candidates and applying rules in order, each one discarding candidates.
+
+1. Keep only matching rows (Basic Match): keep the rows whose destination agrees with the packet's destination in the first route-length bits. This is the same as ANDing the destination with the row's mask and comparing with the row's network address.
+2. Keep only the longest (Longest Match): of the remaining rows, keep only those with the largest prefix length.
+3. Keep rows whose type of service (TOS) matches. This rule is optional.
+4. Keep only the best metric (Best Metric).
+5. If several are still left, vendor policy decides.
+
+If no candidate is left, the packet is discarded and an ICMP error is returned; the RFC names destination unreachable kinds such as network unreachable or host unreachable. The same section sums up the result as a preference order: host routes (/32), then network prefixes by decreasing length, then the default route. RFC 4632 section 5.1 also states as its first rule that "forwarding in the Internet is done on a longest-match basis".
+
+So 10.20.30.77 follows the /26 row to R2. This is why you can send a big /16 over the VPN and still carve out a small /26 inside it to go another way. The order in which rows are written does not matter: even at the top, the default route has length 0 and loses to every other matching row.
+
+In Java this is one pass over the table that remembers the longest matching row. `mask` is the method from "Computing it in Java" below.
+
+```java
+record Route(int dest, int len, String via, String dev) {}
+
+static Route lookup(List<Route> table, int dst) {
+    Route best = null;
+    for (Route r : table)
+        if ((dst & mask(r.len())) == r.dest()                 // 1. does it match?
+                && (best == null || r.len() > best.len()))    // 2. longer than the best so far?
+            best = r;
+    return best;   // null: no row matched (no default route either)
+}
+```
+
+Real kernels do not scan row by row. The Linux kernel's LC-trie implementation notes describe walking down a trie along the address bits and, when no leaf matches, backtracking with the prefix length reduced one step at a time to find the "longest matching prefix". What is needed is not a structure like Java's `HashMap` that finds one exact key, but one that finds the most specific of many keys that each stand for a range.
+
+### The default route 0.0.0.0/0
+
+A length-0 mask has all 32 bits zero, so any destination ANDed with it becomes 0.0.0.0. That makes 0.0.0.0/0 match every destination, and with length 0 it loses to every other matching row: "the row used only when nothing else matches" falls out by itself. The next hop of this row is what is usually called the default gateway. RFC 4632 section 5.1 says that 0.0.0.0/0 MUST be accepted by all implementations; `ip route` prints the row as `default`, and the PowerShell `Get-NetRoute` documentation calls the NextHop of DestinationPrefix 0.0.0.0/0 the default gateway.
+
+### Equal lengths: the metric
+
+The metric compares only the rows left after longest match. A laptop connected by both cable and Wi-Fi typically gets two default routes; both have length 0, so the metric breaks the tie.
+
+- Linux: the `metric` of `ip route` is a 32-bit number and lower values are preferred; `preference` is the same value (ip-route(8)).
+- Windows: `route` metrics range from 1 to 9999 and the lowest is chosen. Automatic metric, on by default, measures interface speed so that routes on faster interfaces get lower metrics. According to the `Get-NetRoute` documentation, the actual comparison adds the route metric to the interface metric.
+
+## Follow the animation
+
+The scene below shows A, with the table above, taking one destination address and deciding the next hop. Each step looks at one row of the table, from the top. The four bit rows at the top stack the destination, that row's mask, the two ANDed together, and that row's destination (the route) as 32-bit binary. A band covers the first bits up to the prefix length, labeled with the length such as `/24`, so you can see how many leading bits the row looks at. Inside the band, bits where the AND value and the route differ turn into red cells; a single red cell means differ, none means equal. On a wide screen the dotted decimal form appears next to the binary as well.
+
+The table below fills in the AND value and the result for each row. The row being checked has a blue background, matching rows get a green chip, and the longest match so far has a blue border. After all five rows the chosen row stays while the others fade, and the next hop and the address whose MAC ARP asks for appear under the table. On a narrow screen the next hop cell shrinks to a name and interface such as `R2 eth0`, and the addresses of R and R2 are in the legend at the top.
+
+<RoutingDemo />
+
+- **Same subnet**: destination 192.168.0.30. The length-0 default route and 192.168.0.0/24 match, and /24 wins. There is no next hop, so A sends directly to 192.168.0.30 and asks ARP for 192.168.0.30's MAC.
+- **Longer prefix**: destination 10.20.30.77. The default route, 10.20.0.0/16 and 10.20.30.64/26 all match. The longest, /26, wins, so the packet goes not into the VPN's tun0 but to R2, 192.168.0.254, on eth0, and A asks ARP for 192.168.0.254's MAC.
+- **Default route**: destination 203.0.113.20, the server from the ARP lesson. It shares the first 27 bits with 203.0.113.9/32 but bit 28 differs, and a /32 needs all 32 bits to agree, so that row does not match. Only the default route matches, so A hands the packet to R, 192.168.0.1, and asks ARP for 192.168.0.1's MAC.
+
+## Computing it in Java
+
+Java handles addresses as `InetAddress`. Given a literal address, as in `InetAddress.getByName("10.20.30.77")`, it only checks the format and does not query DNS. An IPv4 address is an `Inet4Address`, and `getAddress()` returns the four bytes in network byte order, with the highest-order byte in `[0]`.
+
+```java
+static int toInt(InetAddress a) {
+    byte[] b = a.getAddress();                  // b[0] is the highest-order byte
+    return (b[0] & 0xFF) << 24 | (b[1] & 0xFF) << 16
+         | (b[2] & 0xFF) << 8  | (b[3] & 0xFF);
+}
+
+static int mask(int prefix) {
+    return prefix == 0 ? 0 : -1 << (32 - prefix);   // /0 separately: -1 << 32 is -1
+}
+
+static String dotted(int x) {
+    return (x >>> 24) + "." + (x >>> 16 & 0xFF) + "." + (x >>> 8 & 0xFF) + "." + (x & 0xFF);
+}
+
+public static void main(String[] args) throws Exception {
+    int ip = toInt(InetAddress.getByName("10.20.30.77"));   // literal address: no DNS query
+    int m = mask(26);
+    int net = ip & m;
+    int bc = net | ~m;
+    System.out.println(dotted(m) + " " + dotted(net) + " " + dotted(bc));
+    // 255.255.255.192 10.20.30.64 10.20.30.127
+    System.out.println(Integer.toBinaryString(m));
+    // 11111111111111111111111111000000
+    System.out.println((1L << (32 - 26)) - 2);
+    // 62
+}
+```
+
+Because Java's `int` is signed, there are three traps.
+
+- Bytes go negative: a Java `byte` runs from -128 to 127, so the byte 200 is -56. Widening it to `int` sign-extends it (JLS section 5.1.2) and fills the top 24 bits with ones, so always keep only the low 8 bits with `& 0xFF`.
+- `>>>`, not `>>`: 200.1.2.3 as an `int` has its top bit set, so it is negative, -939458045. `>> 24` extends the sign and gives -56; `>>> 24` fills with zeros and gives 200 (JLS section 15.19). For ordering addresses, use `Integer.compareUnsigned` rather than `<`.
+- Only 5 bits of the shift distance count: per JLS section 15.19, a shift whose left operand is an `int` uses only the low 5 bits of the distance, so `-1 << 32` is the same as `-1 << 0`, which is -1. Building the `/0` mask as `-1 << (32 - 0)` gives 255.255.255.255 instead of 0, and the default route would match only 0.0.0.0. That is why `mask` above handles 0 separately.
+
+Your own interface addresses and prefix lengths come from `NetworkInterface`. Each `InterfaceAddress` returned by `getInterfaceAddresses()` carries the address, the prefix length and the broadcast address. The prefix length is `getNetworkPrefixLength()`, which the documentation says is also known as the subnet mask for IPv4. The broadcast address is `getBroadcast()`, which returns `null` when there is no broadcast address, as with IPv6.
+
+```java
+for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+    if (!ni.isUp() || ni.isLoopback()) continue;
+    for (InterfaceAddress ia : ni.getInterfaceAddresses()) {
+        if (!(ia.getAddress() instanceof Inet4Address)) continue;
+        InetAddress bc = ia.getBroadcast();              // null if there is no broadcast
+        System.out.println(ni.getName() + " " + ia.getAddress().getHostAddress()
+                + "/" + ia.getNetworkPrefixLength()
+                + " broadcast " + (bc == null ? "-" : bc.getHostAddress()));
+    }
+}
+// eth0 192.168.0.10/24 broadcast 192.168.0.255   (output rewritten with example values)
+```
+
+## What about IPv6?
+
+IPv6 addresses are 128 bits and use the same CIDR notation and longest match; the default route is `::/0` (ip-route(8)). RFC 4291 section 2.5.1 requires 64-bit interface identifiers for unicast addresses that do not start with binary 000, so a subnet on one link is usually a /64. RFC 4291 section 2 says IPv6 has no broadcast addresses, so there is no "subtract the two end addresses" step either, which is also why `InterfaceAddress.getBroadcast()` returns `null` for IPv6.
+
+## Try it yourself
+
+The outputs below have the same shape as real ones, but the addresses and interface names are rewritten with this lesson's example values. Real lines may carry extra words such as `proto`, `metric` or `onlink`.
+
+On Linux (WSL included), print the routing table and ask which row the kernel picks for one destination.
+
+```bash
+$ ip route
+default via 192.168.0.1 dev eth0 proto kernel
+192.168.0.0/24 dev eth0 proto kernel scope link src 192.168.0.10
+
+$ ip route get 203.0.113.20
+203.0.113.20 via 192.168.0.1 dev eth0 src 192.168.0.10 uid 1000
+    cache
+
+$ ip route get 192.168.0.30
+192.168.0.30 dev eth0 src 192.168.0.10 uid 1000
+    cache
+```
+
+- `default` is 0.0.0.0/0; the word after `via` is the next hop and the word after `dev` the interface.
+- `scope link` marks a row reached directly without a next hop. ip-route(8) says the default scope is `global` for routes through a gateway and `link` for direct routes. `src` is the address of mine to use as the source when sending by this row.
+- `ip route get` prints the route to that destination "exactly as the kernel sees it". The other network's 203.0.113.20 gets a `via`; 192.168.0.30 on the same subnet does not.
+- My own address and the broadcast addresses appear separately as `local` and `broadcast` rows in `ip route show table local`. According to ip-route(8), such routes go into the local table by default.
+
+Plain `ip route get` shows the resolved result for one destination; with `fibmatch` it shows the table row that matched. Adding a route for a moment lets you watch longest match directly. These are documentation addresses, so no real traffic uses them. Put the address and interface from your own `default via` line in place of `192.168.0.1` and `eth0`.
+
+```bash
+$ ip route get fibmatch 198.51.100.77
+default via 192.168.0.1 dev eth0 proto kernel
+$ sudo ip route add 198.51.100.64/26 via 192.168.0.1 dev eth0
+$ ip route get fibmatch 198.51.100.77
+198.51.100.64/26 via 192.168.0.1 dev eth0
+$ sudo ip route del 198.51.100.64/26          # undo
+```
+
+For the same destination the matching row changes from `default` to the `/26`. The next hop is the same, so the packet takes the same road, but the row that wins in the table is the longer prefix.
+
+On Windows, the Command Prompt has `route print -4`. These are the column names seen on a Korean-language Windows 11, where the gateway column of directly reached rows shows 연결됨, "connected", that is on-link, instead of an address. The English-language labels were not observed here.
+
+```text
+IPv4 경로 테이블
+===========================================================================
+활성 경로:
+네트워크 대상      네트워크 마스크     게이트웨이      인터페이스    메트릭
+          0.0.0.0          0.0.0.0      192.168.0.1     192.168.0.10     35
+        127.0.0.0        255.0.0.0           연결됨         127.0.0.1    331
+      192.168.0.0    255.255.255.0           연결됨      192.168.0.10    291
+     192.168.0.10  255.255.255.255           연결됨      192.168.0.10    291
+    192.168.0.255  255.255.255.255           연결됨      192.168.0.10    291
+        224.0.0.0        240.0.0.0           연결됨      192.168.0.10    291
+  255.255.255.255  255.255.255.255           연결됨      192.168.0.10    291
+```
+
+The columns are network destination, netmask, gateway, interface and metric.
+
+- The first row is the default route; netmask 0.0.0.0 is length 0.
+- Besides the subnet row (255.255.255.0), my own address and the subnet broadcast address appear as /32 rows, and multicast 224.0.0.0/4 and the limited broadcast 255.255.255.255 appear once per interface.
+- Persistent routes added with `route add ... /p` are listed under a separate persistent routes heading and stored in the registry under `HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\PersistentRoutes`, below the Services key from the [Windows registry](/en/learn/os/windows-registry/) lesson.
+
+In PowerShell, `Get-NetRoute` returns the same table as objects. The default columns are ifIndex, DestinationPrefix, NextHop, RouteMetric, ifMetric and PolicyStore, and per the documentation a NextHop of 0.0.0.0 marks a route on the local subnet.
+
+```powershell
+PS> Get-NetRoute -AddressFamily IPv4
+PS> Get-NetRoute -DestinationPrefix "0.0.0.0/0" | Select-Object -ExpandProperty NextHop
+192.168.0.1
+```
+
+## Quiz
+
+<Quiz questions={SUBNET_ROUTING_QUIZ} />
+
+## Sources
+
+- [RFC 4632](https://www.rfc-editor.org/rfc/rfc4632) Classless Inter-domain Routing (CIDR). Section 2: the sizes of Classes A, B and C, Class B exhaustion, routing table growth, the 1992 ROAD group; section 3: deprecating classes in favour of prefixes; section 3.1: CIDR notation with a decimal 0 to 32 after the slash, and the prefix size table with /32 "host route", /31 "p2p link" and /0 "default route"; section 5: masks can no longer be inferred from the first bits, so protocols and equipment must carry prefix lengths; section 5.1: forwarding by longest match, contiguous masks, and 0.0.0.0/0 MUST be accepted by all implementations. Obsoletes RFC 1519.
+- [RFC 1519](https://www.rfc-editor.org/rfc/rfc1519), the original CIDR specification (1993).
+- [RFC 950](https://www.rfc-editor.org/rfc/rfc950) Internet Standard Subnetting Procedure (1985). Splitting one network into subnets, the address mask, subnet bits need not be adjacent but are recommended to be contiguous at the front, and the special addresses quoted from Assigned Numbers: zero means "this" and all ones means "all".
+- [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918) section 3: the three private blocks, usable without coordination, no direct IP connectivity outside the enterprise and access through mediating gateways such as application layer gateways, and filtering of private routing information.
+- [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737) section 3: the documentation blocks TEST-NET-1, 2 and 3; section 4: they SHOULD NOT appear on the public Internet and are not for local use.
+- [RFC 3021](https://www.rfc-editor.org/rfc/rfc3021) Using 31-Bit Prefixes on IPv4 Point-to-Point Links. Section 1: a /30 costs four addresses per link; section 2.1: the two addresses of a /31 MUST be interpreted as host addresses; section 2.2: the limited broadcast MUST be used.
+- [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122) section 3.3.1: send directly on a connected network, otherwise to a gateway; section 3.3.1.1: the local/remote decision with the address mask (MUST); section 3.3.1.2: the default gateway and redirects.
+- [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812) Requirements for IP Version 4 Routers, section 5.2.4.3: if adjacent, the next hop is the destination address itself; the pruning rules Basic Match, Longest Match, Weak TOS, Best Metric and Vendor Policy with their examples; the preference order host route, longer network prefixes, default route; with no candidates left, discard and send ICMP unreachable.
+- [RFC 4291](https://www.rfc-editor.org/rfc/rfc4291) section 2: no broadcast addresses in IPv6; section 2.5.1: 64-bit interface identifiers.
+- [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html). Route types (unicast, local, broadcast and others), `default` equals 0/0, `via` is the next hop router, `dev`, `src`, `metric`/`preference` with lower values preferred, default `scope link` and `scope global`, the local table, `ip route get` prints the route exactly as the kernel sees it and `fibmatch` returns the matched route.
+- Linux kernel documentation [LC-trie implementation notes](https://docs.kernel.org/networking/fib_trie.html). `fn_trie_lookup` descends the trie and, without a matching leaf, backtracks with shorter prefix lengths to find the longest matching prefix.
+- Microsoft [route](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/route_ws2008). Destination, netmask (255.255.255.255 if omitted), the gateway is a directly reachable address of a neighbouring router, metrics from 1 to 9999 with the lowest chosen, automatic interface metric, `/p` and the PersistentRoutes registry location, and the term host route.
+- Microsoft [Get-NetRoute](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-netroute). The NextHop of DestinationPrefix 0.0.0.0/0 is the default gateway, NextHop 0.0.0.0 means the local subnet, and the route metric is added to the interface metric with the lowest total chosen.
+- Java 21 documentation: [InetAddress](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/InetAddress.html) (`getByName` with a literal only checks the format; `getByAddress` takes network byte order), [Inet4Address](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Inet4Address.html) (`getAddress` in network byte order, highest-order byte in `[0]`), [NetworkInterface](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/NetworkInterface.html) (`getNetworkInterfaces`, `getInterfaceAddresses`, `isUp`, `isLoopback`), [InterfaceAddress](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/InterfaceAddress.html) (for IPv4 an address, subnet mask and broadcast address; `getNetworkPrefixLength` is also known as the subnet mask; `getBroadcast` returns `null` for IPv6), [Integer](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Integer.html) (`toBinaryString` as unsigned binary, `compareUnsigned`).
+- [The Java Language Specification, Java SE 21](https://docs.oracle.com/javase/specs/jls/se21/html/index.html), [section 5.1.2](https://docs.oracle.com/javase/specs/jls/se21/html/jls-5.html#jls-5.1.2) (widening a signed integer sign-extends it) and [section 15.19](https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.19) (only the low 5 bits of the distance for `int`, `>>` sign-extends, `>>>` zero-extends).
+- The worked examples, the /24 split, the AND values and chosen rows of the three scenes and the quiz answers were checked with Python's `ipaddress` module while writing; the output comments of the Java code were computed with Python code that imitates Java's signed 32-bit arithmetic. There is no JDK on this machine, so the Java code was not run (checked by eye).
+- The shapes of `ip route`, `ip route get`, `ip route get fibmatch` and `ip route show table local` were observed on Ubuntu 24.04 under WSL; the column names of `route print -4`, the word 연결됨, the kinds of rows and the default columns of `Get-NetRoute` were observed on a Korean-language Windows 11. Addresses, interface names and metric values were replaced with example values, and the `fibmatch` line after adding a route was not run.

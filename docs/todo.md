@@ -37,6 +37,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 - [ ] 줄바꿈 e2e(CASE-025)는 재생기의 첫 단계 설명과 답하기 전 퀴즈만 본다. 모든 단계 설명과 퀴즈 해설도 검사 - `e2e/smoke.spec.ts` `findBrokenWords`
 
 - [ ] 격리 수준 레슨: 출처의 PostgreSQL 링크가 `/docs/current/` 라 판이 바뀌면 절이 옮겨 갈 수 있다(실험은 17, 읽은 문서는 19). 판 고정(`/docs/17/`) 여부를 정하고, 자바 `leaveOnCall` 코드는 JDK 가 있는 곳에서 실제 PostgreSQL 에 돌려 볼 것 - `src/content/db/isolation-levels.*.mdx`
+- [ ] 서브넷과 라우팅 레슨: 자바 코드(toInt, mask, lookup, NetworkInterface)는 JDK 가 없어 실행하지 못했고(파이썬으로 부호 있는 32비트를 흉내 내 검산), `ip route add` 뒤 `fibmatch` 출력 줄과 영어판 윈도우의 열 이름("On-link")은 관찰하지 않았다(본문 출처 절에 적힘). JDK 와 영어 윈도우가 있는 곳에서 확인 - `src/content/network/subnet-routing.*.mdx`
 - [ ] 격리 수준 장면은 기록 줄 최대 11 칸을 늘 비워 둬 짧은 시나리오(6 줄)에서 아래가 비어 보인다. 시나리오 사이 높이가 바뀌지 않게 하려는 선택인데, 비는 자리가 거슬리면 시나리오 묶음별 높이 검토 - `src/animations/isolation/layout.ts`
 - [ ] `global-not-found` 는 Next 실험 기능. Next 를 올릴 때 404.html 생성과 e2e `없는 주소는 두 언어 404 화면` 을 다시 확인 - ADR-0003
 - [ ] 검색 결과 키보드 이동(위아래 화살표). 지금은 Tab 으로만 이동 - `src/components/shell/site-nav.tsx`
