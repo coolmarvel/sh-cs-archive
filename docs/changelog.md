@@ -9,6 +9,10 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v0.31.1 (2026-12-16)
+
+- OSI 7계층 장면에 좁은 배치. 휴대폰에서 가로로 밀지 않고 두 계층 더미를 위에, PDU 를 그 아래 띠에 본다. 이로써 코드 패널 없는 장면이 모두 휴대폰 배치를 갖는다
+
 ## v0.31.0 (2026-12-15)
 
 - 새 레슨: 운영체제 > 동기화 > 경쟁 상태와 뮤텍스. 충돌하는 접근과 데이터 경쟁(JLS 17.4), 읽기 더하기 쓰기로 나뉘는 `count++` 와 잃어버린 갱신, 두 스레드 백만 번 실험(그냥 int, volatile, synchronized, ReentrantLock, AtomicInteger, CPU 하나), 모니터와 `synchronized`, `ReentrantLock` 과 finally, happens-before, volatile 이 잠금이 아닌 이유, CAS 와 AtomicInteger, pthread 뮤텍스와 futex, 흔한 함정. 일회용 컨테이너(OpenJDK 21.0.13.1)에서 관찰

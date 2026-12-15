@@ -394,14 +394,16 @@ test("네트워크 레슨: OSI 7계층 캡슐화 재생기와 퀴즈", async ({ 
   ).toBeVisible();
   await expect(player.getByRole("img", { name: /^보내는 쪽 4계층: TCP \| / })).toBeVisible();
   // TCP/IP 4계층 묶음 틀과 이 계층이 보는 헤더 값 (말풍선)
-  await expect(player.getByText("TCP/IP 인터넷 계층").first()).toBeVisible();
-  await expect(player.locator(".stage-callout-label")).toHaveText(
+  await expect(
+    player.locator(".stage-group-label:visible", { hasText: "TCP/IP 인터넷 계층" }).first(),
+  ).toBeVisible();
+  await expect(player.locator(".stage-callout-label:visible")).toHaveText(
     "TCP 헤더: 출발 포트 50000, 도착 포트 5000",
   );
   await snap(page, "osi-player", testInfo.project.name);
   // 6계층: 글자 11개가 UTF-8 바이트 11개가 된다 (H = 48)
   await player.getByRole("slider", { name: "진행 위치" }).fill("1");
-  const strip = player.locator(".stage-strip-label");
+  const strip = player.locator(".stage-strip-label:visible");
   await expect(strip.first()).toHaveText("H");
   await expect(
     player.getByRole("img", { name: /^보내는 쪽 6계층: 48 65 6C 6C 6F 20 / }),
@@ -2282,7 +2284,7 @@ test("Network lesson in English", async ({ page }) => {
   }).toPass();
 });
 
-test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 한 배치는 넓은 화면 1.2배 이상, 좁은 화면 1배 + 가로 스크롤)", async ({
+test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면의 넓은 배치는 넓은 화면 1.2배 이상)", async ({
   page,
   isMobile,
 }) => {
@@ -2308,6 +2310,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 한 배치�
     "/learn/os/linux-directories/",
     "/learn/os/linux-permissions/",
     "/learn/os/race-mutex/",
+    "/learn/network/osi-layers/",
   ]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();
@@ -2326,24 +2329,15 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 한 배치�
     expect(m.scale, path).toBeGreaterThanOrEqual(isMobile ? 0.95 : 1);
     expect(m.scrolls, path).toBe(false);
   }
-  for (const path of ["/learn/network/osi-layers/"]) {
-    await page.goto(path);
-    const scene = page.locator(".anim__body--single .anim__scene").first();
-    await scene.scrollIntoViewIfNeeded();
-    const m = await scene.evaluate((el) => {
-      const svg = el.querySelector("svg.stage-svg") as SVGSVGElement;
-      return {
-        scale: svg.getBoundingClientRect().width / svg.viewBox.baseVal.width,
-        scrolls: el.scrollWidth > el.clientWidth,
-      };
-    });
-    if (isMobile) {
-      expect(m.scale, path).toBeGreaterThanOrEqual(0.99);
-      expect(m.scrolls, path).toBe(true);
-    } else {
-      expect(m.scale, path).toBeGreaterThanOrEqual(1.2);
-      expect(m.scrolls, path).toBe(false);
-    }
+  // 688 장면(OSI)의 넓은 배치는 넓은 화면에서 1.2배 이상 (DESIGN.md 17.4)
+  if (!isMobile) {
+    await page.goto("/learn/network/osi-layers/");
+    const svg = page.locator(".anim__body--single svg.stage-only-wide").first();
+    await svg.scrollIntoViewIfNeeded();
+    const scale = await svg.evaluate(
+      (el) => el.getBoundingClientRect().width / (el as SVGSVGElement).viewBox.baseVal.width,
+    );
+    expect(scale, "/learn/network/osi-layers/").toBeGreaterThanOrEqual(1.2);
   }
   // 코드 패널 옆 장면도 1배 아래로 줄지 않는다 (BFS 가 240px 상한에 걸려 0.8배였던 일)
   await page.goto("/learn/dsa/bfs/");
@@ -2372,13 +2366,15 @@ test("스페이스바: 재생기에 초점이 있으면 재생/일시정지, 밖
   await expect(status).toHaveText("정지");
   expect(await main.evaluate((el) => el.scrollTop)).toBe(top);
 
-  // 진행 막대에 초점이 있어도 같다
+  // 진행 막대에 초점이 있어도 같다. 초점을 줄 때 막대가 화면 밖이면 브라우저가 막대까지 내려 주므로(휴대폰의 긴 좁은
+  // 배치) 그 뒤 위치를 기준으로 잰다
   await player.getByRole("slider", { name: "진행 위치" }).focus();
+  const sliderTop = await main.evaluate((el) => el.scrollTop);
   await page.keyboard.press("Space");
   await expect(status).toHaveText("재생 중");
   await page.keyboard.press("Space");
   await expect(status).toHaveText("정지");
-  expect(await main.evaluate((el) => el.scrollTop)).toBe(top);
+  expect(await main.evaluate((el) => el.scrollTop)).toBe(sliderTop);
 
   // 재생 단추에 초점이 있으면 단추의 원래 동작(누르기)으로 한 번만 바뀐다
   await player.getByRole("button", { name: "재생" }).focus();

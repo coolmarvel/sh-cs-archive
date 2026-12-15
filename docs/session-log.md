@@ -12,6 +12,15 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-16 - OSI 장면의 좁은 배치 (v0.31.1, PATCH: 공개한 장면 다듬기)
+
+- **요청/피드백**: todo P2(ADR-0008)의 마지막 남은 코드 패널 없는 장면. 688 단위라 휴대폰에서 1배 + 가로 스크롤이었고, 두 더미 사이 PDU 가 392 까지 넓어져 좁은 배치가 가장 까다로웠다.
+- **수정** `src/animations/osi-layers/`: `layout.ts` 에 `OsiLayout` 과 WIDE(기존 값 그대로), NARROW(400 x 626). 좁은 배치는 두 더미(칸 폭 176)를 위에 나란히, 매체 선을 그 아래, PDU 를 그 아래 전체 폭 띠에 고정 높이로 둔다(지금 계층은 더미의 칸 색으로). `placePdu`, `calloutLeft` 는 배치를 받고 기본값은 WIDE 라 기존 시험과 호출이 그대로. 장면 부품은 `Stack`, `Callout`, `ByteStrip`, `Legend`, `OsiStage` 가 배치를 받아 두 번 그린다. 영어 말풍선 하나("DH, DT: read what the sender's layer 2 added, then remove", 388)가 띠 폭 384 를 넘어 "read and remove what the sender's layer 2 added" 로(375). 계층 칸 글자 기준선을 이름 14 -> 13, 예 28 -> 29 로: 휴대폰 e2e 의 겹침 검사가 두 글자 상자를 2.5px 겹침으로 잡음(넓은 배치도 1.6px 로 경계에 붙어 있었음).
+- **테스트**: 배치 시험에 좁은 배치 하나(두 더미와 묶음 틀이 그림 안에서 겹치지 않음, 칸 글자 폭, 매체 선과 띠와 범례 순서, 모든 단계의 PDU, 말풍선, 구성 줄, 바이트 표 폭). e2e: OSI 레슨의 묶음 틀 이름, 말풍선, 바이트 표 찾기에 `:visible`, 두 배치 배율 목록에 OSI, 한 배치 장면 검사는 남은 장면이 없어 "688 넓은 배치는 넓은 화면 1.2배 이상" 검사로 바꿈. 스페이스바 시험은 진행 막대에 초점을 줄 때 브라우저가 막대까지 내려 주는 것(휴대폰의 긴 좁은 배치)을 Space 의 스크롤로 잡아, 초점을 준 뒤 위치를 기준으로 재게 고침.
+- **문서**: DESIGN 17.4 OSI 좁은 배치와 일반 규칙(코드 패널 없는 장면은 모두 두 배치), ADR-0008 결정 5 에 완료 표시, todo P2 의 "좁은 배치로 옮기기" 지움.
+- **확인**: 412 한국어 TCP/IP 3단계(4계층 세그먼트), 1단계(6계층 바이트 표), 7단계(매체), 영어 OSI 그대로 9단계(가장 넓은 프레임 384), 1440 3단계(넓은 배치 그대로) 스크린샷.
+- **검증**: `npm run verify:full` 통과(Vitest 379, e2e 279 통과 3 건너뜀). mobile `osi-player` 스크린샷 확인.
+
 ## 2026-12-15 - 운영체제 레슨 "경쟁 상태와 뮤텍스" (v0.31.0, MINOR: 새 레슨 공개)
 
 - **초안**: 포크가 저장소 밖에서 쓴 MDX 두 언어, 퀴즈 6문항, 프레임 생성(`RaceMachine`: 스레드 둘, count 하나, 잠금, 순서표대로 한 명령씩)과 시험 16개, 규칙 줄과 사례 줄, 장면 명세를 받음. 포크는 JLS 17장, 14.19, 8.3.1.4, JVMS 6장, 자바 21 API 문서, 자바 튜토리얼, POSIX pthread_mutex_lock, futex(7), futex(2) 원문을 받아 읽고, 일회용 컨테이너(eclipse-temurin:21-jdk, OpenJDK 21.0.13.1, 네트워크 없음)에서 `javap -c`, 두 스레드 백만 번 증가(그냥 int, volatile, synchronized, ReentrantLock, AtomicInteger, 서로 다른 객체의 synchronized, `-Xint`, CPU 하나, CAS 실패 횟수)를 돌림.

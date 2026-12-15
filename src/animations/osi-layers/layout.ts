@@ -2,6 +2,8 @@
 // PDU 는 "상자 안에 상자"로 그린다: n계층 PDU 상자 = [n계층 헤더][안쪽 PDU 상자][n계층 트레일러].
 // 자바로 치면 Composite 패턴의 크기 계산(안쪽부터 재귀로 폭과 높이를 더해 나간다)이다.
 // 계층 더미는 TCP/IP 4계층(RFC 1122) 묶음 틀 안에 OSI 칸을 넣어, 두 모델의 대응을 한눈에 보이게 한다.
+// 넓은 배치(688)는 두 계층 더미 사이에서 PDU 가 지금 계층 높이로 오르내리고, 좁은 배치(400, ADR-0008)는 두 더미를
+// 위에 나란히, 매체 선을 그 아래, PDU 를 그 아래 전체 폭 띠에 둔다(높이는 고정, 지금 계층은 더미의 칸 색으로).
 import { TCPIP_LAYERS, byteLines, type OsiState, type Part } from "./frames";
 
 /** 그림 폭. 넓은 화면에서 1.2배 이상으로 보이게 688 을 넘기지 않는다 (DESIGN.md 17.4) */
@@ -45,6 +47,10 @@ export const STRIP_CELL_W = 24;
 export const STRIP_ROW_H = 15;
 export const STRIP_H = STRIP_ROW_H * 2;
 
+/** 넓은 배치 범례 첫 줄 견본의 위쪽 (매체 선 바로 아래, 왼쪽) */
+export const LEGEND_TOP = WIRE_Y + 10;
+export const LEGEND_ROW = 18;
+
 /** PDU 와 그 위아래 글자가 쓸 수 있는 가로 구간 */
 export const MID_LEFT = LEFT_X + STACK_W + PDU_GAP;
 export const MID_RIGHT = RIGHT_X - PDU_GAP;
@@ -86,6 +92,68 @@ export function groupSpan(id: string): { top: number; bottom: number } {
 
 /** 계층 더미의 아래 끝 (매체 선이 시작하는 곳) */
 export const STACK_BOTTOM = rowY(1) + ROW_H;
+
+/** 배치 하나: 두 계층 더미, PDU 가 쓸 수 있는 가로 구간, 매체 선, 범례, (좁은 배치) PDU 띠 */
+export interface OsiLayout {
+  w: number;
+  h: number;
+  narrow: boolean;
+  leftX: number;
+  rightX: number;
+  stackW: number;
+  midX: number;
+  midLeft: number;
+  midRight: number;
+  wireY: number;
+  wireLabelY: number;
+  legendX: number;
+  legendTop: number;
+  /** 좁은 배치: PDU 띠의 위쪽(말풍선 자리부터). 넓은 배치는 null (PDU 가 계층 높이를 따라간다) */
+  bandTop: number | null;
+}
+
+export const WIDE: OsiLayout = {
+  w: VIEW_W,
+  h: VIEW_H,
+  narrow: false,
+  leftX: LEFT_X,
+  rightX: RIGHT_X,
+  stackW: STACK_W,
+  midX: MID_X,
+  midLeft: MID_LEFT,
+  midRight: MID_RIGHT,
+  wireY: WIRE_Y,
+  wireLabelY: WIRE_LABEL_Y,
+  legendX: LEFT_X,
+  legendTop: LEGEND_TOP,
+  bandTop: null,
+};
+
+/** 좁은 배치 PDU 띠: 위 말풍선(또는 6계층 바이트 표) 자리, 가장 높은 PDU, 아래 글자 두 줄 */
+export const BAND_ABOVE = STRIP_H + CALLOUT_GAP;
+export const BAND_PDU_H = 84;
+export const BAND_BELOW = CAPTION_LINE * 2 + 4;
+const N_STACK_W = 176;
+const N_WIRE_Y = groupSpan("link").bottom + 19;
+const N_BAND_TOP = N_WIRE_Y + 28;
+const N_LEGEND_TOP = N_BAND_TOP + BAND_ABOVE + BAND_PDU_H + BAND_BELOW + 8;
+
+export const NARROW: OsiLayout = {
+  w: 400,
+  h: N_LEGEND_TOP + 2 * LEGEND_ROW + 10 + 8,
+  narrow: true,
+  leftX: 12,
+  rightX: 400 - 12 - N_STACK_W,
+  stackW: N_STACK_W,
+  midX: 200,
+  midLeft: 8,
+  midRight: 392,
+  wireY: N_WIRE_Y,
+  wireLabelY: N_WIRE_Y + 16,
+  legendX: 8,
+  legendTop: N_LEGEND_TOP,
+  bandTop: N_BAND_TOP,
+};
 
 /** mono 글자 폭 어림값: 한글은 글자 크기만큼, 그 밖은 0.6배 */
 export function monoWidth(text: string, size: number): number {
@@ -259,12 +327,14 @@ export function aboveHeight(state: OsiState): number {
  * PDU 를 지금 계층 칸 높이에 맞춘다. 상자 가운데를 칸 가운데에 두되,
  * 위 말풍선과 아래 글자 두 줄까지 계층 더미 위쪽과 매체 선 사이에 들어가도록 밀어 넣는다.
  */
-export function placePdu(state: OsiState, sample: string): PduPlacement {
+export function placePdu(state: OsiState, sample: string, l: OsiLayout = WIDE): PduPlacement {
   const nest = nestLayout(state.parts, state.view);
   const w = state.bits ? bitsWidth(state.parts, sample, state.view) : nest.w;
   const h = state.bits ? DATA_H : nest.h;
   const above = aboveHeight(state);
   const below = CAPTION_LINE * 2 + 4;
+  if (l.bandTop !== null)
+    return { w, h, x0: l.midX - w / 2, top: l.bandTop + BAND_ABOVE, above, below, nest };
   const centerY = state.layer === null ? WIRE_Y : rowY(state.layer) + ROW_H / 2;
   let top = centerY - h / 2;
   if (state.layer !== null) {
@@ -280,8 +350,8 @@ export function placePdu(state: OsiState, sample: string): PduPlacement {
  * 말풍선 왼쪽 x: 이 계층 헤더가 있으면 그 헤더 위에 붙이고(지시선이 곧게 내려가게),
  * 없으면 가운데. 어느 쪽이든 두 계층 더미 사이를 벗어나지 않는다.
  */
-export function calloutLeft(text: string, anchorX: number | null): number {
+export function calloutLeft(text: string, anchorX: number | null, l: OsiLayout = WIDE): number {
   const w = calloutWidth(text);
-  const wanted = anchorX === null ? MID_X - w / 2 : anchorX - 18;
-  return Math.min(Math.max(wanted, MID_LEFT), MID_RIGHT - w);
+  const wanted = anchorX === null ? l.midX - w / 2 : anchorX - 18;
+  return Math.min(Math.max(wanted, l.midLeft), l.midRight - w);
 }

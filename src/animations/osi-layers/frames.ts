@@ -314,7 +314,7 @@ const OSI: OsiScenario = {
           ? { ko: "PH 를 떼고, 바이트는 다시 글자로", en: "PH is removed; bytes become text again" }
           : {
               ko: `${both}: 보낸 쪽 ${layer}계층이 붙인 것을 읽고 뗀다`,
-              en: `${both}: read what the sender's layer ${layer} added, then remove`,
+              en: `${both}: read and remove what the sender's layer ${layer} added`,
             },
     };
     return {

@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { OSI_SCENARIOS, TCPIP_LAYERS, byteLines, osiFrames, utf8Hex } from "./frames";
+import {
+  LAYER_EXAMPLES,
+  LAYER_NAMES,
+  OSI_SCENARIOS,
+  TCPIP_LAYERS,
+  byteLines,
+  osiFrames,
+  utf8Hex,
+} from "./frames";
 import {
   CALLOUT_GAP,
+  GROUP_PAD,
+  NARROW,
   MID_LEFT,
   MID_RIGHT,
   PDU_MAX_W,
@@ -274,5 +284,42 @@ describe("OSI 장면 배치", () => {
     }
     expect(VIEW_W).toBeLessThanOrEqual(688);
     expect(CALLOUT_GAP).toBeGreaterThan(0);
+  });
+
+  it("좁은 배치: 두 더미가 나란히 그림 안에, 매체 선은 더미 아래, PDU 띠는 매체 글자 아래, 범례는 띠 아래", () => {
+    const l = NARROW;
+    // 묶음 틀(칸 바깥 GROUP_PAD)까지 그림 안, 두 더미는 겹치지 않는다
+    expect(l.leftX - GROUP_PAD).toBeGreaterThanOrEqual(4);
+    expect(l.rightX + l.stackW + GROUP_PAD).toBeLessThanOrEqual(l.w - 4);
+    expect(l.leftX + l.stackW + GROUP_PAD).toBeLessThan(l.rightX - GROUP_PAD - 4);
+    for (const layer of [7, 6, 5, 4, 3, 2, 1]) {
+      for (const text of [`${layer} ${LAYER_NAMES[layer].en}`, `${layer} ${LAYER_NAMES[layer].ko}`])
+        expect(8 + monoWidth(text, 14), text).toBeLessThan(l.stackW - 4);
+      for (const loc of ["ko", "en"] as const)
+        expect(8 + monoWidth(LAYER_EXAMPLES[layer][loc], 11)).toBeLessThan(l.stackW - 4);
+    }
+    expect(groupSpan("link").bottom).toBeLessThan(l.wireY);
+    expect(l.wireLabelY).toBeGreaterThan(l.wireY);
+    expect(l.bandTop!).toBeGreaterThan(l.wireLabelY + 4);
+    for (const scenario of OSI_SCENARIOS) {
+      for (const locale of ["ko", "en"] as const) {
+        for (const f of osiFrames(scenario, locale)) {
+          const where = `${scenario.id} ${locale} ${f.state.side} ${f.state.layer}`;
+          const p = placePdu(f.state, scenario.bitsSample, l);
+          expect(p.top - p.above, where).toBeGreaterThanOrEqual(l.bandTop!);
+          expect(p.top + p.h + p.below, where).toBeLessThanOrEqual(l.legendTop - 4);
+          expect(p.x0, where).toBeGreaterThanOrEqual(l.midLeft);
+          expect(p.x0 + p.w, where).toBeLessThanOrEqual(l.midRight);
+          const w = calloutWidth(f.state.detail);
+          expect(w, `${where} ${f.state.detail}`).toBeLessThanOrEqual(l.midRight - l.midLeft);
+          const left = calloutLeft(f.state.detail, l.midLeft, l);
+          expect(left, where).toBeGreaterThanOrEqual(l.midLeft);
+          expect(left + w, where).toBeLessThanOrEqual(l.midRight);
+          expect(monoWidth(f.state.formula, 12), where).toBeLessThanOrEqual(l.midRight - l.midLeft);
+        }
+      }
+      expect(stripWidth(scenario.data) + 2 * 40).toBeLessThanOrEqual(l.midRight - l.midLeft);
+    }
+    expect(l.legendTop + 2 * 18 + 10).toBeLessThanOrEqual(l.h);
   });
 });

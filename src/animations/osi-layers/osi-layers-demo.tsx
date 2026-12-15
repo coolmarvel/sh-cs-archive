@@ -6,6 +6,8 @@
 // 받는 쪽은 바깥 상자부터 하나씩 벗긴다. 6계층부터 데이터는 글자가 아니라 UTF-8 바이트로 보인다.
 // PDU 위 말풍선은 이 계층이 실제로 보는 값(헤더 필드), 6계층에서는 글자 -> 바이트 표다.
 // 상자의 위치, 크기 변화와 PDU 높이 이동만 Motion 으로 움직인다.
+// 넓은 배치(688)와 좁은 배치(400: 두 더미를 위에 나란히, PDU 는 매체 선 아래 띠)를 함께 그리고 재생기 폭으로
+// 하나만 보인다(layout.ts, ADR-0008).
 import { useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { StepPlayer } from "@/components/player/step-player";
@@ -29,18 +31,13 @@ import {
   DATA_H,
   DATA_LINE,
   GROUP_PAD,
-  LEFT_X,
-  MID_X,
-  RIGHT_X,
+  LEGEND_ROW,
+  NARROW,
   ROW_H,
-  STACK_W,
   STRIP_CELL_W,
   STRIP_H,
   STRIP_ROW_H,
-  VIEW_H,
-  VIEW_W,
-  WIRE_LABEL_Y,
-  WIRE_Y,
+  WIDE,
   calloutLeft,
   calloutWidth,
   groupSpan,
@@ -48,10 +45,8 @@ import {
   rowY,
   stripWidth,
   type NestBox,
+  type OsiLayout,
 } from "./layout";
-
-/** 범례 첫 줄 견본의 위쪽 (매체 선 바로 아래, 왼쪽) */
-const LEGEND_TOP = WIRE_Y + 10;
 
 const SPRING = { type: "spring", stiffness: 260, damping: 30 } as const;
 
@@ -62,6 +57,7 @@ function groupOf(layer: number | null): string | null {
 
 function Stack({
   x,
+  w,
   title,
   align,
   active,
@@ -69,6 +65,8 @@ function Stack({
   locale,
 }: {
   x: number;
+  /** 칸 폭 */
+  w: number;
   title: string;
   /** 제목을 더미의 바깥쪽 끝에 맞춘다 (긴 제목이 그림 밖으로 나가지 않게) */
   align: "start" | "end";
@@ -82,7 +80,7 @@ function Stack({
     <g>
       <text
         className="stage-label stage-label--small"
-        x={align === "start" ? x : x + STACK_W}
+        x={align === "start" ? x : x + w}
         y={24}
         textAnchor={align}
       >
@@ -96,7 +94,7 @@ function Stack({
               className={`stage-group stage-group--${g.id}${g.id === activeGroup ? " stage-group--active" : ""}`}
               x={x - GROUP_PAD}
               y={span.top}
-              width={STACK_W + GROUP_PAD * 2}
+              width={w + GROUP_PAD * 2}
               height={span.bottom - span.top}
             />
             <text
@@ -121,13 +119,13 @@ function Stack({
             }
             x={x}
             y={rowY(layer)}
-            width={STACK_W}
+            width={w}
             height={ROW_H}
           />
-          <text className="stage-layer-name" x={x + 8} y={rowY(layer) + 14}>
+          <text className="stage-layer-name" x={x + 8} y={rowY(layer) + 13}>
             {layer} {LAYER_NAMES[layer][locale]}
           </text>
-          <text className="stage-layer-example" x={x + 8} y={rowY(layer) + 28}>
+          <text className="stage-layer-example" x={x + 8} y={rowY(layer) + 29}>
             {LAYER_EXAMPLES[layer][locale]}
           </text>
         </g>
@@ -173,9 +171,17 @@ function BoxLabel({ box, x0 }: { box: NestBox; x0: number }) {
 }
 
 /** PDU 위 말풍선: 이 계층이 실제로 보는 값. 이 계층 헤더가 있으면 그 헤더까지 지시선을 긋는다 */
-function Callout({ text, anchor }: { text: string; anchor: { x: number; y: number } | null }) {
+function Callout({
+  text,
+  anchor,
+  l,
+}: {
+  text: string;
+  anchor: { x: number; y: number } | null;
+  l: OsiLayout;
+}) {
   const w = calloutWidth(text);
-  const left = calloutLeft(text, anchor?.x ?? null);
+  const left = calloutLeft(text, anchor?.x ?? null, l);
   const y = -CALLOUT_GAP - CALLOUT_H;
   return (
     <motion.g
@@ -202,11 +208,11 @@ function Callout({ text, anchor }: { text: string; anchor: { x: number; y: numbe
 }
 
 /** 6계층 글자 -> UTF-8 바이트 표. 공백 칸은 글자 대신 받침 모양 기호를 그린다 */
-function ByteStrip({ text, locale }: { text: string; locale: Locale }) {
+function ByteStrip({ text, locale, l }: { text: string; locale: Locale; l: OsiLayout }) {
   const chars = Array.from(text);
   const hex = utf8Hex(text);
   const w = stripWidth(text);
-  const left = MID_X - w / 2;
+  const left = l.midX - w / 2;
   const top = -CALLOUT_GAP - STRIP_H;
   return (
     <motion.g initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }}>
@@ -259,7 +265,7 @@ function ByteStrip({ text, locale }: { text: string; locale: Locale }) {
 }
 
 /** 무대 왼쪽 아래 범례: 흰 실선 = 이번에 붙인 상자, 흰 점선 = 이번에 떼는 상자, 파란 점선 칸 = 같은 계층 */
-function Legend({ locale }: { locale: Locale }) {
+function Legend({ locale, l }: { locale: Locale; l: OsiLayout }) {
   const ko = locale === "ko";
   const rows = [
     { cls: "stage-outline stage-outline--added", text: ko ? "이번에 붙인 상자" : "Just added" },
@@ -276,8 +282,14 @@ function Legend({ locale }: { locale: Locale }) {
     <g>
       {rows.map((r, i) => (
         <g key={r.cls}>
-          <rect className={r.cls} x={LEFT_X + 2} y={LEGEND_TOP + i * 18} width={16} height={10} />
-          <text className="stage-legend" x={LEFT_X + 24} y={LEGEND_TOP + 9 + i * 18}>
+          <rect
+            className={r.cls}
+            x={l.legendX + 2}
+            y={l.legendTop + i * LEGEND_ROW}
+            width={16}
+            height={10}
+          />
+          <text className="stage-legend" x={l.legendX + 24} y={l.legendTop + 9 + i * LEGEND_ROW}>
             {r.text}
           </text>
         </g>
@@ -291,17 +303,21 @@ function OsiStage({
   label,
   sample,
   data,
+  l,
+  className,
 }: {
   state: OsiState;
   label: string;
   sample: string;
   data: string;
+  l: OsiLayout;
+  className: string;
 }) {
   const locale = useLocale();
   const ko = locale === "ko";
-  const place = placePdu(state, sample);
+  const place = placePdu(state, sample, l);
   const { nest, w: width, h: height, x0, top } = place;
-  const rowCenter = state.layer === null ? WIRE_Y : rowY(state.layer) + ROW_H / 2;
+  const rowCenter = state.layer === null ? l.wireY : rowY(state.layer) + ROW_H / 2;
   const peerOn = state.layer !== null && state.changed.length > 0;
   const changedLayer = state.changed.length > 0 ? state.layer : null;
   const mark = state.side === "receiver" ? "removing" : "added";
@@ -332,22 +348,23 @@ function OsiStage({
 
   return (
     <svg
-      className="stage-svg stage-svg--wide"
-      viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
+      className={`stage-svg ${className}`}
+      viewBox={`0 0 ${l.w} ${l.h}`}
       role="img"
       aria-label={label}
     >
       {peerOn ? (
         <line
           className="stage-peer-line"
-          x1={LEFT_X + STACK_W}
-          x2={RIGHT_X}
+          x1={l.leftX + l.stackW}
+          x2={l.rightX}
           y1={rowCenter}
           y2={rowCenter}
         />
       ) : null}
       <Stack
-        x={LEFT_X}
+        x={l.leftX}
+        w={l.stackW}
         title={ko ? "보내는 쪽 (캡슐화)" : "Sender: encapsulate"}
         align="start"
         active={state.side === "sender" ? state.layer : null}
@@ -355,7 +372,8 @@ function OsiStage({
         locale={locale}
       />
       <Stack
-        x={RIGHT_X}
+        x={l.rightX}
+        w={l.stackW}
         title={ko ? "받는 쪽 (역캡슐화)" : "Receiver: decapsulate"}
         align="end"
         active={state.side === "receiver" ? state.layer : null}
@@ -363,21 +381,21 @@ function OsiStage({
         locale={locale}
       />
       <path
-        d={`M${LEFT_X + STACK_W / 2} ${groupSpan("link").bottom} V${WIRE_Y} H${RIGHT_X + STACK_W / 2} V${groupSpan("link").bottom}`}
+        d={`M${l.leftX + l.stackW / 2} ${groupSpan("link").bottom} V${l.wireY} H${l.rightX + l.stackW / 2} V${groupSpan("link").bottom}`}
         className={
           state.side === "wire" ? "stage-edge stage-edge--active stage-edge--flow" : "stage-edge"
         }
       />
-      <text className="stage-edge-label" x={MID_X} y={WIRE_LABEL_Y} textAnchor="middle">
+      <text className="stage-edge-label" x={l.midX} y={l.wireLabelY} textAnchor="middle">
         {ko ? "매체 (케이블, 광섬유, 전파)" : "Medium (cable, fiber, radio)"}
       </text>
-      <Legend locale={locale} />
+      <Legend locale={locale} l={l} />
 
       <motion.g initial={false} animate={{ y: top }} transition={SPRING}>
         {state.layer === 6 ? (
-          <ByteStrip text={data} locale={locale} />
+          <ByteStrip text={data} locale={locale} l={l} />
         ) : (
-          <Callout text={state.detail} anchor={anchor} />
+          <Callout text={state.detail} anchor={anchor} l={l} />
         )}
         {state.bits ? (
           <g>
@@ -388,7 +406,7 @@ function OsiStage({
               width={width}
               height={DATA_H}
             />
-            <text className="stage-pdu-label" x={MID_X} y={DATA_H / 2 + 4}>
+            <text className="stage-pdu-label" x={l.midX} y={DATA_H / 2 + 4}>
               {sample}
             </text>
           </g>
@@ -420,13 +438,18 @@ function OsiStage({
         )}
         <text
           className="stage-label stage-label--small"
-          x={MID_X}
+          x={l.midX}
           y={height + CAPTION_LINE}
           textAnchor="middle"
         >
           {nameLine}
         </text>
-        <text className="stage-formula" x={MID_X} y={height + CAPTION_LINE * 2} textAnchor="middle">
+        <text
+          className="stage-formula"
+          x={l.midX}
+          y={height + CAPTION_LINE * 2}
+          textAnchor="middle"
+        >
           {state.formula}
         </text>
       </motion.g>
@@ -465,12 +488,24 @@ export function OsiLayersDemo() {
           )
           .join(" | ");
         return (
-          <OsiStage
-            sample={scenario.bitsSample}
-            data={scenario.data}
-            state={s}
-            label={`${where}: ${parts}. ${s.detail}`}
-          />
+          <>
+            <OsiStage
+              sample={scenario.bitsSample}
+              data={scenario.data}
+              state={s}
+              label={`${where}: ${parts}. ${s.detail}`}
+              l={WIDE}
+              className="stage-svg--wide stage-only-wide"
+            />
+            <OsiStage
+              sample={scenario.bitsSample}
+              data={scenario.data}
+              state={s}
+              label={`${where}: ${parts}. ${s.detail}`}
+              l={NARROW}
+              className="stage-svg--narrow stage-only-narrow"
+            />
+          </>
         );
       }}
       options={
