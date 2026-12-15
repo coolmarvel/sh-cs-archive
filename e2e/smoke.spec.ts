@@ -2273,6 +2273,115 @@ test("HTTPS lesson in English", async ({ page }) => {
   await expect(player.locator(".stage-https-len:visible")).toContainText(["not read", "not read"]);
 });
 
+test("운영체제 레슨: cron 재생기의 다음 실행 찾기, 날짜 두 칸, 꺼진 동안, 퀴즈 (CASE-111, CASE-112, CASE-113)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/os/cron-timers/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "cron 과 systemd timer" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "cron 과 systemd timer: 다음 실행 찾기, 날짜 두 칸, 꺼진 동안 (예시 시각)",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // 다음 실행: 17:48 은 분 칸에서 걸려 다음 시의 0분으로 건너뛴다. 확인 칩은 월, 날짜, 시, 분 차례
+  await expect(async () => {
+    await slider.fill("1");
+    await expect(
+      player.getByRole("img", {
+        name: "line */15 9-17 * * 1-5; now 2026-12-18 Fri 17:47; cand 2026-12-18 Fri 17:48; fail minute -> 2026-12-18 Fri 18:00",
+      }),
+    ).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
+    "월 맞음",
+    "날짜 맞음",
+    "시 맞음",
+    "분 아님",
+  ]);
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.locator(".stage-cron-run-text:visible")).toHaveText([
+    "12월 21일 월 09:00,",
+    "12월 21일 월 09:15,",
+    "12월 21일 월 09:30",
+  ]);
+  // 날짜 두 칸: 두 칸 모두 제한이면 OR 라 1일, 15일과 모든 금요일
+  await player.getByRole("radio", { name: "날짜 두 칸" }).click();
+  await slider.fill("3");
+  await expect(
+    player.getByRole("img", {
+      name: "cron 0 12 1,15 * 5; dom 1,15; dow 4,11,18,25; rule or; runs 1,4,11,15,18,25",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-cron-cell--run:visible")).toHaveCount(6);
+  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText(["OR: 둘 중 하나"]);
+  await snap(page, "cron-player", testInfo.project.name);
+  // systemd 와 스프링은 늘 AND 라 12월에는 한 번도 돌지 않는다
+  await slider.fill("6");
+  await expect(
+    player.getByRole("img", {
+      name: /^systemd Fri \*-\*-01,15 12:00;.*rule and; runs -; next 2027-01-01 Fri 12:00$/,
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-cron-cell--run:visible")).toHaveCount(0);
+  await expect(player.locator(".stage-cron-legend:visible")).toContainText([
+    "스프링 0 0 12 1,15 * FRI",
+  ]);
+  // 꺼진 동안: 03:00 에 셋 다 놓치고, 켜질 때 Persistent=true 만 곧바로 따라잡는다
+  await player.getByRole("radio", { name: "꺼진 동안" }).click();
+  await slider.fill("2");
+  await expect(
+    player.getByRole("img", { name: /^t 2026-12-16 Wed 03:00; power off;/ }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-cron-missed:visible")).toHaveCount(3);
+  await expect(player.locator(".stage-cron-ran:visible")).toHaveCount(0);
+  await slider.fill("5");
+  await expect(
+    player.getByRole("img", {
+      name: "t 2026-12-16 Wed 08:20; power on; cron runs 1 last 12-15 Tue 03:00 next 12-17 Thu 03:00; timer runs 1 last 12-15 Tue 03:00 next 12-17 Thu 03:00; persistent runs 2 last 12-16 Wed 08:20 next 12-17 Thu 03:00 stamp 12-16 Wed 08:20",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-cron-ran:visible")).toHaveCount(1);
+  await expect(player.locator(".stage-cron-stamp:visible")).toHaveText([
+    "stamp 12월 16일 수 08:20",
+  ]);
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: /매달 1일과 15일, 그리고 모든 금요일/ }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("cron lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/os/cron-timers/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "cron and systemd timers" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "cron and systemd timers: finding the next run, two day fields, while off (example times)",
+  });
+  const slider = player.getByRole("slider", { name: "Position" });
+  await slider.fill("1");
+  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
+    "month ok",
+    "day ok",
+    "hour ok",
+    "minute no",
+  ]);
+  await expect(player.locator(".anim__caption")).toContainText("Candidate");
+  await player.getByRole("radio", { name: "While off" }).click();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
+    "on",
+    "2 runs",
+    "2 runs",
+    "3 runs",
+  ]);
+});
+
 test("Linux processes and signals lesson in English", async ({ page }) => {
   await page.goto("/en/learn/os/linux-signals/");
   await expect(
@@ -2656,6 +2765,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/network/icmp-ping/",
     "/learn/db/locks-deadlock/",
     "/learn/network/https-tls/",
+    "/learn/os/cron-timers/",
   ]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();
@@ -2826,6 +2936,8 @@ const SCENE_PAGES = [
   "/en/learn/network/http-messages/",
   "/learn/network/https-tls/",
   "/en/learn/network/https-tls/",
+  "/learn/os/cron-timers/",
+  "/en/learn/os/cron-timers/",
 ];
 
 for (const path of SCENE_PAGES) {
@@ -2893,7 +3005,7 @@ for (const path of SCENE_PAGES) {
                   }
                   // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                   for (const t of svg.querySelectorAll(
-                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-nat-chip-label, .stage-nat-field-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-https-key-label, .stage-https-pending-label, .stage-https-chip-label",
+                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-nat-chip-label, .stage-nat-field-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-https-key-label, .stage-https-pending-label, .stage-https-chip-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday",
                   )) {
                     const rect = t.previousElementSibling;
                     if (!(rect instanceof SVGRectElement)) continue;

@@ -9,6 +9,12 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v0.35.0 (2026-12-16)
+
+- 새 레슨: 운영체제 > 리눅스 > 시스템 > cron 과 systemd timer. crontab 다섯 칸과 다음 실행 시각 구하기, 사용자 crontab 과 /etc/cron.d, cron 이 주는 작은 환경과 % 와 버려지는 출력, 일과 요일 두 칸의 OR 규칙, 시간대와 서머타임, systemd timer 의 OnCalendar= 와 systemd-analyze calendar, Persistent= 로 꺼진 동안 따라잡기, AccuracySec= 와 RandomizedDelaySec=, 단조 timer, 스프링 @Scheduled 의 여섯 칸과 fixedRate, fixedDelay
+- 장면: 다음 실행(칸별 값 띠와 후보 자리, 월, 날짜, 시, 분 차례의 확인 칩), 날짜 두 칸(2026년 12월 달력에 일 칸 네모, 요일 칸 동그라미, 도는 날), 꺼진 동안(시간 축 위 cron, timer, Persistent timer 세 줄의 실행, 놓친 실행, stamp). 넓은 640 x 250, 좁은 400 x 344
+- 확인 퀴즈 6문항
+
 ## v0.34.0 (2026-12-16)
 
 - 새 레슨: 네트워크 > 응용 계층 > HTTPS 와 TLS 핸드셰이크. HTTPS 가 더하는 인증, 기밀성, 무결성, TLS 레코드 머리와 TLS 1.3 의 바깥 형식 23, ClientHello 부터 Finished 까지 한 왕복과 ECDHE, 인증서의 이름, 기간, 사슬 검사와 실패 경고, SNI 와 ALPN, 줄에서 보이는 것, TLS 1.2 의 왕복 둘, 세션 티켓과 0-RTT, 자바의 PKIX 오류와 신뢰 저장소. 값은 nginx, OpenSSL, curl, 자바 실험에서 잡은 바이트

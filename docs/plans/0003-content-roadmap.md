@@ -26,11 +26,12 @@ domain: content
 
 ## 다음 차례 (위에서부터)
 
-1. 운영체제 > 리눅스 > cron 과 systemd timer (systemd 레슨 다음, 정해진 시각의 작업, OnCalendar=, 놓친 실행)
-2. 운영체제 > 동기화 > 교착 상태와 잠금 순서 (경쟁 상태 레슨 다음, 두 잠금을 거꾸로 잡는 두 스레드, jstack 의 Found one Java-level deadlock, 순서 정하기와 tryLock)
-3. 운영체제 > 동기화 > 세마포어와 생산자 소비자 (BlockingQueue, wait 와 notify, 조건 변수)
-4. 네트워크 > 네트워크 계층 > IP 조각화와 MTU (ICMP 레슨의 DF 없는 1500바이트 조각 1396 + 124 를 이어서, MF, Fragment Offset, 다시 맞추기)
-5. 데이터베이스 > 복구 > WAL 과 장애 복구 (잠금 레슨 다음, 커밋이 끝났다고 답하기 전에 WAL 을 디스크에 쓰는 까닭, 체크포인트, 장애 뒤 다시 하기, synchronous_commit)
+1. 운영체제 > 동기화 > 교착 상태와 잠금 순서 (경쟁 상태 레슨 다음, 두 잠금을 거꾸로 잡는 두 스레드, jstack 의 Found one Java-level deadlock, 순서 정하기와 tryLock)
+2. 운영체제 > 동기화 > 세마포어와 생산자 소비자 (BlockingQueue, wait 와 notify, 조건 변수)
+3. 네트워크 > 네트워크 계층 > IP 조각화와 MTU (ICMP 레슨의 DF 없는 1500바이트 조각 1396 + 124 를 이어서, MF, Fragment Offset, 다시 맞추기)
+4. 데이터베이스 > 복구 > WAL 과 장애 복구 (잠금 레슨 다음, 커밋이 끝났다고 답하기 전에 WAL 을 디스크에 쓰는 까닭, 체크포인트, 장애 뒤 다시 하기, synchronous_commit)
+5. 화면 > 애니메이션 단계 주소 공유 (`?step=3` 과 시나리오, 레슨 글에서 특정 단계로 바로 가는 링크)
+6. 운영체제 > 메모리 > 페이징과 주소 변환 (페이지 테이블, TLB, 자바 힙과 가상 주소)
 
 ## 목록
 
@@ -48,6 +49,7 @@ domain: content
 - [x] 리눅스 > 입출력 > 파일 서술자, 리다이렉션, 파이프 (셸이 자식의 서술자 표를 고치는 시스템 호출 순서, 리다이렉션 순서 둘과 파이프 장면, v0.12.0)
 - [ ] 리눅스 > 셸 > 환경 변수와 PATH 찾기 (export, 자식 프로세스 상속, which)
 - [x] 리눅스 > 시스템 > systemd 와 유닛 (유닛 파일과 드롭인, Type=, 요구와 순서, enable 과 target, ACTIVE 와 SUB, Restart= 와 시작 횟수 제한, 멈춤과 cgroup, 자바 서비스와 143, journalctl) v0.30.0
+- [x] 리눅스 > 시스템 > cron 과 systemd timer (crontab 다섯 칸과 다음 실행, 일과 요일의 OR 규칙, 작은 환경과 %, OnCalendar= 와 systemd-analyze calendar, Persistent= 로 놓친 실행 따라잡기, AccuracySec=, 단조 timer, 스프링 @Scheduled, v0.35.0)
 - [ ] 리눅스 > 사용자 > 사용자, 그룹, sudo (/etc/passwd, /etc/group)
 - [ ] 리눅스 > 패키지 > apt 와 의존성
 - [x] 윈도우 > 셸 > 환경 변수와 PATH 찾기 순서 (같은 폴더에서 cmd, PowerShell, CreateProcess 가 서로 다른 파일을 고르는 장면, 환경 블록 상속, setx, v0.9.0)
@@ -115,8 +117,8 @@ domain: content
 
 ### 화면과 품질 (콘텐츠 사이사이)
 
-- [ ] 레슨 오른쪽 쪽 목차 (넓은 화면)
+- [x] 레슨 오른쪽 쪽 목차 (넓은 화면, v0.13.0, 피드백 반영 v0.14.1)
 - [ ] 갤러리 (주제별 애니메이션 모음)
-- [ ] 휴대폰 터치 크기 (`pointer: coarse`)
-- [ ] 검색 결과 키보드 이동
+- [x] 휴대폰 터치 크기 (`pointer: coarse`, v0.21.1, ADR-0009)
+- [x] 검색 결과 키보드 이동 (v0.33.1)
 - [ ] 애니메이션 단계 주소 공유 (`?step=3`)

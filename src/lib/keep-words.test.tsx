@@ -20,9 +20,11 @@ describe("keep-words: 하이픈, 슬래시, 괄호가 든 짧은 조각만 한 �
       "O_RDONLY",
       "a=b",
       "50%",
+      "시:분:초",
+      "12:00",
     ])
       expect(needsKeep(t), t).toBe(true);
-    for (const t of ["SMTP", "NetBIOS", "데이터그램", "crond.pid", "", " "])
+    for (const t of ["SMTP", "NetBIOS", "데이터그램", "crond.pid", "예:", ":", "", " "])
       expect(needsKeep(t), t).toBe(false);
   });
 

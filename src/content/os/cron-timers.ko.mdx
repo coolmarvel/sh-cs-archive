@@ -1,0 +1,464 @@
+import { CronDemo } from "@/animations/cron/cron-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { CRON_TIMERS_QUIZ } from "./cron-timers.quiz";
+
+밤마다 정산 배치를 돌리고 15분마다 상태를 모으는 일은 서버 운영의 기본입니다. 리눅스에서는 오래된 도구인 cron 과, [systemd 와 유닛](/learn/os/systemd-units/) 레슨에서 유닛 종류로만 짚고 지나간 systemd timer 가 이 일을 맡습니다. 그런데 터미널에서 잘 돌던 `java -jar batch.jar` 를 crontab 에 넣으면 `java: not found` 로 끝나고, 그 오류마저 어디에도 남지 않는 일이 흔합니다. 왜 그럴까요? 이 레슨은 crontab 한 줄의 다섯 칸과 다음 실행 시각을 구하는 법, crontab 이 사는 곳, cron 이 작업에 주는 환경, 일과 요일 두 칸의 OR 규칙, 시간대와 서머타임을 먼저 봅니다. 이어서 systemd timer 의 `OnCalendar=` 와 `systemd-analyze calendar`, 꺼져 있던 동안의 실행을 따라잡는 `Persistent=`, 정확도와 흩뿌리기, 부팅 기준 timer 를 보고, 둘 중 무엇을 고를지 정리합니다. 자바 개발자가 자주 만나는 스프링 `@Scheduled(cron = ...)` 와 `ScheduledExecutorService` 가 어디서 다른지도 함께 짚습니다. cron 은 구현이 여럿입니다. 이 레슨은 데비안과 우분투의 cron 패키지인 Vixie cron 3.0pl1 계열을 기준으로 하고, 또 다른 구현인 cronie 의 설명서와 다른 점은 그때그때 적습니다.
+
+## crontab 한 줄: 다섯 칸과 명령
+
+crontab 의 한 줄은 시각을 적는 다섯 칸과 그 뒤의 명령으로 이루어집니다. 칸 사이는 공백이나 탭입니다.
+
+```text
+# 분  시   일  월  요일  명령
+*/15  9-17  *   *   1-5   /opt/batch/collect.sh
+```
+
+| 칸 | 값 | 이름 |
+|---|---|---|
+| 분 | 0 ~ 59 | |
+| 시 | 0 ~ 23 | |
+| 일 | 1 ~ 31 | |
+| 월 | 1 ~ 12 | `jan` ~ `dec` |
+| 요일 | 0 ~ 7, 0 과 7 은 모두 일요일 | `sun` ~ `sat` |
+
+칸 하나에는 다음을 쓸 수 있습니다.
+
+| 쓰는 법 | 예 | 뜻 |
+|---|---|---|
+| 별 | `*` | 처음부터 끝까지 모든 값 |
+| 범위 | `8-11` | 8, 9, 10, 11 (양 끝 포함) |
+| 목록 | `1,2,5,9`, `1-3,7-9` | 나열한 값들. 범위를 섞어도 된다 |
+| 걸음 | `0-23/2`, `*/15` | 범위 안에서 그만큼씩 건너뛴 값. `*/15` 는 분 칸에서 0, 15, 30, 45 |
+| 이름 | `mon`, `Dec` | 앞 세 글자, 대소문자 무관 |
+
+이름에 관해서는 설명서끼리 말이 다릅니다. 데비안의 crontab(5) 는 이름으로 범위나 목록을 만들 수 없다고 적고, cronie 의 crontab(5) 는 `mon,wed,fri`, `jan-mar` 같은 범위와 목록을 허용합니다. 실험한 우분투의 cron 3.0pl1-200ubuntu1 은 `mon-fri` 와 `mon,wed` 를 모두 받았습니다. 여러 구현에서 같은 뜻으로 읽히길 바란다면 요일은 숫자 `1-5` 로 쓰는 편이 안전합니다.
+
+### 다음 실행 시각 구하기
+
+cron 데몬이 하는 일은 단순합니다. 매분 깨어나 지금 이 분이 다섯 칸에 모두 맞는지 보고, 맞으면 명령을 띄웁니다. 실험에서도 작업들은 매분 초침이 몇 초 지난 같은 순간에 함께 시작했습니다. 사람이 "다음엔 언제 도나" 를 손으로 구할 때는 지금 다음 분부터 칸을 맞춰 보다가, 맞지 않는 칸이 나오면 그 칸의 다음 값으로 건너뛰면 빠릅니다.
+
+`*/15 9-17 * * 1-5` 를 금요일 17:47 에 본다면 이렇습니다.
+
+1. 17:48: 분 48 은 0, 15, 30, 45 에 없고 이 시간에 남은 맞는 분도 없습니다. 18:00 으로 건너뜁니다.
+2. 18:00: 시 18 은 9 ~ 17 에 없고 오늘 남은 맞는 시도 없습니다. 토요일 00:00 으로 건너뜁니다.
+3. 토요일과 일요일: 요일 6 과 0 은 1 ~ 5 에 없습니다. 하루씩 건너뜁니다.
+4. 월요일 00:00: 시가 맞지 않으니 첫 맞는 시인 09:00 으로 건너뜁니다.
+5. 월요일 09:00: 다섯 칸이 모두 맞습니다.
+
+그다음은 09:15, 09:30 이고, 17시도 범위에 들어 있으므로 하루의 마지막 실행은 17:45 입니다. 아래 애니메이션의 첫 시나리오가 이 과정을 한 단계씩 보여 줍니다.
+
+### 줄임말과 @reboot
+
+다섯 칸 대신 `@` 로 시작하는 줄임말을 쓸 수 있습니다. 데비안 설명서는 이것들을 확장 기능이라고 적습니다.
+
+| 줄임말 | 같은 뜻 |
+|---|---|
+| `@yearly`, `@annually` | `0 0 1 1 *` |
+| `@monthly` | `0 0 1 * *` |
+| `@weekly` | `0 0 * * 0` (일요일 0시) |
+| `@daily`, `@midnight` | `0 0 * * *` |
+| `@hourly` | `0 * * * *` |
+| `@reboot` | 시작할 때 한 번 |
+
+`@reboot` 의 "시작" 은 기계의 부팅이 아니라 cron 데몬이 시작한 때입니다. 실험에서 컨테이너가 켜질 때 cron 은 `Running @reboot jobs` 를 남겼고, 같은 컨테이너에서 손으로 데몬을 다시 띄우자 `Skipping @reboot jobs -- not system startup` 을 남기고 건너뛰었습니다.
+
+### crontab 이 막아 주는 실수와 막지 못하는 실수
+
+`crontab -e` 는 저장할 때 줄을 검사합니다. 실험에서 일 칸에 0 을 넣자 `"-":0: bad day-of-month` 와 `errors in crontab file, can't install.` 로 거절했고, 분 칸의 60 은 `bad minute` 로 거절했습니다. 하지만 칸 수가 하나 많은 줄은 막지 못합니다. 스프링의 여섯 칸 식 `0 */15 9-17 * * MON-FRI` 를 명령과 함께 붙여 넣어도 오류 없이 저장됩니다. crontab 은 앞 다섯 칸을 시각으로, `MON-FRI` 부터를 명령으로 읽기 때문입니다. 이 줄이 무슨 뜻이 되는지는 자바 절에서 다시 봅니다. 또 crontab 의 마지막 줄도 줄바꿈으로 끝나야 합니다.
+
+## crontab 이 사는 곳
+
+| 어디 | 고치는 법 | 누구로 도나 | 줄 모양 |
+|---|---|---|---|
+| 사용자 crontab | `crontab -e`, `crontab -l` 로 보기 | 그 사용자 | 다섯 칸 + 명령 |
+| `/etc/crontab` | 편집기로 직접 (root) | 줄마다 적은 사용자 | 다섯 칸 + 사용자 + 명령 |
+| `/etc/cron.d/` 의 파일 | 편집기로 직접 (root) | 줄마다 적은 사용자 | 다섯 칸 + 사용자 + 명령 |
+
+사용자 crontab 은 `/var/spool/cron/crontabs/` 아래에 사용자 이름으로 저장되지만, cron(8) 은 이 디렉터리를 직접 건드리지 말고 crontab 명령을 쓰라고 적습니다. `/etc/crontab` 과 `/etc/cron.d/` 의 파일은 시각 다섯 칸 뒤에 사용자 이름 칸이 하나 더 있습니다. 실험에서 `/etc/cron.d/demo` 에 `* * * * * app echo "cron.d as $(id -un)"` 을 두자 결과 파일에 `cron.d as app` 이 찍혔습니다.
+
+`/etc/cron.d/` 에는 지키지 않으면 조용히 무시되는 규칙이 있습니다.
+
+- 파일은 root 가 가지고 있어야 하고, 그룹이나 다른 사용자가 쓸 수 있으면 안 됩니다.
+- 데비안 cron 은 파일 이름에 영문자, 숫자, 밑줄, 하이픈만 허용합니다. `backup.cron` 처럼 점이 든 이름은 읽지 않습니다.
+- `/etc/crontab` 에 적은 환경 변수를 물려받지 않습니다.
+
+cron 은 매분 crontab 이 바뀌었는지 보고 다시 읽으므로, 고친 뒤 데몬을 다시 시작할 필요가 없습니다. 실험의 저널에도 사용자 crontab 을 바꾼 다음 분에 `(app) RELOAD (crontabs/app)` 가 찍혔습니다. `/etc/cron.hourly`, `/etc/cron.daily` 같은 디렉터리는 데비안의 기본 `/etc/crontab` 이 `run-parts` 로 돌리는 스크립트 모음입니다. cron(8) 에 따르면 anacron 이 설치돼 있으면 두 데몬이 부딪치지 않도록 hourly 를 뺀 daily, weekly, monthly 줄은 cron 쪽에서 꺼집니다.
+
+## cron 이 작업에 주는 환경
+
+터미널에서 되는 명령이 cron 에서 안 되는 가장 흔한 까닭은 환경입니다. cron 은 로그인 셸을 거치지 않습니다. crontab(5) 에 따르면 cron 은 `SHELL` 을 sh 로, `LOGNAME` 과 `HOME` 을 `/etc/passwd` 의 crontab 주인 줄에서 정해 줄 뿐입니다. 실험에서 `* * * * * env | sort > /tmp/cron-env.txt` 로 받은 환경은 이것이 전부였습니다.
+
+```text
+HOME=/home/app
+LANG=C.UTF-8
+LOGNAME=app
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin
+PWD=/home/app
+SHELL=/bin/sh
+```
+
+`PATH` 는 우분투의 `/etc/pam.d/cron` 이 `pam_env.so` 로 `/etc/environment` 에서 읽어 넣은 값입니다. 같은 사용자로 `su - app` 해 로그인 셸을 열면 `SHELL=/bin/bash`, `USER`, `MAIL` 같은 값이 더 있고 `~/.profile` 도 읽힙니다. cron 은 이 파일을 읽지 않습니다. 실험에서 `~/.profile` 에 `export PATH=/opt/java/openjdk/bin:$PATH` 를 더하자 `su - app -c "command -v java"` 는 java 를 찾았지만, cron 작업은 그대로 `/bin/sh: 1: java: not found` 였습니다. [윈도우 환경 변수와 PATH](/learn/os/windows-env-path/) 레슨에서 본 것처럼, 명령 이름을 실행 파일로 바꾸는 것은 그 프로세스가 받은 `PATH` 입니다.
+
+고치는 방법은 셋입니다.
+
+- 명령을 절대 경로로 씁니다: `/opt/java/openjdk/bin/java -jar /opt/app/batch.jar`
+- crontab 맨 위에 변수를 적습니다: `PATH=/opt/java/openjdk/bin:/usr/bin:/bin`. 다만 crontab(5) 는 값 안의 변수 치환이나 `~` 를 풀지 않는다고 적으므로 `$PATH` 나 `$HOME` 을 이어 붙일 수 없습니다.
+- 필요한 환경을 직접 만드는 감싸개 스크립트를 두고 그 스크립트를 부릅니다.
+
+### % 는 줄바꿈이다
+
+crontab 의 명령 칸에서 `%` 는 특별합니다. crontab(5) 와 POSIX 모두 `%` 를 줄바꿈으로 바꾸고, 첫 `%` 까지만 명령으로 돌리며 그 뒤는 명령의 표준 입력으로 보낸다고 정합니다. 실험에서 `cat > /tmp/pct.txt %first line%second line` 은 파일에 `first line` 과 `second line` 두 줄을 남겼습니다. 반대로 `echo "date is $(date +%F)" > /tmp/pct2.txt` 는 파일을 만들지 못했습니다. 저널에는 `(app) CMD (echo "date is $(date +)` 처럼 첫 `%` 에서 잘린 명령이 찍혔습니다. `date +%F` 처럼 `%` 가 필요하면 `date +\%F` 로 역슬래시를 붙이거나, 명령을 스크립트 파일로 옮깁니다.
+
+### 출력은 메일로 가거나 버려진다
+
+작업이 표준 출력이나 표준 오류에 쓴 것은 crontab 주인에게, 또는 `MAILTO` 변수에 적은 사람에게 메일로 갑니다. 메일 전송 프로그램, 곧 MTA 가 없는 서버라면 그냥 버려집니다. 실험한 컨테이너에는 MTA 가 없었고 저널에는 이렇게만 남았습니다.
+
+```text
+CRON[300]: (CRON) info (No MTA installed, discarding output)
+```
+
+그래서 cron 작업은 출력을 스스로 남기는 편이 좋습니다. [리눅스 파일 서술자와 파이프](/learn/os/linux-fd-pipes/) 레슨의 리다이렉션을 그대로 씁니다.
+
+```text
+0 2 * * * /opt/batch/run.sh >> /var/log/batch.log 2>&1
+```
+
+cron 자신의 기록은 syslog 의 cron 시설로 갑니다. 저널을 쓰는 시스템이라면 `journalctl -u cron` 에서 어떤 명령을 언제 띄웠는지(`CMD` 줄) 볼 수 있지만, 명령의 출력은 여기 남지 않습니다.
+
+## 날짜 두 칸: 일과 요일은 OR
+
+일 칸과 요일 칸을 둘 다 적으면 직관과 다르게 동작합니다. crontab(5) 는 분, 시, 월은 모두 맞아야 하지만 날짜 두 칸은 적어도 하나만 맞으면 된다고 적습니다. 두 칸이 모두 제한돼 있으면, 곧 둘 다 `*` 가 아니면 둘 중 하나만 맞아도 돕니다. 설명서의 예가 그대로 `30 4 1,15 * 5` 이고, 이 줄은 "1일과 15일 가운데 금요일" 이 아니라 "매달 1일, 15일, 그리고 모든 금요일" 의 4:30 에 돕니다. POSIX 의 crontab 명세도 같은 규칙입니다.
+
+함정이 하나 더 있습니다. 데비안 crontab(5) 의 LIMITATIONS 절은 이 구현이 칸의 첫 글자가 `*` 인지만 본다고 밝힙니다. 그래서 `*/2` 처럼 `*` 로 시작하는 칸은 제한이 없는 것으로 치고 두 칸을 모두 맞춥니다. 설명서의 예 `0 0 */2 * sun` 은 홀수 날이면서 일요일인 날에만 돌고, POSIX 대로라면 모든 일요일과 모든 홀수 날에 돌았을 것입니다.
+
+실험에서는 faketime 으로 cron 데몬의 시계를 2026년 12월의 네 날 정오 직전으로 돌려 놓고 네 줄이 도는지 보았습니다.
+
+| 줄 | 4일 금 | 8일 화 | 11일 금 | 15일 화 |
+|---|---|---|---|---|
+| A `0 12 1,15 * 5` | 돎 | | 돎 | 돎 |
+| B `0 12 * * 5` | 돎 | | 돎 | |
+| C `0 12 */2 * 5` | | | 돎 | |
+| D `0 12 1,15 * *` | | | | 돎 |
+
+A 는 금요일인 4일과 11일, 그리고 화요일인 15일에 돌았습니다. C 는 짝수 날인 4일에는 돌지 않고 홀수 날인 11일에만 돌았습니다.
+
+같은 날짜를 systemd timer 와 스프링으로 적으면 규칙이 다릅니다. 둘 다 요일과 날짜를 늘 함께 맞춥니다(AND). systemd.time(7) 의 예 `Thu,Fri 2012-*-1,5 11:12:13` 은 2012년 어느 달의 1일이나 5일이면서 목요일이나 금요일인 날의 11:12:13 입니다. 실험에서 `Fri *-*-01,15 12:00` 과 스프링의 `0 0 12 1,15 * FRI` 는 모두 2027-01-01, 2027-01-15, 2027-10-01, 2027-10-15 를 냈습니다. 12월의 1일과 15일은 화요일이라 한 번도 돌지 않습니다.
+
+"매달 첫 금요일" 처럼 두 조건이 함께 필요할 때 cron 에서 `0 12 1-7 * 5` 라고 쓰면 OR 규칙 때문에 1일부터 7일까지 매일, 그리고 모든 금요일에 돕니다. 흔히 쓰는 우회는 날짜만 칸에 적고 요일은 명령에서 확인하는 것입니다. `%` 에 역슬래시를 붙이는 것도 잊지 않습니다.
+
+```text
+0 12 1-7 * * [ "$(date +\%u)" = 5 ] && /opt/batch/monthly.sh
+```
+
+systemd 라면 `Fri *-*-01..07 12:00` 으로, 스프링이라면 `0 0 12 1-7 * FRI` 나 `0 0 12 ? * FRI#1` 로 바로 적을 수 있습니다. 실험에서 셋 모두 2026-12-04, 2027-01-01, 2027-02-05 를 냈습니다.
+
+## 시간대와 서머타임
+
+cron 데몬은 하나의 시간대로 돕니다. 데비안 cron(8) 은 `/etc/localtime` 이 있으면 그 시간대를 쓴다고 적고, crontab(5) 의 LIMITATIONS 는 사용자별 시간대를 지원하지 않으며 crontab 에 `TZ` 를 적어도 명령이 받는 환경만 바뀌고 실행 시각은 바뀌지 않는다고 적습니다. cronie 는 `CRON_TZ` 변수로 crontab 마다 시간대를 정할 수 있다고 적지만, 데비안 cron 에는 없는 기능입니다.
+
+서머타임이 있는 시간대라면 시계가 한 시간 뛰거나 되돌아가는 밤이 있습니다. cron(8) 은 3시간 미만의 시계 변화를 특별히 다룹니다. 시계가 앞으로 가면 건너뛴 시간에 돌았어야 할 작업을 변화 직후에 돌리고, 뒤로 가면 반복되는 시간에 든 작업을 다시 돌리지 않습니다. 이 특별 처리는 정해진 시각의 작업에만 해당하고, 분이나 시 칸에 `*` 가 있는 작업은 새 시각을 그대로 따릅니다. 3시간 넘는 변화는 시계 바로잡기로 보고 새 시각을 바로 씁니다.
+
+실험에서 `TZ=America/New_York` 인 cron 데몬을 서머타임이 시작하는 2027-03-14 01:59:50 에 띄웠습니다. 이날 02:00 은 곧바로 03:00 이 됩니다.
+
+| 줄 | 결과 |
+|---|---|
+| `30 2 * * *` | 없는 시각 02:30. 03:00 이 되자마자 돎 |
+| `0 3 * * *` | 03:00 에 돎 (위 줄과 같은 순간) |
+| `* 2 * * *` | 분이 `*` 라 새 시각을 따름. 이날은 2시가 없어 돌지 않음 |
+| `1 3 * * *` | 03:01 에 돎 |
+
+systemd 와 스프링은 또 다르게 처리합니다. 둘 다 `OnCalendar=` 의 끝이나 `@Scheduled` 의 `zone` 으로 시간대를 정할 수 있습니다. 실험에서 뉴욕 시간대의 매일 02:30 과 01:30 을 구해 보았습니다.
+
+| | 앞으로 가는 날의 02:30 (없는 시각) | 뒤로 가는 날의 01:30 (두 번 오는 시각) |
+|---|---|---|
+| 데비안 cron | 03:00 직후 한 번 돎 (관찰) | 다시 돌리지 않는다고 문서에 적힘 (관찰하지 않음) |
+| systemd 259 | 그날을 건너뜀 (`systemd-analyze calendar`) | 한 번 (먼저 오는 EDT 쪽) |
+| 스프링 7.1.0 | 그날을 건너뜀 (`CronExpression.next`) | 두 번 (EDT 와 EST 각각) |
+
+세 도구가 모두 다르므로, 매일 한 번 꼭 돌아야 하는 작업은 서버 시간대를 UTC 로 두거나 서머타임이 바뀌는 새벽 1시 ~ 3시를 피해 잡습니다.
+
+## systemd timer: .timer 와 .service 짝
+
+systemd 에서 정해진 때 무언가를 돌리는 것은 timer 유닛입니다. systemd.timer(5) 에 따르면 timer 마다 띄울 유닛이 있어야 하고, 따로 정하지 않으면 꼬리 이름만 다른 같은 이름의 서비스를 띄웁니다. `backup.timer` 는 `backup.service` 를 띄웁니다. 다른 유닛을 띄우려면 `Unit=` 을 적습니다.
+
+```ini
+# /etc/systemd/system/backup.service
+[Unit]
+Description=Nightly backup
+
+[Service]
+Type=oneshot
+ExecStart=/opt/backup/run.sh
+```
+
+```ini
+# /etc/systemd/system/backup.timer
+[Unit]
+Description=Run backup every night
+
+[Timer]
+OnCalendar=*-*-* 02:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now backup.timer
+```
+
+enable 하고 start 하는 것은 서비스가 아니라 timer 입니다. 서비스 쪽에는 `[Install]` 이 없어도 됩니다. 서비스는 [systemd 와 유닛](/learn/os/systemd-units/) 레슨의 서비스와 같은 것이라, `User=`, 자원 제한, `Restart=` 같은 설정을 그대로 쓸 수 있고 cgroup 안에서 돕니다.
+
+### 겹치지 않는다
+
+timer 가 울릴 때 서비스가 아직 돌고 있으면 어떻게 될까요? systemd.timer(5) 는 이미 active 인 유닛은 다시 시작하지 않고 그대로 둔다고 적습니다. 실험에서 10초마다 울리는 timer 에 25초 걸리는 `Type=oneshot` 서비스를 걸었더니, 두 번째 실행은 첫 실행이 끝난 직후에 시작했고 동시에 두 개가 돈 적은 없었습니다. 도는 동안 지나간 두 번의 때는 한 번의 실행으로 합쳐졌습니다.
+
+cron 은 다릅니다. 앞 실행이 끝났는지 보지 않고 때가 되면 또 띄웁니다. 실험에서 `* * * * * root sleep 101` 을 두자 `sleep 101` 프로세스가 둘 겹쳐 돌았습니다. cron 에서 겹침을 막으려면 흔히 util-linux 의 `flock` 을 씁니다. 같은 실험에서 `flock -n /run/lock/demo.lock sleep 102` 는 앞 실행이 잠금을 쥔 동안 다음 실행이 바로 끝나 하나만 돌았습니다.
+
+## OnCalendar 와 systemd-analyze calendar
+
+`OnCalendar=` 는 달력 시각을 `Fri 2012-11-23 11:12:13` 처럼 요일, 년-월-일, 시:분:초 차례로 적습니다. 앞의 요일과 날짜는 빼도 되고, 초를 빼면 `:00` 으로 봅니다. 칸 안에는 쉼표 목록, `..` 범위, `/` 반복을 쓸 수 있고, 날짜의 `~` 는 달의 끝에서 센 날입니다. 맨 끝에 시간대를 붙일 수 있습니다.
+
+| 하고 싶은 일 | crontab | OnCalendar |
+|---|---|---|
+| 평일 9시 ~ 17시, 15분마다 | `*/15 9-17 * * 1-5` | `Mon..Fri *-*-* 09..17:00/15` |
+| 매달 1일과 15일 정오 | `0 12 1,15 * *` | `*-*-01,15 12:00` |
+| 매일 0시 | `@daily` | `daily` (= `*-*-* 00:00:00`) |
+| 일요일 0시 | `@weekly` | `Sun *-*-* 00:00` |
+| 매달 마지막 날 23시 | 칸으로는 못 씀 | `*-*~01 23:00` |
+| 15분마다 | `*/15 * * * *` | `*:0/15` |
+
+줄임말 `weekly` 는 조심해야 합니다. systemd.time(7) 에서 `weekly` 는 `Mon *-*-* 00:00:00`, 곧 월요일 0시입니다. crontab 과 스프링의 `@weekly` 는 일요일 0시입니다.
+
+식이 맞는지는 `systemd-analyze calendar` 로 확인합니다. systemd.time(7) 도 이 명령으로 검사하고 정규화하라고 권합니다. 식을 정규화한 모양과 다음 실행 시각을 보여 주고, `--iterations=` 로 여러 번을, `--base-time=` 으로 기준 시각을 정할 수 있습니다. 실험한 systemd 259 의 출력입니다. 아래 "From now" 줄은 지웠습니다.
+
+```text
+$ systemd-analyze calendar --iterations=5 --base-time='2026-12-18 17:47 UTC' 'Mon..Fri *-*-* 09..17:00/15'
+  Original form: Mon..Fri *-*-* 09..17:00/15
+Normalized form: Mon..Fri *-*-* 09..17:00/15:00
+    Next elapse: Mon 2026-12-21 09:00:00 UTC
+   Iteration #2: Mon 2026-12-21 09:15:00 UTC
+   Iteration #3: Mon 2026-12-21 09:30:00 UTC
+   Iteration #4: Mon 2026-12-21 09:45:00 UTC
+   Iteration #5: Mon 2026-12-21 10:00:00 UTC
+```
+
+요일 `Mon..Fri` 를 빼면 다음 실행은 토요일 09:00 이 됩니다. crontab 줄을 그대로 넣으면 `Failed to parse calendar specification '*/15 9-17 * * 1-5': Invalid argument` 로 거절합니다.
+
+## 놓친 실행과 정확도
+
+### Persistent=: 꺼져 있던 동안을 따라잡는다
+
+`Persistent=true` 이면 timer 는 서비스를 마지막으로 띄운 시각을 디스크에 적어 둡니다. timer 가 다시 켜질 때 꺼져 있던 동안 한 번이라도 돌았어야 했다면 곧바로 서비스를 띄웁니다. systemd.timer(5) 는 이것이 전원이 꺼져 놓친 실행을 따라잡는 데 쓸모 있다고 적고, `OnCalendar=` 로 정한 timer 에만 효과가 있으며 기본값은 false 라고 적습니다. 적어 둔 시각은 `systemctl clean --what=state` 로 지울 수 있습니다.
+
+실험에서는 같은 16:23 작업을 세 가지로 두고, 16:21:51 에 컨테이너를 멈췄다가 16:23:43 에 다시 켰습니다.
+
+| | 설정 | 결과 |
+|---|---|---|
+| cron | `23 16 * * * root echo cron-1623` | 돌지 않음 |
+| timer | `OnCalendar=*-*-* 16:23:00` | 돌지 않음. 다음 실행은 다음 날 16:23 |
+| timer + Persistent | 같은 줄에 `Persistent=true` | 켜진 직후 16:23:43 에 돎 |
+
+이때 `/var/lib/systemd/timers/stamp-job-p.timer` 파일의 수정 시각이 16:23:43 으로 바뀌었습니다. cron 에는 이런 따라잡기가 없습니다. crontab(5) 도 기본 `/etc/crontab` 의 시스템 작업이 아침 6시 ~ 7시에 돌기 때문에, 그 시간에 꺼져 있던 기계에서는 설정을 바꾸지 않는 한 hourly 작업만 돈다고 적습니다. suspend, 곧 잠자기는 또 다릅니다. systemd.timer(5) 는 잠든 동안 울렸어야 할 달력 timer 를 깨어난 뒤 처리하고, 여러 번 놓쳤어도 한 번만 띄운다고 적습니다.
+
+### AccuracySec=: 기본 1분 늦을 수 있다
+
+timer 는 정한 시각에 딱 맞춰 울리지 않을 수 있습니다. systemd.timer(5) 에 따르면 `AccuracySec=` 의 기본값은 1분이고, timer 는 정한 시각부터 그만큼 뒤까지의 창 안 어딘가에서 울립니다. 그 자리는 기계마다 정해진 무작위지만 한 기계 안의 timer 끼리는 맞춰져 있어서, CPU 가 쓸데없이 깨어나는 일을 줄여 전력을 아낍니다. 정확해야 하면 이 값을 줄이고, 가장 정확하게는 `1us` 로 둡니다.
+
+실험에서 `OnCalendar=*:*:00/20` 인 timer 를 `AccuracySec=` 없이 두자 실행이 16:18:20.967, 16:18:58.402, 16:19:13.986, 16:20:07.242 에 찍혔습니다. 정한 시각보다 18초, 14초, 47초 늦었고, 16:19:20, 16:19:40, 16:20:00 세 번은 한 번으로 합쳐졌습니다. `AccuracySec=1s` 를 적은 timer 는 매번 정한 시각에서 1초 안에 돌았습니다. 덧붙여, 정확한 timer 와 기본값 timer 를 함께 켜 두면 기본값 timer 도 정확한 쪽이 깨어날 때 함께 돌아 늦지 않았습니다. 기계 안의 timer 를 맞춰 깨우는 동작 때문입니다.
+
+### RandomizedDelaySec=: 일부러 흩뿌린다
+
+여러 서버가 모두 0시 정각에 같은 저장소로 백업을 보내면 몰립니다. `RandomizedDelaySec=` 는 0 과 정한 값 사이의 고르게 퍼진 무작위 시간만큼 실행을 늦춥니다. 기본값은 0 입니다. systemd.timer(5) 는 넓게 흩뿌리려면 `AccuracySec=1us` 와 함께 쓰라고 권합니다. 실험에서 `OnCalendar=*:0/5` 에 `RandomizedDelaySec=2min` 을 단 timer 는 16:25:16, 16:30:25, 16:35:44, 16:40:26 에 돌아 5분마다의 정각에서 16초, 25초, 44초, 26초 늦었습니다.
+
+## 단조 timer: OnBootSec=, OnUnitActiveSec=
+
+달력 시각 대신 어떤 순간으로부터 지난 시간으로 정하는 timer 도 있습니다. systemd.timer(5) 는 이것들을 벽시계와 시간대에 매이지 않는 단조(monotonic) timer 라고 부릅니다.
+
+| 설정 | 무엇에서부터 |
+|---|---|
+| `OnBootSec=` | 기계가 부팅한 때 |
+| `OnStartupSec=` | 서비스 관리자가 시작한 때 |
+| `OnActiveSec=` | timer 자신이 켜진 때 |
+| `OnUnitActiveSec=` | 띄울 유닛이 마지막으로 켜진 때 |
+| `OnUnitInactiveSec=` | 띄울 유닛이 마지막으로 꺼진 때 |
+
+`OnBootSec=10min` 과 `OnUnitActiveSec=1h` 를 함께 적으면 부팅 10분 뒤부터 한 시간마다 도는 timer 가 됩니다. 시간 단위는 systemd.time(7) 의 `s`, `min`, `h`, `d` 같은 것을 쓰고, 단위를 빼면 대개 초입니다.
+
+실험에서 `OnBootSec=20s` 인 timer 는 enable 하자마자 한 번 돌았습니다. 설명서대로 timer 가 켜질 때 이미 지난 시각이면 곧바로 울립니다. 컨테이너를 다시 켰을 때는 `Startup finished in 574ms` 를 찍은 뒤 20초 지나 돌았습니다. 설명서는 컨테이너 안의 시스템 관리자에서는 `OnBootSec=` 가 `OnStartupSec=` 로 바뀐다고 적는데, 그대로였습니다.
+
+## 타이머 살펴보기: list-timers, journalctl, systemd-run
+
+`systemctl list-timers` 는 메모리에 있는 timer 를 다음에 울릴 차례대로 보여 줍니다. `--all` 을 붙이면 꺼진 timer 도 나옵니다. 실험한 컨테이너의 출력 일부입니다.
+
+```text
+NEXT                        LEFT LAST                         PASSED UNIT         ACTIVATES
+Wed 2026-12-16 16:23:00 UTC  23h -                                 - job-np.timer job-np.service
+Wed 2026-12-16 16:23:00 UTC  23h Tue 2026-12-15 16:23:43 UTC 26s ago job-p.timer  job-p.service
+-                              - Tue 2026-12-15 16:24:03 UTC  7s ago tick.timer   tick.service
+```
+
+NEXT 와 LEFT 는 다음에 울릴 때와 남은 시간, LAST 와 PASSED 는 마지막으로 울린 때와 지난 시간, ACTIVATES 는 띄우는 유닛입니다. 위에서 `Persistent=true` 인 job-p 만 LAST 가 있는 것이 앞 절의 따라잡기입니다.
+
+서비스의 표준 출력과 표준 오류는 따로 정하지 않으면 저널로 갑니다(systemd.exec(5)). cron 처럼 메일이나 리다이렉션을 신경 쓸 필요 없이 `journalctl -u backup.service` 로 봅니다. 환경은 cron 과 마찬가지로 로그인 셸이 아닙니다. systemd.exec(5) 에 따르면 시스템 관리자는 서비스의 `PATH` 로 `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin` 고정값을 씁니다. 그래서 여기서도 절대 경로나 `Environment=` 를 씁니다.
+
+한 번만, 또는 잠깐 쓸 timer 라면 파일을 만들지 않고 `systemd-run` 으로 즉석 유닛을 만들 수 있습니다. systemd-run(1) 에 따르면 `--on-calendar=` 같은 timer 옵션을 주면 서비스와 함께 즉석 timer 가 만들어지고, timer 만 바로 시작해 때가 되면 서비스를 띄웁니다.
+
+```text
+$ systemd-run --on-active=5s --unit=hello /bin/echo hello
+Running timer as unit: hello.timer
+Will run service as unit: hello.service
+```
+
+실험에서 `systemctl cat` 으로 본 즉석 timer 는 `/run/systemd/transient/` 아래에 있었고, 손으로 고치지 말라는 주석이 붙어 있었습니다. 다시 부팅하면 사라지는 유닛입니다. "5분 뒤 한 번" 같은 일은 `--on-active=5min` 으로 충분합니다.
+
+## cron 과 timer, 무엇을 고르나
+
+| | cron | systemd timer |
+|---|---|---|
+| 적는 곳 | 한 줄 | `.timer` 와 `.service` 두 파일 |
+| 가장 작은 단위 | 분 | 초 이하. 단 기본 정확도 1분 |
+| 일과 요일 | OR (한쪽이 `*` 로 시작하면 AND) | 늘 AND |
+| 꺼져 있던 동안 | 놓친 실행은 사라짐 | `Persistent=true` 면 켜질 때 한 번 |
+| 앞 실행이 아직 돌 때 | 또 띄움 | 겹치지 않음 |
+| 출력 | 메일, MTA 가 없으면 버림 | 저널 |
+| 부팅 기준, 간격 기준 | `@reboot` 하나 | `OnBootSec=`, `OnUnitActiveSec=` 등 |
+| 무작위 지연 | 없음. cronie 의 `~` 범위는 읽을 때 한 번 고름 | `RandomizedDelaySec=` |
+| 실행 환경 설정 | 셸 스크립트로 | `User=`, 자원 제한, `Restart=` 등 유닛 설정 |
+| 한눈에 보기 | `crontab -l`, 파일들 | `systemctl list-timers` |
+
+이미 systemd 로 서비스를 다루는 서버라면 timer 쪽이 잃을 것이 적습니다. 놓친 실행, 겹침, 로그를 따로 챙기지 않아도 되기 때문입니다. 반대로 systemd 가 PID 1 이 아닌 컨테이너나 다른 유닉스, 한 줄로 충분한 개인 작업이라면 cron 이 간단합니다. 어느 쪽이든 작업 스크립트는 절대 경로를 쓰고, 출력을 남기고, 두 번 돌아도 망가지지 않게 만들어 두면 도구를 바꾸기 쉽습니다.
+
+## 자바에서: 스프링 @Scheduled 와 ScheduledExecutorService
+
+자바 애플리케이션 안에서 일정을 돌리는 방법도 비슷한 개념을 씁니다. 다만 세부가 다릅니다.
+
+### 스프링의 cron 식은 여섯 칸이다
+
+스프링의 `CronExpression` 은 초, 분, 시, 일, 월, 요일 여섯 칸입니다. 맨 앞에 초가 있습니다. 요일은 0 ~ 7 (0 과 7 이 일요일) 이나 `MON` ~ `SUN` 이고, 일이나 요일 칸에는 `*` 대신 `?` 를 쓸 수 있으며, Quartz 에서 온 `L`, `W`, `#` 도 받습니다. 줄임말 `@yearly`, `@monthly`, `@weekly`, `@daily`, `@hourly` 도 있습니다.
+
+| 하고 싶은 일 | crontab | 스프링 |
+|---|---|---|
+| 평일 9시 ~ 17시, 15분마다 | `*/15 9-17 * * 1-5` | `0 */15 9-17 * * MON-FRI` |
+| 매달 마지막 날 0시 | 칸으로는 못 씀 | `0 0 0 L * *` |
+| 매달 첫 금요일 정오 | 명령에서 요일 확인 | `0 0 12 ? * FRI#1` |
+| 일요일 0시 | `@weekly` | `@weekly` 또는 `0 0 0 * * 0` |
+
+실험한 스프링 7.1.0 의 `CronExpression.next` 는 crontab 의 다섯 칸 식을 받지 않고 `Cron expression must consist of 6 fields (found 5 in "*/15 9-17 * * 1-5")` 를 던졌습니다. 일과 요일은 AND 로 읽었습니다(`0 0 12 1,15 * FRI` 의 다음 실행이 2027-01-01). 서머타임은 앞의 표처럼 없는 시각의 날을 건너뛰고 두 번 오는 시각에는 두 번 돌았습니다. `@Scheduled` 의 `zone` 속성으로 식을 읽을 시간대를 정할 수 있습니다.
+
+거꾸로 스프링 식을 crontab 에 붙여 넣는 실수가 더 위험합니다. `0 */15 9-17 * * MON-FRI /usr/local/bin/report.sh` 는 저장되지만, crontab 은 이것을 분 0, 시 `*/15` (0시와 15시), 일 9 ~ 17, 매달, 모든 요일로 읽고 명령을 `MON-FRI /usr/local/bin/report.sh` 로 읽습니다. 매달 9일부터 17일까지 0시와 15시에 없는 명령 `MON-FRI` 를 찾다 실패하고, 그 오류는 앞에서 본 대로 메일로 가거나 버려집니다.
+
+`@Scheduled` 는 애플리케이션이 떠 있는 동안만 돕니다. 내려가 있던 동안의 실행을 따라잡지 않고, 같은 애플리케이션을 서버 세 대에 띄우면 세 대가 각각 돕니다.
+
+### fixedRate 와 fixedDelay
+
+cron 식 말고 간격으로 돌릴 때는 두 가지가 있습니다. 스프링 문서에 따르면 `fixedDelay` 는 앞 실행이 끝난 때부터, `fixedRate` 는 앞 실행이 시작한 때부터 잽니다. JDK 의 `ScheduledExecutorService` 도 같은 짝인 `scheduleWithFixedDelay` 와 `scheduleAtFixedRate` 를 가집니다. 실험에서 간격 1000밀리초로 작업 시간을 바꿔 가며 시작 시각을 찍었습니다.
+
+| 방식 | 작업 300ms | 작업 1500ms |
+|---|---|---|
+| `scheduleAtFixedRate` | 23, 1021, 2021, 3021, 4021 | 0, 1500, 3000, 4500 |
+| `scheduleWithFixedDelay` | 0, 1300, 2600, 3901 | 0, 2500, 5000 |
+
+`scheduleAtFixedRate` 는 작업이 간격보다 길어지면 늦게 시작할 뿐 동시에 돌지 않습니다. JDK 문서가 그렇게 적고 있고 표의 1500ms 줄이 그 모습입니다. 앞의 systemd timer 와 같은 성질이고, 단조 timer 로 치면 `OnUnitActiveSec=` 가 fixedRate 에, `OnUnitInactiveSec=` 가 fixedDelay 에 가깝습니다.
+
+더 조심할 것은 예외입니다. JDK 문서는 작업 한 번이 예외를 던지면 이후 실행이 막힌다고 적습니다. 실험에서 300밀리초마다 도는 작업이 두 번째 실행에서 예외를 던지자, 1.5초가 지나도 실행은 두 번에서 멈췄고 `ScheduledFuture` 는 끝난 상태로 `get()` 에서 그 예외를 돌려주었습니다. 로그 한 줄 없이 멈출 수 있으므로, 작업 본문을 `try`/`catch` 로 감싸 예외를 직접 남깁니다.
+
+## 애니메이션으로 따라가기
+
+아래 장면은 세 시나리오를 실제로 계산해 그립니다. 다음 실행과 날짜 두 칸은 crontab 줄을 칸별 값으로 풀어 맞춰 보고, 꺼진 동안은 cron, 보통 timer, `Persistent=true` timer 셋을 작게 흉내 냅니다. 칸을 맞춰 본 결과는 칩으로 씁니다. 맞으면 초록 칩에 O, 맞지 않으면 빨강 칩에 X 이고, 건너뛰게 만든 칸의 칩은 파란 테두리를 두릅니다. 시각은 시간대 없는 달력 시각입니다.
+
+<CronDemo />
+
+- 다음 실행: `*/15 9-17 * * 1-5` 를 금요일 17:47 에 봅니다. 위쪽에는 칸마다 원문과 값 띠가 있습니다. 띠에서 값이 든 칸은 파랗게 칠하고, 후보 시각의 값 자리는 띠 아래 삼각으로 짚습니다. 아래쪽에는 후보 시각과 월, 날짜, 시, 분 차례의 확인 칩, 날짜 판정이 옵니다. 맞지 않는 칸이 나오면 그 칸의 다음 값으로 건너뛰어, 주말을 넘긴 월요일 09:00 에 닿습니다. 마지막 단계는 그다음 두 번의 실행까지 보여 줍니다.
+- 날짜 두 칸: 2026년 12월 달력에서 일 칸에 맞는 날은 왼쪽 위 네모, 요일 칸에 맞는 날은 오른쪽 위 동그라미로 따로 찍고, 규칙에 따라 도는 날을 파란 칸으로 칠합니다. `0 12 1,15 * 5` 는 OR 라서 여섯 번, `0 12 */2 * 5` 는 일 칸이 `*` 로 시작해 AND 라서 두 번, 같은 칸을 systemd 와 스프링으로 적으면 늘 AND 라서 12월에는 한 번도 돌지 않습니다.
+- 꺼진 동안: 매일 03:00 작업을 세 가지로 건 기계가 수요일 01:30 에 꺼졌다가 08:20 에 켜집니다. 시간 축 위에 줄마다 실행은 흰 점, 놓친 실행은 X 표, 다음 실행은 빈 동그라미로 그리고, 이번 단계에 돈 점에는 파란 고리를 두릅니다. `Persistent=true` 줄에는 stamp 파일의 시각을 함께 씁니다. 켜진 직후 따라잡는 것은 `Persistent=true` 하나뿐입니다.
+
+> 장면은 실제 기계의 crontab 이나 timer 를 건드리지 않습니다. 직접 해 볼 때는 아래의 읽기 명령을 쓰고, 작업을 만드는 실험은 버려도 되는 가상 머신이나 컨테이너에서 합니다.
+
+## 흔한 함정
+
+### 터미널에서는 되는데 cron 에서는 안 된다
+
+cron 은 `~/.profile` 을 읽지 않고 작은 환경으로 sh 를 띄웁니다. 명령을 절대 경로로 쓰거나 crontab 맨 위에 `PATH=` 를 적습니다. 먼저 `* * * * * env > /tmp/cron-env.txt` 로 작업이 받는 환경을 확인해 보면 빠릅니다.
+
+### % 가 든 명령이 잘린다
+
+`date +%F` 의 `%` 는 줄바꿈이 됩니다. `\%` 로 적거나 명령을 스크립트로 옮깁니다.
+
+### 오류가 어디에도 없다
+
+MTA 가 없으면 cron 작업의 출력은 버려집니다. `>> 로그파일 2>&1` 로 직접 남기거나 systemd timer 로 옮겨 저널에 남깁니다.
+
+### 일과 요일을 둘 다 적었더니 너무 자주 돈다
+
+둘 다 제한하면 OR 입니다. "매달 1일부터 7일 가운데 금요일" 은 cron 칸만으로는 쓸 수 없습니다.
+
+### 스프링 식을 crontab 에 붙여 넣었다
+
+여섯 칸 식도 오류 없이 저장되고 전혀 다른 때에 엉뚱한 명령을 돌립니다. crontab 은 다섯 칸, 스프링은 초가 앞에 붙은 여섯 칸입니다. 반대로 다섯 칸 식은 스프링이 예외로 거절합니다.
+
+### weekly 가 요일마다 다르다
+
+crontab 과 스프링의 `@weekly` 는 일요일, systemd 의 `weekly` 는 월요일입니다.
+
+### timer 를 만들고 서비스만 enable 했다
+
+일정을 지키는 것은 timer 입니다. `systemctl enable --now 이름.timer` 를 하고 `systemctl list-timers` 의 NEXT 칸으로 확인합니다.
+
+### 정각에 돌 줄 알았는데 수십 초 늦다
+
+`AccuracySec=` 의 기본값이 1분입니다. 정확해야 하면 `AccuracySec=1s` 처럼 줄입니다.
+
+## 직접 해 보기
+
+cron 과 systemd 가 있는 리눅스에서 읽기만 하는 명령들입니다.
+
+```bash
+crontab -l
+cat /etc/crontab
+ls -l /etc/cron.d /etc/cron.daily
+systemctl list-timers --all
+systemctl cat apt-daily.timer
+systemd-analyze calendar --iterations=5 'Mon..Fri *-*-* 09..17:00/15'
+systemd-analyze calendar weekly daily '*-*~01 23:00'
+journalctl -u cron -n 20
+```
+
+- `crontab -l`: 내 crontab. 없으면 `no crontab for 사용자` 가 나온다.
+- `systemctl list-timers --all`: 배포판이 이미 깔아 둔 timer 가 여럿 보인다. 실험한 우분투 컨테이너에는 `apt-daily.timer`, `dpkg-db-backup.timer`, `e2scrub_all.timer`, `fstrim.timer` 같은 것이 있었다.
+- `systemctl cat`: 목록에서 고른 timer 의 `OnCalendar=`, `RandomizedDelaySec=`, `Persistent=` 를 읽어 본다.
+- `systemd-analyze calendar`: 식을 정규화하고 다음 실행을 계산한다. `weekly` 가 월요일로 나오는 것을 확인한다.
+- `journalctl -u cron`: cron 이 띄운 명령의 `CMD` 줄. 서비스 이름은 데비안과 우분투에서 `cron` 이다.
+
+버려도 되는 가상 머신이나 컨테이너가 있다면 이 레슨의 실험을 그대로 해 볼 수 있습니다. `crontab -e` 로 아래 두 줄을 넣고 2분쯤 뒤 `/tmp/cron-env.txt` 와 `journalctl -u cron` 을 봅니다. 두 번째 줄은 `%` 에서 잘린 `CMD` 로 남아야 합니다.
+
+```text
+* * * * * env | sort > /tmp/cron-env.txt
+* * * * * echo "date is $(date +%F)" > /tmp/pct.txt
+```
+
+systemd 쪽은 파일 없이 `systemd-run` 으로 즉석 timer 를 띄워 봅니다. 30초 뒤 `/tmp/foo` 가 생기고, 그 전에는 `systemctl list-timers` 에 보입니다. systemd-run(1) 의 예와 같은 명령입니다.
+
+```bash
+sudo systemd-run --on-active=30 --timer-property=AccuracySec=100ms /bin/touch /tmp/foo
+```
+
+## 확인 퀴즈
+
+<Quiz questions={CRON_TIMERS_QUIZ} />
+
+## 출처
+
+- 데비안 매뉴얼 [crontab(5)](https://manpages.debian.org/trixie/cron/crontab.5.en.html). 다섯 칸과 값의 범위, 별과 범위와 목록과 걸음, 이름(설명서는 범위와 목록을 허용하지 않는다고 적음), 날짜 두 칸 중 하나만 맞아도 되는 규칙과 `30 4 1,15 * 5` 의 예, `%` 와 표준 입력, `SHELL`, `LOGNAME`, `HOME`, 변수 값을 풀지 않음, `MAILTO`, `/etc/crontab` 의 사용자 칸, `@` 줄임말과 `@reboot` 의 시작, 0 과 7 의 일요일, LIMITATIONS 의 시간대와 첫 글자 `*` 규칙, 줄 끝 줄바꿈.
+- 데비안 매뉴얼 [cron(8)](https://manpages.debian.org/trixie/cron/cron.8.en.html). Vixie cron, 사용자 crontab 의 위치, `/etc/cron.d` 의 사용자 칸과 환경 비상속, 파일 주인과 권한, 파일 이름 규칙, 매분 깨어남과 crontab 다시 읽기, 출력 메일, 3시간 미만의 시계 변화(서머타임) 처리, syslog 의 cron 시설, `/etc/localtime`, anacron 과의 관계.
+- 리눅스 매뉴얼 [crontab(5), cronie](https://man7.org/linux/man-pages/man5/crontab.5.html). 이름의 범위와 목록 허용, `CRON_TZ`, `~` 무작위 범위, 같은 날짜 OR 규칙.
+- POSIX [crontab](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/crontab.html) (IEEE Std 1003.1-2024). 요일 0 ~ 6, 일과 요일의 OR 규칙, `%` 의 줄바꿈과 표준 입력.
+- systemd 매뉴얼 [systemd.timer(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html). timer 와 같은 이름의 서비스, 이미 active 인 유닛은 다시 시작하지 않음, 단조 timer 표와 컨테이너의 `OnBootSec=`, 지난 시각이면 곧바로 울림, 잠자기 뒤 따라잡기, `AccuracySec=` 기본 1분과 창, `RandomizedDelaySec=`, `Persistent=` 와 `OnCalendar=` 한정, `systemctl clean --what=state`, `Unit=`, `timers.target`.
+- systemd 매뉴얼 [systemd.time(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.time.html). 달력 시각의 모양, `..` 와 `/` 와 `~`, 초를 빼면 `:00`, 요일과 날짜를 함께 맞추는 예, `daily` 와 `weekly` 등의 줄임말, 시간 단위.
+- systemd 매뉴얼 [systemd-analyze(1)](https://www.freedesktop.org/software/systemd/man/latest/systemd-analyze.html)(`calendar`, `--iterations=`, `--base-time=`), [systemd-run(1)](https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html)(즉석 timer 와 서비스, `--on-calendar=`, `--on-active=` 와 예), [systemctl(1)](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html)(`list-timers` 의 칸), [systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html)(표준 출력의 기본 저널, 서비스의 `PATH` 고정값).
+- 스프링 API 문서 [CronExpression](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/scheduling/support/CronExpression.html). 여섯 칸, `?`, `L`, `W`, `#`, 0 과 7 의 일요일, 줄임말.
+- 스프링 문서 [Task Execution and Scheduling](https://docs.spring.io/spring-framework/reference/integration/scheduling.html). `fixedDelay` 와 `fixedRate` 를 재는 기준, `@Scheduled(cron = ...)` 와 `zone`, cron 식의 여섯 칸과 줄임말.
+- JDK 21 API 문서 [ScheduledExecutorService](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ScheduledExecutorService.html). `scheduleAtFixedRate` 와 `scheduleWithFixedDelay`, 간격보다 긴 실행은 늦게 시작하되 동시에 돌지 않음, 예외를 던지면 이후 실행이 막힘.
+- 매뉴얼 원문은 이 글을 쓸 때 freedesktop.org 의 최신판인 systemd 262 판, 데비안 trixie 의 cron 3.0pl1-197 판, man7.org 의 cronie 판을 읽었고, 스프링 API 문서는 7.1.1 판을 읽었다. crontab 의 이름과 잘못된 줄 검사, 실행 환경과 `~/.profile`, `%` 의 줄바꿈과 잘린 `CMD`, MTA 없는 출력, `/etc/cron.d` 의 사용자 칸, `@reboot`, 날짜 두 칸의 OR 와 첫 글자 `*` 규칙(faketime 으로 시계를 옮김), 서머타임이 시작하는 밤의 cron, cron 의 겹침과 `flock -n`, `systemd-analyze calendar` 의 출력과 서머타임, timer 의 겹치지 않음, 전원을 끈 동안의 `Persistent=` 와 cron, `AccuracySec=` 와 `RandomizedDelaySec=`, 컨테이너의 `OnBootSec=`, `list-timers`, `systemd-run`, 스프링 `CronExpression.next` 의 결과, `ScheduledExecutorService` 의 시작 시각과 예외는 일회용 컨테이너에서 직접 실행해 확인했다(Ubuntu 26.04.1, systemd 259, cron 3.0pl1-200ubuntu1, faketime 0.9.10, OpenJDK 21.0.13.1, Spring Framework 7.1.0). 시각과 PID 는 예시 값으로 바꾸거나 줄였다. 서머타임이 끝나는 밤의 cron, MTA 가 있을 때의 메일, cronie 의 동작, 잠자기 뒤 따라잡기, 스프링 컨텍스트 안의 `@Scheduled` 는 문서로만 확인했다.

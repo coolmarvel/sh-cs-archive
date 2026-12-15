@@ -12,6 +12,11 @@ import { GLUE_AFTER, NBSP, PARTICLE_TOKEN } from "./particles";
  * 로 갈라진 2026-12-15 사고 뒤 기호마다 재어 더함). 문장 부호(. , : ; ! ?)는 뒤에 공백이 오므로 넣지 않는다
  */
 const BREAKABLE = /[-‐/\\()[\]{}|₩]|[*#&<=>@^_~+%$`]/;
+/**
+ * 조각 가운데의 쌍점. 문장 끝 쌍점(예:)은 뒤에 공백이 오지만 "시:분:초" 처럼 글자 사이에 끼면 Chromium 이
+ * 쌍점 뒤 한글 앞에서 줄을 바꾼다(2026-12-16 cron 레슨 820px 사고). 숫자 사이(12:00)는 원래 붙지만 함께 묶어도 해가 없다
+ */
+const INNER_COLON = /\S:\S/;
 /** 한 덩어리로 묶을 최대 폭(한글, 한자는 2, 나머지 1). 32 단위는 본문 15px 에서 약 260px */
 export const MAX_KEEP_UNITS = 32;
 
@@ -23,7 +28,11 @@ function units(token: string): number {
 
 /** 이 조각을 한 덩어리로 묶어야 하나 */
 export function needsKeep(token: string): boolean {
-  return BREAKABLE.test(token) && !/\s/.test(token) && units(token) <= MAX_KEEP_UNITS;
+  return (
+    (BREAKABLE.test(token) || INNER_COLON.test(token)) &&
+    !/\s/.test(token) &&
+    units(token) <= MAX_KEEP_UNITS
+  );
 }
 
 /**
