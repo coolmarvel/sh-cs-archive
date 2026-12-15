@@ -162,6 +162,7 @@ scripts/hooks/                          # env-guard, git-add-guard, format, test
 - Turbopack 에서는 remark/rehype 플러그인을 문자열 이름으로만 넘길 수 있다 (`next.config.ts`).
 - `output: "export"`: cookies, headers, rewrites, redirects, Server Actions, ISR, 이미지 최적화를 쓸 수 없다. 새 동적 경로는 `generateStaticParams` + `dynamicParams = false`.
 - 레슨 글 CSS 는 class 없는 요소에만 걸린다. MDX 에 넣는 부품은 class 를 가진 요소로 만든다 (킥오프 때 코드 줄과 단계 설명에 글 여백이 샌 사고).
+- 단계 링크 `[n단계](?s=X&step=n#anim-k)`: `s` 는 시나리오 단추 차례로 0부터, `step` 은 진행 막대 값(0부터, "단계 n / N" 의 n), `#anim-k` 는 1부터. 포크의 프레임 기록은 1부터 번호를 매기기도 하니 진행 막대 값으로 대조한다(v0.44.0 사고). e2e 가 범위를, `links.test.ts` 가 두 언어의 차례를 검사한다.
 - 굵게 금지: 400 넘는 font-weight 를 쓰지 않는다. e2e 가 페이지 전체를 검사한다.
 - 줄바꿈: sh-classic 의 `overflow-wrap: anywhere` 를 되살리지 않는다(표 칸에서 단어가 갈라진다). 글자를 그리는 새 부품은 `keepText`/`keepWords`(공백 없는 긴 코드 한 줄은 `keepCode`) 를 거친다. 영문, 코드 뒤 띄어 쓴 조사도 이 함수가 줄바꿈 없는 공백으로 붙인다(e2e CASE-028). e2e 가 모든 페이지에서 갈라진 조각을 찾는다(ADR-0005).
 - 언어 표시 없는 코드 블록은 `pre.code-block--plain` 하나로 그려진다. `.code-block pre` 규칙만 고치면 이 블록에 안 걸린다.

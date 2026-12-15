@@ -106,3 +106,18 @@ describe("레슨 안 링크 (CASE-046)", () => {
     expect(checkLink("/en/learn/dsa/bfs/#bfs-와-dfs", true)).toBeNull();
   });
 });
+
+describe("단계 링크 (ADR-0010)", () => {
+  const STEP_LINK = /\]\((\?(?:s=[\d-]+&)?step=\d+#anim-\d+|#anim-\d+)\)/g;
+  it("한 레슨의 두 언어 글은 같은 재생기, 시나리오, 단계를 같은 차례로 가리킨다", () => {
+    const bad: string[] = [];
+    for (const ko of mdxFiles().filter((f) => f.endsWith(".ko.mdx"))) {
+      const en = ko.replace(/\.ko\.mdx$/, ".en.mdx");
+      const a = [...readFileSync(ko, "utf8").matchAll(STEP_LINK)].map((m) => m[1]);
+      const b = [...readFileSync(en, "utf8").matchAll(STEP_LINK)].map((m) => m[1]);
+      if (a.join(" ") !== b.join(" "))
+        bad.push(`${ko.slice(ROOT.length + 1)}: ko ${a.length}, en ${b.length}`);
+    }
+    expect(bad).toEqual([]);
+  });
+});

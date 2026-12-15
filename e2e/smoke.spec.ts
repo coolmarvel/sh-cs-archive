@@ -3531,6 +3531,56 @@ test("레슨 글의 바로 가기 링크는 같은 쪽 재생기를 그 단계�
   await expect(player.getByRole("img", { name: lost5 })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("레슨 글의 단계 링크는 있는 재생기, 시나리오, 단계를 가리킨다 (ADR-0010: s 는 0부터, step 은 진행 막대 값)", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "주소와 재생기 범위만 보므로 한 프로젝트면 된다");
+  test.setTimeout(300_000);
+  const bad: string[] = [];
+  let checked = 0;
+  for (const { topic, lesson } of publishedLessons()) {
+    for (const locale of ["ko", "en"] as const) {
+      const path = lessonHref(locale, topic.id, lesson.slug);
+      await page.goto(path);
+      const hrefs = await page
+        .locator("a[data-step-link]")
+        .evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? ""));
+      for (const href of hrefs) {
+        checked++;
+        const at = href.indexOf("#");
+        const k = Number(/^#anim-(\d+)$/.exec(href.slice(at))?.[1] ?? 0);
+        const params = new URLSearchParams(href.slice(0, at));
+        const fig = page.locator("figure.anim").nth(k - 1);
+        if (k < 1 || (await fig.count()) === 0) {
+          bad.push(`${path} ${href}: 재생기 없음`);
+          continue;
+        }
+        const s = params.get("s");
+        let ok = true;
+        if (s !== null) {
+          for (const [g, c] of s.split("-").map(Number).entries()) {
+            const radios = fig.getByRole("radiogroup").nth(g).getByRole("radio");
+            const n = await radios.count();
+            if (c >= n) {
+              bad.push(`${path} ${href}: 묶음 ${g} 의 칸 ${c} 없음(${n}칸)`);
+              ok = false;
+              break;
+            }
+            await radios.nth(c).click();
+          }
+        }
+        const step = params.get("step");
+        if (ok && step !== null) {
+          const max = Number(await fig.getByRole("slider").getAttribute("max"));
+          if (Number(step) > max) bad.push(`${path} ${href}: 단계 ${step}, 마지막 ${max}`);
+        }
+      }
+    }
+  }
+  expect(bad).toEqual([]);
+  expect(checked).toBeGreaterThan(600);
+});
 test("재생기에 초점이 있는 동안만 상태 줄에 키 안내가 보이고, 터치 화면에서는 보이지 않는다", async ({
   page,
   isMobile,
