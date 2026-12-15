@@ -120,8 +120,11 @@ describe("catalog", () => {
       { label: "리눅스", href: "/learn/os/linux/" },
       { label: "파일 시스템", href: "/learn/os/linux/filesystem/" },
     ]);
-    expect(sectionLessons(linux).map((r) => r.lesson.slug)).toEqual(["linux-directories"]);
-    expect(sectionLessons(findSection("os", [])!).length).toBe(3);
+    expect(sectionLessons(linux).map((r) => r.lesson.slug)).toEqual([
+      "linux-directories",
+      "linux-permissions",
+    ]);
+    expect(sectionLessons(findSection("os", [])!).length).toBe(4);
     expect(findSection("os", ["filesystem"])).toBeUndefined();
     // 모든 묶음은 아래에 레슨이 하나 이상 있다
     for (const s of allSections()) expect(sectionLessons(s).length).toBeGreaterThan(0);

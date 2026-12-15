@@ -1,0 +1,258 @@
+import { PermissionsDemo, UmaskDemo } from "@/animations/linux-permissions/permissions-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { LINUX_PERMISSIONS_QUIZ } from "./linux-permissions.quiz";
+
+리눅스 서버에 올린 자바 프로그램이 `Files.readString(path)` 로 `/srv/team/report.txt` 를 읽다가 `AccessDeniedException` 을 던졌다고 해 봅시다. 자바 문서는 이 예외를 "보통 파일 권한이나 다른 접근 검사 때문에 파일 시스템 작업이 거부될 때" 던진다고 설명합니다. 파일은 분명히 있는데 왜 못 읽을까요? 답은 `ls -l` 맨 앞의 `-rw-r-----` 같은 열 글자 안에 있습니다. 이 레슨은 그 글자를 읽는 법, 커널이 권한을 검사하는 순서, `chmod` 의 숫자와 기호, 새 파일의 권한을 정하는 `umask` 를 차례로 다룹니다.
+
+## ls -l 한 줄 읽기
+
+```text
+-rw-r----- 1 sh dev 1024 Dec 15 10:00 report.txt
+drwxr-x--- 2 sh dev 4096 Dec 15 10:00 team
+```
+
+(사용자 `sh`, 그룹 `dev`, 날짜와 크기는 설명용 예시입니다.)
+
+| 칸 | 예 | 뜻 |
+|---|---|---|
+| 1번째 글자 | `-`, `d` | 파일 종류. `-` 일반 파일, `d` 디렉터리, `l` 심볼릭 링크 |
+| 2~4번째 | `rw-` | 소유자(user)의 권한 |
+| 5~7번째 | `r--` | 그룹(group)의 권한 |
+| 8~10번째 | `---` | 그 밖의 사용자(others)의 권한 |
+| 다음 숫자 | `1` | 하드 링크 수 |
+| 다음 두 이름 | `sh dev` | 소유자와 그룹 |
+
+GNU `ls` 설명서는 긴 형식(`-l`)이 파일 종류, 모드 비트, 하드 링크 수, 소유자 이름, 그룹 이름, 크기, 시각을 차례로 보인다고 적습니다. 권한 아홉 글자는 세 글자씩 세 묶음이고, 묶음 안에서는 언제나 `r`(읽기), `w`(쓰기), `x`(실행) 순서입니다. 켜지지 않은 자리는 `-` 입니다. 자바의 `PosixFilePermissions.fromString` 에 넘기는 `"rwxr-x---"` 같은 글자도 정확히 이 아홉 글자 규칙입니다.
+
+## 세 부류와 "한 부류만 본다" 규칙
+
+파일마다 소유자 한 명과 그룹 하나가 정해져 있습니다. 프로세스가 파일에 접근하면 커널은 그 프로세스가 세 부류 중 **어느 하나**에 속하는지 정하고, 그 부류의 세 비트만 봅니다. path_resolution(7) 의 순서는 이렇습니다.
+
+1. 프로세스의 실효 사용자 ID 가 파일 소유자와 같으면 **첫 묶음**(소유자)을 쓴다.
+2. 아니고, 파일의 그룹이 프로세스의 실효 그룹 ID 이거나 보조 그룹 중 하나면 **둘째 묶음**(그룹)을 쓴다.
+3. 둘 다 아니면 **셋째 묶음**(그 밖)을 쓴다.
+
+여기서 놓치기 쉬운 점은 **위에서 정해지면 아래로 내려가지 않는다**는 것입니다. 소유자 묶음이 `---` 이고 그룹 묶음이 `rw-` 인 파일(`0060`)을 그 소유자가 읽으면, 소유자가 그 그룹에 속해 있어도 거부됩니다. 이 글을 쓸 때 직접 만든 파일로 확인했습니다.
+
+```text
+$ chmod 0060 own
+$ stat -c '%A %a' own
+----rw---- 60
+$ cat own
+cat: own: Permission denied
+```
+
+> 자바로 치면 `if / else if / else` 입니다. 소유자 조건이 참이면 그 블록만 실행하고, 그룹 블록이 더 너그러워도 거기로 넘어가지 않습니다.
+
+보조 그룹은 credentials(7) 이 말하는 "파일 접근 권한 검사에 쓰이는 추가 그룹 ID 집합"입니다. 터미널에서 `id` 를 치면 `groups=` 뒤에 나옵니다. 엄밀히 말하면 리눅스는 실효 ID 대신 파일 시스템 ID(fsuid, fsgid)로 검사하지만, 실효 ID 가 바뀌면 커널이 파일 시스템 ID 도 같은 값으로 바꾸므로 보통은 같은 값입니다(credentials(7)).
+
+## 파일과 디렉터리에서 r, w, x 의 뜻
+
+같은 `r`, `w`, `x` 라도 파일과 디렉터리에서 뜻이 다릅니다. 이 표가 권한 문제를 푸는 열쇠입니다.
+
+| 비트 | 파일에서 | 디렉터리에서 |
+|---|---|---|
+| `r` | 내용을 읽는다 | 안에 든 **이름 목록**을 읽는다(`ls`) |
+| `w` | 내용을 바꾼다 | 안에 파일을 **만들고 지운다**(이름을 더하고 뺀다) |
+| `x` | 프로그램으로 실행한다 | 안으로 **지나간다**(search). 안의 파일에 접근하고 `cd` 한다 |
+
+GNU coreutils 설명서도 디렉터리의 읽기는 "내용 목록을 보는 권한", 쓰기는 "파일을 만들고 지우는 권한", 실행은 "디렉터리 안의 파일에 접근하는 권한"이라고 적습니다. chmod(2) 는 `x` 를 "실행/검색"이라 부르고 "검색은 디렉터리에 적용되며 디렉터리 안의 항목에 접근할 수 있다는 뜻"이라고 풀어 둡니다.
+
+디렉터리는 **이름표 목록**이고 파일 내용은 그 이름표가 가리키는 곳에 따로 있다고 생각하면 표가 자연스럽습니다. 목록을 읽는 것(`r`)과 목록을 거쳐 가는 것(`x`)이 서로 다른 권한입니다.
+
+### 직접 확인한 네 가지 경우
+
+이 글을 쓸 때 우분투 24.04(WSL)의 일반 사용자로 시험했습니다(디렉터리 이름은 설명에 맞게 바꿨습니다).
+
+`r` 만 있고 `x` 가 없는 디렉터리(`dr--------`): 이름은 보이지만 안의 파일에는 닿지 못합니다.
+
+```text
+$ ls rdir
+f
+$ ls -l rdir
+ls: cannot access 'rdir/f': Permission denied
+total 0
+-????????? ? ? ? ?            ? f
+$ cat rdir/f
+cat: rdir/f: Permission denied
+```
+
+`ls -l` 은 이름만 알 뿐 권한, 링크 수, 소유자, 크기를 알아낼 수 없어서 물음표를 찍습니다. GNU `ls` 설명서도 알아낼 수 없는 정보는 물음표로 보인다고 적습니다.
+
+`x` 만 있고 `r` 이 없는 디렉터리(`d--x------`): 목록은 못 보지만, 이름을 알면 안의 파일을 엽니다.
+
+```text
+$ ls xdir
+ls: cannot open directory 'xdir': Permission denied
+$ cat xdir/f
+hello
+```
+
+`rw` 는 있고 `x` 가 없는 디렉터리(`drw-------`): 쓰기 권한이 있어도 지나가지 못하니 파일을 만들지도 지우지도 못했습니다.
+
+```text
+$ touch wdir/new
+touch: cannot touch 'wdir/new': Permission denied
+$ rm wdir/f
+rm: cannot remove 'wdir/f': Permission denied
+```
+
+파일 지우기는 **디렉터리의 권한**입니다. 쓰기가 막힌 디렉터리(`555`) 안의 `666` 파일은 내용을 덧붙일 수는 있어도 지울 수 없었고, 반대로 쓰기가 열린 디렉터리 안의 `000` 파일은 읽지는 못해도 `rm -f` 로 지워졌습니다.
+
+이 차이 때문에 경로를 따라가는 길목 디렉터리마다 `x` 가 필요합니다. [리눅스 디렉터리 구조와 마운트](/learn/os/linux-directories/) 레슨에서 본 경로 해석의 둘째 단계에서, 커널은 마지막이 아닌 조각마다 "지금 찾는 디렉터리에 검색 권한이 없으면 EACCES(Permission denied)"를 돌려줍니다(path_resolution(7)). open(2) 도 EACCES 의 경우로 "경로 앞부분 디렉터리 중 하나에 검색 권한이 없을 때"를 듭니다.
+
+## 숫자 모드: 4, 2, 1 을 더한다
+
+`chmod 640 report.txt` 의 숫자는 8진수 세 자리이고, 한 자리가 한 부류입니다. 각 자리는 `r`=4, `w`=2, `x`=1 을 더한 값입니다(chmod(1)).
+
+| 숫자 | 아홉 글자 | 흔한 쓰임 |
+|---|---|---|
+| `644` | `rw-r--r--` | 누구나 읽는 일반 파일 |
+| `640` | `rw-r-----` | 그룹까지만 읽는 파일 |
+| `600` | `rw-------` | 나만 읽고 쓰는 파일(비밀 키 같은 것) |
+| `755` | `rwxr-xr-x` | 누구나 실행하는 프로그램, 누구나 들어가는 디렉터리 |
+| `750` | `rwxr-x---` | 그룹까지만 들어가는 디렉터리 |
+| `700` | `rwx------` | 나만 들어가는 디렉터리 |
+
+거꾸로 읽을 때는 세 글자를 2진수 세 자리로 봅니다. `754` 는 `111 101 100`, 곧 `rwx r-x r--` 입니다. 네 자리로 쓰면 맨 앞 자리는 특수 비트(setuid 4, setgid 2, sticky 1)이고, 생략하면 0 입니다(chmod(1)).
+
+> 자바로 치면 세 자리는 각각 3비트짜리 비트 플래그입니다. `int mode = 0640;` 처럼 자바도 앞에 0 을 붙이면 8진수 리터럴이고, `(mode & 0040) != 0` 이면 그룹 읽기가 켜진 것입니다.
+
+## 기호 모드: 누구에게, 무엇을, 어떻게
+
+숫자는 아홉 비트를 한꺼번에 덮어씁니다. 일부만 바꾸려면 기호 모드가 편합니다. 형식은 `[ugoa][+-=][rwx]` 입니다(chmod(1)).
+
+- 누구: `u` 소유자, `g` 그룹, `o` 그 밖, `a` 모두. 생략하면 `a` 처럼 동작하지만 umask 에 켜진 비트는 건드리지 않는다.
+- 어떻게: `+` 더하기, `-` 빼기, `=` 정확히 이것으로(말하지 않은 비트는 끈다).
+
+직접 실행한 결과입니다.
+
+| 시작 | 명령 | 결과 |
+|---|---|---|
+| `rw-r-----` (640) | `chmod u+x` | `rwxr-----` (740) |
+| `rw-rw-r--` (664) | `chmod g-w` | `rw-r--r--` (644) |
+| `rwxrwxrwx` (777) | `chmod o=` | `rwxrwx---` (770) |
+| `rwxrwx---` (770) | `chmod u=rw,g=r,o=` | `rw-r-----` (640) |
+
+모드를 바꿀 수 있는 것은 파일 소유자(또는 특권이 있는 프로세스)뿐입니다. chmod(2) 는 그 밖의 경우 EPERM 을 돌려준다고 적습니다.
+
+## 애니메이션으로 따라가기
+
+아래 장면은 커널이 `/srv/team/report.txt` 를 읽기로 열 때 하는 검사를 한 단계씩 보여 줍니다. 경로의 칸마다 한 줄이고, 줄마다 소유자:그룹과 모드 열 글자가 있습니다. 칸을 검사하는 단계에서는 고른 묶음에 테두리가 생기고, 그 묶음에서 본 비트(디렉터리는 `x`, 마지막 파일은 `r`)가 통과면 파랑, 거부면 빨강으로 칠해집니다. 아래 띠는 그 칸에서 내린 판단 세 가지(소유자인가, 그룹에 있나, 비트가 있나)입니다. 사용자와 그룹은 예시입니다.
+
+<PermissionsDemo />
+
+- **그룹으로 통과**: 프로세스는 사용자 `sh`, 그룹 `sh` 와 `dev` 입니다. `/` 와 `/srv` 는 `root:root 755`, `/srv/team` 은 `root:dev 750`, `report.txt` 는 `alice:dev 640` 입니다. `/` 와 `/srv` 는 그 밖 묶음의 `x`, `/srv/team` 은 그룹 묶음의 `x` 로 지나가고, 파일은 그룹 묶음의 `r` 로 읽습니다.
+- **소유자 묶음만**: 파일만 `sh:dev 060` 으로 바꿉니다. 프로세스가 소유자라서 첫 묶음 `---` 만 보고 거부합니다. 띠의 둘째 칸이 "그룹은 묻지 않음"이 되고, 그룹 묶음 `rw-` 에는 테두리가 생기지 않습니다.
+- **길목에서 막힘**: 프로세스가 `dev` 그룹에 없는 사용자 `kim` 이고 `/srv/team` 이 `754` 입니다. 그 밖 묶음이 `r--` 라 `x` 가 없어 EACCES 이고, 파일 줄은 "보지 않음"으로 흐려집니다.
+
+## umask: 새 파일의 권한은 어떻게 정해질까
+
+`touch` 로 만든 파일은 보통 `644`, `mkdir` 로 만든 디렉터리는 `755` 입니다. 프로그램이 요청한 모드에서 프로세스의 **umask** 에 켜진 비트를 끄기 때문입니다. open(2) 은 새 파일의 모드를 `mode & ~umask`, mkdir(2) 은 `mode & ~umask & 0777` 이라고 적습니다. umask(2) 는 새 파일을 만들 때 흔히 `0666` 을 요청한다고 예를 들고, mkdir(1) 은 따로 정하지 않으면 디렉터리 모드가 `a=rwx - umask`(곧 `0777` 에서 깎은 값)라고 적습니다. 흔한 umask 기본값은 `022` 입니다(umask(2)).
+
+| umask | 파일 (0666 요청) | 디렉터리 (0777 요청) |
+|---|---|---|
+| `022` | `644` `rw-r--r--` | `755` `rwxr-xr-x` |
+| `027` | `640` `rw-r-----` | `750` `rwxr-x---` |
+| `033` | `644` `rw-r--r--` | `744` `rwxr--r--` |
+
+세 줄 모두 이 글을 쓸 때 `umask` 를 바꿔 `touch`, `mkdir` 로 직접 확인한 값입니다.
+
+umask 는 **빼기가 아니라 비트 끄기**입니다. 마지막 줄이 그 차이를 보여 줍니다. `666 - 033` 은 8진수로 `633`(`rw--wx-wx`)이 되어 쓰기와 실행이 엉뚱하게 켜지지만, 실제 결과는 `0666 & ~0033` = `644` 입니다. 요청에 처음부터 없던 실행 비트(`x`)를 umask 가 "빼서" 다른 비트를 건드리는 일은 없습니다. 디렉터리(`0777`)는 모든 비트가 켜져 있어 빼기와 결과가 우연히 같을 뿐입니다.
+
+> 자바로 치면 `requested & ~umask` 한 줄입니다. 빼기(`requested - umask`)는 umask 에 켜진 비트가 요청에 없을 때 받아내림이 일어나 다른 자리를 망가뜨립니다.
+
+아래 장면은 9비트를 칸으로 늘어놓고 계산합니다. "754 풀기"는 숫자 세 자리를 2진수와 글자로 풀고, umask 시나리오는 umask, 그 비트를 뒤집은 `~umask`, 요청(파일 `0666`, 디렉터리 `0777`), 결과를 위에서 아래로 쌓습니다. umask 에서 켜진 비트는 빨간 테두리, 결과에서 켜진 비트는 파랑입니다. 마지막 단계는 빼기로 계산한 줄을 덧붙여 결과와 비교합니다(`033` 과 `027` 은 틀리고, `022` 는 우연히 같습니다).
+
+<UmaskDemo />
+
+umask 는 프로세스마다 따로 있고, fork(2) 로 만든 자식은 부모의 umask 를 물려받으며 execve(2) 를 해도 바뀌지 않습니다(umask(2)). 셸에서 `umask 027` 을 하면 그 셸에서 띄우는 프로그램(자바 포함)이 만드는 파일에 모두 적용되는 이유입니다. 부모 디렉터리에 기본 ACL 이 있으면 umask 대신 그 ACL 이 쓰입니다(umask(2)).
+
+## 특수 비트: setuid, setgid, sticky
+
+아홉 비트 앞에 세 비트가 더 있습니다(inode(7): `S_ISUID 04000`, `S_ISGID 02000`, `S_ISVTX 01000`). `ls` 는 따로 칸을 두지 않고 각 묶음의 셋째 글자(`x` 자리)에 겹쳐 보입니다.
+
+```text
+$ stat -c '%A %a %U %G %n' /usr/bin/passwd /tmp /etc/shadow
+-rwsr-xr-x 4755 root root /usr/bin/passwd
+drwxrwxrwt 1777 root root /tmp
+-rw-r----- 640 root shadow /etc/shadow
+```
+
+- **setuid (`s`, 4000)**: 이 비트가 켜진 프로그램을 실행하면 프로세스의 실효 사용자 ID 가 **프로그램 파일의 소유자**로 바뀝니다(execve(2)). `passwd` 는 소유자가 root 인 setuid 프로그램이라, 일반 사용자가 실행해도 root 만 쓸 수 있는 `/etc/shadow` 를 고칠 수 있습니다(`passwd` 설명서는 이 파일을 "안전한 사용자 계정 정보"로 적습니다).
+- **setgid (`s`, 2000)**: 실행 파일에서는 실효 그룹 ID 를 파일의 그룹으로 바꿉니다. 디렉터리에 켜면 그 안에 만든 파일이 만든 사람의 그룹이 아니라 **디렉터리의 그룹**을 물려받고, 안에 만든 디렉터리도 setgid 를 물려받습니다(inode(7)). 팀 공유 디렉터리에 씁니다.
+- **sticky (`t`, 1000)**: 디렉터리에 켜면 그 안의 파일은 파일 소유자, 디렉터리 소유자, 특권 프로세스만 지우거나 이름을 바꿀 수 있습니다(inode(7)). 누구나 쓰는 `/tmp` 가 `1777` 인 이유입니다. 모두 쓸 수 있어도 남의 파일은 못 지웁니다.
+
+`ls` 는 실행 비트 없이 특수 비트만 켜진 경우를 대문자로 보입니다. `s` 는 setuid/setgid 와 그 실행 비트가 함께 켜짐, `S` 는 실행 비트 없이 켜짐, `t` 는 sticky 와 그 밖의 실행 비트가 함께, `T` 는 실행 비트 없이 sticky 만입니다(GNU `ls` 설명서). `chmod 4644 e` 를 해 보면 `-rwSr--r--` 로 나옵니다.
+
+디렉터리에 켜진 setuid, setgid 는 `chmod 755` 같은 숫자 모드로 지워지지 않습니다. chmod(1) 은 디렉터리의 이 두 비트를 숫자 모드에서 지우려면 `00755` 처럼 0 을 하나 더 붙이라고 적습니다. 실제로 setgid 가 켜진 디렉터리에 `chmod 1777` 을 하니 `drwxrwsrwt`(3777)로 setgid 가 남았습니다.
+
+## root 와 심볼릭 링크
+
+- **root**: 전통적인 유닉스에서 root(사용자 ID 0)는 모든 권한 검사를 건너뜁니다. 리눅스는 이 힘을 능력(capability)으로 나눠, `CAP_DAC_OVERRIDE` 가 모든 권한 검사를 무시하게 합니다. 다만 실행 권한은 세 실행 비트 중 하나라도 켜져 있을 때만 줍니다(path_resolution(7)). root 라도 `rw-r--r--` 파일을 프로그램으로 실행할 수는 없습니다.
+- **심볼릭 링크**: `ls -l` 에서 링크는 늘 `lrwxrwxrwx` 로 보이지만 그 권한은 쓰이지 않습니다. `chmod` 는 링크 자체의 권한을 바꾸지 못하고, 명령줄에 준 링크는 **가리키는 파일**의 권한을 바꿉니다(chmod(1)). 직접 해 보니 `chmod 644 link` 뒤 링크는 그대로 `lrwxrwxrwx`, 대상 파일이 `600` 에서 `644` 로 바뀌었습니다.
+
+## 자바에서 권한 다루기
+
+`java.nio.file` 은 POSIX 권한을 `PosixFilePermission` 열거형(`OWNER_READ` 부터 `OTHERS_EXECUTE` 까지 아홉 개)의 `Set` 으로 다룹니다.
+
+```java
+Path report = Path.of("report.txt");
+
+// 읽기: 지금 권한을 아홉 글자로
+Set<PosixFilePermission> now = Files.getPosixFilePermissions(report);
+System.out.println(PosixFilePermissions.toString(now)); // 예: rw-r-----
+
+// 쓰기: chmod 750 과 같다
+Files.setPosixFilePermissions(report, PosixFilePermissions.fromString("rwxr-x---"));
+
+// 만들면서 권한 주기 (createFile, createDirectory 의 attrs)
+Files.createFile(Path.of("secret.txt"),
+        PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+```
+
+- `fromString` 은 "세 묶음 세 글자, 첫 묶음 소유자, 다음 그룹, 마지막 그 밖"으로 해석하고, `toString` 의 결과는 `fromString` 으로 다시 읽을 수 있다고 보장합니다.
+- `getPosixFilePermissions` 와 `setPosixFilePermissions` 는 파일 시스템이 `PosixFileAttributeView` 를 지원하지 않으면 `UnsupportedOperationException` 을 던집니다. 윈도우의 NTFS 처럼 POSIX 권한이 없는 곳에서 이 코드를 돌리면 이 예외를 만납니다.
+- 위 코드는 import 와 예외 처리를 줄인 조각입니다.
+
+## 직접 해 보기
+
+리눅스(WSL 포함)에서, 지워도 되는 빈 디렉터리 안에서:
+
+```bash
+umask                      # 지금 umask (보통 0022)
+touch f && mkdir d
+stat -c '%A %a %n' f d     # -rw-r--r-- 644 f, drwxr-xr-x 755 d
+chmod 640 f && stat -c '%A %a' f
+(umask 033; touch g; stat -c '%A %a' g)    # 644: 빼기였다면 633
+mkdir xdir && echo hello > xdir/f
+chmod 100 xdir             # --x------
+ls xdir                    # 목록은 거부
+cat xdir/f                 # 이름을 알면 읽힌다
+chmod 700 xdir
+stat -c '%A %a %n' /tmp /usr/bin/passwd   # t 와 s
+id                         # 내 사용자, 그룹, 보조 그룹
+```
+
+- `stat -c` 의 `%A` 는 사람이 읽는 권한과 종류, `%a` 는 8진수 권한입니다(stat(1)).
+- `(umask 033; ...)` 처럼 괄호로 감싸면 하위 셸에서만 umask 가 바뀌어 지금 셸은 그대로입니다.
+- root 로 하면 권한 검사를 건너뛰어 거부가 나오지 않습니다. 일반 사용자로 하세요.
+
+## 확인 퀴즈
+
+<Quiz questions={LINUX_PERMISSIONS_QUIZ} />
+
+## 출처
+
+- [chmod(1)](https://man7.org/linux/man-pages/man1/chmod.1.html). 기호 모드 형식(`ugoa`, `+-=`, `rwxXst`), 숫자 모드(4, 2, 1), 디렉터리의 setuid, setgid 보존과 `00755`, sticky, 심볼릭 링크 권한은 쓰이지 않음.
+- [chmod(2)](https://man7.org/linux/man-pages/man2/chmod.2.html). 비트 값(`S_IRUSR 00400` 등), 검색의 뜻, 소유자나 특권 프로세스만 모드를 바꿈(EPERM).
+- [umask(2)](https://man7.org/linux/man-pages/man2/umask.2.html). umask 가 open, mkdir 의 모드에서 비트를 끔, 기본값 022, `0666 & ~022 = 0644`, fork 로 물려받고 execve 로 바뀌지 않음, 기본 ACL.
+- [open(2)](https://man7.org/linux/man-pages/man2/open.2.html), [mkdir(2)](https://man7.org/linux/man-pages/man2/mkdir.2.html), [mkdir(1)](https://man7.org/linux/man-pages/man1/mkdir.1.html). 새 파일 `mode & ~umask`, 새 디렉터리 `mode & ~umask & 0777`, `mkdir` 명령의 기본 모드 `a=rwx - umask`, 경로 앞부분의 검색 권한이 없을 때 EACCES.
+- [inode(7)](https://man7.org/linux/man-pages/man7/inode.7.html). 모드 비트 상수, 디렉터리의 setgid, sticky.
+- [path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html). 세 묶음 중 하나를 고르는 순서, 길목 디렉터리의 검색 권한, root 와 `CAP_DAC_OVERRIDE`, 실행 비트 예외.
+- [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html). 실효 ID, 보조 그룹, 파일 시스템 ID.
+- [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html). setuid, setgid 프로그램의 실효 ID 변경. [passwd(1)](https://man7.org/linux/man-pages/man1/passwd.1.html). 다루는 파일 `/etc/shadow`.
+- [stat(1)](https://man7.org/linux/man-pages/man1/stat.1.html). `%A`, `%a` 형식.
+- GNU coreutils 설명서 [Structure of File Mode Bits](https://www.gnu.org/software/coreutils/manual/html_node/Mode-Structure.html)(디렉터리에서 r, w, x 의 뜻, 특수 비트), [What information is listed](https://www.gnu.org/software/coreutils/manual/html_node/What-information-is-listed.html)(`ls -l` 의 칸, 물음표, `s` `S` `t` `T`).
+- 자바 문서 [PosixFilePermissions](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/attribute/PosixFilePermissions.html), [PosixFilePermission](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/attribute/PosixFilePermission.html), [Files](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/Files.html), [AccessDeniedException](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/AccessDeniedException.html).
+- 소유자 묶음이 그룹으로 내려가지 않는 시험, 디렉터리 네 가지 경우, 지우기와 디렉터리 쓰기 권한, 기호 모드 결과, umask 022, 027, 033 의 결과, `passwd`, `/tmp`, `/etc/shadow` 의 모드, 심볼릭 링크에 `chmod` 한 결과는 이 글을 쓸 때 우분투 24.04(WSL)의 일반 사용자로 직접 확인했다.

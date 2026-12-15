@@ -26,12 +26,12 @@ domain: content
 
 ## 다음 차례 (위에서부터)
 
-1. 운영체제 > 리눅스 > 권한과 rwx, umask (로컬 man 페이지 chmod(1), chmod(2), umask(2), stat(2), credentials(7), path_resolution(7))
-2. 운영체제 > 윈도우 > 환경 변수와 PATH 찾기 순서 (출처 조사 끝: CreateProcess, cmd path, Environment Variables, about_Environment_Variables, about_Command_Precedence, ProcessBuilder)
-3. 자료구조 > 그래프 > BFS
-4. 데이터베이스 > SQL > 조인
-5. 운영체제 > 리눅스 > 파일 서술자, 리다이렉션, 파이프
-6. 네트워크 > 데이터 링크 > 이더넷 프레임과 MAC, ARP
+1. 운영체제 > 윈도우 > 환경 변수와 PATH 찾기 순서 (출처 조사 끝: CreateProcess, cmd path, Environment Variables, about_Environment_Variables, about_Command_Precedence, ProcessBuilder. 본문 초안 작업 중)
+2. 자료구조 > 그래프 > BFS
+3. 데이터베이스 > SQL > 조인
+4. 운영체제 > 리눅스 > 파일 서술자, 리다이렉션, 파이프
+5. 네트워크 > 데이터 링크 > 이더넷 프레임과 MAC, ARP
+6. 운영체제 > 리눅스 > 프로세스와 시그널(ps, kill, SIGTERM 과 SIGKILL)
 
 ## 목록
 
@@ -42,7 +42,7 @@ domain: content
 - [x] 프로세스 > 프로세스 상태 전이
 - [x] 리눅스 > 파일 시스템 > 디렉터리 구조와 마운트 (마운트 장면 + 경로 해석 장면, v0.2.0)
 - [x] 윈도우 > 파일 시스템 > 드라이브와 경로 (정규화 다섯 단계 장면, 드라이브별 현재 디렉터리, 리눅스 비교, v0.4.0)
-- [ ] 리눅스 > 파일 시스템 > 권한과 rwx, umask (chmod 숫자 계산기, 디렉터리의 x, setuid, sticky)
+- [x] 리눅스 > 파일 시스템 > 권한과 rwx, umask (칸마다 한 부류만 보는 접근 검사 장면 + umask 비트 계산 장면, 디렉터리의 x, setuid, sticky, v0.7.0)
 - [ ] 리눅스 > 파일 시스템 > inode 와 하드 링크, 심볼릭 링크 (링크 수, rm 이 지우는 것)
 - [ ] 리눅스 > 프로세스 > fork, exec, wait 와 프로세스 나무 (PID, PPID, 좀비, 고아)
 - [ ] 리눅스 > 프로세스 > 시그널 (SIGTERM, SIGKILL, SIGINT, kill, trap, 자바의 셧다운 훅)

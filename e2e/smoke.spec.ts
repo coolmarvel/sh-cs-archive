@@ -3,7 +3,18 @@ import { expect, test, type Page } from "@playwright/test";
 // 데스크톱(1440x900)과 모바일(Pixel 7) 두 프로젝트에서 같은 시나리오를 돈다 (playwright.config.ts).
 // 화면 사진은 test-results/screens/<프로젝트>-<이름>.png 로 남겨 사람이 눈으로도 확인한다.
 
-import { allSections, lessonHref, publishedLessons, sectionHref } from "../src/content/catalog";
+import {
+  allSections,
+  findSection,
+  lessonHref,
+  publishedLessons,
+  sectionHref,
+  sectionLessons,
+} from "../src/content/catalog";
+
+/** 묶음 아래 레슨 수 (레슨을 더할 때마다 기대값을 고치지 않도록 목록에서 센다) */
+const lessonCount = (topic: string, groups: string[] = []) =>
+  sectionLessons(findSection(topic, groups)!).length;
 import { GLUE_AFTER, PARTICLES } from "../src/lib/particles";
 
 const LESSON = "/learn/start/how-to-read/";
@@ -88,7 +99,7 @@ test("홈은 주제 표와 공개 레슨 링크를 보여 준다", async ({ page
     await expect(page.getByRole("rowheader", { name: topic })).toBeVisible();
   }
   const os = page.getByRole("rowheader", { name: "운영체제" });
-  await expect(os).toHaveAttribute("rowspan", "3");
+  await expect(os).toHaveAttribute("rowspan", String(lessonCount("os")));
   // 상태 칩은 칸 위에 붙지 않고 세로 가운데
   const chip = page.locator(".home-table__state .sh-chip").first();
   const cell = page.locator("td.home-table__state").first();
@@ -99,7 +110,7 @@ test("홈은 주제 표와 공개 레슨 링크를 보여 준다", async ({ page
   const linuxTrail = page.locator(".home-table__trail", { hasText: "파일 시스템" }).first();
   if (testInfo.project.name === "desktop") {
     await expect(linuxUnit).toBeVisible();
-    await expect(linuxUnit).toHaveAttribute("rowspan", "1");
+    await expect(linuxUnit).toHaveAttribute("rowspan", String(lessonCount("os", ["linux"])));
     await expect(linuxTrail).toHaveText("파일 시스템", { useInnerText: true });
   } else {
     await expect(linuxUnit).toBeHidden();
@@ -603,6 +614,76 @@ test("IP header lesson in English", async ({ page }) => {
   await expect(player.getByRole("img", { name: "R2: ICMP TTL 64" })).toBeVisible();
 });
 
+test("리눅스 레슨: 권한 검사가 칸마다 한 부류만 보는 재생기, umask 비트 계산, 퀴즈 (CASE-030, CASE-031)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/os/linux-permissions/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "리눅스 파일 권한과 umask" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "커널의 권한 검사: 경로 칸마다 한 부류만 본다 (예시 시스템)",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // 그룹으로 통과: 파일은 그룹 묶음의 r 로 읽고 열린다
+  await slider.fill("4");
+  await expect(player.getByRole("img", { name: "/srv/team/report.txt: group pass" })).toBeVisible();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "open" })).toBeVisible();
+  // 소유자는 그룹으로 내려가지 않는다: 060 은 소유자 --- 에서 거부
+  await player.getByRole("radio", { name: "소유자 묶음만" }).click();
+  await slider.fill("4");
+  await expect(player.getByRole("img", { name: "/srv/team/report.txt: owner deny" })).toBeVisible();
+  await expect(player.getByText("그룹은 묻지 않음")).toBeVisible();
+  await snap(page, "permissions-player", testInfo.project.name);
+  // 길목에서 막힘: 754 의 그 밖 r-- 에 x 가 없다
+  await player.getByRole("radio", { name: "길목에서 막힘" }).click();
+  await slider.fill("3");
+  await expect(player.getByRole("img", { name: "/srv/team: other deny" })).toBeVisible();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "eacces" })).toBeVisible();
+
+  const umask = page.getByRole("figure", { name: "숫자 모드와 umask 를 비트로 계산하기" });
+  await umask.scrollIntoViewIfNeeded();
+  await umask.getByRole("radio", { name: "umask 027" }).click();
+  const us = umask.getByRole("slider", { name: "진행 위치" });
+  await us.fill("2");
+  await expect(umask.getByRole("img", { name: "027: result 640" })).toBeVisible();
+  await us.fill("3");
+  await expect(umask.getByRole("img", { name: "027: result 750" })).toBeVisible();
+  // 빼기는 틀린다: 0666 - 033 = 633
+  await umask.getByRole("radio", { name: "umask 033" }).click();
+  await us.fill(String(await us.getAttribute("max")));
+  await expect(umask.getByRole("img", { name: "033: minus 633" })).toBeVisible();
+  await expect(umask.getByText("틀림")).toBeVisible();
+  await snap(page, "umask-player", testInfo.project.name);
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: "rwxr-xr--" }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("Linux permissions lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/os/linux-permissions/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Linux file permissions and umask" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "The kernel's permission check: one class per path entry (example system)",
+  });
+  await player.getByRole("radio", { name: "Blocked on the way" }).click();
+  await player.getByRole("slider", { name: "Position" }).fill("3");
+  await expect(player.getByRole("img", { name: "/srv/team: other deny" })).toBeVisible();
+  const umask = page.getByRole("figure", { name: "Numeric modes and umask, bit by bit" });
+  await umask.getByRole("radio", { name: "umask 022" }).click();
+  await umask.getByRole("slider", { name: "Position" }).fill("4");
+  await expect(umask.getByText("same")).toBeVisible();
+});
+
 test("Linux lesson in English", async ({ page }) => {
   await page.goto("/en/learn/os/linux-directories/");
   await expect(
@@ -711,11 +792,21 @@ test("재생기 장면의 글자는 어느 단계에서도 서로 겹치거나 �
     "/en/learn/network/tcp-udp/",
     "/learn/network/ip-header/",
     "/en/learn/network/ip-header/",
+    "/learn/os/linux-permissions/",
+    "/en/learn/os/linux-permissions/",
   ]) {
     await page.goto(path);
     const players = page.locator("figure.anim");
     for (let p = 0; p < (await players.count()); p++) {
       const player = players.nth(p);
+      // 옵션 줄(시나리오 단추)이 재생기 폭을 넘지 않는다
+      const fig = (await player.boundingBox())!;
+      for (const seg of await player.locator(".anim__options .sh-segment button").all()) {
+        const b = (await seg.boundingBox())!;
+        expect(b.x + b.width, `${path} 재생기 ${p} 시나리오 단추`).toBeLessThanOrEqual(
+          fig.x + fig.width + 0.5,
+        );
+      }
       const radios = player.locator(".anim__options [role=radio]");
       const scenarios = Math.max(1, await radios.count());
       for (let s = 0; s < scenarios; s++) {
@@ -746,7 +837,7 @@ test("재생기 장면의 글자는 어느 단계에서도 서로 겹치거나 �
               }
               // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
               for (const t of svg.querySelectorAll(
-                ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label",
+                ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label",
               )) {
                 const rect = t.previousElementSibling;
                 if (!(rect instanceof SVGRectElement)) continue;
@@ -824,7 +915,9 @@ test("갈피와 목차의 주제, 단원 이름을 눌러 그 아래 레슨 표�
   await crumbs.getByRole("link", { name: "리눅스" }).click();
   await expect(page).toHaveURL(/\/learn\/os\/linux\/$/);
   await expect(page.getByRole("heading", { level: 1, name: "리눅스" })).toBeVisible();
-  await expect(page.getByText("레슨 1개", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(`레슨 ${lessonCount("os", ["linux"])}개`, { exact: true }),
+  ).toBeVisible();
   const table = page.locator(".home-table");
   await expect(table.getByRole("link", { name: "리눅스 디렉터리 구조와 마운트" })).toBeVisible();
   await snap(page, "section", testInfo.project.name);
@@ -838,10 +931,10 @@ test("갈피와 목차의 주제, 단원 이름을 눌러 그 아래 레슨 표�
     ).toHaveText(["운영체제", "리눅스", "파일 시스템"]);
   }
 
-  // 주제 페이지: 그 주제의 레슨 3개, 단원 칸
+  // 주제 페이지: 그 주제의 레슨 모두, 단원 칸
   await page.goto("/learn/os/");
   await expect(page.getByRole("heading", { level: 1, name: "운영체제" })).toBeVisible();
-  await expect(page.locator(".home-table tbody tr")).toHaveCount(3);
+  await expect(page.locator(".home-table tbody tr")).toHaveCount(lessonCount("os"));
 
   // 목차의 단원 이름도 링크 (펼침 상자는 그대로)
   await page.goto("/");
