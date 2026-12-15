@@ -725,6 +725,58 @@ test("자료구조 레슨: BFS 재생기의 큐와 배열, 꺼낼 때 표시하�
   expect(errors).toEqual([]);
 });
 
+test("자료구조 레슨: DFS 재생기의 호출 스택, 스택 반복문의 덮어쓰기, BFS 와 길 비교, 퀴즈 (CASE-038, CASE-039, CASE-040)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/dsa/dfs/");
+  await expect(page.getByRole("heading", { level: 1, name: "깊이 우선 탐색(DFS)" })).toBeVisible();
+  const player = page.getByRole("figure", { name: "DFS: 한 갈래를 끝까지 가고 돌아온다" });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // 재귀: 호출 스택이 가장 깊을 때 A B D C
+  await slider.fill("6");
+  await expect(player.getByRole("img", { name: "visit C | A B D C" })).toBeVisible();
+  await expect(player.locator(".anim__code [aria-current=step]")).toContainText(
+    "marked[v] = true;",
+  );
+  await snap(page, "dfs-player", testInfo.project.name);
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "end A B D C E post C E D B A" })).toBeVisible();
+  // 스택 반복문: B 가 또 쌓이며 edgeTo[B] 를 덮어쓴다
+  await player.getByRole("radio", { name: "스택 반복문", exact: true }).click();
+  await slider.fill("7");
+  await expect(player.getByRole("img", { name: "push B over | B B" })).toBeVisible();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "end A C D E B" })).toBeVisible();
+  // 길 비교: DFS 는 A B D C, BFS 는 A C
+  await player.getByRole("radio", { name: "길 비교", exact: true }).click();
+  await slider.fill("4");
+  await expect(player.getByRole("img", { name: "walk | A B D C" })).toBeVisible();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "end path A C" })).toBeVisible();
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: "A, B, D, C, E" }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("DFS lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/dsa/dfs/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Depth-first search (DFS)" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "DFS: follow one branch to the end, then back up",
+  });
+  await player.getByRole("radio", { name: "Stack loop", exact: true }).click();
+  const slider = player.getByRole("slider", { name: "Position" });
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "end A C D E B" })).toBeVisible();
+});
+
 test("BFS lesson in English", async ({ page }) => {
   await page.goto("/en/learn/dsa/bfs/");
   await expect(
@@ -975,6 +1027,8 @@ const SCENE_PAGES = [
   "/en/learn/os/windows-env-path/",
   "/learn/db/sql-join/",
   "/en/learn/db/sql-join/",
+  "/learn/dsa/dfs/",
+  "/en/learn/dsa/dfs/",
 ];
 
 for (const path of SCENE_PAGES) {

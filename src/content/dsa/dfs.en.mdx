@@ -1,0 +1,348 @@
+import { DfsDemo } from "@/animations/dfs/dfs-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { DFS_QUIZ } from "./dfs.quiz";
+
+Picture walking a maze while unwinding a ball of string. At a fork you take one path you have not tried yet; at a dead end you follow the string back to the most recent fork and pick a path left over there. **Depth-first search** (DFS) moves through a graph the same way. Where [breadth-first search (BFS)](/en/learn/dsa/bfs/) widened one layer at a time from the start, DFS digs as far as it can along one branch before it comes back. Using the same example graph as the BFS lesson, this lesson writes a recursive DFS in Java, shows how the call stack remembers "where to go back to", explains why an iterative version with an explicit stack visits vertices in a different order, why the path DFS finds may not be the shortest, and what to do about the `StackOverflowError` you meet on deep graphs.
+
+## The idea: one branch all the way down
+
+The example graph is the one from the BFS lesson: five vertices, five edges, neighbors looked at in alphabetical order. Storing a graph as adjacency lists is covered in the first section of the [BFS lesson](/en/learn/dsa/bfs/).
+
+```text
+    A
+   / \
+  B   C
+   \ /
+    D
+    |
+    E
+```
+
+Edges: A-B, A-C, B-D, C-D, D-E. The adjacency lists are A: B, C / B: A, D / C: A, D / D: B, C, E / E: D.
+
+algs4 introduces DFS as a classic recursive method for systematically examining every vertex and edge of a graph, and describes visiting a vertex in two lines (algs4 section 4.1).
+
+1. Mark it as visited.
+2. Visit (recursively) every neighbor that is not yet marked.
+
+Line 2 is the heart of it. The second neighbor has to wait until visiting the first one is finished, and visiting the first one includes visiting its own first neighbor, and so on. So DFS goes all the way down one branch before it looks at the next. Open Data Structures compares DFS to the standard way of traversing a binary tree: explore one subtree completely, then come back and explore the other.
+
+## Writing it recursively
+
+In Java it looks like this. The variable names follow algs4's `DepthFirstPaths`.
+
+```java
+class Dfs {
+    final List<List<Integer>> adj;
+    final boolean[] marked;   // marked[v]: visited yet?
+    final int[] edgeTo;       // edgeTo[v]: where we first came from
+
+    Dfs(List<List<Integer>> adj, int s) {
+        this.adj = adj;
+        marked = new boolean[adj.size()];
+        edgeTo = new int[adj.size()];
+        dfs(s);
+    }
+
+    private void dfs(int v) {
+        marked[v] = true;             // mark on the way in
+        for (int w : adj.get(v)) {
+            if (!marked[w]) {
+                edgeTo[w] = v;        // we first reached w from v
+                dfs(w);               // go deeper into w
+            }
+        }
+    }                                 // all neighbors seen: go back
+}
+```
+
+Here is the run on the example graph from A. The right-hand column lists the `dfs` calls that have not finished yet at that moment, that is, the call stack.
+
+| Step | What happens | Call stack (bottom -> top) |
+|---|---|---|
+| 1 | Enter A and mark it | A |
+| 2 | Go into A's first neighbor B and mark it (`edgeTo[B] = A`) | A, B |
+| 3 | B's neighbor A is marked. Go into D and mark it (`edgeTo[D] = B`) | A, B, D |
+| 4 | D's neighbor B is marked. Go into C and mark it (`edgeTo[C] = D`) | A, B, D, C |
+| 5 | C's neighbors A and D are both marked. C is done; back to D | A, B, D |
+| 6 | D's next neighbor E: go in and mark it (`edgeTo[E] = D`) | A, B, D, E |
+| 7 | E's neighbor D is marked. E is done | A, B, D |
+| 8 | D has seen all its neighbors. D is done | A, B |
+| 9 | B is done | A |
+| 10 | A's next neighbor C is already marked. A is done | empty |
+
+The visiting order is A, B, D, C, E. Compared with BFS's A, B, C, D, E, C has moved. BFS sees C, a neighbor of A, in the first layer; DFS digs down the B branch and only reaches C by way of D. By step 10, when A gets to its second neighbor C, C is already marked, so A does not go in.
+
+Open Data Structures gives every vertex one of three colours during DFS: white if it has never been seen, grey while it is being visited, and black once its visit is done. The vertices on the call stack in the table are exactly the grey ones.
+
+## The call stack is the stack
+
+The recursive code shows no stack, but there is one. The Java Virtual Machine Specification says each JVM thread has a private JVM stack created at the same time as the thread; that stack holds frames, a new frame is created each time a method is invoked, and the frame is destroyed when the invocation completes. Each frame has its own array of local variables. The frame for `dfs(D)` holds the fact that `v` is D and how far the for loop has got through the neighbor list, so when `dfs(C)` returns, it can carry on straight from the next neighbor, E.
+
+> Java developers already know this stack. Each line of the stack trace printed with an exception is a frame. If an exception were thrown inside `dfs(C)` at step 4, the stack trace would show four `dfs` lines, for C, D, B and A from the top, with the constructor below them.
+
+Where BFS lines up "vertices to look at later" in a [queue](/en/learn/dsa/bfs/), DFS piles up "places to go back to" on the call stack. A queue hands out what went in first, a stack hands out what went in last (LIFO), so DFS always finishes the most recently entered branch first.
+
+## On the way in and on the way out: preorder and postorder
+
+DFS passes every vertex twice: on the way in (when it marks it) and on the way out (when it has seen all neighbors and returns). algs4 section 4.2 uses those two moments to define three orders.
+
+- **Preorder**: put the vertex on a queue before the recursive calls. The order vertices are entered.
+- **Postorder**: put the vertex on a queue after the recursive calls. The order vertices are finished.
+- **Reverse postorder**: put the vertex on a stack after the recursive calls. The finishing order reversed.
+
+On the example graph the preorder is A, B, D, C, E and the postorder is C, E, D, B, A. Reading the "done" entries of the table in order gives the postorder.
+
+Reverse postorder has a notable use. A graph whose edges have directions and that has no cycle (no way to follow edges back to where you started) is a DAG, a directed acyclic graph, and algs4 states the proposition "Reverse postorder in a DAG is a topological sort". A topological sort lines up the vertices so that every edge points from an earlier vertex to a later one, for example an order of courses in which prerequisites come first. Turn every edge of the example graph downward (A->B, A->C, B->D, C->D, D->E) and run DFS from A: the postorder is E, D, B, C, A, the reverse is A, C, B, D, E, and every arrow points left to right. When a vertex finishes, everything reachable from it has already finished, so in the reversed finishing order the vertex an edge points from always comes first. Directed graphs are outside this lesson, so for now just remember the name.
+
+## The DFS tree: no promise of the shortest path
+
+As in BFS, `edgeTo` points each vertex at the place it was first reached from, so together the entries form a tree rooted at the source (algs4 section 4.1). In the example `edgeTo` sends B to A, D to B, and both C and E to D.
+
+```text
+A
+|
+B
+|
+D
+| \
+C  E
+```
+
+It is longer and thinner than the BFS tree (B and C under A, D under B, E under D). Retracing a path works exactly like `pathTo` in the BFS lesson: climb `edgeTo` from the target to the source, then reverse. Here are the resulting paths next to the BFS distances.
+
+| Vertex | Path DFS found | Edges | BFS distance |
+|---|---|---|---|
+| B | A-B | 1 | 1 |
+| C | A-B-D-C | 3 | 1 |
+| D | A-B-D | 2 | 2 |
+| E | A-B-D-E | 3 | 3 |
+
+algs4 notes that DFS finds some path from a source to a target, and that BFS is the method for when you want one with the fewest edges. In the example, C is joined to A by a single edge, yet DFS recorded the three-edge detour A-B-D-C. Sometimes, as with E, the DFS path happens to be a shortest one, but that is luck in the neighbor order, not a guarantee. DFS answers "can I get there, and if so, by what path?"; "what is the closest path?" is BFS's job.
+
+## Writing it with a loop: ArrayDeque as a stack
+
+Instead of recursion you can manage a stack yourself. The Java `Deque` documentation says a deque can also be used as a LIFO stack and that the interface should be used in preference to the legacy `Stack` class. `ArrayDeque`'s `push` inserts at the front of the deque and `pop` removes and returns the front, so together they make a stack. `pop` on an empty deque throws `NoSuchElementException`.
+
+### Pushing all neighbors at once (mark when popped)
+
+The shortest version marks a vertex when it is popped and pushes every unmarked neighbor.
+
+```java
+void dfsWithStack(List<List<Integer>> adj, int s) {
+    ArrayDeque<Integer> stack = new ArrayDeque<>();
+    stack.push(s);
+    while (!stack.isEmpty()) {
+        int v = stack.pop();
+        if (marked[v]) continue;      // an earlier copy already visited it
+        marked[v] = true;             // mark when popped = visit
+        for (int w : adj.get(v)) {
+            if (!marked[w]) {
+                edgeTo[w] = v;        // overwritten if pushed again
+                stack.push(w);
+            }
+        }
+    }
+}
+```
+
+Pushing neighbors in alphabetical order on the example graph gives this.
+
+| Popped | Pushed | Stack (bottom -> top) |
+|---|---|---|
+| start | A | A |
+| A | B, C | B, C |
+| C | D | B, D |
+| D | B, E | B, B, E |
+| E | none | B, B |
+| B | none | B |
+| B (already visited, skipped) | | empty |
+
+The visiting order is A, C, D, E, B, not the recursive A, B, D, C, E. A stack hands out the last thing pushed, so after pushing A's neighbors as B, C, the C on top comes out first, whereas the recursion went into the first neighbor B. Push the neighbors in reverse (C, then B) and the order becomes A, B, D, C, E, the same as the recursion. algs4 presents this as "perhaps, the simplest nonrecursive implementation" and points out three things.
+
+- It explores a vertex's neighbors in the reverse order of the standard recursive DFS.
+- Several copies of a vertex can be on the stack, so it uses space proportional to E + V in the worst case. In the table, B was pushed twice (six pushes for five vertices).
+- An `edgeTo` entry may be updated more than once. Above, `edgeTo[B]` was A and then overwritten with D; the final tree has C under A, D under C, and B and E under D.
+
+### Marking when pushed is not DFS
+
+In BFS, marking on enqueue was the right call. So does swapping the BFS queue for a stack give DFS? algs4 has an exercise asking you to explain why that code does not implement depth-first search. If every neighbor is marked as it is pushed, a vertex that is met again deeper down can no longer be entered.
+
+On the example graph, pushing neighbors in reverse and marking on push gives the order A, B, D, E, C. C was already marked when A was popped, so D cannot go into C, and `edgeTo[C]` stays A. A real DFS goes from D into C (recursion: A, B, D, C, E). With an explicit stack that pushes all neighbors, mark when **popped**.
+
+### Exactly like the recursion: remember the next neighbor
+
+Carry the "how far has the for loop got" that each recursive frame remembered in an array of your own, and you get a loop whose order matches the recursion exactly.
+
+```java
+void dfsLikeRecursion(List<List<Integer>> adj, int s) {
+    int[] next = new int[adj.size()];     // next[v]: index of v's next neighbor
+    ArrayDeque<Integer> stack = new ArrayDeque<>();
+    marked[s] = true;
+    stack.push(s);
+    while (!stack.isEmpty()) {
+        int v = stack.peek();             // top = the vertex being visited
+        List<Integer> nbrs = adj.get(v);
+        if (next[v] < nbrs.size()) {
+            int w = nbrs.get(next[v]++);
+            if (!marked[w]) {
+                marked[w] = true;
+                edgeTo[w] = v;
+                stack.push(w);            // the recursive call dfs(w)
+            }
+        } else {
+            stack.pop();                  // all neighbors seen = return
+        }
+    }
+}
+```
+
+algs4's `NonrecursiveDFS` works this way (with an iterator per vertex), and its documentation says it explores the vertices in exactly the same order as the recursive `DepthFirstSearch`. Like the call stack, this stack only holds vertices currently being visited, so the extra space is O(V). Marking on push is fine here: a vertex is entered as soon as it is pushed, so the push is the recursive `dfs(w)` call. The `pop` in the `else` branch is the moment a vertex finishes, which is where to record the postorder if you need it.
+
+## Time and space
+
+DFS on adjacency lists takes O(V + E) time, the same as BFS (Θ(V + E) in algs4's `DepthFirstSearch` documentation, Theorem 12.4 in Open Data Structures). Thanks to the marks each vertex is entered once, and each vertex's neighbor list is scanned once. With an adjacency matrix it is O(V^2), as for BFS.
+
+Space is Θ(V) for `marked` and `edgeTo` (algs4), plus the stack.
+
+- Recursion and the "remember the next neighbor" loop: the stack only holds vertices being visited, so it is at most V deep. A graph shaped like one long line makes it exactly V.
+- "Push all neighbors at once": proportional to E + V in the worst case because of the copies (algs4).
+
+## Counting connected components
+
+If a graph falls apart into several pieces, a DFS from one source only marks its own piece. algs4's `CC` uses this to find the **connected components** (groups of vertices linked to each other). It goes through every vertex in turn, starts a new DFS wherever it finds an unmarked vertex, and bumps the component number each time it starts one.
+
+```java
+int count = 0;
+int[] id = new int[n];          // id[v]: the component v belongs to
+
+for (int v = 0; v < n; v++) {
+    if (!marked[v]) {
+        dfs(v);                 // everything reached now is one component
+        count++;
+    }
+}
+
+void dfs(int v) {
+    marked[v] = true;
+    id[v] = count;
+    for (int w : adj.get(v)) if (!marked[w]) dfs(w);
+}
+```
+
+Add vertices F, G and H to the example graph with a single edge F-G. The first DFS, from A, marks A through E (number 0); the second, from F, marks F and G (number 1); the third, from H, marks just H (number 2). There are 3 connected components. After that, whether two vertices are connected is one comparison, `id[v] == id[w]`. algs4 states that DFS uses preprocessing time and space proportional to V + E to support constant-time connectivity queries.
+
+## Deep graphs and StackOverflowError
+
+Take a graph of 100,000 vertices joined in one line, 0-1-2-...-99999, and run recursive DFS from 0. It never returns until it reaches 99999, so 100,000 frames pile up on the call stack.
+
+- The Java Virtual Machine Specification: if the computation in a thread requires a larger JVM stack than is permitted, the JVM throws a `StackOverflowError`.
+- The Java documentation describes `StackOverflowError` as "Thrown when a stack overflow occurs because an application recurses too deeply."
+- The thread stack size is set with the `java` command's `-Xss` option, and the default depends on the platform. The documentation lists 1024 KB for Linux/x64 and macOS/x64, while on Windows it depends on virtual memory.
+
+Fitting 100,000 frames into 1024 KB would leave a little over 10 bytes per frame, and a return address plus a few local variables already take more than that. Exactly which call overflows depends on the JVM, the stack size and the shape of the method, so there is no fixed number, but at depths like this it is safest to assume it will. Open Data Structures also says recursion is not the best way to implement DFS and that the recursive code will fail for many large graphs by causing a stack overflow. algs4 sets this up as an exercise ("e.g., line graph"), and next to an example that runs its recursive `CC` on a million-vertex graph with `java -Xss50m`, it notes that to avoid needing a potentially very large stack you should replace it with a nonrecursive DFS.
+
+There are two fixes.
+
+- **Manage the stack yourself**: switch to one of the loops above. `ArrayDeque` has no capacity restrictions and grows as needed, and its array lives on the heap, not on the thread stack. If the order must match the recursion, use the "remember the next neighbor" version.
+- **Make the stack bigger**: raise every thread's stack with `-Xss`, or pass a stack size to a `Thread` constructor. The `Thread` documentation warns that the effect of that value is highly platform dependent and that on some platforms it may have no effect at all. If you do not know how deep the input can be, the first fix is the reliable one.
+
+## Follow the animation
+
+The scene below steps through DFS on the same example graph. The graph is on top. Vertices not seen yet are dark, vertices being visited (the ones on the stack) are grey, the vertex being looked at now is blue, and finished vertices are darker. The neighbor being checked gets a ring and its edge turns dashed. Edges recorded in `edgeTo` are thick blue lines, so the tree DFS builds shows up. The strip in the middle is the stack: bottom on the left, top on the right, and a vertex that is in it twice gets a red border. The table below holds the `marked` and `edgeTo` arrays, and an `edgeTo` cell that gets overwritten also turns red. The visit order (and, for the recursive version, the finish order) builds up at the bottom. The code panel on the left highlights the line being run (on narrow screens it is above).
+
+<DfsDemo />
+
+- **Recursive**: the call stack grows one slot at a time through A, B, D and C (4 deep at most). When C finishes its slot goes away, and D goes on into E. The entry order is A, B, D, C, E and the finish order C, E, D, B, A. At the end `edgeTo` has B from A, D from B, and C and E from D.
+- **Stack loop**: every unmarked neighbor is pushed onto an `ArrayDeque` in alphabetical order, and vertices are marked when popped. The visit order is A, C, D, E, B. B is pushed once from A and again from D, so `edgeTo[B]` is overwritten from A to D, and the leftover copy of B is skipped as soon as it is popped.
+- **Path vs BFS**: running `pathTo(C)` on the recursive DFS's `edgeTo` puts C, D and B at the front of the deque in turn and then A, giving A-B-D-C (3 edges). Switching to the BFS tree of the same graph (green) gives A-C (1 edge). The two table rows are the two searches' `edgeTo` arrays. The target C has a dashed ring.
+
+## BFS and DFS
+
+| | BFS | DFS |
+|---|---|---|
+| Where waiting vertices go | Queue (first in, first out) | Call stack or an explicit stack (last in, first out) |
+| Visiting order on the example | A, B, C, D, E | A, B, D, C, E (recursive) |
+| Path found from A to C | A-C (one edge) | A-B-D-C (three edges) |
+| Paths in general | Fewest edges | Some path (not necessarily shortest) |
+| Time (adjacency lists) | O(V + E) | O(V + E) |
+| What makes the waiting area grow | Many vertices in one layer (the queue gets wide) | Long paths (the stack gets deep) |
+| When to mark | On enqueue | On the way in (on pop, for a loop that pushes all neighbors) |
+| Good for | Shortest distance, degrees of separation | Is it connected, connected components, finding cycles, topological sort |
+
+algs4 section 4.1 also lists cycle detection (`Cycle`) and checking whether a graph is bipartite (`Bipartite`) as problems DFS solves.
+
+## Try it yourself
+
+Paste the following into `jshell` piece by piece. In `jshell`, methods can use variables declared at the top level directly.
+
+```java
+import java.util.*;
+
+String[] name = {"A", "B", "C", "D", "E"};
+List<List<Integer>> adj = List.of(
+    List.of(1, 2), List.of(0, 3), List.of(0, 3), List.of(1, 2, 4), List.of(3));
+boolean[] marked = new boolean[5];
+int[] edgeTo = new int[5];
+List<String> pre = new ArrayList<>(), post = new ArrayList<>();
+
+void dfs(int v) {
+    marked[v] = true;
+    pre.add(name[v]);
+    for (int w : adj.get(v)) {
+        if (!marked[w]) {
+            edgeTo[w] = v;
+            dfs(w);
+        }
+    }
+    post.add(name[v]);
+}
+
+dfs(0);
+System.out.println("pre  " + pre);
+System.out.println("post " + post);
+ArrayDeque<String> path = new ArrayDeque<>();
+for (int x = 2; x != 0; x = edgeTo[x]) path.push(name[x]);
+path.push(name[0]);
+System.out.println(String.join("-", path));
+```
+
+- It prints `pre  [A, B, D, C, E]` and `post [C, E, D, B, A]`, and the last line is the path from A to C, `A-B-D-C`. In the same experiment in the BFS lesson, C was one edge away.
+- Change the first list in `adj` (A's neighbors) to `List.of(2, 1)` and run it again with freshly created variables. The preorder becomes A, C, D, B, E and this time the path to C is `A-C`, but the path to B grows to A-C-D-B.
+
+You can also watch the stack overflow on a deep graph.
+
+```java
+int n = 100_000;
+List<List<Integer>> line = new ArrayList<>();
+for (int i = 0; i < n; i++) line.add(new ArrayList<>());
+for (int i = 0; i + 1 < n; i++) {
+    line.get(i).add(i + 1);
+    line.get(i + 1).add(i);
+}
+boolean[] seen = new boolean[n];
+
+void deep(int v) {
+    seen[v] = true;
+    for (int w : line.get(v)) if (!seen[w]) deep(w);
+}
+
+deep(0);
+```
+
+- With the default stack size you should get a `java.lang.StackOverflowError`. If you do not, make `n` bigger.
+- Run a version that uses `ArrayDeque`, such as `dfsWithStack` or `dfsLikeRecursion` above, on the same `line` and it goes all the way.
+
+## Quiz
+
+<Quiz questions={DFS_QUIZ} />
+
+## Sources
+
+- Robert Sedgewick and Kevin Wayne, Algorithms 4th edition, [4.1 Undirected Graphs](https://algs4.cs.princeton.edu/41graph/). The two-line definition of DFS (mark, then recursively visit unmarked neighbors), `edgeTo` as a parent-link tree, DFS finding some path while BFS finds a shortest one, connected components and `CC`, the propositions that DFS marks the connected vertices in time proportional to the sum of their degrees and that V + E preprocessing supports constant-time connectivity queries, `Cycle`, `Bipartite`, the stack overflow exercise (line graph), the simplest nonrecursive implementation that pushes all neighbors (reverse order, E + V space, `edgeTo` updated more than once), and the exercise asking why the mark-on-push stack code is not DFS.
+- Same book, [DepthFirstSearch.java](https://algs4.cs.princeton.edu/41graph/DepthFirstSearch.java.html) (Θ(V + E) time, Θ(V) extra space), [DepthFirstPaths.java](https://algs4.cs.princeton.edu/41graph/DepthFirstPaths.java.html) (`marked`, `edgeTo` and the recursive `dfs`), [NonrecursiveDFS.java](https://algs4.cs.princeton.edu/41graph/NonrecursiveDFS.java.html) (an explicit stack with an iterator per vertex, exactly the same order as `DepthFirstSearch`, O(V) extra space), [CC.java](https://algs4.cs.princeton.edu/41graph/CC.java.html) (connected components with DFS, the `java -Xss50m` run, the note to switch to a nonrecursive DFS to avoid a very large stack).
+- Same book, [4.2 Directed Graphs](https://algs4.cs.princeton.edu/42digraph/). Definitions of preorder, postorder and reverse postorder, and the proposition that reverse postorder in a DAG is a topological sort.
+- Pat Morin, Open Data Structures (Java edition), [12.3 Graph Traversal](https://opendatastructures.org/ods-java/12_3_Graph_Traversal.html). DFS as like binary tree traversal and like BFS with a stack instead of a queue, the white, grey and black colours, recursive code failing on many large graphs by stack overflow and the explicit-stack version, O(n + m) time for both (Theorem 12.4), the DFS tree.
+- [The Java Virtual Machine Specification, Java SE 21, 2.5.2 Java Virtual Machine Stacks](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-2.html#jvms-2.5.2) (a JVM stack per thread, holding frames, `StackOverflowError` when a larger stack than permitted is required), and 2.6 Frames in the same chapter (a new frame per invocation, destroyed when it completes, a local variable array per frame).
+- Java 21 documentation: [StackOverflowError](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/StackOverflowError.html) (recursing too deeply), [Deque](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Deque.html) (use as a LIFO stack, in preference to `Stack`, `push` and `pop` at the front), [ArrayDeque](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/ArrayDeque.html) (no capacity restrictions, `push` equals `addFirst`, `pop` equals `removeFirst` and throws `NoSuchElementException` when empty), [Thread](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Thread.html) (the constructor that takes a stack size, its platform-dependent effect), [the java command](https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html#extra-options-for-java) (`-Xss` and the per-platform defaults).
+- The visiting orders, postorder, `edgeTo` values, iterative stack contents, connected components and the reverse postorder of the directed version of the example were checked by running the same algorithms as a program while writing this lesson.

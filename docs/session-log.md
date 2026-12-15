@@ -12,6 +12,16 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-15 - 자료구조 레슨 "깊이 우선 탐색(DFS)" 공개 (v0.11.0, MINOR: 새 레슨 + 다듬기)
+
+- **레슨**: 한 갈래를 끝까지(실타래 비유), 재귀로 짜기(자바 `Dfs` 클래스, 단계 표), 호출 스택이 곧 스택, 전위와 후위 순서(DAG 의 위상 순서는 이름만), DFS 나무와 가장 짧지 않은 길, 반복문 셋(이웃을 모두 쌓고 꺼낼 때 표시, 쌓을 때 표시하면 DFS 가 아님, 다음 이웃 위치를 기억해 재귀와 같게), 시간과 공간, 연결 요소, StackOverflowError(-Xss, 명시적 스택), BFS 와 DFS 표, 직접 해 보기(jshell), 퀴즈 6문항.
+- **장면** (`src/animations/dfs/`): 코드 패널 옆 viewBox 400 x 324. BFS 장면의 그래프, 띠, 표 부품을 그대로 쓰고(그래프 자리와 데이터도 `@/animations/bfs` 에서), 띠는 스택. 시나리오 셋: 재귀(18단계, 호출 스택 4칸까지), 스택 반복문(13단계, B 두 번 쌓임과 edgeTo 덮어쓰기), 길 비교(7단계, pathTo(C) 와 BFS 나무). 비교 목표는 C(E 까지는 DFS 와 BFS 의 길이 같아서, 하위 작업이 찾음).
+- **병행 작업**: 본문과 퀴즈 초안은 하위 작업이 algs4, Open Data Structures, JVMS, Java 21 문서와 대조하고 값은 파이썬으로 돌려 썼다(자바는 JDK 가 없어 눈으로만). 리드가 장면 설명 문단을 실제 장면(가로 띠, 빨간 테두리, 초록 BFS 나무)에 맞게 다시 쓰고, 영어 철자를 neighbor 로 맞췄다(BFS 레슨도). BFS 레슨의 "BFS 와 DFS" 절에서 DFS 레슨으로 링크.
+- **테스트**: frames.test 5건(CASE-038 순서와 호출 스택 변화, CASE-039 순서와 덮어쓰기와 건너뜀, CASE-040 길, 코드 줄 범위, 배치), e2e 한국어(호출 스택 4칸 단계와 코드 줄, 세 시나리오 끝, 덮어쓰기 단계, 길 비교, 퀴즈, 스크린샷 dfs-player)와 영어, 겹침 검사 경로.
+- **문서**: DSA-002(checked), CASE-038, CASE-039, CASE-040, DESIGN 17.4(DFS 장면), 로드맵(체크, 다음 차례에 TCP 핸드셰이크와 다익스트라), changelog, 버전 0.11.0.
+- **검증**: `npm run verify:full`: typecheck, lint, format:check, Vitest 146, 훅 31건, build, Docker 갱신, e2e 126 통과, 2 의도적 건너뜀. 화면 확인: DFS 1440(스택 반복문 덮어쓰기 단계, 길 비교 BFS 단계), e2e 스크린샷 desktop, mobile(호출 스택 4칸).
+- **다음**: 리눅스 파일 서술자와 파이프(초안 작업 중), GROUP BY, 이더넷과 ARP.
+
 ## 2026-12-15 - 데이터베이스 레슨 "SQL 조인: 행이 짝지어지는 방법" 공개 (v0.10.0, MINOR: 새 레슨)
 
 - **레슨**: 예시 표(직원 4, 부서 3, Choi 의 NULL 과 빈 HR), 조인은 모든 짝을 만들고 거르는 것(12칸 판정 표), INNER, NULL 의 세 값(`NULL = NULL`, `IS NOT DISTINCT FROM`, 자바 `Objects.equals` 와 비교), OUTER 셋(LEFT, RIGHT, FULL 표), LEFT + `IS NULL`, ON 과 WHERE 의 함정, `count(*)` 와 `count(e.id)`, 실제 실행(중첩 루프, 해시, 병합 표와 자바 코드, 같음 연산자만 해시, SQLite 자동 인덱스), EXPLAIN QUERY PLAN, 결과 순서, USING 과 NATURAL(0행 함정), JDBC ResultSet, 직접 해 보기, 퀴즈 6문항. 제목을 "SQL 조인 실행 과정"에서 바꿈.

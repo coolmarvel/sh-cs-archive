@@ -5,7 +5,7 @@ export const BFS_QUIZ: readonly QuizQuestion[] = [
   {
     prompt: {
       ko: "간선 A-B, A-C, B-D, C-D, D-E 인 그래프에서 A 부터 BFS 를 돌린다. 이웃은 알파벳 순서로 본다. 큐에서 꺼내는 순서는?",
-      en: "Run BFS from A on the graph with edges A-B, A-C, B-D, C-D, D-E, looking at neighbours in alphabetical order. In what order are vertices taken from the queue?",
+      en: "Run BFS from A on the graph with edges A-B, A-C, B-D, C-D, D-E, looking at neighbors in alphabetical order. In what order are vertices taken from the queue?",
     },
     choices: [
       { ko: "A, B, D, E, C", en: "A, B, D, E, C" },
@@ -90,7 +90,7 @@ export const BFS_QUIZ: readonly QuizQuestion[] = [
     answer: 0,
     explanation: {
       ko: "정점마다 큐에 한 번 넣고 한 번 꺼내고(V), 정점마다 이웃 목록을 한 번만 훑는다(E). O(V^2) 는 인접 행렬로 담았을 때다. 정점 하나의 이웃을 찾으려고 한 줄 V 칸을 다 봐야 하기 때문이다.",
-      en: "Each vertex is added and removed once (V), and each vertex's neighbour list is scanned once (E). O(V^2) is what you get with an adjacency matrix, because finding one vertex's neighbours means scanning a whole row of V cells.",
+      en: "Each vertex is added and removed once (V), and each vertex's neighbor list is scanned once (E). O(V^2) is what you get with an adjacency matrix, because finding one vertex's neighbors means scanning a whole row of V cells.",
     },
   },
   {
