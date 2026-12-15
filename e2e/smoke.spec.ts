@@ -1423,6 +1423,81 @@ test("Windows registry lesson in English", async ({ page }) => {
   await expect(player.locator(".anim__caption")).toContainText("KEY_WOW64_64KEY");
 });
 
+test("윈도우 서비스 레슨: StartService 의 기본값, 1051 거절, 셋째 실패 뒤 아무것도 하지 않음", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/os/windows-services/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "윈도우 서비스와 프로세스" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "윈도우 서비스: 시작, 멈춤, 복구 때 SCM 이 보는 서비스 상태",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // 시작하기: StartService 가 돌아온 순간은 SCM 이 넣은 기본값
+  await slider.fill("3");
+  await expect(
+    player.getByRole("img", { name: "W32Time START_PENDING | success | lock held" }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-svc-cell--changed:visible")).toHaveCount(2);
+  await snap(page, "services-player", testInfo.project.name);
+  // 의존 서비스와 멈춤: 돌고 있는 SessionEnv 때문에 1051
+  await player.getByRole("radio", { name: "의존 서비스와 멈춤", exact: true }).click();
+  await slider.fill("1");
+  await expect(
+    player.getByRole("img", {
+      name: "LanmanWorkstation RUNNING, SessionEnv RUNNING, Netlogon STOPPED | 1051",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-svc-cell--reason:visible")).toHaveCount(1);
+  await expect(
+    player.locator(".stage-svc-chip-label:visible", {
+      hasText: "1051 ERROR_DEPENDENT_SERVICES_RUNNING",
+    }),
+  ).toHaveCount(1);
+  // 실패와 복구: 셋째 실패는 마지막 칸, 아무것도 하지 않음
+  await player.getByRole("radio", { name: "실패와 복구", exact: true }).click();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", { name: "Spooler STOPPED | - | failures 3 action 3" }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-svc-line--fresh:visible")).toHaveCount(1);
+  await expect(
+    player.locator(".stage-svc-chip-label:visible", { hasText: "실패 횟수 3" }),
+  ).toHaveCount(1);
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1
+    .getByRole("radio", {
+      name: "SCM 이 멈춤 요청을 전하지 않고 1051 ERROR_DEPENDENT_SERVICES_RUNNING 을 돌려준다",
+      exact: true,
+    })
+    .check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("Windows services lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/os/windows-services/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Windows services and processes" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "Windows services: the service states the SCM sees during start, stop and recovery",
+  });
+  await player.getByRole("radio", { name: "Failure and recovery", exact: true }).click();
+  await player.getByRole("slider", { name: "Position" }).fill("1");
+  await expect(
+    player.getByRole("img", { name: "Spooler STOPPED | - | failures 1 action 1" }),
+  ).toBeVisible();
+  await expect(player.locator(".anim__caption")).toContainText(
+    "A queued restart cannot be cancelled",
+  );
+});
+
 test("Linux processes and signals lesson in English", async ({ page }) => {
   await page.goto("/en/learn/os/linux-signals/");
   await expect(
@@ -1786,6 +1861,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 한 배치�
     "/learn/network/subnet-routing/",
     "/learn/network/ip-header/",
     "/learn/network/dns-resolution/",
+    "/learn/os/windows-services/",
   ]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();
@@ -1919,6 +1995,8 @@ const SCENE_PAGES = [
   "/en/learn/os/linux-signals/",
   "/learn/os/windows-registry/",
   "/en/learn/os/windows-registry/",
+  "/learn/os/windows-services/",
+  "/en/learn/os/windows-services/",
   "/learn/network/tcp-handshake/",
   "/en/learn/network/tcp-handshake/",
 ];
@@ -1981,7 +2059,7 @@ for (const path of SCENE_PAGES) {
                 }
                 // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                 for (const t of svg.querySelectorAll(
-                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text",
+                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label",
                 )) {
                   const rect = t.previousElementSibling;
                   if (!(rect instanceof SVGRectElement)) continue;
