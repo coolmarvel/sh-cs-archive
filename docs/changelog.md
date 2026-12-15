@@ -9,6 +9,11 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v0.33.0 (2026-12-16)
+
+- 새 레슨: 데이터베이스 > 트랜잭션 > 잠금과 교착 상태. PostgreSQL 의 행 잠금 넷과 충돌표, 표 잠금과 기다리는 ALTER TABLE 뒤에 줄을 서는 SELECT, `pg_locks` 와 `pg_stat_activity` 로 기다림 보기, `lock_timeout`, `NOWAIT`, `SKIP LOCKED`, 1초 뒤 교착 검사와 `40P01`, 같은 순서로 막기, JDBC, 스프링, JPA 에서 다시 하기, MySQL InnoDB 와 비교
+- 장면: 두 트랜잭션 칸(상태 칩, 마지막 답, 줄인 SQL), 행 카드(확정 잔액, 확정 전 값, 잠금, 기다리는 줄), 대기 그래프와 고리, 검사 결과, psql 오류 상자. 기다리기, 교착 상태, 같은 순서 세 시나리오, 넓은 배치와 좁은 배치
+
 ## v0.32.0 (2026-12-16)
 
 - 네트워크 레슨 "ICMP 와 ping, traceroute": 유형과 코드, 오류에 담기는 원래 헤더, ping 의 Echo 바이트와 식별자, UDP 탐침과 Port Unreachable 로 끝나는 traceroute, 속도 제한, Frag Needed 로 찾는 경로 MTU 와 블랙홀, ICMPv6, 자바 isReachable. 장면은 ping, traceroute, 경로 MTU 세 시나리오

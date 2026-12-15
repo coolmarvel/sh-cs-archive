@@ -38,6 +38,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 - [ ] 서브넷과 라우팅 레슨: `ip route add` 뒤 `fibmatch` 출력 줄과 영어판 윈도우의 열 이름("On-link")은 관찰하지 않았다(본문 출처 절에 적힘). 영어 윈도우가 있는 곳에서 확인 - `src/content/network/subnet-routing.*.mdx`
 - [ ] 윈도우 서비스 레슨: 영어 윈도우의 `sc.exe`, `tasklist` 출력 이름표는 관찰하지 못해 영어판은 번역한 이름표를 보인다(본문에 적힘). 실제 서비스를 시작, 멈춤, 비정상 종료시키지 않아 장면의 검사점, 대기 힌트, PID 는 예시 값. procrun, winsw 는 실행 못 함(자바 코드는 v0.27.1 에서 두 스레드로 대신 확인). `sc qc` 와 `sc query` 의 종류 값이 다른 까닭은 문서에서 찾지 못함 - `src/content/os/windows-services.*.mdx`
 - [ ] ICMP 레슨: 윈도우 `ping /i`, `ping /f /l`, `tracert` 는 실행하지 않고 마이크로소프트 문서로만 적었고, ICMPv6 절은 관찰 없이 RFC 만 근거다. `traceroute -T` 는 루트로만 돌렸다. 윈도우와 IPv6 가 되는 곳에서 확인 - `src/content/network/icmp-ping.ko.mdx`
+- [ ] 잠금 레슨: MySQL 오류 `3572` 의 문구와 "`tuple` 잠금은 그 행을 기다리는 줄의 맨 앞" 이라는 풀이는 관찰로만 확인했다(본문에 그렇게 적음). PostgreSQL 소스 `heapam.c` 의 튜플 잠금 주석과 MySQL 오류 참조의 `ER_LOCK_NOWAIT` 항목을 원문으로 대조하면 확인으로 바꿀 수 있다. 장면의 좁은 배치 오류 상자는 다섯 줄 자리를 늘 비워 두어 오류 없는 단계에서 아래가 비어 보인다
 - [ ] DNS 레슨: 이 기기에 `dig` 가 없어 본문의 dig 명령은 출력 없이 실었고, `nslookup`, `ipconfig /displaydns` 의 영어판 이름표는 관찰하지 못했다(본문에 적힘). 장면의 com 서버 a.gtld-servers.net 192.5.6.30 은 실제 값(`dig +trace` 와 맞춰 보라고)이라 바뀌면 고칠 것 - `src/content/network/dns-resolution.*.mdx`, `src/animations/dns/frames.ts`
 - [ ] 격리 수준 장면은 기록 줄 최대 11 칸을 늘 비워 둬 짧은 시나리오(6 줄)에서 아래가 비어 보인다. 시나리오 사이 높이가 바뀌지 않게 하려는 선택인데, 비는 자리가 거슬리면 시나리오 묶음별 높이 검토 - `src/animations/isolation/layout.ts`
 - [ ] `global-not-found` 는 Next 실험 기능. Next 를 올릴 때 404.html 생성과 e2e `없는 주소는 두 언어 404 화면` 을 다시 확인 - ADR-0003

@@ -26,12 +26,12 @@ domain: content
 
 ## 다음 차례 (위에서부터)
 
-1. 데이터베이스 > 트랜잭션 > 잠금과 교착 상태 (MVCC 레슨 다음, 행 잠금, SELECT FOR UPDATE, 교착 감지와 40P01. 2026-12-15 포크가 초안 작성 중)
-2. 네트워크 > 응용 계층 > HTTPS 와 TLS 핸드셰이크 (HTTP 레슨 다음, 인증서, 키 교환)
-3. 운영체제 > 리눅스 > cron 과 systemd timer (systemd 레슨 다음, 정해진 시각의 작업, OnCalendar=, 놓친 실행)
-4. 운영체제 > 동기화 > 교착 상태와 잠금 순서 (경쟁 상태 레슨 다음, 두 잠금을 거꾸로 잡는 두 스레드, jstack 의 Found one Java-level deadlock, 순서 정하기와 tryLock)
-5. 운영체제 > 동기화 > 세마포어와 생산자 소비자 (BlockingQueue, wait 와 notify, 조건 변수)
-6. 네트워크 > 네트워크 계층 > IP 조각화와 MTU (ICMP 레슨의 DF 없는 1500바이트 조각 1396 + 124 를 이어서, MF, Fragment Offset, 다시 맞추기)
+1. 네트워크 > 응용 계층 > HTTPS 와 TLS 핸드셰이크 (HTTP 레슨 다음, 인증서, 키 교환)
+2. 운영체제 > 리눅스 > cron 과 systemd timer (systemd 레슨 다음, 정해진 시각의 작업, OnCalendar=, 놓친 실행)
+3. 운영체제 > 동기화 > 교착 상태와 잠금 순서 (경쟁 상태 레슨 다음, 두 잠금을 거꾸로 잡는 두 스레드, jstack 의 Found one Java-level deadlock, 순서 정하기와 tryLock)
+4. 운영체제 > 동기화 > 세마포어와 생산자 소비자 (BlockingQueue, wait 와 notify, 조건 변수)
+5. 네트워크 > 네트워크 계층 > IP 조각화와 MTU (ICMP 레슨의 DF 없는 1500바이트 조각 1396 + 124 를 이어서, MF, Fragment Offset, 다시 맞추기)
+6. 데이터베이스 > 복구 > WAL 과 장애 복구 (잠금 레슨 다음, 커밋이 끝났다고 답하기 전에 WAL 을 디스크에 쓰는 까닭, 체크포인트, 장애 뒤 다시 하기, synchronous_commit)
 
 ## 목록
 
@@ -111,7 +111,7 @@ domain: content
 - [ ] 설계 > 정규화 (1NF, 2NF, 3NF)
 - [x] SQL > GROUP BY 와 집계 (해시로 묶기, WHERE 와 HAVING, 정렬해서 묶기 장면, v0.14.0)
 - [ ] 인덱스 > 실행 계획 더 읽기 (인덱스와 B-트리 레슨이 여러 열 인덱스와 EXPLAIN 기초를 다룸. 비용 숫자, 조인 순서, 통계)
-- [ ] 트랜잭션 > 잠금과 교착 상태
+- [x] 트랜잭션 > 잠금과 교착 상태 (행 잠금 넷과 표 잠금, pg_locks 로 기다림 보기, lock_timeout, NOWAIT, SKIP LOCKED, 1초 뒤 교착 검사와 40P01, 같은 순서, JDBC, 스프링, JPA 에서 다시 하기, v0.33.0)
 - [ ] 복구 > WAL 과 장애 복구
 
 ### 화면과 품질 (콘텐츠 사이사이)
