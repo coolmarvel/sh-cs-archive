@@ -1,0 +1,367 @@
+import { IsolationDemo } from "@/animations/isolation/isolation-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { ISOLATION_QUIZ } from "./isolation-levels.quiz";
+
+The [Indexes and B-trees](/en/learn/db/btree-index/) lesson only looked at one query running alone. A real service gets two deposits to the same account at the same moment, and one person reads a table while another changes it. In Java terms it is the same kind of problem as several threads changing one object without synchronization. A database handles it per transaction and lets you choose how much transactions may see of each other. That setting is the isolation level. This lesson covers transactions and the I in ACID, the seven anomalies that appear when two transactions interleave, the four levels of the SQL standard and the 1995 critique that showed the definition falls short, what PostgreSQL and MySQL InnoDB actually do, and how to choose a level in Java JDBC and retry a failed transaction. Every SQL result and error message in this lesson was observed by attaching two sessions to PostgreSQL 17 and MySQL 8.4 containers.
+
+## Transactions: all or nothing
+
+A transaction is a unit of work that groups several statements. It starts with `BEGIN` and either becomes permanent with `COMMIT` or is undone entirely with `ROLLBACK`. Moving 40 from account X to account Y takes two statements, but if only one of them took effect money would vanish or appear, so the two must be grouped.
+
+```sql
+BEGIN;
+UPDATE accounts SET balance = balance - 40 WHERE id = 'X';
+UPDATE accounts SET balance = balance + 40 WHERE id = 'Y';
+COMMIT;
+```
+
+The properties a transaction should keep are usually called ACID.
+
+- A, atomicity: all or nothing.
+- C, consistency: from a state that keeps the rules to another state that keeps the rules.
+- I, isolation: concurrent transactions do not interfere with each other.
+- D, durability: a committed result stays.
+
+The MySQL manual says isolation is the I in ACID, and that the isolation level is the setting that balances performance against reliability, consistency and reproducibility of results when several transactions change and query data at the same time.
+
+### The strongest isolation: the same result as running one at a time
+
+The strongest isolation is called serializable. The PostgreSQL documentation explains that the SQL standard defines it in a paragraph saying that any concurrent execution of serializable transactions must produce the same effect as running them one at a time in some order. The order is not fixed. T1 then T2, or T2 then T1: matching either is enough.
+
+Running every transaction strictly one at a time is slow, though. So databases also offer weaker levels and give names to the ways transactions can interleave at those levels. Those are the anomalies of the next section.
+
+> In Java terms, putting `synchronized` on every method removes race conditions but makes threads queue up and slows everything down. The isolation level is the knob that says how much overlap is acceptable.
+
+## Seven anomalies
+
+The tables below all have the same shape. Time runs from top to bottom, and each row holds one statement of one transaction. The starting state is account A at 100, and X and Y at 50 each. The notation of the paper and the documentation is included too: `w1[x]` means T1 writes x, `r2[x]` means T2 reads x, `c1` means T1 commits and `a1` means T1 aborts.
+
+### Dirty write (P0)
+
+T1 changes a value and, before T1 commits, T2 changes the same value again. If either one then rolls back, it is unclear which value is right. In the notation: `w1[x]...w2[x]...`.
+
+| Step | T1 | T2 | Observed in PostgreSQL |
+|---|---|---|---|
+| 1 | `UPDATE ... SET balance = 1 WHERE id = 'A'` | | row lock on A |
+| 2 | | `UPDATE ... SET balance = 2 WHERE id = 'A'` | waits |
+| 3 | `ROLLBACK` | | T2 wakes up and writes |
+| 4 | | `COMMIT` | A = 2 |
+
+Even at the lowest level PostgreSQL made the second `UPDATE` wait until the first transaction ended. The 1995 paper discussed below points out that the standard does not separately forbid this phenomenon, and argues that every level should forbid it.
+
+### Dirty read (P1)
+
+T2 reads a value that T1 has not committed. If T1 rolls back, T2 has seen a value that never existed.
+
+| Step | T1 | T2 (READ UNCOMMITTED) | Result |
+|---|---|---|---|
+| 1 | `UPDATE ... SET balance = 999 WHERE id = 'A'` | | not committed |
+| 2 | | `SELECT balance ... WHERE id = 'A'` | MySQL: 999, PostgreSQL: 100 |
+| 3 | `ROLLBACK` | | 999 is gone |
+
+Running the same sequence on both databases shows the difference. MySQL InnoDB at READ UNCOMMITTED returned 999 (its manual calls this a dirty read too), while PostgreSQL returned 100 even though READ UNCOMMITTED was requested. The PostgreSQL documentation says its READ UNCOMMITTED behaves exactly like READ COMMITTED.
+
+### Non-repeatable read (P2)
+
+A transaction reads the same row twice, and in between another transaction changes it and commits, so the value differs (the paper also calls it a fuzzy read).
+
+| Step | T1 | T2 | Value T1 got |
+|---|---|---|---|
+| 1 | `SELECT balance ... WHERE id = 'A'` | | 100 |
+| 2 | | `UPDATE ... SET balance = 150 WHERE id = 'A'`, then commit | |
+| 3 | `SELECT balance ... WHERE id = 'A'` | | READ COMMITTED: 150, REPEATABLE READ: 100 |
+
+### Phantom (P3)
+
+A transaction reads a set of rows by a condition, and in between another transaction inserts or deletes rows that match, so reading again returns a different set of rows. Unlike P2, where one row's value changes, a row that was not there appears like a ghost. Suppose the work table `tasks` holds a 3-hour and a 4-hour task.
+
+| Step | T1 | T2 | Value T1 got |
+|---|---|---|---|
+| 1 | `SELECT count(*), sum(hours) FROM tasks` | | 2 rows, 7 hours |
+| 2 | | `INSERT INTO tasks VALUES (3, 1)` | |
+| 3 | `SELECT count(*), sum(hours) FROM tasks` | | READ COMMITTED: 3 rows, 8 hours. REPEATABLE READ: 2 rows, 7 hours |
+
+### Lost update (P4)
+
+Two transactions read the same value, each computes a new value from what it read, and each writes it. The later write overwrites the earlier one, and one change disappears. T1 deposits 50 into A and T2 deposits 30; both compute `value read + deposit` in the program and write the result.
+
+| Step | T1 | T2 | Result |
+|---|---|---|---|
+| 1 | `SELECT balance` | | 100 (plan: write 150) |
+| 2 | | `SELECT balance` | 100 (plan: write 130) |
+| 3 | `UPDATE ... SET balance = 150` | | row lock on A |
+| 4 | | `UPDATE ... SET balance = 130` | waits |
+| 5 | `COMMIT` | | 150 committed, T2 wakes up |
+| 6 | | (the woken `UPDATE`), then `COMMIT` | table below |
+
+What happens in row 6 depends on the database and the level. All of these were run for real.
+
+| Database and level | T2's woken `UPDATE` | Final A |
+|---|---|---|
+| PostgreSQL READ COMMITTED | writes 130 over the new row (150) | 130: the 50 is lost |
+| PostgreSQL REPEATABLE READ, SERIALIZABLE | `ERROR: could not serialize access due to concurrent update` | 150: T2 must retry |
+| MySQL InnoDB REPEATABLE READ (default) | writes 130 without an error | 130: the 50 is lost |
+| MySQL InnoDB READ COMMITTED | writes 130 without an error | 130: the 50 is lost |
+
+> In Java terms this is two threads running `count = count + 1` without synchronization and losing one increment. The cause is the gap between the read and the write in which the other side can slip in.
+
+### Read skew (A5A)
+
+T1 reads x, then T2 changes both x and y and commits, and then T1 reads y. T1 sees x from before the change mixed with y from after it. If a transfer of 40 from X to Y lands in the middle, the two balances should add up to 100 but T1 sees 140.
+
+| Step | T1 | T2 | Value T1 got |
+|---|---|---|---|
+| 1 | `SELECT balance ... WHERE id = 'X'` | | 50 |
+| 2 | | subtract 40 from X, add 40 to Y, commit | |
+| 3 | `SELECT balance ... WHERE id = 'Y'` | | READ COMMITTED: 90 (sum 140). REPEATABLE READ: 50 (sum 100) |
+
+P2 rereads the same item, while read skew reads different but related items. The paper notes that P2 is the degenerate case of read skew where x and y are the same.
+
+### Write skew (A5B)
+
+Two transactions read the same data, check a rule, and then change different rows. Each one kept the rule, yet together they break it. In a hospital roster `doctors`, kim and lee are both on call (`on_call = true`), and the rule is that at least one doctor must be on call. Both ask to go off call at the same time. Each transaction counts the doctors on call and, if there are at least 2, takes only itself off.
+
+| Step | T1 (kim) | T2 (lee) | Result |
+|---|---|---|---|
+| 1 | `SELECT count(*) FROM doctors WHERE on_call` | | 2: may leave |
+| 2 | | `SELECT count(*) FROM doctors WHERE on_call` | 2: may leave |
+| 3 | `UPDATE ... SET on_call = false WHERE name = 'kim'` | | |
+| 4 | | `UPDATE ... SET on_call = false WHERE name = 'lee'` | different row, no wait |
+| 5 | `COMMIT` | | |
+| 6 | | `COMMIT` | see below |
+
+At PostgreSQL READ COMMITTED and REPEATABLE READ, and at MySQL InnoDB REPEATABLE READ, both committed and nobody was left on call. The two transactions never wrote the same row, so the mechanism that stops lost updates never triggers; it only acts when two transactions change the same row. At PostgreSQL SERIALIZABLE the `COMMIT` in row 6 failed and lee stayed on call, and at MySQL InnoDB SERIALIZABLE rows 3 and 4 ended in a deadlock error. The exact messages are in the sections for each database below.
+
+## The four levels of the SQL standard
+
+The SQL standard has defined four levels since SQL-92. The standard itself is paywalled, so this lesson follows how the PostgreSQL documentation and the 1995 paper describe it. According to the PostgreSQL documentation, the standard defines SERIALIZABLE with the "same as one at a time" paragraph above and defines the other three levels by the phenomena that must not occur at each.
+
+| Level | Dirty read | Non-repeatable read | Phantom |
+|---|---|---|---|
+| READ UNCOMMITTED | possible | possible | possible |
+| READ COMMITTED | not possible | possible | possible |
+| REPEATABLE READ | not possible | not possible | possible |
+| SERIALIZABLE | not possible | not possible | not possible |
+
+The table is a minimum: "prevent at least this much". The PostgreSQL documentation notes that the standard allows stronger guarantees. That is why a level with the same name can behave differently from one database to another, and why PostgreSQL and MySQL already gave different answers in the tables above.
+
+The descriptions of the JDBC `Connection` constants copy this table. For example, `TRANSACTION_READ_COMMITTED` is documented as "dirty reads are prevented; non-repeatable reads and phantom reads can occur".
+
+## The 1995 critique: three phenomena are not enough
+
+"A Critique of ANSI SQL Isolation Levels" by Berenson, Bernstein, Gray, Melton, O'Neil and O'Neil, published at SIGMOD 1995, showed that the table fails to characterize the levels real databases provide. The main points:
+
+- The wording of the three phenomena is ambiguous. For example, reading dirty read as "only when T1 actually rolls back" (the strict interpretation) excludes far fewer histories than "whenever T2 reads before T1 finishes" (the broad interpretation). The paper concludes that the broad interpretation is the right one.
+- Dirty write, P0, is missing from the table. The paper says the standard should be changed to forbid P0 at every level (Remark 3).
+- It defines phenomena the table lacks. Lost update, P4, is possible at READ COMMITTED but not at REPEATABLE READ, which makes it useful for telling apart levels between the two. Read skew, A5A, and write skew, A5B, were also named in this paper.
+- It defines Snapshot Isolation. A transaction reads a snapshot of the data committed as of its start, and at commit time it is aborted if another transaction that committed in the meantime wrote an item it also wrote (First-Committer-Wins).
+
+It then places snapshot isolation like this:
+
+- Snapshot isolation is stronger than READ COMMITTED. It prevents dirty writes and dirty reads, and also the read skew that READ COMMITTED allows (Remark 8).
+- Snapshot isolation has no phantoms in the strict sense, because rereading a condition uses the same snapshot.
+- But write skew can happen. The paper's example has x and y at 50 each with the rule that `x + y` must stay positive, and two transactions each subtract 90, one from y and one from x, leaving both at -40. So snapshot isolation is not serializable, and neither it nor locking REPEATABLE READ is stronger than the other (Remark 9).
+
+PostgreSQL's REPEATABLE READ is exactly this snapshot isolation. That is why REPEATABLE READ did not stop the empty on-call roster in the write skew example.
+
+## How PostgreSQL does it
+
+PostgreSQL keeps data consistent with a multiversion model, MVCC (Multiversion Concurrency Control). According to its documentation, each SQL statement sees a snapshot of the data (a database version) as it was some time ago, whatever the current state, and as a result reading never blocks writing and writing never blocks reading. All four levels can be requested, but only three are implemented internally, and the default is READ COMMITTED.
+
+### READ COMMITTED: a new snapshot for every statement
+
+A `SELECT` sees only data committed before that statement began. Uncommitted values stay invisible (no dirty reads), but the next statement in the same transaction sees whatever was committed in between (non-repeatable reads, phantoms and read skew happen).
+
+`UPDATE` and `DELETE` behave a little differently. If another transaction has already changed the target row, they wait for it to finish; if it committed, they re-check the `WHERE` condition against the updated row and, if it still matches, change that new row. So writing the lost update example as a single statement, without computing in the program, gives a different result.
+
+```sql
+-- T1
+UPDATE accounts SET balance = balance + 50 WHERE id = 'A';
+-- T2 (waits until T1 commits, then computes on top of 150)
+UPDATE accounts SET balance = balance + 30 WHERE id = 'A';
+-- final: 180
+```
+
+At READ COMMITTED the observed final value was 180. The read, the computation and the write happen inside one statement while it holds the row lock, so there is no gap to slip into. The documentation says this behavior is right for simple cases that change one predetermined row, but unsuitable for commands with complex search conditions.
+
+### REPEATABLE READ: snapshot isolation
+
+The transaction uses the snapshot taken at its first ordinary statement (not counting transaction control such as `BEGIN`) until the end. In a check, another session changed A to 111 while T1 had only run `BEGIN`; T1's first `SELECT` saw 111, and kept seeing 111 after A was changed again to 122. Non-repeatable reads, phantoms and read skew all disappear. The standard allows phantoms at this level, but PostgreSQL prevents them.
+
+In exchange, conflicting writes raise an error. If the transaction tries to change or lock a row that another transaction changed after the snapshot was taken, it waits while the other side is still running, and if the other side committed it ends like this. If the other side rolled back, the change goes ahead. With `\set VERBOSITY verbose` the SQLSTATE is shown too.
+
+```text
+ERROR:  40001: could not serialize access due to concurrent update
+```
+
+The transaction has already failed, so every later statement is refused (`ERROR: 25P02: current transaction is aborted, commands ignored until end of transaction block`), and sending `COMMIT` got `ROLLBACK` back. The documentation says to retry the whole transaction from the beginning after this error. On the retry the new snapshot contains the other side's committed 150, so the transaction added 30 to 150, wrote 180 and committed normally. According to the documentation, read-only transactions never hit this conflict.
+
+> In Java terms it resembles the iterator of `CopyOnWriteArrayList`. The Java documentation says this iterator uses a reference to the array as it was when the iterator was created and does not reflect later additions, removals or changes. A REPEATABLE READ transaction holds on to the database as it was at its first statement in the same way.
+
+### SERIALIZABLE: watch for dangerous patterns and roll one back
+
+PostgreSQL's SERIALIZABLE works exactly like REPEATABLE READ while also monitoring the read and write dependencies among concurrent transactions. When it finds a pattern that could produce a result no one-at-a-time order could produce, it fails one of the transactions. The technique is called Serializable Snapshot Isolation, SSI, and arrived in version 9.1. The predicate locks that record what was read show up in `pg_locks` as `SIReadLock`, but they block nothing and so cannot cause deadlocks.
+
+Running the write skew example at SERIALIZABLE, T2's `COMMIT` ended like this:
+
+```text
+ERROR:  40001: could not serialize access due to read/write dependencies among transactions
+DETAIL:  Reason code: Canceled on identification as a pivot, during commit attempt.
+HINT:  The transaction might succeed if retried.
+```
+
+Retrying T2 from the beginning showed 1 doctor on call, so by the rule lee did not leave. With the order changed so that T1 committed before T2 sent its `UPDATE`, the same error came from the `UPDATE` instead (`during write`). Which transaction fails, and when, is not fixed. The documentation stresses two things: such failures always carry SQLSTATE `40001`, so the application needs a general way to retry, and values read in a transaction that later failed must not be trusted.
+
+The documentation also lists tips for performance under SERIALIZABLE: declare read-only transactions `READ ONLY`, control the number of connections, put no more into one transaction than integrity requires, and do not leave transactions idle for long.
+
+## How MySQL InnoDB does it
+
+InnoDB offers all four standard levels, and its default is REPEATABLE READ. The names match PostgreSQL's but the behavior does not.
+
+- Consistent nonlocking reads: a plain `SELECT` reads a snapshot without locking. At REPEATABLE READ the transaction keeps the snapshot established by its first read; at READ COMMITTED every read takes a fresh snapshot.
+- Locking reads: `SELECT ... FOR SHARE` and `SELECT ... FOR UPDATE` read the latest committed values instead of the snapshot, and lock the rows. In a check, inside one REPEATABLE READ transaction the plain `SELECT` read A as 100 while `FOR SHARE` read the 150 another session had committed. On `tasks`, the plain `SELECT` counted 2 rows and `FOR SHARE` counted 3.
+- `UPDATE` and `DELETE` also act on the latest values. The manual says the snapshot applies to `SELECT` statements and not necessarily to data-changing statements. That is why the lost update example wrote 130 without an error even at REPEATABLE READ. This is the biggest difference from PostgreSQL.
+- The manual advises against mixing locking statements with non-locking `SELECT` statements in one REPEATABLE READ transaction, because the two see the database at different moments, and says that in such cases you typically want SERIALIZABLE.
+- Next-key locks: at REPEATABLE READ, locking reads, `UPDATE` and `DELETE` with a range condition lock not only the index records found but also the gaps before them, so other sessions cannot insert rows into those gaps. The manual says this prevents phantom rows. At READ COMMITTED gap locks are used only for foreign-key and duplicate-key checks, so phantoms can appear.
+- SERIALIZABLE: like REPEATABLE READ, except that with autocommit disabled every plain `SELECT` is turned into `SELECT ... FOR SHARE`. So in the write skew example both transactions held shared locks on both roster rows and then tried to change each other's row. While T1's `UPDATE` waited, T2's `UPDATE` failed with `ERROR 1213 (40001): Deadlock found when trying to get lock; try restarting transaction`. PostgreSQL watches and rolls back; InnoDB locks to prevent, and the result shows up as a deadlock.
+- READ UNCOMMITTED: reads without locking but may read an uncommitted version (the 999 in the dirty read example).
+
+## At a glance
+
+Collecting the results of all the examples above gives this table. "Prevented" means the phenomenon did not show up in that example, and "error" means one transaction failed with SQLSTATE `40001` and had to retry.
+
+| Phenomenon | PG READ COMMITTED | PG REPEATABLE READ | PG SERIALIZABLE | InnoDB REPEATABLE READ |
+|---|---|---|---|---|
+| Dirty read | prevented | prevented | prevented | prevented |
+| Non-repeatable read | happens | prevented | prevented | prevented for plain reads |
+| Phantom | happens | prevented | prevented | prevented for plain reads |
+| Read skew | happens | prevented | prevented | prevented for plain reads |
+| Lost update | happens | error | error | happens |
+| Write skew | happens | happens | error | happens |
+
+The first four rows of PG SERIALIZABLE and the InnoDB dirty read and read skew cells come from the documentation: PostgreSQL's SERIALIZABLE behaves like REPEATABLE READ plus monitoring, and InnoDB's consistent reads never see uncommitted changes. The other cells were run for real.
+
+## How to fix it
+
+Lost updates and write skew are the bugs met most often in practice. Raising the level is not the only answer.
+
+1. Atomic `UPDATE`: do not bring the value into the program; compute in one statement, as in `SET balance = balance + 30`. Both PostgreSQL READ COMMITTED and InnoDB REPEATABLE READ ended at 180. Like Java's `AtomicInteger.addAndGet`, it never splits the read from the write.
+2. Locking reads: lock the rows when reading with `SELECT ... FOR UPDATE`, and other transactions that want to change or lock those rows wait. At PostgreSQL READ COMMITTED, T2's `SELECT ... FOR UPDATE` waited until T1 committed, then returned 150, and adding 30 gave 180. It works for write skew too. It cannot be combined with aggregates (`count(*) ... FOR UPDATE` gives `ERROR: 0A000: FOR UPDATE is not allowed with aggregate functions`), so read and lock the rows with `SELECT name FROM doctors WHERE on_call FOR UPDATE` and count them in the program. Done this way, at READ COMMITTED T2 waited and got only lee back, so lee did not leave; at REPEATABLE READ T2's locking read failed with `40001`. This corresponds to a `synchronized` block in Java.
+3. Checking a version column: keep a version number in the row and write with `UPDATE ... SET balance = ?, version = version + 1 WHERE id = ? AND version = ?`. If the update count is 0, someone changed the row in between, so read again and redo. It is an optimistic method that takes no lock and retries only on conflict, the same idea as Java's `AtomicInteger.compareAndSet`.
+4. SERIALIZABLE with retries: the PostgreSQL documentation explains that if each transaction is correct when run alone, it will be correct in any mix of serializable transactions or end with an error. In exchange, code that restarts from the beginning on `40001` is mandatory. PostgreSQL does not retry automatically; the documentation explains that a correct retry has to rerun the program logic that decides which SQL to send.
+
+## Writing it in Java with JDBC
+
+A new JDBC connection starts in auto-commit mode. According to the Java documentation, in this mode every statement is committed as its own transaction; with `setAutoCommit(false)` statements are grouped into one transaction until you call `commit` or `rollback`. The level is chosen with `setTransactionIsolation`, and since calling it in the middle of a transaction has implementation-defined results, set it before the transaction starts. PostgreSQL likewise says the level cannot be changed after the first query of a transaction.
+
+| Constant | Value | Meaning in the Java documentation |
+|---|---|---|
+| `TRANSACTION_NONE` | 0 | transactions are not supported (not allowed in `setTransactionIsolation`) |
+| `TRANSACTION_READ_UNCOMMITTED` | 1 | dirty reads, non-repeatable reads and phantoms can occur |
+| `TRANSACTION_READ_COMMITTED` | 2 | dirty reads are prevented |
+| `TRANSACTION_REPEATABLE_READ` | 4 | dirty reads and non-repeatable reads are prevented |
+| `TRANSACTION_SERIALIZABLE` | 8 | all three are prevented |
+
+Taking a doctor off call with SERIALIZABLE and retries looks like this. Tell failures apart by `getSQLState()` rather than the exception class. The Java documentation says `SQLTransactionRollbackException` is thrown when the SQLState class value is `40`, and adds that vendor-specified conditions also exist and the driver documentation should be consulted. Comparing the SQLState string works the same whichever exception class arrives.
+
+```java
+static final int MAX_TRIES = 5;
+
+/** Takes the doctor off call. Returns false, without leaving, if they would be the last one */
+static boolean leaveOnCall(Connection con, String name) throws SQLException {
+    con.setAutoCommit(false);
+    con.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+    for (int attempt = 1; ; attempt++) {
+        try {
+            int onCall;
+            try (PreparedStatement ps = con.prepareStatement(
+                    "SELECT count(*) FROM doctors WHERE on_call");
+                 ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                onCall = rs.getInt(1);
+            }
+            if (onCall < 2) {            // leaving would leave nobody on call
+                con.rollback();
+                return false;
+            }
+            try (PreparedStatement ps = con.prepareStatement(
+                    "UPDATE doctors SET on_call = false WHERE name = ?")) {
+                ps.setString(1, name);
+                ps.executeUpdate();
+            }
+            con.commit();                // 40001 can arrive here too
+            return true;
+        } catch (SQLException e) {
+            con.rollback();
+            boolean retry = "40001".equals(e.getSQLState());   // serialization_failure
+            if (!retry || attempt == MAX_TRIES) throw e;
+            // start over: discard the onCall read above
+        }
+    }
+}
+```
+
+- A retry starts again from the `SELECT`. Continuing with a value read in a failed attempt defeats the purpose.
+- The PostgreSQL documentation says deadlock failures may be worth retrying as well; their SQLSTATE is `40P01`. The MySQL deadlock error seen above carried SQLSTATE `40001`.
+- Put an upper bound on retries. The documentation also notes that under high contention a transaction may need many attempts.
+- With Spring, `@Transactional(isolation = Isolation.SERIALIZABLE)` chooses the same level. According to the Spring documentation, the default `Isolation.DEFAULT` uses the data store's default level, and the attribute applies only to newly started transactions. You still write the retry yourself.
+
+## Follow the animation
+
+The scene below plays the three examples one step at a time. The table on top shows, for every row, the committed value, any not-yet-committed new version with the transaction that wrote it (dashed border), and the transaction holding the row lock. A committed value that changed in this step gets a blue border. Below, the left and right columns are T1 and T2, and each column stacks the statements that transaction sent and the results it got, from top to bottom. Both columns share one time axis, so slots at the same height happened at the same moment and the interleaving is visible as it was. Each column head shows the transaction's state (active, waiting, committed, failed) and its snapshot: READ COMMITTED looks again for every statement, while REPEATABLE READ and above keep what the first read saw. A waiting statement gets a yellow chip naming the lock holder, and a `40001` failure or a `ROLLBACK` gets a red chip. A dashed line marks the start of a retry after a failure. You can replay the same sequence at two isolation levels. The statements are abbreviated (`SELECT A` reads row A's balance, `UPDATE A=150` sets it to 150, `SELECT count` counts who is on call). The values and errors match what two real sessions produced on PostgreSQL 17.
+
+<IsolationDemo />
+
+- **Reread**: A is 100. T1 reads A and gets 100. T2 changes it to 150, but before T2 commits T1 still reads 100. After T2 commits, T1 reads again: 150 at READ COMMITTED, and the 100 of the first snapshot at REPEATABLE READ.
+- **Lost update**: T1 and T2 both read 100 and plan to write 150 and 130. T2's `UPDATE` waits until T1 commits. At READ COMMITTED the woken T2 overwrites with 130 and the 50 is lost; at REPEATABLE READ T2 fails with `40001`, retries from the beginning, reads 150 and writes 180.
+- **Two doctors on call**: kim and lee are both on call. Each transaction reads a count of 2 and changes only its own row. At REPEATABLE READ both commit and nobody is left on call; at SERIALIZABLE T2's `COMMIT` fails with `40001`, and on retry the count is 1, so lee stays.
+
+## Try it yourself
+
+With Docker you can start PostgreSQL briefly and repeat this with two sessions. Open two terminals and attach `psql` in each; the two sessions are separate server processes, so their transactions really run concurrently.
+
+```bash
+docker run -d --rm --name iso-pg -e POSTGRES_PASSWORD=pw postgres:17
+docker exec -it iso-pg psql -U postgres     # terminal 1 (T1)
+docker exec -it iso-pg psql -U postgres     # terminal 2 (T2)
+```
+
+Create the table in one of them, and turn on `\set VERBOSITY verbose` in both.
+
+```sql
+CREATE TABLE accounts (id text PRIMARY KEY, balance int NOT NULL);
+INSERT INTO accounts VALUES ('A', 100);
+```
+
+Try the lost update at REPEATABLE READ. Type the lines in numbered order, each in the terminal it names.
+
+```text
+1  T1: BEGIN ISOLATION LEVEL REPEATABLE READ;
+2  T2: BEGIN ISOLATION LEVEL REPEATABLE READ;
+3  T1: SELECT balance FROM accounts WHERE id = 'A';        -- 100
+4  T2: SELECT balance FROM accounts WHERE id = 'A';        -- 100
+5  T1: UPDATE accounts SET balance = 150 WHERE id = 'A';   -- UPDATE 1
+6  T2: UPDATE accounts SET balance = 130 WHERE id = 'A';   -- hangs, waiting
+7  T1: COMMIT;
+   T2: ERROR:  40001: could not serialize access due to concurrent update
+8  T2: COMMIT;                                              -- ROLLBACK
+```
+
+Change `REPEATABLE READ` in the first two lines to `READ COMMITTED` and T2's `UPDATE` finishes without an error at step 7; a `SELECT` after step 8 returns 130. When you are done, remove the container with `docker stop iso-pg`.
+
+For MySQL, start it with `docker run -d --rm --name iso-my -e MYSQL_ROOT_PASSWORD=pw -e MYSQL_DATABASE=t mysql:8.4` and attach with `docker exec -it iso-my mysql -uroot -ppw t`. Set the level with `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ;` before the transaction and start it with `START TRANSACTION;`. In the same sequence you can see step 7 pass without an error and 130 remain.
+
+## Quiz
+
+<Quiz questions={ISOLATION_QUIZ} />
+
+## Sources
+
+- PostgreSQL documentation, [13.2. Transaction Isolation](https://www.postgresql.org/docs/current/transaction-iso.html): the standard defines SERIALIZABLE as the same effect as one-at-a-time execution and the other three levels by forbidden phenomena, the definitions of the four phenomena, Table 13.1, READ UNCOMMITTED behaves like READ COMMITTED, READ COMMITTED is the default, at READ COMMITTED a `SELECT` sees a snapshot as of the statement start and an `UPDATE` waits for the other transaction and re-checks `WHERE` on the updated row, REPEATABLE READ uses the snapshot of the first ordinary statement and is snapshot isolation, rolling back with `could not serialize access due to concurrent update` with the advice to retry from the beginning, read-only transactions never conflict, SERIALIZABLE works like REPEATABLE READ plus monitoring and fails with `could not serialize access due to read/write dependencies among transactions`, `SIReadLock` predicate locks do not block, failures always carry SQLSTATE `40001`, performance tips, Serializable Snapshot Isolation.
+- PostgreSQL documentation, [13.1. Introduction](https://www.postgresql.org/docs/current/mvcc-intro.html) (under MVCC reading and writing never block each other), [13.4. Data Consistency Checks at the Application Level](https://www.postgresql.org/docs/current/applevel-consistency.html) (with non-serializable writes, `SELECT FOR UPDATE` or `LOCK TABLE` is needed; locks can be taken before the snapshot is frozen), [13.5. Serialization Failure Handling](https://www.postgresql.org/docs/current/mvcc-serialization-failure-handling.html) (always retry `40001`, `40P01` may be worth retrying too, why there is no automatic retry, several retries may be needed), [SET TRANSACTION](https://www.postgresql.org/docs/current/sql-set-transaction.html) (the level cannot change after the first query), [SELECT, The Locking Clause](https://www.postgresql.org/docs/current/sql-select.html) (not allowed with aggregation), [13.3. Explicit Locking](https://www.postgresql.org/docs/current/explicit-locking.html) (what `FOR UPDATE` blocks), [Appendix A. Error Codes](https://www.postgresql.org/docs/current/errcodes-appendix.html) (`40001 serialization_failure`, `40P01 deadlock_detected`). The documentation read was the PostgreSQL 19 edition; the experiments used PostgreSQL 17.
+- Dan R. K. Ports and Kevin Grittner, [Serializable Snapshot Isolation in PostgreSQL](https://arxiv.org/abs/1208.4179), VLDB 2012, the paper the PostgreSQL documentation points to for details of SSI; the abstract was read. PostgreSQL wiki, [SSI](https://wiki.postgresql.org/wiki/SSI) (write skew examples that occur at REPEATABLE READ and are stopped at SERIALIZABLE; results from a failed transaction must be discarded).
+- Hal Berenson et al., [A Critique of ANSI SQL Isolation Levels](https://arxiv.org/abs/cs/0701157) (SIGMOD 1995, Microsoft Research MSR-TR-95-51): definitions of P0 to P3 with broad and strict interpretations, Remark 3 that P0 should be forbidden at every level, lost update P4 and history H4, Snapshot Isolation and First-Committer-Wins, read skew A5A and write skew A5B, history H5, Remark 8 that it is stronger than READ COMMITTED, Remark 9 that it is incomparable with REPEATABLE READ, Remark 10 that snapshot isolation has no phantoms in the strict sense. The SQL standard itself is paywalled and was not read; its content follows the descriptions in this paper and the PostgreSQL documentation.
+- MySQL 8.4 Reference Manual, [Transaction Isolation Levels](https://dev.mysql.com/doc/refman/8.4/en/innodb-transaction-isolation-levels.html) (isolation is the I in ACID, the InnoDB default is REPEATABLE READ, locking per level, the advice not to mix locking and non-locking statements in a REPEATABLE READ transaction, READ COMMITTED uses gap locks only for foreign-key and duplicate-key checks so phantoms can appear, dirty reads at READ UNCOMMITTED, SERIALIZABLE turns plain `SELECT` into `FOR SHARE`), [Consistent Nonlocking Reads](https://dev.mysql.com/doc/refman/8.4/en/innodb-consistent-read.html) (the snapshot established by the first read; the snapshot does not necessarily apply to data-changing statements), [Locking Reads](https://dev.mysql.com/doc/refman/8.4/en/innodb-locking-reads.html) (`FOR SHARE` and `FOR UPDATE` read the latest values and lock; read and increment a counter with `FOR UPDATE`), [InnoDB Locking](https://dev.mysql.com/doc/refman/8.4/en/innodb-locking.html) (record, gap and next-key locks; next-key locks prevent phantoms), [SET TRANSACTION Statement](https://dev.mysql.com/doc/refman/8.4/en/set-transaction.html).
+- Java 21 documentation, [Connection](https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/Connection.html) (meaning of the `TRANSACTION_*` constants, `setTransactionIsolation` during a transaction is implementation-defined, `setAutoCommit` and the auto-commit default, `commit`, `rollback`), [Constant Field Values](https://docs.oracle.com/en/java/javase/21/docs/api/constant-values.html) (0, 1, 2, 4, 8), [SQLException](https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/SQLException.html) (`getSQLState`), [SQLTransactionRollbackException](https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/SQLTransactionRollbackException.html) (SQLState class value `40` or vendor-specified conditions), [CopyOnWriteArrayList](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/CopyOnWriteArrayList.html) (snapshot-style iterator), [AtomicInteger](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/atomic/AtomicInteger.html) (`addAndGet`, `compareAndSet`).
+- Spring documentation, [Transactional](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/transaction/annotation/Transactional.html) (the `isolation` attribute, default `Isolation.DEFAULT`, applies only to newly started transactions), [Isolation](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/transaction/annotation/Isolation.html) (`DEFAULT` uses the store's default level; the others correspond to the JDBC levels).
+- Every SQL result, wait, error message and SQLSTATE in this lesson was observed while writing it, by attaching two separate sessions to the official PostgreSQL 17.12 and MySQL 8.4.13 Docker images and sending the statements in order. There is no JDK on the machine used, so the Java code was not run (checked against the documentation by eye).

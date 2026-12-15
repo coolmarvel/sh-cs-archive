@@ -883,6 +883,74 @@ test("Heap lesson in English", async ({ page }) => {
   await expect(player.locator(".anim__caption")).toContainText("9 > 1");
 });
 
+test("격리 수준 레슨: 다시 읽기, 갱신 손실의 40001 과 다시 하기, 당직 두 명", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/db/isolation-levels/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "격리 수준과 이상 현상" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "격리 수준: 두 트랜잭션이 같은 행을 만날 때 (PostgreSQL 에서 본 결과)",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // 다시 읽기 READ COMMITTED: 세 번째 읽기는 150
+  await slider.fill("5");
+  await expect(
+    player.getByRole("img", { name: "A=150 | T1 active T2 committed | T1 SELECT A > 150" }),
+  ).toBeVisible();
+  // 갱신 손실 REPEATABLE READ: 깨어난 UPDATE 가 40001
+  await player.getByRole("radio", { name: "갱신 손실", exact: true }).click();
+  await player.getByRole("radio", { name: "REPEATABLE READ", exact: true }).click();
+  await slider.fill("6");
+  await expect(
+    player.getByRole("img", { name: "A=150 | T1 committed T2 aborted | T2 (UPDATE) > 40001" }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-iso-chip--error:visible")).toHaveCount(1);
+  await snap(page, "isolation-player", testInfo.project.name);
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", { name: "A=180 | T1 committed T2 committed | T2 COMMIT > COMMIT" }),
+  ).toBeVisible();
+  // 당직 두 명: REPEATABLE READ 는 둘 다 빠진다
+  await player.getByRole("radio", { name: "당직 두 명", exact: true }).click();
+  await player.getByRole("radio", { name: "REPEATABLE READ", exact: true }).click();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", {
+      name: "kim=off lee=off | T1 committed T2 committed | T2 COMMIT > COMMIT",
+    }),
+  ).toBeVisible();
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: "130", exact: true }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("Isolation levels lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/db/isolation-levels/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Isolation levels and anomalies" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "Isolation levels: two transactions meet on the same rows (as observed in PostgreSQL)",
+  });
+  await player.getByRole("radio", { name: "Two doctors on call", exact: true }).click();
+  await player.getByRole("radio", { name: "SERIALIZABLE", exact: true }).click();
+  const slider = player.getByRole("slider", { name: "Position" });
+  await slider.fill("6");
+  await expect(
+    player.getByRole("img", {
+      name: "kim=off lee=on | T1 committed T2 aborted | T2 COMMIT > 40001",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".anim__caption")).toContainText("read/write dependencies");
+});
+
 test("Dijkstra lesson in English", async ({ page }) => {
   await page.goto("/en/learn/dsa/dijkstra/");
   await expect(
@@ -1588,6 +1656,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 한 배치�
     "/learn/os/linux-signals/",
     "/learn/os/windows-registry/",
     "/learn/network/tcp-handshake/",
+    "/learn/db/isolation-levels/",
   ]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();
@@ -1707,6 +1776,8 @@ const SCENE_PAGES = [
   "/en/learn/dsa/dijkstra/",
   "/learn/dsa/heap/",
   "/en/learn/dsa/heap/",
+  "/learn/db/isolation-levels/",
+  "/en/learn/db/isolation-levels/",
   "/learn/db/btree-index/",
   "/en/learn/db/btree-index/",
   "/learn/network/ethernet-arp/",
@@ -1777,7 +1848,7 @@ for (const path of SCENE_PAGES) {
                 }
                 // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                 for (const t of svg.querySelectorAll(
-                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label",
+                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label",
                 )) {
                   const rect = t.previousElementSibling;
                   if (!(rect instanceof SVGRectElement)) continue;
