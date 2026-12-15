@@ -332,6 +332,60 @@ test("네트워크 레슨: OSI 7계층 캡슐화 재생기와 퀴즈", async ({ 
   expect(errors).toEqual([]);
 });
 
+test("운영체제 레슨: 리눅스 디렉터리, 마운트와 경로 해석 재생기, 퀴즈", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/os/linux-directories/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "리눅스 디렉터리 구조와 마운트" }),
+  ).toBeVisible();
+
+  // 마운트 재생기 (CASE-021): mount 단계에서 /mnt/usb 는 vfat, 위 띠에 친 명령
+  const mount = page.getByRole("figure", { name: "USB 를 /mnt/usb 에 붙였다 떼기" });
+  await mount.scrollIntoViewIfNeeded();
+  await mount.getByRole("slider", { name: "진행 위치" }).fill("2");
+  await expect(mount.locator(".stage-command-label")).toHaveText("$ mount /dev/sdb1 /mnt/usb");
+  await expect(
+    mount.getByRole("img", { name: /^\$ mount \/dev\/sdb1 \/mnt\/usb: \/mnt\/usb \(vfat\)/ }),
+  ).toBeVisible();
+  await expect(mount.getByText("old.txt (가려짐)")).toBeVisible();
+
+  // 경로 해석 재생기 (CASE-020): /proc/self 링크를 만나면 링크 내용 4242 가 남은 경로 앞에 끼워진다
+  const resolve = page.getByRole("figure", { name: "경로 해석 따라가기 (예시 시스템)" });
+  await resolve.scrollIntoViewIfNeeded();
+  await resolve.getByRole("radio", { name: "/proc/self" }).click();
+  await resolve.getByRole("slider", { name: "진행 위치" }).fill("2");
+  await expect(resolve.locator(".stage-chip-label")).toHaveText([
+    "/",
+    "proc",
+    "self",
+    "4242",
+    "status",
+  ]);
+  await expect(resolve.getByText(/self: 심볼릭 링크, 가리키는 곳 4242/)).toBeVisible();
+  await snap(page, "linux-player", testInfo.project.name);
+  await resolve.getByRole("radio", { name: "없는 이름" }).click();
+  await resolve.getByRole("slider", { name: "진행 위치" }).fill("3");
+  await expect(resolve.getByRole("img", { name: /ENOENT$/ })).toBeVisible();
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: /지워지지 않고 가려진다/ }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("Linux lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/os/linux-directories/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Linux directories and mounts" }),
+  ).toBeVisible();
+  const resolve = page.getByRole("figure", { name: "Following path resolution (example system)" });
+  await resolve.getByRole("slider", { name: "Position" }).fill("4");
+  await expect(resolve.getByRole("img", { name: "/mnt/usb/photos/cat.jpg (vfat)" })).toBeVisible();
+});
+
 test("Network lesson in English", async ({ page }) => {
   await page.goto("/en/learn/network/osi-layers/");
   await expect(
@@ -346,7 +400,11 @@ test("상태도 장면은 줄어들지 않는다 (넓은 화면 1.2배 이상, �
   page,
   isMobile,
 }) => {
-  for (const path of ["/learn/os/process-states/", "/learn/network/osi-layers/"]) {
+  for (const path of [
+    "/learn/os/process-states/",
+    "/learn/network/osi-layers/",
+    "/learn/os/linux-directories/",
+  ]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();
     await scene.scrollIntoViewIfNeeded();
@@ -416,8 +474,10 @@ test("재생기 장면의 글자는 어느 단계에서도 서로 겹치거나 �
   for (const path of [
     "/learn/os/process-states/",
     "/learn/network/osi-layers/",
+    "/learn/os/linux-directories/",
     "/en/learn/os/process-states/",
     "/en/learn/network/osi-layers/",
+    "/en/learn/os/linux-directories/",
   ]) {
     await page.goto(path);
     const players = page.locator("figure.anim");
@@ -451,7 +511,7 @@ test("재생기 장면의 글자는 어느 단계에서도 서로 겹치거나 �
               }
               // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
               for (const t of svg.querySelectorAll(
-                ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label",
+                ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label",
               )) {
                 const rect = t.previousElementSibling;
                 if (!(rect instanceof SVGRectElement)) continue;

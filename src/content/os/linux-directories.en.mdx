@@ -1,0 +1,156 @@
+import { LinuxPathsDemo } from "@/animations/linux-paths/linux-paths-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { LINUX_DIRECTORIES_QUIZ } from "./linux-directories.quiz";
+
+Suppose a Java server opens a file with `new FileInputStream("/mnt/usb/photos/cat.jpg")`. Nowhere on the disk is the long name `/mnt/usb/photos/cat.jpg` written as one piece. The operating system (the kernel) splits the path into `/`, `mnt`, `usb`, `photos` and `cat.jpg` and finds the file by **following them one at a time**. Along the way the disk may change (the USB stick), or the walk may pass through a place with no disk at all (`/proc`). This lesson covers what the Linux directory tree looks like, where its contents actually live, and how a path is looked up.
+
+## Why Linux has no C: drive
+
+Windows has a separate root per drive: `C:\`, `D:\` and so on, one tree per disk or partition. Linux (and Unix-like systems in general) has **a single tree** rooted at `/`. However many disks there are, and when you plug in a USB stick, each one is **attached (mounted)** to some directory in that one tree.
+
+Java shows the difference too. `File.listRoots()` returns one root per drive on Windows, such as `C:\` and `D:\`, but only `/` on Unix-like systems.
+
+> On Linux, "which disk is this on" is decided not by the first letter of the path but by the **mount table**. Paths form one tree, and the mount table records which branch of the tree is attached to which disk (or virtual filesystem).
+
+## The main directories and what they hold
+
+Linux directories are laid out according to a standard called the FHS (Filesystem Hierarchy Standard). Distributions still differ a little.
+
+| Directory | What is there | Example |
+|---|---|---|
+| `/` | The root of the whole tree. It must hold what is needed to boot and to mount the other filesystems | |
+| `/bin`, `/sbin` | Commands needed to boot and repair the system. `/sbin` is mostly for administrators | `ls`, `mount` |
+| `/boot` | Static files for the boot loader, and the kernel | |
+| `/dev` | Device files. Reading and writing them talks to the device | `/dev/sda`, `/dev/null` |
+| `/etc` | This machine's configuration files | `/etc/hostname`, `/etc/fstab` |
+| `/home` | One home directory per user | `/home/sh` |
+| `/root` | The administrator's (root's) home directory | |
+| `/lib` | Shared libraries needed to boot and run the commands in `/`, and kernel modules | `/lib/modules` |
+| `/media` | Where removable media (CDs, USB sticks) are attached | `/media/usb` |
+| `/mnt` | Where an administrator temporarily attaches a filesystem | `/mnt/usb` |
+| `/opt` | Add-on software installed separately | |
+| `/proc` | Information about running processes and the kernel. Virtual files, not on disk | `/proc/self/status` |
+| `/run` | System state since boot (PID files, sockets). Cleared at boot | `/run/crond.pid` |
+| `/srv` | Data this system serves | `/srv/www` |
+| `/sys` | Devices and drivers as the kernel sees them. Virtual files | `/sys/class/net` |
+| `/tmp` | Temporary files. Never assume they are still there next time | |
+| `/usr` | Read-only programs and data that several machines could share. Most commands live in `/usr/bin` | `/usr/bin`, `/usr/lib`, `/usr/share` |
+| `/var` | Data that changes in size: logs, caches, program state, longer-lived temporary files | `/var/log`, `/var/lib`, `/var/tmp` |
+
+On the Ubuntu 24.04 system used to write this lesson, `/bin`, `/sbin` and `/lib` were not separate directories but links to `usr/bin`, `usr/sbin` and `usr/lib` (`ls -ld /bin` printed `/bin -> usr/bin`). The table describes roles; the actual layout is up to the distribution.
+
+### Where a Java server developer meets them
+
+- Configuration: in `/etc/<service name>/`. It differs per machine, so it belongs in `/etc`.
+- Logs: in `/var/log/<service name>/`. The data keeps growing, so it belongs in `/var`.
+- State a program keeps for a long time (an embedded database file, a queue): `/var/lib/<service name>/`.
+- PID files and Unix sockets of a running service: `/run`. Only things that may vanish on reboot.
+- Temporary files: `/tmp`. The default location for `File.createTempFile` is the system property `java.io.tmpdir`, which the Java docs say is typically `/tmp` or `/var/tmp` on Unix. If it is `/tmp`, the file may be gone after a reboot.
+
+## Not a disk: where the contents really live
+
+Not every file in the tree is on a disk. Below is a trimmed `findmnt` output from the Ubuntu 24.04 (WSL) system used to write this lesson.
+
+```text
+TARGET  SOURCE    FSTYPE
+/       /dev/sdd  ext4       <- a disk
+/dev    none      devtmpfs   <- device files kept by the kernel (memory)
+/proc   proc      proc       <- virtual: made by the kernel at read time
+/sys    sysfs     sysfs      <- virtual: the kernel's devices and drivers
+/run    none      tmpfs      <- memory
+```
+
+They are all in one tree, but `/etc/hostname` is read from the disk, `/proc/self/status` from kernel memory, and anything under `/run` from RAM. Programs use the same `open` and `read` for all of them; only the filesystem driver differs.
+
+### /proc: files made when you read them
+
+`/proc` is a window onto the kernel's internal data structures. Its contents are not stored on disk; when you read a file, the kernel writes out the current information as text.
+
+```text
+$ cat /proc/self/status
+Name:   cat
+State:  R (running)
+...
+```
+
+`/proc/self` is a link to the directory (`/proc/<PID>`) of **the very process reading the path**. That is why `cat` sees `Name: cat`. In Java terms it is like a getter computed on every call rather than a stored field.
+
+### /sys and /dev: windows onto devices
+
+- `/sys` is a virtual filesystem (sysfs) that lays out the devices, drivers and some kernel features the kernel knows about. It is similar to `/proc` but better structured, following the device hierarchy. For example, `/sys/class/net` has one directory per network device.
+- Device files in `/dev` are doors to devices. `/dev/sda` is the first disk; `/dev/null` is a special file where writes are discarded and reads end immediately. These days the kernel's devtmpfs creates device files automatically when it detects devices.
+
+### /run, /tmp, /var/tmp: how long things last
+
+- `/run`: must be cleared at boot (FHS), which is why it often lives in memory (tmpfs), as in the example above.
+- `/tmp`: programs must not assume files survive between runs, and clearing it at boot is recommended. On the Ubuntu above it was not mounted separately, so it sat on the `/` disk (ext4). Some distributions mount it in memory (tmpfs).
+- `/var/tmp`: temporary files that must survive a reboot. They must not be deleted at boot.
+
+## /mnt, /media and mounting
+
+**Mounting** attaches one filesystem to a directory in the tree. That directory is called the **mount point**.
+
+- `/mnt`: where an administrator temporarily attaches a filesystem when needed. Installation programs must not use it (FHS).
+- `/media`: where removable media such as CDs and USB sticks are attached.
+
+Mounting has one property worth knowing. **Whatever was in the mount point is not deleted, only hidden**, and it reappears after unmounting. The animation below attaches a USB stick to a non-empty `/mnt/usb` and detaches it again. The top band shows the command typed, and the right side is the mount table. The colored chip before each entry is the filesystem that entry lives on, matching the chip in the mount table.
+
+<LinuxPathsDemo
+  scenarios={["mount"]}
+  title={{ ko: "USB 를 /mnt/usb 에 붙였다 떼기", en: "Mounting and unmounting a USB stick" }}
+/>
+
+In Java terms the mount table is a `Map<String, FileSystem>`: the key is the mount point path, the value is the filesystem in charge below it. `mount` is `put`, `umount` is `remove`, and while looking up a path the kernel checks at each name whether it is a key in that map. The list to mount automatically at boot is in `/etc/fstab`, and what is mounted right now is in `/proc/mounts` (or `findmnt`).
+
+## Path resolution: the kernel follows one name at a time
+
+The kernel looks up a path (path resolution) like this:
+
+1. **Starting point**: a path starting with `/` is absolute and starts at the process's root (usually `/`); otherwise it is relative and starts at the current working directory.
+2. **For each name**: look up the next name inside the directory being searched.
+   - A directory: the lookup moves there. If that directory is a mount point, it now refers to the root of the attached filesystem.
+   - A symbolic link: the link's content is followed first (relative to the directory that held the link).
+   - Missing: `ENOENT` (No such file or directory). Not a directory but more names follow: `ENOTDIR` (Not a directory).
+   - No search (execute) permission on the directory being searched: `EACCES`.
+3. **`.` and `..`**: `.` is the directory itself, `..` its parent. You cannot walk above the root, so `/..` is `/`.
+
+To stop links that point at links from looping forever, Linux follows at most 40 symbolic links while resolving one path and returns `ELOOP` beyond that.
+
+In the animation below the top band shows the path's names. A faded box is a name already handled, the blue box is the current name, and dashed boxes are names still to come. Blue branches in the tree are the path walked so far, and the dashed line joins the current filesystem's mount point to its row in the mount table.
+
+<LinuxPathsDemo />
+
+- **USB**: at `/mnt/usb` the filesystem changes from ext4 (disk) to vfat (USB). The path continues, but the bytes below are read from another device.
+- **/proc/self**: `self` is a symbolic link, so its content `4242` is inserted in front of the remaining path (one more box appears in the top band). In this example 4242 is the PID of the process reading the path.
+- **Relative**: starting from the working directory `/home/sh`, two `..` steps reach `/`, then `etc/hostname` is looked up.
+- **Missing**: there is no `dog.jpg` in `/mnt/usb`, so the walk stops with `ENOENT`. The `old.txt` that was there before the mount cannot be found either, because it is hidden.
+
+### How Java's Path.normalize() differs
+
+Java's `Path.of("/a/link/..").normalize()` looks only at the text and removes `link/..`, giving `/a`. But if `link` is a symbolic link pointing elsewhere, the place the kernel actually reaches can differ. The Java docs warn about exactly this. When you need the real location of a file, use `toRealPath()`, which asks the filesystem.
+
+## Try it yourself
+
+In a Linux (or WSL) terminal, these commands show what this lesson describes:
+
+```bash
+findmnt                      # the tree of mounted filesystems
+cat /proc/self/status        # the state of the reading process (cat) itself
+ls -l /proc/self             # which PID self points to
+ls /sys/class/net            # network devices
+ls -ld /bin                  # whether /bin is a link
+df -h /tmp /var/tmp          # which filesystem each temporary directory is on
+```
+
+<Quiz questions={LINUX_DIRECTORIES_QUIZ} />
+
+## Sources
+
+- [hier(7)](https://man7.org/linux/man-pages/man7/hier.7.html). Descriptions of each directory.
+- [Filesystem Hierarchy Standard 3.0](https://refspecs.linuxfoundation.org/FHS_3.0/fhs/index.html). Purposes of `/mnt`, `/media`, `/run`, `/tmp`, `/var/tmp`, `/proc` and `/srv`.
+- [mount(8)](https://man7.org/linux/man-pages/man8/mount.8.html). One tree, the hidden previous contents of a mount point, `/etc/fstab`, `/proc/mounts`.
+- [path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html). The lookup steps, error names, the limit of 40 symbolic links, `/..`.
+- Kernel documentation [The /proc Filesystem](https://docs.kernel.org/filesystems/proc.html) and [sysfs](https://docs.kernel.org/filesystems/sysfs.html). `/proc/self` and how sysfs is organized.
+- The DEVTMPFS option in the kernel configuration ([drivers/base/Kconfig](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/drivers/base/Kconfig)). The kernel maintains the device files in `/dev`.
+- Java documentation [File](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/File.html) (`listRoots`, `java.io.tmpdir` for `createTempFile`) and [Path](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/Path.html) (`normalize` and symbolic links).
+- The `findmnt` and `ls -ld /bin` outputs were checked directly on Ubuntu 24.04 (WSL) while writing this lesson.
