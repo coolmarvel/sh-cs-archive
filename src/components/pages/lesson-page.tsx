@@ -51,40 +51,42 @@ export async function LessonPage({ locale, params }: { locale: Locale; params: L
         items={sectionCrumbs({ topic: found.topic, groups: found.groups }, locale)}
         current={found.lesson.title[locale]}
       />
-      <article className="page lesson">
-        <h1 className="page__title">{keepText(found.lesson.title[locale])}</h1>
-        <p className="page__lead">{keepText(found.lesson.summary[locale])}</p>
+      <div className="lesson-layout">
+        <article className="page lesson">
+          <h1 className="page__title">{keepText(found.lesson.title[locale])}</h1>
+          <p className="page__lead">{keepText(found.lesson.summary[locale])}</p>
+          <div className="lesson__body">
+            <Body />
+          </div>
+          {prev || next ? (
+            <nav className="lesson__pager" aria-label={m.lesson.nav}>
+              {prev ? (
+                <Link
+                  className="lesson__pager-link"
+                  href={lessonHref(locale, prev.topic.id, prev.lesson.slug)}
+                  rel="prev"
+                >
+                  <span className="lesson__pager-dir">{m.lesson.prev}</span>
+                  <span>{keepText(prev.lesson.title[locale])}</span>
+                </Link>
+              ) : (
+                <span />
+              )}
+              {next ? (
+                <Link
+                  className="lesson__pager-link lesson__pager-link--next"
+                  href={lessonHref(locale, next.topic.id, next.lesson.slug)}
+                  rel="next"
+                >
+                  <span className="lesson__pager-dir">{m.lesson.next}</span>
+                  <span>{keepText(next.lesson.title[locale])}</span>
+                </Link>
+              ) : null}
+            </nav>
+          ) : null}
+        </article>
         <LessonToc items={outline} label={m.lesson.toc} />
-        <div className="lesson__body">
-          <Body />
-        </div>
-        {prev || next ? (
-          <nav className="lesson__pager" aria-label={m.lesson.nav}>
-            {prev ? (
-              <Link
-                className="lesson__pager-link"
-                href={lessonHref(locale, prev.topic.id, prev.lesson.slug)}
-                rel="prev"
-              >
-                <span className="lesson__pager-dir">{m.lesson.prev}</span>
-                <span>{keepText(prev.lesson.title[locale])}</span>
-              </Link>
-            ) : (
-              <span />
-            )}
-            {next ? (
-              <Link
-                className="lesson__pager-link lesson__pager-link--next"
-                href={lessonHref(locale, next.topic.id, next.lesson.slug)}
-                rel="next"
-              >
-                <span className="lesson__pager-dir">{m.lesson.next}</span>
-                <span>{keepText(next.lesson.title[locale])}</span>
-              </Link>
-            ) : null}
-          </nav>
-        ) : null}
-      </article>
+      </div>
     </>
   );
 }

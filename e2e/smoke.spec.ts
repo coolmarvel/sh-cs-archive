@@ -779,28 +779,51 @@ test("DFS lesson in English", async ({ page }) => {
   await expect(player.getByRole("img", { name: "end A C D E B" })).toBeVisible();
 });
 
-test("넓은 화면의 레슨 오른쪽 쪽 목차: 절 제목 목록, 지금 절 표시, 보통 폭에서는 숨김 (CASE-045)", async ({
+test("넓은 화면의 레슨 오른쪽 쪽 목차: 왼쪽 목차 | 본문 | 쪽 목차 세 영역, 트리, 한 줄 줄임과 한 줄 말풍선, 지금 절, 보통 폭에서는 숨김 (CASE-045)", async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "넓은 화면 전용");
   await page.goto("/learn/dsa/dfs/");
   const toc = page.getByRole("navigation", { name: "이 페이지" });
-  // 1440 폭은 본문 열 오른쪽 여백이 좁아 숨긴다
+  // 1440 폭은 본문 칸이 1240px 보다 좁아 숨긴다
   await expect(toc).toBeHidden();
-  await page.setViewportSize({ width: 2000, height: 1000 });
+  await page.setViewportSize({ width: 1920, height: 1000 });
   await expect(toc).toBeVisible();
   const links = toc.getByRole("link");
   await expect(links).toHaveCount(await page.locator(".lesson__body h2, .lesson__body h3").count());
+  // ### 은 ## 아래 안쪽 목록(점선 트리)
+  await expect(toc.locator(".lesson-toc__tree > li > ul > li")).toHaveCount(
+    await page.locator(".lesson__body h3").count(),
+  );
   await expect(links.first()).toHaveAttribute("aria-current", "location");
-  // 목차는 본문 열 오른쪽, 본문 칸 안에 있고 본문 열은 가운데 그대로(오차는 스크롤 막대 폭)
-  const main = (await page.locator("#main").boundingBox())!;
-  const article = (await page.locator("article.lesson").boundingBox())!;
-  const box = (await toc.boundingBox())!;
-  expect(box.x).toBeGreaterThan(article.x + article.width);
-  expect(box.x + box.width).toBeLessThanOrEqual(main.x + main.width);
-  const left = article.x - main.x;
-  const right = main.x + main.width - (article.x + article.width);
-  expect(Math.abs(left - right)).toBeLessThan(24);
+  // 왼쪽 목차와 본문 사이 = 본문과 쪽 목차 사이(48px 이상), 쪽 목차는 본문 칸 오른쪽 끝(스크롤 막대 제외)에 붙는다
+  const gaps = await page.evaluate(() => {
+    const main = document.getElementById("main")!;
+    const m = main.getBoundingClientRect();
+    const right = m.left + main.clientLeft + main.clientWidth;
+    const a = document.querySelector("article.lesson")!.getBoundingClientRect();
+    const t = document.querySelector(".lesson-toc")!.getBoundingClientRect();
+    return { left: a.left - m.left, between: t.left - a.right, right: right - t.right };
+  });
+  expect(Math.abs(gaps.left - gaps.between)).toBeLessThanOrEqual(1);
+  expect(gaps.left).toBeGreaterThanOrEqual(47);
+  expect(Math.abs(gaps.right)).toBeLessThanOrEqual(1);
+  // 항목은 한 줄: 넘친 항목은 "..." 로 줄고, 마우스를 올리면 그 자리에 전체 제목이 한 줄로(오른쪽 끝을 행 끝에 맞춤)
+  for (const h of await links.evaluateAll((els) =>
+    els.map((e) => e.getBoundingClientRect().height),
+  ))
+    expect(h).toBeLessThan(24);
+  const cutRow = toc.locator(".lesson-toc__row:has(.lesson-toc__tip)").first();
+  const tip = cutRow.locator(".lesson-toc__tip");
+  await expect(tip).toBeHidden();
+  await cutRow.locator(".lesson-toc__link").hover();
+  await expect(tip).toBeVisible();
+  expect(await tip.textContent()).toBe(await cutRow.locator(".lesson-toc__link").textContent());
+  const tipBox = (await tip.boundingBox())!;
+  const rowBox = (await cutRow.boundingBox())!;
+  expect(tipBox.height).toBeLessThan(24);
+  expect(tipBox.width).toBeGreaterThan(rowBox.width);
+  expect(Math.abs(tipBox.x + tipBox.width - (rowBox.x + rowBox.width))).toBeLessThanOrEqual(1);
   await snap(page, "lesson-toc", testInfo.project.name);
   // 절을 누르면 그 절로 내려가고 표시가 따라간다. 목차는 붙어 있어 계속 보인다
   const target = links.nth(3);
