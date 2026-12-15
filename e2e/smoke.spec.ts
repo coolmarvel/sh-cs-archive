@@ -1503,6 +1503,62 @@ test("Windows services lesson in English", async ({ page }) => {
   );
 });
 
+test("병합 정렬과 퀵 정렬 레슨: 같으면 왼쪽(안정), Lomuto 는 5b 를 5a 앞으로, 정렬된 입력은 다섯 층", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/dsa/merge-quick-sort/");
+  await expect(page.getByRole("heading", { level: 1, name: "병합 정렬과 퀵 정렬" })).toBeVisible();
+  const player = page.getByRole("figure", { name: "병합 정렬과 퀵 정렬: 같은 배열, 같은 두 5" });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // 병합 정렬: 마지막 합치기에서 5b 와 5a 가 같아 왼쪽(else 줄)
+  await slider.fill("13");
+  await expect(
+    player.getByRole("img", { name: "2 3 5a 3 5b 9 | [0, 6) | compares 9" }),
+  ).toBeVisible();
+  await expect(player.locator(".code-lines__row[data-active]")).toContainText("a[k] = aux[i++];");
+  await expect(player.locator(".anim__caption")).toContainText("왼쪽을 쓴다 (안정)");
+  await snap(page, "sort-player", testInfo.project.name);
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "2 3 5a 5b 8 9 | - | compares 11" })).toBeVisible();
+  // 퀵 정렬: 마지막 분할의 바꾸기로 5b 가 5a 앞
+  await player.getByRole("radio", { name: "퀵 정렬", exact: true }).click();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", { name: "2 3 5b 5a 8 9 | - | compares 9 depth 3" }),
+  ).toBeVisible();
+  // 이미 정렬된 입력: 호출 막대가 다섯 층(범례 막대 하나 더)
+  await player.getByRole("radio", { name: "이미 정렬된 입력", exact: true }).click();
+  await slider.fill("5");
+  await expect(
+    player.getByRole("img", { name: "1 2 3 4 5 6 | [0, 2) | compares 15 depth 5" }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-sort-call")).toHaveCount(6);
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: "[2, 3, 5a, 5b, 8, 9]", exact: true }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("Merge sort and quick sort lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/dsa/merge-quick-sort/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Merge sort and quick sort" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "Merge sort and quick sort: the same array, the same two 5s",
+  });
+  await player.getByRole("radio", { name: "Quick sort", exact: true }).click();
+  await player.getByRole("slider", { name: "Position" }).fill("12");
+  await expect(
+    player.getByRole("img", { name: "2 3 5b 5a 8 9 | [2, 4) | compares 9 depth 3" }),
+  ).toBeVisible();
+  await expect(player.locator(".anim__caption")).toContainText("place pivot 5b at index 2");
+});
+
 test("Linux processes and signals lesson in English", async ({ page }) => {
   await page.goto("/en/learn/os/linux-signals/");
   await expect(
@@ -2003,6 +2059,8 @@ const SCENE_PAGES = [
   "/en/learn/os/windows-registry/",
   "/learn/os/windows-services/",
   "/en/learn/os/windows-services/",
+  "/learn/dsa/merge-quick-sort/",
+  "/en/learn/dsa/merge-quick-sort/",
   "/learn/network/tcp-handshake/",
   "/en/learn/network/tcp-handshake/",
 ];
@@ -2065,7 +2123,7 @@ for (const path of SCENE_PAGES) {
                 }
                 // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                 for (const t of svg.querySelectorAll(
-                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label",
+                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value",
                 )) {
                   const rect = t.previousElementSibling;
                   if (!(rect instanceof SVGRectElement)) continue;

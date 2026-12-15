@@ -37,6 +37,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 - [ ] 줄바꿈 e2e(CASE-025)는 재생기의 첫 단계 설명과 답하기 전 퀴즈만 본다. 모든 단계 설명과 퀴즈 해설도 검사 - `e2e/smoke.spec.ts` `findBrokenWords`
 
 - [ ] 격리 수준 레슨: 출처의 PostgreSQL 링크가 `/docs/current/` 라 판이 바뀌면 절이 옮겨 갈 수 있다(실험은 17, 읽은 문서는 19). 판 고정(`/docs/17/`) 여부를 정하고, 자바 `leaveOnCall` 코드는 JDK 가 있는 곳에서 실제 PostgreSQL 에 돌려 볼 것 - `src/content/db/isolation-levels.*.mdx`
+- [ ] JDK 없이 "눈으로 대조" 했다고 적은 레슨의 자바 코드(서브넷과 라우팅, TCP 핸드셰이크 등, `grep -rn "JDK" src/content`)를 일회용 OpenJDK 21 컨테이너(`docker run --rm eclipse-temurin:21-jdk`)에서 그대로 컴파일, 실행해 확인하고 출처 줄을 고친다. v0.26.0 병합 정렬 레슨에서 쓴 방법(레슨 코드 블록을 그대로 한 클래스로 묶어 `java X.java`, jshell 은 표준 입력으로 넣어야 값이 찍힌다)
 - [ ] 서브넷과 라우팅 레슨: 자바 코드(toInt, mask, lookup, NetworkInterface)는 JDK 가 없어 실행하지 못했고(파이썬으로 부호 있는 32비트를 흉내 내 검산), `ip route add` 뒤 `fibmatch` 출력 줄과 영어판 윈도우의 열 이름("On-link")은 관찰하지 않았다(본문 출처 절에 적힘). JDK 와 영어 윈도우가 있는 곳에서 확인 - `src/content/network/subnet-routing.*.mdx`
 - [ ] 윈도우 서비스 레슨: 영어 윈도우의 `sc.exe`, `tasklist` 출력 이름표는 관찰하지 못해 영어판은 번역한 이름표를 보인다(본문에 적힘). 실제 서비스를 시작, 멈춤, 비정상 종료시키지 않아 장면의 검사점, 대기 힌트, PID 는 예시 값. 자바 코드, procrun, winsw 는 실행 못 함. `sc qc` 와 `sc query` 의 종류 값이 다른 까닭은 문서에서 찾지 못함 - `src/content/os/windows-services.*.mdx`
 - [ ] DNS 레슨: 이 기기에 `dig` 가 없어 본문의 dig 명령은 출력 없이 실었고, `nslookup`, `ipconfig /displaydns` 의 영어판 이름표는 관찰하지 못했다(본문에 적힘). 자바 코드도 JDK 가 없어 실행 못 함. 장면의 com 서버 a.gtld-servers.net 192.5.6.30 은 실제 값(`dig +trace` 와 맞춰 보라고)이라 바뀌면 고칠 것 - `src/content/network/dns-resolution.*.mdx`, `src/animations/dns/frames.ts`
