@@ -20,7 +20,6 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 
 - [ ] 콘텐츠 확장은 `plans/0003-content-roadmap.md` 순서로 (소챕터마다 커밋, 푸시)
-- [ ] 묶음 요약 문구(묶음 페이지 제목 아래 한 줄). 지금은 주제만 요약이 있다 - `src/content/catalog.ts` GroupEntry
 - [ ] 목차 기본 펼침: 레슨이 많아지면 현재 레슨이 든 묶음만 펼치는 방식 검토 - `src/components/shell/site-nav.tsx`
 
 - [ ] 갤러리 화면 (주제별 애니메이션 목록)

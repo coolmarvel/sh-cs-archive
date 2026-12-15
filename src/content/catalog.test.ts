@@ -69,7 +69,7 @@ describe("catalog", () => {
     }
   });
 
-  it("묶음 id 는 kebab-case 이고 같은 부모 안에서 겹치지 않으며, 빈 묶음이 없다", () => {
+  it("묶음 id 는 kebab-case 이고 같은 부모 안에서 겹치지 않으며, 빈 묶음이 없고, 두 언어 요약이 있다", () => {
     const check = (nodes: readonly CatalogNode[], where: string) => {
       const ids = nodes.filter((n) => n.kind === "group").map((n) => n.id);
       expect(new Set(ids).size, where).toBe(ids.length);
@@ -77,7 +77,12 @@ describe("catalog", () => {
         if (node.kind !== "group") continue;
         expect(node.id, where).toMatch(KEBAB);
         expect(node.children.length, `${where}/${node.id}`).toBeGreaterThan(0);
-        for (const locale of LOCALES) expect(node.title[locale], node.id).not.toBe("");
+        for (const locale of LOCALES) {
+          expect(node.title[locale], node.id).not.toBe("");
+          // 묶음 페이지 제목 아래 한 줄: 비지 않고 제목을 되풀이하지 않는다
+          expect(node.summary[locale], node.id).not.toBe("");
+          expect(node.summary[locale], node.id).not.toBe(node.title[locale]);
+        }
         check(node.children, `${where}/${node.id}`);
       }
     };

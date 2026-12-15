@@ -3230,6 +3230,10 @@ test("갈피와 목차의 주제, 단원 이름을 눌러 그 아래 레슨 표�
   await crumbs.getByRole("link", { name: "리눅스" }).click();
   await expect(page).toHaveURL(/\/learn\/os\/linux\/$/);
   await expect(page.getByRole("heading", { level: 1, name: "리눅스" })).toBeVisible();
+  // 묶음 페이지도 주제 페이지처럼 제목 아래 요약 한 줄
+  await expect(page.locator(".page__lead")).toHaveText(
+    "리눅스의 파일 시스템, 입출력, 프로세스, 서비스와 예약 작업",
+  );
   await expect(
     page.getByText(`레슨 ${lessonCount("os", ["linux"])}개`, { exact: true }),
   ).toBeVisible();
