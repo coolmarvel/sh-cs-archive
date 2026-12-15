@@ -12,6 +12,13 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-15 - TCP 와 UDP 장면의 좁은 배치, 장면 위 입력 줄 줄바꿈 (v0.25.1, PATCH: 공개한 장면 다듬기와 고침)
+
+- **좁은 배치**(ADR-0008, todo P2): `src/animations/tcp-udp/layout.ts` 를 배치 객체 WIDE(기존 값 그대로 688 x 182) 와 NARROW(400 x 330) 로. 좁은 배치는 두 상자(186 x 144)를 위에 나란히, 네트워크 길 세 줄(데이터, 다른 길, ACK)을 그 아래 그림 폭 가득 둔다. 길은 그대로 왼쪽(보내는 쪽 아래)에서 오른쪽(받는 쪽 아래)으로 흘러 조각의 움직임 방향이 두 배치에서 같다. 상자 안 줄 높이는 상자 위 끝에서 잰 값으로 바꿔 두 배치가 함께 쓴다. 배치 테스트(두 상자가 겹치지 않음, 바이트 칸이 상자 안, 조각 길 끝, 상자 안 글자 폭, 좁은 배치는 길이 상자 아래)를 더함. 레슨 본문에 좁은 화면 배치 한 문장.
+- **입력 줄 고침**: 휴대폰 영어 UDP 장면에서 자바 한 줄이 오른쪽에서 잘렸다. `.anim__input` 이 `.sh-toolbar` 의 `white-space: nowrap` 을 물려받아, 점이 든 긴 낱말 안 `wbr` 말고는 공백에서도 줄을 못 바꿨다(한국어 TCP 한 줄은 `wbr` 이 있어 우연히 접혔다). CSS 주석이 말하던 대로 공백에서 바꾸도록 `white-space: normal`. 412 폭에서 입력 줄이 있는 장면 전부(사용법, 리눅스 디렉터리, TCP 와 UDP, OSI, 프로세스 상태, 윈도우 경로, 두 언어, 모든 시나리오)의 넘침을 재어 0 을 확인, e2e 영어 TCP 와 UDP 에 넘침 검사.
+- **연결**: e2e 두 배치 배율 검사에 TCP 와 UDP, DESIGN 17.4, todo P2, changelog, 버전 0.25.1.
+- **검증**: `npm run verify:full` EXIT 0 (Vitest 235, e2e 231 통과, 3 건너뜀). mobile tcp-udp-player 스크린샷과 412, 1440 폭의 두 시나리오 장면을 직접 확인.
+
 ## 2026-12-15 - 운영체제 레슨 "윈도우 서비스와 프로세스" 공개 (v0.25.0, MINOR: 새 레슨)
 
 - **본문**: 하위 작업이 초안. Win32 서비스 문서 묶음(Services, Service Control Manager, Database of Installed Services, Automatically Starting Services, Service Startup, Starting Services on Demand, SERVICE_STATUS, Service State Transitions, ControlService, 핸들러, StartServiceCtrlDispatcher, StartService, Stopping a Service, CreateService, ChangeServiceConfig2, 지연 자동 시작, 복구 동작 구조체, 트리거, 계정 문서, Interactive Services), System Error Codes, Service host grouping, Services Registry Tree, 서비스 계정과 SID 문서, sc.exe query/config, tasklist, Get-Service, Stop-Service, Set-Content, ServiceControllerStatus, Win32_Service, 자바 21 ExecutorService, Procrun, 톰캣, 스프링 부트를 원문으로 대조. 한국어 윈도우 11 에서 읽기 명령만으로 출력 모양과 Spooler 의 실제 복구 기본값을 관찰(PID 는 지우거나 예시). 리드가 web-fetch 로 핵심 주장 10건(상태 값 일곱, ControlService 의 상태별 오류, 1051 거절, 서비스 잠금과 80초, StartService 의 기본값, 실패 n 번째 동작과 마지막 칸 되풀이, Services.exe 공유 서비스의 복구 불가와 줄 선 다시 시작 취소 불가, LocalService, 세션 0, 디스패처 30초)을 다시 확인, 페이지에 번호가 없는 오류 6개(1051, 1052, 1061, 1062, 1063, 1077)는 System Error Codes 사본에서 이름과 번호를 맞춤.

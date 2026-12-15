@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FIRST_SEQ, INITIAL_RTO, PAYLOAD, TRAVEL, simulate, tcpUdpFrames } from "./frames";
+import { CELL, HOST_H, NARROW, PKT_H, PKT_W, WIDE, cellX, packetX } from "./layout";
+import { SCENE_TEXT } from "./tcp-udp-demo";
 
 const letters = (idx: number[]) => idx.map((i) => PAYLOAD[i]).join("");
 
@@ -81,5 +83,54 @@ describe("CASE-027 TCP 와 UDP: 같은 네트워크(3번째 손실, 5번째가 4
       "wait",
       "wait",
     ]);
+  });
+});
+
+describe("TCP 와 UDP 장면 배치 (넓은 688, 좁은 400)", () => {
+  /** 글자 폭 어림: 한글 1em, 고정폭(mono) 글자 0.6em, 비례 글꼴의 빈칸 0.3em, 그 밖 0.55em */
+  const textW = (s: string, px: number, mono = false) =>
+    [...s].reduce(
+      (w, c) => w + (/[ㄱ-힣]/.test(c) ? px : mono ? px * 0.6 : c === " " ? px * 0.3 : px * 0.55),
+      0,
+    );
+  it("두 상자, 바이트 칸, 길, 상자 안 글자가 그림 안에 겹치지 않고 든다", () => {
+    for (const l of [WIDE, NARROW]) {
+      expect(l.senderX).toBeGreaterThanOrEqual(0);
+      expect(l.senderX + l.hostW).toBeLessThan(l.receiverX);
+      expect(l.receiverX + l.hostW).toBeLessThanOrEqual(l.w);
+      expect(l.hostY + HOST_H).toBeLessThanOrEqual(l.h);
+      // 바이트 칸 다섯이 상자 안
+      for (const hx of [l.senderX, l.receiverX]) {
+        expect(cellX(l, hx, 0)).toBeGreaterThanOrEqual(hx + 4);
+        expect(cellX(l, hx, 4) + CELL).toBeLessThanOrEqual(hx + l.hostW - 4);
+      }
+      // 길과 조각
+      expect(packetX(l, 0)).toBe(l.laneX0);
+      expect(packetX(l, 1) + PKT_W).toBe(l.laneX1);
+      expect(l.laneX0).toBeGreaterThanOrEqual(0);
+      expect(l.laneX1).toBeLessThanOrEqual(l.w);
+      expect(l.ackY + PKT_H).toBeLessThanOrEqual(l.h);
+      // 좁은 배치는 길이 두 상자 아래, 넓은 배치는 두 상자 사이
+      if (l.laneX0 < l.senderX + l.hostW) expect(l.dataY - 18).toBeGreaterThan(l.hostY + HOST_H);
+      else expect(l.laneX1).toBeLessThanOrEqual(l.receiverX);
+      for (const loc of ["ko", "en"] as const) {
+        const t = SCENE_TEXT[loc];
+        // 상자 안 글자는 왼쪽 8 에서 시작해 상자 오른쪽 끝 앞에서 끝난다
+        const inner = l.hostW - 10;
+        expect(textW(t.sender, 13), `${l.w} ${loc}`).toBeLessThanOrEqual(inner);
+        for (const s of [
+          t.ackSeen(5, 2),
+          t.timer(19, 10),
+          t.timer(null, 10),
+          t.udpSender,
+          t.udpSender2,
+        ])
+          expect(textW(s, 12, true), `${l.w} ${loc} ${s}`).toBeLessThanOrEqual(inner);
+        for (const s of [t.udpBuffer, t.app])
+          expect(textW(s, 12), `${l.w} ${loc} ${s}`).toBeLessThanOrEqual(inner);
+        for (const s of [t.data, t.detour, t.ack])
+          expect(textW(s, 12)).toBeLessThan(l.laneX1 - l.laneX0 - PKT_W);
+      }
+    }
   });
 });

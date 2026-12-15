@@ -577,6 +577,11 @@ test("TCP and UDP lesson in English", async ({ page }) => {
   const slider = player.getByRole("slider", { name: "Position" });
   await slider.fill(String(await slider.getAttribute("max")));
   await expect(player.getByRole("img", { name: "UDP t=9: HEOL" })).toBeVisible();
+  // 장면 위 자바 한 줄은 좁은 화면에서도 공백에서 줄을 바꿔 잘리지 않는다(sh-toolbar 의 nowrap 을 되돌림)
+  const overflow = await player
+    .locator(".anim__input")
+    .evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
 });
 
 test("네트워크 레슨: IP 헤더의 TTL 과 체크섬이 라우터마다 바뀌는 재생기, 퀴즈 (CASE-029)", async ({
@@ -1862,6 +1867,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 한 배치�
     "/learn/network/ip-header/",
     "/learn/network/dns-resolution/",
     "/learn/os/windows-services/",
+    "/learn/network/tcp-udp/",
   ]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();

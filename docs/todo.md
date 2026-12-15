@@ -18,7 +18,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 ## P2 - 가까운 로드맵
 
-- [ ] 좁은 배치로 옮기기(ADR-0008): ARP, 시그널, 레지스트리, TCP 핸드셰이크, 프로세스 상태도, IP TTL 은 두 배치(격리 수준, 라우팅 표는 처음부터). 남은 코드 패널 없는 장면(OSI 688, TCP/UDP, 리눅스 경로, 권한, 윈도우 경로, PATH 찾기)은 아직 1배 + 가로 스크롤 - `src/animations/*/layout.ts`, `…-demo.tsx`
+- [ ] 좁은 배치로 옮기기(ADR-0008): ARP, 시그널, 레지스트리, TCP 핸드셰이크, 프로세스 상태도, IP TTL, TCP/UDP(v0.25.1) 는 두 배치(격리 수준, 라우팅 표, DNS, 윈도우 서비스는 처음부터). 남은 코드 패널 없는 장면(OSI 688, 리눅스 경로, 권한, 윈도우 경로, PATH 찾기)은 아직 1배 + 가로 스크롤 - `src/animations/*/layout.ts`, `…-demo.tsx`
 
 - [ ] 콘텐츠 확장은 `plans/0003-content-roadmap.md` 순서로 (소챕터마다 커밋, 푸시)
 - [ ] 묶음 요약 문구(묶음 페이지 제목 아래 한 줄). 지금은 주제만 요약이 있다 - `src/content/catalog.ts` GroupEntry

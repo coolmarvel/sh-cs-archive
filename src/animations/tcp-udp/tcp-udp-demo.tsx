@@ -19,31 +19,22 @@ import {
   type TcpUdpState,
 } from "./frames";
 import {
-  ACK_LANE_Y,
-  APP_LABEL_Y,
-  APP_Y,
-  BYTES_Y,
+  APP_DY,
+  APP_LABEL_DY,
+  BYTES_DY,
   CELL,
-  DATA_LANE_Y,
-  DETOUR_LANE_Y,
   HOST_H,
-  HOST_W,
-  HOST_Y,
-  INFO1_Y,
-  INFO2_Y,
-  LANE_X0,
-  LANE_X1,
+  INFO1_DY,
+  INFO2_DY,
+  NARROW,
   PKT_H,
   PKT_W,
-  RECEIVER_X,
-  SENDER_X,
-  SEQ_Y,
-  TIME_Y,
-  TITLE_Y,
-  VIEW_H,
-  VIEW_W,
+  SEQ_DY,
+  TITLE_DY,
+  WIDE,
   cellX,
   packetX,
+  type TuLayout,
 } from "./layout";
 
 /** 장면 안의 고정 글자 (배치 검사 테스트가 폭을 잰다) */
@@ -99,32 +90,36 @@ function packetLabel(p: FlyingPacket, proto: Proto): string {
   return proto === "tcp" ? `${FIRST_SEQ + p.value} ${PAYLOAD[p.value]}` : PAYLOAD[p.value];
 }
 
-function laneOf(p: FlyingPacket): number {
-  if (p.kind === "ack") return ACK_LANE_Y;
-  return p.value === DELAYED_INDEX && !p.retransmit ? DETOUR_LANE_Y : DATA_LANE_Y;
+function laneOf(p: FlyingPacket, l: TuLayout): number {
+  if (p.kind === "ack") return l.ackY;
+  return p.value === DELAYED_INDEX && !p.retransmit ? l.detourY : l.dataY;
 }
 
 function TcpUdpStage({
   state,
   label,
   locale,
+  l,
+  className,
 }: {
   state: TcpUdpState;
   label: string;
   locale: Locale;
+  l: TuLayout;
+  className: string;
 }) {
   const t = SCENE_TEXT[locale];
   const marker = `tu-arrow-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const tcp = state.proto === "tcp";
   const lanes = [
-    { y: DATA_LANE_Y, name: t.data, dir: 1 },
-    { y: DETOUR_LANE_Y, name: t.detour, dir: 1 },
-    ...(tcp ? [{ y: ACK_LANE_Y, name: t.ack, dir: -1 }] : []),
+    { y: l.dataY, name: t.data, dir: 1 },
+    { y: l.detourY, name: t.detour, dir: 1 },
+    ...(tcp ? [{ y: l.ackY, name: t.ack, dir: -1 }] : []),
   ];
   return (
     <svg
-      className="stage-svg stage-svg--wide"
-      viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
+      className={`stage-svg ${className}`}
+      viewBox={`0 0 ${l.w} ${l.h}`}
       role="img"
       aria-label={label}
     >
@@ -142,7 +137,7 @@ function TcpUdpStage({
         </marker>
       </defs>
 
-      <text className="stage-label stage-label--small stage-time" x={VIEW_W / 2} y={TIME_Y}>
+      <text className="stage-label stage-label--small stage-time" x={l.w / 2} y={l.timeY}>
         t = {state.t}
       </text>
 
@@ -151,15 +146,15 @@ function TcpUdpStage({
         <g key={lane.y}>
           <line
             className="stage-lane"
-            x1={lane.dir > 0 ? LANE_X0 : LANE_X1}
-            x2={lane.dir > 0 ? LANE_X1 : LANE_X0}
+            x1={lane.dir > 0 ? l.laneX0 : l.laneX1}
+            x2={lane.dir > 0 ? l.laneX1 : l.laneX0}
             y1={lane.y + PKT_H / 2}
             y2={lane.y + PKT_H / 2}
             markerEnd={`url(#${marker})`}
           />
           <text
             className="stage-lane-label"
-            x={lane.dir > 0 ? LANE_X0 : LANE_X1}
+            x={lane.dir > 0 ? l.laneX0 : l.laneX1}
             y={lane.y - 4}
             textAnchor={lane.dir > 0 ? "start" : "end"}
           >
@@ -170,8 +165,8 @@ function TcpUdpStage({
 
       {/* 길 위 조각 */}
       {state.packets.map((p) => {
-        const y = laneOf(p);
-        const x = packetX(p.x);
+        const y = laneOf(p, l);
+        const x = packetX(l, p.x);
         const cls = p.lost
           ? "stage-pkt stage-pkt--lost"
           : p.kind === "ack"
@@ -204,27 +199,27 @@ function TcpUdpStage({
       })}
 
       {/* 보내는 쪽 */}
-      <rect className="stage-host" x={SENDER_X} y={HOST_Y} width={HOST_W} height={HOST_H} />
-      <text className="stage-host-title" x={SENDER_X + 8} y={TITLE_Y}>
+      <rect className="stage-host" x={l.senderX} y={l.hostY} width={l.hostW} height={HOST_H} />
+      <text className="stage-host-title" x={l.senderX + 8} y={l.hostY + TITLE_DY}>
         {t.sender}
       </text>
       {state.sender.map((m, i) => {
-        const x = cellX(SENDER_X, i);
+        const x = cellX(l, l.senderX, i);
         const focus = state.what === "timeout" && state.focus.includes(i);
         return (
           <g key={i}>
             <rect
               className={`stage-byte stage-byte--${m}${focus ? " stage-byte--focus" : ""}`}
               x={x}
-              y={BYTES_Y}
+              y={l.hostY + BYTES_DY}
               width={CELL}
               height={CELL}
             />
-            <text className="stage-byte-label" x={x + CELL / 2} y={BYTES_Y + 18}>
+            <text className="stage-byte-label" x={x + CELL / 2} y={l.hostY + BYTES_DY + 18}>
               {PAYLOAD[i]}
             </text>
             {tcp ? (
-              <text className="stage-byte-seq" x={x + CELL / 2} y={SEQ_Y}>
+              <text className="stage-byte-seq" x={x + CELL / 2} y={l.hostY + SEQ_DY}>
                 {FIRST_SEQ + i}
               </text>
             ) : null}
@@ -233,38 +228,38 @@ function TcpUdpStage({
       })}
       {tcp ? (
         <>
-          <text className="stage-host-info" x={SENDER_X + 8} y={INFO1_Y}>
+          <text className="stage-host-info" x={l.senderX + 8} y={l.hostY + INFO1_DY}>
             {state.ackSeen !== null && state.ackSeen > FIRST_SEQ
               ? t.ackSeen(state.ackSeen, state.dupAcks)
               : t.noAck}
           </text>
           <text
             className={`stage-host-info${state.what === "timeout" ? " stage-host-info--alert" : ""}`}
-            x={SENDER_X + 8}
-            y={INFO2_Y}
+            x={l.senderX + 8}
+            y={l.hostY + INFO2_DY}
           >
             {t.timer(state.timerAt, state.rto ?? 0)}
           </text>
         </>
       ) : (
         <>
-          <text className="stage-host-info" x={SENDER_X + 8} y={INFO1_Y}>
+          <text className="stage-host-info" x={l.senderX + 8} y={l.hostY + INFO1_DY}>
             {t.udpSender}
           </text>
-          <text className="stage-host-info" x={SENDER_X + 8} y={INFO2_Y}>
+          <text className="stage-host-info" x={l.senderX + 8} y={l.hostY + INFO2_DY}>
             {t.udpSender2}
           </text>
         </>
       )}
 
       {/* 받는 쪽 */}
-      <rect className="stage-host" x={RECEIVER_X} y={HOST_Y} width={HOST_W} height={HOST_H} />
-      <text className="stage-host-title" x={RECEIVER_X + 8} y={TITLE_Y}>
+      <rect className="stage-host" x={l.receiverX} y={l.hostY} width={l.hostW} height={HOST_H} />
+      <text className="stage-host-title" x={l.receiverX + 8} y={l.hostY + TITLE_DY}>
         {t.receiver}
       </text>
       {tcp ? (
         state.hold.map((m, i) => {
-          const x = cellX(RECEIVER_X, i);
+          const x = cellX(l, l.receiverX, i);
           const focus = state.focus.includes(i) && state.what !== "timeout";
           const next = state.rcvNext === FIRST_SEQ + i;
           return (
@@ -272,19 +267,19 @@ function TcpUdpStage({
               <rect
                 className={`stage-byte stage-byte--${m}${focus ? " stage-byte--focus" : ""}`}
                 x={x}
-                y={BYTES_Y}
+                y={l.hostY + BYTES_DY}
                 width={CELL}
                 height={CELL}
               />
               {m !== "empty" ? (
-                <text className="stage-byte-label" x={x + CELL / 2} y={BYTES_Y + 18}>
+                <text className="stage-byte-label" x={x + CELL / 2} y={l.hostY + BYTES_DY + 18}>
                   {PAYLOAD[i]}
                 </text>
               ) : null}
               <text
                 className={`stage-byte-seq${next ? " stage-byte-seq--next" : ""}`}
                 x={x + CELL / 2}
-                y={SEQ_Y}
+                y={l.hostY + SEQ_DY}
               >
                 {FIRST_SEQ + i}
               </text>
@@ -292,26 +287,26 @@ function TcpUdpStage({
           );
         })
       ) : (
-        <text className="stage-info-note" x={RECEIVER_X + 8} y={BYTES_Y + 18}>
+        <text className="stage-info-note" x={l.receiverX + 8} y={l.hostY + BYTES_DY + 18}>
           {t.udpBuffer}
         </text>
       )}
-      <text className="stage-info-note" x={RECEIVER_X + 8} y={APP_LABEL_Y}>
+      <text className="stage-info-note" x={l.receiverX + 8} y={l.hostY + APP_LABEL_DY}>
         {t.app}
       </text>
       {state.delivered.map((idx, k) => {
-        const x = cellX(RECEIVER_X, k);
+        const x = cellX(l, l.receiverX, k);
         const outOfOrder = k > 0 && idx < state.delivered[k - 1];
         return (
           <g key={k}>
             <rect
               className={`stage-byte stage-byte--app${outOfOrder ? " stage-byte--swapped" : ""}`}
               x={x}
-              y={APP_Y}
+              y={l.hostY + APP_DY}
               width={CELL}
               height={CELL}
             />
-            <text className="stage-byte-label" x={x + CELL / 2} y={APP_Y + 18}>
+            <text className="stage-byte-label" x={x + CELL / 2} y={l.hostY + APP_DY + 18}>
               {PAYLOAD[idx]}
             </text>
           </g>
@@ -347,12 +342,24 @@ export function TcpUdpDemo({
       renderStage={(frame) => {
         const s = frame.state;
         const read = s.delivered.map((i) => PAYLOAD[i]).join("");
+        const label = `${proto.toUpperCase()} t=${s.t}: ${read || "-"}`;
         return (
-          <TcpUdpStage
-            state={s}
-            locale={locale}
-            label={`${proto.toUpperCase()} t=${s.t}: ${read || "-"}`}
-          />
+          <>
+            <TcpUdpStage
+              state={s}
+              locale={locale}
+              label={label}
+              l={WIDE}
+              className="stage-svg--wide stage-only-wide"
+            />
+            <TcpUdpStage
+              state={s}
+              locale={locale}
+              label={label}
+              l={NARROW}
+              className="stage-svg--narrow stage-only-narrow"
+            />
+          </>
         );
       }}
       options={
