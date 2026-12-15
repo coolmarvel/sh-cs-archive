@@ -305,7 +305,19 @@ test("네트워크 레슨: OSI 7계층 캡슐화 재생기와 퀴즈", async ({ 
     player.getByText(/4계층\(전송\): TCP 헤더\(출발 포트 50000, 도착 포트 5000\)/),
   ).toBeVisible();
   await expect(player.getByRole("img", { name: /^보내는 쪽 4계층: TCP \| / })).toBeVisible();
+  // TCP/IP 4계층 묶음 틀과 이 계층이 보는 헤더 값 (말풍선)
+  await expect(player.getByText("TCP/IP 인터넷 계층").first()).toBeVisible();
+  await expect(player.locator(".stage-callout-label")).toHaveText(
+    "TCP 헤더: 출발 포트 50000, 도착 포트 5000",
+  );
   await snap(page, "osi-player", testInfo.project.name);
+  // 6계층: 글자 11개가 UTF-8 바이트 11개가 된다 (H = 48)
+  await player.getByRole("slider", { name: "진행 위치" }).fill("1");
+  const strip = player.locator(".stage-strip-label");
+  await expect(strip.first()).toHaveText("H");
+  await expect(
+    player.getByRole("img", { name: /^보내는 쪽 6계층: 48 65 6C 6C 6F 20 / }),
+  ).toBeVisible();
 
   await player.getByRole("radio", { name: "OSI 모델 그대로" }).click();
   await expect(counter).toHaveText("단계 0 / 14");
@@ -313,10 +325,10 @@ test("네트워크 레슨: OSI 7계층 캡슐화 재생기와 퀴즈", async ({ 
   await expect(player.getByRole("img", { name: /^보내는 쪽 6계층: PH \| AH \| / })).toBeVisible();
 
   const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 5" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
   await q1.getByRole("radio", { name: "세그먼트" }).check();
   await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  await expect(quiz.getByTestId("quiz-score")).toHaveText("맞힌 문제 1개, 푼 문제 1 / 5");
+  await expect(quiz.getByTestId("quiz-score")).toHaveText("맞힌 문제 1개, 푼 문제 1 / 6");
   expect(errors).toEqual([]);
 });
 
@@ -437,8 +449,10 @@ test("재생기 장면의 글자는 어느 단계에서도 서로 겹치거나 �
                 )
                   out.push(`밖: ${t.text}`);
               }
-              // 상자 안 글자(PDU 조각, 프로세스 표)는 바로 앞 형제 rect 안에 들어가야 한다
-              for (const t of svg.querySelectorAll(".stage-pdu-label, .stage-token-label")) {
+              // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
+              for (const t of svg.querySelectorAll(
+                ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label",
+              )) {
                 const rect = t.previousElementSibling;
                 if (!(rect instanceof SVGRectElement)) continue;
                 const tr = t.getBoundingClientRect();

@@ -87,4 +87,24 @@ export const OSI_LAYERS_QUIZ: readonly QuizQuestion[] = [
       en: "A router is a layer 3 device that picks the next hop from the destination IP address. A layer 2 switch looks at MAC addresses, and a layer 4 device also looks at port numbers.",
     },
   },
+  {
+    prompt: {
+      ko: "채팅 프로그램이 Hello World 를 보낼 때, 2계층 프레임 안에 실제로 들어 있는 데이터는?",
+      en: "When a chat program sends Hello World, what data is actually inside the layer 2 frame?",
+    },
+    choices: [
+      { ko: "글자 Hello World 그대로", en: "The text Hello World as is" },
+      {
+        ko: "Hello World 를 UTF-8 로 바꾼 11바이트 (48 65 6C ...)",
+        en: "The 11 UTF-8 bytes of Hello World (48 65 6C ...)",
+      },
+      { ko: "받는 쪽 MAC 주소만", en: "Only the receiver's MAC address" },
+      { ko: "아무것도 없다 (헤더만 간다)", en: "Nothing (only headers travel)" },
+    ],
+    answer: 1,
+    explanation: {
+      ko: "네트워크로 나가는 것은 글자가 아니라 바이트다. 글자는 문자 인코딩(여기서는 UTF-8)으로 바이트가 되고, 영문자와 공백은 ASCII 와 같은 값(H = 0x48, 공백 = 0x20)이다. 그 바이트가 세그먼트, 패킷, 프레임 안에 그대로 실려 간다.",
+      en: "What goes onto the network is bytes, not text. Characters become bytes through a character encoding (UTF-8 here), and English letters and the space keep their ASCII values (H = 0x48, space = 0x20). Those bytes ride inside the segment, packet and frame unchanged.",
+    },
+  },
 ];

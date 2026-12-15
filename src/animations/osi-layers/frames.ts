@@ -29,6 +29,10 @@ export interface OsiState {
   changed: readonly string[];
   /** 이 계층 PDU 가 무엇으로 이루어졌는지 한 줄 (예: "= IP 헤더 + 세그먼트") */
   formula: string;
+  /** 데이터를 글자로 보나(7계층), 바이트로 보나(6계층 아래) */
+  view: "text" | "bytes";
+  /** 이 단계에서 계층이 실제로 보는 값 한 줄 (헤더 필드, UTF-8 바이트, 비트) */
+  detail: string;
 }
 
 export const LAYER_NAMES: Record<number, Localized> = {
@@ -40,6 +44,39 @@ export const LAYER_NAMES: Record<number, Localized> = {
   2: { ko: "데이터 링크", en: "Data link" },
   1: { ko: "물리", en: "Physical" },
 };
+
+/** 계층 이름 아래에 적는 대표 예 (레슨의 일곱 계층 표와 같다) */
+export const LAYER_EXAMPLES: Record<number, Localized> = {
+  7: { ko: "HTTP, DNS, SMTP", en: "HTTP, DNS, SMTP" },
+  6: { ko: "MIME, XDR, TLS", en: "MIME, XDR, TLS" },
+  5: { ko: "NetBIOS, SOCKS", en: "NetBIOS, SOCKS" },
+  4: { ko: "TCP, UDP", en: "TCP, UDP" },
+  3: { ko: "IPv4, IPv6", en: "IPv4, IPv6" },
+  2: { ko: "이더넷, Wi-Fi", en: "Ethernet, Wi-Fi" },
+  1: { ko: "케이블, 광섬유, 전파", en: "cable, fiber, radio" },
+};
+
+/** TCP/IP 4계층(RFC 1122)과 OSI 계층의 대응. 위에서부터 */
+export const TCPIP_LAYERS: readonly { id: string; name: Localized; from: number; to: number }[] = [
+  { id: "app", name: { ko: "응용", en: "Application" }, from: 7, to: 5 },
+  { id: "transport", name: { ko: "전송", en: "Transport" }, from: 4, to: 4 },
+  { id: "internet", name: { ko: "인터넷", en: "Internet" }, from: 3, to: 3 },
+  { id: "link", name: { ko: "링크", en: "Link" }, from: 2, to: 1 },
+];
+
+/** 글자를 UTF-8 바이트(16진수 두 자리)로. 영문자와 공백은 ASCII 와 같은 값이다 */
+export function utf8Hex(text: string): string[] {
+  return Array.from(new TextEncoder().encode(text)).map((b) =>
+    b.toString(16).toUpperCase().padStart(2, "0"),
+  );
+}
+
+/** 바이트를 두 줄로 나눠 보인다 (상자 폭을 줄이려고) */
+export function byteLines(text: string): string[] {
+  const hex = utf8Hex(text);
+  const half = Math.ceil(hex.length / 2);
+  return [hex.slice(0, half).join(" "), hex.slice(half).join(" ")].filter((l) => l.length > 0);
+}
 
 /** 계층별 PDU 이름 (사람들이 흔히 부르는 이름) */
 export const PDU_NAMES: Record<number, Localized> = {
@@ -58,6 +95,8 @@ interface LayerStep {
   trailer?: string;
   down: Localized;
   up: Localized;
+  /** 이 계층이 보는 값 한 줄: 보내는 쪽(down), 받는 쪽(up) */
+  detail: { down: Localized; up: Localized };
 }
 
 export interface OsiScenario {
@@ -84,16 +123,30 @@ const TCPIP: OsiScenario = {
         ko: "받는 쪽 7계층(응용): 서버 프로그램이 'Hello World' 를 받는다. 보낸 쪽 7계층이 만든 데이터 그대로다",
         en: "Receiver layer 7 (application): the server program receives 'Hello World', exactly the data the sender's layer 7 created",
       },
+      detail: {
+        down: {
+          ko: '프로그램 안의 문자열 "Hello World" (11글자)',
+          en: 'a string in the program: "Hello World" (11 chars)',
+        },
+        up: {
+          ko: '문자열 "Hello World" 로 프로그램에 전달',
+          en: 'handed to the program as the string "Hello World"',
+        },
+      },
     },
     {
       layer: 6,
       down: {
-        ko: "6계층(표현): 글자를 바이트로 바꾸는 일(문자 인코딩)은 프로그램이 직접 해서 따로 헤더를 붙이지 않는다",
-        en: "Layer 6 (presentation): turning characters into bytes (character encoding) is done by the program itself, so no separate header is added",
+        ko: "6계층(표현): 글자 11개를 UTF-8 바이트 11개로 바꾼다(H 는 48, e 는 65). 이제부터 상자 안은 글자가 아니라 바이트다. TCP/IP 에서는 이 일을 프로그램이 직접 해서 헤더를 붙이지 않는다",
+        en: "Layer 6 (presentation): the 11 characters become 11 UTF-8 bytes (H is 48, e is 65). From here on the box holds bytes, not text. In TCP/IP the program does this itself, so no header is added",
       },
       up: {
-        ko: "6계층(표현): 붙은 헤더가 없으니 그대로 위로 올린다. 바이트를 글자로 되돌리는 일은 서버 프로그램이 한다",
-        en: "Layer 6 (presentation): no header was added, so it goes up unchanged. The server program turns the bytes back into characters",
+        ko: "6계층(표현): 바이트 11개를 다시 글자로 되돌린다(48 은 H). 이 일도 서버 프로그램이 하고, 떼어 낼 헤더는 없다",
+        en: "Layer 6 (presentation): the 11 bytes are turned back into characters (48 is H). The server program does this too; there is no header to remove",
+      },
+      detail: {
+        down: { ko: "글자 11개를 UTF-8 바이트 11개로", en: "11 characters become 11 UTF-8 bytes" },
+        up: { ko: "UTF-8 바이트 11개를 다시 글자로", en: "11 UTF-8 bytes become characters again" },
       },
     },
     {
@@ -105,6 +158,13 @@ const TCPIP: OsiScenario = {
       up: {
         ko: "5계층(세션): 역시 떼어 낼 헤더가 없다",
         en: "Layer 5 (session): nothing to remove here either",
+      },
+      detail: {
+        down: {
+          ko: "TCP/IP 에서는 프로그램과 TCP 가 맡는다",
+          en: "in TCP/IP the program and TCP handle this",
+        },
+        up: { ko: "떼어 낼 헤더 없음", en: "no header to remove" },
       },
     },
     {
@@ -118,6 +178,16 @@ const TCPIP: OsiScenario = {
         ko: "4계층(전송): 도착 포트 5000 을 보고 그 포트에서 기다리는 서버 프로그램에 넘길 것을 알고 TCP 헤더를 뗀다",
         en: "Layer 4 (transport): destination port 5000 says which waiting server program gets it, and the TCP header is removed",
       },
+      detail: {
+        down: {
+          ko: "TCP 헤더: 출발 포트 50000, 도착 포트 5000",
+          en: "TCP header: source port 50000, destination port 5000",
+        },
+        up: {
+          ko: "도착 포트 5000: 기다리는 서버 프로그램에게",
+          en: "destination port 5000: to the waiting server",
+        },
+      },
     },
     {
       layer: 3,
@@ -129,6 +199,16 @@ const TCPIP: OsiScenario = {
       up: {
         ko: "3계층(네트워크): 도착 IP 가 자기 주소인지 확인하고, 프로토콜 번호 6(TCP)을 보고 4계층으로 올리며 IP 헤더를 뗀다",
         en: "Layer 3 (network): it checks the destination IP is its own, sees protocol number 6 (TCP), and removes the IP header",
+      },
+      detail: {
+        down: {
+          ko: "IP 헤더: 출발 192.0.2.10, 도착 198.51.100.20, 프로토콜 6",
+          en: "IP header: from 192.0.2.10 to 198.51.100.20, protocol 6",
+        },
+        up: {
+          ko: "도착 198.51.100.20 이 내 주소, 프로토콜 6 = TCP",
+          en: "to 198.51.100.20 = me, protocol 6 = TCP",
+        },
       },
     },
     {
@@ -143,16 +223,36 @@ const TCPIP: OsiScenario = {
         ko: "2계층(데이터 링크): FCS 로 오류를 검사하고 도착 MAC 이 자기 것인지 본 뒤, 종류 0x0800 을 보고 IPv4 로 올리며 헤더와 FCS 를 뗀다",
         en: "Layer 2 (data link): it checks the FCS and the destination MAC, sees type 0x0800 (IPv4), and removes the header and FCS",
       },
+      detail: {
+        down: {
+          ko: "ETH 헤더: 도착 MAC 00:00:5E:00:53:02, 종류 0x0800",
+          en: "ETH header: to MAC 00:00:5E:00:53:02, type 0x0800",
+        },
+        up: {
+          ko: "FCS 검사 통과, 도착 MAC 이 내 것, 0x0800 = IPv4",
+          en: "FCS OK, destination MAC is mine, 0x0800 = IPv4",
+        },
+      },
     },
     {
       layer: 1,
       down: {
-        ko: "1계층(물리): 프레임을 비트로 보고 전기, 빛, 전파 신호로 바꿔 내보낸다. 새 헤더는 붙지 않는다",
-        en: "Layer 1 (physical): the frame is treated as bits and turned into electrical, optical or radio signals. No new header",
+        ko: "1계층(물리): 프레임의 바이트를 비트로 보고(바이트 48 은 01001000) 전기, 빛, 전파 신호로 바꿔 내보낸다. 새 헤더는 붙지 않는다",
+        en: "Layer 1 (physical): the frame's bytes are treated as bits (byte 48 is 01001000) and turned into electrical, optical or radio signals. No new header",
       },
       up: {
         ko: "받는 쪽 1계층(물리): 신호를 비트로 읽어 프레임을 되살린다",
         en: "Receiver layer 1 (physical): the signal is read back as bits, rebuilding the frame",
+      },
+      detail: {
+        down: {
+          ko: "바이트 48 = 비트 01001000 (1바이트 = 8비트)",
+          en: "byte 48 = bits 01001000 (1 byte = 8 bits)",
+        },
+        up: {
+          ko: "신호를 비트로, 비트를 다시 바이트로",
+          en: "signals back to bits, bits back to bytes",
+        },
       },
     },
   ],
@@ -171,6 +271,16 @@ const OSI: OsiScenario = {
     if (layer === 1) {
       return {
         layer,
+        detail: {
+          down: {
+            ko: "바이트 48 = 비트 01001000 (1바이트 = 8비트)",
+            en: "byte 48 = bits 01001000 (1 byte = 8 bits)",
+          },
+          up: {
+            ko: "신호를 비트로, 비트를 다시 바이트로",
+            en: "signals back to bits, bits back to bytes",
+          },
+        },
         down: {
           ko: "1계층(물리): 2계층 프레임 전체를 비트로 보내기만 한다. 물리 계층은 헤더를 붙이지 않는다",
           en: "Layer 1 (physical): it just sends the whole layer 2 frame as bits. The physical layer adds no header",
@@ -182,10 +292,36 @@ const OSI: OsiScenario = {
       };
     }
     const added = trailer ? `${header} + ${trailer}` : header;
+    const both = trailer ? `${header}, ${trailer}` : header;
+    const detail = {
+      down:
+        layer === 6
+          ? {
+              ko: "PH 를 붙이고, 글자는 UTF-8 바이트로",
+              en: "PH is added; text becomes UTF-8 bytes",
+            }
+          : trailer
+            ? {
+                ko: `${both}: 받는 쪽 ${layer}계층만 읽는 헤더와 트레일러`,
+                en: `${both}: read only by the receiver's layer ${layer}`,
+              }
+            : {
+                ko: `${header}: 받는 쪽 ${layer}계층만 읽는 헤더`,
+                en: `${header}: read only by the receiver's layer ${layer}`,
+              },
+      up:
+        layer === 6
+          ? { ko: "PH 를 떼고, 바이트는 다시 글자로", en: "PH is removed; bytes become text again" }
+          : {
+              ko: `${both}: 보낸 쪽 ${layer}계층이 붙인 것을 읽고 뗀다`,
+              en: `${both}: read what the sender's layer ${layer} added, then remove`,
+            },
+    };
     return {
       layer,
       header,
       trailer,
+      detail,
       down: {
         ko: `${layer}계층(${name.ko}): 위에서 받은 것(SDU) 앞에 ${added} 를 붙여 ${layer}계층 PDU 를 만든다`,
         en: `Layer ${layer} (${name.en}): ${added} is added to what came from above (the SDU), making the layer ${layer} PDU`,
@@ -205,9 +341,14 @@ const WIRE: Localized = {
   en: "Medium: the signal crosses the cable or radio link to the receiver. From here it goes back up from layer 1",
 };
 
+const WIRE_DETAIL: Localized = {
+  ko: "같은 비트가 전기, 빛, 전파 신호로 전달된다",
+  en: "the bits travel as electrical, optical or radio signals",
+};
+
 const WIRE_FORMULA: Localized = {
   ko: "프레임 전체가 0 과 1 신호로 매체를 지난다",
-  en: "the whole frame crosses the medium as 0 and 1 signals",
+  en: "the frame travels as 0 and 1 signals",
 };
 
 /** n계층 PDU 의 구성: [헤더 +] 위에서 받은 것(SDU) [+ 트레일러] */
@@ -219,25 +360,37 @@ function formulaOf(step: LayerStep, sdu: readonly Part[], locale: Locale): strin
       : "= the whole layer 2 PDU (frame) as 0s and 1s";
   }
   const onlyData = sdu.every((p) => p.kind === "data");
+  const bytes = utf8Hex(sdu.find((p) => p.kind === "data")!.label).length;
   const upper = step.layer + 1;
-  const inner = onlyData
-    ? ko
-      ? `데이터 ${sdu[0].label}`
-      : `the data ${sdu[0].label}`
-    : upper >= 5
-      ? ko
-        ? `${upper}계층 PDU`
-        : `layer ${upper} PDU`
-      : PDU_NAMES[upper][locale];
   if (!step.header) {
-    if (step.layer === 7)
+    if (step.layer === 7) {
       return ko
-        ? `= 보낼 데이터 ${sdu[0].label} 그 자체`
-        : `= the data to send, ${sdu[0].label}, as is`;
+        ? "= 문자열 그 자체 (프로그램 안의 값)"
+        : "= the string itself (a value inside the program)";
+    }
+    if (step.layer === 6) {
+      return ko
+        ? `= 문자열을 UTF-8 로 바꾼 ${bytes}바이트 (헤더 없음)`
+        : `= the string as ${bytes} UTF-8 bytes (no header)`;
+    }
     return ko
-      ? `= ${inner} 그대로 (헤더 없음)`
-      : `= ${onlyData ? "the data" : inner}, unchanged (no header)`;
+      ? "= 위에서 받은 바이트 그대로 (헤더 없음)"
+      : "= the bytes from above, unchanged (no header)";
   }
+  const inner =
+    step.layer === 7
+      ? ko
+        ? "문자열"
+        : "the string"
+      : onlyData
+        ? ko
+          ? `데이터 ${bytes}바이트`
+          : `${bytes} data bytes`
+        : upper >= 5
+          ? ko
+            ? `${upper}계층 PDU`
+            : `layer ${upper} PDU`
+          : PDU_NAMES[upper][locale];
   const head = ko ? `${step.header} 헤더` : `${step.header} header`;
   const tail = step.trailer
     ? ko
@@ -280,6 +433,8 @@ export function osiFrames(scenario: OsiScenario, locale: Locale = "ko"): Frame<O
         bits: step.layer === 1,
         changed,
         formula: formulas.get(step.layer)!,
+        view: step.layer === 7 ? "text" : "bytes",
+        detail: step.detail.down[locale],
       },
       caption: step.down[locale],
     });
@@ -293,6 +448,8 @@ export function osiFrames(scenario: OsiScenario, locale: Locale = "ko"): Frame<O
       bits: true,
       changed: [],
       formula: WIRE_FORMULA[locale],
+      view: "bytes",
+      detail: WIRE_DETAIL[locale],
     },
     caption: WIRE[locale],
   });
@@ -310,6 +467,8 @@ export function osiFrames(scenario: OsiScenario, locale: Locale = "ko"): Frame<O
         bits: step.layer === 1,
         changed: removed,
         formula: formulas.get(step.layer)!,
+        view: step.layer === 7 ? "text" : "bytes",
+        detail: step.detail.up[locale],
       },
       caption: step.up[locale],
     });

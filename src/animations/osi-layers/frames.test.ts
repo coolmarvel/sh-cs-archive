@@ -1,6 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { OSI_SCENARIOS, osiFrames } from "./frames";
-import { PDU_MAX_W, bitsWidth, nestLayout } from "./layout";
+import { OSI_SCENARIOS, TCPIP_LAYERS, byteLines, osiFrames, utf8Hex } from "./frames";
+import {
+  CALLOUT_GAP,
+  MID_LEFT,
+  MID_RIGHT,
+  PDU_MAX_W,
+  ROW_H,
+  STACK_BOTTOM,
+  STACK_TOP,
+  VIEW_W,
+  WIRE_Y,
+  bitsWidth,
+  calloutLeft,
+  calloutWidth,
+  groupSpan,
+  monoWidth,
+  nestLayout,
+  placePdu,
+  rowY,
+  stripWidth,
+} from "./layout";
 
 const web = OSI_SCENARIOS.find((s) => s.id === "tcpip")!;
 const osi = OSI_SCENARIOS.find((s) => s.id === "osi")!;
@@ -68,10 +87,15 @@ describe("osiFrames", () => {
     for (const scenario of OSI_SCENARIOS) {
       const ko = osiFrames(scenario, "ko");
       const en = osiFrames(scenario, "en");
-      // 구성 한 줄(formula)만 언어별 문구이고 나머지 상태는 같다
-      const strip = (state: (typeof ko)[number]["state"]) => ({ ...state, formula: "" });
+      // 구성 한 줄(formula)과 말풍선(detail)만 언어별 문구이고 나머지 상태는 같다
+      const strip = (state: (typeof ko)[number]["state"]) => ({
+        ...state,
+        formula: "",
+        detail: "",
+      });
       expect(en.map((f) => strip(f.state))).toEqual(ko.map((f) => strip(f.state)));
       for (const f of [...ko, ...en]) expect(f.state.formula.length).toBeGreaterThan(5);
+      for (const f of [...ko, ...en]) expect(f.state.detail.length).toBeGreaterThan(5);
       for (const f of [...ko, ...en]) expect(f.caption.length).toBeGreaterThan(10);
     }
   });
@@ -79,9 +103,11 @@ describe("osiFrames", () => {
   it("모든 단계에서 PDU 가 두 계층 더미 사이에 들어간다 (그림 겹침 방지)", () => {
     for (const scenario of OSI_SCENARIOS) {
       for (const f of osiFrames(scenario)) {
-        expect(bitsWidth(f.state.parts, scenario.bitsSample)).toBeLessThanOrEqual(PDU_MAX_W);
+        expect(bitsWidth(f.state.parts, scenario.bitsSample, f.state.view)).toBeLessThanOrEqual(
+          PDU_MAX_W,
+        );
         expect(
-          nestLayout(f.state.parts).w,
+          nestLayout(f.state.parts, f.state.view).w,
           `${scenario.id} ${f.state.side} ${f.state.layer}`,
         ).toBeLessThanOrEqual(PDU_MAX_W);
       }
@@ -91,7 +117,7 @@ describe("osiFrames", () => {
   it("PDU 상자 안의 상자: 계층마다 감싸는 상자가 안쪽 PDU 를 모두 품는다", () => {
     const frames = osiFrames(web);
     const frame = frames.find((f) => f.state.side === "sender" && f.state.layer === 2)!;
-    const { boxes, w, h } = nestLayout(frame.state.parts);
+    const { boxes, w, h } = nestLayout(frame.state.parts, frame.state.view);
     const wraps = boxes.filter((b) => b.kind === "wrap");
     // 2계층 프레임 상자 > 3계층 패킷 상자 > 4계층 세그먼트 상자 > 데이터
     expect(wraps.map((b) => b.layer)).toEqual([2, 3, 4]);
@@ -113,7 +139,9 @@ describe("osiFrames", () => {
   it("같은 상자 안의 칸끼리는 겹치지 않는다", () => {
     for (const scenario of OSI_SCENARIOS) {
       for (const f of osiFrames(scenario)) {
-        const solid = nestLayout(f.state.parts).boxes.filter((b) => b.kind !== "wrap");
+        const solid = nestLayout(f.state.parts, f.state.view).boxes.filter(
+          (b) => b.kind !== "wrap",
+        );
         for (let i = 0; i < solid.length; i++)
           for (let j = i + 1; j < solid.length; j++) {
             const a = solid[i];
@@ -126,21 +154,125 @@ describe("osiFrames", () => {
     }
   });
 
-  it("PDU 구성 한 줄: 2계층은 헤더 + 패킷 + 트레일러, 매체는 비트", () => {
+  it("PDU 구성 한 줄: 6계층에서 글자가 바이트가 되고, 2계층은 헤더 + 패킷 + 트레일러", () => {
     const frames = osiFrames(web);
     const at = (side: string, layer: number | null) =>
       frames.find((f) => f.state.side === side && f.state.layer === layer)!.state.formula;
-    expect(at("sender", 7)).toBe("= 보낼 데이터 Hello World 그 자체");
-    expect(at("sender", 4)).toBe("= TCP 헤더 + 데이터 Hello World");
-    expect(at("sender", 5)).toBe("= 데이터 Hello World 그대로 (헤더 없음)");
+    expect(at("sender", 7)).toBe("= 문자열 그 자체 (프로그램 안의 값)");
+    expect(at("sender", 6)).toBe("= 문자열을 UTF-8 로 바꾼 11바이트 (헤더 없음)");
+    expect(at("sender", 5)).toBe("= 위에서 받은 바이트 그대로 (헤더 없음)");
+    expect(at("sender", 4)).toBe("= TCP 헤더 + 데이터 11바이트");
     expect(at("sender", 3)).toBe("= IP 헤더 + 세그먼트");
     expect(at("sender", 2)).toBe("= ETH 헤더 + 패킷 + FCS 트레일러");
     expect(at("receiver", 2)).toBe(at("sender", 2));
     expect(at("wire", null)).toContain("0 과 1");
     const pure = osiFrames(osi);
+    expect(pure.find((f) => f.state.layer === 7)!.state.formula).toBe("= AH 헤더 + 문자열");
     expect(pure.find((f) => f.state.layer === 6)!.state.formula).toBe("= PH 헤더 + 7계층 PDU");
     expect(osiFrames(web, "en").find((f) => f.state.layer === 3)!.state.formula).toBe(
       "= IP header + segment",
     );
+  });
+
+  it("데이터는 7계층에서만 글자, 6계층부터 UTF-8 바이트 (H=48, 공백=20)", () => {
+    expect(utf8Hex("Hello World")).toEqual([
+      "48",
+      "65",
+      "6C",
+      "6C",
+      "6F",
+      "20",
+      "57",
+      "6F",
+      "72",
+      "6C",
+      "64",
+    ]);
+    expect(byteLines("Hello World")).toEqual(["48 65 6C 6C 6F 20", "57 6F 72 6C 64"]);
+    for (const scenario of OSI_SCENARIOS) {
+      for (const f of osiFrames(scenario)) {
+        expect(f.state.view, `${scenario.id} ${f.state.side} ${f.state.layer}`).toBe(
+          f.state.layer === 7 ? "text" : "bytes",
+        );
+      }
+    }
+    // 1계층 비트 예시는 데이터 첫 세 바이트 48 65 6C 의 비트다
+    const bits = web.bitsSample.match(/[01]{8}/g)!;
+    expect(bits.map((b) => parseInt(b, 2).toString(16).toUpperCase())).toEqual(["48", "65", "6C"]);
+  });
+
+  it("말풍선: 4, 3, 2계층은 이 예의 헤더 값을 보인다", () => {
+    const frames = osiFrames(web);
+    const at = (side: string, layer: number) =>
+      frames.find((f) => f.state.side === side && f.state.layer === layer)!.state.detail;
+    expect(at("sender", 4)).toBe("TCP 헤더: 출발 포트 50000, 도착 포트 5000");
+    expect(at("sender", 3)).toBe("IP 헤더: 출발 192.0.2.10, 도착 198.51.100.20, 프로토콜 6");
+    // 문서용 MAC 범위 00-00-5E-00-53-00 ~ FF (RFC 9542)
+    expect(at("sender", 2)).toBe("ETH 헤더: 도착 MAC 00:00:5E:00:53:02, 종류 0x0800");
+    expect(at("receiver", 4)).toContain("5000");
+  });
+});
+
+describe("OSI 장면 배치", () => {
+  it("TCP/IP 4계층 묶음: 응용 7~5, 전송 4, 인터넷 3, 링크 2~1 (RFC 1122)", () => {
+    expect(TCPIP_LAYERS.map((g) => `${g.id}:${g.from}-${g.to}`)).toEqual([
+      "app:7-5",
+      "transport:4-4",
+      "internet:3-3",
+      "link:2-1",
+    ]);
+    // 칸은 위에서 아래로 7 -> 1, 겹치지 않고, 각 칸은 자기 묶음 틀 안에 있다
+    for (let layer = 7; layer > 1; layer--)
+      expect(rowY(layer - 1)).toBeGreaterThanOrEqual(rowY(layer) + ROW_H);
+    for (const g of TCPIP_LAYERS) {
+      const span = groupSpan(g.id);
+      for (let layer = g.from; layer >= g.to; layer--) {
+        expect(rowY(layer)).toBeGreaterThan(span.top);
+        expect(rowY(layer) + ROW_H).toBeLessThanOrEqual(span.bottom);
+      }
+    }
+    expect(STACK_BOTTOM).toBeLessThan(WIRE_Y);
+  });
+
+  it("모든 단계에서 PDU, 말풍선, 아래 두 줄이 계층 더미 위쪽과 매체 선 사이에 있고 PDU 는 자기 칸에 걸친다", () => {
+    for (const scenario of OSI_SCENARIOS) {
+      for (const locale of ["ko", "en"] as const) {
+        for (const f of osiFrames(scenario, locale)) {
+          const where = `${scenario.id} ${locale} ${f.state.side} ${f.state.layer}`;
+          const p = placePdu(f.state, scenario.bitsSample);
+          if (f.state.layer !== null) {
+            expect(p.top - p.above, where).toBeGreaterThanOrEqual(STACK_TOP - 4);
+            expect(p.top + p.h + p.below, where).toBeLessThanOrEqual(WIRE_Y - 8);
+            const row = rowY(f.state.layer);
+            expect(p.top < row + ROW_H && p.top + p.h > row, where).toBe(true);
+          }
+          expect(p.x0, where).toBeGreaterThanOrEqual(MID_LEFT);
+          expect(p.x0 + p.w, where).toBeLessThanOrEqual(MID_RIGHT);
+        }
+      }
+    }
+  });
+
+  it("말풍선, 구성 한 줄, 글자 -> 바이트 표는 두 계층 더미 사이에 들어간다 (두 언어)", () => {
+    for (const scenario of OSI_SCENARIOS) {
+      for (const locale of ["ko", "en"] as const) {
+        for (const f of osiFrames(scenario, locale)) {
+          const where = `${scenario.id} ${locale} ${f.state.side} ${f.state.layer}`;
+          expect(calloutWidth(f.state.detail), `${where} ${f.state.detail}`).toBeLessThanOrEqual(
+            PDU_MAX_W,
+          );
+          const left = calloutLeft(f.state.detail, MID_LEFT);
+          expect(left, where).toBeGreaterThanOrEqual(MID_LEFT);
+          expect(left + calloutWidth(f.state.detail), where).toBeLessThanOrEqual(MID_RIGHT);
+          expect(monoWidth(f.state.formula, 12), `${where} ${f.state.formula}`).toBeLessThanOrEqual(
+            PDU_MAX_W,
+          );
+        }
+      }
+      // 표 왼쪽에 줄 이름(UTF-8)을 둘 자리까지
+      expect(stripWidth(scenario.data) + 2 * 40).toBeLessThanOrEqual(PDU_MAX_W);
+    }
+    expect(VIEW_W).toBeLessThanOrEqual(688);
+    expect(CALLOUT_GAP).toBeGreaterThan(0);
   });
 });
