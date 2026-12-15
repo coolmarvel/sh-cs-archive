@@ -8,7 +8,7 @@ import { motion } from "motion/react";
 import { StepPlayer } from "@/components/player/step-player";
 import type { Locale } from "@/lib/i18n/config";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
-import { keepCode } from "@/lib/keep-words";
+import { keepCode, keepText } from "@/lib/keep-words";
 import {
   DELAYED_INDEX,
   FIRST_SEQ,
@@ -369,7 +369,7 @@ export function TcpUdpDemo({
                     aria-checked={i === preset}
                     onClick={() => setPreset(i)}
                   >
-                    {SCENARIO_LABELS[locale][s]}
+                    {keepText(SCENARIO_LABELS[locale][s])}
                   </button>
                 ))}
               </div>

@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 // 화면 사진은 test-results/screens/<프로젝트>-<이름>.png 로 남겨 사람이 눈으로도 확인한다.
 
 import { allSections, lessonHref, publishedLessons, sectionHref } from "../src/content/catalog";
+import { GLUE_AFTER, PARTICLES } from "../src/lib/particles";
 
 const LESSON = "/learn/start/how-to-read/";
 /** 두 언어의 모든 공개 레슨 주소 (목록에서 바로 만든다) */
@@ -679,7 +680,9 @@ test("재생기 장면의 글자는 어느 단계에서도 서로 겹치거나 �
           const problems = await player
             .locator("svg.stage-svg")
             .first()
-            .evaluate((svg) => {
+            .evaluate(async (svg) => {
+              // Motion 은 움직임 줄이기에서도 새 위치를 다음 그림 틀에 놓는다. 두 틀을 기다린 뒤 잰다(휴대폰에서 옛 위치를 잰 일)
+              await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
               const box = svg.getBoundingClientRect();
               const texts = [...svg.querySelectorAll("text")]
                 .map((t) => ({ text: t.textContent ?? "", r: t.getBoundingClientRect() }))
@@ -874,6 +877,28 @@ test("단어와 경로는 줄 사이에서 갈라지지 않는다: SMTP, NetBIOS
       await page.goto(path);
       expect(await page.evaluate(findBrokenWords), `${width || "mobile"} ${path}`).toEqual([]);
     }
+  }
+});
+
+test("영문, 숫자, 코드 뒤 띄어 쓴 조사는 앞 낱말과 같은 줄에 남는다: ACK 3 을, `HELLO` 를 (CASE-028)", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  // 줄바꿈 없는 공백(U+00A0)이 아니라 보통 공백이 남은 곳을 찾는다. 요소 경계(인라인 코드 + " 를")도 이어 붙여 본다
+  const pattern = `${GLUE_AFTER.source.slice(0, -1)}[ \\t]+(?:${PARTICLES.join("|")})(?=[\\s.,:;!?)\\]"']|$)`;
+  for (const path of ALL_PAGES) {
+    await page.goto(path);
+    const found = await page.evaluate((source) => {
+      const skip = (el: Element | null) =>
+        el?.closest("pre, svg, script, style, .sr-only, textarea");
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      let text = "";
+      for (let n = walker.nextNode(); n; n = walker.nextNode())
+        if (!skip(n.parentElement)) text += n.nodeValue;
+      const re = new RegExp(source, "g");
+      return [...text.matchAll(re)].map((m) => text.slice(Math.max(0, m.index - 12), m.index + 16));
+    }, pattern);
+    expect(found, path).toEqual([]);
   }
 });
 

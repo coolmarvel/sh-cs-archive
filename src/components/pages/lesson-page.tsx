@@ -48,7 +48,7 @@ export async function LessonPage({ locale, params }: { locale: Locale; params: L
         current={found.lesson.title[locale]}
       />
       <article className="page lesson">
-        <h1 className="page__title">{found.lesson.title[locale]}</h1>
+        <h1 className="page__title">{keepText(found.lesson.title[locale])}</h1>
         <p className="page__lead">{keepText(found.lesson.summary[locale])}</p>
         <div className="lesson__body">
           <Body />
@@ -62,7 +62,7 @@ export async function LessonPage({ locale, params }: { locale: Locale; params: L
                 rel="prev"
               >
                 <span className="lesson__pager-dir">{m.lesson.prev}</span>
-                <span>{prev.lesson.title[locale]}</span>
+                <span>{keepText(prev.lesson.title[locale])}</span>
               </Link>
             ) : (
               <span />
@@ -74,7 +74,7 @@ export async function LessonPage({ locale, params }: { locale: Locale; params: L
                 rel="next"
               >
                 <span className="lesson__pager-dir">{m.lesson.next}</span>
-                <span>{next.lesson.title[locale]}</span>
+                <span>{keepText(next.lesson.title[locale])}</span>
               </Link>
             ) : null}
           </nav>

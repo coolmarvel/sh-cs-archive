@@ -16,6 +16,7 @@ import {
 } from "react";
 import { useMessages } from "@/lib/i18n/locale-context";
 import { searchDocs, type HitKind, type SearchDoc } from "@/lib/search";
+import { keepText } from "@/lib/keep-words";
 
 /** 목차 트리 마디. 주제와 묶음은 group(이름은 그 페이지 링크), 레슨은 lesson. 묶음은 몇 단계든 중첩된다 */
 export type NavNode =
@@ -97,11 +98,11 @@ function TreeNode({
               title={node.title}
               onClick={onNavigate}
             >
-              {node.title}
+              {keepText(node.title)}
             </Link>
           ) : (
             <span className="sh-tree__label nav-link--planned" title={m.nav.planned}>
-              {node.title}
+              {keepText(node.title)}
             </span>
           )}
         </div>
@@ -127,7 +128,7 @@ function TreeNode({
           title={node.title}
           onClick={onNavigate}
         >
-          {node.title}
+          {keepText(node.title)}
         </Link>
       </div>
       {expanded ? (

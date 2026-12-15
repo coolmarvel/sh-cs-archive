@@ -82,7 +82,7 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
 
   return (
     <figure className="anim sh-panel" aria-label={title} tabIndex={-1} onKeyDown={onKeyDown}>
-      <figcaption className="sh-panel__title">{title}</figcaption>
+      <figcaption className="sh-panel__title">{keepText(title)}</figcaption>
       {options ? (
         <div className="sh-toolbar sh-toolbar--option anim__options">{options}</div>
       ) : null}

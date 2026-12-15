@@ -162,7 +162,7 @@ scripts/hooks/                          # env-guard, git-add-guard, format, test
 - `output: "export"`: cookies, headers, rewrites, redirects, Server Actions, ISR, 이미지 최적화를 쓸 수 없다. 새 동적 경로는 `generateStaticParams` + `dynamicParams = false`.
 - 레슨 글 CSS 는 class 없는 요소에만 걸린다. MDX 에 넣는 부품은 class 를 가진 요소로 만든다 (킥오프 때 코드 줄과 단계 설명에 글 여백이 샌 사고).
 - 굵게 금지: 400 넘는 font-weight 를 쓰지 않는다. e2e 가 페이지 전체를 검사한다.
-- 줄바꿈: sh-classic 의 `overflow-wrap: anywhere` 를 되살리지 않는다(표 칸에서 단어가 갈라진다). 글자를 그리는 새 부품은 `keepText`/`keepWords`(공백 없는 긴 코드 한 줄은 `keepCode`) 를 거친다. e2e 가 모든 페이지에서 갈라진 조각을 찾는다(ADR-0005).
+- 줄바꿈: sh-classic 의 `overflow-wrap: anywhere` 를 되살리지 않는다(표 칸에서 단어가 갈라진다). 글자를 그리는 새 부품은 `keepText`/`keepWords`(공백 없는 긴 코드 한 줄은 `keepCode`) 를 거친다. 영문, 코드 뒤 띄어 쓴 조사도 이 함수가 줄바꿈 없는 공백으로 붙인다(e2e CASE-028). e2e 가 모든 페이지에서 갈라진 조각을 찾는다(ADR-0005).
 - 언어 표시 없는 코드 블록은 `pre.code-block--plain` 하나로 그려진다. `.code-block pre` 규칙만 고치면 이 블록에 안 걸린다.
 - Tailwind preflight 가 링크 색과 밑줄을 지운다. 링크 스타일은 `globals.css` 에서 명시한다.
 - `next dev` 는 `AGENTS.md` 끝 관리 블록을 다시 쓴다. 지우지 말고 바뀌면 그대로 커밋한다.

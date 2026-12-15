@@ -30,7 +30,7 @@ describe("keep-words: 하이픈, 슬래시, 괄호가 든 짧은 조각만 한 �
   it("묶을 것이 없으면 글자를 그대로, 있으면 그 조각만 span.nobr 로", () => {
     expect(keepText("SMTP 메일 규칙")).toBe("SMTP 메일 규칙");
     expect(html(keepText("응용 계층(7계층)에서 TCP/IP 로"))).toBe(
-      '응용 <span class="nobr">계층(7계층)에서</span> <span class="nobr">TCP/IP</span> 로',
+      '응용 <span class="nobr">계층(7계층)에서</span> <span class="nobr">TCP/IP</span>\u00a0로',
     );
   });
 
@@ -49,5 +49,24 @@ describe("keep-words: 하이픈, 슬래시, 괄호가 든 짧은 조각만 한 �
     );
     // 짧은 조각과 공백이 있는 줄은 keepText 와 같다
     expect(html(keepCode("cwd = C:\\Users"))).toBe(html(keepText("cwd = C:\\Users")));
+  });
+
+  it("영문, 숫자, 닫는 괄호, 코드 뒤 띄어 쓴 조사는 줄바꿈 없는 공백으로 붙인다", () => {
+    expect(keepText("ACK 3 을 다시 보낸다")).toBe("ACK 3\u00a0을 다시 보낸다");
+    expect(keepText("TCP 는 연결형이고 UDP 와 다르다.")).toBe(
+      "TCP\u00a0는 연결형이고 UDP\u00a0와 다르다.",
+    );
+    expect(html(keepText("조각 L(3) 을 다시"))).toBe(
+      '조각 <span class="nobr">L(3)</span>\u00a0을 다시',
+    );
+    // 한글 낱말 뒤, 문장 끝 뒤의 "이"(관형사)와 조사가 아닌 낱말은 그대로
+    expect(keepText("그리고 이 레슨은")).toBe("그리고 이 레슨은");
+    expect(keepText("끝났다. 이 레슨")).toBe("끝났다. 이 레슨");
+    expect(keepText("TCP 헤더")).toBe("TCP 헤더");
+    // 요소(인라인 코드) 바로 뒤 글자가 공백 + 조사로 시작하면 그 공백도
+    expect(html(keepWords([<code key="c">HELLO</code>, " 를 보낸다"]))).toBe(
+      "<code>HELLO</code>\u00a0를 보낸다",
+    );
+    expect(html(keepWords(["앞 ", " 를"]))).toBe("앞  를");
   });
 });

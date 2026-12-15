@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { Crumb } from "@/content/catalog";
 import type { Locale } from "@/lib/i18n/config";
 import { getMessages } from "@/lib/i18n/messages";
+import { keepText } from "@/lib/keep-words";
 
 export function Crumbs({
   locale,
@@ -20,11 +21,11 @@ export function Crumbs({
       <ol className="crumbs__list">
         {items.map((c) => (
           <li key={c.href} className="crumbs__item">
-            <Link href={c.href}>{c.label}</Link>
+            <Link href={c.href}>{keepText(c.label)}</Link>
           </li>
         ))}
         <li className="crumbs__item crumbs__item--current" aria-current="page">
-          {current}
+          {keepText(current)}
         </li>
       </ol>
     </nav>

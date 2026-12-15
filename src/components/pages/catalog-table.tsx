@@ -55,13 +55,13 @@ export function CatalogTable({
                   {showTopic && topicSpan > 0 ? (
                     <th scope="rowgroup" rowSpan={topicSpan} className="home-table__topic">
                       <Link href={sectionHref(locale, { topic, groups: [] })}>
-                        {topic.title[locale]}
+                        {keepText(topic.title[locale])}
                       </Link>
                     </th>
                   ) : null}
                   {showUnit && unitSpan > 0 ? (
                     <td rowSpan={unitSpan} className="home-table__unit">
-                      {unit ? <Link href={unitHref}>{unit.title[locale]}</Link> : ""}
+                      {unit ? <Link href={unitHref}>{keepText(unit.title[locale])}</Link> : ""}
                     </td>
                   ) : null}
                   <td>
@@ -75,7 +75,7 @@ export function CatalogTable({
                         }
                       >
                         <span className="home-table__trail-unit">
-                          {unit.title[locale]}
+                          {keepText(unit.title[locale])}
                           {restText ? " > " : ""}
                         </span>
                         {restText}
@@ -85,10 +85,10 @@ export function CatalogTable({
                     ) : null}
                     {published ? (
                       <Link href={lessonHref(locale, topic.id, lesson.slug)}>
-                        {lesson.title[locale]}
+                        {keepText(lesson.title[locale])}
                       </Link>
                     ) : (
-                      <span className="text-muted">{lesson.title[locale]}</span>
+                      <span className="text-muted">{keepText(lesson.title[locale])}</span>
                     )}
                     <span className="home-table__summary">{keepText(lesson.summary[locale])}</span>
                   </td>

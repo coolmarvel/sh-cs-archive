@@ -6,6 +6,7 @@ import { useId, useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { StepPlayer } from "@/components/player/step-player";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
+import { keepText } from "@/lib/keep-words";
 import {
   PROCESS_PRESETS,
   STATE_NAMES,
@@ -226,7 +227,7 @@ export function ProcessStatesDemo() {
                 aria-checked={i === preset}
                 onClick={() => setPreset(i)}
               >
-                {PRESET_LABELS[locale][p.id]}
+                {keepText(PRESET_LABELS[locale][p.id])}
               </button>
             ))}
           </div>

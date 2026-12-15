@@ -338,7 +338,7 @@ export function WindowsPathsDemo({
                     aria-checked={i === preset}
                     onClick={() => setPreset(i)}
                   >
-                    {SCENARIO_LABELS[locale][s]}
+                    {keepText(SCENARIO_LABELS[locale][s])}
                   </button>
                 ))}
               </div>

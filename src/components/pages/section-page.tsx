@@ -32,7 +32,7 @@ export function SectionPage({ locale, section }: { locale: Locale; section: Sect
     <>
       <Crumbs locale={locale} items={crumbs.slice(0, -1)} current={title} />
       <div className="page section">
-        <h1 className="page__title">{title}</h1>
+        <h1 className="page__title">{keepText(title)}</h1>
         {section.groups.length === 0 ? (
           <p className="page__lead">{keepText(section.topic.summary[locale])}</p>
         ) : null}

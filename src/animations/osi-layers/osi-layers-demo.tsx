@@ -10,6 +10,7 @@ import { useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { StepPlayer } from "@/components/player/step-player";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
+import { keepText } from "@/lib/keep-words";
 import type { Locale } from "@/lib/i18n/config";
 import {
   LAYER_EXAMPLES,
@@ -484,7 +485,7 @@ export function OsiLayersDemo() {
                 aria-checked={i === preset}
                 onClick={() => setPreset(i)}
               >
-                {PRESET_LABELS[locale][s.id]}
+                {keepText(PRESET_LABELS[locale][s.id])}
               </button>
             ))}
           </div>
