@@ -593,7 +593,9 @@ test("네트워크 레슨: IP 헤더의 TTL 과 체크섬이 라우터마다 바
   // R1 이 TTL 을 줄이고 체크섬을 다시 계산한다: 0x3CAB -> 0x3DAB
   await slider.fill("2");
   await expect(player.getByRole("img", { name: "R1: IP TTL 63" })).toBeVisible();
-  await expect(player.getByText("0x3CAB -> 0x3DAB").first()).toBeVisible();
+  await expect(
+    player.locator(".stage-field-value:visible", { hasText: "0x3CAB -> 0x3DAB" }),
+  ).toHaveCount(1);
   await snap(page, "ip-ttl-player", testInfo.project.name);
   await slider.fill(String(await slider.getAttribute("max")));
   await expect(player.getByRole("img", { name: "B: IP TTL 61" })).toBeVisible();
@@ -1719,6 +1721,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 한 배치�
     "/learn/network/tcp-handshake/",
     "/learn/db/isolation-levels/",
     "/learn/network/subnet-routing/",
+    "/learn/network/ip-header/",
   ]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();

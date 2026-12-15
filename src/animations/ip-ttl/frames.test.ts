@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  NODES,
   ICMP_TOTAL_LENGTH,
   headerBytes,
   headerChecksum,
@@ -8,7 +9,7 @@ import {
   onesSum,
 } from "./frames";
 import { SCENE_TEXT, fieldValue } from "./ip-ttl-demo";
-import { BIT_W, FIELD_LAYOUT, GRID_W, HEX_X, VIEW_W, fieldBox, nodeX } from "./layout";
+import { FIELD_LAYOUT, NARROW, WIDE, fieldBox, hexByteX, nodeX } from "./layout";
 
 const hex = (bytes: number[]) => bytes.map((b) => b.toString(16).padStart(2, "0")).join(" ");
 
@@ -93,22 +94,55 @@ describe("IP 헤더 장면 배치", () => {
     expect([...rows.values()]).toEqual([32, 32, 32, 32, 32]);
   });
 
-  it("칸 글자(이름 11px, 값 13px mono)가 칸 폭 안에 들어간다", () => {
+  it("칸 글자(이름 11px 또는 10px, 값 13px mono)가 두 배치의 칸 폭 안에 들어간다", () => {
     const h = initialHeader(64);
     const mono = 13 * 0.6;
-    for (const key of Object.keys(FIELD_LAYOUT) as (keyof typeof FIELD_LAYOUT)[]) {
-      const box = fieldBox(key);
-      expect(FIELD_LAYOUT[key].name.length * 11 * 0.58 + 8, key).toBeLessThanOrEqual(box.w);
-      const prev = key === "ttl" ? 64 : key === "checksum" ? 0x3cab : undefined;
-      expect(fieldValue(key, h, prev).length * mono + 4, key).toBeLessThanOrEqual(box.w);
-    }
+    for (const l of [WIDE, NARROW])
+      for (const key of Object.keys(FIELD_LAYOUT) as (keyof typeof FIELD_LAYOUT)[]) {
+        const box = fieldBox(key, l);
+        const name = FIELD_LAYOUT[key].name.length * l.nameSize * 0.58;
+        expect(name + 2 * l.namePad, `${l.w} ${key}`).toBeLessThanOrEqual(box.w);
+        for (const prev of [
+          undefined,
+          key === "ttl" ? 64 : key === "checksum" ? 0x3cab : undefined,
+        ]) {
+          expect(fieldValue(key, h, prev).length * mono + 4, `${l.w} ${key}`).toBeLessThanOrEqual(
+            box.w,
+          );
+        }
+      }
   });
 
-  it("길, 바이트 열, 검사 줄이 그림 안에 있다", () => {
-    expect(nodeX(0) - 36).toBeGreaterThanOrEqual(0);
-    expect(nodeX(4) + 36).toBeLessThanOrEqual(VIEW_W);
-    expect(HEX_X + 36 + 3 * 30 + 2 * 13 * 0.6).toBeLessThanOrEqual(VIEW_W);
-    expect(GRID_W).toBe(32 * BIT_W);
-    expect(SCENE_TEXT.en.verify(0xffff).length * 12 * 0.55).toBeLessThan(VIEW_W / 2);
+  it("길, 노드 주소, 바이트 표, 검사 줄이 두 배치의 그림 안에 있다", () => {
+    const addrW = (i: number) => {
+      const n = NODES[i].addr;
+      return `${n[0]}.${n[1]}.${n[2]}.${n[3]}`.length * 11 * 0.6;
+    };
+    for (const l of [WIDE, NARROW]) {
+      expect(nodeX(0, l) - l.nodeW / 2).toBeGreaterThanOrEqual(0);
+      expect(nodeX(4, l) + l.nodeW / 2).toBeLessThanOrEqual(l.w);
+      expect(nodeX(0, l) - l.chipW / 2).toBeGreaterThanOrEqual(0);
+      expect(nodeX(4, l) + l.chipW / 2).toBeLessThanOrEqual(l.w);
+      for (let i = 0; i < 5; i++) {
+        expect(nodeX(i, l) - addrW(i) / 2, `${l.w} ${i}`).toBeGreaterThanOrEqual(0);
+        expect(nodeX(i, l) + addrW(i) / 2, `${l.w} ${i}`).toBeLessThanOrEqual(l.w);
+        // 같은 줄에 쓰는 주소끼리는 겹치지 않는다
+        const next = l.addrY[0] === l.addrY[1] ? i + 1 : i + 2;
+        if (next < 5)
+          expect(nodeX(next, l) - nodeX(i, l), `${l.w} ${i}`).toBeGreaterThanOrEqual(
+            (addrW(i) + addrW(next)) / 2 + 6,
+          );
+      }
+      expect(l.gridX + 32 * l.bitW).toBeLessThanOrEqual(l.w - 12);
+      expect(hexByteX(l, 3) + 2 * 13 * 0.6).toBeLessThanOrEqual(l.w);
+      expect(l.hex.y0 + 4 * l.hex.dy).toBeLessThan(l.verifyY - 10);
+      expect(l.verifyY + 8).toBeLessThanOrEqual(l.h);
+      for (const loc of ["ko", "en"] as const)
+        expect(SCENE_TEXT[loc].verify(0xffff).length * 12 * 0.6).toBeLessThanOrEqual(
+          l.w - 2 * l.gridX,
+        );
+    }
+    expect(WIDE.hex.x).toBeGreaterThanOrEqual(WIDE.gridX + 32 * WIDE.bitW + 12);
+    expect(NARROW.hex.headY).toBeGreaterThan(NARROW.gridY + 5 * NARROW.rowH);
   });
 });

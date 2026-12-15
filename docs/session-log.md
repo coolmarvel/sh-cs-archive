@@ -12,6 +12,13 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-15 - IP 헤더와 TTL 장면의 좁은 배치 (v0.23.1, PATCH: 공개한 장면 다듬기)
+
+- **문제**: 688 단위 한 배치라 휴대폰(412)에서는 1배 + 가로 스크롤로 A, R1, R2 와 격자 왼쪽만 보이고 R3, B, 바이트 열이 잘렸다(anim-shot 412 로 확인).
+- **고침** `src/animations/ip-ttl/layout.ts`: 상수들을 `IpLayout` 객체 WIDE(기존 값 그대로), NARROW(400 x 416)로. 좁은 배치는 노드 60 x 26 을 78 간격, 주소는 이웃끼리 겹치지 않게 짝수와 홀수 번째를 두 줄로, 격자 비트 폭 11.75, 필드 이름 10px(`stage-field-name--sm`, 3비트 Flags 칸 35px), 바이트 표는 격자 아래 다섯 줄. 장면 부품은 두 SVG 를 그린다.
+- **검사**: frames.test 배치 검사를 두 배치로(필드 이름과 값, 노드와 칩과 주소가 그림 안, 같은 줄 주소끼리 6 이상 띄움, 바이트 표와 검사 줄). e2e 의 `getByText(...).first()` 는 휴대폰에서 숨은 넓은 배치를 집으므로 `.stage-field-value:visible` 로, 두 배치 배율 검사 목록에 IP 헤더 추가.
+- **검증**: `npm run verify:full` EXIT 0 (Vitest 223, e2e 215 passed, 3 skipped). 412 폭(TTL 64 의 R1 단계, 영어 TTL 2 의 R2 버림 단계)과 1440 폭 스크린샷 확인: 좁은 배치는 가로 스크롤 없이 다섯 노드, 격자, 바이트 표가 모두 보이고 넓은 배치는 그대로.
+
 ## 2026-12-15 - 네트워크 레슨 "서브넷과 라우팅 표" 공개 (v0.23.0, MINOR: 새 레슨)
 
 - **본문**: 하위 작업이 초안. RFC 4632, 1519, 950, 1918, 5737, 3021, 1122, 1812, 4291, ip-route(8), 커널 fib_trie 문서, 마이크로소프트 route, Get-NetRoute, 자바 21 InetAddress, Inet4Address, NetworkInterface, InterfaceAddress, Integer, JLS 5.1.2, 15.19 를 원문으로 대조. 예시 값은 파이썬 ipaddress 로 검산. `ip route`, `route print -4`, `Get-NetRoute` 는 출력 모양과 열 이름만 관찰하고 주소와 숫자는 예시 값으로 바꿈. 자바는 JDK 가 없어 실행 못 함(본문 출처 절에 적힘). 리드가 web-fetch 로 핵심 주장 10건(CIDR 0 ~ 32, 가장 긴 일치와 0/0 MUST, RFC 1812 가지치기 다섯과 바로 닿는 다음 홉, RFC 1918 세 블록, RFC 5737 SHOULD NOT, RFC 3021 /31, RFC 1122 마스크 비교, ip-route metric, 윈도우 메트릭 1 ~ 9999 와 게이트웨이, JLS 시프트 5비트)을 다시 확인: 모두 맞음. RFC 1812 의 빈 후보 처리가 "ICMP 오류(네트워크, 호스트 도달 불가 등)" 라서 본문 문장을 그에 맞게 좁힘.
