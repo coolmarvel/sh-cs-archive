@@ -843,6 +843,69 @@ test("Dijkstra lesson in English", async ({ page }) => {
   await expect(player.locator(".anim__caption")).toContainText("B 1");
 });
 
+test("데이터베이스 레슨: B+트리 인덱스 재생기의 찾기, 범위 읽기, 넣기와 쪼개기, 퀴즈 (CASE-053, CASE-054, CASE-055)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/db/btree-index/");
+  await expect(page.getByRole("heading", { level: 1, name: "인덱스와 B-트리" })).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "B+트리 인덱스: 찾기, 범위 읽기, 넣기와 쪼개기 (예시 트리)",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // 찾기: 뿌리에서 30 앞에 멈추고 셋째 잎으로
+  await slider.fill("3");
+  await expect(player.getByRole("img", { name: "compare 30 | reads 1 | -" })).toBeVisible();
+  await expect(player.locator(".anim__code [aria-current=step]")).toContainText("x >= n.key(i)");
+  await snap(page, "btree-player", testInfo.project.name);
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "end | reads 2 | 25" })).toBeVisible();
+  // 범위 읽기: 잎 링크로 옆 잎을 읽는다
+  await player.getByRole("radio", { name: "범위 읽기", exact: true }).click();
+  await slider.fill("5");
+  await expect(player.getByRole("img", { name: "next [21 25] | reads 3 | 18" })).toBeVisible();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "end | reads 4 | 18 21 25 30" })).toBeVisible();
+  // 넣기와 쪼개기: 뿌리가 넘쳐 쪼개지고 높이 3
+  await player.getByRole("radio", { name: "넣기와 쪼개기", exact: true }).click();
+  await slider.fill("8");
+  await expect(
+    player.getByRole("img", {
+      name: "insert | [12 21 30 36] / [3 7] [12 18] [21 25 27] [30 34] [36 40]",
+    }),
+  ).toBeVisible();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", {
+      name: "end | [30] / [12 21] [36] / [3 7] [12 18] [21 25 27] [30 34] [36 40]",
+    }),
+  ).toBeVisible();
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1
+    .getByRole("radio", {
+      name: "노드 하나가 페이지 하나라서 키를 수백 개 담으므로, 한 단계 내려갈 때마다 후보가 수백분의 1로 줄어든다",
+    })
+    .check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("B-tree index lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/db/btree-index/");
+  await expect(page.getByRole("heading", { level: 1, name: "Indexes and B-trees" })).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "B+tree index: search, range scan, insert and split (example tree)",
+  });
+  await player.getByRole("radio", { name: "Range scan", exact: true }).click();
+  const slider = player.getByRole("slider", { name: "Position" });
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "end | reads 4 | 18 21 25 30" })).toBeVisible();
+  await expect(player.locator(".anim__caption")).toContainText("18, 21, 25, 30");
+});
+
 test("넓은 화면의 레슨 오른쪽 쪽 목차: 왼쪽 목차 | 본문 | 쪽 목차 세 영역, 트리, 한 줄 줄임과 한 줄 말풍선, 지금 절, 보통 폭에서는 숨김 (CASE-045)", async ({
   page,
 }, testInfo) => {
@@ -1276,6 +1339,8 @@ const SCENE_PAGES = [
   "/en/learn/db/sql-group-by/",
   "/learn/dsa/dijkstra/",
   "/en/learn/dsa/dijkstra/",
+  "/learn/db/btree-index/",
+  "/en/learn/db/btree-index/",
 ];
 
 for (const path of SCENE_PAGES) {
@@ -1330,7 +1395,7 @@ for (const path of SCENE_PAGES) {
                 }
                 // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                 for (const t of svg.querySelectorAll(
-                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight",
+                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key",
                 )) {
                   const rect = t.previousElementSibling;
                   if (!(rect instanceof SVGRectElement)) continue;
