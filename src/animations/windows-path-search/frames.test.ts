@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { PLACES, pathSearchFrames, roleLabel } from "./frames";
-import { ENV_LINE, SCENE_TEXT, stageLabel } from "./path-search-demo";
-import { CHIP_W, DIR_X, FILES_X, ROLE_X, VIEW_W, chipX } from "./layout";
+import { COMMAND, PLACES, pathSearchFrames, roleLabel } from "./frames";
+import { ENV_LINE, ENV_PARTS, SCENE_TEXT, stageLabel } from "./path-search-demo";
+import { CHIP_H, CHIP_W, NARROW, WIDE, chipTop, chipX, rowTop } from "./layout";
 
 /** 글자 폭 어림: 한글은 글자 크기만큼, 나머지는 0.6 배 */
 const textW = (s: string, px: number) =>
@@ -52,20 +52,41 @@ describe("CASE-037 같은 폴더에서 셸마다 다른 tool", () => {
   });
 });
 
-describe("실행 파일 찾기 장면 배치", () => {
+describe.each([
+  ["넓은 배치", WIDE],
+  ["좁은 배치", NARROW],
+] as const)("실행 파일 찾기 장면 배치 (%s)", (_, l) => {
   it("역할, 폴더, 칩, 파일 열이 겹치지 않고 그림 안에 든다", () => {
     for (const loc of ["ko", "en"] as const) {
       for (const sc of ["cmd", "cmdEmpty", "ps", "create"] as const) {
         for (const p of PLACES[sc]) {
-          expect(ROLE_X + textW(roleLabel(p, loc), 12)).toBeLessThan(DIR_X - 6);
+          expect(l.roleX + textW(roleLabel(p, loc), 12)).toBeLessThan(l.dirX - 6);
           const dir = p.role === "names" ? SCENE_TEXT[loc].namesRow : p.dir;
-          expect(DIR_X + textW(dir, 12)).toBeLessThan(chipX(0) - 6);
+          // 넓은 배치는 같은 줄의 칩 앞에서, 좁은 배치는 그림 오른쪽 끝 앞에서 끝난다
+          expect(l.dirX + textW(dir, 12)).toBeLessThan(l.narrow ? l.w - 8 : chipX(l, 0) - 6);
         }
-        expect(16 + textW(ENV_LINE(sc, loc), 12)).toBeLessThan(VIEW_W - 8);
+        if (l.env2Y === null) expect(16 + textW(ENV_LINE(sc, loc), 12)).toBeLessThan(l.w - 8);
+        else
+          for (const part of ENV_PARTS(sc, loc))
+            expect(16 + textW(part, 12), part).toBeLessThan(l.w - 8);
+        expect(16 + textW(COMMAND[sc], 14)).toBeLessThan(l.w - 8);
       }
-      expect(chipX(3) + CHIP_W).toBeLessThan(FILES_X - 6);
-      expect(FILES_X + textW("tool.bat tool.cmd", 12)).toBeLessThan(VIEW_W - 4);
+      expect(chipX(l, 3) + CHIP_W).toBeLessThan(l.filesX - 6);
+      expect(l.filesX + textW("tool.bat tool.cmd", 12)).toBeLessThan(l.w - 4);
       expect(textW(".COM", 11)).toBeLessThan(CHIP_W - 6);
+      const t = SCENE_TEXT[loc].head;
+      expect(l.roleX + textW(t.where, 11)).toBeLessThan(l.narrow ? l.w - 8 : chipX(l, 0) - 6);
+      expect(chipX(l, 0) + textW(t.names, 11)).toBeLessThan(l.filesX - 6);
+      expect(l.filesX + textW(t.files, 11)).toBeLessThan(l.w - 4);
     }
+  });
+
+  it("칩은 제 줄 안에 들고, 머리글과 첫 줄은 겹치지 않는다", () => {
+    for (let i = 0; i < 8; i += 1) {
+      expect(chipTop(l, i)).toBeGreaterThanOrEqual(rowTop(l, i) + (l.narrow ? l.line1Dy + 4 : 2));
+      expect(chipTop(l, i) + CHIP_H).toBeLessThanOrEqual(rowTop(l, i + 1) - 2);
+    }
+    expect(l.head2Y + 4).toBeLessThanOrEqual(rowTop(l, 0) + l.line1Dy - 12);
+    if (l.env2Y !== null) expect(l.env2Y + 6).toBeLessThanOrEqual(l.headY - 11);
   });
 });

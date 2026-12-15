@@ -2,7 +2,8 @@
 
 // 윈도우 실행 파일 찾기 장면. 맨 위 명령 줄과 PATH, PATHEXT. 아래로 찾는 곳마다 한 줄:
 // 순서, 역할(현재 디렉터리, PATH n, 부모 폴더 ...), 폴더, 붙여 보는 이름 칩(없음은 흐리게, 찾음은 파랑), 그 폴더에 있는 tool.* 파일.
-// 끝 단계는 맨 아래에 실행할 파일.
+// 끝 단계는 맨 아래에 실행할 파일. 좁은 배치는 찾는 곳마다 두 줄(위: 순서, 역할, 폴더. 아래: 이름 칩, 파일).
+// 넓은 배치와 좁은 배치를 함께 그리고 CSS 가 하나만 보인다(ADR-0008).
 import { useMemo, useState } from "react";
 import { StepPlayer } from "@/components/player/step-player";
 import type { Locale } from "@/lib/i18n/config";
@@ -21,18 +22,13 @@ import {
 import {
   CHIP_H,
   CHIP_W,
-  CMD_Y,
-  DIR_X,
-  ENV_Y,
-  FILES_X,
-  HEAD_Y,
-  IDX_X,
-  ROLE_X,
-  ROW_H,
-  ROW_Y,
-  VIEW_W,
+  NARROW,
+  WIDE,
+  chipTop,
   chipX,
+  rowTop,
   viewHeight,
+  type PsLayout,
 } from "./layout";
 
 export const SCENE_TEXT = {
@@ -82,64 +78,87 @@ export const ENV_LINE = (scenario: SearchScenario, locale: Locale) =>
   ENV_PARTS(scenario, locale).join("   ");
 
 function SearchStage({
+  l,
   state,
   locale,
   label,
+  className,
 }: {
+  l: PsLayout;
   state: SearchState;
   locale: Locale;
   label: string;
+  className: string;
 }) {
   const t = SCENE_TEXT[locale];
   const rows = state.places.length;
-  const h = viewHeight(rows);
+  const h = viewHeight(l, rows);
+  const env = ENV_PARTS(state.scenario, locale);
   let order = 0;
   return (
-    <svg className="stage-svg" viewBox={`0 0 ${VIEW_W} ${h}`} role="img" aria-label={label}>
-      <text className="stage-path-cmd" x={16} y={CMD_Y}>
+    <svg
+      className={`stage-svg ${className}`}
+      viewBox={`0 0 ${l.w} ${h}`}
+      role="img"
+      aria-label={label}
+    >
+      <text className="stage-path-cmd" x={16} y={l.cmdY}>
         {COMMAND[state.scenario]}
       </text>
-      <text className="stage-path-env" x={16} y={ENV_Y}>
-        <tspan>{ENV_PARTS(state.scenario, locale)[0]}</tspan>
-        <tspan dx={ENV_GAP}>{ENV_PARTS(state.scenario, locale)[1]}</tspan>
-      </text>
-      <text className="stage-path-head" x={IDX_X} y={HEAD_Y} textAnchor="middle">
+      {l.env2Y === null ? (
+        <text className="stage-path-env" x={16} y={l.envY}>
+          <tspan>{env[0]}</tspan>
+          <tspan dx={ENV_GAP}>{env[1]}</tspan>
+        </text>
+      ) : (
+        <>
+          <text className="stage-path-env" x={16} y={l.envY}>
+            {env[0]}
+          </text>
+          <text className="stage-path-env" x={16} y={l.env2Y}>
+            {env[1]}
+          </text>
+        </>
+      )}
+      <text className="stage-path-head" x={l.idxX} y={l.headY} textAnchor="middle">
         {t.head.idx}
       </text>
-      <text className="stage-path-head" x={ROLE_X} y={HEAD_Y}>
+      <text className="stage-path-head" x={l.roleX} y={l.headY}>
         {t.head.where}
       </text>
-      <text className="stage-path-head" x={chipX(0)} y={HEAD_Y}>
+      <text className="stage-path-head" x={chipX(l, 0)} y={l.head2Y}>
         {t.head.names}
       </text>
-      <text className="stage-path-head" x={FILES_X} y={HEAD_Y}>
+      <text className="stage-path-head" x={l.filesX} y={l.head2Y}>
         {t.head.files}
       </text>
       {state.places.map((p, i) => {
-        const y = ROW_Y + i * ROW_H;
+        const y = rowTop(l, i);
+        const y1 = y + l.line1Dy;
+        const y2 = y + l.line2Dy;
         const st = state.status[i];
         if (!p.skip) order++;
         const files = p.role === "names" ? [] : (FILES[p.dir] ?? []);
         return (
           <g key={i} className={st === "skip" ? "stage-path-row--skip" : undefined}>
             {state.current === i ? (
-              <rect className="stage-path-bar" x={4} y={y + 4} width={4} height={ROW_H - 8} />
+              <rect className="stage-path-bar" x={4} y={y + 4} width={4} height={l.rowH - 8} />
             ) : null}
-            <text className="stage-path-idx" x={IDX_X} y={y + 18} textAnchor="middle">
+            <text className="stage-path-idx" x={l.idxX} y={y1} textAnchor="middle">
               {p.skip ? "-" : order}
             </text>
             <text
               className={`stage-path-role${state.current === i ? " stage-path-role--current" : ""}`}
-              x={ROLE_X}
-              y={y + 18}
+              x={l.roleX}
+              y={y1}
             >
               {roleLabel(p, locale)}
             </text>
-            <text className="stage-path-dir" x={DIR_X} y={y + 18}>
+            <text className="stage-path-dir" x={l.dirX} y={y1}>
               {p.role === "names" ? t.namesRow : p.dir}
             </text>
             {st === "skip" ? (
-              <text className="stage-path-note" x={chipX(0)} y={y + 18}>
+              <text className="stage-path-note" x={chipX(l, 0)} y={y2}>
                 {t.skipped}
               </text>
             ) : (
@@ -151,12 +170,12 @@ function SearchStage({
                   <g key={e}>
                     <rect
                       className={`stage-path-chip${cls}`}
-                      x={chipX(k)}
-                      y={y + (ROW_H - CHIP_H) / 2}
+                      x={chipX(l, k)}
+                      y={chipTop(l, i)}
                       width={CHIP_W}
                       height={CHIP_H}
                     />
-                    <text className="stage-path-chip-label" x={chipX(k) + CHIP_W / 2} y={y + 18}>
+                    <text className="stage-path-chip-label" x={chipX(l, k) + CHIP_W / 2} y={y2}>
                       {e}
                     </text>
                   </g>
@@ -164,18 +183,18 @@ function SearchStage({
               })
             )}
             {p.role === "names" && st !== "todo" ? (
-              <text className="stage-path-note" x={chipX(0)} y={y + 18}>
+              <text className="stage-path-note" x={chipX(l, 0)} y={y2}>
                 {t.none}
               </text>
             ) : null}
-            <text className="stage-path-files" x={FILES_X} y={y + 18}>
+            <text className="stage-path-files" x={l.filesX} y={y2}>
               {p.role === "names" ? "" : files.length ? files.join(" ") : "-"}
             </text>
           </g>
         );
       })}
       {state.result ? (
-        <text className="stage-path-result" x={16} y={ROW_Y + rows * ROW_H + 26}>
+        <text className="stage-path-result" x={16} y={rowTop(l, rows) + 26}>
           {`${t.run}: ${state.result}`}
         </text>
       ) : null}
@@ -209,7 +228,22 @@ export function PathSearchDemo({ title }: { title?: { ko: string; en: string } }
       title={heading}
       frames={frames}
       renderStage={(frame) => (
-        <SearchStage state={frame.state} locale={locale} label={stageLabel(frame.state)} />
+        <>
+          <SearchStage
+            l={WIDE}
+            state={frame.state}
+            locale={locale}
+            label={stageLabel(frame.state)}
+            className="stage-only-wide"
+          />
+          <SearchStage
+            l={NARROW}
+            state={frame.state}
+            locale={locale}
+            label={stageLabel(frame.state)}
+            className="stage-svg--narrow stage-only-narrow"
+          />
+        </>
       )}
       options={
         <>

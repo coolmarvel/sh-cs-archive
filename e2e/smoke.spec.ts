@@ -1996,6 +1996,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 한 배치�
     "/learn/network/tcp-udp/",
     "/learn/db/mvcc-snapshots/",
     "/learn/os/windows-paths/",
+    "/learn/os/windows-env-path/",
   ]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();
