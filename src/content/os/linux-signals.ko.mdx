@@ -1,0 +1,482 @@
+import { LinuxSignalsDemo } from "@/animations/signals/signals-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { LINUX_SIGNALS_QUIZ } from "./linux-signals.quiz";
+
+스프링 부트 서버를 `java -jar app.jar` 로 띄워 두고 `kill 4321` 로 끄면 로그에 종료 처리 메시지가 찍히고 연결이 깔끔하게 닫힙니다. 그런데 `kill -9 4321` 로 끄면 아무 메시지 없이 사라지고, 임시 파일과 덜 쓴 로그가 남습니다. 같은 `kill` 명령인데 무엇이 다를까요? 이 레슨은 리눅스가 프로세스를 어떻게 만들고(fork, exec), 어떻게 거두는지(wait), 그리고 프로세스에게 무엇인가를 알리는 시그널이 어떻게 동작하는지를 차례로 다룹니다. 끝에서 위 질문의 답과, 도커와 systemd 가 서비스를 끄는 순서를 확인합니다.
+
+## 프로그램과 프로세스
+
+프로그램은 디스크에 있는 실행 파일이고, 프로세스는 그 프로그램을 실행하고 있는 하나의 실체입니다. 같은 `/usr/bin/sleep` 을 세 번 실행하면 프로그램은 하나, 프로세스는 셋입니다. 프로세스마다 자기 메모리, [파일 서술자 표](/learn/os/linux-fd-pipes/), 상태, 그리고 번호를 가집니다.
+
+> 자바로 치면 프로그램은 `.class` 파일이고 프로세스는 `new` 로 만든 객체입니다. 클래스 하나로 객체를 여럿 만들 수 있고, 객체마다 필드 값(상태)이 따로 있습니다.
+
+credentials(7) 은 프로세스마다 fork(2) 로 만들어질 때 받는 겹치지 않는 음이 아닌 정수 번호가 있고, 이것이 PID(process ID)라고 설명합니다. 그리고 프로세스를 만든 쪽의 PID 를 PPID(parent process ID)라고 부릅니다. 두 번호 모두 execve(2) 를 지나도 바뀌지 않습니다. 뒤에서 이 점이 중요해집니다.
+
+리눅스에서는 `/proc/PID/status` 파일로 한 프로세스의 정보를 읽을 수 있습니다. proc_pid_status(5) 는 이 파일의 `State` 줄이 현재 상태, `PPid` 줄이 부모의 PID 라고 적습니다. `$$` 는 지금 셸의 PID 입니다.
+
+```text
+$ grep -E '^(Name|State|Pid|PPid)' /proc/$$/status
+Name:   bash
+State:  S (sleeping)
+Pid:    712845
+PPid:   712844
+```
+
+### 프로세스 나무
+
+모든 프로세스는 다른 프로세스가 만들었으므로 PPID 를 따라 올라가면 하나의 나무가 됩니다. 뿌리는 커널이 처음 띄우는 PID 1 이고, 이 글을 쓴 우분투 24.04(WSL)에서는 systemd 였습니다.
+
+```text
+$ ps -o pid,ppid,stat,comm -p 1
+    PID    PPID STAT COMMAND
+      1       0 Ss   systemd
+```
+
+pstree(1) 은 실행 중인 프로세스를 나무로 보여 주고, PID 를 주지 않으면 init 에서 시작한다고 적습니다. 셸 안에서 `sleep` 둘을 뒤에 띄우고 그 셸 아래를 보면 이렇게 나옵니다(괄호 안이 PID).
+
+```text
+$ bash -c 'sleep 30 & sleep 30 & pstree -p $$'
+bash(715331)-+-pstree(715345)
+             |-sleep(715332)
+             `-sleep(715333)
+```
+
+## fork, exec, wait: 복사하고, 바꾸고, 거둔다
+
+셸에서 `sleep 1` 을 치면 셸은 세 단계로 일합니다.
+
+| 단계 | 시스템 호출 | 하는 일 |
+|---|---|---|
+| 복사 | `fork()` | 셸 자신을 복사해 자식 프로세스를 만든다. 자식은 새 PID, PPID 는 셸 |
+| 교체 | `execve()` | 자식 안에서 실행하던 프로그램(bash)을 `sleep` 으로 바꾼다. PID 는 그대로 |
+| 거두기 | `wait()` | 셸은 자식이 끝날 때까지 기다렸다가 종료 상태를 읽는다 |
+
+fork(2) 는 호출한 프로세스를 복제해 새 프로세스를 만들고, 자식은 자기 PID 를 받으며 자식의 PPID 는 부모의 PID 라고 적습니다. 돌려주는 값이 둘로 갈립니다. 부모에게는 자식의 PID, 자식에게는 0 입니다. 둘은 처음에 같은 내용의 메모리를 갖지만 따로 쓰고, 리눅스는 이를 쓰기 시 복사(copy-on-write) 쪽으로 구현해 페이지 표와 작업 구조만 새로 만든다고 설명합니다.
+
+execve(2) 는 지금 실행 중인 프로그램을 새 프로그램으로 바꾸고, 스택과 힙과 데이터가 새로 초기화된다고 적습니다. 그리고 NOTES 에서 execve 를 "새 프로세스를 실행한다"고 설명하는 것은 크게 오해하게 만드는 표현이라고 못 박습니다. 새 프로세스는 없고, PID 를 포함한 많은 속성이 그대로 남으며, 기존 프로세스가 새 프로그램을 실행할 뿐입니다. 이 글을 쓸 때 확인한 결과입니다.
+
+```text
+$ bash -c 'echo "before exec: $$"; exec bash -c "echo \"after exec:  \$\$\""'
+before exec: 720510
+after exec:  720510
+```
+
+wait(2) 는 자식의 상태 변화(끝남, 시그널로 멈춤, 시그널로 다시 돎)를 기다리고, 끝난 자식에 대해 wait 를 하면 시스템이 그 자식의 자원을 풀어 준다고 적습니다. 세 단계를 C 로 쓰면 이렇습니다.
+
+```c
+#include <stdio.h>
+#include <unistd.h>
+#include <sys/wait.h>
+
+int main(void) {
+    pid_t pid = fork();                              // 1. 복사: 부모는 자식 PID, 자식은 0 을 받는다
+    if (pid == 0) {
+        execlp("sleep", "sleep", "1", (char *) NULL); // 2. 교체: 이 프로세스가 이제 sleep 을 실행
+        _exit(127);                                  // exec 가 실패했을 때만 여기 온다
+    }
+    int status;
+    waitpid(pid, &status, 0);                        // 3. 거두기: 종료 상태를 읽는다
+    if (WIFEXITED(status))
+        printf("child %d exited with %d\n", pid, WEXITSTATUS(status));
+    else if (WIFSIGNALED(status))
+        printf("child %d killed by signal %d\n", pid, WTERMSIG(status));
+    return 0;
+}
+```
+
+```text
+$ ./few
+child 718810 exited with 0
+```
+
+`WIFEXITED` 는 자식이 `exit` 나 `_exit` 를 불렀거나 `main` 에서 돌아와 정상으로 끝났는지, `WIFSIGNALED` 는 시그널 때문에 끝났는지를 알려 줍니다(wait(2)). 같은 프로그램이 기다리는 동안 `sleep` 에 SIGTERM 을 보내면 `child 718819 killed by signal 15` 가 찍혔습니다.
+
+> fork 가 메모리를 통째로 복사한다는 것은 이런 데서도 보입니다. `printf("hello ")` 로 줄바꿈 없이 찍은 다음 fork 하면, 아직 버퍼에만 있던 "hello " 가 자식에게도 복사되어 `hello from child`, `hello from parent` 처럼 두 번 나옵니다(이 글을 쓸 때 출력을 파이프로 보내 확인). fork 전에 `fflush(stdout)` 을 부르면 한 번만 나옵니다.
+
+자바에서는 `ProcessBuilder.start()` 가 새 프로세스를 만들어 명령을 실행하는 일을 한 번에 해 주고(안에서 어떤 시스템 호출을 쓰는지는 JDK 구현이 고릅니다), `Process.waitFor()` 가 거두기에 해당합니다.
+
+## 종료 상태와 $?
+
+_exit(2) 는 프로세스가 끝날 때 넘긴 값의 아래 8비트(`status & 0xFF`)가 부모에게 종료 상태로 전달되고, 부모는 wait 계열 호출로 그것을 읽는다고 적습니다. 그래서 `exit 300` 은 300 이 아니라 300 - 256 = 44 가 됩니다.
+
+셸은 마지막 명령의 종료 상태를 `$?` 에 둡니다. bash 설명서의 규칙은 이렇습니다.
+
+- 0 은 성공, 0 이 아니면 실패.
+- 명령을 찾지 못하면 127, 찾았지만 실행할 수 없으면 126.
+- 치명적인 시그널 N 으로 끝나면 128+N.
+
+이 글을 쓸 때 bash 5.2 에서 확인한 값입니다.
+
+| 명령 | `$?` | 이유 |
+|---|---|---|
+| `true` | 0 | 성공 |
+| `false` | 1 | 실패 |
+| `bash -c 'exit 3'` | 3 | 넘긴 값 그대로 |
+| `bash -c 'exit 300'` | 44 | 아래 8비트만 (300 & 0xFF) |
+| `nosuchcmd` | 127 | 명령 없음 |
+| `sleep 30` 에 SIGINT | 130 | 128 + 2 |
+| `sleep 30` 에 SIGKILL | 137 | 128 + 9 |
+| `sleep 30` 에 SIGTERM | 143 | 128 + 15 |
+
+bash 의 `kill -l` 에 종료 상태를 넣으면 거꾸로 시그널 이름을 알려 줍니다. bash 설명서는 `-l` 의 인자가 시그널 번호이거나 시그널로 끝난 프로세스의 종료 상태일 수 있다고 적습니다.
+
+```text
+$ kill -l 143
+TERM
+```
+
+## 좀비와 고아
+
+### 좀비: 끝났지만 아직 거두지 않은 프로세스
+
+자식이 끝났는데 부모가 아직 wait 를 하지 않았으면 그 자식은 좀비(zombie)가 됩니다. wait(2) 는 커널이 좀비에 대해 PID, 종료 상태, 자원 사용 정보만 남겨 두는 이유가 부모가 나중에 wait 로 그것을 읽을 수 있게 하려는 것이라고 설명합니다. 좀비는 프로세스 표의 한 칸을 차지하고, 표가 가득 차면 새 프로세스를 만들 수 없습니다.
+
+좀비는 일부러 만들 수 있습니다. 아래 줄의 괄호 안 하위 셸은 `sleep 1` 을 뒤에 띄운 다음 자기 자신을 `exec sleep 4` 로 바꿉니다. 이제 `sleep 1` 의 부모는 `sleep 4` 인데, `sleep` 은 자식을 기다리는 코드가 없는 프로그램입니다.
+
+```text
+$ (sleep 1 & exec sleep 4) &
+$ sleep 1.5; ps -o pid,ppid,stat,cmd --ppid $! -p $!
+    PID    PPID STAT CMD
+ 712846  712845 S    sleep 4
+ 712849  712846 Z    [sleep] <defunct>
+$ grep -E '^(State|PPid)' /proc/712849/status
+State:  Z (zombie)
+PPid:   712846
+```
+
+ps(1) 은 `Z` 를 defunct("zombie") 프로세스, 곧 끝났지만 부모가 거두지 않은 프로세스라고 적습니다. 4초가 지나 `sleep 4` 가 끝나자 좀비도 사라졌습니다. 그 까닭이 다음 절입니다.
+
+> 자바로 치면 좀비는 `Future` 의 결과입니다. 작업은 끝났지만 누군가 `get()` 으로 결과를 꺼내 갈 때까지 결과 객체가 남아 있습니다. 부모가 wait 를 부르는 것이 `get()` 입니다.
+
+### 고아: 부모가 먼저 끝난 프로세스
+
+거꾸로 부모가 먼저 끝나면 자식은 고아(orphan)가 됩니다. _exit(2) 는 프로세스가 끝나면 그 자식들이 init(1) 에게, 또는 가장 가까운 subreaper 에게 넘어간다고 적습니다. subreaper 는 prctl(2) 의 `PR_SET_CHILD_SUBREAPER` 로 표시한 프로세스로, 자기 아래 자손들에게 init 역할을 합니다. 고아는 살아 있는 가장 가까운 subreaper 조상에게 다시 붙고, 그 뒤로 `getppid` 는 새 부모를 돌려주며, 고아가 끝나면 새 부모가 SIGCHLD 를 받고 wait 로 거둡니다. prctl(2) 는 systemd 같은 init 이 이 기능을 쓴다고 적습니다.
+
+wait(2) 의 NOTES 는 init 이 넘겨받은 좀비를 자동으로 wait 해서 치운다고 적습니다. 위 실험에서 `sleep 4` 가 끝나자 좀비 `sleep 1` 이 사라진 이유가 이것입니다. 고아가 된 좀비를 새 부모(init 이나 subreaper)가 거둔 것입니다.
+
+이 글을 쓴 WSL 에서는 고아를 PID 1 이 아니라 subreaper 가 받았습니다.
+
+```text
+$ bash -c 'sleep 3 & echo "parent $$, child $!"'
+parent 714029, child 714030
+$ ps -o pid,ppid,stat,cmd -p 714030
+    PID    PPID STAT CMD
+ 714030   53041 S    sleep 3
+$ ps -o pid,ppid,stat,comm -p 53041
+    PID    PPID STAT COMMAND
+  53041   53040 S    Relay(53042)
+```
+
+부모 714029 가 끝나자 `sleep 3` 의 PPID 가 53041 로 바뀌었습니다. 53041 은 WSL 의 `Relay` 라는 조상 프로세스입니다. 이것이 PID 1 이 아닌데도 고아를 받았다는 것은, prctl(2) 의 규칙대로 그 프로세스가 가장 가까운 subreaper 라는 뜻입니다. subreaper 가 없는 보통 리눅스라면 PPID 는 1 이 됩니다.
+
+## ps 로 보는 상태
+
+`ps -o pid,ppid,stat,cmd` 처럼 열을 골라 보면 PID, PPID, 상태, 명령 줄을 한눈에 볼 수 있습니다. ps(1) 의 PROCESS STATE CODES 는 상태 글자를 이렇게 정합니다.
+
+| 글자 | 뜻 | `/proc/PID/status` 의 State |
+|---|---|---|
+| R | 실행 중이거나 실행할 수 있음(실행 대기열에 있음) | `R (running)` |
+| S | 깨울 수 있는 잠(무엇인가를 기다림) | `S (sleeping)` |
+| D | 깨울 수 없는 잠(보통 입출력) | `D (disk sleep)` |
+| T | 작업 제어 시그널로 멈춤 | `T (stopped)` |
+| t | 디버거가 추적하느라 멈춤 | `t (tracing stop)` |
+| Z | 좀비: 끝났지만 부모가 거두지 않음 | `Z (zombie)` |
+
+BSD 형식과 `stat` 열에서는 글자가 더 붙습니다. `s` 는 세션 리더, `+` 는 앞쪽(foreground) 프로세스 그룹, `l` 은 여러 스레드입니다(ps(1)). PID 1 의 `Ss` 는 자는 중이면서 세션 리더라는 뜻입니다.
+
+[프로세스 상태 전이](/learn/os/process-states/) 레슨의 다섯 상태와 견주면, `R` 은 Ready 와 Running 을 합친 것이고(ps 는 둘을 나누지 않습니다), `S` 와 `D` 는 Waiting, `Z` 는 Terminated 이지만 아직 PCB 를 치우지 않은 상태입니다.
+
+`T` 는 시그널로 만들 수 있습니다. 이 글을 쓸 때 `sleep` 에 SIGSTOP 을 보내고 다시 SIGCONT 를 보내 보았습니다.
+
+```text
+$ grep State /proc/715384/status
+State:  S (sleeping)
+$ kill -STOP 715384; grep State /proc/715384/status
+State:  T (stopped)
+$ kill -CONT 715384; grep State /proc/715384/status
+State:  S (sleeping)
+```
+
+## 시그널: 프로세스에 보내는 비동기 알림
+
+시그널은 프로세스에게 "이런 일이 생겼다"고 알리는 짧은 알림입니다. 프로세스가 무엇을 하고 있든 상관없이 도착하므로 비동기입니다. signal(7) 은 시그널마다 처리 방식(disposition)이 있고, 기본 처리는 다섯 가지 중 하나라고 적습니다.
+
+| 기본 동작 | 뜻 |
+|---|---|
+| Term | 프로세스를 끝낸다 |
+| Ign | 무시한다 |
+| Core | 끝내고 코어 덤프를 남긴다(core(5)) |
+| Stop | 멈춘다 |
+| Cont | 멈춰 있으면 다시 돌린다 |
+
+프로세스는 sigaction(2) 로 시그널마다 처리 방식을 바꿀 수 있습니다. 기본 동작을 따르기, 무시하기, 시그널 처리기(handler)로 잡기 셋 중 하나입니다. 처리기는 시그널이 도착하면 자동으로 불리는, 프로그래머가 쓴 함수입니다(signal(7)).
+
+### 자주 만나는 시그널
+
+| 이름 | 번호(x86, ARM) | 기본 | 언제 오나 |
+|---|---|---|---|
+| SIGHUP | 1 | Term | 제어 터미널이 끊기거나 제어 프로세스가 끝남 |
+| SIGINT | 2 | Term | 키보드 인터럽트 (Ctrl+C) |
+| SIGQUIT | 3 | Core | 키보드 종료 키 |
+| SIGKILL | 9 | Term | 강제 종료. 잡거나 막거나 무시할 수 없음 |
+| SIGSEGV | 11 | Core | 잘못된 메모리 참조 |
+| SIGPIPE | 13 | Term | 읽는 쪽이 없는 파이프에 씀 |
+| SIGTERM | 15 | Term | 종료 요청. `kill` 의 기본값 |
+| SIGCHLD | 17 | Ign | 자식이 멈추거나 끝남 |
+| SIGCONT | 18 | Cont | 멈춘 프로세스를 다시 돌림 |
+| SIGSTOP | 19 | Stop | 멈춤. 잡거나 막거나 무시할 수 없음 |
+| SIGTSTP | 20 | Stop | 터미널에서 멈춤 (Ctrl+Z) |
+
+- 키보드 종료 키는 `Ctrl+\` 입니다(termios(3) 의 VQUIT).
+- SIGPIPE 는 [파일 서술자와 파이프](/learn/os/linux-fd-pipes/) 레슨에서 `yes | head -1` 의 141 로 만났습니다.
+- 번호는 아키텍처마다 다릅니다. signal(7) 의 번호 표를 보면 SIGCHLD 는 x86 과 ARM 에서 17 이지만 Alpha 와 SPARC 에서 20, MIPS 에서 18 입니다. 1, 2, 3, 9, 11, 13, 15 처럼 모든 칸이 같은 번호도 있지만, 코드와 스크립트에서는 이름을 쓰는 편이 안전합니다. POSIX 의 signal.h 명세도 이름과 기본 동작을 정합니다.
+
+지금 기계의 번호는 `kill -l` 로 봅니다. 이 글을 쓴 x86_64 에서 앞부분은 이랬습니다.
+
+```text
+$ kill -l
+ 1) SIGHUP       2) SIGINT       3) SIGQUIT      4) SIGILL       5) SIGTRAP
+ 6) SIGABRT      7) SIGBUS       8) SIGFPE       9) SIGKILL     10) SIGUSR1
+11) SIGSEGV     12) SIGUSR2     13) SIGPIPE     14) SIGALRM     15) SIGTERM
+16) SIGSTKFLT   17) SIGCHLD     18) SIGCONT     19) SIGSTOP     20) SIGTSTP
+```
+
+### 잡을 수 없는 둘: SIGKILL 과 SIGSTOP
+
+signal(7) 은 한 줄로 정합니다. SIGKILL 과 SIGSTOP 은 잡을 수도, 막을(block) 수도, 무시할 수도 없습니다. sigaction(2) 는 이 둘의 처리 방식을 바꾸려 하면 `EINVAL` 오류가 난다고 적습니다. 이 글을 쓸 때 C 프로그램에서 SIGKILL 에 처리기를 달아 보니 `sigaction(SIGKILL): Invalid argument` 가 찍혔습니다.
+
+bash 의 `trap` 은 조금 헷갈립니다. `trap 'echo caught' KILL` 은 오류 없이 종료 상태 0 을 돌려주고 `trap -p` 에도 나옵니다. 하지만 커널에는 처리기가 걸리지 않습니다. 그 셸의 `/proc/PID/status` 를 보니 잡는 시그널 표시(`SigCgt`)에 9번이 없었고, `kill -9` 를 보내자 "caught" 없이 바로 끝나 종료 상태 137 이 되었습니다.
+
+이 둘이 예외라서, 보낼 권한만 있으면 어떤 프로세스든 반드시 멈추거나 끝낼 수 있습니다. 대신 대가가 있습니다. SIGKILL 을 받은 프로세스는 정리할 기회가 전혀 없습니다.
+
+### 처리기: 잡아서 정리하기
+
+SIGTERM 은 잡을 수 있으므로, 서버는 SIGTERM 을 받으면 하던 요청을 마치고 파일을 닫고 나서 스스로 끝나도록 짭니다. C 에서는 보통 이렇게 씁니다.
+
+```c
+#include <signal.h>
+#include <stdio.h>
+#include <unistd.h>
+
+static volatile sig_atomic_t stop = 0;
+static void on_term(int sig) { (void) sig; stop = 1; }   // 처리기는 표시만 남긴다
+
+int main(void) {
+    struct sigaction sa = {0};
+    sa.sa_handler = on_term;
+    sigaction(SIGTERM, &sa, NULL);    // SIGTERM 의 처리 방식을 "잡기" 로
+    printf("pid %d waiting\n", getpid());
+    fflush(stdout);
+    while (!stop) pause();            // 시그널이 올 때까지 잔다
+    printf("SIGTERM: cleanup, exit 0\n");   // 정리는 주 흐름에서
+    return 0;
+}
+```
+
+처리기 안에서는 표시만 바꾸고 정리는 주 흐름에서 합니다. signal-safety(7) 은 처리기 안에서 불러도 안전한 함수(async-signal-safe)가 따로 정해져 있고, `printf` 같은 stdio 함수는 모두 안전하지 않다고 적습니다. 주 프로그램이 `printf` 를 하는 도중에 처리기가 또 `printf` 를 부르면 버퍼가 엉망이 될 수 있기 때문입니다. 이 글을 쓸 때 이 프로그램에 SIGTERM 을 보내자 정리 줄을 찍고 종료 상태 0 으로 끝났고, SIGKILL 을 보내자 아무것도 찍지 못하고 137 로 끝났습니다.
+
+처리 방식은 `/proc/PID/status` 의 `SigIgn`(무시), `SigCgt`(잡음) 줄에 16진수 비트 표시로 나옵니다(proc_pid_status(5)). 시그널 N 이 오른쪽부터 N 번째 비트입니다. 뒤의 `trap` 예제 스크립트를 띄워 읽은 값입니다.
+
+```text
+SigIgn: 0000000000000006
+SigCgt: 0000000000014000
+```
+
+`0x6` 은 2번째와 3번째 비트, 곧 SIGINT 와 SIGQUIT 를 무시한다는 뜻입니다(왜 무시하는지는 흔한 함정에서). `0x14000` 은 15번째와 17번째 비트, 곧 `trap` 으로 건 SIGTERM 과 bash 가 스스로 잡는 SIGCHLD 입니다.
+
+fork 한 자식은 부모의 처리 방식을 그대로 물려받고, execve 를 하면 잡던 시그널은 기본으로 돌아가지만 무시하던 시그널은 무시한 채 남습니다(signal(7)). 새 프로그램에는 옛 처리기 함수가 없으니 잡기는 이어 갈 수 없고, 무시는 이어 갈 수 있는 것입니다.
+
+## kill: 시그널 보내기
+
+`kill` 명령의 기본 시그널은 TERM 입니다(kill(1)). 시그널은 `-9`, `-KILL`, `-SIGKILL` 처럼 번호나 이름으로 고릅니다. bash 에는 같은 이름의 내장 명령이 있어서 셸에서 치는 `kill` 은 보통 내장 명령이고, `%1` 같은 작업 번호도 받습니다(bash 설명서).
+
+명령 뒤에서 일하는 시스템 호출은 kill(2) 입니다. 첫 인자 `pid` 에 따라 받는 쪽이 달라집니다.
+
+| `pid` | 받는 쪽 |
+|---|---|
+| 양수 | 그 PID 의 프로세스 |
+| 0 | 호출한 프로세스와 같은 프로세스 그룹의 모두 |
+| -1 | 보낼 권한이 있는 모든 프로세스(PID 1 은 빼고) |
+| -1 보다 작음 | 프로세스 그룹 `-pid` 의 모두 |
+
+- 시그널 번호 0 은 아무것도 보내지 않고 존재와 권한만 검사합니다(kill(2)). `kill -0 PID` 로 그 프로세스가 아직 있는지 볼 수 있습니다.
+- 보내려면 특권(`CAP_KILL`)이 있거나, 보내는 쪽의 실제 또는 유효 사용자 ID 가 받는 쪽의 실제 또는 저장된 사용자 ID 와 같아야 합니다(kill(2)). 그래서 일반 사용자는 다른 사용자의 프로세스를 끌 수 없습니다.
+
+프로세스 그룹에 한 번에 보내는 모습입니다. 작업 제어를 켠(`set -m`) 셸에서 `bash -c 'sleep 30 & sleep 30 & wait'` 를 뒤에 띄우면 셋이 같은 그룹이 되고, 음수 PID 로 셋을 함께 끝낼 수 있습니다. `--` 는 `-718313` 을 옵션이 아니라 인자로 읽게 합니다.
+
+```text
+    PID    PPID    PGID STAT CMD
+ 718313  718312  718313 S    bash -c sleep 30 & sleep 30 & wait
+ 718315  718313  718313 S    sleep 30
+ 718316  718313  718313 S    sleep 30
+$ kill -TERM -- -718313
+[1]+  Terminated              bash -c 'sleep 30 & sleep 30 & wait'
+```
+
+이 뒤로 PGID 가 718313 인 프로세스는 하나도 남지 않았습니다.
+
+## 터미널의 키와 작업 제어
+
+termios(3) 의 설명에서 터미널의 특수 문자는 이렇게 정해져 있습니다. Ctrl+C(INTR 문자)는 SIGINT, `Ctrl+\`(QUIT 문자)는 SIGQUIT, Ctrl+Z(SUSP 문자)는 SIGTSTP 시그널을 보냅니다. 받는 쪽은 한 프로세스가 아니라 앞쪽 프로세스 그룹 전체입니다. credentials(7) 은 셸이 명령 하나나 파이프라인 하나마다 새 프로세스 그룹(작업, job)을 만들고, 시그널을 만드는 키를 누르면 그 시그널이 앞쪽 작업의 프로세스들에게 간다고 적습니다. 그래서 `cat big.log | grep ERROR` 에서 Ctrl+C 를 누르면 `cat` 과 `grep` 이 함께 끝납니다.
+
+bash 의 작업 제어는 이 위에서 동작합니다(bash 설명서 JOB CONTROL).
+
+- `명령 &` 은 작업을 뒤에서 시작하고 `[1] 25647` 처럼 작업 번호와 PID 를 찍습니다.
+- Ctrl+Z 는 앞쪽 작업을 멈추고 셸로 돌아옵니다.
+- `jobs` 는 작업 목록, `bg` 는 멈춘 작업을 뒤에서 다시 돌리기, `fg` 는 앞으로 가져오기입니다.
+
+이 글을 쓸 때 스크립트 안에서 `set -m` 으로 작업 제어를 켜고, 키 대신 `kill -TSTP` 로 같은 시그널을 보내 본 결과입니다.
+
+```text
+$ sleep 30 &
+$ kill -TSTP %1; jobs -l
+[1]+ 718041 Stopped                 sleep 30
+$ bg %1; jobs -l
+[1]+ sleep 30 &
+[1]+ 718041 Running                 sleep 30 &
+```
+
+멈춘 동안 ps 의 상태 글자는 `T` 였습니다. bash 설명서는 대화형 셸이 시그널에 대해 몇 가지를 스스로 한다고도 적습니다.
+
+- 대화형 bash 는 `trap` 이 없으면 SIGTERM 을 무시합니다. 그래서 `kill 0` 으로 셸 자신이 끝나지 않습니다.
+- 셸은 SIGHUP 을 받으면 끝나는데, 끝나기 전에 모든 작업에 SIGHUP 을 다시 보냅니다(멈춘 작업에는 SIGCONT 도). 터미널 창을 닫으면 그 안에서 띄운 작업이 함께 끝나는 이유입니다. 이것을 피하려면 `disown` 으로 작업 목록에서 뺍니다.
+
+## 점잖게 끝내기: SIGTERM, 기다림, SIGKILL
+
+실무에서 프로세스를 끄는 순서는 거의 같습니다. 먼저 SIGTERM 을 보내 정리할 기회를 주고, 정해 둔 시간을 기다리고, 그래도 남아 있으면 SIGKILL 로 끝냅니다.
+
+| 도구 | 첫 시그널 | 기다리는 시간 | 그다음 |
+|---|---|---|---|
+| `docker stop` | SIGTERM (`STOPSIGNAL`, `--stop-signal` 로 바꿈) | 리눅스 컨테이너 기본 10초 (`--stop-timeout`, `-t`) | SIGKILL |
+| systemd 서비스 | `KillSignal=` 기본 SIGTERM, 곧이어 SIGCONT | `TimeoutStopSec=` | SIGKILL (`FinalKillSignal=`) |
+| 쿠버네티스 파드 | 각 컨테이너 주 프로세스에 TERM | 기본 30초 | KILL |
+
+- 도커 문서는 컨테이너 안의 주 프로세스가 SIGTERM 을 받고, 유예 시간이 지나면 SIGKILL 을 받는다고 적고, 기본 시간은 데몬이 정하며 리눅스 컨테이너는 10초라고 적습니다.
+- systemd.kill(5) 는 SIGTERM 바로 뒤에 언제나 SIGCONT 를 보낸다고 적습니다. 멈춰 있는(T) 프로세스도 깨어나 SIGTERM 을 처리하고 끝날 수 있게 하려는 것입니다.
+
+셸 스크립트로 같은 일을 하는 일꾼을 만들어 봅니다. `trap` 은 그 시그널이 오면 실행할 명령을 정합니다(bash 설명서).
+
+```bash
+#!/bin/bash
+tmp=$(mktemp -p ./work)
+trap 'echo "SIGTERM 받음: 정리"; rm -f "$tmp"; exit 0' TERM
+echo "worker $$ 시작, 임시 파일 $tmp"
+while true; do sleep 1; done
+```
+
+```text
+$ ./worker.sh & sleep 0.5; kill -TERM $!; wait $!; echo "$?"
+worker 717628 시작, 임시 파일 ./work/tmp.rV3ABN68Qv
+SIGTERM 받음: 정리
+0
+$ ls ./work | wc -l
+0
+$ ./worker.sh & sleep 0.5; kill -KILL $!; wait $!; echo "$?"
+worker 717637 시작, 임시 파일 ./work/tmp.kKKIaw06bC
+137
+$ ls ./work | wc -l
+1
+```
+
+SIGTERM 에는 임시 파일을 지우고 0 으로 끝났지만, SIGKILL 에는 137 로 끝나고 임시 파일이 남았습니다. bash 설명서는 셸이 앞쪽 명령을 기다리는 동안 시그널이 오면 그 명령이 끝난 뒤에 `trap` 을 실행한다고 적습니다. 그래서 위 일꾼은 하던 `sleep 1` 이 끝난 다음(최대 1초 뒤) 정리를 시작합니다.
+
+## 자바에서
+
+자바도 같은 시그널 위에서 움직입니다.
+
+```java
+System.out.println("pid " + ProcessHandle.current().pid());   // 지금 JVM 의 PID
+ProcessHandle.current().parent()                               // 부모 (Optional)
+        .ifPresent(parent -> System.out.println("ppid " + parent.pid()));
+
+Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+    System.out.println("shutdown hook: 정리");         // kill(SIGTERM), Ctrl+C(SIGINT) 에는 돈다. kill -9 에는 돌지 않는다
+}));
+
+Process p = new ProcessBuilder("sleep", "30").start();
+p.destroy();                                          // 유닉스의 OpenJDK: SIGTERM
+if (!p.waitFor(5, TimeUnit.SECONDS)) {
+    p.destroyForcibly().waitFor();                    // 유닉스의 OpenJDK: SIGKILL
+}
+System.out.println(p.exitValue());                    // 143 (128 + 15)
+```
+
+- `Runtime` 문서는 JVM 이 종료 순서를 시작하는 경우로, 데몬이 아닌 마지막 스레드가 끝날 때, `System.exit` 를 부를 때, 그리고 인터럽트나 운영체제가 보낸 시그널 같은 바깥 사건을 듭니다. 종료 순서가 시작되면 등록한 종료 훅(shutdown hook) 스레드들이 정해지지 않은 순서로 함께 돕니다.
+- `java` 명령 설명서는 유닉스 계열에서 JVM 이 SIGHUP, SIGINT, SIGTERM 을 잡아 종료 훅 실행을 시작한다고 적고, `-Xrs` 를 주면 이 시그널들에 처리기를 달지 않는다고 적습니다. OpenJDK 21 의 유닉스 구현(`Terminator.java`)을 보면 이 처리기가 `Shutdown.exit(시그널 번호 + 0200)` 을 부릅니다. 0200 은 8진수 128 이므로, `kill` 로 끈 JVM 은 종료 훅을 다 돌린 뒤 셸과 같은 규칙의 값 143 으로 스스로 끝납니다.
+- 자바 17 의 `addShutdownHook` 문서는 JVM 이 바깥에서 강제로 끝나면(예: 유닉스의 SIGKILL) 깨끗이 끝나지 못하고 멈추며(abort), 그때는 훅이 돈다는 보장이 없다고 적습니다. SIGKILL 은 잡을 수 없는 시그널이므로 JVM 이 무엇인가를 실행할 틈이 없습니다. 맨 처음의 질문, `kill` 과 `kill -9` 의 차이가 바로 이것입니다.
+- `Process.destroy()` 는 정상 종료(정리할 기회를 줌)인지 강제 종료인지가 구현에 달렸다고 문서에 적혀 있고, `destroyForcibly()` 는 강제 종료입니다. OpenJDK 21 의 유닉스 구현은 `destroy()` 에 SIGTERM, `destroyForcibly()` 에 SIGKILL 을 보냅니다(`ProcessHandleImpl_unix.c`). `supportsNormalTermination()` 으로 어느 쪽인지 물어볼 수 있습니다.
+- `waitFor()` 는 끝날 때까지 기다려 종료 값을 돌려주고, `exitValue()` 는 아직 끝나지 않았으면 `IllegalThreadStateException` 을 던집니다. 시그널로 끝난 자식에 대해 OpenJDK 의 유닉스 구현은 셸처럼 0x80 + 시그널 번호를 돌려줍니다. 그래서 SIGTERM 으로 끝난 `sleep` 은 143 입니다.
+- `ProcessHandle.parent()` 문서는 좀비 상태의 프로세스에는 보통 부모가 없다고 적습니다.
+
+위 코드는 import 와 예외 처리를 줄인 조각입니다.
+
+## 흔한 함정
+
+### kill -9 부터 쓰지 않는다
+
+SIGKILL 은 정리할 틈을 주지 않습니다. 위 실험의 남은 임시 파일처럼, 버퍼에만 있던 로그, 잠금 파일, 반쯤 쓴 파일이 그대로 남습니다. 먼저 `kill`(SIGTERM)을 보내고 기다린 뒤에도 남아 있을 때만 `kill -9` 를 씁니다. 도커, systemd, 쿠버네티스가 모두 이 순서를 따르는 이유입니다.
+
+### 좀비는 kill 로 지울 수 없다
+
+좀비는 이미 끝난 프로세스라 시그널을 받아 할 일이 없습니다. 이 글을 쓸 때 위의 좀비에 `kill -9` 를 보내자 `kill` 은 0(성공)을 돌려주었지만 ps 에는 여전히 상태 글자 Z 와 defunct 표시가 남아 있었습니다. 치우는 방법은 부모가 wait 를 하게 고치거나, 부모를 끝내 init(또는 subreaper)이 넘겨받아 거두게 하는 것입니다. wait(2) 는 부모가 SIGCHLD 의 처리 방식을 명시적으로 무시(`SIG_IGN`)로 두면 자식이 좀비가 되지 않는다고도 적습니다. SIGCHLD 의 기본 동작도 "무시"이지만, 명시적으로 무시로 둔 것과는 다르게 취급합니다.
+
+### 컨테이너의 PID 1 은 SIGTERM 에 끝나지 않을 수 있다
+
+도커 문서는 컨테이너 안에서 PID 1 로 도는 프로세스를 리눅스가 특별하게 다룬다고 적습니다. 기본 동작을 따르는 시그널은 무시되므로, SIGINT 나 SIGTERM 에 끝나도록 직접 짜 두지 않으면 끝나지 않습니다. pid_namespaces(7) 도 네임스페이스의 init 에게는 처리기를 단 시그널만 전달된다고 적습니다(바깥 네임스페이스에서 보낸 SIGKILL, SIGSTOP 은 예외). 문서대로라면 `trap` 없는 셸 스크립트를 주 프로세스로 둔 컨테이너는 SIGTERM 에 끝나지 않고, `docker stop` 이 유예 시간(기본 10초)을 다 기다린 뒤 SIGKILL 로 끝내게 됩니다. 처리기를 달거나, `docker run --init` 으로 시그널을 넘겨주고 좀비를 거두는 작은 init 을 PID 1 에 둡니다.
+
+### 뒤에서 띄운 작업에 SIGINT 가 먹지 않는다
+
+작업 제어가 꺼진 셸(보통의 스크립트)에서 `명령 &` 으로 띄운 작업은 SIGINT 와 SIGQUIT 를 무시합니다(bash 설명서 SIGNALS). 위 `SigIgn: 0000000000000006` 이 그 흔적입니다. 이 글을 쓸 때 스크립트에서 `sleep 30 &` 에 `kill -INT` 를 보내자 0.3초 뒤에도 살아 있었고, SIGTERM 을 보내서야 143 으로 끝났습니다. 같은 스크립트에서 `set -m` 으로 작업 제어를 켜면 SIGINT 에 바로 끝나 130 이 되었습니다.
+
+## 애니메이션으로 따라가기
+
+아래 장면은 맨 위 터미널 줄에 지금 실행하는 명령을 보여 줍니다. 왼쪽은 PID 1(systemd)과 bash(PID 100)부터 내려가는 프로세스 나무입니다. 상자마다 PID 와 이름, 한 줄 메모, 오른쪽 위 상태 글자(R 은 초록 바탕, S 는 기본, Z 는 주황 테두리)가 있고, 이번 단계의 프로세스는 파란 상자, 좀비 상자는 주황 점선입니다. 오른쪽은 ps 모양 표(PID, PPID, STAT, CMD), 표 아래 두 줄은 지금 가는 시그널과 끝난 프로세스의 종료 상태입니다. 시그널은 부모와 자식을 잇는 선 위에 주황 점선 화살표와 이름표(예: `SIGTERM 15`)로 그립니다. 좁은 화면에서는 표가 나무 아래로 내려갑니다.
+
+<LinuxSignalsDemo />
+
+- **만들기와 거두기**: bash(PID 100)가 `sleep 30` 을 실행합니다. fork 하면 bash 의 사본인 PID 200(PPID 100, 처음 이름도 bash)이 생기고, execve 하면 PID 200 의 CMD 칸이 `sleep 30` 으로 바뀝니다(PID 와 PPID 는 그대로). bash 는 waitpid 로 잠듭니다(S). sleep 이 exit(0) 하면 PID 200 은 STAT 칸 Z, CMD 칸 `[sleep] <defunct>` 인 좀비로 남고, 200 에서 100 으로 SIGCHLD 가 갑니다. bash 의 wait 가 종료 상태 0 을 받아 거두면 표에서 사라지고, 터미널 줄은 `$ echo $?`, 아래 줄은 "셸의 $? = 0" 이 됩니다.
+- **SIGTERM 과 SIGKILL**: 일꾼 PID 300 은 SIGTERM 처리기를 달았고, PID 301 은 SIGTERM 을 무시하도록(`trap '' TERM`) 해 두었습니다. `kill -TERM 300` 을 보내면 300 이 하던 일을 멈추고 처리기로 정리한 뒤(R) exit 0 으로 끝나 bash 가 거둡니다. 같은 `kill -TERM 301` 은 아무 일도 일으키지 않습니다. `kill -KILL 301` 을 보내면 커널이 정리할 틈 없이 끝내고, bash 가 `wait 301` 로 거두며 받는 `$?` 는 137(128 + 9)입니다. 301 은 배경 작업이라 `kill` 명령 자신의 `$?` 는 0 입니다.
+- **고아**: 부모 PID 400 이 자식 PID 401 보다 먼저 끝나 좀비가 되고 bash 에게 SIGCHLD 가 갑니다. 401 의 PPID 가 400 에서 1 로 바뀌며 401 상자가 PID 1 아래로 옮겨 갑니다(입양). bash 가 400 을 거둔 뒤 401 이 끝나면 SIGCHLD 는 PID 1 에게 가고, PID 1 이 wait 로 거둡니다. 장면은 subreaper 가 없는 보통 리눅스를 그렸습니다. 위에서 본 WSL 처럼 subreaper 가 있으면 PID 1 대신 그쪽이 받습니다.
+
+## 직접 해 보기
+
+리눅스(WSL 포함)의 대화형 bash 에서, 지워도 되는 빈 디렉터리 안에서:
+
+```bash
+echo $$; ps -o pid,ppid,stat,cmd -p $$
+grep -E '^(State|PPid)' /proc/$$/status
+pstree -p $$
+kill -l | head -4
+sleep 30 &                               # [1] PID
+kill -STOP %1; sleep 0.2; jobs -l        # Stopped (signal), ps 상태 T
+kill -CONT %1; sleep 0.2; jobs -l        # Running
+kill %1; wait %1; echo $?                # 143 (SIGTERM)
+sleep 30 & kill -9 $!; wait $!; echo $?  # 137 (SIGKILL)
+kill -l 137                              # KILL
+bash -c 'exit 300'; echo $?              # 44
+(sleep 1 & exec sleep 4) & sleep 1.5; ps -o pid,ppid,stat,cmd --ppid $!   # Z <defunct>
+bash -c 'sleep 3 & echo $!'; sleep 0.5; ps -o pid,ppid,cmd -C sleep       # PPID 가 1 이나 subreaper
+```
+
+- 숫자(PID)는 실행할 때마다 다릅니다.
+- 마지막 줄의 새 PPID 는 환경에 따라 1, systemd 의 사용자 관리자, WSL 의 `Relay` 처럼 다를 수 있습니다. 모두 init 이거나 subreaper 입니다.
+
+## 확인 퀴즈
+
+<Quiz questions={LINUX_SIGNALS_QUIZ} />
+
+## 출처
+
+- [signal(7)](https://man7.org/linux/man-pages/man7/signal.7.html). 처리 방식과 기본 동작 Term, Ign, Core, Stop, Cont, sigaction 으로 기본, 무시, 잡기, fork 는 처리 방식을 물려받고 execve 는 잡던 시그널만 기본으로, 표준 시그널 표와 설명, SIGKILL 과 SIGSTOP 은 잡거나 막거나 무시할 수 없음, 아키텍처별 번호 표.
+- [kill(1)](https://man7.org/linux/man-pages/man1/kill.1.html), [kill(2)](https://man7.org/linux/man-pages/man2/kill.2.html). 기본 시그널 TERM, `-9`, `-KILL`, `-l`, 음수 PID 는 프로세스 그룹, `pid` 의 양수, 0, -1, -1 보다 작음, 시그널 0 은 존재와 권한 검사, 보낼 권한(`CAP_KILL`, 사용자 ID).
+- [fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html). 호출한 프로세스를 복제, 자식의 PID 와 PPID, 부모에게 자식 PID, 자식에게 0, 쓰기 시 복사. [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html). 실행 중인 프로그램을 바꿈, 새 프로세스가 아니며 PID 가 그대로, 잡던 시그널은 기본으로.
+- [wait(2)](https://man7.org/linux/man-pages/man2/wait.2.html). 상태 변화를 기다림, wait 로 자원을 풂, `WIFEXITED`, `WEXITSTATUS`, `WIFSIGNALED`, `WTERMSIG`, NOTES 의 좀비(남기는 정보, 프로세스 표의 칸), init 이나 subreaper 가 넘겨받아 거둠, SIGCHLD 를 `SIG_IGN` 으로 두면 좀비가 생기지 않음. [_exit(2)](https://man7.org/linux/man-pages/man2/_exit.2.html). `status & 0xFF`, 자식은 init 이나 가장 가까운 subreaper 에게, 부모에게 SIGCHLD.
+- [prctl(2)](https://man7.org/linux/man-pages/man2/prctl.2.html). `PR_SET_CHILD_SUBREAPER`: 고아는 살아 있는 가장 가까운 subreaper 조상에게, 새 부모가 SIGCHLD 를 받고 wait, systemd 같은 init 이 씀. [pid_namespaces(7)](https://man7.org/linux/man-pages/man7/pid_namespaces.7.html). 네임스페이스의 init 에게는 처리기를 단 시그널만, 바깥에서 보낸 SIGKILL 과 SIGSTOP 은 예외.
+- [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html). PID 와 PPID, execve 뒤에도 그대로, 프로세스 그룹(작업)과 세션, 셸은 명령이나 파이프라인마다 그룹을 만듦, 시그널을 만드는 키는 앞쪽 작업에. [termios(3)](https://man7.org/linux/man-pages/man3/termios.3.html). VINTR(Ctrl+C) SIGINT, VQUIT SIGQUIT, VSUSP(Ctrl+Z) SIGTSTP.
+- [ps(1)](https://man7.org/linux/man-pages/man1/ps.1.html). PROCESS STATE CODES(R, S, D, T, t, Z 와 `s`, `+`, `l`). [proc_pid_status(5)](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html). `State` 의 값, `PPid`, `SigIgn`, `SigCgt`. [pstree(1)](https://man7.org/linux/man-pages/man1/pstree.1.html). 프로세스를 나무로, init 에서 시작.
+- [sigaction(2)](https://man7.org/linux/man-pages/man2/sigaction.2.html). SIGKILL, SIGSTOP 의 처리 방식을 바꾸면 `EINVAL`. [signal-safety(7)](https://man7.org/linux/man-pages/man7/signal-safety.7.html). 처리기 안에서 안전한 함수, stdio 는 안전하지 않음.
+- bash 설명서 [bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html)의 EXIT STATUS(127, 126, 128+N, `$?`), SIGNALS(대화형 셸의 SIGTERM 무시, SIGHUP 다시 보내기, 작업 제어가 없을 때 뒤 작업의 SIGINT, SIGQUIT 무시, 앞쪽 명령 중에는 trap 을 명령이 끝난 뒤에), JOB CONTROL(작업, 앞쪽 프로세스 그룹, Ctrl+Z, `jobs`, `fg`, `bg`), 내장 명령 `kill`(`-l` 에 종료 상태), `trap`. (gnu.org 의 bash 설명서는 이 글을 쓸 때 응답이 없어 man7.org 의 같은 설명서를 보았다.)
+- POSIX [signal.h](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/signal.h.html). 시그널 이름과 기본 동작(T, A, I, S, C), SIGKILL 과 SIGSTOP 은 잡거나 무시할 수 없음.
+- [docker container stop](https://docs.docker.com/reference/cli/docker/container/stop/), [docker container run](https://docs.docker.com/reference/cli/docker/container/run/). SIGTERM 다음 유예 시간 뒤 SIGKILL, `STOPSIGNAL` 과 `--stop-signal`, `--stop-timeout` 기본값(리눅스 컨테이너 10초), PID 1 은 기본 동작 시그널을 무시, `--init`. [systemd.kill(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html). `KillSignal=` 기본 SIGTERM, 바로 뒤 SIGCONT, `TimeoutStopSec=` 뒤 SIGKILL, `FinalKillSignal=`, `SendSIGKILL=`. 쿠버네티스 [Pod Lifecycle](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/). TERM 과 유예 시간 뒤 KILL, 기본 30초.
+- 자바 문서 [Runtime](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Runtime.html)(21, 종료 순서와 종료 훅), [Runtime](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/lang/Runtime.html)(17, `addShutdownHook` 의 SIGKILL 과 abort), [Process](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Process.html)(`destroy`, `destroyForcibly`, `supportsNormalTermination`, `waitFor`, `exitValue`, `pid`), [ProcessHandle](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/ProcessHandle.html)(`current`, `pid`, `parent`, `children`). [java 명령 설명서](https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html)(`-Xrs`: JVM 은 SIGHUP, SIGINT, SIGTERM 으로 종료 훅을 시작, `-Xrs` 면 처리기를 달지 않음). OpenJDK 21 소스 [ProcessHandleImpl_unix.c](https://github.com/openjdk/jdk21u/blob/master/src/java.base/unix/native/libjava/ProcessHandleImpl_unix.c)(강제면 SIGKILL 아니면 SIGTERM, 시그널로 끝나면 0x80 + 시그널 번호), [Terminator.java](https://github.com/openjdk/jdk21u/blob/master/src/java.base/unix/classes/java/lang/Terminator.java)(HUP, INT, TERM 처리기가 `Shutdown.exit(시그널 번호 + 0200)`).
+- PID 1 이 systemd, pstree, exec 뒤에도 같은 PID, C 의 fork, exec, waitpid 와 fork 뒤 두 번 나오는 출력, 종료 상태 표, `kill -l 143`, 좀비와 좀비에 보낸 `kill -9`, WSL 의 subreaper `Relay`, SIGSTOP 과 SIGCONT 의 State, `SigIgn` 과 `SigCgt`, C 의 SIGTERM 처리기와 SIGKILL 의 `EINVAL`, bash 의 `trap ... KILL`, 프로세스 그룹 kill, 작업 제어, `trap` 일꾼, 뒤 작업의 SIGINT 는 이 글을 쓸 때 우분투 24.04(WSL, 커널 6.18), bash 5.2.21, procps-ng 4.0.4, gcc 와 파이썬 3.12 로 직접 확인했다. 터미널에서 실제 Ctrl+C, Ctrl+Z 를 누르지는 않고 같은 시그널을 `kill` 로 보냈다. 도커, systemd 서비스, 쿠버네티스는 문서만 보았고, 자바 코드는 이 기기에 JDK 가 없어 실행하지 못했다.

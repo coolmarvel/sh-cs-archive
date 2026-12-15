@@ -1,20 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { arpFramesFor, HOSTS, PREFIX, REMOTE_IP, sameNetwork } from "./frames";
 import { SCENE_TEXT, stageLabel } from "./arp-demo";
-import {
-  ARP_COLS,
-  CHIP_CY,
-  CHIP_H,
-  FRAME_COLS,
-  HOST_H,
-  HOST_W,
-  HOST_Y,
-  hostX,
-  MAC_COLS,
-  MAC_X,
-  SWITCH_Y,
-  VIEW_W,
-} from "./layout";
+import { CHIP_H, FRAME_H, hostX, NARROW, ROW_H, WIDE } from "./layout";
 
 /** 글자 폭 어림: 한글은 글자 크기만큼, 나머지는 0.6 배 */
 const textW = (s: string, px: number) =>
@@ -88,36 +75,60 @@ describe("CASE-058 다른 네트워크로", () => {
   });
 });
 
-describe("이더넷과 ARP 장면 배치", () => {
-  it("호스트 상자와 글자가 그림 안, 칩이 선 안, 표와 프레임 칸에 글자가 든다", () => {
-    expect(hostX(3) + HOST_W).toBeLessThanOrEqual(VIEW_W - 8);
-    expect(CHIP_CY - CHIP_H / 2 - 10).toBeGreaterThan(HOST_Y + HOST_H);
-    expect(CHIP_CY + CHIP_H / 2 + 10).toBeLessThan(SWITCH_Y);
-    expect(MAC_X + MAC_COLS[0] + MAC_COLS[1]).toBeLessThanOrEqual(VIEW_W - 8);
-    for (const loc of ["ko", "en"] as const) {
-      const t = SCENE_TEXT[loc];
-      expect(textW(`R (${t.router})`, 14)).toBeLessThan(HOST_W - 8);
-      for (const h of HOSTS)
-        expect(textW(t.arpTitle(h.name), 12)).toBeLessThan(ARP_COLS[0] + ARP_COLS[1]);
-      for (const h of HOSTS) {
-        expect(textW(h.ip, 12)).toBeLessThan(HOST_W - 8);
-        expect(textW(h.mac, 11)).toBeLessThan(HOST_W - 8);
+describe("이더넷과 ARP 장면 배치 (넓은 688, 좁은 400)", () => {
+  it("호스트 상자와 글자가 그림 안, 칩이 선 안, 표와 프레임 칸에 글자가 들고 위아래로 겹치지 않는다", () => {
+    for (const l of [WIDE, NARROW]) {
+      const { w: hw, h: hh, y: hy, compact } = l.host;
+      expect(hostX(l, 0)).toBeGreaterThanOrEqual(8);
+      expect(hostX(l, 3) + hw).toBeLessThanOrEqual(l.w - 8);
+      expect(l.chipCy - CHIP_H / 2 - 10).toBeGreaterThan(hy + hh);
+      expect(l.chipCy + CHIP_H / 2 + 10).toBeLessThan(l.sw.y);
+      expect(l.decisionY[0] - 12).toBeGreaterThan(l.sw.y + l.sw.h);
+      for (const box of [l.arp, l.mac])
+        expect(box.x + box.cols[0] + box.cols[1]).toBeLessThanOrEqual(l.w - 8);
+      for (const row of l.frame) {
+        const last = row.cells[row.cells.length - 1];
+        expect(last.x + last.w).toBeLessThanOrEqual(l.w - 8);
       }
-      t.frameHeads.forEach((h, i) => expect(textW(h, 11)).toBeLessThan(FRAME_COLS[i] - 4));
-      for (const sc of ["arp", "switch", "gateway"] as const)
-        for (const fr of arpFramesFor(sc, loc)) {
-          const s = fr.state;
-          if (s.frame)
-            [s.frame.dst, s.frame.src, s.frame.type, s.frame.payload].forEach((v, i) =>
-              expect(textW(v, 12)).toBeLessThan(FRAME_COLS[i] - 6),
-            );
-          for (const r of s.arpCache) {
-            expect(textW(r.ip, 12)).toBeLessThan(ARP_COLS[0] - 6);
-            expect(textW(r.mac, 12)).toBeLessThan(ARP_COLS[1] - 6);
-          }
-          for (const line of s.decision ?? []) expect(textW(line, 12)).toBeLessThan(VIEW_W - 40);
-          expect(s.macTable.length).toBeLessThanOrEqual(3);
+      const lastRow = l.frame[l.frame.length - 1];
+      expect(lastRow.y + FRAME_H).toBeLessThanOrEqual(l.h - 4);
+      for (const loc of ["ko", "en"] as const) {
+        const t = SCENE_TEXT[loc];
+        if (!compact) expect(textW(`R (${t.router})`, 14)).toBeLessThan(hw - 8);
+        if (l.legendY !== null) {
+          expect(hostX(l, 0) + textW(t.legend, 12)).toBeLessThan(l.w - 8);
+          expect(l.legendY - 12).toBeGreaterThan(l.decisionY[1]);
+          expect(l.legendY).toBeLessThan(l.arp.titleY - 12);
         }
+        for (const h of HOSTS) {
+          expect(textW(t.arpTitle(h.name), 12)).toBeLessThan(l.arp.cols[0] + l.arp.cols[1]);
+          expect(textW(compact ? `.${h.ip.split(".").pop()}` : h.ip, 12)).toBeLessThan(hw - 8);
+          expect(textW(compact ? ":0a" : h.mac, 11)).toBeLessThan(hw - 8);
+        }
+        for (const row of l.frame)
+          for (const c of row.cells) expect(textW(t.frameHeads[c.i], 11)).toBeLessThan(c.w - 4);
+        for (const sc of ["arp", "switch", "gateway"] as const)
+          for (const fr of arpFramesFor(sc, loc)) {
+            const s = fr.state;
+            if (s.frame) {
+              const values = [s.frame.dst, s.frame.src, s.frame.type, s.frame.payload];
+              for (const row of l.frame)
+                for (const c of row.cells) expect(textW(values[c.i], 12)).toBeLessThan(c.w - 6);
+            }
+            for (const r of s.arpCache) {
+              expect(textW(r.ip, 12)).toBeLessThan(l.arp.cols[0] - 6);
+              expect(textW(r.mac, 12)).toBeLessThan(l.arp.cols[1] - 6);
+            }
+            for (const line of s.decision ?? []) expect(textW(line, 12)).toBeLessThan(l.w - 24);
+            // 표 아래 끝이 다음 것(옆 표 또는 아래 표 제목, 프레임 칸 머리)보다 위
+            const rows = (n: number) => (Math.max(n, 1) + 1) * ROW_H;
+            const arpBottom = l.arp.y + rows(s.arpCache.length);
+            const macBottom = l.mac.y + rows(s.macTable.length);
+            if (l.mac.y > l.arp.y) expect(arpBottom).toBeLessThan(l.mac.titleY - 12);
+            expect(Math.max(arpBottom, macBottom)).toBeLessThan(l.frame[0].headY - 12);
+            expect(s.macTable.length).toBeLessThanOrEqual(3);
+          }
+      }
     }
   });
 });

@@ -1,0 +1,482 @@
+import { LinuxSignalsDemo } from "@/animations/signals/signals-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { LINUX_SIGNALS_QUIZ } from "./linux-signals.quiz";
+
+Start a Spring Boot server with `java -jar app.jar` and stop it with `kill 4321`, and the log shows shutdown messages while connections close cleanly. Stop it with `kill -9 4321` instead, and it disappears without a word, leaving temporary files and unwritten log lines behind. It is the same `kill` command, so what is different? This lesson covers how Linux creates processes (fork, exec), how it reaps them (wait), and how signals, short notices sent to a process, work. At the end we answer the question above and look at the order in which Docker and systemd stop a service.
+
+## Programs and processes
+
+A program is an executable file on disk; a process is one running instance of that program. Run `/usr/bin/sleep` three times and you have one program and three processes. Each process has its own memory, its own [file descriptor table](/en/learn/os/linux-fd-pipes/), its own state, and its own number.
+
+> In Java terms, the program is the `.class` file and a process is an object made with `new`. One class can give you many objects, and each object has its own field values (state).
+
+credentials(7) explains that every process has a unique nonnegative integer assigned when it is created with fork(2): the PID (process ID). The PID of the process that created it is the PPID (parent process ID). Both survive an execve(2) unchanged, which matters later.
+
+On Linux you can read a process's details from `/proc/PID/status`. proc_pid_status(5) says the `State` line is the current state and the `PPid` line is the parent's PID. `$$` is the PID of the current shell.
+
+```text
+$ grep -E '^(Name|State|Pid|PPid)' /proc/$$/status
+Name:   bash
+State:  S (sleeping)
+Pid:    712845
+PPid:   712844
+```
+
+### The process tree
+
+Every process was created by another process, so following PPIDs upward gives one tree. Its root is PID 1, the first process the kernel starts; on the Ubuntu 24.04 (WSL) used for this lesson it was systemd.
+
+```text
+$ ps -o pid,ppid,stat,comm -p 1
+    PID    PPID STAT COMMAND
+      1       0 Ss   systemd
+```
+
+pstree(1) shows running processes as a tree, rooted at init when no PID is given. Start two `sleep` jobs in the background of a shell and look below that shell (PIDs in parentheses):
+
+```text
+$ bash -c 'sleep 30 & sleep 30 & pstree -p $$'
+bash(715331)-+-pstree(715345)
+             |-sleep(715332)
+             `-sleep(715333)
+```
+
+## fork, exec, wait: copy, replace, reap
+
+When you type `sleep 1`, the shell works in three steps.
+
+| Step | System call | What it does |
+|---|---|---|
+| Copy | `fork()` | The shell duplicates itself into a child process. The child gets a new PID; its PPID is the shell |
+| Replace | `execve()` | Inside the child, the running program (bash) is replaced by `sleep`. The PID stays |
+| Reap | `wait()` | The shell waits until the child ends and reads its exit status |
+
+fork(2) creates a new process by duplicating the caller; the child gets its own PID, and its PPID is the parent's PID. The return value splits in two: the parent gets the child's PID, the child gets 0. Both start with the same memory contents but write separately, and Linux implements this with copy-on-write pages, so only the page tables and a task structure are created anew.
+
+execve(2) replaces the program being run with a new one, with a freshly initialized stack, heap and data. Its NOTES call the description "executing a new process" highly misleading: there is no new process, many attributes including the PID stay the same, and an existing process simply runs a new program. Checked while writing this lesson:
+
+```text
+$ bash -c 'echo "before exec: $$"; exec bash -c "echo \"after exec:  \$\$\""'
+before exec: 720510
+after exec:  720510
+```
+
+wait(2) waits for a state change in a child (terminated, stopped by a signal, resumed by a signal), and waiting on a terminated child lets the system release its resources. The three steps in C:
+
+```c
+#include <stdio.h>
+#include <unistd.h>
+#include <sys/wait.h>
+
+int main(void) {
+    pid_t pid = fork();                              // 1. copy: parent gets the child PID, child gets 0
+    if (pid == 0) {
+        execlp("sleep", "sleep", "1", (char *) NULL); // 2. replace: this process now runs sleep
+        _exit(127);                                  // reached only if exec failed
+    }
+    int status;
+    waitpid(pid, &status, 0);                        // 3. reap: read the exit status
+    if (WIFEXITED(status))
+        printf("child %d exited with %d\n", pid, WEXITSTATUS(status));
+    else if (WIFSIGNALED(status))
+        printf("child %d killed by signal %d\n", pid, WTERMSIG(status));
+    return 0;
+}
+```
+
+```text
+$ ./few
+child 718810 exited with 0
+```
+
+`WIFEXITED` tells you the child ended normally by calling `exit` or `_exit` or returning from `main`; `WIFSIGNALED` tells you a signal ended it (wait(2)). Sending SIGTERM to the `sleep` while the same program waited printed `child 718819 killed by signal 15`.
+
+> You can see fork copy the whole memory in places like this. Print `printf("hello ")` without a newline and then fork, and the "hello " still sitting in the buffer is copied into the child too, so it appears twice: `hello from child`, `hello from parent` (checked while writing this lesson with output sent to a pipe). Call `fflush(stdout)` before the fork and it appears once.
+
+In Java, `ProcessBuilder.start()` creates a new process and runs the command in one call (which system calls it uses inside is up to the JDK implementation), and `Process.waitFor()` is the reaping step.
+
+## Exit status and $?
+
+_exit(2) says the low 8 bits of the value passed at exit (`status & 0xFF`) are handed to the parent as the exit status, which the parent reads with a wait call. That is why `exit 300` becomes 300 - 256 = 44, not 300.
+
+The shell keeps the last command's exit status in `$?`. The rules in the bash manual:
+
+- 0 is success, anything else is failure.
+- A command that is not found gives 127; one that is found but cannot be executed gives 126.
+- A command that ends on a fatal signal N gives 128+N.
+
+Values checked with bash 5.2 while writing this lesson:
+
+| Command | `$?` | Why |
+|---|---|---|
+| `true` | 0 | success |
+| `false` | 1 | failure |
+| `bash -c 'exit 3'` | 3 | the value as passed |
+| `bash -c 'exit 300'` | 44 | low 8 bits only (300 & 0xFF) |
+| `nosuchcmd` | 127 | command not found |
+| SIGINT to `sleep 30` | 130 | 128 + 2 |
+| SIGKILL to `sleep 30` | 137 | 128 + 9 |
+| SIGTERM to `sleep 30` | 143 | 128 + 15 |
+
+Give bash's `kill -l` an exit status and it tells you the signal name in reverse. The bash manual says the argument to `-l` may be a signal number or the exit status of a process terminated by a signal.
+
+```text
+$ kill -l 143
+TERM
+```
+
+## Zombies and orphans
+
+### Zombie: finished but not yet reaped
+
+A child that has ended but has not yet been waited for by its parent becomes a zombie. wait(2) explains that the kernel keeps only the PID, termination status and resource usage of a zombie so that the parent can read them later with wait. A zombie takes a slot in the process table, and if the table fills up, no new processes can be created.
+
+You can make a zombie on purpose. The subshell in parentheses below starts `sleep 1` in the background and then replaces itself with `exec sleep 4`. The parent of `sleep 1` is now `sleep 4`, a program with no code to wait for children.
+
+```text
+$ (sleep 1 & exec sleep 4) &
+$ sleep 1.5; ps -o pid,ppid,stat,cmd --ppid $! -p $!
+    PID    PPID STAT CMD
+ 712846  712845 S    sleep 4
+ 712849  712846 Z    [sleep] <defunct>
+$ grep -E '^(State|PPid)' /proc/712849/status
+State:  Z (zombie)
+PPid:   712846
+```
+
+ps(1) describes `Z` as a defunct ("zombie") process, terminated but not reaped by its parent. After 4 seconds, when `sleep 4` ended, the zombie disappeared too. The next section explains why.
+
+> In Java terms, a zombie is the result inside a `Future`. The task is done, but the result object stays until someone takes it out with `get()`. The parent calling wait is the `get()`.
+
+### Orphan: the parent finished first
+
+The other way round, when the parent ends first, the child becomes an orphan. _exit(2) says that when a process ends, its children are inherited by init(1) or by the nearest subreaper. A subreaper is a process marked with prctl(2) `PR_SET_CHILD_SUBREAPER`, which plays init's role for its descendants. An orphan is reparented to the nearest living ancestor subreaper; from then on `getppid` returns the new parent, and when the orphan ends, the new parent gets SIGCHLD and reaps it with wait. prctl(2) notes that init frameworks such as systemd use this feature.
+
+The NOTES of wait(2) say init automatically waits for the zombies it inherits and removes them. That is why the zombie `sleep 1` disappeared when `sleep 4` ended in the experiment above: the new parent of the orphaned zombie (init or a subreaper) reaped it.
+
+On the WSL used for this lesson, the orphan went to a subreaper rather than PID 1.
+
+```text
+$ bash -c 'sleep 3 & echo "parent $$, child $!"'
+parent 714029, child 714030
+$ ps -o pid,ppid,stat,cmd -p 714030
+    PID    PPID STAT CMD
+ 714030   53041 S    sleep 3
+$ ps -o pid,ppid,stat,comm -p 53041
+    PID    PPID STAT COMMAND
+  53041   53040 S    Relay(53042)
+```
+
+When the parent 714029 ended, the PPID of `sleep 3` changed to 53041, an ancestor process of WSL called `Relay`. It is not PID 1, yet it received the orphan, which by the rule in prctl(2) means it is the nearest subreaper. On an ordinary Linux system with no subreaper, the PPID becomes 1.
+
+## Process states in ps
+
+Choosing columns as in `ps -o pid,ppid,stat,cmd` shows PID, PPID, state and command line at a glance. PROCESS STATE CODES in ps(1) define the state letters:
+
+| Letter | Meaning | State in `/proc/PID/status` |
+|---|---|---|
+| R | running or runnable (on the run queue) | `R (running)` |
+| S | interruptible sleep (waiting for something) | `S (sleeping)` |
+| D | uninterruptible sleep (usually IO) | `D (disk sleep)` |
+| T | stopped by a job control signal | `T (stopped)` |
+| t | stopped by a debugger during tracing | `t (tracing stop)` |
+| Z | zombie: terminated but not reaped by its parent | `Z (zombie)` |
+
+In BSD formats and in the `stat` column more characters can follow: `s` is a session leader, `+` is in the foreground process group, `l` is multi-threaded (ps(1)). The `Ss` of PID 1 means sleeping and a session leader.
+
+Compared with the five states in the [process states](/en/learn/os/process-states/) lesson, `R` combines Ready and Running (ps does not separate them), `S` and `D` are Waiting, and `Z` is Terminated with the PCB not yet cleaned up.
+
+You can produce `T` with a signal. While writing this lesson I sent SIGSTOP to a `sleep` and then SIGCONT:
+
+```text
+$ grep State /proc/715384/status
+State:  S (sleeping)
+$ kill -STOP 715384; grep State /proc/715384/status
+State:  T (stopped)
+$ kill -CONT 715384; grep State /proc/715384/status
+State:  S (sleeping)
+```
+
+## Signals: asynchronous notices to a process
+
+A signal is a short notice telling a process "this happened". It arrives whatever the process is doing, which is why it is asynchronous. signal(7) says each signal has a disposition, and the default is one of five actions:
+
+| Default action | Meaning |
+|---|---|
+| Term | terminate the process |
+| Ign | ignore the signal |
+| Core | terminate and dump core (core(5)) |
+| Stop | stop the process |
+| Cont | continue the process if it is stopped |
+
+A process can change the disposition of each signal with sigaction(2): take the default action, ignore it, or catch it with a signal handler. A handler is a function written by the programmer that is called automatically when the signal arrives (signal(7)).
+
+### Signals you meet often
+
+| Name | Number (x86, ARM) | Default | When it comes |
+|---|---|---|---|
+| SIGHUP | 1 | Term | the controlling terminal hangs up or the controlling process dies |
+| SIGINT | 2 | Term | keyboard interrupt (Ctrl+C) |
+| SIGQUIT | 3 | Core | keyboard quit key |
+| SIGKILL | 9 | Term | forced kill. Cannot be caught, blocked or ignored |
+| SIGSEGV | 11 | Core | invalid memory reference |
+| SIGPIPE | 13 | Term | write to a pipe with no readers |
+| SIGTERM | 15 | Term | termination request. The default of `kill` |
+| SIGCHLD | 17 | Ign | a child stopped or terminated |
+| SIGCONT | 18 | Cont | resume a stopped process |
+| SIGSTOP | 19 | Stop | stop. Cannot be caught, blocked or ignored |
+| SIGTSTP | 20 | Stop | stop typed at the terminal (Ctrl+Z) |
+
+- The keyboard quit key is `Ctrl+\` (VQUIT in termios(3)).
+- You met SIGPIPE in the [file descriptors and pipes](/en/learn/os/linux-fd-pipes/) lesson as the 141 from `yes | head -1`.
+- Numbers differ between architectures. In the number table of signal(7), SIGCHLD is 17 on x86 and ARM but 20 on Alpha and SPARC and 18 on MIPS. Some, such as 1, 2, 3, 9, 11, 13 and 15, are the same in every column, but names are the safer choice in code and scripts. The POSIX signal.h specification also defines names and default actions.
+
+See the numbers of the current machine with `kill -l`. The first lines on the x86_64 used for this lesson:
+
+```text
+$ kill -l
+ 1) SIGHUP       2) SIGINT       3) SIGQUIT      4) SIGILL       5) SIGTRAP
+ 6) SIGABRT      7) SIGBUS       8) SIGFPE       9) SIGKILL     10) SIGUSR1
+11) SIGSEGV     12) SIGUSR2     13) SIGPIPE     14) SIGALRM     15) SIGTERM
+16) SIGSTKFLT   17) SIGCHLD     18) SIGCONT     19) SIGSTOP     20) SIGTSTP
+```
+
+### The two you cannot catch: SIGKILL and SIGSTOP
+
+signal(7) settles it in one line: SIGKILL and SIGSTOP cannot be caught, blocked, or ignored. sigaction(2) says an attempt to change the disposition of either fails with `EINVAL`. While writing this lesson, a C program that tried to install a handler for SIGKILL printed `sigaction(SIGKILL): Invalid argument`.
+
+bash's `trap` is a little confusing here. `trap 'echo caught' KILL` returns status 0 without an error and even shows up in `trap -p`. But no handler is installed in the kernel. The `/proc/PID/status` of that shell had no bit 9 in its caught-signal mask (`SigCgt`), and `kill -9` ended it at once without "caught", with exit status 137.
+
+Because these two are exceptions, any process can always be stopped or killed by someone with permission to signal it. There is a price: a process that receives SIGKILL gets no chance at all to clean up.
+
+### Handlers: catch and clean up
+
+SIGTERM can be caught, so a server is written to finish its current requests, close its files and then end on its own when SIGTERM arrives. In C it usually looks like this:
+
+```c
+#include <signal.h>
+#include <stdio.h>
+#include <unistd.h>
+
+static volatile sig_atomic_t stop = 0;
+static void on_term(int sig) { (void) sig; stop = 1; }   // the handler only sets a flag
+
+int main(void) {
+    struct sigaction sa = {0};
+    sa.sa_handler = on_term;
+    sigaction(SIGTERM, &sa, NULL);    // set the disposition of SIGTERM to "catch"
+    printf("pid %d waiting\n", getpid());
+    fflush(stdout);
+    while (!stop) pause();            // sleep until a signal arrives
+    printf("SIGTERM: cleanup, exit 0\n");   // clean up in the main flow
+    return 0;
+}
+```
+
+The handler only flips a flag and the cleanup happens in the main flow. signal-safety(7) says only a specific set of functions is safe to call inside a handler (async-signal-safe), and none of the stdio functions such as `printf` are. If the main program is in the middle of a `printf` when the handler calls `printf` again, the buffer can end up inconsistent. While writing this lesson, this program printed its cleanup line and ended with status 0 on SIGTERM, and printed nothing and ended with 137 on SIGKILL.
+
+The dispositions show up as hexadecimal bit masks in the `SigIgn` (ignored) and `SigCgt` (caught) lines of `/proc/PID/status` (proc_pid_status(5)). Signal N is the Nth bit from the right. These values were read from the `trap` example script further below:
+
+```text
+SigIgn: 0000000000000006
+SigCgt: 0000000000014000
+```
+
+`0x6` is the 2nd and 3rd bits, that is, SIGINT and SIGQUIT are ignored (why is in Common traps). `0x14000` is the 15th and 17th bits: SIGTERM, set by `trap`, and SIGCHLD, which bash catches on its own.
+
+A forked child inherits its parent's dispositions; on execve, caught signals go back to the default while ignored signals stay ignored (signal(7)). The new program does not have the old handler function, so catching cannot carry over, but ignoring can.
+
+## kill: sending signals
+
+The default signal of the `kill` command is TERM (kill(1)). You choose a signal by number or name, as in `-9`, `-KILL` or `-SIGKILL`. bash has a builtin of the same name, so the `kill` you type in a shell is usually the builtin, and it also accepts job numbers such as `%1` (bash manual).
+
+The system call behind the command is kill(2). Its first argument `pid` decides who receives the signal.
+
+| `pid` | Receiver |
+|---|---|
+| positive | the process with that PID |
+| 0 | every process in the caller's process group |
+| -1 | every process the caller may signal, except PID 1 |
+| less than -1 | every process in process group `-pid` |
+
+- Signal number 0 sends nothing but still checks existence and permission (kill(2)). `kill -0 PID` tells you whether that process still exists.
+- To send a signal, the sender must be privileged (`CAP_KILL`), or the sender's real or effective user ID must equal the target's real or saved set-user-ID (kill(2)). That is why an ordinary user cannot kill another user's processes.
+
+Here is a whole process group at once. In a shell with job control on (`set -m`), `bash -c 'sleep 30 & sleep 30 & wait'` started in the background puts all three into one group, and a negative PID ends them together. `--` makes `-718313` read as an argument rather than an option.
+
+```text
+    PID    PPID    PGID STAT CMD
+ 718313  718312  718313 S    bash -c sleep 30 & sleep 30 & wait
+ 718315  718313  718313 S    sleep 30
+ 718316  718313  718313 S    sleep 30
+$ kill -TERM -- -718313
+[1]+  Terminated              bash -c 'sleep 30 & sleep 30 & wait'
+```
+
+Afterwards no process with PGID 718313 was left.
+
+## Terminal keys and job control
+
+termios(3) defines the terminal's special characters: Ctrl+C (the INTR character) sends SIGINT, `Ctrl+\` (QUIT) sends SIGQUIT, and Ctrl+Z (SUSP) sends SIGTSTP. The receiver is not one process but the whole foreground process group. credentials(7) says the shell creates a new process group (a job) for each single command or pipeline, and when a key that generates a signal is pressed, the signal goes to the processes of the foreground job. That is why Ctrl+C on `cat big.log | grep ERROR` ends both `cat` and `grep`.
+
+bash job control works on top of this (bash manual, JOB CONTROL).
+
+- `command &` starts a job in the background and prints its job number and PID, as in `[1] 25647`.
+- Ctrl+Z stops the foreground job and returns you to the shell.
+- `jobs` lists jobs, `bg` resumes a stopped job in the background, and `fg` brings one to the foreground.
+
+While writing this lesson I turned job control on with `set -m` inside a script and sent the same signal with `kill -TSTP` instead of the key:
+
+```text
+$ sleep 30 &
+$ kill -TSTP %1; jobs -l
+[1]+ 718041 Stopped                 sleep 30
+$ bg %1; jobs -l
+[1]+ sleep 30 &
+[1]+ 718041 Running                 sleep 30 &
+```
+
+While stopped, its ps state letter was `T`. The bash manual also lists a few things an interactive shell does with signals on its own:
+
+- An interactive bash ignores SIGTERM when there is no `trap`, so `kill 0` does not end the shell itself.
+- The shell exits on SIGHUP, but before exiting it resends SIGHUP to all jobs (and SIGCONT to stopped ones). That is why closing a terminal window ends the jobs started in it. To avoid that, remove a job from the job table with `disown`.
+
+## Shutting down politely: SIGTERM, wait, SIGKILL
+
+Real-world tools stop a process in almost the same order: send SIGTERM first to give it a chance to clean up, wait a set time, and if it is still there, end it with SIGKILL.
+
+| Tool | First signal | Wait | Then |
+|---|---|---|---|
+| `docker stop` | SIGTERM (change with `STOPSIGNAL`, `--stop-signal`) | 10 seconds by default for Linux containers (`--stop-timeout`, `-t`) | SIGKILL |
+| systemd service | `KillSignal=`, default SIGTERM, followed by SIGCONT | `TimeoutStopSec=` | SIGKILL (`FinalKillSignal=`) |
+| Kubernetes pod | TERM to the main process of each container | 30 seconds by default | KILL |
+
+- The Docker documentation says the main process in the container receives SIGTERM and, after a grace period, SIGKILL, and that the default period is set by the daemon: 10 seconds for Linux containers.
+- systemd.kill(5) says systemd always sends SIGCONT right after SIGTERM, so that even a stopped (T) process wakes up, handles SIGTERM and can end.
+
+Let us build a worker in shell script that does the same. `trap` sets the command to run when the signal arrives (bash manual).
+
+```bash
+#!/bin/bash
+tmp=$(mktemp -p ./work)
+trap 'echo "got SIGTERM: cleaning up"; rm -f "$tmp"; exit 0' TERM
+echo "worker $$ started, temp file $tmp"
+while true; do sleep 1; done
+```
+
+```text
+$ ./worker.sh & sleep 0.5; kill -TERM $!; wait $!; echo "$?"
+worker 728173 started, temp file ./work/tmp.B9ErJjQRAf
+got SIGTERM: cleaning up
+0
+$ ls ./work | wc -l
+0
+$ ./worker.sh & sleep 0.5; kill -KILL $!; wait $!; echo "$?"
+worker 728210 started, temp file ./work/tmp.s588RV8sp1
+137
+$ ls ./work | wc -l
+1
+```
+
+On SIGTERM it removed the temporary file and ended with 0; on SIGKILL it ended with 137 and the temporary file stayed. The bash manual says that if a signal arrives while the shell waits for a foreground command, the `trap` runs after that command completes. So the worker starts cleaning up only after its current `sleep 1` ends (up to one second later).
+
+## In Java
+
+Java runs on the same signals.
+
+```java
+System.out.println("pid " + ProcessHandle.current().pid());   // PID of this JVM
+ProcessHandle.current().parent()                               // parent (Optional)
+        .ifPresent(parent -> System.out.println("ppid " + parent.pid()));
+
+Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+    System.out.println("shutdown hook: cleanup");     // runs on kill (SIGTERM) and Ctrl+C (SIGINT), not on kill -9
+}));
+
+Process p = new ProcessBuilder("sleep", "30").start();
+p.destroy();                                          // OpenJDK on Unix: SIGTERM
+if (!p.waitFor(5, TimeUnit.SECONDS)) {
+    p.destroyForcibly().waitFor();                    // OpenJDK on Unix: SIGKILL
+}
+System.out.println(p.exitValue());                    // 143 (128 + 15)
+```
+
+- The `Runtime` documentation lists what starts the JVM shutdown sequence: the last non-daemon thread ending, a call to `System.exit`, and external events such as an interrupt or a signal from the operating system. Once the sequence starts, the registered shutdown hook threads are started in an unspecified order and run concurrently.
+- The `java` command manual says that on non-Windows systems the JVM catches SIGHUP, SIGINT and SIGTERM to start running shutdown hooks, and that with `-Xrs` it installs no handlers for these signals. In the OpenJDK 21 Unix implementation (`Terminator.java`), that handler calls `Shutdown.exit(signal number + 0200)`. 0200 is octal 128, so a JVM stopped with `kill` runs all its shutdown hooks and then ends on its own with 143, the same rule as the shell's.
+- The Java 17 `addShutdownHook` documentation says that when the JVM is terminated externally (for example with SIGKILL on Unix), it aborts instead of shutting down cleanly, and then no guarantee can be made about whether shutdown hooks run. SIGKILL cannot be caught, so the JVM gets no moment to run anything. That is the answer to the opening question: the difference between `kill` and `kill -9`.
+- The documentation of `Process.destroy()` says whether it is normal termination (a chance to clean up) or forcible is implementation dependent; `destroyForcibly()` is forcible. The OpenJDK 21 Unix implementation sends SIGTERM for `destroy()` and SIGKILL for `destroyForcibly()` (`ProcessHandleImpl_unix.c`). `supportsNormalTermination()` tells you which kind you have.
+- `waitFor()` waits until the process ends and returns its exit value; `exitValue()` throws `IllegalThreadStateException` if it has not ended yet. For a child ended by a signal, the OpenJDK Unix implementation returns 0x80 + the signal number, as shells do. So a `sleep` ended by SIGTERM gives 143.
+- The `ProcessHandle.parent()` documentation notes that processes in a zombie state usually do not have a parent.
+
+The code above is a fragment with imports and exception handling left out.
+
+## Common traps
+
+### Do not start with kill -9
+
+SIGKILL leaves no time to clean up. Like the leftover temporary file in the experiment above, log lines still in a buffer, lock files and half-written files stay as they are. Send `kill` (SIGTERM) first, wait, and use `kill -9` only if the process is still there. That is why Docker, systemd and Kubernetes all follow this order.
+
+### kill cannot remove a zombie
+
+A zombie has already ended, so there is nothing for it to do with a signal. While writing this lesson, `kill -9` sent to the zombie above returned 0 (success), but ps still showed it with the state letter Z, marked defunct. To clean it up, fix the parent so it waits, or end the parent so that init (or a subreaper) inherits and reaps the zombie. wait(2) also says that if the parent explicitly sets the disposition of SIGCHLD to ignore (`SIG_IGN`), its children do not become zombies. The default action of SIGCHLD is also "ignore", but explicitly setting it to ignore is treated differently.
+
+### PID 1 in a container may ignore SIGTERM
+
+The Docker documentation says Linux treats a process running as PID 1 inside a container specially: it ignores any signal with the default action, so it does not terminate on SIGINT or SIGTERM unless it is coded to do so. pid_namespaces(7) likewise says only signals for which the namespace init has established a handler are delivered to it (SIGKILL and SIGSTOP sent from an ancestor namespace are the exception). Going by these documents, a container whose main process is a shell script without a `trap` does not end on SIGTERM, and `docker stop` ends it with SIGKILL only after the whole grace period (10 seconds by default). Install a handler, or use `docker run --init` to put a small init at PID 1 that forwards signals and reaps zombies.
+
+### SIGINT does not reach a background job
+
+In a shell without job control (an ordinary script), a job started with `command &` ignores SIGINT and SIGQUIT (bash manual, SIGNALS). The `SigIgn: 0000000000000006` above is the trace of that. While writing this lesson, a `sleep 30 &` in a script was still alive 0.3 seconds after `kill -INT`, and only SIGTERM ended it with 143. In the same script with job control turned on by `set -m`, SIGINT ended it at once with 130.
+
+## Following it in the animation
+
+The scene below shows the command being run on a terminal line at the top. On the left is the process tree that starts at PID 1 (systemd) and bash (PID 100). Each box has the PID and name, a one-line note, and the state letter at its top right (R on green, S plain, Z with an orange border). The process acting in the current step is the blue box, and a zombie box has an orange dashed border. On the right is a ps-style table (PID, PPID, STAT, CMD), and the two lines below it show the signal in flight and the exit status of the process that ended. A signal is drawn on the line between parent and child as an orange dashed arrow with a name tag such as `SIGTERM 15`. On a narrow screen the table moves below the tree.
+
+<LinuxSignalsDemo />
+
+- **Create and reap**: bash (PID 100) runs `sleep 30`. fork creates PID 200 (PPID 100), a copy of bash that is still named bash, and execve changes the CMD column of PID 200 to `sleep 30` (the PID and PPID stay). bash sleeps in waitpid (S). When sleep calls exit(0), PID 200 stays as a zombie with Z in the STAT column and `[sleep] <defunct>` in the CMD column, and SIGCHLD goes from 200 to 100. When bash's wait receives exit status 0 and reaps it, the row disappears, the terminal line becomes `$ echo $?` and the line below says "shell $? = 0".
+- **SIGTERM and SIGKILL**: worker PID 300 has a SIGTERM handler, and PID 301 was set to ignore SIGTERM (`trap '' TERM`). `kill -TERM 300` makes 300 stop its work, clean up in the handler (R) and end with exit 0, and bash reaps it. The same `kill -TERM 301` does nothing. `kill -KILL 301` makes the kernel end it with no chance to clean up, and when bash reaps it with `wait 301`, `$?` is 137 (128 + 9). Because 301 is a background job, the `$?` of the `kill` command itself is 0.
+- **Orphan**: the parent PID 400 ends before its child PID 401, becomes a zombie, and bash gets SIGCHLD. The PPID of 401 changes from 400 to 1 and the 401 box moves under PID 1 (adoption). After bash reaps 400 and 401 ends, SIGCHLD goes to PID 1, which reaps it with wait. The scene shows a plain Linux system with no subreaper. With a subreaper, as on the WSL machine above, that process takes the orphan instead of PID 1.
+
+## Try it yourself
+
+In an interactive bash on Linux (WSL included), inside an empty directory you can throw away:
+
+```bash
+echo $$; ps -o pid,ppid,stat,cmd -p $$
+grep -E '^(State|PPid)' /proc/$$/status
+pstree -p $$
+kill -l | head -4
+sleep 30 &                               # [1] PID
+kill -STOP %1; sleep 0.2; jobs -l        # Stopped (signal), ps state T
+kill -CONT %1; sleep 0.2; jobs -l        # Running
+kill %1; wait %1; echo $?                # 143 (SIGTERM)
+sleep 30 & kill -9 $!; wait $!; echo $?  # 137 (SIGKILL)
+kill -l 137                              # KILL
+bash -c 'exit 300'; echo $?              # 44
+(sleep 1 & exec sleep 4) & sleep 1.5; ps -o pid,ppid,stat,cmd --ppid $!   # Z <defunct>
+bash -c 'sleep 3 & echo $!'; sleep 0.5; ps -o pid,ppid,cmd -C sleep       # PPID is 1 or a subreaper
+```
+
+- The numbers (PIDs) differ on every run.
+- The new PPID on the last line depends on the environment: 1, a systemd user manager, or WSL's `Relay`. All of them are init or a subreaper.
+
+## Quiz
+
+<Quiz questions={LINUX_SIGNALS_QUIZ} />
+
+## Sources
+
+- [signal(7)](https://man7.org/linux/man-pages/man7/signal.7.html). Dispositions and the default actions Term, Ign, Core, Stop, Cont, default, ignore or catch with sigaction, fork inherits dispositions and execve resets only caught signals, the table of standard signals and descriptions, SIGKILL and SIGSTOP cannot be caught, blocked or ignored, the number table per architecture.
+- [kill(1)](https://man7.org/linux/man-pages/man1/kill.1.html), [kill(2)](https://man7.org/linux/man-pages/man2/kill.2.html). Default signal TERM, `-9`, `-KILL`, `-l`, negative PIDs for process groups, positive, 0, -1 and less than -1 for `pid`, signal 0 checks existence and permission, permission to send (`CAP_KILL`, user IDs).
+- [fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html). Duplicates the caller, the child's PID and PPID, the child PID to the parent and 0 to the child, copy-on-write. [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html). Replaces the running program, no new process and the PID stays, caught signals reset to default.
+- [wait(2)](https://man7.org/linux/man-pages/man2/wait.2.html). Waits for state changes, wait releases resources, `WIFEXITED`, `WEXITSTATUS`, `WIFSIGNALED`, `WTERMSIG`, zombies in NOTES (what is kept, the process table slot), init or a subreaper inherits and reaps them, no zombies when SIGCHLD is set to `SIG_IGN`. [_exit(2)](https://man7.org/linux/man-pages/man2/_exit.2.html). `status & 0xFF`, children go to init or the nearest subreaper, SIGCHLD to the parent.
+- [prctl(2)](https://man7.org/linux/man-pages/man2/prctl.2.html). `PR_SET_CHILD_SUBREAPER`: orphans go to the nearest living ancestor subreaper, the new parent gets SIGCHLD and waits, init frameworks such as systemd use it. [pid_namespaces(7)](https://man7.org/linux/man-pages/man7/pid_namespaces.7.html). Only signals with a handler reach the namespace init, SIGKILL and SIGSTOP from an ancestor namespace are the exception.
+- [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html). PID and PPID, kept across execve, process groups (jobs) and sessions, the shell makes a group per command or pipeline, signal keys go to the foreground job. [termios(3)](https://man7.org/linux/man-pages/man3/termios.3.html). VINTR (Ctrl+C) SIGINT, VQUIT SIGQUIT, VSUSP (Ctrl+Z) SIGTSTP.
+- [ps(1)](https://man7.org/linux/man-pages/man1/ps.1.html). PROCESS STATE CODES (R, S, D, T, t, Z and `s`, `+`, `l`). [proc_pid_status(5)](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html). Values of `State`, `PPid`, `SigIgn`, `SigCgt`. [pstree(1)](https://man7.org/linux/man-pages/man1/pstree.1.html). Processes as a tree, rooted at init.
+- [sigaction(2)](https://man7.org/linux/man-pages/man2/sigaction.2.html). `EINVAL` when changing the disposition of SIGKILL or SIGSTOP. [signal-safety(7)](https://man7.org/linux/man-pages/man7/signal-safety.7.html). Functions safe inside a handler, stdio is not.
+- The bash manual, [bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html): EXIT STATUS (127, 126, 128+N, `$?`), SIGNALS (an interactive shell ignores SIGTERM, resends SIGHUP, background jobs ignore SIGINT and SIGQUIT without job control, during a foreground command the trap runs after the command), JOB CONTROL (jobs, the foreground process group, Ctrl+Z, `jobs`, `fg`, `bg`), the builtins `kill` (an exit status for `-l`) and `trap`. (The bash manual on gnu.org did not respond while writing this lesson, so the same manual on man7.org was used.)
+- POSIX [signal.h](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/signal.h.html). Signal names and default actions (T, A, I, S, C), SIGKILL and SIGSTOP cannot be caught or ignored.
+- [docker container stop](https://docs.docker.com/reference/cli/docker/container/stop/), [docker container run](https://docs.docker.com/reference/cli/docker/container/run/). SIGTERM, then SIGKILL after a grace period, `STOPSIGNAL` and `--stop-signal`, the `--stop-timeout` default (10 seconds for Linux containers), PID 1 ignores signals with the default action, `--init`. [systemd.kill(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html). `KillSignal=` default SIGTERM, SIGCONT right after, SIGKILL after `TimeoutStopSec=`, `FinalKillSignal=`, `SendSIGKILL=`. Kubernetes [Pod Lifecycle](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/). TERM, then KILL after the grace period, 30 seconds by default.
+- Java documentation [Runtime](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Runtime.html) (21, the shutdown sequence and shutdown hooks), [Runtime](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/lang/Runtime.html) (17, SIGKILL and abort in `addShutdownHook`), [Process](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Process.html) (`destroy`, `destroyForcibly`, `supportsNormalTermination`, `waitFor`, `exitValue`, `pid`), [ProcessHandle](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/ProcessHandle.html) (`current`, `pid`, `parent`, `children`), [the java command manual](https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html) (`-Xrs`: the JVM uses SIGHUP, SIGINT and SIGTERM to start shutdown hooks, no handlers with `-Xrs`). OpenJDK 21 source [ProcessHandleImpl_unix.c](https://github.com/openjdk/jdk21u/blob/master/src/java.base/unix/native/libjava/ProcessHandleImpl_unix.c) (SIGKILL if forced, otherwise SIGTERM, 0x80 + signal number when ended by a signal), [Terminator.java](https://github.com/openjdk/jdk21u/blob/master/src/java.base/unix/classes/java/lang/Terminator.java) (the HUP, INT and TERM handler calls `Shutdown.exit(signal number + 0200)`).
+- PID 1 being systemd, pstree, the same PID after exec, fork, exec and waitpid in C and the doubled output after fork, the exit status table, `kill -l 143`, the zombie and `kill -9` sent to it, the WSL subreaper `Relay`, State under SIGSTOP and SIGCONT, `SigIgn` and `SigCgt`, the C SIGTERM handler and `EINVAL` for SIGKILL, bash's `trap ... KILL`, the process group kill, job control, the `trap` worker and SIGINT to a background job were checked while writing this lesson on Ubuntu 24.04 (WSL, kernel 6.18) with bash 5.2.21, procps-ng 4.0.4, gcc and Python 3.12. Ctrl+C and Ctrl+Z were not pressed at a real terminal; the same signals were sent with `kill`. Docker, systemd services and Kubernetes were checked in their documentation only, and the Java code was not run because this machine has no JDK.

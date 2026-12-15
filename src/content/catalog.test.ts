@@ -124,8 +124,9 @@ describe("catalog", () => {
       "linux-directories",
       "linux-permissions",
       "linux-fd-pipes",
+      "linux-signals",
     ]);
-    expect(sectionLessons(findSection("os", [])!).length).toBe(6);
+    expect(sectionLessons(findSection("os", [])!).length).toBe(7);
     expect(findSection("os", ["filesystem"])).toBeUndefined();
     // 모든 묶음은 아래에 레슨이 하나 이상 있다
     for (const s of allSections()) expect(sectionLessons(s).length).toBeGreaterThan(0);

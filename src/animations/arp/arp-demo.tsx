@@ -1,7 +1,8 @@
 "use client";
 
-// 이더넷과 ARP 장면 (NET-005). 위에 호스트 A, B, C 와 라우터 R, 가운데 스위치(포트 1~4), 아래에 A 의 ARP 캐시와
+// 이더넷과 ARP 장면 (NET-005). 위에 호스트 A, B, C 와 라우터 R, 가운데 스위치(포트 1~4), 아래에 보내는 쪽의 ARP 캐시와
 // 스위치 MAC 표, 맨 아래에 지금 선 위에 있는 프레임의 칸(목적지 MAC, 출발지 MAC, 타입, 내용).
+// 넓은 배치(688)와 좁은 배치(400)를 함께 그리고 재생기 폭으로 하나만 보인다(layout.ts, globals.css stage-only-*).
 // 선 위의 프레임은 칩(ARP 는 파랑, IP 는 초록)과 방향 삼각형, 넘쳐 보내기는 여러 선에 칩이 함께 뜬다.
 // 색과 글자는 globals.css 의 stage-arp-*, 표 칸은 조인 장면의 stage-join-* 를 쓴다.
 import { useMemo, useState } from "react";
@@ -11,32 +12,18 @@ import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { keepText } from "@/lib/keep-words";
 import { arpFramesFor, HOSTS, shortMac, type ArpScenario, type ArpState } from "./frames";
 import {
-  ARP_COLS,
-  ARP_X,
-  CHIP_CY,
   CHIP_H,
   CHIP_W,
-  DECISION_Y,
-  FRAME_COLS,
   FRAME_H,
-  FRAME_HEAD_Y,
-  FRAME_Y,
-  HOST_H,
-  HOST_W,
-  HOST_Y,
   hostCx,
   hostX,
-  MAC_COLS,
-  MAC_X,
+  NARROW,
   PORT_H,
   PORT_W,
   ROW_H,
-  SWITCH_H,
-  SWITCH_Y,
-  TABLE_TITLE_Y,
-  TABLE_Y,
-  VIEW_H,
-  VIEW_W,
+  WIDE,
+  type ArpLayout,
+  type TableBox,
 } from "./layout";
 
 export const SCENE_TEXT = {
@@ -49,6 +36,7 @@ export const SCENE_TEXT = {
     empty: "비었음",
     frameHeads: ["목적지 MAC", "출발지 MAC", "타입", "내용"],
     noFrame: "선 위에 프레임 없음",
+    legend: "R: 라우터, IP 192.168.0.x, MAC 02:00:00:00:00:xx",
   },
   en: {
     router: "router",
@@ -59,6 +47,7 @@ export const SCENE_TEXT = {
     empty: "empty",
     frameHeads: ["dst MAC", "src MAC", "type", "payload"],
     noFrame: "no frame on the wire",
+    legend: "R: router, IP 192.168.0.x, MAC 02:00:00:00:00:xx",
   },
 } as const;
 
@@ -69,42 +58,41 @@ export const SCENARIO_LABELS: Record<Locale, Record<ArpScenario, string>> = {
 
 /** 표 하나: 머리 줄 + 줄들 (비면 점선 한 줄) */
 function Table({
-  x,
-  cols,
+  box,
   head,
   rows,
   fresh,
   empty,
 }: {
-  x: number;
-  cols: readonly number[];
+  box: TableBox;
   head: readonly string[];
   rows: readonly (readonly string[])[];
   fresh: (row: readonly string[]) => boolean;
   empty: string;
 }) {
+  const { x, cols, y: top } = box;
   const xs = cols.map((_, i) => x + cols.slice(0, i).reduce((a, b) => a + b, 0));
   const w = cols.reduce((a, b) => a + b, 0);
   return (
     <g>
       {head.map((h, i) => (
         <g key={`h${i}`}>
-          <rect className="stage-join-head" x={xs[i]} y={TABLE_Y} width={cols[i]} height={ROW_H} />
-          <text className="stage-join-head-label" x={xs[i] + cols[i] / 2} y={TABLE_Y + 15}>
+          <rect className="stage-join-head" x={xs[i]} y={top} width={cols[i]} height={ROW_H} />
+          <text className="stage-join-head-label" x={xs[i] + cols[i] / 2} y={top + 15}>
             {h}
           </text>
         </g>
       ))}
       {rows.length === 0 ? (
         <>
-          <rect className="stage-bfs-qslot" x={x} y={TABLE_Y + ROW_H} width={w} height={ROW_H} />
-          <text className="stage-bfs-end" x={x + w / 2} y={TABLE_Y + ROW_H + 15}>
+          <rect className="stage-bfs-qslot" x={x} y={top + ROW_H} width={w} height={ROW_H} />
+          <text className="stage-bfs-end" x={x + w / 2} y={top + ROW_H + 15}>
             {empty}
           </text>
         </>
       ) : null}
       {rows.map((row, r) => {
-        const y = TABLE_Y + (r + 1) * ROW_H;
+        const y = top + (r + 1) * ROW_H;
         const isNew = fresh(row);
         return (
           <g key={`r${r}`}>
@@ -129,19 +117,37 @@ function Table({
   );
 }
 
-function ArpStage({ state, locale, label }: { state: ArpState; locale: Locale; label: string }) {
+/** 줄인 호스트 칸의 글자: IP 끝 자리, MAC 끝 바이트 (나머지는 범례 줄) */
+const ipTail = (ip: string) => `.${ip.split(".").pop()}`;
+const macTail = (mac: string) => `:${shortMac(mac)}`;
+
+function ArpStage({
+  state,
+  locale,
+  label,
+  l,
+  className,
+}: {
+  state: ArpState;
+  locale: Locale;
+  label: string;
+  l: ArpLayout;
+  className: string;
+}) {
   const t = SCENE_TEXT[locale];
   const busy = new Set(state.chips.map((c) => c.link));
-  const frameXs = FRAME_COLS.map(
-    (_, i) => ARP_X + FRAME_COLS.slice(0, i).reduce((a, b) => a + b, 0),
-  );
   const f = state.frame;
   const frameValues = f ? [f.dst, f.src, f.type, f.payload] : null;
-  const switchCx = (hostCx(0) + hostCx(3)) / 2;
+  const { w: hw, h: hh, y: hy, compact } = l.host;
+  const switchCx = (hostCx(l, 0) + hostCx(l, 3)) / 2;
+  // 줄인 배치에서는 스위치 이름을 포트 1 옆 대신 포트 2 와 3 사이에 쓴다
+  const switchLabelX = compact ? (hostCx(l, 1) + hostCx(l, 2)) / 2 - 20 : hostX(l, 0) + 8;
+  const frameLeft = l.frame[0].cells[0].x;
+  const frameW = l.frame[0].cells.reduce((sum, c) => sum + c.w, 0);
   return (
     <svg
-      className="stage-svg stage-svg--wide"
-      viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
+      className={`stage-svg ${className}`}
+      viewBox={`0 0 ${l.w} ${l.h}`}
       role="img"
       aria-label={label}
     >
@@ -150,10 +156,10 @@ function ArpStage({ state, locale, label }: { state: ArpState; locale: Locale; l
         <line
           key={`l${i}`}
           className={`stage-arp-link${busy.has(i) ? " stage-arp-link--busy" : ""}`}
-          x1={hostCx(i)}
-          y1={HOST_Y + HOST_H}
-          x2={hostCx(i)}
-          y2={SWITCH_Y}
+          x1={hostCx(l, i)}
+          y1={hy + hh}
+          x2={hostCx(l, i)}
+          y2={l.sw.y}
         />
       ))}
 
@@ -162,27 +168,27 @@ function ArpStage({ state, locale, label }: { state: ArpState; locale: Locale; l
         <g key={h.name} className={state.dim.includes(i) ? "stage-arp-dim" : undefined}>
           <rect
             className={`stage-arp-host${state.sender === i ? " stage-arp-host--sender" : ""}`}
-            x={hostX(i)}
-            y={HOST_Y}
-            width={HOST_W}
-            height={HOST_H}
+            x={hostX(l, i)}
+            y={hy}
+            width={hw}
+            height={hh}
           />
-          <text className="stage-arp-name" x={hostCx(i)} y={HOST_Y + 18}>
-            {h.name === "R" ? `R (${t.router})` : h.name}
+          <text className="stage-arp-name" x={hostCx(l, i)} y={hy + 18}>
+            {h.name === "R" && !compact ? `R (${t.router})` : h.name}
           </text>
-          <text className="stage-arp-ip" x={hostCx(i)} y={HOST_Y + 35}>
-            {h.ip}
+          <text className="stage-arp-ip" x={hostCx(l, i)} y={hy + (compact ? 33 : 35)}>
+            {compact ? ipTail(h.ip) : h.ip}
           </text>
-          <text className="stage-arp-mac" x={hostCx(i)} y={HOST_Y + 51}>
-            {h.mac}
+          <text className="stage-arp-mac" x={hostCx(l, i)} y={hy + (compact ? 46 : 51)}>
+            {compact ? macTail(h.mac) : h.mac}
           </text>
           {state.ring === i ? (
             <rect
               className="stage-arp-match"
-              x={hostX(i) - 4}
-              y={HOST_Y - 4}
-              width={HOST_W + 8}
-              height={HOST_H + 8}
+              x={hostX(l, i) - 4}
+              y={hy - 4}
+              width={hw + 8}
+              height={hh + 8}
             />
           ) : null}
         </g>
@@ -191,24 +197,24 @@ function ArpStage({ state, locale, label }: { state: ArpState; locale: Locale; l
       {/* 스위치와 포트 */}
       <rect
         className="stage-arp-switch"
-        x={hostX(0)}
-        y={SWITCH_Y}
-        width={hostX(3) + HOST_W - hostX(0)}
-        height={SWITCH_H}
+        x={hostX(l, 0)}
+        y={l.sw.y}
+        width={hostX(l, 3) + hw - hostX(l, 0)}
+        height={l.sw.h}
       />
-      <text className="stage-arp-switch-label" x={hostX(0) + 8} y={SWITCH_Y + 20}>
+      <text className="stage-arp-switch-label" x={switchLabelX} y={l.sw.y + l.sw.h / 2 + 5}>
         {t.switchName}
       </text>
       {HOSTS.map((_, i) => (
         <g key={`p${i}`}>
           <rect
             className={`stage-arp-port${state.learnPort === i + 1 ? " stage-arp-port--learn" : ""}`}
-            x={hostCx(i) - PORT_W / 2}
-            y={SWITCH_Y + (SWITCH_H - PORT_H) / 2}
+            x={hostCx(l, i) - PORT_W / 2}
+            y={l.sw.y + (l.sw.h - PORT_H) / 2}
             width={PORT_W}
             height={PORT_H}
           />
-          <text className="stage-arp-port-label" x={hostCx(i)} y={SWITCH_Y + SWITCH_H / 2 + 4}>
+          <text className="stage-arp-port-label" x={hostCx(l, i)} y={l.sw.y + l.sw.h / 2 + 4}>
             {i + 1}
           </text>
         </g>
@@ -216,19 +222,20 @@ function ArpStage({ state, locale, label }: { state: ArpState; locale: Locale; l
 
       {/* 선 위의 프레임 칩과 방향 */}
       {state.chips.map((c) => {
-        const cx = hostCx(c.link);
-        const tipY = c.dir === "down" ? CHIP_CY + CHIP_H / 2 + 9 : CHIP_CY - CHIP_H / 2 - 9;
-        const baseY = c.dir === "down" ? CHIP_CY + CHIP_H / 2 + 2 : CHIP_CY - CHIP_H / 2 - 2;
+        const cx = hostCx(l, c.link);
+        const cy = l.chipCy;
+        const tipY = c.dir === "down" ? cy + CHIP_H / 2 + 9 : cy - CHIP_H / 2 - 9;
+        const baseY = c.dir === "down" ? cy + CHIP_H / 2 + 2 : cy - CHIP_H / 2 - 2;
         return (
           <g key={`c${c.link}`}>
             <rect
               className={`stage-arp-chip${c.kind === "ip" ? " stage-arp-chip--ip" : ""}`}
               x={cx - CHIP_W / 2}
-              y={CHIP_CY - CHIP_H / 2}
+              y={cy - CHIP_H / 2}
               width={CHIP_W}
               height={CHIP_H}
             />
-            <text className="stage-arp-chip-label" x={cx} y={CHIP_CY + 4}>
+            <text className="stage-arp-chip-label" x={cx} y={cy + 4}>
               {c.kind === "ip" ? "IP" : "ARP"}
             </text>
             <polygon
@@ -243,73 +250,79 @@ function ArpStage({ state, locale, label }: { state: ArpState; locale: Locale; l
       {state.decision
         ? state.decision.map((line, i) =>
             line ? (
-              <text key={`d${i}`} className="stage-arp-decision" x={switchCx} y={DECISION_Y[i]}>
+              <text key={`d${i}`} className="stage-arp-decision" x={switchCx} y={l.decisionY[i]}>
                 {line}
               </text>
             ) : null,
           )
         : null}
 
+      {l.legendY !== null ? (
+        <text className="stage-arp-legend" x={hostX(l, 0)} y={l.legendY}>
+          {t.legend}
+        </text>
+      ) : null}
+
       {/* 표 */}
-      <text className="stage-bfs-label" x={ARP_X} y={TABLE_TITLE_Y}>
+      <text className="stage-bfs-label" x={l.arp.x} y={l.arp.titleY}>
         {t.arpTitle(HOSTS[state.cacheOwner].name)}
       </text>
       <Table
-        x={ARP_X}
-        cols={ARP_COLS}
+        box={l.arp}
         head={["IP", "MAC"]}
         rows={state.arpCache.map((r) => [r.ip, r.mac])}
         fresh={(row) => row[0] === state.newIp}
         empty={t.empty}
       />
-      <text className="stage-bfs-label" x={MAC_X} y={TABLE_TITLE_Y}>
+      <text className="stage-bfs-label" x={l.mac.x} y={l.mac.titleY}>
         {t.macTitle}
       </text>
       <Table
-        x={MAC_X}
-        cols={MAC_COLS}
+        box={l.mac}
         head={["MAC", t.port]}
         rows={state.macTable.map((r) => [r.mac, String(r.port)])}
         fresh={(row) => row[0] === state.newMac}
         empty={t.empty}
       />
 
-      {/* 선 위의 프레임 칸 */}
-      {t.frameHeads.map((h, i) => (
-        <text
-          key={`fh${i}`}
-          className="stage-arp-fhead"
-          x={frameXs[i] + FRAME_COLS[i] / 2}
-          y={FRAME_HEAD_Y}
-        >
-          {h}
-        </text>
-      ))}
+      {/* 선 위의 프레임 칸: 넓은 배치는 한 줄, 좁은 배치는 두 줄 */}
+      {l.frame.map((row, ri) =>
+        row.cells.map((c) => (
+          <text key={`fh${ri}-${c.i}`} className="stage-arp-fhead" x={c.x + c.w / 2} y={row.headY}>
+            {t.frameHeads[c.i]}
+          </text>
+        )),
+      )}
       {frameValues ? (
-        frameValues.map((v, i) => (
-          <g key={`fv${i}`}>
-            <rect
-              className={`stage-join-cell${i === 0 && v === "ff:ff:ff:ff:ff:ff" ? " stage-arp-cell--broadcast" : ""}`}
-              x={frameXs[i]}
-              y={FRAME_Y}
-              width={FRAME_COLS[i]}
-              height={FRAME_H}
-            />
-            <text className="stage-join-value" x={frameXs[i] + FRAME_COLS[i] / 2} y={FRAME_Y + 16}>
-              {v}
-            </text>
-          </g>
-        ))
+        l.frame.map((row, ri) =>
+          row.cells.map((c) => {
+            const v = frameValues[c.i];
+            return (
+              <g key={`fv${ri}-${c.i}`}>
+                <rect
+                  className={`stage-join-cell${c.i === 0 && v === "ff:ff:ff:ff:ff:ff" ? " stage-arp-cell--broadcast" : ""}`}
+                  x={c.x}
+                  y={row.y}
+                  width={c.w}
+                  height={FRAME_H}
+                />
+                <text className="stage-join-value" x={c.x + c.w / 2} y={row.y + 16}>
+                  {v}
+                </text>
+              </g>
+            );
+          }),
+        )
       ) : (
         <>
           <rect
             className="stage-bfs-qslot"
-            x={ARP_X}
-            y={FRAME_Y}
-            width={FRAME_COLS.reduce((a, b) => a + b, 0)}
+            x={frameLeft}
+            y={l.frame[0].y}
+            width={frameW}
             height={FRAME_H}
           />
-          <text className="stage-bfs-end" x={VIEW_W / 2} y={FRAME_Y + 16}>
+          <text className="stage-bfs-end" x={frameLeft + frameW / 2} y={l.frame[0].y + 16}>
             {t.noFrame}
           </text>
         </>
@@ -344,9 +357,27 @@ export function ArpDemo({ title }: { title?: { ko: string; en: string } }) {
       key={scenario}
       title={heading}
       frames={frames}
-      renderStage={(frame) => (
-        <ArpStage state={frame.state} locale={locale} label={stageLabel(frame.state)} />
-      )}
+      renderStage={(frame) => {
+        const label = stageLabel(frame.state);
+        return (
+          <>
+            <ArpStage
+              state={frame.state}
+              locale={locale}
+              label={label}
+              l={WIDE}
+              className="stage-svg--wide stage-only-wide"
+            />
+            <ArpStage
+              state={frame.state}
+              locale={locale}
+              label={label}
+              l={NARROW}
+              className="stage-svg--narrow stage-only-narrow"
+            />
+          </>
+        );
+      }}
       options={
         <>
           <span className="anim__option-label">{m.scenario}</span>

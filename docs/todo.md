@@ -20,7 +20,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 ## P2 - 가까운 로드맵
 
-- [ ] 좁은 화면 상태도: 지금은 1배 + 가로 스크롤(OSI 는 688 단위라 휴대폰에서 받는 쪽과 PDU 오른쪽이 처음에 가려진다). 휴대폰용 세로 배치 장면이나 현재 상자로 자동 스크롤 검토 - `src/animations/*/…-demo.tsx`
+- [ ] 좁은 배치로 옮기기(ADR-0008): ARP, 시그널은 두 배치. 남은 코드 패널 없는 장면(프로세스 상태도, OSI 688, TCP/UDP, IP TTL, 리눅스 경로, 권한, 윈도우 경로, PATH 찾기)은 아직 1배 + 가로 스크롤 - `src/animations/*/layout.ts`, `…-demo.tsx`
 
 - [ ] 콘텐츠 확장은 `plans/0003-content-roadmap.md` 순서로 (소챕터마다 커밋, 푸시)
 - [ ] 묶음 요약 문구(묶음 페이지 제목 아래 한 줄). 지금은 주제만 요약이 있다 - `src/content/catalog.ts` GroupEntry

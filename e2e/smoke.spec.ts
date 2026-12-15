@@ -932,8 +932,13 @@ test("네트워크 레슨: 이더넷과 ARP 재생기의 ARP 요청과 응답, �
   // 표에 없는 목적지로 가는 유니캐스트도 넘친다
   await player.getByRole("radio", { name: "스위치 배우기", exact: true }).click();
   await slider.fill("2");
-  await expect(player.locator(".stage-arp-decision").last()).toHaveText(
+  await expect(player.locator(".stage-arp-decision:visible").last()).toHaveText(
     "모르는 목적지 0b: 1, 2, 4 에 보냄",
+  );
+  // 방금 배운 줄은 2px 테두리(공용 표 칸 규칙에 덮이지 않는다)
+  await expect(player.locator(".stage-arp-cell--new:visible").first()).toHaveCSS(
+    "stroke-width",
+    "2px",
   );
   await slider.fill("3");
   await expect(
@@ -969,6 +974,77 @@ test("Ethernet and ARP lesson in English", async ({ page }) => {
     player.getByRole("img", { name: "end | 0b<0c 0x0800 | wire - | sw 0c:3 0b:2 | arp 20=0b" }),
   ).toBeVisible();
   await expect(player.locator(".anim__caption")).toContainText("aging");
+});
+
+test("리눅스 프로세스와 시그널 레슨: 좀비와 거두기, SIGTERM 무시 뒤 SIGKILL, 고아 입양", async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/learn/os/linux-signals/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "리눅스 프로세스와 시그널" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "리눅스 프로세스와 시그널: 만들기, 거두기, 끝내기 (예시 PID)",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // exit 한 자식은 부모가 wait 로 읽을 때까지 좀비(Z)로 표에 남고, 부모는 SIGCHLD 를 받는다
+  await slider.fill("4");
+  await expect(
+    player.getByRole("img", {
+      name: "exit | 1/0:S 100/1:S 200/100:Z | SIGCHLD 200>100 | exit 200=0",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-sig-chip-label:visible")).toHaveText("SIGCHLD 17");
+  // 좀비의 STAT 칸과 이번 단계의 줄은 2px 테두리(공용 표 칸 규칙에 덮이지 않는다)
+  await expect(player.locator(".stage-sig-cell--zombie:visible")).toHaveCSS("stroke-width", "2px");
+  await snap(page, "signals-player", testInfo.project.name);
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "end | 1/0:S 100/1:S | - | $?=0" })).toBeVisible();
+  // SIGTERM 을 무시하는 301 은 SIGKILL 로만 끝나고, 셸이 거두며 받는 $? 는 128 + 9
+  await player.getByRole("radio", { name: "SIGTERM 과 SIGKILL", exact: true }).click();
+  await slider.fill("5");
+  await expect(
+    player.getByRole("img", { name: "ignore | 1/0:S 100/1:S 301/100:S | - | -" }),
+  ).toBeVisible();
+  await slider.fill("7");
+  await expect(
+    player.getByRole("img", { name: "kill | 1/0:S 100/1:S | - | signal 301=9" }),
+  ).toBeVisible();
+  await expect(player.locator("svg.stage-svg:visible")).toContainText("$ wait 301; echo $?");
+  await expect(player.locator("svg.stage-svg:visible")).toContainText("$? = 137");
+  // 부모가 먼저 끝나면 자식의 PPID 가 1 이 된다
+  await player.getByRole("radio", { name: "고아", exact: true }).click();
+  await slider.fill("2");
+  await expect(
+    player.getByRole("img", { name: "adopt | 1/0:S 100/1:S 400/100:Z 401/1:S | - | exit 400=0" }),
+  ).toBeVisible();
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1
+    .getByRole("radio", { name: "fork 로 받은 PID 가 exec 뒤에도 그대로다", exact: true })
+    .check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("Linux processes and signals lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/os/linux-signals/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Linux processes and signals" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "Linux processes and signals: create, reap, terminate (example PIDs)",
+  });
+  await player.getByRole("radio", { name: "Orphan", exact: true }).click();
+  const slider = player.getByRole("slider", { name: "Position" });
+  await slider.fill("4");
+  await expect(
+    player.getByRole("img", { name: "exit | 1/0:S 100/1:S 401/1:Z | SIGCHLD 401>1 | exit 401=0" }),
+  ).toBeVisible();
+  await expect(player.locator(".anim__caption")).toContainText("PID 1");
 });
 
 test("넓은 화면의 레슨 오른쪽 쪽 목차: 왼쪽 목차 | 본문 | 쪽 목차 세 영역, 트리, 한 줄 줄임과 한 줄 말풍선, 지금 절, 보통 폭에서는 숨김 (CASE-045)", async ({
@@ -1408,6 +1484,8 @@ const SCENE_PAGES = [
   "/en/learn/db/btree-index/",
   "/learn/network/ethernet-arp/",
   "/en/learn/network/ethernet-arp/",
+  "/learn/os/linux-signals/",
+  "/en/learn/os/linux-signals/",
 ];
 
 for (const path of SCENE_PAGES) {
@@ -1443,8 +1521,9 @@ for (const path of SCENE_PAGES) {
           const last = Number(await slider.getAttribute("max"));
           for (let i = 0; i <= last; i++) {
             await slider.fill(String(i));
+            // 넓은 배치와 좁은 배치를 함께 그리는 장면은 보이는 쪽만 잰다
             const problems = await player
-              .locator("svg.stage-svg")
+              .locator("svg.stage-svg:visible")
               .first()
               .evaluate(async (svg) => {
                 // Motion 은 움직임 줄이기에서도 새 위치를 다음 그림 틀에 놓는다. 두 틀을 기다린 뒤 잰다(휴대폰에서 옛 위치를 잰 일)
@@ -1467,7 +1546,7 @@ for (const path of SCENE_PAGES) {
                 }
                 // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                 for (const t of svg.querySelectorAll(
-                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label",
+                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label",
                 )) {
                   const rect = t.previousElementSibling;
                   if (!(rect instanceof SVGRectElement)) continue;
