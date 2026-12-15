@@ -12,6 +12,19 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-15 - 피드백: 홈 표 상태 칩 여백, 주제 칸 합치기, 단원 칸 (v0.2.1, PATCH: 공개한 화면 다듬기)
+
+- **피드백**: (1) 상태 칩이 칸 위에 딱 붙어 보기 좋지 않다. (2) 주제마다 레슨이 늘어날 테니 주제 칸을 하나로 합치자. (3) 목차처럼 주제와 레슨 사이에 구별할 칸을 하나 더 두자. 스크린샷 3장은 `feedback-archive/2026-12-15-home-table/`.
+- **원인**: sh-table 칸은 한 줄 높이에 위아래 여백 0 이라 여러 줄 칸에서 칩과 글자가 선에 붙었다. 홈 표는 주제 첫 줄에만 이름을 쓰고 나머지는 빈 칸이었고, 묶음은 레슨 위 작은 글자에만 있었다.
+- **수정**:
+  - `src/lib/home-table.ts`(새 파일): 주제 칸, 단원 칸을 몇 줄 합칠지 계산하는 순수 함수 `homeRows`, 주제별 tbody 묶음 `topicGroups`. 단원 = 주제 바로 아래 묶음
+  - `home-page.tsx`: 주제 | 단원 | 레슨 | 상태. 주제마다 tbody, 주제 칸은 `th scope="rowgroup"` + rowspan, 단원 칸 rowspan. 단원 아래 묶음은 레슨 위 갈피
+  - CSS: 칸 위아래 6px, 상태 칩 가운데, 합친 칸은 hover 색 없음, 768px 미만은 단원 칸을 숨기고 갈피를 단원부터. 주제 머리글이 nowrap 을 물려받아 휴대폰에서 레슨 칸을 좁히던 것을 줄바꿈 허용으로
+  - 문구 `단원` / `Unit`. DESIGN.md 17.2 홈 표, domain-contract UI-006(confirmed, 사용자 피드백), CASE-022
+  - 테스트: `home-table.test.ts` 4건, e2e 홈 시나리오(행 머리글, rowspan, 칩 세로 가운데 2px 이내, 넓은 화면과 좁은 화면 단원 표시). 숨긴 글자까지 읽는 `toHaveText` 기본값 때문에 한 번 실패해 `useInnerText` 로 비교
+- **검증**: `npm run verify:full` 에서 typecheck, lint, format:check, Vitest 75건, 훅 31건, build, Docker 갱신 통과, e2e 는 위 테스트 1건 실패. 테스트를 고친 뒤 typecheck, lint, format:check 와 e2e 전체 다시 실행: 44건 통과, 2건 의도적 건너뜀. 홈 desktop(한, 영), mobile 스크린샷 직접 확인.
+- **다음**: 윈도우 드라이브와 경로 레슨.
+
 ## 2026-12-15 - 운영체제 레슨 "리눅스 디렉터리 구조와 마운트" 공개 (v0.2.0, MINOR: 새 레슨 공개)
 
 - **요청**: 작업이 멈춘 것 같으니 계속 이어서 할 것. 버전(PATCH, MINOR, MAJOR)도 에이전트가 판단해 올릴 것. algomaster.io 를 같이 보면서 만들면 좋겠다.

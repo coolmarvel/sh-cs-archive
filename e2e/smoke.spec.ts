@@ -38,8 +38,27 @@ test("홈은 주제 표와 공개 레슨 링크를 보여 준다", async ({ page
   const errors = trackErrors(page);
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "CS 학습 아카이브" })).toBeVisible();
+  // 주제 칸은 주제마다 하나로 합친 행 머리글 (피드백 2026-12-15)
   for (const topic of ["운영체제", "네트워크", "자료구조와 알고리즘", "데이터베이스"]) {
-    await expect(page.getByRole("cell", { name: topic })).toBeVisible();
+    await expect(page.getByRole("rowheader", { name: topic })).toBeVisible();
+  }
+  const os = page.getByRole("rowheader", { name: "운영체제" });
+  await expect(os).toHaveAttribute("rowspan", "3");
+  // 상태 칩은 칸 위에 붙지 않고 세로 가운데
+  const chip = page.locator(".home-table__state .sh-chip").first();
+  const cell = page.locator("td.home-table__state").first();
+  const [c, b] = [await chip.boundingBox(), await cell.boundingBox()];
+  expect(Math.abs(c!.y + c!.height / 2 - (b!.y + b!.height / 2))).toBeLessThanOrEqual(2);
+  // 단원 칸: 넓은 화면은 따로, 좁은 화면은 숨기고 레슨 위 갈피에 단원부터
+  const linuxUnit = page.locator("td.home-table__unit", { hasText: "리눅스" });
+  const linuxTrail = page.locator(".home-table__trail", { hasText: "파일 시스템" }).first();
+  if (testInfo.project.name === "desktop") {
+    await expect(linuxUnit).toBeVisible();
+    await expect(linuxUnit).toHaveAttribute("rowspan", "1");
+    await expect(linuxTrail).toHaveText("파일 시스템", { useInnerText: true });
+  } else {
+    await expect(linuxUnit).toBeHidden();
+    await expect(linuxTrail).toHaveText("리눅스 > 파일 시스템", { useInnerText: true });
   }
   await snap(page, "home", testInfo.project.name);
   await page.getByRole("main").getByRole("link", { name: "이 아카이브 읽는 법" }).click();
