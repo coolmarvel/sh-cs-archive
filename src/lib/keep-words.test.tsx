@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MAX_KEEP_UNITS, keepText, keepWords, needsKeep } from "./keep-words";
+import { MAX_KEEP_UNITS, keepCode, keepText, keepWords, needsKeep } from "./keep-words";
 
 const html = (node: React.ReactNode) => renderToStaticMarkup(<>{node}</>);
 
@@ -38,5 +38,16 @@ describe("keep-words: 하이픈, 슬래시, 괄호가 든 짧은 조각만 한 �
     expect(html(keepWords(["앞 a-b ", <code key="c">x-y</code>, " 뒤"]))).toBe(
       '앞 <span class="nobr">a-b</span> <code>x-y</code> 뒤',
     );
+  });
+
+  it("긴 코드 조각은 점 뒤에만 줄바꿈 자리(<wbr>)를 넣고 조각마다 묶는다", () => {
+    const out = html(keepCode('socket.getOutputStream().write("HELLO".getBytes())'));
+    expect(out.match(/<wbr\/>/g)).toHaveLength(3); // socket. getOutputStream(). write("HELLO". getBytes())
+    expect(out).toContain('<span class="nobr">getOutputStream().</span>');
+    expect(out.replace(/<[^>]+>/g, "")).toBe(
+      "socket.getOutputStream().write(&quot;HELLO&quot;.getBytes())",
+    );
+    // 짧은 조각과 공백이 있는 줄은 keepText 와 같다
+    expect(html(keepCode("cwd = C:\\Users"))).toBe(html(keepText("cwd = C:\\Users")));
   });
 });

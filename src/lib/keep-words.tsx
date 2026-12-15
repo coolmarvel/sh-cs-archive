@@ -48,3 +48,25 @@ export function keepText(text: string): ReactNode {
 export function keepWords(children: ReactNode): ReactNode {
   return Children.map(children, (child) => (typeof child === "string" ? keepText(child) : child));
 }
+
+/**
+ * 코드 한 줄용. 공백 없이 긴 조각(예: socket.getOutputStream().write(...))은 묶지 못해 좁은 화면에서 잘린다.
+ * 그런 조각은 점(.) 뒤에서 나눠 각 부분을 keepText 로 묶고 사이에 <wbr> 를 넣어, 점 뒤에서만 줄이 바뀌게 한다.
+ */
+export function keepCode(text: string): ReactNode {
+  return text.split(/(\s+)/).map((part, i) => {
+    if (/\s/.test(part) || units(part) <= MAX_KEEP_UNITS || !part.includes("."))
+      return keepText(part);
+    const pieces = part.split(/(?<=\.)/);
+    return (
+      <span key={i}>
+        {pieces.map((piece, k) => (
+          <span key={k}>
+            {k > 0 ? <wbr /> : null}
+            {keepText(piece)}
+          </span>
+        ))}
+      </span>
+    );
+  });
+}

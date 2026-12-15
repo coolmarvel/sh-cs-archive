@@ -514,6 +514,49 @@ test("Windows lesson in English", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("네트워크 레슨: TCP 와 UDP 가 같은 손실과 순서 바뀜을 겪는 재생기, 퀴즈 (CASE-027)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/network/tcp-udp/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "TCP 와 UDP: 세그먼트와 데이터그램" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", { name: "같은 손실, 같은 순서 바뀜: TCP 와 UDP" });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // TCP: 중복 ACK 2개로는 빠른 재전송이 없고 t=19 에 타이머가 끝나 3번을 다시 보낸다
+  await slider.fill("8");
+  await expect(player.getByRole("img", { name: "TCP t=19: HE" })).toBeVisible();
+  await expect(player.getByText("재전송 타이머 만료(t=19)")).toBeVisible();
+  await snap(page, "tcp-udp-player", testInfo.project.name);
+  // 끝: 앱은 HELLO 를 순서대로 읽는다
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "TCP t=27: HELLO" })).toBeVisible();
+  // UDP: 하나는 사라지고 순서가 바뀐 채 H, E, O, L
+  await player.getByRole("radio", { name: "UDP" }).click();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "UDP t=9: HEOL" })).toBeVisible();
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: "3", exact: true }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("TCP and UDP lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/network/tcp-udp/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "TCP and UDP: segments and datagrams" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", { name: "Same loss, same reordering: TCP and UDP" });
+  await player.getByRole("radio", { name: "UDP" }).click();
+  const slider = player.getByRole("slider", { name: "Position" });
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "UDP t=9: HEOL" })).toBeVisible();
+});
+
 test("Linux lesson in English", async ({ page }) => {
   await page.goto("/en/learn/os/linux-directories/");
   await expect(
@@ -618,6 +661,8 @@ test("재생기 장면의 글자는 어느 단계에서도 서로 겹치거나 �
     "/en/learn/os/linux-directories/",
     "/learn/os/windows-paths/",
     "/en/learn/os/windows-paths/",
+    "/learn/network/tcp-udp/",
+    "/en/learn/network/tcp-udp/",
   ]) {
     await page.goto(path);
     const players = page.locator("figure.anim");
@@ -651,7 +696,7 @@ test("재생기 장면의 글자는 어느 단계에서도 서로 겹치거나 �
               }
               // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
               for (const t of svg.querySelectorAll(
-                ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label",
+                ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label",
               )) {
                 const rect = t.previousElementSibling;
                 if (!(rect instanceof SVGRectElement)) continue;

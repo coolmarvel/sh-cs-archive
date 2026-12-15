@@ -309,6 +309,52 @@ export const TOPICS: readonly Topic[] = [
       ]),
       group("transport", { ko: "전송 계층", en: "Transport layer" }, [
         lesson({
+          slug: "tcp-udp",
+          title: {
+            ko: "TCP 와 UDP: 세그먼트와 데이터그램",
+            en: "TCP and UDP: segments and datagrams",
+          },
+          summary: {
+            ko: "포트, 헤더, 순서 번호와 ACK, 손실과 재전송, 바이트 흐름과 메시지 경계",
+            en: "Ports, headers, sequence numbers and ACKs, loss and retransmission, byte streams and message boundaries",
+          },
+          keywords: {
+            ko: [
+              "TCP",
+              "UDP",
+              "세그먼트",
+              "데이터그램",
+              "포트",
+              "순서 번호",
+              "ACK",
+              "확인 응답",
+              "재전송",
+              "중복 ACK",
+              "RTO",
+              "전송 계층",
+              "소켓",
+              "DatagramSocket",
+            ],
+            en: [
+              "TCP",
+              "UDP",
+              "segment",
+              "datagram",
+              "port",
+              "sequence number",
+              "ACK",
+              "acknowledgment",
+              "retransmission",
+              "duplicate ACK",
+              "RTO",
+              "transport layer",
+              "socket",
+              "DatagramSocket",
+            ],
+          },
+          status: "published",
+        }),
+        lesson({
           slug: "tcp-handshake",
           title: { ko: "TCP 3-way 핸드셰이크", en: "TCP three-way handshake" },
           summary: {
