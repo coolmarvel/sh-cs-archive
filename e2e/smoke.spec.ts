@@ -1543,6 +1543,76 @@ test("병합 정렬과 퀵 정렬 레슨: 같으면 왼쪽(안정), Lomuto 는 5
   expect(errors).toEqual([]);
 });
 
+test("MVCC 레슨: RC 는 150 으로 바뀌고 RR 은 100 을 지키며, VACUUM 은 T2 가 끝난 뒤에야 lp1 을 치운다", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/db/mvcc-snapshots/");
+  await expect(page.getByRole("heading", { level: 1, name: "MVCC 와 스냅숏" })).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "MVCC: 행 버전의 xmin, xmax 와 T2 스냅숏의 판정 (PostgreSQL, 예시 xid)",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // 갱신 읽기, READ COMMITTED: T1 의 UPDATE 는 옛 버전 두 칸과 새 버전 네 칸을 바꾸고, T2 는 문장 사이라 스냅숏이 없다
+  await slider.fill("2");
+  await expect(
+    player.getByRole("img", { name: "lp1 600/601 100, lp2 601/0 150 | - | -" }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-mvcc-cell--changed:visible")).toHaveCount(6);
+  await expect(player.locator(".stage-mvcc-chip--changed:visible")).toHaveCount(1);
+  await snap(page, "mvcc-player", testInfo.project.name);
+  await slider.fill("5");
+  await expect(
+    player.getByRole("img", {
+      name: "lp1 600/601 100 hidden, lp2 601/0 150 visible | 602:602: | read 150",
+    }),
+  ).toBeVisible();
+  // REPEATABLE READ: 같은 단계에서 처음 스냅숏으로 100
+  await player.getByRole("radio", { name: "REPEATABLE READ", exact: true }).click();
+  await slider.fill("5");
+  await expect(
+    player.getByRole("img", {
+      name: "lp1 600/601 100 visible, lp2 601/0 150 hidden | 601:601: | read 100",
+    }),
+  ).toBeVisible();
+  // 청소: T2 가 끝난 뒤의 VACUUM 이 lp1 을 redirect 로
+  await player.getByRole("radio", { name: "청소", exact: true }).click();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", {
+      name: "lp1 redirect lp2, lp2 601/0 150 | - | vacuum 602 removed 1 kept 0",
+    }),
+  ).toBeVisible();
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1
+    .getByRole("radio", {
+      name: "보인다. 753 은 스냅숏의 xmax 이상이라 아직 안 끝난 것으로 판정되므로",
+      exact: true,
+    })
+    .check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("MVCC lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/db/mvcc-snapshots/");
+  await expect(page.getByRole("heading", { level: 1, name: "MVCC and snapshots" })).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "MVCC: row versions' xmin and xmax and what T2's snapshot sees (PostgreSQL, example xids)",
+  });
+  await player.getByRole("radio", { name: "Rolled-back update", exact: true }).click();
+  await player.getByRole("slider", { name: "Position" }).fill("4");
+  await expect(
+    player.getByRole("img", {
+      name: "lp1 600/601 100 visible, lp2 601/0 999 hidden | 602:602: | read 100",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".anim__caption")).toContainText("pg_xact says aborted");
+});
+
 test("Merge sort and quick sort lesson in English", async ({ page }) => {
   await page.goto("/en/learn/dsa/merge-quick-sort/");
   await expect(
@@ -1924,6 +1994,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 한 배치�
     "/learn/network/dns-resolution/",
     "/learn/os/windows-services/",
     "/learn/network/tcp-udp/",
+    "/learn/db/mvcc-snapshots/",
   ]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();
@@ -2061,6 +2132,8 @@ const SCENE_PAGES = [
   "/en/learn/os/windows-services/",
   "/learn/dsa/merge-quick-sort/",
   "/en/learn/dsa/merge-quick-sort/",
+  "/learn/db/mvcc-snapshots/",
+  "/en/learn/db/mvcc-snapshots/",
   "/learn/network/tcp-handshake/",
   "/en/learn/network/tcp-handshake/",
 ];
@@ -2090,61 +2163,69 @@ for (const path of SCENE_PAGES) {
             fig.x + fig.width + 0.5,
           );
         }
-        const radios = player.locator(".anim__options [role=radio]");
-        const scenarios = Math.max(1, await radios.count());
-        for (let s = 0; s < scenarios; s++) {
-          if ((await radios.count()) > 0) await radios.nth(s).click();
-          const slider = player.getByRole("slider");
-          const last = Number(await slider.getAttribute("max"));
-          for (let i = 0; i <= last; i++) {
-            await slider.fill(String(i));
-            // 넓은 배치와 좁은 배치를 함께 그리는 장면은 보이는 쪽만 잰다
-            const problems = await player
-              .locator("svg.stage-svg:visible")
-              .first()
-              .evaluate(async (svg) => {
-                // Motion 은 움직임 줄이기에서도 새 위치를 다음 그림 틀에 놓는다. 두 틀을 기다린 뒤 잰다(휴대폰에서 옛 위치를 잰 일)
-                await new Promise((done) =>
-                  requestAnimationFrame(() => requestAnimationFrame(done)),
-                );
-                const box = svg.getBoundingClientRect();
-                const texts = [...svg.querySelectorAll("text")]
-                  .map((t) => ({ text: t.textContent ?? "", r: t.getBoundingClientRect() }))
-                  .filter((t) => t.text.trim() !== "" && t.r.width > 0);
-                const out: string[] = [];
-                for (const t of texts) {
-                  if (
-                    t.r.left < box.left - 1 ||
-                    t.r.right > box.right + 1 ||
-                    t.r.top < box.top - 1 ||
-                    t.r.bottom > box.bottom + 1
-                  )
-                    out.push(`밖: ${t.text}`);
-                }
-                // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
-                for (const t of svg.querySelectorAll(
-                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value",
-                )) {
-                  const rect = t.previousElementSibling;
-                  if (!(rect instanceof SVGRectElement)) continue;
-                  const tr = t.getBoundingClientRect();
-                  const rr = rect.getBoundingClientRect();
-                  if (tr.left < rr.left - 0.5 || tr.right > rr.right + 0.5)
-                    out.push(`상자 넘침: ${t.textContent}`);
-                }
-                for (let a = 0; a < texts.length; a++)
-                  for (let b = a + 1; b < texts.length; b++) {
-                    const x =
-                      Math.min(texts[a].r.right, texts[b].r.right) -
-                      Math.max(texts[a].r.left, texts[b].r.left);
-                    const y =
-                      Math.min(texts[a].r.bottom, texts[b].r.bottom) -
-                      Math.max(texts[a].r.top, texts[b].r.top);
-                    if (x > 2 && y > 2) out.push(`겹침: ${texts[a].text} / ${texts[b].text}`);
+        // 선택 줄이 둘이면(시나리오와 격리 수준) 모든 짝을 돈다. 둘째 줄의 단추 수는 첫째 줄의 선택에 따라 바뀔 수 있다(MVCC)
+        const groups = player.locator(".anim__options [role=radiogroup]");
+        const groupCount = await groups.count();
+        const outer = groups.nth(0).getByRole("radio");
+        const outerCount = groupCount > 0 ? await outer.count() : 1;
+        for (let s = 0; s < outerCount; s++) {
+          if (groupCount > 0) await outer.nth(s).click();
+          const inner = groups.nth(1).getByRole("radio");
+          const innerCount = groupCount > 1 ? await inner.count() : 1;
+          for (let v = 0; v < innerCount; v++) {
+            if (groupCount > 1) await inner.nth(v).click();
+            const slider = player.getByRole("slider");
+            const last = Number(await slider.getAttribute("max"));
+            for (let i = 0; i <= last; i++) {
+              await slider.fill(String(i));
+              // 넓은 배치와 좁은 배치를 함께 그리는 장면은 보이는 쪽만 잰다
+              const problems = await player
+                .locator("svg.stage-svg:visible")
+                .first()
+                .evaluate(async (svg) => {
+                  // Motion 은 움직임 줄이기에서도 새 위치를 다음 그림 틀에 놓는다. 두 틀을 기다린 뒤 잰다(휴대폰에서 옛 위치를 잰 일)
+                  await new Promise((done) =>
+                    requestAnimationFrame(() => requestAnimationFrame(done)),
+                  );
+                  const box = svg.getBoundingClientRect();
+                  const texts = [...svg.querySelectorAll("text")]
+                    .map((t) => ({ text: t.textContent ?? "", r: t.getBoundingClientRect() }))
+                    .filter((t) => t.text.trim() !== "" && t.r.width > 0);
+                  const out: string[] = [];
+                  for (const t of texts) {
+                    if (
+                      t.r.left < box.left - 1 ||
+                      t.r.right > box.right + 1 ||
+                      t.r.top < box.top - 1 ||
+                      t.r.bottom > box.bottom + 1
+                    )
+                      out.push(`밖: ${t.text}`);
                   }
-                return out;
-              });
-            expect(problems, `${path} 재생기 ${p} 시나리오 ${s} 단계 ${i}`).toEqual([]);
+                  // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
+                  for (const t of svg.querySelectorAll(
+                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label",
+                  )) {
+                    const rect = t.previousElementSibling;
+                    if (!(rect instanceof SVGRectElement)) continue;
+                    const tr = t.getBoundingClientRect();
+                    const rr = rect.getBoundingClientRect();
+                    if (tr.left < rr.left - 0.5 || tr.right > rr.right + 0.5)
+                      out.push(`상자 넘침: ${t.textContent}`);
+                  }
+                  for (let a = 0; a < texts.length; a++)
+                    for (let b = a + 1; b < texts.length; b++) {
+                      const x =
+                        Math.min(texts[a].r.right, texts[b].r.right) -
+                        Math.max(texts[a].r.left, texts[b].r.left);
+                      const y =
+                        Math.min(texts[a].r.bottom, texts[b].r.bottom) -
+                        Math.max(texts[a].r.top, texts[b].r.top);
+                      if (x > 2 && y > 2) out.push(`겹침: ${texts[a].text} / ${texts[b].text}`);
+                    }
+                  return out;
+                });
+              expect(problems, `${path} 재생기 ${p} 시나리오 ${s}-${v} 단계 ${i}`).toEqual([]);
+            }
           }
         }
       }

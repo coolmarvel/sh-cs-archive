@@ -9,6 +9,11 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v0.27.0 (2026-12-15)
+
+- 새 레슨: 데이터베이스 > 트랜잭션 > MVCC 와 스냅숏. 행 버전과 xmin, xmax, ctid, 트랜잭션 ID 를 받는 때, 스냅숏의 판정 순서, pg_xact 와 힌트 비트, VACUUM 과 긴 트랜잭션, HOT, 트랜잭션 ID 의 한 바퀴와 얼리기, InnoDB 의 언두 로그와 비교. SQL 결과는 PostgreSQL 17.12 에서 관찰
+- 장면: 행 하나의 버전이 든 페이지, pg_xact, T1 과 T2 의 상태, T2 스냅숏이 버전마다 내리는 판정과 까닭. 갱신 읽기(READ COMMITTED 와 REPEATABLE READ), 되돌린 갱신, 청소(VACUUM 이 T2 가 끝난 뒤에야 옛 버전을 redirect 로) 세 시나리오, 넓은 배치와 좁은 배치
+
 ## v0.26.0 (2026-12-15)
 
 - 새 레슨: 자료구조 > 정렬 > 병합 정렬과 퀵 정렬. 분할 정복, 두 손가락 합치기와 안정성, Lomuto 와 양쪽에서 좁혀 오는 분할, 기준 고르기와 최악의 경우, 작은 쪽부터 재귀하기, 자바 Arrays.sort 의 Dual-Pivot Quicksort 와 TimSort, 비교자 계약
