@@ -1,0 +1,244 @@
+import { IpTtlDemo } from "@/animations/ip-ttl/ip-ttl-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { IP_HEADER_QUIZ } from "./ip-header.quiz";
+
+The [TCP and UDP](/en/learn/network/tcp-udp/) lesson said that segments and datagrams travel inside IP datagrams. At the front of that IP datagram there is usually a 20-byte **IPv4 header**. Those 20 bytes hold more than the destination address: a **TTL** that makes a lost packet disappear sooner or later, a **Protocol** number that says whether the cargo is TCP or UDP, and a **checksum** that tells whether the header was damaged. This lesson reads the IPv4 header field by field, then follows an animation to see how TTL and the checksum change at every router, and what happens when TTL reaches 0.
+
+## Why IP needs a header
+
+RFC 791 names two basic functions of IP: **addressing** and **fragmentation**. It says "the internet modules use the addresses carried in the internet header to transmit internet datagrams toward their destinations", and calls choosing that path routing. When a router on the way picks the next hop, the header is what it reads. That is why everything needed on the journey sits in the header.
+
+What IP does not do is just as clear. RFC 791 says "the internet protocol does not provide a reliable communication facility. There are no acknowledgments either end-to-end or hop-by-hop. There is no error control for data, only a header checksum. There are no retransmissions. There is no flow control." It also treats every datagram as an independent entity unrelated to any other, with no connections. Recovering what was lost is the job of a higher layer such as TCP.
+
+> In Java terms, the IP header is the shipping label on a parcel. The courier (a router) does not open the box; it reads the label and passes the box to the next depot. It checks that the label is not torn (the header checksum), but whether the contents are intact is for the recipient (TCP or UDP) to check.
+
+## The IPv4 header: 20 bytes
+
+| Field | Size | Meaning |
+|---|---|---|
+| Version | 4 bits | Version of the header format. 4 for IPv4 |
+| IHL | 4 bits | Header length in 32-bit words. The minimum for a correct header is 5, that is 20 bytes |
+| Type of Service | 8 bits | A hint about the quality of service wanted. RFC 9293 calls this position the Diffserv field |
+| Total Length | 16 bits | Length of the whole datagram, header plus data, in bytes. Up to 65,535 |
+| Identification | 16 bits | A number the sender assigns to help reassemble fragments |
+| Flags | 3 bits | Reserved (0), DF (don't fragment), MF (more fragments follow) |
+| Fragment Offset | 13 bits | Where this fragment belongs in the original datagram (in 8-byte units) |
+| Time to Live | 8 bits | Remaining lifetime. Reduced by at least 1 at every stop; discarded at 0 |
+| Protocol | 8 bits | Number of the next-level protocol in the data part |
+| Header Checksum | 16 bits | Error check over the header only |
+| Source Address | 32 bits | Address of the sender |
+| Destination Address | 32 bits | Address of the receiver |
+| Options | variable | Only when present. IHL grows past 5 accordingly; the header is at most 60 bytes |
+
+Adding up the fields gives 4 + 4 + 8 + 16 + 16 + 3 + 13 + 8 + 8 + 16 + 32 + 32 = 160 bits, or 20 bytes. RFC 791 also says "the maximal internet header is 60 octets, and a typical internet header is 20 octets". IHL has 4 bits, so its maximum is 15, and 15 x 4 = 60 matches that maximum.
+
+The two length fields count different things. **IHL counts the header only**, in 4-byte units. **Total Length counts everything**, header plus data, in bytes. Send the 5 bytes of `HELLO` in a TCP segment without options and IHL is 5, while Total Length is 20 (IP header) + 20 (TCP header) + 5 = 45.
+
+### Two fields in one byte
+
+The first byte of an IPv4 packet without options is `0x45`. Appendix B of RFC 791 says the leftmost bit in the diagrams is the most significant one. So the upper 4 bits of the first byte are the Version (4) and the lower 4 bits are the IHL (5).
+
+```java
+byte first = 0x45;
+int version = (first >> 4) & 0x0F;   // 4
+int ihl = first & 0x0F;              // 5
+int headerBytes = ihl * 4;           // 20: the TCP or UDP header starts here
+```
+
+This is why RFC 791 says the IHL "points to the beginning of the data". Options make the header longer, so the receiver has to read the IHL to know where the data part begins.
+
+## TTL: the lifetime of a lost packet
+
+RFC 791 defines TTL as "the maximum time the datagram is allowed to remain in the internet system" and gives its unit as seconds. Right after that it says that "every module that processes a datagram must decrease the TTL by at least one even if it process the datagram in less than a second". Passing a router rarely takes a whole second, so in practice TTL behaves like **a count of the routers passed**. RFC 1812 says the same: "the TTL is effectively a hop count limit on how far a datagram can propagate through the Internet".
+
+### What a router does
+
+Before forwarding a packet, a router works in this order (RFC 1812, Section 5.3.1).
+
+1. Reduce the TTL by at least 1.
+2. If the result is zero (or less), **discard** the packet. If the destination is not a multicast address, the router **must send** an ICMP **Time Exceeded** message (Code 0, TTL exceeded in transit) to the source.
+3. Otherwise recompute the checksum of the changed header and pass the packet to the next router.
+
+ICMP Time Exceeded is defined in RFC 792: Type 11, where Code 0 means "time to live exceeded in transit". The message carries **the IP header plus the first 64 bits of the data** of the discarded datagram. RFC 792 explains that the source host uses this to match the message to the right process, and assumes that if a higher-level protocol uses port numbers, they are within those 64 bits. TCP and UDP headers both start with the source port and destination port in their first 4 bytes, so this beginning is enough to find which socket sent the packet.
+
+The destination host is a different story. RFC 1122 says "a host MUST NOT discard a datagram just because it was received with TTL less than 2", and explains that TTL expiry is meant to discard a datagram at a gateway, not at the destination host. A host must also never send a datagram with a TTL of zero.
+
+### Why such a guard is needed
+
+Suppose routers are misconfigured: R2 believes "to reach B, go to R3" and R3 believes "to reach B, go to R2". Without TTL, a packet would bounce between R2 and R3 forever, occupying the link. Pile up enough of these packets and the whole network slows down. RFC 1812 calls the hop count function of TTL "critical to ensuring that routing problems can't melt down the network by causing packets to loop infinitely in the network". A packet that leaves with TTL 64 disappears by its 64th hop at the latest, however it loops.
+
+> In Java terms, TTL is a `depth` argument passed to a recursive function. Decrease it on every call, as in `visit(node, depth - 1)`, and stop at 0, and the walk ends without a `StackOverflowError` even if the graph has a cycle. A router cannot know in advance whether there is a loop, so every packet carries this safety guard.
+
+RFC 8200 renamed the field **Hop Limit** in IPv6. The reason it gives is that "IPv6 nodes are not required to enforce maximum packet lifetime", adding that "in practice, very few, if any, IPv4 implementations conform to the requirement that they limit packet lifetime".
+
+## Protocol: what is inside the cargo
+
+The Protocol field "indicates the next level protocol used in the data portion of the internet datagram" (RFC 791). The numbers are in a list kept by IANA.
+
+| Number | Protocol |
+|---|---|
+| 1 | ICMP |
+| 6 | TCP |
+| 17 | UDP |
+| 58 | IPv6-ICMP (ICMP for IPv6) |
+
+After removing the header, the receiving IP module uses this number to decide who gets the data.
+
+```java
+switch (protocol) {
+    case 1 -> icmp.receive(payload);
+    case 6 -> tcp.receive(payload);
+    case 17 -> udp.receive(payload);
+    default -> drop(payload);
+}
+```
+
+> In Java terms, Protocol is the type discriminator used when turning JSON into objects. Just as `"type": "tcp"` decides which class to read, IP sees 6 and hands the data to TCP.
+
+The Time Exceeded message a router sends when TTL reaches 0 also travels in an IP datagram. Its Protocol is 1 (ICMP), its destination is the sender of the original packet (RFC 792), and its source is an address of the router interface that sends the message (RFC 1812, Section 4.3.2.4).
+
+## Header checksum: header only, again at every hop
+
+RFC 791 calls the Header Checksum "a checksum on the header only" and gives the rule:
+
+- Split the header into 16-bit words and add them all with **one's complement addition**. As RFC 1071 explains, any carry out of the 16 bits is added back into the lowest bit (an "end around carry").
+- The checksum is the bitwise inverse (one's complement) of that sum.
+- While computing it, the checksum field itself is taken as 0.
+
+The receiver does the same addition with the checksum field included. According to RFC 1071, the check succeeds if the result is all 1 bits. A host must silently discard a datagram with a bad checksum (RFC 1122), and a router must verify the checksum of every packet it receives, discard it if wrong, and must not offer a way to turn that check off (RFC 1812).
+
+Two points matter.
+
+1. **Only the header is checked.** RFC 791 says "the data may contain errors". The data is checked by TCP and UDP with their own checksums.
+2. **It is recomputed at every hop.** Because some fields such as TTL change along the way, RFC 791 says the checksum "is recomputed and verified at each point that the internet header is processed". If a router reduced TTL to 63 but left the checksum alone, the next router would see a damaged packet and discard it. When TTL is the only field that changed, RFC 1812 also allows updating the checksum by just the difference instead of recomputing it all (an incremental update).
+
+## Flags and fragments: DF and MF
+
+Identification, Flags and Fragment Offset serve the second job RFC 791 names for IP, **fragmentation**. In RFC 791's words, long datagrams are fragmented and reassembled when they must go through "small packet" networks. The receiver uses Identification together with the source address, destination address and Protocol to tell which fragments belong to the same datagram, and Fragment Offset to find each fragment's place.
+
+- **DF** (Don't Fragment) set to 1 means "do not fragment".
+- **MF** (More Fragments) set to 1 means "more fragments follow"; 0 means this is the last fragment.
+
+Fragmentation and reassembly are long enough to fill a lesson of their own, so here we only look at the field names and meanings. The packet in the animation below is small and not fragmented.
+
+## Following it in the animation
+
+Host A (192.0.2.10) sends host B (203.0.113.20) an IPv4 packet carrying a TCP segment without options. The packet passes routers R1, R2 and R3 in turn. The top of the scene is the path; the blue chip is the packet (it shows the current TTL). Below, the 20 bytes of the current packet's IPv4 header are drawn like the RFC 791 figure, five rows of 32 bits, with each row's real bytes in hex on the right. A field changed in this step has a blue border, a changed byte is blue, and the TTL and checksum fields show "old -> new". When a router checks the header, the ones' complement sum including the checksum field appears at the bottom. The scenario buttons switch between two cases.
+
+<IpTtlDemo />
+
+- **Leaving with TTL 64**: R1, R2 and R3 each reduce TTL by one, to 63, 62 and 61, and each time the checksum is recomputed and changes. Only TTL and the checksum change; the addresses and Protocol stay the same. B receives the packet with TTL 61.
+- **Leaving with TTL 2**: R1 reduces it to 1 and forwards it. When R2 reduces it, it becomes 0, so R2 discards the packet and sends A an ICMP Time Exceeded (Type 11, Code 0). The source address of that message is R2's, which is how A learns that R2 is the second hop. On the way back, R1 also decrements this ICMP datagram's TTL and recomputes its checksum. From the step where the ICMP message is built, the grid shows the header of the new datagram R2 made (Protocol 1, Total Length 56). Its TTL 64 and Identification 0 are example values.
+
+> The addresses 192.0.2.10 and 203.0.113.20 in the animation come from the blocks RFC 5737 sets aside for documentation and examples (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24). The 10.x.x.x, 172.16.x.x to 172.31.x.x and 192.168.x.x addresses common in homes and offices are the three blocks RFC 1918 reserves for private internets.
+
+## Finding the path with TTL: tracert
+
+Turn the second scenario around and you can discover the routers on a path one by one. Send with TTL 1 and the first router returns a Time Exceeded; send with TTL 2 and the second router does. Microsoft's `tracert` documentation says this is exactly how the tool works:
+
+- It sends the first ICMP Echo Request with a TTL of 1 and increases the TTL by 1 with every transmission, until the target responds or the maximum number of hops (30 by default, changed with `/h`) is reached.
+- It determines the path from the Time Exceeded messages of intermediate routers and the Echo Reply of the destination.
+- Some routers do not return Time Exceeded messages; such a hop is shown as a row of asterisks (`*`).
+
+That fits RFC 1812, which requires routers to send Time Exceeded but allows a per-interface option to disable it (defaulting to sending). Linux has path-tracing tools such as `traceroute` as well, but it was not installed by default on the Ubuntu 24.04 (WSL) used for this lesson, so its behavior was not checked here. Instead, as in "Try it yourself" below, changing the TTL of `ping` by hand shows the same idea.
+
+## Comparing with the IPv6 header
+
+The IPv6 header (RFC 8200) has only eight fields.
+
+| Field | Size | Meaning |
+|---|---|---|
+| Version | 4 bits | 6 |
+| Traffic Class | 8 bits | Used by the network for traffic management |
+| Flow Label | 20 bits | Set by the source on packets it wants treated as a single flow |
+| Payload Length | 16 bits | Length of the rest of the packet **after** the header, in bytes. Extension headers count |
+| Next Header | 8 bits | Type of the header right after this one. Uses the same numbers as the IPv4 Protocol field |
+| Hop Limit | 8 bits | Reduced by 1 at every forwarding node; discarded at 0 |
+| Source Address | 128 bits | Address of the sender |
+| Destination Address | 128 bits | Address of the receiver |
+
+Adding them gives 4 + 8 + 20 + 16 + 8 + 8 + 128 + 128 = 320 bits, or 40 bytes. Addresses four times as long make the header bigger, yet there are fewer fields.
+
+| IPv4 -> IPv6 | What changed |
+|---|---|
+| Time to Live -> Hop Limit | Even the name says hops, not time |
+| Protocol -> Next Header | Same list of numbers |
+| Total Length -> Payload Length | IPv4 includes the header; IPv6 counts only what follows it |
+| Header Checksum -> none | No checksum at the IP layer |
+
+With no header checksum in IPv6, a router has nothing to recompute after reducing Hop Limit. Instead, RFC 8200 requires upper-layer protocols that include IP addresses in their checksum to compute it over a pseudo-header with the 128-bit IPv6 addresses, and, unlike IPv4, makes the UDP checksum mandatory in IPv6. It says ICMPv6 includes the pseudo-header to protect the IPv6 header fields "which, unlike IPv4, are not covered by an internet-layer checksum". As with the IPv4 host rule, a destination node that receives a packet with Hop Limit zero should not discard it but process it normally.
+
+## Try it yourself
+
+On Linux (including WSL), `ping -t` sets the TTL of the packets it sends.
+
+```bash
+ping -c 1 -t 1 example.com
+ping -c 1 -t 2 example.com
+ping -c 1 example.com
+```
+
+When this lesson was written, trying it against a public address on Ubuntu 24.04 (WSL) looked like this (addresses replaced with documentation addresses):
+
+```text
+PING 203.0.113.20 (203.0.113.20) 56(84) bytes of data.
+From 198.51.100.1 icmp_seq=1 Time to live exceeded
+```
+
+- Raising the TTL one step at a time through 1, 2, 3, 4 and 5, a **different** router answered `Time to live exceeded` each time. That is what `tracert` does, done by hand.
+- In `56(84)`, 56 is the number of data bytes sent. The `ping` manual says 8 bytes of ICMP header are added, and with the 20-byte IPv4 header that makes 56 + 8 + 20 = 84.
+- With TTL at 64, each reply line ends with something like `icmp_seq=1 ttl=49`. This `ttl` is the TTL of the reply packet the other side sent. The `ping` manual explains that the other side may start its TTL at 255 or at some other value, so without knowing that starting value the number alone does not tell the exact distance.
+
+To see the TTL your own computer starts with: on the Ubuntu 24.04 used for this lesson it was 64.
+
+```bash
+sysctl net.ipv4.ip_default_ttl
+```
+
+In the Windows Command Prompt, `ping /i 1 example.com` sets the TTL (Microsoft's documentation: at most 255), and `tracert example.com` shows the path.
+
+You can compute the checksum yourself in `jshell`. This is the header of the `HELLO` packet above (Identification 1, DF set).
+
+```java
+int checksum(byte[] h) {
+    int sum = 0;
+    for (int i = 0; i < h.length; i += 2) {
+        sum += ((h[i] & 0xFF) << 8) | (h[i + 1] & 0xFF);   // one 16-bit word
+    }
+    while ((sum >> 16) != 0) {
+        sum = (sum & 0xFFFF) + (sum >> 16);   // add the carry back into the low bits
+    }
+    return ~sum & 0xFFFF;                     // one's complement
+}
+
+byte[] h = {
+    0x45, 0x00, 0x00, 0x2d,           // Version 4, IHL 5 | ToS 0 | Total Length 45
+    0x00, 0x01, 0x40, 0x00,           // Identification 1 | DF, Fragment Offset 0
+    0x40, 0x06, 0x00, 0x00,           // TTL 64 | Protocol 6 | checksum field left 0
+    (byte) 0xc0, 0x00, 0x02, 0x0a,    // source 192.0.2.10
+    (byte) 0xcb, 0x00, 0x71, 0x14     // destination 203.0.113.20
+};
+System.out.printf("%04x%n", checksum(h));   // 3cab
+h[8] = 0x3f;                                // after one router, TTL 63
+System.out.printf("%04x%n", checksum(h));   // 3dab
+```
+
+TTL is the upper byte of the 16-bit word made of (TTL, Protocol), so when TTL drops by 1 that word drops by 0x0100 and so does the sum. The checksum, being the inverted sum, goes up by 0x0100 in this example. Put `0x3cab` into the checksum field and compute again and you get 0: the RFC 1071 check (the sum including the field is all 1 bits) seen through the inversion.
+
+## Quiz
+
+<Quiz questions={IP_HEADER_QUIZ} />
+
+## Sources
+
+- [RFC 791 (IPv4)](https://www.rfc-editor.org/rfc/rfc791). Section 1.4: addressing and fragmentation, no acknowledgments or retransmissions, every datagram independent. Section 3.1: header format (IHL in 32-bit words with a minimum of 5, Total Length including header and data up to 65,535, typical header 20 bytes and maximum 60, DF and MF, TTL reduced by at least 1 wherever it is processed and discarded at 0, a checksum on the header only with its algorithm, recomputed at each point). Identification used with addresses and Protocol to pick out fragments. Appendix B: bit and byte order.
+- [RFC 1812 (Requirements for IPv4 routers)](https://www.rfc-editor.org/rfc/rfc1812). Section 4.3.2.4: source address of ICMP messages. Section 4.2.2.5: checksum verification and incremental updates. Section 5.2.7.3: generating Time Exceeded. Section 5.3.1: TTL decrement and discard, effectively a hop count limit, preventing infinite loops.
+- [RFC 792 (ICMP)](https://www.rfc-editor.org/rfc/rfc792). Time Exceeded with Type 11 and Codes 0 and 1, the original datagram's header plus the first 64 bits of data, Echo messages.
+- [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122). Section 3.2.1.2: host checksum verification. Section 3.2.1.7: host TTL rules (never send 0, do not discard for TTL below 2).
+- [RFC 1071](https://www.rfc-editor.org/rfc/rfc1071). End around carry in one's complement addition; the check passes when the sum including the checksum field is all 1 bits.
+- [RFC 8200 (IPv6)](https://www.rfc-editor.org/rfc/rfc8200). Section 3: header format and Hop Limit. Sections 6 and 7: Flow Label and Traffic Class. Section 8.1: upper-layer checksums and no internet-layer checksum. Section 8.2: why Time-to-Live became Hop Limit.
+- [RFC 9293 (TCP)](https://www.rfc-editor.org/rfc/rfc9293). The Diffserv field and TTL settings passed down to IPv4.
+- [IANA protocol numbers](https://www.iana.org/assignments/protocol-numbers/protocol-numbers.xhtml). 1 ICMP, 6 TCP, 17 UDP, 58 IPv6-ICMP.
+- [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737), [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918). Documentation address blocks and private address blocks.
+- Microsoft documentation for [tracert](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/tracert) and [ping](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/ping). Path tracing by raising TTL by 1, a default maximum of 30 hops, asterisks for routers that do not answer, `/i` to set the TTL.
+- The `-t` and `-s` options and the TTL DETAILS section of `ping` were checked in the iputils `ping(8)` manual on Ubuntu 24.04. The results of raising TTL from 1 to 5, the `56(84)` output and the default TTL of 64 were observed on Ubuntu 24.04 (WSL) while writing this lesson.

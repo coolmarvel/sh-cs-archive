@@ -3,7 +3,7 @@
 // "UTF-8" 같은 조각이 두 줄로 갈라진다. 공백으로 나눈 조각 중 그런 글자가 들어 있고 충분히 짧은 것만
 // <span class="nobr"> 로 감싸 한 덩어리로 넘긴다. 긴 조각은 그대로 두어 좁은 화면에서 넘치지 않게 한다.
 // 자바로 치면 문자열을 split 한 뒤 조건에 맞는 토큰만 감싸 다시 join 하는 유틸이다.
-import { Children, isValidElement, type ReactNode } from "react";
+import { Children, Fragment, isValidElement, type ReactNode } from "react";
 import { GLUE_AFTER, NBSP, PARTICLE_TOKEN } from "./particles";
 
 /** 브라우저가 그 앞뒤에서 줄을 바꿀 수 있는 글자. U+2010(하이픈), U+20A9(₩, 한국어 글꼴의 역슬래시 표기 C:₩Users) */
@@ -56,7 +56,9 @@ export function keepText(text: string, afterElement = false): ReactNode {
     }
   });
   if (plain) out.push(plain);
-  return out;
+  // 한 덩어리(span)로 돌려준다. 여러 노드를 그대로 돌려주면 flex 부모(재생기 제목 띠는 space-between)가
+  // 노드마다 따로 늘어놓아 낱말 사이가 크게 벌어진다 (v0.5.1 회귀)
+  return <span>{out}</span>;
 }
 
 /** 자식 중 글자만 다듬는다. 요소(인라인 코드, 링크)는 각자의 부품이 맡는다. 요소 바로 뒤 글자의 조사도 붙인다 */
@@ -74,9 +76,12 @@ export function keepWords(children: ReactNode): ReactNode {
  * 그런 조각은 점(.) 뒤에서 나눠 각 부분을 keepText 로 묶고 사이에 <wbr> 를 넣어, 점 뒤에서만 줄이 바뀌게 한다.
  */
 export function keepCode(text: string): ReactNode {
-  return text.split(/(\s+)/).map((part, i) => {
-    if (/\s/.test(part) || units(part) <= MAX_KEEP_UNITS || !part.includes("."))
-      return keepText(part);
+  const parts = text.split(/(\s+)/);
+  const long = (part: string) =>
+    !/\s/.test(part) && units(part) > MAX_KEEP_UNITS && part.includes(".");
+  if (!parts.some(long)) return keepText(text);
+  const out = parts.map((part, i) => {
+    if (!long(part)) return <Fragment key={i}>{keepText(part)}</Fragment>;
     const pieces = part.split(/(?<=\.)/);
     return (
       <span key={i}>
@@ -89,4 +94,5 @@ export function keepCode(text: string): ReactNode {
       </span>
     );
   });
+  return <span>{out}</span>;
 }

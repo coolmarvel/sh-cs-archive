@@ -26,12 +26,12 @@ domain: content
 
 ## 다음 차례 (위에서부터)
 
-1. 네트워크 > IP 헤더와 TTL (출처 조사 끝: RFC 791, 8200, 792, 1812, IANA)
-2. 운영체제 > 리눅스 > 권한과 rwx, umask (로컬 man 페이지 chmod(1), chmod(2), umask(2), stat(2), credentials(7), path_resolution(7))
-3. 운영체제 > 윈도우 > 환경 변수와 PATH 찾기 순서 (출처 조사 끝: CreateProcess, cmd path, Environment Variables, about_Environment_Variables, about_Command_Precedence, ProcessBuilder)
-4. 자료구조 > 그래프 > BFS
-5. 데이터베이스 > SQL > 조인
-6. 운영체제 > 리눅스 > 파일 서술자, 리다이렉션, 파이프
+1. 운영체제 > 리눅스 > 권한과 rwx, umask (로컬 man 페이지 chmod(1), chmod(2), umask(2), stat(2), credentials(7), path_resolution(7))
+2. 운영체제 > 윈도우 > 환경 변수와 PATH 찾기 순서 (출처 조사 끝: CreateProcess, cmd path, Environment Variables, about_Environment_Variables, about_Command_Precedence, ProcessBuilder)
+3. 자료구조 > 그래프 > BFS
+4. 데이터베이스 > SQL > 조인
+5. 운영체제 > 리눅스 > 파일 서술자, 리다이렉션, 파이프
+6. 네트워크 > 데이터 링크 > 이더넷 프레임과 MAC, ARP
 
 ## 목록
 
@@ -66,7 +66,7 @@ domain: content
 
 - [x] 계층 모델 > OSI 7계층과 캡슐화
 - [x] 전송 계층 > TCP 와 UDP: 세그먼트와 데이터그램, 포트, 손실과 재전송 비교 (같은 네트워크 사고를 겪는 두 장면, v0.5.0)
-- [ ] 네트워크 계층 > IP 헤더와 TTL (20바이트 헤더, 라우터마다 TTL 감소와 체크섬 다시 계산, TTL 0 과 ICMP Time Exceeded)
+- [x] 인터넷 계층 > IP 헤더와 TTL (20바이트 헤더 격자와 실제 바이트, 라우터마다 TTL 감소와 체크섬 다시 계산, TTL 0 과 ICMP Time Exceeded, v0.6.0)
 - [ ] 데이터 링크 > 이더넷 프레임과 MAC 주소 (헤더, FCS 오류 검사)
 - [ ] 응용 계층 > HTTP 요청과 응답 (요청 줄, 헤더, 본문, 상태 코드, Content-Type)
 - [ ] 표현 > 문자 인코딩과 직렬화 (ASCII, UTF-8, MIME 형식, XDR, 자바 직렬화와 JSON 비교)

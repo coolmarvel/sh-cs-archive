@@ -55,8 +55,8 @@ export const PARTICLES = [
   "란",
 ] as const;
 
-/** 조사 하나(뒤에 문장 부호가 붙어도 된다)로만 된 조각 */
-export const PARTICLE_TOKEN = new RegExp(`^(?:${PARTICLES.join("|")})[.,:;!?)\\]"']*$`);
+/** 조사 하나로 시작하는 조각. 조사 바로 뒤는 끝이거나 문장 부호(그 뒤는 무엇이든: `로"라고`, `를,`) */
+export const PARTICLE_TOKEN = new RegExp(`^(?:${PARTICLES.join("|")})(?:[.,:;!?)\\]"'].*)?$`);
 /** 이 글자로 끝나는 조각 뒤의 조사만 붙인다(영문, 숫자, 닫는 괄호, 따옴표, 백분율). 한글 낱말 뒤의 "이"(관형사) 같은 것은 건드리지 않는다 */
 export const GLUE_AFTER = /[A-Za-z0-9`)\]"'%}>]$/;
 export const NBSP = " ";

@@ -558,6 +558,51 @@ test("TCP and UDP lesson in English", async ({ page }) => {
   await expect(player.getByRole("img", { name: "UDP t=9: HEOL" })).toBeVisible();
 });
 
+test("네트워크 레슨: IP 헤더의 TTL 과 체크섬이 라우터마다 바뀌는 재생기, 퀴즈 (CASE-029)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/network/ip-header/");
+  await expect(page.getByRole("heading", { level: 1, name: "IP 헤더와 TTL" })).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "라우터를 지날 때마다 바뀌는 IPv4 헤더 (주소는 문서용 예시)",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // R1 이 TTL 을 줄이고 체크섬을 다시 계산한다: 0x3CAB -> 0x3DAB
+  await slider.fill("2");
+  await expect(player.getByRole("img", { name: "R1: IP TTL 63" })).toBeVisible();
+  await expect(player.getByText("0x3CAB -> 0x3DAB").first()).toBeVisible();
+  await snap(page, "ip-ttl-player", testInfo.project.name);
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "B: IP TTL 61" })).toBeVisible();
+  // TTL 2: R2 에서 0 이 되어 버리고, ICMP Time Exceeded 가 A 로 돌아온다
+  await player.getByRole("radio", { name: "TTL 2 로 출발" }).click();
+  await slider.fill("4");
+  await expect(player.getByRole("img", { name: "R2: IP TTL 0 X" })).toBeVisible();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "A: ICMP TTL 63" })).toBeVisible();
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: "20바이트" }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("IP header lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/network/ip-header/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "The IP header and TTL" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "How the IPv4 header changes at each router (documentation addresses)",
+  });
+  await player.getByRole("radio", { name: "Start with TTL 2" }).click();
+  await player.getByRole("slider", { name: "Position" }).fill("5");
+  await expect(player.getByRole("img", { name: "R2: ICMP TTL 64" })).toBeVisible();
+});
+
 test("Linux lesson in English", async ({ page }) => {
   await page.goto("/en/learn/os/linux-directories/");
   await expect(
@@ -664,6 +709,8 @@ test("재생기 장면의 글자는 어느 단계에서도 서로 겹치거나 �
     "/en/learn/os/windows-paths/",
     "/learn/network/tcp-udp/",
     "/en/learn/network/tcp-udp/",
+    "/learn/network/ip-header/",
+    "/en/learn/network/ip-header/",
   ]) {
     await page.goto(path);
     const players = page.locator("figure.anim");
@@ -699,7 +746,7 @@ test("재생기 장면의 글자는 어느 단계에서도 서로 겹치거나 �
               }
               // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
               for (const t of svg.querySelectorAll(
-                ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label",
+                ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label",
               )) {
                 const rect = t.previousElementSibling;
                 if (!(rect instanceof SVGRectElement)) continue;
@@ -896,7 +943,14 @@ test("영문, 숫자, 코드 뒤 띄어 쓴 조사는 앞 낱말과 같은 줄�
       for (let n = walker.nextNode(); n; n = walker.nextNode())
         if (!skip(n.parentElement)) text += n.nodeValue;
       const re = new RegExp(source, "g");
-      return [...text.matchAll(re)].map((m) => text.slice(Math.max(0, m.index - 12), m.index + 16));
+      const unglued = [...text.matchAll(re)].map((m) =>
+        text.slice(Math.max(0, m.index - 12), m.index + 16),
+      );
+      // 제목 띠(flex, space-between)에 노드가 여럿이면 낱말 사이가 벌어진다 (v0.5.1 회귀)
+      const spread = [...document.querySelectorAll(".sh-panel__title")]
+        .filter((el) => el.childNodes.length > 1)
+        .map((el) => `제목 띠: ${el.textContent}`);
+      return [...unglued, ...spread];
     }, pattern);
     expect(found, path).toEqual([]);
   }
