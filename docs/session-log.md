@@ -12,6 +12,16 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-16 - 화면 기능 "레슨 글 안의 단계 링크" (v0.40.0, MINOR: 새 화면 기능 완성)
+
+- **요청/피드백**: 로드맵 "다음 차례" 5번(ADR-0010 결과 절에 남긴 일). WAL 레슨 포크가 스크래치에서 도는 동안 저장소에서 한 일.
+- **변경**: `isStepHref`(`src/lib/player/step-link.ts`, 경로 없는 `?s=..&step=..#anim-k` 또는 `#anim-k` 만 참). `mdx-components.tsx` 의 `a` 가 이런 주소를 `StepLink`(`src/components/mdx/step-link.tsx`, class 없는 `a[data-step-link]`)로 그린다. 누르면 `followStepLink`: `history.pushState` 로 주소를 쌓고(Next 16 은 네이티브 pushState 를 라우터에 잇는다, context7 의 Next 문서로 확인) `applyStepLink(from, force)` 로 이미 적용한 주소도 다시 맞춘다. 가운데 단추와 조합 키는 브라우저에 맡김. `popstate` 듣기는 재생기가 처음 등록될 때 한 번 달고, 재생기가 떠 있는 쪽과 경로가 같을 때만 다시 맞춘다.
+- **레슨**: 교착 상태, 세마포어, IP 조각화의 장면 아래 시나리오 목록 끝에 "바로 가기: n단계" (영어 "Jump to: step n") 링크 두세 개씩(고리가 생기는 단계, 판정 단계 같은 곳). 사용법 레슨 조작 표에 한 줄.
+- **테스트**: `isStepHref` 시험 1, e2e "레슨 글의 바로 가기 링크 ..."(누르기, 슬라이더를 옮긴 뒤 다시 누르기, 다른 시나리오 링크, 뒤로 가기에 주소와 장면이 앞 단계로).
+- **문서**: ADR-0010 결과 절(적용하는 때 셋, 링크 쓰는 법), DESIGN 17.4 재생기 구성 줄, CLAUDE.md 코드 지도, 로드맵(화면 목록에 [x], 남은 일 "다른 레슨에도 바로 가기", 다음 차례 5번은 페이지 교체), changelog, current-state.
+- **확인**: 1440 교착 상태 목록, 412 영어 IP 조각화 목록 스크린샷(링크 모양은 다른 본문 링크와 같고 줄 끝에서 자연스럽게 꺾임). 관련 e2e 32개(바로 가기, 단계 주소, 세 레슨의 한국어와 영어, 두 뷰포트) 통과.
+- **검증**: `npm run verify:full` 통과: Vitest 62 파일 682 시험, Playwright 344 통과 4 건너뜀(7.9분).
+
 ## 2026-12-16 - 네트워크 레슨 "IP 조각화와 MTU" (v0.39.0, MINOR: 새 레슨 공개)
 
 - **요청/피드백**: 로드맵 "다음 차례" 1번. 포크가 `--network none` 컨테이너 안에 네트워크 네임스페이스로 만든 실험 망(A, 라우터 둘, B)에서 실험하고 본문, 퀴즈, 프레임 엔진(라우터가 쪼갬 7, 조각 잃음 10, DF 와 경로 MTU 10 단계)을 스크래치에 썼다. 실험: DF 를 끈 1500바이트가 MTU 576 링크에서 572, 572, 396 세 조각(같은 Identification, 오프셋 0, 69, 138), 가운데 조각을 버리면 약 32초 뒤 Time Exceeded 코드 1(첫 조각을 담음)과 `IpReasmTimeout`, `IpReasmFails`, DF 를 켠 TCP 는 Frag Needed mtu 576 을 받고 더 작은 세그먼트로 다시 보냄.

@@ -38,6 +38,13 @@ export function formatStepLink(link: StepLink): string {
   return `${params.length > 0 ? `?${params.join("&")}` : ""}#anim-${link.figure}`;
 }
 
+/** 레슨 글의 링크 주소가 같은 쪽의 재생기를 가리키는 단계 주소인가: ?s=..&step=..#anim-k 또는 #anim-k (경로 없음) */
+export function isStepHref(href: string): boolean {
+  const at = href.indexOf("#");
+  if (at < 0 || (at > 0 && !href.startsWith("?"))) return false;
+  return parseStepLink(href.slice(0, at), href.slice(at)) !== null;
+}
+
 /** 재생기 figure 의 id */
 export function figureId(figure: number): string {
   return `anim-${figure}`;

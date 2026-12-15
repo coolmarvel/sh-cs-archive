@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { figureId, formatStepLink, parseStepLink } from "./step-link";
+import { figureId, formatStepLink, isStepHref, parseStepLink } from "./step-link";
+
+describe("레슨 글의 단계 링크", () => {
+  it("같은 쪽 재생기를 가리키는 주소만 단계 링크로 본다", () => {
+    for (const href of ["?s=1&step=5#anim-1", "?step=0#anim-2", "#anim-3", "?s=0-1#anim-12"])
+      expect(isStepHref(href), href).toBe(true);
+    for (const href of [
+      "/learn/os/cron-timers/?s=1&step=3#anim-1",
+      "https://example.com/?s=1#anim-1",
+      "#heading",
+      "?s=1&step=5",
+      "#anim-0",
+      "",
+    ])
+      expect(isStepHref(href), href).toBe(false);
+  });
+});
 
 describe("단계 주소 해석", () => {
   it("시나리오, 단계, 재생기 차례를 읽는다", () => {

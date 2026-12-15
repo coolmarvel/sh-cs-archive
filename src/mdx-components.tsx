@@ -6,8 +6,10 @@ import type { MDXComponents } from "mdx/types";
 import { CodeBlock } from "@/components/mdx/code-block";
 import { ExternalLink } from "@/components/mdx/external-link";
 import { LessonTable } from "@/components/mdx/lesson-table";
+import { StepLink } from "@/components/mdx/step-link";
 import { headingId, headingText } from "@/lib/heading";
 import { keepWords } from "@/lib/keep-words";
+import { isStepHref } from "@/lib/player/step-link";
 
 /** 제목 안의 인라인 코드 같은 자식 요소까지 펼쳐 보이는 글자만 모은다 */
 function nodeText(node: ReactNode): string {
@@ -21,10 +23,13 @@ function nodeText(node: ReactNode): string {
 const components: MDXComponents = {
   pre: (props) => <CodeBlock {...props} />,
   table: ({ children }) => <LessonTable>{children}</LessonTable>,
-  // http(s) 로 시작하는 바깥 링크만 바꾸고, 같은 사이트 안 링크와 #앵커는 그대로 둔다
+  // http(s) 로 시작하는 바깥 링크와 같은 쪽 재생기의 단계 링크(?s=..&step=..#anim-k, ADR-0010)만 바꾸고,
+  // 같은 사이트 안 링크와 #앵커는 그대로 둔다
   a: ({ href, children, ...rest }) =>
     href && /^https?:\/\//.test(href) ? (
       <ExternalLink href={href}>{keepWords(children)}</ExternalLink>
+    ) : href && isStepHref(href) ? (
+      <StepLink href={href}>{keepWords(children)}</StepLink>
     ) : (
       <a href={href} {...rest}>
         {keepWords(children)}

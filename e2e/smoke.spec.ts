@@ -3135,6 +3135,45 @@ test("단계 주소: 시나리오와 단계를 주소로 열고, 복사 단추�
   expect(errors).toEqual([]);
 });
 
+test("레슨 글의 바로 가기 링크는 같은 쪽 재생기를 그 단계로 옮기고 뒤로 가기로 앞 단계에 돌아간다 (ADR-0010)", async ({
+  page,
+}) => {
+  const errors = trackErrors(page);
+  const lost5 =
+    "t 2ms; frag1@B len 572 id 33661 off 0 MF, frag2@lost len 572 id 33661 off 69 MF, frag3@B len 396 id 33661 off 138; reasm id 33661 have 0-551,1104-1479 of 1480 until 30002ms; A pmtu 1500";
+  const pmtud6 =
+    "t 2ms; seg1@A len 576 id 25351 off 0 DF, seg2@A len 576 id 25352 off 0 DF, seg3@A len 428 id 25353 off 0 DF; reasm -; A pmtu 576 mss 536";
+  await page.goto("/learn/network/ip-fragmentation-mtu/");
+  const player = page.getByRole("figure", {
+    name: "IP 조각화: MTU 576 링크를 지나는 1500바이트, 잃은 조각, DF 와 경로 MTU (예시 시각)",
+  });
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  const toLost5 = page.locator('a[data-step-link][href="?s=1&step=5#anim-1"]');
+  await expect(toLost5).toHaveText("5단계");
+  await expect(async () => {
+    await toLost5.click();
+    await expect(player.getByRole("img", { name: lost5 })).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await expect(page).toHaveURL(/\/learn\/network\/ip-fragmentation-mtu\/\?s=1&step=5#anim-1$/);
+  await expect(player.getByRole("radio", { name: "조각 잃음" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await expect(player).toBeInViewport();
+  // 단계를 옮긴 뒤 같은 링크를 다시 누르면 그 단계로 돌아간다
+  await slider.fill("0");
+  await toLost5.click();
+  await expect(slider).toHaveValue("5");
+  // 다른 시나리오를 가리키는 링크
+  await page.locator('a[data-step-link][href="?s=2&step=6#anim-1"]').click();
+  await expect(player.getByRole("img", { name: pmtud6 })).toBeVisible();
+  await expect(page).toHaveURL(/\?s=2&step=6#anim-1$/);
+  // 뒤로 가기: 앞의 주소로 돌아가 그 시나리오와 단계를 다시 맞춘다
+  await page.goBack();
+  await expect(page).toHaveURL(/\?s=1&step=5#anim-1$/);
+  await expect(player.getByRole("img", { name: lost5 })).toBeVisible();
+  expect(errors).toEqual([]);
+});
 test("재생기에 초점이 있는 동안만 상태 줄에 키 안내가 보이고, 터치 화면에서는 보이지 않는다", async ({
   page,
   isMobile,

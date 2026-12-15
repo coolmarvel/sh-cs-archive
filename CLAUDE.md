@@ -112,7 +112,7 @@ src/
 │   ├── player/                         # StepPlayer(조작 줄, 상태 줄, 키보드, 주소 복사), step-link-dom(단계 주소 적용), CodePanel, 아이콘
 │   ├── shell/                          # AppShell(메뉴바, 상태 줄, 검색 색인 생성), SiteNav(검색칸 + 여러 단계 목차 트리, 좁은 화면 서랍), NavSplitter(목차 폭 끌기), LanguageSwitch
 │   ├── quiz/quiz.tsx                   # 확인 퀴즈 (데이터는 레슨 옆 <slug>.quiz.ts)
-│   └── mdx/                            # code-block(Shiki, 빌드 시 HTML), external-link(바깥 링크: 글자 + 사이트 칩 + 새 탭), lesson-table(표, "A -> B" 열 정렬)
+│   └── mdx/                            # code-block(Shiki, 빌드 시 HTML), external-link(바깥 링크: 글자 + 사이트 칩 + 새 탭), lesson-table(표, "A -> B" 열 정렬), step-link(글 안의 단계 링크 [5단계](?s=1&step=5#anim-1), ADR-0010)
 ├── content/
 │   ├── catalog.ts                      # 레슨 목록 SSOT. 주제 > 묶음(여러 단계) > 레슨 트리, 두 언어 제목·요약·검색 키워드, published/planned. 레슨 주소는 묶음과 무관하게 평평, 주제와 묶음 페이지는 /learn/<주제>/<묶음>/ (ADR-0004)
 │   ├── catalog.test.ts                 # 목록과 언어별 MDX 파일 1:1 검사
