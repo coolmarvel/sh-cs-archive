@@ -14,7 +14,7 @@ domain: development
 
 M1 순서와 상세는 `plans/0001-mvp.md`.
 
-- [ ] 재생기 직접 입력, 전체 화면, 시나리오 프리셋 - `src/components/player/step-player.tsx`
+- [ ] 재생기 직접 입력, 시나리오 프리셋 (전체 화면은 v0.41.0) - `src/components/player/step-player.tsx`
 
 ## P2 - 가까운 로드맵
 

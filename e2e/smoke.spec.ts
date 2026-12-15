@@ -3135,6 +3135,43 @@ test("단계 주소: 시나리오와 단계를 주소로 열고, 복사 단추�
   expect(errors).toEqual([]);
 });
 
+test("재생기 전체 화면: 단추와 F 키로 들어가고 나오며, 장면이 화면 높이를 채우고 키가 그대로 듣는다", async ({
+  page,
+}) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/os/deadlock-lock-order/");
+  const player = page.getByRole("figure", {
+    name: "교착 상태: 두 잠금을 반대 순서로, 같은 순서로, tryLock 으로 (예시 시각)",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const isFull = () =>
+    page.evaluate(() => document.fullscreenElement === document.querySelector("figure.anim"));
+  // 단추는 수화 뒤 브라우저가 요소 전체 화면을 지원할 때만 생긴다
+  await player.getByRole("button", { name: "전체 화면", exact: true }).click();
+  await expect.poll(isFull).toBe(true);
+  const exit = player.getByRole("button", { name: "전체 화면 끝내기" });
+  await expect(exit).toHaveAttribute("aria-pressed", "true");
+  const viewport = page.viewportSize()!;
+  const scene = (await player.locator(".anim__scene").boundingBox())!;
+  expect(scene.height).toBeGreaterThan(viewport.height * 0.5);
+  const svg = (await player.locator(".anim__scene .stage-svg:visible").boundingBox())!;
+  expect(svg.y).toBeGreaterThanOrEqual(scene.y - 0.5);
+  expect(svg.y + svg.height).toBeLessThanOrEqual(scene.y + scene.height + 0.5);
+  // 초점이 재생기에 있어 화살표가 그대로 단계를 옮긴다
+  await page.keyboard.press("ArrowRight");
+  await expect(player.getByTestId("step-counter")).toHaveText("단계 1 / 5");
+  // F 로 나오고 다시 들어간다
+  await page.keyboard.press("f");
+  await expect.poll(isFull).toBe(false);
+  await expect(player.getByRole("button", { name: "전체 화면", exact: true })).toBeVisible();
+  await player.focus();
+  await page.keyboard.press("f");
+  await expect.poll(isFull).toBe(true);
+  await exit.click();
+  await expect.poll(isFull).toBe(false);
+  expect(errors).toEqual([]);
+});
+
 test("레슨 글의 바로 가기 링크는 같은 쪽 재생기를 그 단계로 옮기고 뒤로 가기로 앞 단계에 돌아간다 (ADR-0010)", async ({
   page,
 }) => {

@@ -7,6 +7,7 @@ import {
   useReducer,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
@@ -23,7 +24,16 @@ import {
 } from "@/lib/player/player";
 import { useMessages } from "@/lib/i18n/locale-context";
 import { CodePanel } from "./code-panel";
-import { IconFirst, IconLink, IconNext, IconPause, IconPlay, IconPrev } from "./icons";
+import {
+  IconExitFullscreen,
+  IconFirst,
+  IconFullscreen,
+  IconLink,
+  IconNext,
+  IconPause,
+  IconPlay,
+  IconPrev,
+} from "./icons";
 import { keepText } from "@/lib/keep-words";
 import { formatStepLink } from "@/lib/player/step-link";
 import {
@@ -45,6 +55,9 @@ export interface StepPlayerProps<S> {
   options?: ReactNode;
 }
 
+/** 바뀌지 않는 브라우저 값(요소 전체 화면 지원)을 읽을 때 쓰는 빈 구독. 서버 렌더는 false, 브라우저는 실제 값 */
+const noSubscribe = () => () => undefined;
+
 export function StepPlayer<S>({ title, frames, renderStage, code, options }: StepPlayerProps<S>) {
   const m = useMessages().player;
   const [player, dispatch] = useReducer(playerReducer, frames.length, initPlayer);
@@ -53,6 +66,13 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
   const figureRef = useRef<HTMLElement>(null);
   // 복사 단추를 누른 단계. 그 단계에 머무는 동안만 상태 줄에 결과를 보인다
   const [linkNote, setLinkNote] = useState<{ index: number; copied: boolean } | null>(null);
+  // 전체 화면: 브라우저가 요소 전체 화면을 지원할 때만 단추를 보인다(아이폰 Safari 는 동영상만 지원)
+  const canFullscreen = useSyncExternalStore(
+    noSubscribe,
+    () => document.fullscreenEnabled === true,
+    () => false,
+  );
+  const [fullscreen, setFullscreen] = useState(false);
 
   // 단계 주소 (ADR-0010): 이 재생기의 seek 를 등록하고 figure 에 id 를 단 뒤, 주소가 가리키면 적용한다
   useEffect(() => {
@@ -61,6 +81,12 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
     const unregister = registerSeeker(fig, (index) => dispatch({ type: "seek", index }));
     void applyStepLink(fig);
     return unregister;
+  }, []);
+
+  useEffect(() => {
+    const onChange = () => setFullscreen(document.fullscreenElement === figureRef.current);
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
 
   useEffect(() => {
@@ -90,6 +116,14 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
     if (event.key === "ArrowRight") dispatch({ type: "next" });
     else if (event.key === "ArrowLeft") dispatch({ type: "prev" });
     else if (event.key === "Home") dispatch({ type: "reset" });
+    else if (
+      (event.key === "f" || event.key === "F") &&
+      canFullscreen &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey
+    )
+      toggleFullscreen();
     else return;
     event.preventDefault();
   };
@@ -126,6 +160,20 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
       copied = false;
     }
     setLinkNote({ index, copied });
+  };
+
+  // 재생기 figure 하나를 전체 화면으로. 끝낼 때는 Esc, 단추, F. 들어간 뒤 초점을 재생기에 두어 키가 그대로 듣는다
+  const toggleFullscreen = () => {
+    const fig = figureRef.current;
+    if (!fig) return;
+    if (document.fullscreenElement === fig) {
+      void document.exitFullscreen().catch(() => undefined);
+      return;
+    }
+    void fig
+      .requestFullscreen()
+      .then(() => fig.focus({ preventScroll: true }))
+      .catch(() => undefined);
   };
 
   // 무대를 누르면 재생기에 초점을 준다. 그 뒤 스페이스바, 화살표가 재생기로 간다 (동영상 플레이어처럼)
@@ -227,13 +275,25 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
         </select>
         <button
           type="button"
-          className="sh-tool"
+          className="sh-tool anim__link"
           aria-label={m.copyLink}
           title={m.copyLink}
           onClick={() => void onCopyLink()}
         >
           <IconLink />
         </button>
+        {canFullscreen ? (
+          <button
+            type="button"
+            className="sh-tool anim__fullscreen"
+            aria-label={fullscreen ? m.exitFullscreen : m.fullscreen}
+            title={fullscreen ? m.exitFullscreenKey : m.fullscreenKey}
+            aria-pressed={fullscreen}
+            onClick={toggleFullscreen}
+          >
+            {fullscreen ? <IconExitFullscreen /> : <IconFullscreen />}
+          </button>
+        ) : null}
       </div>
       <div className="sh-statusbar">
         {/* 재생, 정지, 끝, 주소 복사 결과를 읽기 프로그램에 알린다 (단계마다 바뀌는 글은 단계 설명 쪽 aria-live) */}

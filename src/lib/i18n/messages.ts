@@ -81,6 +81,10 @@ const ko = {
     copyLink: "이 단계 주소 복사",
     linkCopied: "주소 복사함",
     linkInBar: "주소 표시줄에 넣음",
+    fullscreen: "전체 화면",
+    fullscreenKey: "전체 화면 (F)",
+    exitFullscreen: "전체 화면 끝내기",
+    exitFullscreenKey: "전체 화면 끝내기 (F, Esc)",
   },
   quiz: {
     title: "확인 퀴즈",
@@ -188,6 +192,10 @@ const en: Messages = {
     copyLink: "Copy link to this step",
     linkCopied: "Link copied",
     linkInBar: "Link in the address bar",
+    fullscreen: "Full screen",
+    fullscreenKey: "Full screen (F)",
+    exitFullscreen: "Exit full screen",
+    exitFullscreenKey: "Exit full screen (F, Esc)",
   },
   quiz: {
     title: "Check quiz",

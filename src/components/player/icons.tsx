@@ -65,3 +65,21 @@ export function IconLink() {
     </svg>
   );
 }
+
+/** 전체 화면: 네 귀퉁이가 바깥을 향한다. 2px 선을 정수 좌표에 그려 흐려지지 않게 */
+export function IconFullscreen() {
+  return (
+    <svg {...base} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="square">
+      <path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" />
+    </svg>
+  );
+}
+
+/** 전체 화면 끝내기: 네 귀퉁이가 안쪽을 향한다 */
+export function IconExitFullscreen() {
+  return (
+    <svg {...base} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="square">
+      <path d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" />
+    </svg>
+  );
+}
