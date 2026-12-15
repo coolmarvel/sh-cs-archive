@@ -57,7 +57,10 @@ export function Quiz({ questions }: { questions: readonly QuizQuestion[] }) {
                   className={`sh-alert quiz__feedback ${correct ? "sh-alert--success" : "sh-alert--danger"}`}
                   role="status"
                 >
-                  <span>{correct ? m.correct : m.wrong(q.choices[q.answer][locale])}</span>
+                  {/* 틀렸을 때 문구는 정답 보기 글을 그대로 담으므로 보기처럼 keepText 를 거친다(A->C->B 가 갈라진 2026-12-16 사고) */}
+                  <span>
+                    {correct ? m.correct : keepText(m.wrong(q.choices[q.answer][locale]))}
+                  </span>
                   <span className="quiz__explain">{keepText(q.explanation[locale])}</span>
                 </div>
               ) : null}

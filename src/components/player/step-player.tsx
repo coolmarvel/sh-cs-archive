@@ -168,6 +168,10 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
       </div>
       <div className="sh-statusbar">
         <span className="sh-pane sh-pane--grow">{status}</span>
+        {/* 초점이 재생기 안에 있을 때만 보이는 키 안내 (터치 화면에서는 숨김, globals.css). 단추 이름에 키가 있어 읽기 프로그램에는 감춘다 */}
+        <span className="sh-pane anim__keys" aria-hidden="true">
+          {m.keys}
+        </span>
         <span className="sh-pane sh-tnum" data-testid="step-counter">
           {m.step(player.index, last)}
         </span>

@@ -77,6 +77,7 @@ const ko = {
     input: "입력",
     inputSelect: "입력 선택",
     scenario: "시나리오",
+    keys: "스페이스바 재생, 좌우 화살표 한 단계, Home 처음",
   },
   quiz: {
     title: "확인 퀴즈",
@@ -180,6 +181,7 @@ const en: Messages = {
     input: "Input",
     inputSelect: "Choose input",
     scenario: "Scenario",
+    keys: "Space plays, Left and Right arrows step, Home goes to the start",
   },
   quiz: {
     title: "Check quiz",

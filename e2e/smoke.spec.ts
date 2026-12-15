@@ -51,43 +51,76 @@ async function snap(page: Page, name: string, projectName: string) {
 /**
  * 페이지에서 줄 사이에 갈라진 단어(공백으로 나눈 조각)를 찾는다. 담는 칸보다 긴 조각은 갈라질 수밖에 없으니 뺀다.
  * svg 글자, 코드 블록(pre), 화면 읽기 전용 글자, keepText 가 묶지 않는 32단위 넘는 조각은 보지 않는다. (CASE-025)
+ * root 를 주면 그 요소들 안만 본다(퀴즈 해설처럼 답한 뒤에 나타나는 곳). player 를 주면 그 번째 재생기를
+ * 페이지 안에서 처음부터 끝까지 넘기며 단계마다 단계 설명을 본다(단계마다 왕복하면 수십 분이 걸린다).
  */
-function findBrokenWords() {
-  const found: string[] = [];
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
-    acceptNode(n) {
-      const el = n.parentElement;
-      if (!el || el.closest("svg, script, style, pre, .sr-only")) return NodeFilter.FILTER_REJECT;
-      if (!el.getClientRects().length) return NodeFilter.FILTER_REJECT;
-      return NodeFilter.FILTER_ACCEPT;
-    },
-  });
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    for (const m of (n.textContent ?? "").matchAll(/\S+/g)) {
-      const range = document.createRange();
-      range.setStart(n, m.index);
-      range.setEnd(n, m.index + m[0].length);
-      const rects = [...range.getClientRects()].filter((r) => r.width > 0.5);
-      const lines: number[] = [];
-      for (const r of rects) if (!lines.some((top) => Math.abs(top - r.top) < 3)) lines.push(r.top);
-      if (lines.length < 2) continue;
-      // keepText 의 한도(32단위, 한글 2)보다 긴 조각은 좁은 화면에서 넘치지 않게 일부러 묶지 않는다
-      const units = [...m[0]].reduce(
-        (sum, ch) =>
-          sum + (/[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3\u4e00-\u9fff]/.test(ch) ? 2 : 1),
-        0,
-      );
-      if (units > 32) continue;
-      let block = n.parentElement!;
-      while (block.parentElement && getComputedStyle(block).display.startsWith("inline"))
-        block = block.parentElement;
-      const cs = getComputedStyle(block);
-      const room = block.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-      const width = rects.reduce((sum, r) => sum + r.width, 0);
-      if (width <= room + 1) found.push(`${block.tagName.toLowerCase()}: ${m[0]}`);
+async function findBrokenWords(opts?: { root?: string; player?: number }) {
+  if (opts?.player !== undefined) {
+    const fig = document.querySelectorAll("figure.anim")[opts.player];
+    const slider = fig.querySelector<HTMLInputElement>("input.anim__seek")!;
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
+    const all: string[] = [];
+    for (let i = 0; i <= Number(slider.max); i++) {
+      const before = slider.getAttribute("aria-valuetext");
+      const moved = slider.value !== String(i);
+      setValue.call(slider, String(i));
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+      // React 가 단계를 바꿔 그릴 때까지(aria-valuetext 가 바뀔 때까지) 기다린다
+      for (let t = 0; t < 30 && moved && slider.getAttribute("aria-valuetext") === before; t++)
+        await frame();
+      await frame();
+      if (moved && slider.getAttribute("aria-valuetext") === before)
+        all.push(`단계 ${i}: 넘어가지 않음`);
+      all.push(...brokenIn([fig.querySelector(".anim__caption")!]).map((f) => `단계 ${i}: ${f}`));
     }
+    return all;
   }
-  return found;
+  return brokenIn(opts?.root ? [...document.querySelectorAll(opts.root)] : [document.body]);
+
+  function brokenIn(roots: Element[]) {
+    const found: string[] = [];
+    const nodes: Node[] = [];
+    for (const root of roots) {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+        acceptNode(n) {
+          const el = n.parentElement;
+          if (!el || el.closest("svg, script, style, pre, .sr-only"))
+            return NodeFilter.FILTER_REJECT;
+          if (!el.getClientRects().length) return NodeFilter.FILTER_REJECT;
+          return NodeFilter.FILTER_ACCEPT;
+        },
+      });
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n);
+    }
+    for (const n of nodes) {
+      for (const m of (n.textContent ?? "").matchAll(/\S+/g)) {
+        const range = document.createRange();
+        range.setStart(n, m.index);
+        range.setEnd(n, m.index + m[0].length);
+        const rects = [...range.getClientRects()].filter((r) => r.width > 0.5);
+        const lines: number[] = [];
+        for (const r of rects)
+          if (!lines.some((top) => Math.abs(top - r.top) < 3)) lines.push(r.top);
+        if (lines.length < 2) continue;
+        // keepText 의 한도(32단위, 한글 2)보다 긴 조각은 좁은 화면에서 넘치지 않게 일부러 묶지 않는다
+        const units = [...m[0]].reduce(
+          (sum, ch) =>
+            sum + (/[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3\u4e00-\u9fff]/.test(ch) ? 2 : 1),
+          0,
+        );
+        if (units > 32) continue;
+        let block = n.parentElement!;
+        while (block.parentElement && getComputedStyle(block).display.startsWith("inline"))
+          block = block.parentElement;
+        const cs = getComputedStyle(block);
+        const room = block.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        const width = rects.reduce((sum, r) => sum + r.width, 0);
+        if (width <= room + 1) found.push(`${block.tagName.toLowerCase()}: ${m[0]}`);
+      }
+    }
+    return found;
+  }
 }
 
 test("홈은 주제 표와 공개 레슨 링크를 보여 준다", async ({ page }, testInfo) => {
@@ -2572,6 +2605,28 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
   expect(scale, "/learn/dsa/bfs/").toBeGreaterThanOrEqual(isMobile ? 0.9 : 0.99);
 });
 
+test("재생기에 초점이 있는 동안만 상태 줄에 키 안내가 보이고, 터치 화면에서는 보이지 않는다", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto("/learn/network/osi-layers/");
+  const player = page.getByRole("figure", { name: "OSI 7계층 캡슐화와 역캡슐화" });
+  const keys = player.locator(".anim__keys");
+  await player.scrollIntoViewIfNeeded();
+  await expect(keys).toBeHidden();
+  await player.locator(".anim__stage").click({ position: { x: 20, y: 20 } });
+  if (isMobile) {
+    await expect(keys).toBeHidden();
+    return;
+  }
+  await expect(keys).toBeVisible();
+  await expect(keys).toHaveText("스페이스바 재생, 좌우 화살표 한 단계, Home 처음");
+  // 상태 칸, 키 안내, 단계 칸이 한 줄에 다 들어간다(안내가 잘리지 않는다)
+  expect(await keys.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.locator("main h1").click();
+  await expect(keys).toBeHidden();
+});
+
 test("스페이스바: 재생기에 초점이 있으면 재생/일시정지, 밖이면 페이지 스크롤", async ({ page }) => {
   await page.goto("/learn/network/osi-layers/");
   const main = page.locator("#main");
@@ -2919,14 +2974,77 @@ test("단어와 경로는 줄 사이에서 갈라지지 않는다: SMTP, NetBIOS
   page,
   isMobile,
 }) => {
-  test.setTimeout(120_000);
+  // 모든 페이지 x 세 폭이라 혼자서도 1분 남짓, 모든 단계 시험과 함께 돌면 2분을 넘는다
+  test.setTimeout(300_000);
   // 넓은 화면 프로젝트는 창 폭을 줄여 가며 본다(목차가 서랍이 되는 경계 근처 포함)
   const widths = isMobile ? [0] : [1440, 1024, 820];
   for (const width of widths) {
     if (width) await page.setViewportSize({ width, height: 900 });
     for (const path of ALL_PAGES) {
       await page.goto(path);
-      expect(await page.evaluate(findBrokenWords), `${width || "mobile"} ${path}`).toEqual([]);
+      expect(
+        await page.evaluate(findBrokenWords, undefined),
+        `${width || "mobile"} ${path}`,
+      ).toEqual([]);
+    }
+  }
+});
+
+test("재생기의 모든 시나리오, 모든 단계 설명과 퀴즈 해설에서도 단어가 줄 사이에서 갈라지지 않는다 (CASE-025)", async ({
+  page,
+  isMobile,
+}) => {
+  // 첫 단계 설명과 답하기 전 퀴즈만 보던 검사를 넓힌다. 단계 설명은 단계마다 글이 바뀌고, 해설은 답한 뒤에야 보인다
+  test.setTimeout(900_000);
+  const widths = isMobile ? [0] : [1440, 820];
+  const lessons = publishedLessons().flatMap(({ topic, lesson }) => [
+    lessonHref("ko", topic.id, lesson.slug),
+    lessonHref("en", topic.id, lesson.slug),
+  ]);
+  for (const width of widths) {
+    if (width) await page.setViewportSize({ width, height: 900 });
+    for (const path of lessons) {
+      await page.goto(path);
+      const where = `${width || "mobile"} ${path}`;
+      const players = page.locator("figure.anim");
+      for (let k = 0; k < (await players.count()); k++) {
+        const player = players.nth(k);
+        const slider = player.locator("input.anim__seek");
+        const caption = player.locator(".anim__caption");
+        const radios = player.locator(".sh-segment [role=radio]");
+        // 옵션 줄 단추는 다시 센다: 시나리오에 따라 다른 묶음의 단추가 생기거나 사라진다(MVCC 장면)
+        for (let r = 0; r === 0 || r < (await radios.count()); r++) {
+          if (await radios.count()) await radios.nth(r).click();
+          const max = Number(await slider.getAttribute("max"));
+          // 수화(hydration) 전에 고른 값은 상태에 닿지 않으니 첫 이동은 글이 바뀔 때까지 다시 한다
+          const first = await caption.textContent();
+          if (max > 0)
+            await expect(async () => {
+              await slider.fill("1");
+              expect(await caption.textContent()).not.toBe(first);
+            }).toPass();
+          expect(
+            await page.evaluate(findBrokenWords, { player: k }),
+            `${where} 재생기 ${k} 시나리오 ${r}`,
+          ).toEqual([]);
+        }
+      }
+      // 퀴즈: 문항마다 첫 보기를 골라 해설을 연다
+      const items = page.locator("fieldset.quiz__item");
+      const count = await items.count();
+      if (count) {
+        await expect(async () => {
+          await items.nth(0).locator("input[type=radio]").first().check();
+          await expect(items.nth(0).locator(".quiz__explain")).toBeVisible({ timeout: 1000 });
+        }).toPass();
+        for (let q = 1; q < count; q++)
+          await items.nth(q).locator("input[type=radio]").first().check();
+        await expect(page.locator(".quiz__explain")).toHaveCount(count);
+        expect(
+          await page.evaluate(findBrokenWords, { root: ".quiz__body" }),
+          `${where} 퀴즈`,
+        ).toEqual([]);
+      }
     }
   }
 });
