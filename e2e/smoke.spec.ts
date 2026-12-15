@@ -779,6 +779,64 @@ test("DFS lesson in English", async ({ page }) => {
   await expect(player.getByRole("img", { name: "end A C D E B" })).toBeVisible();
 });
 
+test("자료구조 레슨: 다익스트라 재생기의 우선순위 큐와 낡은 항목, BFS 와 길 비교, 음수 간선, 퀴즈 (CASE-050, CASE-051, CASE-052)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/dsa/dijkstra/");
+  await expect(page.getByRole("heading", { level: 1, name: "다익스트라 최단 경로" })).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "다익스트라: 가장 가까운 정점부터 확정한다 (예시 그래프)",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // 기본: C 에서 B 를 4 에서 3 으로 고치고 (3,B) 를 넣는다. (4,B) 는 남는다
+  await slider.fill("6");
+  await expect(player.getByRole("img", { name: "fix C-B 3 | (3,B) (4,B)" })).toBeVisible();
+  await expect(player.locator(".anim__code [aria-current=step]")).toContainText(
+    "pq.offer(new Entry(nd, w));",
+  );
+  await snap(page, "dijkstra-player", testInfo.project.name);
+  await slider.fill("12");
+  await expect(player.getByRole("img", { name: "stale (4,B) | (8,D) (9,D)" })).toBeVisible();
+  await expect(player.locator(".anim__code [aria-current=step]")).toContainText("continue;");
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "end 0 3 1 8 11" })).toBeVisible();
+  // BFS 와 비교: 간선 3개 무게 12, 간선 4개 무게 11
+  await player.getByRole("radio", { name: "BFS 와 비교", exact: true }).click();
+  await slider.fill("2");
+  await expect(player.getByRole("img", { name: "bfsPath A B D E" })).toBeVisible();
+  await slider.fill("5");
+  await expect(player.getByRole("img", { name: "path A C B D E" })).toBeVisible();
+  // 음수 간선: 확정한 B 는 고치지 않는다
+  await player.getByRole("radio", { name: "음수 간선", exact: true }).click();
+  await slider.fill("8");
+  await expect(player.getByRole("img", { name: "skip C->B 1 | -" })).toBeVisible();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "end 0 2 4 3 | true 0 1 4 2" })).toBeVisible();
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: "A, C, B, D, E" }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("Dijkstra lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/dsa/dijkstra/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Dijkstra's shortest paths" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "Dijkstra: settle the nearest vertex first (example graph)",
+  });
+  await player.getByRole("radio", { name: "Negative edge", exact: true }).click();
+  const slider = player.getByRole("slider", { name: "Position" });
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "end 0 2 4 3 | true 0 1 4 2" })).toBeVisible();
+  await expect(player.locator(".anim__caption")).toContainText("B 1");
+});
+
 test("넓은 화면의 레슨 오른쪽 쪽 목차: 왼쪽 목차 | 본문 | 쪽 목차 세 영역, 트리, 한 줄 줄임과 한 줄 말풍선, 지금 절, 보통 폭에서는 숨김 (CASE-045)", async ({
   page,
 }, testInfo) => {
@@ -1210,6 +1268,8 @@ const SCENE_PAGES = [
   "/en/learn/os/linux-fd-pipes/",
   "/learn/db/sql-group-by/",
   "/en/learn/db/sql-group-by/",
+  "/learn/dsa/dijkstra/",
+  "/en/learn/dsa/dijkstra/",
 ];
 
 for (const path of SCENE_PAGES) {
@@ -1264,7 +1324,7 @@ for (const path of SCENE_PAGES) {
                 }
                 // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                 for (const t of svg.querySelectorAll(
-                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label",
+                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight",
                 )) {
                   const rect = t.previousElementSibling;
                   if (!(rect instanceof SVGRectElement)) continue;
