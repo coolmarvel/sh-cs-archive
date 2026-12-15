@@ -32,7 +32,6 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 
 - [ ] iOS Safari 는 글자 16px 미만 입력칸에 초점이 가면 화면을 확대한다(검색칸 13px). 실기기 확인 뒤 터치 화면에서만 입력 글자를 16px 로 할지 결정 - ADR-0009, `globals.css` `(pointer: coarse)`
-- [ ] 코드 패널의 긴 줄(BFS 49자, 힙 siftDown 45자)이 넓은 화면의 왼쪽 칸(약 41자)에서 두 줄로 접히고 다음 줄은 들여쓰기 없이 시작한다. 접힌 줄에 내어쓰기를 주거나 가로 스크롤 검토 - `src/components/player/code-panel.tsx`, `globals.css` `.anim__code`
 - [ ] 줄바꿈 e2e(CASE-025)는 재생기의 첫 단계 설명과 답하기 전 퀴즈만 본다. 모든 단계 설명과 퀴즈 해설도 검사 - `e2e/smoke.spec.ts` `findBrokenWords`
 
 - [ ] 격리 수준 레슨: 출처의 PostgreSQL 링크가 `/docs/current/` 라 판이 바뀌면 절이 옮겨 갈 수 있다(실험은 17, 읽은 문서는 19). 판 고정(`/docs/17/`) 여부를 정할 것(자바 `leaveOnCall` 은 v0.27.1 에서 PostgreSQL 17.12 에 돌려 확인) - `src/content/db/isolation-levels.*.mdx`
