@@ -127,7 +127,7 @@ describe("catalog", () => {
       "linux-signals",
       "systemd-units",
     ]);
-    expect(sectionLessons(findSection("os", [])!).length).toBe(10);
+    expect(sectionLessons(findSection("os", [])!).length).toBe(11);
     expect(findSection("os", ["filesystem"])).toBeUndefined();
     // 모든 묶음은 아래에 레슨이 하나 이상 있다
     for (const s of allSections()) expect(sectionLessons(s).length).toBeGreaterThan(0);

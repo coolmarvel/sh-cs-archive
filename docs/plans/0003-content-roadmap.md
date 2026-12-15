@@ -26,11 +26,12 @@ domain: content
 
 ## 다음 차례 (위에서부터)
 
-1. 운영체제 > 동기화 > 경쟁 상태와 뮤텍스 (두 스레드의 count++ 끼어들기, 자바 synchronized 와 AtomicInteger)
-2. 데이터베이스 > 트랜잭션 > 잠금과 교착 상태 (MVCC 레슨 다음, 행 잠금, SELECT FOR UPDATE, 교착 감지와 40P01)
-3. 네트워크 > 인터넷 계층 > ICMP 와 ping, traceroute (TTL 을 하나씩 늘려 라우터 찾기, NAT 레슨의 ICMP 질의 ID 를 이어서)
-4. 네트워크 > 응용 계층 > HTTPS 와 TLS 핸드셰이크 (HTTP 레슨 다음, 인증서, 키 교환)
-5. 운영체제 > 리눅스 > cron 과 systemd timer (systemd 레슨 다음, 정해진 시각의 작업, OnCalendar=, 놓친 실행)
+1. 데이터베이스 > 트랜잭션 > 잠금과 교착 상태 (MVCC 레슨 다음, 행 잠금, SELECT FOR UPDATE, 교착 감지와 40P01)
+2. 네트워크 > 인터넷 계층 > ICMP 와 ping, traceroute (TTL 을 하나씩 늘려 라우터 찾기, NAT 레슨의 ICMP 질의 ID 를 이어서. 2026-12-15 포크가 초안 작성 중)
+3. 네트워크 > 응용 계층 > HTTPS 와 TLS 핸드셰이크 (HTTP 레슨 다음, 인증서, 키 교환)
+4. 운영체제 > 리눅스 > cron 과 systemd timer (systemd 레슨 다음, 정해진 시각의 작업, OnCalendar=, 놓친 실행)
+5. 운영체제 > 동기화 > 교착 상태와 잠금 순서 (경쟁 상태 레슨 다음, 두 잠금을 거꾸로 잡는 두 스레드, jstack 의 Found one Java-level deadlock, 순서 정하기와 tryLock)
+6. 운영체제 > 동기화 > 세마포어와 생산자 소비자 (BlockingQueue, wait 와 notify, 조건 변수)
 
 ## 목록
 
@@ -56,8 +57,9 @@ domain: content
 - [x] 윈도우 > 시스템 > 윈도우 서비스와 프로세스 v0.25.0
 - [ ] 윈도우 > 파일 시스템 > 링크 (바로 가기, 심볼릭 링크, 정션, 하드 링크)
 - [ ] 프로세스 > CPU 스케줄링 비교 (FCFS, SJF, 라운드 로빈, 간트 차트, 평균 대기 시간)
-- [ ] 동기화 > 경쟁 상태와 뮤텍스 (두 스레드의 count++ 끼어들기)
-- [ ] 동기화 > 교착 상태 (자원 할당 그래프, 네 가지 조건)
+- [x] 동기화 > 경쟁 상태와 뮤텍스 (두 스레드의 count++ 끼어들기, v0.31.0)
+- [ ] 동기화 > 세마포어와 생산자 소비자
+- [ ] 동기화 > 교착 상태와 잠금 순서 (자원 할당 그래프, 네 가지 조건, 두 잠금의 순서와 jstack)
 - [ ] 메모리 > 페이징과 주소 변환 (페이지 테이블, TLB)
 - [ ] 메모리 > 페이지 교체 (FIFO, LRU, 최적, 페이지 부재 수)
 
@@ -77,7 +79,7 @@ domain: content
 - [x] 응용 계층 > DNS 이름 풀이 v0.24.0
 - [ ] 전송 계층 > TCP 흐름 제어와 혼잡 제어
 - [ ] 전송 계층 > 포트와 소켓 (ServerSocket, 임시 포트, 4개 값으로 연결 구분, ss, netstat)
-- [ ] 네트워크 계층 > ICMP 와 ping, traceroute (TTL 을 하나씩 늘려 라우터 찾기)
+- [~] 네트워크 계층 > ICMP 와 ping, traceroute (TTL 을 하나씩 늘려 라우터 찾기)
 - [x] 인터넷 계층 > NAT 와 사설 주소 (NAPT 표, 같은 포트의 두 PC, 포트 포워딩, 체크섬 고치기, 타이머, CGN, WSL) v0.28.0
 - [ ] 인터넷 계층 > NAT 통과: STUN, TURN, ICE (RFC 8489, 8656, 8445)
 - [ ] 네트워크 계층 > IP 조각화와 MTU (DF, MF, Fragment Offset)

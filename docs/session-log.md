@@ -12,6 +12,16 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-15 - 운영체제 레슨 "경쟁 상태와 뮤텍스" (v0.31.0, MINOR: 새 레슨 공개)
+
+- **초안**: 포크가 저장소 밖에서 쓴 MDX 두 언어, 퀴즈 6문항, 프레임 생성(`RaceMachine`: 스레드 둘, count 하나, 잠금, 순서표대로 한 명령씩)과 시험 16개, 규칙 줄과 사례 줄, 장면 명세를 받음. 포크는 JLS 17장, 14.19, 8.3.1.4, JVMS 6장, 자바 21 API 문서, 자바 튜토리얼, POSIX pthread_mutex_lock, futex(7), futex(2) 원문을 받아 읽고, 일회용 컨테이너(eclipse-temurin:21-jdk, OpenJDK 21.0.13.1, 네트워크 없음)에서 `javap -c`, 두 스레드 백만 번 증가(그냥 int, volatile, synchronized, ReentrantLock, AtomicInteger, 서로 다른 객체의 synchronized, `-Xint`, CPU 하나, CAS 실패 횟수)를 돌림.
+- **web-fetch 재대조**: 주장 57개를 두 묶음(JLS, JVMS, 튜토리얼 25개 / API, POSIX, man7 32개)으로 나눠 다시 받아 대조. 모두 원문과 같음. 48번(뮤텍스 종류 표)은 RECURSIVE 다시 잠그기 칸이 "recursive (see below)" 인 것만 다름(뜻 같음). 42번의 `merge` 쪽은 web-fetch 가 잘려 읽지 못해 포크가 받아 둔 ConcurrentHashMap 문서 원문에서 "The entire method invocation is performed atomically." 를 직접 확인. 리드가 고친 것: JIT 문단의 "레지스터에 두는" 은 문서에 없는 말이라 "필드를 덜 자주 읽고 쓰는 최적화도 가능" 으로 줄이고 이 실험에서 어떤 최적화였는지 확인하지 않았다고 적음.
+- **장면** `src/animations/race/`: 명세의 "스레드 칸마다 코드 줄 목록" 은 가장 긴 CAS 줄(41자)이 칸 폭을 넘어, 코드를 한 벌만 두고 스레드마다 다음 줄 칩(T1 왼쪽, T2 오른쪽, 자바로 치면 스레드마다 가진 프로그램 카운터)을 붙이는 모양으로 바꿈. `layout.ts` WIDE 640(T1 | count | T2 한 줄, 가로 화살표) / NARROW 400(코드 12px, T1 / count / T2 위아래, 세로 화살표), 높이는 시나리오마다. `race-demo.tsx`: 방금 실행한 줄 테두리, 칩은 줄을 옮길 때 스프링, 상태 색(준비 stage-viewer, 실행 accent, 멈춤 warning, 끝 success), 읽기와 쓰기 화살표(실패한 CAS 는 danger 점선), 잠금 상자(주인, 기다리는 줄), CAS 결과 상자. `frames.ts` 에 줄의 명령을 돌려주는 `opAt` 를 더함. CSS `stage-race-*`.
+- **테스트**: 포크 시험 16개 + 배치 시험 18개(두 배치: 코드와 칩이 폭 안, 칸 안 글자, 칸 순서와 겹침, 끝난 증가 글자, 화살표 이름표가 칸 사이, 칩 줄, 잠금과 CAS 상자 글자). e2e 한국어(끼어들기 2단계와 끝의 잃은 증가 1, 뮤텍스 3, 6단계와 끝, CAS 4단계 실패, 퀴즈 1번), 영어(CAS 끝), SCENE_PAGES, 두 배치 배율 목록, 상자 검사 목록에 세 클래스. catalog 시험의 운영체제 레슨 수 11.
+- **문서**: domain-contract OS-011(checked), CASE-099 ~ 101. DESIGN 17.4 경쟁 상태 장면. 카탈로그 운영체제에 `sync`(동기화) 묶음을 프로세스 다음에. 로드맵 경쟁 상태 [x], ICMP [~](포크 초안 작성 중), 다음 차례에 교착 상태와 잠금 순서, 세마포어와 생산자 소비자. 레슨의 애니메이션 문단을 실제 장면(코드 한 벌과 칩, 화살표)에 맞춤.
+- **확인**: 1440 뮤텍스 3단계, CAS 4단계, 412 한국어 뮤텍스 3단계, 영어 끼어들기 끝 스크린샷.
+- **검증**: `npm run verify:full` 첫 실행에 통과(Vitest 378, e2e 279 통과 3 건너뜀). mobile `race-player` 스크린샷 확인. 그 뒤 포크 시험의 금지 글자 정규식을 \u 표기로만 바꾸고(같은 뜻) 경쟁 상태 시험 34개, prettier, eslint 다시 통과.
+
 ## 2026-12-15 - 리눅스 경로와 권한 장면의 좁은 배치 (v0.30.1, PATCH: 공개한 장면 다듬기)
 
 - **요청/피드백**: todo P2(ADR-0008)의 남은 코드 패널 없는 장면 셋 가운데 리눅스 경로와 권한. 휴대폰에서 1배 + 가로 스크롤이라 장면 오른쪽(마운트 표, 상태 글자)을 밀어야 보였다.

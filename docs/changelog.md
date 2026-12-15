@@ -9,6 +9,12 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v0.31.0 (2026-12-15)
+
+- 새 레슨: 운영체제 > 동기화 > 경쟁 상태와 뮤텍스. 충돌하는 접근과 데이터 경쟁(JLS 17.4), 읽기 더하기 쓰기로 나뉘는 `count++` 와 잃어버린 갱신, 두 스레드 백만 번 실험(그냥 int, volatile, synchronized, ReentrantLock, AtomicInteger, CPU 하나), 모니터와 `synchronized`, `ReentrantLock` 과 finally, happens-before, volatile 이 잠금이 아닌 이유, CAS 와 AtomicInteger, pthread 뮤텍스와 futex, 흔한 함정. 일회용 컨테이너(OpenJDK 21.0.13.1)에서 관찰
+- 장면: 코드 한 벌에 스레드마다 다음 줄 칩, 스레드 칸(상태, 지역 변수 r)과 공유 count, 읽기와 쓰기 화살표. 끼어들기(증가 하나를 잃음), 뮤텍스(기다리는 줄에서 멈췄다 깨어남), CAS(실패하고 다시 읽기) 세 시나리오, 넓은 배치와 좁은 배치
+- 운영체제에 동기화 묶음
+
 ## v0.30.1 (2026-12-15)
 
 - 리눅스 경로(마운트, 경로 해석)와 리눅스 권한(접근 검사, 숫자 모드와 umask) 장면에 좁은 배치. 휴대폰에서 가로로 밀지 않고 마운트 표와 판단 칸을 아래로 쌓아 본다
