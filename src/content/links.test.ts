@@ -29,6 +29,19 @@ export function checkLink(href: string, english: boolean): string | null {
   return findSection(topic, rest) ? null : "없는 주소";
 }
 
+describe("바깥 문서 링크의 판", () => {
+  it("PostgreSQL 문서 링크는 읽은 판의 주소(/docs/17/, /docs/19/)로 고정한다. current 는 판이 바뀌면 절과 문장이 옮겨 간다", () => {
+    const bad: string[] = [];
+    for (const file of mdxFiles()) {
+      const text = readFileSync(file, "utf8");
+      for (const m of text.matchAll(/postgresql\.org\/docs\/([^/)\s]+)\//g)) {
+        if (!/^\d+$/.test(m[1])) bad.push(`${file.slice(ROOT.length + 1)}: /docs/${m[1]}/`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+});
+
 describe("레슨 안 링크 (CASE-046)", () => {
   it("영어 레슨은 /en/ 주소, 한국어 레슨은 접두사 없이, 가리키는 공개 레슨이나 묶음이 있다", () => {
     const bad: string[] = [];
