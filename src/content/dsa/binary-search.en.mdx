@@ -1,0 +1,555 @@
+import { BinarySearchDemo } from "@/animations/binary-search/binary-search-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { BINARY_SEARCH_QUIZ } from "./binary-search.quiz";
+
+The [merge sort and quicksort](/en/learn/dsa/merge-quick-sort/) lesson sorted arrays. The first thing sorting buys you is fast lookup. Scanning a million-element array from the front can take a million comparisons; in a sorted array, twenty are enough. That is binary search: look at the middle cell, throw half away, repeat. The idea is simple, yet it is famously hard to write correctly. Java's own `Arrays.binarySearch` hid a bug for about nine years until it came to light in 2006. This lesson covers the halving idea and its cost, writing the loop from `lo`, `hi`, `mid` and an invariant, the bug where `(lo + hi) / 2` overflows, the `-(insertion point) - 1` returned for a missing key, `lowerBound` and `upperBound` for finding boundaries among repeated values, searching a condition with no array at all, and the traps in `Arrays.binarySearch` and `Collections.binarySearch`.
+
+## Throwing half away
+
+Take the sorted 15-cell array `a = {3, 8, 12, 17, 21, 26, 30, 34, 39, 45, 51, 58, 62, 70, 77}` and look for 62. A front-to-back scan meets it only at the 13th cell. Binary search starts in the middle, at `a[7] = 34`. 34 is less than 62 and the array is ascending, so `a[0]` through `a[7]` are all at most 34, and therefore less than 62. One comparison has thrown away eight cells. The middle of the remaining `a[8..14]`, `a[11] = 58`, is also too small, so four more cells go; the middle of the remaining `a[12..14]`, `a[13] = 70`, is too big, so `a[13..14]` go. The last one left, `a[12]`, is 62. Four cells out of fifteen.
+
+Each look leaves at most half of the candidates: 15, 7, 3, 1. So in n cells, binary search looks at no more than floor(log2 n) + 1 of them. The binary search column below is the largest count measured by `Search` from Try it yourself, searching n-cell arrays for every present and missing value (the `int` maximum row uses the formula).
+
+| Elements n | Front-to-back scan, worst | Binary search, worst |
+|---|---|---|
+| 15 | 15 | 4 |
+| 16 | 16 | 5 |
+| 1,000 | 1,000 | 10 |
+| 1,000,000 | 1,000,000 | 20 |
+| 2,147,483,647 (`int` maximum) | 2,147,483,647 | 31 |
+
+Section 3.1 of algs4 (Sedgewick and Wayne, Algorithms, 4th edition) states the same as a proposition: binary search in an ordered array with N keys uses no more than lg N + 1 compares in the worst case, whether the search succeeds or not (Proposition B). Doubling the number of elements adds only one more look, which is why we write O(log n).
+
+It needs two things in return.
+
+- The array must be sorted, and in the same order the search compares by. The `Arrays.binarySearch` documentation says the array must be sorted before the call and that if it is not, the results are undefined. You do not get an error; you get a wrong answer.
+- The middle cell must be reachable directly. An array needs one `a[mid]`; a linked list has to walk to the middle. The `Collections.binarySearch` section below measures that cost.
+
+## Writing it from an invariant
+
+What makes binary search hard is the boundaries. If what `lo` and `hi` point at is off by one, a cell is never examined or the loop never ends. Joshua Bloch tells of Jon Bentley asking incoming Ph.D. students to write a binary search, most of whose implementations were broken, and says the key lesson was to carefully consider the invariants in your programs.
+
+An invariant is a promise the loop keeps on every turn. Binary search makes this promise:
+
+> If key is in the array, its cell is inside `a[lo..hi]`. (both `lo` and `hi` included)
+
+- At the start: `lo = 0`, `hi = a.length - 1` covers the whole array, so the promise holds.
+- One turn: if `a[mid] < key`, the array is sorted, so all of `a[lo..mid]` are less than key. If key is present it is in `a[mid+1..hi]`, and `lo = mid + 1` keeps the promise. If `a[mid] > key`, it is the mirror image, `hi = mid - 1`. If they are equal, we found it.
+- At the end: once `lo > hi`, `a[lo..hi]` is empty. The promise says key would be inside that empty range, so key is not in the array.
+- Termination: every turn removes `mid` from the candidates, so their number drops by at least one.
+
+### In Java: binarySearch
+
+```java
+// a is ascending. Returns the index if found, otherwise -(insertion point) - 1
+static int binarySearch(int[] a, int key) {
+    int lo = 0, hi = a.length - 1;      // candidates are a[lo..hi], both ends included
+    while (lo <= hi) {                  // while any candidate is left
+        int mid = (lo + hi) >>> 1;      // the middle (an overflow-free form, see below)
+        if (a[mid] < key) lo = mid + 1;       // a[lo..mid] are all less than key
+        else if (a[mid] > key) hi = mid - 1;  // a[mid..hi] are all greater than key
+        else return mid;                // found
+    }
+    return -(lo + 1);                   // no candidates left; lo is the insertion point
+}
+```
+
+In OpenJDK 21, the `binarySearch0` that `Arrays.binarySearch(int[], int)` calls has the same lines, only named `low`, `high` and `midVal`. When the search fails, the final `lo` means something. The promise was kept to the end, so everything left of `lo` is less than key and everything from `lo` on is greater. That makes `lo` the number of elements less than key, and the position where inserting key keeps the array sorted. This is why algs4 writes the same search as rank, a method returning the number of keys smaller than a given key.
+
+### Closed and half-open ranges
+
+There are two ways to write the candidate range: the closed range `[lo, hi]` used above, which includes both ends, and the half-open range `[lo, hi)`, which leaves out the end. Either works, but four places must agree with the one you pick.
+
+| | Closed `[lo, hi]` | Half-open `[lo, hi)` |
+|---|---|---|
+| Initial hi | `a.length - 1` | `a.length` (one past the end) |
+| Loop condition | `lo <= hi` | `lo < hi` |
+| Go left | `hi = mid - 1` | `hi = mid` |
+| Go right | `lo = mid + 1` | `lo = mid + 1` |
+| When it ends | `lo == hi + 1` | `lo == hi` |
+| Used in this lesson by | `binarySearch`, `Arrays.binarySearch` | `lowerBound`, `upperBound`, Python `bisect` |
+
+Mixing them causes trouble. With the closed loop `while (lo <= hi)` and the half-open update `hi = mid`, a single remaining candidate (`lo == hi == mid`) leaves `hi` unchanged and the loop never ends. In Try it yourself, `Pitfalls` searches `{3, 8, 12}` for 1 this way and is still at `lo 0, hi 0, mid 0` after 100 turns.
+
+There is a similar trap. To find the last i with `a[i] <= key`, you might write `lo = mid`. But `mid` rounds down, so when `hi == lo + 1`, `mid == lo` and `lo` never moves. `Pitfalls` with `{3, 8, 12}` and 8 gets stuck at `lo 1, hi 2`. Round `mid` up with `(lo + hi + 1) >>> 1`, or use `upperBound(a, key) - 1` from below instead. Whatever form you use, check that every turn really shrinks the candidates.
+
+## (lo + hi) / 2 overflows
+
+Bloch's 2006 post is titled "Nearly All Binary Searches and Mergesorts are Broken". The `binarySearch` he wrote for the JDK matched the code above except for the middle: `int mid = (low + high) / 2;`. The code Bentley proved correct and tested in Chapter 5 of Programming Pearls had a line doing the same arithmetic. The bug lay in wait for about nine years before it was reported, when it broke someone's program.
+
+A Java `int` runs from -2,147,483,648 to 2,147,483,647. The Java Language Specification (JLS) says the integer operators do not indicate overflow in any way, and that an overflowing addition yields the low-order bits of the mathematical sum, with a sign different from that of the mathematical sum. Once `lo + hi` passes 2,147,483,647 it turns negative, stays negative when halved, and `a[mid]` throws `ArrayIndexOutOfBoundsException`. Bloch notes the bug can show up for arrays of 2^30 elements (roughly a billion) or more. `Overflow` shows it.
+
+```java
+import java.util.*;
+
+public class Overflow {
+    // The old JDK version from Bloch's 2006 post: the middle is (lo + hi) / 2
+    static int brokenSearch(byte[] a, byte key) {
+        int lo = 0, hi = a.length - 1;
+        while (lo <= hi) {
+            int mid = (lo + hi) / 2;
+            if (mid < 0) System.out.printf("lo %,d + hi %,d -> mid %,d%n", lo, hi, mid);
+            if (a[mid] < key) lo = mid + 1;
+            else if (a[mid] > key) hi = mid - 1;
+            else return mid;
+        }
+        return -(lo + 1);
+    }
+
+    public static void main(String[] args) {
+        int lo = 1_500_000_000, hi = 2_000_000_000;
+        System.out.println(lo + hi);              // overflows
+        System.out.println((lo + hi) / 2);        // halved, still negative
+        System.out.println((lo + hi) >>> 1);      // halved as an unsigned 32-bit value
+        System.out.println(lo + (hi - lo) / 2);   // no overflow
+
+        // Search an all-zero array of 1.1 billion cells (more than 2^30) for 1, larger than every value. Needs about 2GB of heap
+        byte[] a = new byte[1_100_000_000];
+        System.out.println("Arrays.binarySearch: " + Arrays.binarySearch(a, (byte) 1));
+        try {
+            System.out.println("broken: " + brokenSearch(a, (byte) 1));
+        } catch (ArrayIndexOutOfBoundsException e) {
+            System.out.println("broken: " + e);
+        }
+    }
+}
+```
+
+Run with `java -Xmx2g Overflow.java`:
+
+```text
+-794967296
+-397483648
+1750000000
+1750000000
+Arrays.binarySearch: -1100000001
+lo 1,065,625,000 + hi 1,099,999,999 -> mid -1,064,671,148
+broken: java.lang.ArrayIndexOutOfBoundsException: Index -1064671148 out of bounds for length 1100000000
+```
+
+Key 1 is greater than every value, so `lo` only moves right. When `lo` reached about 1.06 billion, `lo + hi` overflowed and the array was read at a negative index. On the same array, `Arrays.binarySearch` correctly returns `-1100000001`, carrying the insertion point of 1.1 billion.
+
+There are two fixes, and they are the two Bloch proposed.
+
+- `int mid = lo + (hi - lo) / 2;` With both indexes non-negative, `hi - lo` cannot overflow.
+- `int mid = (lo + hi) >>> 1;` The overflowed 32-bit pattern of `lo + hi`, read as an unsigned number, is the right sum (both are below 2^31, so the sum is below 2^32). `>>>` is, in the JLS's words, a right shift with zero-extension, so it halves that unsigned sum. The binary searches in OpenJDK 21's `Arrays` and `Collections` all use this line.
+
+`>>> 1` is right only when `lo` and `hi` are non-negative. Array indexes always are, but when searching a range of answers that includes negatives, as in the "no array" section below, use `lo + (hi - lo) / 2`, and if the range is wide enough for `hi - lo` itself to overflow, compute in `long`. Bloch adds that the same bug applies to mergesort and other divide-and-conquer algorithms. That is why the merge sort code on this site also uses `(lo + hi) >>> 1`.
+
+## The value for a missing key: -(insertion point) - 1
+
+`Arrays.binarySearch` returns the index if key is present and `(-(insertion point) - 1)` if not. The documentation defines the insertion point as the point where key would be inserted: the index of the first element greater than key, or `a.length` if every element is less than key. It adds that this guarantees the return value is at least 0 if and only if key is found.
+
+The extra 1 is there for insertion point 0. Returning just `-(insertion point)` would make insertion point 0 come back as `-0`, which cannot be told apart from "found at index 0". Subtracting one more puts every not-found result between -1 and `-(a.length + 1)`, always negative. The caller recovers the insertion point from a negative `r` as `-r - 1`. Per the JLS, the bitwise complement `~x` always equals `(-x)-1`, so `~r` works too.
+
+| key | Returned r | Insertion point `-r - 1` | Meaning |
+|---|---|---|---|
+| 62 | 12 | | found at index 12 |
+| 40 | -10 | 9 | between 39 and 45 |
+| 3 | 0 | | found at index 0 |
+| 1 | -1 | 0 | less than every element |
+| 99 | -16 | 15 | greater than every element, `a.length` |
+
+With the insertion point you can insert and keep the order. Inserting into an array, though, means shifting everything after it by one. algs4 says inserting a new key into an ordered array uses about 2N array accesses in the worst case, and inserting N keys into an empty table about N^2 (Proposition C). Lookup is fast, but if inserts are frequent, `TreeSet` below is the better fit.
+
+### When a value repeats
+
+The documentation says that if several elements equal key, there is no guarantee which one is found. In `b = {2, 5, 5, 5, 5, 5, 8, 9, 11, 14, 17, 20, 23, 26, 29}`, where 5 fills cells 1 to 5, `Arrays.binarySearch(b, 5)` returns 3: after the middle `b[7] = 9`, the next cell it looked at, `b[3]`, happened to be 5. On the same array, narrowing the call to the range `[0, 3)` returns 1. When you need the first or the last 5, use the boundary search in the next section.
+
+## Finding boundaries: lowerBound and upperBound
+
+Change the question from "where is key" to "where is the first i with `a[i] >= key`" and the answer becomes unique even with repeats. That position is the lower bound; the first i with `a[i] > key` is the upper bound. The C++ standard library functions of the same names do this job: `std::lower_bound` finds the first element in `[first, last)` that is not ordered before value, and `std::upper_bound` the first element greater than value. Python's `bisect_left` and `bisect_right` do the same.
+
+```java
+// first i with a[i] >= key (a.length if none)
+static int lowerBound(int[] a, int key) {
+    int lo = 0, hi = a.length;
+    while (lo < hi) {
+        int mid = (lo + hi) >>> 1;
+        if (a[mid] < key) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo;
+}
+
+// first i with a[i] > key (a.length if none)
+static int upperBound(int[] a, int key) {
+    int lo = 0, hi = a.length;
+    while (lo < hi) {
+        int mid = (lo + hi) >>> 1;
+        if (a[mid] <= key) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo;
+}
+```
+
+The half-open promise goes like this. In `lowerBound`, all of `a[0..lo)` are less than key and all of `a[hi..n)` are at least key. Both ranges start empty, so it holds; if `a[mid] >= key`, all of `a[mid..n)` are at least key, and `hi = mid` keeps the promise. `mid` is not thrown away but kept under `hi` because `mid` might be the answer. The loop ends at `lo == hi`, the boundary between the two ranges, which is the answer. The Python documentation says the same thing when it describes the result ip of `bisect_left` as the point splitting the array into a left part where every `elem < x` and a right part where every `elem >= x`.
+
+`upperBound` differs only in one comparison, `<=`. What they are good for:
+
+- The run of a value: key occupies `a[lowerBound..upperBound)`, and the count is `upperBound - lowerBound`. For `b` and 5 that is `[1, 6)`, five of them.
+- A missing value: both return the same position and the count is 0. That position is the insertion point, the very value `Arrays.binarySearch` wraps in a negative number.
+- Range queries: the number of elements with `x <= a[i] < y` is `lowerBound(a, y) - lowerBound(a, x)`.
+
+`lowerBound` does not stop at an equal value; it keeps shrinking until no candidates are left. So it looks at about the same number of cells whether the value is present or not. It never gets lucky and finishes early as `binarySearch` can, but its answer is always unique.
+
+The Java standard library has no `lowerBound` for arrays. For a set without repeats, the four methods of a `NavigableSet` such as `TreeSet` answer the same questions: `ceiling(e)` is the least element at least e, `higher(e)` the least element greater than e, `floor(e)` the greatest element at most e, and `lower(e)` the greatest element less than e, each null if there is none.
+
+### No array: the first place a condition flips
+
+What `lowerBound` really examines is not the array but the condition `a[i] >= key`. As i grows, this condition is false for a while, turns true once, and never turns back. Whenever a condition behaves like that, binary search can find where it flips, array or not.
+
+- `git bisect` uses binary search to find the commit that introduced a bug. You name a bad commit and a good one; it picks a commit between them, asks whether it is good or bad, and keeps narrowing the range until it finds the commit that introduced the change. In the documentation's example, 675 remaining revisions show as "roughly 10 steps".
+- Integer square root: the largest x with `x * x <= n` is the one just before the first x where "`x * x > n`" becomes true.
+
+```java
+public class Isqrt {
+    // largest x with x * x <= n (n >= 0). Keeps lo * lo <= n < hi * hi throughout
+    static long isqrt(long n) {
+        long lo = 0, hi = 3_037_000_500L;   // this hi squared exceeds the long maximum
+        while (hi - lo > 1) {
+            long mid = (lo + hi) >>> 1;
+            if (mid <= n / mid) lo = mid;   // mid * mid <= n, written so it cannot overflow
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    public static void main(String[] args) {
+        for (long n : new long[] {0, 15, 16, 999_999_998_000_000_000L, Long.MAX_VALUE}) {
+            System.out.printf("n = %,d: isqrt %,d, (long) Math.sqrt %,d%n",
+                    n, isqrt(n), (long) Math.sqrt(n));
+        }
+    }
+}
+```
+
+```text
+n = 0: isqrt 0, (long) Math.sqrt 0
+n = 15: isqrt 3, (long) Math.sqrt 3
+n = 16: isqrt 4, (long) Math.sqrt 4
+n = 999,999,998,000,000,000: isqrt 999,999,998, (long) Math.sqrt 999,999,999
+n = 9,223,372,036,854,775,807: isqrt 3,037,000,499, (long) Math.sqrt 3,037,000,499
+```
+
+This uses a third way of writing the range. `lo` is always on the side that could be the answer, `hi` always greater than the answer, and when they touch (`hi - lo == 1`), `lo` is the answer. `mid` lies strictly between them, so `lo = mid` cannot stall. Comparing `mid <= n / mid` instead of `mid * mid` keeps the product from overflowing `long`. The fourth line is 999,999,999 squared minus 1, so the answer is 999,999,998, but converting to `double` rounds it and `Math.sqrt` gives 999,999,999. It is an example of binary search earning its keep when you need an exact integer answer. `isqrt` matched `BigInteger.sqrt` on a million random `long` values.
+
+## The Java standard library
+
+### Arrays.binarySearch
+
+`Arrays.binarySearch` comes in versions for the seven primitive array types other than `boolean`, for `Object[]`, and for `T[]` with a comparator, each paired with a `(array, fromIndex, toIndex, key)` version that searches only part of the array.
+
+- In the range versions the insertion point is the index of the first element in the range greater than key, or `toIndex` if all are less, not a position relative to the whole array. `fromIndex > toIndex` throws `IllegalArgumentException`; `fromIndex < 0` or `toIndex > a.length` throws `ArrayIndexOutOfBoundsException`.
+- The `Object[]` version needs the array sorted by the elements' natural ordering, that is the `Comparable` order. The documentation says that if the array mixes elements that are not mutually comparable, such as strings and integers, it cannot be sorted, so the results are undefined. A key that is not comparable to the elements throws `ClassCastException`.
+- The comparator version needs the array sorted ascending by the same comparator. Passing null for the comparator means natural ordering.
+- The `double[]` and `float[]` versions consider all NaN values equivalent. The `Arrays.sort(double[])` documentation explains that `<` treats `-0.0` and `0.0` as equal and that NaN compares neither less than, greater than nor equal to any value, so `<` is not a total order. Sorting therefore uses the `Double.compareTo` order, putting `-0.0` below `0.0` and NaN above everything. OpenJDK 21's `binarySearch0(double[] ...)` likewise settles anything `<` and `>` cannot decide by comparing the bits from `Double.doubleToLongBits`. In `Pitfalls`, searching `{-0.0, 0.0, NaN}` returns 1 for `0.0`, 0 for `-0.0` and 2 for NaN, even though `-0.0 == 0.0` is true.
+
+### Collections.binarySearch and LinkedList
+
+`Collections.binarySearch(list, key)` does the same for lists, with the same promise about the return value. The documentation says it runs in log(n) time for a "random access" list, but on a large list that does not implement `RandomAccess` it does an iterator-based binary search with O(n) link traversals and O(log n) element comparisons. `RandomAccess` is a marker interface for lists with fast (generally constant time) positional access, such as `ArrayList`; `LinkedList` does not have it.
+
+The OpenJDK 21 source adds one more criterion. If the list is `RandomAccess` or smaller than `BINARYSEARCH_THRESHOLD`, which is 5000, it uses `indexedBinarySearch`, calling `get(mid)`; otherwise `iteratorBinarySearch`, moving a list iterator back and forth to reach `mid`. A source comment says these thresholds were empirically determined to work well for `LinkedList`. The iterator moves n/2 cells, then n/4, and so on, about n cells in total. `Lists` measures this with a sequential-access list that wraps a `LinkedList` and counts the iterator's steps.
+
+```java
+import java.util.*;
+
+public class Lists {
+    static long moves;   // list iterator steps
+
+    // A sequential-access list wrapping LinkedList that only counts iterator steps (not RandomAccess)
+    static class Counted<E> extends AbstractSequentialList<E> {
+        final LinkedList<E> inner;
+        Counted(LinkedList<E> inner) { this.inner = inner; }
+        public int size() { return inner.size(); }
+        public ListIterator<E> listIterator(int index) {
+            ListIterator<E> it = inner.listIterator(index);
+            return new ListIterator<>() {
+                public boolean hasNext() { return it.hasNext(); }
+                public E next() { moves++; return it.next(); }
+                public boolean hasPrevious() { return it.hasPrevious(); }
+                public E previous() { moves++; return it.previous(); }
+                public int nextIndex() { return it.nextIndex(); }
+                public int previousIndex() { return it.previousIndex(); }
+                public void remove() { it.remove(); }
+                public void set(E e) { it.set(e); }
+                public void add(E e) { it.add(e); }
+            };
+        }
+    }
+
+    public static void main(String[] args) {
+        int n = 1_000_000;
+        List<Integer> array = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) array.add(2 * i);
+        List<Integer> linked = new Counted<>(new LinkedList<>(array));
+        long[] compares = {0};
+        Comparator<Integer> c = (x, y) -> { compares[0]++; return Integer.compare(x, y); };
+
+        System.out.println("ArrayList RandomAccess: " + (array instanceof RandomAccess)
+                + ", LinkedList RandomAccess: " + (new LinkedList<>() instanceof RandomAccess));
+        for (List<Integer> list : List.of(array, linked)) {
+            compares[0] = 0;
+            moves = 0;
+            int r = Collections.binarySearch(list, 1_234_568, c);
+            System.out.printf("%s: index %d, compares %d, iterator moves %,d%n",
+                    list == array ? "ArrayList" : "sequential", r, compares[0], moves);
+        }
+    }
+}
+```
+
+```text
+ArrayList RandomAccess: true, LinkedList RandomAccess: false
+ArrayList: index 617284, compares 17, iterator moves 0
+sequential: index 617284, compares 17, iterator moves 999,996
+```
+
+On a million elements both made 17 comparisons and found the same cell, but the sequential-access list followed 999,996 links along the way, the same order as a front-to-back scan. If comparisons are very expensive this still helps a little, but normally there is no reason to binary-search a `LinkedList`. Keep sorted data you want to search in an array or an `ArrayList`.
+
+### Sorted array, TreeSet, HashMap
+
+| | Sorted array + binary search | `TreeSet`, `TreeMap` | `HashSet`, `HashMap` |
+|---|---|---|---|
+| Lookup | O(log n) | O(log n) | O(1) on average |
+| Insert, delete | O(n), must shift the rest | O(log n) | O(1) on average |
+| Order queries (at least, at most, ranges) | O(log n) with a boundary search | `ceiling`, `floor`, `subSet` | not possible |
+| Memory | just the elements | a node per element | a bucket array plus a node per element |
+
+The `TreeSet` and `TreeMap` documentation guarantees log(n) time for basic operations such as add, remove and lookup, and `TreeMap` is built on a red-black tree. For data built once and searched many times, such as a table read from a configuration file or a presorted list of postal codes, a sorted array is the smallest and fastest. If it changes often, use `TreeMap`; if order does not matter, use the `HashMap` from the [hash table](/en/learn/dsa/hash-table/) lesson.
+
+## Following the animation
+
+The scene below runs the lesson's `binarySearch`, `lowerBound` and `upperBound` one step at a time. The code panel marks the line being executed. At the top of the scene are the method called and the number of cells looked at so far; under that, this step's arithmetic: either the `mid` calculation, or the comparison and the pointer it moved. The bracket over the array is the current candidate range. Cells pushed out of the candidates turn dark and dim, and the `mid` cell under examination and the found cell are marked in color. The sign under a cell is the result of comparing its value with key; each comparison adds it to the whole discarded half at once, meaning that sorting tells you the result even for cells never looked at. Below that are the indexes, the `lo`, `mid` and `hi` pointers, the history of candidate counts, and, at the end, the returned value. In the half-open scenarios, slot 15, one past the end of the array, appears as a dashed cell.
+
+<BinarySearchDemo />
+
+- Present key: look for 62. The candidates shrink through 15, 7, 3 and 1 cells, and the fourth cell examined is it, so the search returns 12. Jump to: [step 2](?s=0&step=2#anim-1), [step 6](?s=0&step=6#anim-1), [step 8](?s=0&step=8#anim-1).
+- Missing key: look for 40. The last candidate `a[8] = 39` is too small, so `lo = 9`, crossing past `hi = 8`, and the search returns `-(9 + 1) = -10`. The boundary line is drawn between 39 and 45, at insertion point 9. Jump to: [step 8](?s=1&step=8#anim-1), [step 9](?s=1&step=9#anim-1), [step 10](?s=1&step=10#anim-1).
+- Repeated value: look for 5 in an array that has 5 in cells 1 to 5. The second cell examined, `a[3]`, is 5, so it returns 3 at once. The first 5 is in cell 1. Jump to: [step 4](?s=2&step=4#anim-1).
+- `lowerBound`: in the same array, find the first i with `a[i] >= 5`. Even though `a[3]` and `a[1]` are 5 it does not stop but keeps pulling `hi` in; at the end `a[0] = 2` is too small and `lo` and `hi` meet at 1. Jump to: [step 4](?s=3&step=4#anim-1), [step 8](?s=3&step=8#anim-1), [step 10](?s=3&step=10#anim-1).
+- `upperBound`: find the first i with `a[i] > 5` and return 6. There are 6 - 1 = 5 fives. Jump to: [step 4](?s=4&step=4#anim-1), [step 10](?s=4&step=10#anim-1).
+
+## Common pitfalls
+
+- Searching an unsorted array. As documented, the result is merely undefined; no exception is thrown. In `Pitfalls`, searching `{5, 1, 4, 2, 3}` for 1 returns -1 even though 1 is there. Sorting is the job of whoever builds the array, not of the search.
+- Sorting in one order and searching in another. In `[13, 11, 9, 7, 5, 3, 1]`, sorted descending, `Collections.binarySearch(list, 11)` returns -8, yet 11 is at index 1. Passing the `Comparator.reverseOrder()` used for sorting returns 1.
+- Testing `if (r > 0)` for a hit. A hit at index 0 returns 0. Test `r >= 0`.
+- Assuming a miss is always -1. Searching `{3, 8, 12}` for 10 gives -3. -1 only means key is less than every element.
+- Assuming the first of several equal values comes back. Which one is not guaranteed. Find the first with `lowerBound` and the last with `upperBound - 1`.
+- Computing the middle as `(lo + hi) / 2`. When the index sum passes the `int` range it turns negative. Use `(lo + hi) >>> 1` or `lo + (hi - lo) / 2`.
+- Mixing range styles. `lo <= hi` with `hi = mid`, or a rounded-down `mid` with `lo = mid`, makes a loop that never ends. Pick one style, make all four places agree, and check that every turn shrinks the candidates.
+- Binary-searching a `LinkedList`. It compares log n times but follows about n links.
+- Sorting a changing array before every lookup. Sorting is O(n log n), so sorting for a single lookup is slower than a front-to-back scan. Sorting pays off only for many lookups. If the data changes often, use `TreeMap`.
+
+## Try it yourself
+
+With Java 21 or later, run each file directly as `java FileName.java`. The output under each program came from OpenJDK 21.0.13.1. `Overflow`, `Isqrt` and `Lists` shown earlier run the same way (`Overflow` alone with `-Xmx2g`).
+
+Compare the lesson's `binarySearch` with `Arrays.binarySearch` and count the cells it looks at.
+
+```java
+import java.util.*;
+
+public class Search {
+    static int probes;
+
+    // The lesson's binarySearch, plus a count of the cells it looks at
+    static int binarySearch(int[] a, int key) {
+        int lo = 0, hi = a.length - 1;
+        probes = 0;
+        while (lo <= hi) {
+            int mid = (lo + hi) >>> 1;
+            probes++;
+            if (a[mid] < key) lo = mid + 1;
+            else if (a[mid] > key) hi = mid - 1;
+            else return mid;
+        }
+        return -(lo + 1);
+    }
+
+    public static void main(String[] args) {
+        int[] a = {3, 8, 12, 17, 21, 26, 30, 34, 39, 45, 51, 58, 62, 70, 77};
+        for (int key : new int[] {62, 40, 3, 1, 99}) {
+            int r = binarySearch(a, key);
+            String note = r >= 0 ? "found" : "insertion point " + (-r - 1) + " = ~r " + (~r);
+            System.out.printf("key %2d: mine %3d, Arrays %3d, probes %d, %s%n",
+                    key, r, Arrays.binarySearch(a, key), probes, note);
+        }
+        // Same as Arrays.binarySearch for every key 0 to 80? Most cells looked at?
+        boolean same = true;
+        int most = 0;
+        for (int key = 0; key <= 80; key++) {
+            same &= binarySearch(a, key) == Arrays.binarySearch(a, key);
+            most = Math.max(most, probes);
+        }
+        System.out.println("keys 0..80 same as Arrays: " + same + ", most probes " + most);
+        // Search an n-cell array (0, 2, 4, ...) for every present and missing key; record the most cells looked at
+        for (int n : new int[] {15, 16, 1_000, 1_000_000}) {
+            int[] b = new int[n];
+            for (int i = 0; i < n; i++) b[i] = 2 * i;
+            int max = 0;
+            for (int key = -1; key <= 2 * n; key++) {
+                binarySearch(b, key);
+                max = Math.max(max, probes);
+            }
+            System.out.printf("n = %,d: at most %d probes, floor(log2 n) + 1 = %d%n",
+                    n, max, 32 - Integer.numberOfLeadingZeros(n));
+        }
+    }
+}
+```
+
+```text
+key 62: mine  12, Arrays  12, probes 4, found
+key 40: mine -10, Arrays -10, probes 4, insertion point 9 = ~r 9
+key  3: mine   0, Arrays   0, probes 4, found
+key  1: mine  -1, Arrays  -1, probes 4, insertion point 0 = ~r 0
+key 99: mine -16, Arrays -16, probes 4, insertion point 15 = ~r 15
+keys 0..80 same as Arrays: true, most probes 4
+n = 15: at most 4 probes, floor(log2 n) + 1 = 4
+n = 16: at most 5 probes, floor(log2 n) + 1 = 5
+n = 1,000: at most 10 probes, floor(log2 n) + 1 = 10
+n = 1,000,000: at most 20 probes, floor(log2 n) + 1 = 20
+```
+
+Compare `Arrays.binarySearch`, `lowerBound`, `upperBound` and the four `TreeSet` methods on an array with a repeated value.
+
+```java
+import java.util.*;
+
+public class Bounds {
+    // first i with a[i] >= key (a.length if none)
+    static int lowerBound(int[] a, int key) {
+        int lo = 0, hi = a.length;
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (a[mid] < key) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    // first i with a[i] > key (a.length if none)
+    static int upperBound(int[] a, int key) {
+        int lo = 0, hi = a.length;
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (a[mid] <= key) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    public static void main(String[] args) {
+        int[] b = {2, 5, 5, 5, 5, 5, 8, 9, 11, 14, 17, 20, 23, 26, 29};
+        System.out.println("Arrays.binarySearch(b, 5) = " + Arrays.binarySearch(b, 5));
+        System.out.println("range [0, 3): " + Arrays.binarySearch(b, 0, 3, 5));
+        for (int key : new int[] {5, 6, 1, 29, 30}) {
+            int lower = lowerBound(b, key), upper = upperBound(b, key);
+            System.out.printf("key %2d: lower %2d, upper %2d, count %d%n",
+                    key, lower, upper, upper - lower);
+        }
+        // For a set without repeats, TreeSet's ceiling and higher answer the same questions
+        TreeSet<Integer> set = new TreeSet<>(List.of(3, 8, 12, 17, 21, 26, 30, 34, 39, 45));
+        System.out.println("ceiling(34) = " + set.ceiling(34) + ", higher(34) = " + set.higher(34)
+                + ", floor(35) = " + set.floor(35) + ", lower(3) = " + set.lower(3));
+    }
+}
+```
+
+```text
+Arrays.binarySearch(b, 5) = 3
+range [0, 3): 1
+key  5: lower  1, upper  6, count 5
+key  6: lower  6, upper  6, count 0
+key  1: lower  0, upper  0, count 0
+key 29: lower 14, upper 15, count 1
+key 30: lower 15, upper 15, count 0
+ceiling(34) = 34, higher(34) = 39, floor(35) = 34, lower(3) = null
+```
+
+Run the seven pitfalls at once.
+
+```java
+import java.util.*;
+
+public class Pitfalls {
+    public static void main(String[] args) {
+        // 1. Unsorted array: 1 is there but not found
+        int[] unsorted = {5, 1, 4, 2, 3};
+        System.out.println("unsorted: " + Arrays.binarySearch(unsorted, 1));
+
+        // 2. A hit at index 0 returns 0. Testing "> 0" misses it
+        int[] a = {3, 8, 12};
+        int r = Arrays.binarySearch(a, 3);
+        System.out.println("r = " + r + ", r > 0: " + (r > 0) + ", r >= 0: " + (r >= 0));
+
+        // 3. A missing key does not always give -1
+        System.out.println("missing 10: " + Arrays.binarySearch(a, 10));
+
+        // 4. Search a descending list as if it were ascending
+        List<Integer> desc = new ArrayList<>(List.of(1, 3, 5, 7, 9, 11, 13));
+        desc.sort(Comparator.reverseOrder());
+        System.out.println(desc + " natural: " + Collections.binarySearch(desc, 11)
+                + ", reverseOrder: " + Collections.binarySearch(desc, 11, Comparator.reverseOrder()));
+
+        // 5. Mixing the closed while (lo <= hi) with hi = mid never ends (cut off at 100)
+        int lo = 0, hi = a.length - 1, mid = -1, turns = 0;
+        while (lo <= hi && turns < 100) {
+            mid = (lo + hi) >>> 1;
+            if (a[mid] < 1) lo = mid + 1;
+            else hi = mid;
+            turns++;
+        }
+        System.out.println("closed + hi = mid: turns " + turns + ", lo " + lo + ", hi " + hi + ", mid " + mid);
+
+        // 6. Looking for the last i with a[i] <= key using lo = mid: mid rounds down, so lo stays put
+        lo = 0; hi = a.length - 1; turns = 0;
+        while (lo < hi && turns < 100) {
+            mid = (lo + hi) >>> 1;          // rounding up with (lo + hi + 1) >>> 1 ends it
+            if (a[mid] <= 8) lo = mid;
+            else hi = mid - 1;
+            turns++;
+        }
+        System.out.println("lo = mid, round down: turns " + turns + ", lo " + lo + ", hi " + hi + ", mid " + mid);
+
+        // 7. double: -0.0 and 0.0 are equal by ==, but binarySearch separates them in Double.compare order
+        double[] d = {-0.0, 0.0, Double.NaN};
+        System.out.println("-0.0 == 0.0: " + (-0.0 == 0.0) + ", search 0.0: " + Arrays.binarySearch(d, 0.0)
+                + ", search -0.0: " + Arrays.binarySearch(d, -0.0) + ", search NaN: " + Arrays.binarySearch(d, Double.NaN));
+    }
+}
+```
+
+```text
+unsorted: -1
+r = 0, r > 0: false, r >= 0: true
+missing 10: -3
+[13, 11, 9, 7, 5, 3, 1] natural: -8, reverseOrder: 1
+closed + hi = mid: turns 100, lo 0, hi 0, mid 0
+lo = mid, round down: turns 100, lo 1, hi 2, mid 1
+-0.0 == 0.0: true, search 0.0: 1, search -0.0: 0, search NaN: 2
+```
+
+- Change the keys in `Search` or grow the array, and check that the count never exceeds floor(log2 n) + 1.
+- Add `lastLessOrEqual` to `Bounds` as `upperBound(b, key) - 1`, and see what it gives for a missing value like 6 and for a value below everything like 1 (-1 means there is no such cell).
+- In item 6 of `Pitfalls`, change `mid` to `(lo + hi + 1) >>> 1` and see how many turns it takes and where `lo` ends up.
+
+## Check yourself
+
+<Quiz questions={BINARY_SEARCH_QUIZ} />
+
+## Sources
+
+- Java 21 documentation, [Arrays](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Arrays.html). The `binarySearch` versions: the array must be sorted beforehand and the results are undefined otherwise, no guarantee which of several equal elements is found, the return value `(-(insertion point) - 1)` and the definition of the insertion point (index of the first element greater than key, `a.length` if all are less, `toIndex` for the range versions), non-negative only when found, `IllegalArgumentException` and `ArrayIndexOutOfBoundsException` in the range versions, the `double` version treating all NaN values as equal, natural ordering and elements that are not mutually comparable in the `Object[]` version, `ClassCastException`, null meaning natural ordering in the comparator version. The total order in `sort(double[])` (`-0.0` below `0.0`, NaN above everything).
+- OpenJDK 21 source [Arrays.java](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/java/util/Arrays.java) (tag jdk-21+35). `int mid = (low + high) >>> 1;` and `return -(low + 1);` in `binarySearch0`, and the `double` version settling `-0.0`, `0.0` and NaN with `Double.doubleToLongBits`.
+- Java 21 documentation, [Collections](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Collections.html) (`binarySearch` in log(n) time for random access lists, O(n) link traversals and O(log n) comparisons for large non-`RandomAccess` lists, the same return value promise, the comparator version requiring a list sorted by that comparator), [RandomAccess](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/RandomAccess.html) (marker interface for fast, generally constant time, random access), [NavigableSet](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/NavigableSet.html) (definitions of `ceiling`, `floor`, `higher`, `lower`), [TreeSet](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/TreeSet.html) (guaranteed log(n) time for `add`, `remove`, `contains`), [TreeMap](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/TreeMap.html) (red-black tree based, guaranteed log(n) time for `containsKey`, `get`, `put`, `remove`).
+- OpenJDK 21 source [Collections.java](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/java/util/Collections.java) (tag jdk-21+35). `BINARYSEARCH_THRESHOLD = 5000` and the comment that the thresholds were empirically determined for `LinkedList`, `indexedBinarySearch` for `RandomAccess` lists or lists below the threshold, otherwise `iteratorBinarySearch` moving a list iterator.
+- The Java Language Specification, Java SE 21: [4.2.1 Integral Types and Values](https://docs.oracle.com/javase/specs/jls/se21/html/jls-4.html#jls-4.2.1) (`int` from -2147483648 to 2147483647), [4.2.2 Integer Operations](https://docs.oracle.com/javase/specs/jls/se21/html/jls-4.html#jls-4.2.2) (the integer operators do not indicate overflow in any way), [15.18.2 Additive Operators for Numeric Types](https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.18.2) (an overflowing integer addition yields the low-order bits of the mathematical sum, with a different sign), [15.19 Shift Operators](https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.19) (`>>>` shifts right with zero-extension), [15.15.5 Bitwise Complement Operator](https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.15.5) (`~x` always equals `(-x)-1`).
+- Joshua Bloch, [Extra, Extra - Read All About It: Nearly All Binary Searches and Mergesorts are Broken](https://research.google/blog/extra-extra-read-all-about-it-nearly-all-binary-searches-and-mergesorts-are-broken/) (Google Research blog, 2006-06-02). Bentley's lecture and the lesson to carefully consider invariants, the same bug in the code from Chapter 5 of Programming Pearls and in the JDK's `binarySearch` for about nine years, `(low + high) / 2` turning negative when the sum exceeds 2^31 - 1 and throwing `ArrayIndexOutOfBoundsException` in Java, showing up for arrays of length 2^30 or more (roughly a billion), the fixes `low + ((high - low) / 2)` and `(low + high) >>> 1`, the same bug in mergesort and other divide-and-conquer algorithms.
+- Robert Sedgewick and Kevin Wayne, Algorithms, 4th edition, [3.1 Elementary Symbol Tables](https://algs4.cs.princeton.edu/31elementary/). Binary search in an ordered array (compare with the middle key, continue in the left or right half), rank as the number of keys smaller than a given key, Proposition B (at most lg N + 1 compares in the worst case, successful or not), Proposition C (inserting into an ordered array uses about 2N array accesses in the worst case, about N^2 for N keys).
+- Python 3.12 documentation, [bisect](https://docs.python.org/3.12/library/bisect.html) (`bisect_left` returns the point splitting the array so the left part is all `elem < x` and the right part all `elem >= x`; `bisect_right` uses `elem <= x` and `elem > x`). cppreference, [std::lower_bound](https://en.cppreference.com/w/cpp/algorithm/lower_bound) (the first element in `[first, last)` not ordered before value; its counterpart `upper_bound` finds the first element greater than the given value).
+- git 2.56.0 documentation, [git-bisect](https://git-scm.com/docs/git-bisect/2.56.0) (uses binary search to find the commit that introduced a bug, narrowing between a good and a bad commit, the example "675 revisions left to test after this (roughly 10 steps)").
+- The lesson's Java programs (`Search`, `Bounds`, `Pitfalls`, `Overflow`, `Isqrt`, `Lists`) were run as shown in an OpenJDK 21.0.13.1 (Eclipse Temurin) container while writing this lesson. In the same container, 200,000 random sorted arrays with many repeats confirmed that `lowerBound`, `upperBound` and the rounded-up `mid` version answer by their definitions and that the lesson's `binarySearch` returns the same values as `Arrays.binarySearch`; that the count of cells looked at is floor(log2 n) + 1 for n = 1 to 5000; and that `isqrt` matches `BigInteger.sqrt` on a million random `long` values. The scene's steps come from an engine that ports the same code, and the `mid` sequence and return value of all five scenarios match the Java runs.

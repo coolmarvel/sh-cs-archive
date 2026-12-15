@@ -1,0 +1,555 @@
+import { BinarySearchDemo } from "@/animations/binary-search/binary-search-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { BINARY_SEARCH_QUIZ } from "./binary-search.quiz";
+
+[병합 정렬과 퀵 정렬](/learn/dsa/merge-quick-sort/) 레슨에서 배열을 정렬했습니다. 정렬해 두면 가장 먼저 얻는 것이 빠른 찾기입니다. 원소 백만 개짜리 배열에서 값 하나를 앞에서부터 훑으면 많게는 백만 번을 견주지만, 정렬된 배열이라면 스무 번이면 됩니다. 가운데 칸을 보고 반을 버리는 일을 되풀이하는 이진 탐색(binary search) 덕분입니다. 생각은 단순한데 바르게 짜기는 어렵기로 이름났습니다. 자바의 `Arrays.binarySearch` 에도 아홉 해쯤 숨어 있던 버그가 2006년에 알려졌습니다. 이 레슨은 반씩 버리는 생각과 그 비용, `lo`, `hi`, `mid` 와 불변식으로 짜는 법, `(lo + hi) / 2` 가 넘치는 버그, 없을 때 돌려주는 `-(넣을 자리) - 1`, 같은 값이 여럿일 때 경계를 찾는 `lowerBound` 와 `upperBound`, 배열 없이 조건으로 찾는 법, 그리고 `Arrays.binarySearch` 와 `Collections.binarySearch` 를 쓸 때의 함정을 차례로 다룹니다.
+
+## 반씩 버리기
+
+정렬된 15칸 배열 `a = {3, 8, 12, 17, 21, 26, 30, 34, 39, 45, 51, 58, 62, 70, 77}` 에서 62 를 찾아 봅시다. 앞에서부터 훑으면 13번째 칸에서야 만납니다. 이진 탐색은 가운데 칸 `a[7] = 34` 부터 봅니다. 34 는 62 보다 작고 배열은 오름차순이니, `a[0]` 부터 `a[7]` 까지는 모두 34 이하, 곧 62 보다 작습니다. 한 번 견주어 여덟 칸을 버린 셈입니다. 남은 `a[8..14]` 의 가운데 `a[11] = 58` 도 작아서 네 칸을 더 버리고, 남은 `a[12..14]` 의 가운데 `a[13] = 70` 은 커서 `a[13..14]` 를 버립니다. 마지막 남은 `a[12]` 가 62 입니다. 15칸에서 네 칸만 보았습니다.
+
+한 번 볼 때마다 후보는 반 아래로 줄어듭니다. 15, 7, 3, 1 처럼요. 그래서 n 칸에서 보는 칸 수는 많아야 floor(log2 n) + 1 입니다. 아래 표의 이진 탐색 열은 직접 해 보기의 `Search` 가 n 칸 배열의 있는 값과 없는 값을 모두 찾아 잰 가장 많은 수입니다(int 최댓값 줄만 식으로 셈).
+
+| 원소 수 n | 앞에서부터 훑기, 최악 | 이진 탐색, 최악 |
+|---|---|---|
+| 15 | 15 | 4 |
+| 16 | 16 | 5 |
+| 1,000 | 1,000 | 10 |
+| 1,000,000 | 1,000,000 | 20 |
+| 2,147,483,647 (`int` 최댓값) | 2,147,483,647 | 31 |
+
+algs4(Sedgewick, Wayne 의 Algorithms 4판) 3.1절도 같은 것을 명제로 적습니다. N 개의 키가 정렬된 배열에서 이진 탐색은 찾든 못 찾든 최악에 lg N + 1 번보다 많이 견주지 않는다는 것입니다(명제 B). 원소 수가 두 배가 되어도 한 번 더 볼 뿐이라 O(log n) 이라고 씁니다.
+
+대신 두 가지가 필요합니다.
+
+- 정렬되어 있어야 합니다. 그것도 찾을 때 견주는 순서와 같은 순서로요. `Arrays.binarySearch` 문서는 배열을 미리 정렬해야 하며 정렬되어 있지 않으면 결과가 정해져 있지 않다고 적습니다. 오류를 내 주지 않고 그냥 틀린 답을 낸다는 뜻입니다.
+- 가운데 칸에 바로 닿을 수 있어야 합니다. 배열은 `a[mid]` 한 번이면 되지만, 연결 리스트는 가운데까지 걸어가야 합니다. 뒤의 `Collections.binarySearch` 절에서 이 비용을 잽니다.
+
+## 불변식으로 짜기
+
+이진 탐색이 어려운 까닭은 경계입니다. `lo` 와 `hi` 가 정확히 무엇을 가리키는지가 하나만 어긋나도 칸 하나를 영영 보지 않거나 루프가 끝나지 않습니다. 조슈아 블로크는 존 벤틀리가 박사 과정 신입생들에게 이진 탐색을 짜게 했더니 대부분 틀렸다는 이야기를 전하며, 그때의 교훈이 프로그램의 불변식을 신중히 생각하라는 것이었다고 적었습니다.
+
+루프가 한 바퀴 돌 때마다 지키는 약속을 불변식, 영어로 invariant 라고 합니다. 이진 탐색의 약속은 이것입니다.
+
+> key 가 배열에 있다면, 그 칸은 `a[lo..hi]` 안에 있다. (`lo` 와 `hi` 를 모두 포함)
+
+- 처음: `lo = 0`, `hi = a.length - 1` 이면 배열 전체라 약속은 참입니다.
+- 한 바퀴: `a[mid] < key` 면 정렬된 배열이니 `a[lo..mid]` 가 모두 key 보다 작습니다. key 가 있다면 `a[mid+1..hi]` 에 있으니 `lo = mid + 1` 로 약속을 지킵니다. `a[mid] > key` 면 거꾸로 `hi = mid - 1` 입니다. 같으면 찾았습니다.
+- 끝: `lo > hi` 가 되면 `a[lo..hi]` 는 빈 구간입니다. 약속에 따르면 key 는 빈 구간 안에 있어야 하니, 배열에 없습니다.
+- 끝나는가: 한 바퀴마다 `mid` 칸이 후보에서 빠지므로 후보 수는 적어도 하나씩 줄어듭니다.
+
+### 자바로 짜기: binarySearch
+
+```java
+// a 는 오름차순. 있으면 그 인덱스, 없으면 -(넣을 자리) - 1
+static int binarySearch(int[] a, int key) {
+    int lo = 0, hi = a.length - 1;      // 후보는 a[lo..hi], 양 끝 포함
+    while (lo <= hi) {                  // 후보가 남아 있는 동안
+        int mid = (lo + hi) >>> 1;      // 가운데 (넘치지 않는 셈, 아래 절)
+        if (a[mid] < key) lo = mid + 1;       // a[lo..mid] 는 모두 key 보다 작다
+        else if (a[mid] > key) hi = mid - 1;  // a[mid..hi] 는 모두 key 보다 크다
+        else return mid;                // 찾음
+    }
+    return -(lo + 1);                   // 후보가 비었다. lo 가 넣을 자리
+}
+```
+
+OpenJDK 21 의 `Arrays.binarySearch(int[], int)` 가 부르는 `binarySearch0` 도 이름만 `low`, `high`, `midVal` 로 다를 뿐 같은 줄입니다. 찾지 못하고 끝났을 때의 `lo` 에는 뜻이 있습니다. 약속을 끝까지 지켰으므로 `lo` 왼쪽은 모두 key 보다 작고 `lo` 부터는 모두 큽니다. 곧 `lo` 는 key 보다 작은 원소의 수이자, key 를 넣으면 정렬이 유지되는 자리입니다. algs4 가 같은 탐색을 rank, 곧 주어진 키보다 작은 키의 수를 돌려주는 메서드로 짜는 까닭입니다.
+
+### 닫힌 구간과 반열린 구간
+
+후보 구간을 적는 방법은 두 가지입니다. 위 코드처럼 양 끝을 포함하는 닫힌 구간 `[lo, hi]` 와, 끝을 빼는 반열린 구간 `[lo, hi)` 입니다. 어느 쪽이든 맞지만 네 군데를 한 방식으로 맞춰야 합니다.
+
+| | 닫힌 구간 `[lo, hi]` | 반열린 구간 `[lo, hi)` |
+|---|---|---|
+| 처음 hi | `a.length - 1` | `a.length` (끝 다음 자리) |
+| 반복 조건 | `lo <= hi` | `lo < hi` |
+| 왼쪽 반으로 | `hi = mid - 1` | `hi = mid` |
+| 오른쪽 반으로 | `lo = mid + 1` | `lo = mid + 1` |
+| 끝났을 때 | `lo == hi + 1` | `lo == hi` |
+| 이 레슨의 쓰임 | `binarySearch`, `Arrays.binarySearch` | `lowerBound`, `upperBound`, 파이썬 `bisect` |
+
+두 방식을 섞으면 탈이 납니다. 닫힌 구간의 `while (lo <= hi)` 에 반열린 구간의 `hi = mid` 를 쓰면, 후보가 한 칸(`lo == hi == mid`)일 때 `hi` 가 그대로라 루프가 끝나지 않습니다. 직접 해 보기의 `Pitfalls` 는 `{3, 8, 12}` 에서 1 을 이렇게 찾다가 100 바퀴째에도 `lo 0, hi 0, mid 0` 에 머뭅니다.
+
+비슷한 함정이 하나 더 있습니다. "마지막으로 `a[i] <= key` 인 i" 를 찾으려고 `lo = mid` 를 쓰면, `mid` 는 내림이라 `hi == lo + 1` 일 때 `mid == lo` 가 되어 `lo` 가 움직이지 않습니다. `Pitfalls` 에서 `{3, 8, 12}` 와 8 로 돌리면 `lo 1, hi 2` 에서 멈춥니다. `mid` 를 `(lo + hi + 1) >>> 1` 로 올림하거나, 뒤에 나올 `upperBound(a, key) - 1` 로 바꿔 쓰면 됩니다. 어떤 방식이든 한 바퀴마다 후보가 반드시 줄어드는지 확인하는 것이 요령입니다.
+
+## (lo + hi) / 2 가 넘친다
+
+블로크의 2006년 글 제목은 "거의 모든 이진 탐색과 병합 정렬이 망가져 있다" 입니다. 그가 JDK 에 넣은 `binarySearch` 는 위 코드와 같았고, 가운데만 `int mid = (low + high) / 2;` 였습니다. 벤틀리가 Programming Pearls 5장에서 증명하고 시험한 코드에도 같은 셈을 하는 줄이 있었습니다. 이 버그는 아홉 해쯤 숨어 있다가 누군가의 프로그램을 망가뜨리고서야 보고되었습니다.
+
+자바의 `int` 는 -2,147,483,648 부터 2,147,483,647 까지입니다. 자바 언어 명세 JLS 는 정수 연산자가 넘침을 어떤 식으로도 알리지 않는다고 적고, 덧셈이 넘치면 결과는 수학적 합의 아래쪽 비트이며 부호가 수학적 합과 달라진다고 적습니다. `lo + hi` 가 2,147,483,647 을 넘으면 음수가 되고, 2로 나눠도 음수 그대로라 `a[mid]` 에서 `ArrayIndexOutOfBoundsException` 이 납니다. 블로크는 이 버그가 원소 2^30 개(약 10억 개) 이상인 배열에서 드러날 수 있다고 적었습니다. `Overflow` 로 직접 봅니다.
+
+```java
+import java.util.*;
+
+public class Overflow {
+    // 블로크의 2006년 글에 실린 옛 JDK 판. 가운데를 (lo + hi) / 2 로 센다
+    static int brokenSearch(byte[] a, byte key) {
+        int lo = 0, hi = a.length - 1;
+        while (lo <= hi) {
+            int mid = (lo + hi) / 2;
+            if (mid < 0) System.out.printf("lo %,d + hi %,d -> mid %,d%n", lo, hi, mid);
+            if (a[mid] < key) lo = mid + 1;
+            else if (a[mid] > key) hi = mid - 1;
+            else return mid;
+        }
+        return -(lo + 1);
+    }
+
+    public static void main(String[] args) {
+        int lo = 1_500_000_000, hi = 2_000_000_000;
+        System.out.println(lo + hi);              // 넘침
+        System.out.println((lo + hi) / 2);        // 음수 그대로 반으로
+        System.out.println((lo + hi) >>> 1);      // 부호 없는 32비트로 보고 반으로
+        System.out.println(lo + (hi - lo) / 2);   // 넘치지 않는 셈
+
+        // 0 만 든 11억 칸(2^30 보다 많다) 배열에서 모든 값보다 큰 1 을 찾는다. 힙이 2GB 쯤 필요하다
+        byte[] a = new byte[1_100_000_000];
+        System.out.println("Arrays.binarySearch: " + Arrays.binarySearch(a, (byte) 1));
+        try {
+            System.out.println("broken: " + brokenSearch(a, (byte) 1));
+        } catch (ArrayIndexOutOfBoundsException e) {
+            System.out.println("broken: " + e);
+        }
+    }
+}
+```
+
+`java -Xmx2g Overflow.java` 로 돌린 결과입니다.
+
+```text
+-794967296
+-397483648
+1750000000
+1750000000
+Arrays.binarySearch: -1100000001
+lo 1,065,625,000 + hi 1,099,999,999 -> mid -1,064,671,148
+broken: java.lang.ArrayIndexOutOfBoundsException: Index -1064671148 out of bounds for length 1100000000
+```
+
+key 1 은 모든 값보다 커서 `lo` 가 오른쪽으로만 갑니다. `lo` 가 10억 6천만 쯤에 이르자 `lo + hi` 가 넘쳐 음수 인덱스로 배열을 읽었습니다. 같은 배열에서 `Arrays.binarySearch` 는 넣을 자리 11억을 담은 `-1100000001` 을 바르게 돌려줍니다.
+
+고치는 방법은 둘입니다. 블로크가 함께 제안한 것도 이 둘입니다.
+
+- `int mid = lo + (hi - lo) / 2;` 두 인덱스가 0 이상이면 `hi - lo` 는 넘치지 않습니다.
+- `int mid = (lo + hi) >>> 1;` 넘친 `lo + hi` 의 32비트 무늬는 부호 없는 수로 읽으면 바른 합입니다(두 수가 2^31 보다 작으니 합은 2^32 보다 작습니다). `>>>` 는 JLS 의 말로 0 을 채우며 오른쪽으로 미는 연산이라, 그 부호 없는 합을 2로 나눈 값이 됩니다. OpenJDK 21 의 `Arrays` 와 `Collections` 의 이진 탐색은 모두 이 줄을 씁니다.
+
+`>>> 1` 은 `lo` 와 `hi` 가 0 이상일 때만 맞습니다. 배열 인덱스는 늘 그렇지만, 뒤의 "배열 없이" 절처럼 음수 범위의 답을 찾을 때는 `lo + (hi - lo) / 2` 를 쓰고, 범위가 넓어 `hi - lo` 마저 넘칠 수 있으면 `long` 으로 셉니다. 블로크는 같은 버그가 병합 정렬과 다른 분할 정복에도 있다고 덧붙였습니다. 이 사이트의 병합 정렬 코드도 그래서 `(lo + hi) >>> 1` 을 씁니다.
+
+## 없을 때 돌려주는 값: -(넣을 자리) - 1
+
+`Arrays.binarySearch` 는 key 가 있으면 그 인덱스를, 없으면 `(-(넣을 자리) - 1)` 을 돌려줍니다. 문서는 넣을 자리를 key 를 배열에 넣을 자리, 곧 key 보다 큰 첫 원소의 인덱스이며 모든 원소가 key 보다 작으면 `a.length` 라고 정의합니다. 그리고 이 정의 덕에 돌려준 값이 0 이상인 것은 key 를 찾았을 때뿐이라고 적습니다.
+
+1 을 한 번 더 빼는 까닭은 넣을 자리가 0 일 때 때문입니다. `-(넣을 자리)` 만 돌려주면 넣을 자리 0 이 `-0`, 곧 "0번 칸에서 찾음" 과 구별되지 않습니다. 1 을 더 빼면 없을 때의 값은 -1 부터 `-(a.length + 1)` 까지라 언제나 음수입니다. 받은 쪽은 `r` 이 음수일 때 `-r - 1` 로 넣을 자리를 되살립니다. JLS 에 따르면 비트 반전 `~x` 는 언제나 `(-x)-1` 과 같아서 `~r` 로 써도 같습니다.
+
+| key | 돌려준 값 r | 넣을 자리 `-r - 1` | 뜻 |
+|---|---|---|---|
+| 62 | 12 | | 12번 칸에서 찾음 |
+| 40 | -10 | 9 | 39 와 45 사이 |
+| 3 | 0 | | 0번 칸에서 찾음 |
+| 1 | -1 | 0 | 모든 원소보다 작음 |
+| 99 | -16 | 15 | 모든 원소보다 큼, `a.length` |
+
+넣을 자리를 알면 정렬을 유지하며 넣을 수 있습니다. 다만 배열에 넣으려면 그 뒤를 모두 한 칸씩 밀어야 합니다. algs4 는 정렬된 배열에 새 키를 넣는 데 최악에 약 2N 번 배열에 닿고, 빈 표에 키 N 개를 넣으면 약 N^2 번이라고 적습니다(명제 C). 찾기는 빠르지만 넣기가 잦으면 뒤의 `TreeSet` 이 낫습니다.
+
+### 같은 값이 여럿이면
+
+문서는 같은 값의 원소가 여럿이면 그 가운데 어느 것을 찾을지 보장하지 않는다고 적습니다. 5 가 1 ~ 5 칸에 다섯 번 든 `b = {2, 5, 5, 5, 5, 5, 8, 9, 11, 14, 17, 20, 23, 26, 29}` 에서 `Arrays.binarySearch(b, 5)` 는 3 을 돌려줍니다. 가운데 `b[7] = 9` 다음에 본 `b[3]` 이 마침 5 였기 때문입니다. 같은 배열이라도 구간을 `[0, 3)` 로 좁혀 부르면 1 을 돌려줍니다. 첫 5 나 마지막 5 가 필요하면 다음 절의 경계 찾기를 씁니다.
+
+## 경계 찾기: lowerBound 와 upperBound
+
+질문을 "key 가 어디 있나" 에서 "처음으로 `a[i] >= key` 인 i 는 어디인가" 로 바꾸면 같은 값이 여럿이어도 답이 하나로 정해집니다. 이것을 lower bound, `a[i] > key` 인 첫 i 를 upper bound 라고 부릅니다. C++ 표준 라이브러리의 같은 이름 함수가 이 일을 합니다. `std::lower_bound` 는 구간 `[first, last)` 에서 value 보다 앞에 오지 않는 첫 원소를, `std::upper_bound` 는 value 보다 큰 첫 원소를 찾습니다. 파이썬의 `bisect_left` 와 `bisect_right` 도 같은 일을 합니다.
+
+```java
+// 처음으로 a[i] >= key 인 i (없으면 a.length)
+static int lowerBound(int[] a, int key) {
+    int lo = 0, hi = a.length;
+    while (lo < hi) {
+        int mid = (lo + hi) >>> 1;
+        if (a[mid] < key) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo;
+}
+
+// 처음으로 a[i] > key 인 i (없으면 a.length)
+static int upperBound(int[] a, int key) {
+    int lo = 0, hi = a.length;
+    while (lo < hi) {
+        int mid = (lo + hi) >>> 1;
+        if (a[mid] <= key) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo;
+}
+```
+
+반열린 구간의 약속은 이렇습니다. `lowerBound` 에서 `a[0..lo)` 는 모두 key 보다 작고, `a[hi..n)` 은 모두 key 이상입니다. 처음에는 두 구간이 비어 있어 참이고, `a[mid] >= key` 면 `a[mid..n)` 이 모두 key 이상이니 `hi = mid` 로 약속을 지킵니다. `mid` 를 버리지 않고 `hi` 가 가리키게 두는 것은 `mid` 가 답일 수도 있기 때문입니다. 루프는 `lo == hi` 에서 끝나고, 그 자리가 두 구간의 경계, 곧 답입니다. 파이썬 문서가 `bisect_left` 의 결과 ip 를 왼쪽은 모두 `elem < x`, 오른쪽은 모두 `elem >= x` 인 두 조각으로 배열을 가르는 자리라고 설명하는 것과 같은 말입니다.
+
+`upperBound` 는 비교 한 줄만 `<=` 로 다릅니다. 둘의 쓰임은 이렇습니다.
+
+- 같은 값의 범위: key 는 `a[lowerBound..upperBound)` 에 있고, 개수는 `upperBound - lowerBound` 입니다. `b` 와 5 면 `[1, 6)`, 5개입니다.
+- 없는 값: 둘이 같은 자리를 돌려주고 개수는 0 입니다. 그 자리가 넣을 자리이고, `Arrays.binarySearch` 가 음수로 감싸 돌려주던 바로 그 값입니다.
+- 범위 질의: `x <= a[i] < y` 인 원소 수는 `lowerBound(a, y) - lowerBound(a, x)` 입니다.
+
+`lowerBound` 는 같은 값을 만나도 멈추지 않고 후보가 빌 때까지 줄입니다. 그래서 찾는 값이 있어도 없어도 보는 칸 수가 거의 같습니다. `binarySearch` 처럼 운 좋게 일찍 끝나는 일이 없는 대신, 답이 언제나 하나로 정해집니다.
+
+자바 표준 라이브러리에는 배열용 `lowerBound` 가 없습니다. 같은 값이 없는 집합이라면 `TreeSet` 같은 `NavigableSet` 의 네 메서드가 같은 질문에 답합니다. `ceiling(e)` 는 e 이상인 가장 작은 원소, `higher(e)` 는 e 보다 큰 가장 작은 원소, `floor(e)` 는 e 이하인 가장 큰 원소, `lower(e)` 는 e 보다 작은 가장 큰 원소이고, 없으면 null 입니다.
+
+### 배열 없이: 조건이 바뀌는 첫 자리
+
+`lowerBound` 가 실제로 본 것은 배열이 아니라 `a[i] >= key` 라는 조건입니다. i 가 커질수록 이 조건은 false 가 이어지다 한 번 true 로 바뀌고 다시 false 로 돌아가지 않습니다. 이런 조건이면 배열이 없어도 이진 탐색으로 바뀌는 자리를 찾을 수 있습니다.
+
+- git 의 `git bisect` 는 이진 탐색으로 버그를 들여온 커밋을 찾습니다. 좋은 커밋과 나쁜 커밋을 알려 주면 그 사이 커밋 하나를 골라 좋은지 나쁜지 묻고, 범위를 좁혀 가며 버그를 들여온 커밋을 찾습니다. 문서의 예에서 남은 커밋 675개는 "대략 10 단계" 로 표시됩니다.
+- 정수 제곱근: `x * x <= n` 인 가장 큰 x 는 "`x * x > n`" 이 처음 true 가 되는 x 바로 앞입니다.
+
+```java
+public class Isqrt {
+    // x * x <= n 인 가장 큰 x (n >= 0). 늘 lo * lo <= n < hi * hi 를 지킨다
+    static long isqrt(long n) {
+        long lo = 0, hi = 3_037_000_500L;   // 이 hi 의 제곱은 long 최댓값보다 크다
+        while (hi - lo > 1) {
+            long mid = (lo + hi) >>> 1;
+            if (mid <= n / mid) lo = mid;   // mid * mid <= n 을 넘치지 않게 쓴 것
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    public static void main(String[] args) {
+        for (long n : new long[] {0, 15, 16, 999_999_998_000_000_000L, Long.MAX_VALUE}) {
+            System.out.printf("n = %,d: isqrt %,d, (long) Math.sqrt %,d%n",
+                    n, isqrt(n), (long) Math.sqrt(n));
+        }
+    }
+}
+```
+
+```text
+n = 0: isqrt 0, (long) Math.sqrt 0
+n = 15: isqrt 3, (long) Math.sqrt 3
+n = 16: isqrt 4, (long) Math.sqrt 4
+n = 999,999,998,000,000,000: isqrt 999,999,998, (long) Math.sqrt 999,999,999
+n = 9,223,372,036,854,775,807: isqrt 3,037,000,499, (long) Math.sqrt 3,037,000,499
+```
+
+여기서는 세 번째 구간 표기를 썼습니다. `lo` 는 언제나 답이 될 수 있는 쪽, `hi` 는 언제나 답보다 큰 쪽이고, 둘이 붙으면(`hi - lo == 1`) `lo` 가 답입니다. `mid` 가 `lo` 와 `hi` 사이에 있으니 `lo = mid` 를 써도 멈추지 않습니다. `mid * mid` 대신 `mid <= n / mid` 로 견준 것은 곱이 `long` 을 넘치지 않게 하려는 것입니다. 넷째 줄은 999,999,999 의 제곱에서 1 을 뺀 수라 답이 999,999,998 인데, `double` 로 바꾸는 순간 반올림되어 `Math.sqrt` 는 999,999,999 를 냅니다. 정수 답이 필요할 때 이진 탐색이 쓸모 있는 예입니다. `isqrt` 는 무작위 `long` 백만 개에서 `BigInteger.sqrt` 와 같은 답을 냈습니다.
+
+## 자바 표준 라이브러리
+
+### Arrays.binarySearch
+
+`Arrays.binarySearch` 는 `boolean` 을 뺀 기본형 배열 일곱 가지와 `Object[]`, 비교자를 받는 `T[]` 판이 있고, 모두 `(배열, fromIndex, toIndex, key)` 로 일부 구간만 찾는 판이 짝으로 있습니다.
+
+- 구간 판의 넣을 자리는 구간 안에서 key 보다 큰 첫 원소의 인덱스, 모두 작으면 `toIndex` 입니다. 배열 전체 기준이 아닙니다. `fromIndex > toIndex` 면 `IllegalArgumentException`, `fromIndex < 0` 이나 `toIndex > a.length` 면 `ArrayIndexOutOfBoundsException` 입니다.
+- `Object[]` 판은 원소의 자연 순서, 곧 `Comparable` 의 순서로 정렬되어 있어야 하고, 문자열과 정수처럼 서로 견줄 수 없는 원소가 섞이면 정렬할 수 없으니 결과가 정해져 있지 않다고 문서는 적습니다. key 가 견줄 수 없는 타입이면 `ClassCastException` 입니다.
+- 비교자 판은 같은 비교자로 오름차순 정렬되어 있어야 합니다. 비교자에 null 을 주면 자연 순서를 씁니다.
+- `double[]` 와 `float[]` 판은 모든 NaN 을 같은 값으로 봅니다. `Arrays.sort(double[])` 문서에 따르면 `<` 는 `-0.0` 과 `0.0` 을 같다고 보고 NaN 은 어떤 값과도 견줄 수 없어 전순서가 아닙니다. 그래서 정렬은 `Double.compareTo` 의 순서를 써서 `-0.0` 을 `0.0` 보다 작게, NaN 을 가장 크게 둡니다. OpenJDK 21 의 `binarySearch0(double[] ...)` 도 `<` 와 `>` 로 가려지지 않으면 `Double.doubleToLongBits` 의 비트로 마저 가릅니다. `Pitfalls` 에서 `{-0.0, 0.0, NaN}` 을 찾으면 `0.0` 은 1, `-0.0` 은 0, NaN 은 2 를 돌려줍니다. `-0.0 == 0.0` 은 true 인데도요.
+
+### Collections.binarySearch 와 LinkedList
+
+`Collections.binarySearch(list, key)` 는 리스트에서 같은 일을 하고, 돌려주는 값의 약속도 같습니다. 문서는 "임의 접근" 리스트에서는 log(n) 시간이 걸리지만, `RandomAccess` 를 구현하지 않은 큰 리스트에서는 반복자로 이진 탐색해 링크를 O(n) 번 따라가고 원소는 O(log n) 번 견준다고 적습니다. `RandomAccess` 는 `ArrayList` 처럼 위치 접근이 빠른(대개 상수 시간) 리스트가 붙이는 표시 인터페이스이고, `LinkedList` 에는 없습니다.
+
+OpenJDK 21 소스를 보면 기준이 하나 더 있습니다. 리스트가 `RandomAccess` 이거나 크기가 `BINARYSEARCH_THRESHOLD`, 곧 5000 보다 작으면 `get(mid)` 로 찾는 `indexedBinarySearch` 를 쓰고, 아니면 리스트 반복자를 앞뒤로 옮겨 `mid` 에 닿는 `iteratorBinarySearch` 를 씁니다. 소스 주석은 이 문턱 값들이 `LinkedList` 에서 잘 맞도록 실험으로 정했다고 적습니다. 반복자는 처음에 n/2 칸, 다음에 n/4 칸 하는 식으로 옮겨 가니 모두 합하면 약 n 칸입니다. `Lists` 는 `LinkedList` 를 감싸 반복자가 옮긴 칸 수를 세는 순차 접근 리스트로 이를 잽니다.
+
+```java
+import java.util.*;
+
+public class Lists {
+    static long moves;   // 리스트 반복자가 한 칸 옮긴 수
+
+    // LinkedList 를 감싸 반복자 이동만 세는 순차 접근 리스트 (RandomAccess 아님)
+    static class Counted<E> extends AbstractSequentialList<E> {
+        final LinkedList<E> inner;
+        Counted(LinkedList<E> inner) { this.inner = inner; }
+        public int size() { return inner.size(); }
+        public ListIterator<E> listIterator(int index) {
+            ListIterator<E> it = inner.listIterator(index);
+            return new ListIterator<>() {
+                public boolean hasNext() { return it.hasNext(); }
+                public E next() { moves++; return it.next(); }
+                public boolean hasPrevious() { return it.hasPrevious(); }
+                public E previous() { moves++; return it.previous(); }
+                public int nextIndex() { return it.nextIndex(); }
+                public int previousIndex() { return it.previousIndex(); }
+                public void remove() { it.remove(); }
+                public void set(E e) { it.set(e); }
+                public void add(E e) { it.add(e); }
+            };
+        }
+    }
+
+    public static void main(String[] args) {
+        int n = 1_000_000;
+        List<Integer> array = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) array.add(2 * i);
+        List<Integer> linked = new Counted<>(new LinkedList<>(array));
+        long[] compares = {0};
+        Comparator<Integer> c = (x, y) -> { compares[0]++; return Integer.compare(x, y); };
+
+        System.out.println("ArrayList RandomAccess: " + (array instanceof RandomAccess)
+                + ", LinkedList RandomAccess: " + (new LinkedList<>() instanceof RandomAccess));
+        for (List<Integer> list : List.of(array, linked)) {
+            compares[0] = 0;
+            moves = 0;
+            int r = Collections.binarySearch(list, 1_234_568, c);
+            System.out.printf("%s: index %d, compares %d, iterator moves %,d%n",
+                    list == array ? "ArrayList" : "sequential", r, compares[0], moves);
+        }
+    }
+}
+```
+
+```text
+ArrayList RandomAccess: true, LinkedList RandomAccess: false
+ArrayList: index 617284, compares 17, iterator moves 0
+sequential: index 617284, compares 17, iterator moves 999,996
+```
+
+원소 백만 개에서 둘 다 17번 견주어 같은 칸을 찾았지만, 순차 접근 리스트는 그 사이 링크를 999,996번 따라갔습니다. 앞에서부터 훑기와 같은 차수입니다. 견주기가 아주 비싼 원소라면 이것도 덕이 있지만, 보통은 `LinkedList` 에서 이진 탐색을 할 까닭이 없습니다. 정렬된 데이터를 찾으려면 배열이나 `ArrayList` 에 둡니다.
+
+### 정렬된 배열과 TreeSet, HashMap
+
+| | 정렬된 배열 + 이진 탐색 | `TreeSet`, `TreeMap` | `HashSet`, `HashMap` |
+|---|---|---|---|
+| 찾기 | O(log n) | O(log n) | 평균 O(1) |
+| 넣기, 지우기 | O(n), 뒤를 밀어야 함 | O(log n) | 평균 O(1) |
+| 순서로 묻기(이상, 이하, 범위) | 경계 찾기로 O(log n) | `ceiling`, `floor`, `subSet` | 못 함 |
+| 메모리 | 원소만 | 원소마다 노드 | 칸 배열과 원소마다 노드 |
+
+`TreeSet` 과 `TreeMap` 문서는 넣기, 지우기, 찾기 같은 기본 연산에 log(n) 시간을 보장한다고 적고, `TreeMap` 은 레드블랙 트리로 구현되어 있습니다. 한 번 만들고 여러 번 찾는 데이터, 예를 들어 설정 파일에서 읽은 표나 미리 정렬해 둔 우편번호 목록이라면 정렬된 배열이 가장 작고 빠릅니다. 자주 바뀌면 `TreeMap`, 순서가 필요 없으면 [해시 테이블](/learn/dsa/hash-table/) 레슨의 `HashMap` 이 맞습니다.
+
+## 애니메이션으로 따라가기
+
+아래 장면은 레슨의 `binarySearch`, `lowerBound`, `upperBound` 를 그대로 한 단계씩 돌립니다. 코드 패널은 지금 실행하는 줄을 표시합니다. 장면 맨 위에는 부른 메서드와 지금까지 살펴본 칸 수, 그 아래에 이번 단계의 셈이 있습니다. `mid` 계산이거나, 견준 결과와 옮긴 포인터입니다. 배열 위 괄호는 지금 후보 구간입니다. 후보 밖으로 밀려난 칸은 어둡게 흐려지고, 지금 보는 `mid` 칸과 찾은 칸은 색으로 표시됩니다. 칸 아래 기호는 그 칸의 값을 key 와 견준 결과로, 한 번 견줄 때마다 버린 반 전체에 함께 붙습니다. 직접 보지 않은 칸도 정렬 덕에 결과를 알게 된다는 뜻입니다. 그 아래는 인덱스와 `lo`, `mid`, `hi` 포인터, 남은 후보 수의 기록, 끝나면 돌려준 값입니다. 반열린 구간 시나리오에서는 배열 끝 다음 자리 15 가 점선 칸으로 보입니다.
+
+<BinarySearchDemo />
+
+- 있는 키: 62 를 찾습니다. 후보가 15, 7, 3, 1 칸으로 줄고 네 칸째에 찾아 12 를 돌려줍니다. 바로 가기: [2단계](?s=0&step=2#anim-1), [6단계](?s=0&step=6#anim-1), [8단계](?s=0&step=8#anim-1).
+- 없는 키: 40 을 찾습니다. 마지막 남은 `a[8] = 39` 가 작아 `lo = 9` 가 되면 `lo` 가 `hi = 8` 을 넘어 엇갈리고, `-(9 + 1) = -10` 을 돌려줍니다. 경계선이 39 와 45 사이, 넣을 자리 9 에 그어집니다. 바로 가기: [8단계](?s=1&step=8#anim-1), [9단계](?s=1&step=9#anim-1), [10단계](?s=1&step=10#anim-1).
+- 같은 값 여럿: 5 가 1 ~ 5 칸에 있는 배열에서 5 를 찾습니다. 두 번째로 본 `a[3]` 이 5 라 바로 3 을 돌려줍니다. 첫 5 는 1번 칸입니다. 바로 가기: [4단계](?s=2&step=4#anim-1).
+- `lowerBound`: 같은 배열에서 `a[i] >= 5` 인 첫 i 를 찾습니다. `a[3]` 과 `a[1]` 이 5 여도 멈추지 않고 `hi` 를 당기며, 마지막에 `a[0] = 2` 가 작아 `lo` 와 `hi` 가 1 에서 만납니다. 바로 가기: [4단계](?s=3&step=4#anim-1), [8단계](?s=3&step=8#anim-1), [10단계](?s=3&step=10#anim-1).
+- `upperBound`: `a[i] > 5` 인 첫 i 를 찾아 6 을 돌려줍니다. 5 의 개수는 6 - 1 = 5 입니다. 바로 가기: [4단계](?s=4&step=4#anim-1), [10단계](?s=4&step=10#anim-1).
+
+## 흔한 함정
+
+- 정렬하지 않은 배열에서 찾는다. 문서대로 결과가 정해져 있지 않을 뿐 예외는 나지 않습니다. `Pitfalls` 에서 `{5, 1, 4, 2, 3}` 에서 1 을 찾으면 1 이 있는데도 -1 을 돌려줍니다. 정렬은 찾는 쪽이 아니라 만드는 쪽의 책임입니다.
+- 다른 순서로 정렬해 놓고 찾는다. 내림차순으로 정렬한 `[13, 11, 9, 7, 5, 3, 1]` 에서 `Collections.binarySearch(list, 11)` 은 -8 을 돌려줍니다. 11 은 1번 칸에 있습니다. 정렬할 때 쓴 `Comparator.reverseOrder()` 를 넘기면 1 을 돌려줍니다.
+- `if (r > 0)` 으로 찾았는지 본다. 0번 칸에서 찾으면 0 입니다. 찾았는지는 `r >= 0` 으로 봅니다.
+- 없으면 늘 -1 이라고 믿는다. `{3, 8, 12}` 에서 10 을 찾으면 -3 입니다. -1 은 key 가 모든 원소보다 작을 때뿐입니다.
+- 같은 값 가운데 첫 칸이 나온다고 믿는다. 어느 칸이 나올지는 보장되지 않습니다. 첫 칸은 `lowerBound`, 마지막 칸은 `upperBound - 1` 로 찾습니다.
+- 가운데를 `(lo + hi) / 2` 로 센다. 인덱스 합이 `int` 를 넘으면 음수가 됩니다. `(lo + hi) >>> 1` 이나 `lo + (hi - lo) / 2` 를 씁니다.
+- 구간 방식을 섞는다. `lo <= hi` 와 `hi = mid`, 또는 내림인 `mid` 와 `lo = mid` 는 끝나지 않는 루프를 만듭니다. 한 방식을 골라 네 군데를 맞추고, 한 바퀴마다 후보가 줄어드는지 봅니다.
+- `LinkedList` 에서 이진 탐색을 한다. 견주기는 log n 번이지만 링크는 약 n 번 따라갑니다.
+- 값이 바뀌는 배열을 매번 정렬하고 찾는다. 정렬은 O(n log n) 이라 한 번 찾자고 정렬하면 앞에서부터 훑기보다 느립니다. 여러 번 찾을 때라야 정렬할 값어치가 있습니다. 자주 바뀌면 `TreeMap` 을 씁니다.
+
+## 직접 해 보기
+
+자바 21 이상에서 `java 파일이름.java` 로 바로 돌립니다. 코드 아래의 출력은 OpenJDK 21.0.13.1 에서 나온 값입니다. 앞에서 본 `Overflow`, `Isqrt`, `Lists` 도 같은 방식으로 돌립니다(`Overflow` 만 `-Xmx2g`).
+
+레슨의 `binarySearch` 를 `Arrays.binarySearch` 와 견주고, 살펴본 칸 수를 잽니다.
+
+```java
+import java.util.*;
+
+public class Search {
+    static int probes;
+
+    // 레슨의 binarySearch 에 살펴본 칸 수 세기만 더했다
+    static int binarySearch(int[] a, int key) {
+        int lo = 0, hi = a.length - 1;
+        probes = 0;
+        while (lo <= hi) {
+            int mid = (lo + hi) >>> 1;
+            probes++;
+            if (a[mid] < key) lo = mid + 1;
+            else if (a[mid] > key) hi = mid - 1;
+            else return mid;
+        }
+        return -(lo + 1);
+    }
+
+    public static void main(String[] args) {
+        int[] a = {3, 8, 12, 17, 21, 26, 30, 34, 39, 45, 51, 58, 62, 70, 77};
+        for (int key : new int[] {62, 40, 3, 1, 99}) {
+            int r = binarySearch(a, key);
+            String note = r >= 0 ? "found" : "insertion point " + (-r - 1) + " = ~r " + (~r);
+            System.out.printf("key %2d: mine %3d, Arrays %3d, probes %d, %s%n",
+                    key, r, Arrays.binarySearch(a, key), probes, note);
+        }
+        // 0 ~ 80 의 모든 키에서 Arrays.binarySearch 와 같은지, 가장 많이 본 칸 수는
+        boolean same = true;
+        int most = 0;
+        for (int key = 0; key <= 80; key++) {
+            same &= binarySearch(a, key) == Arrays.binarySearch(a, key);
+            most = Math.max(most, probes);
+        }
+        System.out.println("keys 0..80 same as Arrays: " + same + ", most probes " + most);
+        // n 칸 배열(0, 2, 4, ...)에서 있는 키와 없는 키를 모두 찾아 가장 많이 본 칸 수를 잰다
+        for (int n : new int[] {15, 16, 1_000, 1_000_000}) {
+            int[] b = new int[n];
+            for (int i = 0; i < n; i++) b[i] = 2 * i;
+            int max = 0;
+            for (int key = -1; key <= 2 * n; key++) {
+                binarySearch(b, key);
+                max = Math.max(max, probes);
+            }
+            System.out.printf("n = %,d: at most %d probes, floor(log2 n) + 1 = %d%n",
+                    n, max, 32 - Integer.numberOfLeadingZeros(n));
+        }
+    }
+}
+```
+
+```text
+key 62: mine  12, Arrays  12, probes 4, found
+key 40: mine -10, Arrays -10, probes 4, insertion point 9 = ~r 9
+key  3: mine   0, Arrays   0, probes 4, found
+key  1: mine  -1, Arrays  -1, probes 4, insertion point 0 = ~r 0
+key 99: mine -16, Arrays -16, probes 4, insertion point 15 = ~r 15
+keys 0..80 same as Arrays: true, most probes 4
+n = 15: at most 4 probes, floor(log2 n) + 1 = 4
+n = 16: at most 5 probes, floor(log2 n) + 1 = 5
+n = 1,000: at most 10 probes, floor(log2 n) + 1 = 10
+n = 1,000,000: at most 20 probes, floor(log2 n) + 1 = 20
+```
+
+같은 값이 여럿인 배열에서 `Arrays.binarySearch`, `lowerBound`, `upperBound`, 그리고 `TreeSet` 의 네 메서드를 견줍니다.
+
+```java
+import java.util.*;
+
+public class Bounds {
+    // 처음으로 a[i] >= key 인 i (없으면 a.length)
+    static int lowerBound(int[] a, int key) {
+        int lo = 0, hi = a.length;
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (a[mid] < key) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    // 처음으로 a[i] > key 인 i (없으면 a.length)
+    static int upperBound(int[] a, int key) {
+        int lo = 0, hi = a.length;
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (a[mid] <= key) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    public static void main(String[] args) {
+        int[] b = {2, 5, 5, 5, 5, 5, 8, 9, 11, 14, 17, 20, 23, 26, 29};
+        System.out.println("Arrays.binarySearch(b, 5) = " + Arrays.binarySearch(b, 5));
+        System.out.println("range [0, 3): " + Arrays.binarySearch(b, 0, 3, 5));
+        for (int key : new int[] {5, 6, 1, 29, 30}) {
+            int lower = lowerBound(b, key), upper = upperBound(b, key);
+            System.out.printf("key %2d: lower %2d, upper %2d, count %d%n",
+                    key, lower, upper, upper - lower);
+        }
+        // 같은 값이 없는 집합이면 TreeSet 의 ceiling, higher 가 같은 질문에 답한다
+        TreeSet<Integer> set = new TreeSet<>(List.of(3, 8, 12, 17, 21, 26, 30, 34, 39, 45));
+        System.out.println("ceiling(34) = " + set.ceiling(34) + ", higher(34) = " + set.higher(34)
+                + ", floor(35) = " + set.floor(35) + ", lower(3) = " + set.lower(3));
+    }
+}
+```
+
+```text
+Arrays.binarySearch(b, 5) = 3
+range [0, 3): 1
+key  5: lower  1, upper  6, count 5
+key  6: lower  6, upper  6, count 0
+key  1: lower  0, upper  0, count 0
+key 29: lower 14, upper 15, count 1
+key 30: lower 15, upper 15, count 0
+ceiling(34) = 34, higher(34) = 39, floor(35) = 34, lower(3) = null
+```
+
+함정 일곱 가지를 한 번에 돌립니다.
+
+```java
+import java.util.*;
+
+public class Pitfalls {
+    public static void main(String[] args) {
+        // 1. 정렬하지 않은 배열: 1 이 있는데 못 찾는다
+        int[] unsorted = {5, 1, 4, 2, 3};
+        System.out.println("unsorted: " + Arrays.binarySearch(unsorted, 1));
+
+        // 2. 0 번 칸에서 찾으면 0 이다. "> 0" 으로 검사하면 놓친다
+        int[] a = {3, 8, 12};
+        int r = Arrays.binarySearch(a, 3);
+        System.out.println("r = " + r + ", r > 0: " + (r > 0) + ", r >= 0: " + (r >= 0));
+
+        // 3. 없을 때가 늘 -1 은 아니다
+        System.out.println("missing 10: " + Arrays.binarySearch(a, 10));
+
+        // 4. 내림차순으로 정렬한 리스트를 오름차순 기준으로 찾는다
+        List<Integer> desc = new ArrayList<>(List.of(1, 3, 5, 7, 9, 11, 13));
+        desc.sort(Comparator.reverseOrder());
+        System.out.println(desc + " natural: " + Collections.binarySearch(desc, 11)
+                + ", reverseOrder: " + Collections.binarySearch(desc, 11, Comparator.reverseOrder()));
+
+        // 5. 닫힌 구간 while (lo <= hi) 에 hi = mid 를 섞으면 끝나지 않는다 (100 번에서 끊음)
+        int lo = 0, hi = a.length - 1, mid = -1, turns = 0;
+        while (lo <= hi && turns < 100) {
+            mid = (lo + hi) >>> 1;
+            if (a[mid] < 1) lo = mid + 1;
+            else hi = mid;
+            turns++;
+        }
+        System.out.println("closed + hi = mid: turns " + turns + ", lo " + lo + ", hi " + hi + ", mid " + mid);
+
+        // 6. 마지막으로 a[i] <= key 인 i 를 찾으며 lo = mid 를 쓰면 mid 가 내림이라 lo 가 그대로다
+        lo = 0; hi = a.length - 1; turns = 0;
+        while (lo < hi && turns < 100) {
+            mid = (lo + hi) >>> 1;          // (lo + hi + 1) >>> 1 로 올림하면 끝난다
+            if (a[mid] <= 8) lo = mid;
+            else hi = mid - 1;
+            turns++;
+        }
+        System.out.println("lo = mid, round down: turns " + turns + ", lo " + lo + ", hi " + hi + ", mid " + mid);
+
+        // 7. double: -0.0 과 0.0 은 == 로는 같지만 binarySearch 는 Double.compare 순서로 가른다
+        double[] d = {-0.0, 0.0, Double.NaN};
+        System.out.println("-0.0 == 0.0: " + (-0.0 == 0.0) + ", search 0.0: " + Arrays.binarySearch(d, 0.0)
+                + ", search -0.0: " + Arrays.binarySearch(d, -0.0) + ", search NaN: " + Arrays.binarySearch(d, Double.NaN));
+    }
+}
+```
+
+```text
+unsorted: -1
+r = 0, r > 0: false, r >= 0: true
+missing 10: -3
+[13, 11, 9, 7, 5, 3, 1] natural: -8, reverseOrder: 1
+closed + hi = mid: turns 100, lo 0, hi 0, mid 0
+lo = mid, round down: turns 100, lo 1, hi 2, mid 1
+-0.0 == 0.0: true, search 0.0: 1, search -0.0: 0, search NaN: 2
+```
+
+- `Search` 의 key 를 바꾸거나 배열을 늘려, 보는 칸 수가 floor(log2 n) + 1 을 넘지 않는지 확인해 보세요.
+- `Bounds` 에 `lastLessOrEqual` 을 `upperBound(b, key) - 1` 로 만들고, 6 처럼 없는 값과 1 처럼 모든 값보다 작은 값에서 무엇이 나오는지 보세요(-1 이면 그런 칸이 없다는 뜻입니다).
+- `Pitfalls` 의 6번에서 `mid` 를 `(lo + hi + 1) >>> 1` 로 바꾸면 몇 바퀴에 끝나고 `lo` 가 무엇인지 보세요.
+
+## 확인 퀴즈
+
+<Quiz questions={BINARY_SEARCH_QUIZ} />
+
+## 출처
+
+- 자바 21 문서 [Arrays](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Arrays.html). `binarySearch` 의 각 판: 미리 정렬해야 하고 정렬되어 있지 않으면 결과가 정해져 있지 않음, 같은 값이 여럿이면 어느 것을 찾을지 보장하지 않음, 돌려주는 값 `(-(insertion point) - 1)` 과 넣을 자리의 정의(key 보다 큰 첫 원소의 인덱스, 모두 작으면 `a.length`, 구간 판은 `toIndex`), 0 이상인 것은 찾았을 때뿐, 구간 판의 `IllegalArgumentException` 과 `ArrayIndexOutOfBoundsException`, `double` 판은 모든 NaN 을 같다고 봄, `Object[]` 판의 자연 순서와 서로 견줄 수 없는 원소, `ClassCastException`, 비교자 판의 null 은 자연 순서. `sort(double[])` 의 전순서(`-0.0` 은 `0.0` 보다 작고 NaN 은 가장 큼).
+- OpenJDK 21 소스 [Arrays.java](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/java/util/Arrays.java)(태그 jdk-21+35). `binarySearch0` 의 `int mid = (low + high) >>> 1;` 과 `return -(low + 1);`, `double` 판이 `Double.doubleToLongBits` 로 `-0.0` 과 `0.0`, NaN 을 가르는 줄.
+- 자바 21 문서 [Collections](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Collections.html)(`binarySearch` 는 임의 접근 리스트에서 log(n) 시간, `RandomAccess` 가 아닌 큰 리스트는 링크 O(n) 번과 비교 O(log n) 번, 같은 돌려주는 값 약속, 비교자 판은 같은 비교자로 정렬되어 있어야 함), [RandomAccess](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/RandomAccess.html)(빠른, 대개 상수 시간의 임의 접근을 알리는 표시 인터페이스), [NavigableSet](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/NavigableSet.html)(`ceiling`, `floor`, `higher`, `lower` 의 정의), [TreeSet](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/TreeSet.html)(`add`, `remove`, `contains` 에 log(n) 시간 보장), [TreeMap](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/TreeMap.html)(레드블랙 트리 기반, `containsKey`, `get`, `put`, `remove` 에 log(n) 시간 보장).
+- OpenJDK 21 소스 [Collections.java](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/java/util/Collections.java)(태그 jdk-21+35). `BINARYSEARCH_THRESHOLD = 5000` 과 문턱 값들을 `LinkedList` 에 맞춰 실험으로 정했다는 주석, `RandomAccess` 이거나 문턱보다 작으면 `indexedBinarySearch`, 아니면 리스트 반복자를 옮기는 `iteratorBinarySearch`.
+- 자바 언어 명세 SE 21 [4.2.1 정수 타입과 값](https://docs.oracle.com/javase/specs/jls/se21/html/jls-4.html#jls-4.2.1)(`int` 는 -2147483648 부터 2147483647 까지), [4.2.2 정수 연산](https://docs.oracle.com/javase/specs/jls/se21/html/jls-4.html#jls-4.2.2)(정수 연산자는 넘침을 어떤 식으로도 알리지 않음), [15.18.2 더하기](https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.18.2)(정수 덧셈이 넘치면 수학적 합의 아래쪽 비트, 부호가 달라짐), [15.19 시프트](https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.19)(`>>>` 는 0 을 채우며 오른쪽으로 밂), [15.15.5 비트 반전](https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.15.5)(`~x` 는 언제나 `(-x)-1`).
+- Joshua Bloch, [Extra, Extra - Read All About It: Nearly All Binary Searches and Mergesorts are Broken](https://research.google/blog/extra-extra-read-all-about-it-nearly-all-binary-searches-and-mergesorts-are-broken/)(Google Research 블로그, 2006-06-02). 벤틀리의 수업과 불변식을 신중히 생각하라는 교훈, Programming Pearls 5장의 코드와 JDK 의 `binarySearch` 에 같은 버그가 아홉 해쯤 숨어 있었음, `(low + high) / 2` 는 합이 2^31 - 1 을 넘으면 음수가 되어 자바에서 `ArrayIndexOutOfBoundsException`, 길이 2^30 이상(약 10억)인 배열에서 드러남, 고치는 줄 `low + ((high - low) / 2)` 와 `(low + high) >>> 1`, 병합 정렬과 다른 분할 정복에도 같은 버그.
+- Robert Sedgewick, Kevin Wayne, Algorithms 4판 [3.1 Elementary Symbol Tables](https://algs4.cs.princeton.edu/31elementary/). 정렬된 배열의 이진 탐색(가운데 키와 견주어 왼쪽 반이나 오른쪽 반에서 찾음), rank 는 주어진 키보다 작은 키의 수, 명제 B(찾든 못 찾든 최악에 lg N + 1 번 이하 비교), 명제 C(정렬된 배열에 넣기는 최악에 약 2N 번 배열 접근, 키 N 개는 약 N^2 번).
+- 파이썬 3.12 문서 [bisect](https://docs.python.org/3.12/library/bisect.html)(`bisect_left` 의 결과는 왼쪽 조각이 모두 `elem < x`, 오른쪽이 모두 `elem >= x` 가 되게 가르는 자리, `bisect_right` 는 `elem <= x` 와 `elem > x`). cppreference [std::lower_bound](https://en.cppreference.com/w/cpp/algorithm/lower_bound)(`[first, last)` 에서 value 보다 앞에 오지 않는 첫 원소, 같은 쪽의 `upper_bound` 는 주어진 값보다 큰 첫 원소).
+- git 2.56.0 문서 [git-bisect](https://git-scm.com/docs/git-bisect/2.56.0)(이진 탐색으로 버그를 들여온 커밋을 찾음, 좋은 커밋과 나쁜 커밋 사이를 좁힘, 예의 "675 revisions left to test after this (roughly 10 steps)").
+- 레슨의 자바 프로그램 `Search`, `Bounds`, `Pitfalls`, `Overflow`, `Isqrt`, `Lists` 는 이 글을 쓸 때 OpenJDK 21.0.13.1(Eclipse Temurin) 컨테이너에서 그대로 돌린 결과다. 같은 컨테이너에서 같은 값이 많은 무작위 정렬 배열 20만 개로 `lowerBound`, `upperBound`, 올림 `mid` 판이 정의대로 답하는지와 레슨의 `binarySearch` 가 `Arrays.binarySearch` 와 같은 값을 돌려주는지, n = 1 ~ 5000 에서 보는 칸 수가 floor(log2 n) + 1 인지, `isqrt` 가 무작위 `long` 백만 개에서 `BigInteger.sqrt` 와 같은지를 함께 확인했다. 장면의 단계는 같은 코드를 옮긴 엔진으로 셈했고, 다섯 시나리오의 `mid` 순서와 돌려준 값이 자바 실행과 같다.

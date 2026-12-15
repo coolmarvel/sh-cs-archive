@@ -3201,6 +3201,81 @@ test("Memory mapping lesson in English", async ({ page }) => {
   await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText(["minor fault", "copy"]);
 });
 
+test("자료구조 레슨: 이진 탐색 재생기의 있는 키, 없는 키, lowerBound 와 upperBound, 퀴즈 (CASE-190, CASE-191, CASE-193, CASE-194)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/dsa/binary-search/");
+  await expect(page.getByRole("heading", { level: 1, name: "이진 탐색" })).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "이진 탐색: 있는 키, 없는 키, 같은 값 여럿, lowerBound 와 upperBound",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  const chips = player.locator(".stage-iso-chip-label:visible");
+  // 있는 키: 네 칸만 보고 12 를 돌려준다
+  await expect(async () => {
+    await slider.fill("8");
+    await expect(
+      player.getByRole("img", {
+        name: "binarySearch(a, 62); found; lo 12 hi 12 mid 12; probes 4; left 15,7,3,1; rel < < < < < < < < < < < < = > >; result 12",
+      }),
+    ).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await expect(chips).toHaveText([/^돌려줌\s12$/]);
+  // 찾은 칸은 하나이고 값은 62 (범례의 "찾음" 견본도 같은 클래스라 값 글자가 붙은 칸만 센다)
+  await expect(player.locator(".stage-bs-cell--found:visible + .stage-bs-value")).toHaveText([
+    "62",
+  ]);
+  await snap(page, "binary-search-player", testInfo.project.name);
+
+  // 없는 키: lo 가 hi 를 넘어 끝나고 -(9 + 1) = -10, 넣을 자리에 경계선
+  await player.getByRole("radio", { name: "없는 키" }).click();
+  await slider.fill("10");
+  await expect(
+    player.getByRole("img", {
+      name: "binarySearch(a, 40); return; lo 9 hi 8 mid -; probes 4; left 15,7,3,1,0; rel < < < < < < < < < > > > > > >; result -10",
+    }),
+  ).toBeVisible();
+  await expect(chips).toHaveText([/^돌려줌\s-10$/]);
+  // 세로선은 폭이 0 이라 :visible 로 잡히지 않는다. 한 배치 장면이라 숨은 사본도 없다
+  await expect(player.locator("line.stage-sort-boundary")).toHaveCount(1);
+
+  // lowerBound: 반열린 구간이라 끝 다음 자리(a.length)가 점선 칸으로 보인다
+  await player.getByRole("radio", { name: "lowerBound" }).click();
+  await slider.fill("4");
+  await expect(
+    player.getByRole("img", {
+      name: "lowerBound(a, 5); move; lo 0 hi 3 mid 3; probes 2; left 15,7,3; rel . . . >= >= >= >= >= >= >= >= >= >= >= >=; result -",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-bs-cell--ghost:visible")).toHaveCount(1);
+
+  // upperBound: 5 보다 큰 첫 칸 6, 개수 6 - 1 = 5
+  await player.getByRole("radio", { name: "upperBound" }).click();
+  await slider.fill("10");
+  await expect(chips).toHaveText([/^돌려줌\s6$/]);
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 7" });
+  await q1
+    .getByRole("radio", { name: /^-10\.\s넣을\s자리\s9\s를\s-\(9\)\s-\s1\s로\s감싼\s값$/ })
+    .check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("Binary search lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/dsa/binary-search/");
+  await expect(page.getByRole("heading", { level: 1, name: "Binary search" })).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "Binary search: a present key, a missing key, a repeated value, lowerBound and upperBound",
+  });
+  await player.getByRole("radio", { name: "Missing key" }).click();
+  await player.getByRole("slider", { name: "Position" }).fill("10");
+  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([/^returns\s-10$/]);
+});
+
 test("Linux processes and signals lesson in English", async ({ page }) => {
   await page.goto("/en/learn/os/linux-signals/");
   await expect(
@@ -3962,6 +4037,8 @@ const SCENE_PAGES = [
   "/en/learn/os/page-replacement/",
   "/learn/os/mmap/",
   "/en/learn/os/mmap/",
+  "/learn/dsa/binary-search/",
+  "/en/learn/dsa/binary-search/",
 ];
 
 for (const path of SCENE_PAGES) {
@@ -4029,7 +4106,7 @@ for (const path of SCENE_PAGES) {
                   }
                   // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                   for (const t of svg.querySelectorAll(
-                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-nat-chip-label, .stage-nat-field-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-https-key-label, .stage-https-pending-label, .stage-https-chip-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday, .stage-dl-code, .stage-sem-value, .stage-ipf-cell, .stage-pg-cell, .stage-ht-key, .stage-pr-bit",
+                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-nat-chip-label, .stage-nat-field-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-https-key-label, .stage-https-pending-label, .stage-https-chip-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday, .stage-dl-code, .stage-sem-value, .stage-ipf-cell, .stage-pg-cell, .stage-ht-key, .stage-pr-bit, .stage-bs-value",
                   )) {
                     const rect = t.previousElementSibling;
                     if (!(rect instanceof SVGRectElement)) continue;

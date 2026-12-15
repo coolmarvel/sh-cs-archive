@@ -27,9 +27,8 @@ domain: content
 ## 다음 차례 (위에서부터)
 
 1. 데이터베이스 > 복구 > 복제와 WAL 보내기 (WAL 다음, 스트리밍 복제, synchronous_standby_names, 복제 지연)
-2. 자료구조와 알고리즘 > 탐색 > 이진 탐색 (자료구조와 알고리즘이 여전히 가장 적다. lo, hi, mid 와 불변식, (lo + hi) >>> 1 오버플로, 경계 찾기 lower_bound 와 upper_bound, Arrays.binarySearch 의 음수 반환과 Collections.binarySearch)
-3. 네트워크 > 전송 계층 > TCP 흐름 제어와 혼잡 제어 (포트와 소켓 다음, 받는 창과 창 크기 0, 느린 시작과 혼잡 회피, cwnd 와 ssthresh, 빠른 재전송, 리눅스 cubic 과 ss -i)
-4. 운영체제 > 프로세스 > CPU 스케줄링 비교 (FCFS, SJF, 라운드 로빈과 간트 차트, 평균 대기 시간, 리눅스 EEVDF 와 nice, 자바 스레드 우선순위)
+2. 네트워크 > 전송 계층 > TCP 흐름 제어와 혼잡 제어 (포트와 소켓 다음, 받는 창과 창 크기 0, 느린 시작과 혼잡 회피, cwnd 와 ssthresh, 빠른 재전송, 리눅스 cubic 과 ss -i)
+3. 운영체제 > 프로세스 > CPU 스케줄링 비교 (FCFS, SJF, 라운드 로빈과 간트 차트, 평균 대기 시간, 리눅스 EEVDF 와 nice, 자바 스레드 우선순위)
 
 ## 목록
 
@@ -92,7 +91,7 @@ domain: content
 - [x] 그래프 > 너비 우선 탐색(BFS) (그래프, 큐, 배열 장면 + 꺼낼 때 표시하는 실수 + 격자 미로, v0.8.0. 직접 입력은 재생기 직접 입력 기능 때)
 - [x] 그래프 > 깊이 우선 탐색(DFS) (BFS 와 같은 그래프로 호출 스택, 스택 반복문의 순서와 덮어쓰기, BFS 와 길 비교 장면, v0.11.0)
 - [x] 그래프 > 다익스트라 최단 경로 (같은 그래프 자리에 무게, 우선순위 큐와 낡은 항목, BFS 와 길 비교, 음수 간선에서 틀리는 settled 버전, v0.15.0)
-- [ ] 탐색 > 이진 탐색
+- [x] 탐색 > 이진 탐색 (불변식과 두 구간, (lo + hi) / 2 오버플로, -(넣을 자리) - 1, lowerBound 와 upperBound, 조건으로 찾기, Arrays 와 Collections 의 함정, v0.48.0)
 - [x] 정렬 > 병합 정렬과 퀵 정렬 (쓰기마다 합치기, Lomuto 비교마다, 정렬된 입력 분할마다 세 시나리오와 재귀 호출 막대, 자바 Arrays.sort 의 Dual-Pivot Quicksort 와 TimSort, v0.26.0)
 - [ ] 정렬 > 삽입 정렬과 TimSort 의 런 (작은 배열, 거의 정렬된 입력, 이진 삽입 정렬)
 - [x] 자료구조 > 해시 테이블과 충돌 처리 (HashMap 의 섞기와 칸 번호, 사슬, 늘리기의 lo 와 hi, 트리화, 열린 주소법, v0.45.0)

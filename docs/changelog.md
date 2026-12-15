@@ -9,6 +9,13 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v0.48.0 (2026-12-16)
+
+- 새 레슨: 자료구조와 알고리즘 > 탐색 > 이진 탐색. 반씩 버리기와 최악 floor(log2 n) + 1 번, 불변식과 닫힌 구간, 반열린 구간(섞으면 끝나지 않는 까닭), (lo + hi) / 2 오버플로와 2006년 JDK 버그, 11억 칸 배열에서 실제로 넘치는 실험, 없을 때 돌려주는 -(넣을 자리) - 1, lowerBound 와 upperBound, 조건으로 찾기(정수 제곱근, git bisect), Arrays.binarySearch 와 Collections.binarySearch(LinkedList 의 반복자 이동), 함정 모음
+- 장면: 코드 패널 옆 15칸 배열, 이번 단계의 셈 줄, 후보 구간 괄호, 버린 반에 붙는 견줌 기호, lo, mid, hi 포인터, 남은 후보 수, 돌려준 값 칩, 넣을 자리 경계선과 반열린 구간의 끝 다음 자리. 시나리오 다섯(있는 키, 없는 키, 같은 값 여럿, lowerBound, upperBound)
+- 퀴즈 7문항, 시나리오마다 바로 가기 링크
+- 자료구조와 알고리즘에 새 묶음 "탐색", 병합 정렬과 퀵 정렬 레슨의 가운데 인덱스 넘침 함정에서 이 레슨으로 링크
+
 ## v0.47.0 (2026-12-16)
 
 - 새 레슨: 운영체제 > 메모리 > 메모리 매핑과 mmap. read 의 복사와 mmap 의 매핑, 파일 매핑과 익명 매핑, MAP_SHARED 와 MAP_PRIVATE, 페이지 캐시를 가리키는 표 칸, 첫 접근의 큰 부재와 작은 부재, 공유 쓰기 매핑의 첫 쓰기 부재(더러운 페이지 추적), 쓰기 시 복사와 fork, 0 페이지, maps, smaps, pagemap 읽기, msync 와 munmap, 윈도우의 CreateFileMapping 과 MapViewOfFile, 자바의 FileChannel.map 과 MappedByteBuffer 가 풀리는 때. C 와 자바 실험 출력
