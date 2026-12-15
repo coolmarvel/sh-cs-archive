@@ -9,6 +9,12 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v0.29.0 (2026-12-15)
+
+- 새 레슨: 네트워크 > 응용 계층 > HTTP 요청과 응답. 시작 줄과 헤더와 빈 줄, 헤더 줄의 규칙, Host, 메서드의 안전과 멱등, 상태 코드의 종류, Content-Length 와 chunked 로 정하는 본문의 끝(RFC 9112 6.3절), 지속 연결과 파이프라이닝, Content-Type 과 charset, 캐시와 ETag 와 304, 리다이렉트와 Location, HTTP/2 와 HTTP/3, 자바 HttpClient. nginx 컨테이너와 curl, 자바로 관찰
+- 장면: 한 TCP 연결로 받은 바이트를 파서가 줄마다 읽으며 본문 길이 규칙을 고르는 모습. Content-Length, chunked, 본문 없는 응답(HEAD 의 응답과 304) 세 시나리오, 넓은 배치와 좁은 배치
+- OSI 레슨의 응용 계층 표에서 HTTP, DNS 레슨으로 잇는 문장
+
 ## v0.28.0 (2026-12-15)
 
 - 새 레슨: 네트워크 > 인터넷 계층 > NAT 와 사설 주소. 사설 주소가 바깥에 못 나가는 까닭, Basic NAT 와 NAPT, NAT 표와 conntrack, 바뀌는 칸과 체크섬 고치기(RFC 1624 식), 같은 포트를 쓴 두 PC, 매핑과 필터링, 들어오는 연결과 포트 포워딩, 헤어핀, 타이머, CGN 과 100.64.0.0/10, WSL 2, IPv6, 자바로 흉내 낸 NAPT 표와 체크섬, 리눅스 네트워크 이름 공간으로 직접 해 보기

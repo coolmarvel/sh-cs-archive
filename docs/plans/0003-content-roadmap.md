@@ -26,11 +26,11 @@ domain: content
 
 ## 다음 차례 (위에서부터)
 
-1. 네트워크 > 응용 계층 > HTTP 요청과 응답 (DNS 레슨 다음, 주소창에 URL 을 치면 일어나는 일로 가는 길. 초안 있음)
-2. 운영체제 > 리눅스 > systemd 와 유닛 (윈도우 서비스 레슨과 나란히, 시작 순서와 의존, journalctl. 초안 있음)
-3. 운영체제 > 동기화 > 경쟁 상태와 뮤텍스 (두 스레드의 count++ 끼어들기, 자바 synchronized 와 AtomicInteger)
-4. 데이터베이스 > 트랜잭션 > 잠금과 교착 상태 (MVCC 레슨 다음, 행 잠금, SELECT FOR UPDATE, 교착 감지와 40P01)
-5. 네트워크 > 인터넷 계층 > ICMP 와 ping, traceroute (TTL 을 하나씩 늘려 라우터 찾기, NAT 레슨의 ICMP 질의 ID 를 이어서)
+1. 운영체제 > 리눅스 > systemd 와 유닛 (윈도우 서비스 레슨과 나란히, 시작 순서와 의존, journalctl. 초안 있음)
+2. 운영체제 > 동기화 > 경쟁 상태와 뮤텍스 (두 스레드의 count++ 끼어들기, 자바 synchronized 와 AtomicInteger)
+3. 데이터베이스 > 트랜잭션 > 잠금과 교착 상태 (MVCC 레슨 다음, 행 잠금, SELECT FOR UPDATE, 교착 감지와 40P01)
+4. 네트워크 > 인터넷 계층 > ICMP 와 ping, traceroute (TTL 을 하나씩 늘려 라우터 찾기, NAT 레슨의 ICMP 질의 ID 를 이어서)
+5. 네트워크 > 응용 계층 > HTTPS 와 TLS 핸드셰이크 (HTTP 레슨 다음, 인증서, 키 교환)
 
 ## 목록
 
@@ -67,7 +67,7 @@ domain: content
 - [x] 전송 계층 > TCP 와 UDP: 세그먼트와 데이터그램, 포트, 손실과 재전송 비교 (같은 네트워크 사고를 겪는 두 장면, v0.5.0)
 - [x] 인터넷 계층 > IP 헤더와 TTL (20바이트 헤더 격자와 실제 바이트, 라우터마다 TTL 감소와 체크섬 다시 계산, TTL 0 과 ICMP Time Exceeded, v0.6.0)
 - [x] 데이터 링크 > 이더넷 프레임과 MAC, ARP (14바이트 헤더와 FCS, MAC 의 그룹 비트와 로컬 비트, ARP 요청과 응답, 스위치 배우기와 모르는 목적지 넘쳐 보내기, 게이트웨이의 MAC 장면, v0.17.0)
-- [ ] 응용 계층 > HTTP 요청과 응답 (요청 줄, 헤더, 본문, 상태 코드, Content-Type)
+- [x] 응용 계층 > HTTP 요청과 응답 (메시지 모양, 헤더 규칙, Host, 메서드, 상태 코드, 본문의 끝, 지속 연결, Content-Type, 캐시와 304, 리다이렉트, HTTP/2 와 3, 자바 HttpClient) v0.29.0
 - [ ] 표현 > 문자 인코딩과 직렬화 (ASCII, UTF-8, MIME 형식, XDR, 자바 직렬화와 JSON 비교)
 - [x] 전송 계층 > TCP 3-way 핸드셰이크와 연결 종료 v0.20.0
 - [ ] 장비 > L2 스위치 더 보기 (MAC 학습과 플러딩 기초는 이더넷 ARP 레슨. VLAN 태그, 스패닝 트리, 루프와 브로드캐스트 폭풍)

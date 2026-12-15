@@ -1684,6 +1684,72 @@ test("NAT lesson in English", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("HTTP 레슨: Content-Length 는 12바이트만 읽고, HEAD 의 응답은 Content-Length 가 있어도 본문이 없다", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/network/http-messages/");
+  await expect(page.getByRole("heading", { level: 1, name: "HTTP 요청과 응답" })).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "HTTP/1.1 응답 읽기: 본문은 어디서 끝나나 (RFC 9112 6.3절)",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // Content-Length: 빈 줄에서 규칙 6, 그다음 단계에 본문 12바이트
+  await slider.fill("5");
+  await expect(
+    player.getByRole("img", { name: "cursor 4 body rule 6 read 0/12 - | blank 83" }),
+  ).toBeVisible();
+  await expect(player.locator(".anim__caption")).toContainText("규칙 6");
+  await expect(player.locator(".stage-http-cell--changed:visible")).toHaveCount(2);
+  await slider.fill("6");
+  await expect(
+    player.getByRole("img", { name: "cursor 5 done rule 6 read 12/12 keep | body 85 hello, http" }),
+  ).toBeVisible();
+  await expect(player.locator(".anim__caption")).toContainText("본문 12바이트를 읽었다");
+  await snap(page, "http-player", testInfo.project.name);
+  // 본문 없는 응답: HEAD 의 응답은 빈 줄에서 끝나고, 다음 바이트는 둘째 응답의 상태 줄
+  await player.getByRole("radio", { name: "본문 없는 응답", exact: true }).click();
+  await slider.fill("4");
+  await expect(
+    player.getByRole("img", { name: "cursor 3 done rule 1 read 0/0 keep | blank 57" }),
+  ).toBeVisible();
+  await expect(
+    player.locator(".stage-http-cell-text:visible", { hasText: "규칙 1: HEAD 의 응답" }),
+  ).toHaveCount(1);
+  await slider.fill("5");
+  await expect(
+    player.getByRole("img", {
+      name: "cursor 4 start rule - read 0/? - | status 59 HTTP/1.1 304 Not Modified",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-http-chip--current:visible")).toHaveCount(1);
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: "둘째 응답의 상태 줄", exact: true }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("HTTP lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/network/http-messages/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "HTTP requests and responses" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "Reading an HTTP/1.1 response: where does the body end (RFC 9112 section 6.3)",
+  });
+  await player.getByRole("radio", { name: "chunked", exact: true }).click();
+  const slider = player.getByRole("slider", { name: "Position" });
+  await slider.fill("5");
+  await expect(player.locator(".anim__caption")).toContainText("hexadecimal c = 12");
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", { name: "cursor 9 done rule 4 read 25/25 keep | end 111" }),
+  ).toBeVisible();
+});
+
 test("Merge sort and quick sort lesson in English", async ({ page }) => {
   await page.goto("/en/learn/dsa/merge-quick-sort/");
   await expect(
@@ -2069,6 +2135,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 한 배치�
     "/learn/os/windows-paths/",
     "/learn/os/windows-env-path/",
     "/learn/network/nat-private/",
+    "/learn/network/http-messages/",
   ]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();
@@ -2212,6 +2279,8 @@ const SCENE_PAGES = [
   "/en/learn/network/tcp-handshake/",
   "/learn/network/nat-private/",
   "/en/learn/network/nat-private/",
+  "/learn/network/http-messages/",
+  "/en/learn/network/http-messages/",
 ];
 
 for (const path of SCENE_PAGES) {
@@ -2279,7 +2348,7 @@ for (const path of SCENE_PAGES) {
                   }
                   // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                   for (const t of svg.querySelectorAll(
-                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-nat-chip-label, .stage-nat-field-label",
+                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-nat-chip-label, .stage-nat-field-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label",
                   )) {
                     const rect = t.previousElementSibling;
                     if (!(rect instanceof SVGRectElement)) continue;

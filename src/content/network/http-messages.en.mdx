@@ -1,0 +1,425 @@
+import { HttpDemo } from "@/animations/http/http-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { HTTP_MESSAGES_QUIZ } from "./http-messages.quiz";
+
+Once [DNS name resolution](/en/learn/network/dns-resolution/) has produced an address and the [TCP three-way handshake](/en/learn/network/tcp-handshake/) has opened a connection, the application layer decides what to send over it. What a web browser or Java's `HttpClient` sends is an HTTP message. The [OSI seven layers](/en/learn/network/osi-layers/) lesson only introduced HTTP as rules for exchanging requests and responses as text. This lesson follows the bytes actually exchanged while writing it: what one HTTP/1.1 message really is, how the receiver knows where a message ends, what methods and status codes promise, and what headers such as `Content-Type`, `ETag` and `Location` do.
+
+## One message: start line, headers, empty line, body
+
+RFC 9112 section 2.1 defines an HTTP/1.1 message as one start line, zero or more header lines, one empty line, and an optional body. Every line ends with CRLF, the two bytes 13 and 10. Requests and responses differ only in the shape of the start line and in the rule that decides the body length.
+
+```text
+HTTP-message   = start-line CRLF
+                 *( field-line CRLF )
+                 CRLF
+                 [ message-body ]
+```
+
+Here is a request sent with `curl -v` to nginx 1.29.8 while writing this lesson. curl marks lines it sends with `>` and lines it receives with `<`. Byte counts include the 2-byte CRLF at the end of each line.
+
+| Line | Bytes | What it is |
+|---|---|---|
+| `GET /hello.txt HTTP/1.1` | 25 | Request line: method, request target and version, separated by single spaces |
+| `Host: localhost:8080` | 22 | Header line: which site the request is for |
+| `User-Agent: curl/8.5.0` | 24 | Header line: the sending program |
+| `Accept: */*` | 13 | Header line: acceptable formats, here anything |
+| empty line | 2 | End of the headers |
+
+That is 86 bytes and no body. A request with neither `Content-Length` nor `Transfer-Encoding` has a body length of 0. The server answered:
+
+```text
+HTTP/1.1 200 OK
+Server: nginx/1.29.8
+Date: Tue, 15 Dec 2026 12:50:47 GMT
+Content-Type: text/plain
+Content-Length: 12
+Last-Modified: Tue, 15 Dec 2026 12:44:29 GMT
+Connection: keep-alive
+ETag: "6b21362d-c"
+Accept-Ranges: bytes
+
+hello, http
+```
+
+The start line is now a status line. `HTTP/1.1` is the version, `200` the status code and `OK` the reason phrase. From the status line through the empty line is 236 bytes, and the 12 bytes after it are the body: `hello, http` and one LF. The receiver reads `Content-Length: 12` and takes exactly 12 bytes as the body.
+
+A few rules hold this shape together.
+
+- A recipient must parse the message as bytes in an encoding that is a superset of US-ASCII, not as Unicode text (RFC 9112 section 2.2). Converting to a string first lets libraries treat invalid multibyte sequences differently, so the position of an LF can shift, and that becomes a security hole. In Java terms, find line ends in the bytes of an `InputStream`, not in a `Reader`.
+- Lines end with CRLF, but a recipient MAY accept a lone LF as a line end. While writing this lesson, nginx answered 200 to a request whose lines ended with LF only.
+- The reason phrase is text for people, and a client SHOULD ignore it (RFC 9112 section 4). It may be translated, rewritten by an intermediary, or dropped when the message is forwarded over another HTTP version. Programs look only at the number `200`.
+
+## Header lines: name, colon, value
+
+A header line is a name, a colon and a value. Names are case-insensitive, and whitespace around the value is not part of it (RFC 9112 section 5).
+
+```text
+field-line = field-name ":" OWS field-value OWS
+```
+
+- No whitespace is allowed between the name and the colon. A server MUST reject such a request with 400 (section 5.1), because implementations once handled that whitespace differently and it led to security problems. While writing this lesson, sending `Host : localhost` to nginx returned `400 Bad Request`.
+- The old way of continuing a value on the next line (obs-fold, a line starting with whitespace) must no longer be generated, except in a message packaged as the `message/http` media type (section 5.2).
+- When lines with the same name arrive more than once, a recipient may join them into one line with commas, in order. So a sender must not send the same name twice unless the field is defined as a comma-separated list. `Set-Cookie` is the exception: it cannot be joined with commas yet arrives on several lines in practice, so recipients handle it separately (RFC 9110 section 5.3).
+- A server must not act on a request before it has received the whole header section, because later lines may carry conditions, credentials or deliberately duplicated fields (RFC 9110 section 5.3).
+
+RFC 9112 section 2.2 describes the usual parsing order: read the start line into a structure, put each header line into a hash table keyed by name until the empty line, then use that table to decide whether a body follows. In Java terms that is a `new TreeMap<String, List<String>>(String.CASE_INSENSITIVE_ORDER)`. Java's `HttpHeaders` does exactly this: it looks names up ignoring case, keeps a list of values per name, and neither splits nor joins comma-separated values.
+
+## Host: many sites at one address
+
+The target in the request line is usually just the path and query. A client fetching `http://www.example.org/where?q=now` connects to port 80 of `www.example.org` and sends `GET /where?q=now HTTP/1.1`, the shape RFC 9112 section 3.2.1 calls origin-form. The site name is not in the request line, so a server hosting several sites on one IP address and port uses the `Host` header to tell which site a request is for (RFC 9110 section 7.2).
+
+That is why the rules are strict (RFC 9112 section 3.2).
+
+- A client MUST send `Host` in every HTTP/1.1 request. Its value is the host and port of the target URI.
+- A server MUST answer 400 to an HTTP/1.1 request with no `Host`, more than one `Host` line, or an invalid value.
+
+While writing this lesson, nginx returned `400 Bad Request` both to a request without `Host` and to one with two `Host` lines. Java's `HttpClient` builds `Host` from the URI itself (observed: `Host: localhost:8080`), and trying to set it with `header("Host", ...)` throws `IllegalArgumentException: restricted header name: "Host"`. The JDK blocks five request headers from user code: `connection`, `content-length`, `expect`, `host` and `upgrade`, as listed under `jdk.httpclient.allowRestrictedHeaders` in the `java.net.http` module documentation.
+
+## Methods: safe, idempotent
+
+The first word of the request line is the method. The method token is case-sensitive (RFC 9110 section 9.1); while writing this lesson, nginx answered 400 to `get /hello.txt HTTP/1.1`. General-purpose servers MUST support GET and HEAD, and the rest are optional. A server SHOULD return 501 for a method it does not know and 405 for a method it knows but does not allow on this target (section 9.1), and a 405 MUST include the allowed methods in an `Allow` header (sections 10.2.1 and 15.5.6).
+
+| Method | Meaning (RFC 9110 section 9.3) | Safe | Idempotent |
+|---|---|---|---|
+| GET | Send the current representation of the target | yes | yes |
+| HEAD | Same as GET, but send no response body | yes | yes |
+| POST | Process the enclosed body in a way the target defines | no | no |
+| PUT | Create or replace the target's state with the enclosed representation | no | yes |
+| DELETE | Remove the target | no | yes |
+| OPTIONS | Describe how one can communicate with this target | yes | yes |
+| PATCH | Modify part of the target. RFC 5789 | no | no |
+
+Outside the table, CONNECT opens a tunnel through a proxy and TRACE is a test that echoes the request back.
+
+Safe (section 9.2.1) means the client neither requests nor expects a change of state on the server. It does not forbid the server from writing an access log. A safe method is also a promise that crawlers and prefetchers may call it freely, so a GET address that deletes something, such as `page?do=delete`, gets triggered by a robot that merely follows links, and the RFC says the owner of such a resource MUST disable that action for safe methods.
+
+Idempotent (section 9.2.2) means sending the same request several times has the same intended effect as sending it once. In Java terms, calling `map.put("A", 150)` twice leaves the map in the same state, while calling `list.add(150)` twice leaves two elements. PUT and DELETE are like the first, POST like the second. The responses need not match: a second identical DELETE may get a 404, but the server's state is the same. The distinction matters when the connection drops before a response arrives. An idempotent request may be resent on a new connection, but a client SHOULD NOT automatically resend a non-idempotent one, because resending an order POST could place the order twice.
+
+## Status codes: the first digit is the class
+
+A status code is a three-digit integer from 100 to 599, and its first digit gives the class. The last two digits carry no classification (RFC 9110 section 15).
+
+| First digit | Class | Meaning |
+|---|---|---|
+| 1 | Informational | The request was received, processing continues |
+| 2 | Successful | The request was received, understood and accepted |
+| 3 | Redirection | The client must do more to complete the request |
+| 4 | Client error | The request has bad syntax or cannot be fulfilled |
+| 5 | Server error | The server failed to fulfill an apparently valid request |
+
+A client need not know every code, but it must understand the class and treat an unknown code as the x00 of its class. The RFC's example: a client receiving 471 treats it as 400. Values outside 100 to 599 are invalid and should be treated as 5xx. A request gets zero or more 1xx interim responses followed by exactly one final response.
+
+Codes you will see often. 429 is from RFC 6585, the rest from RFC 9110.
+
+| Code | Name | When |
+|---|---|---|
+| 200 | OK | Success. The body is the result |
+| 201 | Created | A new resource was created. `Location`, if present, is its address |
+| 204 | No Content | Success, and there is no body to send |
+| 301, 302, 307, 308 | Redirects | See the redirect section below |
+| 304 | Not Modified | Use the copy you have. See the caching section below |
+| 400 | Bad Request | The request is malformed: the missing `Host`, the space before the colon, the lowercase `get` above |
+| 401 | Unauthorized | Credentials are missing or wrong. The server MUST send `WWW-Authenticate` |
+| 403 | Forbidden | Understood but refused. Repeating with the same credentials will not help |
+| 404 | Not Found | No such target, or the server will not say that one exists |
+| 405 | Method Not Allowed | This method is not supported on this target. `Allow` MUST be sent |
+| 429 | Too Many Requests | Too many requests in a given time. `Retry-After` may be sent |
+| 500 | Internal Server Error | Something unexpected happened inside the server |
+| 502 | Bad Gateway | A proxy or gateway got an invalid response from the server behind it |
+| 503 | Service Unavailable | Overload or maintenance makes it unable to serve now. `Retry-After` may be sent |
+
+Java's `HttpClient` does not turn a 404 or 500 into an exception. `send` returns the response as is, and our code decides whether it succeeded by looking at `statusCode()`. While writing this lesson, a request for a missing path returned `404` with nginx's 153-byte error page. The old `HttpURLConnection` is different: on a 404, `getInputStream()` throws `FileNotFoundException`, and the server's error page is read through `getErrorStream()`. That is what the Java 21 documentation says, and running it behaved the same way.
+
+## Where the body ends: Content-Length and chunked
+
+As the [TCP and UDP](/en/learn/network/tcp-udp/) lesson showed, TCP is a byte stream without message boundaries. HTTP sends several messages over one connection, so each message has to say where its body ends. RFC 9112 section 6.3 lists eight rules for the body length in order of precedence; the first one that matches wins.
+
+| Order | Case | Body length |
+|---|---|---|
+| 1 | Response to HEAD, or a 1xx, 204 or 304 response | 0. Ends at the empty line whatever the headers say |
+| 2 | 2xx response to CONNECT | The connection becomes a tunnel after the empty line |
+| 3 | Both `Transfer-Encoding` and `Content-Length` | `Transfer-Encoding` wins. It may be an attack, so it ought to be treated as an error |
+| 4 | `Transfer-Encoding` ending in `chunked` | Read chunks until the end marker |
+| 5 | Invalid `Content-Length` | Unrecoverable error. For a request the server sends 400 and closes the connection |
+| 6 | Valid `Content-Length` | That many bytes, in decimal |
+| 7 | A request matching none of the above | 0 |
+| 8 | A response matching none of the above | Until the server closes the connection |
+
+`Content-Length` is the body size in decimal bytes, so the sender must know the size before sending. When it does not, for example while compressing or generating on the fly, it uses the chunked transfer coding (section 7.1). Each chunk is a line with its size in hexadecimal, that many bytes, and a CRLF; a last chunk of size 0 and an empty line end it.
+
+```text
+chunked-body   = *chunk
+                 last-chunk
+                 trailer-section
+                 CRLF
+
+chunk          = chunk-size [ chunk-ext ] CRLF
+                 chunk-data CRLF
+```
+
+While writing this lesson, fetching a 1092-byte text file from nginx with compression on and `Accept-Encoding: gzip` gave a response with no `Content-Length` but with `Transfer-Encoding: chunked` and `Content-Encoding: gzip`. Seen through curl's `--raw`, the body was `20c` CRLF, 524 gzip bytes, CRLF, `0` CRLF, CRLF. Hexadecimal 20c is 524. The two headers do different jobs. `Content-Encoding: gzip` is a property of the representation itself, so the receiver must decode it to get the original file. `Transfer-Encoding: chunked` is how this message is carried, so an intermediary may decode or change it (section 6.1). A sender MUST NOT put `Content-Length` in a message that has `Transfer-Encoding` (section 6.2).
+
+Rule 1 is a trap. A response to HEAD carries the headers a GET would have produced (SHOULD, RFC 9110 section 9.3.2), so it includes `Content-Length: 12`, yet its body is 0 bytes. The HEAD response from nginx seen with `curl -I` while writing this lesson was exactly like that. A receiver that trusted the number and read 12 more bytes would swallow the start of the next response on the same connection. So a client has to remember which request each response answers. The same holds for 304. The third scene in the animation below shows this case.
+
+Applying rules 3 and 6 differently at different recipients is dangerous. If a front proxy and a back-end server read the end of a request differently from the same bytes, a second request hidden inside what the proxy saw as one request gets processed separately by the back end. This attack is called request smuggling, and RFC 9112 says it tightened the rules of section 6.3 to make it less effective (section 11.2).
+
+Rule 8 applies only to responses. A response that ends because the connection closed cannot be told apart from one cut off midway, so a server SHOULD mark the end with a length or chunked whenever it can. Requests never end this way: a request with neither a length nor chunked ends right after its headers.
+
+## Many requests on one connection
+
+HTTP/1.1 connections are persistent by default (RFC 9112 section 9.3). The connection stays open after a response, and the next request goes over the same connection. The recipient decides whether to keep it from the version and `Connection` header of the most recent message.
+
+- With `Connection: close`, the connection closes after this response.
+- Otherwise, with HTTP/1.1 or later, it stays open.
+- With HTTP/1.0, it stays open only if `keep-alive` is present, and closes otherwise.
+
+While writing this lesson, two requests were written at once into one TCP connection to nginx, with `Connection: close` only in the second. The first response came with `200 OK` and `Connection: keep-alive`, the second with `301` and `Connection: close`, and then the connection closed. A request that only changed its version to `HTTP/1.0` got `Connection: close`.
+
+To reuse a connection, the end of every message must be knowable without closing it. After a response that ends by rule 8 of the previous section, the connection cannot be reused. For the same reason a server must read the whole request body or close the connection after responding, and a client must read the whole response body before sending the next request on that connection. Otherwise the leftover bytes would be read as the next message.
+
+A client may send requests one after another without waiting for responses. This is pipelining, and the server MUST send the responses in the order it received the requests (section 9.3.2). If one response is slow, every response after it waits. HTTP/2 solves this by interleaving many streams on one connection.
+
+RFC 9110 section 3.3 defines HTTP as a stateless protocol: each request must be understandable on its own, and which connection it arrived on does not affect how it is interpreted. So a server must not assume two requests on the same connection come from the same client (unless the connection is secured and specific to that client). State such as a login travels with every request. A common way is cookies: when a server puts `Set-Cookie` in a response, the browser returns the value in a `Cookie` header on later requests (RFC 6265 section 3).
+
+Java's `HttpClient` keeps a connection pool per client object and reuses connections. Its documentation says creating a new client for each operation will usually prevent reusing connections. A built client is immutable and can send many requests, so create one and share it.
+
+## Content-Type: what the body is
+
+`Content-Type` gives the media type of the body's representation (RFC 9110 section 8.3). Parameters follow `type/subtype` after semicolons, and type and subtype are case-insensitive. In the RFC's example the following four are equivalent, and the first is preferred.
+
+```text
+text/html;charset=utf-8
+Text/HTML;Charset="utf-8"
+text/html; charset="utf-8"
+text/html;charset=UTF-8
+```
+
+This naming scheme is MIME's, seen in the presentation layer of the [OSI seven layers](/en/learn/network/osi-layers/) lesson, and names are registered with IANA (RFC 6838). A sender of a message with a body SHOULD send `Content-Type` unless it does not know the type. Without it, the recipient may assume `application/octet-stream` or look at the content and guess. The RFC warns that this guessing, MIME sniffing, can draw wrong conclusions and cause security problems.
+
+For a text body, `charset` matters. While writing this lesson, nginx answered with `Content-Type: text/plain` and no charset, because nginx's `charset` directive defaults to `off`. Java's `BodyHandlers.ofString()` decodes the body with the charset from `Content-Type`, and uses UTF-8 when there is none or the name is not supported. That is why Korean text turns into garbage on the Java side when a server sends EUC-KR without a charset. JSON is `application/json`; no charset parameter is defined for it, and JSON exchanged between systems MUST be UTF-8 (RFC 8259 sections 8.1 and 11).
+
+## Caching and conditional requests: ETag and 304
+
+A cache stores responses and reuses them for later identical requests. In the words of RFC 9111 section 4.2, a response whose age has not exceeded its freshness lifetime is fresh, and one whose age has is stale. A fresh response is used without asking the server. The freshness lifetime comes from the first of these that applies (section 4.2.1).
+
+1. In a shared cache, `s-maxage` if present
+2. `Cache-Control: max-age=seconds` if present
+3. `Expires` minus `Date` if `Expires` is present
+4. Otherwise the cache guesses. With `Last-Modified`, it is encouraged to use a fraction of the time since then, and the RFC names 10% as a typical setting (section 4.2.2)
+
+A stale response is not thrown away but checked with the server, by a conditional request that attaches the stored response's validator. An `ETag` goes into `If-None-Match`, a `Last-Modified` into `If-Modified-Since`. If the server's representation is unchanged, it answers `304 Not Modified` with no body, and the cache updates the stored headers and uses the stored body (RFC 9111 section 4.3.4).
+
+An `ETag` is an opaque quoted string that identifies a representation (RFC 9110 section 8.8.3). The server decides how to make it, and the client need not know what it means. nginx builds the ETag of a static file from the modification time and the size in hexadecimal, with the format string `"%xT-%xO"` in its source. In `"6b21362d-c"` above, `6b21362d` is 1797338669 seconds, which is 2026-12-15 12:44:29 UTC, the same as `Last-Modified`, and `c` is 12, the `Content-Length`.
+
+A `W/` prefix marks a weak validator. A strong validator must change whenever the representation changes in a way visible in a 200 body, while a weak one may be shared by several representations the server considers equivalent (section 8.8.1). The RFC's example is that giving the same validator to a gzip-compressed and an uncompressed representation makes it weak. nginx indeed weakened the ETag of a compressed response to something like `W/"6b21397a-444"`, where `444` is the uncompressed size 1092 in hexadecimal. There are two comparison functions (section 8.8.3.2).
+
+| Tag 1 | Tag 2 | Strong comparison | Weak comparison |
+|---|---|---|---|
+| `W/"1"` | `W/"1"` | no match | match |
+| `W/"1"` | `W/"2"` | no match | no match |
+| `W/"1"` | `"1"` | no match | match |
+| `"1"` | `"1"` | match | match |
+
+`If-None-Match` uses weak comparison (section 13.1.2). If a tag matches, that is, the condition is false, the server does not perform the method and returns 304 for GET and HEAD and `412 Precondition Failed` for other methods. Using this, a PUT with `If-None-Match: *` does not overwrite a target that already exists, which prevents the lost update where two clients both try to create a resource and one's content is lost.
+
+A 304 must carry the `ETag`, `Date`, `Cache-Control`, `Expires`, `Content-Location` and `Vary` a 200 would have carried (section 15.4.5). While writing this lesson, nginx's 304 carried only `Server`, `Date`, `Last-Modified`, `Connection` and `ETag`, with no `Content-Length` and no body.
+
+Two directives are often confused because of their names.
+
+- `Cache-Control: no-cache`: may be stored, but must be validated with the server before every reuse (RFC 9111 section 5.2.2.4).
+- `Cache-Control: no-store`: neither the request nor the response may be stored (section 5.2.2.5).
+
+The one that prevents storing is `no-store`. The RFC adds that even `no-store` is not a reliable way to protect privacy, because some caches may ignore it and traffic may be observed.
+
+Sending a conditional GET with Java's `HttpClient` returns the 304 and an empty body as they are (see the Java section). Keeping the body and ETag and using that body on a 304 is our code's job.
+
+## Redirects: Location and 301, 302, 307, 308
+
+Among the 3xx codes, 301, 302, 307 and 308 say the target is at a different URI, given in the `Location` header (RFC 9110 section 15.4). A client may follow `Location` and resend the request automatically.
+
+| Code | Move | Method on resend |
+|---|---|---|
+| 301 Moved Permanently | permanent | POST may change to GET |
+| 302 Found | temporary | POST may change to GET |
+| 303 See Other | points to another resource | Fetched with GET or HEAD |
+| 307 Temporary Redirect | temporary | Must not change |
+| 308 Permanent Redirect | permanent | Must not change |
+
+HTTP/1.0 defined 301 and 302 as method-preserving, but early browsers followed a POST with a GET and that practice stuck. 307 and 308 were added later to say unambiguously that the method must be kept (the note in section 15.4). curl's `-L` follows the same convention: a POST that gets 301, 302 or 303 becomes a GET, and other 3xx codes resend the same method (curl manual).
+
+When following automatically, a client resolves `Location` against the original target URI to get the new target, replaces headers the implementation generated, such as `Host`, with values for the new target, and considers removing headers the caller added that have security implications, such as `Authorization` and `Cookie` (section 15.4). `Location` may be a relative reference (section 10.2.2). Here is a case where that matters. Publish an nginx that listens on port 80 inside a container as host port 8080, then request the directory address without a trailing slash, `http://localhost:8080/docs`: nginx answers `301` with `Location: http://localhost/docs/`. The nginx inside the container believes it listens on 80, so 8080 disappears from the absolute address. Adding `absolute_redirect off;` to the nginx configuration produces the relative reference `Location: /docs/`, which curl resolved to `http://localhost:8080/docs/` and got 200. This site's own nginx configuration uses that line.
+
+Java's two APIs have opposite defaults. `HttpClient`'s default redirect policy is `NEVER`, so the 301 comes back as is. A client built with `HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL)` follows redirects except from HTTPS to HTTP, and `ALWAYS` follows all of them. When a redirect was followed, the intermediate response is available from `previousResponse()`. The old `HttpURLConnection` follows redirects by default (`setFollowRedirects` defaults to true).
+
+## HTTP/2 and HTTP/3: same meaning, different bytes
+
+The meaning of the methods, status codes and headers so far is defined by RFC 9110 independently of the version. RFC 9112 is how HTTP/1.1 carries that meaning as text lines. HTTP/2 and HTTP/3 carry the same meaning in different bytes.
+
+| Aspect | HTTP/1.1 (RFC 9112) | HTTP/2 (RFC 9113) | HTTP/3 (RFC 9114) |
+|---|---|---|---|
+| Transport below | TCP | TCP | QUIC, over UDP |
+| Message shape | Text lines and CRLF | Binary frames | Binary frames |
+| Request line and Host | Request line and `Host` header | `:method`, `:scheme`, `:authority`, `:path` pseudo-headers | The same pseudo-headers as HTTP/2 |
+| Status | Status line and reason phrase | A single `:status` | A single `:status`, no reason phrase |
+| Concurrent requests | One at a time per connection (pipelining keeps order) | Many streams per connection | Many streams per connection |
+
+HTTP/2 forbids uppercase letters in header names (section 8.2.1), and a message with connection-specific headers such as `Connection`, `Keep-Alive`, `Transfer-Encoding` or `Upgrade` is malformed (section 8.2.2), because frames take care of connection management and where the body ends. Over HTTPS, `h2` is chosen with ALPN during the TLS handshake (section 3.2).
+
+Upgrading plain HTTP to HTTP/2 with `Upgrade: h2c` was never widely deployed and RFC 9113 deprecates it (section 3.1). Yet Java 21's `HttpClient` prefers HTTP/2 by default and still tries this on `http://` addresses; its documentation says that with HTTP/2 set, each request will attempt to upgrade. These are the request bytes a Java 21.0.13.1 client sent while writing this lesson.
+
+```text
+GET /x HTTP/1.1
+Connection: Upgrade, HTTP2-Settings
+Host: localhost:8080
+HTTP2-Settings: AAEAAEAAAAIAAAAAAAMAAAAAAAQBAAAAAAUAAEAAAAYABgAA
+Upgrade: h2c
+User-Agent: Java-http-client/21.0.13.1
+```
+
+Servers such as nginx ignore the offer and answer in HTTP/1.1, so `res.version()` is `HTTP_1_1`. To avoid sending these lines, build the client with `HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()`; requests from such a client had no `Upgrade` line. Unlike curl, it also sends no `Accept` header.
+
+## In Java: HttpClient
+
+Let us check all this with `java.net.http.HttpClient`, standard since Java 11. Start the nginx from the try-it-yourself section below first, then run the source file directly with `java FetchHello.java`.
+
+```java
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpResponse.BodyHandlers;
+
+public class FetchHello {
+    public static void main(String[] args) throws Exception {
+        // Defaults: try HTTP/2 first, do not follow redirects (NEVER)
+        HttpClient client = HttpClient.newHttpClient();
+        URI uri = URI.create("http://localhost:8080/hello.txt");
+
+        // 1. With no method set, the request is a GET
+        HttpRequest get = HttpRequest.newBuilder(uri).build();
+        HttpResponse<String> res = client.send(get, BodyHandlers.ofString());
+        HttpHeaders h = res.headers(); // names are looked up ignoring case
+        String etag = h.firstValue("etag").orElseThrow();
+        System.out.println(res.version() + " " + res.statusCode() + " " + etag);
+        String type = h.firstValue("Content-Type").orElse("-");
+        System.out.println(res.body().length() + " " + type);
+
+        // 2. HEAD: the same headers as GET, no body
+        HttpRequest head = HttpRequest.newBuilder(uri).HEAD().build();
+        HttpResponse<String> r2 = client.send(head, BodyHandlers.ofString());
+        String len = r2.headers().firstValue("Content-Length").orElse("-");
+        System.out.println(r2.statusCode() + " " + len + " [" + r2.body() + "]");
+
+        // 3. Conditional GET: send the ETag we hold, get 304 and an empty body
+        HttpRequest cond = HttpRequest.newBuilder(uri)
+                .header("If-None-Match", etag)
+                .build();
+        HttpResponse<String> r3 = client.send(cond, BodyHandlers.ofString());
+        System.out.println(r3.statusCode() + " [" + r3.body() + "]");
+
+        // 4. Redirects are not followed, so the 301 itself comes back
+        URI docs = URI.create("http://localhost:8080/docs");
+        HttpRequest moved = HttpRequest.newBuilder(docs).build();
+        HttpResponse<Void> r4 = client.send(moved, BodyHandlers.discarding());
+        String loc = r4.headers().firstValue("Location").orElse("-");
+        System.out.println(r4.statusCode() + " " + loc);
+    }
+}
+```
+
+This is the output from running it on OpenJDK 21.0.13.1 (Eclipse Temurin) while writing this lesson. The first part of the `ETag` is the time the file was created, so it differs on every run.
+
+```text
+HTTP_1_1 200 "6b21362d-c"
+12 text/plain
+200 12 []
+304 []
+301 http://localhost/docs/
+```
+
+- Line 1: although the default prefers HTTP/2, the server answered in HTTP/1.1, hence `HTTP_1_1`. Looking up lowercase `etag` finds the `ETag` line.
+- Line 2: `text/plain` without a charset, so `ofString()` decoded with UTF-8, and the body is 12 characters. All ASCII, so the same as the byte count.
+- Line 3: the HEAD response has `Content-Length: 12` but an empty body. That is body length rule 1.
+- Line 4: the 304 for the conditional GET has no body, and `HttpClient` does not fill in a stored one.
+- Line 5: with the `NEVER` policy, the 301 comes back as is, and `Location` lacks the port as seen in the redirect section.
+
+To send a body with POST, write something like `HttpRequest.newBuilder(uri).POST(BodyPublishers.ofString(json))`. While writing this lesson, sending 7 bytes of JSON made the client add `Content-Length: 7` by itself, and `Content-Type` was added by hand with `header("Content-Type", "application/json")`.
+
+## Follow the animation
+
+The scene below shows a parser cutting the bytes a client received on one TCP connection into lines and reading them one at a time. Each step reads one line (a body is read as one piece).
+
+- The received bytes are listed line by line, on the left on wide screens and on top on narrow ones. Each line starts with the byte position where it begins and ends with a line-end marker and its byte count. The marker is `CRLF`, or `LF` for a line break inside a body. The line being read has a blue outline, lines already read are in normal text, and lines not yet read are faint. When two responses arrive on one connection, a dashed line and a "Response 2" label come before the second.
+- The parser state is on the right on wide screens and below on narrow ones. The request chips at the top show which request the response being read answers. Below them are the phase (start line, headers, body, done), the parts of the status line (version, code and class, reason phrase), the header table, the chosen body length rule (its number in section 6.3), the body bytes read out of the length the rule set (`?` for chunked until it ends, with the current chunk size on the right), and whether the connection stays open. Cells that changed in this step have a blue background.
+
+<HttpDemo />
+
+- **Content-Length**: a 200 response to GET, 97 bytes. Three header lines go into the table, rule 6 is chosen at the empty line, and only the 12 bytes `Content-Length` announced are read as the body. It is HTTP/1.1 without `close`, so the connection stays open, and from byte position 97 on is where the next response goes.
+- **chunked**: a response to the same GET with `Transfer-Encoding: chunked`, 113 bytes. Rule 4 is chosen at the empty line, then come the size line `c`, a 12-byte chunk, the size line `d`, a 13-byte chunk, the last chunk `0`, and an empty line. The body is 25 bytes, `hello, http` and `bye, chunked` each ending in LF, and the chunked part with its size lines and CRLFs is 40 bytes.
+- **Responses without a body**: on one connection the client sent HEAD and then a GET with `If-None-Match: "6b21362d-c"`. The first response has `Content-Length: 12`, but it answers HEAD, so rule 1 makes its body 0, and the `HTTP/1.1 304 Not Modified` right after the empty line is the start line of the second response. Had the parser trusted the 12, it would have swallowed the first 12 bytes of the second response, `HTTP/1.1 304`, as the body and then failed trying to read the remaining `Not Modified` as a start line. The 304 also has no body by rule 1, and the client uses its stored 12-byte body.
+
+> The bytes in the scene are responses shortened for explanation. Headers nginx really sends, such as `Server` and `Date`, are left out, and the chunk split in the chunked scene is chosen. The ETag is the value nginx gave while writing this lesson.
+
+## Try it yourself
+
+With Docker, start nginx on port 8080 and create the files. Run this in bash on WSL or Linux.
+
+```bash
+docker run -d --rm --name web -p 8080:80 nginx:1.29-alpine
+docker exec web sh -c 'printf "hello, http\n" > /usr/share/nginx/html/hello.txt'
+docker exec web sh -c 'mkdir /usr/share/nginx/html/docs && echo docs > /usr/share/nginx/html/docs/index.html'
+```
+
+```bash
+curl -v http://localhost:8080/hello.txt     # > lines sent, < lines received
+curl -I http://localhost:8080/hello.txt     # HEAD: Content-Length 12, no body
+curl -si http://localhost:8080/docs         # 301, Location has no 8080
+curl -si -H 'If-None-Match: "6b21362d-c"' http://localhost:8080/hello.txt   # put your own ETag inside the quotes to get 304
+```
+
+bash opens a TCP connection when you open `/dev/tcp/host/port` (bash manual), so you can write request bytes by hand.
+
+```bash
+exec 3<>/dev/tcp/localhost/8080
+printf 'GET /hello.txt HTTP/1.1\r\nHost: localhost:8080\r\nConnection: close\r\n\r\n' >&3
+cat <&3                                     # the whole response; it ends when the server closes
+
+exec 3<>/dev/tcp/localhost/8080
+printf 'GET /hello.txt HTTP/1.1\r\n\r\n' >&3
+head -1 <&3                                 # without Host: HTTP/1.1 400 Bad Request
+```
+
+To see compression and chunked, turn on gzip in nginx and create a 1092-byte file. The size line `20c` shows up.
+
+```bash
+docker exec web sh -c 'echo "gzip on; gzip_types text/plain;" > /etc/nginx/conf.d/gzip.conf && nginx -s reload'
+docker exec web sh -c 'seq 1 300 > /usr/share/nginx/html/big.txt'
+curl -s -D - -o /dev/null -H 'Accept-Encoding: gzip' http://localhost:8080/big.txt   # Transfer-Encoding: chunked, ETag is W/
+curl -s --raw -H 'Accept-Encoding: gzip' http://localhost:8080/big.txt | od -c | head -2
+```
+
+Windows PowerShell reaches the same container.
+
+```powershell
+curl.exe -si http://localhost:8080/hello.txt
+Invoke-WebRequest http://localhost:8080/hello.txt -UseBasicParsing
+```
+
+In Windows PowerShell 5.1, `curl` is an alias of `Invoke-WebRequest`, so curl's options do not work. Call the real curl as `curl.exe`; on the Windows 11 used for this lesson it was at `C:\Windows\system32\curl.exe`. Also, `Invoke-WebRequest` in 5.1 threw both 304 and 404 as `System.Net.WebException` errors. In PowerShell 7, `-SkipHttpErrorCheck` makes it return error statuses as responses, just like successes (Microsoft documentation). When done, remove the container with `docker stop web`.
+
+## Quiz
+
+<Quiz questions={HTTP_MESSAGES_QUIZ} />
+
+## Sources
+
+- [RFC 9110 (HTTP semantics)](https://www.rfc-editor.org/rfc/rfc9110). Section 3.3 statelessness and requests on one connection, 5.3 lines with the same name and `Set-Cookie`, no processing before the whole header section, 7.2 `Host`, 8.3 `Content-Type` and sniffing, 8.3.1 equivalent media type examples, 8.8.1 strong and weak validators, 8.8.3 `ETag` and `W/`, 8.8.3.2 strong and weak comparison, 9.1 the method table and case, GET and HEAD required, 501 and 405, 9.2.1 safe, 9.2.2 idempotent and retries, 9.3.2 headers of a HEAD response, 9.3.4 PUT, 10.2.2 relative `Location`, 13.1.2 `If-None-Match`, 304 and 412, 15 the range and classes of status codes and the 471 example, 15.4 redirects, the history of 301 and 302, headers to change when following, 15.4.5 headers a 304 must send, 15.5 and 15.6 the individual codes.
+- [RFC 9112 (HTTP/1.1)](https://www.rfc-editor.org/rfc/rfc9112). Section 2.1 message grammar, 2.2 parsing as bytes, a lone LF as line end, parsing order, 3.2 `Host` required and 400, 3.2.1 origin-form, 4 status line and reason phrase, 5 and 5.1 header lines and whitespace before the colon, 5.2 obs-fold, 6.1 `Transfer-Encoding`, 6.2 `Content-Length`, 6.3 the eight body length rules, 7.1 chunked, 9.3 persistence, 9.3.2 pipelining, 11.2 request smuggling.
+- [RFC 9111 (HTTP caching)](https://www.rfc-editor.org/rfc/rfc9111). Section 4.2 fresh and stale, 4.2.1 order of the freshness lifetime, 4.2.2 heuristic freshness and 10%, 4.3.4 freshening stored responses with 304, 5.2.2.4 `no-cache`, 5.2.2.5 `no-store`.
+- [RFC 9113 (HTTP/2)](https://www.rfc-editor.org/rfc/rfc9113) section 3.1 deprecation of the `h2c` upgrade, 3.2 `h2` via ALPN, 8.2.1 lowercase names, 8.2.2 no connection-specific headers, 8.3.1 and 8.3.2 pseudo-headers. [RFC 9114 (HTTP/3)](https://www.rfc-editor.org/rfc/rfc9114) section 4.3 pseudo-headers and no reason phrase.
+- [RFC 5789 (PATCH)](https://www.rfc-editor.org/rfc/rfc5789), [RFC 6585](https://www.rfc-editor.org/rfc/rfc6585) section 4 on 429, [RFC 6265 (cookies)](https://www.rfc-editor.org/rfc/rfc6265) section 3, [RFC 6838 (media type registration)](https://www.rfc-editor.org/rfc/rfc6838), [RFC 8259 (JSON)](https://www.rfc-editor.org/rfc/rfc8259) sections 8.1 and 11.
+- Java 21 documentation: [HttpClient](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.html) (HTTP/2 preference and `NEVER` by default, connection pools), [HttpClient.Builder](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.Builder.html) (each request attempts the HTTP/2 upgrade), [HttpClient.Redirect](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.Redirect.html), [HttpRequest.Builder](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpRequest.Builder.html) (`HEAD()` since Java 18), [HttpResponse](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpResponse.html) (`previousResponse()`), [HttpResponse.BodyHandlers](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpResponse.BodyHandlers.html) (charset of `ofString()` and the UTF-8 fallback), [HttpHeaders](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpHeaders.html) (case-insensitive, lists of values), [the java.net.http module](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/module-summary.html) (the five restricted headers), [HttpURLConnection](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/HttpURLConnection.html) (`getErrorStream()`, redirects followed by default).
+- nginx documentation: [ngx_http_core_module](https://nginx.org/en/docs/http/ngx_http_core_module.html) (`absolute_redirect`, `port_in_redirect`, `etag`), [ngx_http_charset_module](https://nginx.org/en/docs/http/ngx_http_charset_module.html) (`charset off` by default), and the `ngx_http_set_etag` function in the nginx source ([ngx_http_core_module.c](https://github.com/nginx/nginx/blob/master/src/http/ngx_http_core_module.c)).
+- [curl manual](https://curl.se/docs/manpage.html) (`>` and `<` in `-v`, `-I`, `-L` turning POST into GET, `--raw`), [bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html) (`/dev/tcp`), Microsoft documentation [Invoke-WebRequest (5.1)](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/invoke-webrequest?view=powershell-5.1) (the `curl` alias) and [Invoke-WebRequest (7.5)](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/invoke-webrequest?view=powershell-7.5) (`-SkipHttpErrorCheck`).
+- Observed: requests to nginx 1.29.8 (the `nginx:1.29-alpine` container) with curl 8.5.0 and 8.17.0, bash's `/dev/tcp` and busybox `nc` (response headers and byte counts; 400 for a missing `Host`, two `Host` lines, a space before the colon and a lowercase method; 200 for LF-only line ends; two requests on one connection; `close` for HTTP/1.0; `Content-Length` on HEAD; the headers of a 304; gzip with chunked size lines; weak ETags; a `Location` missing its port and `absolute_redirect off`), the Java code above run on OpenJDK 21.0.13.1 (Eclipse Temurin), `HttpClient` request bytes captured with a small socket server (`Upgrade: h2c`, automatic `Content-Length`, exceptions for restricted headers), and Windows PowerShell 5.1 on Korean Windows 11 (the `curl` alias, the location of `curl.exe`, `WebException` from `Invoke-WebRequest`). All checked directly while writing this lesson.
