@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 // 데스크톱(1440x900)과 모바일(Pixel 7) 두 프로젝트에서 같은 시나리오를 돈다 (playwright.config.ts).
 // 화면 사진은 test-results/screens/<프로젝트>-<이름>.png 로 남겨 사람이 눈으로도 확인한다.
 
-import { lessonHref, publishedLessons } from "../src/content/catalog";
+import { allSections, lessonHref, publishedLessons, sectionHref } from "../src/content/catalog";
 
 const LESSON = "/learn/start/how-to-read/";
 /** 두 언어의 모든 공개 레슨 주소 (목록에서 바로 만든다) */
@@ -14,6 +14,8 @@ const ALL_PAGES = [
     lessonHref("ko", topic.id, lesson.slug),
     lessonHref("en", topic.id, lesson.slug),
   ]),
+  // 주제, 묶음 페이지 (피드백 2026-12-15)
+  ...allSections().flatMap((s) => [sectionHref("ko", s), sectionHref("en", s)]),
 ];
 
 function trackErrors(page: Page): string[] {
@@ -312,7 +314,9 @@ test("네트워크 레슨: OSI 7계층 캡슐화 재생기와 퀴즈", async ({ 
   const errors = trackErrors(page);
   await page.goto("/learn/network/osi-layers/");
   await expect(page.getByRole("heading", { level: 1, name: "OSI 7계층과 캡슐화" })).toBeVisible();
-  await expect(page.getByText("네트워크 > 계층 모델", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "현재 위치" }).getByRole("listitem"),
+  ).toHaveText(["네트워크", "계층 모델", "OSI 7계층과 캡슐화"]);
 
   const player = page.getByRole("figure", { name: "OSI 7계층 캡슐화와 역캡슐화" });
   const counter = player.getByTestId("step-counter");
@@ -584,7 +588,63 @@ test("레슨 출처의 바깥 링크는 글자 링크 + 사이트 이름 + 새 �
   await expect(page.locator(".lesson__body")).not.toContainText("https://");
   await link.scrollIntoViewIfNeeded();
   await snap(page, "sources", testInfo.project.name);
-  await expect(page.locator(".lesson__crumb")).toHaveText("운영체제 > 프로세스");
+  const crumbs = page.getByRole("navigation", { name: "현재 위치" });
+  await expect(crumbs.getByRole("listitem")).toHaveText([
+    "운영체제",
+    "프로세스",
+    "프로세스 상태 전이",
+  ]);
+});
+
+test("갈피와 목차의 주제, 단원 이름을 눌러 그 아래 레슨 표로 들어간다 (CASE-024)", async ({
+  page,
+  isMobile,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/os/linux-directories/");
+  const crumbs = page.getByRole("navigation", { name: "현재 위치" });
+  // 갈피는 본문 칸 왼쪽 위 (가운데 본문 열이 아니라)
+  const main = (await page.locator("main").boundingBox())!;
+  const crumbBox = (await crumbs.boundingBox())!;
+  expect(crumbBox.x - main.x).toBeLessThanOrEqual(16);
+  await expect(crumbs.getByRole("listitem").last()).toHaveAttribute("aria-current", "page");
+
+  await crumbs.getByRole("link", { name: "리눅스" }).click();
+  await expect(page).toHaveURL(/\/learn\/os\/linux\/$/);
+  await expect(page.getByRole("heading", { level: 1, name: "리눅스" })).toBeVisible();
+  await expect(page.getByText("레슨 1개", { exact: true })).toBeVisible();
+  const table = page.locator(".home-table");
+  await expect(table.getByRole("link", { name: "리눅스 디렉터리 구조와 마운트" })).toBeVisible();
+  await snap(page, "section", testInfo.project.name);
+  if (!isMobile) {
+    // 표의 단원 칸도 링크: 파일 시스템 페이지로
+    await table.getByRole("link", { name: "파일 시스템" }).click();
+    await expect(page).toHaveURL(/\/learn\/os\/linux\/filesystem\/$/);
+    await expect(page.getByRole("heading", { level: 1, name: "파일 시스템" })).toBeVisible();
+    await expect(
+      page.getByRole("navigation", { name: "현재 위치" }).getByRole("listitem"),
+    ).toHaveText(["운영체제", "리눅스", "파일 시스템"]);
+  }
+
+  // 주제 페이지: 그 주제의 레슨 3개, 단원 칸
+  await page.goto("/learn/os/");
+  await expect(page.getByRole("heading", { level: 1, name: "운영체제" })).toBeVisible();
+  await expect(page.locator(".home-table tbody tr")).toHaveCount(3);
+
+  // 목차의 단원 이름도 링크 (펼침 상자는 그대로)
+  await page.goto("/");
+  if (isMobile) await page.getByRole("button", { name: "목차" }).click();
+  const tree = page.getByRole("list", { name: "레슨 목차" });
+  await tree.getByRole("link", { name: "윈도우", exact: true }).click();
+  await expect(page).toHaveURL(/\/learn\/os\/windows\/$/);
+  await expect(page.getByRole("heading", { level: 1, name: "윈도우" })).toBeVisible();
+  if (isMobile) await page.getByRole("button", { name: "목차" }).click();
+  await expect(tree.getByRole("link", { name: "윈도우", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(tree.getByRole("button", { name: "윈도우 접기" })).toBeVisible();
+  expect(errors).toEqual([]);
 });
 
 test("목차 폭은 분할 막대로 조절하고 본문 열 폭은 그대로다", async ({

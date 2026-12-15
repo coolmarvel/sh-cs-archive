@@ -6,7 +6,12 @@ import {
   TOPICS,
   adjacentLessons,
   allLessons,
+  allSections,
   findLesson,
+  findSection,
+  sectionCrumbs,
+  sectionHref,
+  sectionLessons,
   lessonHref,
   lessonTrail,
   publishedLessons,
@@ -101,5 +106,34 @@ describe("catalog", () => {
       expect(adjacentLessons(first.topic.id, first.lesson.slug).next).toEqual(list[1]);
     }
     expect(adjacentLessons("start", "missing")).toEqual({});
+  });
+
+  it("주제, 묶음 페이지: 주소, 조회, 갈피, 아래 레슨 (CASE-024)", () => {
+    const linux = findSection("os", ["linux"])!;
+    expect(sectionHref("ko", linux)).toBe("/learn/os/linux/");
+    expect(sectionHref("en", findSection("os", ["linux", "filesystem"])!)).toBe(
+      "/en/learn/os/linux/filesystem/",
+    );
+    expect(sectionHref("ko", findSection("os", [])!)).toBe("/learn/os/");
+    expect(sectionCrumbs(findSection("os", ["linux", "filesystem"])!, "ko")).toEqual([
+      { label: "운영체제", href: "/learn/os/" },
+      { label: "리눅스", href: "/learn/os/linux/" },
+      { label: "파일 시스템", href: "/learn/os/linux/filesystem/" },
+    ]);
+    expect(sectionLessons(linux).map((r) => r.lesson.slug)).toEqual(["linux-directories"]);
+    expect(sectionLessons(findSection("os", [])!).length).toBe(3);
+    expect(findSection("os", ["filesystem"])).toBeUndefined();
+    // 모든 묶음은 아래에 레슨이 하나 이상 있다
+    for (const s of allSections()) expect(sectionLessons(s).length).toBeGreaterThan(0);
+  });
+
+  it("첫 단계 묶음 id 와 레슨 slug 는 주제 안에서 겹치지 않는다 (같은 주소 자리를 쓴다)", () => {
+    for (const topic of TOPICS) {
+      const firstGroups = topic.children.filter((c) => c.kind === "group").map((c) => c.id);
+      const slugs = allLessons()
+        .filter((r) => r.topic.id === topic.id)
+        .map((r) => r.lesson.slug);
+      expect(firstGroups.filter((id) => slugs.includes(id))).toEqual([]);
+    }
   });
 });

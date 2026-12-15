@@ -41,6 +41,13 @@ const ko = {
     planned: "준비 중",
   },
   lesson: { prev: "이전 레슨", next: "다음 레슨", nav: "레슨 이동" },
+  crumbs: { label: "현재 위치" },
+  section: {
+    count: (published: number, planned: number) =>
+      planned > 0
+        ? `레슨 ${published + planned}개: 공개 ${published}개, 준비 중 ${planned}개`
+        : `레슨 ${published}개`,
+  },
   notFound: {
     title: "페이지를 찾을 수 없습니다",
     lead: "주소가 바뀌었거나 아직 준비 중인 레슨입니다. 목차에서 다시 골라 주세요.",
@@ -130,6 +137,14 @@ const en: Messages = {
     planned: "Coming soon",
   },
   lesson: { prev: "Previous lesson", next: "Next lesson", nav: "Lesson navigation" },
+  crumbs: { label: "You are here" },
+  section: {
+    count: (published: number, planned: number) => {
+      const total = published + planned;
+      const head = `${total} lesson${total === 1 ? "" : "s"}`;
+      return planned > 0 ? `${head}: ${published} available, ${planned} coming soon` : head;
+    },
+  },
   notFound: {
     title: "Page not found",
     lead: "The address may have changed, or the lesson is not ready yet. Pick one from the contents.",

@@ -1,6 +1,8 @@
 // 레슨 목록의 SSOT. 왼쪽 목차, 검색, 홈 화면, 정적 경로 생성이 모두 이 목록만 읽는다.
 // 구조: 주제(Topic) > 묶음(Group, 몇 단계든 중첩 가능) > 레슨. 자바로 치면 Composite 패턴의 트리다.
-// 주소는 묶음과 상관없이 /learn/<주제 id>/<slug>/ 로 평평하다. 묶음을 옮겨도 주소가 바뀌지 않는다.
+// 레슨 주소는 묶음과 상관없이 /learn/<주제 id>/<slug>/ 로 평평하다. 묶음을 옮겨도 레슨 주소가 바뀌지 않는다.
+// 주제와 묶음에는 그 아래 레슨을 표로 보이는 페이지가 있다: /learn/<주제 id>/, /learn/<주제 id>/<묶음 id>/.../
+// (피드백 2026-12-15: 갈피와 목차의 주제, 묶음 이름을 눌러 들어가기). 첫 단계 묶음 id 와 레슨 slug 는 주제 안에서 겹치지 않는다.
 // 레슨 본문은 src/content/<주제 id>/<slug>.<언어>.mdx (catalog.test.ts 가 1:1 대응을 검사).
 // keywords 는 검색 전용: 본문 제목(절)은 MDX 에서 자동으로 뽑으므로 여기에는 개념어, 약어, 다른 표기를 적는다.
 import { withLocale, type Locale, type Localized } from "@/lib/i18n/config";
@@ -499,6 +501,82 @@ export function findLesson(topicId: string, slug: string): LessonRef | undefined
 /** 갈피 글자: "운영체제 > 리눅스 > 파일 시스템" */
 export function lessonTrail(ref: LessonRef, locale: Locale): string[] {
   return [ref.topic.title[locale], ...ref.groups.map((g) => g.title[locale])];
+}
+
+/** 주제 페이지(groups 가 비었을 때) 또는 묶음 페이지 */
+export interface SectionRef {
+  topic: Topic;
+  /** 주제 아래에서 이 묶음까지 (바깥부터). 비어 있으면 주제 페이지 */
+  groups: readonly GroupEntry[];
+}
+
+export function sectionPath(topicId: string, groupIds: readonly string[]): string {
+  return `/learn/${topicId}/${groupIds.map((id) => `${id}/`).join("")}`;
+}
+
+export function sectionHref(locale: Locale, section: SectionRef): string {
+  return withLocale(
+    locale,
+    sectionPath(
+      section.topic.id,
+      section.groups.map((g) => g.id),
+    ),
+  );
+}
+
+function collectSections(topic: Topic, nodes: readonly CatalogNode[], groups: GroupEntry[]) {
+  return nodes.flatMap((node): SectionRef[] => {
+    if (node.kind === "lesson") return [];
+    const path = [...groups, node];
+    return [{ topic, groups: path }, ...collectSections(topic, node.children, path)];
+  });
+}
+
+/** 모든 주제와 묶음 (목차 순서) */
+export function allSections(): SectionRef[] {
+  return TOPICS.flatMap((topic) => [
+    { topic, groups: [] },
+    ...collectSections(topic, topic.children, []),
+  ]);
+}
+
+export function findSection(topicId: string, groupIds: readonly string[]): SectionRef | undefined {
+  return allSections().find(
+    (s) =>
+      s.topic.id === topicId &&
+      s.groups.length === groupIds.length &&
+      s.groups.every((g, i) => g.id === groupIds[i]),
+  );
+}
+
+/** 이 주제(또는 묶음) 아래의 모든 레슨 (목차 순서) */
+export function sectionLessons(section: SectionRef): LessonRef[] {
+  return allLessons().filter(
+    (ref) =>
+      ref.topic.id === section.topic.id && section.groups.every((g, i) => ref.groups[i] === g),
+  );
+}
+
+export interface Crumb {
+  label: string;
+  href: string;
+}
+
+/** 갈피 링크: 주제부터 이 묶음까지. 각 칸은 그 주제(묶음) 페이지로 간다 */
+export function sectionCrumbs(section: SectionRef, locale: Locale): Crumb[] {
+  const crumbs: Crumb[] = [
+    {
+      label: section.topic.title[locale],
+      href: sectionHref(locale, { topic: section.topic, groups: [] }),
+    },
+  ];
+  section.groups.forEach((g, i) =>
+    crumbs.push({
+      label: g.title[locale],
+      href: sectionHref(locale, { topic: section.topic, groups: section.groups.slice(0, i + 1) }),
+    }),
+  );
+  return crumbs;
 }
 
 /** 공개 레슨 순서에서 앞뒤 레슨 */

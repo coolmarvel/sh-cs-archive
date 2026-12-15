@@ -8,7 +8,10 @@ import {
   lessonHref,
   lessonTrail,
   publishedLessons,
+  sectionHref,
   type CatalogNode,
+  type GroupEntry,
+  type Topic,
 } from "@/content/catalog";
 import { lessonOutline } from "@/content/outline";
 import { withLocale, type Locale } from "@/lib/i18n/config";
@@ -20,26 +23,31 @@ import { NavStateProvider, NavToggle, SiteNav, type NavNode } from "./site-nav";
 
 function navNodes(locale: Locale): NavNode[] {
   // 묶음 열쇠는 부모 경로를 이어 붙여 전체에서 겹치지 않게 한다 ("os/linux/filesystem")
-  const toNav = (topicId: string, node: CatalogNode, parent: string): NavNode =>
-    node.kind === "lesson"
-      ? {
-          kind: "lesson",
-          key: `${parent}/${node.slug}`,
-          title: node.title[locale],
-          href: lessonHref(locale, topicId, node.slug),
-          published: node.status === "published",
-        }
-      : {
-          kind: "group",
-          key: `${parent}/${node.id}`,
-          title: node.title[locale],
-          children: node.children.map((c) => toNav(topicId, c, `${parent}/${node.id}`)),
-        };
+  const toNav = (topic: Topic, node: CatalogNode, groups: GroupEntry[]): NavNode => {
+    const parent = [topic.id, ...groups.map((g) => g.id)].join("/");
+    if (node.kind === "lesson")
+      return {
+        kind: "lesson",
+        key: `${parent}/${node.slug}`,
+        title: node.title[locale],
+        href: lessonHref(locale, topic.id, node.slug),
+        published: node.status === "published",
+      };
+    const path = [...groups, node];
+    return {
+      kind: "group",
+      key: `${parent}/${node.id}`,
+      title: node.title[locale],
+      href: sectionHref(locale, { topic, groups: path }),
+      children: node.children.map((c) => toNav(topic, c, path)),
+    };
+  };
   return TOPICS.map((topic) => ({
     kind: "group",
     key: topic.id,
     title: topic.title[locale],
-    children: topic.children.map((c) => toNav(topic.id, c, topic.id)),
+    href: sectionHref(locale, { topic, groups: [] }),
+    children: topic.children.map((c) => toNav(topic, c, [])),
   }));
 }
 

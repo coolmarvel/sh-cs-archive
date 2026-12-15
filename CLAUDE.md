@@ -102,25 +102,26 @@ npx playwright install chromium   # @playwright/test 버전을 바꾼 뒤
 src/
 ├── app/
 │   ├── (ko)/layout.tsx                 # 한국어 루트 레이아웃 (html lang=ko, 주소 접두사 없음)
-│   ├── (ko)/page.tsx, (ko)/learn/[topic]/[lesson]/page.tsx   # 얇은 route: 공용 부품에 locale 만 넘긴다
+│   ├── (ko)/page.tsx, (ko)/learn/[topic]/page.tsx(주제), (ko)/learn/[topic]/[...path]/page.tsx(레슨 또는 묶음)   # 얇은 route: 공용 부품에 locale 만 넘긴다
 │   ├── (en)/layout.tsx                 # 영어 루트 레이아웃 (html lang=en)
-│   ├── (en)/en/page.tsx, (en)/en/learn/[topic]/[lesson]/page.tsx
+│   ├── (en)/en/page.tsx, (en)/en/learn/[topic]/page.tsx, (en)/en/learn/[topic]/[...path]/page.tsx
 │   ├── global-not-found.tsx            # 두 언어 404 (out/404.html, 실험 기능 experimental.globalNotFound)
 │   └── globals.css                     # 토큰·부품 CSS import + 프로젝트 화면 규칙 (DESIGN.md 17절)
 ├── components/
-│   ├── pages/                          # RootDocument(html 골격), HomePage, LessonPage(MDX 동적 import, 이전/다음)
+│   ├── pages/                          # RootDocument(html 골격), HomePage, LearnPage(주소 해석: 레슨 또는 묶음), LessonPage(MDX 동적 import, 이전/다음), SectionPage(주제, 묶음 표), CatalogTable(레슨 표 공용), Crumbs(갈피)
 │   ├── player/                         # StepPlayer(조작 줄, 상태 줄, 키보드), CodePanel, 아이콘
 │   ├── shell/                          # AppShell(메뉴바, 상태 줄, 검색 색인 생성), SiteNav(검색칸 + 여러 단계 목차 트리, 좁은 화면 서랍), NavSplitter(목차 폭 끌기), LanguageSwitch
 │   ├── quiz/quiz.tsx                   # 확인 퀴즈 (데이터는 레슨 옆 <slug>.quiz.ts)
 │   └── mdx/                            # code-block(Shiki, 빌드 시 HTML), external-link(바깥 링크: 글자 + 사이트 칩 + 새 탭)
 ├── content/
-│   ├── catalog.ts                      # 레슨 목록 SSOT. 주제 > 묶음(여러 단계) > 레슨 트리, 두 언어 제목·요약·검색 키워드, published/planned. 주소는 묶음과 무관하게 평평
+│   ├── catalog.ts                      # 레슨 목록 SSOT. 주제 > 묶음(여러 단계) > 레슨 트리, 두 언어 제목·요약·검색 키워드, published/planned. 레슨 주소는 묶음과 무관하게 평평, 주제와 묶음 페이지는 /learn/<주제>/<묶음>/ (ADR-0004)
 │   ├── catalog.test.ts                 # 목록과 언어별 MDX 파일 1:1 검사
 │   ├── outline.ts                      # 빌드 때 MDX 에서 절 제목(##, ###) 추출 -> 검색 색인
 │   ├── quiz.test.ts                    # 모든 <slug>.quiz.ts 형식 검사
 │   └── <topic>/<slug>.<ko|en>.mdx      # 레슨 본문 (frontmatter 없음, h2 부터) + <slug>.quiz.ts
 ├── lib/
 │   ├── i18n/                           # config(언어, 주소 변환), messages(화면 틀 문구 ko/en), locale-context(useLocale, useMessages)
+│   ├── home-table.ts                   # 레슨 표 줄 합치기(주제, 단원 rowspan)
 │   ├── search.ts                       # 목차 검색 (정규화: 공백·대소문자·하이픈 무시, 제목 > 키워드 > 절 > 요약)
 │   ├── heading.ts                      # 절 제목 앵커 id 규칙 (MDX h2/h3 와 outline 이 함께 쓴다)
 │   ├── quiz.ts                         # 퀴즈 채점, 문항 데이터 검사

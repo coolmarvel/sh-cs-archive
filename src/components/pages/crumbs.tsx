@@ -1,0 +1,32 @@
+// 갈피: 본문 칸 왼쪽 위에 "운영체제 > 리눅스 > 파일 시스템 > 지금 페이지". 각 칸은 그 주제(묶음) 페이지 링크.
+// 구분자 ">" 는 CSS 가 그리고 화면 읽기에서는 빠진다 (피드백 2026-12-15: 갈피를 왼쪽으로, 눌러서 들어가기).
+import Link from "next/link";
+import type { Crumb } from "@/content/catalog";
+import type { Locale } from "@/lib/i18n/config";
+import { getMessages } from "@/lib/i18n/messages";
+
+export function Crumbs({
+  locale,
+  items,
+  current,
+}: {
+  locale: Locale;
+  items: readonly Crumb[];
+  current: string;
+}) {
+  const m = getMessages(locale);
+  return (
+    <nav className="crumbs" aria-label={m.crumbs.label}>
+      <ol className="crumbs__list">
+        {items.map((c) => (
+          <li key={c.href} className="crumbs__item">
+            <Link href={c.href}>{c.label}</Link>
+          </li>
+        ))}
+        <li className="crumbs__item crumbs__item--current" aria-current="page">
+          {current}
+        </li>
+      </ol>
+    </nav>
+  );
+}

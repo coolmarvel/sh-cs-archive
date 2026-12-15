@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allLessons } from "@/content/catalog";
+import { allLessons, findSection, sectionLessons } from "@/content/catalog";
 import { homeRows, topicGroups } from "./home-table";
 
 describe("홈 표 줄 합치기", () => {
@@ -36,5 +36,14 @@ describe("홈 표 줄 합치기", () => {
     const groups = topicGroups(rows);
     expect(groups.map((g) => g[0].ref.topic.id)).toEqual(["start", "os", "network", "dsa", "db"]);
     for (const g of groups) expect(g[0].topicSpan).toBe(g.length);
+  });
+
+  it("묶음 페이지(depth 1): 리눅스 페이지의 단원은 파일 시스템, 그 아래는 없다", () => {
+    const linux = homeRows(sectionLessons(findSection("os", ["linux"])!), 1);
+    expect(linux).toHaveLength(1);
+    expect(linux[0].unit?.title.ko).toBe("파일 시스템");
+    expect(linux[0].rest).toEqual([]);
+    const fs = homeRows(sectionLessons(findSection("os", ["linux", "filesystem"])!), 2);
+    expect(fs[0].unit).toBeNull();
   });
 });

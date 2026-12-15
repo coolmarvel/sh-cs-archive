@@ -17,9 +17,9 @@ import {
 import { useMessages } from "@/lib/i18n/locale-context";
 import { searchDocs, type HitKind, type SearchDoc } from "@/lib/search";
 
-/** 목차 트리 마디. 주제와 묶음은 group, 레슨은 lesson. 묶음은 몇 단계든 중첩된다 */
+/** 목차 트리 마디. 주제와 묶음은 group(이름은 그 페이지 링크), 레슨은 lesson. 묶음은 몇 단계든 중첩된다 */
 export type NavNode =
-  | { kind: "group"; key: string; title: string; children: NavNode[] }
+  | { kind: "group"; key: string; title: string; href: string; children: NavNode[] }
   | { kind: "lesson"; key: string; title: string; href: string; published: boolean };
 
 interface NavState {
@@ -119,9 +119,16 @@ function TreeNode({
           aria-label={`${node.title} ${expanded ? m.nav.collapse : m.nav.expand}`}
           onClick={() => onToggle(node.key)}
         />
-        <span className="sh-tree__label" title={node.title}>
+        {/* 이름은 주제(묶음) 페이지 링크, [+]/[-] 상자는 접고 펼치기 (피드백 2026-12-15) */}
+        <Link
+          href={node.href}
+          className="sh-tree__label nav-link"
+          aria-current={pathname === node.href ? "page" : undefined}
+          title={node.title}
+          onClick={onNavigate}
+        >
           {node.title}
-        </span>
+        </Link>
       </div>
       {expanded ? (
         <ul>
