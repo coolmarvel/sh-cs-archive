@@ -20,14 +20,14 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 ## P2 - 가까운 로드맵
 
-- [ ] 좁은 배치로 옮기기(ADR-0008): ARP, 시그널, 레지스트리는 두 배치. 남은 코드 패널 없는 장면(프로세스 상태도, OSI 688, TCP/UDP, IP TTL, 리눅스 경로, 권한, 윈도우 경로, PATH 찾기)은 아직 1배 + 가로 스크롤 - `src/animations/*/layout.ts`, `…-demo.tsx`
+- [ ] 좁은 배치로 옮기기(ADR-0008): ARP, 시그널, 레지스트리, TCP 핸드셰이크는 두 배치. 남은 코드 패널 없는 장면(프로세스 상태도, OSI 688, TCP/UDP, IP TTL, 리눅스 경로, 권한, 윈도우 경로, PATH 찾기)은 아직 1배 + 가로 스크롤 - `src/animations/*/layout.ts`, `…-demo.tsx`
 
 - [ ] 콘텐츠 확장은 `plans/0003-content-roadmap.md` 순서로 (소챕터마다 커밋, 푸시)
 - [ ] 묶음 요약 문구(묶음 페이지 제목 아래 한 줄). 지금은 주제만 요약이 있다 - `src/content/catalog.ts` GroupEntry
 - [ ] 목차 기본 펼침: 레슨이 많아지면 현재 레슨이 든 묶음만 펼치는 방식 검토 - `src/components/shell/site-nav.tsx`
 
 - [ ] 갤러리 화면 (주제별 애니메이션 목록)
-- [ ] 주제별 레슨 3개 이상으로 확장 (v1.0 기준 12개)
+- [ ] v1.0: 레슨 수 기준은 v0.20.0 에 채움(19개). 남은 것은 domain-contract 의 레슨 규칙을 사용자가 confirmed 로 바꾸는 일(사용자 확인 대기) - `docs/domain-contract.md`
 - [ ] L2 스위치, 라우터, L4 장비 레슨
 
 ## P3 - 품질

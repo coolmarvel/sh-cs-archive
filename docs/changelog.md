@@ -9,6 +9,13 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v0.20.0 (2026-12-15)
+
+- 새 레슨: 네트워크 > 전송 계층 > TCP 3-way 핸드셰이크와 연결 종료. TCB 와 송수신 변수(SND.UNA, SND.NXT, RCV.NXT), 세 조각인 이유와 옛 SYN 거르기, ISN, 데이터와 ack, 상태 열한 가지, FIN 과 반쪽 닫기, TIME-WAIT 와 2MSL(리눅스 60초), CLOSE-WAIT, RST 와 SYN 재전송, SYN 에 실리는 옵션, ss 와 nc 로 직접 보기, 자바 Socket 과 ServerSocket
+- 새 장면: TCP 연결(연결 맺기, 데이터와 ACK, 연결 끊기). 두 레인 사이의 비스듬한 조각 화살표, 상태가 바뀐 자리 표시, 조각 기록 표와 번호 표, 2MSL 점선. 처음부터 넓은 배치와 좁은 배치
+- 이 레슨으로 준비 중 레슨이 없어졌다. TCP 와 UDP 레슨의 "준비 중" 문장을 링크로 바꿈
+- 퀴즈 6문항
+
 ## v0.19.0 (2026-12-15)
 
 - 새 레슨: 운영체제 > 윈도우 > 시스템(새 묶음) > 윈도우 레지스트리 구조. 키와 값과 기본값, 값의 종류(REG_SZ, REG_EXPAND_SZ, REG_MULTI_SZ, REG_DWORD), 다섯 뿌리 키 가운데 진짜와 보기, HKEY_USERS 와 SID, 하이브 파일(NTUSER.DAT, UsrClass.dat), HKCR 합친 보기, 32비트 프로그램의 WOW6432Node 리디렉션, reg 와 PowerShell 로 읽고 쓰기, 자바 Preferences

@@ -1030,6 +1030,74 @@ test("리눅스 프로세스와 시그널 레슨: 좀비와 거두기, SIGTERM �
   expect(errors).toEqual([]);
 });
 
+test("TCP 핸드셰이크 레슨: 맺기, 데이터와 ACK, 끊기와 TIME-WAIT", async ({ page }, testInfo) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/learn/network/tcp-handshake/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "TCP 3-way 핸드셰이크와 연결 종료" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "TCP 연결: 맺기, 주고받기, 끊기 (예시 주소와 번호)",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // 서버가 SYN 을 받고 SYN, ACK 로 답한다: ack 는 1000 + 1
+  await slider.fill("2");
+  await expect(
+    player.getByRole("img", {
+      name: "synack | C SYN-SENT 1000/1001/- | S SYN-RECEIVED 5000/5001/1001 | S>C SYN+ACK 5000/1001/0",
+    }),
+  ).toBeVisible();
+  const scene = player.locator("svg.stage-svg:visible");
+  await expect(scene).toContainText("SYN-RECEIVED");
+  await expect(player.locator(".stage-tcp-cell--new:visible").first()).toHaveCSS(
+    "stroke-width",
+    "2px",
+  );
+  await snap(page, "tcp-player", testInfo.project.name);
+  // 끊기: 먼저 닫은 클라이언트가 TIME-WAIT, 2MSL 뒤 CLOSED
+  await player.getByRole("radio", { name: "연결 끊기", exact: true }).click();
+  await slider.fill("5");
+  await expect(
+    player.getByRole("img", {
+      name: "ack-c | C TIME-WAIT 1102/1102/5302 | S LAST-ACK 5301/5302/1102 | C>S ACK 1102/5302/0",
+    }),
+  ).toBeVisible();
+  await expect(scene).toContainText("2MSL");
+  await slider.fill("7");
+  await expect(
+    player.getByRole("img", {
+      name: "end | C CLOSED 1102/1102/5302 | S CLOSED 5302/5302/1102 | -",
+    }),
+  ).toBeVisible();
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: "5001", exact: true }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("TCP handshake lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/network/tcp-handshake/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "TCP three-way handshake and connection close" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "A TCP connection: open, exchange, close (example addresses and numbers)",
+  });
+  await player.getByRole("radio", { name: "Data and ACK", exact: true }).click();
+  const slider = player.getByRole("slider", { name: "Position" });
+  await slider.fill("2");
+  await expect(
+    player.getByRole("img", {
+      name: "ack-s | C ESTABLISHED 1001/1101/5001 | S ESTABLISHED 5001/5001/1101 | S>C ACK 5001/1101/0",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".anim__caption")).toContainText("ack=1101");
+});
+
 test("윈도우 레지스트리 레슨: HKCU 별칭과 하이브, HKCR 합친 보기, 32비트 리디렉션", async ({
   page,
 }, testInfo) => {
@@ -1564,6 +1632,8 @@ const SCENE_PAGES = [
   "/en/learn/os/linux-signals/",
   "/learn/os/windows-registry/",
   "/en/learn/os/windows-registry/",
+  "/learn/network/tcp-handshake/",
+  "/en/learn/network/tcp-handshake/",
 ];
 
 for (const path of SCENE_PAGES) {

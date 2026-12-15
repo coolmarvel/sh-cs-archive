@@ -9,13 +9,13 @@ domain: development
 
 현재 인수인계의 SSOT. 약 40줄 이내로 유지하고 상세 이력은 session-log 를 링크한다. 리드 또는 단일 작업자만 갱신한다.
 
-- 현재 목표: `plans/0003-content-roadmap.md` 순서로 소챕터를 스스로 정해 공개. 공개: 사용법, 운영체제 프로세스 상태 전이, 리눅스 디렉터리 구조와 마운트, 윈도우 드라이브와 경로, 네트워크 OSI 7계층과 캡슐화, TCP 와 UDP, IP 헤더와 TTL, 리눅스 파일 권한과 umask, 자료구조 너비 우선 탐색(BFS), 윈도우 환경 변수와 PATH, 데이터베이스 SQL 조인, 자료구조 깊이 우선 탐색(DFS), 다익스트라 최단 경로, 운영체제 리눅스 파일 서술자와 파이프, 데이터베이스 SQL GROUP BY 와 집계, 인덱스와 B-트리, 네트워크 이더넷 프레임과 MAC, ARP, 운영체제 리눅스 프로세스와 시그널, 윈도우 레지스트리 구조. 화면 기능: 넓은 장면의 좁은 배치(v0.18.0, ADR-0008: ARP, 시그널, 레지스트리), 넓은 화면의 레슨 오른쪽 쪽 목차(v0.13.0, 피드백 반영 v0.14.1: 왼쪽 목차 | 본문 | 쪽 목차 세 영역, 한 줄 줄임과 한 줄 말풍선, 점선 트리)
+- 현재 목표: `plans/0003-content-roadmap.md` 순서로 소챕터를 스스로 정해 공개. 공개: 사용법, 운영체제 프로세스 상태 전이, 리눅스 디렉터리 구조와 마운트, 윈도우 드라이브와 경로, 네트워크 OSI 7계층과 캡슐화, TCP 와 UDP, IP 헤더와 TTL, 리눅스 파일 권한과 umask, 자료구조 너비 우선 탐색(BFS), 윈도우 환경 변수와 PATH, 데이터베이스 SQL 조인, 자료구조 깊이 우선 탐색(DFS), 다익스트라 최단 경로, 운영체제 리눅스 파일 서술자와 파이프, 데이터베이스 SQL GROUP BY 와 집계, 인덱스와 B-트리, 네트워크 이더넷 프레임과 MAC, ARP, 운영체제 리눅스 프로세스와 시그널, 윈도우 레지스트리 구조, 네트워크 TCP 3-way 핸드셰이크와 연결 종료(준비 중 레슨 없음). 화면 기능: 넓은 장면의 좁은 배치(v0.18.0, ADR-0008: ARP, 시그널, 레지스트리, TCP), 넓은 화면의 레슨 오른쪽 쪽 목차(v0.13.0, 피드백 반영 v0.14.1: 왼쪽 목차 | 본문 | 쪽 목차 세 영역, 한 줄 줄임과 한 줄 말풍선, 점선 트리)
 - 진행 중 task_id / 담당자: 단일 작업자(에이전트). 사용자 지시: 말한 주제만 하지 말고 스스로 더할 것을 찾아 소챕터마다 검증, 커밋, 푸시. 아이디어가 바닥날 때만 묻기. 버전도 에이전트가 판단(CLAUDE.md 버전 정책). 배포(Vercel)는 한참 뒤, 사용자가 말할 때만
-- 작업 기준 revision / 미커밋 변경: v0.19.0(윈도우 레지스트리 구조). TCP 핸드셰이크 본문 초안은 scratchpad 에서 작성 중(아직 저장소 밖)
+- 작업 기준 revision / 미커밋 변경: v0.20.0(TCP 핸드셰이크). 힙과 우선순위 큐 본문 초안은 scratchpad 에서 작성 중(아직 저장소 밖)
 - 원격 저장소: https://github.com/coolmarvel/sh-cs-archive (공개)
-- 다음 행동: TCP 핸드셰이크 -> 힙과 우선순위 큐 -> 격리 수준. 남은 넓은 장면을 좁은 배치로 옮기기(todo P2). 순서는 `plans/0003-content-roadmap.md` "다음 차례"
-- 막힌 사항 / unknown: OS-001, OS-002, OS-003, NET-002, NET-003, NET-004, OS-004, OS-005, OS-006, NET-005, OS-007, OS-008, DSA-001, DSA-002, DSA-003, DB-001, DB-002, DB-003 checked(사용자 확인 대기). 휴대폰 터치 크기 미적용. global-not-found 는 Next 실험 기능(ADR-0003)
-- 최근 검증: v0.19.0 `npm run verify:full` EXIT 0 (Vitest 193, e2e 183 통과, 3 건너뜀)
+- 다음 행동: 힙과 우선순위 큐 -> 격리 수준 -> 서브넷과 라우팅. 남은 넓은 장면을 좁은 배치로 옮기기(todo P2). 순서는 `plans/0003-content-roadmap.md` "다음 차례"
+- 막힌 사항 / unknown: v1.0 의 레슨 수 기준은 채웠다(운영체제 8, 네트워크 5, 자료구조 3, 데이터베이스 3, 모두 애니메이션과 퀴즈). 남은 기준인 규칙 confirmed 는 사용자 확인 대기. OS-001, OS-002, OS-003, NET-002, NET-003, NET-004, OS-004, OS-005, OS-006, NET-005, OS-007, OS-008, NET-001, DSA-001, DSA-002, DSA-003, DB-001, DB-002, DB-003 checked(사용자 확인 대기). 휴대폰 터치 크기 미적용. global-not-found 는 Next 실험 기능(ADR-0003)
+- 최근 검증: v0.20.0 `npm run verify:full` EXIT 0 (Vitest 200, e2e 191 통과, 3 건너뜀)
 - 산출물: Docker 컨테이너 `sh-cs-archive-web`, http://localhost:8084 (restart unless-stopped)
 - 관련 계획: [0001-mvp](plans/0001-mvp.md), [0002-reference-algomaster](plans/0002-reference-algomaster.md), [0003-content-roadmap](plans/0003-content-roadmap.md)
 - 관련 이력: [session-log](session-log.md)
