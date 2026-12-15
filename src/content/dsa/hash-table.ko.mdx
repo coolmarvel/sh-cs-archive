@@ -1,0 +1,483 @@
+import { HashTableDemo } from "@/animations/hash-table/hash-table-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { HASH_TABLE_QUIZ } from "./hash-table.quiz";
+
+`Map<String, Integer> counts = new HashMap<>();` 는 자바에서 가장 자주 쓰는 줄 가운데 하나입니다. [SQL 조인](/learn/db/sql-join/) 레슨의 해시 조인과 [GROUP BY](/learn/db/sql-group-by/) 레슨의 해시로 묶기에서도 `HashMap` 을 상자처럼 썼습니다. 넣고 찾는 데 원소 수와 상관없이 거의 일정한 시간이 든다는 것만 알고 썼지요. 이 레슨은 그 상자를 엽니다. 해시 테이블이 배열 하나와 칸 번호 셈으로 이루어진다는 것, 자바의 `hashCode` 와 `equals` 약속과 둘 가운데 하나만 고쳤을 때 생기는 일, OpenJDK 의 `HashMap` 이 hash 를 섞고 `(n - 1) & hash` 로 칸을 고르는 이유, 같은 칸에 모인 키를 사슬로 잇는 법, 부하율 0.75 와 두 배로 늘리기에서 hash 를 다시 셈하지 않고 사슬을 둘로 가르는 비트, 사슬이 길어지면 트리로 바꾸되 칸이 64개보다 적으면 먼저 늘리는 규칙, 사슬 대신 다음 칸을 쓰는 열린 주소법, 그리고 흔한 함정을 차례로 다룹니다.
+
+## 해시 테이블: 배열과 칸 번호
+
+배열은 번호를 알면 `a[i]` 한 번에 닿습니다. [너비 우선 탐색](/learn/dsa/bfs/) 레슨의 `marked[v]` 와 [다익스트라](/learn/dsa/dijkstra/) 레슨의 `distTo[v]` 가 배열로 충분했던 것도 정점 이름이 0 부터 V - 1 까지의 번호였기 때문입니다. 정점 이름이 `"Seoul"` 같은 문자열이라면 번호가 없습니다. 해시 테이블은 배열의 이 성질을 아무 키에나 쓰려는 구조로, [힙](/learn/dsa/heap/) 이 배열 하나에 트리를 담았듯 바탕은 배열 하나입니다. 칸(bucket) M 개짜리 배열을 두고, 키를 0 부터 M - 1 사이의 칸 번호로 바꾸는 해시 함수를 둡니다. 넣을 때도 찾을 때도 같은 함수로 칸 번호를 셈해 그 칸으로 바로 갑니다.
+
+문제는 서로 다른 키가 같은 칸 번호를 받을 때입니다. 이것을 충돌(collision)이라고 합니다. 키의 가짓수는 칸 수보다 훨씬 많으니 충돌은 피할 수 없고, 해시 테이블은 충돌을 어떻게 처리하느냐로 갈립니다. algs4(Sedgewick, Wayne 의 Algorithms 4판) 3.4절은 두 갈래를 설명합니다.
+
+- 사슬(separate chaining): 칸마다 그 칸 번호를 받은 키들의 연결 리스트를 둡니다. 찾을 때는 칸으로 간 뒤 그 리스트를 차례로 훑습니다. 자바의 `HashMap` 이 이 방식입니다.
+- 열린 주소법(open addressing): 칸 하나에 키 하나만 두고, 칸이 차 있으면 정해진 규칙으로 다른 빈칸을 찾아갑니다. 가장 단순한 규칙은 바로 다음 칸을 보는 선형 탐사(linear probing)입니다. 자바의 `IdentityHashMap` 과 파이썬의 `dict` 가 이쪽입니다.
+
+| 연산 | 키가 칸에 고르게 퍼질 때 | 모든 키가 한 칸에 모일 때 |
+|---|---|---|
+| 넣기, 찾기, 지우기 | 평균 O(1) | 사슬이면 O(n), `HashMap` 의 트리 칸이면 O(log n) |
+| 모든 키 돌기 | 칸 수 + 키 수에 비례 | 같음 |
+
+algs4 는 사슬 해시 테이블에서 찾기와 넣기의 비교 횟수가 N/M, 곧 칸 하나에 평균으로 든 키 수에 비례한다고 적습니다(성질 L). 자바 문서도 `get` 과 `put` 이 상수 시간이라고 하면서 "해시 함수가 원소를 칸에 고르게 흩는다면" 이라는 조건을 붙입니다. 해시 테이블의 빠르기는 전부 이 조건에 걸려 있습니다.
+
+> 자바로 치면 해시 테이블은 `Object[] table` 하나와 `int index = hash(key) % table.length` 한 줄입니다. 이 레슨의 나머지는 그 한 줄을 빠르고 안전하게 만드는 이야기입니다.
+
+## hashCode 와 equals: 자바의 약속
+
+`HashMap` 은 키에 대해 두 가지를 묻습니다. 너의 hash 는 무엇이냐(`hashCode`), 그리고 너는 이 키와 같으냐(`equals`). 사슬이 트리가 된 칸에서만 `compareTo` 를 더 씁니다. 자바 문서의 `Object.hashCode` 는 이 메서드가 `HashMap` 같은 해시 테이블을 위해 있다고 적고, 지켜야 할 약속을 셋으로 정합니다.
+
+1. 한 번 실행하는 동안 같은 객체에 여러 번 부르면, `equals` 비교에 쓰는 정보가 바뀌지 않는 한 늘 같은 정수를 돌려준다. 실행할 때마다 같을 필요는 없다.
+2. `equals` 로 같은 두 객체는 반드시 같은 hashCode 를 돌려준다.
+3. 다른 두 객체가 다른 hashCode 를 돌려줄 필요는 없다. 다만 다르게 돌려주면 해시 테이블이 빨라진다.
+
+`equals` 쪽 약속은 동치 관계입니다. 반사성(`x.equals(x)`), 대칭성, 추이성, 일관성, 그리고 `x.equals(null)` 은 false 입니다. 문서의 API 메모는 `equals` 를 고칠 때는 보통 `hashCode` 도 함께 고쳐야 한다고, 같은 객체는 같은 hashCode 를 가져야 한다는 약속을 지키기 위해서라고 덧붙입니다.
+
+`HashMap` 이 두 메서드를 쓰는 순서는 이렇습니다. 먼저 hashCode 로 칸을 고르고, 그 칸의 노드마다 적어 둔 hash 와 비교해 정수가 같을 때만 `==` 또는 `equals` 로 확인합니다. 그래서 두 약속 가운데 하나만 지키면 이렇게 됩니다(아래 직접 해 보기의 `Pitfalls`).
+
+| 고친 것 | `new Point(1, 2)` 를 넣고 같은 값으로 `contains` | 이유 |
+|---|---|---|
+| 둘 다 고치지 않음 | false | `Object` 의 `equals` 는 같은 객체(`==`)일 때만 true |
+| `equals` 만 | false (거의 언제나) | hashCode 는 객체마다 다른 `Object` 의 것이라 다른 칸으로 가거나, 같은 칸이어도 hash 가 달라 `equals` 를 부르지 않는다 |
+| `hashCode` 만 | false | 같은 칸, 같은 hash 까지는 맞지만 `equals` 가 `==` 라 다른 키로 본다 |
+| 둘 다 (`record` 도 여기) | true | 같은 칸에서 hash 가 같고 `equals` 도 true |
+
+`record` 는 두 메서드를 컴포넌트로 만들어 줍니다. 자바 문서의 `Record.equals` 는 같은 레코드 클래스이고 컴포넌트가 모두 같으면 true 라고, `Record.hashCode` 는 컴포넌트마다의 hash 를 합쳐 만든다고 적습니다. 키로 쓸 값 객체는 `record` 로 만드는 것이 가장 쉬운 길입니다.
+
+### String.hashCode 와 일부러 만든 충돌
+
+자바 문서는 `String.hashCode` 를 `s[0]*31^(n-1) + s[1]*31^(n-2) + ... + s[n-1]` 로, `int` 셈으로 정합니다. 넘치는 자리는 버리니 결과가 음수일 수도 있습니다. `"banana".hashCode()` 는 -1396355227 입니다.
+
+이 식은 공개되어 있어서 같은 hashCode 를 가진 문자열을 손으로 만들 수 있습니다. 두 글자 문자열은 첫 글자 x 31 + 둘째 글자이니, `"Aa"` 는 65 x 31 + 97 = 2112, `"BB"` 는 66 x 31 + 66 = 2112, `"C#"` 은 67 x 31 + 35 = 2112 로 셋이 같습니다. 이런 덩어리를 이어 붙이면 앞부분의 hash 가 같으니 전체도 같아져, `"Aa"`, `"BB"`, `"C#"` 을 세 번 이어 붙인 27개 문자열은 모두 1952508096 입니다. 아래 애니메이션의 세 번째 시나리오가 이 키들을 씁니다. 사용자 입력을 키로 받는 서버라면 누군가 이런 키를 대량으로 보낼 수 있다는 뜻이기도 합니다.
+
+## HashMap 의 칸 번호: 섞기와 2의 거듭제곱
+
+OpenJDK 21 의 `HashMap.java` 는 배열 길이가 언제나 2의 거듭제곱이라고 적습니다. 기본 처음 용량 `DEFAULT_INITIAL_CAPACITY` 는 16 이고, 주석에 "반드시 2의 거듭제곱" 이라고 박혀 있습니다. 칸 수 n 이 2의 거듭제곱이면 칸 번호를 나머지 셈 대신 `(n - 1) & hash` 로 구할 수 있습니다. n = 16 이면 n - 1 은 이진수 1111 이라, hash 의 아래 4비트가 곧 칸 번호입니다.
+
+`&` 를 쓰면 좋은 점이 하나 더 있습니다. 자바의 `%` 는 왼쪽이 음수면 결과도 음수일 수 있습니다. 직접 만든 해시 테이블에서 `key.hashCode() % table.length` 를 쓰면 `"banana"` 의 칸 번호가 -11 이 되어 `ArrayIndexOutOfBoundsException` 이 납니다. `& 15` 는 언제나 0 ~ 15 입니다.
+
+그 대신 아래 비트만 쓰니, 아래 비트가 같고 위 비트만 다른 hash 들은 언제나 같은 칸에 모입니다. 그래서 `HashMap.hash()` 는 키의 hashCode 를 그대로 쓰지 않고 위 16비트를 아래로 XOR 해 섞습니다.
+
+```java
+// OpenJDK 21 HashMap.hash(): null 키는 0, 나머지는 위 16비트를 아래로 섞는다
+static final int hash(Object key) {
+    int h;
+    return (key == null) ? 0 : (h = key.hashCode()) ^ (h >>> 16);
+}
+```
+
+소스 주석은 그 이유를 이렇게 적습니다. 2의 거듭제곱 마스크 때문에 마스크 위 비트만 다른 hash 들은 늘 충돌하고(작은 표에 연속된 정수 값을 담은 `Float` 키가 알려진 예), 많은 hash 는 이미 고르게 퍼져 있으며 큰 충돌은 트리로 다루니 가장 싼 방법으로 몇 비트만 XOR 해 손해를 줄이고, 표 크기 때문에 셈에 들어가지 못할 위 비트도 반영한다는 것입니다.
+
+`"kiwi"` 로 셈해 보면 이렇습니다.
+
+| 단계 | 값 (16진수) | 설명 |
+|---|---|---|
+| `h = "kiwi".hashCode()` | 0x00323CB0 | 3292336 |
+| `h >>> 16` | 0x00000032 | 위 16비트를 아래로 |
+| `hash = h ^ (h >>> 16)` | 0x00323C82 | 아래 8비트가 B0 에서 82 로 바뀐다 |
+| `hash & 15` | 2 | 아래 4비트 0010 |
+
+섞지 않았다면 0xB0 의 아래 4비트 0000 이라 0번 칸이었습니다. 섞기의 효과가 가장 잘 보이는 것은 위 비트만 다른 키입니다. 자바 문서의 `Integer.hashCode` 는 감싼 `int` 값 그대로라, 1, 2, 3 을 16비트 왼쪽으로 민 65536, 131072, 196608 은 아래 16비트가 모두 0 입니다. 섞지 않으면 셋 다 0번 칸이지만, 섞으면 1, 2, 3번 칸으로 갈라집니다.
+
+## 사슬: 한 칸에 여러 키
+
+`HashMap` 의 칸에는 `Node` 가 사슬로 이어집니다. 노드는 섞은 hash, 키, 값, 다음 노드를 담습니다. hash 를 노드에 적어 두는 덕분에 비교할 때도, 늘릴 때도 키의 `hashCode()` 를 다시 부르지 않습니다. 소스의 구현 메모도 내부 메서드들이 hash 를 인자로 받아 사용자의 hashCode 를 다시 셈하지 않고 서로를 부른다고 적습니다.
+
+`put(key, value)` 의 순서는 이렇습니다(소스의 `putVal`).
+
+1. 배열이 없으면 `resize()` 로 만든다. `new HashMap<>()` 은 배열을 바로 만들지 않고 첫 `put` 에서 만든다.
+2. `i = (n - 1) & hash` 칸이 비어 있으면 새 노드를 놓는다.
+3. 아니면 사슬을 따라가며 노드마다 `p.hash == hash` 를 먼저 보고, 같을 때만 `p.key == key || key.equals(p.key)` 로 같은 키인지 본다.
+4. 같은 키를 찾으면 값만 바꾸고 옛 값을 돌려준다. 크기는 그대로다.
+5. `next` 가 null 인 끝에 닿으면 새 노드를 사슬 끝에 붙이고, `++size` 가 문턱을 넘으면 `resize()` 한다. 새 키를 넣은 `put` 은 null 을 돌려준다.
+
+`get` 도 같은 칸으로 가서 같은 비교로 사슬을 훑습니다. 정수 hash 를 먼저 비교하는 것이 요점입니다. `equals` 는 문자열이면 글자를 하나씩 비교하는 비싼 일이고, hash 가 다르면 같은 키일 수 없으니 부를 필요가 없습니다. 그래서 같은 칸에 있어도 hash 가 다른 노드는 정수 비교 한 번으로 지나갑니다.
+
+아래는 이 뼈대만 옮긴 작은 해시 테이블입니다. 트리 칸, null 키, 지우기는 뺐습니다.
+
+```java
+// 사슬 해시 테이블: java.util.HashMap 의 뼈대만 옮긴 것 (트리, null 키, 지우기는 뺐다)
+public class MiniHashMap<K, V> {
+    static final class Node<K, V> {
+        final int hash;          // 섞은 hash 를 노드에 적어 둔다
+        final K key;
+        V value;
+        Node<K, V> next;
+
+        Node(int hash, K key, V value, Node<K, V> next) {
+            this.hash = hash;
+            this.key = key;
+            this.value = value;
+            this.next = next;
+        }
+    }
+
+    Node<K, V>[] table;          // 길이는 언제나 2의 거듭제곱
+    int size, threshold;
+
+    static int hash(Object key) {
+        int h = key.hashCode();
+        return h ^ (h >>> 16);   // 위 16비트를 아래로 섞는다
+    }
+
+    public V get(K key) {
+        if (table == null) return null;
+        int h = hash(key);
+        for (Node<K, V> e = table[(table.length - 1) & h]; e != null; e = e.next)
+            if (e.hash == h && (e.key == key || key.equals(e.key))) return e.value;
+        return null;
+    }
+
+    public V put(K key, V value) {
+        if (table == null) resize();         // 배열은 첫 put 에서 만든다
+        int h = hash(key);
+        int i = (table.length - 1) & h;      // 칸 번호
+        Node<K, V> p = table[i];
+        if (p == null) {
+            table[i] = new Node<>(h, key, value, null);
+        } else {
+            while (true) {
+                if (p.hash == h && (p.key == key || key.equals(p.key))) {
+                    V old = p.value;         // 같은 키: 값만 바꾸고 크기는 그대로
+                    p.value = value;
+                    return old;
+                }
+                if (p.next == null) break;
+                p = p.next;
+            }
+            p.next = new Node<>(h, key, value, null);   // 사슬 끝에 붙인다
+        }
+        if (++size > threshold) resize();
+        return null;
+    }
+
+    @SuppressWarnings("unchecked")
+    void resize() {
+        Node<K, V>[] old = table;
+        int oldCap = old == null ? 0 : old.length;
+        int newCap = oldCap == 0 ? 16 : oldCap * 2;
+        threshold = (int) (newCap * 0.75f);
+        table = (Node<K, V>[]) new Node[newCap];
+        for (int j = 0; j < oldCap; j++) {
+            Node<K, V> loHead = null, loTail = null, hiHead = null, hiTail = null;
+            for (Node<K, V> e = old[j], next; e != null; e = next) {
+                next = e.next;
+                e.next = null;
+                if ((e.hash & oldCap) == 0) {         // 새로 쓰는 비트가 0: 같은 칸 j
+                    if (loTail == null) loHead = e; else loTail.next = e;
+                    loTail = e;
+                } else {                              // 1: 칸 j + oldCap
+                    if (hiTail == null) hiHead = e; else hiTail.next = e;
+                    hiTail = e;
+                }
+            }
+            table[j] = loHead;
+            table[j + oldCap] = hiHead;
+        }
+    }
+}
+```
+
+이 클래스와 `java.util.HashMap` 에 문자열 키로 `put` 을 2만 번(서로 다른 키는 1만 8천 개) 하고 견주면, 돌려주는 값이 모두 같고 칸 순서로 돈 키의 순서까지 같습니다(출처의 실험). 기본 생성자로 만들고 null 키와 지우기를 쓰지 않으며 한 칸에 9개 이상 모이지 않는 동안에는 진짜 `HashMap` 도 이 뼈대대로 움직인다는 뜻입니다.
+
+칸 하나에 키가 몇 개쯤 모일까요? 소스의 구현 메모는 hashCode 가 무작위라면 기본 문턱 0.75 에서 칸마다의 노드 수가 평균 약 0.5 인 푸아송 분포를 따른다고 하고 그 확률을 적어 둡니다. 빈 칸 0.607, 1개 0.303, 2개 0.076, 3개 0.013 이고, 8개는 0.00000006 입니다. 사슬이 길어지는 것은 hash 가 고르지 않을 때의 일입니다.
+
+## 부하율과 늘리기
+
+자바 문서는 `HashMap` 의 성능을 정하는 두 값으로 처음 용량과 부하율, 영어로 load factor 를 꼽습니다. 용량은 칸 수이고, 부하율은 용량을 늘리기 전에 얼마나 차도록 둘지의 비율입니다. 키 수가 용량 x 부하율을 넘으면 내부 구조를 다시 만들어 칸 수를 약 두 배로 늘립니다. 기본 부하율 0.75 는 문서의 말로 시간과 공간 사이의 좋은 절충이고, 더 높이면 공간은 아끼지만 찾는 비용이 늡니다.
+
+기본값으로 셈하면 16칸의 문턱은 16 x 0.75 = 12 입니다. 13번째 키를 넣는 순간 `++size` 가 13 이 되어 문턱을 넘고, 32칸(문턱 24)으로 늘어납니다. 다음은 64칸(문턱 48), 128칸(문턱 96)입니다.
+
+### 다시 셈하지 않는 늘리기: lo 와 hi
+
+칸 수가 16 에서 32 로 늘면 칸 번호는 hash 의 아래 4비트에서 아래 5비트로 바뀝니다. 새로 쓰는 비트는 다섯째 비트, 곧 값 16 인 비트 하나뿐입니다. 그래서 옛 j번 칸의 노드는 새 배열에서 둘 가운데 한 곳으로만 갑니다.
+
+- `hash & 16` 이 0 이면 칸 번호가 그대로 j 다 (lo).
+- `hash & 16` 이 16 이면 j + 16 이다 (hi).
+
+OpenJDK 의 `resize()` 가 정확히 이렇게 합니다. 주석은 2의 거듭제곱으로 늘리기 때문에 각 칸의 원소는 같은 자리에 있거나 2의 거듭제곱만큼 떨어진 자리로 간다고 적고, 코드는 사슬을 한 번 훑으며 `(e.hash & oldCap) == 0` 으로 lo 사슬과 hi 사슬을 따로 이은 뒤 새 j번 칸과 j + oldCap번 칸에 놓습니다. 사슬 안의 순서도 지킵니다(소스 주석 "preserve order"). hashCode 는 다시 부르지 않습니다.
+
+예를 들어 1번 칸에 `Integer` 키 1, 17, 33, 49 가 이 순서로 있다면 이진수 다섯째 비트가 1 인 17, 49 는 17번 칸으로, 나머지 1, 33 은 1번 칸에 남습니다. 키가 하나뿐인 칸은 나누지 않고 `hash & (newCap - 1)` 칸에 바로 놓는데, 결과는 같은 규칙을 따릅니다.
+
+늘리기는 모든 키를 옮기니 한 번에 O(n) 이 듭니다. 그래도 칸 수를 두 배씩 늘리면, n 개를 넣는 동안 마지막 늘리기가 많아야 n 개를 옮기고 그 앞의 늘리기는 그 절반, 또 그 절반을 옮기므로 합 n + n/2 + n/4 + ... 은 2n 보다 작습니다. 넣기 하나에 나누면 상수입니다.
+
+### 미리 크기 잡기
+
+키가 몇 개 들어갈지 알면 처음부터 크게 만들어 늘리기를 피할 수 있습니다. 문서는 처음 용량이 최대 키 수를 부하율로 나눈 값보다 크면 다시 만드는 일이 전혀 없다고 적습니다. 조심할 점은 `new HashMap<>(n)` 의 n 이 키 수가 아니라 용량이라는 것입니다. `new HashMap<>(16)` 은 16칸이라 13번째 키에서 늘어납니다. 자바 19 에 생긴 `HashMap.newHashMap(int)` 은 키 수를 받아, 그만큼 넣어도 늘리지 않을 만큼 크게 만듭니다. 예를 들어 `newHashMap(16)` 은 소스대로 셈하면 `Math.ceil(16 / 0.75)` = 22 를 2의 거듭제곱으로 올린 32칸입니다.
+
+반대로 너무 크게 잡아도 손해입니다. 문서는 컬렉션 뷰를 도는 시간이 칸 수와 키 수의 합에 비례하니, 돌기 성능이 중요하면 처음 용량을 너무 크게(부하율을 너무 낮게) 잡지 말라고 적습니다. 빈칸도 하나씩 들러야 하기 때문입니다.
+
+## 같은 칸에 너무 많이 모이면: 트리
+
+hash 가 나쁘거나 누군가 일부러 같은 hash 의 키를 보내면 한 칸의 사슬이 길어지고, 그 칸의 찾기는 O(n) 이 됩니다. 평균은 빠르지만 입력이 나쁘면 최악이 드러나는 점은 [병합 정렬과 퀵 정렬](/learn/dsa/merge-quick-sort/) 레슨에서 본 퀵 정렬의 기준 고르기와 닮았습니다. OpenJDK 의 `HashMap` 은 이때 사슬을 레드블랙 트리로 바꿉니다. 소스의 구현 메모는 칸이 너무 커지면 `java.util.TreeMap` 과 비슷한 구조의 `TreeNode` 칸으로 바꾸고, 트리는 먼저 hashCode 순서로, 같으면 키가 `Comparable` 일 때 `compareTo` 로 정렬해 최악에도 O(log n) 을 준다고 적습니다. 덕분에 hashCode 가 나쁘거나 악의적인 경우에도 성능이 부드럽게만 나빠진다는 것입니다.
+
+트리로 바꾸는 규칙은 상수 셋이 정합니다.
+
+| 상수 | 값 | 소스 주석의 뜻 |
+|---|---|---|
+| `TREEIFY_THRESHOLD` | 8 | 노드가 이만큼 이상인 칸에 하나를 더 넣을 때 트리로 바꾼다 |
+| `MIN_TREEIFY_CAPACITY` | 64 | 트리로 바꿀 수 있는 가장 작은 칸 수. 그보다 작으면 칸에 노드가 너무 많을 때 배열을 늘린다 |
+| `UNTREEIFY_THRESHOLD` | 6 | 늘리면서 트리 칸을 나눌 때 이 수 이하가 된 쪽은 사슬로 되돌린다 |
+
+`putVal` 은 사슬 끝에 붙인 뒤 원래 노드가 8개 이상이었으면 `treeifyBin` 을 부릅니다. 곧 9번째 노드가 계기입니다. 그런데 `treeifyBin` 은 칸 수가 64 보다 작으면 트리를 만들지 않고 `resize()` 를 부릅니다. 소스의 구현 메모는 트리 노드가 보통 노드의 약 두 배 크기라 칸에 노드가 충분히 많을 때만 쓴다고 적습니다. 작은 표에서 먼저 늘리는 까닭은 따로 적혀 있지 않지만, hash 가 다른 키들이 칸이 적어 우연히 모인 것이라면 늘리기만으로 갈라지기 때문으로 읽을 수 있습니다.
+
+hash 가 완전히 같은 키들은 늘려도 갈라지지 않습니다. 기본 16칸 `HashMap` 에 같은 hash 의 키를 하나씩 넣으면 실제로 이렇게 됩니다(아래 애니메이션 세 번째 시나리오, 실험으로 확인).
+
+| 넣은 키 | 일어나는 일 | 칸 수 |
+|---|---|---|
+| 1 ~ 8번째 | 한 칸에 사슬로 쌓인다 | 16 |
+| 9번째 | `treeifyBin`, 칸 수 16 이 64 보다 작아 늘리기 | 32 |
+| 10번째 | `treeifyBin`, 칸 수 32 가 64 보다 작아 늘리기 | 64 |
+| 11번째 | `treeifyBin`, 이제 트리로 바꾼다 | 64 |
+
+트리 칸이 다시 사슬이 되는 때는 둘입니다. 늘리면서 트리 칸을 lo 와 hi 로 나눌 때 한쪽이 6개 이하이면 그쪽은 사슬로 돌아갑니다. 지울 때는 노드 수가 아니라 트리 모양을 보고 되돌리는데, 소스 주석은 그 검사가 트리 구조에 따라 노드 2 ~ 6개 사이에서 걸린다고 적습니다.
+
+트리가 O(log n) 을 주려면 같은 hash 의 키끼리 순서를 정할 수 있어야 합니다. 키가 `Comparable` 이 아니면 트리에서 찾을 때 어느 쪽으로 갈지 몰라 양쪽 하위 트리를 다 뒤집니다. hashCode 가 모두 같은 키 1024 개를 넣고 없는 키를 찾으며 `equals` 호출을 세어 보니, `Comparable` 인 키는 `equals` 10번(`compareTo` 8번)이었고 `Comparable` 이 아닌 키는 1025번이었습니다. 문서도 같은 hashCode 의 키를 많이 쓰는 것은 어느 해시 테이블이든 느리게 만드는 확실한 방법이고, 키가 `Comparable` 이면 그 순서로 영향을 줄일 수 있다고 적습니다. 가장 좋은 대책은 여전히 고른 `hashCode` 입니다.
+
+## 열린 주소법: 사슬 대신 다음 칸
+
+열린 주소법은 노드와 포인터 없이 배열 하나에 키를 직접 둡니다. algs4 의 선형 탐사는 칸 번호의 칸이 다른 키로 차 있으면 번호를 하나씩 늘려 다음 칸을 봅니다. 찾는 키를 만나면 찾은 것이고, 빈칸을 만나면 없는 것입니다. 빈칸이 있어야 끝나므로 차 있는 칸의 비율인 부하율은 1 보다 작아야 합니다. algs4 의 명제는 부하율이 α 일 때 평균 탐사 수가 찾은 경우 약 1/2 (1 + 1/(1 - α)), 못 찾은 경우와 넣기는 약 1/2 (1 + 1/(1 - α)^2) 이라고 적습니다. α 가 0.5 면 1.5 와 2.5, 0.9 면 5.5 와 50.5 로, 꽉 찰수록 급격히 나빠집니다.
+
+자바에도 선형 탐사 표가 있습니다. `IdentityHashMap` 의 구현 메모는 Sedgewick 과 Knuth 의 책에 있는 단순한 선형 탐사 해시 테이블이라고 하고, 배열 하나에 키와 값을 번갈아(키는 짝수 칸, 값은 홀수 칸) 담아 큰 표에서 지역성이 좋다고 적습니다. 이 클래스는 키를 `equals` 가 아니라 `==` 로 비교하는 특수한 `Map` 이라 일반 용도로는 쓰지 않습니다.
+
+열린 주소법의 까다로운 점은 지우기입니다. 키 A, B 가 같은 칸 번호 3 을 받아 A 는 3번, B 는 4번 칸에 있다고 합시다. A 를 지우며 3번 칸을 그냥 비우면, B 를 찾는 탐색이 3번 빈칸에서 "없음"으로 끝나 버립니다. 해법은 둘입니다.
+
+- 지운 칸에 지워졌음 표시를 남긴다. 이 표시를 묘비라고 부른다(tombstone). CPython 3.12 의 `dictobject.c` 주석은 칸의 상태로 Unused, Active, Dummy 를 두고, 지운 칸은 Dummy 가 되며 Dummy 는 다시 Unused 가 될 수 없다고, 그러면 충돌한 탐사 순서가 그 칸이 한때 쓰였다는 것을 알 길이 없기 때문이라고 적습니다. 찾기는 Dummy 를 지나가고, 같은 주석은 키를 넣을 때 Dummy 가 다시 Active 가 될 수 있다고도 적습니다.
+- 지운 뒤 뒤따르는 키들을 다시 놓는다. `IdentityHashMap` 의 `closeDeletion` 은 Knuth 6.4절의 Algorithm R 을 옮겨, 지운 칸 다음부터 빈칸이 나올 때까지 그 칸으로 옮겨야 할 키를 당겨 옵니다. 묘비가 남지 않습니다.
+
+CPython 의 `dict` 는 선형 탐사가 아니라 `j = 5*j + 1 + perturb` 처럼 hash 의 위 비트를 섞어 다음 칸을 고릅니다. 주석은 연속된 hash 가 흔한 경우 선형 탐사는 탐사 순서가 키가 들어오는 순서와 같아져 치명적이라고 적고, 사슬 대신 열린 주소법을 고른 이유로 연결 리스트의 부담을 드는데, 흔한 malloc 부담까지 치면 100% 라는 것입니다. 부하율은 2/3 아래로 둡니다.
+
+## 애니메이션으로 따라가기
+
+아래 장면은 OpenJDK 21 의 `HashMap` 과 같은 순서로 작은 입력을 한 단계씩 돌립니다. 맨 위 띠는 지금 하는 `put` 이나 `get` 과 그 셈입니다. 키의 hashCode, 위 16비트를 섞은 hash, `hash & (n - 1)` 로 고른 칸 번호가 차례로 채워지고(칸 번호 뒤 괄호는 그 아래 비트), 아랫줄에 크기, 문턱, 이번 연산의 `equals` 와 `compareTo` 호출 수가 있으며, 연산이 끝나면 돌려준 값이 칩으로 붙습니다. 앞 단계와 달라진 값은 테두리 상자로 표시됩니다. 그 아래는 칸 배열입니다. 칸 번호는 칸 위에 쓰고 사슬의 노드는 칸 아래로 매답니다. 한 줄에 16칸씩 놓으므로 32칸 배열에서는 j번 칸 바로 아래 줄이 j + 16번 칸입니다(좁은 화면의 첫 두 시나리오는 8칸씩 놓아 두 줄 아래). 아직 만들지 않았거나 버린 배열의 칸은 점선이고, `resize()` 를 부른 단계에는 배열 이름 옆에 resize() 칩이 뜹니다. 지금 보는 칸과 노드는 안쪽 아래의 파란 막대, 이번 연산에서 들른 노드와 바뀐 칸은 테두리로 표시됩니다. 늘리는 동안에는 옛 배열이 위에, 새 배열이 아래에 있고 나눌 사슬의 노드에 lo, hi 가 붙습니다. 세 번째 시나리오는 64칸 배열의 칸에 노드 수만 쓰고, 노드가 든 칸의 사슬과 트리를 배열 아래 상자에 따로 그립니다. 트리의 빨강 노드는 점선 테두리, `get` 이 지난 간선은 파란 선입니다. 좁은 화면의 트리는 칩에 넣은 차례 번호를 쓰고 지금 보는 노드의 키를 상자 아래에 적습니다.
+
+<HashTableDemo />
+
+- 넣기와 사슬: 빈 `HashMap` 에 `"kiwi"`, `"plum"`, `"lemon"`, `"fig"` 를 넣습니다. 첫 `put` 은 hashCode, 섞기, 16칸 배열 만들기, 칸 번호를 따로 보여 줍니다. `"lemon"` 은 `"kiwi"` 와 같은 2번 칸이지만 hash 가 달라 `equals` 없이 지나 사슬 끝에 붙습니다. `"kiwi"` 를 다시 넣으면 `equals` 한 번에 값만 바뀌고 옛 값 1 을 돌려주며, `get("lemon")` 은 `equals` 한 번으로 3 을 찾습니다. 바로 가기: [4단계](?s=0&step=4#anim-1), [9단계](?s=0&step=9#anim-1), [12단계](?s=0&step=12#anim-1), [15단계](?s=0&step=15#anim-1).
+- 16칸에서 32칸으로: `Integer` 키 12개가 든 16칸에 26 을 넣으면 크기 13 이 문턱 12 를 넘어 32칸으로 늘어납니다. 1번 칸의 1, 17, 33, 49 는 `hash & 16` 으로 lo 1, 33 과 hi 17, 49 로 나뉘어 새 1번과 17번 칸에 순서대로 놓이고, 키가 하나인 13번 칸의 29 는 29번 칸으로 바로 갑니다. 바로 가기: [2단계](?s=1&step=2#anim-1), [4단계](?s=1&step=4#anim-1), [5단계](?s=1&step=5#anim-1), [9단계](?s=1&step=9#anim-1).
+- 충돌과 트리: hashCode 가 모두 1952508096 인 키 8개가 0번 칸 사슬에 있습니다. 9번째 키는 `treeifyBin` 을 부르지만 16칸이라 32칸으로 늘리기만 하고(모두 lo 라 0번 칸에 그대로), 10번째는 64칸으로 늘려 사슬 전체가 32번 칸으로 옮겨 가며, 11번째에야 트리가 됩니다. 마지막으로 가장 나중에 넣은 `"BBAaBB"` 를 찾으면, 넣은 순서의 사슬이었다면 `equals` 를 11번 불렀을 것을 트리에서는 `equals` 6번과 `compareTo` 4번으로 찾습니다. 바로 가기: [2단계](?s=2&step=2#anim-1), [4단계](?s=2&step=4#anim-1), [6단계](?s=2&step=6#anim-1), [12단계](?s=2&step=12#anim-1).
+
+## 흔한 함정
+
+- `equals` 만 고치고 `hashCode` 를 잊는다. 앞의 표처럼 `contains` 와 `get` 이 같은 값의 키를 못 찾고, `HashSet` 에 같은 값이 둘 들어갑니다. `record` 를 쓰거나 IDE 로 둘을 함께 만듭니다.
+- 키를 넣은 뒤 바꾼다. `Map` 문서는 키로 쓰는 객체를 `equals` 비교에 영향을 주는 방식으로 바꾸면 그 맵의 동작은 정해져 있지 않다고 경고합니다. 실험에서 `List` 키 `[1, 2]` 를 넣고 3 을 더하자, `get(key)` 와 `get(List.of(1, 2))` 가 모두 null, `containsKey` 는 false 인데 크기는 1 이고 출력하면 `{[1, 2, 3]=v}` 로 보였습니다. 노드는 옛 hash 로 옛 칸에 남았고, 새 hash 로는 다른 칸을 찾으며, 옛 hash 로 찾으면 `equals` 가 false 라 아무도 꺼낼 수 없습니다. 키는 바뀌지 않는 값으로 씁니다.
+- 순서를 믿는다. 문서는 `HashMap` 이 맵의 순서를 보장하지 않으며, 순서가 시간이 지나도 그대로라는 것도 보장하지 않는다고 적습니다. 실험에서 17, 1, 2, ..., 11 을 넣으면 `[17, 1, 2, ..., 11]` 로 돌다가 13번째 키 12 를 넣자 늘리면서 17 이 17번 칸으로 옮겨 가 `[1, 2, ..., 12, 17]` 이 되었습니다. 넣은 순서가 필요하면 `LinkedHashMap`(모든 항목을 잇는 이중 연결 리스트로 넣은 순서를 지키고, 이미 있는 키를 다시 넣어도 순서가 바뀌지 않음), 정렬된 순서가 필요하면 `TreeMap` 을 씁니다. 해시 테이블은 키의 크기 순서를 버리므로 범위로 찾기에도 맞지 않습니다. 데이터베이스가 범위 읽기에 [B+트리 인덱스](/learn/db/btree-index/) 를 쓰는 것도 이 때문입니다. `LinkedHashMap` 은 마지막으로 쓴 순서를 지키는 생성자도 있어 문서의 말로 LRU 캐시를 만들기에 알맞고, `removeEldestEntry` 를 고쳐 가장 오래된 항목을 저절로 지울 수 있습니다.
+- `new HashMap<>(n)` 을 "키 n 개짜리" 로 읽는다. n 은 칸 수입니다. 키 수로 크기를 잡으려면 `HashMap.newHashMap(n)` 을 씁니다.
+- 직접 만든 표에서 `hashCode() % length` 로 칸을 고른다. hashCode 가 음수면 칸 번호도 음수입니다. 길이를 2의 거듭제곱으로 두고 `& (length - 1)` 을 쓰거나 `Math.floorMod` 를 씁니다.
+- hashCode 를 파일이나 데이터베이스에 저장한다. `Object.hashCode` 는 실행할 때마다 같을 필요가 없고, `Record.hashCode` 의 문서도 같은 말을 합니다. 실행 사이에 같아야 하는 값이 필요하면 내용의 SHA-256 처럼 따로 정의한 해시를 씁니다.
+- 여러 스레드에서 함께 고친다. `HashMap` 은 동기화되지 않으며, 여러 스레드가 함께 쓰고 그중 하나라도 구조를 바꾸면 밖에서 동기화해야 합니다. 동시에 쓰려면 `ConcurrentHashMap` 을 씁니다(문서의 말로 읽기는 완전히 동시에, 갱신은 높은 동시성을 기대할 수 있는 해시 테이블). `ConcurrentHashMap` 은 `HashMap` 과 달리 null 키와 null 값을 받지 않습니다. 반복자를 만든 뒤 그 반복자의 `remove` 가 아닌 방법으로 구조를 바꾸면 나는 `ConcurrentModificationException` 도 최선을 다해 던질 뿐이라, 문서는 버그를 찾는 데만 쓰라고 적습니다.
+
+## 직접 해 보기
+
+자바 21 이상에서 `java 파일이름.java` 로 바로 돌립니다. 코드 아래의 출력은 OpenJDK 21.0.13.1 에서 나온 값입니다.
+
+섞기와 칸 번호, 그리고 `%` 의 함정입니다.
+
+```java
+import java.util.*;
+
+public class Spread {
+    // HashMap.hash() 와 같은 섞기
+    static int spread(int h) { return h ^ (h >>> 16); }
+
+    public static void main(String[] args) {
+        for (String k : List.of("kiwi", "plum", "lemon", "fig", "banana")) {
+            int h = k.hashCode();
+            int s = spread(h);
+            System.out.printf("%-6s hashCode=%11d  hash=0x%08x  index16=%2d  index32=%2d%n",
+                    k, h, s, s & 15, s & 31);
+        }
+        int b = "banana".hashCode();
+        System.out.println("% 16 = " + (b % 16) + ", floorMod = " + Math.floorMod(b, 16) + ", & 15 = " + (b & 15));
+
+        // 위 16비트만 다른 Integer 키 셋: 섞지 않으면 모두 0번 칸
+        Map<Integer, String> m = new HashMap<>();
+        for (int k : List.of(3 << 16, 2 << 16, 1 << 16)) {
+            m.put(k, "v");
+            System.out.printf("key=%d  k & 15=%d  spread & 15=%d%n", k, k & 15, spread(k) & 15);
+        }
+        System.out.println(m.keySet());
+    }
+}
+```
+
+```text
+kiwi   hashCode=    3292336  hash=0x00323c82  index16= 2  index32= 2
+plum   hashCode=    3444116  hash=0x00348da0  index16= 0  index32= 0
+lemon  hashCode=  102857459  hash=0x06217cd2  index16= 2  index32=18
+fig    hashCode=     101380  hash=0x00018c05  index16= 5  index32= 5
+banana hashCode=-1396355227  hash=0xacc5e3a0  index16= 0  index32= 0
+% 16 = -11, floorMod = 5, & 15 = 5
+key=196608  k & 15=0  spread & 15=3
+key=131072  k & 15=0  spread & 15=2
+key=65536  k & 15=0  spread & 15=1
+[65536, 131072, 196608]
+```
+
+- `"kiwi"` 와 `"lemon"` 은 16칸에서 같은 2번 칸이지만 32칸에서는 2번과 18번으로 갈라집니다. `"lemon"` 의 hash 는 다섯째 비트가 1 이라 hi 쪽입니다.
+- 마지막 줄의 순서는 넣은 순서 196608, 131072, 65536 이 아니라 칸 순서입니다. 섞기가 없었다면 셋 다 0번 칸 사슬에 넣은 순서대로 있었을 것입니다.
+
+키 쪽 함정 셋을 한 번에 봅니다. 앞의 `hashCode` 와 `equals` 표, 바뀐 키, 순서의 근거입니다.
+
+```java
+import java.util.*;
+
+public class Pitfalls {
+    static final class Plain {                 // 둘 다 고치지 않음
+        final int x, y;
+        Plain(int x, int y) { this.x = x; this.y = y; }
+    }
+    static final class EqOnly {                // equals 만
+        final int x, y;
+        EqOnly(int x, int y) { this.x = x; this.y = y; }
+        @Override public boolean equals(Object o) { return o instanceof EqOnly p && p.x == x && p.y == y; }
+    }
+    static final class HashOnly {              // hashCode 만
+        final int x, y;
+        HashOnly(int x, int y) { this.x = x; this.y = y; }
+        @Override public int hashCode() { return 31 * x + y; }
+    }
+    record Point(int x, int y) {}              // 둘 다 (record 가 만들어 준다)
+
+    public static void main(String[] args) {
+        System.out.println("Plain    " + new HashSet<>(List.of(new Plain(1, 2))).contains(new Plain(1, 2)));
+        System.out.println("EqOnly   " + new HashSet<>(List.of(new EqOnly(1, 2))).contains(new EqOnly(1, 2)));
+        System.out.println("HashOnly " + new HashSet<>(List.of(new HashOnly(1, 2))).contains(new HashOnly(1, 2)));
+        System.out.println("record   " + new HashSet<>(List.of(new Point(1, 2))).contains(new Point(1, 2)));
+
+        // 키를 넣은 뒤 바꾸기
+        List<Integer> key = new ArrayList<>(List.of(1, 2));
+        Map<List<Integer>, String> m = new HashMap<>();
+        m.put(key, "v");
+        key.add(3);
+        System.out.println(m.get(key) + " " + m.get(List.of(1, 2)) + " " + m.containsKey(key) + " " + m.size() + " " + m);
+
+        // 들어간 순서
+        Map<String, Integer> h = new HashMap<>();
+        Map<String, Integer> l = new LinkedHashMap<>();
+        for (String s : List.of("kiwi", "plum", "lemon", "fig")) { h.put(s, s.length()); l.put(s, s.length()); }
+        System.out.println("HashMap       " + h.keySet());
+        System.out.println("LinkedHashMap " + l.keySet());
+    }
+}
+```
+
+```text
+Plain    false
+EqOnly   false
+HashOnly false
+record   true
+null null false 1 {[1, 2, 3]=v}
+HashMap       [plum, kiwi, lemon, fig]
+LinkedHashMap [kiwi, plum, lemon, fig]
+```
+
+- `HashMap` 의 순서 `[plum, kiwi, lemon, fig]` 는 칸 순서 0, 2, 2, 5 입니다. 애니메이션 첫 시나리오의 끝 표와 같습니다.
+
+늘리면 순서가 바뀝니다.
+
+```java
+import java.util.*;
+
+public class ResizeOrder {
+    public static void main(String[] args) {
+        Map<Integer, String> m = new HashMap<>();   // 칸 16, 문턱 12
+        m.put(17, "x");                               // 17 & 15 = 1
+        for (int i = 1; i <= 11; i++) m.put(i, "v");  // 1 은 17 뒤에 붙는다
+        System.out.println(m.size() + " " + m.keySet());
+        m.put(12, "v");                               // 13번째: 32칸으로 늘림
+        System.out.println(m.size() + " " + m.keySet());
+    }
+}
+```
+
+```text
+12 [17, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+13 [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 17]
+```
+
+같은 hash 의 키가 트리가 되는 때를 `equals` 호출 수로 봅니다. 리플렉션 없이 바깥에서 볼 수 있는 흔적입니다.
+
+```java
+import java.util.*;
+
+public class Treeify {
+    static long eq, cmp;
+
+    // 모두 같은 hashCode, Comparable
+    record CKey(int id) implements Comparable<CKey> {
+        @Override public int hashCode() { return 42; }
+        @Override public boolean equals(Object o) { eq++; return o instanceof CKey k && k.id == id; }
+        @Override public int compareTo(CKey o) { cmp++; return Integer.compare(id, o.id); }
+    }
+
+    // 모두 같은 hashCode, Comparable 아님
+    static final class PKey {
+        final int id;
+        PKey(int id) { this.id = id; }
+        @Override public int hashCode() { return 42; }
+        @Override public boolean equals(Object o) { eq++; return o instanceof PKey k && k.id == id; }
+    }
+
+    static String probe(Map<Object, Integer> m, Object missing) {
+        eq = 0; cmp = 0;
+        m.get(missing);
+        return "equals " + eq + ", compareTo " + cmp;
+    }
+
+    public static void main(String[] args) {
+        for (int cap : new int[] {16, 64}) {
+            System.out.println("new HashMap<>(" + cap + ")");
+            for (int n = 7; n <= 12; n++) {
+                Map<Object, Integer> c = new HashMap<>(cap);
+                for (int i = 0; i < n; i++) c.put(new CKey(i), i);
+                System.out.printf("  n=%2d  CKey miss: %s%n", n, probe(c, new CKey(-1)));
+            }
+        }
+        for (int n : new int[] {1024, 4096}) {
+            Map<Object, Integer> c = new HashMap<>();
+            Map<Object, Integer> p = new HashMap<>();
+            for (int i = 0; i < n; i++) { c.put(new CKey(i), i); p.put(new PKey(i), i); }
+            System.out.printf("n=%d  CKey miss: %s | PKey miss: %s%n", n, probe(c, new CKey(-1)), probe(p, new PKey(-1)));
+        }
+    }
+}
+```
+
+```text
+new HashMap<>(16)
+  n= 7  CKey miss: equals 7, compareTo 0
+  n= 8  CKey miss: equals 8, compareTo 0
+  n= 9  CKey miss: equals 9, compareTo 0
+  n=10  CKey miss: equals 10, compareTo 0
+  n=11  CKey miss: equals 4, compareTo 2
+  n=12  CKey miss: equals 4, compareTo 2
+new HashMap<>(64)
+  n= 7  CKey miss: equals 7, compareTo 0
+  n= 8  CKey miss: equals 8, compareTo 0
+  n= 9  CKey miss: equals 4, compareTo 2
+  n=10  CKey miss: equals 4, compareTo 2
+  n=11  CKey miss: equals 4, compareTo 2
+  n=12  CKey miss: equals 4, compareTo 2
+n=1024  CKey miss: equals 10, compareTo 8 | PKey miss: equals 1025, compareTo 0
+n=4096  CKey miss: equals 12, compareTo 10 | PKey miss: equals 4097, compareTo 0
+```
+
+- 16칸으로 시작하면 사슬은 키 10개까지 남고(`equals` 가 n 번) 11개째에 트리가 됩니다. 64칸으로 시작하면 9개째에 바로 트리입니다. 앞의 표와 같습니다.
+- 트리가 된 뒤 `equals` 가 4번인 것은 첫 노드 확인 한 번, 트리 찾기가 뿌리에서 다시 한 번, 그리고 내려가며 두 번이기 때문입니다.
+- `Comparable` 이 아닌 `PKey` 는 트리여도 모든 노드를 들릅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={HASH_TABLE_QUIZ} />
+
+## 출처
+
+- 자바 21 문서 [Object](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Object.html). `hashCode` 는 `HashMap` 같은 해시 테이블을 위해 있음, 일반 약속 셋(한 실행 안에서 일관, 실행 사이에는 같을 필요 없음, `equals` 로 같으면 같은 정수, 다르면 다를 필요는 없으나 다르면 해시 테이블이 빨라짐), `equals` 의 동치 관계(반사, 대칭, 추이, 일관, null 과는 false), `equals` 를 고치면 `hashCode` 도 고치라는 API 메모, `Object.equals` 는 `x == y` 일 때만 true.
+- 자바 21 문서 [String](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html)(`hashCode` 는 `s[0]*31^(n-1) + ... + s[n-1]`, `int` 셈, 빈 문자열은 0), [Integer](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Integer.html)(`hashCode` 는 감싼 `int` 값과 같음), [Record](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Record.html)(만들어 주는 `equals` 는 같은 레코드 클래스이고 컴포넌트가 모두 같을 때 true, `hashCode` 는 컴포넌트의 hash 를 합쳐 만들며 실행 사이에 같을 필요 없음).
+- 자바 21 문서 [HashMap](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html). null 키와 값 허용, 순서를 보장하지 않으며 시간이 지나도 그대로일 것도 보장하지 않음, 해시 함수가 고르게 흩으면 `get` 과 `put` 이 상수 시간, 컬렉션 뷰 돌기는 칸 수와 크기에 비례, 처음 용량과 부하율, 키 수가 용량 x 부하율을 넘으면 칸 수를 약 두 배로 다시 만듦, 기본 0.75 는 시간과 공간의 좋은 절충, 처음 용량이 최대 키 수 / 부하율보다 크면 다시 만들지 않음, 같은 hashCode 의 키가 많으면 느려지고 `Comparable` 이면 순서로 줄임, 동기화되지 않음, fail-fast 반복자는 최선을 다할 뿐이라 버그 찾기에만, `newHashMap(int)`.
+- OpenJDK 21 소스 [HashMap.java](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/java/util/HashMap.java)(태그 jdk-21+35, jdk21u 저장소의 master 와 같은 파일). 구현 메모(칸이 커지면 `TreeMap` 과 비슷한 `TreeNode` 칸, hashCode 다음 `compareTo` 순서, 최악 O(log n), 트리 노드는 보통 노드의 약 두 배, 문턱 0.75 에서 칸마다 노드 수가 평균 약 0.5 인 푸아송 분포와 그 확률표, 내부 메서드가 hash 를 인자로 받아 다시 셈하지 않음), `DEFAULT_INITIAL_CAPACITY` 16 은 반드시 2의 거듭제곱, `DEFAULT_LOAD_FACTOR` 0.75, `TREEIFY_THRESHOLD` 8, `UNTREEIFY_THRESHOLD` 6, `MIN_TREEIFY_CAPACITY` 64 와 각 주석, `hash()` 의 섞기와 그 이유 주석, 배열 길이는 언제나 2의 거듭제곱이고 처음 쓸 때 만든다는 `table` 주석, `putVal`(칸 번호 `(n - 1) & hash`, hash 다음 `==` 또는 `equals`, 끝에 붙이고 `binCount >= TREEIFY_THRESHOLD - 1` 이면 `treeifyBin`, `++size > threshold` 면 `resize`), `resize`(같은 자리 아니면 2의 거듭제곱만큼 떨어진 자리, `(e.hash & oldCap) == 0` 로 lo 와 hi, 순서 지킴), `treeifyBin`(칸 수가 64 보다 작으면 `resize`), `TreeNode.split`(6개 이하면 사슬로), `removeTreeNode`(2 ~ 6개 사이에서 사슬로), `TreeNode.find`(같은 hash 에서 `compareTo` 가 0 이거나 `Comparable` 이 아니면 오른쪽을 통째로 찾음), `calculateHashMapCapacity` 와 `newHashMap`, 트리 칸의 레드블랙 트리 메서드는 CLR 에서 옮겼다는 주석.
+- 자바 21 문서 [Map](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Map.html)(바뀌는 객체를 키로 쓸 때의 경고), [LinkedHashMap](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/LinkedHashMap.html)(이중 연결 리스트로 넣은 순서, 다시 넣어도 순서 그대로, 쓴 순서 생성자와 LRU 캐시, `removeEldestEntry`, `TreeMap` 의 비용 없이 `HashMap` 의 어지러운 순서를 피함), [IdentityHashMap](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/IdentityHashMap.html)(`==` 비교, 일반 용도가 아님, 선형 탐사 표이고 키와 값을 짝수 칸과 홀수 칸에 번갈아 담음), [ConcurrentHashMap](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ConcurrentHashMap.html)(읽기는 완전히 동시에, 갱신은 높은 동시성, null 키와 값을 받지 않음), [TreeMap](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/TreeMap.html)(레드블랙 트리에 바탕을 두고 키의 자연 순서나 `Comparator` 로 정렬).
+- OpenJDK 21 소스 [IdentityHashMap.java](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/java/util/IdentityHashMap.java)(`closeDeletion` 은 지운 뒤 뒤따르는 항목을 다시 놓으며 Knuth 6.4절 Algorithm R 을 옮김).
+- Robert Sedgewick, Kevin Wayne, Algorithms 4판 [3.4 Hash Tables](https://algs4.cs.princeton.edu/34hash/). 충돌 처리, 사슬(칸마다 연결 리스트, 칸을 찾고 리스트를 차례로 훑음), 비교 횟수가 N/M 에 비례한다는 성질, 선형 탐사(다음 칸을 봄, 찾음, 빈칸이면 없음, 다른 키면 다음), 열린 주소법의 부하율은 1 보다 작음, 평균 탐사 수 명제.
+- CPython 3.12.3 소스 [Objects/dictobject.c](https://github.com/python/cpython/blob/v3.12.3/Objects/dictobject.c). 칸 상태 Unused, Active, Dummy 와 Dummy 가 Unused 로 돌아갈 수 없는 이유, 사슬보다 열린 주소법을 고른 이유(연결 부담 100%), `5*j + 1` 과 `perturb` 탐사, 연속된 hash 에서 선형 탐사가 치명적인 이유, 부하율 2/3 아래.
+- 장면과 본문의 단계별 표는 이 글을 쓸 때 OpenJDK 21 의 `putVal`, `resize`, `treeifyBin`, `treeify`, `balanceInsertion`, `getNode`, `find` 를 그대로 옮긴 엔진으로 셈했다. 그 결과를 OpenJDK 21.0.13.1(Eclipse Temurin) 컨테이너에서 실제 `HashMap` 의 내부를 리플렉션으로 읽은 값, 곧 배열 길이, 문턱, 칸마다의 사슬, 트리의 모양과 빨강 검정과 대조해 모두 같음을 보았다. 리플렉션은 이 대조에만 썼고 레슨의 프로그램은 쓰지 않는다. 위 `Spread`, `Pitfalls`, `ResizeOrder`, `Treeify` 와, `put` 13번, 1000번, 2만 번으로 `MiniHashMap` 과 `java.util.HashMap` 을 견준 실험도 같은 컨테이너에서 돌려 본문의 출력을 얻었다.

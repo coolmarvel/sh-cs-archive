@@ -2976,6 +2976,95 @@ test("Ports and sockets lesson in English", async ({ page }) => {
   ).toHaveCount(1);
 });
 
+test("자료구조 레슨: 해시 테이블 재생기의 넣기와 사슬, 16칸에서 32칸으로, 충돌과 트리, 퀴즈 (CASE-150, CASE-151, CASE-152)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/dsa/hash-table/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "해시 테이블과 충돌 처리" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "해시 테이블: hashCode 와 칸 번호, 사슬, 32칸으로 늘리기, 트리가 되는 칸 (OpenJDK 21 HashMap)",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  const keys = player.locator(".stage-ht-key:visible");
+  // "lemon" 은 "kiwi" 와 같은 2번 칸, hash 가 달라 equals 없이 사슬 끝에 붙는다
+  await expect(async () => {
+    await slider.fill("9");
+    await expect(
+      player.getByRole("img", {
+        name: "put lemon=3; hashCode 0x06217AF3 hash 0x06217CD2 index 2; at 2.1; cap 16 0:plum 2:kiwi,lemon; size 3 threshold 12; returns null; equals 0 compareTo 0",
+      }),
+    ).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await expect(keys).toHaveText(["plum", "kiwi", "lemon"]);
+  await expect(
+    player.locator(".stage-pg-mono:visible", { hasText: /^&\s15\s=\s2\s\(0010\)$/ }),
+  ).toHaveCount(1);
+  // get("lemon"): equals 한 번으로 3 을 찾는다
+  await slider.fill("15");
+  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText(["3"]);
+  await expect(player.locator(".stage-dl-pc:visible")).toHaveCount(1);
+  await snap(page, "hash-player", testInfo.project.name);
+
+  // 16칸에서 32칸으로: 1번 칸의 사슬을 hash & 16 으로 lo, hi 로 나눈다
+  await player.getByRole("radio", { name: "16칸에서 32칸으로" }).click();
+  await slider.fill("4");
+  await expect(player.locator(".stage-ht-key:visible", { hasText: /\s(lo|hi)$/ })).toHaveText([
+    "1 lo",
+    "17 hi",
+    "33 lo",
+    "49 hi",
+  ]);
+  await slider.fill("5");
+  await expect(
+    player.getByRole("img", {
+      name: "put 26=v26; hashCode 0x0000001A hash 0x0000001A index 10; at 1; cap 32 1:1,33 17:17,49; old cap 16 4:4,20 7:7,23,39 10:10,26 13:29 15:15; size 13 threshold 24; equals 0 compareTo 0",
+    }),
+  ).toBeVisible();
+
+  // 충돌과 트리: 16칸이면 트리 대신 resize(), 64칸에서 11번째 키가 트리를 만든다
+  await player.getByRole("radio", { name: "충돌과 트리" }).click();
+  await slider.fill("2");
+  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText(["null", "resize()"]);
+  await slider.fill("12");
+  await expect(player.locator(".stage-ht-node--red:visible").first()).toBeVisible();
+  await expect(
+    player.getByRole("img", {
+      name: "get BBAaBB; hashCode 0x7460E8C0 hash 0x74609CA0 index 32; at 32.10; cap 64 32:tree(AaBBAa;11); size 11 threshold 48; returns 11; equals 6 compareTo 4",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-bt-edge--path:visible")).toHaveCount(4);
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1
+    .getByRole("radio", {
+      name: /^2번\.\s위\s16비트를\s섞은\shash\s0x06217CD2\s의\s아래\s4비트\s0010$/,
+    })
+    .check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("Hash tables lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/dsa/hash-table/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Hash tables and collisions" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "Hash table: hashCode and bucket index, chaining, growing to 32 buckets, a bin that becomes a tree (OpenJDK 21 HashMap)",
+  });
+  await player.getByRole("radio", { name: "From 16 to 32 buckets" }).click();
+  await player.getByRole("slider", { name: "Position" }).fill("4");
+  await expect(player.getByText(/^The chain in bucket 1 \(1, 17, 33, 49\)/)).toBeVisible();
+  await expect(
+    player.locator(".stage-dl-small:visible", { hasText: /^old table, 16 buckets$/ }),
+  ).toHaveCount(1);
+});
+
 test("Linux processes and signals lesson in English", async ({ page }) => {
   await page.goto("/en/learn/os/linux-signals/");
   await expect(
@@ -3333,6 +3422,8 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
   page,
   isMobile,
 }) => {
+  // 쪽 수가 34개를 넘어 기본 30초를 넘겼다(v0.45.0). 쪽마다 1초 남짓
+  test.setTimeout(120_000);
   // 두 배치 장면(ADR-0008): 보이는 쪽만 잰다. 휴대폰은 좁은 배치(400)가 0.95배 이상, 가로 스크롤 없음
   for (const path of [
     "/learn/os/process-states/",
@@ -3366,6 +3457,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/db/wal-crash-recovery/",
     "/learn/os/paging-address-translation/",
     "/learn/network/ports-sockets/",
+    "/learn/dsa/hash-table/",
   ]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();
@@ -3726,6 +3818,8 @@ const SCENE_PAGES = [
   "/en/learn/os/paging-address-translation/",
   "/learn/network/ports-sockets/",
   "/en/learn/network/ports-sockets/",
+  "/learn/dsa/hash-table/",
+  "/en/learn/dsa/hash-table/",
 ];
 
 for (const path of SCENE_PAGES) {
@@ -3793,7 +3887,7 @@ for (const path of SCENE_PAGES) {
                   }
                   // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                   for (const t of svg.querySelectorAll(
-                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-nat-chip-label, .stage-nat-field-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-https-key-label, .stage-https-pending-label, .stage-https-chip-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday, .stage-dl-code, .stage-sem-value, .stage-ipf-cell, .stage-pg-cell",
+                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-nat-chip-label, .stage-nat-field-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-https-key-label, .stage-https-pending-label, .stage-https-chip-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday, .stage-dl-code, .stage-sem-value, .stage-ipf-cell, .stage-pg-cell, .stage-ht-key",
                   )) {
                     const rect = t.previousElementSibling;
                     if (!(rect instanceof SVGRectElement)) continue;

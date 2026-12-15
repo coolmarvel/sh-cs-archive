@@ -1,0 +1,483 @@
+import { HashTableDemo } from "@/animations/hash-table/hash-table-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { HASH_TABLE_QUIZ } from "./hash-table.quiz";
+
+`Map<String, Integer> counts = new HashMap<>();` is one of the most common lines in Java. The [SQL joins](/en/learn/db/sql-join/) lesson used a `HashMap` for its hash join and the [GROUP BY](/en/learn/db/sql-group-by/) lesson used one for hash grouping, treating it as a closed box: putting and finding take almost the same time however many entries there are. This lesson opens the box. It covers how a hash table is one array plus a bucket index calculation; Java's `hashCode` and `equals` contract and what breaks when only one is overridden; why OpenJDK's `HashMap` spreads the hash and picks the bucket with `(n - 1) & hash`; chaining keys that land in the same bucket; load factor 0.75 and the bit that splits each chain in two when the table doubles, without recomputing any hash; the rule that turns a long chain into a tree but grows the table first while it has fewer than 64 buckets; open addressing, which uses the next bucket instead of a chain; and the common pitfalls.
+
+## A hash table: an array and a bucket index
+
+An array reaches `a[i]` in one step once you know the index. In the [breadth-first search](/en/learn/dsa/bfs/) lesson `marked[v]`, and in the [Dijkstra](/en/learn/dsa/dijkstra/) lesson `distTo[v]`, could be plain arrays because vertices were numbered 0 to V - 1. If vertices were named by strings like `"Seoul"`, there would be no number. A hash table wants that one-step access for any key, and like the [heap](/en/learn/dsa/heap/), which kept a tree in one array, it is built on a single array. It keeps an array of M buckets and a hash function that turns a key into a bucket index between 0 and M - 1. Putting and finding both compute the same index and go straight to that bucket.
+
+The trouble starts when two different keys get the same index. That is a collision. There are far more possible keys than buckets, so collisions cannot be avoided, and hash tables differ mainly in how they handle them. Section 3.4 of algs4 (Algorithms, 4th edition, by Sedgewick and Wayne) describes two families.
+
+- Separate chaining: each bucket holds a linked list of the keys that hashed to it. A search goes to the bucket, then scans that list. Java's `HashMap` works this way.
+- Open addressing: each bucket holds at most one key, and when a bucket is taken, a fixed rule finds another one. The simplest rule, linear probing, looks at the very next bucket. Java's `IdentityHashMap` and Python's `dict` belong here.
+
+| Operation | Keys spread evenly | All keys in one bucket |
+|---|---|---|
+| Put, get, remove | O(1) on average | O(n) as a chain, O(log n) as a `HashMap` tree bin |
+| Visit every key | Proportional to buckets + keys | Same |
+
+algs4 states that in a separate-chaining table the number of compares for a search or insert is proportional to N/M, the average number of keys per bucket (Property L). The Java docs also say `get` and `put` run in constant time, with the condition "assuming the hash function disperses the elements properly among the buckets". All of a hash table's speed hangs on that condition.
+
+> In Java terms, a hash table is one `Object[] table` plus the line `int index = hash(key) % table.length`. The rest of this lesson is about making that one line fast and safe.
+
+## hashCode and equals: Java's contract
+
+`HashMap` asks a key two questions: what is your hash (`hashCode`), and are you equal to this key (`equals`). Only in a bin that has become a tree does it also use `compareTo`. The Java docs for `Object.hashCode` say the method exists for the benefit of hash tables such as `HashMap`, and set out a three-part contract.
+
+1. Called several times on the same object during one execution, it returns the same integer, as long as nothing used in `equals` comparisons changes. It need not be the same from one execution to the next.
+2. Two objects that are equal by `equals` must return the same hash code.
+3. Two unequal objects need not return different hash codes, but returning different ones makes hash tables faster.
+
+The `equals` side is an equivalence relation: reflexive (`x.equals(x)`), symmetric, transitive, consistent, and `x.equals(null)` is false. An API note adds that whenever `equals` is overridden it is generally necessary to override `hashCode` too, to keep the rule that equal objects have equal hash codes.
+
+`HashMap` uses the two methods in this order. It picks the bucket by hash code, then for each node in that bucket compares the stored hash first, and only when the integers match does it check `==` or `equals`. So keeping only half the contract gives these results (see `Pitfalls` in Try it yourself below).
+
+| Overridden | Put `new Point(1, 2)`, then `contains` with an equal value | Why |
+|---|---|---|
+| Neither | false | `Object`'s `equals` is true only for the same object (`==`) |
+| `equals` only | false (almost always) | The hash code is `Object`'s, different per object, so the lookup goes to another bucket, or in the same bucket the hashes differ and `equals` is never called |
+| `hashCode` only | false | Same bucket and same hash, but `equals` is `==`, so it is a different key |
+| Both (a `record` too) | true | Same bucket, same hash, and `equals` is true |
+
+A `record` generates both methods from its components. The docs say the provided `Record.equals` returns true when the argument is the same record class and every component is equal, and that `Record.hashCode` combines the hashes of the components. For a value object used as a key, a `record` is the easiest route.
+
+### String.hashCode and collisions on purpose
+
+The Java docs define `String.hashCode` as `s[0]*31^(n-1) + s[1]*31^(n-2) + ... + s[n-1]` using `int` arithmetic. Overflow is dropped, so the result can be negative: `"banana".hashCode()` is -1396355227.
+
+Because the formula is public, strings with equal hash codes can be built by hand. A two-character string hashes to first x 31 + second, so `"Aa"` is 65 x 31 + 97 = 2112, `"BB"` is 66 x 31 + 66 = 2112, and `"C#"` is 67 x 31 + 35 = 2112. Concatenating such blocks keeps the hash equal, since the prefixes hash the same, so all 27 strings made of three blocks from `"Aa"`, `"BB"` and `"C#"` hash to 1952508096. The third scenario in the animation below uses them. It also means a server that takes user input as keys can be sent such keys in bulk.
+
+## HashMap's bucket index: spreading and powers of two
+
+OpenJDK 21's `HashMap.java` says the table length is always a power of two. The default initial capacity, `DEFAULT_INITIAL_CAPACITY`, is 16, and its comment says it "MUST be a power of two". With n a power of two, the bucket index can be `(n - 1) & hash` instead of a remainder. For n = 16, n - 1 is binary 1111, so the low 4 bits of the hash are the bucket.
+
+`&` has one more advantage. Java's `%` can return a negative result when the left side is negative. A homemade hash table that uses `key.hashCode() % table.length` computes bucket -11 for `"banana"` and throws `ArrayIndexOutOfBoundsException`. `& 15` is always 0 to 15.
+
+The price is that only the low bits are used, so hashes that differ only in their high bits always share a bucket. That is why `HashMap.hash()` does not use the key's hash code as is but XORs its top 16 bits into the bottom 16.
+
+```java
+// OpenJDK 21 HashMap.hash(): 0 for a null key, otherwise spread the top 16 bits down
+static final int hash(Object key) {
+    int h;
+    return (key == null) ? 0 : (h = key.hashCode()) ^ (h >>> 16);
+}
+```
+
+The source comment gives the reason. With power-of-two masking, hashes that vary only above the mask always collide (a known example is a set of `Float` keys holding consecutive whole numbers in a small table); many hashes are already well spread and big collision sets are handled by trees, so XORing a few shifted bits is the cheapest way to reduce the systematic loss, and it also brings in the top bits that would otherwise never be used in the index.
+
+Working it through for `"kiwi"`:
+
+| Step | Value (hex) | Note |
+|---|---|---|
+| `h = "kiwi".hashCode()` | 0x00323CB0 | 3292336 |
+| `h >>> 16` | 0x00000032 | top 16 bits moved down |
+| `hash = h ^ (h >>> 16)` | 0x00323C82 | the low 8 bits change from B0 to 82 |
+| `hash & 15` | 2 | low 4 bits 0010 |
+
+Without spreading, the low 4 bits of 0xB0 are 0000, bucket 0. Spreading shows best on keys that differ only in their high bits. The docs say `Integer.hashCode` is the wrapped `int` value itself, so 65536, 131072 and 196608 (1, 2 and 3 shifted left by 16) all have zero low 16 bits. Without spreading all three land in bucket 0; with it they go to buckets 1, 2 and 3.
+
+## Chaining: several keys in one bucket
+
+Each `HashMap` bucket holds a chain of `Node` objects. A node keeps the spread hash, the key, the value and the next node. Storing the hash in the node means neither comparing nor resizing calls the key's `hashCode()` again; the implementation notes say internal methods take the hash as an argument so they can call each other without recomputing user hash codes.
+
+`put(key, value)` goes like this (`putVal` in the source).
+
+1. If there is no array yet, `resize()` creates it. `new HashMap<>()` does not allocate the array; the first `put` does.
+2. If bucket `i = (n - 1) & hash` is empty, the new node goes there.
+3. Otherwise walk the chain, checking `p.hash == hash` first for each node, and only when that matches, `p.key == key || key.equals(p.key)`.
+4. If the same key is found, replace only the value and return the old one. The size does not change.
+5. On reaching the end, where `next` is null, append the new node, and if `++size` passes the threshold, call `resize()`. A `put` that added a new key returns null.
+
+`get` goes to the same bucket and scans with the same comparison. Comparing the integer hash first is the point. For a string, `equals` compares character by character, which is expensive, and if the hashes differ the keys cannot be equal, so there is no need to call it. A node in the same bucket with a different hash is passed with one integer comparison.
+
+Here is a small hash table with just that skeleton. Tree bins, the null key and removal are left out.
+
+```java
+// A chaining hash table: the skeleton of java.util.HashMap (no tree bins, no null key, no remove)
+public class MiniHashMap<K, V> {
+    static final class Node<K, V> {
+        final int hash;          // the spread hash is stored in the node
+        final K key;
+        V value;
+        Node<K, V> next;
+
+        Node(int hash, K key, V value, Node<K, V> next) {
+            this.hash = hash;
+            this.key = key;
+            this.value = value;
+            this.next = next;
+        }
+    }
+
+    Node<K, V>[] table;          // length is always a power of two
+    int size, threshold;
+
+    static int hash(Object key) {
+        int h = key.hashCode();
+        return h ^ (h >>> 16);   // spread the top 16 bits down
+    }
+
+    public V get(K key) {
+        if (table == null) return null;
+        int h = hash(key);
+        for (Node<K, V> e = table[(table.length - 1) & h]; e != null; e = e.next)
+            if (e.hash == h && (e.key == key || key.equals(e.key))) return e.value;
+        return null;
+    }
+
+    public V put(K key, V value) {
+        if (table == null) resize();         // the array is created on the first put
+        int h = hash(key);
+        int i = (table.length - 1) & h;      // bucket index
+        Node<K, V> p = table[i];
+        if (p == null) {
+            table[i] = new Node<>(h, key, value, null);
+        } else {
+            while (true) {
+                if (p.hash == h && (p.key == key || key.equals(p.key))) {
+                    V old = p.value;         // same key: replace the value, size unchanged
+                    p.value = value;
+                    return old;
+                }
+                if (p.next == null) break;
+                p = p.next;
+            }
+            p.next = new Node<>(h, key, value, null);   // append at the end of the chain
+        }
+        if (++size > threshold) resize();
+        return null;
+    }
+
+    @SuppressWarnings("unchecked")
+    void resize() {
+        Node<K, V>[] old = table;
+        int oldCap = old == null ? 0 : old.length;
+        int newCap = oldCap == 0 ? 16 : oldCap * 2;
+        threshold = (int) (newCap * 0.75f);
+        table = (Node<K, V>[]) new Node[newCap];
+        for (int j = 0; j < oldCap; j++) {
+            Node<K, V> loHead = null, loTail = null, hiHead = null, hiTail = null;
+            for (Node<K, V> e = old[j], next; e != null; e = next) {
+                next = e.next;
+                e.next = null;
+                if ((e.hash & oldCap) == 0) {         // the newly used bit is 0: same bucket j
+                    if (loTail == null) loHead = e; else loTail.next = e;
+                    loTail = e;
+                } else {                              // 1: bucket j + oldCap
+                    if (hiTail == null) hiHead = e; else hiTail.next = e;
+                    hiTail = e;
+                }
+            }
+            table[j] = loHead;
+            table[j + oldCap] = hiHead;
+        }
+    }
+}
+```
+
+Running this class and `java.util.HashMap` through 20,000 `put` calls with string keys (18,000 distinct keys) gives the same value for every key and even the same key order when iterating bucket by bucket (the experiment in Sources). As long as the map is built with the default constructor, uses no null key and no removal, and no bucket reaches 9 keys, the real `HashMap` follows this skeleton.
+
+How many keys end up in one bucket? The implementation notes say that with random hash codes, at the default threshold of 0.75, the number of nodes per bin follows a Poisson distribution with a parameter of about 0.5, and list the probabilities: empty 0.607, one 0.303, two 0.076, three 0.013, and eight 0.00000006. Long chains come from uneven hashes.
+
+## Load factor and resizing
+
+The Java docs name two parameters that affect `HashMap` performance: initial capacity and load factor. The capacity is the number of buckets; the load factor is how full the table may get before its capacity is increased. When the number of entries exceeds capacity x load factor, the table is rehashed into about twice the number of buckets. The default load factor of 0.75 is, in the docs' words, a good tradeoff between time and space costs; higher values save space but raise the lookup cost.
+
+With the defaults, the threshold for 16 buckets is 16 x 0.75 = 12. The 13th key makes `++size` 13, past the threshold, and the table grows to 32 buckets (threshold 24). Then 64 (threshold 48) and 128 (threshold 96).
+
+### Resizing without rehashing: lo and hi
+
+When the table grows from 16 to 32 buckets, the index changes from the low 4 bits of the hash to the low 5 bits. The only newly used bit is the fifth, the one worth 16. So a node in old bucket j can go to only one of two places in the new array.
+
+- If `hash & 16` is 0, the index stays j (lo).
+- If `hash & 16` is 16, the index is j + 16 (hi).
+
+OpenJDK's `resize()` does exactly this. Its comment says that because the table grows by powers of two, the elements of each bin either stay at the same index or move by a power-of-two offset; the code walks each chain once, links a lo chain and a hi chain by `(e.hash & oldCap) == 0`, and puts them in new buckets j and j + oldCap. It keeps the order within each chain (the source comment "preserve order"). No hash code is called again.
+
+For example, if bucket 1 holds `Integer` keys 1, 17, 33, 49 in that order, 17 and 49, whose fifth binary bit is 1, go to bucket 17, and 1 and 33 stay in bucket 1. A bucket with a single key is not split but placed directly at `hash & (newCap - 1)`, which gives the same result.
+
+A resize moves every key, so one costs O(n). But because the table doubles each time, while inserting n keys the last resize moves at most n keys, the one before at most half that, and so on, so the total n + n/2 + n/4 + ... stays below 2n. Spread over the inserts, that is constant per insert.
+
+### Sizing in advance
+
+If you know how many keys are coming, starting large avoids resizing. The docs say that if the initial capacity is greater than the maximum number of entries divided by the load factor, no rehash will ever occur. The catch is that the n in `new HashMap<>(n)` is a capacity, not a number of entries: `new HashMap<>(16)` has 16 buckets and grows at the 13th key. `HashMap.newHashMap(int)`, added in Java 19, takes the number of entries and makes the map large enough to hold them without resizing. For example, `newHashMap(16)` works out from the source as `Math.ceil(16 / 0.75)` = 22, rounded up to a power of two: 32 buckets.
+
+Too large is also a cost. The docs say iterating over the collection views takes time proportional to the capacity plus the size, so if iteration performance matters, do not set the initial capacity too high (or the load factor too low). Every empty bucket has to be visited too.
+
+## When one bucket gets too full: trees
+
+With a poor hash, or someone sending same-hash keys on purpose, one bucket's chain grows long and lookups in it become O(n). Fast on average but exposed to a worst case by bad input: that resembles quick sort's pivot choice from the [merge sort and quick sort](/en/learn/dsa/merge-quick-sort/) lesson. OpenJDK's `HashMap` then turns the chain into a red-black tree. The implementation notes say that when bins get too large they become bins of `TreeNode`s, structured like `java.util.TreeMap`, ordered first by hash code and then, for ties, by `compareTo` when the keys are `Comparable`, which gives O(log n) in the worst case. Performance then degrades gracefully even when `hashCode()` is poorly distributed or malicious.
+
+Three constants set the rules.
+
+| Constant | Value | Meaning in the source comment |
+|---|---|---|
+| `TREEIFY_THRESHOLD` | 8 | A bin becomes a tree when an element is added to a bin with at least this many nodes |
+| `MIN_TREEIFY_CAPACITY` | 64 | The smallest table capacity for which bins may be treeified; otherwise the table is resized if a bin has too many nodes |
+| `UNTREEIFY_THRESHOLD` | 6 | When a tree bin is split during a resize, a side with this many nodes or fewer goes back to a chain |
+
+`putVal` appends to the chain and, if the chain already had 8 or more nodes, calls `treeifyBin`, so the 9th node is the trigger. But `treeifyBin` does not build a tree while the table has fewer than 64 buckets; it calls `resize()` instead. The implementation notes say TreeNodes are about twice the size of regular nodes, so they are used only when bins hold enough nodes to warrant it. The source does not spell out why small tables grow first, but one reading is that keys with different hashes crowded together by a small table separate once it grows.
+
+Keys with exactly the same hash never separate by growing. Putting same-hash keys one by one into a default 16-bucket `HashMap` gives this sequence (the third scenario of the animation below, confirmed by experiment).
+
+| Key put | What happens | Buckets |
+|---|---|---|
+| 1st to 8th | They pile up as a chain in one bucket | 16 |
+| 9th | `treeifyBin`; 16 buckets is fewer than 64, so resize | 32 |
+| 10th | `treeifyBin`; 32 buckets is fewer than 64, so resize | 64 |
+| 11th | `treeifyBin`; now the bin becomes a tree | 64 |
+
+A tree bin turns back into a chain in two cases. During a resize, when a tree bin is split into lo and hi, a side with 6 nodes or fewer goes back to a chain. On removal the check looks at the tree's shape rather than a node count, and the source comment says it triggers somewhere between 2 and 6 nodes depending on the structure.
+
+For a tree to deliver O(log n), keys with the same hash must be orderable. If the keys are not `Comparable`, a tree search cannot tell which way to go and searches both subtrees. With 1024 keys that all share one hash code, counting `equals` calls while looking up a missing key gave 10 `equals` calls (and 8 `compareTo` calls) for a `Comparable` key and 1025 for a key that is not `Comparable`. The docs also say that many keys with the same `hashCode()` is a sure way to slow down any hash table, and that when keys are `Comparable` the class may use their order to soften the blow. The best fix is still a well-spread `hashCode`.
+
+## Open addressing: the next bucket instead of a chain
+
+Open addressing stores keys directly in one array, with no nodes or pointers. In algs4's linear probing, when the key's bucket holds a different key, the index goes up by one and the next bucket is checked. Meeting the key is a hit; meeting an empty bucket is a miss. A search ends only at an empty bucket, so the load factor, the fraction of occupied buckets, must stay below 1. algs4's Proposition M says that with load factor α the average number of probes is about 1/2 (1 + 1/(1 - α)) for a search hit and about 1/2 (1 + 1/(1 - α)^2) for a miss or insert. At α = 0.5 that is 1.5 and 2.5; at 0.9 it is 5.5 and 50.5. It gets steeply worse as the table fills.
+
+Java has a linear-probe table too. The implementation note of `IdentityHashMap` calls it a simple linear-probe hash table as described in texts by Sedgewick and Knuth, with keys and values alternating in one array (keys at even indexes, values at odd ones), which has better locality for large tables than separate arrays. This class compares keys with `==` rather than `equals` and is not meant for general use.
+
+The hard part of open addressing is removal. Say keys A and B both hash to bucket 3, so A sits in bucket 3 and B in bucket 4. If removing A simply empties bucket 3, a search for B stops at the empty bucket 3 and reports a miss. There are two fixes.
+
+- Leave a deleted marker in the bucket, called a tombstone. A comment in CPython 3.12's `dictobject.c` lists the slot states Unused, Active and Dummy: a deleted slot becomes Dummy, and a Dummy slot can never become Unused again, or the probe sequence would have no way to know it was once active. Searches step over Dummy slots, and the same comment says a Dummy slot can become Active again on key insertion.
+- Re-place the keys that follow. `IdentityHashMap`'s `closeDeletion` adapts Algorithm R from Knuth section 6.4: from the slot after the deleted one until an empty slot, it pulls back any key that belongs earlier. No tombstones are left.
+
+CPython's `dict` does not probe linearly; it picks the next slot with a recurrence like `j = 5*j + 1 + perturb`, mixing in the high bits of the hash. The comment explains that linear probing is deadly when consecutive hash codes are common, because the fixed probe order is the same as the order in which consecutive keys tend to arrive, and it prefers open addressing over chaining because the link overhead of chaining would be substantial, 100% with typical malloc overhead. It keeps the load factor under 2/3.
+
+## Following it in the animation
+
+The scene below runs small inputs step by step in the same order as OpenJDK 21's `HashMap`. The top strip shows the current `put` or `get` and its arithmetic: the key's hash code, the hash after spreading the top 16 bits, and the bucket picked by `hash & (n - 1)` (the bits in parentheses), filled in one by one. The line below holds the size, the threshold and this operation's `equals` and `compareTo` call counts, and when the operation ends the returned value appears as a chip. A value that changed since the previous step gets an outlined box. Below that is the bucket array: bucket numbers sit above the buckets and each chain's nodes hang underneath. Every row holds 16 buckets, so in a 32-bucket array bucket j + 16 sits directly under bucket j (on a narrow screen the first two scenarios use rows of 8, two rows below). Buckets of an array not created yet or already dropped are dashed, and a step that calls `resize()` shows a resize() chip beside the array name. The bucket and node being looked at get a blue bar along their inner bottom edge, and nodes visited by this operation and buckets that changed get an outline. During a resize the old array is on top and the new one below, and the nodes of the chain being split are labeled lo or hi. The third scenario writes only the node count in each of the 64 buckets and draws the busy bucket's chain or tree in a separate box below the array. Red nodes of the tree have a dashed outline, and the edges `get` walks are blue. On a narrow screen the tree's chips show insertion numbers, and the key of the node being looked at is written under the box.
+
+<HashTableDemo />
+
+- Put and chaining: put `"kiwi"`, `"plum"`, `"lemon"` and `"fig"` into an empty `HashMap`. The first `put` shows the hash code, the spreading, creating the 16-bucket array and the bucket index as separate steps. `"lemon"` lands in bucket 2 like `"kiwi"`, but its hash differs, so it passes without an `equals` call and goes to the end of the chain. Putting `"kiwi"` again takes one `equals` call, replaces only the value and returns the old value 1, and `get("lemon")` finds 3 with one `equals` call. Jump to: [step 4](?s=0&step=4#anim-1), [step 9](?s=0&step=9#anim-1), [step 12](?s=0&step=12#anim-1), [step 15](?s=0&step=15#anim-1).
+- From 16 to 32 buckets: 16 buckets hold 12 `Integer` keys; putting 26 makes the size 13, past the threshold of 12, and the table grows to 32. The 1, 17, 33, 49 in bucket 1 split on `hash & 16` into lo 1, 33 and hi 17, 49, placed in order in new buckets 1 and 17, and 29, alone in bucket 13, goes straight to bucket 29. Jump to: [step 2](?s=1&step=2#anim-1), [step 4](?s=1&step=4#anim-1), [step 5](?s=1&step=5#anim-1), [step 9](?s=1&step=9#anim-1).
+- Collisions and trees: 8 keys whose hash codes are all 1952508096 share the chain in bucket 0. The 9th key calls `treeifyBin`, but with 16 buckets it only grows the table to 32 (all lo, so the chain stays in bucket 0); the 10th grows it to 64 and moves the whole chain to bucket 32; only the 11th makes a tree. Finally, looking up `"BBAaBB"`, the last key put, takes 6 `equals` and 4 `compareTo` calls in the tree, where a chain in insertion order would have needed 11 `equals` calls. Jump to: [step 2](?s=2&step=2#anim-1), [step 4](?s=2&step=4#anim-1), [step 6](?s=2&step=6#anim-1), [step 12](?s=2&step=12#anim-1).
+
+## Common pitfalls
+
+- Overriding `equals` and forgetting `hashCode`. As in the table above, `contains` and `get` miss keys with equal values, and a `HashSet` holds the same value twice. Use a `record`, or generate both together in the IDE.
+- Changing a key after putting it. The `Map` docs warn that the behavior of a map is not specified if a key object is changed in a way that affects `equals` comparisons. In the experiment, putting the `List` key `[1, 2]` and then adding 3 made `get(key)` and `get(List.of(1, 2))` both return null and `containsKey` return false, while the size was 1 and the map printed as `{[1, 2, 3]=v}`. The node stayed in the old bucket under the old hash; the new hash leads to another bucket, and the old hash finds a node whose `equals` is false, so nobody can get it out. Use values that do not change as keys.
+- Relying on order. The docs say `HashMap` makes no guarantees as to the order of the map, and in particular does not guarantee the order will stay constant over time. In the experiment, putting 17, 1, 2, ..., 11 iterated as `[17, 1, 2, ..., 11]`, and putting 12 as the 13th key resized the table, moved 17 to bucket 17 and gave `[1, 2, ..., 12, 17]`. For insertion order use `LinkedHashMap` (a doubly-linked list through all entries keeps insertion order, and re-inserting an existing key does not change it); for sorted order use `TreeMap`. A hash table throws away the size order of its keys, so it is no good for range lookups either; that is why databases use a [B+ tree index](/en/learn/db/btree-index/) for range reads. `LinkedHashMap` also has a constructor that keeps access order, which the docs call well-suited to building LRU caches, and overriding `removeEldestEntry` removes the eldest entry automatically.
+- Reading `new HashMap<>(n)` as "room for n keys". n is the number of buckets. To size by number of keys, use `HashMap.newHashMap(n)`.
+- Picking a bucket with `hashCode() % length` in a homemade table. A negative hash code gives a negative index. Keep the length a power of two and use `& (length - 1)`, or use `Math.floorMod`.
+- Storing hash codes in a file or database. `Object.hashCode` need not be the same across executions, and the `Record.hashCode` docs say the same. If you need a value that is stable between runs, use a hash you define yourself, such as SHA-256 of the contents.
+- Modifying from several threads. `HashMap` is not synchronized; if several threads use it and at least one changes it structurally, it must be synchronized externally. For concurrent use, take `ConcurrentHashMap` (in the docs' words, a hash table supporting full concurrency of retrievals and high expected concurrency for updates). Unlike `HashMap`, `ConcurrentHashMap` does not allow null keys or values. The `ConcurrentModificationException` thrown when the map is structurally changed after an iterator is created, other than through that iterator's own `remove`, is only best-effort, and the docs say to use it only to detect bugs.
+
+## Try it yourself
+
+Run each file directly with `java FileName.java` on Java 21 or later. The output under each program comes from OpenJDK 21.0.13.1.
+
+Spreading, bucket indexes and the `%` pitfall:
+
+```java
+import java.util.*;
+
+public class Spread {
+    // the same spreading as HashMap.hash()
+    static int spread(int h) { return h ^ (h >>> 16); }
+
+    public static void main(String[] args) {
+        for (String k : List.of("kiwi", "plum", "lemon", "fig", "banana")) {
+            int h = k.hashCode();
+            int s = spread(h);
+            System.out.printf("%-6s hashCode=%11d  hash=0x%08x  index16=%2d  index32=%2d%n",
+                    k, h, s, s & 15, s & 31);
+        }
+        int b = "banana".hashCode();
+        System.out.println("% 16 = " + (b % 16) + ", floorMod = " + Math.floorMod(b, 16) + ", & 15 = " + (b & 15));
+
+        // three Integer keys that differ only in the top 16 bits: all bucket 0 without spreading
+        Map<Integer, String> m = new HashMap<>();
+        for (int k : List.of(3 << 16, 2 << 16, 1 << 16)) {
+            m.put(k, "v");
+            System.out.printf("key=%d  k & 15=%d  spread & 15=%d%n", k, k & 15, spread(k) & 15);
+        }
+        System.out.println(m.keySet());
+    }
+}
+```
+
+```text
+kiwi   hashCode=    3292336  hash=0x00323c82  index16= 2  index32= 2
+plum   hashCode=    3444116  hash=0x00348da0  index16= 0  index32= 0
+lemon  hashCode=  102857459  hash=0x06217cd2  index16= 2  index32=18
+fig    hashCode=     101380  hash=0x00018c05  index16= 5  index32= 5
+banana hashCode=-1396355227  hash=0xacc5e3a0  index16= 0  index32= 0
+% 16 = -11, floorMod = 5, & 15 = 5
+key=196608  k & 15=0  spread & 15=3
+key=131072  k & 15=0  spread & 15=2
+key=65536  k & 15=0  spread & 15=1
+[65536, 131072, 196608]
+```
+
+- `"kiwi"` and `"lemon"` share bucket 2 in 16 buckets but split into 2 and 18 in 32. The fifth bit of `"lemon"`'s hash is 1, so it is on the hi side.
+- The last line is in bucket order, not insertion order 196608, 131072, 65536. Without spreading, all three would sit in bucket 0's chain in insertion order.
+
+Three key pitfalls at once, backing the `hashCode` and `equals` table, the changed key and the iteration order above:
+
+```java
+import java.util.*;
+
+public class Pitfalls {
+    static final class Plain {                 // overrides neither
+        final int x, y;
+        Plain(int x, int y) { this.x = x; this.y = y; }
+    }
+    static final class EqOnly {                // equals only
+        final int x, y;
+        EqOnly(int x, int y) { this.x = x; this.y = y; }
+        @Override public boolean equals(Object o) { return o instanceof EqOnly p && p.x == x && p.y == y; }
+    }
+    static final class HashOnly {              // hashCode only
+        final int x, y;
+        HashOnly(int x, int y) { this.x = x; this.y = y; }
+        @Override public int hashCode() { return 31 * x + y; }
+    }
+    record Point(int x, int y) {}              // both (a record generates them)
+
+    public static void main(String[] args) {
+        System.out.println("Plain    " + new HashSet<>(List.of(new Plain(1, 2))).contains(new Plain(1, 2)));
+        System.out.println("EqOnly   " + new HashSet<>(List.of(new EqOnly(1, 2))).contains(new EqOnly(1, 2)));
+        System.out.println("HashOnly " + new HashSet<>(List.of(new HashOnly(1, 2))).contains(new HashOnly(1, 2)));
+        System.out.println("record   " + new HashSet<>(List.of(new Point(1, 2))).contains(new Point(1, 2)));
+
+        // change a key after putting it
+        List<Integer> key = new ArrayList<>(List.of(1, 2));
+        Map<List<Integer>, String> m = new HashMap<>();
+        m.put(key, "v");
+        key.add(3);
+        System.out.println(m.get(key) + " " + m.get(List.of(1, 2)) + " " + m.containsKey(key) + " " + m.size() + " " + m);
+
+        // iteration order
+        Map<String, Integer> h = new HashMap<>();
+        Map<String, Integer> l = new LinkedHashMap<>();
+        for (String s : List.of("kiwi", "plum", "lemon", "fig")) { h.put(s, s.length()); l.put(s, s.length()); }
+        System.out.println("HashMap       " + h.keySet());
+        System.out.println("LinkedHashMap " + l.keySet());
+    }
+}
+```
+
+```text
+Plain    false
+EqOnly   false
+HashOnly false
+record   true
+null null false 1 {[1, 2, 3]=v}
+HashMap       [plum, kiwi, lemon, fig]
+LinkedHashMap [kiwi, plum, lemon, fig]
+```
+
+- The `HashMap` order `[plum, kiwi, lemon, fig]` is bucket order 0, 2, 2, 5, the same as the final table of the animation's first scenario.
+
+Resizing changes the order:
+
+```java
+import java.util.*;
+
+public class ResizeOrder {
+    public static void main(String[] args) {
+        Map<Integer, String> m = new HashMap<>();   // 16 buckets, threshold 12
+        m.put(17, "x");                               // 17 & 15 = 1
+        for (int i = 1; i <= 11; i++) m.put(i, "v");  // 1 is chained after 17
+        System.out.println(m.size() + " " + m.keySet());
+        m.put(12, "v");                               // 13th: grows to 32 buckets
+        System.out.println(m.size() + " " + m.keySet());
+    }
+}
+```
+
+```text
+12 [17, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+13 [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 17]
+```
+
+Watching same-hash keys become a tree through `equals` call counts, a trace visible from outside without reflection:
+
+```java
+import java.util.*;
+
+public class Treeify {
+    static long eq, cmp;
+
+    // all the same hashCode, Comparable
+    record CKey(int id) implements Comparable<CKey> {
+        @Override public int hashCode() { return 42; }
+        @Override public boolean equals(Object o) { eq++; return o instanceof CKey k && k.id == id; }
+        @Override public int compareTo(CKey o) { cmp++; return Integer.compare(id, o.id); }
+    }
+
+    // all the same hashCode, not Comparable
+    static final class PKey {
+        final int id;
+        PKey(int id) { this.id = id; }
+        @Override public int hashCode() { return 42; }
+        @Override public boolean equals(Object o) { eq++; return o instanceof PKey k && k.id == id; }
+    }
+
+    static String probe(Map<Object, Integer> m, Object missing) {
+        eq = 0; cmp = 0;
+        m.get(missing);
+        return "equals " + eq + ", compareTo " + cmp;
+    }
+
+    public static void main(String[] args) {
+        for (int cap : new int[] {16, 64}) {
+            System.out.println("new HashMap<>(" + cap + ")");
+            for (int n = 7; n <= 12; n++) {
+                Map<Object, Integer> c = new HashMap<>(cap);
+                for (int i = 0; i < n; i++) c.put(new CKey(i), i);
+                System.out.printf("  n=%2d  CKey miss: %s%n", n, probe(c, new CKey(-1)));
+            }
+        }
+        for (int n : new int[] {1024, 4096}) {
+            Map<Object, Integer> c = new HashMap<>();
+            Map<Object, Integer> p = new HashMap<>();
+            for (int i = 0; i < n; i++) { c.put(new CKey(i), i); p.put(new PKey(i), i); }
+            System.out.printf("n=%d  CKey miss: %s | PKey miss: %s%n", n, probe(c, new CKey(-1)), probe(p, new PKey(-1)));
+        }
+    }
+}
+```
+
+```text
+new HashMap<>(16)
+  n= 7  CKey miss: equals 7, compareTo 0
+  n= 8  CKey miss: equals 8, compareTo 0
+  n= 9  CKey miss: equals 9, compareTo 0
+  n=10  CKey miss: equals 10, compareTo 0
+  n=11  CKey miss: equals 4, compareTo 2
+  n=12  CKey miss: equals 4, compareTo 2
+new HashMap<>(64)
+  n= 7  CKey miss: equals 7, compareTo 0
+  n= 8  CKey miss: equals 8, compareTo 0
+  n= 9  CKey miss: equals 4, compareTo 2
+  n=10  CKey miss: equals 4, compareTo 2
+  n=11  CKey miss: equals 4, compareTo 2
+  n=12  CKey miss: equals 4, compareTo 2
+n=1024  CKey miss: equals 10, compareTo 8 | PKey miss: equals 1025, compareTo 0
+n=4096  CKey miss: equals 12, compareTo 10 | PKey miss: equals 4097, compareTo 0
+```
+
+- Starting from 16 buckets, the chain lasts up to 10 keys (`equals` runs n times) and the 11th key makes a tree. Starting from 64 buckets, the 9th key makes a tree at once. This matches the table above.
+- After treeification, the 4 `equals` calls are one for the first node, one more when the tree search starts again at the root, and two on the way down.
+- The non-`Comparable` `PKey` visits every node even as a tree.
+
+## Quiz
+
+<Quiz questions={HASH_TABLE_QUIZ} />
+
+## Sources
+
+- Java 21 docs, [Object](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Object.html). `hashCode` is supported for the benefit of hash tables such as `HashMap`; the three-part general contract (consistent within one execution and not necessarily across executions, equal by `equals` means equal integers, unequal objects need not differ but distinct results improve hash tables); `equals` as an equivalence relation (reflexive, symmetric, transitive, consistent, false for null); the API note to override `hashCode` when overriding `equals`; `Object.equals` is true only when `x == y`.
+- Java 21 docs, [String](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html) (`hashCode` is `s[0]*31^(n-1) + ... + s[n-1]` with `int` arithmetic, 0 for the empty string), [Integer](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Integer.html) (`hashCode` equals the wrapped `int` value), [Record](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Record.html) (the provided `equals` is true for the same record class with all components equal; `hashCode` combines the components' hashes and need not stay the same across executions).
+- Java 21 docs, [HashMap](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html). Permits null keys and values; no guarantee of order, nor that the order stays constant over time; constant-time `get` and `put` if the hash function disperses elements properly; iterating collection views takes time proportional to capacity plus size; initial capacity and load factor; when entries exceed capacity x load factor the table is rehashed to about twice the buckets; the default 0.75 as a good tradeoff; no rehash if the initial capacity exceeds the maximum entries divided by the load factor; many keys with the same hash code slow it down, eased when keys are `Comparable`; not synchronized; fail-fast iterators are best-effort and only for detecting bugs; `newHashMap(int)`.
+- OpenJDK 21 source, [HashMap.java](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/java/util/HashMap.java) (tag jdk-21+35, the same file as master of the jdk21u repository). Implementation notes (large bins become `TreeNode` bins structured like `TreeMap`, ordered by hash code then `compareTo`, worst case O(log n), TreeNodes about twice the size of regular nodes, Poisson distribution with parameter about 0.5 at threshold 0.75 and its table, internal methods pass the hash to avoid recomputing user hash codes); `DEFAULT_INITIAL_CAPACITY` 16 must be a power of two, `DEFAULT_LOAD_FACTOR` 0.75, `TREEIFY_THRESHOLD` 8, `UNTREEIFY_THRESHOLD` 6, `MIN_TREEIFY_CAPACITY` 64 and their comments; `hash()` and the comment explaining the spreading; the `table` comment (initialized on first use, length always a power of two); `putVal` (index `(n - 1) & hash`, hash then `==` or `equals`, append and call `treeifyBin` when `binCount >= TREEIFY_THRESHOLD - 1`, `resize` when `++size > threshold`); `resize` (same index or a power-of-two offset, lo and hi by `(e.hash & oldCap) == 0`, order preserved); `treeifyBin` (`resize` below 64 buckets); `TreeNode.split` (6 or fewer back to a chain); `removeTreeNode` (back to a chain between 2 and 6 nodes); `TreeNode.find` (on equal hashes, when `compareTo` gives 0 or keys are not `Comparable`, it searches the right subtree in full); `calculateHashMapCapacity` and `newHashMap`; the comment that the red-black tree methods are adapted from CLR.
+- Java 21 docs, [Map](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Map.html) (the warning about mutable keys), [LinkedHashMap](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/LinkedHashMap.html) (insertion order via a doubly-linked list, re-insertion does not change the order, the access-order constructor and LRU caches, `removeEldestEntry`, avoiding `HashMap`'s chaotic order without `TreeMap`'s cost), [IdentityHashMap](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/IdentityHashMap.html) (`==` comparison, not a general-purpose map, a linear-probe table with keys and values alternating at even and odd indexes), [ConcurrentHashMap](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ConcurrentHashMap.html) (full concurrency of retrievals, high expected concurrency for updates, no null keys or values), [TreeMap](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/TreeMap.html) (based on a red-black tree, sorted by natural order or a `Comparator`).
+- OpenJDK 21 source, [IdentityHashMap.java](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/java/util/IdentityHashMap.java) (`closeDeletion` re-places following entries after a delete, adapted from Knuth section 6.4 Algorithm R).
+- Robert Sedgewick and Kevin Wayne, Algorithms, 4th edition, [3.4 Hash Tables](https://algs4.cs.princeton.edu/34hash/). Collision resolution; separate chaining (a linked list per bucket, find the bucket and scan the list); compares proportional to N/M; linear probing (check the next entry; a hit, an empty entry means a miss, a different key means go on); the load factor of open addressing is below 1; the average probe counts.
+- CPython 3.12.3 source, [Objects/dictobject.c](https://github.com/python/cpython/blob/v3.12.3/Objects/dictobject.c). Slot states Unused, Active and Dummy and why Dummy cannot return to Unused; preferring open addressing over chaining (100% link overhead); `5*j + 1` and `perturb` probing; why linear probing is deadly with consecutive hashes; load factor under 2/3.
+- The step tables in the scene and the text were computed for this lesson by an engine that ports OpenJDK 21's `putVal`, `resize`, `treeifyBin`, `treeify`, `balanceInsertion`, `getNode` and `find` line by line. Its results were compared against the internals of a real `HashMap` read by reflection in an OpenJDK 21.0.13.1 (Eclipse Temurin) container, namely table length, threshold, each bucket's chain, and the tree shape with red and black colors, and all matched. Reflection was used only for that comparison; the lesson's programs do not use it. The `Spread`, `Pitfalls`, `ResizeOrder` and `Treeify` programs above, and the comparison of `MiniHashMap` with `java.util.HashMap` over 13, 1,000 and 20,000 `put` calls, were run in the same container to produce the outputs shown in the text.
