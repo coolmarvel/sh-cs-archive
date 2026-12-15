@@ -1,13 +1,16 @@
-// 레슨 화면: 갈피(본문 칸 왼쪽 위, 주제와 묶음 링크), 제목, 요약, MDX 본문, 앞뒤 레슨 이동.
+// 레슨 화면: 갈피(본문 칸 왼쪽 위, 주제와 묶음 링크), 제목, 요약, MDX 본문, 앞뒤 레슨 이동,
+// 넓은 화면의 오른쪽 쪽 목차(절 제목은 빌드 때 MDX 에서 뽑는다).
 // 두 언어 경로가 같은 부품을 쓴다. 주소 해석(레슨인지 묶음인지)은 learn-page.tsx.
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ComponentType } from "react";
 import { adjacentLessons, findLesson, lessonHref, sectionCrumbs } from "@/content/catalog";
+import { lessonOutline } from "@/content/outline";
 import type { Locale } from "@/lib/i18n/config";
 import { getMessages } from "@/lib/i18n/messages";
 import { Crumbs } from "./crumbs";
+import { LessonToc } from "./lesson-toc";
 import { keepText } from "@/lib/keep-words";
 
 export interface LessonParams {
@@ -39,6 +42,7 @@ export async function LessonPage({ locale, params }: { locale: Locale; params: L
   const m = getMessages(locale);
   const Body = await loadBody(locale, topic, lesson);
   const { prev, next } = adjacentLessons(topic, lesson);
+  const outline = lessonOutline(topic, lesson, locale);
 
   return (
     <>
@@ -50,6 +54,7 @@ export async function LessonPage({ locale, params }: { locale: Locale; params: L
       <article className="page lesson">
         <h1 className="page__title">{keepText(found.lesson.title[locale])}</h1>
         <p className="page__lead">{keepText(found.lesson.summary[locale])}</p>
+        <LessonToc items={outline} label={m.lesson.toc} />
         <div className="lesson__body">
           <Body />
         </div>

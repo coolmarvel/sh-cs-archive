@@ -240,8 +240,8 @@ export const TOPICS: readonly Topic[] = [
           lesson({
             slug: "linux-fd-pipes",
             title: {
-              ko: "리눅스 파일 서술자, 리다이렉션, 파이프",
-              en: "Linux file descriptors, redirection and pipes",
+              ko: "리눅스 파일 서술자와 파이프",
+              en: "Linux file descriptors and pipes",
             },
             summary: {
               ko: "프로세스마다 가진 fd 표, 셸이 exec 전에 하는 open 과 dup2, > out 2>&1 과 2>&1 > out 의 차이, 파이프의 EOF 와 SIGPIPE",

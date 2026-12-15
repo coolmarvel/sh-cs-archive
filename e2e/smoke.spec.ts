@@ -210,6 +210,8 @@ test("없는 주소는 두 언어 404 화면", async ({ page }) => {
 });
 
 test("문서 자체에는 가로, 세로 스크롤이 생기지 않는다 (본문 칸만 스크롤)", async ({ page }) => {
+  // 모든 페이지를 차례로 연다: 레슨이 늘수록 길어진다
+  test.slow();
   for (const path of ALL_PAGES) {
     await page.goto(path);
     const overflow = await page.evaluate(() => {
@@ -777,13 +779,44 @@ test("DFS lesson in English", async ({ page }) => {
   await expect(player.getByRole("img", { name: "end A C D E B" })).toBeVisible();
 });
 
+test("넓은 화면의 레슨 오른쪽 쪽 목차: 절 제목 목록, 지금 절 표시, 보통 폭에서는 숨김 (CASE-045)", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "넓은 화면 전용");
+  await page.goto("/learn/dsa/dfs/");
+  const toc = page.getByRole("navigation", { name: "이 페이지" });
+  // 1440 폭은 본문 열 오른쪽 여백이 좁아 숨긴다
+  await expect(toc).toBeHidden();
+  await page.setViewportSize({ width: 2000, height: 1000 });
+  await expect(toc).toBeVisible();
+  const links = toc.getByRole("link");
+  await expect(links).toHaveCount(await page.locator(".lesson__body h2, .lesson__body h3").count());
+  await expect(links.first()).toHaveAttribute("aria-current", "location");
+  // 목차는 본문 열 오른쪽, 본문 칸 안에 있고 본문 열은 가운데 그대로(오차는 스크롤 막대 폭)
+  const main = (await page.locator("#main").boundingBox())!;
+  const article = (await page.locator("article.lesson").boundingBox())!;
+  const box = (await toc.boundingBox())!;
+  expect(box.x).toBeGreaterThan(article.x + article.width);
+  expect(box.x + box.width).toBeLessThanOrEqual(main.x + main.width);
+  const left = article.x - main.x;
+  const right = main.x + main.width - (article.x + article.width);
+  expect(Math.abs(left - right)).toBeLessThan(24);
+  await snap(page, "lesson-toc", testInfo.project.name);
+  // 절을 누르면 그 절로 내려가고 표시가 따라간다. 목차는 붙어 있어 계속 보인다
+  const target = links.nth(3);
+  await target.click();
+  await expect(target).toHaveAttribute("aria-current", "location");
+  await expect(links.first()).not.toHaveAttribute("aria-current", "location");
+  await expect(toc).toBeInViewport();
+});
+
 test("운영체제 레슨: 서술자 표 재생기의 리다이렉션 순서와 파이프, 퀴즈 (CASE-041, CASE-042, CASE-043)", async ({
   page,
 }, testInfo) => {
   const errors = trackErrors(page);
   await page.goto("/learn/os/linux-fd-pipes/");
   await expect(
-    page.getByRole("heading", { level: 1, name: "리눅스 파일 서술자, 리다이렉션, 파이프" }),
+    page.getByRole("heading", { level: 1, name: "리눅스 파일 서술자와 파이프" }),
   ).toBeVisible();
   const player = page.getByRole("figure", {
     name: "리다이렉션과 파이프: 셸이 서술자 표를 고치는 순서",
@@ -826,7 +859,7 @@ test("fd lesson in English", async ({ page }) => {
   await expect(
     page.getByRole("heading", {
       level: 1,
-      name: "Linux file descriptors, redirection and pipes",
+      name: "Linux file descriptors and pipes",
     }),
   ).toBeVisible();
   const player = page.getByRole("figure", {

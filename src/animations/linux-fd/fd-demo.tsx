@@ -42,6 +42,7 @@ export const SCENE_TEXT = {
     pipe: "파이프 안 (아직 안 읽음)",
     empty: "(비었음)",
     missing: "(없음)",
+    child: "sh 자식",
   },
   en: {
     target: { tty: "terminal", out: "out.txt", pipeR: "pipe read", pipeW: "pipe write" },
@@ -50,6 +51,7 @@ export const SCENE_TEXT = {
     pipe: "inside the pipe (unread)",
     empty: "(empty)",
     missing: "(none)",
+    child: "sh child",
   },
 } as const;
 
@@ -117,7 +119,7 @@ function FdStage({ state, locale, label }: { state: FdState; locale: Locale; lab
               x={x + 8}
               y={TITLE_Y}
             >
-              {p.name}
+              {k > 0 && p.name === "sh" ? t.child : p.name}
             </text>
             {Array.from({ length: FD_COUNT }, (_, fd) => {
               const target = p.fds[fd];

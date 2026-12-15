@@ -1,4 +1,4 @@
-// 리눅스 파일 서술자, 리다이렉션, 파이프 레슨의 확인 퀴즈. 두 언어 MDX 가 함께 쓴다.
+// 리눅스 파일 서술자와 파이프 레슨의 확인 퀴즈. 두 언어 MDX 가 함께 쓴다.
 import type { QuizQuestion } from "@/lib/quiz";
 
 export const LINUX_FD_PIPES_QUIZ: readonly QuizQuestion[] = [

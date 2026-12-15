@@ -40,7 +40,7 @@ const ko = {
     published: "공개",
     planned: "준비 중",
   },
-  lesson: { prev: "이전 레슨", next: "다음 레슨", nav: "레슨 이동" },
+  lesson: { prev: "이전 레슨", next: "다음 레슨", nav: "레슨 이동", toc: "이 페이지" },
   crumbs: { label: "현재 위치" },
   section: {
     count: (published: number, planned: number) =>
@@ -136,7 +136,12 @@ const en: Messages = {
     published: "Available",
     planned: "Coming soon",
   },
-  lesson: { prev: "Previous lesson", next: "Next lesson", nav: "Lesson navigation" },
+  lesson: {
+    prev: "Previous lesson",
+    next: "Next lesson",
+    nav: "Lesson navigation",
+    toc: "On this page",
+  },
   crumbs: { label: "You are here" },
   section: {
     count: (published: number, planned: number) => {
