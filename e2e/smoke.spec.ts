@@ -271,6 +271,34 @@ test("/ 키로 검색칸에 들어간다", async ({ page, isMobile }) => {
   await expect(page.getByRole("searchbox", { name: "목차 검색" })).toBeFocused();
 });
 
+test("검색 결과는 위아래 화살표로 옮겨 다니고 검색칸의 Enter 는 첫 결과를 연다", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "물리 키보드 이동은 넓은 화면에서만 확인한다");
+  await page.goto(LESSON);
+  const nav = page.getByRole("complementary");
+  const box = nav.getByRole("searchbox", { name: "목차 검색" });
+  await box.fill("리눅스");
+  const links = nav.getByRole("list", { name: "목차 검색" }).getByRole("link");
+  await box.press("ArrowDown");
+  await expect(links.nth(0)).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(links.nth(1)).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(links.last()).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(links.nth(0)).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(box).toBeFocused();
+  await box.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue("리눅스");
+  await box.press("Enter");
+  await expect(page).toHaveURL(/\/learn\/os\/linux\/$/);
+});
+
 test("언어 전환: 같은 페이지의 영어와 한국어를 오간다", async ({ page }, testInfo) => {
   const errors = trackErrors(page);
   await page.goto(LESSON);

@@ -42,7 +42,6 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 - [ ] DNS 레슨: 이 기기에 `dig` 가 없어 본문의 dig 명령은 출력 없이 실었고, `nslookup`, `ipconfig /displaydns` 의 영어판 이름표는 관찰하지 못했다(본문에 적힘). 장면의 com 서버 a.gtld-servers.net 192.5.6.30 은 실제 값(`dig +trace` 와 맞춰 보라고)이라 바뀌면 고칠 것 - `src/content/network/dns-resolution.*.mdx`, `src/animations/dns/frames.ts`
 - [ ] 격리 수준 장면은 기록 줄 최대 11 칸을 늘 비워 둬 짧은 시나리오(6 줄)에서 아래가 비어 보인다. 시나리오 사이 높이가 바뀌지 않게 하려는 선택인데, 비는 자리가 거슬리면 시나리오 묶음별 높이 검토 - `src/animations/isolation/layout.ts`
 - [ ] `global-not-found` 는 Next 실험 기능. Next 를 올릴 때 404.html 생성과 e2e `없는 주소는 두 언어 404 화면` 을 다시 확인 - ADR-0003
-- [ ] 검색 결과 키보드 이동(위아래 화살표). 지금은 Tab 으로만 이동 - `src/components/shell/site-nav.tsx`
 - [ ] 훅이 실제 Claude Code 세션에서 차단하는지 관찰 기록 (지금은 합성 입력 검사만) - `scripts/hooks/`, `docs/agent-workflow.md`
 - [ ] sh-design-system 에 굵기 옵션(테마)이 생기면 `src/app/globals.css` 의 굵게 덮어쓰기 제거 (ADR-0002 결과)
 - [ ] 재생기 키보드 조작을 화면에 안내 (지금은 버튼 툴팁만)

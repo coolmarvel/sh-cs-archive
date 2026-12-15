@@ -3,6 +3,8 @@
 // 왼쪽 목차(클래식 연결선 트리)와 위쪽 검색칸, 좁은 화면용 [목차] 버튼.
 // 넓은 화면에서는 목차가 늘 보이고, 좁은 화면에서는 버튼으로 연다. 두 부품은 NavStateProvider 로 상태를 나눈다.
 // 검색어가 있으면 트리 대신 검색 결과를 보여 준다. 검색 규칙은 src/lib/search.ts.
+// 키보드: 검색칸에서 아래 화살표는 첫 결과로, 결과에서 위아래 화살표는 이웃 결과로(준비 중 결과는 건너뜀),
+// 첫 결과에서 위 화살표와 결과에서 Esc 는 검색칸으로, 검색칸의 Enter 는 첫 결과를 연다.
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -149,6 +151,11 @@ function TreeNode({
   );
 }
 
+/** 검색 결과 가운데 갈 수 있는 링크 (준비 중 결과는 span 이라 빠진다) */
+function hitLinks(list: HTMLUListElement | null): HTMLAnchorElement[] {
+  return list ? [...list.querySelectorAll<HTMLAnchorElement>("a.search__hit")] : [];
+}
+
 export function SiteNav({ nodes, docs }: { nodes: NavNode[]; docs: SearchDoc[] }) {
   const pathname = usePathname();
   const m = useMessages();
@@ -156,6 +163,7 @@ export function SiteNav({ nodes, docs }: { nodes: NavNode[]; docs: SearchDoc[] }
   const [closedGroups, setClosedGroups] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const hits = useMemo(() => searchDocs(docs, query), [docs, query]);
 
   // "/" 키로 검색칸에 들어간다 (입력 중일 때는 가로채지 않는다)
@@ -205,6 +213,15 @@ export function SiteNav({ nodes, docs }: { nodes: NavNode[]; docs: SearchDoc[] }
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Escape") setQuery("");
+            const first = hitLinks(listRef.current)[0];
+            if (!first) return;
+            if (event.key === "ArrowDown") {
+              event.preventDefault();
+              first.focus();
+            } else if (event.key === "Enter") {
+              event.preventDefault();
+              first.click();
+            }
           }}
         />
       </div>
@@ -214,7 +231,31 @@ export function SiteNav({ nodes, docs }: { nodes: NavNode[]; docs: SearchDoc[] }
             <p className="search__count" role="status">
               {hits.length > 0 ? m.search.count(hits.length) : m.search.noResults}
             </p>
-            <ul className="search__list" aria-label={m.search.label}>
+            <ul
+              ref={listRef}
+              className="search__list"
+              aria-label={m.search.label}
+              onKeyDown={(event) => {
+                const links = hitLinks(listRef.current);
+                const i = links.indexOf(event.target as HTMLAnchorElement);
+                if (i < 0) return;
+                const to =
+                  event.key === "ArrowDown"
+                    ? links[Math.min(i + 1, links.length - 1)]
+                    : event.key === "ArrowUp"
+                      ? (links[i - 1] ?? inputRef.current)
+                      : event.key === "Home"
+                        ? links[0]
+                        : event.key === "End"
+                          ? links[links.length - 1]
+                          : event.key === "Escape"
+                            ? inputRef.current
+                            : null;
+                if (!to) return;
+                event.preventDefault();
+                to.focus();
+              }}
+            >
               {hits.map((hit) => {
                 const body = (
                   <>

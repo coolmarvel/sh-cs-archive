@@ -17,7 +17,7 @@ const ko = {
   search: {
     label: "목차 검색",
     placeholder: "검색 (예: OSI 7계층)",
-    hint: "/ 키로 검색",
+    hint: "/ 키로 검색, 위아래 화살표로 결과 이동",
     noResults: "검색 결과가 없습니다. 다른 낱말로 찾아 보세요.",
     count: (n: number) => `검색 결과 ${n}개`,
     section: "절",
@@ -113,7 +113,7 @@ const en: Messages = {
   search: {
     label: "Search contents",
     placeholder: "Search (e.g. OSI 7 layers)",
-    hint: "Press / to search",
+    hint: "Press / to search, arrow keys to move between results",
     noResults: "No results. Try another word.",
     count: (n: number) => `${n} result${n === 1 ? "" : "s"}`,
     section: "Section",

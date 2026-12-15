@@ -9,6 +9,10 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v0.33.1 (2026-12-16)
+
+- 목차 검색: 검색칸에서 아래 화살표로 첫 결과에 들어가 위아래 화살표, Home, End 로 결과 사이를 옮기고, 결과에서 Esc 나 첫 결과의 위 화살표로 검색칸에 돌아온다. 검색칸의 Enter 는 첫 결과를 연다. 사용법 레슨의 조작 표에 적음
+
 ## v0.33.0 (2026-12-16)
 
 - 새 레슨: 데이터베이스 > 트랜잭션 > 잠금과 교착 상태. PostgreSQL 의 행 잠금 넷과 충돌표, 표 잠금과 기다리는 ALTER TABLE 뒤에 줄을 서는 SELECT, `pg_locks` 와 `pg_stat_activity` 로 기다림 보기, `lock_timeout`, `NOWAIT`, `SKIP LOCKED`, 1초 뒤 교착 검사와 `40P01`, 같은 순서로 막기, JDBC, 스프링, JPA 에서 다시 하기, MySQL InnoDB 와 비교
