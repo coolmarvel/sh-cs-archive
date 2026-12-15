@@ -9,6 +9,12 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v0.44.0 (2026-12-16)
+
+- 새 레슨: 네트워크 > 전송 계층 > 포트와 소켓. 포트 번호의 세 범위와 임시 포트, 파일 디스크립터 뒤의 소켓, 듣는 소켓과 accept 가 만드는 연결 소켓, 연결을 가르는 네 값, Address already in use 와 TIME-WAIT, SO_REUSEADDR, 0.0.0.0 과 127.0.0.1, 연결 없는 UDP 소켓, ss 와 netstat 읽기
+- 장면: 서버 하나와 클라이언트 둘의 소켓 표를 ss 처럼(주인 pid/fd, 종류, 상태 칩, 로컬, 상대, reuse, TIME-WAIT 남은 초), 아래 띠에 오간 조각과 시스템 호출. 시나리오 넷(한 포트에 연결 셋, 이미 쓰는 포트, TIME-WAIT 뒤 다시 켜기, UDP 소켓)
+- 퀴즈 6문항, 시나리오마다 바로 가기 링크
+
 ## v0.43.2 (2026-12-16)
 
 - 바깥 출처 링크 118개(54쪽)를 읽은 판으로 고정했다. GitHub 소스(리눅스, OpenJDK, 스프링, nginx)의 master, main 은 지금 커밋으로, systemd 매뉴얼 latest 는 262 로, 스프링 javadoc current 는 7.1.0 으로, BIND 매뉴얼 latest(개발판)는 안정판 9.20.31 로
