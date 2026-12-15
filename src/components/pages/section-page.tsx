@@ -6,6 +6,7 @@ import type { Locale } from "@/lib/i18n/config";
 import { getMessages } from "@/lib/i18n/messages";
 import { CatalogTable } from "./catalog-table";
 import { Crumbs } from "./crumbs";
+import { keepText } from "@/lib/keep-words";
 
 export function sectionTitle(section: SectionRef, locale: Locale): string {
   return (section.groups.at(-1)?.title ?? section.topic.title)[locale];
@@ -33,7 +34,7 @@ export function SectionPage({ locale, section }: { locale: Locale; section: Sect
       <div className="page section">
         <h1 className="page__title">{title}</h1>
         {section.groups.length === 0 ? (
-          <p className="page__lead">{section.topic.summary[locale]}</p>
+          <p className="page__lead">{keepText(section.topic.summary[locale])}</p>
         ) : null}
         <p className="section__count">{m.section.count(published, refs.length - published)}</p>
         <CatalogTable locale={locale} refs={refs} depth={section.groups.length} />

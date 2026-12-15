@@ -8,6 +8,7 @@ import { adjacentLessons, findLesson, lessonHref, sectionCrumbs } from "@/conten
 import type { Locale } from "@/lib/i18n/config";
 import { getMessages } from "@/lib/i18n/messages";
 import { Crumbs } from "./crumbs";
+import { keepText } from "@/lib/keep-words";
 
 export interface LessonParams {
   topic: string;
@@ -48,7 +49,7 @@ export async function LessonPage({ locale, params }: { locale: Locale; params: L
       />
       <article className="page lesson">
         <h1 className="page__title">{found.lesson.title[locale]}</h1>
-        <p className="page__lead">{found.lesson.summary[locale]}</p>
+        <p className="page__lead">{keepText(found.lesson.summary[locale])}</p>
         <div className="lesson__body">
           <Body />
         </div>

@@ -12,6 +12,22 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-15 - 피드백: 단어가 갈라지는 줄바꿈, 코드 블록과 표 여백, 화살표 정렬 (v0.3.1, PATCH: 공개 화면 다듬기)
+
+- **피드백**: 표에서 SMTP, NetBIOS 가 가운데서 갈라짐(재발 방지까지), 리눅스 레슨 명령 출력 블록이 왼쪽 선에 붙음(그 밖에 여백 필요한 곳도), 상태 전이 표 화살표를 세로 한 줄로. 스크린샷은 `feedback-archive/2026-12-15-line-breaks/`.
+- **원인**: sh-classic `.sh-root` 의 `overflow-wrap: anywhere` 가 표 칸 최소 폭을 글자 한 자로 줄인다. 또 하이픈, 슬래시, 괄호 앞뒤에서 줄이 바뀐다. 언어 표시 없는 코드 블록은 `pre.code-block--plain` 하나라 `.code-block pre` 여백 규칙이 걸리지 않았다.
+- **수정**:
+  - CSS: `overflow-wrap: break-word` 로 덮음, `.nobr`, 제목과 요약 `text-wrap: balance`, 문단과 표 칸 `pretty`, 본문 표 칸 좌우 8px 위아래 4px, `code-block--plain` 여백 8px 12px
+  - `src/lib/keep-words.tsx`: 하이픈, 슬래시, 괄호가 든 32단위 이하 조각을 `span.nobr` 로. MDX p, li, td, th, a, strong, em, code, h2, h3 와 퀴즈, 재생기 단계 설명, 레슨 요약, 주제 요약, 표 요약에 연결
+  - `src/components/mdx/lesson-table.tsx`: 몸통 줄이 모두 `A -> B` 인 열을 출발 | -> | 도착 세 칸으로(머리 colspan 3, 사이 선 감춤, 글자 폭만큼)
+  - Vitest 가 `*.test.tsx` 도 돈다. `keep-words.test.tsx`(CASE-025), `lesson-table.test.tsx`(CASE-026)
+  - e2e: 모든 페이지를 1440, 1024, 820, 휴대폰에서 열어 갈라진 조각 0개(CASE-025), 전이 표 화살표 x 가 모두 같음(CASE-026)
+  - 문서: ADR-0005, DESIGN.md 17.3, 17.9(새 절, 옛 17.9 는 17.10), domain-contract UI-008, CASE-025, CASE-026, CLAUDE.md 함정 2줄과 코드 지도
+- **측정**: 같은 스크립트(페이지 14개 x 창 폭 1920 ~ 360 10가지)로 갈라진 단어 220곳 -> 0곳. 화면 확인: 전이 표(1440, 412 영어), 명령 출력 블록, OSI 표(900, 412 한국어, 412 영어는 표 안 가로 스크롤), 퀴즈(1440, 412), 재생기, 인용, 이전/다음, 묶음 페이지.
+- **검증**: e2e 전체 50 통과, 2 의도적 건너뜀(Docker 갱신 후). `npm run verify`(typecheck, lint, format:check, Vitest 98, 훅 31건, build) 통과. verify 는 윈도우 레슨 초안 3파일(카탈로그 planned)을 잠시 치우고 실행해 커밋 내용과 같은 상태로 검사했다.
+- **병행**: 윈도우 레슨 본문(ko, en)과 퀴즈 6문항 초안을 하위 작업으로 작성(미커밋, 다음 단계에서 검토 후 공개).
+- **다음**: 윈도우 드라이브와 경로 레슨 공개(v0.4.0).
+
 ## 2026-12-15 - 피드백: 갈피를 왼쪽으로, 주제와 단원 페이지, 본문 폭, 글자 크기 (v0.3.0, MINOR: 새 화면 기능 주제, 묶음 페이지)
 
 - **피드백**: 갈피를 본문 칸 왼쪽으로, 본문을 더 넓게(여백이 너무 큼), 갈피의 리눅스를 누르면 홈처럼 그 아래 표를 보고 다시 눌러 들어가기, 목차의 리눅스도 눌러지게, 글씨를 조금 키우기. 스크린샷은 `feedback-archive/2026-12-15-crumbs-width/`.

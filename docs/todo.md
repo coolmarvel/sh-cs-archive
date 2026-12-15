@@ -34,6 +34,8 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 ## P3 - 품질
 
+- [ ] 줄바꿈 e2e(CASE-025)는 재생기의 첫 단계 설명과 답하기 전 퀴즈만 본다. 모든 단계 설명과 퀴즈 해설도 검사 - `e2e/smoke.spec.ts` `findBrokenWords`
+
 - [ ] `global-not-found` 는 Next 실험 기능. Next 를 올릴 때 404.html 생성과 e2e `없는 주소는 두 언어 404 화면` 을 다시 확인 - ADR-0003
 - [ ] 검색 결과 키보드 이동(위아래 화살표). 지금은 Tab 으로만 이동 - `src/components/shell/site-nav.tsx`
 - [ ] 훅이 실제 Claude Code 세션에서 차단하는지 관찰 기록 (지금은 합성 입력 검사만) - `scripts/hooks/`, `docs/agent-workflow.md`

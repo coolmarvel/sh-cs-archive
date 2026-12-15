@@ -6,6 +6,7 @@ import { lessonHref, sectionHref, type LessonRef } from "@/content/catalog";
 import { homeRows, topicGroups } from "@/lib/home-table";
 import type { Locale } from "@/lib/i18n/config";
 import { getMessages } from "@/lib/i18n/messages";
+import { keepText } from "@/lib/keep-words";
 
 export function CatalogTable({
   locale,
@@ -89,7 +90,7 @@ export function CatalogTable({
                     ) : (
                       <span className="text-muted">{lesson.title[locale]}</span>
                     )}
-                    <span className="home-table__summary">{lesson.summary[locale]}</span>
+                    <span className="home-table__summary">{keepText(lesson.summary[locale])}</span>
                   </td>
                   <td className="home-table__state">
                     <span className={published ? "sh-chip sh-chip--success" : "sh-chip"}>

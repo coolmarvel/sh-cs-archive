@@ -112,7 +112,7 @@ src/
 │   ├── player/                         # StepPlayer(조작 줄, 상태 줄, 키보드), CodePanel, 아이콘
 │   ├── shell/                          # AppShell(메뉴바, 상태 줄, 검색 색인 생성), SiteNav(검색칸 + 여러 단계 목차 트리, 좁은 화면 서랍), NavSplitter(목차 폭 끌기), LanguageSwitch
 │   ├── quiz/quiz.tsx                   # 확인 퀴즈 (데이터는 레슨 옆 <slug>.quiz.ts)
-│   └── mdx/                            # code-block(Shiki, 빌드 시 HTML), external-link(바깥 링크: 글자 + 사이트 칩 + 새 탭)
+│   └── mdx/                            # code-block(Shiki, 빌드 시 HTML), external-link(바깥 링크: 글자 + 사이트 칩 + 새 탭), lesson-table(표, "A -> B" 열 정렬)
 ├── content/
 │   ├── catalog.ts                      # 레슨 목록 SSOT. 주제 > 묶음(여러 단계) > 레슨 트리, 두 언어 제목·요약·검색 키워드, published/planned. 레슨 주소는 묶음과 무관하게 평평, 주제와 묶음 페이지는 /learn/<주제>/<묶음>/ (ADR-0004)
 │   ├── catalog.test.ts                 # 목록과 언어별 MDX 파일 1:1 검사
@@ -124,6 +124,7 @@ src/
 │   ├── home-table.ts                   # 레슨 표 줄 합치기(주제, 단원 rowspan)
 │   ├── search.ts                       # 목차 검색 (정규화: 공백·대소문자·하이픈 무시, 제목 > 키워드 > 절 > 요약)
 │   ├── heading.ts                      # 절 제목 앵커 id 규칙 (MDX h2/h3 와 outline 이 함께 쓴다)
+│   ├── keep-words.tsx                  # 줄바꿈 다듬기: 하이픈, 슬래시, 괄호가 든 짧은 조각을 span.nobr 로 (ADR-0005)
 │   ├── quiz.ts                         # 퀴즈 채점, 문항 데이터 검사
 │   ├── nav-width.ts                    # 목차 폭 범위 (상한 = 창 폭 - 본문 열 폭, 200~480)
 │   └── player/player.ts                # Frame<S>, 재생 상태 reducer (순수 함수, 자바의 상태 머신 클래스 역할)
@@ -161,6 +162,8 @@ scripts/hooks/                          # env-guard, git-add-guard, format, test
 - `output: "export"`: cookies, headers, rewrites, redirects, Server Actions, ISR, 이미지 최적화를 쓸 수 없다. 새 동적 경로는 `generateStaticParams` + `dynamicParams = false`.
 - 레슨 글 CSS 는 class 없는 요소에만 걸린다. MDX 에 넣는 부품은 class 를 가진 요소로 만든다 (킥오프 때 코드 줄과 단계 설명에 글 여백이 샌 사고).
 - 굵게 금지: 400 넘는 font-weight 를 쓰지 않는다. e2e 가 페이지 전체를 검사한다.
+- 줄바꿈: sh-classic 의 `overflow-wrap: anywhere` 를 되살리지 않는다(표 칸에서 단어가 갈라진다). 글자를 그리는 새 부품은 `keepText`/`keepWords` 를 거친다. e2e 가 모든 페이지에서 갈라진 조각을 찾는다(ADR-0005).
+- 언어 표시 없는 코드 블록은 `pre.code-block--plain` 하나로 그려진다. `.code-block pre` 규칙만 고치면 이 블록에 안 걸린다.
 - Tailwind preflight 가 링크 색과 밑줄을 지운다. 링크 스타일은 `globals.css` 에서 명시한다.
 - `next dev` 는 `AGENTS.md` 끝 관리 블록을 다시 쓴다. 지우지 말고 바뀌면 그대로 커밋한다.
 - oh-my-design `install-skills --all` 은 `.claude/settings.json` 을 덮어써 Remote Control 차단 키를 지운다. 스킬은 `--skills <이름> --skills-only` 로만 더한다.

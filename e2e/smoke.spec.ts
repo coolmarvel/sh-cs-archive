@@ -36,6 +36,41 @@ async function snap(page: Page, name: string, projectName: string) {
   });
 }
 
+/**
+ * 페이지에서 줄 사이에 갈라진 단어(공백으로 나눈 조각)를 찾는다. 담는 칸보다 긴 조각은 갈라질 수밖에 없으니 뺀다.
+ * svg 글자, 코드 블록(pre), 화면 읽기 전용 글자는 보지 않는다. (CASE-025)
+ */
+function findBrokenWords() {
+  const found: string[] = [];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+    acceptNode(n) {
+      const el = n.parentElement;
+      if (!el || el.closest("svg, script, style, pre, .sr-only")) return NodeFilter.FILTER_REJECT;
+      if (!el.getClientRects().length) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    for (const m of (n.textContent ?? "").matchAll(/\S+/g)) {
+      const range = document.createRange();
+      range.setStart(n, m.index);
+      range.setEnd(n, m.index + m[0].length);
+      const rects = [...range.getClientRects()].filter((r) => r.width > 0.5);
+      const lines: number[] = [];
+      for (const r of rects) if (!lines.some((top) => Math.abs(top - r.top) < 3)) lines.push(r.top);
+      if (lines.length < 2) continue;
+      let block = n.parentElement!;
+      while (block.parentElement && getComputedStyle(block).display.startsWith("inline"))
+        block = block.parentElement;
+      const cs = getComputedStyle(block);
+      const room = block.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const width = rects.reduce((sum, r) => sum + r.width, 0);
+      if (width <= room + 1) found.push(`${block.tagName.toLowerCase()}: ${m[0]}`);
+    }
+  }
+  return found;
+}
+
 test("홈은 주제 표와 공개 레슨 링크를 보여 준다", async ({ page }, testInfo) => {
   const errors = trackErrors(page);
   await page.goto("/");
@@ -697,4 +732,36 @@ test("목차 폭은 분할 막대로 조절하고 본문 열 폭은 그대로다
   expect(Math.round((await nav.boundingBox())!.width)).toBe(200);
   await splitter.dblclick();
   expect(Math.round((await nav.boundingBox())!.width)).toBe(288);
+});
+
+test("단어와 경로는 줄 사이에서 갈라지지 않는다: SMTP, NetBIOS, TCP/IP, 6계층(표현) (CASE-025)", async ({
+  page,
+  isMobile,
+}) => {
+  test.setTimeout(120_000);
+  // 넓은 화면 프로젝트는 창 폭을 줄여 가며 본다(목차가 서랍이 되는 경계 근처 포함)
+  const widths = isMobile ? [0] : [1440, 1024, 820];
+  for (const width of widths) {
+    if (width) await page.setViewportSize({ width, height: 900 });
+    for (const path of ALL_PAGES) {
+      await page.goto(path);
+      expect(await page.evaluate(findBrokenWords), `${width || "mobile"} ${path}`).toEqual([]);
+    }
+  }
+});
+
+test("표의 A -> B 열은 화살표가 세로 한 줄에 선다 (CASE-026)", async ({ page }) => {
+  await page.goto("/learn/os/process-states/");
+  const arrows = page.locator("td.flow__arrow");
+  await expect(arrows).toHaveCount(6);
+  const xs = await arrows.evaluateAll((cells) =>
+    cells.map((c) => Math.round(c.getBoundingClientRect().left)),
+  );
+  expect(new Set(xs).size).toBe(1);
+  // 출발 칸은 가장 긴 이름(Running) 폭 + 여백 정도로 좁다
+  const from = await page
+    .locator("td.flow__from")
+    .first()
+    .evaluate((c) => c.getBoundingClientRect().width);
+  expect(from).toBeLessThan(90);
 });

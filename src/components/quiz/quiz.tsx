@@ -5,6 +5,7 @@
 import { useId, useState } from "react";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { quizScore, type QuizQuestion } from "@/lib/quiz";
+import { keepText } from "@/lib/keep-words";
 
 export function Quiz({ questions }: { questions: readonly QuizQuestion[] }) {
   const locale = useLocale();
@@ -27,7 +28,7 @@ export function Quiz({ questions }: { questions: readonly QuizQuestion[] }) {
           return (
             <fieldset key={qi} className="sh-group quiz__item">
               <legend>{m.question(qi + 1, questions.length)}</legend>
-              <p className="quiz__prompt">{q.prompt[locale]}</p>
+              <p className="quiz__prompt">{keepText(q.prompt[locale])}</p>
               <div className="quiz__choices">
                 {q.choices.map((c, ci) => {
                   const result = !answered
@@ -46,7 +47,7 @@ export function Quiz({ questions }: { questions: readonly QuizQuestion[] }) {
                         disabled={answered && choice !== ci}
                         onChange={() => pick(qi, ci)}
                       />
-                      <span>{c[locale]}</span>
+                      <span>{keepText(c[locale])}</span>
                     </label>
                   );
                 })}
@@ -57,7 +58,7 @@ export function Quiz({ questions }: { questions: readonly QuizQuestion[] }) {
                   role="status"
                 >
                   <span>{correct ? m.correct : m.wrong(q.choices[q.answer][locale])}</span>
-                  <span className="quiz__explain">{q.explanation[locale]}</span>
+                  <span className="quiz__explain">{keepText(q.explanation[locale])}</span>
                 </div>
               ) : null}
             </fieldset>

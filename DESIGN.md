@@ -919,7 +919,8 @@ PACS 뷰어, 메신저 PC 판)의 문법을 지금 기술로 다시 만든다.
 - 절 제목(h2, h3)에는 검색 결과가 이동할 앵커 id 가 붙고, 이동했을 때 위로 12px 여유(`scroll-margin-top`)를 둔다.
 - 제목: h1 16px(`font-size-heading`) + 아래 1px `chrome-frame` 선. h2 는 베벨 띠(`gradient-bevel` + 1px 테두리), h3 은 아래 점선.
 - 글 규칙은 MDX 가 만든 class 없는 요소에만 건다(`p:not([class])` 등). 레슨에 넣는 부품은 class 를 가진 요소로 만든다. 그렇지 않으면 글 여백과 목록 표시가 부품 안으로 샌다.
-- 인라인 코드: `sunken` 면 + 1px 테두리 + mono 12px. 코드 블록: 언어 띠(`gradient-status`) + Shiki light-plus 색.
+- 인라인 코드: `sunken` 면 + 1px 테두리 + mono 13px. 코드 블록: 언어 띠(`gradient-status`) + Shiki light-plus 색, 안쪽 여백 8px 12px. 언어 표시 없는 블록(명령 출력)도 같은 여백(피드백 2026-12-15: 글자가 왼쪽 선에 붙음).
+- 표: sh-table 에 칸 좌우 여백 8px, 몸통 칸 위아래 4px (sh-table 기본 4px 는 글자가 선에 붙어 보인다. 피드백 2026-12-15).
 - 링크: `link` 색 + 밑줄 (Tailwind preflight 가 지운 것을 되살린다).
 - 바깥 링크(http, https): 날것 주소를 보이지 않는다. 링크 글자(밑줄, 밑줄 간격 2px) + 사이트 이름 칩(11px `text-secondary`, `sunken` 면, 1px `border`, 왼쪽 4px) + 12px 바깥 링크 아이콘(1.2px 선, `currentColor`). hover 시 칩 글자 `link`, 테두리 `hover-edge`. 새 탭으로 열고 화면 읽기용 "(새 탭에서 열림)" 을 숨겨 둔다(피드백 2026-12-15).
 - 갈피: 본문 열 밖, 본문 칸 왼쪽 위(여백 8px 12px). `운영체제 > 리눅스 > 파일 시스템 > 지금 페이지`. 주제와 묶음은 `link` 색 밑줄 링크(그 주제, 묶음 페이지), 지금 페이지는 `text-muted`, 구분자 `>` 는 `text-disabled` 이고 화면 읽기에서 빠진다. 13px. 피드백 2026-12-15.
@@ -964,6 +965,16 @@ PACS 뷰어, 메신저 PC 판)의 문법을 지금 기술로 다시 만든다.
 
 화면 코드는 `--sh-*` 토큰만 쓴다. 예외는 미디어·컨테이너 쿼리 경계값(767px, 719px), SVG viewBox 좌표와 SVG 안 글자 크기(viewBox 단위라 함께 줄어든다), 프로젝트 레이아웃 변수 3개(`--app-nav-width`, `--app-reading-width`, `--app-reading-line-height`).
 
-### 17.9 아직 적용하지 않은 것 (M1)
+### 17.9 줄바꿈과 정렬
+
+피드백 2026-12-15 (단어가 가운데서 갈라짐, 화살표가 세로로 안 맞음). ADR-0005.
+
+- `overflow-wrap: break-word` (sh-classic 의 `anywhere` 를 덮는다). `word-break: keep-all` 은 그대로라 한국어는 어절 단위로 바뀐다.
+- 하이픈, 슬래시, 역슬래시, 괄호, 세로선이 든 조각은 32단위(한글 2, 그 밖 1) 이하면 한 덩어리(`span.nobr`, `src/lib/keep-words.tsx`). 글자를 그리는 새 부품은 `keepText`/`keepWords` 를 거친다.
+- 제목, 요약, 단계 설명, 표 머리는 `text-wrap: balance`, 문단, 목록, 표 칸, 퀴즈 글은 `text-wrap: pretty`.
+- 표에서 모든 몸통 줄이 `A -> B` 인 열은 출발 | -> | 도착 세 칸(사이 선 없음, 화살표 `text-muted` mono, 세 칸은 글자 폭만큼). 화살표가 세로 한 줄에 선다.
+- 검사: e2e 가 모든 페이지를 1440, 1024, 820, 휴대폰에서 열어 담는 칸보다 짧은데 두 줄에 걸친 조각을 찾는다. 하나라도 있으면 실패.
+
+### 17.10 아직 적용하지 않은 것 (M1)
 
 - 휴대폰 터치 크기: 지금은 데스크톱 규격(조작 버튼 24px, 트리 줄 19px)이 휴대폰에도 그대로다. 9절 `touch` 테마 방식으로 `(pointer: coarse)` 에서 키운다.

@@ -22,6 +22,7 @@ import {
 import { useMessages } from "@/lib/i18n/locale-context";
 import { CodePanel } from "./code-panel";
 import { IconFirst, IconNext, IconPause, IconPlay, IconPrev } from "./icons";
+import { keepText } from "@/lib/keep-words";
 
 export interface StepPlayerProps<S> {
   title: string;
@@ -93,7 +94,7 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
             <MotionConfig reducedMotion="user">{renderStage(frame)}</MotionConfig>
           </div>
           <p className="anim__caption" aria-live="polite">
-            {frame.caption}
+            {keepText(frame.caption)}
           </p>
         </div>
       </div>
