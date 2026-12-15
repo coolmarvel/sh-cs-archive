@@ -828,6 +828,61 @@ test("자료구조 레슨: 다익스트라 재생기의 우선순위 큐와 낡�
   expect(errors).toEqual([]);
 });
 
+test("힙 레슨: 넣기의 위로 올리기, 꺼내기의 아래로 내리기, 한꺼번에 만들기", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/dsa/heap/");
+  await expect(page.getByRole("heading", { level: 1, name: "힙과 우선순위 큐" })).toBeVisible();
+  const player = page.getByRole("figure", { name: "최소 힙: 넣기, 꺼내기, 한꺼번에 만들기" });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // 넣기: 0 이 부모(인덱스 2)와 바꿔 올라간다
+  await slider.fill("3");
+  await expect(
+    player.getByRole("img", { name: "swap | [1,3,0,7,4,5,2] n=7 | k=2 other=- | -" }),
+  ).toBeVisible();
+  await expect(player.locator(".anim__code [aria-current=step]")).toContainText("swap(a, p, k);");
+  await snap(page, "heap-player", testInfo.project.name);
+  // 꺼내기: 두 자식 가운데 작은 쪽을 고른다
+  await player.getByRole("radio", { name: "꺼내기(poll)", exact: true }).click();
+  await slider.fill("3");
+  await expect(
+    player.getByRole("img", { name: "choose | [6,3,2,7,4,5] n=6 | k=0 other=2 | 1" }),
+  ).toBeVisible();
+  await expect(player.locator(".anim__code [aria-current=step]")).toContainText("c++;");
+  await expect(player.locator(".stage-heap-chip-label")).toHaveText("꺼낸 값: 1");
+  // 한꺼번에 만들기: 끝은 힙
+  await player.getByRole("radio", { name: "한꺼번에 만들기(heapify)", exact: true }).click();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", { name: "end | [1,4,2,9,8,7,6] n=7 | k=- other=- | -" }),
+  ).toBeVisible();
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: "4", exact: true }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("Heap lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/dsa/heap/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Heaps and priority queues" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "Min-heap: insert, remove the minimum, build at once",
+  });
+  await player.getByRole("radio", { name: "Build at once (heapify)", exact: true }).click();
+  const slider = player.getByRole("slider", { name: "Position" });
+  await slider.fill("9");
+  await expect(
+    player.getByRole("img", { name: "swap | [1,9,2,4,8,7,6] n=7 | k=1 other=- | -" }),
+  ).toBeVisible();
+  await expect(player.locator(".anim__caption")).toContainText("9 > 1");
+});
+
 test("Dijkstra lesson in English", async ({ page }) => {
   await page.goto("/en/learn/dsa/dijkstra/");
   await expect(
@@ -1624,6 +1679,8 @@ const SCENE_PAGES = [
   "/en/learn/db/sql-group-by/",
   "/learn/dsa/dijkstra/",
   "/en/learn/dsa/dijkstra/",
+  "/learn/dsa/heap/",
+  "/en/learn/dsa/heap/",
   "/learn/db/btree-index/",
   "/en/learn/db/btree-index/",
   "/learn/network/ethernet-arp/",
@@ -1694,7 +1751,7 @@ for (const path of SCENE_PAGES) {
                 }
                 // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                 for (const t of svg.querySelectorAll(
-                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label",
+                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label",
                 )) {
                   const rect = t.previousElementSibling;
                   if (!(rect instanceof SVGRectElement)) continue;

@@ -15,6 +15,11 @@ describe("keep-words: 하이픈, 슬래시, 괄호가 든 짧은 조각만 한 �
       "Arpaci-Dusseau,",
       "(stateless)",
       "C:₩Users",
+      "B*트리",
+      "#include",
+      "O_RDONLY",
+      "a=b",
+      "50%",
     ])
       expect(needsKeep(t), t).toBe(true);
     for (const t of ["SMTP", "NetBIOS", "데이터그램", "crond.pid", "", " "])

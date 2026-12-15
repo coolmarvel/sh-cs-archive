@@ -12,6 +12,18 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-15 - 자료구조 레슨 "힙과 우선순위 큐" 공개 (v0.21.0, MINOR: 새 레슨)
+
+- **본문**: 하위 작업이 초안(자바 21 PriorityQueue, Timer, Comparator, Integer 문서와 OpenJDK 21 PriorityQueue, AbstractQueue, DelayQueue 소스, algs4 2.4, 2.5, TopM 을 원문으로 받아 대조. 예시 값은 OpenJDK 의 sift 를 옮긴 파이썬으로 두 번 계산). 이 기기에 JDK 가 없어 자바 코드와 jshell 출력은 실행하지 못했고 본문 출처 절에 그렇게 적혀 있다. 원문에서 얻은 두 가지가 본문에 들어감: OpenJDK 의 sift 는 바꾸지 않고 구멍을 옮긴다, `PriorityQueue(Collection)` 생성자는 O(n) 만들기지만 `addAll` 은 하나씩 넣는다.
+- **장면** `src/animations/heap/`: 넣기(8 프레임), 꺼내기(9), 한꺼번에 만들기(13). frames.ts 가 레슨의 siftUp, siftDown, heapify 를 그대로 돌리고, 코드 패널도 레슨 코드와 같은 줄이다(Vitest 가 단계의 줄 번호가 그 일을 하는 줄인지 정규식으로 검사). 코드 패널 옆 장면이라 400 폭 배치 하나(BFS, 다익스트라와 같은 방식). 원소는 값으로 구별해 바꾸기에서 트리와 배열이 함께 움직인다. heapify 는 잎에 닿은 바꾸기 단계에 "잎이라 끝" 을 붙여 단계 수를 줄였다.
+- **애니메이션 절**: 초안은 색과 표시를 정하지 않았다. 장면대로(k 파란 바탕, 비교 상대 테두리, 고르지 않은 자식 점선, 칸 번호, 빈칸, 변수 줄, 꺼낸 값 칩) 두 언어 모두 고쳐 씀.
+- **새 묶음**: 자료구조와 알고리즘 > 자료구조(`structures`, 그래프 앞). 힙이 이 주제의 첫 레슨이 된다(BFS 의 이전 링크가 힙).
+- **연결**: globals.css `stage-heap-*`(역할 클래스는 마디와 칸에 겹친 선택자), e2e 한국어(넣기 바꾸기 단계와 코드 줄, 꺼내기 자식 고르기와 `c++;` 줄, 꺼낸 값 칩, heapify 끝, 퀴즈 1번, 스크린샷 heap-player)와 영어(heapify 9단계), SCENE_PAGES, 상자 검사에 칩 글자.
+- **줄바꿈 사고와 고침**: 첫 verify:full 에서 1024 폭의 인덱스 레슨 "B*트리" 가 `B*` / `트리` 로 갈라졌다(새 묶음으로 목차가 바뀌어 줄 끝 위치가 옮겨 가며 드러남). `word-break: keep-all` 이어도 Chromium 은 일부 기호 앞뒤에서 한글과 붙은 조각을 가른다. 기호마다 `min-content` 폭으로 재어 `* # & < = > @ ^ _ ~ + % $` 와 백틱을 `keep-words.tsx` 의 BREAKABLE 에 더하고 Vitest 사례와 ADR-0005 에 적음. 초안의 MDX 본문에 맨 `n <= d` 가 있어 빌드가 깨진 것도 인라인 코드로 고침.
+- **문서**: DSA-004(checked), CASE-069, 070, 071, DESIGN 17.4, 로드맵(다음 차례에 병합 정렬과 퀵 정렬), changelog, 버전 0.21.0.
+- **검증**: `npm run verify:full` EXIT 0 (Vitest 206, e2e 199 통과, 3 건너뜀). 스크린샷 desktop, mobile heap-player 와 넓은 화면 꺼내기 3단계, 412 폭 heapify 9단계를 직접 확인
+- **다음**: 데이터베이스 격리 수준과 이상 현상.
+
 ## 2026-12-15 - 네트워크 레슨 "TCP 3-way 핸드셰이크와 연결 종료" 공개 (v0.20.0, MINOR: 새 레슨)
 
 - **본문**: 하위 작업이 초안(우분투 24.04 WSL 에서 nc, ss, 파이썬 소켓으로 TIME-WAIT, CLOSE-WAIT, accept 없는 연결, SYN 재전송을 관찰). 웹에 닿지 못한 주장 목록을 web-fetch 하위 작업 넷이 원문과 대조(RFC 9293 은 요약이 아닌 원문 문장으로 두 번째 대조). 고친 것:

@@ -16,7 +16,6 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 - [ ] 휴대폰 터치 크기: `(pointer: coarse)` 에서 재생기 버튼(현재 24px)과 목차 줄(19px)을 터치 크기로 - `src/app/globals.css`, DESIGN.md 9절 touch 테마
 - [ ] 재생기 직접 입력, 전체 화면, 시나리오 프리셋 - `src/components/player/step-player.tsx`
-- [ ] 대표 레슨 남은 1개(TCP 핸드셰이크. BFS 는 v0.8.0, SQL 조인은 v0.10.0). 쓰기 전 `docs/domain-contract.md` assumed 규칙 출처 대조. 챕터마다 커밋, 푸시
 
 ## P2 - 가까운 로드맵
 
@@ -34,6 +33,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 
 
+- [ ] 코드 패널의 긴 줄(BFS 49자, 힙 siftDown 45자)이 넓은 화면의 왼쪽 칸(약 41자)에서 두 줄로 접히고 다음 줄은 들여쓰기 없이 시작한다. 접힌 줄에 내어쓰기를 주거나 가로 스크롤 검토 - `src/components/player/code-panel.tsx`, `globals.css` `.anim__code`
 - [ ] 줄바꿈 e2e(CASE-025)는 재생기의 첫 단계 설명과 답하기 전 퀴즈만 본다. 모든 단계 설명과 퀴즈 해설도 검사 - `e2e/smoke.spec.ts` `findBrokenWords`
 
 - [ ] `global-not-found` 는 Next 실험 기능. Next 를 올릴 때 404.html 생성과 e2e `없는 주소는 두 언어 404 화면` 을 다시 확인 - ADR-0003

@@ -6,8 +6,12 @@
 import { Children, Fragment, isValidElement, type ReactNode } from "react";
 import { GLUE_AFTER, NBSP, PARTICLE_TOKEN } from "./particles";
 
-/** 브라우저가 그 앞뒤에서 줄을 바꿀 수 있는 글자. U+2010(하이픈), U+20A9(₩, 한국어 글꼴의 역슬래시 표기 C:₩Users) */
-const BREAKABLE = /[-‐/\\()[\]{}|₩]/;
+/**
+ * 브라우저가 그 앞뒤에서 줄을 바꿀 수 있는 글자. U+2010(하이픈), U+20A9(₩, 한국어 글꼴의 역슬래시 표기 C:₩Users).
+ * 둘째 줄은 word-break: keep-all 에서도 한글과 붙으면 줄을 바꾸는 기호다(Chromium 에서 B*트리 가 B* / 트리
+ * 로 갈라진 2026-12-15 사고 뒤 기호마다 재어 더함). 문장 부호(. , : ; ! ?)는 뒤에 공백이 오므로 넣지 않는다
+ */
+const BREAKABLE = /[-‐/\\()[\]{}|₩]|[*#&<=>@^_~+%$`]/;
 /** 한 덩어리로 묶을 최대 폭(한글, 한자는 2, 나머지 1). 32 단위는 본문 15px 에서 약 260px */
 export const MAX_KEEP_UNITS = 32;
 
