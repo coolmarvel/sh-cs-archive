@@ -1,0 +1,395 @@
+import { DnsDemo } from "@/animations/dns/dns-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { DNS_RESOLUTION_QUIZ } from "./dns-resolution.quiz";
+
+The [TCP three-way handshake](/en/learn/network/tcp-handshake/) lesson said that by the time Java's `new Socket("example.com", 80)` returns, the handshake is already done. But to send the first SYN, the host needs an address to put in the destination field of the IP header. Turning a name like `www.example.com` into an address like `203.0.113.80` is DNS (Domain Name System) name resolution. It happens before the handshake and usually runs over UDP (see the [TCP and UDP](/en/learn/network/tcp-udp/) lesson). This lesson follows how names are arranged as a tree, who asks whom and how many times to resolve one name, what the messages of that conversation look like, how long an answer may be remembered, and where Linux, Windows and Java do this work.
+
+## Names are a tree: labels and dots
+
+RFC 1034 section 3.1 defines the DNS name space as a tree. Every node has a label of 0 to 63 bytes. The empty, zero-length label is reserved for the root at the top. The name of a node is the list of labels met on the way from that node up to the root. When people read it, the label farthest from the root comes first on the left, the label closest to the root comes last on the right, and dots separate them.
+
+| Depth | Label | Name | Usual term |
+|---|---|---|---|
+| 0 | empty label | `.` | root |
+| 1 | `com` | `com.` | top-level domain (TLD) |
+| 2 | `example` | `example.com.` | domain |
+| 3 | `www` | `www.example.com.` | host name |
+
+The dot at the end of a name is the empty label of the root. RFC 1034 calls a name that ends in a dot complete (absolute), and a name without it, which local software has to complete, relative. Writing just `www.example.com` leaves out the final dot. What gets appended to relative names comes back as `search` in the Linux section below.
+
+A few more rules:
+
+- A whole name, length bytes included, is at most 255 bytes (RFC 1035 section 2.3.4).
+- Names are compared without regard to case. `WWW.Example.COM` and `www.example.com` are the same node, but the case of a received name should be preserved.
+- Inside a message there are no dots. Each label is prefixed with a one-byte length, and a zero length byte ends the name.
+
+```text
+www.example.com.  ->  03 w w w  07 e x a m p l e  03 c o m  00
+                      length 3  length 7          length 3  root (length 0)
+```
+
+1 + 3 + 1 + 7 + 1 + 3 + 1 adds up to 17 bytes.
+
+> Java package names are these names reversed. JLS section 6.1 recommends taking a domain name such as `oracle.com`, reversing it label by label into `com.oracle`, and using that as the prefix of package names. In a package name the root of the tree is on the left; in a DNS name it is on the right.
+
+## Zones and delegation: the tree is split up
+
+No single server can hold every name in the world. RFC 1034 section 4.2 cuts the tree between nodes and hands each connected piece to someone else. Each piece is a zone. The root zone, the `com` zone and the `example.com` zone live on different servers, and a server that answers from the original data of a zone is an authoritative server for that zone.
+
+The top node of a zone always has two kinds of records: one SOA record with the values used to manage the zone, and NS records naming the servers for the zone, one per record. The parent zone writes the same NS records of the child at the cut. This is delegation. Those NS records in the parent are not the parent's authoritative data; they only say "ask those servers for anything below here".
+
+```text
+; lines in the com zone (parent): delegation and glue
+example.com.        172800  IN  NS     ns1.example.com.
+ns1.example.com.    172800  IN  A      198.51.100.53
+
+; lines in the example.com zone (child)
+example.com.        3600    IN  SOA    ns1.example.com. hostmaster.example.com. 2026121501 7200 3600 1209600 900
+example.com.        172800  IN  NS     ns1.example.com.
+ns1.example.com.    172800  IN  A      198.51.100.53
+www.example.com.    300     IN  A      203.0.113.80
+shop.example.com.   300     IN  CNAME  www.example.com.
+```
+
+The second line on the parent side is glue. The server for `example.com` is named `ns1.example.com`, and to learn that name's address you would ask the servers for `example.com`, which is `ns1.example.com` itself. You need the address to ask, and you need to ask to get the address. RFC 1034 section 4.2.1 explains that the parent zone therefore keeps address records for such servers and adds them only when it hands out the delegation. Glue is needed only when the server's name is below the cut, and it is not authoritative data of the parent.
+
+> The values in the zone file above are examples made up for this lesson (the addresses come from documentation blocks). The real `example.com` uses other servers and addresses. "Try it yourself" below shows the real path.
+
+> In Java terms, each zone holds its own `Map<String, List<Record>>`. The root's map has no `www.example.com` key, only a `com` key whose value says "ask these servers". Resolving a name means walking down the maps one level at a time until the key is found.
+
+## Root servers: 13 names, hundreds of servers
+
+To walk down the tree you have to know the servers of the root zone, where it starts. According to IANA's list of root servers, the root zone is served by hundreds of servers in many countries, but it is configured as 13 names, `a.root-servers.net` through `m.root-servers.net`, run by twelve organizations (`a` and `j` have the same operator). A recursive resolver starts out with these names and addresses in a "root hints" file. The first lines of the file InterNIC publishes are:
+
+```text
+.                        3600000      NS    A.ROOT-SERVERS.NET.
+A.ROOT-SERVERS.NET.      3600000      A     198.41.0.4
+A.ROOT-SERVERS.NET.      3600000      AAAA  2001:503:ba3e::2:30
+```
+
+The resolver algorithm in RFC 1034 section 5.3.3 has the same idea: if the cache has no server to ask, start from servers listed in a configuration file, usually a few root servers. The root server in the scene below is `a.root-servers.net` with the address `198.41.0.4` from this file.
+
+## Who asks whom: stub, recursive resolver, authoritative server
+
+Three roles take part in resolving a name.
+
+| Role | What it does | Examples |
+|---|---|---|
+| Stub resolver | Does not resolve all the way itself; hands the whole job to a recursive resolver | glibc on Linux, the DNS Client service on Windows |
+| Recursive resolver | Asks around on the client's behalf, returns only an answer or an error, and caches the answers it gets | company or ISP resolvers, public resolvers |
+| Authoritative server | Answers from its own zone and points to the servers for zones below it | root, `com`, `example.com` servers |
+
+RFC 1034 section 4.3.1 splits the way a server answers into two modes. A server not in recursive mode answers only from what it has: an error, the answer, or a referral to another server "closer" to the answer. A server in recursive mode acts like a resolver, asks around on the client's behalf, and returns only an answer or an error, never a referral. Every server must support the first mode; recursion is optional.
+
+Two header bits settle which one is used:
+
+- RD (Recursion Desired): set by the asker in a query. It means "follow it all the way for me", and it is copied into the response.
+- RA (Recursion Available): set or cleared by the responder in every response. It tells whether recursion is available, not whether it was used this time.
+
+When both RD and RA are set in a response, the query was handled recursively. The stub asks the recursive resolver with RD set, and the recursive resolver asks the authoritative servers in turn with RD clear. Following the terminology in RFC 9499, a response that is only a referral has an empty Answer section, carries the NS records of the next zone in the Authority section and may carry their addresses in the Additional section, and has the AA bit clear.
+
+The broad outline a recursive resolver follows is the four steps of RFC 1034 section 5.3.3:
+
+1. If the answer is in the cache, return it.
+2. Find the best servers to ask. Starting at the name being looked up, go to its parent, then the grandparent, up to the root, and pick the closest zone whose NS records are in the cache.
+3. Send them queries until one responds.
+4. Look at the response. If it is the answer or "no such name", cache it and return it. If it is a better delegation, cache the delegation and go to step 2. If it is a CNAME, cache the CNAME, change the name being looked up and go to step 1. If the server failed, drop it and go to step 3.
+
+Thanks to step 2, later lookups skip the root. With the NS records of `example.com` in the cache, a query for `shop.example.com` goes straight to the servers for `example.com`.
+
+> In Java terms the stub resolver is the code that calls a service method, and the recursive resolver is a facade with a cache. Think of a Spring service with `@Cacheable`. A referral from an authoritative server is much like an HTTP 3xx redirect, and the facade follows the redirects on its own.
+
+## One message: a header and four sections
+
+Queries and responses travel in messages of the same shape (RFC 1035 section 4.1). A 12-byte header is followed by four sections.
+
+| Section | What it holds |
+|---|---|
+| Question | the name looked up (QNAME), the record type (QTYPE), the class (QCLASS, `IN` for the Internet) |
+| Answer | records that answer the question |
+| Authority | records pointing toward authoritative servers (the NS of a delegation, the SOA of a missing name) |
+| Additional | related records that are not answers (addresses of delegated servers, the OPT record of EDNS) |
+
+The header fields are:
+
+| Field | Bits | Meaning |
+|---|---|---|
+| ID | 16 | Number chosen by the sender of the query. Copied into the response so replies can be matched to queries |
+| QR | 1 | 0 for a query, 1 for a response |
+| Opcode | 4 | Kind of query. 0 for a standard query |
+| AA | 1 | Set when the responding server is authoritative for the name in the question |
+| TC | 1 | Set when the message was truncated because it exceeded the limit of the transport |
+| RD | 1 | Recursion desired. Copied from query to response |
+| RA | 1 | Recursion available |
+| Z | 3 | Reserved for future use. Zero |
+| RCODE | 4 | Response code |
+| QDCOUNT, ANCOUNT, NSCOUNT, ARCOUNT | 16 each | Number of records in the four sections |
+
+RFC 1035 defines RCODE 0 to 5.
+
+| RCODE | Name | Meaning |
+|---|---|---|
+| 0 | NOERROR | No error |
+| 1 | FORMERR | The query could not be interpreted |
+| 2 | SERVFAIL | A problem on the server side prevented processing |
+| 3 | NXDOMAIN | The name does not exist (meaningful only from an authoritative server) |
+| 4 | NOTIMP | That kind of query is not supported |
+| 5 | REFUSED | Refused for policy reasons |
+
+A record is made of six fields: name, TYPE, class, TTL (32 bits, seconds), data length, and the data itself, RDATA. A zone file line such as `www.example.com. 300 IN A 203.0.113.80` goes into the message in the same order.
+
+## Records you will see often
+
+| Type | Number | Data | Example |
+|---|---|---|---|
+| A | 1 | 32-bit IPv4 address | `www.example.com. 300 IN A 203.0.113.80` |
+| AAAA | 28 | 128-bit IPv6 address (RFC 3596) | `www.example.com. 300 IN AAAA 2001:db8::80` |
+| CNAME | 5 | the canonical name | `shop.example.com. 300 IN CNAME www.example.com.` |
+| NS | 2 | name of a server for the zone | `example.com. 172800 IN NS ns1.example.com.` |
+| SOA | 6 | seven zone management values | `example.com. 3600 IN SOA ns1.example.com. hostmaster.example.com. 2026121501 7200 3600 1209600 900` |
+| MX | 15 | mail server name with a preference (lower first) | `example.com. 3600 IN MX 10 mail.example.com.` |
+| TXT | 16 | text strings | `example.com. 3600 IN TXT "example text"` |
+| PTR | 12 | points to another name (address to name) | `80.113.0.203.in-addr.arpa. 3600 IN PTR www.example.com.` |
+
+A CNAME is an alias. RFC 1034 section 3.6.2 says that a node with a CNAME should hold no other data, so that the data of an alias and its canonical name can never differ. When a server has no record of the requested type but finds a CNAME at that node, it puts the CNAME into the response and restarts the query at the canonical name. So a query for the A record of `shop.example.com` gets one CNAME line and one A line for `www.example.com` together in the Answer section. Chains of CNAMEs are followed, and loops are reported as errors.
+
+The seven SOA values are, in order: the name of the primary server (MNAME), the administrator's mailbox written as a name (RNAME, where the first dot stands for `@`), the serial number (SERIAL), how often secondaries check again (REFRESH), how long to wait before retrying a failed check (RETRY), how long a secondary keeps serving without reaching the primary (EXPIRE), and MINIMUM. Today MINIMUM only means "how long a negative answer may be cached" (RFC 2308 section 4, more below).
+
+PTR is used to find a name from an address. RFC 1035 section 3.5 places it under a name made of the four bytes of the IPv4 address in reverse order plus `in-addr.arpa`. `203.0.113.80` becomes `80.113.0.203.in-addr.arpa`. Writing it backwards lets zones be delegated from the right end of the name, which is the front of the address. IPv6 does the same under `ip6.arpa` (RFC 3596).
+
+## TTL: how long an answer may be remembered
+
+Every record has a TTL. RFC 1034 section 3.6 defines it as the number of seconds a record may be cached before it should be discarded, and RFC 2181 section 8 fixes the range at 0 to 2147483647, that is up to 2^31 - 1. A TTL of 0 means the record is used only for the query in progress and is not cached (RFC 1035 section 3.2.1).
+
+The TTL of a cached record goes down as time passes. When a recursive resolver answers from its cache, it writes the remaining time into the TTL field. When this lesson was written, asking the authoritative server for `example.com` directly gave its A record a TTL of 300, while asking through an everyday resolver at the same time gave 171. That resolver returned an answer it had fetched 129 seconds earlier.
+
+So after a record changes, places that already fetched it may keep the old value for up to its TTL. Data that hardly ever changes, such as delegations, gets long TTLs. When the root referred to `com` and when `com` referred to `example.com`, both NS records had a TTL of 172800 seconds, two days.
+
+## "No" is cached too
+
+Asking from the root again every time a missing name comes up would be wasteful. RFC 2308 gives negative answers a TTL so they can be cached. There are two kinds of "no".
+
+| Response | RCODE | Answer section | Authority section | Meaning |
+|---|---|---|---|---|
+| NXDOMAIN | 3 | empty | the zone's SOA | the name does not exist at all (for any type) |
+| NODATA | 0 | empty | the zone's SOA | the name exists but has no record of that type |
+| Referral | 0 | empty | NS of the next zone | this server does not know; ask those servers |
+
+NODATA has no RCODE of its own, so it is recognized by its shape: no error, an empty answer, and an SOA in the Authority section. NS records there instead mean a referral.
+
+An authoritative server reporting a negative answer must put the zone's SOA record in the Authority section, with its TTL set to the smaller of the SOA record's own TTL and the SOA's MINIMUM value (RFC 2308 section 3). That TTL is how long the negative answer may be cached. The example zone above has an SOA TTL of 3600 and a MINIMUM of 900, so the answer is 900 seconds. A negative response without an SOA should not be cached.
+
+A resolver caches NXDOMAIN under the key (name, class) and NODATA under (name, type, class). When it answers "no" from the cache, it includes the SOA with its TTL reduced by the time it has spent in the cache (RFC 2308 sections 5 and 6). When this lesson was written, asking on Windows for a missing name under `example.com` returned a single SOA line in the Authority section with a TTL of 1791, which is that zone's negative TTL of 1800 minus 9 seconds.
+
+## UDP 53, 512 bytes, and TCP
+
+DNS uses port 53 for both UDP and TCP (RFC 1035 section 4.2). Standard queries usually go over UDP, and a UDP message is limited to 512 bytes, not counting the IP and UDP headers. A longer message is truncated and the TC bit is set in the header. RFC 7766 summarizes that a client receiving a response with TC set normally retries over TCP, and requires stub resolvers, recursive resolvers and authoritative servers alike to support TCP. A client may also use TCP from the start, and a response must go back over the transport the query came in on. Over TCP each message is prefixed with a two-byte length, because a byte stream has no boundaries (the same point as "boundaries" in the [TCP and UDP](/en/learn/network/tcp-udp/) lesson).
+
+512 bytes is tight for today's answers. EDNS version 0 from RFC 6891 adds a pseudo-record called OPT, type 41, to the Additional section of a query to say "I can receive this much over UDP". The class field of OPT holds that size, and values below 512 are treated as 512. A server that gets a query with OPT includes OPT in its response, and OPT is never cached.
+
+When this lesson was written, two queries for the A record of `www.example.com` were sent straight to the root server `198.41.0.4` to compare the cases.
+
+| Query | Response size | TC | Authority section | Additional section |
+|---|---|---|---|---|
+| EDNS, announcing 1232 bytes | 840 bytes | clear | 13 NS lines for `com` | 26 server addresses (A and AAAA) + OPT |
+| no EDNS | 493 bytes | set | 13 NS lines for `com` | 11 server addresses |
+
+Without EDNS the server shrank the Additional section to fit 512 bytes and set TC. The 13 NS lines needed for the referral were all there, so even this response is enough to take the next step.
+
+## The stub resolver on Linux
+
+Programs on Linux usually resolve names with glibc's `getaddrinfo`. glibc consults sources in the order given on the `hosts:` line of `/etc/nsswitch.conf`. On the Ubuntu 24.04 (WSL) used for this lesson the line was `hosts: files dns`: look in `/etc/hosts` first, and ask DNS if the name is not there.
+
+`/etc/hosts` holds one address per line, followed by its canonical name and then any aliases.
+
+```text
+127.0.0.1      localhost
+198.51.100.7   test.example.com   test
+```
+
+The servers and rules for DNS queries are in `/etc/resolv.conf` (resolv.conf(5)).
+
+| Line | Meaning |
+|---|---|
+| `nameserver` | Address of a recursive resolver. Up to 3, tried in the order listed, moving on after a timeout |
+| `search` | Domains appended in turn to relative names |
+| `options ndots:n` | With at least n dots, the name is first tried as is. Default 1 |
+| `options timeout:n` | Seconds to wait for one server. Default 5 |
+| `options attempts:n` | Number of times to send to the servers. Default 2 |
+| `options edns0`, `use-vc` | Use EDNS; query over TCP only |
+
+On distributions that use systemd-resolved, that service acts as a caching stub resolver. It takes DNS on the loopback address `127.0.0.53`, and `/etc/resolv.conf` points to `/run/systemd/resolve/stub-resolv.conf`, which lists only `127.0.0.53`. WSL is different. In the WSL used for this lesson, `/etc/resolv.conf` was a file generated by WSL, and a comment at its top said that automatic generation can be turned off with `generateResolvConf = false` in `/etc/wsl.conf`.
+
+It matters that the tools for checking a name go two different ways.
+
+- `getent hosts name` goes through `nsswitch.conf`, so it also finds names written in `/etc/hosts`. When nothing is found, the exit status is 2.
+- `dig` is a DNS-only tool. Unless told otherwise it sends DNS queries straight to the servers in `/etc/resolv.conf`, so it never looks at `/etc/hosts`.
+
+A name in `/etc/hosts` that shows up with `getent` but not with `dig` is not a fault; it is this difference.
+
+## The stub resolver on Windows: the DNS Client service
+
+On Windows the DNS Client service caches names. Its service name is `Dnscache`. According to Microsoft's documentation, names still resolve when this service is stopped, but the results are not cached. On the Windows 11 used for this lesson, `Get-Service Dnscache` showed `Running`.
+
+The cache holds entries preloaded from the hosts file together with recently received answers. On that Windows 11 the hosts file was at `C:\Windows\System32\drivers\etc\hosts`.
+
+| Command | What it does |
+|---|---|
+| `ipconfig /displaydns` | Show the cache |
+| `ipconfig /flushdns` | Empty the cache (negative entries included) |
+| `Get-DnsClientCache` | The cache as PowerShell objects |
+| `Clear-DnsClientCache` | Same as `ipconfig /flushdns` |
+| `Resolve-DnsName name` | Resolve a name. The default type is `A_AAAA` (both A and AAAA) |
+
+Useful options of `Resolve-DnsName`:
+
+| Option | Meaning |
+|---|---|
+| `-Type` | Record type |
+| `-Server` | Server to ask. Without it, the DNS servers configured on the interface |
+| `-DnsOnly` | Use DNS only; no LLMNR or NetBIOS queries |
+| `-NoHostsFile` | Skip the hosts file |
+| `-CacheOnly` | Look only in the local cache |
+| `-NoRecursion` | Tell the server not to recurse (clear RD) |
+| `-TcpOnly` | Query over TCP only |
+
+On the Korean Windows used for this lesson, each `ipconfig /displaydns` entry is a heading with the name followed by six labelled lines. English labels were not observed, so the table gives the Korean labels with their meaning.
+
+| Label (Korean Windows) | Meaning | Example value |
+|---|---|---|
+| `데이터 이름` | record name | `www.example.com` |
+| `데이터 유형` | type number | `1` (A) |
+| `TTL(Time To Live)` | remaining TTL | `180` |
+| `데이터 길이` | data length | `4` |
+| `섹션` | section | `응답` (answer) |
+| `A (호스트) 레코드` | the record data | `203.0.113.80` |
+
+There is also the older `nslookup`. Asking through the usual resolver on Korean Windows prints `권한 없는 응답:` before the answer, meaning a non-authoritative answer: it came from a resolver, not an authoritative server, so AA is clear. `nslookup` starts by looking up the name of the server's address with a PTR query, so for a server without a PTR record it prints `서버: UnKnown` ("Server: UnKnown").
+
+## In Java: InetAddress and the JVM's cache
+
+Java resolves names with `InetAddress.getByName` and `getAllByName`. According to the documentation the built-in implementation combines local machine configuration with naming services such as DNS, so on Linux it also goes through `nsswitch.conf` and `/etc/hosts` above. Given an IP address written as text, it only checks the format and does not ask DNS. If no address is found, it throws `UnknownHostException`.
+
+The JVM keeps its own cache, separate from the operating system. This cache does not follow the records' TTLs; it follows its own settings.
+
+| Property | Meaning | Default |
+|---|---|---|
+| `networkaddress.cache.ttl` | Seconds to cache successful lookups. Negative means forever, 0 means no caching | forever with a security manager, otherwise implementation specific (30 seconds in OpenJDK) |
+| `networkaddress.cache.negative.ttl` | Seconds to cache failed lookups | 10 |
+| `networkaddress.cache.stale.ttl` | Seconds to keep using an old result after its TTL expired and a new lookup failed | implementation specific (0 in OpenJDK, not used) |
+
+The comment in OpenJDK 21's `java.security` file says that without a security manager successful lookups are cached for 30 seconds. So whether the authoritative server gives a TTL of 300 or 5, this JVM uses the same address for 30 seconds. These three values are security properties, not system properties, so `-D` does not set them; they go in the `java.security` file or through `Security.setProperty`. The OpenJDK source reads the cache policy once, when the class is first used, so setting it in code has to happen before the first lookup. The same source falls back to system properties such as `sun.net.inetaddr.ttl` when the security properties are absent.
+
+```java
+import java.net.InetAddress;
+import java.net.UnknownHostException;
+import java.security.Security;
+
+public class Lookup {
+    public static void main(String[] args) throws Exception {
+        // Before the first lookup: the cache policy is read only once
+        Security.setProperty("networkaddress.cache.ttl", "60");
+        Security.setProperty("networkaddress.cache.negative.ttl", "5");
+
+        for (InetAddress a : InetAddress.getAllByName("www.example.com")) {
+            System.out.println(a.getHostAddress());    // addresses from A and AAAA
+        }
+        try {
+            InetAddress.getByName("wwww.example.com"); // typo: no such name
+        } catch (UnknownHostException e) {
+            System.out.println("no such name: " + e.getMessage());
+        }
+    }
+}
+```
+
+## Follow the animation
+
+The scene below shows, one step at a time, the messages exchanged while one name is resolved. There are five columns, from left to right.
+
+| Column | Name | Address |
+|---|---|---|
+| Stub resolver | my PC | `192.0.2.10` |
+| Recursive resolver | resolver | `192.0.2.53` |
+| Root server | `a.root-servers.net` | `198.41.0.4` |
+| `com` server | `a.gtld-servers.net` | `192.5.6.30` |
+| `example.com` authoritative server | `ns1.example.com` | `198.51.100.53` |
+
+- One message moves per step. Time flows from top to bottom; earlier arrows are faded and the current message is drawn in blue. Each arrow is labeled with query (`Q`) or response (`R`) and the ID, plus `NX` for NXDOMAIN. A query and its response share the same ID.
+- The message box below holds the current message's header (the AA, RD and RA bits and the RCODE), the question, and the records in the answer, authority and additional sections. An empty section shows `-`. A referral shows up as an empty answer section with only authority and additional filled.
+- The resolver cache lists the records currently cached with their remaining TTL. Lines added or changed in this step have a blue background, and lines the resolver read in this step (the NS and glue it used to pick a server, or an answer served from the cache) have a blue border. On a wide screen the cache sits to the right of the message box, on a narrow one below it. The `t` at the top is the time since the first frame.
+- The stub is assumed to have no cache. Like `hosts: files dns` on Linux, it first checks the hosts file and, if the name is not there, asks the recursive resolver with RD set.
+
+<DnsDemo />
+
+- **First lookup**: a recursive resolver with an empty cache resolves the A record of `www.example.com`. It asks `a.root-servers.net` from the root hints and gets the NS of `com` with glue giving the address of `a.gtld-servers.net` (TTL 172800), then asks the `com` server and gets the NS of `example.com` with glue giving the address of `ns1.example.com`. Both responses are referrals with AA clear. When `ns1.example.com` answers with AA set and `www.example.com. 300 IN A 203.0.113.80`, the resolver caches it and returns it to the stub in a response with RD and RA set. One query from the stub turned into three queries sent out by the resolver. The application can now send its SYN to `203.0.113.80`.
+- **Cache and CNAME**: 120 seconds later. Asked for the same name again, the resolver does not go out at all and answers from its cache with a TTL of 180, which is 300 minus 120. Asked next for `shop.example.com`, it has no entry for that name but does have the NS and glue of `example.com`, so it skips the root and `com` and goes straight to `ns1.example.com`. The Answer section brings `shop.example.com. 300 IN CNAME www.example.com.` together with the A record of `www.example.com`.
+- **No such name**: the typo `wwww.example.com` is looked up. `ns1.example.com` answers with AA set and RCODE 3, that is NXDOMAIN, and puts the SOA in the Authority section with a TTL of 900, the smaller of the SOA's TTL of 3600 and its MINIMUM of 900. The resolver caches this negative answer for 900 seconds. Asked for the same name 30 seconds later (in Java, also after the JVM's 10-second negative cache has run out), the resolver does not go out and returns NXDOMAIN with the SOA's TTL reduced to 870.
+
+> In the scene, the names and addresses of the root and `com` servers are real (the root from InterNIC's root hints, the `com` server from the glue the root returned when this lesson was written). `ns1.example.com`, the addresses below it, the IDs and the times are values chosen for illustration, with addresses from documentation blocks ([RFC 5737](https://www.rfc-editor.org/rfc/rfc5737)). The real `example.com` uses other authoritative servers. Like RFC 1034, the scene sends the full name to the root and `com`, but many recursive resolvers today use QNAME minimisation (RFC 9156) and send the upper servers only as many labels as they need.
+
+## Try it yourself
+
+On Linux, WSL included, `getent` shows results that went through NSS.
+
+```bash
+getent hosts localhost        # from the hosts file: one line like "::1  localhost"
+getent ahosts example.com     # straight from getaddrinfo: STREAM, DGRAM and RAW lines per address
+getent hosts wwww.example.com; echo $?   # a missing name prints nothing and exits with 2
+```
+
+With `dig` you can see DNS messages as they are. On Ubuntu it comes in the `bind9-dnsutils` package. `+norecurse` clears RD, and `+trace` follows referrals from the root and shows the response at each step. According to the dig manual, a UDP response with TC set is retried over TCP by default, and `+ignore` turns the retry off.
+
+```bash
+dig www.example.com A                              # through the usual resolver: flags show rd ra
+dig +norecurse @198.41.0.4 www.example.com A       # straight to the root: ANSWER 0, NS of com in AUTHORITY
+dig +trace www.example.com A                       # root -> com -> authoritative server
+```
+
+On Windows PowerShell, `Resolve-DnsName` does the same. Asking a root server with RD clear shows a referral. This is the start of the output seen when this lesson was written.
+
+```powershell
+Resolve-DnsName www.example.com -Type A -Server 198.41.0.4 -NoRecursion -DnsOnly
+```
+
+```text
+Name Type    TTL   Section NameHost
+---- ----    ---   ------- --------
+com    NS 172800 Authority l.gtld-servers.net
+com    NS 172800 Authority j.gtld-servers.net
+com    NS 172800 Authority h.gtld-servers.net
+```
+
+Counted by `Section`, there were 13 Authority lines and 26 Additional lines: the names of the 13 `com` servers, and an A and an AAAA address for each. Asking through the usual resolver then shows a cached answer with a reduced TTL, and asking for a missing name shows a single SOA line.
+
+```powershell
+Resolve-DnsName example.com -Type A -DnsOnly                 # a TTL below 300 means the answer came from the resolver's cache
+Resolve-DnsName wwww.example.com -Type A -DnsOnly            # one SOA line with Section Authority and a reduced TTL
+Get-DnsClientCache | Select-Object -First 5                  # the cache on this PC
+```
+
+On the Windows 11 used for this lesson, asking for a missing name raised no error and printed only the SOA line (TTL 1791). To treat it as an error, check separately whether the name exists.
+
+## Quiz
+
+<Quiz questions={DNS_RESOLUTION_QUIZ} />
+
+## Sources
+
+- [RFC 1034 (DNS concepts)](https://www.rfc-editor.org/rfc/rfc1034). Section 2.3 recursive and iterative approaches, 3.1 the tree, labels of 0 to 63 bytes, the empty root label, 255 bytes per name, case-insensitive comparison, absolute and relative names, 3.6 record fields and TTL, 3.6.2 CNAME, 4.2 zones and cuts, 4.2.1 SOA and NS at the top of a zone, delegation NS records are not authoritative, glue, 4.3.1 recursive mode with RD and RA, 5.3.1 stub resolvers, 5.3.3 the four steps of a resolver, finding the closest NS, SBELT.
+- [RFC 1035 (DNS implementation and specification)](https://www.rfc-editor.org/rfc/rfc1035). Section 2.3.4 size limits (labels 63, names 255, UDP 512), 3.2.1 a TTL of 0 is not cached, 3.2.2 type numbers, 3.3.13 the seven SOA fields, 3.5 `in-addr.arpa`, 4.1 the five parts of a message, 4.1.1 header fields and RCODE 0 to 5, 4.2.1 UDP port 53, 512 bytes and TC, 4.2.2 the two-byte length over TCP.
+- [RFC 1123](https://www.rfc-editor.org/rfc/rfc1123) section 6.1.3.1. A stub resolver relies on a nearby recursive server and shares its cache.
+- [RFC 2181](https://www.rfc-editor.org/rfc/rfc2181). Section 8 TTL from 0 to 2147483647, 5.4.1 ranking of response data.
+- [RFC 2308 (negative caching)](https://www.rfc-editor.org/rfc/rfc2308). Section 1 definitions of NXDOMAIN and NODATA, 2 telling them apart from referrals, 3 the SOA must be included with a TTL equal to the smaller of the SOA's TTL and MINIMUM, 4 the new meaning of MINIMUM, 5 cache keys and negative responses without an SOA, 6 the reduced TTL when answering from the cache.
+- [RFC 3596](https://www.rfc-editor.org/rfc/rfc3596). AAAA is type 28, 128 bits. `ip6.arpa`.
+- [RFC 6891 (EDNS(0))](https://www.rfc-editor.org/rfc/rfc6891). OPT is type 41 and goes in the Additional section, its class field is the UDP payload size, values below 512 count as 512, responses include OPT, never cached.
+- [RFC 7766 (DNS over TCP)](https://www.rfc-editor.org/rfc/rfc7766). Section 4 retry over TCP after TC, 5 every implementation supports UDP and TCP, TCP may be used first, responses use the same transport.
+- [RFC 9156 (QNAME minimisation)](https://www.rfc-editor.org/rfc/rfc9156). Section 2 only as many labels as needed to upper servers.
+- [RFC 9499 (DNS terminology)](https://www.rfc-editor.org/rfc/rfc9499). The shape of a referral response, stub resolver, recursive mode, iterative mode, recursive resolver.
+- [RFC 2606](https://www.rfc-editor.org/rfc/rfc2606), [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737). The example name `example.com` and the documentation IPv4 blocks.
+- IANA [Root Servers](https://www.iana.org/domains/root/servers): 13 names, operators, hundreds of servers, root hints. InterNIC's [named.root](https://www.internic.net/domain/named.root) (the November 12, 2026 edition, the address of `A.ROOT-SERVERS.NET`).
+- Linux manual pages [resolv.conf(5)](https://man7.org/linux/man-pages/man5/resolv.conf.5.html) (`nameserver` up to 3, `search`, `ndots` default 1, `timeout` default 5, `attempts` default 2, `edns0`, `use-vc`), [nsswitch.conf(5)](https://man7.org/linux/man-pages/man5/nsswitch.conf.5.html), [hosts(5)](https://man7.org/linux/man-pages/man5/hosts.5.html), [getent(1)](https://man7.org/linux/man-pages/man1/getent.1.html) (`ahosts` uses `getaddrinfo`, exit status 2), [systemd-resolved.service(8)](https://man7.org/linux/man-pages/man8/systemd-resolved.service.8.html) (caching stub resolver, `127.0.0.53`, `stub-resolv.conf`).
+- BIND 9 [dig manual](https://bind9.readthedocs.io/en/latest/manpages.html) (servers from `/etc/resolv.conf`, `+norecurse`, `+trace`, `+tcp`, `+ignore`, `+bufsize`).
+- Microsoft documentation [ipconfig](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/ipconfig) (`/displaydns` shows entries preloaded from the hosts file and recent answers, `/flushdns` also discards negative entries), [Resolve-DnsName](https://learn.microsoft.com/en-us/powershell/module/dnsclient/resolve-dnsname), [Get-DnsClientCache](https://learn.microsoft.com/en-us/powershell/module/dnsclient/get-dnsclientcache), [Clear-DnsClientCache](https://learn.microsoft.com/en-us/powershell/module/dnsclient/clear-dnsclientcache), [nslookup](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/nslookup), [system services guide](https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server) (DNS Client service name `Dnscache`, no caching when stopped), [WSL configuration](https://learn.microsoft.com/en-us/windows/wsl/wsl-config) (`generateResolvConf`).
+- Java 21 documentation [InetAddress](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/InetAddress.html) (name resolution, the cache and its three security properties, `getByName` only checks the format of a literal address), [Networking Properties](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/doc-files/net-properties.html) (security properties, not set with `-D`), [UnknownHostException](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/UnknownHostException.html), JLS 21 [section 6.1](https://docs.oracle.com/javase/specs/jls/se21/html/jls-6.html#jls-6.1) (package names from reversed domain names). OpenJDK 21's [java.security](https://github.com/openjdk/jdk21u/blob/master/src/java.base/share/conf/security/java.security) (30 seconds without a security manager) and [InetAddressCachePolicy.java](https://github.com/openjdk/jdk21u/blob/master/src/java.base/share/classes/sun/net/InetAddressCachePolicy.java) (read once, fallback property `sun.net.inetaddr.ttl`).
+- Queries sent straight to the root, `com` and `example.com` authoritative servers (header bits, record counts per section, TTLs of 172800 and 300, the SOA in NXDOMAIN, 840 bytes versus 493 bytes with TC with and without EDNS) were checked when this lesson was written with a small query tool built on the Python standard library. `hosts: files dns`, the WSL-generated `resolv.conf`, and the output and exit status of `getent` were checked on Ubuntu 24.04 under WSL; the output of `Resolve-DnsName`, the field labels of `ipconfig /displaydns`, `권한 없는 응답:` and `서버: UnKnown` from `nslookup`, `Get-Service Dnscache` and the hosts file location were checked on Korean Windows 11 (only the shape of the cache entries was taken, none of the cached names or addresses). The Java code could not be run because no JDK was available on this machine.

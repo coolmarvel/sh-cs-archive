@@ -12,6 +12,17 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-15 - 네트워크 레슨 "DNS 이름 풀이" 공개 (v0.24.0, MINOR: 새 레슨)
+
+- **본문**: 하위 작업이 초안. RFC 1034, 1035, 1123, 2181, 2308, 6891, 7766, 9156, 9499, resolv.conf(5), hosts(5), nsswitch.conf(5), getaddrinfo(3), getent(1), resolvectl(1), dig, 마이크로소프트 nslookup, ipconfig, Resolve-DnsName, DNS Client 캐시 cmdlet, 자바 21 InetAddress, Networking Properties, UnknownHostException, JLS 6.1, OpenJDK 21 java.security 와 InetAddressCachePolicy, InterNIC named.root 를 원문으로 대조. 루트(198.41.0.4), com(192.5.6.30), 실제 example.com 권한 서버에 표준 라이브러리 파이썬 질의기로 직접 물어 위임 안내 모양, TTL 172800, NXDOMAIN 의 SOA, EDNS 없이 TC 를 관찰(사용자 쪽 리졸버를 거치지 않음, 캐시 이름이나 리졸버 주소는 어디에도 옮기지 않음). `dig` 는 없어 출력 없이, 자바는 JDK 가 없어 실행 못 함(본문에 적힘). 리드가 web-fetch 로 핵심 주장 9건(RFC 1035 크기 한도, 헤더 비트와 RCODE 3, UDP 512 와 TC, RFC 1034 5.3.3 알고리즘, glue, RFC 2308 부정 TTL = min(SOA TTL, MINIMUM), RFC 7766 TCP MUST, named.root 의 a.root 와 TTL, 자바 캐시 기본값)을 다시 확인. 자바 양의 캐시 30초는 API 문서에는 없고 OpenJDK 21 `java.security` 주석에 있음을 내려받은 사본에서 확인(본문도 그 파일을 출처로 적음).
+- **장면** `src/animations/dns/`: 작은 재귀 리졸버를 실제로 돈다(캐시에서 답과 부정 답 찾기, 캐시에 든 가장 가까운 위임의 서버에게 RD=0 으로 묻기, 위임 안내면 NS 와 glue 캐시 후 다시, 답이면 캐시 후 스텁에게, NXDOMAIN 은 min(3600, 900) 만큼 부정 캐시). 남은 TTL 은 절대 만료 시각에서 계산해 120초 뒤 180, 30초 뒤 870 이 저절로 나온다. Vitest 가 초안의 단계 표와 메시지, TTL, 캐시 줄을 하나씩 맞춘다(CASE-081 ~ 083). 넓은 688, 좁은 400 두 배치.
+- **스크린샷에서 잡은 것**: com 의 위임 안내 설명이 glue 를 `a.gtld-servers.net.` 의 주소라고 했다(다음 서버 이름 대신 물은 서버 이름을 넘김). 위임의 glue 이름을 넘기게 고치고 두 위임 단계의 설명을 테스트로 고정. 좁은 배치에서 긴 화살표의 글자를 가운데에 두니 사이 세로선이 글자를 지나갔다: 글자를 보내는 세로줄 옆에 붙이고 테스트로 막음.
+- **애니메이션 절**: 장면대로 고쳐 씀(화살표 글자는 Q/R 과 ID, NX 뿐, 비트는 메시지 상자 헤더에, 캐시의 파란 바탕과 테두리, 넓은/좁은 화면의 자리, `t`).
+- **PowerShell 색**: 하위 작업이 알려 줌. `code-block.tsx` 의 언어 목록에 `powershell` 이 없어 서브넷과 라우팅, DNS 레슨의 PowerShell 블록이 색 없이 나왔다. 목록에 더함.
+- **연결**: catalog(새 묶음 `application` 응용 계층, 전송 계층 뒤), globals.css `stage-dns-*`, e2e 한국어(루트 위임 안내의 캐시 두 줄과 glue 레코드, 끝 단계 캐시 7, 캐시에서 TTL 180 과 읽은 줄 1, 없는 이름 끝 t=150 과 "30초 뒤", 퀴즈 1번, 스크린샷 dns-player)와 영어(NXDOMAIN 단계와 설명), SCENE_PAGES, 두 배치 배율 검사 목록, 상자 검사에 캐시 줄 글자.
+- **문서**: NET-007(checked), CASE-081, 082, 083, DESIGN 17.4, 로드맵(DNS 완료, 다음 차례에 HTTP), changelog, todo(dig 출력, 영어 이름표, 실제 com 주소), 버전 0.24.0.
+- **검증**: `npm run verify:full` EXIT 0 (Vitest 229, e2e 223 통과, 3 건너뜀). desktop, mobile dns-player 스크린샷과 412, 1440 폭 장면을 직접 확인.
+
 ## 2026-12-15 - IP 헤더와 TTL 장면의 좁은 배치 (v0.23.1, PATCH: 공개한 장면 다듬기)
 
 - **문제**: 688 단위 한 배치라 휴대폰(412)에서는 1배 + 가로 스크롤로 A, R1, R2 와 격자 왼쪽만 보이고 R3, B, 바이트 열이 잘렸다(anim-shot 412 로 확인).

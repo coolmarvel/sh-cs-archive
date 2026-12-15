@@ -2,7 +2,19 @@
 import { isValidElement, type ComponentProps, type ReactElement } from "react";
 import { createHighlighter, type BundledLanguage, type Highlighter } from "shiki";
 
-const LANGS = ["java", "ts", "tsx", "js", "sql", "bash", "c", "python", "json", "http"] as const;
+const LANGS = [
+  "java",
+  "ts",
+  "tsx",
+  "js",
+  "sql",
+  "bash",
+  "c",
+  "python",
+  "json",
+  "http",
+  "powershell",
+] as const;
 const THEME = "light-plus";
 
 let highlighter: Promise<Highlighter> | undefined;

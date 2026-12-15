@@ -885,6 +885,69 @@ test("Heap lesson in English", async ({ page }) => {
   await expect(player.locator(".anim__caption")).toContainText("9 > 1");
 });
 
+test("DNS 레슨: 루트와 com 의 위임 안내, 캐시에서 TTL 180, 부정 캐시 870", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/network/dns-resolution/");
+  await expect(page.getByRole("heading", { level: 1, name: "DNS 이름 풀이" })).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "DNS: 재귀 리졸버가 이름 하나를 풀 때 오가는 메시지",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // 처음 묻기: 루트의 위임 안내가 com 의 NS 와 glue 를 캐시에 넣는다
+  await slider.fill("3");
+  await expect(
+    player.getByRole("img", { name: "t=0 | root->resolver R 50213 | cache 4" }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-dns-cache--fresh:visible")).toHaveCount(2);
+  await expect(
+    player.locator(".stage-dns-record:visible", {
+      hasText: "a.gtld-servers.net. 172800 A 192.5.6.30",
+    }),
+  ).toHaveCount(1);
+  await snap(page, "dns-player", testInfo.project.name);
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", { name: "t=0 | resolver->stub R 4321 | cache 7" }),
+  ).toBeVisible();
+  // 캐시와 CNAME: 바깥에 묻지 않고 TTL 180
+  await player.getByRole("radio", { name: "캐시와 CNAME", exact: true }).click();
+  await slider.fill("2");
+  await expect(
+    player.locator(".stage-dns-record:visible", { hasText: "www.example.com. 180 A 203.0.113.80" }),
+  ).toHaveCount(1);
+  await expect(player.locator(".stage-dns-cache-used:visible")).toHaveCount(1);
+  // 없는 이름: 30초 뒤 부정 캐시에서 SOA TTL 870
+  await player.getByRole("radio", { name: "없는 이름", exact: true }).click();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", { name: "t=150 | resolver->stub R 4325 NX | cache 8" }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-dns-gap-label:visible")).toHaveText("30초 뒤");
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: "example.com 의 권한 서버", exact: true }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("DNS lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/network/dns-resolution/");
+  await expect(page.getByRole("heading", { level: 1, name: "DNS name resolution" })).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "DNS: the messages exchanged while a recursive resolver resolves one name",
+  });
+  await player.getByRole("radio", { name: "No such name", exact: true }).click();
+  await player.getByRole("slider", { name: "Position" }).fill("3");
+  await expect(
+    player.getByRole("img", { name: "t=120 | auth->resolver R 39001 NX | cache 8" }),
+  ).toBeVisible();
+  await expect(player.locator(".anim__caption")).toContainText("the smaller of the SOA's 3600");
+});
+
 test("서브넷과 라우팅 레슨: 가장 긴 접두사, /32 의 다른 비트, 기본 경로", async ({
   page,
 }, testInfo) => {
@@ -1722,6 +1785,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 한 배치�
     "/learn/db/isolation-levels/",
     "/learn/network/subnet-routing/",
     "/learn/network/ip-header/",
+    "/learn/network/dns-resolution/",
   ]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();
@@ -1845,6 +1909,8 @@ const SCENE_PAGES = [
   "/en/learn/db/isolation-levels/",
   "/learn/network/subnet-routing/",
   "/en/learn/network/subnet-routing/",
+  "/learn/network/dns-resolution/",
+  "/en/learn/network/dns-resolution/",
   "/learn/db/btree-index/",
   "/en/learn/db/btree-index/",
   "/learn/network/ethernet-arp/",
@@ -1915,7 +1981,7 @@ for (const path of SCENE_PAGES) {
                 }
                 // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                 for (const t of svg.querySelectorAll(
-                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label",
+                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text",
                 )) {
                   const rect = t.previousElementSibling;
                   if (!(rect instanceof SVGRectElement)) continue;
