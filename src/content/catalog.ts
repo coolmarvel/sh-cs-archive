@@ -88,7 +88,7 @@ export const TOPICS: readonly Topic[] = [
             "CPU",
           ],
         },
-        status: "planned",
+        status: "published",
       },
     ],
   },

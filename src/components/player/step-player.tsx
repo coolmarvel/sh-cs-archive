@@ -60,7 +60,7 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
       {options ? (
         <div className="sh-toolbar sh-toolbar--option anim__options">{options}</div>
       ) : null}
-      <div className="anim__body">
+      <div className={code ? "anim__body" : "anim__body anim__body--single"}>
         {code ? <CodePanel lines={code} active={frame.line} /> : null}
         <div className="anim__stage">
           <MotionConfig reducedMotion="user">{renderStage(frame)}</MotionConfig>

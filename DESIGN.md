@@ -928,21 +928,30 @@ PACS 뷰어, 메신저 PC 판)의 문법을 지금 기술로 다시 만든다.
 - 진행 막대: sh-classic 에 슬라이더가 없어 확장했다. 파인 홈(4px, `sunken` + 1px `border-strong`) + 베벨 손잡이(12x20, `gradient-bevel` + 1px `border-strong`), 반경 0.
 - 아이콘: 16px 단색 `currentColor`, 직접 그린다(7절 웹 문서 허용 범위).
 - 키보드: 왼쪽/오른쪽 화살표 = 이전/다음, Home = 처음으로. 입력칸이나 선택칸에 초점이 있으면 가로채지 않는다.
+- 코드 패널이 없는 장면(상태도, 표 비교)은 무대가 본문 폭을 다 쓴다(`anim__body--single`).
+- 상태도·그래프 장면: 상태 상자는 `stage-cell`, 이번 단계에서 들어간 상자는 채우지 않고 3px `hover-edge` 테두리(`stage-cell--target`, 안의 표가 묻히지 않게). 화살표 1.5px `text-muted`, 이번 단계 화살표 2.5px `hover-edge`, 화살표 머리도 같은 색. 화살표 이름 12px `text-disabled`, 이번 단계는 `on-accent`. 움직이는 표(프로세스 등)는 28x16, 1px `on-accent` 테두리, 첫째 `hover-edge` 면, 둘째 `success` 면, 글자 11px mono.
 
-### 17.5 움직임
+### 17.5 확인 퀴즈
+
+- 위치: 레슨 끝 "확인 퀴즈" 절. `.sh-panel` 제목 띠 -> 문항 목록(`canvas` 면, 안쪽 여백 12px, 문항 사이 12px) -> 아래 `.sh-toolbar` 한 줄(왼쪽 점수 `text-secondary`, 오른쪽 [다시 풀기] `.sh-btn`).
+- 문항: `fieldset.sh-group` + `legend`(`문제 n / N`). 질문 14px, 보기는 `.sh-check` 라디오 세로 목록.
+- 채점: 고르는 즉시. 정답 보기 `success-subtle` 면 + 1px `success` 테두리, 틀리게 고른 보기 `danger-subtle` 면 + 1px `danger-border` 테두리, 나머지 보기는 잠겨 `text-disabled`. 정답과 고른 보기 글자는 `text` 로 되살린다. 아래에 `.sh-alert--success` 또는 `--danger` 띠(첫 줄 판정, 둘째 줄 해설 `text` 색), `role="status"`.
+- sh-classic 결함 보정: 아무것도 고르지 않은 라디오 묶음은 `:indeterminate` 에 걸려 체크박스용 네모가 그려진다. 라디오에서는 `::after` 를 지운다.
+
+### 17.6 움직임
 
 - 8절의 예외: **재생기 무대(`.anim__stage`) 안에서만** 이동(Motion spring)과 색 전환(200ms)을 허용한다. 화면 틀, 메뉴, 목차, 서랍은 즉시 바뀐다.
 - `MotionConfig reducedMotion="user"` 와 `.sh-root` 의 reduced-motion 규칙으로 움직임 줄이기 설정을 따른다.
 
-### 17.6 언어
+### 17.7 언어
 
 - 한국어가 기본(주소 접두사 없음), 영어는 `/en` 아래. 화면 틀 문구는 `src/lib/i18n/messages.ts`, 레슨 본문은 `<slug>.<언어>.mdx`, 애니메이션 단계 설명은 프레임 생성 함수가 언어를 받아 만든다. 결정 근거는 `docs/adr/0003-i18n-routing.md`.
 - 404 는 주소로 언어를 알 수 없으므로 한국어 안내 아래 점선으로 나눈 영어 안내를 함께 둔다.
 
-### 17.7 리터럴 예외
+### 17.8 리터럴 예외
 
 화면 코드는 `--sh-*` 토큰만 쓴다. 예외는 미디어·컨테이너 쿼리 경계값(767px, 719px), SVG viewBox 좌표와 SVG 안 글자 크기(viewBox 단위라 함께 줄어든다), 프로젝트 레이아웃 변수 3개(`--app-nav-width`, `--app-reading-width`, `--app-reading-line-height`).
 
-### 17.8 아직 적용하지 않은 것 (M1)
+### 17.9 아직 적용하지 않은 것 (M1)
 
 - 휴대폰 터치 크기: 지금은 데스크톱 규격(조작 버튼 24px, 트리 줄 19px)이 휴대폰에도 그대로다. 9절 `touch` 테마 방식으로 `(pointer: coarse)` 에서 키운다.

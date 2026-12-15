@@ -26,6 +26,8 @@ function trackErrors(page: Page): string[] {
 }
 
 async function snap(page: Page, name: string, projectName: string) {
+  // 무대의 spring 이동이 끝난 뒤 찍는다 (찍는 순간이 움직이는 중이면 사람이 사진을 잘못 읽는다)
+  await page.waitForTimeout(800);
   await page.screenshot({
     path: `test-results/screens/${projectName}-${name}.png`,
     fullPage: true,
@@ -231,4 +233,55 @@ test("넓은 화면: 트리 상자는 패널 벽에서 띄우고 본문은 가�
   expect(Math.abs(left - right)).toBeLessThanOrEqual(20);
   expect(left).toBeGreaterThan(40);
   expect(left).toBeLessThan(article!.width / 3);
+});
+
+test("운영체제 레슨: 프로세스 상태 재생기와 퀴즈", async ({ page }, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/os/process-states/");
+  await expect(page.getByRole("heading", { level: 1, name: "프로세스 상태 전이" })).toBeVisible();
+
+  const player = page.getByRole("figure", { name: "프로세스 상태 전이 (CPU 1개)" });
+  const counter = player.getByTestId("step-counter");
+  await player.scrollIntoViewIfNeeded();
+  await expect(counter).toHaveText("단계 0 / 9");
+  await player.getByRole("slider", { name: "진행 위치" }).fill("6");
+  await expect(player.getByText(/t=5 {2}P1 입출력 완료: Waiting -> Ready/)).toBeVisible();
+  await snap(page, "os-player", testInfo.project.name);
+
+  await player.getByRole("radio", { name: "시간 할당 만료" }).click();
+  await expect(counter).toHaveText("단계 0 / 12");
+  await player.getByRole("radio", { name: "섞어서" }).click();
+  await expect(counter).toHaveText("단계 0 / 11");
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const score = quiz.getByTestId("quiz-score");
+  await expect(score).toHaveText("맞힌 문제 0개, 푼 문제 0 / 4");
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 4" });
+  await q1.getByRole("radio", { name: "Waiting" }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  const q2 = quiz.getByRole("group", { name: "문제 2 / 4" });
+  await q2.getByRole("radio", { name: "Running" }).check();
+  await expect(q2.getByRole("status")).toContainText("틀렸습니다. 정답은 Ready 입니다.");
+  // 한 번 고르면 다른 보기는 잠긴다
+  await expect(q2.getByRole("radio", { name: "New" })).toBeDisabled();
+  await expect(score).toHaveText("맞힌 문제 1개, 푼 문제 2 / 4");
+  await quiz.scrollIntoViewIfNeeded();
+  await snap(page, "os-quiz", testInfo.project.name);
+  await quiz.getByRole("button", { name: "다시 풀기" }).click();
+  await expect(score).toHaveText("맞힌 문제 0개, 푼 문제 0 / 4");
+  await expect(q2.getByRole("radio", { name: "New" })).toBeEnabled();
+  expect(errors).toEqual([]);
+});
+
+test("Operating systems lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/os/process-states/");
+  const player = page.getByRole("figure", { name: "Process state transitions (one CPU)" });
+  await player.getByRole("button", { name: "Next step" }).click();
+  await expect(player.getByText("t=0  P1 admitted: New -> Ready. Ready queue [P1]")).toBeVisible();
+  const quiz = page.getByRole("region", { name: "Check quiz" });
+  await quiz
+    .getByRole("group", { name: "Question 3 / 4" })
+    .getByRole("radio", { name: "1", exact: true })
+    .check();
+  await expect(quiz.getByTestId("quiz-score")).toHaveText("1 correct, 1 / 4 answered");
 });

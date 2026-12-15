@@ -12,6 +12,20 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-15 - 챕터 1: 퀴즈 부품 + 운영체제 "프로세스 상태 전이" (v0.1.2)
+
+- **요청**: 챕터마다 커밋, 푸시하며 계속 진행. 중간 질문 "DB 가 없는데 나중에 Vercel 에 올려도 되나" -> 정적 내보내기라 그대로 동작, 404(global-not-found)는 첫 배포 때 미리보기에서 확인, 배포는 한참 뒤(사용자).
+- **출처 대조**: OSTEP 4장 원문(PDF 텍스트)에서 Running, Ready, Blocked 와 전이, 처음/마지막 상태, PCB 확인. Java `Thread.State` 문서에서 RUNNABLE 설명 확인. OS-001 을 checked 로.
+- **수정**:
+  - 퀴즈: `src/lib/quiz.ts`(채점, 데이터 검사), `src/components/quiz/quiz.tsx`, 모든 `*.quiz.ts` 를 모아 검사하는 `src/content/quiz.test.ts`
+  - 애니메이션: `src/animations/process-states/`(CPU 1개 이산 시간 스케줄러, 시나리오 입출력 대기, 시간 할당 만료, 섞어서), 상태도 SVG, 프로세스 표 이동
+  - 레슨: `src/content/os/process-states.{ko,en}.mdx`, 퀴즈 4문항, catalog published
+  - 재생기: 코드 패널 없는 장면은 무대가 전체 폭(`anim__body--single`)
+  - 디자인: DESIGN.md 17.4 상태도 규칙, 17.5 퀴즈 신설(이하 번호 하나씩 밀림)
+- **발견과 수정**: 스크린샷에서 (1) 고르지 않은 라디오에 검은 네모: 라디오 묶음이 `:indeterminate` 에 걸려 sh-classic 의 체크박스 표시가 그려짐 -> 라디오에서 지움, todo 에 디자인 시스템 결함으로 기록 (2) 정답 보기 글자가 회색: `.sh-check:has(input:disabled)` 가 더 구체적 -> 선택자 보강 (3) catalog 앞뒤 레슨 테스트가 객체 동일성 비교 -> 값 비교 (4) 모바일 무대 사진이 spring 이동 중에 찍힘 -> e2e 사진 전 800ms 대기.
+- **검증**: `npm run verify` 통과(Vitest 40건, 훅 31건, build). Docker 갱신 후 e2e 26건 중 24 통과, 2 건너뜀(넓은 화면 전용). 두 뷰포트 스크린샷 확인.
+- **다음**: 챕터 2 네트워크 "OSI 7계층과 캡슐화".
+
 ## 2026-12-15 - 화면 틀: 목차 검색, 영어 전환, 트리 여백, 본문 가운데 (v0.1.1)
 
 - **요청/피드백**: `feedback/` 스크린샷 4장. 트리 [+]/[-] 가 벽에 붙음, 메뉴바 sh-cs-archive 항목이 홈과 겹침, 본문이 왼쪽에 쏠림(가운데로, 여백은 너무 크지 않게). 기능 요청: 목차 위 검색(챕터와 개념어, 예: OSI7계층), 한국어 기본 + 영어 전환, 미구현 레슨 구현, 커밋과 푸시 자동. 이어서 "다음 단계도 알아서, 챕터마다 커밋 푸시".

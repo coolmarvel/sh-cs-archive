@@ -74,7 +74,7 @@ describe("catalog", () => {
     const first = list[0];
     expect(adjacentLessons(first.topic.id, first.lesson.slug).prev).toBeUndefined();
     if (list.length > 1) {
-      expect(adjacentLessons(first.topic.id, first.lesson.slug).next).toBe(list[1]);
+      expect(adjacentLessons(first.topic.id, first.lesson.slug).next).toEqual(list[1]);
     }
     expect(adjacentLessons("start", "missing")).toEqual({});
   });
