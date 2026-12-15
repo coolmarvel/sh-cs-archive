@@ -1,0 +1,46 @@
+# sh-cs-archive
+
+CS 개념(운영체제, 네트워크, 자료구조와 알고리즘, 데이터베이스)을 글, 단계별 애니메이션, 퀴즈로 공부하는 개인 학습 아카이브입니다.
+로그인과 저장이 없는 정적 사이트입니다.
+
+## 열기
+
+Docker 로 열기:
+
+```bash
+npm run docker:up      # http://localhost:8084
+npm run docker:down
+```
+
+개발 서버:
+
+```bash
+npm install
+npm run dev            # http://localhost:3000
+```
+
+## 검증
+
+```bash
+npm run verify         # 타입 검사, 린트, 포맷 검사, 단위 테스트, 훅 검사, 정적 빌드
+npm run verify:full    # verify + Docker 갱신 + Playwright(데스크톱, 모바일)
+```
+
+e2e 를 처음 돌릴 때는 `npx playwright install chromium` 이 필요합니다.
+
+## 구성
+
+- Next.js 16 App Router 정적 내보내기, MDX, TypeScript
+- SVG + Motion 단계 애니메이션, Shiki 코드 강조
+- sh-design-system (classic 라이트, 맑은 고딕)
+- Vitest, Playwright, nginx(Docker)
+
+설계 문서는 `docs/` 에 있습니다: 브리프 `docs/brief.md`, 스택 결정 `docs/adr/0002-stack.md`, 계획 `docs/plans/0001-mvp.md`.
+
+## 저작자
+
+이성현 (SeongHyun Lee)
+
+---
+
+© 2026 이성현 (SeongHyun Lee). All rights reserved.

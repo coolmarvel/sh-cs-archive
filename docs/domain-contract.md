@@ -1,0 +1,47 @@
+---
+title: 도메인 판정 계약
+created: 2026-12-15
+updated: 2026-12-15
+domain: content
+status: draft
+---
+
+# 도메인 판정 계약
+
+이 프로젝트의 "도메인"은 **레슨 내용의 정확성**과 **재생기 동작**이다. 브리프의 목표를 검증 가능한 규칙과 예시로 구체화한다.
+미확인 규칙을 AI 의 추측으로 확정하지 않는다. 레슨 규칙은 출처 원문과 대조한 뒤 사용자(이성현)가 confirmed 로 바꾼다.
+
+## 용어와 근거
+
+| 규칙 ID | 뜻 / 불변조건 | 출처 | 확인자 | 상태 |
+|---|---|---|---|---|
+| PLAYER-001 | 단계 0 은 시작 상태. 카운터는 `단계 index / total-1`. 처음과 끝에서 이전/다음은 멈춘다. 직접 이동하면 재생이 멈춘다 | 제품 결정 (ADR-0002) | 이성현 | confirmed |
+| PLAYER-002 | 끝에서 재생하면 처음부터 다시 재생하고, 자동 진행은 마지막 단계에서 스스로 멈춘다. 입력을 바꾸면 단계 0 으로 돌아가고 속도는 유지한다 | 제품 결정 (ADR-0002) | 이성현 | confirmed |
+| DEMO-001 | 배열의 합: 시작(sum=0) 1단계 + 원소마다 1단계 + 끝 1단계. 각 단계의 sum 은 그때까지의 누적합 | 산술 정의 | 이성현 | confirmed |
+| OS-001 | 프로세스 5상태 New, Ready, Running, Waiting, Terminated. 전이: New->Ready(승인), Ready->Running(디스패치), Running->Ready(인터럽트, 시간 할당 만료), Running->Waiting(입출력·이벤트 대기), Waiting->Ready(대기 완료), Running->Terminated(종료). Waiting->Running 직접 전이는 없다 | Silberschatz, Operating System Concepts 의 프로세스 상태도 | 미확인 | assumed |
+| NET-001 | TCP 3-way 핸드셰이크: 클라이언트 SYN(seq=x), 서버 SYN-ACK(seq=y, ack=x+1), 클라이언트 ACK(seq=x+1, ack=y+1). 상태: 클라이언트 CLOSED->SYN-SENT->ESTABLISHED, 서버 LISTEN->SYN-RECEIVED->ESTABLISHED. SYN 은 순서 번호 1개를 쓴다. 초기 순서 번호(x, y)는 연결마다 정하며 0 이 아니어도 된다 | RFC 9293 (연결 수립, 상태 기계), RFC 6528 (초기 순서 번호) | 미확인 | assumed |
+| DSA-001 | BFS: 시작 정점을 큐에 넣고 방문 표시. 큐에서 꺼낸 정점의 이웃을 인접 목록 순서대로 보며, 방문 안 한 정점만 **넣을 때** 방문 표시하고 큐에 넣는다. 각 정점은 큐에 최대 1번 들어가고, 꺼내는 순서는 시작점으로부터의 거리(간선 수)가 줄지 않는 순서다 | CLRS, Introduction to Algorithms 의 BFS | 미확인 | assumed |
+| DB-001 | INNER JOIN 결과는 조건이 참인 행 쌍만. LEFT JOIN 은 왼쪽 행을 모두 남기고 짝이 없으면 오른쪽 열을 NULL 로 채운다. 애니메이션은 Nested Loop(바깥 = 왼쪽 표)로 보여 주며, 실제 DB 는 해시·병합 조인을 고를 수 있고 ORDER BY 가 없으면 결과 순서를 보장하지 않는다는 것을 본문에 적는다 | SQL 표준의 joined table, PostgreSQL 문서 "Joins Between Tables" | 미확인 | assumed |
+
+상태: confirmed, assumed, unknown. assumed 는 레슨을 쓰기 전 출처 원문과 대조하고, 대조 전까지 해당 레슨을 공개(published)하지 않는다.
+
+## 수용 예시
+
+| 사례 ID | 유형 | 입력과 사전 상태 | 기대 결과 | 근거 | 검사 경로 |
+|---|---|---|---|---|---|
+| CASE-001 | 정상 | 배열의 합, 입력 [3, 1, 4, 1, 5] | 7단계(카운터 `/ 6`), 마지막 sum 14 | DEMO-001 | `e2e/smoke.spec.ts` 재생기 시나리오 |
+| CASE-002 | 경계 | 배열의 합, 입력 [] | 2단계(시작, 끝), sum 0 | DEMO-001 | `src/animations/array-sum/frames.test.ts` |
+| CASE-003 | 정상 | 재생기 마지막 단계에서 재생 | 단계 0 부터 자동 진행, 마지막에서 정지 | PLAYER-002 | `src/lib/player/player.test.ts`, e2e |
+| CASE-004 | 경계 | 프레임 1개뿐인 애니메이션에서 재생 | 재생하지 않음 | PLAYER-002 | `src/lib/player/player.test.ts` |
+| CASE-005 | 실패 | 준비 중 레슨 주소 `/learn/os/process-states/` | 404 화면, 상태 코드 404 | ADR-0002 결정 2 | `e2e/smoke.spec.ts` |
+| CASE-006 | 정상 | TCP, 클라이언트 ISN 1000, 서버 ISN 5000 | SYN seq=1000, SYN-ACK seq=5000 ack=1001, ACK seq=1001 ack=5001 | NET-001 | 미구현 (M1) |
+| CASE-007 | 정상 | BFS, 간선 A-B, A-C, B-D, C-D, D-E, 시작 A | 방문 순서 A, B, C, D, E. D 는 큐에 1번만 | DSA-001 | 미구현 (M1) |
+| CASE-008 | 정상 | users(1, 2, 3), orders(user_id 1, 1, 3) 조인 | INNER 3행, LEFT 4행(user 2 는 주문 열 NULL) | DB-001 | 미구현 (M1) |
+| CASE-009 | 실패 | 프로세스 상태 프레임 생성 | Waiting->Running 직접 전이가 한 번도 나오지 않는다 | OS-001 | 미구현 (M1) |
+
+## 판정과 변경
+
+- assumed 인 규칙에 의존하는 레슨만 보류하고 독립 작업(재생기, 퀴즈 부품)은 계속한다.
+- 테스트가 통과해도 레슨 내용의 타당성이 확인된 것은 아니다. 출처 대조가 따로 필요하다.
+- 기대값을 바꾸면 이유, 확인자, 영향 사례를 기록한다.
+- 결함을 찾으면 재현 예시와 검사 경로를 남긴다.

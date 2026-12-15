@@ -1,0 +1,146 @@
+"use client";
+
+// 모든 애니메이션이 함께 쓰는 단계 재생기.
+// 화면 틀(제목 띠, 도구모음, 상태 줄)은 sh-classic 부품 그대로, 움직임은 무대(.anim__stage) 안에서만 허용한다.
+import { useEffect, useReducer, type KeyboardEvent, type ReactNode } from "react";
+import { MotionConfig } from "motion/react";
+import {
+  SPEEDS,
+  initPlayer,
+  lastIndex,
+  playerReducer,
+  stepIntervalMs,
+  type Frame,
+  type PlaybackSpeed,
+} from "@/lib/player/player";
+import { CodePanel } from "./code-panel";
+import { IconFirst, IconNext, IconPause, IconPlay, IconPrev } from "./icons";
+
+export interface StepPlayerProps<S> {
+  title: string;
+  frames: readonly Frame<S>[];
+  /** 현재 단계의 장면. 무대 안에 그린다 */
+  renderStage: (frame: Frame<S>) => ReactNode;
+  /** 코드 패널 줄 목록. 주면 Frame.line 을 강조한다 */
+  code?: readonly string[];
+  /** 입력 선택 같은 보조 조작. 제목 띠 아래 옵션 줄에 놓인다 */
+  options?: ReactNode;
+}
+
+export function StepPlayer<S>({ title, frames, renderStage, code, options }: StepPlayerProps<S>) {
+  const [player, dispatch] = useReducer(playerReducer, frames.length, initPlayer);
+  const last = lastIndex(player);
+  const frame = frames[Math.min(player.index, frames.length - 1)];
+
+  useEffect(() => {
+    if (!player.playing) return;
+    const timer = window.setTimeout(() => dispatch({ type: "tick" }), stepIntervalMs(player.speed));
+    return () => window.clearTimeout(timer);
+  }, [player.playing, player.index, player.speed]);
+
+  if (!frame) return null;
+
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)
+      return;
+    if (event.key === "ArrowRight") dispatch({ type: "next" });
+    else if (event.key === "ArrowLeft") dispatch({ type: "prev" });
+    else if (event.key === "Home") dispatch({ type: "reset" });
+    else return;
+    event.preventDefault();
+  };
+
+  const status = player.playing ? "재생 중" : player.index === last ? "끝" : "정지";
+
+  return (
+    <figure className="anim sh-panel" aria-label={title} onKeyDown={onKeyDown}>
+      <figcaption className="sh-panel__title">{title}</figcaption>
+      {options ? (
+        <div className="sh-toolbar sh-toolbar--option anim__options">{options}</div>
+      ) : null}
+      <div className="anim__body">
+        {code ? <CodePanel lines={code} active={frame.line} /> : null}
+        <div className="anim__stage">
+          <MotionConfig reducedMotion="user">{renderStage(frame)}</MotionConfig>
+          <p className="anim__caption" aria-live="polite">
+            {frame.caption}
+          </p>
+        </div>
+      </div>
+      <div className="sh-toolbar anim__toolbar" role="toolbar" aria-label="재생 조작">
+        <button
+          type="button"
+          className="sh-tool"
+          aria-label="처음으로"
+          title="처음으로 (Home)"
+          onClick={() => dispatch({ type: "reset" })}
+        >
+          <IconFirst />
+        </button>
+        <button
+          type="button"
+          className="sh-tool"
+          aria-label="이전 단계"
+          title="이전 단계 (왼쪽 화살표)"
+          disabled={player.index === 0}
+          onClick={() => dispatch({ type: "prev" })}
+        >
+          <IconPrev />
+        </button>
+        <button
+          type="button"
+          className="sh-tool"
+          aria-label={player.playing ? "일시정지" : "재생"}
+          title={player.playing ? "일시정지" : "재생"}
+          aria-pressed={player.playing}
+          disabled={player.total <= 1}
+          onClick={() => dispatch({ type: "toggle" })}
+        >
+          {player.playing ? <IconPause /> : <IconPlay />}
+        </button>
+        <button
+          type="button"
+          className="sh-tool"
+          aria-label="다음 단계"
+          title="다음 단계 (오른쪽 화살표)"
+          disabled={player.index >= last}
+          onClick={() => dispatch({ type: "next" })}
+        >
+          <IconNext />
+        </button>
+        <span className="sh-separator" aria-hidden="true" />
+        <input
+          type="range"
+          className="anim__seek"
+          aria-label="진행 위치"
+          aria-valuetext={`단계 ${player.index} / ${last}`}
+          min={0}
+          max={last}
+          step={1}
+          value={player.index}
+          onChange={(event) => dispatch({ type: "seek", index: Number(event.target.value) })}
+        />
+        <select
+          className="sh-select anim__speed"
+          aria-label="재생 속도"
+          value={player.speed}
+          onChange={(event) =>
+            dispatch({ type: "speed", speed: Number(event.target.value) as PlaybackSpeed })
+          }
+        >
+          {SPEEDS.map((speed) => (
+            <option key={speed} value={speed}>
+              {speed}배속
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="sh-statusbar">
+        <span className="sh-pane sh-pane--grow">{status}</span>
+        <span className="sh-pane sh-tnum" data-testid="step-counter">
+          단계 {player.index} / {last}
+        </span>
+      </div>
+    </figure>
+  );
+}

@@ -1,0 +1,182 @@
+# CLAUDE.md - sh-cs-archive 작업 가이드
+
+이 파일은 **세션이 바뀌어도 맥락을 즉시 복구**하기 위한 진입점이다. Claude Code는 세션 시작 시
+이 파일을 자동으로 읽는다. (도구 중립 절대 규칙은 `AGENTS.md`.)
+
+> [project-seed](https://github.com/coolmarvel/project-seed) 에서 2026-12-15 에 생성됨. 킥오프 완료(2026-12-15).
+
+## 세션 시작 부팅 프로토콜 (매 세션 첫 작업 전에 반드시 수행)
+
+새 세션에서 작업을 시작하면, **코드를 건드리기 전에** 순서대로:
+
+1. `docs/current-state.md`와 `docs/session-log.md` 최신 1~2개 블록 읽기 - 현재 인수인계와 최근 이력. 과거 전체 로그는 필요할 때 검색
+2. `docs/todo.md` 읽기 - 남은 일 (P1~P4)
+3. 작업 관련 `docs/plans/*.md`와 `docs/domain-contract.md`의 관련 규칙 읽기 - 날짜상 최신 계획이 현재 작업과 같다고 가정하지 않음
+4. 사용자 피드백 확인: 대화 + 프로젝트 루트 `feedback/` 폴더(git 제외). 그 안의 스크린샷과 메모는 미처리 피드백이다. 반영하면 `docs/feedback-archive/YYYY-MM-DD-<주제>/` 로 옮기고 session-log 에 적는다.
+5. `git status` 에 모르는 변경이 있으면 session-log 와 대조 - 다른 세션의 흔적일 수 있다. 출처 불명이면 사용자에게 확인.
+
+## 변경 후 자동 규칙 (사용자가 매번 요청하지 않아도 수행)
+
+1. 코드를 바꾸면 **같은 작업 단위에** `docs/current-state.md`·`docs/session-log.md`(최상단 블록 추가)·`docs/todo.md`
+   (+릴리스급이면 `docs/changelog.md`)를 갱신한다. 문서 규칙은 `docs/writing-guide.md`.
+   팀 작업에서는 worker가 증거를 반환하고 리드만 통합 문서와 버전을 갱신한다. `docs/agent-workflow.md` 참고.
+2. 검증을 통과하기 전에는 커밋/산출물 전달을 하지 않는다:
+   - 항상 `npm run verify` (typecheck, lint, format:check, Vitest, 훅 합성 검사, build)
+   - 화면·경로·레슨을 바꿨으면 `npm run verify:full` (verify + Docker 갱신 + Playwright desktop/mobile)
+3. 버전을 판단해 올린다 (아래 "버전 정책").
+4. 산출물 전달: `npm run docker:up` 으로 컨테이너를 갱신하고 http://localhost:8084 주소와
+   `test-results/screens/` 의 desktop, mobile 스크린샷을 직접 확인한 뒤 보고한다.
+
+## 버전 정책 (semver `MAJOR.MINOR.PATCH`)
+
+**MINOR 승격은 사용자만 선언한다.** 에이전트가 판단해서 올리지 않는다.
+
+- **PATCH**: 기본값. 다듬는 중인 기능의 수정 하나 반영할 때마다 +1.
+- **MINOR**: 사용자가 "이 기능은 더 수정할 게 없다, 넘어가자"라고 선언한 그 시점에만.
+- **MAJOR**: 대규모 재설계/호환 깨짐. 사용자와 상의.
+
+버전 위치: `package.json` 의 `version`.
+
+## 커밋 컨벤션
+
+Conventional Commits - `<type>: <한국어 제목>` + 리스트형 본문 + `Co-Authored-By` 트레일러.
+**검증 통과 후 에이전트가 직접 커밋하고, origin 이 있으면 푸시까지 한다** (사용자 위임).
+파일을 하나씩 지정해 stage 한다(`git add -A`, `git add .` 금지). 원격 저장소 생성 같은 외부 리소스 생성은 사용자 확인 후.
+커밋 저자는 전역 git identity 를 그대로 쓰고 로컬 identity 를 설정하지 않는다.
+
+type: `feat` `fix` `refactor` `chore` `docs` `style` `test` `perf` `ci` `build` `revert` `init` `remove` `rename` `hotfix`
+
+## 협업 규칙
+
+- **진행 이력의 SSOT 는 `docs/session-log.md`**: git history 가 아니다 (커밋이 성긴 단위라서).
+- 세션이 끊겨도 이어서 작업할 수 있게 **모든 진행 사항을 `docs/` 에 파일로 기록**한다.
+- 설계 논쟁이 생기면 `docs/brief.md`(왜/무엇 SSOT)로 돌아와 판정한다. 브리프 밖 기능은 스코프 확인 먼저.
+- `.env` 는 직접 수정하지 않는다. `.env.example` 수정 또는 사용자에게 요청. 훅의 존재를 실제 차단으로 간주하지 않고 도구별 입력·차단 검사를 확인한다.
+- 문서·주석·커밋 메시지·UI 문구에 em-dash, 유니코드 화살표, 원문자, 이모지를 쓰지 않는다 (`docs/writing-guide.md` 원칙 8). 예외는 `AGENTS.md` 끝 Next.js 관리 블록뿐.
+- 사용자는 자바 배경이다. 설명과 주석에 자바 비유를 곁들이면 좋다.
+- 규칙이 미확정이면 이 파일에 `<!-- TODO -->` 로 남기고, 확정되는 순간 채운다.
+
+## 이 프로젝트가 뭔가
+
+본인(이성현)이 CS 지식을 공부하려고 만드는 개인 학습 아카이브. 운영체제, 네트워크, 자료구조와 알고리즘,
+데이터베이스 개념을 레슨 글로 읽고, 값이 한 단계씩 바뀌는 애니메이션을 넘겨 보고, 퀴즈로 확인한다.
+algomaster.io 의 단계 재생 방식만 참고하고 내용은 모두 직접 만든다. 로그인과 저장이 없는 정적 사이트이고
+로컬 Docker(nginx, http://localhost:8084)로 연다. 상세는 `docs/brief.md`, 스택 근거는 `docs/adr/0002-stack.md`.
+
+## 문서 인덱스 (docs/)
+
+| 파일 | 용도 |
+|---|---|
+| `docs/writing-guide.md` | **문서 지배 규칙** (SSOT·frontmatter·코드 1:1 대조). 문서 쓰기 전 필독 |
+| `docs/brief.md` | 프로젝트 **왜/무엇 SSOT**: 킥오프 산출물 |
+| `docs/current-state.md` | 짧은 현재 인수인계. 과거 전체 로그 대신 우선 읽기 |
+| `docs/agent-workflow.md` | 역할, 위임, 검증 명령, 보호 장치 적용 상태, 포트 |
+| `docs/domain-contract.md` | 레슨 내용 규칙(출처, 확인 상태)과 재생기 동작, 수용 예시 |
+| `docs/session-log.md` | 세션별 진행 이력. **"언제 무슨 일" SSOT** (최신이 위) |
+| `docs/todo.md` | 미해결·향후 작업만 (P1~P4). 완료분은 session-log 로 |
+| `docs/changelog.md` | 릴리스 단위 사람용 요약 |
+| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인 |
+| `docs/plans/*.md` | 앞으로 만들 것 - 0001 MVP(M1, v1.0, 로드맵), 0002 참고 사이트 관찰 |
+| `docs/guides/*.md` | 현재 구현된 동작·코드 위치 (기능별, 아직 없음) |
+| `docs/feedback-archive/` | 처리 완료한 사용자 피드백 보관소 |
+| `DESIGN.md` | 디자인 계약. 1~16절 sh-classic, 17절 프로젝트 규칙 |
+
+## 자주 쓰는 명령
+
+```bash
+npm run dev            # 개발 서버 http://localhost:3000 (AGENTS.md 끝 Next.js 관리 블록을 다시 쓴다)
+npm run verify         # typecheck + lint + format:check + test + test:hooks + build (out/)
+npm run verify:full    # verify + docker:up + e2e. 화면·경로·레슨을 바꿨을 때
+npm run docker:up      # 정적 빌드 이미지로 http://localhost:8084 갱신 (docker compose up -d --build)
+npm run docker:down    # 컨테이너 내리기
+npm run e2e            # Playwright desktop(1440x900) + mobile(Pixel 7), E2E_BASE_URL 기본 http://localhost:8084
+npm run format         # Prettier 쓰기 (md, mdx 는 제외)
+npx playwright install chromium   # @playwright/test 버전을 바꾼 뒤
+```
+
+## 코드 지도 (수정 시 어디를 보나)
+
+```
+src/
+├── app/
+│   ├── layout.tsx                      # html lang=ko, body.sh-root, AppShell
+│   ├── page.tsx                        # 홈: 주제·레슨 표
+│   ├── not-found.tsx                   # 404 (out/404.html, nginx error_page)
+│   ├── globals.css                     # 토큰·부품 CSS import + 프로젝트 화면 규칙 (DESIGN.md 17절)
+│   └── learn/[topic]/[lesson]/page.tsx # 레슨: catalog 조회 -> MDX 동적 import, 공개 레슨만 정적 생성
+├── content/
+│   ├── catalog.ts                      # 레슨 목록 SSOT (주제, slug, 제목, 요약, published/planned)
+│   ├── catalog.test.ts                 # 목록과 MDX 파일 1:1 검사
+│   └── <topic>/<slug>.mdx              # 레슨 본문 (frontmatter 없음, h2 부터)
+├── lib/player/player.ts                # Frame<S>, 재생 상태 reducer (순수 함수, 자바의 상태 머신 클래스 역할)
+├── components/
+│   ├── player/                         # StepPlayer(조작 줄, 상태 줄, 키보드), CodePanel, 아이콘
+│   ├── shell/                          # AppShell(메뉴바, 상태 줄), SiteNav(목차 트리, 좁은 화면 서랍)
+│   └── mdx/code-block.tsx              # Shiki 코드 블록 (빌드 시 HTML)
+├── animations/<name>/                  # frames.ts(프레임 생성) + frames.test.ts + <name>-demo.tsx(SVG 장면)
+└── mdx-components.tsx                  # MDX 요소 대응: pre -> CodeBlock, table -> sh-table
+e2e/smoke.spec.ts                       # Playwright 시나리오 (스크린샷 test-results/screens/)
+deploy/                                 # web.Dockerfile(node:24-slim 빌드 -> nginx), nginx.conf
+design-tokens/, sh-ds.json              # sh-design-system 산출물. 직접 고치지 않는다
+scripts/hooks/                          # env-guard, git-add-guard, format, test-hooks
+```
+
+**새 레슨 추가**
+
+1. `src/content/catalog.ts` 에 항목 추가 (slug 는 영어 kebab-case, 쓰는 동안 `planned`)
+2. 레슨 내용 규칙을 `docs/domain-contract.md` 에 출처와 함께 적고, 원문 대조 후 confirmed
+3. `src/content/<topic>/<slug>.mdx` 작성 (제목과 요약은 catalog 가 그린다. 본문은 h2 부터)
+4. 애니메이션이 있으면 아래 순서, 퀴즈는 M1 퀴즈 부품 이후
+5. `published` 로 바꾸고 e2e 시나리오 1개 추가 -> `npm run verify:full`
+
+**새 애니메이션 추가**
+
+1. `src/animations/<name>/frames.ts`: 상태 타입 + `xxxFrames(input): Frame<State>[]`. 알고리즘을 실제로 돌리며 단계마다 push. 코드 패널을 쓰면 코드 줄 배열을 두고 `Frame.line` 은 1부터
+2. `frames.test.ts`: 단계 수, 단계별 값, 빈 입력 같은 경계 (domain-contract 의 사례 ID 와 맞춘다)
+3. `<name>-demo.tsx` ("use client"): SVG 장면 + `StepPlayer` 연결. 색과 글자는 `globals.css` 의 `stage-*` 클래스, 움직임은 무대 안에서만 Motion
+4. MDX 에서 import 해 배치
+
+**어기면 재발하는 함정**
+
+- `@next/mdx` 는 frontmatter 를 지원하지 않는다. 레슨 메타데이터는 `catalog.ts` 에만 둔다.
+- Turbopack 에서는 remark/rehype 플러그인을 문자열 이름으로만 넘길 수 있다 (`next.config.ts`).
+- `output: "export"`: cookies, headers, rewrites, redirects, Server Actions, ISR, 이미지 최적화를 쓸 수 없다. 새 동적 경로는 `generateStaticParams` + `dynamicParams = false`.
+- 레슨 글 CSS 는 class 없는 요소에만 걸린다. MDX 에 넣는 부품은 class 를 가진 요소로 만든다 (킥오프 때 코드 줄과 단계 설명에 글 여백이 샌 사고).
+- 굵게 금지: 400 넘는 font-weight 를 쓰지 않는다. e2e 가 페이지 전체를 검사한다.
+- Tailwind preflight 가 링크 색과 밑줄을 지운다. 링크 스타일은 `globals.css` 에서 명시한다.
+- `next dev` 는 `AGENTS.md` 끝 관리 블록을 다시 쓴다. 지우지 말고 바뀌면 그대로 커밋한다.
+- oh-my-design `install-skills --all` 은 `.claude/settings.json` 을 덮어써 Remote Control 차단 키를 지운다. 스킬은 `--skills <이름> --skills-only` 로만 더한다.
+- nginx 는 컨테이너 안 포트 80 에서 돈다. `absolute_redirect off` 를 지우면 끝 슬래시 리다이렉트가 호스트 포트(8084)를 잃는다.
+
+## 디자인 시스템 (sh-design-system + oh-my-design)
+
+디자인 레퍼런스: **sh-design-system v0.1.3 `sh-classic`, classic 라이트 테마**. 다른 브랜드 차용 없음.
+사용자 결정(2026-12-15): 기본 글꼴 맑은 고딕, **굵게 쓰지 않음**. 움직임은 재생기 무대 안에서만.
+디자인 계약은 루트 **`DESIGN.md`** (프로젝트 소유, 커밋 대상). 1~16절은 sh-classic 원문, 17절이 프로젝트 규칙이다.
+색·간격·컴포넌트 구조는 여기서만 정하고 코드에 임의 값을 넣지 않는다.
+
+아래 명령은 해당 번들이 설치되고 에이전트가 지원할 때의 연결부다. 미지원 도구는
+`DESIGN.md`의 같은 수용 기준을 직접 검사하고 대체 검증과 미검증 항목을 기록한다.
+oh-my-design 은 스킬 3개만 설치했다(`omd-apply`, `omd-slop-audit`, `omd-feel`, 이유는 ADR-0002). `/omd:harness`, `/omd:init` 은 없다.
+
+| 상황 | 쓰는 명령 |
+|---|---|
+| 새 화면·부품 만들기, 기존 UI 손보기 | `/omd:apply` 로 `DESIGN.md`(17절 포함) 기준 구현 |
+| UI 작업 마무리 전 | `/omd:slop-audit` + `/omd:feel`, 그리고 Playwright 두 뷰포트 스크린샷 직접 확인 |
+| 토큰 갱신 | `npx -y github:coolmarvel/sh-design-system update` 후 DESIGN.md 17절이 남아 있는지 확인, `npm run verify:full` |
+| 프로젝트 디자인 규칙 바꾸기 | `DESIGN.md` 17절 수정 + 이유를 `docs/adr/` 에 기록 |
+
+## 하네스 (Harness Engineering)
+
+지시문을 실제 권한과 검사로 연결한다. 도입 근거: `docs/adr/0001-harness-engineering.md`.
+시드의 보호 훅은 stdin 입력 결함이 있어 킥오프에서 stdin JSON 을 읽도록 다시 작성하고 합성 입력 회귀 검사를 더했다.
+실제 Claude Code 세션에서 차단되는 것을 관찰한 기록은 아직 없다. Claude 훅은 Codex/Cursor 에 적용되지 않는다.
+실제 적용 상태는 `docs/agent-workflow.md` "보호 장치 적용 상태".
+
+| 축 | 내용 |
+|---|---|
+| Hooks (`scripts/hooks/`) | `env-guard.sh`(.env 수정 차단) · `git-add-guard.sh`(넓은 staging, .env staging 차단): PreToolUse, stdin JSON, 종료 코드 2 = 차단 · `format.sh`: PostToolUse Prettier · 회귀 검사 `npm run test:hooks` (합성 입력 31건) |
+| Settings (`.claude/settings.json`) | Remote Control 차단 키 + 훅 연결(timeout 초 단위). 설치 버전의 지원 여부 확인 필요. 모든 외부 전송·서버 보존 방지를 보증하지 않음 |
+| Commands (`.claude/commands/`) | `/review-security` · `/deploy-check` |
+| MCP (`.mcp.json`) | `context7`(라이브러리 문서) · `playwright`(브라우저 QA) |
+| Skills (`.claude/skills/`) | oh-my-design-cli 2.0.6 의 `omd-apply`, `omd-slop-audit`, `omd-feel` |

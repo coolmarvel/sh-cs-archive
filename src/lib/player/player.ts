@@ -1,0 +1,88 @@
+// 단계 재생기의 데이터 모델과 상태 전이.
+// 애니메이션은 "단계별 상태 스냅샷(Frame) 배열"로 미리 만들고, 재생기는 그 배열의 위치만 옮긴다.
+// 자바로 치면 Frame<S> 는 제네릭 불변 DTO, playerReducer 는 부수효과 없는 상태 머신의 transition 메서드다.
+
+/** 애니메이션 한 단계의 스냅샷. S 는 장면마다 다른 상태 타입. */
+export interface Frame<S> {
+  /** 이 단계에서 화면에 그릴 상태 (불변으로 다룬다) */
+  state: S;
+  /** 무대 아래에 보여 줄 한 줄 설명 */
+  caption: string;
+  /** 코드 패널에서 강조할 줄 번호 (1부터). 없으면 강조하지 않는다 */
+  line?: number;
+}
+
+export const SPEEDS = [0.5, 1, 1.5, 2] as const;
+export type PlaybackSpeed = (typeof SPEEDS)[number];
+
+/** 1배속에서 한 단계를 보여 주는 시간 */
+export const BASE_STEP_MS = 1200;
+
+export interface PlayerState {
+  /** 현재 단계 위치. 0 은 시작 상태 */
+  index: number;
+  /** 전체 프레임 수 */
+  total: number;
+  playing: boolean;
+  speed: PlaybackSpeed;
+}
+
+export type PlayerAction =
+  | { type: "next" }
+  | { type: "prev" }
+  | { type: "reset" }
+  | { type: "seek"; index: number }
+  | { type: "play" }
+  | { type: "pause" }
+  | { type: "toggle" }
+  | { type: "tick" }
+  | { type: "speed"; speed: PlaybackSpeed }
+  | { type: "load"; total: number };
+
+export function initPlayer(total: number, speed: PlaybackSpeed = 1): PlayerState {
+  return { index: 0, total: Math.max(0, total), playing: false, speed };
+}
+
+/** 마지막 단계 위치 (프레임이 없으면 0) */
+export function lastIndex(state: PlayerState): number {
+  return Math.max(0, state.total - 1);
+}
+
+export function stepIntervalMs(speed: PlaybackSpeed): number {
+  return BASE_STEP_MS / speed;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+export function playerReducer(state: PlayerState, action: PlayerAction): PlayerState {
+  const last = lastIndex(state);
+  switch (action.type) {
+    case "next":
+      return { ...state, index: Math.min(last, state.index + 1), playing: false };
+    case "prev":
+      return { ...state, index: Math.max(0, state.index - 1), playing: false };
+    case "reset":
+      return { ...state, index: 0, playing: false };
+    case "seek":
+      return { ...state, index: clamp(Math.round(action.index), 0, last), playing: false };
+    case "play":
+      // 끝에서 재생을 누르면 처음부터 다시 재생한다
+      if (state.total <= 1) return state;
+      return { ...state, playing: true, index: state.index >= last ? 0 : state.index };
+    case "pause":
+      return { ...state, playing: false };
+    case "toggle":
+      return playerReducer(state, { type: state.playing ? "pause" : "play" });
+    case "tick": {
+      if (!state.playing) return state;
+      const index = Math.min(last, state.index + 1);
+      return { ...state, index, playing: index < last };
+    }
+    case "speed":
+      return { ...state, speed: action.speed };
+    case "load":
+      return initPlayer(action.total, state.speed);
+  }
+}
