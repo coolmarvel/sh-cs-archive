@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { OSI_SCENARIOS, osiFrames } from "./frames";
-import { PDU_MAX_W, bitsWidth, pduWidth } from "./layout";
+import { PDU_MAX_W, bitsWidth, nestLayout } from "./layout";
 
 const web = OSI_SCENARIOS.find((s) => s.id === "tcpip")!;
 const osi = OSI_SCENARIOS.find((s) => s.id === "osi")!;
@@ -68,7 +68,10 @@ describe("osiFrames", () => {
     for (const scenario of OSI_SCENARIOS) {
       const ko = osiFrames(scenario, "ko");
       const en = osiFrames(scenario, "en");
-      expect(en.map((f) => f.state)).toEqual(ko.map((f) => f.state));
+      // 구성 한 줄(formula)만 언어별 문구이고 나머지 상태는 같다
+      const strip = (state: (typeof ko)[number]["state"]) => ({ ...state, formula: "" });
+      expect(en.map((f) => strip(f.state))).toEqual(ko.map((f) => strip(f.state)));
+      for (const f of [...ko, ...en]) expect(f.state.formula.length).toBeGreaterThan(5);
       for (const f of [...ko, ...en]) expect(f.caption.length).toBeGreaterThan(10);
     }
   });
@@ -78,10 +81,66 @@ describe("osiFrames", () => {
       for (const f of osiFrames(scenario)) {
         expect(bitsWidth(f.state.parts, scenario.bitsSample)).toBeLessThanOrEqual(PDU_MAX_W);
         expect(
-          pduWidth(f.state.parts),
+          nestLayout(f.state.parts).w,
           `${scenario.id} ${f.state.side} ${f.state.layer}`,
         ).toBeLessThanOrEqual(PDU_MAX_W);
       }
     }
+  });
+
+  it("PDU 상자 안의 상자: 계층마다 감싸는 상자가 안쪽 PDU 를 모두 품는다", () => {
+    const frames = osiFrames(web);
+    const frame = frames.find((f) => f.state.side === "sender" && f.state.layer === 2)!;
+    const { boxes, w, h } = nestLayout(frame.state.parts);
+    const wraps = boxes.filter((b) => b.kind === "wrap");
+    // 2계층 프레임 상자 > 3계층 패킷 상자 > 4계층 세그먼트 상자 > 데이터
+    expect(wraps.map((b) => b.layer)).toEqual([2, 3, 4]);
+    expect(wraps[0]).toMatchObject({ x: 0, y: 0, w, h });
+    const inside = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
+      a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+    for (let i = 1; i < wraps.length; i++) expect(inside(wraps[i], wraps[i - 1])).toBe(true);
+    const data = boxes.find((b) => b.kind === "data")!;
+    expect(inside(data, wraps[2])).toBe(true);
+    // 각 계층의 헤더와 트레일러는 자기 상자 안, 안쪽 상자 밖에 있다
+    const eth = boxes.find((b) => b.id === "h2")!;
+    const fcs = boxes.find((b) => b.id === "t2")!;
+    expect(inside(eth, wraps[0]) && !inside(eth, wraps[1])).toBe(true);
+    expect(inside(fcs, wraps[0]) && !inside(fcs, wraps[1])).toBe(true);
+    expect(eth.x).toBeLessThan(wraps[1].x);
+    expect(fcs.x).toBeGreaterThanOrEqual(wraps[1].x + wraps[1].w);
+  });
+
+  it("같은 상자 안의 칸끼리는 겹치지 않는다", () => {
+    for (const scenario of OSI_SCENARIOS) {
+      for (const f of osiFrames(scenario)) {
+        const solid = nestLayout(f.state.parts).boxes.filter((b) => b.kind !== "wrap");
+        for (let i = 0; i < solid.length; i++)
+          for (let j = i + 1; j < solid.length; j++) {
+            const a = solid[i];
+            const b = solid[j];
+            const overlapX = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+            const overlapY = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+            expect(overlapX > 0 && overlapY > 0, `${scenario.id} ${a.id}/${b.id}`).toBe(false);
+          }
+      }
+    }
+  });
+
+  it("PDU 구성 한 줄: 2계층은 헤더 + 패킷 + 트레일러, 매체는 비트", () => {
+    const frames = osiFrames(web);
+    const at = (side: string, layer: number | null) =>
+      frames.find((f) => f.state.side === side && f.state.layer === layer)!.state.formula;
+    expect(at("sender", 7)).toBe("= 보낼 데이터 Hello World 그 자체");
+    expect(at("sender", 4)).toBe("= TCP 헤더 + 데이터 Hello World");
+    expect(at("sender", 5)).toBe("= 데이터 Hello World 그대로 (헤더 없음)");
+    expect(at("sender", 3)).toBe("= IP 헤더 + 세그먼트");
+    expect(at("sender", 2)).toBe("= ETH 헤더 + 패킷 + FCS 트레일러");
+    expect(at("receiver", 2)).toBe(at("sender", 2));
+    expect(at("wire", null)).toContain("0 과 1");
+    const pure = osiFrames(osi);
+    expect(pure.find((f) => f.state.layer === 6)!.state.formula).toBe("= PH 헤더 + 7계층 PDU");
+    expect(osiFrames(web, "en").find((f) => f.state.layer === 3)!.state.formula).toBe(
+      "= IP header + segment",
+    );
   });
 });

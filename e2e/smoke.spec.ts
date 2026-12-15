@@ -400,7 +400,13 @@ test("재생기 장면의 글자는 어느 단계에서도 서로 겹치거나 �
   test.slow();
   // 움직임 줄이기: Motion 이 바로 끝 위치로 그려서 단계마다 기다릴 필요가 없다
   await page.emulateMedia({ reducedMotion: "reduce" });
-  for (const path of ["/learn/os/process-states/", "/learn/network/osi-layers/"]) {
+  // 두 언어 모두: 영어 문구가 더 길어 넘치는 일이 있었다
+  for (const path of [
+    "/learn/os/process-states/",
+    "/learn/network/osi-layers/",
+    "/en/learn/os/process-states/",
+    "/en/learn/network/osi-layers/",
+  ]) {
     await page.goto(path);
     const players = page.locator("figure.anim");
     for (let p = 0; p < (await players.count()); p++) {

@@ -27,6 +27,8 @@ export interface OsiState {
   bits: boolean;
   /** 이번 단계에 붙거나 떨어진 조각 id */
   changed: readonly string[];
+  /** 이 계층 PDU 가 무엇으로 이루어졌는지 한 줄 (예: "= IP 헤더 + 세그먼트") */
+  formula: string;
 }
 
 export const LAYER_NAMES: Record<number, Localized> = {
@@ -203,13 +205,57 @@ const WIRE: Localized = {
   en: "Medium: the signal crosses the cable or radio link to the receiver. From here it goes back up from layer 1",
 };
 
+const WIRE_FORMULA: Localized = {
+  ko: "프레임 전체가 0 과 1 신호로 매체를 지난다",
+  en: "the whole frame crosses the medium as 0 and 1 signals",
+};
+
+/** n계층 PDU 의 구성: [헤더 +] 위에서 받은 것(SDU) [+ 트레일러] */
+function formulaOf(step: LayerStep, sdu: readonly Part[], locale: Locale): string {
+  const ko = locale === "ko";
+  if (step.layer === 1) {
+    return ko
+      ? "= 2계층 PDU(프레임) 전체를 0 과 1 로"
+      : "= the whole layer 2 PDU (frame) as 0s and 1s";
+  }
+  const onlyData = sdu.every((p) => p.kind === "data");
+  const upper = step.layer + 1;
+  const inner = onlyData
+    ? ko
+      ? `데이터 ${sdu[0].label}`
+      : `the data ${sdu[0].label}`
+    : upper >= 5
+      ? ko
+        ? `${upper}계층 PDU`
+        : `layer ${upper} PDU`
+      : PDU_NAMES[upper][locale];
+  if (!step.header) {
+    if (step.layer === 7)
+      return ko
+        ? `= 보낼 데이터 ${sdu[0].label} 그 자체`
+        : `= the data to send, ${sdu[0].label}, as is`;
+    return ko
+      ? `= ${inner} 그대로 (헤더 없음)`
+      : `= ${onlyData ? "the data" : inner}, unchanged (no header)`;
+  }
+  const head = ko ? `${step.header} 헤더` : `${step.header} header`;
+  const tail = step.trailer
+    ? ko
+      ? ` + ${step.trailer} 트레일러`
+      : ` + ${step.trailer} trailer`
+    : "";
+  return `= ${head} + ${inner}${tail}`;
+}
+
 export function osiFrames(scenario: OsiScenario, locale: Locale = "ko"): Frame<OsiState>[] {
   const data: Part = { id: "data", label: scenario.data, kind: "data", layer: 7 };
   let parts: Part[] = [data];
   const frames: Frame<OsiState>[] = [];
+  const formulas = new Map<number, string>();
 
   // 보내는 쪽: 7 -> 1, 위층 PDU 를 감싼다
   for (const step of scenario.steps) {
+    formulas.set(step.layer, formulaOf(step, parts, locale));
     const changed: string[] = [];
     if (step.layer === 7) changed.push("data");
     if (step.header) {
@@ -227,13 +273,27 @@ export function osiFrames(scenario: OsiScenario, locale: Locale = "ko"): Frame<O
       changed.push(`t${step.layer}`);
     }
     frames.push({
-      state: { side: "sender", layer: step.layer, parts, bits: step.layer === 1, changed },
+      state: {
+        side: "sender",
+        layer: step.layer,
+        parts,
+        bits: step.layer === 1,
+        changed,
+        formula: formulas.get(step.layer)!,
+      },
       caption: step.down[locale],
     });
   }
 
   frames.push({
-    state: { side: "wire", layer: null, parts, bits: true, changed: [] },
+    state: {
+      side: "wire",
+      layer: null,
+      parts,
+      bits: true,
+      changed: [],
+      formula: WIRE_FORMULA[locale],
+    },
     caption: WIRE[locale],
   });
 
@@ -249,6 +309,7 @@ export function osiFrames(scenario: OsiScenario, locale: Locale = "ko"): Frame<O
         parts,
         bits: step.layer === 1,
         changed: removed,
+        formula: formulas.get(step.layer)!,
       },
       caption: step.up[locale],
     });
