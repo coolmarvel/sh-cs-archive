@@ -3134,6 +3134,73 @@ test("Page replacement lesson in English", async ({ page }) => {
   await expect(player.locator(".stage-dl-small:visible", { hasText: /^last used/ })).toHaveCount(0);
 });
 
+test("운영체제 레슨: 메모리 매핑과 mmap 재생기의 공유 파일 매핑, 개인 파일 매핑, 익명 매핑과 fork, 퀴즈 (CASE-180, CASE-181, CASE-182, CASE-184)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/os/mmap/");
+  await expect(page.getByRole("heading", { level: 1, name: "메모리 매핑과 mmap" })).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "메모리 매핑: MAP_SHARED 와 MAP_PRIVATE 파일 매핑, 익명 매핑과 fork 의 쓰기 시 복사",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  const chips = player.locator(".stage-iso-chip-label:visible");
+  // 공유 매핑: 읽기 전용 칸에 X 를 쓰면 작은 부재가 나고, 복사 없이 쓰기를 허용하며 F0 이 더러워진다
+  await expect(async () => {
+    await slider.fill("4");
+    await expect(
+      player.getByRole("img", {
+        name: "shared notify; 100: p[0] = 'X'; 100[rw-s F0w -] minor 1 major 1; F0:cache0 X dirty m1, F1:free, F2:free; disk A B",
+      }),
+    ).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await expect(chips).toHaveText(["작은 부재", "쓰기 허용", "더러움"]);
+  await expect(player.locator(".stage-dl-pc:visible")).toHaveCount(1);
+  await snap(page, "mmap-player", testInfo.project.name);
+
+  // 개인 매핑: 첫 쓰기에서 F1 에 복사하고 파일은 A 그대로
+  await player.getByRole("radio", { name: "MAP_PRIVATE 파일" }).click();
+  await slider.fill("3");
+  await expect(
+    player.getByRole("img", {
+      name: "private cow; 100: p[0] = 'Y'; 100[rw-p F1w -] minor 2 major 0; F0:cache0 A m0, F1:anon Y m1, F2:free; disk A B",
+    }),
+  ).toBeVisible();
+  await expect(chips).toHaveText(["작은 부재", "복사"]);
+
+  // 익명 매핑과 fork: 자식이 복사한 뒤 부모의 쓰기는 복사 없이 F0 을 다시 쓴다
+  await player.getByRole("radio", { name: "익명 매핑과 fork" }).click();
+  await slider.fill("7");
+  await expect(
+    player.getByRole("img", {
+      name: "fork reuse; 100: p[0] = 'Q'; 100[rw-p F0w -] minor 3 major 0; 101[rw-p F1w -] minor 1 major 0; Z:zero m0, F0:anon Q m1, F1:anon C m1, F2:free",
+    }),
+  ).toBeVisible();
+  await expect(chips).toHaveText(["작은 부재", "복사 없음"]);
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1
+    .getByRole("radio", {
+      name: /^큰\s부재\s1,\s없음,\s작은\s부재\s1\.\s첫\s쓰기에서\s커널이\s페이지가\s더러워졌음을\s안다$/,
+    })
+    .check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("Memory mapping lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/os/mmap/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Memory mapping and mmap" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", { name: /^Memory mapping: / });
+  await player.getByRole("radio", { name: "Anonymous and fork" }).click();
+  await player.getByRole("slider", { name: "Position" }).fill("6");
+  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText(["minor fault", "copy"]);
+});
+
 test("Linux processes and signals lesson in English", async ({ page }) => {
   await page.goto("/en/learn/os/linux-signals/");
   await expect(
@@ -3528,6 +3595,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/network/ports-sockets/",
     "/learn/dsa/hash-table/",
     "/learn/os/page-replacement/",
+    "/learn/os/mmap/",
   ]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();
@@ -3892,6 +3960,8 @@ const SCENE_PAGES = [
   "/en/learn/dsa/hash-table/",
   "/learn/os/page-replacement/",
   "/en/learn/os/page-replacement/",
+  "/learn/os/mmap/",
+  "/en/learn/os/mmap/",
 ];
 
 for (const path of SCENE_PAGES) {

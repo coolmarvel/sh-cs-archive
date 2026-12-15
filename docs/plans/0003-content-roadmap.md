@@ -27,10 +27,9 @@ domain: content
 ## 다음 차례 (위에서부터)
 
 1. 데이터베이스 > 복구 > 복제와 WAL 보내기 (WAL 다음, 스트리밍 복제, synchronous_standby_names, 복제 지연)
-2. 운영체제 > 메모리 > 메모리 매핑과 mmap (페이지 교체 다음, 파일 매핑과 익명 매핑, 쓰기 시 복사, fork, 자바 MappedByteBuffer)
-3. 자료구조와 알고리즘 > 탐색 > 이진 탐색 (자료구조와 알고리즘이 여전히 가장 적다. lo, hi, mid 와 불변식, (lo + hi) >>> 1 오버플로, 경계 찾기 lower_bound 와 upper_bound, Arrays.binarySearch 의 음수 반환과 Collections.binarySearch)
-4. 네트워크 > 전송 계층 > TCP 흐름 제어와 혼잡 제어 (포트와 소켓 다음, 받는 창과 창 크기 0, 느린 시작과 혼잡 회피, cwnd 와 ssthresh, 빠른 재전송, 리눅스 cubic 과 ss -i)
-5. 운영체제 > 프로세스 > CPU 스케줄링 비교 (FCFS, SJF, 라운드 로빈과 간트 차트, 평균 대기 시간, 리눅스 EEVDF 와 nice, 자바 스레드 우선순위)
+2. 자료구조와 알고리즘 > 탐색 > 이진 탐색 (자료구조와 알고리즘이 여전히 가장 적다. lo, hi, mid 와 불변식, (lo + hi) >>> 1 오버플로, 경계 찾기 lower_bound 와 upper_bound, Arrays.binarySearch 의 음수 반환과 Collections.binarySearch)
+3. 네트워크 > 전송 계층 > TCP 흐름 제어와 혼잡 제어 (포트와 소켓 다음, 받는 창과 창 크기 0, 느린 시작과 혼잡 회피, cwnd 와 ssthresh, 빠른 재전송, 리눅스 cubic 과 ss -i)
+4. 운영체제 > 프로세스 > CPU 스케줄링 비교 (FCFS, SJF, 라운드 로빈과 간트 차트, 평균 대기 시간, 리눅스 EEVDF 와 nice, 자바 스레드 우선순위)
 
 ## 목록
 
@@ -62,6 +61,7 @@ domain: content
 - [x] 동기화 > 교착 상태와 잠금 순서 (네 조건, 기다림 그래프의 고리, jstack 과 jcmd, ThreadMXBean, 잠금 순서, tryLock 과 라이브락, lockInterruptibly, v0.36.0)
 - [x] 메모리 > 페이징과 주소 변환 (가상 주소와 위치 비트, 두 단계 표와 x86-64 4단계, 표 칸 비트, minor 와 major 부재, TLB 와 PCID, 큰 페이지, 자바 힙과 RSS, 장난감 기계 장면, v0.43.0)
 - [x] 메모리 > 페이지 교체 (OPT, FIFO 와 Belady 의 이상 현상, LRU, 시계와 더티 페이지, 리눅스 회수와 스왑, 자바 힙과 GC, v0.46.0)
+- [x] 메모리 > 메모리 매핑과 mmap (파일 매핑과 익명 매핑, MAP_SHARED 와 MAP_PRIVATE, 첫 접근의 부재, 쓰기 시 복사와 fork, 0 페이지, maps 와 smaps, 윈도우 파일 매핑, 자바 MappedByteBuffer, v0.47.0)
 
 ### 네트워크
 
