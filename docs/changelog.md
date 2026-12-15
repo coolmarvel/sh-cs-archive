@@ -9,6 +9,12 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v0.36.0 (2026-12-16)
+
+- 새 레슨: 운영체제 > 동기화 > 교착 상태와 잠금 순서. 두 잠금을 반대 순서로 잡는 두 스레드, 네 조건과 고침마다 깨는 조건, 기다림 그래프의 고리, jstack 과 jcmd Thread.print 의 Found one Java-level deadlock 과 synchronized, ReentrantLock 판의 차이, ThreadMXBean 의 두 메서드, 계좌 번호 순서로 잠그기, tryLock 시한과 물러서기, 라이브락, lockInterruptibly, 데이터베이스와 JVM 의 차이
+- 장면: 두 스레드 칸(Thread.State 칩, 쥔 잠금, 코드의 다음 줄과 실행한 줄), 잠금 상자 A, B(주인, 기다리는 스레드), 기다림 그래프(고리, 검사기 보고, tryLock false). 시나리오 반대 순서, 같은 순서, tryLock 물러서기
+- 확인 퀴즈 6문항
+
 ## v0.35.0 (2026-12-16)
 
 - 새 레슨: 운영체제 > 리눅스 > 시스템 > cron 과 systemd timer. crontab 다섯 칸과 다음 실행 시각 구하기, 사용자 crontab 과 /etc/cron.d, cron 이 주는 작은 환경과 % 와 버려지는 출력, 일과 요일 두 칸의 OR 규칙, 시간대와 서머타임, systemd timer 의 OnCalendar= 와 systemd-analyze calendar, Persistent= 로 꺼진 동안 따라잡기, AccuracySec= 와 RandomizedDelaySec=, 단조 timer, 스프링 @Scheduled 의 여섯 칸과 fixedRate, fixedDelay

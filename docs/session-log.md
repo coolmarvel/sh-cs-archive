@@ -12,6 +12,17 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-16 - 운영체제 레슨 "교착 상태와 잠금 순서" (v0.36.0, MINOR: 새 레슨 공개)
+
+- **요청/피드백**: 로드맵 "다음 차례" 1번. 포크가 Temurin OpenJDK 21.0.13.1 컨테이너(`--network none`)에서 실험하고 본문, 퀴즈, 프레임 엔진(반대 순서 6, 같은 순서 11, tryLock 17 단계)을 스크래치에 썼다. 실험: `synchronized` 판은 BLOCKED 와 waiting to lock, `ReentrantLock` 판은 WAITING (parking) 과 waiting for ownable synchronizer, 쥔 잠금은 `-l` 에서만, `findMonitorDeadlockedThreads` 는 `ReentrantLock` 판에서 null, 인터럽트는 `lockInterruptibly()` 만 풀어 줌, 출금 계좌 먼저 잠그기는 세 번 모두 멈추고 계좌 번호 순서는 100만 번씩 끝남, tryLock 물러서기는 고정 10ms 보다 무작위가 시한 넘김이 적음, OSTEP 의 Vector.addAll 예는 JDK 21 에서 재현되지 않음(`c.toArray()` 를 잠금 밖에서 부름).
+- **주장 재대조**: web-fetch 셋. 오라클 문서와 소스 33건 가운데 31건 그대로, 2건은 주장 목록의 인용이 틀려 고침(Lock 문서 괄호, jcmd 를 권하는 문장의 판). OSTEP PDF 는 web-fetch 가 본문을 못 읽어 받은 PDF 를 `pdftotext` 로 뽑아 21건 대조: 모두 같음(18번은 작은 대문자 제목). 레슨 문장은 고칠 것 없음.
+- **장면** `src/animations/deadlock/`: `layout.ts`(시나리오마다 높이: 넓은 640 x 256 또는 346, 좁은 400 x 460 또는 550), `deadlock-demo.tsx`(두 스레드 칸, 잠금 상자, 기다림 그래프와 칩 열), `globals.css` 의 `stage-dl-*`. tryLock 의 긴 줄이 칸 폭을 넘어 들여쓰기를 두 칸으로 줄이고 넓은 배치 칸을 244 로 넓힘. 다음 줄 막대를 글자 뒤에 그려 칸 안 검사(e2e)가 실행한 줄 바탕만 보게 함.
+- **테스트**: 배치 시험 27(두 배치마다 칸 겹침, 코드 줄과 아래 줄, 칸 머리, 잠금 상자, 그래프 칩과 화살표 이름표, 크기) + 엔진과 퀴즈 시험(포크). e2e 한국어(세 시나리오의 요약 글자, 칩 글자, 고리 노드, 점선 화살표, 퀴즈 1번)와 영어, 장면 겹침 목록, 두 배치 목록, 칸 안 검사에 `stage-dl-code`. catalog 시험의 운영체제 레슨 수 13.
+- **문서**: domain-contract OS-013(checked, 재대조 결과, 괄호 뒤 조사 둘 고쳐 씀), CASE-114 ~ 116, DESIGN 17.4 교착 상태 장면, 로드맵(교착 상태 [x], 다음 차례 끝에 포트와 소켓), todo P3, changelog, current-state.
+- **단계 주소 공유 설계(다음 차례 4번, 코드 아직 없음)**: 주소 `?s=<radiogroup 마다 고른 칸 번호를 - 로 이음>&step=<단계>#anim-<쪽 안 재생기 번호, 1부터>`. 장면 35개가 모두 시나리오를 `useState(0)` 과 `role="radio"` 단추로 다루므로 장면은 고치지 않고 `StepPlayer` 가 처리: 마운트 때 자기 그림 번호를 세어 `id` 를 달고, 주소가 자기를 가리키면 옵션 줄의 radio 를 차례로 눌러 맞춘 뒤(장면이 `key` 로 다시 마운트되므로 모듈 수준 표로 이어 감) 단계로 옮기고 스크롤. 조작 줄 끝에 "이 단계 주소 복사" 단추(`history.replaceState` 후 클립보드, Next 는 replaceState 를 라우터와 맞춤).
+- **확인**: 1440 반대 순서 4, 5 단계, tryLock 4, 5 단계, 412 반대 순서 5 단계, tryLock 4 단계(시나리오 단추 셋이 한 줄에 들어감).
+- **검증**: `npm run verify:full` 통과: Vitest 57 파일 581 시험, Playwright 324 통과 4 건너뜀(7.7분). e2e 스크린샷 desktop, mobile deadlock-player 확인. 장면 부품은 기존 장면과 같은 칩, 칸 규칙이라 /omd:slop-audit, /omd:feel 은 다시 돌리지 않았다.
+
 ## 2026-12-16 - 운영체제 레슨 "cron 과 systemd timer" (v0.35.0, MINOR: 새 레슨 공개)
 
 - **요청/피드백**: 로드맵 "다음 차례" 1번. 포크가 Ubuntu 26.04.1 컨테이너(systemd 259.9, cron 3.0pl1-200ubuntu1, faketime, OpenJDK 21, 스프링 7.1.0)에서 실험하고 본문, 퀴즈, 프레임 엔진(다음 실행 8, 날짜 두 칸 7, 꺼진 동안 8 단계)을 스크래치에 썼다.

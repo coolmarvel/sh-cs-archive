@@ -1,0 +1,296 @@
+import { DeadlockDemo } from "@/animations/deadlock/deadlock-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { DEADLOCK_LOCK_ORDER_QUIZ } from "./deadlock-lock-order.quiz";
+
+이체 서비스에 계좌마다 잠금을 두었더니, 부하 시험 중에 요청 몇 개가 끝나지 않고 그 뒤로 스레드 풀이 차례로 말라 갑니다. CPU 는 놀고, 예외도 로그도 없습니다. 스레드 덤프를 찍어 보면 맨 끝에 `Found one Java-level deadlock` 이 있습니다. [경쟁 상태와 뮤텍스](/learn/os/race-mutex/) 레슨에서 잠금으로 경쟁 상태를 막았는데, 잠금이 둘 이상이 되면 이번에는 스레드끼리 서로를 영원히 기다릴 수 있습니다. 이 레슨은 두 스레드가 두 잠금을 반대 순서로 잡을 때 생기는 교착 상태, 교착 상태의 네 조건, 기다림 그래프의 고리, 자바에서 교착 상태를 찾는 도구, 그리고 잠금 순서 정하기와 `tryLock` 같은 고치는 법을 보고, 세 경우를 애니메이션으로 한 단계씩 따라갑니다.
+
+## 교착 상태: 서로가 놓기를 기다릴 때
+
+자바 튜토리얼은 교착 상태, 영어로 deadlock 을 둘 이상의 스레드가 서로를 기다리며 영원히 막혀 있는 상황이라고 설명합니다. 그냥 느린 것과 다른 점은 시간이 지나도 풀리지 않는다는 것입니다. 잠금을 기다리는 스레드는 주인이 잠금을 놓아야 깨어나는데, 그 주인도 다른 잠금을 기다리며 멈춰 있고, 그 잠금의 주인이 다시 처음 스레드라면 아무도 먼저 놓을 수 없습니다.
+
+가장 작은 예는 잠금 둘, 스레드 둘입니다. T1 은 A 를 쥔 채 B 를 기다리고, T2 는 B 를 쥔 채 A 를 기다립니다.
+
+## 반대 순서로 잡는 두 스레드
+
+### synchronized 로
+
+```java
+static final Object lockA = new Object();
+static final Object lockB = new Object();
+
+Thread t1 = new Thread(() -> {
+    synchronized (lockA) {
+        pause(100);                 // T2 가 B 를 잡을 틈
+        synchronized (lockB) { /* 이체 */ }
+    }
+}, "T1");
+Thread t2 = new Thread(() -> {
+    synchronized (lockB) {
+        pause(100);
+        synchronized (lockA) { /* 이체 */ }
+    }
+}, "T2");
+```
+
+이 글을 쓸 때 컨테이너에서 돌리고 1초 뒤에 두 스레드의 상태를 찍었습니다.
+
+```text
+T1 holds A
+T2 holds B
+T2 wants A
+T1 wants B
+T1 state BLOCKED, T2 state BLOCKED
+```
+
+두 스레드 모두 `BLOCKED` 입니다. `Thread.State` 문서는 `BLOCKED` 를 모니터 잠금을 기다리며 막힌 스레드의 상태, 곧 `synchronized` 블록이나 메서드에 들어가려고 기다리는 상태라고 적습니다. 프로그램은 끝나지 않고, `main` 이 먼저 끝나도 두 스레드가 데몬이 아니라 JVM 도 내려가지 않습니다.
+
+### ReentrantLock 으로
+
+```java
+static void both(ReentrantLock first, ReentrantLock second) {
+    first.lock();
+    try {
+        pause(100);
+        second.lock();
+        try { /* 이체 */ } finally { second.unlock(); }
+    } finally {
+        first.unlock();
+    }
+}
+// T1: both(lockA, lockB), T2: both(lockB, lockA)
+```
+
+`try` 와 `finally` 로 빠짐없이 놓도록 써도 결과는 같습니다. `finally` 는 블록을 나갈 때 실행되는데, 두 스레드 모두 `second.lock()` 에서 나가지 못하기 때문입니다. 이번에는 상태가 다릅니다.
+
+```text
+T1 state WAITING, T2 state WAITING
+```
+
+`ReentrantLock` 은 기다리는 스레드를 `LockSupport.park` 로 재우므로, `Thread.State` 문서대로 `WAITING` 이 됩니다. 스레드 덤프를 볼 때 `BLOCKED` 만 찾으면 `ReentrantLock` 의 교착 상태를 놓칩니다. 잠금 기다림과 상태 전이는 [프로세스 상태 전이](/learn/os/process-states/) 레슨의 대기 상태를 떠올리면 됩니다.
+
+## 네 가지 조건
+
+OSTEP 은 교착 상태가 생기려면 네 조건이 모두 맞아야 한다고 정리하고, 하나라도 맞지 않으면 교착 상태는 생길 수 없다고 적습니다. 그래서 고치는 법은 모두 넷 중 하나를 깨는 방법입니다.
+
+| 조건 | 뜻 | 위 예에서 | 깨는 방법 |
+|---|---|---|---|
+| 상호 배제 | 스레드가 자원을 혼자 차지한다 | 잠금의 주인은 하나 | 잠그지 않는 자료 구조(`AtomicInteger`, CAS) |
+| 점유와 대기 | 쥔 자원을 놓지 않은 채 다른 자원을 기다린다 | T1 은 A 를 쥔 채 B 를 기다림 | 필요한 잠금을 한꺼번에, 또는 더 굵은 잠금 하나 |
+| 비선점 | 쥔 자원을 억지로 빼앗을 수 없다 | 아무도 T2 에게서 B 를 빼앗지 못함 | `tryLock` 으로 기다림에 끝을 두고 스스로 놓기 |
+| 순환 대기 | 기다림이 고리를 이룬다 | T1 은 T2 를, T2 는 T1 을 기다림 | 모든 스레드가 같은 순서로 잠그기 |
+
+OSTEP 은 이 가운데 순환 대기를 만들지 않는 것을 아마 가장 실용적이고 자주 쓰는 예방법이라 하고, 그 가장 쉬운 방법으로 잠금을 얻는 전체 순서를 정하라고 합니다.
+
+## 기다림 그래프와 고리
+
+누가 누구를 기다리는지를 그래프로 그리면 교착 상태가 눈에 보입니다. 스레드마다 점을 하나 찍고, 잠금을 기다리는 스레드에서 그 잠금의 주인으로 화살표를 긋습니다. 이 그래프를 기다림 그래프, 영어로 wait-for graph 라고 합니다. OSTEP 의 그림 32.7 처럼 스레드와 잠금을 모두 점으로 두고 잠금을 "쥔다"(Holds), 잠금을 "원한다"(Wanted by) 화살표를 그려도 같은 이야기입니다.
+
+- 화살표를 따라가다 출발점으로 돌아오면 고리이고, 잠금처럼 주인이 하나뿐인 자원에서는 고리가 곧 교착 상태입니다. 고리 위의 스레드는 모두 앞 스레드가 놓기를 기다리고, 앞 스레드도 멈춰 있기 때문입니다.
+- 화살표가 있어도 고리가 없으면 그냥 기다림입니다. 화살표 끝의 스레드는 멈춰 있지 않으므로 언젠가 잠금을 놓습니다.
+
+PostgreSQL 이 교착 상태를 찾을 때 하는 일도 이 그래프에서 고리를 찾는 것입니다([잠금과 교착 상태](/learn/db/locks-deadlock/) 레슨).
+
+## 자바에서 찾기
+
+### jstack 과 jcmd Thread.print
+
+멈춘 JVM 의 스레드 덤프를 찍으면 맨 끝에 교착 상태 검사 결과가 붙습니다. 위의 `synchronized` 판을 `jstack` 으로 찍은 것입니다. 스레드 머리 줄의 일부와 덤프 가운데는 줄였습니다.
+
+```text
+"T1" #28 [84] prio=5 os_prio=0 ... waiting for monitor entry
+   java.lang.Thread.State: BLOCKED (on object monitor)
+	at SyncDeadlock.lambda$main$0(SyncDeadlock.java:20)
+	- waiting to lock <0x0000000750a15858> (a java.lang.Object)
+	- locked <0x0000000750a15848> (a java.lang.Object)
+
+Found one Java-level deadlock:
+=============================
+"T1":
+  waiting to lock monitor 0x0000706b6c001ef0 (object 0x0000000750a15858, a java.lang.Object),
+  which is held by "T2"
+
+"T2":
+  waiting to lock monitor 0x0000706b60000f80 (object 0x0000000750a15848, a java.lang.Object),
+  which is held by "T1"
+...
+Found 1 deadlock.
+```
+
+T1 은 `...848` 을 쥐고(`locked`) `...858` 을 기다리며, `...858` 의 주인은 T2 입니다. 이 두 줄이 기다림 그래프의 화살표입니다. `ReentrantLock` 판은 이렇게 나옵니다.
+
+```text
+"T1" #28 [252] prio=5 os_prio=0 ... waiting on condition
+   java.lang.Thread.State: WAITING (parking)
+	at jdk.internal.misc.Unsafe.park(java.base@21.0.13.1/Native Method)
+	- parking to wait for  <0x0000000750a159f0> (a java.util.concurrent.locks.ReentrantLock$NonfairSync)
+	...
+	at LockDeadlock.both(LockDeadlock.java:20)
+
+Found one Java-level deadlock:
+=============================
+"T1":
+  waiting for ownable synchronizer 0x0000000750a159f0, (a java.util.concurrent.locks.ReentrantLock$NonfairSync),
+  which is held by "T2"
+```
+
+모니터 대신 ownable synchronizer 를 기다린다고 적히고, 스택에는 `locked` 줄이 없습니다. T1 이 무엇을 쥐었는지는 `jstack -l` 로 찍어야 스레드마다 `Locked ownable synchronizers:` 아래에 나옵니다. jstack 문서는 `-l` 이 잠금에 관한 정보를 더 찍는다고 적습니다.
+
+- `jcmd <pid> Thread.print` 는 같은 덤프를 찍습니다. 실험에서 두 출력은 `jcmd` 가 맨 위에 pid 줄을 하나 더 찍는 것과 경과 시간 숫자만 달랐고, `ReentrantLock` 의 주인 정보는 `Thread.print -l` 로 나왔습니다. JDK 문서는 `jstack` 을 실험적이고 지원되지 않는 명령이라고 적고, 문제 해결 안내서는 `jstack` 대신 `jcmd` 를 쓰라고 권합니다.
+- 리눅스에서는 `kill -QUIT <pid>` 로도 덤프를 찍습니다. 안내서대로 덤프는 대상 프로그램의 표준 출력에 나오고, 교착 상태 검사도 함께 돕니다. 덤프를 찍어도 프로그램은 끝나지 않습니다.
+
+### ThreadMXBean 으로
+
+프로그램 안에서는 `ThreadMXBean` 으로 같은 검사를 할 수 있습니다.
+
+```java
+ThreadMXBean mx = ManagementFactory.getThreadMXBean();
+long[] ids = mx.findDeadlockedThreads();   // 없으면 null
+if (ids != null)
+    for (ThreadInfo ti : mx.getThreadInfo(ids))
+        System.out.println(ti.getThreadName() + " waits for " + ti.getLockName()
+            + " owned by " + ti.getLockOwnerName());
+```
+
+| 메서드 | `synchronized` 판 | `ReentrantLock` 판 |
+|---|---|---|
+| `findMonitorDeadlockedThreads()` | 스레드 2개 | `null` |
+| `findDeadlockedThreads()` | 스레드 2개 | 스레드 2개 |
+
+문서대로 `findMonitorDeadlockedThreads` 는 객체 모니터만 보고, `findDeadlockedThreads` 는 모니터와 ownable synchronizer 를 함께 봅니다. 두 메서드 모두 가상 스레드가 낀 고리는 찾지 못하고, 문서는 이것들이 문제 해결용이지 동기화 제어용이 아니며 비쌀 수 있다고 적습니다. 감시 스레드가 가끔 불러 경보를 남기는 정도로 씁니다.
+
+### 찾아도 풀지 않는다
+
+JLS 17.1 은 자바가 교착 상태를 막지도 않고 찾아내라고 요구하지도 않는다고 적고, 여러 객체의 잠금을 쥐는 프로그램은 교착 상태를 피하는 관례적인 기법을 쓰라고 합니다. 위의 검사들은 고리를 보여 줄 뿐 아무도 깨우지 않습니다. PostgreSQL 은 고리를 찾으면 한 트랜잭션을 `40P01` 로 중단해 풀지만, JVM 에는 그런 피해자 고르기가 없습니다.
+
+인터럽트도 도움이 되지 않습니다. 실험에서 교착 상태에 빠진 T1 에 `interrupt()` 를 걸어 보았습니다.
+
+```text
+synchronized: after interrupting T1, T1 BLOCKED interrupted=true, T2 BLOCKED
+lock(): after interrupting T1, T1 WAITING (still waiting), T2 WAITING
+lockInterruptibly(): after interrupting T1, T1 TERMINATED (InterruptedException, released A), T2 TERMINATED
+```
+
+`synchronized` 와 `lock()` 은 인터럽트 표시만 켜진 채 그대로였고, `lockInterruptibly()` 로 기다리던 T1 만 `InterruptedException` 을 받고 `finally` 에서 A 를 놓아, 그 A 를 기다리던 T2 까지 끝났습니다. 결국 이미 멈춘 JVM 은 다시 시작하는 수밖에 없고, 할 일은 처음부터 고리가 생기지 않게 짜는 것입니다.
+
+## 고치는 법
+
+### 순서 정하기
+
+이체가 출금 계좌부터 잠그면, a1 에서 a2 로 가는 이체와 a2 에서 a1 으로 가는 이체가 두 잠금을 반대 순서로 잡습니다. 인자 순서와 상관없이 계좌 id 가 작은 쪽부터 잠그게 바꿉니다.
+
+```java
+static void transfer(Account from, Account to, long amount) {
+    Account first  = from.id < to.id ? from : to;   // 모든 스레드가 같은 순서
+    Account second = from.id < to.id ? to : from;
+    synchronized (first) {
+        synchronized (second) {
+            from.balance -= amount;
+            to.balance += amount;
+        }
+    }
+}
+```
+
+두 스레드가 반대 방향으로 1원씩 백만 번 이체하게 하고 5초를 기다렸습니다.
+
+| 판 | 1번째 | 2번째 | 3번째 |
+|---|---|---|---|
+| 출금 계좌부터 | 멈춤, T1 42881번 T2 5638번 | 멈춤, T1 886번 T2 0번 | 멈춤, T1 45047번 T2 29번 |
+| id 가 작은 쪽부터 | 109ms 에 끝 | 114ms 에 끝 | 90ms 에 끝 |
+
+출금 계좌부터 잠근 판은 세 번 모두 멈췄지만 멈춘 때는 매번 달랐습니다. 한 번은 T2 가 이체를 하나도 끝내지 못했습니다. id 순서 판은 세 번 모두 끝났고 두 잔액도 처음 그대로였습니다.
+
+- 순서의 기준은 모든 스레드가 똑같이 보는 값이어야 합니다. OSTEP 은 C 에서 잠금의 주소로 순서를 정하는 요령을 소개합니다. 자바에서는 주소를 쓸 수 없으니 id 처럼 바뀌지 않고 겹치지 않는 값을 씁니다.
+- 잠금이 많으면 모든 잠금의 전체 순서를 정하기 어렵습니다. OSTEP 은 그럴 때 부분 순서도 쓸모 있다며, 리눅스 메모리 매핑 코드 머리의 주석이 잠금을 얻는 순서 열 묶음을 적어 둔 예를 듭니다. 다만 순서는 약속일 뿐이라 누군가 한 곳에서 어기면 교착 상태가 생길 수 있다고 덧붙입니다.
+
+### 한꺼번에 잡기, 굵은 잠금 하나
+
+점유와 대기를 깨려면 필요한 잠금을 한꺼번에 얻습니다. OSTEP 은 잠금을 얻는 구간 전체를 다른 잠금 하나로 감싸는 방법을 보여 주면서, 무엇을 잠글지 미리 알아야 하고 잠금을 일찍 잡아 동시성이 줄어든다는 문제를 함께 적습니다. 더 단순하게는 모든 계좌를 잠금 하나로 지킬 수도 있습니다. 잠금이 하나면 순서를 틀릴 일이 없지만, 서로 다른 계좌의 이체도 한 줄로 서게 됩니다.
+
+### tryLock 과 물러서기
+
+`Lock` 문서는 `synchronized` 에 없는 세 가지로 기다리지 않는 시도 `tryLock()`, 인터럽트할 수 있는 `lockInterruptibly()`, 시간이 다 될 수 있는 `tryLock(long, TimeUnit)` 을 꼽습니다. 둘째 잠금을 정해진 시간만 기다리고, 못 얻으면 쥔 잠금까지 놓고 물러섰다가 다시 합니다.
+
+```java
+while (true) {
+    first.lock();
+    try {
+        if (second.tryLock(20, TimeUnit.MILLISECONDS)) {
+            try { /* 이체 */ return; } finally { second.unlock(); }
+        }
+    } finally {
+        first.unlock();                // 못 얻었으면 쥔 것도 놓는다
+    }
+    Thread.sleep(ThreadLocalRandom.current().nextLong(1, 50));
+}
+```
+
+`ReentrantLock` 문서대로 `tryLock(timeout, unit)` 은 기다리는 동안 스레드를 재우고, 시간이 다 되면 `false` 를 돌려줍니다. 실험에서 다른 스레드가 쥔 잠금을 1000ms 로 기다린 스레드는 기다리는 동안 `TIMED_WAITING` 이었고, 1000ms 뒤 `false` 를 받았습니다. 쥔 잠금을 스스로 놓으니 비선점이 깨지고 고리가 풀립니다.
+
+대신 새 문제가 생깁니다. 두 스레드가 같은 박자로 물러섰다가 다시 부딪치기를 되풀이하면, 둘 다 계속 움직이는데도 일이 나아가지 않습니다. 이것을 라이브락, 영어로 livelock 이라고 합니다. OSTEP 은 다시 하기 전에 무작위로 기다려 다시 부딪칠 확률을 줄이라고 권합니다. 두 스레드가 반대 순서로 위 코드를 20번씩 성공할 때까지 돌렸습니다(첫 잠금을 쥔 뒤 10ms 일하고, 둘째 잠금은 20ms 기다림).
+
+| 물러서는 시간 | 시간 초과 | 걸린 시간 |
+|---|---|---|
+| 늘 10ms | 28, 36, 30번 | 1020, 1179, 1064ms |
+| 1 ~ 49ms 무작위 | 12, 14, 11번 | 710, 737, 690ms |
+
+고정 간격도 스케줄러의 흔들림 덕에 끝나기는 했지만, 시간 초과가 두 배 넘게 많았습니다. 시간을 준 `tryLock` 은 실패한 시도의 일을 버리고 다시 하므로, 다시 해도 괜찮은 코드에만 씁니다.
+
+## 애니메이션으로 따라가기
+
+아래 장면은 스레드 T1, T2 와 `ReentrantLock` A, B 둘뿐인 작은 기계를 한 단계씩 돌립니다. 스레드마다 코드와 다음에 실행할 줄, 자바의 `Thread.State` 칩, 쥔 잠금이 있고, 가운데 잠금 칸에는 주인과 기다리는 스레드가 있습니다. 기다림 그래프는 기다리는 스레드에서 주인으로 화살표를 긋고, 시간 제한이 있는 기다림은 점선입니다. 고리가 생기면 고리에 든 노드에 빨간 테두리를 두르고 고리 칩이 뜹니다. 다음에 실행할 줄은 왼쪽의 파란 막대, 이번 단계에 실행한 줄은 파란 테두리입니다. 시각은 첫 단계부터 센 ms 이고, 어느 스레드가 언제 움직일지는 시나리오마다 정해 둔 순서를 따릅니다.
+
+<DeadlockDemo />
+
+- 반대 순서: T1 은 A 다음 B, T2 는 B 다음 A. 둘째 잠금에서 서로를 기다리는 고리가 생기고, 1초 뒤의 검사가 고리를 찾아 보고하지만 아무도 깨어나지 않습니다.
+- 같은 순서: 둘 다 A 다음 B. T2 는 첫 잠금 A 에서 아무것도 쥐지 않은 채 기다리므로 화살표는 생겨도 고리는 생기지 않고, T1 이 끝나면 T2 가 이어서 끝납니다.
+- tryLock 물러서기: T2 가 A 를 `tryLock` 으로 50ms 만 기다립니다. 고리가 생겨도 54ms 에 시간이 다 되어 T2 가 B 를 놓고 30ms 쉬는 동안 T1 이 끝나고, T2 는 둘째 시도에 두 잠금을 얻습니다.
+
+## 흔한 함정
+
+### 한 번 안 멈췄다고 안전하지 않다
+
+위의 이체 실험에서 멈추기 전까지 끝난 이체 수는 886번부터 45047번까지 들쭉날쭉했습니다. 운이 좋으면 테스트 내내 고리가 생기지 않다가 운영 중에 처음 나타납니다. 잠금을 둘 이상 쥐는 코드는 실행 결과가 아니라 순서 규칙으로 검토합니다.
+
+### 잠금을 쥔 채 남의 코드를 부른다
+
+잠금 안에서 리스너, 콜백, 다른 객체의 `synchronized` 메서드를 부르면, 그 코드가 무엇을 잠그는지 이쪽에서는 모릅니다. 두 객체가 서로의 `synchronized` 메서드를 부르면 겉으로는 잠금이 하나씩이어도 반대 순서가 됩니다. OSTEP 은 캡슐화가 잠금과 잘 맞지 않는 예로 `Vector` 의 `addAll` 을 들어, `v1.addAll(v2)` 와 `v2.addAll(v1)` 이 동시에 불리면 두 벡터의 잠금을 반대 순서로 잡을 수 있다고 설명합니다. 다만 JDK 21 의 `Vector.addAll` 은 인자의 `toArray()` 를 자기 잠금 밖에서 먼저 부르고 나서 `synchronized (this)` 에 들어가며, 실험에서도 두 스레드가 20만 번씩 서로 `addAll` 해도 멈추지 않았습니다. 잠금 안에서는 남의 코드를 부르지 않는 편이 안전합니다.
+
+### JVM 잠금과 데이터베이스 잠금이 섞인다
+
+스레드 하나가 자바 잠금을 쥔 채 데이터베이스 행 잠금을 기다리고, 그 행을 잠근 트랜잭션의 스레드가 그 자바 잠금을 기다리면 고리가 두 세계에 걸칩니다. JVM 에서 보면 한 스레드는 소켓을 읽고 있고, PostgreSQL 에서 보면 한 트랜잭션은 잠금을 기다리지 않고 쉬고 있으니, 어느 검사기도 고리 전체를 보지 못합니다. 트랜잭션 안에서 자바 잠금을 잡지 않고, 데이터베이스 쪽에는 `lock_timeout` 을 둡니다.
+
+## 직접 해 보기
+
+JDK 가 있는 곳에서 위 `synchronized` 예를 `SyncDeadlock.java` 로 저장해 돌린 뒤 다른 터미널에서 덤프를 찍습니다. 실험할 때는 버려도 되는 컨테이너나 가상 머신을 씁니다.
+
+```bash
+javac SyncDeadlock.java
+java SyncDeadlock &          # 멈춘 채 남는다
+jps                          # SyncDeadlock 의 pid 를 찾는다
+jcmd <pid> Thread.print      # 끝에 Found one Java-level deadlock
+jcmd <pid> Thread.print -l   # ReentrantLock 판이면 Locked ownable synchronizers 도
+kill -QUIT <pid>             # 덤프가 프로그램의 표준 출력에 나온다
+kill <pid>                   # 다 봤으면 끝낸다
+```
+
+- `synchronized` 를 `ReentrantLock` 으로 바꿔 덤프의 `BLOCKED` 가 `WAITING (parking)` 으로, `waiting to lock` 이 `parking to wait for` 로 바뀌는 것을 봅니다.
+- 두 스레드가 같은 순서로 잠그게 고치고 다시 돌려 프로그램이 끝나는지 봅니다.
+- 컨테이너 안에서는 `jps` 가 보이지만, 문서대로 JVM 이 다른 도커 인스턴스에서 돌면 바깥에서는 `ps` 로 pid 를 찾습니다.
+
+## 확인 퀴즈
+
+<Quiz questions={DEADLOCK_LOCK_ORDER_QUIZ} />
+
+## 출처
+
+- 자바 튜토리얼 [Deadlock](https://docs.oracle.com/javase/tutorial/essential/concurrency/deadlock.html)(둘 이상의 스레드가 서로를 기다리며 영원히 막힘), [Starvation and Livelock](https://docs.oracle.com/javase/tutorial/essential/concurrency/starvelive.html)(라이브락의 스레드는 막히지 않았지만 나아가지 못함).
+- [OSTEP 32장 Common Concurrency Problems](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-bugs.pdf)(Operating Systems: Three Easy Pieces). 그림 32.7 의 의존 그래프, 네 조건과 하나라도 없으면 교착 상태가 생기지 않음, 순환 대기를 막는 전체 순서와 부분 순서, 잠금 주소로 순서 정하기, 한꺼번에 얻기의 문제, `trylock` 과 라이브락, 무작위 지연, `Vector` 의 `AddAll` 예.
+- [The Java Language Specification, Java SE 21, 17.1](https://docs.oracle.com/javase/specs/jls/se21/html/jls-17.html). 자바는 교착 상태를 막지도 찾아내라고 요구하지도 않음, 관례적인 회피 기법.
+- [Thread.State](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Thread.State.html). `BLOCKED` 는 모니터 잠금을 기다림, `WAITING` 은 `LockSupport.park` 등, `TIMED_WAITING` 은 시간을 준 기다림.
+- [ReentrantLock](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/locks/ReentrantLock.html)(`lock()` 은 잠금을 얻을 때까지 잠듦, `tryLock(long, TimeUnit)` 은 얻거나 인터럽트되거나 시간이 다 될 때까지, 시간이 다 되면 `false`), [Lock](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/locks/Lock.html)(`tryLock()`, `lockInterruptibly()`, `tryLock(long, TimeUnit)` 의 세 기능).
+- [ThreadMXBean](https://docs.oracle.com/en/java/javase/21/docs/api/java.management/java/lang/management/ThreadMXBean.html). `findMonitorDeadlockedThreads` 는 모니터만, `findDeadlockedThreads` 는 모니터와 ownable synchronizer, 가상 스레드가 낀 고리는 찾지 못함, 문제 해결용.
+- JDK 21 도구 문서 [jstack](https://docs.oracle.com/en/java/javase/21/docs/specs/man/jstack.html)(실험적이고 지원되지 않음, `-l` 은 잠금 정보를 더 찍음, 도커 인스턴스와 `ps`), [jcmd](https://docs.oracle.com/en/java/javase/21/docs/specs/man/jcmd.html)(`Thread.print` 와 `-l` 의 `java.util.concurrent` 잠금).
+- [Java SE 21 문제 해결 안내서, Diagnostic Tools](https://docs.oracle.com/en/java/javase/21/troubleshoot/diagnostic-tools.html). `kill -QUIT` 의 덤프는 표준 출력으로, 덤프를 찍어도 프로그램은 계속됨, 덤프와 함께 교착 상태 검사, `jstack` 대신 `jcmd` 를 권함.
+- OpenJDK [jdk21u 의 Vector.java](https://github.com/openjdk/jdk21u/blob/master/src/java.base/share/classes/java/util/Vector.java). `addAll` 이 `c.toArray()` 를 `synchronized (this)` 앞에서 부름.
+- `synchronized` 와 `ReentrantLock` 으로 만든 두 잠금의 교착 상태와 그때의 스레드 상태, `jstack`, `jstack -l`, `jcmd Thread.print`, `kill -QUIT` 의 출력, `ThreadMXBean` 의 두 메서드, 인터럽트, 이체의 두 순서, `tryLock` 의 시간 초과와 물러서기, `Vector.addAll` 은 이 글을 쓸 때 버려도 되는 컨테이너에서 실행하고 관찰했다. OpenJDK 21.0.13.1 Eclipse Temurin, CPU 16개, 네트워크 없음. 멈추는 때와 시간은 돌릴 때마다 달라진다.

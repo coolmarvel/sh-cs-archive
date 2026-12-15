@@ -2382,6 +2382,98 @@ test("cron lesson in English", async ({ page }) => {
   ]);
 });
 
+test("운영체제 레슨: 교착 상태 재생기의 반대 순서, 같은 순서, tryLock 물러서기, 퀴즈 (CASE-114, CASE-115, CASE-116)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/os/deadlock-lock-order/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "교착 상태와 잠금 순서" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "교착 상태: 두 잠금을 반대 순서로, 같은 순서로, tryLock 으로 (예시 시각)",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // 반대 순서: 둘째 잠금에서 서로를 기다리는 고리, 검사기가 보고해도 아무도 깨어나지 않는다
+  await expect(async () => {
+    await slider.fill("5");
+    await expect(
+      player.getByRole("img", {
+        name: "t 1004ms; T1 WAITING holds A wants B; T2 WAITING holds B wants A; edges T1>T2,T2>T1; cycle T1>T2>T1; found 1 deadlock",
+      }),
+    ).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
+    "WAITING",
+    "A",
+    "WAITING",
+    "B",
+    "T2",
+    "T1",
+    "고리 T1 > T2 > T1",
+    "교착 상태 발견",
+  ]);
+  await expect(player.locator(".stage-dl-node--cycle:visible")).toHaveCount(2);
+  await snap(page, "deadlock-player", testInfo.project.name);
+  // 같은 순서: T2 는 아무것도 쥐지 않은 채 기다려 화살표는 하나, 고리는 없다
+  await player.getByRole("radio", { name: "같은 순서" }).click();
+  await slider.fill("2");
+  await expect(
+    player.getByRole("img", {
+      name: "t 2ms; T1 RUNNABLE holds A; T2 WAITING holds - wants A; edges T2>T1",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-dl-edge:visible")).toHaveCount(1);
+  await expect(player.locator(".stage-dl-node--cycle:visible")).toHaveCount(0);
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", {
+      name: "t 10ms; T1 TERMINATED holds -; T2 TERMINATED holds -; edges -",
+    }),
+  ).toBeVisible();
+  // tryLock: 기다림에 끝이 있어 고리가 풀린다
+  await player.getByRole("radio", { name: "tryLock 물러서기" }).click();
+  await slider.fill("4");
+  await expect(
+    player.getByRole("img", { name: /edges T1>T2,T2>T1~; cycle T1>T2>T1$/ }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-dl-edge--timed:visible")).toHaveCount(1);
+  await slider.fill("5");
+  await expect(
+    player.getByRole("img", {
+      name: "t 54ms; T1 WAITING holds A wants B; T2 RUNNABLE holds B; edges T1>T2; tryLock false",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-dl-small:visible")).toContainText(["시도 1번"]);
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: /순환 대기: 기다림의 화살표가 한 방향으로만/ }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("Deadlock lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/os/deadlock-lock-order/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Deadlock and lock ordering" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "Deadlock: two locks in opposite order, in the same order, with tryLock (example times)",
+  });
+  const slider = player.getByRole("slider", { name: "Position" });
+  await slider.fill("5");
+  await expect(player.locator(".stage-iso-chip-label:visible")).toContainText([
+    "cycle T1 > T2 > T1",
+    "deadlock found",
+  ]);
+  await expect(player.locator(".stage-dl-edge-label:visible")).toHaveText([
+    "waits for B",
+    "waits for A",
+  ]);
+});
+
 test("Linux processes and signals lesson in English", async ({ page }) => {
   await page.goto("/en/learn/os/linux-signals/");
   await expect(
@@ -2766,6 +2858,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/db/locks-deadlock/",
     "/learn/network/https-tls/",
     "/learn/os/cron-timers/",
+    "/learn/os/deadlock-lock-order/",
   ]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();
@@ -2938,6 +3031,8 @@ const SCENE_PAGES = [
   "/en/learn/network/https-tls/",
   "/learn/os/cron-timers/",
   "/en/learn/os/cron-timers/",
+  "/learn/os/deadlock-lock-order/",
+  "/en/learn/os/deadlock-lock-order/",
 ];
 
 for (const path of SCENE_PAGES) {
@@ -3005,7 +3100,7 @@ for (const path of SCENE_PAGES) {
                   }
                   // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                   for (const t of svg.querySelectorAll(
-                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-nat-chip-label, .stage-nat-field-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-https-key-label, .stage-https-pending-label, .stage-https-chip-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday",
+                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-nat-chip-label, .stage-nat-field-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-https-key-label, .stage-https-pending-label, .stage-https-chip-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday, .stage-dl-code",
                   )) {
                     const rect = t.previousElementSibling;
                     if (!(rect instanceof SVGRectElement)) continue;
