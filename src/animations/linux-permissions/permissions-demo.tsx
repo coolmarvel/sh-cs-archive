@@ -4,6 +4,7 @@
 // PermissionsDemo: 위에 프로세스(사용자, 그룹)와 연 경로, 가운데 경로 칸마다 소유자:그룹과 모드 글자(종류 + 세 묶음),
 //   고른 묶음 테두리와 본 비트 칸(통과 파랑, 거부 빨강), 아래에 이번 칸의 판단 세 단계(소유자인가, 그룹에 있나, 비트).
 // UmaskDemo: 9비트 칸 표. 754 풀기, 요청 & ~umask, 빼기와 비교.
+// 둘 다 넓은 배치와 좁은 배치(400)를 함께 그리고 재생기 폭으로 하나만 보인다(layout.ts, ADR-0008).
 import { useMemo, useState } from "react";
 import { StepPlayer } from "@/components/player/step-player";
 import type { Locale } from "@/lib/i18n/config";
@@ -24,26 +25,24 @@ import {
   type ModeState,
 } from "./frames";
 import {
-  ACCESS_H,
-  ACCESS_W,
+  ACCESS_NARROW,
+  ACCESS_WIDE,
   BIT_CELL,
   BIT_GAP,
-  BIT_ROW_H,
-  BIT_ROW_Y,
+  BIT_H,
   MODE_CELL,
-  MODE_W,
-  MODE_X,
-  OWNER_X,
+  MODE_NARROW,
+  MODE_WIDE,
   PATH_X,
-  ROW_H,
-  ROW_Y,
-  STATUS_X,
-  STRIP_Y,
-  VERDICT_X,
+  STRIP_STEP_H,
   bitX,
-  modeHeight,
+  chosenY,
   modeCellX,
+  modeHeight,
   stripBoxes,
+  verdictX,
+  type AccessLayout,
+  type ModeLayout,
 } from "./layout";
 
 const KLASSES: Klass[] = ["owner", "group", "other"];
@@ -96,34 +95,48 @@ function AccessStage({
   state,
   locale,
   label,
+  l,
+  className,
 }: {
   state: AccessState;
   locale: Locale;
   label: string;
+  l: AccessLayout;
+  className: string;
 }) {
   const t = ACCESS_TEXT[locale];
   const d = state.decision;
   const cur = state.current;
   return (
     <svg
-      className="stage-svg"
-      viewBox={`0 0 ${ACCESS_W} ${ACCESS_H}`}
+      className={`stage-svg ${className}`}
+      viewBox={`0 0 ${l.w} ${l.h}`}
       role="img"
       aria-label={label}
     >
-      <text className="stage-perm-proc" x={PATH_X} y={20}>
+      <text className="stage-perm-proc" x={PATH_X} y={l.procY}>
         {t.proc(state.proc.user, state.proc.groups)}
       </text>
-      <text className="stage-perm-request" x={ACCESS_W - 16} y={20} textAnchor="end">
+      <text
+        className="stage-perm-request"
+        x={l.requestX}
+        y={l.requestY}
+        textAnchor={l.requestEnd ? "end" : "start"}
+      >
         {t.request}
       </text>
       {KLASSES.map((k, i) => (
-        <text key={k} className="stage-perm-head" x={modeCellX(i, 1) + MODE_CELL / 2} y={ROW_Y - 6}>
+        <text
+          key={k}
+          className="stage-perm-head"
+          x={modeCellX(l, i, 1) + MODE_CELL / 2}
+          y={l.headY}
+        >
           {t.klass[k]}
         </text>
       ))}
       {state.entries.map((e, row) => {
-        const y = ROW_Y + row * ROW_H;
+        const y = l.rowY + row * l.rowH;
         const st = state.status[row];
         const k = state.klass[row];
         const need = e.dir ? "x" : "r";
@@ -131,27 +144,27 @@ function AccessStage({
         return (
           <g key={e.path} className={st === "skipped" ? "stage-perm-row--skipped" : undefined}>
             {cur === row ? (
-              <rect className="stage-perm-bar" x={4} y={y} width={4} height={ROW_H - 6} />
+              <rect className="stage-perm-bar" x={4} y={y} width={4} height={l.barH} />
             ) : null}
             <text
               className={`stage-perm-path${cur === row ? " stage-perm-path--current" : ""}`}
               x={PATH_X}
-              y={y + 19}
+              y={y + l.pathDy}
             >
               {e.path}
             </text>
-            <text className="stage-perm-owner" x={OWNER_X} y={y + 19}>
+            <text className="stage-perm-owner" x={l.ownerX} y={y + l.pathDy}>
               {`${e.owner}:${e.group}`}
             </text>
             {/* 종류 글자 */}
             <rect
               className="stage-perm-cell stage-perm-cell--type"
-              x={MODE_X}
-              y={y + 4}
+              x={l.modeX}
+              y={y + l.cellDy}
               width={MODE_CELL}
-              height={ROW_H - 12}
+              height={24}
             />
-            <text className="stage-perm-char" x={MODE_X + MODE_CELL / 2} y={y + 19}>
+            <text className="stage-perm-char" x={l.modeX + MODE_CELL / 2} y={y + l.charDy}>
               {mode[0]}
             </text>
             {KLASSES.map((kk, g) =>
@@ -168,15 +181,15 @@ function AccessStage({
                   <g key={`${kk}${b}`}>
                     <rect
                       className={`stage-perm-cell${cls}`}
-                      x={modeCellX(g, b)}
-                      y={y + 4}
+                      x={modeCellX(l, g, b)}
+                      y={y + l.cellDy}
                       width={MODE_CELL}
-                      height={ROW_H - 12}
+                      height={24}
                     />
                     <text
                       className="stage-perm-char"
-                      x={modeCellX(g, b) + MODE_CELL / 2}
-                      y={y + 19}
+                      x={modeCellX(l, g, b) + MODE_CELL / 2}
+                      y={y + l.charDy}
                     >
                       {ch}
                     </text>
@@ -187,13 +200,17 @@ function AccessStage({
             {k && st !== "todo" ? (
               <rect
                 className="stage-perm-chosen"
-                x={modeCellX(KLASSES.indexOf(k), 0) - 3}
-                y={y + 1}
+                x={modeCellX(l, KLASSES.indexOf(k), 0) - 3}
+                y={y + chosenY(l)}
                 width={MODE_CELL * 3 + 6}
-                height={ROW_H - 6}
+                height={30}
               />
             ) : null}
-            <text className={`stage-perm-status stage-perm-status--${st}`} x={STATUS_X} y={y + 19}>
+            <text
+              className={`stage-perm-status stage-perm-status--${st}`}
+              x={l.statusX}
+              y={y + l.charDy}
+            >
               {st === "pass"
                 ? t.pass(need)
                 : st === "deny"
@@ -210,8 +227,8 @@ function AccessStage({
       {state.result !== "pending" ? (
         <text
           className={`stage-perm-result stage-perm-result--${state.result}`}
-          x={ACCESS_W / 2}
-          y={STRIP_Y + 19}
+          x={l.w / 2}
+          y={l.stripY + 19}
         >
           {state.result === "open" ? t.open : t.eacces}
         </text>
@@ -232,16 +249,16 @@ function AccessStage({
               ok: d.ok,
             },
           ];
-          return stripBoxes().map((box, i) => (
+          return stripBoxes(l).map((box, i) => (
             <g key={i}>
               <rect
                 className={`stage-perm-step${parts[i].on ? " stage-perm-step--on" : ""}${i === 2 && !d.ok ? " stage-perm-step--deny" : ""}`}
                 x={box.x}
-                y={STRIP_Y}
+                y={box.y}
                 width={box.w}
-                height={28}
+                height={STRIP_STEP_H}
               />
-              <text className="stage-perm-step-label" x={box.x + box.w / 2} y={STRIP_Y + 18}>
+              <text className="stage-perm-step-label" x={box.x + box.w / 2} y={box.y + 18}>
                 {parts[i].text}
               </text>
             </g>
@@ -278,7 +295,24 @@ export function PermissionsDemo({ title }: { title?: { ko: string; en: string } 
             : s.current === null
               ? "start"
               : `${s.entries[s.current].path}: ${s.klass[s.current]} ${s.status[s.current]}`;
-        return <AccessStage state={s} locale={locale} label={label} />;
+        return (
+          <>
+            <AccessStage
+              state={s}
+              locale={locale}
+              label={label}
+              l={ACCESS_WIDE}
+              className="stage-only-wide"
+            />
+            <AccessStage
+              state={s}
+              locale={locale}
+              label={label}
+              l={ACCESS_NARROW}
+              className="stage-svg--narrow stage-only-narrow"
+            />
+          </>
+        );
       }}
       options={
         <>
@@ -353,27 +387,39 @@ function bitText(row: BitRow, i: number, letters: boolean): string {
   return String(on);
 }
 
-function ModeStage({ state, locale, label }: { state: ModeState; locale: Locale; label: string }) {
+function ModeStage({
+  state,
+  locale,
+  label,
+  l,
+  className,
+}: {
+  state: ModeState;
+  locale: Locale;
+  label: string;
+  l: ModeLayout;
+  className: string;
+}) {
   const t = MODE_TEXT[locale];
   const kl = ACCESS_TEXT[locale].klass;
   const result = state.rows.find((r) => r.kind === "result");
   return (
     <svg
-      className="stage-svg"
-      viewBox={`0 0 ${MODE_W} ${modeHeight(state.scenario === "754" ? 2 : 5)}`}
+      className={`stage-svg ${className}`}
+      viewBox={`0 0 ${l.w} ${modeHeight(l, state.scenario === "754" ? 2 : 5)}`}
       role="img"
       aria-label={label}
     >
       {KLASSES.map((k, g) => (
         <g key={k}>
-          <text className="stage-perm-head" x={bitX(g, 1) + BIT_CELL / 2} y={22}>
+          <text className="stage-perm-head" x={bitX(l, g, 1) + BIT_CELL / 2} y={22}>
             {kl[k]}
           </text>
           {[0, 1, 2].map((b) => (
             <text
               key={b}
               className="stage-perm-head stage-perm-head--bit"
-              x={bitX(g, b) + BIT_CELL / 2}
+              x={bitX(l, g, b) + BIT_CELL / 2}
               y={40}
             >
               {`${LETTERS[b]} ${4 >> b}`}
@@ -382,14 +428,14 @@ function ModeStage({ state, locale, label }: { state: ModeState; locale: Locale;
         </g>
       ))}
       {state.rows.map((row, r) => {
-        const y = BIT_ROW_Y + r * BIT_ROW_H;
+        const y = l.rowY + r * l.rowH;
         const wrong = row.kind === "minus" && result && row.bits !== result.bits;
         return (
           <g key={`${row.kind}${r}`}>
             <text
               className={`stage-perm-rowlabel${row.fresh ? " stage-perm-rowlabel--fresh" : ""}`}
-              x={16}
-              y={y + 19}
+              x={l.labelX}
+              y={y + l.labelDy}
             >
               {t.row[row.kind](row.bits)}
             </text>
@@ -398,12 +444,16 @@ function ModeStage({ state, locale, label }: { state: ModeState; locale: Locale;
                   <g key={k}>
                     <rect
                       className="stage-bit stage-bit--digit"
-                      x={bitX(g, 0)}
-                      y={y + 2}
+                      x={bitX(l, g, 0)}
+                      y={y + l.cellDy}
                       width={BIT_CELL * 3 + BIT_GAP * 2}
-                      height={BIT_ROW_H - 8}
+                      height={BIT_H}
                     />
-                    <text className="stage-bit-label" x={bitX(g, 1) + BIT_CELL / 2} y={y + 19}>
+                    <text
+                      className="stage-bit-label"
+                      x={bitX(l, g, 1) + BIT_CELL / 2}
+                      y={y + l.charDy}
+                    >
                       {(row.bits >> KLASS_SHIFT[k]) & 7}
                     </text>
                   </g>
@@ -426,15 +476,15 @@ function ModeStage({ state, locale, label }: { state: ModeState; locale: Locale;
                     <g key={i}>
                       <rect
                         className={`stage-bit${cls}`}
-                        x={bitX(g, b)}
-                        y={y + 2}
+                        x={bitX(l, g, b)}
+                        y={y + l.cellDy}
                         width={BIT_CELL}
-                        height={BIT_ROW_H - 8}
+                        height={BIT_H}
                       />
                       <text
                         className={`stage-bit-label${on ? "" : " stage-bit-label--zero"}`}
-                        x={bitX(g, b) + BIT_CELL / 2}
-                        y={y + 19}
+                        x={bitX(l, g, b) + BIT_CELL / 2}
+                        y={y + l.charDy}
                       >
                         {bitText(row, i, state.showLetters)}
                       </text>
@@ -444,8 +494,8 @@ function ModeStage({ state, locale, label }: { state: ModeState; locale: Locale;
             {row.kind === "minus" ? (
               <text
                 className={`stage-perm-verdict${wrong ? " stage-perm-verdict--wrong" : ""}`}
-                x={VERDICT_X}
-                y={y + 19}
+                x={verdictX(l)}
+                y={y + l.charDy}
               >
                 {wrong ? t.wrong : t.same}
               </text>
@@ -477,12 +527,24 @@ export function UmaskDemo({ title }: { title?: { ko: string; en: string } }) {
       renderStage={(frame) => {
         const s = frame.state;
         const last = s.rows[s.rows.length - 1];
+        const label = `${scenario}: ${last.kind} ${octal(last.bits)}`;
         return (
-          <ModeStage
-            state={s}
-            locale={locale}
-            label={`${scenario}: ${last.kind} ${octal(last.bits)}`}
-          />
+          <>
+            <ModeStage
+              state={s}
+              locale={locale}
+              label={label}
+              l={MODE_WIDE}
+              className="stage-only-wide"
+            />
+            <ModeStage
+              state={s}
+              locale={locale}
+              label={label}
+              l={MODE_NARROW}
+              className="stage-svg--narrow stage-only-narrow"
+            />
+          </>
         );
       }}
       options={

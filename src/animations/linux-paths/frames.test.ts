@@ -9,17 +9,24 @@ import {
   type ResolveId,
 } from "./frames";
 import {
-  GUTTER_X,
   MAX_ROWS,
-  PANEL_X,
-  VIEW_W,
+  MOUNT_ROW,
+  MOUNT_ROWS,
+  NARROW,
+  TREE_BOTTOM,
+  WIDE,
   chainChips,
   monoWidth,
   rowBaseline,
   rowX,
   treeGuides,
-  VIEW_H,
+  type PathsLayout,
 } from "./layout";
+
+const LAYOUTS: [string, PathsLayout][] = [
+  ["wide", WIDE],
+  ["narrow", NARROW],
+];
 
 const scenario = (id: ResolveId) => RESOLVE_SCENARIOS.find((s) => s.id === id)!;
 const walk = (id: ResolveId) => resolveFrames(scenario(id)).map((f) => f.state.current);
@@ -143,17 +150,21 @@ describe("리눅스 장면 배치", () => {
     for (const f of all()) {
       const chips = chainChips(f.state, 60);
       const last = chips.at(-1);
-      if (last) expect(last.x + last.w).toBeLessThanOrEqual(VIEW_W - 8);
+      if (last) expect(last.x + last.w).toBeLessThanOrEqual(NARROW.w - 8);
     }
   });
 
   it("나무 글자는 골 왼쪽에, 줄 수는 고정 높이 안에, 가지선은 부모에서 자식으로 내려간다", () => {
     for (const f of all()) {
       expect(f.state.rows.length).toBeLessThanOrEqual(MAX_ROWS);
-      expect(rowBaseline(f.state.rows.length - 1)).toBeLessThan(VIEW_H);
+      expect(rowBaseline(f.state.rows.length - 1)).toBeLessThan(TREE_BOTTOM);
       for (const r of f.state.rows) {
         const label = `${r.name}${r.kind === "link" ? ` -> ${r.target}` : ""} (hidden)`;
-        expect(rowX(r) + 16 + monoWidth(label, 13), r.path).toBeLessThan(GUTTER_X);
+        for (const [, l] of LAYOUTS) {
+          expect(rowX(r) + 16 + monoWidth(label, 13), r.path).toBeLessThan(l.gutterX);
+          // 강조 막대는 골 왼쪽에서 끝난다
+          expect(8 + l.barW).toBeLessThan(l.gutterX);
+        }
       }
       for (const g of treeGuides(f.state)) {
         expect(g.y2).toBeGreaterThan(g.y1);
@@ -168,19 +179,32 @@ describe("리눅스 장면 배치", () => {
     expect(walked).toEqual(["/proc", "/proc/self", "/proc/4242", "/proc/4242/status"]);
   });
 
-  it("오른쪽 칸 글자(마운트 표, 지금 항목, 파일 시스템 설명)는 그림 오른쪽 끝 안에 든다", () => {
-    for (const m of Object.values(MOUNTS)) {
-      expect(PANEL_X + 196 + monoWidth(m.type, 12)).toBeLessThanOrEqual(VIEW_W - 8);
-    }
-    for (const note of Object.values(FS_SHORT)) {
-      for (const text of Object.values(note)) {
-        expect(PANEL_X + monoWidth(text, 12), text).toBeLessThanOrEqual(VIEW_W - 8);
+  it.each(LAYOUTS)(
+    "%s: 마운트 표와 지금 상태 글자는 그림 오른쪽 끝 안에, 좁은 배치는 나무 아래에 든다",
+    (_, l) => {
+      for (const m of Object.values(MOUNTS)) {
+        expect(l.colType + monoWidth(m.type, 12)).toBeLessThanOrEqual(l.w - 8);
+        expect(l.colSource + monoWidth(m.source, 12) + 8).toBeLessThanOrEqual(l.colType);
+        expect(l.panelX + 16 + monoWidth(m.target, 12) + 8).toBeLessThanOrEqual(l.colSource);
       }
-    }
-    for (const f of all()) {
-      for (const v of [f.state.current ?? "", f.state.lookup ?? ""]) {
-        expect(PANEL_X + monoWidth(v, 13)).toBeLessThanOrEqual(VIEW_W - 8);
+      const valueX = l.infoValueX ?? l.panelX;
+      for (const note of Object.values(FS_SHORT)) {
+        for (const text of Object.values(note)) {
+          expect(l.panelX + monoWidth(text, 12), text).toBeLessThanOrEqual(l.w - 8);
+        }
       }
-    }
-  });
+      for (const f of all()) {
+        for (const v of [f.state.current ?? "", f.state.lookup ?? ""]) {
+          expect(valueX + monoWidth(v, 13)).toBeLessThanOrEqual(l.w - 8);
+        }
+      }
+      // 지금 상태 셋째 항목의 설명 줄까지 그림 안에
+      const lastNote = l.infoTop + 2 * l.infoStep + (l.infoValueX === null ? 33 : 16);
+      expect(lastNote + 4).toBeLessThanOrEqual(l.h);
+      if (l.narrow) {
+        expect(l.mountTitleY - 14).toBeGreaterThanOrEqual(TREE_BOTTOM);
+        expect(l.infoTop - 20).toBeGreaterThanOrEqual(l.mountTop + (MOUNT_ROWS - 1) * MOUNT_ROW);
+      }
+    },
+  );
 });

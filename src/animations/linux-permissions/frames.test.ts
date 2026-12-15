@@ -10,18 +10,19 @@ import {
 } from "./frames";
 import { ACCESS_TEXT, MODE_TEXT } from "./permissions-demo";
 import {
-  ACCESS_W,
+  ACCESS_NARROW,
+  ACCESS_WIDE,
   BIT_CELL,
-  MODE_W,
-  OWNER_X,
-  STATUS_X,
-  BIT_ROW_H,
-  BIT_ROW_Y,
-  VERDICT_X,
+  BIT_H,
+  MODE_NARROW,
+  MODE_WIDE,
+  STRIP_STEP_H,
   bitX,
-  modeHeight,
+  chosenY,
   modeCellX,
+  modeHeight,
   stripBoxes,
+  verdictX,
 } from "./layout";
 
 describe("CASE-030 권한 검사: 경로 칸마다 한 부류만 본다", () => {
@@ -97,12 +98,36 @@ const textW = (s: string, px: number) =>
   [...s].reduce((w, c) => w + (/[\u3131-\uD7A3]/.test(c) ? px : px * 0.6), 0);
 
 describe("권한 장면 배치", () => {
-  it("모드 칸, 상태 글자, 판단 띠가 그림 안에 있다", () => {
-    expect(modeCellX(2, 2) + 16).toBeLessThan(STATUS_X);
-    expect(OWNER_X + textW("alice:dev", 12)).toBeLessThan(modeCellX(0, 0) - 16);
-    expect(16 + textW("/srv/team/report.txt", 13)).toBeLessThan(OWNER_X - 8);
-    const boxes = stripBoxes();
-    expect(boxes[2].x + boxes[2].w).toBeLessThanOrEqual(ACCESS_W - 16 + 0.01);
+  it.each([
+    ["wide", ACCESS_WIDE],
+    ["narrow", ACCESS_NARROW],
+  ] as const)("접근 검사 %s: 모드 칸, 상태 글자, 판단 띠가 그림 안에 있다", (_, l) => {
+    const longestPath = 16 + textW("/srv/team/report.txt", 13);
+    const owner = textW("alice:dev", 12);
+    if (l.narrow) {
+      // 1줄: 경로와 소유자:그룹, 2줄: 모드 칸과 상태
+      expect(longestPath).toBeLessThan(l.ownerX - 8);
+      expect(l.ownerX + owner).toBeLessThan(l.w - 8);
+      expect(l.pathDy + 4).toBeLessThan(l.cellDy);
+    } else {
+      expect(longestPath).toBeLessThan(l.ownerX - 8);
+      expect(l.ownerX + owner).toBeLessThan(modeCellX(l, 0, 0) - 16);
+    }
+    expect(modeCellX(l, 2, 2) + 16).toBeLessThan(l.statusX);
+    for (const loc of ["ko", "en"] as const) {
+      const t = ACCESS_TEXT[loc];
+      for (const st of [t.pass("x"), t.deny("x"), t.skipped])
+        expect(l.statusX + textW(st, 12), st).toBeLessThan(l.w - 8);
+    }
+    // 고른 묶음 테두리가 카드 안에, 카드끼리 겹치지 않는다
+    expect(chosenY(l) + 30).toBeLessThanOrEqual(l.rowH);
+    expect(l.barH).toBeLessThan(l.rowH);
+    const boxes = stripBoxes(l);
+    for (const b of boxes) {
+      expect(b.x + b.w).toBeLessThanOrEqual(l.w - 16 + 0.01);
+      expect(b.y + STRIP_STEP_H).toBeLessThanOrEqual(l.h);
+    }
+    expect(l.stripY).toBeGreaterThanOrEqual(l.rowY + 3 * l.rowH + l.barH);
     // 판단 띠 글자(12px)가 칸 안에: 가장 긴 문구
     const longest = ACCESS_TEXT.en.bit("others", "r--", "x", false);
     expect(textW(longest, 12)).toBeLessThan(boxes[2].w - 8);
@@ -111,15 +136,32 @@ describe("권한 장면 배치", () => {
       expect(textW(t.isOwner("alice", false), 12)).toBeLessThan(boxes[0].w - 8);
       expect(textW(t.inGroup("dev", false), 12)).toBeLessThan(boxes[1].w - 8);
       expect(textW(t.bit(t.klass.other, "r--", "x", false), 12)).toBeLessThan(boxes[2].w - 8);
-      expect(textW(t.proc("sh", ["sh", "dev"]), 13) + 16).toBeLessThan(
-        ACCESS_W - 16 - textW(t.request, 12) - 16,
-      );
+      if (l.requestEnd)
+        expect(textW(t.proc("sh", ["sh", "dev"]), 13) + 16).toBeLessThan(
+          l.w - 16 - textW(t.request, 12) - 16,
+        );
+      else {
+        expect(16 + textW(t.proc("sh", ["sh", "dev"]), 13)).toBeLessThan(l.w - 8);
+        expect(l.requestX + textW(t.request, 12)).toBeLessThan(l.w - 8);
+      }
     }
-    expect(VERDICT_X).toBeGreaterThan(bitX(2, 2) + BIT_CELL + 8);
+  });
+
+  it.each([
+    ["wide", MODE_WIDE],
+    ["narrow", MODE_NARROW],
+  ] as const)("숫자 모드 %s: 비트 칸, 판정 글자, 줄 이름표가 그림 안에 있다", (_, l) => {
+    expect(verdictX(l)).toBeGreaterThan(bitX(l, 2, 2) + BIT_CELL + 8);
     for (const loc of ["ko", "en"] as const)
-      expect(VERDICT_X + textW(MODE_TEXT[loc].wrong, 13)).toBeLessThan(MODE_W - 8);
-    expect(modeHeight(5)).toBeGreaterThan(BIT_ROW_Y + 4 * BIT_ROW_H + 2 + BIT_ROW_H - 8);
-    expect(textW(MODE_TEXT.en.row.notUmask(0o755), 13)).toBeLessThan(bitX(0, 0) - 16 - 8);
-    expect(textW(MODE_TEXT.ko.row.request(0o666), 13)).toBeLessThan(bitX(0, 0) - 16 - 8);
+      expect(verdictX(l) + textW(MODE_TEXT[loc].wrong, 13)).toBeLessThan(l.w - 8);
+    expect(modeHeight(l, 5)).toBeGreaterThan(l.rowY + 4 * l.rowH + l.cellDy + BIT_H);
+    const labels = [MODE_TEXT.en.row.notUmask(0o755), MODE_TEXT.ko.row.request(0o666)];
+    for (const text of labels) {
+      if (l.narrow) {
+        // 이름표는 비트 칸 위 줄
+        expect(l.labelDy + 4).toBeLessThan(l.cellDy);
+        expect(l.labelX + textW(text, 13)).toBeLessThan(l.w - 8);
+      } else expect(textW(text, 13)).toBeLessThan(bitX(l, 0, 0) - 16 - 8);
+    }
   });
 });

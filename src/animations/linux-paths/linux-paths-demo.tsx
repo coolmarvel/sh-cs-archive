@@ -4,7 +4,8 @@
 // 오른쪽에 마운트 표와 지금 상태(찾는 곳, 지금 항목, 파일 시스템).
 // 줄 앞 색 칩은 그 항목이 들어 있는 파일 시스템이고 마운트 표의 칩과 같은 색이다.
 // 지금 항목이 든 파일 시스템의 마운트 지점과 마운트 표 줄을 점선으로 잇는다.
-// 지금 줄을 가리키는 강조 막대만 Motion 으로 움직인다.
+// 지금 줄을 가리키는 강조 막대만 Motion 으로 움직인다. 넓은 배치(640)와 좁은 배치(400, 마운트 표와 지금 상태를
+// 나무 아래에)를 함께 그리고 재생기 폭으로 하나만 보인다(layout.ts, ADR-0008).
 import { useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { StepPlayer } from "@/components/player/step-player";
@@ -24,26 +25,20 @@ import {
 import {
   BAND_BASE,
   BAND_TOP,
-  BAR_W,
   BAR_X,
   CHIP_GAP,
   CHIP_H,
-  COL_SOURCE,
-  COL_TYPE,
-  MOUNT_HEAD_Y,
   MOUNT_ROW,
-  MOUNT_TOP,
-  PANEL_X,
+  NARROW,
   ROW_H,
-  TREE_TOP,
-  VIEW_H,
-  VIEW_W,
+  WIDE,
   chainChips,
   monoWidth,
   mountLink,
   rowBaseline,
   rowX,
   treeGuides,
+  type PathsLayout,
 } from "./layout";
 
 export type LinuxScenarioId = ResolveId | "mount";
@@ -184,7 +179,19 @@ function Band({ state, locale }: { state: FsState; locale: Locale }) {
   );
 }
 
-function LinuxStage({ state, label, locale }: { state: FsState; label: string; locale: Locale }) {
+function LinuxStage({
+  state,
+  label,
+  locale,
+  l,
+  className,
+}: {
+  state: FsState;
+  label: string;
+  locale: Locale;
+  l: PathsLayout;
+  className: string;
+}) {
   const t = TEXT[locale];
   const index = state.rows.findIndex((r) => r.path === state.current);
   const row = index >= 0 ? state.rows[index] : undefined;
@@ -196,6 +203,7 @@ function LinuxStage({ state, label, locale }: { state: FsState; label: string; l
   const link =
     pointIndex >= 0 && tableIndex >= 0
       ? mountLink(
+          l,
           pointIndex,
           state.rows[pointIndex],
           rowLabel(state.rows[pointIndex], locale),
@@ -204,6 +212,7 @@ function LinuxStage({ state, label, locale }: { state: FsState; label: string; l
       : null;
 
   const info: { label: string; value: string; note?: string }[] = [];
+  const valueX = l.infoValueX ?? l.panelX;
   if (state.lookup !== null) info.push({ label: t.lookup, value: state.lookup });
   if (state.current !== null)
     info.push({ label: t.entry, value: state.current, note: entryKind(state, row, locale) });
@@ -213,17 +222,21 @@ function LinuxStage({ state, label, locale }: { state: FsState; label: string; l
       value: `${active.type} (${active.source})`,
       note: FS_SHORT[active.fs][locale],
     });
-  const infoTop = MOUNT_TOP + 5 * MOUNT_ROW + 14;
 
   return (
-    <svg className="stage-svg" viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} role="img" aria-label={label}>
+    <svg
+      className={`stage-svg ${className}`}
+      viewBox={`0 0 ${l.w} ${l.h}`}
+      role="img"
+      aria-label={label}
+    >
       <Band state={state} locale={locale} />
 
       {index >= 0 ? (
         <motion.rect
           className={state.error ? "stage-tree-bar stage-tree-bar--error" : "stage-tree-bar"}
           x={BAR_X}
-          width={BAR_W}
+          width={l.barW}
           height={ROW_H}
           initial={false}
           animate={{ y: rowBaseline(index) - 14 }}
@@ -258,46 +271,46 @@ function LinuxStage({ state, label, locale }: { state: FsState; label: string; l
 
       {link ? <path className="stage-mount-link" d={link.d} /> : null}
 
-      <text className="stage-label stage-label--small" x={PANEL_X} y={TREE_TOP}>
+      <text className="stage-label stage-label--small" x={l.panelX} y={l.mountTitleY}>
         {t.mounts}
       </text>
-      <text className="stage-table-head" x={PANEL_X + 16} y={MOUNT_HEAD_Y}>
+      <text className="stage-table-head" x={l.panelX + 16} y={l.mountHeadY}>
         {t.target}
       </text>
-      <text className="stage-table-head" x={COL_SOURCE} y={MOUNT_HEAD_Y}>
+      <text className="stage-table-head" x={l.colSource} y={l.mountHeadY}>
         {t.source}
       </text>
-      <text className="stage-table-head" x={COL_TYPE} y={MOUNT_HEAD_Y}>
+      <text className="stage-table-head" x={l.colType} y={l.mountHeadY}>
         {t.type}
       </text>
       {state.mounts.map((id, i) => {
         const m = MOUNTS[id];
-        const y = MOUNT_TOP + i * MOUNT_ROW;
+        const y = l.mountTop + i * MOUNT_ROW;
         return (
           <g key={id}>
             {id === state.activeFs ? (
               <rect
                 className="stage-mount-active"
-                x={PANEL_X - 6}
+                x={l.panelX - 6}
                 y={y - 15}
-                width={VIEW_W - PANEL_X + 2}
+                width={l.w - l.panelX + (l.narrow ? -2 : 2)}
                 height={MOUNT_ROW - 1}
               />
             ) : null}
             <rect
               className={`stage-fs stage-fs--${id}`}
-              x={PANEL_X}
+              x={l.panelX}
               y={y - 10}
               width={10}
               height={10}
             />
-            <text className="stage-table-cell" x={PANEL_X + 16} y={y}>
+            <text className="stage-table-cell" x={l.panelX + 16} y={y}>
               {m.target}
             </text>
-            <text className="stage-table-cell" x={COL_SOURCE} y={y}>
+            <text className="stage-table-cell" x={l.colSource} y={y}>
               {m.source}
             </text>
-            <text className="stage-table-cell" x={COL_TYPE} y={y}>
+            <text className="stage-table-cell" x={l.colType} y={y}>
               {m.type}
             </text>
           </g>
@@ -305,17 +318,19 @@ function LinuxStage({ state, label, locale }: { state: FsState; label: string; l
       })}
 
       {info.map((item, i) => {
-        const y = infoTop + i * 54;
+        const y = l.infoTop + i * l.infoStep;
+        // 넓은 배치: 이름표, 값, 설명을 세 줄로. 좁은 배치: 이름표와 값을 한 줄에, 설명은 그 아래 줄
+        const inline = l.infoValueX !== null;
         return (
           <g key={item.label}>
-            <text className="stage-label stage-label--small" x={PANEL_X} y={y}>
+            <text className="stage-label stage-label--small" x={l.panelX} y={y}>
               {item.label}
             </text>
-            <text className="stage-info-value" x={PANEL_X} y={y + 18}>
+            <text className="stage-info-value" x={valueX} y={inline ? y : y + 18}>
               {item.value}
             </text>
             {item.note ? (
-              <text className="stage-info-note" x={PANEL_X} y={y + 33}>
+              <text className="stage-info-note" x={l.panelX} y={inline ? y + 16 : y + 33}>
                 {item.note}
               </text>
             ) : null}
@@ -356,12 +371,24 @@ export function LinuxPathsDemo({
         const s = frame.state;
         const fs = s.activeFs ? MOUNTS[s.activeFs].type : "";
         const head = s.command ? `$ ${s.command}: ` : "";
+        const label = `${head}${s.current ?? ""} (${fs})${s.error ? ` ${s.error}` : ""}`;
         return (
-          <LinuxStage
-            state={s}
-            locale={locale}
-            label={`${head}${s.current ?? ""} (${fs})${s.error ? ` ${s.error}` : ""}`}
-          />
+          <>
+            <LinuxStage
+              state={s}
+              locale={locale}
+              label={label}
+              l={WIDE}
+              className="stage-only-wide"
+            />
+            <LinuxStage
+              state={s}
+              locale={locale}
+              label={label}
+              l={NARROW}
+              className="stage-svg--narrow stage-only-narrow"
+            />
+          </>
         );
       }}
       options={

@@ -433,18 +433,22 @@ test("운영체제 레슨: 리눅스 디렉터리, 마운트와 경로 해석 �
   const mount = page.getByRole("figure", { name: "USB 를 /mnt/usb 에 붙였다 떼기" });
   await mount.scrollIntoViewIfNeeded();
   await mount.getByRole("slider", { name: "진행 위치" }).fill("2");
-  await expect(mount.locator(".stage-command-label")).toHaveText("$ mount /dev/sdb1 /mnt/usb");
+  await expect(mount.locator(".stage-command-label:visible")).toHaveText(
+    "$ mount /dev/sdb1 /mnt/usb",
+  );
   await expect(
     mount.getByRole("img", { name: /^\$ mount \/dev\/sdb1 \/mnt\/usb: \/mnt\/usb \(vfat\)/ }),
   ).toBeVisible();
-  await expect(mount.getByText("old.txt (가려짐)")).toBeVisible();
+  await expect(
+    mount.locator(".stage-tree-name:visible", { hasText: "old.txt (가려짐)" }),
+  ).toBeVisible();
 
   // 경로 해석 재생기 (CASE-020): /proc/self 링크를 만나면 링크 내용 4242 가 남은 경로 앞에 끼워진다
   const resolve = page.getByRole("figure", { name: "경로 해석 따라가기 (예시 시스템)" });
   await resolve.scrollIntoViewIfNeeded();
   await resolve.getByRole("radio", { name: "/proc/self" }).click();
   await resolve.getByRole("slider", { name: "진행 위치" }).fill("2");
-  await expect(resolve.locator(".stage-chip-label")).toHaveText([
+  await expect(resolve.locator(".stage-chip-label:visible")).toHaveText([
     "/",
     "proc",
     "self",
@@ -653,7 +657,9 @@ test("리눅스 레슨: 권한 검사가 칸마다 한 부류만 보는 재생�
   await player.getByRole("radio", { name: "소유자 묶음만" }).click();
   await slider.fill("4");
   await expect(player.getByRole("img", { name: "/srv/team/report.txt: owner deny" })).toBeVisible();
-  await expect(player.getByText("그룹은 묻지 않음")).toBeVisible();
+  await expect(
+    player.locator(".stage-perm-step-label:visible", { hasText: "그룹은 묻지 않음" }),
+  ).toBeVisible();
   await snap(page, "permissions-player", testInfo.project.name);
   // 길목에서 막힘: 754 의 그 밖 r-- 에 x 가 없다
   await player.getByRole("radio", { name: "길목에서 막힘" }).click();
@@ -674,7 +680,7 @@ test("리눅스 레슨: 권한 검사가 칸마다 한 부류만 보는 재생�
   await umask.getByRole("radio", { name: "umask 033" }).click();
   await us.fill(String(await us.getAttribute("max")));
   await expect(umask.getByRole("img", { name: "033: minus 633" })).toBeVisible();
-  await expect(umask.getByText("틀림")).toBeVisible();
+  await expect(umask.locator(".stage-perm-verdict:visible")).toHaveText("틀림");
   await snap(page, "umask-player", testInfo.project.name);
 
   const quiz = page.getByRole("region", { name: "확인 퀴즈" });
@@ -698,7 +704,7 @@ test("Linux permissions lesson in English", async ({ page }) => {
   const umask = page.getByRole("figure", { name: "Numeric modes and umask, bit by bit" });
   await umask.getByRole("radio", { name: "umask 022" }).click();
   await umask.getByRole("slider", { name: "Position" }).fill("4");
-  await expect(umask.getByText("same")).toBeVisible();
+  await expect(umask.locator(".stage-perm-verdict:visible")).toHaveText("same");
 });
 
 test("자료구조 레슨: BFS 재생기의 큐와 배열, 꺼낼 때 표시하는 실수, 격자 미로, 퀴즈 (CASE-007, CASE-032, CASE-033)", async ({
@@ -2188,8 +2194,13 @@ test("Network lesson in English", async ({ page }) => {
     page.getByRole("heading", { level: 1, name: "OSI 7 layers and encapsulation" }),
   ).toBeVisible();
   const player = page.getByRole("figure", { name: "OSI 7-layer encapsulation and decapsulation" });
-  await player.getByRole("slider", { name: "Position" }).fill("14");
-  await expect(player.getByRole("img", { name: /^Receiver layer 7: / })).toBeVisible();
+  // 리눅스 영어 테스트와 같은 까닭(React 가 붙기 전에 막대를 옮기면 장면이 그대로, 2026-12-15 전체 실행에서 한 번)으로 다시
+  await expect(async () => {
+    await player.getByRole("slider", { name: "Position" }).fill("14");
+    await expect(player.getByRole("img", { name: /^Receiver layer 7: / })).toBeVisible({
+      timeout: 1000,
+    });
+  }).toPass();
 });
 
 test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 한 배치는 넓은 화면 1.2배 이상, 좁은 화면 1배 + 가로 스크롤)", async ({
@@ -2215,6 +2226,8 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 한 배치�
     "/learn/network/nat-private/",
     "/learn/network/http-messages/",
     "/learn/os/systemd-units/",
+    "/learn/os/linux-directories/",
+    "/learn/os/linux-permissions/",
   ]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();
@@ -2233,7 +2246,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 한 배치�
     expect(m.scale, path).toBeGreaterThanOrEqual(isMobile ? 0.95 : 1);
     expect(m.scrolls, path).toBe(false);
   }
-  for (const path of ["/learn/network/osi-layers/", "/learn/os/linux-directories/"]) {
+  for (const path of ["/learn/network/osi-layers/"]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();
     await scene.scrollIntoViewIfNeeded();

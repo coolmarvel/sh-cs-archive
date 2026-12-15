@@ -2,7 +2,6 @@
 // 위 띠: 경로 조각 사슬(또는 마운트 장면의 명령 줄). 왼쪽: 디렉터리 나무(가지선 포함). 오른쪽: 마운트 표와 지금 상태.
 import type { FsRow, FsState } from "./frames";
 
-export const VIEW_W = 640;
 /** 위 띠(경로 조각 사슬, 명령 줄)의 칸 위쪽, 높이, 글자 기준선 */
 export const BAND_TOP = 10;
 export const CHIP_H = 20;
@@ -14,20 +13,79 @@ export const TREE_TOP = 66;
 export const ROW_H = 19;
 export const TREE_X = 16;
 export const INDENT = 18;
-/** 지금 줄 강조 막대의 왼쪽과 폭 */
+/** 지금 줄 강조 막대의 왼쪽 */
 export const BAR_X = TREE_X - 8;
-export const BAR_W = 286;
-/** 마운트 연결선이 세로로 내려가는 골 (막대 오른쪽과 오른쪽 칸 사이) */
-export const GUTTER_X = BAR_X + BAR_W + 6;
-export const PANEL_X = 316;
-export const COL_SOURCE = PANEL_X + 100;
-export const COL_TYPE = PANEL_X + 196;
-export const MOUNT_HEAD_Y = TREE_TOP + 22;
-export const MOUNT_TOP = MOUNT_HEAD_Y + 20;
-export const MOUNT_ROW = 22;
 /** 나무가 가장 길 때(17줄)에 맞춘 고정 높이. 단계마다 그림 크기가 바뀌지 않게 */
 export const MAX_ROWS = 17;
-export const VIEW_H = TREE_TOP + (MAX_ROWS - 1) * ROW_H + 14;
+/** 나무 마지막 줄 아래 끝 */
+export const TREE_BOTTOM = TREE_TOP + (MAX_ROWS - 1) * ROW_H + 14;
+export const MOUNT_ROW = 22;
+export const MOUNT_ROWS = 5;
+
+/**
+ * 두 배치 (ADR-0008). 넓은 배치(640)는 나무 오른쪽에 마운트 표와 지금 상태, 좁은 배치(400)는 나무 아래에
+ * 마운트 표, 그 아래 지금 상태를 이름표와 값 한 줄, 설명 한 줄로 쌓는다.
+ */
+export interface PathsLayout {
+  w: number;
+  h: number;
+  narrow: boolean;
+  barW: number;
+  /** 마운트 연결선이 세로로 내려가는 골 */
+  gutterX: number;
+  panelX: number;
+  colSource: number;
+  colType: number;
+  mountTitleY: number;
+  mountHeadY: number;
+  mountTop: number;
+  /**
+   * 지금 상태: 첫 항목 기준선, 항목 간격, 값을 이름표 옆에 쓰면 그 x (넓은 배치는 이름표 아래).
+   * 설명 줄은 두 배치 모두 panelX 에서 시작한다(좁은 배치는 값 아래 줄)
+   */
+  infoTop: number;
+  infoStep: number;
+  infoValueX: number | null;
+}
+
+const WIDE_PANEL_X = 316;
+const WIDE_MOUNT_TOP = TREE_TOP + 22 + 20;
+export const WIDE: PathsLayout = {
+  w: 640,
+  h: TREE_BOTTOM,
+  narrow: false,
+  barW: 286,
+  gutterX: BAR_X + 286 + 6,
+  panelX: WIDE_PANEL_X,
+  colSource: WIDE_PANEL_X + 100,
+  colType: WIDE_PANEL_X + 196,
+  mountTitleY: TREE_TOP,
+  mountHeadY: TREE_TOP + 22,
+  mountTop: WIDE_MOUNT_TOP,
+  infoTop: WIDE_MOUNT_TOP + MOUNT_ROWS * MOUNT_ROW + 14,
+  infoStep: 54,
+  infoValueX: null,
+};
+
+const NARROW_PANEL_X = 14;
+const NARROW_MOUNT_TOP = TREE_BOTTOM + 62;
+const NARROW_INFO_TOP = NARROW_MOUNT_TOP + (MOUNT_ROWS - 1) * MOUNT_ROW + 34;
+export const NARROW: PathsLayout = {
+  w: 400,
+  h: NARROW_INFO_TOP + 2 * 40 + 16 + 8,
+  narrow: true,
+  barW: 380,
+  gutterX: 394,
+  panelX: NARROW_PANEL_X,
+  colSource: NARROW_PANEL_X + 100,
+  colType: NARROW_PANEL_X + 196,
+  mountTitleY: TREE_BOTTOM + 20,
+  mountHeadY: TREE_BOTTOM + 42,
+  mountTop: NARROW_MOUNT_TOP,
+  infoTop: NARROW_INFO_TOP,
+  infoStep: 40,
+  infoValueX: 124,
+};
 
 /** mono 글자 폭 어림값: 한글은 글자 크기만큼, 그 밖은 0.6배 */
 export function monoWidth(text: string, size: number): number {
@@ -114,10 +172,20 @@ export function chainChips(state: FsState, startX: number): Chip[] {
   });
 }
 
-/** 마운트 연결선: 마운트 지점 줄 글자 끝에서 골까지 가로, 골을 따라 세로, 마운트 표 줄까지 가로 */
-export function mountLink(rowIndex: number, row: FsRow, label: string, tableIndex: number) {
+/**
+ * 마운트 연결선: 마운트 지점 줄 글자 끝에서 골까지 가로, 골을 따라 세로. 넓은 배치는 오른쪽 마운트 표 줄까지
+ * 가로로 더 가고, 좁은 배치는 아래 마운트 표 줄의 오른쪽 끝에서 멈춘다
+ */
+export function mountLink(
+  l: PathsLayout,
+  rowIndex: number,
+  row: FsRow,
+  label: string,
+  tableIndex: number,
+) {
   const y1 = rowBaseline(rowIndex) - 5;
-  const y2 = MOUNT_TOP + tableIndex * MOUNT_ROW - 5;
+  const y2 = l.mountTop + tableIndex * MOUNT_ROW - 5;
   const x1 = rowX(row) + 16 + monoWidth(label, 13) + 6;
-  return { x1, y1, y2, d: `M${x1} ${y1} H${GUTTER_X} V${y2} H${PANEL_X - 8}` };
+  const tail = l.narrow ? "" : ` H${l.panelX - 8}`;
+  return { x1, y1, y2, d: `M${x1} ${y1} H${l.gutterX} V${y2}${tail}` };
 }

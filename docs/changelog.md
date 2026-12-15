@@ -9,6 +9,10 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v0.30.1 (2026-12-15)
+
+- 리눅스 경로(마운트, 경로 해석)와 리눅스 권한(접근 검사, 숫자 모드와 umask) 장면에 좁은 배치. 휴대폰에서 가로로 밀지 않고 마운트 표와 판단 칸을 아래로 쌓아 본다
+
 ## v0.30.0 (2026-12-15)
 
 - 새 레슨: 운영체제 > 리눅스 > 시스템 > systemd 와 유닛. PID 1 서비스 관리자, 유닛 파일과 드롭인, `Type=` 와 시작 완료, 요구(`Wants=`)와 순서(`After=`)를 따로 적는 의존, enable 과 target, ACTIVE 와 SUB 상태, `Restart=` 와 시작 횟수 제한, SIGTERM 에서 SIGKILL 까지의 멈춤과 cgroup, 자바 서비스와 `SuccessExitStatus=143`, journalctl. 일회용 컨테이너(systemd 259)에서 관찰
