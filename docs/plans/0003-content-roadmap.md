@@ -26,11 +26,11 @@ domain: content
 
 ## 다음 차례 (위에서부터)
 
-1. 운영체제 > 메모리 > 페이징과 주소 변환 (페이지 테이블, TLB, 자바 힙과 가상 주소)
-2. 네트워크 > 전송 계층 > 포트와 소켓 (ServerSocket, 임시 포트, 4개 값으로 연결 구분, ss, netstat)
-3. 자료구조와 알고리즘 > 자료구조 > 해시 테이블과 충돌 처리 (자료구조 레슨이 5개로 가장 적다. HashMap 의 버킷, 체이닝과 트리화, 리사이즈, hashCode 와 equals)
-4. 운영체제 > 메모리 > 페이지 교체 (페이징 다음, FIFO, LRU, 최적, 페이지 부재 수, 벨레이디의 이상 현상)
-5. 데이터베이스 > 복구 > 복제와 WAL 보내기 (WAL 다음, 스트리밍 복제, synchronous_standby_names, 복제 지연)
+1. 네트워크 > 전송 계층 > 포트와 소켓 (ServerSocket, 임시 포트, 4개 값으로 연결 구분, ss, netstat)
+2. 자료구조와 알고리즘 > 자료구조 > 해시 테이블과 충돌 처리 (자료구조 레슨이 5개로 가장 적다. HashMap 의 버킷, 체이닝과 트리화, 리사이즈, hashCode 와 equals)
+3. 운영체제 > 메모리 > 페이지 교체 (페이징 다음, FIFO, LRU, 최적, 페이지 부재 수, 벨레이디의 이상 현상)
+4. 데이터베이스 > 복구 > 복제와 WAL 보내기
+5. 운영체제 > 메모리 > 메모리 매핑과 mmap (페이지 교체 다음, 파일 매핑과 익명 매핑, 쓰기 시 복사, fork, 자바 MappedByteBuffer) (WAL 다음, 스트리밍 복제, synchronous_standby_names, 복제 지연)
 
 ## 목록
 
@@ -60,7 +60,7 @@ domain: content
 - [x] 동기화 > 경쟁 상태와 뮤텍스 (두 스레드의 count++ 끼어들기, v0.31.0)
 - [x] 동기화 > 세마포어와 생산자 소비자 (세는 세마포어와 이진 세마포어, 주인 없는 허가와 공정성, 세마포어 셋의 유한 버퍼와 mutex 먼저의 교착, wait 와 notify, while, notifyAll, Condition 두 개, BlockingQueue, v0.38.0)
 - [x] 동기화 > 교착 상태와 잠금 순서 (네 조건, 기다림 그래프의 고리, jstack 과 jcmd, ThreadMXBean, 잠금 순서, tryLock 과 라이브락, lockInterruptibly, v0.36.0)
-- [ ] 메모리 > 페이징과 주소 변환 (페이지 테이블, TLB)
+- [x] 메모리 > 페이징과 주소 변환 (가상 주소와 위치 비트, 두 단계 표와 x86-64 4단계, 표 칸 비트, minor 와 major 부재, TLB 와 PCID, 큰 페이지, 자바 힙과 RSS, 장난감 기계 장면, v0.43.0)
 - [ ] 메모리 > 페이지 교체 (FIFO, LRU, 최적, 페이지 부재 수)
 
 ### 네트워크
