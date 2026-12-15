@@ -52,6 +52,31 @@ describe("searchDocs", () => {
   });
 });
 
+describe("주제와 묶음 페이지 결과 (CASE-059)", () => {
+  const PAGE: SearchDoc = {
+    page: true,
+    topicTitle: "",
+    title: "네트워크",
+    href: "/learn/network/",
+    summary: "OSI 7계층과 TCP/IP",
+    keywords: [],
+    sections: [],
+  };
+  it("페이지는 레슨보다 앞에 오고, 바깥 갈피가 없으면 요약을 둘째 줄에 쓴다", () => {
+    const hits = searchDocs([...DOCS, PAGE], "네트워크");
+    expect(hits[0]).toMatchObject({
+      kind: "page",
+      label: "네트워크",
+      context: "OSI 7계층과 TCP/IP",
+      href: "/learn/network/",
+    });
+    expect(hits.slice(1).every((h) => h.kind === "title")).toBe(true);
+  });
+  it("페이지는 자기 이름으로만 찾는다(요약 글자로는 안 나온다)", () => {
+    expect(searchDocs([PAGE], "TCP/IP")).toEqual([]);
+  });
+});
+
 describe("parseOutline", () => {
   it("코드 블록 안의 # 은 제목으로 보지 않는다", () => {
     const md = "## 첫 절\n\n```bash\n## 주석\n```\n\n### `SYN` 세그먼트\n";

@@ -246,7 +246,13 @@ test("목차 검색: 개념어, 절 제목, 결과 없음, Esc", async ({ page, 
     .click();
   await expect(page).toHaveURL(/\/learn\/start\/how-to-read\/#/);
 
+  // 주제와 묶음 페이지(레슨 목록)는 레슨보다 앞에 나온다 (CASE-059)
   if (isMobile) await page.getByRole("button", { name: "목차" }).click();
+  await box.fill("리눅스");
+  const first = results.getByRole("link").first();
+  await expect(first).toContainText("레슨 목록: 운영체제");
+  await expect(first).toHaveAttribute("href", "/learn/os/linux/");
+
   await box.fill("없는낱말zz");
   await expect(nav.getByRole("status")).toHaveText(
     "검색 결과가 없습니다. 다른 낱말로 찾아 보세요.",

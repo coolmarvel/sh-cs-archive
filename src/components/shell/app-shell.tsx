@@ -6,17 +6,15 @@ import {
   TOPICS,
   allLessons,
   lessonHref,
-  lessonTrail,
   publishedLessons,
   sectionHref,
   type CatalogNode,
   type GroupEntry,
   type Topic,
 } from "@/content/catalog";
-import { lessonOutline } from "@/content/outline";
+import { buildSearchIndex } from "@/content/search-index";
 import { withLocale, type Locale } from "@/lib/i18n/config";
 import { getMessages } from "@/lib/i18n/messages";
-import type { SearchDoc } from "@/lib/search";
 import { LanguageSwitch } from "./language-switch";
 import { NavSplitter } from "./nav-splitter";
 import { NavStateProvider, NavToggle, SiteNav, type NavNode } from "./site-nav";
@@ -51,23 +49,6 @@ function navNodes(locale: Locale): NavNode[] {
   }));
 }
 
-function searchIndex(locale: Locale): SearchDoc[] {
-  return allLessons().map((ref) => {
-    const { topic, lesson } = ref;
-    const published = lesson.status === "published";
-    return {
-      topicTitle: lessonTrail(ref, locale).join(" > "),
-      title: lesson.title[locale],
-      href: published ? lessonHref(locale, topic.id, lesson.slug) : null,
-      summary: lesson.summary[locale],
-      keywords: lesson.keywords[locale],
-      sections: published
-        ? lessonOutline(topic.id, lesson.slug, locale).map(({ id, text }) => ({ id, text }))
-        : [],
-    };
-  });
-}
-
 export function AppShell({ locale, children }: { locale: Locale; children: ReactNode }) {
   const m = getMessages(locale);
   const published = publishedLessons().length;
@@ -90,7 +71,7 @@ export function AppShell({ locale, children }: { locale: Locale; children: React
             <NavToggle />
           </div>
         </header>
-        <SiteNav nodes={navNodes(locale)} docs={searchIndex(locale)} />
+        <SiteNav nodes={navNodes(locale)} docs={buildSearchIndex(locale)} />
         <NavSplitter />
         <main id="main" className="shell__main sh-scroll">
           {children}

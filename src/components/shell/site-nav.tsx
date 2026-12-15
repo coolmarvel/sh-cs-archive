@@ -178,6 +178,7 @@ export function SiteNav({ nodes, docs }: { nodes: NavNode[]; docs: SearchDoc[] }
     );
 
   const kindLabel: Record<HitKind, string> = {
+    page: m.search.page,
     title: "",
     keyword: m.search.keyword,
     section: m.search.section,

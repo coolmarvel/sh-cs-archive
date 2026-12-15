@@ -23,7 +23,6 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 - [ ] 좁은 화면 상태도: 지금은 1배 + 가로 스크롤(OSI 는 688 단위라 휴대폰에서 받는 쪽과 PDU 오른쪽이 처음에 가려진다). 휴대폰용 세로 배치 장면이나 현재 상자로 자동 스크롤 검토 - `src/animations/*/…-demo.tsx`
 
 - [ ] 콘텐츠 확장은 `plans/0003-content-roadmap.md` 순서로 (소챕터마다 커밋, 푸시)
-- [ ] 검색 색인에 주제, 묶음 페이지 더하기(지금은 레슨만) - `src/components/shell/app-shell.tsx` `searchIndex`, `src/lib/search.ts`
 - [ ] 묶음 요약 문구(묶음 페이지 제목 아래 한 줄). 지금은 주제만 요약이 있다 - `src/content/catalog.ts` GroupEntry
 - [ ] 목차 기본 펼침: 레슨이 많아지면 현재 레슨이 든 묶음만 펼치는 방식 검토 - `src/components/shell/site-nav.tsx`
 
