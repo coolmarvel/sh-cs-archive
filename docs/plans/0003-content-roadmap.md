@@ -26,10 +26,10 @@ domain: content
 
 ## 다음 차례 (위에서부터)
 
-1. 네트워크 > 네트워크 계층 > IP 조각화와 MTU (ICMP 레슨의 DF 없는 1500바이트 조각 1396 + 124 를 이어서, MF, Fragment Offset, 다시 맞추기)
-2. 데이터베이스 > 복구 > WAL 과 장애 복구 (잠금 레슨 다음, 커밋이 끝났다고 답하기 전에 WAL 을 디스크에 쓰는 까닭, 체크포인트, 장애 뒤 다시 하기, synchronous_commit)
-3. 운영체제 > 메모리 > 페이징과 주소 변환 (페이지 테이블, TLB, 자바 힙과 가상 주소)
-4. 네트워크 > 전송 계층 > 포트와 소켓 (ServerSocket, 임시 포트, 4개 값으로 연결 구분, ss, netstat)
+1. 데이터베이스 > 복구 > WAL 과 장애 복구 (잠금 레슨 다음, 커밋이 끝났다고 답하기 전에 WAL 을 디스크에 쓰는 까닭, 체크포인트, 장애 뒤 다시 하기, synchronous_commit)
+2. 운영체제 > 메모리 > 페이징과 주소 변환 (페이지 테이블, TLB, 자바 힙과 가상 주소)
+3. 네트워크 > 전송 계층 > 포트와 소켓 (ServerSocket, 임시 포트, 4개 값으로 연결 구분, ss, netstat)
+4. 자료구조와 알고리즘 > 자료구조 > 해시 테이블과 충돌 처리 (자료구조 레슨이 5개로 가장 적다. HashMap 의 버킷, 체이닝과 트리화, 리사이즈, hashCode 와 equals)
 5. 화면 > 레슨 글 안의 단계 주소 링크 (같은 쪽 안 이동에도 적용: hashchange 와 라우터 이동 듣기, ADR-0010 결과 절)
 
 ## 목록
@@ -82,7 +82,7 @@ domain: content
 - [x] 네트워크 계층 > ICMP 와 ping, traceroute (유형과 코드, 담긴 원래 헤더, Echo 바이트와 식별자, UDP 탐침과 Port Unreachable, 속도 제한, Frag Needed 와 경로 MTU, 블랙홀, ICMPv6, 자바 isReachable, v0.32.0)
 - [x] 인터넷 계층 > NAT 와 사설 주소 (NAPT 표, 같은 포트의 두 PC, 포트 포워딩, 체크섬 고치기, 타이머, CGN, WSL) v0.28.0
 - [ ] 인터넷 계층 > NAT 통과: STUN, TURN, ICE (RFC 8489, 8656, 8445)
-- [ ] 네트워크 계층 > IP 조각화와 MTU (DF, MF, Fragment Offset)
+- [x] 네트워크 계층 > IP 조각화와 MTU (DF, MF, Fragment Offset) v0.39.0
 - [x] 응용 계층 > HTTPS 와 TLS 핸드셰이크 (인증서, 키 교환, v0.34.0)
 - [ ] 응용 계층 > DHCP 로 주소 받기
 - [ ] 종합 > 주소창에 URL 을 치면 일어나는 일 (DNS, TCP, TLS, HTTP, 렌더링 전까지)

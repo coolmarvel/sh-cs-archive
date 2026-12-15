@@ -2560,6 +2560,105 @@ test("Semaphore lesson in English", async ({ page }) => {
   ]);
 });
 
+test("네트워크 레슨: IP 조각화 재생기의 조각 나누기, 잃은 조각, DF 와 경로 MTU, 퀴즈 (CASE-120, CASE-121, CASE-122)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/network/ip-fragmentation-mtu/");
+  await expect(page.getByRole("heading", { level: 1, name: "IP 조각화와 MTU" })).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "IP 조각화: MTU 576 링크를 지나는 1500바이트, 잃은 조각, DF 와 경로 MTU (예시 시각)",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // 라우터가 쪼갬: 1500바이트가 R 에서 572, 572, 396 세 조각이 되고 오프셋 칸은 0, 69, 138
+  await expect(async () => {
+    await slider.fill("2");
+    await expect(
+      player.getByRole("img", {
+        name: "t 1ms; frag1@R len 572 id 33661 off 0 MF, frag2@R len 572 id 33661 off 69 MF, frag3@R len 396 id 33661 off 138; reasm -; A pmtu 1500",
+      }),
+    ).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
+    "frag1",
+    "frag2",
+    "frag3",
+    "pmtu 1500",
+  ]);
+  await expect(player.locator(".stage-ipf-cell:visible", { hasText: "(552)" })).toHaveText(
+    "69 (552)",
+  );
+  await slider.fill("6");
+  await expect(
+    player.getByRole("img", {
+      name: "t 2ms; no packets; reasm id 33661 done 1480; A pmtu 1500; B got ICMP Echo 1480",
+    }),
+  ).toBeVisible();
+  // 조각 잃음: 가운데 조각이 사라져 구멍이 남고, 30초 뒤 버리면서 Time Exceeded 코드 1
+  await player.getByRole("radio", { name: "조각 잃음" }).click();
+  await slider.fill("5");
+  await expect(
+    player.getByRole("img", {
+      name: "t 2ms; frag1@B len 572 id 33661 off 0 MF, frag2@lost len 572 id 33661 off 69 MF, frag3@B len 396 id 33661 off 138; reasm id 33661 have 0-551,1104-1479 of 1480 until 30002ms; A pmtu 1500",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
+    "frag1",
+    "frag2 잃음",
+    "frag3",
+    "pmtu 1500",
+  ]);
+  await expect(player.locator(".stage-ipf-hole:visible")).toHaveText(["552-1103"]);
+  await snap(page, "ipfrag-player", testInfo.project.name);
+  await slider.fill("6");
+  await expect(
+    player.getByRole("img", {
+      name: "t 30002ms; icmp@B len 576 id 43912 off 0 icmp 11/1; reasm id 33661 expired; A pmtu 1500",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-ipf-hole:visible")).toHaveCount(0);
+  // DF 와 경로 MTU: Frag Needed 를 받은 A 가 경로 MTU 576, MSS 536 으로 다시 보낸다
+  await player.getByRole("radio", { name: "DF 와 경로 MTU" }).click();
+  await slider.fill("6");
+  await expect(
+    player.getByRole("img", {
+      name: "t 2ms; seg1@A len 576 id 25351 off 0 DF, seg2@A len 576 id 25352 off 0 DF, seg3@A len 428 id 25353 off 0 DF; reasm -; A pmtu 576 mss 536",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
+    "seg1",
+    "seg2",
+    "seg3",
+    "pmtu 576",
+    "mss 536",
+  ]);
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: /^572, 572, 396\s이고 칸 값은 0, 69, 138$/ }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("IP fragmentation lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/network/ip-fragmentation-mtu/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "IP fragmentation and MTU" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "IP fragmentation: 1500 bytes over an MTU 576 link, a lost fragment, DF and path MTU (example times)",
+  });
+  await player.getByRole("radio", { name: "Fragment lost" }).click();
+  await player.getByRole("slider", { name: "Position" }).fill("5");
+  await expect(player.locator(".stage-iso-chip-label:visible")).toContainText(["frag2 lost"]);
+  await expect(player.locator(".stage-ipf-hole:visible")).toHaveText(["552-1103"]);
+  await expect(player.locator(".stage-dl-small:visible")).toContainText([
+    "Reassembly at B",
+    "waits until 30002ms",
+  ]);
+});
+
 test("Linux processes and signals lesson in English", async ({ page }) => {
   await page.goto("/en/learn/os/linux-signals/");
   await expect(
@@ -2946,6 +3045,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/os/cron-timers/",
     "/learn/os/deadlock-lock-order/",
     "/learn/os/semaphore-producer-consumer/",
+    "/learn/network/ip-fragmentation-mtu/",
   ]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();
@@ -3172,6 +3272,8 @@ const SCENE_PAGES = [
   "/en/learn/os/deadlock-lock-order/",
   "/learn/os/semaphore-producer-consumer/",
   "/en/learn/os/semaphore-producer-consumer/",
+  "/learn/network/ip-fragmentation-mtu/",
+  "/en/learn/network/ip-fragmentation-mtu/",
 ];
 
 for (const path of SCENE_PAGES) {
@@ -3239,7 +3341,7 @@ for (const path of SCENE_PAGES) {
                   }
                   // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                   for (const t of svg.querySelectorAll(
-                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-nat-chip-label, .stage-nat-field-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-https-key-label, .stage-https-pending-label, .stage-https-chip-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday, .stage-dl-code, .stage-sem-value",
+                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-nat-chip-label, .stage-nat-field-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-https-key-label, .stage-https-pending-label, .stage-https-chip-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday, .stage-dl-code, .stage-sem-value, .stage-ipf-cell",
                   )) {
                     const rect = t.previousElementSibling;
                     if (!(rect instanceof SVGRectElement)) continue;

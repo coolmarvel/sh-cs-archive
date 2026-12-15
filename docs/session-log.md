@@ -12,6 +12,17 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-16 - 네트워크 레슨 "IP 조각화와 MTU" (v0.39.0, MINOR: 새 레슨 공개)
+
+- **요청/피드백**: 로드맵 "다음 차례" 1번. 포크가 `--network none` 컨테이너 안에 네트워크 네임스페이스로 만든 실험 망(A, 라우터 둘, B)에서 실험하고 본문, 퀴즈, 프레임 엔진(라우터가 쪼갬 7, 조각 잃음 10, DF 와 경로 MTU 10 단계)을 스크래치에 썼다. 실험: DF 를 끈 1500바이트가 MTU 576 링크에서 572, 572, 396 세 조각(같은 Identification, 오프셋 0, 69, 138), 가운데 조각을 버리면 약 32초 뒤 Time Exceeded 코드 1(첫 조각을 담음)과 `IpReasmTimeout`, `IpReasmFails`, DF 를 켠 TCP 는 Frag Needed mtu 576 을 받고 더 작은 세그먼트로 다시 보냄.
+- **주장 재대조**: 포크가 받은 사본으로 주장 75건을 기계 대조하고 초안 문장 10곳을 고쳤다. 리드가 75건 모두를 원문 주소에서 web-fetch 로 다시 받아 대조해 모두 글자 그대로(RFC 791 ~ 1812 20건, RFC 2516 ~ 8900 32건, man7, 커널 문서, Oracle, GitHub 원본 23건).
+- **장면** `src/animations/ipfrag/`: `layout.ts`(넓은 640 x 404, 좁은 400 x 602), `ipfrag-demo.tsx`. 노드 셋과 링크 둘(MTU 글자), 자리마다 패킷 칩(데이터 accent, ICMP 오류 danger, 잃은 조각 점선), 헤더 표(오프셋은 "8바이트 단위 (바이트)", 칸 x 는 세 시나리오 모든 단계를 함께 재 고정), A 상자(경로 MTU, MSS, 시각), B 의 다시 맞추기 막대(구멍 위 바이트 범위, 끝을 모르면 점선 테두리), 카운터 두 줄. 상자와 칩은 교착 상태 장면의 `stage-dl-*` 와 `stage-iso-chip` 을 쓰고 `globals.css` 에 `stage-ipf-*`(링크, 주소, 표 칸, 막대)만 더함. 표 머리 "오프셋(바이트)" 가 좁은 배치에서 넘쳐 "오프셋" 으로 줄이고 내용 칸의 ICMP 는 유형/코드만.
+- **본문**: 장면 문단을 그림에 맞게 고쳐 씀(칩 색, 표, 오프셋 칸, 막대 점선). 시나리오 이름 "조각 하나 잃음" 을 "조각 잃음" 으로 줄임(엔진, 시험, 본문 목록, 계약 행 함께).
+- **테스트**: 배치 시험 18(두 배치마다 상자 겹침, 노드 글자와 MTU 글자, 칩 자리, 표 칸, A 상자와 막대 글자, 카운터) + 엔진 15(포크). e2e 한국어(세 시나리오의 요약 글자, 칩 글자, 오프셋 칸, 구멍 범위, 퀴즈 1번)와 영어, 장면 겹침 목록, 두 배치 목록, 칸 안 검사에 `stage-ipf-cell`.
+- **문서**: domain-contract NET-012(checked, 확인자 칸을 web-fetch 재대조와 장면과 실험의 차이로 고쳐 씀, 실험 메모 경로는 뺌), CASE-120 ~ 122, DESIGN 17.4 IP 조각화 장면, 로드맵("다음 차례" 4번에 해시 테이블), changelog, current-state. todo P3 의 틀린 항목("본문 칸 가로 넘침") 지움, v0.38.0 블록의 같은 문장 바로잡음.
+- **확인**: 1440 조각 잃음 5, 6단계, DF 와 경로 MTU 4단계, 412 조각 잃음 5단계, DF 와 경로 MTU 6단계. e2e 스크린샷 두 뷰포트(상태 줄 레슨 38개).
+- **검증**: `npm run verify:full`: verify 전부 통과(Vitest 62 파일 681 시험, build), Playwright 340 통과 4 건너뜀 2 실패(8.0분). 실패 둘은 새 한국어 시험의 퀴즈 보기 이름(보기 앞에 번호가 없고 `keepText` 가 "396 이고" 를 줄바꿈 없는 공백으로 붙임)을 잘못 쓴 것. 정규식을 `\s` 로 고치고 IP 조각화 시험 8개(두 뷰포트)를 다시 돌려 통과, 바뀐 spec 은 eslint, prettier, tsc 통과. 전체 e2e 는 다시 돌리지 않음(바뀐 것은 이 시험 하나).
+
 ## 2026-12-16 - 운영체제 레슨 "세마포어와 생산자 소비자" (v0.38.0, MINOR: 새 레슨 공개)
 
 - **요청/피드백**: 로드맵 "다음 차례" 1번. 포크가 Temurin OpenJDK 21.0.13.1 컨테이너(`--network none`)에서 실험하고 본문, 퀴즈, 프레임 엔진(바른 순서 17, 뮤텍스 먼저 5, if 로 기다림 15 단계)을 스크래치에 썼다. 실험: 허가 3개에 100ms 작업 10개가 410ms, 주인 없는 `release` 두 번에 허가 3, 공정 모드는 비공정보다 얻은 횟수가 수백 배 적음, `mutex` 먼저인 버퍼는 세 번 모두 멈추는데 덤프에 교착 상태 보고가 없고 `findDeadlockedThreads` 는 null(Semaphore 의 Sync 는 `setExclusiveOwnerThread` 를 부르지 않음, `javap`), `if` 로 기다리면 5번 모두 `NoSuchElementException`, `while` 에 `notify` 는 칸 1에 셋 이상 또는 칸 2에 여섯이면 10번 모두 멈추고 `notifyAll` 과 Condition 둘은 모두 끝남, `ArrayBlockingQueue` 칸 2와 1024 의 100만 값 시간.
@@ -21,7 +32,7 @@ domain: development
 - **테스트**: 배치 시험 34(두 배치마다 칸 겹침, 코드와 예외 칩, 칸 머리, 버퍼, 세마포어 상자, 모니터 상자, 판정 칩) + 엔진 27(포크). e2e 한국어(세 시나리오의 요약 글자, 칩 글자, BLOCKED 칩 수, 예외 칩, 퀴즈 1번)와 영어, 장면 겹침 목록, 두 배치 목록, 칸 안 검사에 `stage-sem-value`. catalog 시험의 운영체제 레슨 수 14.
 - **문서**: domain-contract OS-014(checked, 괄호 뒤 조사 셋 고쳐 씀), CASE-117 ~ 119, DESIGN 17.4 세마포어 장면, 로드맵, changelog, current-state.
 - **확인**: 1440 뮤텍스 먼저 4단계, if 로 기다림 8, 14단계, 412 뮤텍스 먼저 4단계, if 로 기다림 8단계.
-- **줄바꿈 사고**: 첫 `verify:full` 에서 CASE-025 가 모바일 본문의 "입니다." 를 갈라진 조각으로 잡았다. 원인은 점이 없는 긴 코드 `AbstractQueuedSynchronizer$ConditionObject`(42자) 로, `keepCode` 의 끊는 자리(점 뒤)가 없어 줄을 넘치고 뒤 마침표만 다음 줄로 밀렸다. 본문을 "`AbstractQueuedSynchronizer` 안의 클래스 `ConditionObject` (덤프에는 `$` 로 이어 붙여 나옴)" 로 고쳐 씀(두 언어). 본문 칸 안의 가로 넘침은 지금 e2e 가 문서 전체만 재서 놓친다: todo P3 에 적음.
+- **줄바꿈 사고**: 첫 `verify:full` 에서 CASE-025 가 모바일 본문의 "입니다." 를 갈라진 조각으로 잡았다. 원인은 점이 없는 긴 코드 `AbstractQueuedSynchronizer$ConditionObject`(42자) 로, `keepCode` 의 끊는 자리(점 뒤)가 없어 줄을 넘치고 뒤 마침표만 다음 줄로 밀렸다. 본문을 "`AbstractQueuedSynchronizer` 안의 클래스 `ConditionObject` (덤프에는 `$` 로 이어 붙여 나옴)" 로 고쳐 씀(두 언어). (v0.39.0 에서 바로잡음: 이때 todo P3 에 "본문 칸 안의 가로 넘침을 e2e 가 놓친다" 고 적었으나 틀렸다. 본문 문단은 `overflow-wrap: break-word` 라 긴 낱말도 칸 안에서 꺾여 본문 칸은 넘치지 않고, 이런 사고는 마침표 같은 뒤 조각이 홀로 밀리는 것이라 CASE-025 가 잡는다. 130쪽 모두 `main` 넘침 없음을 따로 재 확인. todo 항목은 지움.)
 - **검증**: `npm run verify:full` 통과(두 번째): Vitest 60 파일 648 시험, Playwright 334 통과 4 건너뜀(7.7분). 모바일 semaphore-player 스크린샷 확인.
 
 ## 2026-12-16 - 묶음 페이지 요약 한 줄 (v0.37.1, PATCH: 공개한 화면 다듬기)

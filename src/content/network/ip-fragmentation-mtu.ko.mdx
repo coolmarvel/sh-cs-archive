@@ -1,0 +1,341 @@
+import { IpFragDemo } from "@/animations/ipfrag/ipfrag-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { IP_FRAGMENTATION_MTU_QUIZ } from "./ip-fragmentation-mtu.quiz";
+
+[ICMP 와 ping, traceroute](/learn/network/icmp-ping/) 레슨의 경로 MTU 실험 끝에서, DF 를 끈 1500바이트 `ping` 이 MTU 1400 링크를 지나며 1396바이트 조각과 오프셋 1376 의 124바이트 조각으로 갈라져 B 에 닿았습니다. 그 레슨은 DF 를 켜고 Frag Needed 를 받는 쪽을 따라갔고, 이 레슨은 DF 를 끈 쪽, 곧 IP 가 데이터그램을 쪼개고 다시 맞추는 일 자체를 다룹니다. 1396 과 1376 은 어디서 나온 수인지, [IP 헤더와 TTL](/learn/network/ip-header/) 레슨에서 이름만 본 Identification, MF, Fragment Offset 이 실제로 어떻게 채워지는지, 받는 쪽은 조각을 어떻게 모으고 하나를 잃으면 무슨 일이 생기는지, TCP 는 왜 거의 쪼개지지 않는지, 자바의 `DatagramSocket` 으로 큰 데이터그램을 보내면 무엇이 나가는지, IPv6 는 무엇을 바꿨는지를 이 글을 쓸 때 컨테이너 안에 만든 작은 망에서 잡은 패킷으로 따라갑니다.
+
+## MTU: 링크가 한 번에 나르는 크기
+
+MTU 는 Maximum Transmission Unit 의 줄임말로, 한 링크가 IP 데이터그램을 한 번에 실어 나를 수 있는 가장 큰 크기입니다. IP 헤더는 포함하고 링크 계층 헤더는 뺍니다. [이더넷 프레임과 MAC, ARP](/learn/network/ethernet-arp/) 레슨에서 본 `mtu 1500` 이 이더넷의 값입니다. 링크마다 이 값이 다르고, 리눅스에서는 `ip link` 가 장치마다 보여 주며 `ip link set 장치 mtu 숫자` 로 바꿉니다.
+
+이 글의 실험 커널인 리눅스 6.18 에서 장치를 막 만들었을 때의 MTU 는 이랬습니다. 터널 장치는 MTU 1500 인 링크 위에 만들었습니다.
+
+| 장치 | MTU | 1500 에서 빠진 만큼 |
+|---|---|---|
+| 루프백 `lo` | 65536 | 실제 선이 없어 크게 잡음 |
+| veth, dummy | 1500 | 이더넷과 같음 |
+| ipip, sit | 1480 | 바깥 IPv4 헤더 20 |
+| gre | 1476 | 바깥 IPv4 20 + GRE 기본 헤더 4 |
+| gretap | 1462 | 위에 안쪽 이더넷 헤더 14 를 더함 |
+| vxlan | 1450 | 바깥 IPv4 20 + UDP 8 + VXLAN 8 + 안쪽 이더넷 14 |
+| wireguard | 1420 | 커널이 정한 기본값 |
+
+터널은 IP 데이터그램을 다른 IP 데이터그램에 싸서 보내므로, 바깥 헤더만큼 안쪽에 실을 자리가 줄어듭니다. GRE 의 기본 헤더는 체크섬이 없으면 4바이트이고(RFC 2784), VXLAN 헤더는 8바이트입니다(RFC 7348). 가정의 PPPoE 회선도 같은 이유로 1492 입니다. RFC 2516 은 이더넷의 최대 페이로드가 1500 이고 PPPoE 헤더가 6바이트, PPP 프로토콜 번호가 2바이트이므로 PPP 의 MTU 는 1492 보다 크면 안 된다고 정합니다. 반대로 작은 쪽에도 바닥이 있습니다. RFC 791 은 모든 인터넷 모듈이 68바이트 데이터그램을 더 쪼개지 않고 넘길 수 있어야 한다고 정합니다. 헤더가 최대 60바이트이고 가장 작은 조각이 8바이트이기 때문입니다. 실험에서도 veth 에 `mtu 67` 을 주자 `Error: mtu less than device minimum.` 이 나왔고 68 은 받아들였습니다. 같은 RFC 는 모든 목적지가 576바이트 데이터그램을 한 번에든 조각으로든 받을 수 있어야 한다고 정합니다. 576 은 이 레슨에 계속 나옵니다.
+
+출발지에서 목적지까지 가는 길에는 링크가 여럿이고, 그 가운데 가장 작은 MTU 가 그 길의 경로 MTU 입니다. RFC 8201 의 말로 경로 MTU 는 경로에 있는 모든 링크 MTU 의 최솟값입니다. 데이터그램이 어느 링크의 MTU 보다 크면 그 앞의 노드는 둘 중 하나를 합니다. DF 가 꺼져 있으면 쪼개서 넘기고, 켜져 있으면 버리고 Frag Needed 를 돌려보냅니다. 뒤쪽은 [ICMP 레슨](/learn/network/icmp-ping/) 의 이야기이고, 이 레슨은 앞쪽입니다.
+
+## 쪼개는 법: 세 필드와 8바이트
+
+조각 하나하나도 온전한 IP 데이터그램입니다. 저마다 IP 헤더가 있고, 원래 데이터그램의 데이터를 나눠 담습니다. 받는 쪽이 이 조각들을 다시 하나로 맞추려면 세 가지를 알아야 합니다. 어느 데이터그램의 조각인지, 그 데이터그램의 어디에 들어가는지, 마지막 조각인지입니다. IPv4 헤더의 세 필드가 그 답입니다.
+
+- Identification(16비트): RFC 791 의 말로 한 데이터그램의 조각들을 다른 데이터그램의 조각들과 가르는 데 씁니다. 쪼갤 때 모든 조각에 원래 값을 그대로 복사합니다.
+- MF(More Fragments): 마지막 조각이 아니면 켭니다.
+- Fragment Offset(13비트): 이 조각의 데이터가 원래 데이터그램의 데이터 어디서 시작하는지를 8바이트 단위로 적습니다. 첫 조각의 오프셋은 0 입니다.
+
+단위가 8바이트인 까닭은 칸이 13비트뿐이어서입니다. 13비트로 셀 수 있는 0 ~ 8191 에 8 을 곱해야 Total Length 의 최댓값 65,535 근처까지 닿습니다. 대신 마지막이 아닌 조각의 데이터 길이는 반드시 8 의 배수여야 합니다. 그래야 다음 조각의 시작 자리를 8바이트 단위로 적을 수 있습니다.
+
+그래서 쪼개는 계산은 이렇습니다. 다음 링크의 MTU 에서 IP 헤더 20바이트를 빼고, 남은 자리를 8 의 배수로 내립니다. 그것이 조각 하나에 담을 데이터의 최대 크기입니다. ICMP 레슨의 1500바이트 `ping` 을 MTU 1400 으로 보내면 다음과 같습니다.
+
+- 원래 데이터: 1500 - 20 = 1480바이트(ICMP 머리 8 + `ping` 데이터 1472).
+- 조각 하나의 데이터: 1400 - 20 = 1380 을 8 의 배수로 내려 1376.
+- 첫 조각: 데이터 1376, 전체 1396, 오프셋 0, MF 켜짐.
+- 둘째 조각: 남은 데이터 104, 전체 124, 오프셋 1376 / 8 = 172, MF 꺼짐.
+
+1396 과 오프셋 1376 이 여기서 나왔습니다. `tcpdump` 는 오프셋을 바이트로 바꿔 `offset 1376` 으로 찍지만, 헤더 칸에 실제로 든 값은 172 입니다.
+
+### 실험: 1500바이트가 576 링크를 지날 때
+
+이 레슨의 실험 망은 A, R1, R2, B 를 한 줄로 이은 것이고, 가운데 R1-R2 링크만 MTU 576 입니다. 주소는 A 10.0.1.10, R1 10.0.1.1 과 10.0.2.1, R2 10.0.2.2 와 10.0.3.1, B 10.0.3.10 입니다. A 에서 DF 를 끈 1500바이트 `ping` 을 보냈습니다.
+
+```text
+$ ping -c 1 -M dont -s 1472 10.0.3.10
+PING 10.0.3.10 (10.0.3.10) 1472(1500) bytes of data.
+1480 bytes from 10.0.3.10: icmp_seq=1 ttl=62 time=1.12 ms
+```
+
+A 의 링크에서는 `id 33661, offset 0, flags [none], length 1500` 패킷 하나가 나갔고, B 의 링크에는 같은 Identification 의 조각 셋이 닿았습니다.
+
+```text
+IP (tos 0x0, ttl 62, id 33661, offset 0, flags [+], proto ICMP (1), length 572)
+IP (tos 0x0, ttl 62, id 33661, offset 552, flags [+], proto ICMP (1), length 572)
+IP (tos 0x0, ttl 62, id 33661, offset 1104, flags [none], proto ICMP (1), length 396)
+```
+
+같은 실험을 한 번 더 하며 헤더 바이트까지 찍었습니다(Identification 은 33671). 조각마다 IP 헤더 앞 8바이트입니다.
+
+```text
+4500 023c 8387 2000
+4500 023c 8387 2045
+4500 018c 8387 008a
+```
+
+| 조각 | Total Length | Identification | 깃발과 오프셋 16비트 | MF | 오프셋(8바이트) | 데이터 |
+|---|---|---|---|---|---|---|
+| 1 | `023c` = 572 | `8387` | `2000` | 1 | 0 | 0 ~ 551 |
+| 2 | `023c` = 572 | `8387` | `2045` | 1 | `045` = 69 | 552 ~ 1103 |
+| 3 | `018c` = 396 | `8387` | `008a` | 0 | `08a` = 138 | 1104 ~ 1479 |
+
+- 깃발과 오프셋 16비트의 맨 위 3비트가 예약, DF, MF 이고 나머지 13비트가 오프셋입니다. `2000` 은 MF 비트 하나만 켜진 값, `2045` 는 MF 와 오프셋 69, `008a` 는 MF 없이 오프셋 138 입니다.
+- 576 - 20 = 556 을 8 의 배수로 내리면 552 입니다. 1480 = 552 + 552 + 376 이고, 오프셋은 0, 552 / 8 = 69, 1104 / 8 = 138 입니다.
+- TTL 은 셋 다 62 입니다. 라우터 둘을 지났습니다. 조각마다 헤더가 다르니 헤더 체크섬도 조각마다 다시 계산됩니다(`bf26`, `bee1`, `df4c`).
+- R1 의 카운터에 `IpFragOKs 1, IpFragCreates 3`, B 의 카운터에 `IpReasmReqds 3, IpReasmOKs 1` 이 남았습니다. 데이터그램 하나를 쪼개 조각 셋을 만들었고, 조각 셋을 받아 하나로 맞췄다는 뜻입니다.
+- 돌아오는 Echo Reply 도 B 는 1500바이트 하나로 보냈고, A 에는 572, 572, 396 으로 닿았습니다. 이번에는 R2 가 쪼갰습니다. 쪼개기는 방향마다 따로 일어납니다.
+
+### 조각을 또 쪼개면
+
+조각도 데이터그램이라 더 작은 링크를 만나면 다시 쪼개집니다. 이번에는 A 에서 전체 4000바이트 `ping` 을 보냈습니다(`-s 3972`). A 의 링크가 1500 이라 A 가 먼저 쪼갭니다. 데이터 3980 = 1480 + 1480 + 1020 이고 오프셋은 0, 185, 370 입니다.
+
+| 어디서 | 조각(오프셋 바이트, MF, 전체 길이) |
+|---|---|
+| A 의 링크(A 가 쪼갬) | 0 MF 1500, 1480 MF 1500, 2960 1040 |
+| B 의 링크(R1 이 다시 쪼갬) | 0 MF 572, 552 MF 572, 1104 MF 396, 1480 MF 572, 2032 MF 572, 2584 MF 396, 2960 MF 572, 3512 488 |
+
+R1 이 1500바이트인 첫 조각을 셋으로 나눌 때 마지막 396바이트에도 MF 를 켰습니다. 원래 조각의 MF 가 켜져 있었기 때문입니다. 그 뒤로 데이터가 더 있으니까요. 오프셋도 원래 조각의 오프셋에 이어서 셉니다. 그래서 B 는 여덟 조각이 누가 언제 쪼갠 것인지 몰라도 Identification 과 오프셋만으로 4000바이트를 맞춥니다.
+
+## 다시 맞추기는 목적지에서만
+
+RFC 791 은 조각을 맞추는 쪽을 "예를 들어 목적지 호스트" 라고 적고, 출발 주소, 도착 주소, Protocol, Identification 네 필드가 모두 같은 조각을 모아 각 조각의 데이터를 오프셋이 가리키는 자리에 놓는다고 설명합니다. 라우터는 맞추지 않습니다. [ICMP 레슨](/learn/network/icmp-ping/) 에서 본 RFC 1812 5.2.6절대로 라우터는 전달하기 전에 다시 맞추면 안 됩니다. 조각들이 서로 다른 길로 갈 수 있고, 어차피 다음 링크에서 다시 쪼개야 할 수도 있기 때문입니다.
+
+받는 쪽은 조각이 오는 순서를 믿지 않습니다. 조각마다 자기 자리를 알고 있으니 먼저 온 것부터 자리에 넣고, 빈 곳을 기억해 둡니다. RFC 815 는 아직 오지 않은 이 빈 곳을 구멍, 영어로 hole 이라 부르고, 구멍마다 첫 바이트와 마지막 바이트를 적은 목록으로 다시 맞추기를 설명합니다. 전체 길이는 MF 가 꺼진 마지막 조각이 와야 압니다. 그 조각의 오프셋 x 8 + 데이터 길이가 전체입니다. 앞의 실험이라면 138 x 8 + 376 = 1480 입니다. 전체 길이를 알고 구멍이 하나도 없을 때 비로소 데이터그램 하나가 되어 윗계층으로 올라갑니다.
+
+자바로 비유하면 받는 쪽은 `Map<FragKey, Buffer>` 를 들고 있습니다. 키는 (출발 주소, 도착 주소, Protocol, Identification) 네 값으로 만든 레코드이고, 값은 바이트 배열과 구멍 목록, 그리고 타이머입니다. 조각이 오면 `computeIfAbsent` 로 버퍼를 찾아 자리에 복사하고, 다 찼으면 `remove` 해서 위로 넘깁니다. 다 차지 않으면 어떻게 될까요? 다음 절의 주제입니다.
+
+## 조각 하나를 잃으면 데이터그램이 통째로 사라진다
+
+IP 에는 다시 보내기가 없습니다. 조각 하나가 가는 길에 사라지면 받는 쪽에는 구멍이 영영 남고, 나머지 조각을 아무리 잘 받아도 데이터그램은 윗계층에 올라가지 못합니다. RFC 792 는 다시 맞추던 호스트가 시한 안에 조각이 모자라 맞추지 못하면 데이터그램을 버리고 Time Exceeded 를 보낼 수 있다고 정합니다. 코드 1, 곧 fragment reassembly time exceeded 입니다. 그리고 첫 조각, 곧 오프셋 0 인 조각이 없으면 Time Exceeded 를 보내지 않아도 된다고 덧붙입니다. RFC 1122 3.3.2절은 이것을 더 세게 써서, 시한이 지나면 반쯤 맞춘 데이터그램을 버려야 하고(MUST) 첫 조각을 받았다면 Time Exceeded 를 출발지에 보낸다고 정합니다.
+
+시한의 길이는 문서마다 다릅니다.
+
+| 어디 | 시한 |
+|---|---|
+| RFC 791 | 처음 값으로 15초를 권함. 조각의 TTL 이 더 크면 늘림 |
+| RFC 1122 3.3.2절 | 고정된 값(SHOULD), 60초에서 120초 사이를 권함 |
+| 리눅스 `net.ipv4.ipfrag_time` | 30초(실험 컨테이너의 값) |
+| RFC 8200 4.5절(IPv6) | 첫 조각을 받고 60초 |
+| 리눅스 `net.ipv6.ip6frag_time` | 60초 |
+
+커널 문서는 `ipfrag_time` 을 IP 조각을 메모리에 들고 있는 초라고 설명합니다. 리눅스의 IPv4 기본값 30초는 RFC 1122 가 권하는 범위보다 짧습니다.
+
+### 실험: 가운데 조각을 버리면
+
+B 의 링크 입구에 `tc` 필터를 걸어 오프셋이 69 인 조각, 곧 가운데 조각만 버리게 하고 앞의 1500바이트 `ping` 을 다시 보냈습니다. 필터는 IP 헤더 6바이트째부터의 16비트에서 아래 13비트가 0x45 인 패킷을 고릅니다(`u32 match u16 0x0045 0x1fff at 6`).
+
+```text
+18:46:22.723648 IP (... id 43425, offset 0, flags [+], proto ICMP (1), length 572)
+18:46:22.723656 IP (... id 43425, offset 552, flags [+], proto ICMP (1), length 572)
+18:46:22.723658 IP (... id 43425, offset 1104, flags [none], proto ICMP (1), length 396)
+18:46:54.672811 IP (tos 0xc0, ttl 64, id 43912, offset 0, flags [none], proto ICMP (1), length 576)
+    10.0.3.10 > 10.0.1.10: ICMP ip reassembly time exceeded, length 556
+	IP (tos 0x0, ttl 62, id 43425, offset 0, flags [+], proto ICMP (1), length 572)
+    10.0.1.10 > 10.0.3.10: ICMP echo request, id 36673, seq 1, length 552
+```
+
+- 위 셋은 B 의 링크에서 잡은 조각입니다. 가운데 조각도 링크에는 닿았지만 `tc` 가 IP 보다 먼저 버렸습니다. B 의 IP 가 받은 것은 첫 조각과 마지막 조각 둘입니다.
+- 첫 조각을 받고 32초쯤 뒤 B 가 Time Exceeded "ip reassembly time exceeded" 를 A 에게 보냈습니다. 576바이트이고, 담긴 원래 데이터그램은 572바이트인 첫 조각의 앞부분입니다. 시한 30초보다 2초쯤 늦었고, 같은 실험을 `ipfrag_time = 5` 로 하자 5.05초 뒤에 왔습니다.
+- B 의 카운터는 `IpReasmReqds` 가 2, `IpReasmTimeout` 과 `IpReasmFails` 가 1씩 늘었습니다.
+- A 의 `ping` 은 `-W 40` 으로 기다렸지만 `0 received, 100% packet loss` 만 찍었습니다.
+
+이번에는 첫 조각만 버리게 바꿨습니다(MF 켜짐, 오프셋 0 인 것). B 는 시한이 지나자 남은 두 조각을 버렸고(`IpReasmTimeout`, `IpReasmFails` 가 1씩) ICMP 는 하나도 보내지 않았습니다. 리눅스 소스 `net/ipv4/ip_fragment.c` 의 `ip_expire` 가 그대로입니다. 두 카운터를 올린 뒤, 첫 조각이 들어왔다는 표시인 `INET_FRAG_FIRST_IN` 이 없으면 ICMP 없이 돌아갑니다. 담을 첫 조각이 없으면 보낸 쪽이 어느 데이터그램 이야기인지 알 길이 없기 때문입니다.
+
+### 잃는 비용이 커진다
+
+데이터그램 하나가 조각 n 개가 되면, 잃을 기회도 n 번이 됩니다. 어느 하나만 잃어도 나머지는 받는 쪽 메모리에서 시한까지 자리만 차지하다 버려집니다. 그 데이터를 TCP 가 실어 왔다면 TCP 는 세그먼트 전체를 다시 보내야 하고, 다시 보낸 세그먼트도 다시 n 조각이 됩니다. 받는 쪽 메모리도 무한하지 않습니다. 커널 문서의 `ipfrag_high_thresh` 는 IP 조각을 맞추는 데 쓰는 최대 메모리이고 실험 컨테이너에서는 4194304, 곧 4 MiB 였습니다. 기본값이 64 인 `ipfrag_max_dist` 는 어떤 조각 큐에 조각이 더해지는 사이에 같은 출발 주소에서 그만큼 이상의 조각이 오면, 그 큐에 잃은 조각이 있다고 보고 큐를 버리고 새로 시작하는 장치입니다.
+
+## Identification 은 16비트뿐
+
+RFC 791 은 Identification 을 고를 때 그 출발지와 목적지 짝, 그 프로토콜에서 데이터그램이 인터넷에 살아 있을 동안 겹치지 않는 값이어야 한다고 정합니다. 그런데 칸이 16비트라 값은 65,536 개뿐입니다. RFC 4963 은 이 요구를 지키면 한 방향으로 최대 패킷 수명 동안 65,536 패킷까지만 보낼 수 있다고 계산합니다. 1500바이트 패킷과 수명 30초라면 약 26 Mbps 이고, 1 Gbps 를 1500바이트 패킷으로 채우면 65,536 패킷을 1초 안에 다 씁니다. 같은 RFC 는 이 요구가 널리 무시된다고 적습니다.
+
+번호가 한 바퀴 돌아 같은 Identification 이 시한 안에 다시 쓰이면 무슨 일이 생길까요? RFC 4963 은 다른 데이터그램의 조각들이 잘못 이어 붙어 윗계층으로 올라갈 수 있고, 높은 전송률에서는 TCP 와 UDP 체크섬만으로 이렇게 망가진 데이터그램을 다 걸러 내지 못한다고 보고합니다. 특히 첫 조각을 잃은 데이터그램의 나머지가 버퍼에 남아 있다가, 번호가 돌아온 새 데이터그램의 첫 조각과 이어지는 일이 되풀이될 수 있다고 설명합니다. IPv6 는 Identification 이 32비트라 같은 문제가 65,536 배 높은 패킷 속도에서야 생긴다고 덧붙입니다.
+
+그래서 RFC 6864 는 IPv4 Identification 의 뜻을 다시 정했습니다. DF 가 켜지고 MF 가 꺼지고 오프셋이 0 인 데이터그램, 곧 아직 쪼개지지 않았고 앞으로도 쪼개질 수 없는 원자 데이터그램, 영어로 atomic datagram 의 Identification 에는 뜻이 없고, 출발지는 아무 값이나 넣어도 됩니다(MAY). Identification 은 조각 나누기와 다시 맞추기 말고 다른 용도로 쓰면 안 됩니다(MUST NOT). 실험에서 연결하지 않은 UDP 소켓이 DF 로 보낸 데이터그램은 Identification 이 0 이었습니다. 반면 TCP 연결의 세그먼트는 DF 가 켜져 있어도 1씩 늘어나는 번호를 달았습니다. 실험한 6.18 의 `ip_select_ident_segs` 는 연결한 소켓이면 DF 와 상관없이 소켓마다 늘어나는 번호를 먼저 쓰고, 연결하지 않은 소켓의 DF 데이터그램에만 0 을 넣습니다. 지금의 master 소스는 순서를 바꿔 DF 데이터그램이면 먼저 0 을 넣고, 그 앞에 "RFC 6864: the IPv4 ID of atomic datagrams has no meaning" 이라는 주석을 달았습니다.
+
+## DF 를 켠 쪽: 경로 MTU
+
+DF 를 켜면 이 모든 일이 생기지 않는 대신 큰 데이터그램은 라우터에서 버려지고 Frag Needed 가 돌아옵니다. 보낸 쪽은 그 메시지의 다음 홉 MTU 로 경로 MTU 를 줄입니다. 메시지의 모양, 경로 MTU 캐시, ICMP 를 막았을 때의 블랙홀은 [ICMP 레슨](/learn/network/icmp-ping/) 에 있습니다. 여기서는 그 레슨에 없던 두 가지만 봅니다.
+
+첫째, `tracepath` 는 경로를 따라가며 경로 MTU 를 찾아 줍니다. `tracepath(8)` 매뉴얼은 목적지까지의 경로를 따라가며 MTU 를 알아내고, 특권이 필요 없다고 설명합니다.
+
+```text
+$ tracepath -n 10.0.3.10
+ 1?: [LOCALHOST]                      pmtu 1500
+ 1:  10.0.1.1                                              0.099ms
+ 1:  10.0.1.1                                              0.006ms
+ 2:  10.0.1.1                                              0.004ms pmtu 576
+ 2:  10.0.2.2                                              1.293ms
+ 3:  10.0.3.10                                             0.021ms reached
+     Resume: pmtu 576 hops 3 back 3
+```
+
+R1 이 576 을 알려 주자 `tracepath` 는 줄인 크기로 다시 보내 끝까지 닿았습니다. 같은 망에서 `ping -M do -s 1472` 는 `Frag needed and DF set (mtu = 576)` 을 받았고, 그다음 같은 크기는 `ping: sendmsg: Message too large` 로 커널이 보내기 전에 거절했으며, `-s 548`, 곧 548 + 8 + 20 = 576 은 왕복했습니다. 커널 문서의 `min_pmtu` 는 기본 552 이고, 캐시한 경로 MTU 는 이 값보다 낮아지지 않습니다. 576 은 552 보다 크니 그대로 쓰였습니다.
+
+둘째, 리눅스 소켓이 DF 를 켤지는 기본으로 크기에 따라 달라집니다. `IP_MTU_DISCOVER` 매뉴얼에 따르면 시스템 기본값은 `ip_no_pmtu_disc` 가 0 이면 `IP_PMTUDISC_WANT` 이고(실험 컨테이너도 0), 이 값은 데이터그램이 경로 MTU 보다 크면 쪼개고 그렇지 않으면 DF 를 켭니다. 그래서 경로 MTU 안에 드는 작은 데이터그램은 DF 를 달고 나가 길 중간의 더 작은 링크에서 Frag Needed 를 받고, 처음부터 큰 데이터그램은 출발지가 직접 쪼개서 DF 없이 내보냅니다. 앞 절의 4000바이트 `ping` 이 그 경우였고, 그 조각들은 DF 가 없으니 R1 이 다시 쪼갤 수 있었습니다. `ping` 의 `-M` 은 이 설정을 고르는 옵션입니다. 매뉴얼은 `do` 를 DF 를 켜고 커널의 PMTU 검사를 받음, `want` 를 PMTU 를 찾되 크면 직접 쪼갬, `dont` 를 DF 를 켜지 않음으로 설명합니다.
+
+## TCP 는 MSS 로 쪼개기를 피한다
+
+TCP 세그먼트가 거의 쪼개지지 않는 것은 TCP 가 처음부터 쪼갤 필요가 없는 크기로 자르기 때문입니다. [TCP 3-way 핸드셰이크와 연결 종료](/learn/network/tcp-handshake/) 레슨에서 본 대로 양쪽은 SYN 에 MSS, 곧 받을 수 있는 세그먼트 데이터의 최대 크기를 싣고, 이더넷이면 1500 - 20 - 20 = 1460 입니다. RFC 9293 은 MSS 옵션에 실을 값은 실효 MTU 에서 고정 IP 헤더와 TCP 헤더를 뺀 값이어야 한다고 적고, 옵션을 받지 못했다면 IPv4 에서 536, 곧 576 - 40 으로 가정하라고 정합니다(MUST-15). 1983년의 RFC 879 도 기본 MSS 를 536 으로 적었습니다.
+
+그런데 SYN 의 MSS 는 양 끝의 링크만 보고 정한 값입니다. 실험 망에서 A 와 B 는 둘 다 MTU 1500 링크에 붙어 있어 서로 MSS 1460 을 알렸고, 가운데 576 링크는 둘 다 모릅니다. A 에서 B 로 20,000바이트를 보내자 이런 일이 있었습니다.
+
+| R1 의 설정 | B 가 본 SYN 의 MSS | A 가 본 SYN-ACK 의 MSS | A 의 `TCP_MAXSEG` 처음, 끝 | A 가 받은 Frag Needed |
+|---|---|---|---|---|
+| 없음 | 1460 | 1460 | 1448, 524 | 2개 |
+| MSS 고정(`TCPMSS --clamp-mss-to-pmtu`) | 536 | 536 | 524, 524 | 0개 |
+
+- 설정이 없을 때 TCP 는 DF 를 켠 큰 세그먼트를 보냈다가 R1 에서 mtu 576 을 담은 Frag Needed 를 받고, 경로 MTU 576 에 맞춰 MSS 를 낮췄습니다. 소켓 옵션 `TCP_MAXSEG` 로 읽은 값이 실제로 쓰는 세그먼트 크기이고, 타임스탬프 옵션 12바이트만큼 MSS 보다 작습니다(1460 - 12 = 1448, 536 - 12 = 524).
+- 둘째 줄은 R1 에 `iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu` 를 건 결과입니다. R1 이 지나가는 SYN 과 SYN-ACK 의 MSS 를 536 으로 고쳐 써서, 양 끝은 처음부터 작은 세그먼트를 보냈고 Frag Needed 는 한 번도 생기지 않았습니다.
+
+`iptables-extensions(8)` 매뉴얼은 TCPMSS 를 TCP SYN 패킷의 MSS 값을 바꾸는 대상이라고 설명하고, `--clamp-mss-to-pmtu` 는 경로 MTU 에서 IPv4 는 40, IPv6 는 60 을 뺀 값으로 고정합니다. 같은 매뉴얼은 이 기능이 "ICMP Fragmentation Needed" 를 막는 ISP 나 서버를 넘어가기 위해 쓰인다고 대놓고 적습니다. Frag Needed 에 기대지 않고 연결을 맺는 순간에 크기를 맞추는 방법입니다. PPPoE 링크를 지나는 라우터라면 1492 - 40 = 1452 로 고정됩니다.
+
+UDP 에는 MSS 가 없습니다. 데이터그램 크기는 애플리케이션이 정하고, 크면 IP 가 쪼갭니다. 그래서 RFC 8900 은 새 프로토콜이나 애플리케이션이 IP 조각화에 기대게 만들지 말라고(SHOULD NOT) 권합니다. [DNS 이름 풀이](/learn/network/dns-resolution/) 레슨의 EDNS 표에 나온 1232바이트는 1280 - 40 - 8, 곧 아래에서 볼 IPv6 의 최소 MTU 에서 IPv6 헤더와 UDP 헤더를 뺀 값과 같습니다. 다른 확장 헤더가 붙지 않는다면 그만큼까지는 어느 IPv6 경로에서도 쪼개지지 않습니다.
+
+## 자바에서: DatagramSocket 과 큰 데이터그램
+
+`DatagramSocket.send` 는 데이터그램 하나를 그대로 IP 에 넘깁니다. 실험 망의 A 에서 Eclipse Temurin 의 OpenJDK 21.0.13.1 로 B 의 UDP 포트 9999 에 여러 크기를 보냈습니다. B 에서는 작은 UDP 수신 프로그램이 받은 길이를 찍었습니다.
+
+```java
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import jdk.net.ExtendedSocketOptions;
+
+public class UdpBig {
+    public static void main(String[] args) throws Exception {
+        InetAddress b = InetAddress.getByName("10.0.3.10");
+        try (DatagramSocket s = new DatagramSocket()) {
+            s.send(new DatagramPacket(new byte[4000], 4000, b, 9999));
+            s.send(new DatagramPacket(new byte[65507], 65507, b, 9999));
+            s.send(new DatagramPacket(new byte[65508], 65508, b, 9999)); // 예외
+            s.setOption(ExtendedSocketOptions.IP_DONTFRAGMENT, true);
+            s.send(new DatagramPacket(new byte[1472], 1472, b, 9999));
+        }
+    }
+}
+```
+
+| 보낸 것 | 결과 |
+|---|---|
+| 4000바이트 | 성공. A 의 링크에 1500, 1500, 1068 조각(IP 데이터 4008 = 1480 + 1480 + 1048), B 의 링크에는 R1 이 다시 쪼갠 8조각. B 는 4000바이트 하나를 받음 |
+| 65,507바이트 | 성공. A 의 링크에 45조각(마지막은 오프셋 65120 의 415바이트), B 의 링크에 133조각. B 는 65,507바이트 하나를 받음 |
+| 65,508바이트 | `java.net.SocketException: Message too long` |
+| DF 를 켜고 4000바이트 | `java.net.SocketException: Message too long`. 첫 링크 1500 보다 큼 |
+| DF 를 켜고 1472바이트 | 성공. 전체 1500바이트가 DF 를 달고 나가 R1 이 버리고 mtu 576 을 담은 Frag Needed 를 돌려줌. B 는 받지 못함 |
+| 그다음 DF 1472바이트 | `java.net.SocketException: Message too long`. A 가 경로 MTU 576 을 기억함 |
+| 그다음 DF 548바이트 | 성공. 548 + 8 + 20 = 576. B 가 받음 |
+
+- 65,507 은 IPv4 의 Total Length 최댓값 65,535 에서 IP 헤더 20 과 UDP 헤더 8 을 뺀 수입니다. 하나 더 크면 IP 데이터그램 하나에 담을 수 없어 운영체제가 `EMSGSIZE` 로 거절하고, 자바는 그것을 `SocketException` 으로 던집니다. `send` 의 문서는 입출력 오류에 `IOException` 을 던진다고만 적으므로, 크기 제한은 운영체제에서 옵니다.
+- 65,507바이트 하나가 B 에 닿으려면 133조각이 하나도 빠짐없이 와야 했습니다. 하나라도 잃으면 65,507바이트 전부가 사라집니다.
+- `jdk.net.ExtendedSocketOptions.IP_DONTFRAGMENT` 는 자바 21 문서에 따르면 참일 때 나가는 IPv4 와 IPv6 패킷을 쪼개지 않고, IPv4 에서는 DF 깃발을 켭니다. 같은 문서는 이 옵션을 켜면 보내는 크기를 로컬 MTU 에 맞춰야 하고, 큰 패킷은 구현과 인터페이스에 따라 보내지거나 조용히 버려지거나 예외로 버려질 수 있다고 적습니다. 실험에서는 첫 링크보다 크면 예외, 첫 링크에는 들고 경로에는 안 들면 조용히 사라지고 다음부터 예외였습니다.
+- DF 로 보낸 두 데이터그램의 Identification 은 0 이었습니다. 앞 절의 RFC 6864 이야기입니다.
+
+자바로 UDP 프로토콜을 만든다면, 데이터그램 크기를 경로 MTU 안으로 지키는 일은 애플리케이션의 몫입니다. 큰 데이터는 애플리케이션이 직접 나눠 번호를 붙이고 잃은 것만 다시 보내는 편이, IP 가 쪼개고 하나만 잃어도 전부 버리는 것보다 낫습니다. TCP 는 바로 그 일을 해 주는 계층입니다.
+
+## IPv6: 쪼개는 것은 출발지뿐
+
+IPv6 는 라우터의 쪼개기를 없앴습니다. RFC 8200 4.5절은 IPv4 와 달리 IPv6 의 조각 나누기는 출발지 노드만 하고 길 위의 라우터는 하지 않는다고 적습니다. 그 대신 모든 링크의 MTU 가 1280 이상이어야 하고(5절), 그보다 작은 링크는 IPv6 아래 계층에서 알아서 쪼개고 맞춰야 합니다. 실험에서도 가운데 링크를 576 으로 둔 채로는 그 링크에 IPv6 주소를 달 수 없었습니다(`RTNETLINK answers: Invalid argument`). 그래서 IPv6 실험은 가운데 링크를 1280 으로 바꿔 했습니다.
+
+조각 정보는 기본 헤더가 아니라 Fragment 확장 헤더에 있습니다. 바로 앞 헤더의 Next Header 가 44 이면 Fragment 헤더이고, 8바이트 안에 13비트 Fragment Offset(8바이트 단위), M 깃발(1 이면 뒤에 더 있음), 32비트 Identification 이 있습니다. IPv4 의 MF 와 오프셋이 그대로 옮겨 왔고 Identification 만 두 배로 길어졌습니다. DF 깃발은 없습니다. 라우터가 쪼개지 않으니 모든 패킷이 늘 DF 인 셈입니다.
+
+```text
+$ ping -6 -c 1 -M do -s 1452 fd00:3::10
+PING fd00:3::10 (fd00:3::10) 1452 data bytes
+From fd00:1::1 icmp_seq=1 Packet too big: mtu=1280
+$ ip -6 route get fd00:3::10
+fd00:3::10 from :: via fd00:1::1 dev a0 src fd00:1::10 metric 1024 expires 599sec mtu 1280 pref medium
+```
+
+- DF 를 고를 필요도 없이 R1 은 1500바이트 패킷을 버리고 mtu 1280 을 담은 Packet Too Big 을 돌려보냈고, A 의 경로 캐시에는 `mtu 1280` 이 `expires 599sec` 과 함께 남았습니다. 같은 크기를 다시 보내자 `ping: sendmsg: Message too large` 였습니다.
+- 캐시를 지우고 `-M dont` 로 보내도 R1 의 대답은 같은 `packet too big, mtu 1280` 이었습니다. IPv6 라우터에게는 쪼갠다는 선택지가 없습니다.
+- A 가 1280 을 기억한 뒤의 `-M dont` 는 A 가 직접 쪼갰습니다. `tcpdump` 로 보면 `next-header Fragment (44)` 에 `frag (0xad935ec6:0|1232)` 와 `frag (0xad935ec6:1232|228)` 입니다. 앞은 32비트 Identification, 뒤는 바이트로 센 오프셋과 데이터 길이입니다. 1280 - 40(IPv6 헤더) - 8(Fragment 헤더) = 1232 이고, 1452 + 8 = 1460바이트인 ICMPv6 메시지가 1232 + 228 로 나뉘었습니다.
+- 그런데 이렇게 쪼개 보낸 첫 요청은 답을 받지 못했습니다. B 가 1500바이트 Echo Reply 를 한 덩어리로 보냈고, 이번에는 R2 가 B 에게 Packet Too Big 을 돌려보냈기 때문입니다. 1초 뒤의 요청에는 B 가 직접 쪼갠 두 조각 `frag (0x0f14f6e2:0|1232)` 와 `(0x0f14f6e2:1232|228)` 로 답이 왔습니다. 경로 MTU 는 방향마다 따로 찾습니다.
+
+RFC 8201 은 IPv6 노드가 경로 MTU 발견을 구현하는 것이 좋고, 구현하지 않는 노드는 1280 을 가장 큰 패킷 크기로 써야 한다고 정합니다. 다시 맞추는 시한은 첫 조각을 받고 60초이고, 시한이 지났을 때 첫 조각을 받았다면 Time Exceeded 의 Fragment Reassembly Time Exceeded 를 보내는 규칙도 IPv4 와 같습니다(RFC 8200 4.5절).
+
+## 쪼개기가 깨지기 쉬운 이유
+
+2020년의 RFC 8900 은 제목부터 "IP 조각화는 깨지기 쉽다" 이고, 그 이유를 길게 적습니다. 앞에서 본 조각 손실과 16비트 Identification 말고도 이런 것들입니다.
+
+- 포트는 첫 조각에만 있습니다. TCP 와 UDP 헤더는 원래 데이터의 맨 앞이라 첫 조각에만 들어가고, 둘째 조각부터는 IP 헤더 뒤가 곧바로 데이터입니다. RFC 8900 3.4절은 포트로 규칙을 정하는 상태 없는 방화벽이 뒤 조각을 모두 받아들이거나 모두 막는 수밖에 없고 둘 다 좋지 않다고 적습니다. 실험의 둘째 조각을 `tcpdump` 가 `ip-proto-1` 이라고만 찍은 것도 같은 까닭입니다. 그 조각에는 ICMP 머리가 없습니다.
+- 부하 분산이 갈라 놓습니다. 3.5절은 여러 링크로 나눠 보내는 장비가 흔히 쓰는 해시를 설명합니다. 전송 계층 헤더가 있으면 주소와 포트를 포함한 다섯 값을, 없으면 주소와 Protocol 세 값을 해시하므로, 쪼개지지 않은 패킷은 한 링크로 가는데 같은 흐름의 쪼개진 패킷은 두 링크로 갈라질 수 있습니다.
+- ICMP 가 막히면 경로 MTU 도 막힙니다. DF 를 켜는 쪽의 문제이고 ICMP 레슨의 블랙홀입니다.
+
+RFC 8900 6.1절은 개발자에게 조각화에 기대는 새 프로토콜이나 애플리케이션을 만들지 말라고 하고, 충분히 작은 MTU 를 쓰고 쪼개기를 끄고 전송 프로토콜이 세그먼트 크기를 MTU 에 맞추면 조각화를 피할 수 있다고 적습니다. TCP 의 MSS, DNS 의 작은 EDNS 크기, 자바 UDP 애플리케이션의 직접 나누기가 모두 그 방향입니다.
+
+## 애니메이션으로 따라가기
+
+아래 장면은 실험 망을 줄인 것입니다. A 와 R 사이 링크는 MTU 1500, R 과 B 사이 링크는 MTU 576 이고, 주소는 A 10.0.1.10, R 10.0.1.1 과 10.0.2.1, B 10.0.2.10 입니다. 노드와 링크 아래의 칩은 지금 그 자리에 있는 패킷입니다. 데이터는 파란 칩, ICMP 오류는 빨간 칩, 잃은 조각은 점선 칩이고, 이번 단계에 움직인 칩은 파란 테두리를 두릅니다. 가운데 표는 그 패킷들의 헤더로, 전체 길이, Identification, 오프셋, MF, DF 를 적습니다. 오프셋 칸은 8바이트 단위 값이고 괄호 안은 바이트입니다. 그 아래 왼쪽은 A 가 기억한 경로 MTU 와 MSS, 오른쪽은 B 가 다시 맞추는 버퍼입니다. 받은 바이트는 파랗게 채우고, 구멍 위에는 빠진 바이트 범위를 적으며, 마지막 조각이 오기 전에는 막대 테두리가 점선입니다. 시한이 남아 있으면 그 시각도 보입니다. 맨 아래에는 R 과 B 의 조각 카운터가 있습니다. 시각은 첫 단계부터 센 ms 이고, Identification 은 실험에서 잡은 값입니다.
+
+<IpFragDemo />
+
+- 라우터가 쪼갬: DF 를 끈 1500바이트 Echo 요청을 R 이 572, 572, 396 세 조각으로 나누고, B 가 마지막 조각을 받는 순간 1480바이트로 맞춥니다.
+- 조각 잃음: 가운데 조각이 사라져 B 의 버퍼에 552 ~ 1103 구멍이 남고, 30초 뒤 B 가 받은 두 조각을 버리며 Time Exceeded 코드 1 을 A 에게 보냅니다. 장면은 30초를 한 단계로 건너뜁니다.
+- DF 와 경로 MTU: DF 를 켠 1500바이트 TCP 세그먼트를 R 이 버리고 mtu 576 을 담은 Frag Needed 를 돌려보냅니다. A 는 경로 MTU 를 576, MSS 를 536 으로 낮추고 같은 1460바이트를 536, 536, 388바이트 세 세그먼트로 다시 보냅니다. 장면의 TCP 는 타임스탬프 옵션을 쓰지 않는다고 가정했습니다.
+
+## 흔한 함정
+
+### 조각과 세그먼트를 섞는다
+
+IP 의 조각, 곧 fragment 와 TCP 의 세그먼트, 곧 segment 는 다른 것입니다. 세그먼트는 TCP 가 바이트 흐름을 자른 단위이고 저마다 순서 번호가 있어 잃으면 그것만 다시 보냅니다. 조각은 IP 가 데이터그램 하나를 링크에 맞춰 자른 것이고 번호는 데이터그램 하나 안의 오프셋뿐이라, 잃으면 데이터그램 전체가 사라집니다. 위 장면의 셋째 시나리오에서 세 세그먼트는 오프셋이 모두 0 이고 MF 가 꺼진 온전한 데이터그램입니다.
+
+### MTU, MSS, 데이터그램 크기를 섞는다
+
+같은 1500 이라도 무엇을 세는지가 다릅니다. MTU 1500 은 IP 헤더를 포함한 IP 데이터그램의 최대 크기입니다. MSS 1460 은 거기서 IP 와 TCP 헤더를 뺀 TCP 데이터입니다. `ping -s 1472` 의 1472 는 ICMP 머리 8바이트도 뺀 데이터이고, `ping` 은 `1472(1500)` 처럼 둘을 함께 찍습니다. 자바 `DatagramPacket` 의 길이는 UDP 데이터라 1472 가 MTU 1500 에 꼭 맞습니다.
+
+### tcpdump 의 오프셋은 바이트다
+
+헤더의 Fragment Offset 은 8바이트 단위인데 `tcpdump` 는 8 을 곱해 바이트로 찍습니다. `offset 552` 는 칸 값 69 입니다. 손으로 헤더를 읽을 때와 `tcpdump` 를 읽을 때 단위를 섞으면 맞춰지지 않는 조각처럼 보입니다.
+
+### DF 를 끄면 안전하다고 믿는다
+
+DF 를 끄면 Frag Needed 블랙홀은 피하지만, 그 값으로 조각 손실, 방화벽의 뒤 조각 차단, Identification 재사용을 떠안습니다. 큰 UDP 응답이 어떤 망에서만 사라진다면 뒤 조각을 버리는 장비부터 의심해 볼 만합니다. 받는 쪽에서는 `nstat` 의 `IpReasmFails` 와 `IpReasmTimeout` 이 늘어납니다.
+
+## 직접 해 보기
+
+실험 망은 컨테이너 하나 안에 만들었습니다. `--network none` 으로 바깥 연결을 모두 끊고, 그 안에서 네트워크 네임스페이스와 veth 쌍으로 A, R1, R2, B 를 이었습니다. `ip netns add` 가 마운트를 하므로 `SYS_ADMIN` 이 필요했고, 도커가 `/proc/sys` 를 읽기 전용으로 붙이므로 컨테이너 안에서 다시 붙여 네임스페이스마다 `ip_forward` 를 켰습니다. 이미지는 [ICMP 레슨](/learn/network/icmp-ping/) 의 `icmp-lab` 에 `iptables` 를 더한 것이고, 아래에서는 `frag-lab` 이라고 부릅니다. `icmp-lab` 은 `alpine` 에 `iputils traceroute tcpdump iproute2` 를 더한 이미지입니다.
+
+```bash
+docker run -d --name frag --network none --cap-add NET_ADMIN --cap-add SYS_ADMIN --cap-add NET_RAW frag-lab sleep infinity
+docker exec -it frag sh
+# 컨테이너 안
+mount -o remount,rw /proc/sys
+for n in r1 r2 b; do ip netns add $n; done
+ip link add a0 type veth peer name r1a netns r1
+ip -n r1 link add r1b type veth peer name r2a netns r2
+ip -n r2 link add r2b type veth peer name b0 netns b
+ip addr add 10.0.1.10/24 dev a0; ip link set a0 up
+ip -n r1 addr add 10.0.1.1/24 dev r1a; ip -n r1 addr add 10.0.2.1/24 dev r1b
+ip -n r2 addr add 10.0.2.2/24 dev r2a; ip -n r2 addr add 10.0.3.1/24 dev r2b
+ip -n b addr add 10.0.3.10/24 dev b0
+ip -n r1 link set r1b mtu 576; ip -n r2 link set r2a mtu 576
+for x in "r1 r1a" "r1 r1b" "r2 r2a" "r2 r2b" "b b0"; do set -- $x; ip -n $1 link set $2 up; done
+for n in r1 r2; do ip netns exec $n sysctl -qw net.ipv4.ip_forward=1; done
+ip route add default via 10.0.1.1
+ip -n r1 route add 10.0.3.0/24 via 10.0.2.2
+ip -n r2 route add 10.0.1.0/24 via 10.0.2.1
+ip -n b route add default via 10.0.3.1
+
+ip netns exec b tcpdump -n -v -i b0 ip &      # 조각 보기
+ping -c 1 -M dont -s 1472 10.0.3.10           # 572, 572, 396
+ping -c 1 -M dont -s 3972 10.0.3.10           # 조각의 조각 8개
+tracepath -n 10.0.3.10                        # pmtu 576
+ip netns exec b cat /proc/net/snmp            # Ip: 줄의 ReasmReqds, ReasmOKs, ReasmFails
+```
+
+조각 하나를 버려 보려면 B 의 입구에 `ip netns exec b tc qdisc add dev b0 ingress` 와 `ip netns exec b tc filter add dev b0 parent ffff: protocol ip u32 match u16 0x0045 0x1fff at 6 action drop` 을 겁니다. 30초를 기다리기 싫으면 `ip netns exec b sysctl -w net.ipv4.ipfrag_time=5` 로 줄입니다. 다 보았으면 `docker rm -f frag` 로 지웁니다. 컨테이너가 사라지면 네임스페이스와 veth 도 함께 사라집니다.
+
+윈도우의 `ping /f /l 1472 대상` 은 [ICMP 레슨](/learn/network/icmp-ping/) 의 "경로 MTU 찾기" 절에 있습니다.
+
+## 확인 퀴즈
+
+<Quiz questions={IP_FRAGMENTATION_MTU_QUIZ} />
+
+## 출처
+
+- [RFC 791 (IP)](https://www.rfc-editor.org/rfc/rfc791). Identification, MF, Fragment Offset 의 뜻(8옥텟 단위, 첫 조각은 0), DF 일 때 쪼개기 금지, 네 필드로 조각 모으기, Identification 의 고유성, 68바이트와 576바이트, 다시 맞추기 타이머 15초.
+- [RFC 792 (ICMP)](https://www.rfc-editor.org/rfc/rfc792). Time Exceeded 코드 1, 시한 안에 맞추지 못하면 버리고 보낼 수 있음, 첫 조각이 없으면 보내지 않아도 됨.
+- [RFC 815](https://www.rfc-editor.org/rfc/rfc815) 다시 맞추기 알고리즘과 구멍(hole). [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122) 3.3.2절 다시 맞추기 필수, EMTU_R 576 이상, 시한은 고정값이고 60 ~ 120초, 시한이 지나면 버리고 첫 조각이 있으면 Time Exceeded. [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812) 5.2.6절 라우터의 전달 전 재조립 금지.
+- [RFC 2516 (PPPoE)](https://www.rfc-editor.org/rfc/rfc2516) MTU 1492 의 계산. [RFC 2784 (GRE)](https://www.rfc-editor.org/rfc/rfc2784) 2.1절 기본 헤더. [RFC 7348 (VXLAN)](https://www.rfc-editor.org/rfc/rfc7348) 5절 8바이트 VXLAN 헤더. [RFC 879](https://www.rfc-editor.org/rfc/rfc879) 기본 MSS 536. [RFC 9293 (TCP)](https://www.rfc-editor.org/rfc/rfc9293) 3.7.1절 MSS 옵션의 값과 기본 536(MUST-15).
+- [RFC 4963](https://www.rfc-editor.org/rfc/rfc4963) 높은 전송률에서의 재조립 오류, 26 Mbps 계산, IPv6 의 32비트. [RFC 6864](https://www.rfc-editor.org/rfc/rfc6864) 원자 데이터그램과 IPv4 Identification 의 새 규칙.
+- [RFC 8200 (IPv6)](https://www.rfc-editor.org/rfc/rfc8200) 4.5절 Fragment 헤더(Next Header 44, 오프셋, M 깃발, 32비트 Identification, 출발지만 쪼갬, 60초와 Time Exceeded), 5절 최소 링크 MTU 1280. [RFC 8201](https://www.rfc-editor.org/rfc/rfc8201) IPv6 경로 MTU 발견과 경로 MTU 의 정의, 구현하지 않으면 1280. [RFC 8900](https://www.rfc-editor.org/rfc/rfc8900) IP 조각화는 깨지기 쉽다(3.4절 상태 없는 방화벽, 3.5절 부하 분산, 6.1절 개발자 권고).
+- 리눅스 매뉴얼 [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html)(`mtu`), [ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html)(`-M do`, `want`, `dont`), [tracepath(8)](https://man7.org/linux/man-pages/man8/tracepath.8.html), [IP_MTU_DISCOVER(2const)](https://man7.org/linux/man-pages/man2/IP_MTU_DISCOVER.2const.html)(`IP_PMTUDISC_WANT`, `IP_PMTUDISC_DO`, `ip_no_pmtu_disc`), [iptables-extensions(8)](https://man7.org/linux/man-pages/man8/iptables-extensions.8.html)(TCPMSS, `--clamp-mss-to-pmtu`). 커널 문서 [ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html)(`ipfrag_time`, `ipfrag_high_thresh`, `ipfrag_max_dist`, `ip6frag_time`, `min_pmtu`). 커널 소스 [net/ipv4/ip_fragment.c](https://github.com/torvalds/linux/blob/master/net/ipv4/ip_fragment.c)(`ip_expire`), [include/net/ip.h](https://github.com/torvalds/linux/blob/master/include/net/ip.h)(`ip_select_ident_segs`, master 판과 [v6.18 판](https://github.com/torvalds/linux/blob/v6.18/include/net/ip.h)).
+- 자바 21 문서 [DatagramSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/DatagramSocket.html)(`send` 와 `IOException`), [ExtendedSocketOptions](https://docs.oracle.com/en/java/javase/21/docs/api/jdk.net/jdk/net/ExtendedSocketOptions.html)(`IP_DONTFRAGMENT`).
+- 관찰: `--network none` 컨테이너 안에 네트워크 네임스페이스 넷과 veth 로 만든 망(가운데 링크 MTU 576, IPv6 는 1280), 리눅스 커널 6.18, Alpine 3.24.4, iputils 20250605 의 `ping` 과 `tracepath`, tcpdump 4.99.6, iproute2 7.0.0, iptables 1.8.13, Eclipse Temurin 의 OpenJDK 21.0.13.1. 장치별 MTU, 1500바이트의 세 조각과 헤더 바이트, 4000바이트의 조각의 조각, 카운터, 가운데 조각과 첫 조각을 버렸을 때의 차이(32초, 5.05초), `tracepath`, TCP 의 MSS 와 MSS 고정, 자바 `DatagramSocket` 의 크기별 결과와 `IP_DONTFRAGMENT`, IPv6 의 Packet Too Big 과 Fragment 헤더. 모두 이 글을 쓸 때 직접 확인했다.

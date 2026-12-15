@@ -9,6 +9,12 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v0.39.0 (2026-12-16)
+
+- 새 레슨: 네트워크 > 인터넷 계층 > IP 조각화와 MTU. MTU 와 68, 576, Identification, MF, 8바이트 단위 Fragment Offset, 조각을 또 쪼개기, 목적지에서만 다시 맞추기와 시한, 조각 하나를 잃으면 데이터그램이 통째로 사라지는 까닭과 Time Exceeded 코드 1, 16비트 Identification 의 한계, DF 와 경로 MTU 찾기(Frag Needed), TCP 의 MSS, 자바 DatagramSocket 의 큰 데이터그램, IPv6 는 출발지만 쪼갬, 쪼개기가 깨지기 쉬운 이유
+- 장면: 노드 A, R, B 와 MTU 1500, 576 링크, 패킷 칩, 헤더 표, A 가 기억한 경로 MTU 와 MSS, B 의 다시 맞추기 막대(구멍 범위), 조각 카운터. 시나리오 라우터가 쪼갬, 조각 잃음, DF 와 경로 MTU
+- 확인 퀴즈 6문항
+
 ## v0.38.0 (2026-12-16)
 
 - 새 레슨: 운영체제 > 동기화 > 세마포어와 생산자 소비자. 세는 세마포어와 이진 세마포어, acquire 와 release, 주인 없는 허가와 공정성, 세마포어 셋으로 만든 유한 버퍼와 mutex 를 바깥에 둔 교착 상태(덤프는 보고하지 않음), wait 와 notify, if 가 아니라 while, notify 와 notifyAll, ReentrantLock 과 Condition 두 개, BlockingQueue 의 네 가지 꼴
