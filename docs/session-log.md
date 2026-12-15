@@ -12,6 +12,15 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-16 - 바깥 출처 링크 판 고정 (v0.43.2, PATCH: 공개 레슨의 출처 링크 고침)
+
+- **요청/피드백**: v0.43.1 을 하며 같은 위험이 있는 다른 주소를 조사(스스로 찾은 일).
+- **조사**: 레슨의 바깥 링크에서 판이 바뀌는 주소를 찾음. GitHub 소스 `blob/master`, `blob/main` 28쪽(리눅스 8, OpenJDK jdk21u 14와 jdk 1, 스프링 4, nginx 1, 줄 번호 앵커는 없음), systemd 매뉴얼 `man/latest` 18쪽, 스프링 javadoc `docs/current` 7쪽, BIND 매뉴얼 `en/latest` 1쪽. 저장소 첫 커밋이 2026-12-15 이라 모든 레슨은 그 뒤에 읽었다.
+- **판정 방법**: GitHub 은 `gh api` 로 가지 끝 커밋을 받고, 쪽마다 2026-12-14 이후 그 파일을 고친 커밋 수를 셌다. 28쪽 모두 0 이라 지금 커밋의 내용이 읽은 내용과 같다(자주 바뀌는 MAINTAINERS 로 같은 질의가 100 을 내는 것을 대조로 확인). systemd 는 latest 가 262(2026-09-22 공개, 263 은 아직 없음)이고 18쪽이 `man/262/` 와 바이트까지 같다. 스프링은 current 가 7.1.0(2026-11-19, 그 뒤 판 없음)이고 7쪽이 `docs/7.1.0/` 과 같다. BIND 의 latest 는 개발판 9.21.30-dev 라 안정판 9.20.31 로 고정했고, 레슨이 드는 dig 의 `/etc/resolv.conf`, `+norecurse`, `+trace`, `+tcp`, `+ignore`, `+bufsize` 가 그 판 dig 절에 모두 있음을 확인.
+- **결과**: 30개 MDX 의 링크 118개(쪽 54개)를 바꿈. `links.test.ts` 의 검사를 규칙 표로 넓히고(PostgreSQL, GitHub 가지 이름, systemd latest, 스프링 current, Read the Docs latest), 잡는 경우와 넘기는 경우를 따로 시험.
+- **남은 일**: `docs.kernel.org` 32개 링크는 메인라인 문서라 릴리스 판과 주장 대조가 필요해 todo P3 로.
+- **검증**: `npm run verify:full` 통과: Vitest 67 파일 767 시험, Playwright 362 통과 4 건너뜀(8.3분). 컨테이너 HTML 에서 고정한 링크를 확인.
+
 ## 2026-12-16 - PostgreSQL 문서 링크 판 고정 (v0.43.1, PATCH: 공개 레슨의 출처 링크 고침)
 
 - **요청/피드백**: todo P3 "격리 수준 레슨: 출처의 PostgreSQL 링크가 `/docs/current/`". 포크 둘(포트와 소켓, 해시 테이블)이 초안을 쓰는 동안 처리.

@@ -29,16 +29,58 @@ export function checkLink(href: string, english: boolean): string | null {
   return findSection(topic, rest) ? null : "없는 주소";
 }
 
+/** 판이 바뀌면 절과 문장이 옮겨 가는 바깥 주소. 레슨을 쓸 때 읽은 판의 주소(숫자 판, 커밋)로 고정한다 */
+const UNPINNED: readonly [string, RegExp][] = [
+  ["PostgreSQL 문서", /postgresql\.org\/docs\/(?!\d+\/)[^/)\s]+\//],
+  ["GitHub 가지 이름", /github\.com\/[^/)\s]+\/[^/)\s]+\/(?:blob|tree)\/(?:master|main|HEAD)\//],
+  ["systemd man latest", /freedesktop\.org\/software\/systemd\/man\/latest\//],
+  ["Spring 문서 current", /docs\.spring\.io\/[^)\s]*\/(?:current|snapshot)\//],
+  ["Read the Docs latest", /readthedocs\.io\/[a-z-]+\/(?:latest|stable)\//],
+];
+
+export function unpinned(text: string): string[] {
+  return UNPINNED.filter(([, re]) => re.test(text)).map(([name]) => name);
+}
+
 describe("바깥 문서 링크의 판", () => {
-  it("PostgreSQL 문서 링크는 읽은 판의 주소(/docs/17/, /docs/19/)로 고정한다. current 는 판이 바뀌면 절과 문장이 옮겨 간다", () => {
+  it("판이 바뀌는 주소(current, latest, master, main)를 쓰지 않는다. 읽은 판의 숫자나 커밋으로 고정", () => {
     const bad: string[] = [];
     for (const file of mdxFiles()) {
-      const text = readFileSync(file, "utf8");
-      for (const m of text.matchAll(/postgresql\.org\/docs\/([^/)\s]+)\//g)) {
-        if (!/^\d+$/.test(m[1])) bad.push(`${file.slice(ROOT.length + 1)}: /docs/${m[1]}/`);
+      for (const m of readFileSync(file, "utf8").matchAll(/\]\((https?:\/\/[^)\s]+)\)/g)) {
+        for (const name of unpinned(m[1]))
+          bad.push(`${file.slice(ROOT.length + 1)}: ${m[1]} (${name})`);
       }
     }
     expect(bad).toEqual([]);
+  });
+
+  it("검사 함수가 고정하지 않은 주소를 잡고 고정한 주소는 넘긴다", () => {
+    expect(unpinned("https://www.postgresql.org/docs/current/sql-select.html")).toEqual([
+      "PostgreSQL 문서",
+    ]);
+    expect(unpinned("https://www.postgresql.org/docs/devel/sql-select.html")).toEqual([
+      "PostgreSQL 문서",
+    ]);
+    expect(unpinned("https://www.postgresql.org/docs/17/sql-select.html")).toEqual([]);
+    expect(unpinned("https://github.com/torvalds/linux/blob/master/net/ipv4/route.c")).toEqual([
+      "GitHub 가지 이름",
+    ]);
+    expect(unpinned("https://github.com/torvalds/linux/blob/v6.12/net/ipv4/route.c")).toEqual([]);
+    expect(
+      unpinned(
+        "https://github.com/hibernate/hibernate-orm/blob/6.6/hibernate-core/src/main/java/A.java",
+      ),
+    ).toEqual([]);
+    expect(
+      unpinned("https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html"),
+    ).toEqual(["systemd man latest"]);
+    expect(
+      unpinned("https://docs.spring.io/spring-framework/docs/current/javadoc-api/X.html"),
+    ).toEqual(["Spring 문서 current"]);
+    expect(unpinned("https://bind9.readthedocs.io/en/latest/manpages.html")).toEqual([
+      "Read the Docs latest",
+    ]);
+    expect(unpinned("https://bind9.readthedocs.io/en/v9.20.31/manpages.html")).toEqual([]);
   });
 });
 

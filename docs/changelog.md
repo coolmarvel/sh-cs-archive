@@ -9,6 +9,11 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v0.43.2 (2026-12-16)
+
+- 바깥 출처 링크 118개(54쪽)를 읽은 판으로 고정했다. GitHub 소스(리눅스, OpenJDK, 스프링, nginx)의 master, main 은 지금 커밋으로, systemd 매뉴얼 latest 는 262 로, 스프링 javadoc current 는 7.1.0 으로, BIND 매뉴얼 latest(개발판)는 안정판 9.20.31 로
+- 판을 고정하지 않은 주소를 잡는 검사를 PostgreSQL 에서 GitHub, systemd, 스프링, Read the Docs 까지 넓혔다
+
 ## v0.43.1 (2026-12-16)
 
 - 인덱스와 B-트리, SQL 조인, GROUP BY 와 집계, 트랜잭션 격리 수준 레슨의 PostgreSQL 문서 링크 66개를 읽은 판인 19판 주소로 고정했다. 판을 고정하지 않으면 새 판이 나올 때 절 번호와 문장이 바뀐다(17판과 19판을 비교하니 29쪽 가운데 18쪽이 달랐다)
