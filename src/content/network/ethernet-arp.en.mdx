@@ -1,0 +1,379 @@
+import { ArpDemo } from "@/animations/arp/arp-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { ETHERNET_ARP_QUIZ } from "./ethernet-arp.quiz";
+
+The packet in the [IP header and TTL](/en/learn/network/ip-header/) lesson crossed routers R1, R2 and R3 in turn. But within **one hop**, between A and R1 or between R1 and R2, what actually carries the packet is not IP but a **frame** of the data link layer below it. On wired home and office LANs that frame is usually an **Ethernet frame**, and the addresses written on it are not IP addresses but 48-bit **MAC addresses**. So if A knows only the IP address 192.168.0.20, which MAC address should its frame go to? The answer comes from **ARP** (Address Resolution Protocol). This lesson reads Ethernet frames and MAC addresses byte by byte, then follows an animation to see how an ARP request and reply spread through a switch and come back, how the switch fills its MAC table, and why the frame's destination becomes the router when the packet leaves the network.
+
+## Why two addresses
+
+The [OSI layers](/en/learn/network/osi-layers/) lesson said that if the IP address is the final destination, the MAC address is "the very next device". The two addresses cover different distances.
+
+| Aspect | IP address | MAC address |
+|---|---|---|
+| Layer | 3 (internet) | 2 (data link) |
+| Length | 32 bits (IPv4) | 48 bits |
+| Used over | the whole path, source to final destination | one hop (one link) |
+| Along the way | destination stays the same (routers fix TTL and the checksum) | a new frame at every router |
+| Written as | 192.168.0.10 | 02:00:00:00:00:0a |
+
+An IP address comes from network configuration, and the same computer usually gets a different one on a different network. A MAC address belongs to a network card (an interface), and usually the company that made the card sets it. Still, RFC 9542 notes that "on certain devices, MAC addresses are not static and can be configured."
+
+> In Java terms, the IP address is the final address on a parcel's shipping label, and the MAC address is a "next depot" note handed to the courier for this leg only. At every depot (router) a new note is attached, but the address on the label never changes.
+
+## The Ethernet frame: a 14-byte header and the FCS
+
+An Ethernet frame on the wire looks like this (the figure on the Wireshark wiki).
+
+| Field | Size | Meaning |
+|---|---|---|
+| Preamble | 8 bytes | A signal in front of the frame. The hardware strips it, so programs never see it |
+| Destination MAC | 6 bytes | The address of the interface that should receive the frame |
+| Source MAC | 6 bytes | The address of the sending interface |
+| Type | 2 bytes | What the data field holds (the EtherType). 0x0800 is IPv4, 0x0806 is ARP |
+| Data | 46 to 1500 bytes | An IP packet or an ARP message |
+| FCS | 4 bytes | A 32-bit error check value (CRC) at the end of the frame |
+
+The header is destination 6 + source 6 + type 2 = **14 bytes**. Unlike the IP header, where the source comes first, the destination is at the very front, so a receiver can tell whether the frame is for it after reading just the first 6 bytes.
+
+The Wireshark wiki explains that "Ethernet packets with less than the minimum 64 bytes for an Ethernet packet (header + user data + FCS) are padded to 64 bytes", which means padding is added when there are fewer than 64 - (14 + 4) = 46 bytes of data. The longest frame is 14 + 1500 + 4 = 1518 bytes. RFC 894 puts the maximum length of an IP datagram sent over Ethernet at 1500 bytes, and the `mtu 1500` that Linux `ip link` prints is exactly that limit.
+
+The hardware strips the preamble, and most cards do not hand the FCS to programs either. So in a program like Wireshark you usually see the frame from the destination MAC to the end of the data. The frame cells in the animation below draw only that part too.
+
+### Short packets and padding
+
+RFC 894 says a data field shorter than 46 bytes is padded with zero octets, and adds that "this padding is not part of the IP packet and is not included in the total length field of the IP header." The `HELLO` packet from the IP header lesson had a Total Length of 45. Sent over Ethernet, it gets 1 zero byte to make the data field 46 bytes, and the receiving IP reads Total Length 45 and does not treat that last byte as part of the packet. Here you can see one reason the IP header carries its own total length.
+
+### The type field: who gets the data
+
+| EtherType | Data field holds |
+|---|---|
+| 0x0800 | IPv4 |
+| 0x0806 | ARP |
+| 0x86DD | IPv6 |
+| 0x8100 | VLAN tag (C-Tag) |
+
+The IEEE assigns these numbers and IANA collects them in a list. RFC 9542 defines EtherTypes as "16-bit identifiers that, when considered as an unsigned integer, are equal to or larger than 0x0600." If the field holds 1500 or less, it is read as an IEEE 802.3 **length** instead, and an 802.2 header follows at the start of the data (Wireshark wiki, and IANA's row 0000 to 05DC "IEEE802.3 Length Field"). IP and ARP today use the type form.
+
+```java
+switch (etherType) {
+    case 0x0800 -> ipv4.receive(data);
+    case 0x0806 -> arp.receive(data);
+    case 0x86DD -> ipv6.receive(data);
+    default -> drop(data);
+}
+```
+
+Just as the IP header's Protocol field sees 6 and hands the data to TCP, Ethernet reads the type field to decide who one layer up gets the data.
+
+## Reading a MAC address
+
+A MAC address is 48 bits, that is 6 bytes, each written as two hex digits. Linux uses colons, as in 02:00:00:00:00:0a, and Windows uses hyphens, as in 00-AA-00-4F-2A-9C (the example in Microsoft's `arp` documentation).
+
+The front part of a global MAC address is a **prefix** that the IEEE Registration Authority assigned to a company, and the company fills in the rest. The Wireshark wiki describes the first three bytes as the OUI (Organizationally Unique Identifier) assigned to a vendor, and RFC 9542 notes that besides 24-bit prefixes there are also 28-bit and 36-bit ones.
+
+### Two bits in the first byte
+
+RFC 9542 gives special meaning to the two lowest bits of the first byte.
+
+| Bit | 0 means | 1 means |
+|---|---|---|
+| Lowest bit (I/G, the group bit) | one interface (unicast) | many interfaces (multicast, broadcast) |
+| The bit above it (U/L, the local bit) | a global address set by the prefix owner | a local address set by the network administrator |
+
+| Address | First byte | Meaning |
+|---|---|---|
+| ff:ff:ff:ff:ff:ff | 1111 1111 | Broadcast. Everyone on the same network |
+| 01:00:5e:00:00:01 | 0000 0001 | Multicast. The IANA block starting 01-00-5E is for IPv4 multicast |
+| 33:33:00:00:00:01 | 0011 0011 | Multicast. Addresses starting 33-33 are for IPv6 multicast (group bit and local bit both 1) |
+| 00:00:5e:00:53:02 | 0000 0000 | Global unicast. A range RFC 9542 set aside for documentation |
+| 02:00:00:00:00:0a | 0000 0010 | Local unicast. The addresses used in this lesson's animation |
+
+```java
+byte first = (byte) 0x02;               // first byte of 02:00:00:00:00:0a
+boolean group = (first & 0x01) != 0;    // false: goes to one interface
+boolean local = (first & 0x02) != 0;    // true: set by an administrator
+```
+
+The animation's MAC addresses start with 02 because of this local bit. An address with the local bit set belongs to no company's prefix, so it cannot be mistaken for a real device's address. The Wireshark wiki also advises setting this bit when you change a MAC address yourself, so that it is clear the address is not the factory default.
+
+The security section of RFC 9542 warns about two things: MAC addresses can be spoofed, so a network should not trust a device on its MAC alone, and a MAC address can be used to track a device, and through it a user. That is why some devices randomize their MAC addresses.
+
+## ARP: finding a MAC address from an IP address
+
+A knows B's IP address, 192.168.0.20. To build an Ethernet frame it also needs B's MAC address. RFC 894 lists two ways to find that pair, a static table of every host's addresses or dynamic discovery, and says the dynamic one, ARP, "is strongly recommended." ARP was defined by RFC 826 in 1982 and travels in Ethernet frames of type 0x0806.
+
+### The ARP message: 28 bytes
+
+An ARP message that resolves an IPv4 address on Ethernet looks like this (with RFC 826's field names).
+
+| Field | Size | Value |
+|---|---|---|
+| Hardware type `ar$hrd` | 2 bytes | 1 (Ethernet) |
+| Protocol type `ar$pro` | 2 bytes | 0x0800 (IPv4). The same number as the EtherType |
+| Hardware address length `ar$hln` | 1 byte | 6 |
+| Protocol address length `ar$pln` | 1 byte | 4 |
+| Opcode `ar$op` | 2 bytes | 1 request, 2 reply |
+| Sender MAC `ar$sha` | 6 bytes | MAC of the sending interface |
+| Sender IP `ar$spa` | 4 bytes | IP of the sender |
+| Target MAC `ar$tha` | 6 bytes | No set value in a request |
+| Target IP `ar$tpa` | 4 bytes | The IP being looked up |
+
+That adds up to 2 + 2 + 1 + 1 + 2 + 6 + 4 + 6 + 4 = 28 bytes. It is short of the 46-byte minimum, so the frame gets padding. The separate hardware type and length fields exist because RFC 826 designed the format to work for other hardware and protocols too, not only Ethernet and IPv4.
+
+### The request: ask everyone
+
+According to RFC 826, A's ARP module first looks for 192.168.0.20 in its table. If it is not there, it builds a request.
+
+- The opcode is 1 (request). The sender fields hold A's own MAC and IP, and the target IP field holds 192.168.0.20.
+- The target MAC field gets no particular value. In RFC 826's words, "it is this value that it is trying to determine."
+- The request is **broadcast to every station** on the Ethernet. The frame's destination MAC is ff:ff:ff:ff:ff:ff.
+
+RFC 826 said the IP packet that was waiting is thrown away while the reply is pending (assuming a higher layer will retransmit). Later, RFC 1122 changed that: "the link layer SHOULD save (rather than discard) at least one (the latest) packet of each set of packets destined to the same unresolved IP address, and transmit the saved packet when the address has been resolved." Otherwise the first packet of every exchange is lost. Linux also queues packets for each address it is still resolving (`unres_qlen` in arp(7)).
+
+### Receiving: the opcode comes last
+
+RFC 826 gives the receiver this order.
+
+1. Check that the hardware type (Ethernet) and protocol type (IPv4) are known. If not, drop the packet.
+2. If the sender IP is already in my table, update its MAC with the new value in the packet.
+3. Check whether the target IP is my IP. If not, stop here.
+4. If it is mine and step 2 updated nothing, add the sender IP and MAC to my table.
+5. **Only now** look at the opcode. If it is a request, swap the sender and target fields, put my own MAC and IP in the sender fields, change the opcode to 2 (reply), and send it **directly** (unicast) to the interface that asked.
+
+RFC 826 marks step 5 with "NOW look at the opcode!!", two exclamation marks included. It writes the table before looking at the opcode "on the assumption that communication is bidirectional": if A has some reason to talk to B, B will probably soon have some reason to talk to A. So B learns A's MAC just by receiving the request and does not need to ask. A host like C, which is not the target, only updates an entry for A if it already has one, and never creates a new one.
+
+```java
+// ARP cache: a Map with the IP as key and the MAC as value
+void receive(ArpPacket p) {
+    boolean merged = false;
+    if (cache.containsKey(p.senderIp())) {             // a known IP gets the new MAC
+        cache.put(p.senderIp(), p.senderMac());
+        merged = true;
+    }
+    if (!p.targetIp().equals(myIp)) return;             // not looking for me: done
+    if (!merged) cache.put(p.senderIp(), p.senderMac());
+    if (p.op() == REQUEST) {                            // only now look at the opcode
+        send(p.senderMac(), ArpPacket.reply(myMac, myIp, p.senderMac(), p.senderIp()));
+    }
+}
+```
+
+## The ARP cache: ask once, remember for a while
+
+If every send needed a broadcast question, every device on the network would be fielding requests all the time. So answers are kept in an **ARP cache** and reused. They cannot be trusted forever, though. If the other side swaps its card, or another device takes over the same IP, the stored MAC becomes wrong.
+
+RFC 826 calls removing old entries "outside the scope of this protocol" and leaves only a few ideas. One is that after a while you send a request **directly** to the MAC in the table (not as a broadcast) and delete the entry if no reply comes. It sends directly "so as not to bother every station on the Ethernet." RFC 1122 went further and set rules.
+
+- There MUST be a mechanism to flush out-of-date entries. If it uses a timeout, the timeout SHOULD be configurable.
+- There MUST be a mechanism to prevent ARP flooding (repeatedly sending a request for the same IP at a high rate). The recommended maximum is 1 per second per destination.
+
+### The Linux neighbour table
+
+Linux calls the ARP cache the **neighbour table** and shows it with `ip neigh`. The ip-neighbour(8) manual says "the IPv4 neighbour table is also known by another name - the ARP table." Every entry has a state.
+
+| State | Meaning |
+|---|---|
+| INCOMPLETE | No answer yet |
+| REACHABLE | Valid until the reachability timeout expires |
+| STALE | Valid but suspicious |
+| DELAY | Validation is delayed for now |
+| PROBE | The neighbour is being probed |
+| FAILED | The maximum number of probes went unanswered |
+| PERMANENT | Valid until an administrator removes it |
+
+The arp(7) manual describes this flow.
+
+1. An entry that got an answer becomes REACHABLE. It stays valid for a random time between half and 1.5 times `base_reachable_time`, so 15 to 45 seconds with the default of 30 seconds.
+2. If a higher layer reports forward progress meanwhile (for example, TCP receives an ACK), the validity is extended. That is why a host you are actively talking to rarely needs a new ARP.
+3. Without such feedback the entry goes STALE. When there is data to send to that neighbour, Linux waits `delay_first_probe_time` (default 5 seconds) and then sends `ucast_solicit` (default 3) unicast probes to the MAC it already knows.
+4. If those fail too, it broadcasts a new request. After `mcast_solicit` (default 3) failed broadcasts the entry is marked unreachable.
+
+The unicast probes in step 3 are the same idea RFC 826 left behind: ask the MAC in the table directly. On the `eth0` of the Ubuntu 24.04 (WSL) system used to write this lesson, `base_reachable_time_ms` was 30000, `delay_first_probe_time` 5, `ucast_solicit` 3 and `mcast_solicit` 3, all matching the manual's defaults.
+
+The `nud` in `ip neigh`'s state option stands for Neighbour Unreachability Detection, a name used by the IPv6 Neighbor Discovery specification. IPv6 finds link-layer addresses with **Neighbor Discovery** (RFC 4861) instead of ARP, and RFC 4861 notes that "in IPv4 there is no generally agreed upon protocol or mechanism for Neighbor Unreachability Detection." Linux manages IPv4 and IPv6 neighbours in one table with the same state names.
+
+## The switch: learning a MAC table from frames
+
+The computers in one office are usually wired to a single **switch**. The Linux kernel's bridging documentation describes a bridge as a device that "operates at the data link layer" and whose purpose "is to filter and forward frames between different segments based on the destination MAC address." What a switch does fits in four rules.
+
+1. **Learn**: when a frame arrives, write its **source MAC** and the arrival port into the MAC table. If the entry exists, restart its timer.
+2. **Forward**: if the **destination MAC** is in the table, send the frame out of that port only. If that port is the one it came in on, do not send it out.
+3. **Flood**: if the destination is broadcast or not in the table, send the frame out of every port except the one it came in on.
+4. **Forget**: if no frame arrives from a MAC for a while, delete its entry. The Linux bridge default is 300 seconds.
+
+```java
+// The switch's MAC table: a Map with the MAC as key and the port number as value
+void onFrame(EthFrame f, int inPort) {
+    table.put(f.src(), inPort);                        // learn: the source is behind this port
+    Integer out = table.get(f.dst());
+    if (f.dst().isBroadcast() || out == null) {
+        for (int p : ports) if (p != inPort) send(p, f);   // flood: every port but the one it came in on
+    } else if (out != inPort) {
+        send(out, f);                                  // known destination: one port only
+    }
+}
+```
+
+The key point is that learning uses the source, while choosing where to send uses the destination. A switch can only know which port a MAC is behind after receiving a frame **sent** by that MAC. So a freshly started switch with an empty table floods a lot, and the more frames go by, the more often it sends to a single port.
+
+The switch's table and a host's ARP cache are different tables.
+
+| Table | Kept by | Key -> value | Filled by |
+|---|---|---|---|
+| ARP cache | hosts, routers | IP address -> MAC address | ARP requests and replies |
+| MAC table | switch | MAC address -> port | source MACs of passing frames |
+
+A switch does not look at IP addresses. To the switch, an ARP request is just a frame whose destination is ff:ff:ff:ff:ff:ff, so it floods it to every port, and an ARP reply is an ordinary unicast frame that goes to one port if its destination MAC is in the table. A switch also does not change the MAC addresses of the frames it passes on. Hosts send frames to each other's MACs without knowing a switch is there.
+
+> In Java terms, the ARP cache is a notebook that says "this person's (IP) locker number (MAC) is ...", and the switch's MAC table is a signpost that says "this locker number is down that corridor (port)". You fill the notebook by asking, while the signpost fills itself by reading the name tags of people walking past.
+
+## To another network: the frame goes to the router
+
+ARP is used only within one link. RFC 826's example is two machines "on the same 10Mbit Ethernet cable", and arp(7) says ARP converts between hardware addresses and IPv4 addresses "on directly connected networks." So what does A (192.168.0.10/24) ask when it sends to 203.0.113.20 on another network?
+
+First it decides whether the destination is on its own network. RFC 1122 section 3.3.1.1 says this algorithm MUST be used: extract the network part of the destination IP and of my IP with the address mask. If they match, send **directly** to the destination; if not, the destination "is accessible only through a gateway."
+
+```java
+int mask = 0xFFFFFF00;                   // /24: the first 24 bits are the network part
+int me   = 0xC0A8000A;                   // 192.168.0.10
+int dst  = 0xCB007114;                   // 203.0.113.20
+boolean local = (dst & mask) == (me & mask);   // 0xC0A80000 vs 0xCB007100: different
+```
+
+They differ, so A hands the packet to its default gateway, router R (192.168.0.1). That is why A uses ARP to ask for **the MAC of 192.168.0.1**, not of 203.0.113.20. Once it has the answer, A builds this frame.
+
+| Field | Value |
+|---|---|
+| Destination MAC | 02:00:00:00:00:01 (router R) |
+| Source MAC | 02:00:00:00:00:0a (A) |
+| Type | 0x0800 (IPv4) |
+| IP destination inside | 203.0.113.20 (unchanged) |
+
+The frame's destination is the router, but the IP packet inside stays addressed to 203.0.113.20 all the way. R unwraps the frame, reads the IP header, decrements TTL and recomputes the checksum (the IP header lesson), and on the next hop wraps it in a **new frame** with its own MAC as the source and the next device's MAC as the destination. That is what "a MAC address is used only within one hop" means.
+
+On Linux the default gateway appears in the `default via` line of `ip route`.
+
+## Can ARP be trusted?
+
+ARP has no way to check that a reply really came from the device it claims to be. On top of that, RFC 826's receiving rules **overwrite** the MAC of a known IP whenever a new one arrives. The rule exists to follow a device quickly after it changes cards, but it follows a false reply just as quickly. The security section of RFC 5227 says "it is easy for a host to answer all ARP Requests with Replies giving its own hardware address, thereby claiming ownership of every address on the network." Frames meant for that IP then go to the wrong device. This is the problem usually called ARP spoofing. Pairs that must never change can be written as static entries (`arp -s` on Windows, `nud permanent` with Linux `ip neigh`).
+
+The same overwrite rule is also put to good use. RFC 5227 defines two broadcast requests for detecting IPv4 address conflicts.
+
+| Name | Sender IP | Target IP | Meaning |
+|---|---|---|---|
+| ARP Probe | 0.0.0.0 | the IP I want to use | "Is anyone using this address?" |
+| ARP Announcement | my IP | my IP | "This is the address I am now using" |
+
+The Probe's sender IP is all zeros "to avoid polluting ARP caches in other hosts on the same link in the case where the address turns out to be already in use by another host." The Announcement makes sure other hosts "do not have stale ARP cache entries left over from some other host that may previously have been using the same address." This kind of unsolicited ARP is often called Gratuitous ARP, and RFC 5227 explains that many operating systems send it as a request rather than a reply.
+
+## Follow the animation
+
+Hosts A (192.168.0.10), B (192.168.0.20) and C (192.168.0.30) and router R (192.168.0.1) are plugged into ports 1 to 4 of one switch. The network is 192.168.0.0/24. The MAC addresses differ only in their last byte, as in 02:00:00:00:00:0a, and the switch's decision lines call them by their last two characters (0a, 0b, 0c, 01).
+
+- A chip on a line between a host and the switch is a frame currently on that wire. Blue chips are ARP, green chips are frames carrying an IP packet, and the triangle shows the direction. When the switch floods, chips appear on several lines at once.
+- The host sending a frame has a bright border. A host that drops a frame it received (the IP an ARP request asks for, or the frame's destination MAC, is not its own) is dimmed, and the host that takes it as its own gets a green dashed ring.
+- When the switch learns a new MAC, that port gets a bright border, and each time it receives a frame its decision (what it learned, which port it sends to) appears below it.
+- Bottom left is the sender's ARP cache (IP, MAC; C's in switch learning, A's otherwise), and bottom right is the switch's MAC table (MAC, port). A row that just appeared has a bright border.
+- The bottom line shows the cells of the frame now on the wire (destination MAC, source MAC, type, payload). When the destination is broadcast, that cell gets an orange border. The payload cell follows the way tcpdump prints ARP (who-has ... tell ..., ... is-at ...).
+
+<ArpDemo />
+
+- **ARP request and reply**: A wants to send to B, but its cache is empty. A's request goes out to ff:ff:ff:ff:ff:ff, and the switch learns that 0a is behind port 1, then floods ports 2, 3 and 4. C and R drop it, and B writes A's IP and MAC from the request into its own cache before replying to A only. The switch learns 0b = port 2, and since it already knows destination 0a it sends the reply out of port 1 only. Once A has B in its cache, the IP frame (type 0x0800) goes straight to port 2 only.
+- **Switch learning**: the switch was just turned on, so its MAC table is empty, and C, which already finished ARP, sends an IP frame to B (the left table is C's ARP cache this time). The switch learns 0c = port 3, but destination 0b is not in the table, so it floods ports 1, 2 and 4, every port except port 3 where the frame came in. The point is that a frame with a single destination still spreads like a broadcast when the destination is not in the table. A and R drop it because the destination MAC is not theirs, and only B takes it. When B answers, the switch learns 0b = port 2 and, thanks to the 0c it just learned, sends the answer out of port 3 only. When C sends once more, the frame goes out of port 2 only. The table ends as 0c = 3, 0b = 2.
+- **To another network**: A sends to 203.0.113.20. The first 24 bits differ, so it is not on the same network, and A asks for the MAC of its default gateway R (192.168.0.1). This time B and C are dimmed and R gets the ring. In the last IP frame the destination MAC cell is R (01), but the IP destination in the payload cell is still 203.0.113.20.
+
+> The animation's 192.168.0.0/24 comes from one of the three blocks RFC 1918 reserves for private internets (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16), and the MAC addresses are example values with the local bit set, as described above. The other network's address 203.0.113.20 comes from the block [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737) reserves for documentation (203.0.113.0/24), the same value as in the IP header lesson.
+
+## Try it yourself
+
+On Linux (including WSL), look at the neighbour table, your interface and the default gateway.
+
+```bash
+ip neigh
+ip link show eth0
+ip route
+cat /proc/net/arp
+```
+
+On the Ubuntu 24.04 (WSL) system used to write this lesson the output looked like this (IP and MAC addresses replaced with this lesson's example values).
+
+```text
+192.168.0.1 dev eth0 lladdr 02:00:00:00:00:01 REACHABLE
+
+2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc mq state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:0a brd ff:ff:ff:ff:ff:ff
+
+default via 192.168.0.1 dev eth0 proto kernel onlink
+
+IP address       HW type     Flags       HW address            Mask     Device
+192.168.0.1      0x1         0x2         02:00:00:00:00:01     *        eth0
+```
+
+- In `ip neigh`, `lladdr` is the link-layer address, that is the MAC. The REACHABLE at the end is the neighbour state from above. On this WSL virtual network the only neighbour was the gateway.
+- In `ip link`, the value after `link/ether` is my MAC, the one after `brd` is the broadcast address ff:ff:ff:ff:ff:ff, and `mtu 1500` is the limit of the Ethernet data field.
+- In `ip route`, the address after `default via` is the default gateway that frames are handed to for other networks.
+- In `/proc/net/arp`, HW type 0x1 is the same number as hardware type 1 (Ethernet) in the ARP message, and Flags 0x2 is ATF_COM from arp(7) (a completed entry).
+
+ARP settings are kept per interface; for `eth0` they are under `/proc/sys/net/ipv4/neigh/eth0/`.
+
+```bash
+cat /proc/sys/net/ipv4/neigh/eth0/base_reachable_time_ms
+cat /proc/sys/net/ipv4/neigh/eth0/delay_first_probe_time
+cat /proc/sys/net/ipv4/neigh/eth0/ucast_solicit
+```
+
+If you empty the cache (`sudo ip neigh flush dev eth0`), send one `ping` to the gateway and run `ip neigh` again, you can watch ARP fill the emptied entry back in.
+
+To see ARP on the wire, use `tcpdump`. Its manual says reading packets from a network interface may require special privileges. tcpdump was not installed on the system used to write this lesson, so the lines below are the example from the tcpdump manual. `-e` also prints the link-level header (the MACs), and `-n` keeps addresses as numbers.
+
+```bash
+sudo tcpdump -e -n arp
+```
+
+```text
+RTSG Broadcast 0806 64: arp who-has csam tell rtsg
+CSAM RTSG 0806 64: arp reply csam is-at CSAM
+```
+
+The manual reads these two lines like this. The first is a request whose Ethernet source is RTSG, whose destination is the Ethernet broadcast address, whose type field is 0x0806 (ARP), and whose total length is 64 bytes. The reply on the second line is unicast, addressed to RTSG alone. That the request is broadcast and the reply point-to-point only becomes visible with `-e`. The 64 bytes match the Ethernet minimum from earlier.
+
+At the Windows command prompt, `arp -a` shows the ARP cache for each interface, with MACs written with hyphens, as in 00-AA-00-4F-2A-9C. Static entries added with `arp -s` disappear when TCP/IP is restarted (Microsoft documentation).
+
+In Java you can read your own MAC through `NetworkInterface`. Try it in `jshell` on JDK 17 or later.
+
+```java
+import java.net.NetworkInterface;
+import java.util.Collections;
+import java.util.HexFormat;
+
+for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+    byte[] mac = ni.getHardwareAddress();       // null if there is none or it cannot be read
+    if (mac == null) continue;
+    System.out.println(ni.getName() + " " + HexFormat.ofDelimiter(":").formatHex(mac));
+}
+```
+
+`getHardwareAddress` returns a 6-byte array, or `null` if the interface has no address or it is not accessible. `HexFormat.ofDelimiter(":")` puts the delimiter between lowercase hex digits, so an interface whose MAC is 02:00:00:00:00:0a prints in the same form as Linux `ip link`. Apply the bit checks from earlier to the first byte `mac[0]` and you can also tell whether your address is global or local.
+
+## Check yourself
+
+<Quiz questions={ETHERNET_ARP_QUIZ} />
+
+## Sources
+
+- [RFC 826 (ARP)](https://www.rfc-editor.org/rfc/rfc826). Message format (`ar$hrd`, `ar$pro`, `ar$hln`, `ar$pln`, `ar$op`, four address fields), Ethernet hardware type 1, request 1 and reply 2, carried with its own EtherType. Building a request (target MAC not set, broadcast, the original packet thrown away), the receiving order (merge the sender first, add it if I am the target, opcode last, reply directly to the asking interface), the bidirectional assumption, a new MAC overwriting the old one, table timeouts being out of scope, and the idea of asking the MAC in the table directly. The example of two machines on the same cable.
+- [RFC 894 (IP over Ethernet)](https://www.rfc-editor.org/rfc/rfc894). Type 0x0800, 46-byte minimum data field with zero padding (not counted in Total Length), 1500-byte maximum IP datagram, static table versus ARP with ARP strongly recommended, IP broadcast mapped to Ethernet broadcast FF-FF-FF-FF-FF-FF.
+- [RFC 9542 (IANA considerations for IEEE 802 parameters)](https://www.rfc-editor.org/rfc/rfc9542). Section 2.1 MAC prefixes (24, 28, 36 bits), 2.1.1 the group bit and local bit of the first byte, 2.1.3 the 01-00-5E multicast block, 2.1.4 the documentation range 00-00-5E-00-53-00 to FF, 2.3.1 the 33-33 prefix, section 3 EtherTypes are 0x0600 or larger and assigned by the IEEE, and the security section (spoofing, tracking, randomization).
+- [IANA IEEE 802 Numbers](https://www.iana.org/assignments/ieee-802-numbers/ieee-802-numbers.xhtml). EtherTypes 0x0800 IPv4, 0x0806 ARP, 0x86DD IPv6, 0x8100 C-Tag; 0000 to 05DC is the IEEE 802.3 length field.
+- [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122). Section 2.3.2.1 flushing out-of-date entries (MUST), configurable timeout (SHOULD), preventing ARP flooding (MUST, 1 per second per destination recommended). Section 2.3.2.2 keeping at least one packet for an unresolved address (SHOULD). Section 3.3.1.1 the mask-based local/remote decision and the gateway otherwise.
+- [RFC 5227 (IPv4 Address Conflict Detection)](https://www.rfc-editor.org/rfc/rfc5227). ARP Probe (sender IP zero) and ARP Announcement (sender IP = target IP), why gratuitous ARP uses the request form, and the security section on false replies.
+- [RFC 4861 (Neighbor Discovery for IPv6)](https://www.rfc-editor.org/rfc/rfc4861). How IPv6 finds link-layer addresses on the same link, and section 3.1 comparison with IPv4 (corresponds to ARP, no agreed Neighbor Unreachability Detection in IPv4).
+- [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918). Private address blocks 10/8, 172.16/12, 192.168/16.
+- [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737). Documentation IPv4 blocks (the animation's 203.0.113.20).
+- Wireshark wiki [Ethernet](https://wiki.wireshark.org/Ethernet). Frame fields and sizes (preamble 8, MAC 6 + 6, type or length 2, data 46 to 1500, FCS 4), the 64-byte minimum and padding, why the preamble and FCS are usually not shown, 1500 or less meaning a length, the broadcast and multicast bits, and the advice to set the local bit.
+- Linux manuals [ip-neighbour(8)](https://man7.org/linux/man-pages/man8/ip-neighbour.8.html) (neighbour states, IPv4 neighbour table = ARP table, `flush`) and [arp(7)](https://man7.org/linux/man-pages/man7/arp.7.html) (directly connected networks, REACHABLE time and STALE, unicast probes then broadcast, `base_reachable_time`, `delay_first_probe_time`, `ucast_solicit`, `mcast_solicit`, `unres_qlen`, ATF_COM).
+- Linux kernel documentation [Ethernet Bridging](https://docs.kernel.org/networking/bridge.html). A layer 2 device that filters and forwards by destination MAC, learning from the source MAC of received traffic and refreshing on incoming traffic, flooding unicast with no table entry and broadcast, forgetting after 300 seconds by default, and the incoming port counted as an outgoing port only in hairpin mode.
+- [tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html). The `-e` and `-n` options, the ARP output example (who-has, is-at, Broadcast, 0806, 64), and the privileges needed to capture.
+- Microsoft documentation [arp](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/arp). `-a` and `-s`, a separate table per interface, the hyphenated MAC example, static entries removed when TCP/IP restarts.
+- Java 21 API [NetworkInterface](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/NetworkInterface.html) (`getHardwareAddress` returns null when there is no address or it is not accessible) and [HexFormat](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HexFormat.html) (`ofDelimiter` uses the delimiter and lowercase, since Java 17).
+- The shape of `ip neigh`, `ip link`, `ip route` and `/proc/net/arp` output and the ARP settings (30000, 5, 3, 3) were checked on Ubuntu 24.04 (WSL) while writing this lesson (addresses replaced with example values). The value 0x02 for ATF_COM was checked in `linux/if_arp.h` on the same system.

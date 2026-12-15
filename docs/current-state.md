@@ -9,13 +9,13 @@ domain: development
 
 현재 인수인계의 SSOT. 약 40줄 이내로 유지하고 상세 이력은 session-log 를 링크한다. 리드 또는 단일 작업자만 갱신한다.
 
-- 현재 목표: `plans/0003-content-roadmap.md` 순서로 소챕터를 스스로 정해 공개. 공개: 사용법, 운영체제 프로세스 상태 전이, 리눅스 디렉터리 구조와 마운트, 윈도우 드라이브와 경로, 네트워크 OSI 7계층과 캡슐화, TCP 와 UDP, IP 헤더와 TTL, 리눅스 파일 권한과 umask, 자료구조 너비 우선 탐색(BFS), 윈도우 환경 변수와 PATH, 데이터베이스 SQL 조인, 자료구조 깊이 우선 탐색(DFS), 다익스트라 최단 경로, 운영체제 리눅스 파일 서술자와 파이프, 데이터베이스 SQL GROUP BY 와 집계, 인덱스와 B-트리. 화면 기능: 넓은 화면의 레슨 오른쪽 쪽 목차(v0.13.0, 피드백 반영 v0.14.1: 왼쪽 목차 | 본문 | 쪽 목차 세 영역, 한 줄 줄임과 한 줄 말풍선, 점선 트리)
+- 현재 목표: `plans/0003-content-roadmap.md` 순서로 소챕터를 스스로 정해 공개. 공개: 사용법, 운영체제 프로세스 상태 전이, 리눅스 디렉터리 구조와 마운트, 윈도우 드라이브와 경로, 네트워크 OSI 7계층과 캡슐화, TCP 와 UDP, IP 헤더와 TTL, 리눅스 파일 권한과 umask, 자료구조 너비 우선 탐색(BFS), 윈도우 환경 변수와 PATH, 데이터베이스 SQL 조인, 자료구조 깊이 우선 탐색(DFS), 다익스트라 최단 경로, 운영체제 리눅스 파일 서술자와 파이프, 데이터베이스 SQL GROUP BY 와 집계, 인덱스와 B-트리, 네트워크 이더넷 프레임과 MAC, ARP. 화면 기능: 넓은 화면의 레슨 오른쪽 쪽 목차(v0.13.0, 피드백 반영 v0.14.1: 왼쪽 목차 | 본문 | 쪽 목차 세 영역, 한 줄 줄임과 한 줄 말풍선, 점선 트리)
 - 진행 중 task_id / 담당자: 단일 작업자(에이전트). 사용자 지시: 말한 주제만 하지 말고 스스로 더할 것을 찾아 소챕터마다 검증, 커밋, 푸시. 아이디어가 바닥날 때만 묻기. 버전도 에이전트가 판단(CLAUDE.md 버전 정책). 배포(Vercel)는 한참 뒤, 사용자가 말할 때만
-- 작업 기준 revision / 미커밋 변경: v0.16.0(인덱스와 B-트리). `src/animations/arp/` 는 다음 레슨 장면(아직 쓰는 MDX 없음, 커밋 안 함)
+- 작업 기준 revision / 미커밋 변경: v0.17.0(이더넷과 ARP)
 - 원격 저장소: https://github.com/coolmarvel/sh-cs-archive (공개)
-- 다음 행동: 이더넷과 ARP -> 리눅스 프로세스와 시그널 -> 윈도우 레지스트리 -> TCP 핸드셰이크. 순서는 `plans/0003-content-roadmap.md` "다음 차례"
-- 막힌 사항 / unknown: OS-001, OS-002, OS-003, NET-002, NET-003, NET-004, OS-004, OS-005, OS-006, DSA-001, DSA-002, DSA-003, DB-001, DB-002, DB-003 checked(사용자 확인 대기). 휴대폰 터치 크기 미적용. global-not-found 는 Next 실험 기능(ADR-0003)
-- 최근 검증: v0.16.0 `npm run verify:full` EXIT 0 (Vitest 185, e2e 159 통과, 3 건너뜀)
+- 다음 행동: 리눅스 프로세스와 시그널 -> 윈도우 레지스트리 -> TCP 핸드셰이크. 순서는 `plans/0003-content-roadmap.md` "다음 차례"
+- 막힌 사항 / unknown: OS-001, OS-002, OS-003, NET-002, NET-003, NET-004, OS-004, OS-005, OS-006, NET-005, DSA-001, DSA-002, DSA-003, DB-001, DB-002, DB-003 checked(사용자 확인 대기). 휴대폰 터치 크기 미적용. global-not-found 는 Next 실험 기능(ADR-0003)
+- 최근 검증: v0.17.0 `npm run verify:full` EXIT 0 (Vitest 185, e2e 167 통과, 3 건너뜀)
 - 산출물: Docker 컨테이너 `sh-cs-archive-web`, http://localhost:8084 (restart unless-stopped)
 - 관련 계획: [0001-mvp](plans/0001-mvp.md), [0002-reference-algomaster](plans/0002-reference-algomaster.md), [0003-content-roadmap](plans/0003-content-roadmap.md)
 - 관련 이력: [session-log](session-log.md)

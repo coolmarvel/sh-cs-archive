@@ -906,6 +906,71 @@ test("B-tree index lesson in English", async ({ page }) => {
   await expect(player.locator(".anim__caption")).toContainText("18, 21, 25, 30");
 });
 
+test("네트워크 레슨: 이더넷과 ARP 재생기의 ARP 요청과 응답, 스위치 배우기, 다른 네트워크로, 퀴즈 (CASE-056, CASE-057, CASE-058)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/network/ethernet-arp/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "이더넷 프레임과 MAC, ARP" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "이더넷과 ARP: 스위치 하나에 붙은 랜에서 프레임이 가는 길 (예시 네트워크)",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // ARP 요청은 브로드캐스트라 포트 2, 3, 4 로 넘친다
+  await slider.fill("3");
+  await expect(
+    player.getByRole("img", { name: "flood | ff<0a 0x0806 | wire 2u 3u 4u | sw 0a:1 | arp -" }),
+  ).toBeVisible();
+  await snap(page, "arp-player", testInfo.project.name);
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", { name: "end | 0b<0a 0x0800 | wire - | sw 0a:1 0b:2 | arp 20=0b" }),
+  ).toBeVisible();
+  // 표에 없는 목적지로 가는 유니캐스트도 넘친다
+  await player.getByRole("radio", { name: "스위치 배우기", exact: true }).click();
+  await slider.fill("2");
+  await expect(player.locator(".stage-arp-decision").last()).toHaveText(
+    "모르는 목적지 0b: 1, 2, 4 에 보냄",
+  );
+  await slider.fill("3");
+  await expect(
+    player.getByRole("img", { name: "flood | 0b<0c 0x0800 | wire 1u 2u 4u | sw 0c:3 | arp 20=0b" }),
+  ).toBeVisible();
+  // 다른 네트워크: 게이트웨이의 MAC 을 묻고, IP 목적지는 그대로
+  await player.getByRole("radio", { name: "다른 네트워크로", exact: true }).click();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", { name: "end | 01<0a 0x0800 | wire - | sw 0a:1 01:4 | arp 1=01" }),
+  ).toBeVisible();
+  await expect(player.locator(".anim__caption")).toContainText("203.0.113.20");
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: "ff:ff:ff:ff:ff:ff", exact: true }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("Ethernet and ARP lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/network/ethernet-arp/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Ethernet frames, MAC addresses and ARP" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "Ethernet and ARP: how frames travel on a LAN with one switch (example network)",
+  });
+  await player.getByRole("radio", { name: "Switch learning", exact: true }).click();
+  const slider = player.getByRole("slider", { name: "Position" });
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", { name: "end | 0b<0c 0x0800 | wire - | sw 0c:3 0b:2 | arp 20=0b" }),
+  ).toBeVisible();
+  await expect(player.locator(".anim__caption")).toContainText("aging");
+});
+
 test("넓은 화면의 레슨 오른쪽 쪽 목차: 왼쪽 목차 | 본문 | 쪽 목차 세 영역, 트리, 한 줄 줄임과 한 줄 말풍선, 지금 절, 보통 폭에서는 숨김 (CASE-045)", async ({
   page,
 }, testInfo) => {
@@ -1341,6 +1406,8 @@ const SCENE_PAGES = [
   "/en/learn/dsa/dijkstra/",
   "/learn/db/btree-index/",
   "/en/learn/db/btree-index/",
+  "/learn/network/ethernet-arp/",
+  "/en/learn/network/ethernet-arp/",
 ];
 
 for (const path of SCENE_PAGES) {
@@ -1355,6 +1422,11 @@ for (const path of SCENE_PAGES) {
       const players = page.locator("figure.anim");
       for (let p = 0; p < (await players.count()); p++) {
         const player = players.nth(p);
+        // 재생기 제목이 잘리지 않는다(좁은 화면에서는 줄을 바꾼다)
+        const caption = await player
+          .locator("figcaption")
+          .evaluate((c) => ({ scroll: c.scrollWidth, client: c.clientWidth }));
+        expect(caption.scroll, `${path} 재생기 ${p} 제목`).toBeLessThanOrEqual(caption.client + 1);
         // 옵션 줄(시나리오 단추)이 재생기 폭을 넘지 않는다
         const fig = (await player.boundingBox())!;
         for (const seg of await player.locator(".anim__options .sh-segment button").all()) {
@@ -1395,7 +1467,7 @@ for (const path of SCENE_PAGES) {
                 }
                 // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                 for (const t of svg.querySelectorAll(
-                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key",
+                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label",
                 )) {
                   const rect = t.previousElementSibling;
                   if (!(rect instanceof SVGRectElement)) continue;
