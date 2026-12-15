@@ -1,0 +1,464 @@
+import { SystemdDemo } from "@/animations/systemd/systemd-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { SYSTEMD_UNITS_QUIZ } from "./systemd-units.quiz";
+
+리눅스 서버에 스프링 부트 애플리케이션을 올리고 나면 할 일이 셋 남습니다. 서버를 다시 켜도 저절로 뜨게 하기, 죽으면 다시 띄우기, 멈출 때 정리할 시간 주기. 윈도우에서는 [윈도우 서비스와 프로세스](/learn/os/windows-services/) 레슨의 SCM 이 이 일을 맡았습니다. 오늘날 많은 리눅스 배포판에서는 PID 1 인 systemd 가 맡습니다. 그런데 `systemctl stop` 으로 자바 서비스를 멈추면 아무 문제 없이 끝났는데도 상태가 failed 로 남는 일이 흔합니다. 왜 그럴까요? 이 레슨은 systemd 가 다루는 단위인 유닛과 유닛 파일, 서비스가 "시작됐다"고 보는 때, 함께 띄우기와 순서의 구분, enable 과 start 의 차이, 다시 시작과 시작 횟수 제한, SIGTERM 에서 SIGKILL 까지 이어지는 멈춤 순서를 차례로 보고, 서비스 하나가 뜨고 죽고 멈추는 과정을 애니메이션으로 따라갑니다. 시그널과 종료 값 143 은 [리눅스 프로세스와 시그널](/learn/os/linux-signals/) 레슨에서 본 내용을 그대로 씁니다.
+
+## systemd: PID 1 이자 서비스 관리자
+
+[리눅스 프로세스와 시그널](/learn/os/linux-signals/) 레슨에서 프로세스 나무의 뿌리 PID 1 이 systemd 였습니다. systemd(1) 설명서는 systemd 를 시스템과 서비스 관리자라고 소개합니다. 부팅 때 첫 프로세스(PID 1) 로 돌면 init 시스템으로서 사용자 공간의 서비스를 일으켜 세우고 유지합니다.
+
+systemd 가 다루는 것은 유닛(unit)입니다. 유닛 하나는 유닛 파일 하나로 적고, 이름 끝의 점 뒤가 종류입니다. systemd(1) 은 유닛의 종류를 열한 가지로 셉니다.
+
+| 종류 | 무엇을 나타내나 |
+|---|---|
+| `.service` | 프로세스로 도는 서비스. 이 레슨의 주인공 |
+| `.socket` | systemd 가 지켜보는 IPC, 네트워크 소켓이나 FIFO. 소켓으로 다른 유닛을 띄울 때 쓴다 |
+| `.target` | 유닛 묶음이자 부팅 중의 동기화 지점 |
+| `.timer` | systemd 가 지켜보는 타이머. 때가 되면 다른 유닛을 띄운다 |
+| `.mount`, `.automount`, `.swap` | 마운트 지점, 자동 마운트, 스왑 |
+| `.path` | systemd 가 지켜보는 파일 시스템 경로. 경로로 다른 유닛을 띄울 때 쓴다 |
+| `.device` | sysfs 와 udev 의 장치 나무에 드러난 장치 |
+| `.slice`, `.scope` | 자원 관리용 cgroup 묶음, 바깥에서 만든 프로세스 묶음 |
+
+윈도우의 SCM 과 나란히 놓으면 이렇습니다.
+
+| | 윈도우 | systemd |
+|---|---|---|
+| 관리자 | SCM, `services.exe` | PID 1 인 `systemd` |
+| 설정이 사는 곳 | 레지스트리 `HKLM\SYSTEM\CurrentControlSet\Services` | 유닛 파일(`/etc/systemd/system` 등) |
+| 명령 도구 | `sc.exe`, `Get-Service` | `systemctl` |
+| 부팅 때 띄우기 | 시작 유형 자동 | `systemctl enable` (`[Install]` 의 `WantedBy=`) |
+| 먼저 떠야 하는 것 | 의존 서비스 목록 하나 | 함께 띄우기 `Wants=` 등과 순서 `After=` 를 따로 |
+| 실패하면 | 복구 동작 배열과 재설정 기간 | `Restart=` 와 시작 횟수 제한 |
+| 멈추라고 알리기 | 제어 코드 STOP 을 핸들러에 | 시그널 SIGTERM 을 프로세스에 |
+| 로그 | 이벤트 로그 | 저널(`journalctl`) |
+| 서비스 프로그램의 약속 | `StartServiceCtrlDispatcher` 를 불러야 함 | 보통 프로그램 그대로 |
+
+마지막 줄이 큰 차이입니다. 윈도우의 서비스는 SCM 의 인터페이스를 따라야 서비스였지만, systemd 는 보통 프로그램을 그대로 띄우고 시그널로 멈춥니다. 그래서 자바를 서비스로 돌릴 때 procrun 같은 감싸개가 필요 없습니다.
+
+## 유닛 파일: [Unit], [Service], [Install]
+
+스프링 부트 문서의 systemd 예제를 바탕으로, 이 레슨에서 계속 쓸 서비스 하나를 적어 봅니다.
+
+```ini
+# /etc/systemd/system/app.service
+[Unit]
+Description=Example Spring Boot app
+Wants=network-online.target postgresql.service
+After=network-online.target postgresql.service
+
+[Service]
+Type=exec
+User=myapp
+Group=myapp
+WorkingDirectory=/var/myapp
+ExecStart=/opt/java/openjdk/bin/java -jar /var/myapp/myapp.jar
+SuccessExitStatus=143
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+- `[Unit]`: 모든 종류의 유닛이 함께 쓰는 칸. 설명, 함께 띄울 유닛 `Wants=`, 순서 `After=` 를 적는다.
+- `[Service]`: 서비스 유닛만의 칸. 무엇을 어떻게 실행하고(`ExecStart=`, `Type=`, `User=`), 언제 다시 띄우고(`Restart=`), 어떤 종료를 성공으로 칠지(`SuccessExitStatus=`) 적는다.
+- `[Install]`: systemd.unit(5) 는 이 칸을 systemd 가 실행 중에는 읽지 않고, `systemctl enable` 과 `disable` 이 설치할 때 쓴다고 적습니다. 부팅 때 띄울지는 여기서 정해진다.
+
+### 파일이 사는 곳과 덮어쓰기
+
+systemd 는 정해진 디렉터리 여러 곳에서 유닛 파일을 찾고, 목록에서 앞에 있는 디렉터리의 파일이 뒤에 있는 같은 이름의 파일을 덮어씁니다. 시스템 관리자가 볼 일이 많은 세 곳만 추리면 이렇습니다. 매뉴얼의 전체 목록에는 이 셋의 위와 사이와 아래에 생성기(generator)와 임시(transient) 유닛의 디렉터리, `/usr/local/lib/systemd/system` 같은 곳이 더 있습니다.
+
+| 디렉터리 | 무엇이 두나 | 셋 사이의 우선 |
+|---|---|---|
+| `/etc/systemd/system` | 관리자가 만든 유닛 | 첫째 |
+| `/run/systemd/system` | 실행 중에 생긴 유닛. 재부팅하면 사라짐 | 둘째 |
+| `/usr/lib/systemd/system` | 배포판 패키지가 설치한 유닛 | 셋째 |
+
+패키지가 깐 `/usr/lib/systemd/system/postgresql.service` 를 고치고 싶다고 그 파일을 직접 고치면 패키지를 갱신할 때 덮어써집니다. 그래서 고칠 줄만 따로 적는 드롭인(drop-in) 파일을 씁니다. `foo.service` 옆에 `foo.service.d/` 디렉터리를 두면 그 안의 `.conf` 파일들이 본 파일을 읽은 다음 이름 순서로 덧붙여집니다. 드롭인도 `/etc`, `/run`, `/usr/lib` 순으로 우선하고, 어디에 있든 본 유닛 파일보다 우선합니다. `systemctl edit foo.service` 는 드롭인 `override.conf` 를 편집기로 열고, 저장하면 설정을 다시 읽습니다.
+
+파일을 직접 고쳤다면 `systemctl daemon-reload` 로 설정을 다시 읽게 해야 합니다. 이 명령은 모든 유닛 파일을 다시 읽고 의존 관계 나무를 새로 만듭니다. 서비스의 설정을 다시 읽게 하는 `systemctl reload` 와는 다른 명령입니다. 지금 systemd 가 읽은 내용은 `systemctl cat` 으로 봅니다. 이 글을 쓸 때 systemd 259 가 도는 일회용 컨테이너에서 드롭인을 하나 붙인 뒤 본 모습입니다.
+
+```text
+$ systemctl cat app.service
+# /etc/systemd/system/app.service
+[Unit]
+Description=Demo Java app
+After=db.service
+Wants=db.service cache.service
+
+[Service]
+Type=exec
+ExecStart=/opt/java/openjdk/bin/java -cp /opt/app App
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+
+# /etc/systemd/system/app.service.d/override.conf
+[Service]
+SuccessExitStatus=143
+```
+
+> 자바로 치면 드롭인은 스프링의 `application.properties` 위에 얹는 `application-prod.properties` 와 비슷합니다. 기본 파일은 그대로 두고, 바꾸고 싶은 키만 뒤에 읽히는 파일에 적습니다. 다른 점은 `Wants=` 처럼 목록인 설정에는 드롭인이 값을 더한다는 것입니다. systemd.unit(5) 의 예제는 목록에서 하나를 빼려면 먼저 빈 값으로 비우고 다시 적어야 하고, `After=` 같은 의존은 비울 수 없어 드롭인으로는 더하기만 된다고 적습니다.
+
+## Type=: 언제 "시작됐다"고 보나
+
+`systemctl start` 가 돌아오고 다음 유닛이 시작해도 되는 때는 `Type=` 이 정합니다. systemd.service(5) 의 정의를 추리면 이렇습니다.
+
+| Type | 시작됐다고 보는 때 | 맞는 프로그램 |
+|---|---|---|
+| `simple` | 프로세스를 fork 한 바로 뒤. 실행 파일을 exec 하기도 전 | `ExecStart=` 가 있고 `Type=` 과 `BusName=` 이 없을 때(자격 증명을 쓰지 않으면)의 기본값 |
+| `exec` | fork 와 exec 가 모두 성공한 뒤 | 대부분의 보통 프로그램. 문서는 대개 `simple` 보다 낫다고 적는다 |
+| `forking` | 띄운 프로세스가 fork 하고 부모가 끝난 뒤 | 스스로 뒤로 숨는 옛 유닉스 데몬. 문서는 권하지 않는다 |
+| `oneshot` | 주 프로세스가 끝난 뒤 | 한 번 하고 끝나는 일. `RemainAfterExit=` 가 없으면 active 를 거치지 않는다 |
+| `notify` | 서비스가 `sd_notify` 로 `READY=1` 을 보낸 뒤 | 준비가 끝난 때를 스스로 알리는 서버 |
+| `dbus` | 정한 D-Bus 이름을 얻은 뒤 | D-Bus 서비스 |
+
+`simple` 과 `exec` 의 차이는 실행 파일이 없을 때 드러납니다. 문서는 `simple` 이면 실행 파일이 없어도 `systemctl start` 가 성공을 알린다고 적습니다. 컨테이너에서 `ExecStart=` 에 없는 파일을 적고 두 가지로 띄워 보았습니다.
+
+```text
+$ systemctl start miss-simple.service; echo $?
+0
+$ systemctl start miss-exec.service; echo $?
+Job for miss-exec.service failed because the control process exited with error code.
+See "systemctl status miss-exec.service" and "journalctl -xeu miss-exec.service" for details.
+1
+```
+
+두 서비스 모두 결국 failed 가 되었고 저널에는 `status=203/EXEC` 가 남았지만, 명령의 종료 값으로 실패를 안 것은 `exec` 쪽뿐입니다. 스프링 부트 문서의 예제도 `Type=exec` 를 씁니다. 다음 유닛이 기다리는 기준도 같습니다. `exec` 서비스 뒤에 순서를 건 유닛은 JVM 이 실행된 뒤에 시작하지만, JVM 이 포트를 열 준비를 마쳤는지는 모릅니다. 준비 완료까지 기다리게 하려면 `notify` 처럼 서비스가 알려 주는 방식이 필요합니다.
+
+## 의존: 함께 띄우기와 순서는 따로
+
+systemd 의 의존 관계에는 두 축이 있습니다. 무엇을 함께 띄울지(요구), 그리고 어느 쪽을 먼저 띄울지(순서)입니다. systemd.unit(5) 와 systemd(1) 은 둘이 서로 독립이라고 거듭 적습니다.
+
+| 설정 | 축 | 뜻 |
+|---|---|---|
+| `Wants=b` | 요구(약함) | 이 유닛을 띄우면 b 도 띄운다. b 가 실패해도 이 유닛은 뜬다. 문서가 권하는 기본 |
+| `Requires=b` | 요구(강함) | b 도 띄운다. `After=b` 까지 있는데 b 가 실패하면 이 유닛은 시작하지 않는다. b 를 일부러 멈추거나 다시 시작하면 이 유닛도 따라간다 |
+| `BindsTo=b` | 요구(더 강함) | `Requires=` 에 더해, b 가 예기치 않게 멈춰도 이 유닛을 멈춘다 |
+| `After=b` | 순서 | 둘 다 시작할 때 b 의 시작이 끝난 다음에 이 유닛을 시작한다. 멈출 때는 거꾸로 이 유닛이 먼저 |
+| `Before=b` | 순서 | `After=` 의 반대 방향 |
+
+순서 없이 요구만 있으면 둘은 동시에 시작합니다. 그래서 흔히 같은 유닛을 `Wants=` 와 `After=` 에 함께 적습니다. systemd.unit(5) 은 `After=` 가 기다리는 "시작이 끝남" 을 설정된 시작 명령을 모두 부르고 각 명령이 실패했거나 성공을 알린 때로 정합니다. 서비스라면 앞 절의 `Type=` 기준에 더해 `ExecStartPost=` 까지 마친 때입니다. 실패해도 기다림은 끝나므로, 앞 유닛이 실패하면 멈추게 하려면 `Requires=` 가 함께 있어야 합니다.
+
+컨테이너에서 `app.service` 에 `Wants=db.service cache.service` 와 `After=db.service` 만 적고 띄워 보았습니다. `db.service` 는 시작 뒤 일을 흉내 내려고 `ExecStartPost=/bin/sleep 2` 를 두었습니다.
+
+```text
+12:57:53.571 systemd[1]: Starting cache.service - Demo cache (no ordering)...
+12:57:53.572 systemd[1]: Starting db.service - Demo database...
+12:57:53.594 systemd[1]: Started cache.service - Demo cache (no ordering).
+12:57:55.601 systemd[1]: Started db.service - Demo database.
+12:57:55.602 systemd[1]: Starting app.service - Demo Java app...
+12:57:55.622 systemd[1]: Started app.service - Demo Java app.
+```
+
+`cache` 와 `db` 는 같은 순간에 시작했고, `app` 은 `db` 의 시작 뒤 일 2초가 끝날 때까지 기다렸습니다. 기다리는 동안 `systemctl list-jobs` 를 보면 `app.service` 의 start 작업이 `waiting`, `db.service` 의 작업이 `running` 이었고, `db` 의 상태는 `activating (start-post)`, `cache` 는 이미 `active (running)`, `app` 은 아직 `inactive (dead)` 였습니다.
+
+> 자바의 `CompletableFuture` 로 그리면 `Wants=` 만 있는 것은 `runAsync(db)` 와 `runAsync(cache)` 를 나란히 부르는 것이고, `After=db` 는 `db.thenRun(app)` 입니다. 무엇을 띄울지와 무엇을 기다릴지가 따로 적힙니다.
+
+유닛 파일에 적지 않은 의존도 있습니다. 서비스 유닛은 기본으로 `sysinit.target` 을 요구하고 그 뒤에, `basic.target` 뒤에 시작하며, `shutdown.target` 과 충돌해 시스템을 끌 때 먼저 멈춥니다(systemd.service(5) 의 기본 의존). 위 `app.service` 의 실제 값입니다.
+
+```text
+$ systemctl show -p Requires,Wants,After,Before app.service
+Requires=sysinit.target system.slice
+Wants=db.service cache.service
+Before=shutdown.target
+After=db.service systemd-journald.socket basic.target system.slice sysinit.target
+```
+
+## enable 과 start, target 과 runlevel
+
+`systemctl start` 는 지금 띄우고, `systemctl enable` 은 부팅 때 띄우도록 걸어 둡니다. 둘은 서로 다른 일입니다. systemctl(1) 은 `enable` 이 `[Install]` 칸에 적힌 대로 심볼릭 링크를 만들고 설정을 다시 읽을 뿐 유닛을 시작하지는 않는다고 적습니다. 지금 띄우기까지 하려면 `--now` 를 붙입니다. `WantedBy=multi-user.target` 이면 링크는 `multi-user.target.wants/` 디렉터리에 생기고, 그 효과는 `multi-user.target` 에 `Wants=app.service` 를 적은 것과 같습니다.
+
+```text
+$ systemctl enable app.service
+Created symlink '/etc/systemd/system/multi-user.target.wants/app.service' -> '/etc/systemd/system/app.service'.
+$ ls -l /etc/systemd/system/multi-user.target.wants/ | grep app
+lrwxrwxrwx 1 root root 31 Dec 15 12:59 app.service -> /etc/systemd/system/app.service
+$ systemctl is-enabled app.service
+enabled
+$ systemctl is-active app.service
+inactive
+```
+
+`enable` 이 찍는 줄의 화살표는 유니코드 글자라 여기서는 `->` 로 바꿔 적었습니다. enable 했지만 아직 시작하지 않았으므로 `is-active` 는 `inactive` 였습니다. `systemctl mask` 는 유닛을 `/dev/null` 로 이어 어떤 방법으로도 시작하지 못하게 하는, `disable` 보다 강한 명령입니다. 윈도우의 시작 유형과는 대략 자동이 enabled, 수동이 disabled(손으로는 시작 가능), 사용 안 함이 masked 에 해당합니다.
+
+target 은 유닛을 묶는 이름이자 부팅 중에 맞춰 서는 지점입니다. systemd.target(5) 는 target 을 SysV init 의 runlevel 을 더 유연하게 바꾼 것이라고 적습니다. 부팅 때 systemd 는 `default.target` 이 끌어오는 유닛들을 모두 띄우고, `default.target` 은 보통 `multi-user.target`(화면 없는 다중 사용자) 이나 `graphical.target` 을 가리키는 별명입니다. 커널 명령줄의 `3` 은 `multi-user.target`, `5` 는 `graphical.target`, `1` 과 `single` 은 `rescue.target` 으로 부팅하라는 뜻으로, SysV 와의 호환을 위해 남은 줄임말입니다. target 이 `Wants=` 로 끌어온 유닛에는 순서 `After=` 가 저절로 더해지므로, `multi-user.target` 에 이르렀다는 것은 거기 걸린 서비스들의 시작 작업이 성공이든 실패든 끝났다는 뜻이 됩니다.
+
+네트워크를 기다리는 target 은 둘입니다. systemd.special(7) 에 따르면 `network.target` 은 네트워크를 제공하는 쪽이 끌어오는 수동적인 유닛이라 부팅을 거의 늦추지 않고, `network-online.target` 은 쓰는 쪽이 끌어오는 능동적인 유닛이라 네트워크가 설정될 때까지 기다리는 서비스를 데려옵니다. 네트워크 연결이 꼭 있어야 하는 유닛은 `Wants=` 로 이것을 끌어오고 `After=` 로 그 뒤에 서라고 문서는 권합니다. 시작하자마자 원격 데이터베이스에 붙는 서비스가 그런 예입니다. 남에게 서비스를 제공하기만 하는 데몬은 대개 필요 없다고 문서는 덧붙입니다.
+
+## 상태: ACTIVE 와 SUB
+
+유닛의 상태는 두 층입니다. systemctl(1) 이 정의하는 ACTIVE 상태는 모든 유닛 종류에 공통이고, SUB 상태는 종류마다 다른 자세한 상태입니다.
+
+| ACTIVE | 뜻 |
+|---|---|
+| `inactive` | 멈춤 |
+| `activating` | inactive 에서 active 로 가는 중 |
+| `active` | 시작됨. 서비스라면 돌고 있음 |
+| `deactivating` | active 에서 inactive 로 가는 중 |
+| `failed` | inactive 와 비슷하지만 어떤 식으로든 실패함(오류 종료 값, 죽음, 시간 초과, 너무 잦은 다시 시작) |
+| `reloading`, `maintenance`, `refreshing` | 설정을 다시 읽는 중 등 |
+
+이 레슨의 실험에서 서비스가 지난 SUB 상태는 `dead`, `start`, `start-post`, `running`, `auto-restart`, `auto-restart-queued`, `stop-sigterm`, `stop-sigkill`, `failed` 였습니다. 문서는 SUB 상태의 목록이 판마다 바뀔 수 있으니 `systemctl --state=help` 로 보라고 적습니다.
+
+`systemctl status` 는 이 상태와 프로세스, 최근 로그를 한 번에 보여 줍니다. 위의 `app.service` 가 돌고 있을 때입니다(PID 와 시각은 예시 값).
+
+```text
+$ systemctl status app.service
+* app.service - Demo Java app
+     Loaded: loaded (/etc/systemd/system/app.service; disabled; preset: enabled)
+     Active: active (running) since Tue 2026-12-15 12:57:55 UTC; 9s ago
+ Invocation: e6ad8503a59045f88c71122afe42b9e3
+   Main PID: 4321 (java)
+      Tasks: 18 (limit: 14342)
+     Memory: 21.1M (peak: 21.1M)
+        CPU: 72ms
+     CGroup: /system.slice/app.service
+             `-4321 /opt/java/openjdk/bin/java -cp /opt/app App
+
+Dec 15 12:57:55 server systemd[1]: Starting app.service - Demo Java app...
+Dec 15 12:57:55 server systemd[1]: Started app.service - Demo Java app.
+Dec 15 12:57:55 server java[4321]: app started, pid 4321
+```
+
+- `Loaded:` 줄: 읽은 유닛 파일의 경로와 enable 여부. 드롭인이 있으면 `Drop-In:` 줄이 더 붙는다.
+- `Active:` 줄: ACTIVE 상태와 괄호 안의 SUB 상태, 그 상태가 된 시각.
+- `Main PID:` 줄: systemd 가 주 프로세스로 아는 PID. `SuccessExitStatus=` 와 `Restart=` 가 보는 종료는 이 프로세스의 종료다.
+- `CGroup:` 줄: 이 서비스의 cgroup 과 그 안의 모든 프로세스. 아래 멈추기 절에서 다시 본다.
+- 맨 앞 글자는 상태를 줄여 보이는 표시로, UTF-8 터미널에서는 색 점과 기호로 나온다. 위 출력은 `LC_ALL=C` 로 받아 돌던 서비스가 `*`, 실패한 서비스가 `x` 로 나왔다. `Invocation:` 줄은 이 글을 쓸 때 쓴 systemd 259 에서 본 줄로, 판에 따라 없을 수 있다.
+
+## 죽으면 다시: Restart= 와 시작 횟수 제한
+
+`Restart=` 는 서비스의 프로세스가 끝났을 때 다시 띄울지를 정합니다. 기본값은 `no` 입니다. systemd.service(5) 의 표를 옮기면 이렇습니다(O 가 다시 시작).
+
+| 끝난 까닭 | `no` | `always` | `on-success` | `on-failure` | `on-abnormal` | `on-abort` | `on-watchdog` |
+|---|---|---|---|---|---|---|---|
+| 깨끗한 종료 값이나 시그널 | - | O | O | - | - | - | - |
+| 깨끗하지 않은 종료 값 | - | O | - | O | - | - | - |
+| 깨끗하지 않은 시그널 | - | O | - | O | O | O | - |
+| 시간 초과 | - | O | - | O | O | - | - |
+| 워치독 | - | O | - | O | O | - | O |
+| 메모리 부족으로 끝남 | - | O | - | O | O | - | - |
+
+여기서 깨끗한 종료는 종료 값 0, `Type=oneshot` 이 아니면 시그널 SIGHUP, SIGINT, SIGTERM, SIGPIPE, 그리고 `SuccessExitStatus=` 에 적은 값입니다. `systemctl stop` 으로 멈춘 것은 어느 설정에서도 다시 띄우지 않습니다. 문서는 오래 도는 서비스에 `on-failure` 를 권합니다.
+
+다시 띄우기 전에는 `RestartSec=` 만큼 쉽니다. 기본값은 100밀리초입니다. 그리고 끝없이 죽고 뜨기를 되풀이하지 않도록 시작 횟수 제한이 붙습니다. `StartLimitIntervalSec=` 동안 `StartLimitBurst=` 번보다 많이 시작하려 하면 더는 시작하지 않습니다. 기본값은 관리자 설정 `DefaultStartLimitIntervalSec=` 10초, `DefaultStartLimitBurst=` 5번입니다(systemd-system.conf(5)). 이 제한은 `Restart=` 가 띄운 것뿐 아니라 손으로 시작한 것까지 모든 시작에 걸립니다.
+
+컨테이너에서 0.3초 일하고 종료 값 1 로 끝나는 서비스에 `Restart=on-failure`, `RestartSec=1` 을 걸었습니다. 저널을 줄여 옮기면 이렇습니다.
+
+```text
+12:58:55.516 systemd[1]: Started crash.service - Demo crashing service.
+12:58:55.823 systemd[1]: crash.service: Main process exited, code=exited, status=1/FAILURE
+12:58:55.823 systemd[1]: crash.service: Failed with result 'exit-code'.
+12:58:56.886 systemd[1]: crash.service: Scheduled restart job, restart counter is at 1.
+12:58:56.943 systemd[1]: Started crash.service - Demo crashing service.
+... (같은 일이 counter 4 까지 되풀이)
+12:59:02.885 systemd[1]: crash.service: Scheduled restart job, restart counter is at 5.
+12:59:02.885 systemd[1]: crash.service: Start request repeated too quickly.
+12:59:02.885 systemd[1]: crash.service: Failed with result 'exit-code'.
+12:59:02.885 systemd[1]: Failed to start crash.service - Demo crashing service.
+```
+
+처음 시작과 다시 시작 네 번, 모두 다섯 번은 10초 안에 들어갔고, 여섯 번째 시작은 거절되어 서비스가 failed 로 남았습니다. 상태를 50밀리초마다 읽어 보면 `active (running)` 에서 프로세스가 끝나면 `activating (auto-restart)` 로 `RestartSec=` 동안 기다리고, `activating (start)` 를 거쳐 다시 `active (running)` 이 되었습니다. 마지막에는 `activating (auto-restart-queued)` 다음에 `failed (failed)` 였습니다. 10초 창이 지나기 전에 손으로 `systemctl start` 해도 같은 "Start request repeated too quickly" 로 거절되었고, `systemctl reset-failed crash.service` 로 횟수를 지운 뒤에는 시작되었습니다.
+
+- 윈도우는 실패 횟수를 세어 N 번째 실패에 N 번째 동작을 하고 재설정 기간이 지나면 횟수를 지웠습니다. systemd 는 다시 시작마다 같은 `RestartSec=` 를 쉬고, 정해진 시간 창 안의 시작 횟수로 멈출 때를 정합니다.
+- 기다리는 시간을 점점 늘리려면 `RestartSteps=` 와 `RestartMaxDelaySec=` 를 씁니다(판 254 부터). 문서의 예 `RestartSec=10s`, `RestartSteps=4`, `RestartMaxDelaySec=160s` 는 10, 20, 40, 80, 160초 다음부터 160초를 쉽니다.
+
+## 멈추기: SIGTERM, 기다림, SIGKILL, 그리고 cgroup
+
+`systemctl stop` 의 순서는 [리눅스 프로세스와 시그널](/learn/os/linux-signals/) 레슨의 점잖게 끝내기와 같은 모양입니다.
+
+1. `ExecStop=` 이 있으면 그 명령을 실행한다. 없으면 바로 다음 단계로 간다.
+2. `KillSignal=` 의 시그널을 보내고(기본은 SIGTERM), 곧바로 SIGCONT 도 보낸다. 멈춰 있는 프로세스도 깨어나 정리하고 끝날 수 있게 하려는 것이다. 받는 쪽은 `KillMode=` 가 정한다.
+3. `TimeoutStopSec=` 동안 기다린다. 기본값은 관리자 설정 `DefaultTimeoutStopSec=` 90초다.
+4. 그래도 프로세스가 남아 있으면 SIGKILL 로 끝낸다(`FinalKillSignal=` 로 바꿀 수 있다). `SendSIGKILL=no` 면 보내지 않는다.
+
+| `KillMode=` | 시그널을 받는 프로세스 |
+|---|---|
+| `control-group` (기본) | 유닛의 cgroup 에 남은 모든 프로세스 |
+| `mixed` | SIGTERM 은 주 프로세스에게만, 나중의 SIGKILL 은 cgroup 의 남은 모든 프로세스에게 |
+| `process` | 주 프로세스만. 문서는 권하지 않는다 |
+| `none` | 아무에게도 보내지 않는다. 문서는 강하게 말린다 |
+
+서비스의 모든 프로세스라는 말이 분명한 것은 cgroup 덕분입니다. systemd(1) 은 systemd 가 띄운 프로세스를 유닛 이름을 딴 cgroup 에 넣어 추적한다고 적습니다. cgroups(7) 에 따르면 fork 로 만든 자식은 부모의 cgroup 을 물려받고 execve 뒤에도 그대로라서, 프로세스가 fork 를 두 번 해 부모와의 관계를 끊어도 같은 cgroup 에 남고 systemd 는 놓치지 않습니다. 컨테이너에서 `ExecStart=/bin/sh -c "sleep 1001 & exec sleep 1002"` 로 프로세스 둘을 만드는 서비스를 두 `KillMode=` 로 멈춰 보았습니다.
+
+```text
+$ systemctl status km-process.service
+     CGroup: /system.slice/km-process.service
+             |-614 sleep 1002
+             `-615 sleep 1001
+$ systemctl stop km-process.service
+$ ps -eo pid,ppid,args | grep "[s]leep 100"
+    615       1 sleep 1001
+$ journalctl -u km-process | tail -2
+... systemd[1]: km-process.service: Unit process 615 (sleep) remains running after unit stopped.
+... systemd[1]: Stopped km-process.service.
+```
+
+`KillMode=process` 에서는 주 프로세스 `sleep 1002` 만 멈추고 `sleep 1001` 이 PPID 1 로 남았습니다. 기본값 `control-group` 으로 같은 일을 하면 두 프로세스가 모두 사라졌습니다.
+
+정리가 `TimeoutStopSec=` 보다 오래 걸리면 어떻게 될까요? 종료 훅에서 10초를 쉬는 자바 프로그램에 `TimeoutStopSec=3` 을 걸고 멈춰 보았습니다.
+
+```text
+12:58:41.888 systemd[1]: Stopping hang.service - Demo Java app with slow shutdown hook...
+12:58:41.897 java[4321]: shutdown hook: start
+12:58:44.973 systemd[1]: hang.service: State 'stop-sigterm' timed out. Killing.
+12:58:44.973 systemd[1]: hang.service: Killing process 4321 (java) with signal SIGKILL.
+12:58:44.978 systemd[1]: hang.service: Main process exited, code=killed, status=9/KILL
+12:58:44.978 systemd[1]: hang.service: Failed with result 'timeout'.
+12:58:44.978 systemd[1]: Stopped hang.service - Demo Java app with slow shutdown hook.
+```
+
+상태는 `deactivating (stop-sigterm)` 에서 3초 뒤 `deactivating (stop-sigkill)`, 그리고 `failed (Result: timeout)` 이 되었습니다. 종료 훅의 "done" 줄은 끝내 찍히지 않았습니다. 애플리케이션이 정리에 쓰는 시간보다 `TimeoutStopSec=` 를 넉넉히 잡아야 하는 까닭입니다.
+
+## 자바 애플리케이션을 서비스로
+
+맨 처음 질문으로 돌아갑니다. 스프링 부트 문서의 예제에는 `SuccessExitStatus=143` 이 들어 있습니다. 이 줄이 없으면 어떻게 될까요? 컨테이너에서 종료 훅이 있는 작은 자바 프로그램을 `Type=exec` 서비스로 띄우고 `systemctl stop` 했습니다.
+
+```text
+$ systemctl stop app.service; echo $?
+0
+$ journalctl -u app | tail -5
+... systemd[1]: Stopping app.service - Demo Java app...
+... java[4321]: shutdown hook: start
+... java[4321]: shutdown hook: done
+... systemd[1]: app.service: Main process exited, code=exited, status=143/n/a
+... systemd[1]: app.service: Failed with result 'exit-code'.
+$ systemctl is-failed app.service
+failed
+```
+
+종료 훅은 끝까지 돌았고 `systemctl stop` 도 0 을 돌려주었지만 서비스는 failed 로 남았습니다. 까닭은 `code=exited, status=143` 에 있습니다. [리눅스 프로세스와 시그널](/learn/os/linux-signals/) 레슨에서 본 대로 JVM 은 SIGTERM 을 잡아 종료 훅을 돌린 뒤 128 + 15 = 143 을 종료 값으로 삼아 스스로 끝납니다. systemd 에게 이것은 SIGTERM 으로 죽은 것이 아니라(그랬다면 `code=killed` 로 깨끗한 종료) 종료 값 143 으로 끝난 것입니다(`code=exited`, 0 이 아니므로 깨끗하지 않음). `SuccessExitStatus=143` 을 드롭인으로 붙이고 같은 일을 하면 저널은 `app.service: Deactivated successfully.` 로 끝나고 상태는 `inactive (dead)` 였습니다.
+
+이 차이는 `Restart=on-failure` 와 만나면 더 커집니다. `systemctl stop` 은 다시 띄우지 않지만, 누군가 셸에서 `kill 4321` 로 JVM 에 SIGTERM 을 보내면 이야기가 다릅니다.
+
+| 설정 | `kill` 로 SIGTERM 을 보낸 뒤 |
+|---|---|
+| `SuccessExitStatus=` 없음 | 종료 값 143 은 실패 -> 약 0.14초 뒤 `Scheduled restart job, restart counter is at 1.` 로 다시 뜸 |
+| `SuccessExitStatus=143` | 깨끗한 종료 -> 다시 띄우지 않고 `inactive (dead)` |
+
+자바 서비스에 쓸 만한 설정을 더 꼽으면 이렇습니다.
+
+- `ExecStart=` 의 첫 낱말은 절대 경로이거나 `/usr/local/bin`, `/usr/bin` 같은 정해진 디렉터리에서 찾을 수 있는 이름이어야 합니다(systemd.service(5)). JDK 를 `/opt` 에 풀었다면 `java` 라고만 쓰면 찾지 못합니다. `systemd-analyze verify` 는 이 경우 `Command java is not executable: No such file or directory` 라고 알렸습니다. 서비스 프로세스의 `PATH` 도 셸의 것이 아니라 systemd 가 정한 고정값 `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin` 입니다(systemd.exec(5)). 셸에서 바꾼 환경이 서비스에 닿지 않는 것은 윈도우 서비스와 같습니다.
+- 표준 출력과 표준 오류는 따로 정하지 않으면 저널로 갑니다(systemd.exec(5) 의 기본). 위 저널의 `java[4321]: app started` 줄이 `System.out.println` 의 출력입니다. 로그 파일을 따로 두지 않아도 `journalctl -u app` 으로 봅니다.
+- `User=` 를 적지 않으면 시스템 서비스는 root 로 돕니다. `DynamicUser=yes` 는 시작할 때 사용자를 만들고 멈추면 없앱니다. 컨테이너에서 `id` 를 실행하는 서비스에 걸어 보니 `uid=64185(whoami-demo)` 였고, 멈춘 뒤에는 `getent passwd whoami-demo` 가 아무것도 찾지 못했습니다. 문서는 이 UID 를 61184 부터 65519 사이에서 고른다고 적습니다.
+- 윈도우에서는 procrun 이나 winsw 같은 감싸개가 SCM 의 약속을 대신 지켜 주었지만, systemd 에서는 `java -jar` 를 그대로 `ExecStart=` 에 적습니다. SIGTERM 에 종료 훅이 돌고, `TimeoutStopSec=` 가 procrun 의 `--StopTimeout` 자리입니다.
+
+## journalctl: 서비스의 로그
+
+`systemctl status` 는 최근 로그를 10줄만 보여 줍니다. 그보다 많이 보려면 `journalctl` 을 씁니다.
+
+| 옵션 | 하는 일 |
+|---|---|
+| `-u app` | 이 유닛의 로그와 systemd 가 이 유닛에 대해 남긴 줄 |
+| `-b` | 이번 부팅의 로그. `-b -1` 은 그 전 부팅 |
+| `-f` | 새 줄을 계속 따라가며 보여 줌(Ctrl+C 로 끝) |
+| `-p warning` | 이 우선순위와 그보다 중요한 줄만. 0 emerg 부터 7 debug 까지 |
+| `-e` | 페이저에서 바로 끝으로 |
+| `--since "-10min"` | 이 시각 이후. 상대 시각도 받음 |
+
+```bash
+journalctl -u app -b              # 이번 부팅 동안 app 의 로그
+journalctl -u app -f              # 따라가며 보기
+journalctl -u app -p warning -b   # 경고 이상만
+journalctl -u app --since "-10min" --no-pager
+```
+
+`-u` 는 서비스가 직접 쓴 줄뿐 아니라 systemd 가 그 유닛에 대해 남긴 시작, 실패, 다시 시작 줄도 함께 보여 줍니다. 위 실험의 저널 발췌가 모두 이 모양입니다.
+
+## 애니메이션으로 따라가기
+
+아래 장면은 systemd 와 서비스 몇 개를 작게 흉내 냅니다. 맨 위 줄은 이번 단계에 실행한 명령이거나, 명령 없이 일어난 사건(프로세스 종료, 시간 초과, `RestartSec=` 만료)입니다. 가운데 표는 유닛마다 한 줄(좁은 화면에서는 두 줄 카드)로 ACTIVE 상태 칩, SUB 상태, 작업(job) 상태를 보여 주고, 시나리오에 따라 Main PID 와 다시 시작 횟수를 덧붙입니다. 표 아래에는 시작 순서에서 `app.service` 가 기다리는 유닛(`After=`)과 `multi-user.target` 이 끌어오는 유닛(`Wants=`)을 그 상태 색의 칩으로, 죽으면 다시에서 10초 동안의 시작 띠를, 멈추기에서 프로세스와 종료 훅이 든 cgroup 상자와 `TimeoutStopSec=` 기다림 막대를 그립니다. 상태 칩은 inactive 가 회색, activating 과 deactivating 이 갈색, active 가 초록, failed 가 빨강입니다. 앞 단계와 달라진 칸은 파란 테두리입니다. 아래쪽은 이번 단계에 저널에 새로 찍힌 줄입니다. 저널 문구는 이 글을 쓸 때 systemd 259 에서 본 문구이고, 시각과 PID 는 예시 값입니다.
+
+<SystemdDemo />
+
+- **시작 순서**: `multi-user.target` 이 `app.service`, `redis.service` 를 끌어오고, `app.service` 는 `postgresql.service` 와 `network-online.target` 을 `Wants=` 와 `After=` 로 겁니다. `redis.service` 와 `postgresql.service` 는 서로 순서가 없어 함께 시작하고, `app.service` 의 작업은 `postgresql.service` 와 `network-online.target` 이 모두 시작을 마칠 때까지 waiting 으로 기다립니다. `redis.service` 는 순서를 걸지 않았으므로 `app.service` 를 기다리게 하지 않습니다.
+- **죽으면 다시**: `Restart=on-failure`, `RestartSec=1s`, 기본 제한(10초에 5번)인 서비스가 시작할 때마다 종료 값 1 로 끝납니다. 끝날 때마다 `activating (auto-restart)` 로 1초를 쉬고 다시 뜨며, 표 아래 10초 띠에 시작 시각이 하나씩 찍힙니다. 다섯 번째 시작 뒤 다시 끝나면 여섯 번째 시작은 "Start request repeated too quickly" 로 거절되어 failed 로 남고, `systemctl reset-failed` 를 보내면 횟수가 지워집니다.
+- **멈추기**: 자바 서비스에 `systemctl stop` 을 보냅니다. 설정 줄에서 `SuccessExitStatus=143`, 없음, `TimeoutStopSec=3s` 가운데 하나를 고릅니다. `SuccessExitStatus=143` 이 있으면 SIGTERM, 종료 훅, 종료 값 143 을 거쳐 `inactive (dead)` 로 끝나고, 없으면 같은 과정 끝에 `failed (Result: exit-code)` 가 됩니다. 종료 훅이 10초 걸리는데 `TimeoutStopSec=3s` 이면 3초 뒤 `stop-sigkill` 로 넘어가 SIGKILL 을 받고 `failed (Result: timeout)` 이 됩니다.
+
+> 장면은 실제 기계의 서비스를 건드리지 않습니다. 직접 해 볼 때는 아래의 읽기 명령을 쓰고, 서비스를 만들고 죽이는 실험은 버려도 되는 가상 머신이나 컨테이너에서 합니다.
+
+## 흔한 함정
+
+### 파일을 고치고 daemon-reload 를 잊는다
+
+유닛 파일이나 드롭인을 편집기로 직접 고쳤다면 `systemctl daemon-reload` 전에는 systemd 가 옛 내용을 씁니다. `systemctl edit` 은 저장할 때 알아서 다시 읽습니다. 지금 systemd 가 쓰는 내용은 `systemctl cat` 으로 확인합니다.
+
+### Wants= 만 적고 After= 를 빠뜨린다
+
+`Wants=postgresql.service` 만 적으면 데이터베이스와 애플리케이션이 동시에 시작해, 애플리케이션이 아직 뜨지 않은 데이터베이스에 붙으려다 실패할 수 있습니다. 함께 띄우기와 순서는 따로 적습니다.
+
+### After=network.target 으로는 네트워크를 기다리지 않는다
+
+`network.target` 은 부팅을 거의 늦추지 않는 수동적인 지점입니다. 다른 서버에 꼭 붙어야 하는 서비스는 `network-online.target` 을 `Wants=` 와 `After=` 에 함께 적습니다.
+
+### 자바 서비스가 멈출 때마다 failed 가 된다
+
+JVM 은 SIGTERM 에 종료 값 143 으로 끝나고, systemd 는 0 이 아닌 종료 값을 실패로 칩니다. `SuccessExitStatus=143` 을 적습니다. `Restart=on-failure` 를 쓴다면 셸에서 보낸 `kill` 에 서비스가 다시 살아나는 일도 이 줄로 막힙니다.
+
+### verify 가 순서의 오타는 잡지 않는다
+
+`systemd-analyze verify` 는 모르는 칸과 설정, 시작에 꼭 필요한데 없는 의존, 찾을 수 없는 실행 파일을 알려 줍니다. 컨테이너에서 `Restart=sometimes` 와 `ExecStart=java -jar app.jar`, `After=nework.target` 을 적은 파일을 검사하니 앞의 둘은 알렸지만 `After=` 의 오타는 아무 말이 없었습니다. 순서는 요구가 아니라서, 없는 유닛 뒤에 서라는 말은 그냥 지킬 것이 없는 순서가 됩니다.
+
+### 시작 횟수 제한에 걸린 뒤 start 가 거절된다
+
+`Restart=` 와 상관없이 짧은 시간에 여러 번 시작하면 손으로 한 `systemctl start` 도 거절됩니다. 고친 뒤 바로 다시 띄우려면 `systemctl reset-failed 유닛` 으로 횟수를 지웁니다.
+
+## 직접 해 보기
+
+systemd 를 쓰는 리눅스 배포판에서 읽기만 하는 명령들입니다. `ssh.service` 자리에는 그 기계에 있는 서비스 이름을 넣습니다.
+
+```bash
+systemctl status ssh.service
+systemctl list-units --type=service --state=failed
+systemctl list-dependencies multi-user.target | head -20
+systemctl show -p Type,Restart,TimeoutStopUSec,KillMode,Requires,Wants,After ssh.service
+systemctl cat ssh.service
+systemctl is-enabled ssh.service
+systemctl get-default
+systemd-analyze critical-chain
+journalctl -u ssh.service -b -p warning
+```
+
+- `list-units --state=failed`: 실패해 남은 유닛. 비어 있으면 좋다.
+- `list-dependencies multi-user.target`: 부팅 때 이 target 이 끌어오는 유닛 나무.
+- `show -p`: 사람이 읽는 `status` 대신 이름과 값으로. `TimeoutStopUSec=1min 30s` 처럼 기본값도 보인다.
+- `cat`: 본 파일과 드롭인을 읽은 순서대로.
+- `get-default`: `default.target` 이 가리키는 target.
+- `critical-chain`: 부팅에서 시간을 잡아먹은 순서 사슬. `@` 뒤는 active 가 된 시각, `+` 뒤는 시작에 걸린 시간.
+
+버려도 되는 가상 머신이나 컨테이너가 있다면 이 레슨의 실험을 그대로 해 볼 수 있습니다. 아래 파일을 `/etc/systemd/system/crash.service` 로 두고 `systemctl daemon-reload`, `systemctl start crash.service` 를 한 뒤 10초쯤 지나 `journalctl -u crash` 와 `systemctl show -p NRestarts crash.service` 를 봅니다. `NRestarts=5` 와 "Start request repeated too quickly" 가 보여야 합니다.
+
+```ini
+[Unit]
+Description=Demo crashing service
+
+[Service]
+Type=exec
+ExecStart=/bin/sh -c 'echo working; sleep 0.3; echo boom >&2; exit 1'
+Restart=on-failure
+RestartSec=1
+```
+
+## 확인 퀴즈
+
+<Quiz questions={SYSTEMD_UNITS_QUIZ} />
+
+## 출처
+
+- systemd 매뉴얼 [systemd(1)](https://www.freedesktop.org/software/systemd/man/latest/systemd.html). 시스템과 서비스 관리자, 유닛 종류 열한 가지, 유닛을 메모리에 두는 조건, 프로세스를 유닛 이름의 cgroup 에 넣어 추적, 요구와 순서는 독립이고 순서 없이 요구만 있으면 동시에 시작, 작업과 트랜잭션, 커널 명령줄의 `rescue`, `single`, `1`, `3`, `5`.
+- systemd 매뉴얼 [systemd.unit(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html). 유닛 종류의 꼬리 이름, 드롭인 `.d/*.conf` 의 순서와 목록 설정, 의존은 드롭인으로 더하기만 됨, `/etc`, `/run`, `/usr/lib` 의 우선, 유닛 파일 찾는 경로 표와 앞이 뒤를 덮어씀, `Wants=`, `Requires=`, `BindsTo=`, `After=`, `Before=`, 시작이 끝난 때에 `ExecStartPost=` 포함, `StartLimitIntervalSec=` 와 `StartLimitBurst=` 는 손으로 한 시작에도 걸리고 `reset-failed` 로 지움, `[Install]` 은 실행 중에 읽지 않음, `WantedBy=` 가 만드는 `.wants/` 링크.
+- systemd 매뉴얼 [systemd.service(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html). `Type=` 의 정의와 기본값, `simple` 은 실행 파일이 없어도 start 가 성공을 알림, `RemainAfterExit=`, `ExecStop=`, `RestartSec=` 기본 100밀리초, `RestartSteps=` 와 `RestartMaxDelaySec=` 의 예, `TimeoutStopSec=`, `Restart=` 의 값과 표, `systemctl stop` 은 다시 띄우지 않음, `on-failure` 를 권함, `SuccessExitStatus=` 와 깨끗한 종료(0 과 SIGHUP, SIGINT, SIGTERM, SIGPIPE), `ExecStart=` 의 절대 경로와 정해진 찾기 경로, 서비스의 기본 의존.
+- systemd 매뉴얼 [systemd.kill(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html). `KillMode=` 네 값과 기본 `control-group`, `KillSignal=` 기본 SIGTERM 과 바로 뒤의 SIGCONT, 시간이 지나면 SIGKILL(`FinalKillSignal=`, `SendSIGKILL=`).
+- systemd 매뉴얼 [systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html). `User=` 를 적지 않으면 root, `DynamicUser=` 와 UID 범위 61184 ~ 65519, 표준 출력의 기본은 저널, 서비스의 `PATH` 고정값.
+- systemd 매뉴얼 [systemd.socket(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.socket.html), [systemd.timer(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html), [systemd.path(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.path.html), [systemd.device(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.device.html). 각 유닛 종류의 정의.
+- 리눅스 매뉴얼 [cgroups(7)](https://man7.org/linux/man-pages/man7/cgroups.7.html). fork 로 만든 자식은 부모의 cgroup 을 물려받고 execve 뒤에도 유지.
+- systemd 매뉴얼 [systemd-system.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd-system.conf.html). `DefaultTimeoutStartSec=` 와 `DefaultTimeoutStopSec=` 90초, `DefaultRestartSec=` 100밀리초, `DefaultStartLimitIntervalSec=` 10초, `DefaultStartLimitBurst=` 5.
+- systemd 매뉴얼 [systemd.target(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.target.html)(SysV runlevel 을 바꾼 것, `Wants=` 에 `After=` 를 저절로 더함), [systemd.special(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.special.html)(`default.target`, `multi-user.target`, `network.target` 과 `network-online.target` 의 차이), [bootup(7)](https://www.freedesktop.org/software/systemd/man/latest/bootup.html)(부팅은 크게 병렬이고 `default.target` 의 의존을 모두 띄움).
+- systemd 매뉴얼 [systemctl(1)](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html). `status` 의 칸과 10줄, ACTIVE 상태 표, `enable` 은 링크를 만들 뿐 시작하지 않음과 `--now`, `mask`, `edit` 와 `override.conf`, `daemon-reload` 와 `reload` 의 구분, `reset-failed`, `--state=help`.
+- systemd 매뉴얼 [journalctl(1)](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html)(`-u`, `-b`, `-f`, `-p` 와 우선순위 0 ~ 7, `-e`, `--since`), [systemd-analyze(1)](https://www.freedesktop.org/software/systemd/man/latest/systemd-analyze.html)(`verify` 가 잡는 오류, `critical-chain` 의 `@` 와 `+`).
+- 스프링 부트 문서 [Installing Spring Boot Applications](https://docs.spring.io/spring-boot/how-to/deployment/installing.html). systemd 서비스 예제와 `systemctl enable`(예제의 `Type=exec`, `User=`, `WorkingDirectory=`, `SuccessExitStatus=143`, `WantedBy=multi-user.target`).
+- 매뉴얼 원문은 이 글을 쓸 때 freedesktop.org 의 최신판인 systemd 262 판을 읽었다. 시작 순서와 `list-jobs`, `Type=simple` 과 `exec` 의 종료 값, 드롭인과 `systemctl cat`, `enable` 의 링크, `status` 출력, 다시 시작과 시작 횟수 제한의 저널과 상태 변화, 창 안의 손 시작 거절과 `reset-failed`, `KillMode=` 두 값, `TimeoutStopSec=` 초과와 SIGKILL, JVM 의 종료 값 143 과 `SuccessExitStatus=143`, 셸의 `kill` 과 다시 시작, `DynamicUser=`, `systemd-analyze verify` 의 알림은 일회용 컨테이너에서 직접 실행해 확인했다(Ubuntu, systemd 259, OpenJDK 21.0.13.1). 시각, 호스트 이름, PID 는 예시 값으로 바꾸거나 줄였다. 실제 기계의 부팅 순서와 `network-online.target` 의 기다림, `Type=notify`, `RestartSteps=` 는 문서로만 확인했다.

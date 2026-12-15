@@ -26,11 +26,11 @@ domain: content
 
 ## 다음 차례 (위에서부터)
 
-1. 운영체제 > 리눅스 > systemd 와 유닛 (윈도우 서비스 레슨과 나란히, 시작 순서와 의존, journalctl. 초안 있음)
-2. 운영체제 > 동기화 > 경쟁 상태와 뮤텍스 (두 스레드의 count++ 끼어들기, 자바 synchronized 와 AtomicInteger)
-3. 데이터베이스 > 트랜잭션 > 잠금과 교착 상태 (MVCC 레슨 다음, 행 잠금, SELECT FOR UPDATE, 교착 감지와 40P01)
-4. 네트워크 > 인터넷 계층 > ICMP 와 ping, traceroute (TTL 을 하나씩 늘려 라우터 찾기, NAT 레슨의 ICMP 질의 ID 를 이어서)
-5. 네트워크 > 응용 계층 > HTTPS 와 TLS 핸드셰이크 (HTTP 레슨 다음, 인증서, 키 교환)
+1. 운영체제 > 동기화 > 경쟁 상태와 뮤텍스 (두 스레드의 count++ 끼어들기, 자바 synchronized 와 AtomicInteger)
+2. 데이터베이스 > 트랜잭션 > 잠금과 교착 상태 (MVCC 레슨 다음, 행 잠금, SELECT FOR UPDATE, 교착 감지와 40P01)
+3. 네트워크 > 인터넷 계층 > ICMP 와 ping, traceroute (TTL 을 하나씩 늘려 라우터 찾기, NAT 레슨의 ICMP 질의 ID 를 이어서)
+4. 네트워크 > 응용 계층 > HTTPS 와 TLS 핸드셰이크 (HTTP 레슨 다음, 인증서, 키 교환)
+5. 운영체제 > 리눅스 > cron 과 systemd timer (systemd 레슨 다음, 정해진 시각의 작업, OnCalendar=, 놓친 실행)
 
 ## 목록
 
@@ -47,7 +47,7 @@ domain: content
 - [x] 리눅스 > 프로세스와 시그널 > 리눅스 프로세스와 시그널 (fork, exec, wait, 좀비와 고아, 128+N, SIGTERM 과 SIGKILL, trap, 작업 제어, 점잖게 끝내기, 자바의 종료 훅. 만들기와 거두기, SIGTERM 과 SIGKILL, 고아 세 시나리오 장면, v0.18.0)
 - [x] 리눅스 > 입출력 > 파일 서술자, 리다이렉션, 파이프 (셸이 자식의 서술자 표를 고치는 시스템 호출 순서, 리다이렉션 순서 둘과 파이프 장면, v0.12.0)
 - [ ] 리눅스 > 셸 > 환경 변수와 PATH 찾기 (export, 자식 프로세스 상속, which)
-- [ ] 리눅스 > 서비스 > systemd 와 유닛 (시작 순서, journalctl)
+- [x] 리눅스 > 시스템 > systemd 와 유닛 (유닛 파일과 드롭인, Type=, 요구와 순서, enable 과 target, ACTIVE 와 SUB, Restart= 와 시작 횟수 제한, 멈춤과 cgroup, 자바 서비스와 143, journalctl) v0.30.0
 - [ ] 리눅스 > 사용자 > 사용자, 그룹, sudo (/etc/passwd, /etc/group)
 - [ ] 리눅스 > 패키지 > apt 와 의존성
 - [x] 윈도우 > 셸 > 환경 변수와 PATH 찾기 순서 (같은 폴더에서 cmd, PowerShell, CreateProcess 가 서로 다른 파일을 고르는 장면, 환경 블록 상속, setx, v0.9.0)

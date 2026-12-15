@@ -14,6 +14,7 @@ const LANGS = [
   "json",
   "http",
   "powershell",
+  "ini",
 ] as const;
 const THEME = "light-plus";
 

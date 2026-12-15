@@ -1,0 +1,464 @@
+import { SystemdDemo } from "@/animations/systemd/systemd-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { SYSTEMD_UNITS_QUIZ } from "./systemd-units.quiz";
+
+Once a Spring Boot application is on a Linux server, three jobs remain: make it come up by itself after a reboot, bring it back when it dies, and give it time to clean up when it stops. On Windows the SCM from the [Windows services and processes](/en/learn/os/windows-services/) lesson did this. On many Linux distributions today, systemd, PID 1, does. Yet it is common to stop a Java service with `systemctl stop`, see it shut down without trouble, and still find it in the failed state. Why? This lesson reads systemd through the things it manages, units and unit files: when a service counts as started, why pulling a unit in and ordering it are separate, how enable differs from start, restarts and the start rate limit, and the stop sequence from SIGTERM to SIGKILL. Then the animation follows one service as it starts, dies and stops. Signals and the exit value 143 come straight from the [Linux processes and signals](/en/learn/os/linux-signals/) lesson.
+
+## systemd: PID 1 and service manager
+
+In the [Linux processes and signals](/en/learn/os/linux-signals/) lesson, the root of the process tree, PID 1, was systemd. The systemd(1) manual introduces it as a system and service manager. When it runs as the first process on boot (PID 1), it acts as the init system that brings up and maintains user-space services.
+
+What systemd manages are units. Each unit is described by one unit file, and the part of the name after the dot is its type. systemd(1) counts eleven types.
+
+| Type | What it represents |
+|---|---|
+| `.service` | A service that runs as processes. The focus of this lesson |
+| `.socket` | An IPC or network socket or a FIFO supervised by systemd, for socket-based activation |
+| `.target` | A group of units and a synchronization point during boot |
+| `.timer` | A timer supervised by systemd, for timer-based activation |
+| `.mount`, `.automount`, `.swap` | Mount points, automount points and swap |
+| `.path` | A file system path monitored by systemd, for path-based activation |
+| `.device` | A device as exposed in the sysfs and udev device tree |
+| `.slice`, `.scope` | cgroup groups for resource management, and groups of externally created processes |
+
+Side by side with the Windows SCM:
+
+| | Windows | systemd |
+|---|---|---|
+| Manager | SCM, `services.exe` | `systemd`, PID 1 |
+| Where settings live | Registry `HKLM\SYSTEM\CurrentControlSet\Services` | Unit files (`/etc/systemd/system` and others) |
+| Command tool | `sc.exe`, `Get-Service` | `systemctl` |
+| Start at boot | Start type Automatic | `systemctl enable` (`WantedBy=` in `[Install]`) |
+| What must come up first | A single list of dependencies | Pulling in (`Wants=` and others) and ordering (`After=`), separately |
+| On failure | Recovery action array and reset period | `Restart=` and the start rate limit |
+| Asking it to stop | Control code STOP to the handler | Signal SIGTERM to the process |
+| Logs | Event log | The journal (`journalctl`) |
+| Contract for the program | Must call `StartServiceCtrlDispatcher` | An ordinary program as it is |
+
+The last row is the big difference. A Windows service had to follow the SCM's interface to be a service, but systemd starts an ordinary program as it is and stops it with signals. That is why running Java as a service needs no wrapper such as procrun.
+
+## Unit files: [Unit], [Service], [Install]
+
+Based on the systemd example in the Spring Boot documentation, here is the service this lesson keeps using.
+
+```ini
+# /etc/systemd/system/app.service
+[Unit]
+Description=Example Spring Boot app
+Wants=network-online.target postgresql.service
+After=network-online.target postgresql.service
+
+[Service]
+Type=exec
+User=myapp
+Group=myapp
+WorkingDirectory=/var/myapp
+ExecStart=/opt/java/openjdk/bin/java -jar /var/myapp/myapp.jar
+SuccessExitStatus=143
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+- `[Unit]`: the section shared by every unit type. It holds the description, the units to pull in (`Wants=`) and the ordering (`After=`).
+- `[Service]`: the section specific to service units. It says what to run and how (`ExecStart=`, `Type=`, `User=`), when to restart (`Restart=`), and which exits count as success (`SuccessExitStatus=`).
+- `[Install]`: systemd.unit(5) says this section is not read by systemd at runtime; `systemctl enable` and `disable` use it during installation. Whether the unit starts at boot is decided here.
+
+### Where files live and how they override
+
+systemd looks for unit files in a set of directories, and a file in a directory earlier in the list overrides a file with the same name further down. The three an administrator deals with most are these. The full list in the manual has more entries above, between and below them, such as the directories for generated and transient units and `/usr/local/lib/systemd/system`.
+
+| Directory | Who puts files there | Priority among the three |
+|---|---|---|
+| `/etc/systemd/system` | Units created by the administrator | First |
+| `/run/systemd/system` | Units created at runtime. Gone after a reboot | Second |
+| `/usr/lib/systemd/system` | Units installed by distribution packages | Third |
+
+If you edit `/usr/lib/systemd/system/postgresql.service`, installed by a package, the next package update overwrites it. Instead you use a drop-in file that carries only the lines you change. With a directory `foo.service.d/` next to `foo.service`, its `.conf` files are merged in name order after the main file has been parsed. Drop-ins also take precedence in the order `/etc`, `/run`, `/usr/lib`, and wherever they are, they take precedence over the main unit file. `systemctl edit foo.service` opens the drop-in `override.conf` in an editor and reloads the configuration when you save.
+
+If you edit files directly, run `systemctl daemon-reload` to make systemd read them again. It reloads every unit file and rebuilds the whole dependency tree. It is a different command from `systemctl reload`, which asks a service to reload its own configuration. `systemctl cat` shows what systemd has actually read. This is what it showed in a throwaway container running systemd 259 after one drop-in was added, while writing this lesson.
+
+```text
+$ systemctl cat app.service
+# /etc/systemd/system/app.service
+[Unit]
+Description=Demo Java app
+After=db.service
+Wants=db.service cache.service
+
+[Service]
+Type=exec
+ExecStart=/opt/java/openjdk/bin/java -cp /opt/app App
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+
+# /etc/systemd/system/app.service.d/override.conf
+[Service]
+SuccessExitStatus=143
+```
+
+> In Java terms, a drop-in is like an `application-prod.properties` layered on top of Spring's `application.properties`. The base file stays untouched, and only the keys you want to change go into a file read later. One difference: for list settings such as `Wants=`, a drop-in adds values. The example in systemd.unit(5) notes that removing an entry from a list means clearing it with an empty assignment and re-adding the rest, and that dependencies such as `After=` cannot be reset, so drop-ins can only add them.
+
+## Type=: when does it count as started?
+
+`Type=` decides when `systemctl start` returns and when the next units may start. The definitions in systemd.service(5), in short:
+
+| Type | Counts as started | Fits |
+|---|---|---|
+| `simple` | Right after the process is forked, before the binary is even executed | The default when there is `ExecStart=` but neither `Type=` nor `BusName=` (and no credentials are used) |
+| `exec` | After both fork and exec have succeeded | Most ordinary programs. The manual says it is typically the better choice than `simple` |
+| `forking` | After the started process forks and the parent exits | Traditional UNIX daemons that background themselves. Discouraged by the manual |
+| `oneshot` | After the main process exits | Run-once jobs. Without `RemainAfterExit=` it never becomes active |
+| `notify` | After the service sends `READY=1` with `sd_notify` | Servers that announce when they are ready |
+| `dbus` | After the configured D-Bus name is acquired | D-Bus services |
+
+The difference between `simple` and `exec` shows when the binary is missing. The manual says that with `simple`, `systemctl start` reports success even if the binary cannot be run. In the container, the same missing file in `ExecStart=` was started both ways.
+
+```text
+$ systemctl start miss-simple.service; echo $?
+0
+$ systemctl start miss-exec.service; echo $?
+Job for miss-exec.service failed because the control process exited with error code.
+See "systemctl status miss-exec.service" and "journalctl -xeu miss-exec.service" for details.
+1
+```
+
+Both services ended up failed with `status=203/EXEC` in the journal, but only the `exec` one reported the failure in the command's exit value. The Spring Boot example also uses `Type=exec`. The same point decides what follow-up units wait for: a unit ordered after an `exec` service starts once the JVM has been executed, without knowing whether the JVM has finished opening its port. Waiting for real readiness needs a type where the service tells systemd, such as `notify`.
+
+## Dependencies: pulling in and ordering are separate
+
+systemd dependencies have two axes: which units to start together (requirement), and which one to start first (ordering). systemd.unit(5) and systemd(1) say repeatedly that the two are independent.
+
+| Setting | Axis | Meaning |
+|---|---|---|
+| `Wants=b` | Requirement (weak) | Starting this unit also starts b. If b fails, this unit still starts. The recommended default |
+| `Requires=b` | Requirement (strong) | Also starts b. With `After=b` as well, if b fails this unit is not started. If b is explicitly stopped or restarted, this unit follows |
+| `BindsTo=b` | Requirement (stronger) | Like `Requires=`, and also stops this unit when b stops unexpectedly |
+| `After=b` | Ordering | When both start, this unit starts after b has finished starting. When stopping, the reverse: this unit first |
+| `Before=b` | Ordering | The opposite direction of `After=` |
+
+A requirement without ordering starts both at the same time. That is why the same unit is commonly listed in both `Wants=` and `After=`. systemd.unit(5) defines the "finished starting" that `After=` waits for as the moment all configured start-up commands have been invoked and each has either failed or reported success. For a service, that is the `Type=` condition from the previous section plus `ExecStartPost=`. A failure also ends the wait, so to keep this unit from starting when the earlier one fails, `Requires=` is needed as well.
+
+In the container, `app.service` was given `Wants=db.service cache.service` and only `After=db.service`. To imitate post-start work, `db.service` had `ExecStartPost=/bin/sleep 2`.
+
+```text
+12:57:53.571 systemd[1]: Starting cache.service - Demo cache (no ordering)...
+12:57:53.572 systemd[1]: Starting db.service - Demo database...
+12:57:53.594 systemd[1]: Started cache.service - Demo cache (no ordering).
+12:57:55.601 systemd[1]: Started db.service - Demo database.
+12:57:55.602 systemd[1]: Starting app.service - Demo Java app...
+12:57:55.622 systemd[1]: Started app.service - Demo Java app.
+```
+
+`cache` and `db` started at the same moment, and `app` waited until the 2 seconds of `db`'s post-start work were over. During the wait, `systemctl list-jobs` showed the start job of `app.service` as `waiting` and that of `db.service` as `running`; `db` was in `activating (start-post)`, `cache` already `active (running)`, and `app` still `inactive (dead)`.
+
+> Drawn with Java's `CompletableFuture`, `Wants=` alone is calling `runAsync(db)` and `runAsync(cache)` side by side, and `After=db` is `db.thenRun(app)`. What to start and what to wait for are written separately.
+
+Some dependencies are not in the unit file at all. By default a service unit requires `sysinit.target` and starts after it, starts after `basic.target`, and conflicts with `shutdown.target` so that it stops first when the system shuts down (the default dependencies in systemd.service(5)). These are the actual values for the `app.service` above.
+
+```text
+$ systemctl show -p Requires,Wants,After,Before app.service
+Requires=sysinit.target system.slice
+Wants=db.service cache.service
+Before=shutdown.target
+After=db.service systemd-journald.socket basic.target system.slice sysinit.target
+```
+
+## enable and start, targets and runlevels
+
+`systemctl start` starts a unit now; `systemctl enable` arranges for it to start at boot. They are different jobs. systemctl(1) says `enable` creates symlinks as encoded in the `[Install]` section and reloads the configuration, but does not start the unit; add `--now` for that. With `WantedBy=multi-user.target` the link goes into the `multi-user.target.wants/` directory, which has the same effect as writing `Wants=app.service` in `multi-user.target`.
+
+```text
+$ systemctl enable app.service
+Created symlink '/etc/systemd/system/multi-user.target.wants/app.service' -> '/etc/systemd/system/app.service'.
+$ ls -l /etc/systemd/system/multi-user.target.wants/ | grep app
+lrwxrwxrwx 1 root root 31 Dec 15 12:59 app.service -> /etc/systemd/system/app.service
+$ systemctl is-enabled app.service
+enabled
+$ systemctl is-active app.service
+inactive
+```
+
+The arrow in the line `enable` prints is a Unicode character, written here as `->`. It was enabled but not yet started, so `is-active` said `inactive`. `systemctl mask` links the unit to `/dev/null` so that nothing can start it, a stronger version of `disable`. Against the Windows start types, roughly: Automatic is enabled, Manual is disabled (still startable by hand), and Disabled is masked.
+
+A target is a name for a group of units and a point the boot lines up at. systemd.target(5) calls targets a more flexible replacement for SysV runlevels. At boot systemd starts every unit pulled in by `default.target`, which is usually an alias for `multi-user.target` (a non-graphical multi-user system) or `graphical.target`. On the kernel command line, `3` means booting into `multi-user.target`, `5` into `graphical.target`, and `1` and `single` into `rescue.target`, shortcuts kept for SysV compatibility. Targets automatically add an `After=` ordering to units they pull in with `Wants=`, so reaching `multi-user.target` means the start jobs of the services hooked onto it have finished, successfully or not.
+
+Two targets are about the network. According to systemd.special(7), `network.target` is a passive unit pulled in by the provider of networking and usually does not delay the boot much, while `network-online.target` is an active unit pulled in by consumers that brings in a service waiting until the network is configured. The manual recommends that units which strictly require a configured network connection pull it in with `Wants=` and order themselves after it with `After=`. A service that connects to a remote database as soon as it starts is one. Daemons that only provide services to other hosts generally do not need it, the manual adds.
+
+## States: ACTIVE and SUB
+
+A unit's state has two layers. The ACTIVE states defined in systemctl(1) are common to all unit types; the SUB state is a detailed state that differs by type.
+
+| ACTIVE | Meaning |
+|---|---|
+| `inactive` | Stopped |
+| `activating` | Changing from inactive to active |
+| `active` | Started. For a service, running |
+| `deactivating` | Changing from active to inactive |
+| `failed` | Like inactive, but the unit failed in some way (error exit code, crash, timeout, too many restarts) |
+| `reloading`, `maintenance`, `refreshing` | Reloading its configuration, and so on |
+
+In this lesson's experiments the services passed through the SUB states `dead`, `start`, `start-post`, `running`, `auto-restart`, `auto-restart-queued`, `stop-sigterm`, `stop-sigkill` and `failed`. The manual says the list of SUB states may change between releases and points to `systemctl --state=help`.
+
+`systemctl status` shows the state, the processes and the latest log lines at once. This is the `app.service` above while running (PIDs and times are example values).
+
+```text
+$ systemctl status app.service
+* app.service - Demo Java app
+     Loaded: loaded (/etc/systemd/system/app.service; disabled; preset: enabled)
+     Active: active (running) since Tue 2026-12-15 12:57:55 UTC; 9s ago
+ Invocation: e6ad8503a59045f88c71122afe42b9e3
+   Main PID: 4321 (java)
+      Tasks: 18 (limit: 14342)
+     Memory: 21.1M (peak: 21.1M)
+        CPU: 72ms
+     CGroup: /system.slice/app.service
+             `-4321 /opt/java/openjdk/bin/java -cp /opt/app App
+
+Dec 15 12:57:55 server systemd[1]: Starting app.service - Demo Java app...
+Dec 15 12:57:55 server systemd[1]: Started app.service - Demo Java app.
+Dec 15 12:57:55 server java[4321]: app started, pid 4321
+```
+
+- `Loaded:`: the unit file that was read and whether it is enabled. With drop-ins, a `Drop-In:` line is added.
+- `Active:`: the ACTIVE state, the SUB state in parentheses, and when that state began.
+- `Main PID:`: the PID systemd knows as the main process. The exit that `SuccessExitStatus=` and `Restart=` look at is this process's exit.
+- `CGroup:`: the service's cgroup and every process in it. The stopping section comes back to this.
+- The first character summarizes the state; on a UTF-8 terminal it is a colored dot or symbol. The output above was taken with `LC_ALL=C`, where a running service showed `*` and a failed one `x`. The `Invocation:` line appeared in systemd 259, used while writing this lesson, and may be missing in other releases.
+
+## When it dies, again: Restart= and the start rate limit
+
+`Restart=` decides whether to start the service again when its process ends. The default is `no`. The table from systemd.service(5) (O means it restarts):
+
+| Exit cause | `no` | `always` | `on-success` | `on-failure` | `on-abnormal` | `on-abort` | `on-watchdog` |
+|---|---|---|---|---|---|---|---|
+| Clean exit code or signal | - | O | O | - | - | - | - |
+| Unclean exit code | - | O | - | O | - | - | - |
+| Unclean signal | - | O | - | O | O | O | - |
+| Timeout | - | O | - | O | O | - | - |
+| Watchdog | - | O | - | O | O | - | O |
+| Termination due to OOM | - | O | - | O | O | - | - |
+
+A clean exit here means exit code 0, the signals SIGHUP, SIGINT, SIGTERM and SIGPIPE for types other than `Type=oneshot`, and anything listed in `SuccessExitStatus=`. A service stopped with `systemctl stop` is never restarted, whatever the setting. The manual recommends `on-failure` for long-running services.
+
+Before restarting, systemd sleeps for `RestartSec=`, 100 milliseconds by default. And to keep a service from dying and starting forever, there is a start rate limit: a unit started more than `StartLimitBurst=` times within `StartLimitIntervalSec=` is not started any more. The defaults are the manager settings `DefaultStartLimitIntervalSec=` 10 seconds and `DefaultStartLimitBurst=` 5 (systemd-system.conf(5)). The limit applies to every start, including manual ones, not only those triggered by `Restart=`.
+
+In the container, a service that works for 0.3 seconds and exits with code 1 was given `Restart=on-failure` and `RestartSec=1`. The journal, shortened:
+
+```text
+12:58:55.516 systemd[1]: Started crash.service - Demo crashing service.
+12:58:55.823 systemd[1]: crash.service: Main process exited, code=exited, status=1/FAILURE
+12:58:55.823 systemd[1]: crash.service: Failed with result 'exit-code'.
+12:58:56.886 systemd[1]: crash.service: Scheduled restart job, restart counter is at 1.
+12:58:56.943 systemd[1]: Started crash.service - Demo crashing service.
+... (the same repeats up to counter 4)
+12:59:02.885 systemd[1]: crash.service: Scheduled restart job, restart counter is at 5.
+12:59:02.885 systemd[1]: crash.service: Start request repeated too quickly.
+12:59:02.885 systemd[1]: crash.service: Failed with result 'exit-code'.
+12:59:02.885 systemd[1]: Failed to start crash.service - Demo crashing service.
+```
+
+The first start and four restarts, five in all, fit within 10 seconds; the sixth start was refused and the service stayed failed. Reading the state every 50 milliseconds, when the process ended `active (running)` became `activating (auto-restart)` for the `RestartSec=` wait, then `activating (start)`, then `active (running)` again. At the end it went from `activating (auto-restart-queued)` to `failed (failed)`. A manual `systemctl start` before the 10-second window passed was refused with the same "Start request repeated too quickly", and after `systemctl reset-failed crash.service` cleared the counter it started.
+
+- Windows counted failures, took the Nth action on the Nth failure, and cleared the count after the reset period. systemd sleeps the same `RestartSec=` before each restart and decides when to give up by the number of starts within a time window.
+- To make the wait grow, use `RestartSteps=` and `RestartMaxDelaySec=` (since version 254). The manual's example `RestartSec=10s`, `RestartSteps=4`, `RestartMaxDelaySec=160s` sleeps 10, 20, 40, 80, 160 seconds and 160 seconds from then on.
+
+## Stopping: SIGTERM, a wait, SIGKILL, and cgroups
+
+The `systemctl stop` sequence has the same shape as graceful shutdown in the [Linux processes and signals](/en/learn/os/linux-signals/) lesson.
+
+1. If there is `ExecStop=`, run it. Otherwise go straight to the next step.
+2. Send the `KillSignal=` signal (SIGTERM by default), immediately followed by SIGCONT, so that even a stopped process can wake up, clean up and exit. `KillMode=` decides who receives it.
+3. Wait for `TimeoutStopSec=`. The default is the manager setting `DefaultTimeoutStopSec=`, 90 seconds.
+4. If processes still remain, end them with SIGKILL (changeable with `FinalKillSignal=`). With `SendSIGKILL=no` it is not sent.
+
+| `KillMode=` | Processes that get the signal |
+|---|---|
+| `control-group` (default) | Every remaining process in the unit's cgroup |
+| `mixed` | SIGTERM to the main process only; the later SIGKILL to every remaining process in the cgroup |
+| `process` | The main process only. Not recommended by the manual |
+| `none` | Nobody. Strongly recommended against by the manual |
+
+"Every process of the service" is well defined thanks to cgroups. systemd(1) says the processes systemd spawns are placed in cgroups named after their unit and tracked that way. According to cgroups(7), a child created with fork inherits its parent's cgroup and keeps it across execve, so even a process that forks twice to cut its tie to its parent stays in the same cgroup, and systemd does not lose track of it. In the container, a service that creates two processes with `ExecStart=/bin/sh -c "sleep 1001 & exec sleep 1002"` was stopped under two `KillMode=` values.
+
+```text
+$ systemctl status km-process.service
+     CGroup: /system.slice/km-process.service
+             |-614 sleep 1002
+             `-615 sleep 1001
+$ systemctl stop km-process.service
+$ ps -eo pid,ppid,args | grep "[s]leep 100"
+    615       1 sleep 1001
+$ journalctl -u km-process | tail -2
+... systemd[1]: km-process.service: Unit process 615 (sleep) remains running after unit stopped.
+... systemd[1]: Stopped km-process.service.
+```
+
+With `KillMode=process` only the main process `sleep 1002` stopped, and `sleep 1001` stayed behind with PPID 1. With the default `control-group`, the same steps left neither process.
+
+What if cleanup takes longer than `TimeoutStopSec=`? A Java program whose shutdown hook sleeps 10 seconds was given `TimeoutStopSec=3` and stopped.
+
+```text
+12:58:41.888 systemd[1]: Stopping hang.service - Demo Java app with slow shutdown hook...
+12:58:41.897 java[4321]: shutdown hook: start
+12:58:44.973 systemd[1]: hang.service: State 'stop-sigterm' timed out. Killing.
+12:58:44.973 systemd[1]: hang.service: Killing process 4321 (java) with signal SIGKILL.
+12:58:44.978 systemd[1]: hang.service: Main process exited, code=killed, status=9/KILL
+12:58:44.978 systemd[1]: hang.service: Failed with result 'timeout'.
+12:58:44.978 systemd[1]: Stopped hang.service - Demo Java app with slow shutdown hook.
+```
+
+The state went from `deactivating (stop-sigterm)` to `deactivating (stop-sigkill)` 3 seconds later, then `failed (Result: timeout)`. The hook's "done" line was never printed. That is why `TimeoutStopSec=` should leave room for the time the application needs to clean up.
+
+## Running a Java application as a service
+
+Back to the opening question. The Spring Boot example contains `SuccessExitStatus=143`. What happens without it? In the container, a small Java program with a shutdown hook was started as a `Type=exec` service and stopped with `systemctl stop`.
+
+```text
+$ systemctl stop app.service; echo $?
+0
+$ journalctl -u app | tail -5
+... systemd[1]: Stopping app.service - Demo Java app...
+... java[4321]: shutdown hook: start
+... java[4321]: shutdown hook: done
+... systemd[1]: app.service: Main process exited, code=exited, status=143/n/a
+... systemd[1]: app.service: Failed with result 'exit-code'.
+$ systemctl is-failed app.service
+failed
+```
+
+The hook ran to the end and `systemctl stop` returned 0, but the service stayed failed. The reason is in `code=exited, status=143`. As the [Linux processes and signals](/en/learn/os/linux-signals/) lesson showed, the JVM catches SIGTERM, runs its shutdown hooks and then exits by itself with 128 + 15 = 143 as its exit value. To systemd this is not a death by SIGTERM (that would be `code=killed`, a clean exit) but an exit with code 143 (`code=exited`, nonzero, so unclean). With `SuccessExitStatus=143` added as a drop-in, the same steps ended with `app.service: Deactivated successfully.` in the journal and the state `inactive (dead)`.
+
+The difference grows with `Restart=on-failure`. `systemctl stop` never restarts, but a SIGTERM sent from a shell with `kill 4321` is another story.
+
+| Setting | After `kill` sends SIGTERM |
+|---|---|
+| No `SuccessExitStatus=` | Exit code 143 is a failure -> about 0.14 seconds later, `Scheduled restart job, restart counter is at 1.` and it is back |
+| `SuccessExitStatus=143` | A clean exit -> not restarted, `inactive (dead)` |
+
+More settings worth knowing for Java services:
+
+- The first word of `ExecStart=` must be an absolute path or a name found in a fixed search path such as `/usr/local/bin` and `/usr/bin` (systemd.service(5)). If the JDK was unpacked in `/opt`, plain `java` is not found; `systemd-analyze verify` reported `Command java is not executable: No such file or directory` in that case. The service process's `PATH` is not the shell's either but a fixed value set by systemd, `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin` (systemd.exec(5)). As with Windows services, the environment you change in a shell does not reach the service.
+- Standard output and standard error go to the journal unless configured otherwise (the default in systemd.exec(5)). The `java[4321]: app started` line in the journal above is the output of `System.out.println`. `journalctl -u app` shows it without a separate log file.
+- Without `User=`, a system service runs as root. `DynamicUser=yes` creates a user when the service starts and removes it when it stops. On a service that runs `id` in the container it showed `uid=64185(whoami-demo)`, and after the stop `getent passwd whoami-demo` found nothing. The manual says these UIDs come from the range 61184 to 65519.
+- On Windows, a wrapper such as procrun or winsw kept the SCM's contract on Java's behalf; with systemd, `java -jar` goes straight into `ExecStart=`. Shutdown hooks run on SIGTERM, and `TimeoutStopSec=` takes the place of procrun's `--StopTimeout`.
+
+## journalctl: a service's logs
+
+`systemctl status` shows only the last 10 log lines. For more, use `journalctl`.
+
+| Option | What it does |
+|---|---|
+| `-u app` | Logs of this unit, plus the lines systemd wrote about it |
+| `-b` | Logs of the current boot. `-b -1` is the boot before |
+| `-f` | Keeps following new lines (end with Ctrl+C) |
+| `-p warning` | Only this priority and more important ones, from 0 emerg to 7 debug |
+| `-e` | Jumps to the end in the pager |
+| `--since "-10min"` | From this time on. Relative times work too |
+
+```bash
+journalctl -u app -b              # app's logs during this boot
+journalctl -u app -f              # follow
+journalctl -u app -p warning -b   # warnings and worse only
+journalctl -u app --since "-10min" --no-pager
+```
+
+`-u` shows not only the lines the service wrote itself but also the start, failure and restart lines systemd wrote about the unit. Every journal excerpt in the experiments above has that shape.
+
+## Following it in the animation
+
+The scene below imitates systemd and a few services on a small scale. The top line is the command run in this step, or an event that happened without a command (a process exit, a timeout, `RestartSec=` running out). The table in the middle has one row per unit (a two-line card on a narrow screen) with an ACTIVE state chip, the SUB state and the job state, plus the main PID and the restart count depending on the scenario. Under the table, Boot order shows the units `app.service` waits for (`After=`) and the units `multi-user.target` pulls in (`Wants=`) as chips in the color of their state, Restart on failure shows a 10-second strip of starts, and Stopping shows the cgroup box with its processes and the shutdown hook, next to a bar of the `TimeoutStopSec=` wait. State chips are gray for inactive, brown for activating and deactivating, green for active and red for failed. Cells that changed since the previous step have a blue border. The bottom shows the journal lines added in this step. The journal wording is what systemd 259 printed while writing this lesson; times and PIDs are example values.
+
+<SystemdDemo />
+
+- **Boot order**: `multi-user.target` pulls in `app.service` and `redis.service`, and `app.service` lists `postgresql.service` and `network-online.target` in both `Wants=` and `After=`. `redis.service` and `postgresql.service` have no ordering between them and start together, while the job of `app.service` stays waiting until `postgresql.service` and `network-online.target` have both finished starting. `redis.service` has no ordering with `app.service`, so it does not hold it up.
+- **Restart on failure**: a service with `Restart=on-failure`, `RestartSec=1s` and the default limit (5 in 10 seconds) exits with code 1 every time it starts. Each time it waits 1 second in `activating (auto-restart)` and comes back, and each start time is marked on the 10-second strip under the table. When it ends again after the fifth start, the sixth start is refused with "Start request repeated too quickly" and the unit stays failed; `systemctl reset-failed` clears the count.
+- **Stopping**: `systemctl stop` goes to a Java service. Pick `SuccessExitStatus=143`, None or `TimeoutStopSec=3s` in the settings row. With `SuccessExitStatus=143` it goes through SIGTERM, the shutdown hook and exit value 143 and ends `inactive (dead)`; without it, the same path ends `failed (Result: exit-code)`. With a 10-second hook and `TimeoutStopSec=3s`, after 3 seconds it moves to `stop-sigkill`, gets SIGKILL and ends `failed (Result: timeout)`.
+
+> The scene does not touch services on a real machine. For hands-on work use the read-only commands below, and do experiments that create and kill services in a throwaway virtual machine or container.
+
+## Common traps
+
+### Editing a file and forgetting daemon-reload
+
+If you edit a unit file or drop-in directly in an editor, systemd keeps using the old content until `systemctl daemon-reload`. `systemctl edit` reloads by itself when you save. `systemctl cat` shows what systemd is using now.
+
+### Writing Wants= but leaving out After=
+
+With only `Wants=postgresql.service`, the database and the application start at the same time, and the application may fail trying to reach a database that is not up yet. Pulling in and ordering are written separately.
+
+### After=network.target does not wait for the network
+
+`network.target` is a passive point that barely delays the boot. A service that must reach another server lists `network-online.target` in both `Wants=` and `After=`.
+
+### The Java service fails every time it stops
+
+The JVM exits with code 143 on SIGTERM, and systemd counts a nonzero exit code as failure. Add `SuccessExitStatus=143`. With `Restart=on-failure`, the same line also keeps a `kill` from a shell from bringing the service back.
+
+### verify does not catch a typo in ordering
+
+`systemd-analyze verify` reports unknown sections and directives, missing dependencies that are required to start the unit, and executables that cannot be found. In the container, a file with `Restart=sometimes`, `ExecStart=java -jar app.jar` and `After=nework.target` got the first two reported and nothing about the `After=` typo. Ordering is not a requirement, so ordering after a unit that does not exist is simply an ordering with nothing to respect.
+
+### start is refused after hitting the start rate limit
+
+Regardless of `Restart=`, starting many times in a short period makes even a manual `systemctl start` fail. To start again right after fixing the problem, clear the counter with `systemctl reset-failed UNIT`.
+
+## Try it yourself
+
+These read-only commands work on a Linux distribution that uses systemd. Replace `ssh.service` with a service that exists on that machine.
+
+```bash
+systemctl status ssh.service
+systemctl list-units --type=service --state=failed
+systemctl list-dependencies multi-user.target | head -20
+systemctl show -p Type,Restart,TimeoutStopUSec,KillMode,Requires,Wants,After ssh.service
+systemctl cat ssh.service
+systemctl is-enabled ssh.service
+systemctl get-default
+systemd-analyze critical-chain
+journalctl -u ssh.service -b -p warning
+```
+
+- `list-units --state=failed`: units left in the failed state. Empty is good.
+- `list-dependencies multi-user.target`: the tree of units this target pulls in at boot.
+- `show -p`: names and values instead of the human-readable `status`. Defaults such as `TimeoutStopUSec=1min 30s` show up too.
+- `cat`: the main file and drop-ins in the order they were read.
+- `get-default`: the target `default.target` points to.
+- `critical-chain`: the chain of units that took the time at boot. After `@` is when the unit became active, after `+` how long it took to start.
+
+With a throwaway virtual machine or container you can repeat this lesson's experiment. Put the file below at `/etc/systemd/system/crash.service`, run `systemctl daemon-reload` and `systemctl start crash.service`, and after about 10 seconds look at `journalctl -u crash` and `systemctl show -p NRestarts crash.service`. You should see `NRestarts=5` and "Start request repeated too quickly".
+
+```ini
+[Unit]
+Description=Demo crashing service
+
+[Service]
+Type=exec
+ExecStart=/bin/sh -c 'echo working; sleep 0.3; echo boom >&2; exit 1'
+Restart=on-failure
+RestartSec=1
+```
+
+## Quiz
+
+<Quiz questions={SYSTEMD_UNITS_QUIZ} />
+
+## Sources
+
+- systemd manual [systemd(1)](https://www.freedesktop.org/software/systemd/man/latest/systemd.html). System and service manager, the eleven unit types, the conditions for keeping a unit in memory, tracking processes in cgroups named after their unit, requirement and ordering are orthogonal and requirement alone starts both in parallel, jobs and transactions, the kernel command line options `rescue`, `single`, `1`, `3`, `5`.
+- systemd manual [systemd.unit(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html). The unit type suffixes, the order of `.d/*.conf` drop-ins, list settings and dependencies that drop-ins can only add to, the precedence of `/etc`, `/run`, `/usr/lib`, the unit load path table where earlier overrides later, `Wants=`, `Requires=`, `BindsTo=`, `After=`, `Before=`, start-up completion including `ExecStartPost=`, `StartLimitIntervalSec=` and `StartLimitBurst=` apply to manual starts too and are cleared by `reset-failed`, `[Install]` is not read at runtime, the `.wants/` link created by `WantedBy=`.
+- systemd manual [systemd.service(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html). The definitions and defaults of `Type=`, `simple` reports success even when the binary cannot be run, `RemainAfterExit=`, `ExecStop=`, `RestartSec=` default 100 ms, the `RestartSteps=` and `RestartMaxDelaySec=` example, `TimeoutStopSec=`, the values and table of `Restart=`, `systemctl stop` never restarts, `on-failure` recommended, `SuccessExitStatus=` and clean exits (0 and SIGHUP, SIGINT, SIGTERM, SIGPIPE), absolute paths and the fixed search path in `ExecStart=`, the default dependencies of services.
+- systemd manual [systemd.kill(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html). The four `KillMode=` values and the default `control-group`, `KillSignal=` default SIGTERM followed right away by SIGCONT, SIGKILL after the timeout (`FinalKillSignal=`, `SendSIGKILL=`).
+- systemd manual [systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html). Root when `User=` is not set, `DynamicUser=` and the UID range 61184 to 65519, standard output goes to the journal by default, the fixed `PATH` of services.
+- systemd manuals [systemd.socket(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.socket.html), [systemd.timer(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html), [systemd.path(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.path.html), [systemd.device(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.device.html). The definition of each unit type.
+- Linux manual [cgroups(7)](https://man7.org/linux/man-pages/man7/cgroups.7.html). A child created with fork inherits its parent's cgroup memberships, preserved across execve.
+- systemd manual [systemd-system.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd-system.conf.html). `DefaultTimeoutStartSec=` and `DefaultTimeoutStopSec=` 90 s, `DefaultRestartSec=` 100 ms, `DefaultStartLimitIntervalSec=` 10 s, `DefaultStartLimitBurst=` 5.
+- systemd manuals [systemd.target(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.target.html) (a replacement for SysV runlevels, `After=` added automatically to `Wants=`), [systemd.special(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.special.html) (`default.target`, `multi-user.target`, the difference between `network.target` and `network-online.target`), [bootup(7)](https://www.freedesktop.org/software/systemd/man/latest/bootup.html) (boot is highly parallelized and starts every dependency of `default.target`).
+- systemd manual [systemctl(1)](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html). The fields of `status` and its 10 lines, the ACTIVE state table, `enable` only creates links and does not start, `--now`, `mask`, `edit` and `override.conf`, `daemon-reload` versus `reload`, `reset-failed`, `--state=help`.
+- systemd manuals [journalctl(1)](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html) (`-u`, `-b`, `-f`, `-p` and priorities 0 to 7, `-e`, `--since`), [systemd-analyze(1)](https://www.freedesktop.org/software/systemd/man/latest/systemd-analyze.html) (the errors `verify` detects, `@` and `+` in `critical-chain`).
+- Spring Boot documentation [Installing Spring Boot Applications](https://docs.spring.io/spring-boot/how-to/deployment/installing.html). The systemd service example and `systemctl enable` (`Type=exec`, `User=`, `WorkingDirectory=`, `SuccessExitStatus=143`, `WantedBy=multi-user.target` in the example).
+- The manuals were read in their latest freedesktop.org version, systemd 262, while writing this lesson. The start order and `list-jobs`, the exit values of `Type=simple` and `exec`, the drop-in and `systemctl cat`, the `enable` link, the `status` output, the journal and state changes of restarts and the start rate limit, the refused manual start inside the window and `reset-failed`, the two `KillMode=` values, exceeding `TimeoutStopSec=` and SIGKILL, the JVM's exit value 143 and `SuccessExitStatus=143`, a `kill` from a shell and the restart, `DynamicUser=`, and the `systemd-analyze verify` messages were checked by running them in a throwaway container (Ubuntu, systemd 259, OpenJDK 21.0.13.1). Times, host names and PIDs were replaced with example values or shortened. The boot order of a real machine, the wait of `network-online.target`, `Type=notify` and `RestartSteps=` were checked in the manuals only.

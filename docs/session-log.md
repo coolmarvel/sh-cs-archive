@@ -12,6 +12,16 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-15 - 운영체제 레슨 "systemd 와 유닛" (v0.30.0, MINOR: 새 레슨 공개)
+
+- **초안**: 포크가 저장소 밖에서 쓴 MDX 두 언어, 퀴즈 6문항, 규칙 줄과 사례 줄, 장면 명세를 받음. 포크는 freedesktop.org 매뉴얼(systemd 262)과 cgroups(7), 스프링 부트 문서를 받아 읽고, 일회용 컨테이너(Ubuntu 26.04.1, systemd 259.9, OpenJDK 21.0.13.1, 네트워크 없음)에서 시작 순서, 다시 시작과 시작 횟수 제한, KillMode, TimeoutStopSec 초과, JVM 의 143 과 SuccessExitStatus=143 을 관찰. 초안의 자바 버전 "21.0.13" 을 21.0.13.1 로.
+- **web-fetch 재대조**: 주장 27개. 고친 것: 유닛 종류 열한 가지를 세는 문서는 systemd.unit(5) 가 아니라 systemd(1), 적재 경로 표는 "셋 사이의 우선"(전체 목록에는 생성기, 임시 유닛, /usr/local/lib 경로가 더 있음), `Type=simple` 이 기본값인 조건에 `BusName=` 과 자격 증명, `After=` 가 기다리는 시작 완료는 "시작 명령이 모두 실패하거나 성공을 알린 때"(실패해도 기다림이 끝나므로 `Requires=` 가 필요), network-online.target 은 "네트워크 연결이 꼭 있어야 하는 유닛" 에 권하는 문장으로. web-fetch 요약으로만 확인된 주장(드롭인으로 의존은 더하기만, daemon-reload 가 의존 나무를 다시 만듦, 커널 명령줄 3, 5, ACTIVE 상태 여덟 가지, fork 의 cgroup 상속)은 포크가 받아 둔 매뉴얼 원문 텍스트에서 직접 확인.
+- **장면** `src/animations/systemd/`: `frames.ts` 는 포크가 이어서 쓴 작은 엔진(After= 순서로 작업을 풀고 target 은 Wants= 에 After= 를 더함, Restart=on-failure 와 StartLimit 계산, 멈춤의 SIGTERM, TimeoutStopSec, SIGKILL, SuccessExitStatus 판정)과 시험 22개. 리드가 `layout.ts`(WIDE 640: 머리글 있는 표 한 줄씩 / NARROW 400: 유닛 두 줄 카드, 칸 앞 흐린 이름표, SUB 는 systemctl status 처럼 괄호, failed 는 Result), `systemd-demo.tsx`(명령 줄, ACTIVE 칩 색, 바뀐 칸 hover-edge, 의존 칩, 10초 시작 띠와 거절 X, cgroup 상자와 훅 칸, 기다림 막대, 접는 저널), CSS `stage-sd-*` 를 씀. 그림 높이는 시나리오마다(바꾸면 재생기를 새로 그림) 저널 아래까지로 해 빈 자리를 줄임. 설정 이름 "훅 10초 + TimeoutStopSec=3s" 는 휴대폰에서 고르기 칸이 두 줄로 갈라져 "TimeoutStopSec=3s" 로 줄이고 레슨 문장에 세 이름을 적음.
+- **테스트**: 배치 시험 21개(줄 칸 폭, 머리글, 칸과 칩 글자, 명령 줄, 의존 칩, 띠 틱 간격, cgroup 상자 안, 기다림 막대 글자, 저널 줄과 접은 줄 수, 세로). 처음에 둘을 잡음: 넓은 배치의 기다림 막대 이름표와 값이 겹침(cgroup 상자 300 -> 280), 빈 cgroup 글자와 영어 훅 글자가 칸을 넘음("(비어 있음)", 훅 칸 172). e2e 한국어(시작 순서 3, 6단계, 죽으면 다시 12단계, 멈추기 TimeoutStopSec=3s 와 없음의 끝, 퀴즈 1번), 영어(죽으면 다시 끝), SCENE_PAGES, 두 배치 배율 목록, 상자 검사 목록에 세 클래스. catalog 시험의 리눅스 레슨 목록과 운영체제 레슨 수(10).
+- **문서**: domain-contract OS-010(checked), CASE-096 ~ 098. DESIGN 17.4 systemd 장면. 카탈로그 리눅스에 `system` 묶음(윈도우와 같은 이름) 새로. 코드 블록 LANGS 에 ini. 로드맵 systemd [x], 다음 차례 경쟁 상태, 잠금, ICMP, HTTPS, cron 과 systemd timer. 리눅스 시그널, 윈도우 서비스 레슨에서 잇는 문장.
+- **확인**: 1440 시작 순서 3단계, 죽으면 다시 12단계, 멈추기 TimeoutStopSec=3s 끝, 412 한국어 시작 순서 6단계, 영어 죽으면 다시 12단계, 한국어 멈추기 1단계 스크린샷.
+- **검증**: 첫 verify:full 은 Vitest 1건 실패(`home-table.test.ts` 가 리눅스 묶음 4개를 기대, 시스템 묶음 더해 5개로 고침). 둘째 `npm run verify:full` 통과(Vitest 340, e2e 271 통과 3 건너뜀). mobile `systemd-player` 스크린샷 확인. 포크 시험의 금지 글자 정규식을 \u 표기로 바꿈.
+
 ## 2026-12-15 - 네트워크 레슨 "HTTP 요청과 응답" (v0.29.0, MINOR: 새 레슨 공개)
 
 - **초안**: 포크가 저장소 밖에서 쓴 MDX 두 언어, 퀴즈 6문항, 프레임 생성과 시험(5개), 규칙 줄과 사례 줄, 장면 명세를 받아 리드가 장면과 통합을 맡음. 포크는 원문(RFC 9110, 9111, 9112, 9113, 9114, 5789, 6265, 6585, 6838, 8259, 3986, 자바 21 문서, nginx 문서와 소스, curl 매뉴얼)을 받아 읽고 nginx 1.29.8 컨테이너에 curl, bash `/dev/tcp`, busybox nc 로 보내 응답 바이트를 관찰, 자바 코드는 OpenJDK 21.0.13.1 에서 실행.

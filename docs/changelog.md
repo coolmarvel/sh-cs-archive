@@ -9,6 +9,13 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v0.30.0 (2026-12-15)
+
+- 새 레슨: 운영체제 > 리눅스 > 시스템 > systemd 와 유닛. PID 1 서비스 관리자, 유닛 파일과 드롭인, `Type=` 와 시작 완료, 요구(`Wants=`)와 순서(`After=`)를 따로 적는 의존, enable 과 target, ACTIVE 와 SUB 상태, `Restart=` 와 시작 횟수 제한, SIGTERM 에서 SIGKILL 까지의 멈춤과 cgroup, 자바 서비스와 `SuccessExitStatus=143`, journalctl. 일회용 컨테이너(systemd 259)에서 관찰
+- 장면: 유닛 표(ACTIVE 칩 색, SUB, 작업, Main PID, 다시 시작 횟수)와 이번 단계의 저널. 시작 순서(After= 로 기다리는 작업), 죽으면 다시(10초 시작 띠와 거절), 멈추기(설정 셋: SuccessExitStatus=143, 없음, TimeoutStopSec=3s) 세 시나리오, 넓은 배치와 좁은 배치(유닛 카드)
+- 코드 블록에 ini 색 입히기(유닛 파일)
+- 리눅스 시그널, 윈도우 서비스 레슨에서 이 레슨으로 잇는 문장
+
 ## v0.29.0 (2026-12-15)
 
 - 새 레슨: 네트워크 > 응용 계층 > HTTP 요청과 응답. 시작 줄과 헤더와 빈 줄, 헤더 줄의 규칙, Host, 메서드의 안전과 멱등, 상태 코드의 종류, Content-Length 와 chunked 로 정하는 본문의 끝(RFC 9112 6.3절), 지속 연결과 파이프라이닝, Content-Type 과 charset, 캐시와 ETag 와 304, 리다이렉트와 Location, HTTP/2 와 HTTP/3, 자바 HttpClient. nginx 컨테이너와 curl, 자바로 관찰

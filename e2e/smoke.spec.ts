@@ -1766,6 +1766,84 @@ test("Merge sort and quick sort lesson in English", async ({ page }) => {
   await expect(player.locator(".anim__caption")).toContainText("place pivot 5b at index 2");
 });
 
+test("systemd 레슨: After= 를 기다리는 작업, 시작 횟수 제한, SuccessExitStatus=143 과 TimeoutStopSec", async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/learn/os/systemd-units/");
+  await expect(page.getByRole("heading", { level: 1, name: "systemd 와 유닛" })).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "systemd: 유닛의 상태와 저널 (systemctl, 예시 시각과 PID)",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // 시작 순서: network-online.target 이 먼저 도달해도 app.service 는 postgresql.service 를 더 기다린다
+  await slider.fill("3");
+  await expect(
+    player.getByRole("img", {
+      name: "t=1.200; multi-user.target inactive (dead) job=start/waiting; network-online.target active (active); postgresql.service activating (start) job=start/running; redis.service active (running); app.service inactive (dead) job=start/waiting",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-sd-cell--changed:visible")).toHaveCount(3);
+  await slider.fill("6");
+  await expect(
+    player.getByRole("img", {
+      name: "t=2.020; multi-user.target active (active); network-online.target active (active); postgresql.service active (running); redis.service active (running); app.service active (running)",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".anim__caption")).toContainText("이제 도달합니다");
+  await snap(page, "systemd-player", testInfo.project.name);
+  // 죽으면 다시: 10초 창 안 다섯 번째 시작 뒤 여섯 번째는 거절
+  await player.getByRole("radio", { name: "죽으면 다시", exact: true }).click();
+  await slider.fill("12");
+  await expect(
+    player.getByRole("img", {
+      name: "t=7.5; crash.service failed (failed) result=exit-code n=5; band ooooox",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-sd-tick--refused:visible")).toHaveCount(1);
+  await expect(player.locator(".anim__caption")).toContainText("시작 제한에 걸립니다");
+  // 멈추기: TimeoutStopSec=3s 를 넘기면 SIGKILL, SuccessExitStatus= 가 없으면 143 이 실패
+  await player.getByRole("radio", { name: "멈추기", exact: true }).click();
+  await player.getByRole("radio", { name: "TimeoutStopSec=3s", exact: true }).click();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", {
+      name: "t=3.090; app.service failed (failed) result=timeout; timer 3.090/3s procs 0 hook killed",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-sd-timer-fill--over:visible")).toHaveCount(1);
+  await player.getByRole("radio", { name: "없음", exact: true }).click();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", {
+      name: "t=0.512; app.service failed (failed) result=exit-code; timer 0.512/90s procs 0 hook done",
+    }),
+  ).toBeVisible();
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: "두 유닛이 순서 없이 동시에 시작한다", exact: true }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("systemd lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/os/systemd-units/");
+  await expect(page.getByRole("heading", { level: 1, name: "systemd and units" })).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "systemd: unit states and the journal (systemctl, example times and PIDs)",
+  });
+  await player.getByRole("radio", { name: "Restart on failure", exact: true }).click();
+  const slider = player.getByRole("slider", { name: "Position" });
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", { name: "t=9.5; crash.service active (running) pid=4326; band o" }),
+  ).toBeVisible();
+  await expect(player.locator(".anim__caption")).toContainText("opens a new 10-second window");
+});
+
 test("Linux processes and signals lesson in English", async ({ page }) => {
   await page.goto("/en/learn/os/linux-signals/");
   await expect(
@@ -2136,6 +2214,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 한 배치�
     "/learn/os/windows-env-path/",
     "/learn/network/nat-private/",
     "/learn/network/http-messages/",
+    "/learn/os/systemd-units/",
   ]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();
@@ -2267,6 +2346,8 @@ const SCENE_PAGES = [
   "/en/learn/network/ethernet-arp/",
   "/learn/os/linux-signals/",
   "/en/learn/os/linux-signals/",
+  "/learn/os/systemd-units/",
+  "/en/learn/os/systemd-units/",
   "/learn/os/windows-registry/",
   "/en/learn/os/windows-registry/",
   "/learn/os/windows-services/",
@@ -2348,7 +2429,7 @@ for (const path of SCENE_PAGES) {
                   }
                   // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                   for (const t of svg.querySelectorAll(
-                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-nat-chip-label, .stage-nat-field-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label",
+                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-nat-chip-label, .stage-nat-field-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label",
                   )) {
                     const rect = t.previousElementSibling;
                     if (!(rect instanceof SVGRectElement)) continue;
