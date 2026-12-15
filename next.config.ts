@@ -8,6 +8,8 @@ const nextConfig: NextConfig = {
   trailingSlash: true,
   pageExtensions: ["ts", "tsx", "md", "mdx"],
   images: { unoptimized: true },
+  // 언어별 루트 레이아웃이 둘이라 공통 404 는 app/global-not-found.tsx 로 만든다 (실험 기능)
+  experimental: { globalNotFound: true },
   turbopack: {
     rules: {
       "*.css": {

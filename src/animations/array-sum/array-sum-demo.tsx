@@ -4,6 +4,7 @@
 import { useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { StepPlayer } from "@/components/player/step-player";
+import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { ARRAY_SUM_CODE, ARRAY_SUM_PRESETS, arraySumFrames, type ArraySumState } from "./frames";
 
 // 무대 기하(viewBox 단위). 화면 크기에 맞춰 SVG 가 비율대로 줄어든다.
@@ -16,17 +17,12 @@ function cellX(index: number): number {
   return PAD + index * (CELL + GAP);
 }
 
-function ArraySumStage({ state }: { state: ArraySumState }) {
+function ArraySumStage({ state, label }: { state: ArraySumState; label: string }) {
   const width = Math.max(cellX(state.values.length) + PAD, 320);
   const pointerX = state.index === null ? null : cellX(state.index) + CELL / 2;
 
   return (
-    <svg
-      className="stage-svg"
-      viewBox={`0 0 ${width} 200`}
-      role="img"
-      aria-label={`배열 [${state.values.join(", ")}], 현재 합계 ${state.sum}`}
-    >
+    <svg className="stage-svg" viewBox={`0 0 ${width} 200`} role="img" aria-label={label}>
       <text className="stage-label" x={PAD} y={36}>
         a
       </text>
@@ -75,35 +71,48 @@ function ArraySumStage({ state }: { state: ArraySumState }) {
 }
 
 export function ArraySumDemo() {
+  const locale = useLocale();
+  const m = useMessages().player;
   const [preset, setPreset] = useState(0);
-  const frames = useMemo(() => arraySumFrames(ARRAY_SUM_PRESETS[preset].values), [preset]);
+  const values = ARRAY_SUM_PRESETS[preset];
+  const frames = useMemo(() => arraySumFrames(values, locale), [values, locale]);
+  const ko = locale === "ko";
 
   return (
     <StepPlayer
       // 입력을 바꾸면 재생기를 새로 만들어 처음 단계부터 시작한다
       key={preset}
-      title="배열의 합 구하기"
+      title={ko ? "배열의 합 구하기" : "Sum of an array"}
       frames={frames}
       code={ARRAY_SUM_CODE}
-      renderStage={(frame) => <ArraySumStage state={frame.state} />}
+      renderStage={(frame) => (
+        <ArraySumStage
+          state={frame.state}
+          label={
+            ko
+              ? `배열 [${frame.state.values.join(", ")}], 현재 합계 ${frame.state.sum}`
+              : `Array [${frame.state.values.join(", ")}], current sum ${frame.state.sum}`
+          }
+        />
+      )}
       options={
         <>
-          <span className="anim__option-label">입력</span>
-          <div className="sh-segment" role="radiogroup" aria-label="입력 선택">
+          <span className="anim__option-label">{m.input}</span>
+          <div className="sh-segment" role="radiogroup" aria-label={m.inputSelect}>
             {ARRAY_SUM_PRESETS.map((p, i) => (
               <button
-                key={p.label}
+                key={i}
                 type="button"
                 role="radio"
                 aria-checked={i === preset}
-                title={`[${p.values.join(", ")}]`}
+                title={`[${p.join(", ")}]`}
                 onClick={() => setPreset(i)}
               >
-                {p.label}
+                {m.input} {i + 1}
               </button>
             ))}
           </div>
-          <code className="anim__input">a = [{ARRAY_SUM_PRESETS[preset].values.join(", ")}]</code>
+          <code className="anim__input">a = [{values.join(", ")}]</code>
         </>
       }
     />

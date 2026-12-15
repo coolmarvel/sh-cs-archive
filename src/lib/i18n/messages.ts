@@ -1,0 +1,167 @@
+// 화면 틀 문구. 레슨 본문은 언어별 MDX, 애니메이션 단계 설명은 각 프레임 생성 함수가 언어를 받아 만든다.
+import type { Locale } from "./config";
+
+const ko = {
+  siteName: "sh-cs-archive",
+  siteDescription: "단계별 애니메이션으로 CS 개념을 공부하는 개인 학습 아카이브",
+  menu: { label: "주 메뉴", home: "홈", guide: "사용법", toc: "목차", otherLanguage: "English" },
+  nav: {
+    title: "목차",
+    treeLabel: "레슨 목차",
+    collapse: "접기",
+    expand: "펼치기",
+    planned: "준비 중",
+  },
+  search: {
+    label: "목차 검색",
+    placeholder: "검색 (예: OSI 7계층)",
+    hint: "/ 키로 검색",
+    noResults: "검색 결과가 없습니다. 다른 낱말로 찾아 보세요.",
+    count: (n: number) => `검색 결과 ${n}개`,
+    section: "절",
+    keyword: "키워드",
+    summary: "요약",
+  },
+  status: {
+    ready: "준비",
+    lessons: (published: number, planned: number) =>
+      planned > 0 ? `레슨 ${published}개, 준비 중 ${planned}개` : `레슨 ${published}개`,
+    copyright: "© 2026 이성현 (SeongHyun Lee)",
+  },
+  home: {
+    title: "CS 학습 아카이브",
+    lead: "개념을 글로 읽고, 단계별 애니메이션으로 값이 어떻게 바뀌는지 한 단계씩 넘겨 보며, 퀴즈로 확인합니다.",
+    topic: "주제",
+    lesson: "레슨",
+    state: "상태",
+    published: "공개",
+    planned: "준비 중",
+  },
+  lesson: { prev: "이전 레슨", next: "다음 레슨", nav: "레슨 이동" },
+  notFound: {
+    title: "페이지를 찾을 수 없습니다",
+    lead: "주소가 바뀌었거나 아직 준비 중인 레슨입니다. 목차에서 다시 골라 주세요.",
+    home: "홈으로",
+  },
+  player: {
+    controls: "재생 조작",
+    first: "처음으로",
+    firstKey: "처음으로 (Home)",
+    prev: "이전 단계",
+    prevKey: "이전 단계 (왼쪽 화살표)",
+    next: "다음 단계",
+    nextKey: "다음 단계 (오른쪽 화살표)",
+    play: "재생",
+    pause: "일시정지",
+    seek: "진행 위치",
+    speed: "재생 속도",
+    speedOption: (speed: number) => `${speed}배속`,
+    playing: "재생 중",
+    end: "끝",
+    stopped: "정지",
+    step: (index: number, last: number) => `단계 ${index} / ${last}`,
+    code: "코드",
+    input: "입력",
+    inputSelect: "입력 선택",
+    scenario: "시나리오",
+  },
+  quiz: {
+    title: "확인 퀴즈",
+    question: (n: number, total: number) => `문제 ${n} / ${total}`,
+    correct: "맞았습니다.",
+    wrong: (answer: string) => `틀렸습니다. 정답은 ${answer} 입니다.`,
+    score: (right: number, answered: number, total: number) =>
+      `맞힌 문제 ${right}개, 푼 문제 ${answered} / ${total}`,
+    retry: "다시 풀기",
+  },
+};
+
+export type Messages = typeof ko;
+
+const en: Messages = {
+  siteName: "sh-cs-archive",
+  siteDescription: "A personal archive for studying CS concepts with step-by-step animations",
+  menu: {
+    label: "Main menu",
+    home: "Home",
+    guide: "Guide",
+    toc: "Contents",
+    otherLanguage: "한국어",
+  },
+  nav: {
+    title: "Contents",
+    treeLabel: "Lesson contents",
+    collapse: "Collapse",
+    expand: "Expand",
+    planned: "Coming soon",
+  },
+  search: {
+    label: "Search contents",
+    placeholder: "Search (e.g. OSI 7 layers)",
+    hint: "Press / to search",
+    noResults: "No results. Try another word.",
+    count: (n: number) => `${n} result${n === 1 ? "" : "s"}`,
+    section: "Section",
+    keyword: "Keyword",
+    summary: "Summary",
+  },
+  status: {
+    ready: "Ready",
+    lessons: (published: number, planned: number) =>
+      `${published} lesson${published === 1 ? "" : "s"}` +
+      (planned > 0 ? `, ${planned} coming soon` : ""),
+    copyright: "© 2026 SeongHyun Lee",
+  },
+  home: {
+    title: "CS Study Archive",
+    lead: "Read a concept, step through an animation to watch the values change, then check yourself with a quiz.",
+    topic: "Topic",
+    lesson: "Lesson",
+    state: "Status",
+    published: "Available",
+    planned: "Coming soon",
+  },
+  lesson: { prev: "Previous lesson", next: "Next lesson", nav: "Lesson navigation" },
+  notFound: {
+    title: "Page not found",
+    lead: "The address may have changed, or the lesson is not ready yet. Pick one from the contents.",
+    home: "Go home",
+  },
+  player: {
+    controls: "Playback controls",
+    first: "First step",
+    firstKey: "First step (Home)",
+    prev: "Previous step",
+    prevKey: "Previous step (Left arrow)",
+    next: "Next step",
+    nextKey: "Next step (Right arrow)",
+    play: "Play",
+    pause: "Pause",
+    seek: "Position",
+    speed: "Playback speed",
+    speedOption: (speed: number) => `${speed}x`,
+    playing: "Playing",
+    end: "End",
+    stopped: "Stopped",
+    step: (index: number, last: number) => `Step ${index} / ${last}`,
+    code: "Code",
+    input: "Input",
+    inputSelect: "Choose input",
+    scenario: "Scenario",
+  },
+  quiz: {
+    title: "Check quiz",
+    question: (n: number, total: number) => `Question ${n} / ${total}`,
+    correct: "Correct.",
+    wrong: (answer: string) => `Not quite. The answer is ${answer}.`,
+    score: (right: number, answered: number, total: number) =>
+      `${right} correct, ${answered} / ${total} answered`,
+    retry: "Try again",
+  },
+};
+
+export const MESSAGES: Record<Locale, Messages> = { ko, en };
+
+export function getMessages(locale: Locale): Messages {
+  return MESSAGES[locale];
+}

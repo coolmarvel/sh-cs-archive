@@ -41,6 +41,7 @@
 
 Conventional Commits - `<type>: <한국어 제목>` + 리스트형 본문 + `Co-Authored-By` 트레일러.
 **검증 통과 후 에이전트가 직접 커밋하고, origin 이 있으면 푸시까지 한다** (사용자 위임).
+레슨 작업은 챕터(레슨) 하나마다 검증, 커밋, 푸시하고 다음 단계로 스스로 넘어간다 (사용자 지시 2026-12-15).
 파일을 하나씩 지정해 stage 한다(`git add -A`, `git add .` 금지). 원격 저장소 생성 같은 외부 리소스 생성은 사용자 확인 후.
 커밋 저자는 전역 git identity 를 그대로 쓰고 로컬 identity 를 설정하지 않는다.
 
@@ -75,7 +76,7 @@ algomaster.io 의 단계 재생 방식만 참고하고 내용은 모두 직접 �
 | `docs/session-log.md` | 세션별 진행 이력. **"언제 무슨 일" SSOT** (최신이 위) |
 | `docs/todo.md` | 미해결·향후 작업만 (P1~P4). 완료분은 session-log 로 |
 | `docs/changelog.md` | 릴리스 단위 사람용 요약 |
-| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인 |
+| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로 |
 | `docs/plans/*.md` | 앞으로 만들 것 - 0001 MVP(M1, v1.0, 로드맵), 0002 참고 사이트 관찰 |
 | `docs/guides/*.md` | 현재 구현된 동작·코드 위치 (기능별, 아직 없음) |
 | `docs/feedback-archive/` | 처리 완료한 사용자 피드백 보관소 |
@@ -99,22 +100,29 @@ npx playwright install chromium   # @playwright/test 버전을 바꾼 뒤
 ```
 src/
 ├── app/
-│   ├── layout.tsx                      # html lang=ko, body.sh-root, AppShell
-│   ├── page.tsx                        # 홈: 주제·레슨 표
-│   ├── not-found.tsx                   # 404 (out/404.html, nginx error_page)
-│   ├── globals.css                     # 토큰·부품 CSS import + 프로젝트 화면 규칙 (DESIGN.md 17절)
-│   └── learn/[topic]/[lesson]/page.tsx # 레슨: catalog 조회 -> MDX 동적 import, 공개 레슨만 정적 생성
-├── content/
-│   ├── catalog.ts                      # 레슨 목록 SSOT (주제, slug, 제목, 요약, published/planned)
-│   ├── catalog.test.ts                 # 목록과 MDX 파일 1:1 검사
-│   └── <topic>/<slug>.mdx              # 레슨 본문 (frontmatter 없음, h2 부터)
-├── lib/player/player.ts                # Frame<S>, 재생 상태 reducer (순수 함수, 자바의 상태 머신 클래스 역할)
+│   ├── (ko)/layout.tsx                 # 한국어 루트 레이아웃 (html lang=ko, 주소 접두사 없음)
+│   ├── (ko)/page.tsx, (ko)/learn/[topic]/[lesson]/page.tsx   # 얇은 route: 공용 부품에 locale 만 넘긴다
+│   ├── (en)/layout.tsx                 # 영어 루트 레이아웃 (html lang=en)
+│   ├── (en)/en/page.tsx, (en)/en/learn/[topic]/[lesson]/page.tsx
+│   ├── global-not-found.tsx            # 두 언어 404 (out/404.html, 실험 기능 experimental.globalNotFound)
+│   └── globals.css                     # 토큰·부품 CSS import + 프로젝트 화면 규칙 (DESIGN.md 17절)
 ├── components/
+│   ├── pages/                          # RootDocument(html 골격), HomePage, LessonPage(MDX 동적 import, 이전/다음)
 │   ├── player/                         # StepPlayer(조작 줄, 상태 줄, 키보드), CodePanel, 아이콘
-│   ├── shell/                          # AppShell(메뉴바, 상태 줄), SiteNav(목차 트리, 좁은 화면 서랍)
+│   ├── shell/                          # AppShell(메뉴바, 상태 줄, 검색 색인 생성), SiteNav(검색칸 + 목차 트리, 좁은 화면 서랍), LanguageSwitch
 │   └── mdx/code-block.tsx              # Shiki 코드 블록 (빌드 시 HTML)
-├── animations/<name>/                  # frames.ts(프레임 생성) + frames.test.ts + <name>-demo.tsx(SVG 장면)
-└── mdx-components.tsx                  # MDX 요소 대응: pre -> CodeBlock, table -> sh-table
+├── content/
+│   ├── catalog.ts                      # 레슨 목록 SSOT (주제, slug, 두 언어 제목·요약·검색 키워드, published/planned)
+│   ├── catalog.test.ts                 # 목록과 언어별 MDX 파일 1:1 검사
+│   ├── outline.ts                      # 빌드 때 MDX 에서 절 제목(##, ###) 추출 -> 검색 색인
+│   └── <topic>/<slug>.<ko|en>.mdx      # 레슨 본문 (frontmatter 없음, h2 부터)
+├── lib/
+│   ├── i18n/                           # config(언어, 주소 변환), messages(화면 틀 문구 ko/en), locale-context(useLocale, useMessages)
+│   ├── search.ts                       # 목차 검색 (정규화: 공백·대소문자·하이픈 무시, 제목 > 키워드 > 절 > 요약)
+│   ├── heading.ts                      # 절 제목 앵커 id 규칙 (MDX h2/h3 와 outline 이 함께 쓴다)
+│   └── player/player.ts                # Frame<S>, 재생 상태 reducer (순수 함수, 자바의 상태 머신 클래스 역할)
+├── animations/<name>/                  # frames.ts(프레임 생성, locale 인자로 단계 설명) + frames.test.ts + <name>-demo.tsx(SVG 장면)
+└── mdx-components.tsx                  # MDX 요소 대응: pre -> CodeBlock, table -> sh-table, h2/h3 -> 앵커 id
 e2e/smoke.spec.ts                       # Playwright 시나리오 (스크린샷 test-results/screens/)
 deploy/                                 # web.Dockerfile(node:24-slim 빌드 -> nginx), nginx.conf
 design-tokens/, sh-ds.json              # sh-design-system 산출물. 직접 고치지 않는다
@@ -123,22 +131,24 @@ scripts/hooks/                          # env-guard, git-add-guard, format, test
 
 **새 레슨 추가**
 
-1. `src/content/catalog.ts` 에 항목 추가 (slug 는 영어 kebab-case, 쓰는 동안 `planned`)
+1. `src/content/catalog.ts` 에 항목 추가 (slug 는 영어 kebab-case, 두 언어 제목·요약·키워드, 쓰는 동안 `planned`)
 2. 레슨 내용 규칙을 `docs/domain-contract.md` 에 출처와 함께 적고, 원문 대조 후 confirmed
-3. `src/content/<topic>/<slug>.mdx` 작성 (제목과 요약은 catalog 가 그린다. 본문은 h2 부터)
+3. `src/content/<topic>/<slug>.ko.mdx` 와 `.en.mdx` 작성 (제목과 요약은 catalog 가 그린다. 본문은 h2 부터. 절 제목은 자동으로 검색에 잡힌다)
 4. 애니메이션이 있으면 아래 순서, 퀴즈는 M1 퀴즈 부품 이후
-5. `published` 로 바꾸고 e2e 시나리오 1개 추가 -> `npm run verify:full`
+5. `published` 로 바꾸고 e2e 시나리오 1개 추가 -> `npm run verify:full` -> 챕터(레슨) 하나마다 커밋, 푸시
 
 **새 애니메이션 추가**
 
-1. `src/animations/<name>/frames.ts`: 상태 타입 + `xxxFrames(input): Frame<State>[]`. 알고리즘을 실제로 돌리며 단계마다 push. 코드 패널을 쓰면 코드 줄 배열을 두고 `Frame.line` 은 1부터
+1. `src/animations/<name>/frames.ts`: 상태 타입 + `xxxFrames(input, locale): Frame<State>[]`. 알고리즘을 실제로 돌리며 단계마다 push. 단계 설명은 locale 별 문구 표에서. 코드 패널을 쓰면 코드 줄 배열을 두고 `Frame.line` 은 1부터
 2. `frames.test.ts`: 단계 수, 단계별 값, 빈 입력 같은 경계 (domain-contract 의 사례 ID 와 맞춘다)
-3. `<name>-demo.tsx` ("use client"): SVG 장면 + `StepPlayer` 연결. 색과 글자는 `globals.css` 의 `stage-*` 클래스, 움직임은 무대 안에서만 Motion
+3. `<name>-demo.tsx` ("use client"): SVG 장면 + `StepPlayer` 연결. `useLocale()` 로 언어를 받는다. 색과 글자는 `globals.css` 의 `stage-*` 클래스, 움직임은 무대 안에서만 Motion
 4. MDX 에서 import 해 배치
 
 **어기면 재발하는 함정**
 
 - `@next/mdx` 는 frontmatter 를 지원하지 않는다. 레슨 메타데이터는 `catalog.ts` 에만 둔다.
+- 루트 레이아웃이 언어별로 둘이다. 새 페이지는 `(ko)` 와 `(en)/en` 양쪽에 route 파일을 두고 내용은 `components/pages/` 공용 부품으로 (ADR-0003). `app/layout.tsx`, `app/not-found.tsx` 를 다시 만들지 않는다.
+- 함수가 든 문구 객체(messages)는 서버에서 클라이언트 부품 props 로 넘길 수 없다. 클라이언트는 `useMessages()` 로 직접 읽는다.
 - Turbopack 에서는 remark/rehype 플러그인을 문자열 이름으로만 넘길 수 있다 (`next.config.ts`).
 - `output: "export"`: cookies, headers, rewrites, redirects, Server Actions, ISR, 이미지 최적화를 쓸 수 없다. 새 동적 경로는 `generateStaticParams` + `dynamicParams = false`.
 - 레슨 글 CSS 는 class 없는 요소에만 걸린다. MDX 에 넣는 부품은 class 를 가진 요소로 만든다 (킥오프 때 코드 줄과 단계 설명에 글 여백이 샌 사고).

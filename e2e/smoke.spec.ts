@@ -3,7 +3,18 @@ import { expect, test, type Page } from "@playwright/test";
 // 데스크톱(1440x900)과 모바일(Pixel 7) 두 프로젝트에서 같은 시나리오를 돈다 (playwright.config.ts).
 // 화면 사진은 test-results/screens/<프로젝트>-<이름>.png 로 남겨 사람이 눈으로도 확인한다.
 
+import { lessonHref, publishedLessons } from "../src/content/catalog";
+
 const LESSON = "/learn/start/how-to-read/";
+/** 두 언어의 모든 공개 레슨 주소 (목록에서 바로 만든다) */
+const ALL_PAGES = [
+  "/",
+  "/en/",
+  ...publishedLessons().flatMap(({ topic, lesson }) => [
+    lessonHref("ko", topic.id, lesson.slug),
+    lessonHref("en", topic.id, lesson.slug),
+  ]),
+];
 
 function trackErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -35,16 +46,18 @@ test("홈은 주제 표와 공개 레슨 링크를 보여 준다", async ({ page
   expect(errors).toEqual([]);
 });
 
-test("기본 글꼴은 맑은 고딕이고 굵게가 없다", async ({ page }) => {
-  await page.goto(LESSON);
-  const family = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
-  expect(family.startsWith('"Malgun Gothic"')).toBe(true);
-  const heavy = await page.evaluate(() =>
-    Array.from(document.querySelectorAll("body *"))
-      .filter((el) => Number(getComputedStyle(el).fontWeight) > 400)
-      .map((el) => el.tagName.toLowerCase() + "." + el.className),
-  );
-  expect(heavy).toEqual([]);
+test("기본 글꼴은 맑은 고딕이고 어느 페이지에도 굵게가 없다", async ({ page }) => {
+  for (const path of ALL_PAGES) {
+    await page.goto(path);
+    const family = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
+    expect(family.startsWith('"Malgun Gothic"'), path).toBe(true);
+    const heavy = await page.evaluate(() =>
+      Array.from(document.querySelectorAll("body *"))
+        .filter((el) => Number(getComputedStyle(el).fontWeight) > 400)
+        .map((el) => el.tagName.toLowerCase() + "." + el.className),
+    );
+    expect(heavy, path).toEqual([]);
+  }
 });
 
 test("단계 재생기: 넘기기, 키보드, 이동, 재생, 입력 바꾸기", async ({ page }, testInfo) => {
@@ -107,18 +120,115 @@ test("목차: 넓은 화면은 늘 보이고 좁은 화면은 버튼으로 연�
   await expect(nav).toBeHidden();
 });
 
-test("준비 중인 레슨 주소는 404 화면", async ({ page }) => {
-  const response = await page.goto("/learn/os/process-states/");
+test("없는 주소는 두 언어 404 화면", async ({ page }) => {
+  const response = await page.goto("/learn/nope/missing/");
   expect(response?.status()).toBe(404);
   await expect(page.getByRole("heading", { name: "페이지를 찾을 수 없습니다" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+  await page.getByRole("link", { name: "홈으로" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "CS 학습 아카이브" })).toBeVisible();
 });
 
 test("가로 스크롤이 생기지 않는다", async ({ page }) => {
-  for (const path of ["/", LESSON]) {
+  for (const path of ALL_PAGES) {
     await page.goto(path);
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(overflow, path).toBeLessThanOrEqual(0);
   }
+});
+
+test("목차 검색: 개념어, 절 제목, 결과 없음, Esc", async ({ page, isMobile }, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/");
+  if (isMobile) await page.getByRole("button", { name: "목차" }).click();
+  const nav = page.getByRole("complementary");
+  const box = nav.getByRole("searchbox", { name: "목차 검색" });
+
+  // 띄어쓰기 없이 넣어도 개념어로 레슨을 찾는다
+  await box.fill("OSI7계층");
+  const results = nav.getByRole("list", { name: "목차 검색" });
+  await expect(results).toContainText("OSI 7계층과 캡슐화");
+  await snap(page, "search-osi", testInfo.project.name);
+
+  // 절 제목 결과는 그 절의 앵커로 이동한다
+  await box.fill("단계 재생기");
+  await results
+    .getByRole("link")
+    .filter({ hasText: "절:" })
+    .filter({ hasText: "단계 재생기" })
+    .click();
+  await expect(page).toHaveURL(/\/learn\/start\/how-to-read\/#/);
+
+  if (isMobile) await page.getByRole("button", { name: "목차" }).click();
+  await box.fill("없는낱말zz");
+  await expect(nav.getByRole("status")).toHaveText(
+    "검색 결과가 없습니다. 다른 낱말로 찾아 보세요.",
+  );
+  await box.press("Escape");
+  await expect(box).toHaveValue("");
+  await expect(nav.getByRole("list", { name: "레슨 목차" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("/ 키로 검색칸에 들어간다", async ({ page, isMobile }) => {
+  test.skip(isMobile, "물리 키보드 단축키는 넓은 화면에서만 확인한다");
+  await page.goto(LESSON);
+  await page.locator("main").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("/");
+  await expect(page.getByRole("searchbox", { name: "목차 검색" })).toBeFocused();
+});
+
+test("언어 전환: 같은 페이지의 영어와 한국어를 오간다", async ({ page }, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto(LESSON);
+  await page.getByTestId("language-switch").click();
+  await expect(page).toHaveURL(/\/en\/learn\/start\/how-to-read\/$/);
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "How to read this archive" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", { name: "Sum of an array" });
+  await expect(player.getByTestId("step-counter")).toHaveText("Step 0 / 6");
+  await player.getByRole("button", { name: "Next step" }).click();
+  await expect(player.getByText("Add a[0] = 3, so sum is 3")).toBeVisible();
+  await snap(page, "lesson-en", testInfo.project.name);
+
+  await page.getByTestId("language-switch").click();
+  await expect(page).toHaveURL(new RegExp(`${LESSON}$`));
+  await expect(page.locator("html")).toHaveAttribute("lang", "ko");
+  await page.goto("/en/");
+  await expect(page.getByRole("heading", { level: 1, name: "CS Study Archive" })).toBeVisible();
+  await snap(page, "home-en", testInfo.project.name);
+  expect(errors).toEqual([]);
+});
+
+test("메뉴바에는 홈, 사용법, 언어 전환만 있다", async ({ page }) => {
+  await page.goto("/");
+  const menu = page.getByRole("navigation", { name: "주 메뉴" });
+  await expect(menu.getByRole("link")).toHaveText(["홈", "사용법"]);
+  await expect(page.getByRole("banner").getByRole("link", { name: "sh-cs-archive" })).toHaveCount(
+    0,
+  );
+});
+
+test("넓은 화면: 트리 상자는 패널 벽에서 띄우고 본문은 가운데 둔다", async ({ page, isMobile }) => {
+  test.skip(isMobile, "좁은 화면은 본문이 화면 폭을 다 쓴다");
+  await page.goto(LESSON);
+  const navBox = await page.getByRole("complementary").boundingBox();
+  const toggle = await page
+    .locator(".sh-tree > li > .sh-tree__row > .sh-tree__toggle")
+    .first()
+    .boundingBox();
+  expect(toggle!.x - navBox!.x).toBeGreaterThanOrEqual(12);
+
+  const main = await page.locator("main").boundingBox();
+  const article = await page.locator("main .page").boundingBox();
+  const left = article!.x - main!.x;
+  const right = main!.x + main!.width - (article!.x + article!.width);
+  // 스크롤 막대 폭만큼의 차이는 허용한다
+  expect(Math.abs(left - right)).toBeLessThanOrEqual(20);
+  expect(left).toBeGreaterThan(40);
+  expect(left).toBeLessThan(article!.width / 3);
 });

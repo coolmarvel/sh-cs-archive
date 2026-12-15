@@ -27,3 +27,12 @@ describe("arraySumFrames", () => {
     }
   });
 });
+
+describe("arraySumFrames 영어 설명", () => {
+  it("값은 같고 설명만 영어로 바뀐다", () => {
+    const ko = arraySumFrames([3, 1], "ko");
+    const en = arraySumFrames([3, 1], "en");
+    expect(en.map((f) => f.state)).toEqual(ko.map((f) => f.state));
+    expect(en[1].caption).toBe("Add a[0] = 3, so sum is 3");
+  });
+});

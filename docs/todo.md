@@ -15,19 +15,21 @@ domain: development
 M1 순서와 상세는 `plans/0001-mvp.md`.
 
 - [ ] 퀴즈 부품 (4지선다, 즉시 채점, 해설, 저장 없음) - `src/components/quiz/` 신규
-- [ ] 레슨 화면 쪽 목차와 이전/다음 링크 - `src/app/learn/[topic]/[lesson]/page.tsx`
+- [ ] 레슨 화면 오른쪽 쪽 목차 (넓은 화면만, `lessonOutline` 재사용) - `src/components/pages/lesson-page.tsx`
 - [ ] 휴대폰 터치 크기: `(pointer: coarse)` 에서 재생기 버튼(현재 24px)과 목차 줄(19px)을 터치 크기로 - `src/app/globals.css`, DESIGN.md 9절 touch 테마
 - [ ] 재생기 직접 입력, 전체 화면, 시나리오 프리셋 - `src/components/player/step-player.tsx`
-- [ ] 대표 레슨 4개(OS 프로세스 상태, TCP 핸드셰이크, BFS, SQL 조인). 쓰기 전 `docs/domain-contract.md` assumed 규칙 출처 대조
+- [ ] 대표 레슨 5개(OS 프로세스 상태, OSI 7계층, TCP 핸드셰이크, BFS, SQL 조인). 쓰기 전 `docs/domain-contract.md` assumed 규칙 출처 대조. 챕터마다 커밋, 푸시
 
 ## P2 - 가까운 로드맵
 
 - [ ] 갤러리 화면 (주제별 애니메이션 목록)
 - [ ] 주제별 레슨 3개 이상으로 확장 (v1.0 기준 12개)
-- [ ] OSI 7계층, L2 스위치, 라우터, L4 장비 레슨
+- [ ] L2 스위치, 라우터, L4 장비 레슨
 
 ## P3 - 품질
 
+- [ ] `global-not-found` 는 Next 실험 기능. Next 를 올릴 때 404.html 생성과 e2e `없는 주소는 두 언어 404 화면` 을 다시 확인 - ADR-0003
+- [ ] 검색 결과 키보드 이동(위아래 화살표). 지금은 Tab 으로만 이동 - `src/components/shell/site-nav.tsx`
 - [ ] 훅이 실제 Claude Code 세션에서 차단하는지 관찰 기록 (지금은 합성 입력 검사만) - `scripts/hooks/`, `docs/agent-workflow.md`
 - [ ] sh-design-system 에 굵기 옵션(테마)이 생기면 `src/app/globals.css` 의 굵게 덮어쓰기 제거 (ADR-0002 결과)
 - [ ] 재생기 키보드 조작을 화면에 안내 (지금은 버튼 툴팁만)

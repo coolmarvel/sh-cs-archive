@@ -13,6 +13,7 @@ import {
   type Frame,
   type PlaybackSpeed,
 } from "@/lib/player/player";
+import { useMessages } from "@/lib/i18n/locale-context";
 import { CodePanel } from "./code-panel";
 import { IconFirst, IconNext, IconPause, IconPlay, IconPrev } from "./icons";
 
@@ -28,6 +29,7 @@ export interface StepPlayerProps<S> {
 }
 
 export function StepPlayer<S>({ title, frames, renderStage, code, options }: StepPlayerProps<S>) {
+  const m = useMessages().player;
   const [player, dispatch] = useReducer(playerReducer, frames.length, initPlayer);
   const last = lastIndex(player);
   const frame = frames[Math.min(player.index, frames.length - 1)];
@@ -50,7 +52,7 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
     event.preventDefault();
   };
 
-  const status = player.playing ? "재생 중" : player.index === last ? "끝" : "정지";
+  const status = player.playing ? m.playing : player.index === last ? m.end : m.stopped;
 
   return (
     <figure className="anim sh-panel" aria-label={title} onKeyDown={onKeyDown}>
@@ -67,12 +69,12 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
           </p>
         </div>
       </div>
-      <div className="sh-toolbar anim__toolbar" role="toolbar" aria-label="재생 조작">
+      <div className="sh-toolbar anim__toolbar" role="toolbar" aria-label={m.controls}>
         <button
           type="button"
           className="sh-tool"
-          aria-label="처음으로"
-          title="처음으로 (Home)"
+          aria-label={m.first}
+          title={m.firstKey}
           onClick={() => dispatch({ type: "reset" })}
         >
           <IconFirst />
@@ -80,8 +82,8 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
         <button
           type="button"
           className="sh-tool"
-          aria-label="이전 단계"
-          title="이전 단계 (왼쪽 화살표)"
+          aria-label={m.prev}
+          title={m.prevKey}
           disabled={player.index === 0}
           onClick={() => dispatch({ type: "prev" })}
         >
@@ -90,8 +92,8 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
         <button
           type="button"
           className="sh-tool"
-          aria-label={player.playing ? "일시정지" : "재생"}
-          title={player.playing ? "일시정지" : "재생"}
+          aria-label={player.playing ? m.pause : m.play}
+          title={player.playing ? m.pause : m.play}
           aria-pressed={player.playing}
           disabled={player.total <= 1}
           onClick={() => dispatch({ type: "toggle" })}
@@ -101,8 +103,8 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
         <button
           type="button"
           className="sh-tool"
-          aria-label="다음 단계"
-          title="다음 단계 (오른쪽 화살표)"
+          aria-label={m.next}
+          title={m.nextKey}
           disabled={player.index >= last}
           onClick={() => dispatch({ type: "next" })}
         >
@@ -112,8 +114,8 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
         <input
           type="range"
           className="anim__seek"
-          aria-label="진행 위치"
-          aria-valuetext={`단계 ${player.index} / ${last}`}
+          aria-label={m.seek}
+          aria-valuetext={m.step(player.index, last)}
           min={0}
           max={last}
           step={1}
@@ -122,7 +124,7 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
         />
         <select
           className="sh-select anim__speed"
-          aria-label="재생 속도"
+          aria-label={m.speed}
           value={player.speed}
           onChange={(event) =>
             dispatch({ type: "speed", speed: Number(event.target.value) as PlaybackSpeed })
@@ -130,7 +132,7 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
         >
           {SPEEDS.map((speed) => (
             <option key={speed} value={speed}>
-              {speed}배속
+              {m.speedOption(speed)}
             </option>
           ))}
         </select>
@@ -138,7 +140,7 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
       <div className="sh-statusbar">
         <span className="sh-pane sh-pane--grow">{status}</span>
         <span className="sh-pane sh-tnum" data-testid="step-counter">
-          단계 {player.index} / {last}
+          {m.step(player.index, last)}
         </span>
       </div>
     </figure>

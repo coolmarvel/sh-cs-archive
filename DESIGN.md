@@ -900,14 +900,20 @@ PACS 뷰어, 메신저 PC 판)의 문법을 지금 기술로 다시 만든다.
 
 ### 17.2 화면 구성
 
-- 골격: 메뉴바(`.sh-menubar`) + 왼쪽 목차 패널(`.sh-panel` + `.sh-tree`, 폭 240px) + 본문 + 상태 줄(`.sh-statusbar`). 상태 줄 오른쪽 칸에 저작권 표기.
+- 골격: 메뉴바(`.sh-menubar`) + 왼쪽 목차 패널(`.sh-panel` + 검색칸 + `.sh-tree`, 폭 240px) + 본문 + 상태 줄(`.sh-statusbar`). 상태 줄 오른쪽 칸에 저작권 표기.
+- 메뉴바: 왼쪽에 홈, 사용법. 오른쪽에 언어 전환(한국어 화면에서는 `English`, 영어 화면에서는 `한국어`)과 좁은 화면의 [목차]. 사이트 이름 항목은 두지 않는다(홈과 겹친다는 피드백, 2026-12-15). 사이트 이름은 문서 제목(`<title>`)에만 쓴다.
 - 768px 미만: 목차는 메뉴바 오른쪽 [목차] 버튼으로 여는 서랍(본문 위에 겹침, `shadow-raised`). 레슨 링크를 누르면 닫힌다.
 - 목차 트리: 주제 = 펼침 상자가 있는 1단계, 레슨 = 2단계. 현재 레슨은 `accent-subtle` 면 + `hover-edge` 테두리. 준비 중 레슨은 `text-disabled` 글자이고 링크가 아니다.
+- 트리 여백: 패널 안 트리는 왼쪽 20px(`space-20`), 위 6px, 오른쪽과 아래 8px. 1단계 [+]/[-] 상자가 패널 벽에서 약 15px 떨어진다(피드백 2026-12-15: 벽에 붙어 보임). e2e 가 12px 이상인지 검사한다.
+- 검색칸: 패널 제목 띠 아래 `.sh-input` 한 줄(여백 6px 8px, 아래 1px `chrome-frame` 선). 검색어가 있으면 트리 대신 결과 목록을 보인다. 결과 한 건 = 위 줄 레슨 또는 절 제목(12px `text`) + 아래 줄 종류와 맥락(11px `text-muted`, 예: `절: 이 아카이브 읽는 법`). 맞은 글자는 `warning-subtle` 바탕(`mark`). hover 면은 `hover` + 1px `border`. 준비 중 레슨 결과는 `text-disabled` 이고 링크가 아니다. 결과 수와 결과 없음 안내는 11px `text-muted`, `role="status"`.
+- 검색 조작: `/` 키로 검색칸에 들어가고(입력칸 안에서는 가로채지 않음), Esc 로 검색어를 지운다.
 - li 에는 `aria-expanded` 를 쓸 수 없어(접근성 린트) 펼침 상태를 `li[data-expanded]` 와 토글 버튼의 `aria-expanded` 로 나타낸다.
 
 ### 17.3 레슨 글
 
-- 본문 폭 최대 48em, 글자 14px(`font-size-title`), 줄 높이 1.7. 화면 틀 글자는 12px 그대로.
+- 본문 열: 최대 70em(12px 기준 840px) + 좌우 여백 24px, 본문 영역 가운데 정렬. 1440 화면에서 좌우 여백이 약 180px 이 되게 잡았다(피드백 2026-12-15: 왼쪽에 쏠림, 가운데로 하되 여백이 너무 크지 않게). 글자 14px(`font-size-title`), 줄 높이 1.7. 화면 틀 글자는 12px 그대로.
+- 레슨 끝: 위 1px `chrome-frame` 선 아래에 이전/다음 레슨 칸 두 개(`sunken` 면 + 1px `border`, hover 시 `hover-edge` 테두리). 방향 글자 11px `text-muted`, 레슨 이름 `link` 색.
+- 절 제목(h2, h3)에는 검색 결과가 이동할 앵커 id 가 붙고, 이동했을 때 위로 12px 여유(`scroll-margin-top`)를 둔다.
 - 제목: h1 16px(`font-size-heading`) + 아래 1px `chrome-frame` 선. h2 는 베벨 띠(`gradient-bevel` + 1px 테두리), h3 은 아래 점선.
 - 글 규칙은 MDX 가 만든 class 없는 요소에만 건다(`p:not([class])` 등). 레슨에 넣는 부품은 class 를 가진 요소로 만든다. 그렇지 않으면 글 여백과 목록 표시가 부품 안으로 샌다.
 - 인라인 코드: `sunken` 면 + 1px 테두리 + mono 12px. 코드 블록: 언어 띠(`gradient-status`) + Shiki light-plus 색.
@@ -928,10 +934,15 @@ PACS 뷰어, 메신저 PC 판)의 문법을 지금 기술로 다시 만든다.
 - 8절의 예외: **재생기 무대(`.anim__stage`) 안에서만** 이동(Motion spring)과 색 전환(200ms)을 허용한다. 화면 틀, 메뉴, 목차, 서랍은 즉시 바뀐다.
 - `MotionConfig reducedMotion="user"` 와 `.sh-root` 의 reduced-motion 규칙으로 움직임 줄이기 설정을 따른다.
 
-### 17.6 리터럴 예외
+### 17.6 언어
+
+- 한국어가 기본(주소 접두사 없음), 영어는 `/en` 아래. 화면 틀 문구는 `src/lib/i18n/messages.ts`, 레슨 본문은 `<slug>.<언어>.mdx`, 애니메이션 단계 설명은 프레임 생성 함수가 언어를 받아 만든다. 결정 근거는 `docs/adr/0003-i18n-routing.md`.
+- 404 는 주소로 언어를 알 수 없으므로 한국어 안내 아래 점선으로 나눈 영어 안내를 함께 둔다.
+
+### 17.7 리터럴 예외
 
 화면 코드는 `--sh-*` 토큰만 쓴다. 예외는 미디어·컨테이너 쿼리 경계값(767px, 719px), SVG viewBox 좌표와 SVG 안 글자 크기(viewBox 단위라 함께 줄어든다), 프로젝트 레이아웃 변수 3개(`--app-nav-width`, `--app-reading-width`, `--app-reading-line-height`).
 
-### 17.7 아직 적용하지 않은 것 (M1)
+### 17.8 아직 적용하지 않은 것 (M1)
 
 - 휴대폰 터치 크기: 지금은 데스크톱 규격(조작 버튼 24px, 트리 줄 19px)이 휴대폰에도 그대로다. 9절 `touch` 테마 방식으로 `(pointer: coarse)` 에서 키운다.

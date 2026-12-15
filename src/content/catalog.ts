@@ -1,86 +1,304 @@
-// 레슨 목록의 SSOT. 왼쪽 목차, 홈 화면, 정적 경로 생성이 모두 이 목록만 읽는다.
-// 레슨 본문은 src/content/<주제 id>/<레슨 slug>.mdx 에 둔다 (catalog.test.ts 가 1:1 대응을 검사).
+// 레슨 목록의 SSOT. 왼쪽 목차, 검색, 홈 화면, 정적 경로 생성이 모두 이 목록만 읽는다.
+// 레슨 본문은 src/content/<주제 id>/<slug>.<언어>.mdx (catalog.test.ts 가 1:1 대응을 검사).
+// keywords 는 검색 전용: 본문 제목(절)은 MDX 에서 자동으로 뽑으므로 여기에는 개념어, 약어, 다른 표기를 적는다.
+import { withLocale, type Locale, type Localized } from "@/lib/i18n/config";
 
 export type LessonStatus = "published" | "planned";
 
 export interface LessonEntry {
   /** URL 과 파일 이름에 쓰는 영어 kebab-case */
   slug: string;
-  title: string;
-  summary: string;
+  title: Localized;
+  summary: Localized;
+  keywords: Localized<string[]>;
   /** planned 는 목차에 회색으로만 보이고 페이지를 만들지 않는다 */
   status: LessonStatus;
 }
 
 export interface Topic {
   id: string;
-  title: string;
-  summary: string;
+  title: Localized;
+  summary: Localized;
   lessons: LessonEntry[];
 }
 
 export const TOPICS: readonly Topic[] = [
   {
     id: "start",
-    title: "시작하기",
-    summary: "이 아카이브를 읽고 애니메이션을 다루는 법",
+    title: { ko: "시작하기", en: "Getting started" },
+    summary: {
+      ko: "이 아카이브를 읽고 애니메이션을 다루는 법",
+      en: "How to read this archive and use the animations",
+    },
     lessons: [
       {
         slug: "how-to-read",
-        title: "이 아카이브 읽는 법",
-        summary: "레슨 구성과 단계 재생기 사용법",
+        title: { ko: "이 아카이브 읽는 법", en: "How to read this archive" },
+        summary: { ko: "레슨 구성과 단계 재생기 사용법", en: "Lesson layout and the step player" },
+        keywords: {
+          ko: ["사용법", "단계 재생기", "애니메이션", "퀴즈", "키보드", "검색"],
+          en: ["guide", "step player", "animation", "quiz", "keyboard", "search"],
+        },
         status: "published",
       },
     ],
   },
   {
     id: "os",
-    title: "운영체제",
-    summary: "프로세스, 스케줄링, 동기화, 메모리",
+    title: { ko: "운영체제", en: "Operating systems" },
+    summary: {
+      ko: "프로세스, 스케줄링, 동기화, 메모리",
+      en: "Processes, scheduling, synchronization, memory",
+    },
     lessons: [
       {
         slug: "process-states",
-        title: "프로세스 상태 전이",
-        summary: "New, Ready, Running, Waiting, Terminated 사이를 오가는 이유",
+        title: { ko: "프로세스 상태 전이", en: "Process state transitions" },
+        summary: {
+          ko: "New, Ready, Running, Waiting, Terminated 사이를 오가는 이유",
+          en: "Why a process moves between New, Ready, Running, Waiting and Terminated",
+        },
+        keywords: {
+          ko: [
+            "프로세스",
+            "프로세스 상태",
+            "상태 전이",
+            "디스패치",
+            "인터럽트",
+            "시간 할당 만료",
+            "입출력 대기",
+            "Blocked",
+            "스케줄러",
+            "문맥 교환",
+            "PCB",
+            "CPU",
+          ],
+          en: [
+            "process",
+            "process state",
+            "state transition",
+            "dispatch",
+            "interrupt",
+            "time slice",
+            "I/O wait",
+            "blocked",
+            "scheduler",
+            "context switch",
+            "PCB",
+            "CPU",
+          ],
+        },
         status: "planned",
       },
     ],
   },
   {
     id: "network",
-    title: "네트워크",
-    summary: "TCP/IP, DNS, HTTP, 네트워크 장비",
+    title: { ko: "네트워크", en: "Networking" },
+    summary: { ko: "OSI 7계층, TCP/IP, 네트워크 장비", en: "OSI layers, TCP/IP, network devices" },
     lessons: [
       {
+        slug: "osi-layers",
+        title: { ko: "OSI 7계층과 캡슐화", en: "OSI 7 layers and encapsulation" },
+        summary: {
+          ko: "데이터가 계층을 내려가며 헤더가 붙고, 받는 쪽에서 떨어지는 과정",
+          en: "How headers are added on the way down and removed on the way up",
+        },
+        keywords: {
+          ko: [
+            "OSI 7계층",
+            "OSI",
+            "7계층",
+            "캡슐화",
+            "역캡슐화",
+            "PDU",
+            "헤더",
+            "물리 계층",
+            "데이터 링크 계층",
+            "네트워크 계층",
+            "전송 계층",
+            "세션 계층",
+            "표현 계층",
+            "응용 계층",
+            "세그먼트",
+            "패킷",
+            "프레임",
+            "비트",
+            "TCP/IP",
+            "L2",
+            "L3",
+            "L4",
+          ],
+          en: [
+            "OSI 7 layers",
+            "OSI",
+            "seven layers",
+            "encapsulation",
+            "decapsulation",
+            "PDU",
+            "header",
+            "physical layer",
+            "data link layer",
+            "network layer",
+            "transport layer",
+            "session layer",
+            "presentation layer",
+            "application layer",
+            "segment",
+            "packet",
+            "frame",
+            "bit",
+            "TCP/IP",
+            "L2",
+            "L3",
+            "L4",
+          ],
+        },
+        status: "planned",
+      },
+      {
         slug: "tcp-handshake",
-        title: "TCP 3-way 핸드셰이크",
-        summary: "SYN, SYN-ACK, ACK 와 순서 번호가 맞춰지는 과정",
+        title: { ko: "TCP 3-way 핸드셰이크", en: "TCP three-way handshake" },
+        summary: {
+          ko: "SYN, SYN-ACK, ACK 와 순서 번호가 맞춰지는 과정, 연결 종료까지",
+          en: "How SYN, SYN-ACK and ACK synchronize sequence numbers, and how a connection closes",
+        },
+        keywords: {
+          ko: [
+            "TCP",
+            "3-way 핸드셰이크",
+            "3웨이 핸드셰이크",
+            "SYN",
+            "SYN-ACK",
+            "ACK",
+            "FIN",
+            "순서 번호",
+            "확인 응답 번호",
+            "seq",
+            "ack",
+            "ISN",
+            "TIME-WAIT",
+            "연결 종료",
+            "4-way",
+            "LISTEN",
+            "ESTABLISHED",
+            "RFC 9293",
+          ],
+          en: [
+            "TCP",
+            "three-way handshake",
+            "3-way handshake",
+            "SYN",
+            "SYN-ACK",
+            "ACK",
+            "FIN",
+            "sequence number",
+            "acknowledgment number",
+            "seq",
+            "ack",
+            "ISN",
+            "TIME-WAIT",
+            "connection close",
+            "4-way",
+            "LISTEN",
+            "ESTABLISHED",
+            "RFC 9293",
+          ],
+        },
         status: "planned",
       },
     ],
   },
   {
     id: "dsa",
-    title: "자료구조와 알고리즘",
-    summary: "탐색, 정렬, 그래프, 동적 계획법",
+    title: { ko: "자료구조와 알고리즘", en: "Data structures and algorithms" },
+    summary: {
+      ko: "탐색, 정렬, 그래프, 동적 계획법",
+      en: "Search, sorting, graphs, dynamic programming",
+    },
     lessons: [
       {
         slug: "bfs",
-        title: "너비 우선 탐색(BFS)",
-        summary: "큐로 한 단계씩 넓혀 가는 그래프 탐색",
+        title: { ko: "너비 우선 탐색(BFS)", en: "Breadth-first search (BFS)" },
+        summary: {
+          ko: "큐로 한 단계씩 넓혀 가는 그래프 탐색, 직접 입력으로 돌려 보기",
+          en: "Graph search that widens one level at a time with a queue, with your own input",
+        },
+        keywords: {
+          ko: [
+            "BFS",
+            "너비 우선 탐색",
+            "그래프",
+            "큐",
+            "방문",
+            "최단 경로",
+            "인접 리스트",
+            "레벨",
+            "거리",
+            "탐색",
+          ],
+          en: [
+            "BFS",
+            "breadth-first search",
+            "graph",
+            "queue",
+            "visited",
+            "shortest path",
+            "adjacency list",
+            "level",
+            "distance",
+            "traversal",
+          ],
+        },
         status: "planned",
       },
     ],
   },
   {
     id: "db",
-    title: "데이터베이스",
-    summary: "SQL 실행, 조인, 인덱스, 트랜잭션",
+    title: { ko: "데이터베이스", en: "Databases" },
+    summary: {
+      ko: "SQL 실행, 조인, 인덱스, 트랜잭션",
+      en: "SQL execution, joins, indexes, transactions",
+    },
     lessons: [
       {
         slug: "sql-join",
-        title: "SQL 조인 실행 과정",
-        summary: "두 테이블의 행이 짝지어 결과가 쌓이는 순서",
+        title: { ko: "SQL 조인 실행 과정", en: "How a SQL join runs" },
+        summary: {
+          ko: "두 테이블의 행이 짝지어 결과가 쌓이는 순서, INNER 와 LEFT 의 차이",
+          en: "How rows from two tables pair up, and how INNER and LEFT joins differ",
+        },
+        keywords: {
+          ko: [
+            "SQL",
+            "조인",
+            "JOIN",
+            "INNER JOIN",
+            "LEFT JOIN",
+            "외부 조인",
+            "내부 조인",
+            "Nested Loop",
+            "중첩 루프",
+            "해시 조인",
+            "병합 조인",
+            "NULL",
+            "실행 계획",
+          ],
+          en: [
+            "SQL",
+            "join",
+            "INNER JOIN",
+            "LEFT JOIN",
+            "outer join",
+            "inner join",
+            "nested loop",
+            "hash join",
+            "merge join",
+            "NULL",
+            "query plan",
+          ],
+        },
         status: "planned",
       },
     ],
@@ -92,8 +310,12 @@ export interface LessonRef {
   lesson: LessonEntry;
 }
 
-export function lessonHref(topicId: string, slug: string): string {
+export function lessonPath(topicId: string, slug: string): string {
   return `/learn/${topicId}/${slug}/`;
+}
+
+export function lessonHref(locale: Locale, topicId: string, slug: string): string {
+  return withLocale(locale, lessonPath(topicId, slug));
 }
 
 export function allLessons(): LessonRef[] {
@@ -106,4 +328,15 @@ export function publishedLessons(): LessonRef[] {
 
 export function findLesson(topicId: string, slug: string): LessonRef | undefined {
   return allLessons().find(({ topic, lesson }) => topic.id === topicId && lesson.slug === slug);
+}
+
+/** 공개 레슨 순서에서 앞뒤 레슨 */
+export function adjacentLessons(
+  topicId: string,
+  slug: string,
+): { prev?: LessonRef; next?: LessonRef } {
+  const list = publishedLessons();
+  const i = list.findIndex(({ topic, lesson }) => topic.id === topicId && lesson.slug === slug);
+  if (i < 0) return {};
+  return { prev: list[i - 1], next: list[i + 1] };
 }
