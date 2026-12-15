@@ -49,3 +49,19 @@ export function IconPause() {
     </svg>
   );
 }
+
+export function IconLink() {
+  return (
+    <svg
+      {...base}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      shapeRendering="geometricPrecision"
+    >
+      <path d="M6.5 9.5l3-3" />
+      <path d="M7.5 4.5l1-1a2.83 2.83 0 0 1 4 4l-1 1" />
+      <path d="M8.5 11.5l-1 1a2.83 2.83 0 0 1-4-4l1-1" />
+    </svg>
+  );
+}

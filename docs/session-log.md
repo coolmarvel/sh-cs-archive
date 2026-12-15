@@ -12,6 +12,17 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-16 - 화면 기능 "애니메이션 단계 주소" (v0.37.0, MINOR: 새 화면 기능 완성)
+
+- **요청/피드백**: 로드맵 "다음 차례" 4번(화면 > 애니메이션 단계 주소 공유), todo P4 의 같은 항목. v0.36.0 블록의 설계대로.
+- **주소 꼴** (ADR-0010): `?s=<radiogroup 마다 고른 칸, - 로 이음>&step=<진행 막대 값>#anim-<쪽 안 재생기 차례, 1부터>`. 해석과 조립은 순수 함수 `src/lib/player/step-link.ts`(시험 6: 읽기, 이상한 값은 그 값만 버림, 조립과 되읽기).
+- **적용** `src/components/player/step-link-dom.ts`: 재생기가 마운트될 때 seek 를 등록하고 figure 에 `anim-<k>` id 를 단 뒤 `applyStepLink`. 옵션 줄의 radio 단추를 묶음 차례로 눌러 시나리오를 맞추고(누를 때마다 figure 를 다시 찾아 key 로 다시 마운트되는 장면을 견딤), seek, scrollIntoView, 초점. 레슨 글(article)마다 적용한 주소를 WeakMap 에 기억해 시나리오를 바꿔도 다시 적용하지 않음. 장면 부품은 하나도 고치지 않았다.
+- **복사 단추**: 조작 줄 끝 `.sh-tool`(16px 고리 아이콘 `IconLink`). `history.replaceState(null, "", 경로 + 꼴)` 뒤 `markApplied`, 클립보드 쓰기. 결과는 그 단계에 머무는 동안만 상태 칸에: "주소 복사함" 또는 클립보드를 못 쓰면 "주소 표시줄에 넣음"(헤드리스 브라우저는 권한이 없어 이쪽). 상태 칸에 `aria-live="polite"`.
+- **문서**: ADR-0010(대안: 장면마다 시작 시나리오 속성, 모두 hash 에, useSearchParams), DESIGN 17.4 조작 줄과 17절 터치 줄, 사용법 레슨 조작 표(두 언어), CLAUDE.md ADR 목록과 코드 지도, 로드맵([x], 다음 차례 끝에 레슨 글 안 단계 주소 링크), changelog, current-state.
+- **e2e**: "단계 주소: 시나리오와 단계를 주소로 열고, 복사 단추가 지금 단계 주소를 만든다 (ADR-0010)": cron 둘째 시나리오 3단계(초점, 화면 안, 시나리오를 바꿔도 다시 적용 안 함), 격리 수준 묶음 둘, 리눅스 디렉터리의 둘째 재생기만, 교착 상태 복사 단추와 다시 불러오기.
+- **확인**: 1440 과 Pixel 7 에서 조작 줄(속도 선택 오른쪽 고리 단추, 터치에서 44px)과 상태 칸 글자.
+- **검증**: `npm run verify:full` 통과: Vitest 58 파일 587 시험, Playwright 326 통과 4 건너뜀(7.6분). /omd:feel 의 Targets, States 축으로 단추를 직접 점검: 터치 44px(ADR-0009 토큰), 초점 테두리, 움직임 없음, 결과 글자는 상태 칸.
+
 ## 2026-12-16 - 운영체제 레슨 "교착 상태와 잠금 순서" (v0.36.0, MINOR: 새 레슨 공개)
 
 - **요청/피드백**: 로드맵 "다음 차례" 1번. 포크가 Temurin OpenJDK 21.0.13.1 컨테이너(`--network none`)에서 실험하고 본문, 퀴즈, 프레임 엔진(반대 순서 6, 같은 순서 11, tryLock 17 단계)을 스크래치에 썼다. 실험: `synchronized` 판은 BLOCKED 와 waiting to lock, `ReentrantLock` 판은 WAITING (parking) 과 waiting for ownable synchronizer, 쥔 잠금은 `-l` 에서만, `findMonitorDeadlockedThreads` 는 `ReentrantLock` 판에서 null, 인터럽트는 `lockInterruptibly()` 만 풀어 줌, 출금 계좌 먼저 잠그기는 세 번 모두 멈추고 계좌 번호 순서는 100만 번씩 끝남, tryLock 물러서기는 고정 10ms 보다 무작위가 시한 넘김이 적음, OSTEP 의 Vector.addAll 예는 JDK 21 에서 재현되지 않음(`c.toArray()` 를 잠금 밖에서 부름).

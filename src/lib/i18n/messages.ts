@@ -78,6 +78,9 @@ const ko = {
     inputSelect: "입력 선택",
     scenario: "시나리오",
     keys: "스페이스바 재생, 좌우 화살표 한 단계, Home 처음",
+    copyLink: "이 단계 주소 복사",
+    linkCopied: "주소 복사함",
+    linkInBar: "주소 표시줄에 넣음",
   },
   quiz: {
     title: "확인 퀴즈",
@@ -182,6 +185,9 @@ const en: Messages = {
     inputSelect: "Choose input",
     scenario: "Scenario",
     keys: "Space plays, Left and Right arrows step, Home goes to the start",
+    copyLink: "Copy link to this step",
+    linkCopied: "Link copied",
+    linkInBar: "Link in the address bar",
   },
   quiz: {
     title: "Check quiz",

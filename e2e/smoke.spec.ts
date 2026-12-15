@@ -2898,6 +2898,56 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
   expect(scale, "/learn/dsa/bfs/").toBeGreaterThanOrEqual(isMobile ? 0.9 : 0.99);
 });
 
+test("단계 주소: 시나리오와 단계를 주소로 열고, 복사 단추가 지금 단계 주소를 만든다 (ADR-0010)", async ({
+  page,
+}) => {
+  const errors = trackErrors(page);
+  // 시나리오 하나: cron 의 둘째 시나리오(날짜 두 칸) 3단계
+  await page.goto("/learn/os/cron-timers/?s=1&step=3#anim-1");
+  const cron = page.locator("figure.anim#anim-1");
+  await expect(cron.getByRole("radio", { checked: true })).toHaveText("날짜 두 칸");
+  await expect(cron.getByTestId("step-counter")).toHaveText(/^단계 3 \/ /);
+  await expect(cron).toBeInViewport();
+  await expect(cron).toBeFocused();
+  // 시나리오를 바꿔 재생기가 다시 마운트되어도 주소를 또 적용하지 않는다
+  await cron.getByRole("radio").first().click();
+  await expect(cron.getByTestId("step-counter")).toHaveText(/^단계 0 \/ /);
+
+  // 옵션 묶음 둘: 격리 수준 장면
+  await page.goto("/learn/db/isolation-levels/?s=1-1&step=2#anim-1");
+  const iso = page.locator("figure.anim#anim-1");
+  const groups = iso.getByRole("radiogroup");
+  await expect(groups.nth(0).getByRole("radio").nth(1)).toHaveAttribute("aria-checked", "true");
+  await expect(groups.nth(1).getByRole("radio").nth(1)).toHaveAttribute("aria-checked", "true");
+  await expect(iso.getByTestId("step-counter")).toHaveText(/^단계 2 \/ /);
+
+  // 한 쪽에 재생기가 둘: 둘째 재생기만 옮긴다
+  await page.goto("/learn/os/linux-directories/?step=2#anim-2");
+  await expect(page.locator("figure.anim#anim-2").getByTestId("step-counter")).toHaveText(
+    /^단계 2 \/ /,
+  );
+  await expect(page.locator("figure.anim#anim-1").getByTestId("step-counter")).toHaveText(
+    /^단계 0 \/ /,
+  );
+
+  // 복사 단추: 주소 표시줄에 지금 시나리오와 단계가 들어간다
+  await page.goto("/learn/os/deadlock-lock-order/");
+  const dl = page.getByRole("figure", { name: /교착 상태: 두 잠금을/ });
+  await dl.getByRole("radio", { name: "tryLock 물러서기" }).click();
+  await dl.getByRole("button", { name: "다음 단계" }).click();
+  await dl.getByRole("button", { name: "다음 단계" }).click();
+  await dl.getByRole("button", { name: "이 단계 주소 복사" }).click();
+  await expect(page).toHaveURL(/\/learn\/os\/deadlock-lock-order\/\?s=2&step=2#anim-1$/);
+  await expect(dl.locator(".sh-statusbar")).toContainText(/주소 복사함|주소 표시줄에 넣음/);
+  await dl.getByRole("button", { name: "다음 단계" }).click();
+  await expect(dl.locator(".sh-statusbar")).not.toContainText(/주소 복사함|주소 표시줄에 넣음/);
+  // 새로 열면 같은 자리
+  await page.reload();
+  await expect(dl.getByRole("radio", { checked: true })).toHaveText("tryLock 물러서기");
+  await expect(dl.getByTestId("step-counter")).toHaveText("단계 2 / 16");
+  expect(errors).toEqual([]);
+});
+
 test("재생기에 초점이 있는 동안만 상태 줄에 키 안내가 보이고, 터치 화면에서는 보이지 않는다", async ({
   page,
   isMobile,

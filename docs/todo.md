@@ -53,7 +53,6 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 ## P4 - 아이디어
 
-- [ ] 애니메이션 단계 주소 공유(`?step=3`) - 정적 내보내기에서도 클라이언트 쿼리로 가능
 - [ ] systemd 장면에 Type=notify 와 Type=exec 의 차이 시나리오(같은 유닛 뒤에 선 서비스가 언제 시작하나), RestartSteps= 로 늘어나는 간격. 실제 기계의 network-online.target 기다림과 reset-failed 뒤 NRestarts 값은 아직 관찰하지 않음 - `src/animations/systemd/frames.ts`
 - [ ] NAT 장면에 UDP 매핑과 타이머 만료 시나리오: 지금은 TCP 셋뿐이다. UDP 30초(conntrack 기본), 응답이 오면 120초로 늘고, 줄이 지워진 뒤 들어온 답은 막히는 순서를 더하면 RFC 4787 REQ-5 와 keep-alive 까닭이 보인다 - `src/animations/nat/frames.ts`
 - [ ] MVCC 장면에 셋째 트랜잭션 시나리오: 지금 세 시나리오는 T1 이 T2 보다 늦게 xid 를 받아 늘 스냅숏 xmax 이상이라, 진행 중 목록(xip)이 차는 판정(`xmin-in-xip`, `xmax-in-xip`)이 나오지 않는다. 먼저 xid 를 받은 T3 가 돌고 있는 동안 T2 가 스냅숏을 찍는 순서를 더하면 보인다 - `src/animations/mvcc/frames.ts`

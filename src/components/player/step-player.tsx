@@ -5,6 +5,8 @@
 import {
   useEffect,
   useReducer,
+  useRef,
+  useState,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
@@ -21,8 +23,16 @@ import {
 } from "@/lib/player/player";
 import { useMessages } from "@/lib/i18n/locale-context";
 import { CodePanel } from "./code-panel";
-import { IconFirst, IconNext, IconPause, IconPlay, IconPrev } from "./icons";
+import { IconFirst, IconLink, IconNext, IconPause, IconPlay, IconPrev } from "./icons";
 import { keepText } from "@/lib/keep-words";
+import { formatStepLink } from "@/lib/player/step-link";
+import {
+  applyStepLink,
+  currentChoices,
+  figureNumber,
+  markApplied,
+  registerSeeker,
+} from "./step-link-dom";
 
 export interface StepPlayerProps<S> {
   title: string;
@@ -40,6 +50,18 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
   const [player, dispatch] = useReducer(playerReducer, frames.length, initPlayer);
   const last = lastIndex(player);
   const frame = frames[Math.min(player.index, frames.length - 1)];
+  const figureRef = useRef<HTMLElement>(null);
+  // 복사 단추를 누른 단계. 그 단계에 머무는 동안만 상태 줄에 결과를 보인다
+  const [linkNote, setLinkNote] = useState<{ index: number; copied: boolean } | null>(null);
+
+  // 단계 주소 (ADR-0010): 이 재생기의 seek 를 등록하고 figure 에 id 를 단 뒤, 주소가 가리키면 적용한다
+  useEffect(() => {
+    const fig = figureRef.current;
+    if (!fig) return;
+    const unregister = registerSeeker(fig, (index) => dispatch({ type: "seek", index }));
+    void applyStepLink(fig);
+    return unregister;
+  }, []);
 
   useEffect(() => {
     if (!player.playing) return;
@@ -72,7 +94,39 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
     event.preventDefault();
   };
 
-  const status = player.playing ? m.playing : player.index === last ? m.end : m.stopped;
+  const note = linkNote && linkNote.index === player.index && !player.playing ? linkNote : null;
+  const status = note
+    ? note.copied
+      ? m.linkCopied
+      : m.linkInBar
+    : player.playing
+      ? m.playing
+      : player.index === last
+        ? m.end
+        : m.stopped;
+
+  // 지금 시나리오와 단계를 주소 표시줄에 넣고(Next 는 replaceState 를 라우터와 맞춘다) 클립보드에 복사한다.
+  // 클립보드를 쓸 수 없는 곳(보안 연결이 아닌 주소)에서는 주소 표시줄에서 복사하도록 알린다
+  const onCopyLink = async () => {
+    const fig = figureRef.current;
+    if (!fig) return;
+    const index = player.index;
+    const tail = formatStepLink({
+      figure: figureNumber(fig),
+      choices: currentChoices(fig),
+      step: index,
+    });
+    window.history.replaceState(null, "", window.location.pathname + tail);
+    markApplied(fig);
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      copied = true;
+    } catch {
+      copied = false;
+    }
+    setLinkNote({ index, copied });
+  };
 
   // 무대를 누르면 재생기에 초점을 준다. 그 뒤 스페이스바, 화살표가 재생기로 간다 (동영상 플레이어처럼)
   const onStagePointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -81,7 +135,13 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
   };
 
   return (
-    <figure className="anim sh-panel" aria-label={title} tabIndex={-1} onKeyDown={onKeyDown}>
+    <figure
+      ref={figureRef}
+      className="anim sh-panel"
+      aria-label={title}
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+    >
       <figcaption className="sh-panel__title">{keepText(title)}</figcaption>
       {options ? (
         <div className="sh-toolbar sh-toolbar--option anim__options">{options}</div>
@@ -165,9 +225,21 @@ export function StepPlayer<S>({ title, frames, renderStage, code, options }: Ste
             </option>
           ))}
         </select>
+        <button
+          type="button"
+          className="sh-tool"
+          aria-label={m.copyLink}
+          title={m.copyLink}
+          onClick={() => void onCopyLink()}
+        >
+          <IconLink />
+        </button>
       </div>
       <div className="sh-statusbar">
-        <span className="sh-pane sh-pane--grow">{status}</span>
+        {/* 재생, 정지, 끝, 주소 복사 결과를 읽기 프로그램에 알린다 (단계마다 바뀌는 글은 단계 설명 쪽 aria-live) */}
+        <span className="sh-pane sh-pane--grow" aria-live="polite">
+          {status}
+        </span>
         {/* 초점이 재생기 안에 있을 때만 보이는 키 안내 (터치 화면에서는 숨김, globals.css). 단추 이름에 키가 있어 읽기 프로그램에는 감춘다 */}
         <span className="sh-pane anim__keys" aria-hidden="true">
           {m.keys}
