@@ -27,8 +27,8 @@ export function stripBoxes(): { x: number; w: number }[] {
 }
 
 /* 숫자 모드와 umask 장면 */
-export const MODE_W = 640;
-export const BIT_X = 220;
+export const MODE_W = 520;
+export const BIT_X = 132;
 export const BIT_CELL = 30;
 export const BIT_GAP = 4;
 export const BIT_TRIPLE_GAP = 14;

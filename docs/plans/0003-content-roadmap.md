@@ -26,9 +26,9 @@ domain: content
 
 ## 다음 차례 (위에서부터)
 
-1. 운영체제 > 윈도우 > 환경 변수와 PATH 찾기 순서 (출처 조사 끝: CreateProcess, cmd path, Environment Variables, about_Environment_Variables, about_Command_Precedence, ProcessBuilder. 본문 초안 작업 중)
-2. 자료구조 > 그래프 > BFS
-3. 데이터베이스 > SQL > 조인
+1. 운영체제 > 윈도우 > 환경 변수와 PATH 찾기 순서 (본문 초안 도착, 장면 작성 차례)
+2. 데이터베이스 > SQL > 조인 (본문 초안 작업 중)
+3. 자료구조 > 그래프 > 깊이 우선 탐색(DFS) (BFS 와 같은 그래프로 스택, 재귀 비교)
 4. 운영체제 > 리눅스 > 파일 서술자, 리다이렉션, 파이프
 5. 네트워크 > 데이터 링크 > 이더넷 프레임과 MAC, ARP
 6. 운영체제 > 리눅스 > 프로세스와 시그널(ps, kill, SIGTERM 과 SIGKILL)
@@ -88,7 +88,7 @@ domain: content
 
 ### 자료구조와 알고리즘
 
-- [ ] 그래프 > 너비 우선 탐색(BFS) 직접 입력
+- [x] 그래프 > 너비 우선 탐색(BFS) (그래프, 큐, 배열 장면 + 꺼낼 때 표시하는 실수 + 격자 미로, v0.8.0. 직접 입력은 재생기 직접 입력 기능 때)
 - [ ] 그래프 > 깊이 우선 탐색(DFS)
 - [ ] 그래프 > 다익스트라 최단 경로
 - [ ] 탐색 > 이진 탐색
