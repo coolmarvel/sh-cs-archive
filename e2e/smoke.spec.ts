@@ -3065,6 +3065,75 @@ test("Hash tables lesson in English", async ({ page }) => {
   ).toHaveCount(1);
 });
 
+test("운영체제 레슨: 페이지 교체 재생기의 OPT, FIFO 3칸과 4칸, LRU, 시계, 퀴즈 (CASE-160, CASE-161, CASE-162, CASE-163, CASE-164)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/os/page-replacement/");
+  await expect(page.getByRole("heading", { level: 1, name: "페이지 교체" })).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "페이지 교체: OPT, FIFO 3칸과 4칸, LRU, 시계 정책이 같은 참조열에서 내는 부재",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  const chips = player.locator(".stage-iso-chip-label:visible");
+  // OPT: 4번째 참조 4 에서 가장 늦게 쓰일 페이지 3 을 내보낸다
+  await expect(async () => {
+    await slider.fill("4");
+    await expect(
+      player.getByRole("img", {
+        name: "opt 4/12 4 victim; [1:n5 2:n6 3:n10*]; faults 4 hits 0 wb 0",
+      }),
+    ).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await expect(chips).toHaveText(["F", "F", "F", "F", "내보냄"]);
+  await expect(player.locator(".stage-dl-pc:visible")).toHaveCount(1);
+  await snap(page, "page-replacement-player", testInfo.project.name);
+
+  // FIFO 4칸: 칸이 늘었는데 부재가 10번 (Belady 의 이상 현상)
+  await player.getByRole("radio", { name: "FIFO 4칸" }).click();
+  await slider.fill("19");
+  await expect(
+    player.getByRole("img", {
+      name: "fifo4 12/12 5 done; [4:t11 5:t12 2:t9 3:t10]; faults 10 hits 2 wb 0",
+    }),
+  ).toBeVisible();
+  await expect(player.locator(".stage-iso-chip-label:visible", { hasText: /^F$/ })).toHaveCount(10);
+
+  // 시계: 8번째 참조에서 더티 페이지 3 을 내보내며 되쓰기
+  await player.getByRole("radio", { name: "시계" }).click();
+  await slider.fill("13");
+  await expect(
+    player.getByRole("img", {
+      name: "clock 8/10 2 victim writeback; [4:A- 1:-D 3:-D*]; hand 2; faults 5 hits 3 wb 0",
+    }),
+  ).toBeVisible();
+  for (const label of ["바늘", "내보냄", "되쓰기"])
+    await expect(
+      player.locator(".stage-iso-chip-label:visible", { hasText: new RegExp(`^${label}$`) }),
+    ).toHaveCount(1);
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: /^3칸\s9번,\s4칸\s10번$/ }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("Page replacement lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/os/page-replacement/");
+  await expect(page.getByRole("heading", { level: 1, name: "Page replacement" })).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "Page replacement: faults from OPT, FIFO with 3 and 4 frames, LRU and clock on the same reference string",
+  });
+  await player.getByRole("radio", { name: "Clock" }).click();
+  await player.getByRole("slider", { name: "Position" }).fill("13");
+  await expect(
+    player.locator(".stage-iso-chip-label:visible", { hasText: /^write back$/ }),
+  ).toHaveCount(1);
+  await expect(player.locator(".stage-dl-small:visible", { hasText: /^last used/ })).toHaveCount(0);
+});
+
 test("Linux processes and signals lesson in English", async ({ page }) => {
   await page.goto("/en/learn/os/linux-signals/");
   await expect(
@@ -3458,6 +3527,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/os/paging-address-translation/",
     "/learn/network/ports-sockets/",
     "/learn/dsa/hash-table/",
+    "/learn/os/page-replacement/",
   ]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();
@@ -3820,6 +3890,8 @@ const SCENE_PAGES = [
   "/en/learn/network/ports-sockets/",
   "/learn/dsa/hash-table/",
   "/en/learn/dsa/hash-table/",
+  "/learn/os/page-replacement/",
+  "/en/learn/os/page-replacement/",
 ];
 
 for (const path of SCENE_PAGES) {
@@ -3887,7 +3959,7 @@ for (const path of SCENE_PAGES) {
                   }
                   // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                   for (const t of svg.querySelectorAll(
-                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-nat-chip-label, .stage-nat-field-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-https-key-label, .stage-https-pending-label, .stage-https-chip-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday, .stage-dl-code, .stage-sem-value, .stage-ipf-cell, .stage-pg-cell, .stage-ht-key",
+                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-nat-chip-label, .stage-nat-field-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-https-key-label, .stage-https-pending-label, .stage-https-chip-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday, .stage-dl-code, .stage-sem-value, .stage-ipf-cell, .stage-pg-cell, .stage-ht-key, .stage-pr-bit",
                   )) {
                     const rect = t.previousElementSibling;
                     if (!(rect instanceof SVGRectElement)) continue;
