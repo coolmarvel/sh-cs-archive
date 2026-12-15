@@ -2,32 +2,53 @@
 // 언어별 루트 레이아웃이 locale 을 넘긴다. 목차와 검색 색인은 빌드할 때 여기서 만든다.
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { TOPICS, allLessons, lessonHref, publishedLessons } from "@/content/catalog";
+import {
+  TOPICS,
+  allLessons,
+  lessonHref,
+  lessonTrail,
+  publishedLessons,
+  type CatalogNode,
+} from "@/content/catalog";
 import { lessonOutline } from "@/content/outline";
 import { withLocale, type Locale } from "@/lib/i18n/config";
 import { getMessages } from "@/lib/i18n/messages";
 import type { SearchDoc } from "@/lib/search";
 import { LanguageSwitch } from "./language-switch";
-import { NavStateProvider, NavToggle, SiteNav, type NavTopic } from "./site-nav";
+import { NavSplitter } from "./nav-splitter";
+import { NavStateProvider, NavToggle, SiteNav, type NavNode } from "./site-nav";
 
-function navTopics(locale: Locale): NavTopic[] {
+function navNodes(locale: Locale): NavNode[] {
+  // 묶음 열쇠는 부모 경로를 이어 붙여 전체에서 겹치지 않게 한다 ("os/linux/filesystem")
+  const toNav = (topicId: string, node: CatalogNode, parent: string): NavNode =>
+    node.kind === "lesson"
+      ? {
+          kind: "lesson",
+          key: `${parent}/${node.slug}`,
+          title: node.title[locale],
+          href: lessonHref(locale, topicId, node.slug),
+          published: node.status === "published",
+        }
+      : {
+          kind: "group",
+          key: `${parent}/${node.id}`,
+          title: node.title[locale],
+          children: node.children.map((c) => toNav(topicId, c, `${parent}/${node.id}`)),
+        };
   return TOPICS.map((topic) => ({
-    id: topic.id,
+    kind: "group",
+    key: topic.id,
     title: topic.title[locale],
-    lessons: topic.lessons.map((lesson) => ({
-      slug: lesson.slug,
-      title: lesson.title[locale],
-      href: lessonHref(locale, topic.id, lesson.slug),
-      published: lesson.status === "published",
-    })),
+    children: topic.children.map((c) => toNav(topic.id, c, topic.id)),
   }));
 }
 
 function searchIndex(locale: Locale): SearchDoc[] {
-  return allLessons().map(({ topic, lesson }) => {
+  return allLessons().map((ref) => {
+    const { topic, lesson } = ref;
     const published = lesson.status === "published";
     return {
-      topicTitle: topic.title[locale],
+      topicTitle: lessonTrail(ref, locale).join(" > "),
       title: lesson.title[locale],
       href: published ? lessonHref(locale, topic.id, lesson.slug) : null,
       summary: lesson.summary[locale],
@@ -61,7 +82,8 @@ export function AppShell({ locale, children }: { locale: Locale; children: React
             <NavToggle />
           </div>
         </header>
-        <SiteNav topics={navTopics(locale)} docs={searchIndex(locale)} />
+        <SiteNav nodes={navNodes(locale)} docs={searchIndex(locale)} />
+        <NavSplitter />
         <main id="main" className="shell__main sh-scroll">
           {children}
         </main>

@@ -131,13 +131,16 @@ test("없는 주소는 두 언어 404 화면", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: "CS 학습 아카이브" })).toBeVisible();
 });
 
-test("가로 스크롤이 생기지 않는다", async ({ page }) => {
+test("문서 자체에는 가로, 세로 스크롤이 생기지 않는다 (본문 칸만 스크롤)", async ({ page }) => {
   for (const path of ALL_PAGES) {
     await page.goto(path);
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    );
-    expect(overflow, path).toBeLessThanOrEqual(0);
+    const overflow = await page.evaluate(() => {
+      const el = document.documentElement;
+      return { x: el.scrollWidth - el.clientWidth, y: el.scrollHeight - el.clientHeight };
+    });
+    expect(overflow.x, `${path} 가로`).toBeLessThanOrEqual(0);
+    // 화면 틀이 100dvh 이므로 문서가 세로로 넘치면 어딘가 absolute 요소가 새고 있다는 뜻
+    expect(overflow.y, `${path} 세로`).toBeLessThanOrEqual(0);
   }
 });
 
@@ -284,4 +287,85 @@ test("Operating systems lesson in English", async ({ page }) => {
     .getByRole("radio", { name: "1", exact: true })
     .check();
   await expect(quiz.getByTestId("quiz-score")).toHaveText("1 correct, 1 / 4 answered");
+});
+
+test("목차 트리는 여러 단계로 접고 펼친다", async ({ page, isMobile }) => {
+  await page.goto("/");
+  if (isMobile) await page.getByRole("button", { name: "목차" }).click();
+  const tree = page.getByRole("list", { name: "레슨 목차" });
+  await expect(tree.getByText("리눅스 디렉터리 구조와 마운트")).toBeVisible();
+  // 가운데 단계(리눅스)를 접으면 그 아래 묶음과 레슨이 숨는다
+  await tree.getByRole("button", { name: "리눅스 접기" }).click();
+  await expect(tree.getByText("리눅스 디렉터리 구조와 마운트")).toBeHidden();
+  await expect(tree.getByText("프로세스 상태 전이")).toBeVisible();
+  await tree.getByRole("button", { name: "리눅스 펼치기" }).click();
+  // 맨 안쪽 단계(파일 시스템)만 접을 수도 있다
+  await tree.getByRole("button", { name: "파일 시스템 접기" }).first().click();
+  await expect(tree.getByText("리눅스 디렉터리 구조와 마운트")).toBeHidden();
+  await expect(tree.getByText("윈도우 드라이브와 경로")).toBeVisible();
+});
+
+test("레슨 출처의 바깥 링크는 글자 링크 + 사이트 이름 + 새 탭", async ({ page }, testInfo) => {
+  await page.goto("/learn/os/process-states/");
+  const link = page.getByRole("link", { name: /Operating Systems: Three Easy Pieces/ });
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(link.locator(".ext-link__host")).toHaveText("pages.cs.wisc.edu");
+  // 주소를 날것으로 보이지 않는다
+  await expect(page.locator(".lesson__body")).not.toContainText("https://");
+  await link.scrollIntoViewIfNeeded();
+  await snap(page, "sources", testInfo.project.name);
+  await expect(page.locator(".lesson__crumb")).toHaveText("운영체제 > 프로세스");
+});
+
+test("목차 폭은 분할 막대로 조절하고 본문 열 폭은 그대로다", async ({
+  page,
+  isMobile,
+}, testInfo) => {
+  const splitter = page.getByRole("separator", { name: "목차 너비 조절" });
+  await page.goto("/learn/os/process-states/");
+  if (isMobile) {
+    await expect(splitter).toBeHidden();
+    return;
+  }
+  const nav = page.getByRole("complementary");
+  const column = page.locator("main .page");
+  const navBefore = (await nav.boundingBox())!.width;
+  const columnBefore = (await column.boundingBox())!.width;
+  expect(Math.round(navBefore)).toBe(288);
+
+  // 오른쪽으로 120 끌면 목차가 120 넓어지고 본문 열 폭은 바뀌지 않는다
+  const box = (await splitter.boundingBox())!;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + 2, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 62, y, { steps: 4 });
+  await page.mouse.move(box.x + 122, y, { steps: 4 });
+  await page.mouse.up();
+  expect(Math.round((await nav.boundingBox())!.width)).toBe(408);
+  expect((await column.boundingBox())!.width).toBeCloseTo(columnBefore, 0);
+  await snap(page, "nav-resized", testInfo.project.name);
+
+  // 아주 멀리 끌어도 상한(480)에서 멈추고 본문 열은 그대로다
+  const box2 = (await splitter.boundingBox())!;
+  await page.mouse.move(box2.x + 2, y);
+  await page.mouse.down();
+  await page.mouse.move(box2.x + 600, y, { steps: 6 });
+  await page.mouse.up();
+  expect(Math.round((await nav.boundingBox())!.width)).toBe(480);
+  expect((await column.boundingBox())!.width).toBeCloseTo(columnBefore, 0);
+  await expect(splitter).toHaveAttribute("aria-valuenow", "480");
+
+  // 키보드: 왼쪽 화살표 한 번에 16, Home 은 최소 폭
+  await splitter.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(splitter).toHaveAttribute("aria-valuenow", "464");
+  await page.keyboard.press("Home");
+  expect(Math.round((await nav.boundingBox())!.width)).toBe(200);
+
+  // 페이지를 옮겨도(새로 고쳐도) 기억하고, 두 번 누르면 처음 폭
+  await page.reload();
+  expect(Math.round((await nav.boundingBox())!.width)).toBe(200);
+  await splitter.dblclick();
+  expect(Math.round((await nav.boundingBox())!.width)).toBe(288);
 });

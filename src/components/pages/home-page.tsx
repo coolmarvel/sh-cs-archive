@@ -1,6 +1,6 @@
 // 홈: 주제와 레슨 표. 두 언어의 page.tsx 가 locale 만 넘겨 부른다.
 import Link from "next/link";
-import { TOPICS, lessonHref } from "@/content/catalog";
+import { allLessons, lessonHref } from "@/content/catalog";
 import type { Locale } from "@/lib/i18n/config";
 import { getMessages } from "@/lib/i18n/messages";
 
@@ -20,31 +20,35 @@ export function HomePage({ locale }: { locale: Locale }) {
             </tr>
           </thead>
           <tbody>
-            {TOPICS.flatMap((topic) =>
-              topic.lessons.map((lesson, i) => {
-                const published = lesson.status === "published";
-                return (
-                  <tr key={`${topic.id}/${lesson.slug}`}>
-                    <td>{i === 0 ? topic.title[locale] : ""}</td>
-                    <td>
-                      {published ? (
-                        <Link href={lessonHref(locale, topic.id, lesson.slug)}>
-                          {lesson.title[locale]}
-                        </Link>
-                      ) : (
-                        <span className="text-muted">{lesson.title[locale]}</span>
-                      )}
-                      <span className="home-table__summary">{lesson.summary[locale]}</span>
-                    </td>
-                    <td>
-                      <span className={published ? "sh-chip sh-chip--success" : "sh-chip"}>
-                        {published ? m.home.published : m.home.planned}
+            {allLessons().map(({ topic, lesson, groups }, i, list) => {
+              const published = lesson.status === "published";
+              const firstOfTopic = i === 0 || list[i - 1].topic.id !== topic.id;
+              return (
+                <tr key={`${topic.id}/${lesson.slug}`}>
+                  <td>{firstOfTopic ? topic.title[locale] : ""}</td>
+                  <td>
+                    {groups.length > 0 ? (
+                      <span className="home-table__trail">
+                        {groups.map((g) => g.title[locale]).join(" > ")}
                       </span>
-                    </td>
-                  </tr>
-                );
-              }),
-            )}
+                    ) : null}
+                    {published ? (
+                      <Link href={lessonHref(locale, topic.id, lesson.slug)}>
+                        {lesson.title[locale]}
+                      </Link>
+                    ) : (
+                      <span className="text-muted">{lesson.title[locale]}</span>
+                    )}
+                    <span className="home-table__summary">{lesson.summary[locale]}</span>
+                  </td>
+                  <td>
+                    <span className={published ? "sh-chip sh-chip--success" : "sh-chip"}>
+                      {published ? m.home.published : m.home.planned}
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

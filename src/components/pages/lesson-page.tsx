@@ -3,7 +3,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ComponentType } from "react";
-import { adjacentLessons, findLesson, lessonHref, publishedLessons } from "@/content/catalog";
+import {
+  adjacentLessons,
+  findLesson,
+  lessonHref,
+  lessonTrail,
+  publishedLessons,
+} from "@/content/catalog";
 import type { Locale } from "@/lib/i18n/config";
 import { getMessages } from "@/lib/i18n/messages";
 
@@ -43,7 +49,7 @@ export async function LessonPage({ locale, params }: { locale: Locale; params: L
 
   return (
     <article className="page lesson">
-      <p className="lesson__crumb">{found.topic.title[locale]}</p>
+      <p className="lesson__crumb">{lessonTrail(found, locale).join(" > ")}</p>
       <h1 className="page__title">{found.lesson.title[locale]}</h1>
       <p className="page__lead">{found.lesson.summary[locale]}</p>
       <div className="lesson__body">

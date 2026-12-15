@@ -20,6 +20,9 @@ status: draft
 | DEMO-001 | 배열의 합: 시작(sum=0) 1단계 + 원소마다 1단계 + 끝 1단계. 각 단계의 sum 은 그때까지의 누적합 | 산술 정의 | 이성현 | confirmed |
 | UI-001 | 목차 검색은 공백, 대소문자, 하이픈, 마침표, 괄호를 무시하고 부분 일치로 찾는다. 결과 순서는 레슨 제목(주제 포함) > 키워드 > 절 제목 > 요약, 같은 종류는 목록 순서. 준비 중 레슨도 결과에 나오되 링크가 아니다 | 사용자 요청 2026-12-15 (챕터와 개념어 검색) | 이성현 | confirmed |
 | UI-002 | 한국어가 기본(접두사 없음), 영어는 `/en`. 언어 전환은 같은 페이지의 다른 언어 주소로 간다 | 사용자 요청 2026-12-15, ADR-0003 | 이성현 | confirmed |
+| UI-003 | 목차는 주제 > 묶음(여러 단계) > 레슨 트리이고 묶음마다 접고 펼친다. 레슨 주소는 묶음과 무관하게 `/learn/<주제>/<slug>/` 이다 | 사용자 요청 2026-12-15 | 이성현 | confirmed |
+| UI-004 | 목차 폭은 분할 막대로 200px 부터 min(480px, 창 폭 - 본문 열 폭) 까지 바꾼다. 목차를 넓혀도 본문 열 폭은 줄지 않는다 | 사용자 요청 2026-12-15 | 이성현 | confirmed |
+| UI-005 | 레슨의 바깥 링크는 날것 주소 대신 링크 글자 + 사이트 이름으로 보이고 새 탭에서 열린다 | 사용자 요청 2026-12-15 | 이성현 | confirmed |
 | QUIZ-001 | 퀴즈는 문항마다 4지선다. 고르는 즉시 채점하고 해설을 보이며 그 문항의 다른 보기는 잠근다. 정답 보기는 초록, 틀리게 고른 보기는 빨강. 점수 줄은 맞힌 수와 푼 수. 다시 풀기는 모두 처음으로. 저장하지 않는다 | 브리프 핵심 시나리오 4 | 이성현 | confirmed |
 | OS-001 | 프로세스 5상태 New, Ready, Running, Waiting, Terminated. 전이: New->Ready(승인), Ready->Running(디스패치), Running->Ready(인터럽트, 시간 할당 만료), Running->Waiting(입출력·이벤트 대기), Waiting->Ready(대기 완료), Running->Terminated(종료). Waiting->Running 직접 전이는 없다. 애니메이션 모델: CPU 1개, 준비 큐 FIFO, 시간 할당이 있으면 라운드 로빈, 같은 시각의 입출력 완료가 시간 할당 만료보다 먼저 큐에 선다, 기다리는 프로세스가 없으면 선점하지 않는다 | OSTEP 4장 "The Abstraction: The Process" 그림 4.2 원문 대조(Running, Ready, Blocked, 처음/마지막 상태, Blocked 는 사건 뒤 Ready 로). 5상태 이름은 Silberschatz 표기(원문 미대조). 애니메이션 모델의 동시 사건 순서는 제품 결정 | 에이전트 대조 2026-12-15, 사용자 확인 대기 | checked |
 | NET-001 | TCP 3-way 핸드셰이크: 클라이언트 SYN(seq=x), 서버 SYN-ACK(seq=y, ack=x+1), 클라이언트 ACK(seq=x+1, ack=y+1). 상태: 클라이언트 CLOSED->SYN-SENT->ESTABLISHED, 서버 LISTEN->SYN-RECEIVED->ESTABLISHED. SYN 은 순서 번호 1개를 쓴다. 초기 순서 번호(x, y)는 연결마다 정하며 0 이 아니어도 된다 | RFC 9293 (연결 수립, 상태 기계), RFC 6528 (초기 순서 번호) | 미확인 | assumed |
@@ -43,6 +46,9 @@ status: draft
 | CASE-009 | 실패 | 프로세스 상태 프레임 생성 (모든 시나리오, 두 언어) | Waiting->Running 직접 전이가 한 번도 나오지 않는다. Running 은 많아야 1개, 프레임마다 한 프로세스만 바뀐다 | OS-001 | `src/animations/process-states/frames.test.ts` |
 | CASE-012 | 정상 | 프로세스 상태 "입출력 대기" (P1: CPU 3, I/O 2, CPU 1 / P2: CPU 3) | 10단계. t=3 P1 Waiting, t=5 P1 Ready(P2 실행 중), t=7 모두 Terminated | OS-001 | `frames.test.ts`, e2e 운영체제 레슨 |
 | CASE-013 | 정상 | 퀴즈 1번 정답, 2번 오답 | 점수 `맞힌 문제 1개, 푼 문제 2 / 4`, 2번 다른 보기 잠김, 다시 풀기 후 0 / 4 | QUIZ-001 | e2e 운영체제 레슨 |
+| CASE-015 | 정상 | 목차에서 "리눅스 접기" | 그 아래 묶음과 레슨이 숨고 다른 주제는 그대로. 안쪽 "파일 시스템" 만 접을 수도 있다 | UI-003 | e2e 목차 트리 시나리오 |
+| CASE-016 | 정상 | 1440 화면에서 분할 막대를 오른쪽으로 120, 다시 600 | 목차 408 -> 480(상한), 본문 열 폭 변화 없음. Home 200, 새로 고친 뒤 200 유지, 두 번 누르면 288 | UI-004 | `src/lib/nav-width.test.ts`, e2e 분할 막대 시나리오 |
+| CASE-017 | 실패 | 모든 공개 페이지의 문서 크기 | 문서 자체의 가로, 세로 넘침 0 (본문 칸만 스크롤) | UI-005 사고 재발 방지 | e2e 넘침 시나리오 |
 | CASE-010 | 정상 | 목차 검색어 `OSI7계층` (띄어쓰기 없음) | 키워드 `OSI 7계층` 을 가진 레슨이 첫 결과 | UI-001 | `src/lib/search.test.ts`, e2e 검색 시나리오 |
 | CASE-011 | 정상 | `/learn/db/sql-join/` 에서 언어 전환 | `/en/learn/db/sql-join/`, 다시 전환하면 원래 주소. `/en/` 는 `/` 로 | UI-002 | `src/lib/i18n/config.test.ts`, e2e 언어 전환 시나리오 |
 

@@ -1,4 +1,6 @@
 // 레슨 목록의 SSOT. 왼쪽 목차, 검색, 홈 화면, 정적 경로 생성이 모두 이 목록만 읽는다.
+// 구조: 주제(Topic) > 묶음(Group, 몇 단계든 중첩 가능) > 레슨. 자바로 치면 Composite 패턴의 트리다.
+// 주소는 묶음과 상관없이 /learn/<주제 id>/<slug>/ 로 평평하다. 묶음을 옮겨도 주소가 바뀌지 않는다.
 // 레슨 본문은 src/content/<주제 id>/<slug>.<언어>.mdx (catalog.test.ts 가 1:1 대응을 검사).
 // keywords 는 검색 전용: 본문 제목(절)은 MDX 에서 자동으로 뽑으므로 여기에는 개념어, 약어, 다른 표기를 적는다.
 import { withLocale, type Locale, type Localized } from "@/lib/i18n/config";
@@ -6,7 +8,8 @@ import { withLocale, type Locale, type Localized } from "@/lib/i18n/config";
 export type LessonStatus = "published" | "planned";
 
 export interface LessonEntry {
-  /** URL 과 파일 이름에 쓰는 영어 kebab-case */
+  kind: "lesson";
+  /** URL 과 파일 이름에 쓰는 영어 kebab-case. 주제 안에서 겹치지 않는다 */
   slug: string;
   title: Localized;
   summary: Localized;
@@ -15,12 +18,31 @@ export interface LessonEntry {
   status: LessonStatus;
 }
 
+export interface GroupEntry {
+  kind: "group";
+  /** 같은 부모 안에서 겹치지 않는 영어 kebab-case (목차 펼침 상태의 열쇠) */
+  id: string;
+  title: Localized;
+  children: CatalogNode[];
+}
+
+export type CatalogNode = LessonEntry | GroupEntry;
+
 export interface Topic {
   id: string;
   title: Localized;
   summary: Localized;
-  lessons: LessonEntry[];
+  children: CatalogNode[];
 }
+
+const group = (id: string, title: Localized, children: CatalogNode[]): GroupEntry => ({
+  kind: "group",
+  id,
+  title,
+  children,
+});
+
+const lesson = (entry: Omit<LessonEntry, "kind">): LessonEntry => ({ kind: "lesson", ...entry });
 
 export const TOPICS: readonly Topic[] = [
   {
@@ -30,8 +52,8 @@ export const TOPICS: readonly Topic[] = [
       ko: "이 아카이브를 읽고 애니메이션을 다루는 법",
       en: "How to read this archive and use the animations",
     },
-    lessons: [
-      {
+    children: [
+      lesson({
         slug: "how-to-read",
         title: { ko: "이 아카이브 읽는 법", en: "How to read this archive" },
         summary: { ko: "레슨 구성과 단계 재생기 사용법", en: "Lesson layout and the step player" },
@@ -40,173 +62,298 @@ export const TOPICS: readonly Topic[] = [
           en: ["guide", "step player", "animation", "quiz", "keyboard", "search"],
         },
         status: "published",
-      },
+      }),
     ],
   },
   {
     id: "os",
     title: { ko: "운영체제", en: "Operating systems" },
     summary: {
-      ko: "프로세스, 스케줄링, 동기화, 메모리",
-      en: "Processes, scheduling, synchronization, memory",
+      ko: "프로세스, 스케줄링, 파일 시스템, 리눅스와 윈도우",
+      en: "Processes, scheduling, file systems, Linux and Windows",
     },
-    lessons: [
-      {
-        slug: "process-states",
-        title: { ko: "프로세스 상태 전이", en: "Process state transitions" },
-        summary: {
-          ko: "New, Ready, Running, Waiting, Terminated 사이를 오가는 이유",
-          en: "Why a process moves between New, Ready, Running, Waiting and Terminated",
-        },
-        keywords: {
-          ko: [
-            "프로세스",
-            "프로세스 상태",
-            "상태 전이",
-            "디스패치",
-            "인터럽트",
-            "시간 할당 만료",
-            "입출력 대기",
-            "Blocked",
-            "스케줄러",
-            "문맥 교환",
-            "PCB",
-            "CPU",
-          ],
-          en: [
-            "process",
-            "process state",
-            "state transition",
-            "dispatch",
-            "interrupt",
-            "time slice",
-            "I/O wait",
-            "blocked",
-            "scheduler",
-            "context switch",
-            "PCB",
-            "CPU",
-          ],
-        },
-        status: "published",
-      },
+    children: [
+      group("process", { ko: "프로세스", en: "Processes" }, [
+        lesson({
+          slug: "process-states",
+          title: { ko: "프로세스 상태 전이", en: "Process state transitions" },
+          summary: {
+            ko: "New, Ready, Running, Waiting, Terminated 사이를 오가는 이유",
+            en: "Why a process moves between New, Ready, Running, Waiting and Terminated",
+          },
+          keywords: {
+            ko: [
+              "프로세스",
+              "프로세스 상태",
+              "상태 전이",
+              "디스패치",
+              "인터럽트",
+              "시간 할당 만료",
+              "입출력 대기",
+              "Blocked",
+              "스케줄러",
+              "라운드 로빈",
+              "문맥 교환",
+              "PCB",
+              "CPU",
+              "Thread.State",
+            ],
+            en: [
+              "process",
+              "process state",
+              "state transition",
+              "dispatch",
+              "interrupt",
+              "time slice",
+              "I/O wait",
+              "blocked",
+              "scheduler",
+              "round robin",
+              "context switch",
+              "PCB",
+              "CPU",
+              "Thread.State",
+            ],
+          },
+          status: "published",
+        }),
+      ]),
+      group("linux", { ko: "리눅스", en: "Linux" }, [
+        group("filesystem", { ko: "파일 시스템", en: "File system" }, [
+          lesson({
+            slug: "linux-directories",
+            title: { ko: "리눅스 디렉터리 구조와 마운트", en: "Linux directories and mounts" },
+            summary: {
+              ko: "/, /etc, /home, /mnt, /proc, /sys, /dev 가 각각 무엇이고 경로가 어떻게 찾아지는지",
+              en: "What /, /etc, /home, /mnt, /proc, /sys and /dev are, and how a path is looked up",
+            },
+            keywords: {
+              ko: [
+                "리눅스",
+                "디렉터리",
+                "파일 시스템",
+                "FHS",
+                "루트",
+                "/",
+                "/etc",
+                "/home",
+                "/mnt",
+                "/media",
+                "/proc",
+                "/sys",
+                "/dev",
+                "/tmp",
+                "/var",
+                "/usr",
+                "/boot",
+                "마운트",
+                "mount",
+                "가상 파일 시스템",
+                "procfs",
+                "sysfs",
+                "tmpfs",
+                "경로 해석",
+              ],
+              en: [
+                "Linux",
+                "directory",
+                "file system",
+                "FHS",
+                "root",
+                "/",
+                "/etc",
+                "/home",
+                "/mnt",
+                "/media",
+                "/proc",
+                "/sys",
+                "/dev",
+                "/tmp",
+                "/var",
+                "/usr",
+                "/boot",
+                "mount",
+                "virtual file system",
+                "procfs",
+                "sysfs",
+                "tmpfs",
+                "path resolution",
+              ],
+            },
+            status: "planned",
+          }),
+        ]),
+      ]),
+      group("windows", { ko: "윈도우", en: "Windows" }, [
+        group("filesystem", { ko: "파일 시스템", en: "File system" }, [
+          lesson({
+            slug: "windows-paths",
+            title: { ko: "윈도우 드라이브와 경로", en: "Windows drives and paths" },
+            summary: {
+              ko: "드라이브 문자, 역슬래시 경로, 주요 폴더, 리눅스와 다른 점",
+              en: "Drive letters, backslash paths, key folders, and how they differ from Linux",
+            },
+            keywords: {
+              ko: [
+                "윈도우",
+                "드라이브",
+                "드라이브 문자",
+                "C:",
+                "경로",
+                "역슬래시",
+                "UNC",
+                "Program Files",
+                "System32",
+                "Users",
+                "NTFS",
+                "탑재된 폴더",
+              ],
+              en: [
+                "Windows",
+                "drive",
+                "drive letter",
+                "C:",
+                "path",
+                "backslash",
+                "UNC",
+                "Program Files",
+                "System32",
+                "Users",
+                "NTFS",
+                "mounted folder",
+              ],
+            },
+            status: "planned",
+          }),
+        ]),
+      ]),
     ],
   },
   {
     id: "network",
     title: { ko: "네트워크", en: "Networking" },
     summary: { ko: "OSI 7계층, TCP/IP, 네트워크 장비", en: "OSI layers, TCP/IP, network devices" },
-    lessons: [
-      {
-        slug: "osi-layers",
-        title: { ko: "OSI 7계층과 캡슐화", en: "OSI 7 layers and encapsulation" },
-        summary: {
-          ko: "데이터가 계층을 내려가며 헤더가 붙고, 받는 쪽에서 떨어지는 과정",
-          en: "How headers are added on the way down and removed on the way up",
-        },
-        keywords: {
-          ko: [
-            "OSI 7계층",
-            "OSI",
-            "7계층",
-            "캡슐화",
-            "역캡슐화",
-            "PDU",
-            "헤더",
-            "물리 계층",
-            "데이터 링크 계층",
-            "네트워크 계층",
-            "전송 계층",
-            "세션 계층",
-            "표현 계층",
-            "응용 계층",
-            "세그먼트",
-            "패킷",
-            "프레임",
-            "비트",
-            "TCP/IP",
-            "L2",
-            "L3",
-            "L4",
-          ],
-          en: [
-            "OSI 7 layers",
-            "OSI",
-            "seven layers",
-            "encapsulation",
-            "decapsulation",
-            "PDU",
-            "header",
-            "physical layer",
-            "data link layer",
-            "network layer",
-            "transport layer",
-            "session layer",
-            "presentation layer",
-            "application layer",
-            "segment",
-            "packet",
-            "frame",
-            "bit",
-            "TCP/IP",
-            "L2",
-            "L3",
-            "L4",
-          ],
-        },
-        status: "planned",
-      },
-      {
-        slug: "tcp-handshake",
-        title: { ko: "TCP 3-way 핸드셰이크", en: "TCP three-way handshake" },
-        summary: {
-          ko: "SYN, SYN-ACK, ACK 와 순서 번호가 맞춰지는 과정, 연결 종료까지",
-          en: "How SYN, SYN-ACK and ACK synchronize sequence numbers, and how a connection closes",
-        },
-        keywords: {
-          ko: [
-            "TCP",
-            "3-way 핸드셰이크",
-            "3웨이 핸드셰이크",
-            "SYN",
-            "SYN-ACK",
-            "ACK",
-            "FIN",
-            "순서 번호",
-            "확인 응답 번호",
-            "seq",
-            "ack",
-            "ISN",
-            "TIME-WAIT",
-            "연결 종료",
-            "4-way",
-            "LISTEN",
-            "ESTABLISHED",
-            "RFC 9293",
-          ],
-          en: [
-            "TCP",
-            "three-way handshake",
-            "3-way handshake",
-            "SYN",
-            "SYN-ACK",
-            "ACK",
-            "FIN",
-            "sequence number",
-            "acknowledgment number",
-            "seq",
-            "ack",
-            "ISN",
-            "TIME-WAIT",
-            "connection close",
-            "4-way",
-            "LISTEN",
-            "ESTABLISHED",
-            "RFC 9293",
-          ],
-        },
-        status: "planned",
-      },
+    children: [
+      group("models", { ko: "계층 모델", en: "Layer models" }, [
+        lesson({
+          slug: "osi-layers",
+          title: { ko: "OSI 7계층과 캡슐화", en: "OSI 7 layers and encapsulation" },
+          summary: {
+            ko: "데이터가 계층을 내려가며 헤더가 붙고, 받는 쪽에서 떨어지는 과정",
+            en: "How headers are added on the way down and removed on the way up",
+          },
+          keywords: {
+            ko: [
+              "OSI 7계층",
+              "OSI",
+              "7계층",
+              "캡슐화",
+              "역캡슐화",
+              "PDU",
+              "SDU",
+              "헤더",
+              "트레일러",
+              "FCS",
+              "물리 계층",
+              "데이터 링크 계층",
+              "네트워크 계층",
+              "전송 계층",
+              "세션 계층",
+              "표현 계층",
+              "응용 계층",
+              "세그먼트",
+              "패킷",
+              "프레임",
+              "비트",
+              "TCP/IP",
+              "L2",
+              "L3",
+              "L4",
+            ],
+            en: [
+              "OSI 7 layers",
+              "OSI",
+              "seven layers",
+              "encapsulation",
+              "decapsulation",
+              "PDU",
+              "SDU",
+              "header",
+              "trailer",
+              "FCS",
+              "physical layer",
+              "data link layer",
+              "network layer",
+              "transport layer",
+              "session layer",
+              "presentation layer",
+              "application layer",
+              "segment",
+              "packet",
+              "frame",
+              "bit",
+              "TCP/IP",
+              "L2",
+              "L3",
+              "L4",
+            ],
+          },
+          status: "planned",
+        }),
+      ]),
+      group("transport", { ko: "전송 계층", en: "Transport layer" }, [
+        lesson({
+          slug: "tcp-handshake",
+          title: { ko: "TCP 3-way 핸드셰이크", en: "TCP three-way handshake" },
+          summary: {
+            ko: "SYN, SYN-ACK, ACK 와 순서 번호가 맞춰지는 과정, 연결 종료까지",
+            en: "How SYN, SYN-ACK and ACK synchronize sequence numbers, and how a connection closes",
+          },
+          keywords: {
+            ko: [
+              "TCP",
+              "3-way 핸드셰이크",
+              "3웨이 핸드셰이크",
+              "SYN",
+              "SYN-ACK",
+              "ACK",
+              "FIN",
+              "순서 번호",
+              "확인 응답 번호",
+              "seq",
+              "ack",
+              "ISN",
+              "TIME-WAIT",
+              "연결 종료",
+              "4-way",
+              "LISTEN",
+              "ESTABLISHED",
+              "RFC 9293",
+            ],
+            en: [
+              "TCP",
+              "three-way handshake",
+              "3-way handshake",
+              "SYN",
+              "SYN-ACK",
+              "ACK",
+              "FIN",
+              "sequence number",
+              "acknowledgment number",
+              "seq",
+              "ack",
+              "ISN",
+              "TIME-WAIT",
+              "connection close",
+              "4-way",
+              "LISTEN",
+              "ESTABLISHED",
+              "RFC 9293",
+            ],
+          },
+          status: "planned",
+        }),
+      ]),
     ],
   },
   {
@@ -216,42 +363,44 @@ export const TOPICS: readonly Topic[] = [
       ko: "탐색, 정렬, 그래프, 동적 계획법",
       en: "Search, sorting, graphs, dynamic programming",
     },
-    lessons: [
-      {
-        slug: "bfs",
-        title: { ko: "너비 우선 탐색(BFS)", en: "Breadth-first search (BFS)" },
-        summary: {
-          ko: "큐로 한 단계씩 넓혀 가는 그래프 탐색, 직접 입력으로 돌려 보기",
-          en: "Graph search that widens one level at a time with a queue, with your own input",
-        },
-        keywords: {
-          ko: [
-            "BFS",
-            "너비 우선 탐색",
-            "그래프",
-            "큐",
-            "방문",
-            "최단 경로",
-            "인접 리스트",
-            "레벨",
-            "거리",
-            "탐색",
-          ],
-          en: [
-            "BFS",
-            "breadth-first search",
-            "graph",
-            "queue",
-            "visited",
-            "shortest path",
-            "adjacency list",
-            "level",
-            "distance",
-            "traversal",
-          ],
-        },
-        status: "planned",
-      },
+    children: [
+      group("graph", { ko: "그래프", en: "Graphs" }, [
+        lesson({
+          slug: "bfs",
+          title: { ko: "너비 우선 탐색(BFS)", en: "Breadth-first search (BFS)" },
+          summary: {
+            ko: "큐로 한 단계씩 넓혀 가는 그래프 탐색, 직접 입력으로 돌려 보기",
+            en: "Graph search that widens one level at a time with a queue, with your own input",
+          },
+          keywords: {
+            ko: [
+              "BFS",
+              "너비 우선 탐색",
+              "그래프",
+              "큐",
+              "방문",
+              "최단 경로",
+              "인접 리스트",
+              "레벨",
+              "거리",
+              "탐색",
+            ],
+            en: [
+              "BFS",
+              "breadth-first search",
+              "graph",
+              "queue",
+              "visited",
+              "shortest path",
+              "adjacency list",
+              "level",
+              "distance",
+              "traversal",
+            ],
+          },
+          status: "planned",
+        }),
+      ]),
     ],
   },
   {
@@ -261,46 +410,48 @@ export const TOPICS: readonly Topic[] = [
       ko: "SQL 실행, 조인, 인덱스, 트랜잭션",
       en: "SQL execution, joins, indexes, transactions",
     },
-    lessons: [
-      {
-        slug: "sql-join",
-        title: { ko: "SQL 조인 실행 과정", en: "How a SQL join runs" },
-        summary: {
-          ko: "두 테이블의 행이 짝지어 결과가 쌓이는 순서, INNER 와 LEFT 의 차이",
-          en: "How rows from two tables pair up, and how INNER and LEFT joins differ",
-        },
-        keywords: {
-          ko: [
-            "SQL",
-            "조인",
-            "JOIN",
-            "INNER JOIN",
-            "LEFT JOIN",
-            "외부 조인",
-            "내부 조인",
-            "Nested Loop",
-            "중첩 루프",
-            "해시 조인",
-            "병합 조인",
-            "NULL",
-            "실행 계획",
-          ],
-          en: [
-            "SQL",
-            "join",
-            "INNER JOIN",
-            "LEFT JOIN",
-            "outer join",
-            "inner join",
-            "nested loop",
-            "hash join",
-            "merge join",
-            "NULL",
-            "query plan",
-          ],
-        },
-        status: "planned",
-      },
+    children: [
+      group("sql", { ko: "SQL", en: "SQL" }, [
+        lesson({
+          slug: "sql-join",
+          title: { ko: "SQL 조인 실행 과정", en: "How a SQL join runs" },
+          summary: {
+            ko: "두 테이블의 행이 짝지어 결과가 쌓이는 순서, INNER 와 LEFT 의 차이",
+            en: "How rows from two tables pair up, and how INNER and LEFT joins differ",
+          },
+          keywords: {
+            ko: [
+              "SQL",
+              "조인",
+              "JOIN",
+              "INNER JOIN",
+              "LEFT JOIN",
+              "외부 조인",
+              "내부 조인",
+              "Nested Loop",
+              "중첩 루프",
+              "해시 조인",
+              "병합 조인",
+              "NULL",
+              "실행 계획",
+            ],
+            en: [
+              "SQL",
+              "join",
+              "INNER JOIN",
+              "LEFT JOIN",
+              "outer join",
+              "inner join",
+              "nested loop",
+              "hash join",
+              "merge join",
+              "NULL",
+              "query plan",
+            ],
+          },
+          status: "planned",
+        }),
+      ]),
     ],
   },
 ];
@@ -308,6 +459,8 @@ export const TOPICS: readonly Topic[] = [
 export interface LessonRef {
   topic: Topic;
   lesson: LessonEntry;
+  /** 주제 아래에서 레슨까지 거치는 묶음들 (바깥부터) */
+  groups: readonly GroupEntry[];
 }
 
 export function lessonPath(topicId: string, slug: string): string {
@@ -318,8 +471,17 @@ export function lessonHref(locale: Locale, topicId: string, slug: string): strin
   return withLocale(locale, lessonPath(topicId, slug));
 }
 
+function collect(topic: Topic, nodes: readonly CatalogNode[], groups: GroupEntry[]): LessonRef[] {
+  return nodes.flatMap((node) =>
+    node.kind === "lesson"
+      ? [{ topic, lesson: node, groups: [...groups] }]
+      : collect(topic, node.children, [...groups, node]),
+  );
+}
+
+/** 목차 순서(깊이 우선)대로 모든 레슨 */
 export function allLessons(): LessonRef[] {
-  return TOPICS.flatMap((topic) => topic.lessons.map((lesson) => ({ topic, lesson })));
+  return TOPICS.flatMap((topic) => collect(topic, topic.children, []));
 }
 
 export function publishedLessons(): LessonRef[] {
@@ -328,6 +490,11 @@ export function publishedLessons(): LessonRef[] {
 
 export function findLesson(topicId: string, slug: string): LessonRef | undefined {
   return allLessons().find(({ topic, lesson }) => topic.id === topicId && lesson.slug === slug);
+}
+
+/** 갈피 글자: "운영체제 > 리눅스 > 파일 시스템" */
+export function lessonTrail(ref: LessonRef, locale: Locale): string[] {
+  return [ref.topic.title[locale], ...ref.groups.map((g) => g.title[locale])];
 }
 
 /** 공개 레슨 순서에서 앞뒤 레슨 */

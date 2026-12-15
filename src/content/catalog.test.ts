@@ -8,7 +8,9 @@ import {
   allLessons,
   findLesson,
   lessonHref,
+  lessonTrail,
   publishedLessons,
+  type CatalogNode,
 } from "./catalog";
 
 const CONTENT_DIR = join(process.cwd(), "src", "content");
@@ -60,6 +62,28 @@ describe("catalog", () => {
         expect(published.has(`${dir.name}/${m![1]}`), file).toBe(true);
       }
     }
+  });
+
+  it("묶음 id 는 kebab-case 이고 같은 부모 안에서 겹치지 않으며, 빈 묶음이 없다", () => {
+    const check = (nodes: readonly CatalogNode[], where: string) => {
+      const ids = nodes.filter((n) => n.kind === "group").map((n) => n.id);
+      expect(new Set(ids).size, where).toBe(ids.length);
+      for (const node of nodes) {
+        if (node.kind !== "group") continue;
+        expect(node.id, where).toMatch(KEBAB);
+        expect(node.children.length, `${where}/${node.id}`).toBeGreaterThan(0);
+        for (const locale of LOCALES) expect(node.title[locale], node.id).not.toBe("");
+        check(node.children, `${where}/${node.id}`);
+      }
+    };
+    for (const topic of TOPICS) check(topic.children, topic.id);
+  });
+
+  it("갈피는 주제부터 묶음 순서로 이어진다", () => {
+    const ref = findLesson("os", "linux-directories")!;
+    expect(lessonTrail(ref, "ko")).toEqual(["운영체제", "리눅스", "파일 시스템"]);
+    expect(lessonTrail(ref, "en")).toEqual(["Operating systems", "Linux", "File system"]);
+    expect(lessonTrail(findLesson("start", "how-to-read")!, "ko")).toEqual(["시작하기"]);
   });
 
   it("주소와 조회가 서로 맞는다", () => {

@@ -11,6 +11,8 @@ const ko = {
     collapse: "접기",
     expand: "펼치기",
     planned: "준비 중",
+    resize: "목차 너비 조절",
+    resizeHint: "끌어서 목차 너비 조절, 두 번 누르면 처음 너비",
   },
   search: {
     label: "목차 검색",
@@ -94,6 +96,8 @@ const en: Messages = {
     collapse: "Collapse",
     expand: "Expand",
     planned: "Coming soon",
+    resize: "Resize contents",
+    resizeHint: "Drag to resize the contents, double-click to reset",
   },
   search: {
     label: "Search contents",

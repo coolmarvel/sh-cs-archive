@@ -3,6 +3,7 @@
 import { isValidElement, type ReactNode } from "react";
 import type { MDXComponents } from "mdx/types";
 import { CodeBlock } from "@/components/mdx/code-block";
+import { ExternalLink } from "@/components/mdx/external-link";
 import { headingId, headingText } from "@/lib/heading";
 
 /** 제목 안의 인라인 코드 같은 자식 요소까지 펼쳐 보이는 글자만 모은다 */
@@ -21,6 +22,15 @@ const components: MDXComponents = {
       <table className="sh-table" {...props} />
     </div>
   ),
+  // http(s) 로 시작하는 바깥 링크만 바꾸고, 같은 사이트 안 링크와 #앵커는 그대로 둔다
+  a: ({ href, children, ...rest }) =>
+    href && /^https?:\/\//.test(href) ? (
+      <ExternalLink href={href}>{children}</ExternalLink>
+    ) : (
+      <a href={href} {...rest}>
+        {children}
+      </a>
+    ),
   h2: ({ children }) => <h2 id={headingId(headingText(nodeText(children)))}>{children}</h2>,
   h3: ({ children }) => <h3 id={headingId(headingText(nodeText(children)))}>{children}</h3>,
 };

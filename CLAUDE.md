@@ -41,7 +41,7 @@
 
 Conventional Commits - `<type>: <한국어 제목>` + 리스트형 본문 + `Co-Authored-By` 트레일러.
 **검증 통과 후 에이전트가 직접 커밋하고, origin 이 있으면 푸시까지 한다** (사용자 위임).
-레슨 작업은 챕터(레슨) 하나마다 검증, 커밋, 푸시하고 다음 단계로 스스로 넘어간다 (사용자 지시 2026-12-15).
+레슨 작업은 소챕터 하나마다 검증, 커밋, 푸시하고 다음 단계로 스스로 넘어간다. 사용자가 말한 주제만 하지 않고 더할 내용과 고칠 내용을 스스로 찾아 `docs/plans/0003-content-roadmap.md` 순서로 계속 이어 간다. 아이디어가 바닥나거나 사용자만 정할 결정일 때만 묻는다 (사용자 지시 2026-12-15).
 파일을 하나씩 지정해 stage 한다(`git add -A`, `git add .` 금지). 원격 저장소 생성 같은 외부 리소스 생성은 사용자 확인 후.
 커밋 저자는 전역 git identity 를 그대로 쓰고 로컬 identity 를 설정하지 않는다.
 
@@ -77,7 +77,7 @@ algomaster.io 의 단계 재생 방식만 참고하고 내용은 모두 직접 �
 | `docs/todo.md` | 미해결·향후 작업만 (P1~P4). 완료분은 session-log 로 |
 | `docs/changelog.md` | 릴리스 단위 사람용 요약 |
 | `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로 |
-| `docs/plans/*.md` | 앞으로 만들 것 - 0001 MVP(M1, v1.0, 로드맵), 0002 참고 사이트 관찰 |
+| `docs/plans/*.md` | 앞으로 만들 것 - 0001 MVP(M1, v1.0, 로드맵), 0002 참고 사이트 관찰, 0003 콘텐츠 로드맵(자율 확장 순서) |
 | `docs/guides/*.md` | 현재 구현된 동작·코드 위치 (기능별, 아직 없음) |
 | `docs/feedback-archive/` | 처리 완료한 사용자 피드백 보관소 |
 | `DESIGN.md` | 디자인 계약. 1~16절 sh-classic, 17절 프로젝트 규칙 |
@@ -109,17 +109,21 @@ src/
 ├── components/
 │   ├── pages/                          # RootDocument(html 골격), HomePage, LessonPage(MDX 동적 import, 이전/다음)
 │   ├── player/                         # StepPlayer(조작 줄, 상태 줄, 키보드), CodePanel, 아이콘
-│   ├── shell/                          # AppShell(메뉴바, 상태 줄, 검색 색인 생성), SiteNav(검색칸 + 목차 트리, 좁은 화면 서랍), LanguageSwitch
-│   └── mdx/code-block.tsx              # Shiki 코드 블록 (빌드 시 HTML)
+│   ├── shell/                          # AppShell(메뉴바, 상태 줄, 검색 색인 생성), SiteNav(검색칸 + 여러 단계 목차 트리, 좁은 화면 서랍), NavSplitter(목차 폭 끌기), LanguageSwitch
+│   ├── quiz/quiz.tsx                   # 확인 퀴즈 (데이터는 레슨 옆 <slug>.quiz.ts)
+│   └── mdx/                            # code-block(Shiki, 빌드 시 HTML), external-link(바깥 링크: 글자 + 사이트 칩 + 새 탭)
 ├── content/
-│   ├── catalog.ts                      # 레슨 목록 SSOT (주제, slug, 두 언어 제목·요약·검색 키워드, published/planned)
+│   ├── catalog.ts                      # 레슨 목록 SSOT. 주제 > 묶음(여러 단계) > 레슨 트리, 두 언어 제목·요약·검색 키워드, published/planned. 주소는 묶음과 무관하게 평평
 │   ├── catalog.test.ts                 # 목록과 언어별 MDX 파일 1:1 검사
 │   ├── outline.ts                      # 빌드 때 MDX 에서 절 제목(##, ###) 추출 -> 검색 색인
-│   └── <topic>/<slug>.<ko|en>.mdx      # 레슨 본문 (frontmatter 없음, h2 부터)
+│   ├── quiz.test.ts                    # 모든 <slug>.quiz.ts 형식 검사
+│   └── <topic>/<slug>.<ko|en>.mdx      # 레슨 본문 (frontmatter 없음, h2 부터) + <slug>.quiz.ts
 ├── lib/
 │   ├── i18n/                           # config(언어, 주소 변환), messages(화면 틀 문구 ko/en), locale-context(useLocale, useMessages)
 │   ├── search.ts                       # 목차 검색 (정규화: 공백·대소문자·하이픈 무시, 제목 > 키워드 > 절 > 요약)
 │   ├── heading.ts                      # 절 제목 앵커 id 규칙 (MDX h2/h3 와 outline 이 함께 쓴다)
+│   ├── quiz.ts                         # 퀴즈 채점, 문항 데이터 검사
+│   ├── nav-width.ts                    # 목차 폭 범위 (상한 = 창 폭 - 본문 열 폭, 200~480)
 │   └── player/player.ts                # Frame<S>, 재생 상태 reducer (순수 함수, 자바의 상태 머신 클래스 역할)
 ├── animations/<name>/                  # frames.ts(프레임 생성, locale 인자로 단계 설명) + frames.test.ts + <name>-demo.tsx(SVG 장면)
 └── mdx-components.tsx                  # MDX 요소 대응: pre -> CodeBlock, table -> sh-table, h2/h3 -> 앵커 id
@@ -149,6 +153,8 @@ scripts/hooks/                          # env-guard, git-add-guard, format, test
 - `@next/mdx` 는 frontmatter 를 지원하지 않는다. 레슨 메타데이터는 `catalog.ts` 에만 둔다.
 - 루트 레이아웃이 언어별로 둘이다. 새 페이지는 `(ko)` 와 `(en)/en` 양쪽에 route 파일을 두고 내용은 `components/pages/` 공용 부품으로 (ADR-0003). `app/layout.tsx`, `app/not-found.tsx` 를 다시 만들지 않는다.
 - 함수가 든 문구 객체(messages)는 서버에서 클라이언트 부품 props 로 넘길 수 없다. 클라이언트는 `useMessages()` 로 직접 읽는다.
+- 화면 틀은 100dvh 이고 본문 칸만 스크롤한다. `position: absolute` 요소(예: `.sr-only`)는 반드시 기준 상자(position: relative) 안에 둔다. 아니면 페이지 전체 기준으로 놓여 문서가 세로로 늘어난다(2026-12-15 바깥 링크 사고, e2e 가 검사).
+- 레슨 출처는 날것 주소 대신 `[글자](주소)` 로 쓴다. MDX 의 바깥 링크는 자동으로 사이트 칩 + 새 탭이 된다.
 - Turbopack 에서는 remark/rehype 플러그인을 문자열 이름으로만 넘길 수 있다 (`next.config.ts`).
 - `output: "export"`: cookies, headers, rewrites, redirects, Server Actions, ISR, 이미지 최적화를 쓸 수 없다. 새 동적 경로는 `generateStaticParams` + `dynamicParams = false`.
 - 레슨 글 CSS 는 class 없는 요소에만 걸린다. MDX 에 넣는 부품은 class 를 가진 요소로 만든다 (킥오프 때 코드 줄과 단계 설명에 글 여백이 샌 사고).

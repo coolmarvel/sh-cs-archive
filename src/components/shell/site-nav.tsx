@@ -17,11 +17,10 @@ import {
 import { useMessages } from "@/lib/i18n/locale-context";
 import { searchDocs, type HitKind, type SearchDoc } from "@/lib/search";
 
-export interface NavTopic {
-  id: string;
-  title: string;
-  lessons: { slug: string; title: string; href: string; published: boolean }[];
-}
+/** 목차 트리 마디. 주제와 묶음은 group, 레슨은 lesson. 묶음은 몇 단계든 중첩된다 */
+export type NavNode =
+  | { kind: "group"; key: string; title: string; children: NavNode[] }
+  | { kind: "lesson"; key: string; title: string; href: string; published: boolean };
 
 interface NavState {
   open: boolean;
@@ -71,11 +70,82 @@ function Highlight({ text, query }: { text: string; query: string }) {
   );
 }
 
-export function SiteNav({ topics, docs }: { topics: NavTopic[]; docs: SearchDoc[] }) {
+/** 트리 마디 하나. 묶음이면 [+]/[-] 상자와 자식 목록을, 레슨이면 링크(준비 중은 회색 글자)를 그린다 */
+function TreeNode({
+  node,
+  pathname,
+  closed,
+  onToggle,
+  onNavigate,
+}: {
+  node: NavNode;
+  pathname: string;
+  closed: readonly string[];
+  onToggle: (key: string) => void;
+  onNavigate: () => void;
+}) {
+  const m = useMessages();
+  if (node.kind === "lesson") {
+    return (
+      <li>
+        <div className="sh-tree__row">
+          {node.published ? (
+            <Link
+              href={node.href}
+              className="sh-tree__label nav-link"
+              aria-current={pathname === node.href ? "page" : undefined}
+              title={node.title}
+              onClick={onNavigate}
+            >
+              {node.title}
+            </Link>
+          ) : (
+            <span className="sh-tree__label nav-link--planned" title={m.nav.planned}>
+              {node.title}
+            </span>
+          )}
+        </div>
+      </li>
+    );
+  }
+  const expanded = !closed.includes(node.key);
+  return (
+    <li data-expanded={expanded}>
+      <div className="sh-tree__row">
+        <button
+          type="button"
+          className="sh-tree__toggle"
+          aria-expanded={expanded}
+          aria-label={`${node.title} ${expanded ? m.nav.collapse : m.nav.expand}`}
+          onClick={() => onToggle(node.key)}
+        />
+        <span className="sh-tree__label" title={node.title}>
+          {node.title}
+        </span>
+      </div>
+      {expanded ? (
+        <ul>
+          {node.children.map((child) => (
+            <TreeNode
+              key={child.key}
+              node={child}
+              pathname={pathname}
+              closed={closed}
+              onToggle={onToggle}
+              onNavigate={onNavigate}
+            />
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
+export function SiteNav({ nodes, docs }: { nodes: NavNode[]; docs: SearchDoc[] }) {
   const pathname = usePathname();
   const m = useMessages();
   const { open, setOpen } = useNavState();
-  const [closedTopics, setClosedTopics] = useState<string[]>([]);
+  const [closedGroups, setClosedGroups] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const hits = useMemo(() => searchDocs(docs, query), [docs, query]);
@@ -94,8 +164,10 @@ export function SiteNav({ topics, docs }: { topics: NavTopic[]; docs: SearchDoc[
     return () => document.removeEventListener("keydown", onKey);
   }, [setOpen]);
 
-  const toggleTopic = (id: string) =>
-    setClosedTopics((prev) => (prev.includes(id) ? prev.filter((t) => t !== id) : [...prev, id]));
+  const toggleGroup = (key: string) =>
+    setClosedGroups((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
+    );
 
   const kindLabel: Record<HitKind, string> = {
     title: "",
@@ -163,50 +235,16 @@ export function SiteNav({ topics, docs }: { topics: NavTopic[]; docs: SearchDoc[
           </div>
         ) : (
           <ul className="sh-tree" aria-label={m.nav.treeLabel}>
-            {topics.map((topic) => {
-              const expanded = !closedTopics.includes(topic.id);
-              return (
-                <li key={topic.id} data-expanded={expanded}>
-                  <div className="sh-tree__row">
-                    <button
-                      type="button"
-                      className="sh-tree__toggle"
-                      aria-expanded={expanded}
-                      aria-label={`${topic.title} ${expanded ? m.nav.collapse : m.nav.expand}`}
-                      onClick={() => toggleTopic(topic.id)}
-                    />
-                    <span className="sh-tree__label">{topic.title}</span>
-                  </div>
-                  {expanded ? (
-                    <ul>
-                      {topic.lessons.map((lesson) => (
-                        <li key={lesson.slug}>
-                          <div className="sh-tree__row">
-                            {lesson.published ? (
-                              <Link
-                                href={lesson.href}
-                                className="sh-tree__label nav-link"
-                                aria-current={pathname === lesson.href ? "page" : undefined}
-                                onClick={() => setOpen(false)}
-                              >
-                                {lesson.title}
-                              </Link>
-                            ) : (
-                              <span
-                                className="sh-tree__label nav-link--planned"
-                                title={m.nav.planned}
-                              >
-                                {lesson.title}
-                              </span>
-                            )}
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </li>
-              );
-            })}
+            {nodes.map((node) => (
+              <TreeNode
+                key={node.key}
+                node={node}
+                pathname={pathname}
+                closed={closedGroups}
+                onToggle={toggleGroup}
+                onNavigate={() => setOpen(false)}
+              />
+            ))}
           </ul>
         )}
       </div>
