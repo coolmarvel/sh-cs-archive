@@ -26,11 +26,11 @@ domain: content
 
 ## 다음 차례 (위에서부터)
 
-1. 네트워크 > 인터넷 계층 > NAT 와 사설 주소 (서브넷 레슨의 RFC 1918 을 이어서, 포트 바꾸기 표)
-2. 네트워크 > 응용 계층 > HTTP 요청과 응답 (DNS 레슨 다음, 주소창에 URL 을 치면 일어나는 일로 가는 길)
-3. 운영체제 > 리눅스 > systemd 와 유닛 (윈도우 서비스 레슨과 나란히, 시작 순서와 의존, journalctl)
-4. 운영체제 > 동기화 > 경쟁 상태와 뮤텍스 (두 스레드의 count++ 끼어들기, 자바 synchronized 와 AtomicInteger)
-5. 데이터베이스 > 트랜잭션 > 잠금과 교착 상태 (MVCC 레슨 다음, 행 잠금, SELECT FOR UPDATE, 교착 감지와 40P01)
+1. 네트워크 > 응용 계층 > HTTP 요청과 응답 (DNS 레슨 다음, 주소창에 URL 을 치면 일어나는 일로 가는 길. 초안 있음)
+2. 운영체제 > 리눅스 > systemd 와 유닛 (윈도우 서비스 레슨과 나란히, 시작 순서와 의존, journalctl. 초안 있음)
+3. 운영체제 > 동기화 > 경쟁 상태와 뮤텍스 (두 스레드의 count++ 끼어들기, 자바 synchronized 와 AtomicInteger)
+4. 데이터베이스 > 트랜잭션 > 잠금과 교착 상태 (MVCC 레슨 다음, 행 잠금, SELECT FOR UPDATE, 교착 감지와 40P01)
+5. 네트워크 > 인터넷 계층 > ICMP 와 ping, traceroute (TTL 을 하나씩 늘려 라우터 찾기, NAT 레슨의 ICMP 질의 ID 를 이어서)
 
 ## 목록
 
@@ -78,7 +78,8 @@ domain: content
 - [ ] 전송 계층 > TCP 흐름 제어와 혼잡 제어
 - [ ] 전송 계층 > 포트와 소켓 (ServerSocket, 임시 포트, 4개 값으로 연결 구분, ss, netstat)
 - [ ] 네트워크 계층 > ICMP 와 ping, traceroute (TTL 을 하나씩 늘려 라우터 찾기)
-- [ ] 네트워크 계층 > NAT 와 사설 주소 (RFC 1918, 포트 바꾸기 표)
+- [x] 인터넷 계층 > NAT 와 사설 주소 (NAPT 표, 같은 포트의 두 PC, 포트 포워딩, 체크섬 고치기, 타이머, CGN, WSL) v0.28.0
+- [ ] 인터넷 계층 > NAT 통과: STUN, TURN, ICE (RFC 8489, 8656, 8445)
 - [ ] 네트워크 계층 > IP 조각화와 MTU (DF, MF, Fragment Offset)
 - [ ] 응용 계층 > HTTPS 와 TLS 핸드셰이크 (인증서, 키 교환)
 - [ ] 응용 계층 > DHCP 로 주소 받기

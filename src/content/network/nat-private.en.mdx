@@ -1,0 +1,412 @@
+import { NatDemo } from "@/animations/nat/nat-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { NAT_PRIVATE_QUIZ } from "./nat-private.quiz";
+
+The [Subnets and the routing table](/en/learn/network/subnet-routing/) lesson said that a machine with an RFC 1918 private address cannot talk IP directly to anything outside its organization. Yet a home PC that was given 192.168.0.10 opens www.example.com from the [DNS name resolution](/en/learn/network/dns-resolution/) lesson, 203.0.113.80, without trouble. In between, the home router rewrites the packet's address and port, writes down what it changed in a table, and uses that table to turn the reply back. This is Network Address Translation, NAT for short.
+
+This lesson follows one packet to see what the router R changes and what it records, how it tells two PCs apart when they use the same port, why a connection that starts from outside is blocked, and how port forwarding opens it. Port numbers, SYN and SYN-ACK are covered in the [TCP and UDP](/en/learn/network/tcp-udp/) and [TCP three-way handshake](/en/learn/network/tcp-handshake/) lessons. All addresses are private or documentation addresses, and every output and checksum value comes from a small network built with Linux network namespaces and actually run.
+
+## Why a private address cannot go out directly
+
+Anyone may use private addresses without asking, so countless homes use 192.168.0.10. That is why RFC 1918 section 3 says routing information about private networks shall not be propagated on links between organizations, and packets with a private source or destination address should not be forwarded across such links. Networks that do not use private space, Internet service providers above all, are expected to filter out routes to private networks.
+
+Suppose A sent its SYN with the source 192.168.0.10 unchanged. Even if it somehow reached the server, the server's reply would be addressed to 192.168.0.10, and the server's routing table has no line for that address, so the reply could not leave. The experiment in "Try it yourself" below shows exactly this before NAT is turned on: SYNs with the source 192.168.0.10 keep arriving at the server, not one SYN-ACK goes out, and the client gives up after a 3 second timeout.
+
+So the device at the border between the private network and the Internet has to replace the source of outgoing packets with its own public address. The first document to propose this was RFC 1631, from 1994. It named address depletion and routing table growth as the two most pressing problems of the Internet and, as a short-term fix to complement CIDR, proposed putting a NAT at the border of each stub domain so that inside addresses could be reused in other networks. The main advantage it gave was that NAT can be installed without changing hosts or routers.
+
+## NAT and NAPT: rewrite only the address, or the port too?
+
+RFC 2663 section 4.1 splits traditional NAT, which lets sessions started inside go out, into two kinds.
+
+| Kind | Fields changed in an outgoing packet | Outside address |
+|---|---|---|
+| Basic NAT | Source IP address, and the IP, TCP, UDP and ICMP checksums | One from a block of outside addresses set aside |
+| NAPT | The above plus the transport identifier: TCP and UDP ports, ICMP query ID | Many hosts share one outside address |
+
+For incoming packets it is the other way round: the destination address and the checksums change, and NAPT changes the destination port as well. RFC 3022 section 2.2 describes NAPT as the model for small offices and homes where several machines must reach the outside through the single address the provider assigned, and RFC 4787 says NAPT is by far the most commonly deployed kind of NAT. It is what a home router does.
+
+ICMP has no ports, but a ping's echo request and reply carry a query ID that the sender picks and the responder returns unchanged. According to RFC 3022 section 2.2, NAPT rewrites this ID the way it rewrites a port, which keeps pings from different machines apart.
+
+On Linux, the iptables targets `SNAT` and `MASQUERADE` do NAPT. According to iptables-extensions(8), `MASQUERADE` is equivalent to mapping to the address of the interface the packet goes out of, and it forgets those connections when the interface goes down. The page therefore says to use it only for dynamically assigned addresses and to use `SNAT` for a static one.
+
+## The NAT table: write on the way out, look up on the way back
+
+A NAPT device writes one line per connection. A line holds the inside endpoint (address and port), the outside endpoint it rewrote to, and the peer endpoint.
+
+1. When a packet comes from inside, look up the pair of source and destination.
+2. If there is no line, this is a new connection. Pick an outside port and write the line.
+3. Replace the source address and port with the outside endpoint, fix the checksums, and send the packet out.
+4. When a reply comes from outside, look up the pair of peer endpoint and outside endpoint.
+5. If a line exists, turn the destination back into the inside endpoint, fix the checksums, and send it in. If not, there is no way to know whose packet it is.
+
+On Linux this table belongs to the kernel's connection tracking, conntrack. Right after A connected in the experiment, the router's table looked like this.
+
+```text
+tcp      6 431999 ESTABLISHED src=192.168.0.10 dst=203.0.113.80 sport=50000 dport=443 src=203.0.113.80 dst=198.51.100.40 sport=443 dport=50000 [ASSURED] mark=0 use=1
+```
+
+`src=`, `dst=`, `sport=` and `dport=` appear twice. The first four describe the original direction, the packet exactly as A sent it; the last four describe what the reply must look like. The reply has to come from 203.0.113.80:443 to 198.51.100.40:50000, so when you flip one group and line it up with the other, the fields that differ are the ones NAT rewrote. The kernel documentation explains that a tracking entry goes into the hash table twice, once for the original direction and once for the reply direction with the addresses reversed. That is why an outgoing packet and an incoming reply are both found with one lookup in the same table; in Java terms, it is like putting the same value object into a `HashMap` under two keys. 431999 is the number of seconds left, counting down from Linux's default lifetime for an established TCP connection, 432000 seconds or 5 days.
+
+### What changes in the packet: address, port, two checksums
+
+Capture the same SYN on A's LAN side and on S's side, and the changed fields stand out.
+
+| Field | SYN sent by A | SYN sent out by R |
+|---|---|---|
+| Source IP address | 192.168.0.10 | 198.51.100.40 |
+| Source port | 50000 | 50000 |
+| TTL | 64 | 63 |
+| IP header checksum | 0xbeda | 0x5631 |
+| TCP checksum | 0x1774 | 0xadca |
+| Destination, identification, sequence number | 203.0.113.80:443, 32478, 3440414446 | Unchanged |
+
+Every router lowers the TTL, NAT or not (see the [IP header and TTL](/en/learn/network/ip-header/) lesson). RFC 3022 section 4.1 explains why the TCP checksum changed even though A's port stayed the same: the TCP and UDP checksums also cover a pseudo header that holds the source and destination IP addresses. As an exception, a UDP header whose checksum is 0 should not be modified. The ICMP query checksum does not cover IP addresses, so it stays the same when only the address changes, but it must be fixed when NAPT rewrites the query ID.
+
+Fixing a checksum does not require adding up the whole header again. The checksum is a one's complement sum, so it is enough to account for the difference in the 16-bit words that changed (RFC 3022 section 4.2). RFC 1624 gives the equation.
+
+```text
+HC' = ~(~HC + ~m + m')
+
+HC  old checksum        HC'  new checksum
+m   old 16-bit value    m'   new 16-bit value
++   one's complement addition (an overflow carry is added back at the bottom)
+~   bitwise NOT
+```
+
+For A's TCP checksum, the changed words are the two words of the source address. 192.168 and 0.10 read as 16-bit words are 0xC0A8 and 0x000A, and they become 0xC633 and 0x6428, which are 198.51 and 100.40. Put them in the equation and 0x1774 becomes 0xadca, the same value the capture shows. For the IP header checksum, also include the word holding TTL and protocol, which goes from 0x4006 to 0x3F06, and 0xbeda becomes 0x5631. RFC 1624 corrected the earlier equation of RFC 1141, which produced 0xFFFF where the answer should have been 0x0000.
+
+## Two PCs, same port
+
+What happens when A and B both connect from source port 50000 to the same server, 203.0.113.80:443? Each PC's operating system only sees its own ports, so nothing prevents this. If the router gave B the outside port 50000 as well, it could not tell whether a reply the server sent to 198.51.100.40:50000 belonged to A or B.
+
+In the experiment, the Linux router gave A, who came first, port 50000 unchanged, and gave B port 3732. As the `SNAT` description in iptables-extensions(8) says, it avoids changing the port where possible, and ports of 1024 and above are mapped to 1024 or above. Which number it picks is not specified, and B's outside port was different on every run of the same experiment (20055, 51310, 3732, 32131). Because B's port changed too, three words, the address pair plus the port, have to go into the equation to match its TCP checksum going from 0x9c75 to 0xe792.
+
+RFC 4787 section 4.2.1 calls keeping the inside port on the outside port preservation, and giving the same outside address and port to two endpoints even when they collide port overloading. RFC 4787 for UDP and RFC 5382 for TCP forbid port overloading (MUST NOT), because two inside applications that use the same port must still be able to talk to the same destination. Keeping the port is not required either, and RFC 4787 says applications must cope both with an outside port equal to the inside one and with a different one.
+
+### When the destination changes: mapping behavior
+
+If A uses the same source port 50000 to reach another server, will the router give it 198.51.100.40:50000 again? RFC 4787 section 4.1 distinguishes three behaviors.
+
+| Behavior | When the same inside endpoint goes to a new destination, the outside endpoint is reused |
+|---|---|
+| Endpoint-Independent Mapping | Always, whatever the destination |
+| Address-Dependent Mapping | Only if the destination address is the same (any port) |
+| Address and Port-Dependent Mapping | Only if both destination address and port are the same |
+
+Both RFCs require the first, endpoint-independent mapping (REQ-1, MUST). Methods like STUN, which ask an outside server for your outside address and tell it to a peer, are only useful if the outside endpoint stays the same toward other peers. RFC 4787 calls such methods UNSAF and says that failing REQ-1 forces the use of a UDP relay.
+
+## Incoming connections: no line in the table, nowhere to send it
+
+Suppose C outside, 192.0.2.77, sends a SYN first to port 8080 of R's public address 198.51.100.40. The table has no line for this flow, and the outside address and port alone do not say which inside machine should get it. That is why the NAPT of RFC 3022 section 2.2 allows only sessions started from inside. The same section mentions, for services such as DNS that need inbound access, statically directing one well-known port of the router to one inside machine. This is the setting usually called port forwarding.
+
+For an unsolicited SYN, RFC 5382 REQ-4 says the NAT MUST NOT respond for at least 6 seconds after receiving it, and if an outbound SYN for the same connection goes out in that time, it silently drops the original SYN. The point is to let simultaneous open, where both sides send a SYN at the same time, work through a NAT while still signaling errors quickly. Otherwise it SHOULD send an ICMP Port Unreachable (type 3, code 3), and it MUST silently drop the SYN if responding would violate the NAT's security policy.
+
+The Linux router in the experiment answered with an RST right away instead. A SYN that matches neither the table nor a rule is a packet addressed to the router itself, and nothing on the router listens on port 8080, so the kernel refused the connection like any ordinary host. No firewall rules had been set up.
+
+### Port forwarding: a rule that rewrites the destination
+
+On Linux, port forwarding is the `DNAT` target. According to iptables-extensions(8), `DNAT` is used in the PREROUTING and OUTPUT chains of the nat table; it rewrites the packet's destination address, and all later packets of the connection are rewritten too. In the experiment the router got this one rule.
+
+```bash
+iptables -t nat -A PREROUTING -i wan -p tcp --dport 8080 -j DNAT --to-destination 192.168.0.20:80
+```
+
+When C connected again, B's server saw the peer as 192.0.2.77:40000. `DNAT` changes only the destination, so B sees the outside visitor's address as is. B's reply, a packet from 192.168.0.20:80 to 192.0.2.77:40000, gets its source turned back into 198.51.100.40:8080 as it passes R, and C sees the answer coming from the address it connected to.
+
+The `"8084:80"` in the `docker-compose.yml` that runs this site does the same thing. According to the Docker documentation, `-p 8080:80` maps port 8080 on any address of the Docker host to port 80 in the container, using firewall rules for NAT, port address translation (PAT) and masquerading. Outgoing connections from the container are masqueraded with the host's address. The documentation warns that a published port is open to the outside of the host by default and says to add an address, as in `-p 127.0.0.1:8080:80`, to keep it on the host only.
+
+### Filtering decides what gets in
+
+RFC 4787 section 5 also splits the filtering of packets from outside into three behaviors: endpoint-independent filtering, which lets in packets from anyone once the inside endpoint has sent anything out; address-dependent filtering, which lets in only packets from addresses the inside endpoint has sent to first; and address and port-dependent filtering, which also requires the port to match. It recommends endpoint-independent filtering when application transparency matters most and address-dependent filtering when stricter filtering matters more (REQ-8).
+
+Section 4.1 of the same RFC says the mapping behaviors above make no difference to the NAT's security, and that the security properties are fully determined by which packets the NAT lets in, that is, by filtering. RFC 4787 notes that the terms Full Cone, Restricted Cone, Port Restricted Cone and Symmetric from the earlier STUN document proved inadequate for describing real NAT behavior and caused much confusion, so it talks about mapping and filtering separately instead.
+
+### From inside to the outside address: hairpinning
+
+If A reaches B's service through the outside address 198.51.100.40:8080, the packet has to go into R and come back out to B on the inside. This is called hairpinning. RFC 4787 REQ-9 and RFC 5382 REQ-8 say a NAT MUST support hairpinning, and that the source B sees must then be A's outside address and port, not A's inside address. The aim is not to confuse implementations that expect an outside address and port.
+
+In the experiment, with only the rule above, A's connection was refused, because the rule has `-i wan` and only looks at packets that came in on the outside interface. With a `DNAT` rule that matches on the destination address instead of the interface, plus an `SNAT` rule that rewrites the source of packets going from the inside back to B into 198.51.100.40, A connected and B saw the peer as 198.51.100.40:57324.
+
+```bash
+iptables -t nat -A PREROUTING -d 198.51.100.40 -p tcp --dport 8080 -j DNAT --to-destination 192.168.0.20:80
+iptables -t nat -I POSTROUTING 1 -s 192.168.0.0/24 -d 192.168.0.20 -p tcp --dport 80 -j SNAT --to-source 198.51.100.40
+```
+
+## When lines are removed: timers
+
+TCP can tell the end of a connection from FIN and RST, but some connections vanish without saying so, and UDP has no connections at all. So a NAT measures how long no packets have passed and removes the line. RFC 4787 notes that the values used by different NATs vary greatly, and the two RFCs set lower bounds.
+
+| What | Lower bound and recommendation | Source |
+|---|---|---|
+| UDP mapping | MUST NOT expire in less than 2 minutes, default of 5 minutes or more recommended. For well-known destination ports 0 to 1023, shorter timers specific to that application are allowed | RFC 4787 REQ-5 |
+| UDP timer refresh | Packets going from inside to outside MUST refresh the timer; packets coming in MAY | RFC 4787 REQ-6 |
+| TCP, established connection | Not less than 2 hours 4 minutes | RFC 5382 REQ-5 |
+| TCP, opening or closing | Not less than 4 minutes | RFC 5382 REQ-5 |
+
+The 2 hours 4 minutes has a reason. TCP keep-alives, even when turned on, are sent only after the connection has been idle for at least 2 hours by default (RFC 1122 section 4.2.3.6). A NAT that waits slightly longer than 2 hours can see the default keep-alives and know the connection is alive, and the extra 4 minutes give packets in flight time to cross the NAT. Linux conntrack's defaults are 432000 seconds (5 days) for established TCP, 30 seconds for UDP, and 120 seconds for a flow detected as a UDP stream; sysctl can change them.
+
+Once the NAT has removed a line, a packet the server sends becomes a packet that is not in the table and cannot get in. If a long-idle connection crosses a NAT, the application makes keep-alives shorter. In Java you turn on `SO_KEEPALIVE`, and since Java 11 `jdk.net.ExtendedSocketOptions` lets you set the idle time before the first probe per connection. The documentation says the default for that time is system dependent but typically 2 hours.
+
+```java
+import java.net.Socket;
+import java.net.StandardSocketOptions;
+import jdk.net.ExtendedSocketOptions;
+
+public class KeepAlive {
+    public static void main(String[] args) throws Exception {
+        try (Socket socket = new Socket()) {
+            socket.setOption(StandardSocketOptions.SO_KEEPALIVE, true);
+            // first probe after 10 idle minutes, then every 60 s, up to 5 times
+            socket.setOption(ExtendedSocketOptions.TCP_KEEPIDLE, 600);
+            socket.setOption(ExtendedSocketOptions.TCP_KEEPINTERVAL, 60);
+            socket.setOption(ExtendedSocketOptions.TCP_KEEPCOUNT, 5);
+            System.out.println(socket.getOption(ExtendedSocketOptions.TCP_KEEPIDLE)); // 600
+            // socket.connect(...) comes after this
+        }
+    }
+}
+```
+
+## NAT behind NAT: CGN and WSL
+
+### The provider's NAT and 100.64.0.0/10
+
+RFC 6598 says that IPv4 space is nearly exhausted but providers must keep supporting IPv4 growth until IPv6 is fully deployed, so many will deploy a large NAT called a Carrier-Grade NAT, CGN for short. The link between the CGN and the home router then needs addresses too. Public addresses are scarce, and RFC 1918 addresses collide when a subscriber uses the same block at home. The block set aside for this is the Shared Address Space, 100.64.0.0/10. Like private space it is not routed on the Internet and can be reused by many devices, but it is only for provider networks or for routers that can translate even when the same addresses appear on two interfaces.
+
+So if your router's outside address is inside 100.64.0.0/10, there is one more NAT, the provider's, beyond it. A connection from outside reaches the CGN's public address first, so even with port forwarding on the home router it cannot get home unless the CGN's table has a line for it. RFC 6888 says a CGN MUST give subscribers a protocol for explicit control over NAT mappings (preferably PCP) and MUST support limiting the number of outside ports per subscriber (REQ-9, REQ-4).
+
+### WSL 2 is behind NAT by default
+
+WSL 2 on Windows uses a NAT-based network by default. According to Microsoft's documentation, WSL 2 has a virtualized Ethernet adapter with its own IP address; Windows apps can reach a server on the Linux side with localhost, but to reach a server on Windows from Linux you need the host's IP address. Inside WSL, that address is the next hop of the default route.
+
+```bash
+$ ip route show | grep -i default | awk '{ print $3}'
+```
+
+Other machines on the LAN cannot reach a server inside WSL 2 by default; it takes the same setup as for a virtual machine. The documentation gives an example that uses `netsh interface portproxy add v4tov4` to connect a Windows port to the WSL 2 address, and on Windows 11 22H2 and later it recommends mirrored mode, set with `networkingMode=mirrored` under `[wsl2]` in `.wslconfig`, which mirrors the Windows network interfaces into Linux.
+
+## What about IPv6?
+
+IPv6 addresses are 128 bits, so the first reason RFC 1631 gave for NAT, address depletion, does not apply. Linux still supports `SNAT`, `MASQUERADE` and `DNAT` for IPv6 since kernel 3.7, and the Docker documentation notes that particularly with IPv6 you may prefer to avoid NAT and route directly to container addresses.
+
+## Follow along in the animation
+
+The scene below puts router R in the middle, the inside network with A and B on one side, and the outside server S and guest C on the other: left and right on a wide screen, top and bottom on a narrow one. The addresses are A 192.168.0.10, B 192.168.0.20, R 192.168.0.1 inside and 198.51.100.40 outside, S 203.0.113.80 and C 192.0.2.77. In each step a packet crosses one link or R looks at its table once. The link the packet is on turns bright blue with an arrowhead showing the direction, and the line under the picture gives the packet's kind, source and destination, each an address and a port. A source or destination that R rewrote is painted blue. In steps where checksums were recomputed, the next line shows the values, and in the incoming connection it shows the port forwarding rule. The NAT table at the bottom has the inside, outside and peer endpoints and the type on each line; a line just written gets a green border, and the line R found gets a blue border. A packet that matches neither the table nor a rule and cannot be sent in shows as a red chip and a red border on R.
+
+<NatDemo />
+
+- **Outgoing connection**: A sends a SYN from 192.168.0.10:50000 to 203.0.113.80:443. The flow is not in the table, so R writes a line keeping outside port 50000 and sends the packet out with the source 198.51.100.40:50000. S's SYN-ACK comes to 198.51.100.40:50000, and R finds the line and turns the destination back into 192.168.0.10:50000. A never learns the address 198.51.100.40.
+- **Two PCs, same port**: With A's line in place, B also connects to the same server from source port 50000. Using 50000 again would make the replies collide, so R gives B outside port 3732. Replies to 3732 go to B and replies to 50000 go to A.
+- **Incoming connection**: C sends a SYN to 198.51.100.40:8080. It matches neither the table nor a rule, so it cannot be sent in. After a port forwarding rule that sends TCP 8080 to 192.168.0.20:80 is added and C sends again, R rewrites the destination, hands the packet to B, and writes a line. B's reply gets its source turned back into 198.51.100.40:8080 and goes to C.
+
+## Imitating it in Java
+
+A NAPT table can be imitated with two Java `HashMap`s: one that maps an outgoing flow to the outside source, and one that maps a returning flow to the inside endpoint. A `record` derives `equals` and `hashCode` from all its components, so an address and port pair can be used as a key as is.
+
+```java
+import java.util.HashMap;
+import java.util.Map;
+
+public class NatTable {
+    public static void main(String[] args) {
+        Napt r = new Napt("198.51.100.40");
+        Endpoint s = new Endpoint("203.0.113.80", 443);
+        Endpoint a = new Endpoint("192.168.0.10", 50000);
+        Endpoint b = new Endpoint("192.168.0.20", 50000);
+
+        Endpoint aOut = r.out(a, s);
+        Endpoint bOut = r.out(b, s);
+        System.out.println(aOut);           // 198.51.100.40:50000
+        System.out.println(bOut);           // 198.51.100.40:1024
+        System.out.println(r.in(s, aOut));  // 192.168.0.10:50000
+        System.out.println(r.in(s, bOut));  // 192.168.0.20:50000
+
+        Endpoint c = new Endpoint("192.0.2.77", 40000);
+        Endpoint fwd = new Endpoint("198.51.100.40", 8080);
+        System.out.println(r.in(c, fwd));   // null
+    }
+}
+
+record Endpoint(String ip, int port) {
+    @Override
+    public String toString() { return ip + ":" + port; }
+}
+
+// Key for one flow. The protocol is left out, as if everything were TCP.
+record Flow(Endpoint src, Endpoint dst) {}
+
+class Napt {
+    private final String publicIp;
+    // outgoing flow -> source as seen outside
+    private final Map<Flow, Endpoint> outbound = new HashMap<>();
+    // returning flow -> inside endpoint
+    private final Map<Flow, Endpoint> inbound = new HashMap<>();
+    private int nextPort = 1024;
+
+    Napt(String publicIp) { this.publicIp = publicIp; }
+
+    /** New source for a packet going out. A flow seen for the first time is written down. */
+    Endpoint out(Endpoint src, Endpoint dst) {
+        Flow flow = new Flow(src, dst);
+        Endpoint mapped = outbound.get(flow);
+        if (mapped == null) {
+            mapped = new Endpoint(publicIp, src.port()); // keep the port if possible
+            while (inbound.containsKey(new Flow(dst, mapped))) {
+                mapped = new Endpoint(publicIp, nextPort++); // collision: another port
+            }
+            outbound.put(flow, mapped);
+            inbound.put(new Flow(dst, mapped), src);
+        }
+        return mapped;
+    }
+
+    /** Inside destination for a packet coming in, or null if it is not in the table. */
+    Endpoint in(Endpoint src, Endpoint dst) {
+        return inbound.get(new Flow(src, dst));
+    }
+}
+```
+
+For a new flow, `out` first tries the same port, and if the reply flow toward that outside endpoint is already in the table, it picks another number. Linux picked a different number on every run, but this code counts up from 1024, so B gets 1024. A collision is judged on the whole reply flow, the pair of peer endpoint and outside endpoint, so the same outside port can be used again toward a different peer. On the other hand, because it decides per destination, the same inside endpoint can get different outside ports for different destinations, so it does not always meet REQ-1's endpoint-independent mapping. The `null` on the last line is the first SYN of the incoming connection scene.
+
+Fixing a checksum is a direct transcription of RFC 1624's equation. A Java `int` has 32 bits, so adding two 16-bit values cannot overflow it, and the carry is taken out with `>>> 16` and added back.
+
+```java
+public class Checksum {
+    // 16-bit one's complement addition: add the overflow carry back at the bottom
+    static int add16(int a, int b) {
+        int s = a + b;
+        return (s & 0xFFFF) + (s >>> 16);
+    }
+
+    // RFC 1624 equation 3: HC' = ~(~HC + ~m + m')
+    static int adjust(int hc, int[] olds, int[] news) {
+        int c = ~hc & 0xFFFF;
+        for (int m : olds) c = add16(c, ~m & 0xFFFF);
+        for (int m : news) c = add16(c, m);
+        return ~c & 0xFFFF;
+    }
+
+    public static void main(String[] args) {
+        int[] inside = {0xC0A8, 0x000A};   // 192.168 and 0.10
+        int[] outside = {0xC633, 0x6428};  // 198.51 and 100.40
+        // A's TCP checksum: only the source address in the pseudo header changes
+        System.out.printf("%04x%n", adjust(0x1774, inside, outside)); // adca
+        // A's IP header checksum: the address plus TTL 64 -> 63 (TTL and protocol share a word)
+        System.out.printf("%04x%n", adjust(0xBEDA,
+            new int[] {0xC0A8, 0x000A, 0x4006},
+            new int[] {0xC633, 0x6428, 0x3F06}));                    // 5631
+        // B's TCP checksum: address and port 50000 -> 3732
+        System.out.printf("%04x%n", adjust(0x9C75,
+            new int[] {0xC0A8, 0x0014, 50000},
+            new int[] {0xC633, 0x6428, 3732}));                      // e792
+    }
+}
+```
+
+All three lines give the values captured on the outside in the experiment: adca, 5631 and e792. Folding once in `add16` is enough: both values are at most 0xFFFF, so the sum is at most 0x1FFFE, and one fold brings it to at most 0xFFFF.
+
+## Try it yourself
+
+You can build a network of one router, two inside PCs and one outside server with Linux network namespaces and run this lesson's scenes. The commands below are exactly what ran inside a Docker container. The container is started with `--privileged` because it has to manage namespaces and iptables, and everything disappears when you leave it. You are root inside the container, so no `sudo` is needed.
+
+```bash
+$ docker run --rm -it --privileged debian:bookworm-slim bash
+$ apt-get update && apt-get install -y iproute2 iptables conntrack curl python3
+```
+
+Create four namespaces and wire them up: a and b are the inside PCs, r is the router, and s is the outside. s gets both the server S's address and the visitor C's address.
+
+```bash
+for n in a b r s; do ip netns add $n; done
+ip -n r link add br0 type bridge
+ip link add eth0 netns a type veth peer name ra netns r
+ip link add eth0 netns b type veth peer name rb netns r
+ip link add wan netns r type veth peer name eth0 netns s
+ip -n r link set ra master br0
+ip -n r link set rb master br0
+for i in br0 ra rb wan; do ip -n r link set $i up; done
+for n in a b s; do ip -n $n link set eth0 up; done
+ip -n a addr add 192.168.0.10/24 dev eth0
+ip -n b addr add 192.168.0.20/24 dev eth0
+ip -n r addr add 192.168.0.1/24 dev br0
+ip -n r addr add 198.51.100.40/24 dev wan
+ip -n s addr add 203.0.113.80/24 dev eth0
+ip -n s addr add 192.0.2.77/24 dev eth0
+# Start both servers and wait 2 seconds before adding routes. http.server looks up the name
+# of its own address at startup, and with a route already there that lookup goes to the
+# fake Internet and waits.
+ip netns exec s python3 -m http.server 443 --bind 203.0.113.80 &
+ip netns exec b python3 -m http.server 80 --bind 192.168.0.20 &
+sleep 2
+ip -n a route add default via 192.168.0.1
+ip -n b route add default via 192.168.0.1
+ip -n r route add default dev wan
+ip -n s route add 198.51.100.0/24 dev eth0
+ip netns exec r sh -c 'echo 1 > /proc/sys/net/ipv4/ip_forward'
+```
+
+s deliberately has no route to 192.168.0.0/24, just as the Internet has no routes to private addresses. Without NAT, the reply cannot come back and curl gives up after 3 seconds.
+
+```bash
+$ ip netns exec a curl -sS -m 3 -o /dev/null http://203.0.113.80:443/
+curl: (28) Connection timed out after 3000 milliseconds
+```
+
+Turn on NAPT on the router, connect from A and B with the same source port 50000, and look at the table. The server's log shows 198.51.100.40 both times.
+
+```bash
+$ ip netns exec r iptables -t nat -A POSTROUTING -o wan -j MASQUERADE
+$ ip netns exec a curl -s -o /dev/null --local-port 50000 http://203.0.113.80:443/
+198.51.100.40 - - [15/Dec/2026 12:55:23] "GET / HTTP/1.1" 200 -
+$ ip netns exec b curl -s -o /dev/null --local-port 50000 http://203.0.113.80:443/
+198.51.100.40 - - [15/Dec/2026 12:55:23] "GET / HTTP/1.1" 200 -
+$ ip netns exec r conntrack -L -p tcp
+tcp      6 119 TIME_WAIT src=192.168.0.10 dst=203.0.113.80 sport=50000 dport=443 src=203.0.113.80 dst=198.51.100.40 sport=443 dport=50000 [ASSURED] mark=0 use=1
+tcp      6 119 TIME_WAIT src=192.168.0.20 dst=203.0.113.80 sport=50000 dport=443 src=203.0.113.80 dst=198.51.100.40 sport=443 dport=32131 [ASSURED] mark=0 use=1
+conntrack v1.4.7 (conntrack-tools): 2 flow entries have been shown.
+```
+
+- The `dport=32131` in the second half of the second line is the outside port B got. It is a different number every run.
+- `TIME_WAIT` and the 119 seconds left come from conntrack following the TCP state. curl closed the connection, so the short closing timer applies rather than the 5 days for an established connection. The Linux default for `nf_conntrack_tcp_timeout_time_wait` is 120 seconds.
+- Without `-p tcp`, other entries such as IGMP sent by the bridge show up as well.
+
+Now let the outside visitor C come in on the router's port 8080. Without a rule it is refused; with a `DNAT` rule it reaches B's server. B's log shows C's address 192.0.2.77, not the router's.
+
+```bash
+$ ip netns exec s curl -sS -m 3 -o /dev/null --interface 192.0.2.77 http://198.51.100.40:8080/
+curl: (7) Failed to connect to 198.51.100.40 port 8080 after 0 ms: Couldn't connect to server
+$ ip netns exec r iptables -t nat -A PREROUTING -i wan -p tcp --dport 8080 -j DNAT --to-destination 192.168.0.20:80
+$ ip netns exec s curl -s -o /dev/null -w '%{http_code}\n' --interface 192.0.2.77 http://198.51.100.40:8080/
+192.0.2.77 - - [15/Dec/2026 12:55:23] "GET / HTTP/1.1" 200 -
+200
+$ ip netns exec r conntrack -L -p tcp --dst-nat
+tcp      6 119 TIME_WAIT src=192.0.2.77 dst=198.51.100.40 sport=38300 dport=8080 src=192.168.0.20 dst=192.0.2.77 sport=80 dport=38300 [ASSURED] mark=0 use=1
+conntrack v1.4.7 (conntrack-tools): 1 flow entries have been shown.
+```
+
+`--dst-nat` selects only entries whose destination was rewritten. This time the source in the second half is 192.168.0.20:80, which shows both that the reply must come from B and that the destination was changed. To see the checksums of inside packets, also install `tcpdump` and run `ip netns exec a tcpdump -nvv -i eth0` and `ip netns exec s tcpdump -nvv -i eth0` side by side. The values differ for every connection.
+
+## Quiz
+
+<Quiz questions={NAT_PRIVATE_QUIZ} />
+
+## Sources
+
+- [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918) Address Allocation for Private Internets. Section 3: the three private blocks, routing information about private networks shall not be propagated on inter-enterprise links and packets with private addresses should not be forwarded across them, provider routers are expected to filter it out.
+- [RFC 1631](https://www.rfc-editor.org/rfc/rfc1631) The IP Network Address Translator (NAT), May 1994. Address depletion and routing growth, a short-term solution complementing CIDR, NAT at the border of stub domains and address reuse, installable without changing hosts or routers.
+- [RFC 2663](https://www.rfc-editor.org/rfc/rfc2663) IP Network Address Translator (NAT) Terminology and Considerations. Section 4.1 traditional NAT, 4.1.1 the fields Basic NAT changes, 4.1.2 NAPT also translates transport identifiers (TCP/UDP ports, ICMP query IDs) so hosts share one external address.
+- [RFC 3022](https://www.rfc-editor.org/rfc/rfc3022) Traditional IP Network Address Translator. Section 2.2 overview of NAPT (the SOHO model, only sessions started inside, statically directing a well-known port to an inside node, ICMP query ID translation), 4.1 the fields changed in IP, TCP, UDP and ICMP headers and the pseudo header, the exception for UDP with checksum 0, 4.2 checksum adjustment by adding the difference.
+- [RFC 1624](https://www.rfc-editor.org/rfc/rfc1624) Computation of the Internet Checksum via Incremental Update. Section 3 equation 3 `HC' = ~(~HC + ~m + m')`, the RFC 1141 equation yielding -0 instead of +0, section 4 worked example.
+- [RFC 4787](https://www.rfc-editor.org/rfc/rfc4787) NAT Behavioral Requirements for Unicast UDP. Section 3 NAPT is by far the most common, the trouble with the old cone and symmetric terms, 4.1 the three mapping behaviors and REQ-1 (endpoint-independent mapping, MUST), mapping does not affect security and filtering decides it, 4.2.1 port preservation and port overloading, REQ-3 (MUST NOT), 4.3 REQ-5 (at least 2 minutes, 5 recommended), REQ-6 (outbound refresh), values vary greatly between NATs, 5 the three filtering behaviors and REQ-8, 6 hairpinning and REQ-9.
+- [RFC 5382](https://www.rfc-editor.org/rfc/rfc5382) NAT Behavioral Requirements for TCP. REQ-1 (endpoint-independent mapping), section 4.3 REQ-4 (no response to an unsolicited SYN for at least 6 seconds, simultaneous open, ICMP Port Unreachable or silent drop), 5 REQ-5 (2 hours 4 minutes established, 4 minutes otherwise, derived from the 2 hour keep-alive), 7.1 REQ-7, 7.2 REQ-8.
+- [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122) Section 4.2.3.6: TCP keep-alives default to off, and when on, the idle interval defaults to no less than two hours.
+- [RFC 6598](https://www.rfc-editor.org/rfc/rfc6598) IANA-Reserved IPv4 Prefix for Shared Address Space. Section 1 CGN and the Shared Address Space 100.64.0.0/10, 3 when RFC 1918 space cannot safely be used, 4 where it is used.
+- [RFC 6888](https://www.rfc-editor.org/rfc/rfc6888) Common Requirements for Carrier-Grade NATs (CGNs). REQ-4 limiting external ports per subscriber, REQ-9 a protocol giving subscribers control over mappings (preferably PCP).
+- [iptables-extensions(8)](https://man7.org/linux/man-pages/man8/iptables-extensions.8.html). `SNAT` (POSTROUTING and INPUT, no port change where possible, keeps the 512 and 1024 boundaries), `MASQUERADE` (the outgoing interface's address, connections forgotten when the interface goes down, for dynamic addresses only), `DNAT` (PREROUTING and OUTPUT, rewrites the destination and all later packets of the connection), IPv6 since kernel 3.7.
+- [conntrack(8)](https://manpages.debian.org/bookworm/conntrack/conntrack.8.en.html). `-L`, `-p`, `--src-nat`, `--dst-nat`, status values.
+- Linux kernel documentation [Netfilter Conntrack Sysfs variables](https://docs.kernel.org/networking/nf_conntrack-sysctl.html). Entries are added twice, for the original and the reply direction, `nf_conntrack_tcp_timeout_established` 432000, `nf_conntrack_tcp_timeout_time_wait` 120, `nf_conntrack_udp_timeout` 30, `nf_conntrack_udp_timeout_stream` 120.
+- Microsoft [Accessing network applications with WSL](https://learn.microsoft.com/en-us/windows/wsl/networking). NAT by default, localhost from Windows, the command to find the host IP from Linux, `netsh interface portproxy` for LAN access, mirrored mode on Windows 11 22H2 and later.
+- Docker documentation [Port publishing and mapping](https://docs.docker.com/engine/network/port-publishing/). `-p 8080:80` and NAT, PAT and masquerading, published ports open to the outside by default, adding `127.0.0.1`, direct routing instead of NAT with IPv6.
+- Java 21 documentation [ExtendedSocketOptions](https://docs.oracle.com/en/java/javase/21/docs/api/jdk.net/jdk/net/ExtendedSocketOptions.html) (`TCP_KEEPIDLE` typically 2 hours by default, `TCP_KEEPINTERVAL` typically 75 seconds, `TCP_KEEPCOUNT` typically 8, since Java 11), [StandardSocketOptions](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/StandardSocketOptions.html) (the semantics of `SO_KEEPALIVE` are system dependent), [Record](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Record.html) (`equals` and `hashCode` derived from the components).
+- Experiment: the network from "Try it yourself" was built and run with Linux network namespaces inside a Docker container (debian:bookworm-slim, iptables-nft, conntrack-tools 1.4.7). The conntrack lines, server logs, curl errors, the router's RST, the hairpin results and the four values of B's outside port are its output, and the checksum table comes from capturing the inside and outside of the same network with `tcpdump -nvv -xx`. The checksum adjustments were computed with RFC 1624's equation in both Python and Java and compared with the captures. The three Java programs were run unchanged on OpenJDK 21.0.13.1 (Eclipse Temurin) to get the outputs in their comments.
