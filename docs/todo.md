@@ -36,11 +36,10 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 - [ ] 코드 패널의 긴 줄(BFS 49자, 힙 siftDown 45자)이 넓은 화면의 왼쪽 칸(약 41자)에서 두 줄로 접히고 다음 줄은 들여쓰기 없이 시작한다. 접힌 줄에 내어쓰기를 주거나 가로 스크롤 검토 - `src/components/player/code-panel.tsx`, `globals.css` `.anim__code`
 - [ ] 줄바꿈 e2e(CASE-025)는 재생기의 첫 단계 설명과 답하기 전 퀴즈만 본다. 모든 단계 설명과 퀴즈 해설도 검사 - `e2e/smoke.spec.ts` `findBrokenWords`
 
-- [ ] 격리 수준 레슨: 출처의 PostgreSQL 링크가 `/docs/current/` 라 판이 바뀌면 절이 옮겨 갈 수 있다(실험은 17, 읽은 문서는 19). 판 고정(`/docs/17/`) 여부를 정하고, 자바 `leaveOnCall` 코드는 JDK 가 있는 곳에서 실제 PostgreSQL 에 돌려 볼 것 - `src/content/db/isolation-levels.*.mdx`
-- [ ] JDK 없이 "눈으로 대조" 했다고 적은 레슨의 자바 코드(서브넷과 라우팅, TCP 핸드셰이크 등, `grep -rn "JDK" src/content`)를 일회용 OpenJDK 21 컨테이너(`docker run --rm eclipse-temurin:21-jdk`)에서 그대로 컴파일, 실행해 확인하고 출처 줄을 고친다. v0.26.0 병합 정렬 레슨에서 쓴 방법(레슨 코드 블록을 그대로 한 클래스로 묶어 `java X.java`, jshell 은 표준 입력으로 넣어야 값이 찍힌다)
-- [ ] 서브넷과 라우팅 레슨: 자바 코드(toInt, mask, lookup, NetworkInterface)는 JDK 가 없어 실행하지 못했고(파이썬으로 부호 있는 32비트를 흉내 내 검산), `ip route add` 뒤 `fibmatch` 출력 줄과 영어판 윈도우의 열 이름("On-link")은 관찰하지 않았다(본문 출처 절에 적힘). JDK 와 영어 윈도우가 있는 곳에서 확인 - `src/content/network/subnet-routing.*.mdx`
-- [ ] 윈도우 서비스 레슨: 영어 윈도우의 `sc.exe`, `tasklist` 출력 이름표는 관찰하지 못해 영어판은 번역한 이름표를 보인다(본문에 적힘). 실제 서비스를 시작, 멈춤, 비정상 종료시키지 않아 장면의 검사점, 대기 힌트, PID 는 예시 값. 자바 코드, procrun, winsw 는 실행 못 함. `sc qc` 와 `sc query` 의 종류 값이 다른 까닭은 문서에서 찾지 못함 - `src/content/os/windows-services.*.mdx`
-- [ ] DNS 레슨: 이 기기에 `dig` 가 없어 본문의 dig 명령은 출력 없이 실었고, `nslookup`, `ipconfig /displaydns` 의 영어판 이름표는 관찰하지 못했다(본문에 적힘). 자바 코드도 JDK 가 없어 실행 못 함. 장면의 com 서버 a.gtld-servers.net 192.5.6.30 은 실제 값(`dig +trace` 와 맞춰 보라고)이라 바뀌면 고칠 것 - `src/content/network/dns-resolution.*.mdx`, `src/animations/dns/frames.ts`
+- [ ] 격리 수준 레슨: 출처의 PostgreSQL 링크가 `/docs/current/` 라 판이 바뀌면 절이 옮겨 갈 수 있다(실험은 17, 읽은 문서는 19). 판 고정(`/docs/17/`) 여부를 정할 것(자바 `leaveOnCall` 은 v0.27.1 에서 PostgreSQL 17.12 에 돌려 확인) - `src/content/db/isolation-levels.*.mdx`
+- [ ] 서브넷과 라우팅 레슨: `ip route add` 뒤 `fibmatch` 출력 줄과 영어판 윈도우의 열 이름("On-link")은 관찰하지 않았다(본문 출처 절에 적힘). 영어 윈도우가 있는 곳에서 확인 - `src/content/network/subnet-routing.*.mdx`
+- [ ] 윈도우 서비스 레슨: 영어 윈도우의 `sc.exe`, `tasklist` 출력 이름표는 관찰하지 못해 영어판은 번역한 이름표를 보인다(본문에 적힘). 실제 서비스를 시작, 멈춤, 비정상 종료시키지 않아 장면의 검사점, 대기 힌트, PID 는 예시 값. procrun, winsw 는 실행 못 함(자바 코드는 v0.27.1 에서 두 스레드로 대신 확인). `sc qc` 와 `sc query` 의 종류 값이 다른 까닭은 문서에서 찾지 못함 - `src/content/os/windows-services.*.mdx`
+- [ ] DNS 레슨: 이 기기에 `dig` 가 없어 본문의 dig 명령은 출력 없이 실었고, `nslookup`, `ipconfig /displaydns` 의 영어판 이름표는 관찰하지 못했다(본문에 적힘). 장면의 com 서버 a.gtld-servers.net 192.5.6.30 은 실제 값(`dig +trace` 와 맞춰 보라고)이라 바뀌면 고칠 것 - `src/content/network/dns-resolution.*.mdx`, `src/animations/dns/frames.ts`
 - [ ] 격리 수준 장면은 기록 줄 최대 11 칸을 늘 비워 둬 짧은 시나리오(6 줄)에서 아래가 비어 보인다. 시나리오 사이 높이가 바뀌지 않게 하려는 선택인데, 비는 자리가 거슬리면 시나리오 묶음별 높이 검토 - `src/animations/isolation/layout.ts`
 - [ ] `global-not-found` 는 Next 실험 기능. Next 를 올릴 때 404.html 생성과 e2e `없는 주소는 두 언어 404 화면` 을 다시 확인 - ADR-0003
 - [ ] 검색 결과 키보드 이동(위아래 화살표). 지금은 Tab 으로만 이동 - `src/components/shell/site-nav.tsx`
@@ -48,6 +47,8 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 - [ ] sh-design-system 에 굵기 옵션(테마)이 생기면 `src/app/globals.css` 의 굵게 덮어쓰기 제거 (ADR-0002 결과)
 - [ ] 재생기 키보드 조작을 화면에 안내 (지금은 버튼 툴팁만)
 - [ ] sh-design-system 에 알릴 결함: 아무것도 고르지 않은 라디오 묶음이 `:indeterminate` 에 걸려 `.sh-check` 가 네모를 그린다. 지금은 `src/app/globals.css` 에서 보정 (DESIGN.md 17.5)
+
+- [ ] e2e 흔들림: "스페이스바: 재생기에 초점이 있으면 재생/일시정지, 밖이면 페이지 스크롤" 이 v0.27.1 전체 실행에서 desktop 한 번 실패(본문 문단을 누른 뒤 Space 에도 scrollTop 그대로). 단독 10번은 모두 통과. 문단 누르기 뒤 초점이 재생기 밖으로 옮겨졌는지(`document.activeElement`)를 먼저 기다리게 고칠지 볼 것 - `e2e/smoke.spec.ts`
 
 ## P4 - 아이디어
 
