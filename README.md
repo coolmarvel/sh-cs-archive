@@ -37,6 +37,11 @@ e2e 를 처음 돌릴 때는 `npx playwright install chromium` 이 필요합니�
 
 설계 문서는 `docs/` 에 있습니다: 브리프 `docs/brief.md`, 스택 결정 `docs/adr/0002-stack.md`, 계획 `docs/plans/0001-mvp.md`.
 
+## 라이선스
+
+이 저장소의 코드와 글은 이성현의 개인 저작물입니다(`LICENSE`, UNLICENSED). 오픈소스가 아닙니다.
+단, `.claude/skills/omd-*` 는 [oh-my-design](https://github.com/kwakseongjae/oh-my-design) 의 스킬로 MIT 라이선스를 따릅니다(`.claude/skills/LICENSE-oh-my-design.txt`).
+
 ## 저작자
 
 이성현 (SeongHyun Lee)
