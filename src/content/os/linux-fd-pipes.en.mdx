@@ -1,0 +1,335 @@
+import { FdTableDemo } from "@/animations/linux-fd/fd-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { LINUX_FD_PIPES_QUIZ } from "./linux-fd-pipes.quiz";
+
+Say you start a Java program with `java App > app.log`, but the errors it prints with `System.err` still show up in the terminal. So you add `2>&1`, but if you write `java App 2>&1 > app.log`, the errors still land in the terminal. The pieces are the same; only the order changed. Why does that matter? The answer lies in the **file descriptor table** that every process has. This lesson covers what a file descriptor is, how the shell edits that table when it meets `>`, `2>&1` or `|`, and when a pipe signals its end.
+
+## File descriptors: a numbered table in every process
+
+open(2) describes the value it returns as "a small, nonnegative integer that is an index to an entry in the process's table of open file descriptors". From then on, system calls such as `read`, `write` and `close` refer to the file by that number instead of its name. The number is a **file descriptor** (fd for short).
+
+Three entries are already open when a program starts. stdin(3) says that under normal circumstances every UNIX program starts with three streams open, one for input, one for output and one for error messages, and that their integer numbers are 0, 1 and 2.
+
+| Number | Name | Usually points to |
+|---|---|---|
+| 0 | standard input (stdin) | the terminal |
+| 1 | standard output (stdout) | the terminal |
+| 2 | standard error (stderr) | the terminal |
+
+Java's `System.in`, `System.out` and `System.err` are these three streams (the System documentation describes them as the input and output set by the host environment or user). That is also why errors go to `System.err` separately: 1 and 2 merely start out pointing at the same terminal. They are different entries and can be redirected independently.
+
+On Linux the `/proc/self/fd` directory shows the current process's table. Here is the result in a terminal (middle columns trimmed; the numbers vary from run to run).
+
+```text
+$ ls -l /proc/self/fd
+lrwx------ ... 0 -> /dev/pts/0
+lrwx------ ... 1 -> /dev/pts/0
+lrwx------ ... 2 -> /dev/pts/0
+lr-x------ ... 3 -> /proc/4321/fd
+```
+
+0, 1 and 2 are all the terminal (`/dev/pts/0`). 3 is what `ls` opened to read this very directory. open(2) specifies that the new number is "the lowest-numbered file descriptor not currently open for the process", so it got 3, the first free slot after 0, 1 and 2. This **lowest free number** rule comes back several times below. Closing 0 and then opening a file did indeed return 0.
+
+### Three layers: number, open file description, file
+
+A number does not point at a file directly. There is one more layer in between.
+
+```text
+fd table (per process)    open file description (kernel-wide)    file (inode)
+  1  ----------------->   offset 120, write only  ------------>   out.txt
+  2  ------------------^
+```
+
+open(2) says every call to `open` creates a new **open file description**, which records the file offset (where the next read or write happens) and the status flags, and that a file descriptor is a reference to one. It also explains that when a number is duplicated with dup(2), or a child is created with fork(2), the new number refers to the **same** open file description and shares its offset.
+
+While writing this lesson I wrote `AAAA` and then `BB` to the same file through two numbers.
+
+| How the two numbers were obtained | File content | Why |
+|---|---|---|
+| `open` twice | `BBAA` | two open file descriptions, two offsets. The second overwrites from 0 |
+| one `open` + `dup` | `AAAABB` | one open file description, one offset |
+| one `open` + `fork`, child writes first | `child parent` | the child inherits the same open file description |
+
+> In Java terms, the fd table is a per-process array `OpenFile[] fdTable`, and its slots hold **references**, not objects. `open` is `new OpenFile(...)` stored in the lowest empty slot, and `dup2(3, 1)` is `fdTable[1] = fdTable[3]`, which copies only the reference. The two slots then share one object (one offset). `fork` is the array's `clone()`, a shallow copy.
+
+## Redirection: the shell edits the table before running the command
+
+When you type `cmd > out.txt`, `cmd` knows nothing about it. The shell creates a child process and, inside that child, edits the fd table **before** running `cmd` (execve). execve(2) says file descriptors remain open across an execve by default, so `cmd` receives the edited table and simply writes to 1.
+
+A single `> out.txt` is handled roughly like this.
+
+1. Open out.txt for writing (create it if missing, empty it if present). It gets the lowest free number, 3.
+2. `dup2(3, 1)` makes entry 1 point where 3 points. dup2(2) says that if the new number was open, it is closed first and then reused.
+3. `close(3)` closes the now unneeded 3.
+
+| Syntax | What it does |
+|---|---|
+| `cmd < in.txt` | open in.txt for reading on 0 |
+| `cmd > out.txt` | open out.txt for writing on 1. Create if missing, truncate if present |
+| `cmd >> out.txt` | open for appending on 1. Every write goes to the end |
+| `cmd 2> err.txt` | err.txt on 2 |
+| `cmd 2>&1` | make 2 a duplicate of 1 (`dup2(1, 2)`) |
+| `cmd &> all.txt` | bash only. Same as `> all.txt 2>&1` |
+| `cmd 2>&-` | close 2 |
+| `cmd > /dev/null` | throw the output away |
+
+- The bash manual says `>` creates the file if it does not exist and truncates it to zero size if it does, and that `>>` opens it for appending. open(2) explains that `O_APPEND` moves the offset to the end of the file and writes as a single atomic step.
+- `2>&1` means "make 2 the same as what 1 points to **now**". The bash manual says that with `[n]>&word`, file descriptor n "is made to be a copy of that file descriptor". It is not a promise to follow 1 around.
+
+Run the following and open out.txt, and you see the table that `ls` received.
+
+```text
+$ ls -l /proc/self/fd > out.txt 2>&1
+$ cat out.txt
+lrwx------ ... 0 -> /dev/pts/0
+l-wx------ ... 1 -> /tmp/demo/out.txt
+l-wx------ ... 2 -> /tmp/demo/out.txt
+lr-x------ ... 3 -> /proc/4321/fd
+```
+
+## Order matters: > out 2>&1 versus 2>&1 > out
+
+The bash manual says "Redirections are processed in the order they appear, from left to right", and the POSIX shell specification likewise evaluates several redirections from beginning to end. The bash manual uses exactly these two lines as its example: `ls > dirlist 2>&1` sends both outputs to the file, while `ls 2>&1 > dirlist` sends only standard output, because standard error was pointed at standard output (then the terminal) **before** standard output was redirected to the file.
+
+Step through it entry by entry. At first 0, 1 and 2 are all the terminal.
+
+`cmd > out.txt 2>&1`
+
+| Step | 0 | 1 | 2 |
+|---|---|---|---|
+| start | terminal | terminal | terminal |
+| `> out.txt` | terminal | out.txt | terminal |
+| `2>&1` (2 = what 1 points to now) | terminal | out.txt | out.txt |
+
+`cmd 2>&1 > out.txt`
+
+| Step | 0 | 1 | 2 |
+|---|---|---|---|
+| start | terminal | terminal | terminal |
+| `2>&1` (2 = what 1 points to now) | terminal | terminal | terminal |
+| `> out.txt` | terminal | out.txt | terminal |
+
+In the second line `2>&1` seems to change nothing, since 2 was the terminal already. Then only 1 switches to out.txt, and 2 stays on the terminal.
+
+I checked this with a tiny script that prints one line to each stream.
+
+```text
+$ cat both.sh
+#!/bin/bash
+echo "to stdout"
+echo "to stderr" >&2
+$ ./both.sh > out1.txt 2>&1
+$ cat out1.txt
+to stdout
+to stderr
+$ ./both.sh 2>&1 > out2.txt
+to stderr
+$ cat out2.txt
+to stdout
+```
+
+> In Java terms, it is the order of two reference assignments. With `t[1] = open(f); t[2] = t[1];` both point at the file. With `t[2] = t[1]; t[1] = open(f);`, `t[2]` keeps pointing at the object it got at assignment time (the terminal). Putting a new object in `t[1]` later does not change `t[2]`.
+
+`&>` is a bash extension. The bash manual says `&>word` is semantically equivalent to `>word 2>&1`. Ubuntu's `/bin/sh` is dash, where it means something else entirely. In a `#!/bin/sh` script, `./both.sh &> out.txt` ran `both.sh` in the background (`&`), printing both lines to the terminal, and left out.txt empty, because `&` and `> out.txt` were parsed separately. In sh scripts, write `> out.txt 2>&1`.
+
+## Pipes: one side's output becomes the other side's input
+
+pipe(2) creates "a unidirectional data channel" and returns two file descriptors: one for the read end and one for the write end. Data written to the write end is buffered by the kernel until it is read from the read end. With 0, 1 and 2 open, the lowest free number rule gives read end 3 and write end 4 (that is what I saw).
+
+Follow how the shell runs `ls | wc -l` through the fd tables. The POSIX shell specification says a pipeline connects commands "as if by creating a pipe and passing the write end of the pipe as the standard output of the command and the read end of the pipe as the standard input of the next command".
+
+| Step | shell | ls (child) | wc (child) |
+|---|---|---|---|
+| `pipe()` | 0 1 2 terminal, 3 read end, 4 write end | | |
+| `fork` twice | unchanged | copies the shell's table (3 and 4 too) | copies the shell's table (3 and 4 too) |
+| `dup2` | | 1 = write end (`dup2(4, 1)`) | 0 = read end (`dup2(3, 0)`) |
+| close unused ends | closes 3, 4 | closes 3, 4 | closes 3, 4 |
+| result | 0 1 2 terminal | 0 terminal, 1 pipe, 2 terminal | 0 pipe, 1 terminal, 2 terminal |
+
+The exact order in which a real shell forks and closes differs between implementations, but the final tables are the same. I imitated the steps above with Python's `os.pipe`, `os.fork` and `os.dup2`, printed the tables, and got the same result as `ls /usr | wc -l`. `/proc` confirms that both sides really share one pipe: the left side reads its own 1, the right side its own 0.
+
+```text
+$ readlink /proc/self/fd/1 | { readlink /proc/self/fd/0; cat; }
+pipe:[4151892]
+pipe:[4151892]
+```
+
+The same number (inode) means two ends of one pipe. proc_pid_fd(5) says links for pipes and sockets have the form `type:[inode]`.
+
+- A pipe connects standard output only. To send errors too, use `2>&1 |`; bash's `|&` is shorthand for it (bash manual). The bash manual also says the pipe connection is made **before** any redirections of the command, so in `cmd 2>&1 | less`, 2 duplicates a 1 that is already the pipe.
+- Each command of a multi-command pipeline runs in a separate process, a subshell (bash manual).
+
+### When does it end? EOF needs every write end closed
+
+pipe(7) has two rules.
+
+- When **all** file descriptors referring to the write end are closed, a `read` on the read end sees end-of-file (returns 0).
+- When all file descriptors referring to the read end are closed, a write sends the writing process a `SIGPIPE` signal. If the process ignores that signal, `write` fails with `EPIPE`.
+
+That is why pipe(7) stresses that programs using `pipe` and `fork` should close unneeded duplicates so that end-of-file and `SIGPIPE` arrive when they should. It is why everyone closes 3 and 4 in the table above. Had `wc` kept its own write end (4) open, a write end would remain after `ls` exits, and `wc` would wait forever. When I made a reading child keep its write end open, it was still running a second after the parent had written and closed its own end.
+
+`yes | head -1` shows `SIGPIPE`. `yes` writes forever, and `head` exits after reading one line.
+
+```text
+$ yes | head -1; echo "${PIPESTATUS[@]}"
+y
+141 0
+```
+
+`PIPESTATUS` is a bash array with the exit status of each command in the pipeline. 141 follows the bash manual's rule that a command killed by fatal signal N exits with 128+N: 128 + 13, and 13 is `SIGPIPE` (signal(7)). `yes` quietly stopped after writing into a pipe whose reader was gone; nothing is broken. The pipeline's own status is the last command's (0); with `set -o pipefail` it becomes 141.
+
+### Pipe size and blocking
+
+pipe(7) says reading from an empty pipe waits until data arrives, and writing to a full pipe waits until enough is read (it blocks). Since Linux 2.6.11 the capacity is 16 pages by default, 65,536 bytes with 4096-byte pages. I switched a pipe to non-blocking mode and wrote until it was full: it stopped at 65,536 bytes, and `F_GETPIPE_SZ` also reported 65536. Still, pipe(7) advises not to rely on a particular capacity and to design the reader to consume data as soon as it arrives.
+
+## Looking at the table through /proc
+
+proc_pid_fd(5) describes `/proc/pid/fd/` as a directory with one entry for each file the process has open, named by its file descriptor and holding a symbolic link to the file. `self` is the process reading it; `$$` is the current shell's PID.
+
+```text
+$ exec 3> /tmp/demo/log.txt
+$ ls -l /proc/$$/fd
+lrwx------ ... 0 -> /dev/pts/0
+lrwx------ ... 1 -> /dev/pts/0
+lrwx------ ... 2 -> /dev/pts/0
+lrwx------ ... 255 -> /dev/pts/0
+l-wx------ ... 3 -> /tmp/demo/log.txt
+$ echo hi >&3
+$ exec 3>&-
+```
+
+- The bash manual says redirections used with `exec` modify the current shell's own file handles. So 3 stays open in the shell and `>&3` can write to it at any time. Close it with `exec 3>&-` when done.
+- 255 is an entry bash itself had open when I tried this. The bash manual warns that numbers above 9 may conflict with descriptors the shell uses internally.
+- You may not be allowed to read these links for another user's processes (proc_pid_fd(5)).
+
+## fork, exec and close-on-exec
+
+fork(2) says a child inherits **copies** of the parent's open file descriptors, and each copy refers to the same open file description as the parent's, sharing the file offset. So when two programs inherit the same 1 from the shell, as in the first line below, the second continues after the first.
+
+```text
+$ { /bin/echo one; /bin/echo two; } > f; cat f
+one
+two
+$ echo one > f; echo two > f; cat f
+two
+```
+
+In the second line `>` empties the file each time it opens it, so only `two` remains. I checked both results while writing this lesson.
+
+execve(2) says file descriptors remain open across an execve by default, and only those marked close-on-exec (`FD_CLOEXEC`) are closed. Passing `O_CLOEXEC` to `open` sets the mark from the start (open(2)). I opened two files, marked only one, and exec'd `ls`: the marked 3 was gone, so `ls` reused that number, and the unmarked 4 was still there. The mark keeps a program's secret files and sockets from leaking into its children.
+
+## In Java
+
+Starting a child with `ProcessBuilder` does the same job, except that the JDK edits the fd table instead of a shell.
+
+| Shell | `ProcessBuilder` method | Value |
+|---|---|---|
+| `> out.txt` | `redirectOutput` | `Redirect.to(file)` |
+| `>> out.txt` | `redirectOutput` | `Redirect.appendTo(file)` |
+| `< in.txt` | `redirectInput` | `Redirect.from(file)` |
+| `2>&1` | `redirectErrorStream` | `true` |
+| `> /dev/null` | `redirectOutput` | `Redirect.DISCARD` (Java 9) |
+| nothing added | `redirectOutput` and others | `Redirect.INHERIT` |
+| a pipe to the Java program | (default) | `Redirect.PIPE` |
+| two commands in a pipe | `startPipeline` (Java 9) | a list of `ProcessBuilder` |
+
+```java
+ProcessBuilder pb = new ProcessBuilder("ls", "-l", "/tmp", "/nope");
+pb.redirectErrorStream(true);                 // 2>&1
+pb.redirectOutput(ProcessBuilder.Redirect.appendTo(new File("ls.log")));   // >> ls.log
+pb.start().waitFor();
+
+List<Process> ps = ProcessBuilder.startPipeline(List.of(
+        new ProcessBuilder("ls", "/usr"),
+        new ProcessBuilder("wc", "-l")));    // ls /usr | wc -l
+String count = new String(ps.get(1).getInputStream().readAllBytes()).trim();
+```
+
+- `Redirect.INHERIT` gives the child the same input and output as the current process; the documentation calls this the normal behavior of most shells. The default is `Redirect.PIPE`, a pipe to the Java process.
+- With `redirectErrorStream(true)`, standard error is merged into standard output and both are read through `getInputStream()` (ProcessBuilder documentation).
+- `startPipeline` links each process's standard output to the next one's standard input (since Java 9).
+- If you keep the default PIPE and never read the child's output, you hit the blocking described above. The `Process` documentation warns that some platforms have limited buffer sizes, so failing to read a child's output promptly may make it block or even deadlock. If you do not need the output, send it to `DISCARD` or a file.
+- The code is a fragment with imports and exception handling left out.
+
+## Common traps
+
+### sort f > f empties f
+
+```text
+$ printf 'c\na\nb\n' > f
+$ sort f > f
+$ wc -c < f
+0
+```
+
+The shell truncates f to zero size while handling `> f`, and only **then** runs `sort`, which finds an empty file. While writing this lesson, `sort -o f f`, which leaves the output file to `sort`, did produce the sorted `a b c`. For commands without such an option, write to a temporary file and `mv` it over.
+
+### sudo echo x > /root/file is refused
+
+The redirection is done by **your shell** (an ordinary user), not by `sudo`. I ran it with `-n`, which makes `sudo` fail instead of asking for a password.
+
+```text
+$ sudo -n echo x > /root/file
+bash: line 1: /root/file: Permission denied
+```
+
+`sudo`'s message about needing a password never appeared. The shell failed to open the file, so `sudo` never even ran. The usual fix is to let root do the opening too.
+
+```bash
+echo x | sudo tee /root/file > /dev/null   # tee, running as root, opens the file
+sudo sh -c 'echo x > /root/file'           # a root shell does the redirection
+```
+
+### A forgotten write end means no end
+
+This bites programs that use `pipe` and `fork` directly (C, Python's `os` module). If the reader does not close its own write end, EOF never comes, as shown above. After `fork`, each side should immediately close the end it does not use. The example program in pipe(2) does exactly that right after the fork.
+
+### Where 2>&1 goes
+
+To collect everything in one file, put the file redirection **first**: `> log 2>&1`. To send both streams down a pipe, attach `2>&1` to the command before the pipe: `cmd 2>&1 | less`. The pipe is connected first, so here 2 also goes into the pipe.
+
+## Following it in the animation
+
+In the scene below, the code panel on the left shows the system calls a shell makes to run one command, written in C, with the current line highlighted. On the right, each process gets its own fd table with slots 0 to 4 side by side, and each slot shows where it points as a word and as the color of its left stripe (gray terminal, blue out.txt, green pipe write end, orange pipe read end, dashed for an empty slot). Slots changed in this step get a bright border, and the working process has a blue bar next to its name. The two boxes at the bottom are the terminal screen and the contents of out.txt (in the pipe scenario, the inside of the pipe and the terminal screen).
+
+<FdTableDemo />
+
+- **> out.txt 2>&1**: in the forked child's table, `open` puts out.txt on 3, `dup2(fd, 1)` moves 1 to out.txt, and after `close(3)`, `dup2(1, 2)` points 2 at out.txt as well. Both OUT and ERR from the example `cmd` go to the file and the terminal stays empty.
+- **2>&1 > out.txt**: `dup2(1, 2)` comes first, so 2 copies what 1 points to at that moment, the terminal (the changed border lights up but the word stays the same). Then `open`, `dup2` and `close` move only 1 to out.txt, so ERR stays on the terminal.
+- **ls | wc -l**: `pipe()` adds read end 3 and write end 4 to the shell's table. Both children get a copy of that table; `ls` does `dup2(p[1], 1)`, `wc` does `dup2(p[0], 0)`, and each closes 3 and 4. Only after the shell closes 3 and 4 too is `ls` the last process holding a write end, and when `ls` exits, `wc` sees EOF and prints 3. In reality the order and timing depend on the scheduler; the scene picks one order.
+- In the last step the shell's table is always back to where it started, because a redirection only applies to that command's child (`exec 3> log.txt`, which edits the shell's own table, is the exception).
+
+## Try it yourself
+
+In bash on Linux (WSL included), inside an empty directory you can delete:
+
+```bash
+ls -l /proc/self/fd                     # 0 1 2 and ls's own 3
+printf 'echo out\necho err >&2\n' > both.sh
+bash both.sh > a.txt 2>&1; cat a.txt    # both lines in the file
+bash both.sh 2>&1 > b.txt; cat b.txt    # err on the terminal, only out in the file
+ls -l /proc/self/fd | cat               # 1 -> pipe:[...]
+readlink /proc/self/fd/1 | { readlink /proc/self/fd/0; cat; }
+yes | head -1; echo "${PIPESTATUS[@]}"  # 141 0
+exec 3> log.txt; echo hi >&3; exec 3>&-; cat log.txt
+printf 'c\na\nb\n' > f; sort f > f; wc -c < f   # 0
+```
+
+- Piped through `cat`, as in `ls -l /proc/self/fd | cat`, `ls`'s own 1 shows up as a pipe. Changing where the output goes changes the table you see.
+- `PIPESTATUS` is a bash variable. Other shells such as dash do not have it.
+
+## Quiz
+
+<Quiz questions={LINUX_FD_PIPES_QUIZ} />
+
+## Sources
+
+- [open(2)](https://man7.org/linux/man-pages/man2/open.2.html). A file descriptor is a small nonnegative integer indexing the process's table, the lowest free number, the open file description (offset, status flags), sharing through dup and fork, `O_APPEND`, `O_TRUNC`, `O_CLOEXEC`.
+- [dup(2)](https://man7.org/linux/man-pages/man2/dup.2.html). A duplicate refers to the same open file description and shares the offset, `dup2` closes the new number first if it was open, close-on-exec is off on the duplicate.
+- [pipe(2)](https://man7.org/linux/man-pages/man2/pipe.2.html), [pipe(7)](https://man7.org/linux/man-pages/man7/pipe.7.html). Read end and write end, kernel buffering, blocking on empty and full pipes, EOF when all write ends are closed, `SIGPIPE` and `EPIPE` with no readers, closing unneeded duplicates, the 65,536-byte capacity and `F_GETPIPE_SZ`, not relying on a particular capacity.
+- [fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html). The child inherits copies of the parent's descriptors that share the offset. [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html). Descriptors remain open by default, only close-on-exec ones are closed. [close(2)](https://man7.org/linux/man-pages/man2/close.2.html). The open file description is freed when its last descriptor is closed.
+- [stdin(3)](https://man7.org/linux/man-pages/man3/stdin.3.html). The three standard streams and their numbers 0, 1, 2. [proc_pid_fd(5)](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html). The links in `/proc/pid/fd`, the `type:[inode]` form, read permission. [signal(7)](https://man7.org/linux/man-pages/man7/signal.7.html). `SIGPIPE` is 13, a write to a pipe with no readers.
+- The bash manual, [bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html), REDIRECTION and Pipelines. Left-to-right processing, the `ls > dirlist 2>&1` and `ls 2>&1 > dirlist` example, `>` creating and truncating, `>>`, `&>`, `[n]>&word`, redirections with `exec`, numbers above 9, the pipe connected before redirections, `|&`, subshells, `PIPESTATUS`, `pipefail`, 128+N after a fatal signal. (The bash manual on gnu.org did not respond while I wrote this lesson, so I read the same manual on man7.org.)
+- The POSIX [Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html), 2.7 Redirection and 2.9.2 Pipelines. Redirections are evaluated from beginning to end, a pipeline works as if a pipe's write end were passed as one command's standard output and its read end as the next command's standard input, and the pipeline's assignments come before redirections.
+- Java documentation [ProcessBuilder](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/ProcessBuilder.html), [ProcessBuilder.Redirect](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/ProcessBuilder.Redirect.html), [Process](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Process.html), [System](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/System.html). `redirectErrorStream`, `Redirect`'s `to`, `appendTo`, `from`, `PIPE`, `INHERIT`, `DISCARD` (9), `startPipeline` (9), the warning about blocking when output is not read promptly, the three standard streams.
+- The look of `/proc/self/fd`, the results of the two redirection orders, dash's `&>`, the shared pipe inode, `141 0` from `yes | head -1`, the 65,536-byte pipe capacity, the reader that kept its write end, offsets with two `open` calls, `dup` and `fork`, close-on-exec, `sort f > f`, and the error from `sudo -n echo x > /root/file` were checked while writing this lesson with bash 5.2 and Python 3.12 on Ubuntu 24.04 (WSL). The Java code could not be run because this machine has no JDK.

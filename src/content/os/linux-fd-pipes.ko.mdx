@@ -1,0 +1,335 @@
+import { FdTableDemo } from "@/animations/linux-fd/fd-demo";
+import { Quiz } from "@/components/quiz/quiz";
+import { LINUX_FD_PIPES_QUIZ } from "./linux-fd-pipes.quiz";
+
+자바 프로그램을 `java App > app.log` 로 띄웠는데 `System.err` 로 찍은 오류는 여전히 터미널에 나온다고 해 봅시다. 그래서 `2>&1` 을 붙였는데, `java App 2>&1 > app.log` 로 쓰면 그래도 오류가 터미널에 나옵니다. 같은 두 조각인데 순서만 바꿨을 뿐입니다. 왜 그럴까요? 답은 프로세스마다 가진 **파일 서술자 표**에 있습니다. 이 레슨은 파일 서술자가 무엇인지, 셸이 `>`, `2>&1`, `|` 를 만나면 그 표를 어떻게 고치는지, 파이프가 언제 끝을 알리는지를 차례로 다룹니다.
+
+## 파일 서술자: 프로세스마다 가진 번호표
+
+open(2) 은 파일을 열면 돌려주는 값을 "작고 음이 아닌 정수"이고 "프로세스의 열린 파일 서술자 표의 한 칸을 가리키는 번호"라고 설명합니다. 그 뒤로 `read`, `write`, `close` 같은 시스템 호출은 파일 이름 대신 이 번호로 파일을 가리킵니다. 이 번호가 **파일 서술자**(file descriptor, 줄여서 fd)입니다.
+
+프로그램이 시작할 때 이미 세 칸이 열려 있습니다. stdin(3) 은 보통 유닉스 프로그램이 입력, 출력, 오류 메시지용 스트림 세 개를 연 채 시작하고, 그 정수 번호가 차례로 0, 1, 2 라고 적습니다.
+
+| 번호 | 이름 | 보통 가리키는 곳 |
+|---|---|---|
+| 0 | 표준 입력 (stdin) | 터미널 |
+| 1 | 표준 출력 (stdout) | 터미널 |
+| 2 | 표준 오류 (stderr) | 터미널 |
+
+자바의 `System.in`, `System.out`, `System.err` 가 바로 이 세 스트림입니다(System 문서는 호스트 환경이나 사용자가 정한 입력, 출력이라고 적습니다). 오류를 `System.err` 로 따로 찍는 이유도 여기 있습니다. 1번과 2번은 처음에 같은 터미널을 가리킬 뿐, 서로 다른 칸이라 따로 돌릴 수 있습니다.
+
+리눅스에서는 `/proc/self/fd` 디렉터리로 지금 프로세스의 표를 볼 수 있습니다. 터미널에서 직접 해 본 결과입니다(가운데 칸은 줄였습니다. 번호는 실행마다 다릅니다).
+
+```text
+$ ls -l /proc/self/fd
+lrwx------ ... 0 -> /dev/pts/0
+lrwx------ ... 1 -> /dev/pts/0
+lrwx------ ... 2 -> /dev/pts/0
+lr-x------ ... 3 -> /proc/4321/fd
+```
+
+0, 1, 2 는 모두 터미널(`/dev/pts/0`)입니다. 3 은 `ls` 가 이 디렉터리를 읽으려고 연 것입니다. open(2) 은 새 번호가 "그 프로세스에서 지금 열려 있지 않은 가장 작은 번호"라고 정해 두었으므로, 0, 1, 2 다음 빈자리인 3 을 받았습니다. 이 **가장 작은 빈 번호** 규칙은 뒤에서 여러 번 씁니다. 실제로 0 을 닫고 파일을 하나 열어 보니 0 을 돌려받았습니다.
+
+### 세 겹 그림: 번호, 열린 파일 설명, 파일
+
+번호는 파일을 직접 가리키지 않습니다. 중간에 한 겹이 더 있습니다.
+
+```text
+fd 표 (프로세스마다)     열린 파일 설명 (커널 전체)      파일 (inode)
+  1  ----------------->  오프셋 120, 쓰기 전용  ------>  out.txt
+  2  ------------------^
+```
+
+open(2) 은 `open` 을 부를 때마다 새 **열린 파일 설명**(open file description)이 생기고, 거기에 파일 오프셋(다음에 읽고 쓸 위치)과 상태 플래그가 기록되며, 파일 서술자는 그것을 가리키는 참조라고 적습니다. 그리고 dup(2) 으로 번호를 복제하거나 fork(2) 로 자식을 만들면 새 번호도 **같은** 열린 파일 설명을 가리켜 오프셋을 함께 쓴다고 설명합니다.
+
+이 글을 쓸 때 같은 파일에 `AAAA` 를 쓰고 이어서 `BB` 를 쓰는 실험을 했습니다.
+
+| 두 번호를 얻은 방법 | 파일 내용 | 이유 |
+|---|---|---|
+| `open` 을 두 번 | `BBAA` | 열린 파일 설명이 둘, 오프셋도 둘. 둘째가 0 부터 덮어씀 |
+| `open` 한 번 + `dup` | `AAAABB` | 같은 열린 파일 설명, 오프셋 하나 |
+| `open` 한 번 + `fork`, 자식이 먼저 씀 | `child parent` | 자식도 같은 열린 파일 설명을 물려받음 |
+
+> 자바로 치면 fd 표는 프로세스마다 가진 배열 `OpenFile[] fdTable` 이고, 칸에는 객체가 아니라 **참조**가 들어 있습니다. `open` 은 `new OpenFile(...)` 을 만들어 비어 있는 가장 작은 칸에 넣는 것, `dup2(3, 1)` 은 `fdTable[1] = fdTable[3]` 처럼 참조만 복사하는 것입니다. 그래서 두 칸이 한 객체(오프셋)를 함께 씁니다. `fork` 는 이 배열의 `clone()`, 곧 얕은 복사입니다.
+
+## 리다이렉션: 셸이 실행 전에 표를 고친다
+
+`cmd > out.txt` 를 치면 `cmd` 는 아무것도 모릅니다. 셸이 자식 프로세스를 만들고, 그 자식 안에서 `cmd` 를 실행하기(execve) **전에** fd 표를 고쳐 둡니다. execve(2) 는 기본으로 파일 서술자가 execve 뒤에도 열린 채 남는다고 적으므로, `cmd` 는 이미 고쳐진 표를 받아 그냥 1번에 씁니다.
+
+`> out.txt` 하나는 대략 이렇게 처리됩니다.
+
+1. out.txt 를 쓰기로 연다(없으면 만들고 있으면 비운다). 가장 작은 빈 번호인 3 을 받는다.
+2. `dup2(3, 1)` 로 1번 칸이 3번과 같은 곳을 가리키게 한다. dup2(2) 는 새 번호 칸이 열려 있었으면 먼저 닫고 다시 쓴다고 적는다.
+3. `close(3)` 로 다 쓴 3번을 닫는다.
+
+| 쓰는 법 | 하는 일 |
+|---|---|
+| `cmd < in.txt` | in.txt 를 읽기로 열어 0번에 |
+| `cmd > out.txt` | out.txt 를 쓰기로 열어 1번에. 없으면 만들고, 있으면 비운다 |
+| `cmd >> out.txt` | 덧붙이기로 열어 1번에. 쓸 때마다 파일 끝으로 간다 |
+| `cmd 2> err.txt` | err.txt 를 2번에 |
+| `cmd 2>&1` | 2번을 1번의 복제로 (`dup2(1, 2)`) |
+| `cmd &> all.txt` | bash 전용. `> all.txt 2>&1` 과 같다 |
+| `cmd 2>&-` | 2번을 닫는다 |
+| `cmd > /dev/null` | 출력을 버린다 |
+
+- bash 설명서는 `>` 가 "파일이 없으면 만들고, 있으면 크기 0 으로 자른다"고, `>>` 는 덧붙이기로 연다고 적습니다. open(2) 의 `O_APPEND` 는 쓰기마다 오프셋을 파일 끝으로 옮기는 일과 쓰기를 한 번에 한다고 설명합니다.
+- `2>&1` 의 뜻은 "2번을 1번의 **지금** 대상과 같게"입니다. bash 설명서는 `[n]>&word` 가 "파일 서술자 n 을 그 파일 서술자의 복사본으로 만든다"고 적습니다. 1번을 따라다니겠다는 약속이 아닙니다.
+
+아래처럼 실행하고 out.txt 를 열어 보면 `ls` 가 받은 표가 그대로 보입니다.
+
+```text
+$ ls -l /proc/self/fd > out.txt 2>&1
+$ cat out.txt
+lrwx------ ... 0 -> /dev/pts/0
+l-wx------ ... 1 -> /tmp/demo/out.txt
+l-wx------ ... 2 -> /tmp/demo/out.txt
+lr-x------ ... 3 -> /proc/4321/fd
+```
+
+## 순서가 중요하다: > out 2>&1 과 2>&1 > out
+
+bash 설명서는 "리다이렉션은 나타난 순서대로, 왼쪽에서 오른쪽으로 처리된다"고 적고, POSIX 셸 명세도 리다이렉션이 여럿이면 처음부터 끝까지 차례로 평가한다고 정합니다. bash 설명서는 바로 이 두 줄을 예로 듭니다. `ls > dirlist 2>&1` 은 두 출력을 모두 파일로 보내지만, `ls 2>&1 > dirlist` 는 표준 출력만 보낸다고. 표준 출력을 파일로 돌리기 **전에** 표준 오류를 (그때 터미널이던) 표준 출력으로 돌렸기 때문입니다.
+
+한 칸씩 따라가 봅니다. 처음에는 0, 1, 2 가 모두 터미널입니다.
+
+`cmd > out.txt 2>&1`
+
+| 단계 | 0 | 1 | 2 |
+|---|---|---|---|
+| 시작 | 터미널 | 터미널 | 터미널 |
+| `> out.txt` | 터미널 | out.txt | 터미널 |
+| `2>&1` (2 = 1 의 지금 대상) | 터미널 | out.txt | out.txt |
+
+`cmd 2>&1 > out.txt`
+
+| 단계 | 0 | 1 | 2 |
+|---|---|---|---|
+| 시작 | 터미널 | 터미널 | 터미널 |
+| `2>&1` (2 = 1 의 지금 대상) | 터미널 | 터미널 | 터미널 |
+| `> out.txt` | 터미널 | out.txt | 터미널 |
+
+둘째 줄에서 `2>&1` 은 아무것도 바꾸지 않은 것처럼 보입니다. 2번은 원래도 터미널이었으니까요. 그다음 1번만 out.txt 로 바뀌고 2번은 터미널에 남습니다.
+
+이 글을 쓸 때 두 스트림에 한 줄씩 찍는 작은 스크립트로 확인했습니다.
+
+```text
+$ cat both.sh
+#!/bin/bash
+echo "to stdout"
+echo "to stderr" >&2
+$ ./both.sh > out1.txt 2>&1
+$ cat out1.txt
+to stdout
+to stderr
+$ ./both.sh 2>&1 > out2.txt
+to stderr
+$ cat out2.txt
+to stdout
+```
+
+> 자바로 치면 참조 대입 두 줄의 순서입니다. `t[1] = open(f); t[2] = t[1];` 이면 둘 다 파일을 가리킵니다. `t[2] = t[1]; t[1] = open(f);` 이면 `t[2]` 는 대입하던 순간의 객체(터미널)를 계속 가리킵니다. 나중에 `t[1]` 에 새 객체를 넣어도 `t[2]` 는 따라 바뀌지 않습니다.
+
+`&>` 는 bash 확장입니다. bash 설명서는 `&>word` 가 `>word 2>&1` 과 뜻이 같다고 적습니다. 우분투의 `/bin/sh` 는 dash 라서 뜻이 전혀 다릅니다. `#!/bin/sh` 스크립트에서 `./both.sh &> out.txt` 를 해 보니 `both.sh` 는 뒤에서(`&`) 돌며 두 줄을 모두 터미널에 찍었고, out.txt 는 빈 파일이 되었습니다. `&` 와 `> out.txt` 가 따로 해석되었기 때문입니다. sh 스크립트에서는 `> out.txt 2>&1` 로 씁니다.
+
+## 파이프: 한쪽의 출력을 다른 쪽의 입력으로
+
+pipe(2) 는 "한 방향 데이터 통로"를 만들어 파일 서술자 두 개를 돌려줍니다. 하나는 읽는 끝, 하나는 쓰는 끝이고, 쓰는 끝에 쓴 데이터는 읽는 끝에서 읽을 때까지 커널이 버퍼에 담아 둡니다. 0, 1, 2 가 열려 있으면 가장 작은 빈 번호 규칙대로 읽는 끝 3, 쓰는 끝 4 를 받습니다(직접 해 보니 그랬습니다).
+
+셸이 `ls | wc -l` 을 실행하는 과정을 fd 표로 따라가 봅니다. POSIX 셸 명세는 파이프라인을 "파이프를 만들어 쓰는 끝을 앞 명령의 표준 출력으로, 읽는 끝을 다음 명령의 표준 입력으로 넘기는 것처럼" 잇는다고 적습니다.
+
+| 단계 | 셸 | ls (자식) | wc (자식) |
+|---|---|---|---|
+| `pipe()` | 0 1 2 터미널, 3 읽는 끝, 4 쓰는 끝 | | |
+| `fork` 두 번 | 그대로 | 셸의 표를 복사 (3, 4 도) | 셸의 표를 복사 (3, 4 도) |
+| `dup2` | | 1 = 쓰는 끝 (`dup2(4, 1)`) | 0 = 읽는 끝 (`dup2(3, 0)`) |
+| 안 쓰는 끝 닫기 | 3, 4 닫음 | 3, 4 닫음 | 3, 4 닫음 |
+| 결과 | 0 1 2 터미널 | 0 터미널, 1 파이프, 2 터미널 | 0 파이프, 1 터미널, 2 터미널 |
+
+실제 셸이 fork 하고 닫는 순서는 구현마다 조금씩 다르지만, 마지막 표는 같습니다. 이 글을 쓸 때 위 순서를 파이썬의 `os.pipe`, `os.fork`, `os.dup2` 로 그대로 흉내 내 표를 찍어 보았고, 결과는 `ls /usr | wc -l` 과 같았습니다. 양쪽이 정말 같은 파이프인지는 `/proc` 로 확인할 수 있습니다. 왼쪽은 자기 1번을, 오른쪽은 자기 0번을 읽습니다.
+
+```text
+$ readlink /proc/self/fd/1 | { readlink /proc/self/fd/0; cat; }
+pipe:[4151892]
+pipe:[4151892]
+```
+
+번호(inode)가 같으니 한 파이프의 두 끝입니다. proc_pid_fd(5) 는 파이프와 소켓의 링크 내용이 `type:[inode]` 꼴이라고 적습니다.
+
+- 파이프는 표준 출력만 잇습니다. 오류까지 넘기려면 `2>&1 |` 이고, bash 의 `|&` 가 그 줄임입니다(bash 설명서). bash 설명서는 또 파이프 연결이 각 명령의 리다이렉션보다 **먼저** 이루어진다고 적습니다. 그래서 `cmd 2>&1 | less` 에서 2번은 이미 파이프가 된 1번을 복제합니다.
+- 여러 명령으로 된 파이프라인의 각 명령은 별도 프로세스(하위 셸)에서 돕니다(bash 설명서).
+
+### 끝은 언제 오나: 쓰는 끝이 모두 닫혀야 EOF
+
+pipe(7) 의 규칙은 두 줄입니다.
+
+- 쓰는 끝을 가리키는 파일 서술자가 **모두** 닫히면, 읽는 쪽 `read` 는 파일 끝(0)을 돌려받는다.
+- 읽는 끝이 모두 닫힌 뒤 쓰면, 쓰는 프로세스에 `SIGPIPE` 신호가 간다. 그 신호를 무시하고 있으면 `write` 가 `EPIPE` 오류로 실패한다.
+
+그래서 pipe(7) 은 `pipe` 와 `fork` 를 쓰는 프로그램이 필요 없는 복제본을 닫아야 파일 끝과 `SIGPIPE` 가 제때 온다고 강조합니다. 위 표에서 모두가 3, 4 를 닫은 이유입니다. `wc` 가 자기 쓰는 끝(4)을 닫지 않았다면 `ls` 가 끝난 뒤에도 쓰는 끝이 하나 남아 `wc` 는 영원히 기다립니다. 이 글을 쓸 때 읽는 자식이 자기 쓰는 끝을 닫지 않게 만들어 보니, 부모가 쓰고 닫은 뒤 1초가 지나도 자식은 끝나지 않았습니다.
+
+`SIGPIPE` 는 `yes | head -1` 로 볼 수 있습니다. `yes` 는 끝없이 쓰고, `head` 는 한 줄을 읽고 끝납니다.
+
+```text
+$ yes | head -1; echo "${PIPESTATUS[@]}"
+y
+141 0
+```
+
+`PIPESTATUS` 는 파이프라인 각 명령의 종료 상태를 담은 bash 배열입니다. 141 은 bash 설명서의 "치명적인 신호 N 으로 끝나면 128+N" 규칙에 따라 128 + 13, 곧 13번 신호 `SIGPIPE`(signal(7)) 로 끝났다는 뜻입니다. 읽는 쪽이 사라진 파이프에 쓰다가 조용히 끝난 것이고, 고장이 아닙니다. 파이프라인 전체의 종료 상태는 마지막 명령의 것(0)이고, `set -o pipefail` 을 켜면 141 이 됩니다.
+
+### 파이프의 크기와 막힘
+
+pipe(7) 은 빈 파이프에서 읽으면 데이터가 올 때까지, 가득 찬 파이프에 쓰면 읽어 갈 때까지 기다린다(막힌다)고 적습니다. 크기는 리눅스 2.6.11 부터 기본 16 쪽, 쪽이 4096바이트면 65,536바이트입니다. 이 글을 쓸 때 막히지 않는 모드로 바꿔 꽉 찰 때까지 써 보니 65,536바이트에서 멈췄고, `F_GETPIPE_SZ` 도 65536 이었습니다. 그래도 pipe(7) 은 특정 크기에 기대지 말고, 읽는 쪽이 오는 대로 바로 읽도록 짜라고 권합니다.
+
+## /proc 로 표 들여다보기
+
+proc_pid_fd(5) 는 `/proc/pid/fd/` 가 프로세스가 연 파일마다 하나씩, 파일 서술자 번호를 이름으로 한 심볼릭 링크를 담는 디렉터리라고 설명합니다. `self` 는 그것을 읽는 프로세스 자신, `$$` 는 지금 셸의 PID 입니다.
+
+```text
+$ exec 3> /tmp/demo/log.txt
+$ ls -l /proc/$$/fd
+lrwx------ ... 0 -> /dev/pts/0
+lrwx------ ... 1 -> /dev/pts/0
+lrwx------ ... 2 -> /dev/pts/0
+lrwx------ ... 255 -> /dev/pts/0
+l-wx------ ... 3 -> /tmp/demo/log.txt
+$ echo hi >&3
+$ exec 3>&-
+```
+
+- bash 설명서는 `exec` 와 함께 쓴 리다이렉션이 지금 셸 자체의 표를 바꾼다고 적습니다. 그래서 3번이 셸에 계속 열려 있고, `>&3` 로 언제든 씁니다. 다 쓰면 `exec 3>&-` 로 닫습니다.
+- 255 는 이 글을 쓸 때 bash 가 스스로 열어 둔 칸입니다. bash 설명서는 9 보다 큰 번호는 셸이 안에서 쓰는 번호와 겹칠 수 있으니 조심하라고 적습니다.
+- 다른 사용자의 프로세스는 이 링크를 읽을 권한이 없을 수 있습니다(proc_pid_fd(5)).
+
+## fork, exec 와 close-on-exec
+
+fork(2) 는 자식이 부모의 열린 파일 서술자의 **복사본**을 물려받고, 각 복사본이 부모와 같은 열린 파일 설명을 가리켜 파일 오프셋을 함께 쓴다고 적습니다. 그래서 아래 첫 줄처럼 두 프로그램이 셸에게서 같은 1번을 물려받으면, 둘째가 첫째 뒤에 이어 씁니다.
+
+```text
+$ { /bin/echo one; /bin/echo two; } > f; cat f
+one
+two
+$ echo one > f; echo two > f; cat f
+two
+```
+
+둘째 줄은 `>` 가 열 때마다 파일을 새로 비우므로 `two` 만 남습니다. 두 결과 모두 이 글을 쓸 때 직접 확인했습니다.
+
+execve(2) 는 파일 서술자가 기본으로 execve 뒤에도 열려 있고, close-on-exec 표시(`FD_CLOEXEC`)가 붙은 것만 닫힌다고 적습니다. `open` 에 `O_CLOEXEC` 를 주면 처음부터 이 표시가 붙습니다(open(2)). 이 글을 쓸 때 파일 두 개를 열고 하나에만 표시를 붙인 뒤 `ls` 를 exec 해 보니, 표시가 붙은 3번은 사라져 `ls` 가 그 번호를 다시 썼고, 표시가 없는 4번은 남아 있었습니다. 프로그램이 연 비밀 파일이나 소켓이 자식에게 새어 나가지 않게 막는 장치입니다.
+
+## 자바에서
+
+`ProcessBuilder` 로 자식을 띄울 때도 같은 일을 합니다. 셸 대신 JDK 가 fd 표를 고칩니다.
+
+| 셸 | `ProcessBuilder` 메서드 | 넘기는 값 |
+|---|---|---|
+| `> out.txt` | `redirectOutput` | `Redirect.to(file)` |
+| `>> out.txt` | `redirectOutput` | `Redirect.appendTo(file)` |
+| `< in.txt` | `redirectInput` | `Redirect.from(file)` |
+| `2>&1` | `redirectErrorStream` | `true` |
+| `> /dev/null` | `redirectOutput` | `Redirect.DISCARD` (자바 9) |
+| 아무것도 안 붙임 | `redirectOutput` 등 | `Redirect.INHERIT` |
+| 자바 프로그램과 파이프로 | (기본값) | `Redirect.PIPE` |
+| 두 명령을 파이프로 | `startPipeline` (자바 9) | `ProcessBuilder` 목록 |
+
+```java
+ProcessBuilder pb = new ProcessBuilder("ls", "-l", "/tmp", "/nope");
+pb.redirectErrorStream(true);                 // 2>&1
+pb.redirectOutput(ProcessBuilder.Redirect.appendTo(new File("ls.log")));   // >> ls.log
+pb.start().waitFor();
+
+List<Process> ps = ProcessBuilder.startPipeline(List.of(
+        new ProcessBuilder("ls", "/usr"),
+        new ProcessBuilder("wc", "-l")));    // ls /usr | wc -l
+String count = new String(ps.get(1).getInputStream().readAllBytes()).trim();
+```
+
+- `Redirect.INHERIT` 는 자식의 입출력을 지금 프로세스와 같게 두는 것으로, 문서는 이것이 대부분의 셸이 하는 보통 동작이라고 적습니다. 기본값은 `Redirect.PIPE`, 곧 자바 프로세스와 파이프로 잇는 것입니다.
+- `redirectErrorStream(true)` 면 표준 오류가 표준 출력과 합쳐져 `getInputStream()` 하나로 읽힙니다(ProcessBuilder 문서).
+- `startPipeline` 은 각 프로세스의 표준 출력을 다음 프로세스의 표준 입력으로 이어 줍니다(자바 9 부터).
+- 기본값인 PIPE 를 쓰면서 자식의 출력을 읽지 않으면 위의 "막힘"을 그대로 만납니다. `Process` 문서는 일부 플랫폼의 버퍼가 작아서 자식의 출력을 제때 읽지 않으면 자식이 막히거나 교착 상태에 빠질 수 있다고 경고합니다. 출력이 필요 없으면 `DISCARD` 나 파일로 돌립니다.
+- 위 코드는 import 와 예외 처리를 줄인 조각입니다.
+
+## 흔한 함정
+
+### sort f > f 는 f 를 비운다
+
+```text
+$ printf 'c\na\nb\n' > f
+$ sort f > f
+$ wc -c < f
+0
+```
+
+셸이 `> f` 를 처리하며 f 를 크기 0 으로 자른 **다음에** `sort` 가 실행되므로, `sort` 가 읽을 때는 이미 빈 파일입니다. 이 글을 쓸 때 출력 파일을 `sort` 에게 맡기는 `sort -o f f` 는 제대로 정렬된 `a b c` 를 남겼습니다. 그런 옵션이 없는 명령이면 임시 파일에 쓰고 `mv` 로 바꿉니다.
+
+### sudo echo x > /root/file 이 거부된다
+
+리다이렉션은 `sudo` 가 아니라 **지금 셸**(일반 사용자)이 합니다. 이 글을 쓸 때 비밀번호를 묻지 않는 `-n` 을 붙여 실행해 보았습니다.
+
+```text
+$ sudo -n echo x > /root/file
+bash: line 1: /root/file: Permission denied
+```
+
+비밀번호가 필요하다는 `sudo` 의 메시지는 나오지 않았습니다. 셸이 파일을 열다 실패해서 `sudo` 는 실행조차 되지 않은 것입니다. 흔히 쓰는 해법은 파일 열기까지 root 가 하게 하는 것입니다.
+
+```bash
+echo x | sudo tee /root/file > /dev/null   # root 로 도는 tee 가 파일을 연다
+sudo sh -c 'echo x > /root/file'           # root 셸이 리다이렉션을 한다
+```
+
+### 쓰는 끝을 닫지 않아 끝나지 않는다
+
+`pipe` 와 `fork` 를 직접 쓰는 프로그램(C, 파이썬의 `os` 모듈)에서 자주 만납니다. 읽는 쪽이 자기 쓰는 끝을 닫지 않으면 위에서 본 대로 EOF 가 오지 않습니다. `fork` 뒤에는 각자 쓰지 않는 끝을 바로 닫습니다. pipe(2) 의 예제 프로그램도 fork 뒤 두 프로세스가 각자 필요 없는 끝을 닫는 것으로 시작합니다.
+
+### 2>&1 의 자리
+
+로그를 한 파일에 모으려면 `> log 2>&1` 처럼 파일 리다이렉션을 **먼저** 씁니다. 파이프로 넘길 때는 `cmd 2>&1 | less` 처럼 `2>&1` 을 파이프 앞 명령에 붙입니다. 파이프가 먼저 연결되므로 이 경우는 2번도 파이프로 갑니다.
+
+## 애니메이션으로 따라가기
+
+아래 장면의 왼쪽 코드 패널은 셸이 명령 하나를 실행할 때 부르는 시스템 호출을 C 로 적은 것이고, 지금 실행하는 줄이 강조됩니다. 오른쪽에는 프로세스마다 fd 표가 0 번부터 4 번 칸까지 나란히 서고, 칸마다 가리키는 곳이 글자와 왼쪽 띠 색으로 보입니다(회색 터미널, 파란 out.txt, 초록 파이프 쓰기, 주황 파이프 읽기, 점선은 빈 칸). 이번 단계에 바뀐 칸은 밝은 테두리, 일하는 프로세스는 이름 옆 파란 막대로 표시됩니다. 아래 두 상자는 터미널 화면과 out.txt 내용(파이프 시나리오는 파이프 안과 터미널 화면)입니다.
+
+<FdTableDemo />
+
+- **> out.txt 2>&1**: `fork` 한 자식의 표에서 `open` 이 out.txt 를 3 번에 열고, `dup2(fd, 1)` 로 1 번이 out.txt 로 옮겨 가고, `close(3)` 뒤 `dup2(1, 2)` 로 2 번도 out.txt 를 가리킵니다. 예시 `cmd` 가 쓰는 OUT 과 ERR 가 모두 파일로 가고 터미널은 비어 있습니다.
+- **2>&1 > out.txt**: `dup2(1, 2)` 가 먼저라 2 번은 그때 1 번이 가리키던 터미널을 복제합니다(바뀐 칸 테두리는 켜지지만 글자는 그대로). 그다음 `open`, `dup2`, `close` 로 1 번만 out.txt 로 바뀌어 ERR 는 터미널에 남습니다.
+- **ls | wc -l**: 셸의 표에 `pipe()` 가 읽는 끝 3, 쓰는 끝 4 를 더합니다. 자식 둘이 그 표를 복사해 받고, `ls` 쪽은 `dup2(p[1], 1)`, `wc` 쪽은 `dup2(p[0], 0)` 을 한 뒤 모두 3, 4 를 닫습니다. 셸이 3, 4 를 닫는 단계를 지나야 쓰는 끝을 쥔 프로세스가 `ls` 하나만 남고, `ls` 가 끝나면 `wc` 가 EOF 를 받아 3 을 찍습니다. 끝나는 순서와 시간은 실제로는 운영체제의 스케줄에 따라 섞이며, 장면은 한 가지 순서를 골라 보여 줍니다.
+- 끝 단계에서 셸의 표는 언제나 처음과 같습니다. 리다이렉션은 그 명령의 자식에게만 걸리기 때문입니다(셸 자신의 표를 고치는 `exec 3> log.txt` 는 예외).
+
+## 직접 해 보기
+
+리눅스(WSL 포함)의 bash 에서, 지워도 되는 빈 디렉터리 안에서:
+
+```bash
+ls -l /proc/self/fd                     # 0 1 2 와 ls 자신의 3
+printf 'echo out\necho err >&2\n' > both.sh
+bash both.sh > a.txt 2>&1; cat a.txt    # 두 줄 모두 파일
+bash both.sh 2>&1 > b.txt; cat b.txt    # err 는 터미널, out 만 파일
+ls -l /proc/self/fd | cat               # 1 -> pipe:[...]
+readlink /proc/self/fd/1 | { readlink /proc/self/fd/0; cat; }
+yes | head -1; echo "${PIPESTATUS[@]}"  # 141 0
+exec 3> log.txt; echo hi >&3; exec 3>&-; cat log.txt
+printf 'c\na\nb\n' > f; sort f > f; wc -c < f   # 0
+```
+
+- `ls -l /proc/self/fd | cat` 처럼 파이프로 넘기면 `ls` 자신의 1번이 파이프로 보입니다. 출력 대상을 바꾸면 보는 표도 바뀝니다.
+- `PIPESTATUS` 는 bash 변수입니다. dash 같은 다른 셸에는 없습니다.
+
+## 확인 퀴즈
+
+<Quiz questions={LINUX_FD_PIPES_QUIZ} />
+
+## 출처
+
+- [open(2)](https://man7.org/linux/man-pages/man2/open.2.html). 파일 서술자는 작은 음이 아닌 정수이자 프로세스 표의 번호, 가장 작은 빈 번호, 열린 파일 설명(오프셋, 상태 플래그), dup 과 fork 로 같은 설명을 함께 씀, `O_APPEND`, `O_TRUNC`, `O_CLOEXEC`.
+- [dup(2)](https://man7.org/linux/man-pages/man2/dup.2.html). 복제한 번호는 같은 열린 파일 설명을 가리켜 오프셋을 함께 씀, `dup2` 는 새 번호가 열려 있으면 먼저 닫음, 복제본의 close-on-exec 은 꺼짐.
+- [pipe(2)](https://man7.org/linux/man-pages/man2/pipe.2.html), [pipe(7)](https://man7.org/linux/man-pages/man7/pipe.7.html). 읽는 끝과 쓰는 끝, 커널 버퍼, 빈 파이프와 가득 찬 파이프에서 막힘, 쓰는 끝이 모두 닫히면 EOF, 읽는 끝이 없으면 `SIGPIPE` 와 `EPIPE`, 안 쓰는 복제본 닫기, 용량 65,536바이트와 `F_GETPIPE_SZ`, 특정 용량에 기대지 말 것.
+- [fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html). 자식은 부모 파일 서술자의 복사본을 물려받고 오프셋을 함께 씀. [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html). 파일 서술자는 기본으로 열린 채 남고 close-on-exec 표시가 붙은 것만 닫힘. [close(2)](https://man7.org/linux/man-pages/man2/close.2.html). 마지막 번호가 닫히면 열린 파일 설명이 풀림.
+- [stdin(3)](https://man7.org/linux/man-pages/man3/stdin.3.html). 표준 스트림 셋과 번호 0, 1, 2. [proc_pid_fd(5)](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html). `/proc/pid/fd` 의 링크, `type:[inode]` 꼴, 읽기 권한. [signal(7)](https://man7.org/linux/man-pages/man7/signal.7.html). `SIGPIPE` 는 13, 읽는 쪽 없는 파이프에 쓰기.
+- bash 설명서 [bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html)의 REDIRECTION 과 Pipelines. 왼쪽에서 오른쪽으로 처리, `ls > dirlist 2>&1` 과 `ls 2>&1 > dirlist` 의 예, `>` 의 만들기와 자르기, `>>`, `&>`, `[n]>&word`, `exec` 리다이렉션, 9 보다 큰 번호, 파이프 연결이 리다이렉션보다 먼저, `|&`, 하위 셸, `PIPESTATUS`, `pipefail`, 신호로 끝나면 128+N. (gnu.org 의 bash 설명서는 이 글을 쓸 때 응답이 없어 man7.org 의 같은 설명서를 보았다.)
+- POSIX 셸 명세 [Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html)의 2.7 Redirection, 2.9.2 Pipelines. 리다이렉션은 처음부터 끝까지 차례로, 파이프라인은 파이프를 만들어 앞 명령의 표준 출력과 다음 명령의 표준 입력으로 넘기듯이, 파이프 할당이 리다이렉션보다 먼저.
+- 자바 문서 [ProcessBuilder](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/ProcessBuilder.html), [ProcessBuilder.Redirect](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/ProcessBuilder.Redirect.html), [Process](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Process.html), [System](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/System.html). `redirectErrorStream`, `Redirect` 의 `to`, `appendTo`, `from`, `PIPE`, `INHERIT`, `DISCARD`(9), `startPipeline`(9), 출력을 제때 읽지 않으면 막힐 수 있다는 경고, 표준 스트림 셋.
+- `/proc/self/fd` 의 모습, 두 리다이렉션 순서의 결과, dash 의 `&>`, 같은 파이프의 inode, `yes | head -1` 의 `141 0`, 파이프 용량 65,536바이트, 쓰는 끝을 닫지 않은 읽는 쪽, `open` 두 번과 `dup` 과 `fork` 의 오프셋, close-on-exec, `sort f > f`, `sudo -n echo x > /root/file` 의 오류는 이 글을 쓸 때 우분투 24.04(WSL)의 bash 5.2 와 파이썬 3.12 로 직접 확인했다. 자바 코드는 이 기기에 JDK 가 없어 실행하지 못했다.

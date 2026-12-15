@@ -38,13 +38,16 @@ describe("홈 표 줄 합치기", () => {
     for (const g of groups) expect(g[0].topicSpan).toBe(g.length);
   });
 
-  it("묶음 페이지(depth 1): 리눅스 페이지의 단원은 파일 시스템, 그 아래는 없다", () => {
+  it("묶음 페이지(depth 1): 리눅스 페이지의 단원은 파일 시스템과 입출력, 그 아래는 없다", () => {
     const linux = homeRows(sectionLessons(findSection("os", ["linux"])!), 1);
-    // 레슨 두 개가 한 단원(파일 시스템)으로 묶인다: 첫 줄만 단원 칸을 갖는다
-    expect(linux).toHaveLength(2);
+    // 파일 시스템 레슨 두 개가 한 단원으로 묶인다: 첫 줄만 단원 칸을 갖는다. 입출력은 새 단원
+    expect(linux).toHaveLength(3);
     expect(linux[0].unit?.title.ko).toBe("파일 시스템");
     expect(linux[0].unitSpan).toBe(2);
     expect(linux[0].rest).toEqual([]);
+    expect(linux[1].unitSpan).toBe(0);
+    expect(linux[2].unit?.title.ko).toBe("입출력");
+    expect(linux[2].unitSpan).toBe(1);
     const fs = homeRows(sectionLessons(findSection("os", ["linux", "filesystem"])!), 2);
     expect(fs[0].unit).toBeNull();
   });

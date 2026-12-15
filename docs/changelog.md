@@ -9,6 +9,11 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v0.12.0 (2026-12-15)
+
+- 새 레슨: 운영체제 > 리눅스 > 입출력 > 리눅스 파일 서술자, 리다이렉션, 파이프. 셸이 자식의 서술자 표를 fork, open, dup2, close, pipe, execvp 로 고치는 순서를 코드 패널과 함께 보는 재생기(> out.txt 2>&1, 2>&1 > out.txt, ls | wc -l), 열린 파일 설명, /proc/self/fd, close-on-exec, 자바 ProcessBuilder, 흔한 함정, 퀴즈 6문항
+- 다듬기: DFS 장면에서 아직 빈 방문 순서와 끝난 순서에 "-" 를 보인다
+
 ## v0.11.0 (2026-12-15)
 
 - 새 레슨: 자료구조와 알고리즘 > 그래프 > 깊이 우선 탐색(DFS). BFS 와 같은 예시 그래프에서 호출 스택이 쌓이고 걷히는 재귀, 이웃을 한꺼번에 쌓는 스택 반복문(순서가 달라지고 edgeTo 를 덮어씀), pathTo 와 BFS 길 비교 재생기, 전위와 후위 순서, 연결 요소, StackOverflowError, 퀴즈 6문항

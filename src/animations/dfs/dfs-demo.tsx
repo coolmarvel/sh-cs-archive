@@ -293,11 +293,11 @@ function DfsStage({ state, locale, label }: { state: DfsState; locale: Locale; l
       ) : (
         <>
           <text className="stage-bfs-label" x={TABLE_LABEL_X} y={ORDER_Y}>
-            {`${t.order} ${state.order.map(name).join(" ")}`}
+            {`${t.order} ${state.order.map(name).join(" ") || "-"}`}
           </text>
           {state.scenario === "recursive" ? (
             <text className="stage-bfs-label" x={TABLE_LABEL_X} y={POST_Y}>
-              {`${t.post} ${state.post.map(name).join(" ")}`}
+              {`${t.post} ${state.post.map(name).join(" ") || "-"}`}
             </text>
           ) : null}
         </>

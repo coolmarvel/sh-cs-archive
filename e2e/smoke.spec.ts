@@ -777,6 +777,69 @@ test("DFS lesson in English", async ({ page }) => {
   await expect(player.getByRole("img", { name: "end A C D E B" })).toBeVisible();
 });
 
+test("운영체제 레슨: 서술자 표 재생기의 리다이렉션 순서와 파이프, 퀴즈 (CASE-041, CASE-042, CASE-043)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/os/linux-fd-pipes/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "리눅스 파일 서술자, 리다이렉션, 파이프" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "리다이렉션과 파이프: 셸이 서술자 표를 고치는 순서",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  // > out.txt 2>&1: dup2(1, 2) 때 1 은 이미 out.txt
+  await slider.fill("5");
+  await expect(player.getByRole("img", { name: "dup2 sh:TTT-- sh:TOO--" })).toBeVisible();
+  await expect(player.locator(".anim__code [aria-current=step]")).toContainText("dup2(1, 2);");
+  await snap(page, "fd-player", testInfo.project.name);
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", { name: "done sh:TTT-- | tty - | out OUT,ERR" }),
+  ).toBeVisible();
+  // 2>&1 > out.txt: 2 는 그때의 1(터미널)을 복사한다
+  await player.getByRole("radio", { name: "2>&1 > out.txt", exact: true }).click();
+  await slider.fill("2");
+  await expect(player.getByRole("img", { name: "dup2 sh:TTT-- sh:TTT--" })).toBeVisible();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", { name: "done sh:TTT-- | tty ERR | out OUT" }),
+  ).toBeVisible();
+  // ls | wc -l: 셸까지 닫아야 쓰는 쪽이 ls 하나
+  await player.getByRole("radio", { name: "ls | wc -l", exact: true }).click();
+  await slider.fill("10");
+  await expect(player.getByRole("img", { name: "close sh:TTT-- ls:TWT-- wc:RTT--" })).toBeVisible();
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(player.getByRole("img", { name: "done sh:TTT-- | tty 3 | pipe 0" })).toBeVisible();
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: "터미널", exact: true }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("fd lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/os/linux-fd-pipes/");
+  await expect(
+    page.getByRole("heading", {
+      level: 1,
+      name: "Linux file descriptors, redirection and pipes",
+    }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "Redirection and pipes: how the shell edits descriptor tables",
+  });
+  await player.getByRole("radio", { name: "2>&1 > out.txt", exact: true }).click();
+  const slider = player.getByRole("slider", { name: "Position" });
+  await slider.fill(String(await slider.getAttribute("max")));
+  await expect(
+    player.getByRole("img", { name: "done sh:TTT-- | tty ERR | out OUT" }),
+  ).toBeVisible();
+});
+
 test("BFS lesson in English", async ({ page }) => {
   await page.goto("/en/learn/dsa/bfs/");
   await expect(
@@ -1029,6 +1092,8 @@ const SCENE_PAGES = [
   "/en/learn/db/sql-join/",
   "/learn/dsa/dfs/",
   "/en/learn/dsa/dfs/",
+  "/learn/os/linux-fd-pipes/",
+  "/en/learn/os/linux-fd-pipes/",
 ];
 
 for (const path of SCENE_PAGES) {
@@ -1083,7 +1148,7 @@ for (const path of SCENE_PAGES) {
                 }
                 // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                 for (const t of svg.querySelectorAll(
-                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label",
+                  ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label",
                 )) {
                   const rect = t.previousElementSibling;
                   if (!(rect instanceof SVGRectElement)) continue;

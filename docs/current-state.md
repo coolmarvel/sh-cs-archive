@@ -9,13 +9,13 @@ domain: development
 
 현재 인수인계의 SSOT. 약 40줄 이내로 유지하고 상세 이력은 session-log 를 링크한다. 리드 또는 단일 작업자만 갱신한다.
 
-- 현재 목표: `plans/0003-content-roadmap.md` 순서로 소챕터를 스스로 정해 공개. 공개: 사용법, 운영체제 프로세스 상태 전이, 리눅스 디렉터리 구조와 마운트, 윈도우 드라이브와 경로, 네트워크 OSI 7계층과 캡슐화, TCP 와 UDP, IP 헤더와 TTL, 리눅스 파일 권한과 umask, 자료구조 너비 우선 탐색(BFS), 윈도우 환경 변수와 PATH, 데이터베이스 SQL 조인, 자료구조 깊이 우선 탐색(DFS)
+- 현재 목표: `plans/0003-content-roadmap.md` 순서로 소챕터를 스스로 정해 공개. 공개: 사용법, 운영체제 프로세스 상태 전이, 리눅스 디렉터리 구조와 마운트, 윈도우 드라이브와 경로, 네트워크 OSI 7계층과 캡슐화, TCP 와 UDP, IP 헤더와 TTL, 리눅스 파일 권한과 umask, 자료구조 너비 우선 탐색(BFS), 윈도우 환경 변수와 PATH, 데이터베이스 SQL 조인, 자료구조 깊이 우선 탐색(DFS), 운영체제 리눅스 파일 서술자와 파이프
 - 진행 중 task_id / 담당자: 단일 작업자(에이전트). 사용자 지시: 말한 주제만 하지 말고 스스로 더할 것을 찾아 소챕터마다 검증, 커밋, 푸시. 아이디어가 바닥날 때만 묻기. 버전도 에이전트가 판단(CLAUDE.md 버전 정책). 배포(Vercel)는 한참 뒤, 사용자가 말할 때만
-- 작업 기준 revision / 미커밋 변경: v0.11.0(DFS). 리눅스 파일 서술자와 파이프 초안은 하위 작업이 쓰는 중(스크래치 스테이징 폴더, src 밖)
+- 작업 기준 revision / 미커밋 변경: v0.12.0(서술자와 파이프). GROUP BY 와 다익스트라 초안은 하위 작업이 쓰는 중(스크래치 스테이징 폴더, src 밖)
 - 원격 저장소: https://github.com/coolmarvel/sh-cs-archive (공개)
-- 다음 행동: 리눅스 파일 서술자와 파이프 -> GROUP BY -> 이더넷과 ARP -> 리눅스 프로세스와 시그널 -> 윈도우 레지스트리 -> TCP 핸드셰이크 -> 다익스트라. 순서는 `plans/0003-content-roadmap.md` "다음 차례"
-- 막힌 사항 / unknown: OS-001, OS-002, OS-003, NET-002, NET-003, NET-004, OS-004, OS-005, DSA-001, DSA-002, DB-001 checked(사용자 확인 대기). 휴대폰 터치 크기 미적용. global-not-found 는 Next 실험 기능(ADR-0003)
-- 최근 검증 (2026-12-15, v0.11.0 커밋 직전 작업 트리): `npm run verify:full` 통과. Vitest 146, 훅 31건, build, Docker 갱신, e2e 126 통과, 2 의도적 건너뜀. 화면 확인 1440, e2e 스크린샷 desktop, mobile
+- 다음 행동: GROUP BY -> 다익스트라 -> 이더넷과 ARP -> 리눅스 프로세스와 시그널 -> 윈도우 레지스트리 -> TCP 핸드셰이크. 순서는 `plans/0003-content-roadmap.md` "다음 차례"
+- 막힌 사항 / unknown: OS-001, OS-002, OS-003, NET-002, NET-003, NET-004, OS-004, OS-005, OS-006, DSA-001, DSA-002, DB-001 checked(사용자 확인 대기). 휴대폰 터치 크기 미적용. global-not-found 는 Next 실험 기능(ADR-0003)
+- 최근 검증 (2026-12-15, v0.12.0 커밋 직전 작업 트리): `npm run verify:full` 통과. Vitest 151, 훅 31건, build, Docker 갱신, e2e 134 통과, 2 의도적 건너뜀. 화면 확인 1440, e2e 스크린샷 desktop, mobile
 - 산출물: Docker 컨테이너 `sh-cs-archive-web`, http://localhost:8084 (restart unless-stopped)
 - 관련 계획: [0001-mvp](plans/0001-mvp.md), [0002-reference-algomaster](plans/0002-reference-algomaster.md), [0003-content-roadmap](plans/0003-content-roadmap.md)
 - 관련 이력: [session-log](session-log.md)
