@@ -26,12 +26,11 @@ domain: content
 
 ## 다음 차례 (위에서부터)
 
-1. 네트워크 > 응용 계층 > HTTPS 와 TLS 핸드셰이크 (HTTP 레슨 다음, 인증서, 키 교환)
-2. 운영체제 > 리눅스 > cron 과 systemd timer (systemd 레슨 다음, 정해진 시각의 작업, OnCalendar=, 놓친 실행)
-3. 운영체제 > 동기화 > 교착 상태와 잠금 순서 (경쟁 상태 레슨 다음, 두 잠금을 거꾸로 잡는 두 스레드, jstack 의 Found one Java-level deadlock, 순서 정하기와 tryLock)
-4. 운영체제 > 동기화 > 세마포어와 생산자 소비자 (BlockingQueue, wait 와 notify, 조건 변수)
-5. 네트워크 > 네트워크 계층 > IP 조각화와 MTU (ICMP 레슨의 DF 없는 1500바이트 조각 1396 + 124 를 이어서, MF, Fragment Offset, 다시 맞추기)
-6. 데이터베이스 > 복구 > WAL 과 장애 복구 (잠금 레슨 다음, 커밋이 끝났다고 답하기 전에 WAL 을 디스크에 쓰는 까닭, 체크포인트, 장애 뒤 다시 하기, synchronous_commit)
+1. 운영체제 > 리눅스 > cron 과 systemd timer (systemd 레슨 다음, 정해진 시각의 작업, OnCalendar=, 놓친 실행)
+2. 운영체제 > 동기화 > 교착 상태와 잠금 순서 (경쟁 상태 레슨 다음, 두 잠금을 거꾸로 잡는 두 스레드, jstack 의 Found one Java-level deadlock, 순서 정하기와 tryLock)
+3. 운영체제 > 동기화 > 세마포어와 생산자 소비자 (BlockingQueue, wait 와 notify, 조건 변수)
+4. 네트워크 > 네트워크 계층 > IP 조각화와 MTU (ICMP 레슨의 DF 없는 1500바이트 조각 1396 + 124 를 이어서, MF, Fragment Offset, 다시 맞추기)
+5. 데이터베이스 > 복구 > WAL 과 장애 복구 (잠금 레슨 다음, 커밋이 끝났다고 답하기 전에 WAL 을 디스크에 쓰는 까닭, 체크포인트, 장애 뒤 다시 하기, synchronous_commit)
 
 ## 목록
 
@@ -83,7 +82,7 @@ domain: content
 - [x] 인터넷 계층 > NAT 와 사설 주소 (NAPT 표, 같은 포트의 두 PC, 포트 포워딩, 체크섬 고치기, 타이머, CGN, WSL) v0.28.0
 - [ ] 인터넷 계층 > NAT 통과: STUN, TURN, ICE (RFC 8489, 8656, 8445)
 - [ ] 네트워크 계층 > IP 조각화와 MTU (DF, MF, Fragment Offset)
-- [ ] 응용 계층 > HTTPS 와 TLS 핸드셰이크 (인증서, 키 교환)
+- [x] 응용 계층 > HTTPS 와 TLS 핸드셰이크 (인증서, 키 교환, v0.34.0)
 - [ ] 응용 계층 > DHCP 로 주소 받기
 - [ ] 종합 > 주소창에 URL 을 치면 일어나는 일 (DNS, TCP, TLS, HTTP, 렌더링 전까지)
 

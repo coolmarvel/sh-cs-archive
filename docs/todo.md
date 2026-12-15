@@ -29,6 +29,8 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 ## P3 - 품질
 
+- [ ] HTTPS 레슨: 엿보는 쪽 띠의 칩 앞말(`chosen`, `suite`, `server key` 같은 것)은 줄의 필드 이름이라 두 언어 같게 두었다. 한국어 화면에서 앞말만 우리말로 바꿀지 정한다(바꾸면 장면 부품에서만, `observerView` 와 e2e 는 그대로). "직접 해 보기" 는 shop.example 하나만 띄워 SNI 표의 blog.example 줄은 재현하지 못한다.
+
 
 
 - [ ] iOS Safari 는 글자 16px 미만 입력칸에 초점이 가면 화면을 확대한다(검색칸 13px). 실기기 확인 뒤 터치 화면에서만 입력 글자를 16px 로 할지 결정 - ADR-0009, `globals.css` `(pointer: coarse)`
