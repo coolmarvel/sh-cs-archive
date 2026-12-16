@@ -26,9 +26,10 @@ domain: content
 
 ## 다음 차례 (위에서부터)
 
-1. 데이터베이스 > 복구 > 복제와 WAL 보내기 (WAL 다음, 스트리밍 복제, synchronous_standby_names, 복제 지연)
-2. 네트워크 > 전송 계층 > TCP 흐름 제어와 혼잡 제어 (포트와 소켓 다음, 받는 창과 창 크기 0, 느린 시작과 혼잡 회피, cwnd 와 ssthresh, 빠른 재전송, 리눅스 cubic 과 ss -i)
-3. 운영체제 > 프로세스 > CPU 스케줄링 비교 (FCFS, SJF, 라운드 로빈과 간트 차트, 평균 대기 시간, 리눅스 EEVDF 와 nice, 자바 스레드 우선순위)
+1. 네트워크 > 전송 계층 > TCP 흐름 제어와 혼잡 제어 (포트와 소켓 다음, 받는 창과 창 크기 0, 느린 시작과 혼잡 회피, cwnd 와 ssthresh, 빠른 재전송, 리눅스 cubic 과 ss -i)
+2. 운영체제 > 프로세스 > CPU 스케줄링 비교 (FCFS, SJF, 라운드 로빈과 간트 차트, 평균 대기 시간, 리눅스 EEVDF 와 nice, 자바 스레드 우선순위)
+3. 자료구조와 알고리즘 > 알고리즘 > 동적 계획법 (겹치는 부분 문제와 최적 부분 구조, 피보나치의 호출 수와 메모, 아래에서 위로 채우기, 0/1 배낭 표와 거꾸로 따라가기, 1차원 배열에서 용량을 거꾸로 도는 까닭, 자바 HashMap.computeIfAbsent 재귀 메모의 함정)
+4. 운영체제 > 리눅스 > 프로세스 > fork, exec, wait 와 프로세스 나무 (PID, PPID, 좀비, 고아, 쓰기 시 복사)
 
 ## 목록
 
@@ -112,7 +113,7 @@ domain: content
 - [ ] 인덱스 > 실행 계획 더 읽기 (인덱스와 B-트리 레슨이 여러 열 인덱스와 EXPLAIN 기초를 다룸. 비용 숫자, 조인 순서, 통계)
 - [x] 트랜잭션 > 잠금과 교착 상태 (행 잠금 넷과 표 잠금, pg_locks 로 기다림 보기, lock_timeout, NOWAIT, SKIP LOCKED, 1초 뒤 교착 검사와 40P01, 같은 순서, JDBC, 스프링, JPA 에서 다시 하기, v0.33.0)
 - [x] 복구 > WAL 과 장애 복구 (커밋이 기다리는 flush, LSN 과 위치 셋, 더러운 페이지와 체크포인트, kill -9 뒤 REDO 위치부터 다시 하기, 찢어진 페이지와 full_page_writes, synchronous_commit off, fsync off, InnoDB 비교, v0.42.0)
-- [ ] 복구 > 복제와 WAL 보내기
+- [x] 복구 > 복제와 WAL 보내기 (스트리밍 복제, 네 위치의 지연, 슬롯, synchronous_commit 단계, 질의 충돌, 승격과 타임라인, pg_rewind, 자바의 방금 쓴 값 읽기, MySQL 반동기, v0.49.0)
 
 ### 화면과 품질 (콘텐츠 사이사이)
 

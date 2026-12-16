@@ -30,6 +30,10 @@ const ALL_PAGES = [
   ...allSections().flatMap((s) => [sectionHref("ko", s), sectionHref("en", s)]),
 ];
 
+// 모든 페이지를 도는 시험의 시간 한도. 고정 한도는 레슨이 늘 때마다 차례로 넘었다(v0.9.0, v0.45.0, v0.49.0).
+// 휴대폰에서 쪽마다 0.5 ~ 0.6초가 걸려 넉넉히 쪽당 1.5초 + 30초로 쪽 수에 맞춰 늘린다
+const ALL_PAGES_TIMEOUT = 30_000 + ALL_PAGES.length * 1_500;
+
 function trackErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on("console", (msg) => {
@@ -158,7 +162,7 @@ test("홈은 주제 표와 공개 레슨 링크를 보여 준다", async ({ page
 
 test("기본 글꼴은 맑은 고딕이고 어느 페이지에도 굵게가 없다", async ({ page }) => {
   // 모든 페이지를 돈다. 레슨이 늘수록 길어져 기본 30초를 넘었다(v0.9.0)
-  test.slow();
+  test.setTimeout(ALL_PAGES_TIMEOUT);
   for (const path of ALL_PAGES) {
     await page.goto(path);
     const family = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
@@ -244,7 +248,7 @@ test("없는 주소는 두 언어 404 화면", async ({ page }) => {
 
 test("문서 자체에는 가로, 세로 스크롤이 생기지 않는다 (본문 칸만 스크롤)", async ({ page }) => {
   // 모든 페이지를 차례로 연다: 레슨이 늘수록 길어진다
-  test.slow();
+  test.setTimeout(ALL_PAGES_TIMEOUT);
   for (const path of ALL_PAGES) {
     await page.goto(path);
     const overflow = await page.evaluate(() => {
@@ -3276,6 +3280,66 @@ test("Binary search lesson in English", async ({ page }) => {
   await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([/^returns\s-10$/]);
 });
 
+test("데이터베이스 레슨: 복제와 WAL 보내기 재생기의 비동기, 동기 커밋 단계, 멈춘 대기 서버, 승격, 퀴즈 (CASE-170, CASE-171, CASE-172, CASE-173)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/db/replication/");
+  await expect(page.getByRole("heading", { level: 1, name: "복제와 WAL 보내기" })).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "복제와 WAL 보내기: 비동기, 동기 커밋 단계, 멈춘 대기 서버와 슬롯, 승격과 타임라인 (PostgreSQL 19, 실험의 LSN)",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  const chip = (label: string) =>
+    player.locator(".stage-iso-chip-label:visible", { hasText: new RegExp(`^${label}$`) });
+  // 비동기: 두 서버가 같은 위치에서 시작한다
+  await expect(
+    player.getByRole("img", {
+      name: "primary primary tl1 insert 0/0304E970 flush 0/0304E970 rows 1=100; standby1 standby tl1 write 0/0304E970 flush 0/0304E970 replay 0/0304E970 rows 1=100; repl streaming async sent 0/0304E970 write 0/0304E970 flush 0/0304E970 replay 0/0304E970; slot active restart 0/0304E970 retained 0 bytes",
+    }),
+  ).toBeVisible();
+  await snap(page, "replication-player", testInfo.project.name);
+
+  // 동기 커밋 단계: remote_apply 커밋이 SyncRep 을 기다린다
+  await player.getByRole("radio", { name: "동기 커밋 단계" }).click();
+  await slider.fill("1");
+  await expect(chip("기다림")).toHaveCount(1);
+
+  // 동기 대기 서버가 멈추면: 기다리던 커밋을 취소하면 WARNING
+  await player.getByRole("radio", { name: "동기 대기 서버가 멈추면" }).click();
+  await slider.fill("3");
+  await expect(chip("WARNING")).toHaveCount(1);
+
+  // 승격과 타임라인: 옛 주 서버는 새 타임라인을 따라가지 못한다
+  await player.getByRole("radio", { name: "승격과 타임라인" }).click();
+  await slider.fill("8");
+  await expect(chip("따라가지 못함")).toHaveCount(1);
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1
+    .getByRole("radio", {
+      name: /^100\.\sCOMMIT\s기록을\s받아\s내렸지만\s아직\s다시\s하지\s않아\s질의에\s보이지\s않는다$/,
+    })
+    .check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("Replication lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/db/replication/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Replication and WAL shipping" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", { name: /^Replication and WAL shipping: / });
+  await player.getByRole("radio", { name: "Promotion and timelines" }).click();
+  await player.getByRole("slider", { name: "Position" }).fill("8");
+  await expect(
+    player.locator(".stage-iso-chip-label:visible", { hasText: /^cannot follow$/ }),
+  ).toHaveCount(1);
+});
+
 test("Linux processes and signals lesson in English", async ({ page }) => {
   await page.goto("/en/learn/os/linux-signals/");
   await expect(
@@ -3671,6 +3735,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/dsa/hash-table/",
     "/learn/os/page-replacement/",
     "/learn/os/mmap/",
+    "/learn/db/replication/",
   ]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();
@@ -3841,7 +3906,8 @@ test("레슨 글의 단계 링크는 있는 재생기, 시나리오, 단계를 �
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "주소와 재생기 범위만 보므로 한 프로젝트면 된다");
-  test.setTimeout(300_000);
+  // 레슨 쪽마다 몇 초. 고정 300초를 레슨 46개(v0.49.0)에서 넘어 레슨 수에 맞춰 늘린다
+  test.setTimeout(60_000 + publishedLessons().length * 2 * 4_000);
   const bad: string[] = [];
   let checked = 0;
   for (const { topic, lesson } of publishedLessons()) {
@@ -3851,35 +3917,38 @@ test("레슨 글의 단계 링크는 있는 재생기, 시나리오, 단계를 �
       const hrefs = await page
         .locator("a[data-step-link]")
         .evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? ""));
+      // 같은 재생기, 같은 시나리오를 가리키는 링크는 한 번만 눌러 마지막 단계를 읽는다.
+      // 링크마다 누르면 링크 수만큼 다시 그려 느렸다. 값이 글자면 그 까닭(재생기 없음, 칸 없음)
+      const lastStep = new Map<string, number | string>();
+      const readLast = async (k: number, s: string | null): Promise<number | string> => {
+        const fig = page.locator("figure.anim").nth(k - 1);
+        if (k < 1 || (await fig.count()) === 0) return "재생기 없음";
+        if (s !== null) {
+          for (const [g, c] of s.split("-").map(Number).entries()) {
+            const radios = fig.getByRole("radiogroup").nth(g).getByRole("radio");
+            const n = await radios.count();
+            if (c >= n) return `묶음 ${g} 의 칸 ${c} 없음(${n}칸)`;
+            await radios.nth(c).click();
+          }
+        }
+        return Number(await fig.getByRole("slider").getAttribute("max"));
+      };
       for (const href of hrefs) {
         checked++;
         const at = href.indexOf("#");
         const k = Number(/^#anim-(\d+)$/.exec(href.slice(at))?.[1] ?? 0);
         const params = new URLSearchParams(href.slice(0, at));
-        const fig = page.locator("figure.anim").nth(k - 1);
-        if (k < 1 || (await fig.count()) === 0) {
-          bad.push(`${path} ${href}: 재생기 없음`);
+        const s = params.get("s");
+        const key = `${k}|${s ?? ""}`;
+        if (!lastStep.has(key)) lastStep.set(key, await readLast(k, s));
+        const last = lastStep.get(key)!;
+        if (typeof last === "string") {
+          bad.push(`${path} ${href}: ${last}`);
           continue;
         }
-        const s = params.get("s");
-        let ok = true;
-        if (s !== null) {
-          for (const [g, c] of s.split("-").map(Number).entries()) {
-            const radios = fig.getByRole("radiogroup").nth(g).getByRole("radio");
-            const n = await radios.count();
-            if (c >= n) {
-              bad.push(`${path} ${href}: 묶음 ${g} 의 칸 ${c} 없음(${n}칸)`);
-              ok = false;
-              break;
-            }
-            await radios.nth(c).click();
-          }
-        }
         const step = params.get("step");
-        if (ok && step !== null) {
-          const max = Number(await fig.getByRole("slider").getAttribute("max"));
-          if (Number(step) > max) bad.push(`${path} ${href}: 단계 ${step}, 마지막 ${max}`);
-        }
+        if (step !== null && Number(step) > last)
+          bad.push(`${path} ${href}: 단계 ${step}, 마지막 ${last}`);
       }
     }
   }
@@ -4039,6 +4108,8 @@ const SCENE_PAGES = [
   "/en/learn/os/mmap/",
   "/learn/dsa/binary-search/",
   "/en/learn/dsa/binary-search/",
+  "/learn/db/replication/",
+  "/en/learn/db/replication/",
 ];
 
 for (const path of SCENE_PAGES) {
@@ -4390,7 +4461,7 @@ test("재생기의 모든 시나리오, 모든 단계 설명과 퀴즈 해설에
 test("영문, 숫자, 코드 뒤 띄어 쓴 조사는 앞 낱말과 같은 줄에 남는다: ACK 3 을, `HELLO` 를 (CASE-028)", async ({
   page,
 }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(ALL_PAGES_TIMEOUT);
   // 줄바꿈 없는 공백(U+00A0)이 아니라 보통 공백이 남은 곳을 찾는다. 요소 경계(인라인 코드 + " 를")도 이어 붙여 본다
   const pattern = `${GLUE_AFTER.source.slice(0, -1)}[ \\t]+(?:${PARTICLES.join("|")})(?=[\\s.,:;!?)\\]"']|$)`;
   for (const path of ALL_PAGES) {

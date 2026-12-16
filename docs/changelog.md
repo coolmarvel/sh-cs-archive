@@ -9,6 +9,14 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v0.49.0 (2026-12-16)
+
+- 새 레슨: 데이터베이스 > 복구 > 복제와 WAL 보내기 (PostgreSQL 19). 대기 서버가 받은 WAL 을 계속 다시 하는 스트리밍 복제, walsender 와 walreceiver, pg_stat_replication 의 네 위치로 재는 지연, WAL 을 붙잡는 복제 슬롯, synchronous_commit 단계와 synchronous_standby_names, 멈춘 동기 대기 서버와 취소 경고, 대기 서버의 질의 충돌과 40001, 승격과 타임라인, pg_rewind, 자바의 25006 과 방금 쓴 값 읽기(remote_apply, WAIT FOR LSN), MySQL 반동기 복제. 실험 16개의 출력
+- 장면: 앱 띠와 결과 칩, 두 서버의 위치와 행과 최근 WAL, 두 서버 사이의 w 와 r 메시지, pg_stat_replication 과 슬롯 칸, 타임라인 기록. 시나리오 넷(비동기와 WAIT FOR LSN, 동기 커밋 단계, 동기 대기 서버가 멈추면, 승격과 타임라인)
+- 퀴즈 6문항, 시나리오마다 바로 가기 링크
+- WAL 레슨의 LSN 문단에서 이 레슨으로 링크
+- 시험: 모든 페이지를 도는 e2e 의 시간 한도를 쪽 수에 맞추고, 단계 링크 시험은 재생기와 시나리오마다 한 번만 눌러 빨라짐
+
 ## v0.48.0 (2026-12-16)
 
 - 새 레슨: 자료구조와 알고리즘 > 탐색 > 이진 탐색. 반씩 버리기와 최악 floor(log2 n) + 1 번, 불변식과 닫힌 구간, 반열린 구간(섞으면 끝나지 않는 까닭), (lo + hi) / 2 오버플로와 2006년 JDK 버그, 11억 칸 배열에서 실제로 넘치는 실험, 없을 때 돌려주는 -(넣을 자리) - 1, lowerBound 와 upperBound, 조건으로 찾기(정수 제곱근, git bisect), Arrays.binarySearch 와 Collections.binarySearch(LinkedList 의 반복자 이동), 함정 모음
