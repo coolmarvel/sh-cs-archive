@@ -3411,6 +3411,63 @@ test("Binary search lesson in English", async ({ page }) => {
   await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([/^returns\s-10$/]);
 });
 
+test("자료구조 레슨: 배열과 연결 리스트 재생기의 다섯 시나리오, 정지 장면, 퀴즈 (CASE-300 ~ CASE-304)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/dsa/array-linked-list/");
+  await expect(page.getByRole("heading", { level: 1, name: "배열과 연결 리스트" })).toBeVisible();
+  const player = page.getByRole("figure", { name: /^배열과 연결 리스트: 가운데 넣기와 빼기/ });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  const scene = (name: RegExp) => player.getByRole("img", { name });
+  await expect(async () => {
+    await slider.fill("11");
+    await expect(scene(/^done add\(2, X\) .*moves=4 .*hops=2 links=4$/)).toBeVisible({
+      timeout: 1000,
+    });
+  }).toPass();
+  await snap(page, "array-linked-list-player", testInfo.project.name);
+
+  await player.getByRole("radio", { name: "가운데 빼기" }).click();
+  await slider.fill("9");
+  await expect(scene(/^linked remove\(4\) .*moves=3 .*hops=3 links=2$/)).toBeVisible();
+
+  await player.getByRole("radio", { name: "가까운 끝부터" }).click();
+  await slider.fill("11");
+  await expect(scene(/^linked it\.add\(Y\) .*hops=0 links=8 \| next=F$/)).toBeVisible();
+
+  await player.getByRole("radio", { name: "배열 늘리기" }).click();
+  await slider.fill("14");
+  await expect(scene(/^done add\(J\) .*size=10\/13 \| copies=19$/)).toBeVisible();
+
+  await player.getByRole("radio", { name: "원형 배열" }).click();
+  await slider.fill("11");
+  await expect(scene(/^deque offer\(I\) .*head=11 tail=3 size=6 copies=9$/)).toBeVisible();
+
+  const stills = page.locator("figure.still");
+  await expect(stills).toHaveCount(4);
+  await stills.nth(0).scrollIntoViewIfNeeded();
+  await snap(page, "array-linked-list-still", testInfo.project.name);
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 7" });
+  await q1.getByRole("radio").nth(1).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("array and linked list lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/dsa/array-linked-list/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Arrays and linked lists" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", { name: /^Arrays and linked lists: inserting/ });
+  await player.getByRole("radio", { name: "Growing the array" }).click();
+  await player.getByRole("slider", { name: "Position" }).fill("14");
+  await expect(player.getByRole("img", { name: /copies=19$/ })).toBeVisible();
+});
+
 test("데이터베이스 레슨: 정규화 재생기의 이상 현상, 표 나누기, 종속 검사, 잘못 나누기, 정지 장면, 퀴즈 (CASE-290, CASE-292, CASE-294, CASE-295)", async ({
   page,
 }, testInfo) => {
@@ -4363,6 +4420,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/os/linux-inode-links/",
     "/learn/network/dhcp-lease/",
     "/learn/db/normalization/",
+    "/learn/dsa/array-linked-list/",
     "/learn/db/replication/",
     "/learn/network/tcp-flow-control/",
   ]) {
@@ -4756,6 +4814,8 @@ const SCENE_PAGES = [
   "/en/learn/network/dhcp-lease/",
   "/learn/db/normalization/",
   "/en/learn/db/normalization/",
+  "/learn/dsa/array-linked-list/",
+  "/en/learn/dsa/array-linked-list/",
   "/learn/db/replication/",
   "/en/learn/db/replication/",
   "/learn/network/tcp-flow-control/",

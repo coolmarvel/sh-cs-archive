@@ -1,0 +1,556 @@
+import { ArrayLinkedListDemo } from "@/animations/array-linked-list/array-linked-list-demo";
+import { StepStill } from "@/components/player/step-still";
+import { Quiz } from "@/components/quiz/quiz";
+import { ARRAY_LINKED_LIST_QUIZ } from "./array-linked-list.quiz";
+
+In a row of numbered lockers, the number alone takes you straight to the door. In a treasure hunt, you have to open this note to learn where the next one is. That is the difference between an array and a linked list, and in Java it is the difference between `ArrayList` and `LinkedList`.
+
+## At a glance
+
+- An array is one unbroken block, so the index is enough to compute a place. A linked list is followed node by node.
+- To insert or remove in the middle, `ArrayList` moves the elements behind and `LinkedList` walks to the place. Both are O(n).
+- "Inserting into a linked list is O(1)" holds only when you already hold the place.
+- A full `ArrayList` moves to an array 1.5 times as large. Even so, the average cost of one `add` is constant.
+- The usual choice is `ArrayList`. For queues and stacks, which touch only the ends, use `ArrayDeque`.
+
+| | `ArrayList` | `LinkedList` | `ArrayDeque` |
+|---|---|---|---|
+| Read the i-th element | O(1) | O(n), walking from the nearer end | no such method |
+| Insert at the end | O(1) on average | O(1) | O(1) on average |
+| Remove from the front | O(n), shifting everything behind | O(1) | O(1) |
+| Insert in the middle | O(n), shifting what is behind | O(n), walking there | no such method |
+| Size of the structure per element | a 4-byte reference, plus free slots | a 24-byte node | a 4-byte reference, plus free slots |
+
+> "On average" here means the cost of many inserts divided by their number. Sizes were measured on 64-bit HotSpot 21 with default settings.
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| Array | One block of equal-sized slots in a row. Its length is fixed when it is created |
+| Index | The number of a slot, counted from 0 |
+| Reference | A value that tells where an object is. The slots of an object array hold these |
+| Node | An object that ties one element to the references of its neighbors |
+| Size and capacity | Size is the number of elements held, capacity the number of slots in the inner array |
+| Amortized cost | The cost of a rare expensive step, spread over all the steps |
+| Iterator | An object that remembers a place in a list while walking it: `Iterator` and `ListIterator` |
+
+## An array: a place you can compute
+
+An array is one block of equal-sized slots with no gaps. **Once you know where it starts, a single calculation takes you to any slot.**
+
+```text
+address of a slot = start of the array + 16-byte header + index × 4
+
+           header   [0]   [1]   [2]   [3]
+         +--------+-----+-----+-----+-----+
+         |        |  A  |  B  |  C  |  D  |
+         +--------+-----+-----+-----+-----+
+offset   0        16    20    24    28
+```
+
+Slot 2 is at 16 + 2 × 4 = 24. With a million slots it is still one multiplication and a couple of additions. That is why reading or writing by index is O(1).
+
+> The 16-byte header and 4-byte slots are what JOL showed for `int[]` and object arrays on 64-bit HotSpot 21 with default settings. A slot of `long[]` takes 8 bytes. "Unbroken" refers to the addresses a program sees; in physical memory the block may be scattered page by page. The lesson [Paging and address translation](/en/learn/os/paging-address-translation/) covers that.
+
+### The length never changes
+
+An array keeps the length it was created with. You cannot attach another slot or squeeze one into the middle. So `ArrayList` keeps an array inside and switches to a larger one when it runs out.
+
+Java checks on every read and write that the index is in range. If it is not, you get an `ArrayIndexOutOfBoundsException`.
+
+### The slots of an object array hold references
+
+The slots of an `int[]` hold the numbers themselves. A `String[]`, or the array inside an `ArrayList`, is different. **A slot holds not the object but where the object is, a reference.**
+
+It is as if each locker held a note saying "the item is over there in the warehouse". The notes sit side by side, but the items may be scattered. This will matter for speed later.
+
+## A linked list: nodes that know their neighbors
+
+A linked list creates a small object, a node, for every element. The node holds the element and references to its neighbors. The class inside `LinkedList` looks like this.
+
+```java
+private static class Node<E> {
+    E item;
+    Node<E> next;
+    Node<E> prev;
+    // constructor left out
+}
+```
+
+With references in both directions, next and previous, it is called a doubly linked list. The `LinkedList` object remembers the front node `first`, the back node `last` and the size.
+
+Nodes can be anywhere on the heap, so their place cannot be computed. **To see the i-th element you have to follow references, one hop at a time.**
+
+### It walks from the nearer end
+
+Unlike a treasure hunt, `LinkedList` can also start from the back. If the index is less than half the size, with the fraction dropped, it walks from the front, otherwise from the back.
+
+```java
+Node<E> node(int index) {
+    if (index < (size >> 1)) {
+        Node<E> x = first;
+        for (int i = 0; i < index; i++)
+            x = x.next;
+        return x;
+    } else {
+        Node<E> x = last;
+        for (int i = size - 1; i > index; i--)
+            x = x.prev;
+        return x;
+    }
+}
+```
+
+So the two ends are nearest and the middle is farthest. With 1,000 elements, `get(0)` and `get(999)` take 0 hops, and `get(500)` takes 499.
+
+## The same job in both structures
+
+We gave the same jobs to two lists of 8 elements and counted. Hops are the references `LinkedList` followed, and moves are the elements `ArrayList` shifted by one slot.
+
+| Index | Hops in `LinkedList` | Moves in `ArrayList` `add(i, x)` | Moves in `ArrayList` `remove(i)` |
+|---|---|---|---|
+| 0 | 0 | 8 | 7 |
+| 2 | 2 | 6 | 5 |
+| 4 | 3 | 4 | 3 |
+| 6 | 1 | 2 | 1 |
+| 7 | 0 | 1 | 0 |
+
+> The hops are the same for `get`, `set`, `add(i, x)` and `remove(i)`. The counts come from running the two classes of JDK 21 with counting lines added.
+
+### Reading and replacing
+
+`get` and `set` are done once the place is found. For `ArrayList` that is one calculation, for `LinkedList` the walk to the place. Neither moves any other element.
+
+### Inserting in the middle
+
+`ArrayList` **has to shift every element from that place on by one slot**. Inserting at index i in a list of size n moves n - i elements. In practice one call to `System.arraycopy` moves them as a block.
+
+`LinkedList` moves no other element. After walking there it creates a new node and sets 4 links: `prev` and `next` of the new node, and one reference to it from each neighbor.
+
+<StepStill s={0} step={10} caption="Look at the LinkedList just after X was linked in. The original nodes are all where they were, and the two blue lines are what changed in this step: B's next and C's prev."><ArrayLinkedListDemo /></StepStill>
+
+### Removing from the middle
+
+`ArrayList` pulls the elements behind forward by one slot. Removing index i moves n - 1 - i elements. `LinkedList` walks there, then changes two references so that the neighbors point at each other.
+
+Look at the table above from index 4 down. **When you remove from the back half, the moves and the hops are exactly equal.** The closer to the back, the less the array has to shift and the shorter the linked list has to walk.
+
+The front is different. Removing index 0 takes no hops in `LinkedList`, but `ArrayList` shifts all the rest.
+
+### Inserting at the end
+
+`add(x)` puts an element at the very end. `ArrayList` writes into a free slot, and `LinkedList` already holds `last`, so it does not walk. In both the work does not depend on the number of elements.
+
+Now and then, though, `ArrayList` has no free slot left. What happens then is the topic of "How ArrayList grows" below.
+
+## "Inserting into a linked list is O(1)"
+
+You hear this often, but a condition is missing. **Only changing the links is O(1); the walk to the place is extra.** `list.add(i, x)` starts a new walk from an end on every call.
+
+To insert while holding the place, use `ListIterator`. Like a bookmark, it is an object that remembers one place in the list, so it can insert and remove right there.
+
+```java
+var list = new LinkedList<>(List.of("A", "B", "C", "D", "E", "F", "G", "H"));
+ListIterator<String> it = list.listIterator(4);   // take a place before E: 3 hops
+it.add("X");                                      // insert between D and E: 0 hops
+it.next();                                        // returns E: 1 hop
+it.remove();                                      // remove the E just returned: 0 hops
+list                                              // [A, B, C, D, X, F, G, H]
+```
+
+<StepStill s={2} step={9} caption="The iterator holds E, so this call takes 0 hops. All that was written is the four blue lines, the 4 links."><ArrayLinkedListDemo /></StepStill>
+
+The difference grows when you insert many times. We counted three ways of inserting one element right after each of 10,000 elements.
+
+| Method | Work |
+|---|---|
+| `add(i, x)` on `LinkedList` | 33,323,334 hops |
+| `add(i, x)` on `ArrayList` | 49,995,000 moves |
+| `ListIterator` of `LinkedList` | 10,000 hops |
+
+So inserting and removing here and there during one pass suits a linked list. An array has a way too: write everything in order into a new `ArrayList`, and one pass is enough.
+
+## How ArrayList grows
+
+### Size and capacity
+
+`size()` is the number of elements held. The number of slots in the inner array is called the capacity, and the spare slots hold `null`.
+
+The documentation of `new ArrayList<>()` says the initial capacity is ten. OpenJDK 21 does not create those 10 slots in advance. It starts with an array of length 0 and creates them at the first `add`.
+
+### When full, 1.5 times as large
+
+When slots run out, it creates a larger array, copies the elements, and drops the old array. The new length is decided in `grow`.
+
+```java
+private Object[] grow(int minCapacity) {
+    int oldCapacity = elementData.length;
+    if (oldCapacity > 0 || elementData != DEFAULTCAPACITY_EMPTY_ELEMENTDATA) {
+        int newCapacity = ArraysSupport.newLength(oldCapacity,
+                minCapacity - oldCapacity, /* minimum growth */
+                oldCapacity >> 1           /* preferred growth */);
+        return elementData = Arrays.copyOf(elementData, newCapacity);
+    } else {
+        return elementData = new Object[Math.max(DEFAULT_CAPACITY, minCapacity)];
+    }
+}
+```
+
+`newLength` adds the larger of the two growths. `oldCapacity >> 1` means half, with the fraction dropped. Adding one element at a time, 15 is followed by 15 + 7 = 22.
+
+```text
+0 -> 10 -> 15 -> 22 -> 33 -> 49 -> 73 -> 109 -> 163 -> 244 -> 366 -> 549 -> 823 -> 1234
+```
+
+> The factor of 1.5 is how OpenJDK implements it. The documentation leaves the growth policy open and promises only that adding an element has constant amortized cost.
+
+### Sometimes expensive, cheap on average
+
+If you move to a house with one more room each time the family grows, you do nothing but move. If each new house is about half as large again, moves become rarer and rarer. This is what `ArrayList` does.
+
+<StepStill s={3} step={12} caption="Nine elements were copied into the new array just to add J. The numbers at the bottom of the box show that seven of the ten adds copied 0."><ArrayLinkedListDemo /></StepStill>
+
+Spreading the cost of one expensive step over many cheap ones is called amortized cost. We counted the copied elements while adding one at a time to `new ArrayList<>()`.
+
+| Elements added | New arrays created | Total elements copied | Average per add |
+|---|---|---|---|
+| 100 | 7 | 202 | 2.02 |
+| 1,000 | 13 | 2,456 | 2.46 |
+| 10,000 | 19 | 28,096 | 2.81 |
+| 1,000,000 | 30 | 2,430,972 | 2.43 |
+| 10,000,000 | 36 | 27,690,301 | 2.77 |
+
+With 100,000 times as many elements, the average stays between 2 and 3. **The reason is that it grows by multiplying, not by adding.** Growing by only 10 slots at a time would copy 49,999,500,000 elements for a million adds, about 50,000 per add.
+
+> A constant average does not make every `add` fast. While adding a million elements, the last growth alone copies 810,325 of them.
+
+### Handling the capacity yourself
+
+| Call | What it does |
+|---|---|
+| `new ArrayList<>(n)` | Creates n slots from the start. No copying for the first n elements |
+| `ensureCapacity(n)` | Grows in advance to at least n slots. On a fresh `new ArrayList<>()`, 10 or less changes nothing |
+| `trimToSize()` | Shrinks the capacity to the size |
+| `clear()`, `remove(i)` | Only take elements out. The capacity stays |
+
+If you know how many elements will come, giving that number to the constructor is enough. A list that had held a million elements and was cut to 10 still had a capacity of 1,215,487. Think of `trimToSize` when such a list will live long.
+
+## Follow it in the animation
+
+In the scenes that compare the two structures, the upper box is the array and the lower box is the linked list. A new node is drawn one row down, so you can see that the original nodes do not move.
+
+- The strip at the top is the method being called, and the green chip at its right end is the value returned.
+- Between nodes, the upper line is `next` and the lower line is `prev`. Links set in this step are blue.
+- The numbers of moves, copies, hops and links are counted by a model that really runs. A number that has just changed gets a frame.
+
+<ArrayLinkedListDemo />
+
+- Insert in middle: put X at index 2 of six elements. The array moves 4 elements, and the linked list sets 4 links after 2 hops. Jump to: [step 1](?s=0&step=1#anim-1), [step 5](?s=0&step=5#anim-1), [step 9](?s=0&step=9#anim-1), [step 11](?s=0&step=11#anim-1).
+- Remove in middle: take out E, index 4 of eight elements. Moves and hops are both 3. Jump to: [step 3](?s=1&step=3#anim-1), [step 5](?s=1&step=5#anim-1), [step 9](?s=1&step=9#anim-1).
+- From nearer end: `get(1)` and `get(6)` start from different ends. Then an iterator inserts two elements while holding its place. Jump to: [step 4](?s=2&step=4#anim-1), [step 8](?s=2&step=8#anim-1), [step 11](?s=2&step=11#anim-1).
+- Growing the array: start with capacity 4 and add ten times. It grows through 4, 6, 9 and 13 slots and copies 19 elements in all. Jump to: [step 3](?s=3&step=3#anim-1), [step 8](?s=3&step=8#anim-1), [step 14](?s=3&step=14#anim-1).
+- Circular array: `ArrayDeque` uses slot 0 after the last slot, and grows when full. Jump to: [step 5](?s=4&step=5#anim-1), [step 9](?s=4&step=9#anim-1), [step 11](?s=4&step=11#anim-1), [step 14](?s=4&step=14#anim-1).
+
+## What it looks like in memory
+
+### A node takes 24 bytes
+
+A Java object carries a header besides its values. On 64-bit HotSpot 21 with default settings the header is 12 bytes, a reference is 4 bytes, and object sizes are rounded up to a multiple of 8. This is the inside of a node as shown by JOL.
+
+```text
+OFF  SZ                        TYPE DESCRIPTION
+  0   8                             (object header: mark)
+  8   4                             (object header: class)
+ 12   4            java.lang.Object Node.item
+ 16   4   java.util.LinkedList.Node Node.next
+ 20   4   java.util.LinkedList.Node Node.prev
+Instance size: 24 bytes
+```
+
+To hold one element, `ArrayList` needs one 4-byte slot and `LinkedList` one 24-byte node.
+
+> JOL is an OpenJDK tool that shows how objects are laid out. The VALUE column at the far right is left out.
+
+### A million elements
+
+We stored a million different numbers and measured the bytes per element.
+
+| Structure | Structure only | Including the `Integer` objects |
+|---|---|---|
+| `int[]` | 4.00 | 4.00 |
+| `ArrayList<Integer>`, capacity set in advance | 4.00 | 20.00 |
+| `ArrayList<Integer>`, left to grow | 4.86 | 20.86 |
+| `ArrayDeque<Integer>` | 4.95 | 20.95 |
+| `LinkedList<Integer>` | 24.00 | 40.00 |
+
+**The same million numbers take 4 MB as an `int[]` and 40 MB as a `LinkedList<Integer>`.** What goes beyond 4 in the arrays left to grow is spare slots.
+
+### For numbers only, an int array
+
+Generics do not accept primitive types, so there is no `List<int>`. When you put a number into a `List<Integer>`, Java wraps it in an `Integer` object. This is called boxing.
+
+One `Integer` is 16 bytes: a 12-byte header and a 4-byte value. The 4-byte reference comes on top. For a set of numbers whose count you know, `int[]` is the small one.
+
+```java
+int[] a = {1, 2, 3};
+List<Integer> boxed = Arrays.stream(a).boxed().toList();
+int[] back = boxed.stream().mapToInt(Integer::intValue).toArray();
+```
+
+### When the settings or the version change
+
+The numbers above depend on the settings of HotSpot. We ran the same program and changed only the options.
+
+| JVM and option | Node | `Integer` | `LinkedList<Integer>` per element |
+|---|---|---|---|
+| 21, default | 24 | 16 | 40 |
+| 21, `-XX:-UseCompressedOops` | 40 | 16 | 56 |
+| 21, `-XX:-UseCompressedClassPointers` | 32 | 24 | 56 |
+| 27, default | 24 | 16 | 40 |
+
+The first option turns off compressed references, which store a reference in 4 bytes. They are on by default, and with default settings they cover heaps up to 32 GB. The second option puts the class pointer in the header back to 8 bytes.
+
+JDK 27 uses compact headers by default, with a header of only 8 bytes. An `Object` went from 16 bytes to 8. But **a node was still 24 bytes, because 8 + 12 = 20 is rounded up to a multiple of 8**.
+
+The array header also shrank, from 16 bytes to 12. On JDK 27 the slot formula above therefore becomes 12 + index × 4.
+
+## What the clock says
+
+### Not every step costs the same
+
+A CPU fetches memory in bundles called cache lines. On the test machine a line is 64 bytes, so 16 neighboring `int` values arrive together. The spatial locality from the lesson [Page replacement](/en/learn/os/page-replacement/) works here too.
+
+We timed adding up a million elements. All five are O(n).
+
+| What is added up | Time |
+|---|---|
+| `int[]` | about 0.1 ms |
+| `ArrayList<Integer>`, objects in creation order | about 1.8 ms |
+| `LinkedList<Integer>`, nodes in creation order | about 4.5 ms |
+| `ArrayList<Integer>`, references shuffled | about 8 ms |
+| `LinkedList<Integer>`, elements shuffled | about 14 ms |
+
+**All are O(n), yet they are more than 100 times apart.** Look at the third and fourth rows too. Even an array was slower than a linked list laid out in order when the objects its references point at were scattered.
+
+> The reason is an inference. Neighboring values share a cache line, while scattered ones each wait for their own line. For `int[]`, the JIT compiler adding several values at once probably helps as well.
+
+### Middle, front and queue
+
+| Job | `ArrayList` | `LinkedList` | `ArrayDeque` |
+|---|---|---|---|
+| Insert and remove in the middle of 10,000 elements | about 0.65 us | about 15 us | |
+| Insert and remove at the front of 10,000 elements | about 1.7 us | about 0.02 us | |
+| Offer to and poll from a queue of 1,000 elements | about 65 ns | about 5.7 ns | about 3.4 ns |
+
+In the middle, moves and hops are almost equal in number, yet `ArrayList` was more than 20 times faster. Moving neighboring references as a block was cheaper than following nodes one by one.
+
+At the front it is the other way around. `ArrayList` moves 10,000 elements on every insert and every remove.
+
+> This is an example from one machine, not a law. The conditions are in the Sources section. Runs on the busy machine were mostly up to three times slower. The order from fast to slow was the same except for the `LinkedList` queue.
+>
+> That queue, which keeps creating nodes, averaged 216 ns and 85 ns in the two other runs, slower than the `ArrayList` queue. Do not read the 5.7 ns in the table as a value you always get.
+
+## Queues and stacks: ArrayDeque
+
+The lesson [Breadth-first search (BFS)](/en/learn/dsa/bfs/) used `ArrayDeque` as a queue, and [Depth-first search (DFS)](/en/learn/dsa/dfs/) used it as a stack. Here we look inside.
+
+### After the last slot comes slot 0
+
+If you build a queue from an `ArrayList`, `remove(0)` shifts the remaining elements every time. `ArrayDeque` leaves the elements alone and **moves only the number that says where the front is.**
+
+- `head`: the slot to take from next
+- `tail`: the slot to write to next
+
+Just as 1 follows 12 on a clock, slot 0 follows the last slot. An array used in a ring like this is called a circular array. Slots freed at the front are used again when elements are added at the back.
+
+```java
+static final int inc(int i, int modulus) {
+    if (++i >= modulus) i = 0;
+    return i;
+}
+```
+
+<StepStill s={4} step={6} caption="G went into slot 0, the very front of the array. But head is at 2, so the order out continues as C D E F G."><ArrayLinkedListDemo /></StepStill>
+
+### When it is full
+
+The slot that `tail` points at is always kept empty. So the array of `new ArrayDeque<>(5)` has 6 slots, and `head` equal to `tail` means the deque is empty.
+
+If the two meet after an insert, it grows at once. Below 64 slots it becomes twice as large plus 2, and after that 1.5 times as large. The default constructor starts at 17 slots and goes to 36, 74 and 111.
+
+When a single insert fills the array, the elements from `head` to the old end slide to the end of the new array, even if they lay straight from slot 0. That keeps the rule that slot 0 follows the last slot.
+
+> `ArrayDeque` has no method that reads by index, and it does not accept `null`. As a stack, `push` and `pop` work at the `head` side.
+
+## Which one to choose
+
+| Job | Choose | Why |
+|---|---|---|
+| Collect, read in order, read by index | `ArrayList` | one calculation per read, and small in memory |
+| Numbers whose count you know | `int[]` | 4 bytes per element, no boxing |
+| Queue, stack, work only at the ends | `ArrayDeque` | shifts no elements and creates no nodes |
+| Remove only what matches a condition | `removeIf` on `ArrayList` | O(n), however many go |
+| Insert here and there during a pass | write into a new `ArrayList`, or `ListIterator` of `LinkedList` | both are one pass |
+| Read often and change rarely, from several threads | `CopyOnWriteArrayList` | makes a new array on every change |
+
+**When in doubt, it is `ArrayList`.** `LinkedList` fits when most of the work is inserting and removing through an iterator that holds its place. If you use only the ends, the Java documentation too says `ArrayDeque` is likely to be faster as a queue.
+
+Arrays and nodes are also the material of other data structures. The `HashMap` in the lesson [Hash tables and collisions](/en/learn/dsa/hash-table/) links nodes from each slot of an array, and the heap in [Heaps and priority queues](/en/learn/dsa/heap/) keeps a tree in a single array. How to search a sorted array quickly is in the lesson [Binary search](/en/learn/dsa/binary-search/).
+
+## Common traps
+
+### Removing while iterating
+
+```java
+for (String s : list) {
+    if (s.equals(target)) list.remove(s);   // do not remove like this
+}
+```
+
+We removed one element this way from an `ArrayList` holding `[A, B, C, D]`.
+
+| Element removed | Elements visited | Result |
+|---|---|---|
+| A | A | `ConcurrentModificationException` |
+| B | A, B | `ConcurrentModificationException` |
+| C | A, B, C | no exception; it ends without looking at D |
+| D | A, B, C, D | `ConcurrentModificationException` |
+
+When an iterator is created, it writes down `modCount`, the number of changes made to the list. `next()` throws if that number has changed. But `hasNext()` only compares the next index with the size.
+
+Remove C and the size becomes 3, and the next index is 3 as well. They are equal, so **the loop thinks it is finished and stops silently.** That is why a test without an exception does not prove the code right.
+
+> The name says Concurrent, but a single thread is enough to trigger it. The documentation says the check is not guaranteed and should be used only to find bugs. `set`, which only replaces a value, does not count as a change.
+
+### Three safe ways to remove
+
+```java
+list.removeIf(s -> s.equals(target));                    // 1. the shortest
+
+for (Iterator<String> it = list.iterator(); it.hasNext(); )
+    if (it.next().equals(target)) it.remove();           // 2. leave it to the iterator
+
+for (int i = list.size() - 1; i >= 0; i--)
+    if (list.get(i).equals(target)) list.remove(i);      // 3. from the back
+```
+
+Looping over indexes from the front skips the elements that were shifted. Removing the even numbers from `[2, 4, 5, 6, 8]` that way left `[4, 5, 8]`.
+
+When you remove many elements, the cost differs too. Removing every other one of 10,000 elements of an `ArrayList`, starting with the first, 5,000 in all, through the iterator shifts 25,000,000 elements. **`removeIf` first marks what goes, then writes only what stays toward the front, and is done in O(n).**
+
+### Fixed lists and views
+
+All of them are a `List`, but they allow different things.
+
+| | `List.of(...)` | `Arrays.asList(array)` | `list.subList(1, 3)` |
+|---|---|---|---|
+| `set` | exception | works; the array changes too | works; the original changes too |
+| `add`, `remove` | exception | exception | works; the original changes too |
+| `contains(null)` | `NullPointerException` | works | works |
+
+- The exceptions in the table are `UnsupportedOperationException`. If you need a list you can change, copy it with `new ArrayList<>(List.of(...))`. The result of `Stream.toList()` cannot be changed either.
+- `subList` is a view, not a copy. If you add to or remove from the original directly and then use the view, you get a `ConcurrentModificationException`.
+- With a view, removing a range is one line: `list.subList(1, 3).clear()`.
+
+> The third column is for an original that is an `ArrayList`. The documentation does not define what happens after the size of the original is changed outside the view.
+
+### Other traps
+
+| Trap | What happens | Instead |
+|---|---|---|
+| Looping over a `LinkedList` with `get(i)` | 24,995,000 hops for 10,000 elements; an iterator takes 10,000 | the enhanced `for` loop |
+| `remove(1)` on a `List<Integer>` | removes slot 1, not the value 1 | `remove(Integer.valueOf(1))` |
+| Comparing `Integer` with `==` | two 127s gave `true`, two 128s gave `false` | `equals` |
+| `Arrays.asList(new int[] {1, 2, 3})` | a list of size 1 that holds one array | `Arrays.stream(a).boxed().toList()` |
+| `set(0, x)` right after `new ArrayList<>(10)` | `IndexOutOfBoundsException`; 10 is the capacity, and the size is 0 | `add(x)` |
+
+> Boxing a number from -128 to 127 always gives the same object. OpenJDK 21 creates those objects in advance. Any other number may become a different object each time it is boxed.
+
+## Try it yourself
+
+Type these into `jshell` one line at a time. The comments are the values from Java 21.
+
+```java
+var list = new ArrayList<>(List.of(10, 20, 30, 1));
+list.remove(1)                       // 20    slot 1 was removed
+list.remove(Integer.valueOf(1))      // true  the value 1 was removed
+list                                 // [10, 30]
+
+String[] names = {"A", "B"};
+var view = Arrays.asList(names);
+view.set(0, "Z");
+names[0]                             // "Z"
+view.add("C")                        // UnsupportedOperationException
+
+var base = new ArrayList<>(List.of("A", "B", "C", "D"));
+var part = base.subList(1, 3);
+part.set(0, "b");
+base                                 // [A, b, C, D]
+base.add("E");
+part.size()                          // ConcurrentModificationException
+base.subList(1, 3).clear();
+base                                 // [A, D, E]
+```
+
+The capacity cannot be seen from outside, but for study you can open it with reflection. Save this as `Capacity.java` and run `java --add-opens java.base/java.util=ALL-UNNAMED Capacity.java`.
+
+```java
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+
+public class Capacity {
+    static int of(ArrayList<?> list) throws Exception {
+        Field f = ArrayList.class.getDeclaredField("elementData");
+        f.setAccessible(true);
+        return ((Object[]) f.get(list)).length;
+    }
+
+    public static void main(String[] args) throws Exception {
+        var list = new ArrayList<Integer>();
+        System.out.println("new ArrayList<>(): " + of(list));
+        int before = of(list);
+        for (int i = 1; i <= 1000; i++) {
+            list.add(i);
+            if (of(list) != before) {
+                System.out.println("add #" + i + ": " + before + " -> " + of(list));
+                before = of(list);
+            }
+        }
+        list.clear();
+        System.out.println("clear(): size " + list.size() + ", capacity " + of(list));
+        list.trimToSize();
+        System.out.println("trimToSize(): " + of(list));
+    }
+}
+```
+
+```text
+new ArrayList<>(): 0
+add #1: 0 -> 10
+add #11: 10 -> 15
+add #16: 15 -> 22
+add #23: 22 -> 33
+...
+add #824: 823 -> 1234
+clear(): size 0, capacity 1234
+trimToSize(): 0
+```
+
+- Guess first how many lines disappear if you change it to `new ArrayList<Integer>(1000)`.
+- With `new ArrayList<Integer>(0)`, how often does it grow at the start? Even while half of the capacity is 0, it has to grow by at least one.
+- Think of "From nearer end" in the animation. In a `LinkedList` of 100 elements, from which end do `get(49)` and `get(50)` start, and how many hops does each take?
+
+## Quiz
+
+<Quiz questions={ARRAY_LINKED_LIST_QUIZ} />
+
+## Sources
+
+- Java 21 documentation: [ArrayList](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/ArrayList.html) (constant-time and linear-time operations, amortized cost, capacity, the growth policy left open, the iterator check only for finding bugs), [LinkedList](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/LinkedList.html) (doubly linked, walking from the nearer end), [ListIterator](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/ListIterator.html) (the cursor lies between elements), [ArrayDeque](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/ArrayDeque.html) (no `null`, likely faster than `LinkedList` as a queue), [System](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/System.html) (`arraycopy` is safe within one array).
+- Java 21 documentation: [List](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html) (`List.of` cannot be changed and has no `null`, `subList` is a view, removing a range), [Arrays](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Arrays.html) (`asList` has a fixed size and is tied to the array), [ConcurrentModificationException](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/ConcurrentModificationException.html) (does not always mean another thread made the change), [CopyOnWriteArrayList](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/CopyOnWriteArrayList.html) (a fresh copy on every change), [Stream](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Stream.html) (the result of `toList` cannot be changed), [Integer](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Integer.html) (the cache of `valueOf`).
+- OpenJDK 21 source, tag jdk-21+35: [ArrayList.java](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/java/util/ArrayList.java) (`grow`, `Itr`, `removeIf`), [ArraysSupport.java](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/jdk/internal/util/ArraysSupport.java) (`newLength`), [LinkedList.java](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/java/util/LinkedList.java) (`Node`, `node`, `linkBefore`, `unlink`), [ArrayDeque.java](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/java/util/ArrayDeque.java) (`inc`, `grow`, the slot that is always empty). The same files in 21.0.13.1, used in the experiments, have the same content.
+- Java Language Specification 21: [chapter 10, Arrays](https://docs.oracle.com/javase/specs/jls/se21/html/jls-10.html) (the length never changes, counting from 0, range checks at run time), [chapter 4, Types, Values, and Variables](https://docs.oracle.com/javase/specs/jls/se21/html/jls-4.html) (a type argument is a reference type or a wildcard), [chapter 5, Conversions and Contexts](https://docs.oracle.com/javase/specs/jls/se21/html/jls-5.html) (boxing, -128 to 127).
+- Memory: [the java command](https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html) (compressed references by default, 32 GB, 8-byte object alignment), [JEP 450](https://openjdk.org/jeps/450) (headers from between 96 and 128 bits down to 64), [JEP 534](https://openjdk.org/jeps/534) (compact headers as the default, JDK 27). The measuring tools are [JOL 0.17](https://github.com/openjdk/jol/tree/0.17) (object layout) and [JMH 1.37](https://github.com/openjdk/jmh/tree/1.37) (time). The size of a cache line was read from `coherency_line_size`, described in the Linux document [sysfs-devices-system-cpu](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/Documentation/ABI/testing/sysfs-devices-system-cpu?h=v7.3).
+- Test environment: x86-64 Linux (WSL2), Intel Core i5-14400, an `eclipse-temurin:21-jdk` container (OpenJDK 21.0.13.1), network off. JDK 27 was `eclipse-temurin:27-jdk` (27.0.1.1). Moves and hops were counted with JDK classes recompiled with counting lines and swapped in with `--patch-module`. The model in the animation had the same slots and the same counts as those classes in 30,400 random operations.
+- Times come from JMH in average-time mode: 3 forks, 3 warmup iterations of 0.5 s, 5 measured iterations of 0.5 s, a 2 GB heap (`-Xms2g -Xmx2g`), and two CPUs. No GC option was given, and which GC was chosen was not recorded. The one-minute load average of the host was 0.6 to 5.1 during the runs. A run whose load was 3.5 before and 19.9 after it, and one short run, are not in the table and were used only to compare the order. In both, the place of the `LinkedList` queue differed from the table.
