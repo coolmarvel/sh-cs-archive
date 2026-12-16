@@ -1,0 +1,639 @@
+import { NormalizationDemo } from "@/animations/normalization/normalization-demo";
+import { StepStill } from "@/components/player/step-still";
+import { Quiz } from "@/components/quiz/quiz";
+import { NORMALIZATION_QUIZ } from "./normalization.quiz";
+
+Say you keep a friend's address in a notebook, in a calendar and in a delivery app. When the friend moves, you must change all three, and if you miss one, you can no longer tell which address is right.
+
+It is the same reason you do not copy one constant into many Java classes. **Normalization** is the way to split database tables so that each fact is written in one place. We follow one order sheet to see where to cut, and what happens when the cut is wrong.
+
+## At a glance
+
+- Mix several facts in one table and **the same fact is copied into many rows**, so changes, deletes and inserts go wrong.
+- **Functional dependencies** show where to cut. They are business rules of the form "know this column and that column is settled".
+- A split is good only if joining brings the original table back. Cut on just any column and rows that never existed can appear.
+- After the split, foreign keys keep the promises.
+- Denormalization keeps copies on purpose. Then you also decide who keeps them equal.
+
+| Step | In one line | Example that fails |
+|---|---|---|
+| 1NF | One value per cell | A `skus` column holding `P1,P2` |
+| 2NF | A non-key column depends on the whole key | The key is (order, product), but the product alone settles the product name |
+| 3NF | A column outside the keys does not depend on other columns that are not a superkey | In the order table, the buyer alone settles the city |
+| BCNF | Every set of columns that settles another column is a superkey | The agent settles the field, but the agent is not a key |
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| Functional dependency | The promise that equal X values mean equal Y values. Written `X -> Y` |
+| Superkey | A set of columns whose values settle one row |
+| Candidate key | A superkey that stops being one if you drop any column |
+| Primary key | The one candidate key you choose to stand for the table |
+| Surrogate key | A key that is only a number with no meaning: a sequence or a UUID |
+| Partial dependency | Part of a candidate key is enough to settle a column that belongs to no candidate key |
+| Transitive dependency | A column is settled by way of a column, or a set of columns, that is not a superkey |
+| Lossless decomposition | A split whose join gives exactly the original table |
+| Dependency preservation | Checking each split table on its own still enforces every original dependency |
+| Denormalization | Keeping a copy on purpose to make reading easier |
+
+## What goes wrong when one sheet holds everything
+
+### One order sheet
+
+A shop writes its orders in one table. Each row is one product in one order. `price` is the unit price actually charged at the time, and `city` is the city where the buyer lives now.
+
+```sql
+CREATE TABLE order_sheet (
+  order_no int, sku text, item text, buyer text, city text, qty int, price int,
+  PRIMARY KEY (order_no, sku)
+);
+INSERT INTO order_sheet VALUES
+  (1001, 'P1', 'pen', 'C1', 'Seoul', 2, 1200),
+  (1001, 'P2', 'cup', 'C1', 'Seoul', 1, 8000),
+  (1002, 'P1', 'pen', 'C2', 'Busan', 5, 1500),
+  (1003, 'P2', 'cup', 'C1', 'Seoul', 3, 8000),
+  (1003, 'P3', 'bag', 'C1', 'Seoul', 1, 30000);
+```
+
+One sheet is easy to read. But the single fact "C1 lives in Seoul" is written in four rows. Copies like this cause three kinds of trouble, which are called **anomalies**.
+
+### Update anomaly: too many places to change
+
+C1 moved to Jeju. Suppose someone looked only at the last order and wrote this.
+
+```sql
+UPDATE order_sheet SET city = 'Jeju' WHERE order_no = 1003;   -- UPDATE 2
+SELECT DISTINCT buyer, city FROM order_sheet WHERE buyer = 'C1';
+```
+
+```text
+ buyer | city
+-------+-------
+ C1    | Jeju
+ C1    | Seoul
+```
+
+There is no error. To the database this is an ordinary `UPDATE` of two rows. **The table now contradicts itself, and nothing tells you**.
+
+<StepStill s={0} step={4} caption="The four cells with the red dashed border are all the city of C1. It is one person, yet the values have split in two."><NormalizationDemo /></StepStill>
+
+With `WHERE buyer = 'C1'` all four rows change together and the result is right. But every piece of code that makes this change must remember that condition, every time.
+
+### Delete anomaly: more disappears than you deleted
+
+Order 1002 was cancelled, so it was deleted. It was the only order C2 ever placed.
+
+```sql
+DELETE FROM order_sheet WHERE order_no = 1002;                -- DELETE 1
+SELECT DISTINCT buyer, city FROM order_sheet WHERE buyer = 'C2';   -- 0 rows
+```
+
+We meant to delete an order, but the fact that C2 lives in Busan is gone too.
+
+### Insert anomaly: nowhere to write it yet
+
+Now register a new product, P4. Nobody has ordered it yet.
+
+```text
+INSERT INTO order_sheet (sku, item) VALUES ('P4', 'lamp');
+ERROR:  null value in column "order_no" of relation "order_sheet" violates not-null constraint
+DETAIL:  Failing row contains (null, P4, lamp, null, null, null, null).
+```
+
+`order_no` is part of the key, so it cannot be empty. In this table, a product without an order has no place to live.
+
+| Anomaly | What we wanted | What happened |
+|---|---|---|
+| Update | Record that C1 moved | Only some copies changed, so there are two cities |
+| Delete | Delete order 1002 | The city of C2 disappeared as well |
+| Insert | Register product P4 | Rejected because there is no order |
+
+> The [isolation levels](/en/learn/db/isolation-levels/) lesson has anomalies too. Those come from transactions running at the same time, while these come from the shape of the table, even with a single user.
+
+## Functional dependency: know one, and the other is settled
+
+### Employee number and name
+
+Know the employee number and the name is settled. The other way round does not work: a name does not settle the number, because two people can share a name.
+
+When **equal X values always mean equal Y values**, we say that Y is functionally dependent on X and write `X -> Y`. In Java terms it is one `Map`. Each key has exactly one value.
+
+The business rules of the order sheet give four of them.
+
+| Dependency | Meaning |
+|---|---|
+| `sku -> item` | Each product number has one name |
+| `order_no -> buyer` | Each order has one buyer |
+| `buyer -> city` | Each person lives in one city now |
+| `(order_no, sku) -> qty, price` | Each order line has one quantity and one price charged |
+
+There is no `sku -> price`. P1 was sold at 1200 won once and at 1500 won another time. The price charged is a fact about the order line, not about the product.
+
+### Finding violations with SQL
+
+To check a dependency, **group by X and count how many different Y values there are**. Two or more means a violation. `GROUP BY` and `HAVING` are covered in the [GROUP BY](/en/learn/db/sql-group-by/) lesson.
+
+```sql
+SELECT buyer, array_agg(DISTINCT city) AS cities
+FROM order_sheet
+GROUP BY buyer
+HAVING count(DISTINCT city) > 1;
+```
+
+On the original data this returns 0 rows. After the wrong `UPDATE` above it returns one row, `C1 | {Jeju,Seoul}`. Run this query before you split an old table, and it finds the data that already disagrees.
+
+`count(DISTINCT city)` does not count NULL. If the same person has `Seoul` in one row and NULL in another, the query above silently passes it. This condition catches it.
+
+```sql
+HAVING count(DISTINCT city) > 1 OR count(city) NOT IN (0, count(*));
+```
+
+### The same check in Java
+
+This code does the same check row by row. The first time an X appears, it stores the Y. When the X comes up again, it compares.
+
+```java
+static <X, Y> Optional<Line> firstViolation(List<Line> rows, Function<Line, X> x, Function<Line, Y> y) {
+    Map<X, Y> seen = new HashMap<>();
+    for (Line row : rows) {
+        Y before = seen.putIfAbsent(x.apply(row), y.apply(row));
+        if (before != null && !before.equals(y.apply(row))) return Optional.of(row);
+    }
+    return Optional.empty();
+}
+```
+
+`firstViolation(rows, Line::sku, Line::price)` returned the row of order 1002, and `Line::sku, Line::item` came back empty.
+
+This code assumes that Y is never null. If a null comes first, the next value overwrites it and the violation is missed.
+
+<StepStill s={2} step={3} caption="The Map below has 1200 written for P1. The third row, read now, says 1500, so sku -> price is broken."><NormalizationDemo /></StepStill>
+
+### Data never proves a dependency
+
+In the five rows of the sheet, `city -> buyer` has no violation either. Seoul has only C1 and Busan has only C2. Still, "know the city and you know the customer" can hardly be a rule.
+
+As soon as C3, who also lives in Seoul, places one order, it breaks ([step 9](?s=2&step=9#anim-1)). **Data can only show that a dependency is false**. Whether it is true is a question for the people who know the business.
+
+Change the meaning of a column and the dependency changes with it. If `city` were "the city this order was shipped to" instead of where the buyer lives now, `buyer -> city` would be gone and `order_no -> city` would take its place. Then `city` belongs in the order table.
+
+## Keys: the columns that pick out one row
+
+### Superkey, candidate key, primary key
+
+Within one country, a passport number alone picks out one person, and so does a passport number plus a name. Both work, but in the second one the name is dead weight.
+
+1. **Superkey**: a set of columns that settles one row. `(order_no, sku)` is one, and so is `(order_no, sku, item)`.
+2. **Candidate key**: a superkey with no dead weight. The sheet has only one, `(order_no, sku)`.
+3. **Primary key**: the candidate key chosen to stand for the table. Each table has at most one.
+
+Put `UNIQUE` and `NOT NULL` on the candidate keys you did not choose. When you create a primary key, PostgreSQL also creates a unique index, the kind from the [Indexes and B-trees](/en/learn/db/btree-index/) lesson, and makes the columns NOT NULL.
+
+With the dependencies in hand you can find candidate keys on paper. From `order_no` you know `buyer`, and from `buyer` you know `city`, but there it stops. Only when you add `sku` do you know all seven columns, so `(order_no, sku)` is the key.
+
+### Natural key or surrogate key
+
+| | Natural key | Surrogate key |
+|---|---|---|
+| What it is | A value the business already has: product number, employee number | A number with no meaning: `GENERATED ALWAYS AS IDENTITY`, UUID |
+| If the value changes | Every row that points to it must change too | The key stays the same |
+| Watch out for | Whether it really never changes | **It does not stop the same fact from going in twice** |
+
+Insert `('P1', 'pen')` twice into a product table that has only a surrogate key, and both go in, as number 1 and number 2. A table with `UNIQUE` on `sku` rejects the second one.
+
+```text
+ERROR:  duplicate key value violates unique constraint "p2_sku_key"
+DETAIL:  Key (sku)=(P1) already exists.
+```
+
+If you use a natural key, you can put `ON UPDATE CASCADE` on the foreign key. When we changed the product number from `P1` to `P-1`, the two order lines that pointed to it changed along with it. In the table without it, the change itself was rejected.
+
+## 1NF: one value per cell
+
+### A list joined with commas
+
+This table keeps one row per order by joining the product numbers with commas. Look for the orders that contain P1.
+
+```text
+SELECT * FROM basket WHERE skus LIKE '%P1%';
+ order_no |  skus
+----------+---------
+     1001 | P1,P2
+     1002 | P1
+     1004 | P10,P12
+```
+
+Order 1004 has no P1. The text `P1` just happens to be inside `P10`. Counting the products, rejecting a product that does not exist, or removing one of them all turn into string handling.
+
+**A cell holds one value that you use whole, without cutting it up**. If there are several, add rows. The order sheet we started with already looks like this.
+
+Adding columns such as `sku1, sku2, sku3` only moves the problem. Every search must name all three columns, and a fourth product does not fit until you change the table.
+
+### What "cannot be divided" means
+
+The first paper, in 1970, called a value atomic when it cannot be broken down further. Yet a date can be cut into year, month and day, and a name into letters. Nobody says that a date column breaks 1NF.
+
+In practice it helps to ask **whether you will ever search, change or join on just a part of this value**. If so, split it. If you always handle it as a whole, treat it as one value.
+
+> This test is the lesson's own wording, not the definition in the paper. Definitions of 1NF differ from text to text. Codd asks for atomic values, while Kent's guide asks that every record have the same number of fields. In this lesson it means "one atomic value in each column".
+
+### Arrays and jsonb in PostgreSQL
+
+PostgreSQL has an array type, and it is better than a comma list. `'P1' = ANY (skus)` found exactly 1001 and 1002. Some problems remain.
+
+| How it is stored | Finding P1 | Blocking P999, which does not exist | Blocking the same product twice |
+|---|---|---|---|
+| Comma string | Matches P10 too | No | Only with a `CHECK` you write |
+| `text[]` array | Exact | No foreign key is possible | Only with a `CHECK` you write |
+| One row each | Exact | The foreign key blocks it | The primary key blocks it |
+
+Try to put a foreign key on the array column and it is not created: `incompatible types: text[] and text`. The PostgreSQL documentation also says that searching for particular array elements can be a sign of bad design, and suggests a separate table with one row per element.
+
+`jsonb` suits values that **come in many shapes and are read as a whole**, such as specifications that differ per product. In exchange, nothing guards the names unless you write a `CHECK`. A row that says `colour` instead of `color` goes in, and then quietly goes missing from searches.
+
+> The PostgreSQL documentation says that, ideally, one JSON document is a single unit that cannot sensibly be divided into smaller pieces that would be changed on their own. Values you often search, join on or need to be unique are better pulled out into columns.
+
+## 2NF: move out what hangs on part of the key
+
+### Partial dependency
+
+The key of the sheet is two columns, `(order_no, sku)`. But `sku` alone settles `item`, and `order_no` alone settles `buyer`. When half of the key is enough, that is a **partial dependency**.
+
+A table is in 2NF when it is in 1NF and no column outside the candidate keys has a partial dependency. There is one repair. **Move the piece of the key together with the columns that hang on it to a new table**.
+
+1. Move `sku -> item` to `products(sku, item)` ([step 2](?s=1&step=2#anim-1)). 5 rows become 3.
+2. Move `order_no -> buyer, city` to `orders(order_no, buyer, city)` ([step 3](?s=1&step=3#anim-1)). It has 3 rows.
+3. What is left, `(order_no, sku, qty, price)`, becomes `order_lines`. It takes the whole key to settle the quantity and the price charged.
+
+### A single-column key meets it automatically
+
+If every candidate key is a single column, there is no "part of the key". So a table in 1NF is then in 2NF as well. This is true, but it leads to a common misunderstanding.
+
+> So if I add an `id` column to the sheet and make it the primary key, is it in 2NF?
+
+It is not. `(order_no, sku)` still settles one row, so it **stays a candidate key**, and the partial dependencies stay with it. We tried it: in a sheet with `id` as its primary key, changing one row gave C1 two cities again.
+
+If one order may hold the same product on two rows, then `id` really is the only key. Now the table is in 2NF, but `item` hangs on `sku`, which is not a key, and that fails the next step, 3NF. A copy under another label is still a copy.
+
+## 3NF: move out what hangs on a non-key column
+
+### Transitive dependency
+
+Here is `orders`, which has reached 2NF. Its key is the single column `order_no`.
+
+| order_no | buyer | city |
+|---|---|---|
+| 1001 | C1 | Seoul |
+| 1002 | C2 | Busan |
+| 1003 | C1 | Seoul |
+
+There is still a copy. `order_no` does settle `city`, but not directly: it goes by way of `buyer`. A dependency that **uses a column or set of columns that is not a superkey as a stepping stone** is a transitive dependency.
+
+A table is in 3NF when it is in 2NF and no column outside the keys has a transitive dependency. The repair is the same. Create `buyers(buyer, city)` and leave only `buyer` in `orders`.
+
+> Kent's guide puts 2NF and 3NF in one sentence. A non-key field must be a fact about the key, the whole key, and nothing but the key.
+
+### Now there are four tables
+
+```sql
+CREATE TABLE products (sku text PRIMARY KEY, item text NOT NULL);
+CREATE TABLE buyers   (buyer text PRIMARY KEY, city text NOT NULL);
+CREATE TABLE orders   (order_no int PRIMARY KEY, buyer text NOT NULL REFERENCES buyers);
+CREATE TABLE order_lines (
+  order_no int  REFERENCES orders,
+  sku      text REFERENCES products,
+  qty      int  NOT NULL,
+  price    int  NOT NULL,
+  PRIMARY KEY (order_no, sku)
+);
+```
+
+When you move the data, `DISTINCT` strips the copies, as in `INSERT INTO products SELECT DISTINCT sku, item FROM order_sheet`. If some copies already disagree, this step fails with a primary key error, so you find out at once.
+
+<StepStill s={1} step={5} caption="Seven columns are spread over four tables, and 0 copies are left. The dashed cells are the places of columns that moved to another table."><NormalizationDemo /></StepStill>
+
+| Task | One sheet | After the split |
+|---|---|---|
+| C1 moves | All 4 rows, missing none | 1 row in `buyers` |
+| Delete order 1002 | The city of C2 disappears | C2 stays in `buyers` |
+| Register product P4 | Rejected | 1 row in `products` |
+
+The number of cells actually went up, from 35 to 36. Small tables save no space. What you gain is not space but **one place to change for each fact**.
+
+## BCNF: when 3NF is not enough
+
+### The table of agents
+
+The shop has agents for each field. There are two rules. A customer has one agent per field, and an agent handles only one field.
+
+| buyer | field | rep |
+|---|---|---|
+| C1 | book | Han |
+| C1 | food | Seo |
+| C2 | book | Yoon |
+| C3 | book | Han |
+| C3 | food | Seo |
+
+The dependencies are `(buyer, field) -> rep` and `rep -> field`. The fact that Han handles book is written twice. Change only one of those rows to `music` and there is a contradiction again.
+
+Yet this table is in 3NF. It has two candidate keys, `(buyer, field)` and `(buyer, rep)`, so **all three columns belong to some key**. 2NF and 3NF only judge columns that belong to no key.
+
+BCNF makes no such exception. In every nontrivial `X -> Y`, **X must be a superkey**. Trivial means that Y is already part of X. `rep` is not a superkey, so the table is not in BCNF.
+
+> There are two ways to state 3NF. Codd's 1971 definition uses transitive dependency, and the textbook Foundations of Databases says "X is a superkey or A belongs to some key". We judged 3000 random sets of dependencies over five columns with the code behind this lesson's scene, and the two definitions always agreed.
+
+### Splitting loses one rule
+
+Split it into `reps(rep, field)` and `buyer_reps(buyer, rep)`. Both are in BCNF, and joining them gives the original five rows. But now this row goes in.
+
+```text
+INSERT INTO buyer_reps VALUES ('C1', 'Yoon');      -- INSERT 0 1
+ buyer | field |    reps
+-------+-------+------------
+ C1    | book  | {Han,Yoon}
+```
+
+C1 now has two agents for book. Checking `(buyer, field) -> rep` takes a join of both tables, while a primary key and `UNIQUE` look at one table only.
+
+So **for some tables, splitting to BCNF gives up dependency preservation**. Up to 3NF, you can always find a split that is both lossless and dependency preserving.
+
+### A way to keep both
+
+You can also keep the original table and tie the copy down with a foreign key. Let `rep` and `field` point as a pair.
+
+```sql
+CREATE TABLE reps (rep text PRIMARY KEY, field text NOT NULL, UNIQUE (rep, field));
+CREATE TABLE buyer_rep (
+  buyer text, field text, rep text NOT NULL,
+  PRIMARY KEY (buyer, field),
+  FOREIGN KEY (rep, field) REFERENCES reps (rep, field) ON UPDATE CASCADE
+);
+```
+
+The copy remains, but it cannot differ from the original. The foreign key rejected `('C2', 'food', 'Han')`, and the primary key rejected a second book agent for C1. When we changed Han's field in `reps`, two rows followed.
+
+## A good split and a bad split
+
+### Orders that never happened
+
+Take `orders(order_no, buyer, city)` with four orders, and this time cut it on `city`. C1 and C3 both live in Seoul.
+
+```sql
+CREATE TABLE orders4 (order_no int PRIMARY KEY, buyer text, city text);
+INSERT INTO orders4 VALUES
+  (1001, 'C1', 'Seoul'), (1002, 'C2', 'Busan'), (1003, 'C1', 'Seoul'), (1004, 'C3', 'Seoul');
+CREATE TABLE order_city AS SELECT DISTINCT order_no, city  FROM orders4;
+CREATE TABLE city_buyer AS SELECT DISTINCT city, buyer     FROM orders4;
+SELECT order_no, buyer, city FROM order_city JOIN city_buyer USING (city);   -- 7 rows
+```
+
+4 rows became 7. Linked through Seoul, an order by C1 also links to C3. There are more rows, but you can no longer tell who placed the order, so **information was lost**.
+
+<StepStill s={3} step={6} caption="The three red dashed rows in the JOIN table are orders that were never in orders. C3 never placed 1001 or 1003, and C1 never placed 1004."><NormalizationDemo /></StepStill>
+
+### Two things to check before you split
+
+| Property | The question | How to check |
+|---|---|---|
+| Lossless join | Does joining give the original table? | For a split in two: is the part kept on both sides a superkey of one side? |
+| Dependency preservation | Can every rule be enforced by looking at one table at a time? | For each dependency: is there a table that has all its columns? |
+
+Cut on `buyer`, and the `buyer` kept on both sides is the key of `buyers`. Each order links to exactly one row, so no new rows can appear. The [JOIN](/en/learn/db/sql-join/) lesson explains how a join multiplies rows.
+
+The first property is a must, and the second you keep when you can. The table gives only the easy check for it. A dependency can also be preserved without one table holding all its columns, when other dependencies lead there step by step.
+
+After the split, compare with the original table. If both queries return 0 rows, the data is the same. `EXCEPT` does not count repeated rows, so use `EXCEPT ALL` if the old table had no key.
+
+```sql
+CREATE VIEW sheet_view AS
+SELECT order_no, sku, item, buyer, city, qty, price
+FROM order_lines JOIN orders USING (order_no) JOIN buyers USING (buyer) JOIN products USING (sku);
+
+SELECT * FROM order_sheet EXCEPT SELECT * FROM sheet_view;   -- rows that went missing
+SELECT * FROM sheet_view EXCEPT SELECT * FROM order_sheet;   -- rows that were not there
+```
+
+## Foreign keys: the promise between split tables
+
+A split brings a new worry. `order_lines` could point to a product that is not in `products`. In Java an object reference would prevent that, but a value in a table is only text.
+
+**A foreign key makes sure that the value it points to exists in the other table**. This is called referential integrity. It does not check a NULL, so add `NOT NULL` when the reference is required.
+
+```text
+INSERT INTO order_lines VALUES (1003, 'P9', 1, 500);
+ERROR:  insert or update on table "order_lines" violates foreign key constraint "order_lines_sku_fkey"
+DETAIL:  Key (sku)=(P9) is not present in table "products".
+
+DELETE FROM buyers WHERE buyer = 'C2';
+ERROR:  update or delete on table "buyers" violates foreign key constraint "orders_buyer_fkey" on table "orders"
+```
+
+It guards both sides: when you insert a row that points, and when you delete a row that is pointed to. Write `ON DELETE CASCADE` to delete them together. To leave the reference empty, the column must accept NULL, and you write `ON DELETE SET NULL`.
+
+PostgreSQL **does not create an index on the referencing column**. The four tables above had only their four primary key indexes. Deleting C2 means searching `orders` for C2 each time. Create an index yourself if you often delete the rows pointed to, or often join on the column.
+
+## Follow it in the animation
+
+Pick one of the four scenarios and go through it step by step.
+
+- **Anomalies**: find the seven copied cells, then change, delete and insert, and watch things go wrong.
+- **Splitting**: each time columns leave for a new table, the copies left drop: 7, 5, 1, 0. After the split, changing one cell changes four rows of the join ([step 7](?s=1&step=7#anim-1)).
+- **Checking**: read row by row and fill a `Map`. Compare a dependency that breaks with one that passes by luck.
+- **A bad split**: the join after cutting on `city` grows to 2, 3, 5 and 7 rows. Cut on `buyer` and you get the original four rows ([step 8](?s=3&step=8#anim-1)).
+
+<NormalizationDemo />
+
+## 4NF and 5NF in short
+
+4NF says **do not put two unrelated lists in one table**. If C1 has 2 phone numbers and 3 coupons, there are 5 facts to record, but one table `(buyer, phone, coupon)` has to hold every pair, which makes 6 rows. Split it into a phone table and a coupon table.
+
+5NF covers the rare case where only a split into three or more tables is lossless. Knowing the name is enough.
+
+> Microsoft's normalization guide calls BCNF the fourth normal form. If another text seems to disagree with this one, check the names first. That guide, too, says that 3NF is enough for most applications.
+
+## Denormalization: a copy you keep knowingly
+
+### What does a join cost
+
+After a split, reading needs more joins. We compared one wide table with the four tables, using 1 million order lines.
+
+| Task | One table | Four tables |
+|---|---|---|
+| One customer moves | 100 rows changed | 1 row changed |
+| Read one order | 0.005 ms | 0.027 ms |
+| Sales total per city | 130 ms | 414 ms |
+| Table size | 73.5 MB | 49.8 MB |
+
+Counting execution time alone, the join that reads one order is five times slower and still takes less than 0.03 ms. Planning takes extra time, and more of it when there are more joins.
+
+For a total over everything, the difference is easy to notice. Consider a copy **only for queries you have measured and found slow**.
+
+> Times are the execution time of `EXPLAIN ANALYZE`, without planning or network time. All keys were integers, and the table size leaves out indexes.
+>
+> PostgreSQL 19.0, 200 thousand orders, 10 thousand customers, 5 thousand products. All data was in memory, parallel execution was off, and `work_mem` was at its default, so the city total over four tables spilled part of its hash to temporary files. The numbers are medians of ten runs. On another machine or with other settings, both the values and the ratios change.
+
+### Who keeps the copy equal
+
+Denormalizing is not the same as skipping normalization. You know the split design, you bring a copy back, and you **decide who is responsible for keeping it equal**.
+
+| Method | Who keeps it equal, and when | What it cannot do |
+|---|---|---|
+| Generated column, `GENERATED ... STORED` | The database, on every write | Uses columns of the same row only. It cannot look at other tables |
+| Foreign key on a pair, with `ON UPDATE CASCADE` | The database, on every write | Only for copied values, not for totals |
+| Trigger | Code you wrote, in the same transaction | You must think about concurrent changes separately |
+| Materialized view | Whoever runs `REFRESH`, at that moment | Shows the old value in between |
+| Application code | Every piece of code that writes | Miss one and the copy is wrong |
+
+We added a `total` column to `orders` and changed a quantity with nothing to guard it. The stored total was 10400 and the real total was 11600, and there was no error.
+
+Busan sales in a materialized view stayed at 7500 even after another order came in, and became 15500 only after `REFRESH`.
+
+### When two sessions write at once, a trigger can be wrong too
+
+We added a trigger that recounts the total whenever a line comes in. Then, at the default isolation level READ COMMITTED, two sessions inserted a line into the same order at the same time.
+
+1. A inserts a line of 100. The trigger writes a total of 100. A has not committed yet.
+2. B inserts a line of 50. B's trigger wants to change the same `orders` row, so it waits for A.
+3. A commits. B goes on, but it counts with the snapshot taken before the wait, so it does not see A's line.
+4. The stored total is 50, and the real total is 150.
+
+Changing the formula or the order of steps gave 150 both times. Either add only the new line, `total = total + this line`, or lock the order row first with `SELECT ... FOR NO KEY UPDATE` and then count. If you add, you must also apply the difference when a line is changed or deleted.
+
+> Locking with `FOR UPDATE` here can conflict with the lock that the foreign key takes on the order row during an insert, and the two sessions can deadlock. In our test, two overlapping INSERTs ended in `deadlock detected`.
+
+The [isolation levels](/en/learn/db/isolation-levels/) and [locks](/en/learn/db/locks-deadlock/) lessons explain why.
+
+## History is not duplication
+
+Once the product table has `list_price`, the price it sells for now, it may look as if `order_lines.price` could be dropped. It cannot. Today P1 sells for 1500 and P3 for 30000. We raised the price of P2 from 8000 to 9000 and added up the orders both ways.
+
+| order_no | With the price charged | With today's price |
+|---|---|---|
+| 1001 | 10400 | 12000 |
+| 1002 | 7500 | 7500 |
+| 1003 | 54000 | 57000 |
+
+With today's price, the amounts of past orders change. Even when the two values happen to be equal, they are **different facts**. One is "what does it sell for now", and the other is "what did we charge then".
+
+To tell a copy from history, ask **whether this must change when the original changes**. If it must, it is a copy. If it must not, it is history, and so are the shipping address, the name on a contract and that day's exchange rate.
+
+To record every change of a value, keep a table with periods. Since PostgreSQL 18, you can keep the period in a range column `valid`, and `PRIMARY KEY (sku, valid WITHOUT OVERLAPS)` keeps the periods of one product from overlapping. To combine it with a text column such as `sku`, you need the `btree_gist` extension.
+
+## In Java
+
+### JPA: one entity per table
+
+Normalized tables fit entities well. A foreign key becomes `@ManyToOne`, and an order line copies the price when it is created.
+
+```java
+@Entity
+@Table(name = "order_lines", uniqueConstraints = @UniqueConstraint(columnNames = {"order_no", "sku"}))
+public class OrderLine {
+    @Id @GeneratedValue Long id;
+    @ManyToOne(optional = false, fetch = FetchType.LAZY) @JoinColumn(name = "order_no") PurchaseOrder order;
+    @ManyToOne(optional = false, fetch = FetchType.LAZY) @JoinColumn(name = "sku") Product product;
+    @Column(nullable = false) int qty;
+    @Column(nullable = false) int price;              // what was charged then
+
+    protected OrderLine() {}
+    OrderLine(PurchaseOrder order, Product product, int qty) {
+        this.order = order;
+        this.product = product;
+        this.qty = qty;
+        this.price = product.getListPrice();          // history, so copy it
+    }
+}
+```
+
+Read another entity through its methods, not its fields. If it is a lazy proxy that has not been loaded yet, the field still holds 0. In our test, reading `product.listPrice` stored an order line with a price of 0.
+
+The key here is a surrogate, `id`, so the real candidate key needs a unique constraint. `@UniqueConstraint` adds it only when JPA generates the tables. If you create them with SQL, write `UNIQUE (order_no, sku)` yourself.
+
+When we changed a customer's city through Hibernate, a single `update buyers` statement went out, and after the cup rose to 9000, the past order still said 8000.
+
+What happens to `@ElementCollection Set<String> tags`? In Java it is one field, but in the database it gets its own **collection table**. JPA is keeping 1NF for you, instead of packing several values into one cell. Without `@ElementCollection`, the Hibernate 7.4 in our test put a `List<String>` into a single array column.
+
+### JDBC: copying the price, in one transaction
+
+Writing to split tables takes several statements. So **they must be one transaction**. Otherwise an order could be left without its lines.
+
+```java
+con.setAutoCommit(false);
+// insert the order row, then run this statement for each product
+PreparedStatement line = con.prepareStatement("""
+    INSERT INTO order_lines (order_no, sku, qty, price)
+    SELECT ?, sku, ?, list_price FROM products WHERE sku = ?""");
+// con.commit() if all succeed, con.rollback() if any fails
+```
+
+The price does not come from the screen, so a customer cannot send a changed one. It may have changed since the page was shown, so tell the customer if it differs.
+
+A product that does not exist inserts 0 rows, so check that `executeUpdate()` returned 1.
+
+Going by the Java API documentation alone, you would expect `SQLIntegrityConstraintViolationException` when a constraint is violated. But the PostgreSQL driver in our test threw `PSQLException`, which is not a subtype of it. Look at `getSQLState()` instead of the exception type.
+
+| SQLState | Meaning | In this lesson |
+|---|---|---|
+| `23502` | NOT NULL violation | Product P4 without an order |
+| `23503` | Foreign key violation | Product P9 or customer C9, which do not exist |
+| `23505` | Unique violation | The same order number twice |
+
+## Common pitfalls
+
+| Wrong idea | What really happens |
+|---|---|
+| Adding an `id` column gives 2NF | If the original candidate key is still there, so are the partial dependencies |
+| No row disagrees, so it is a dependency | There is just no counterexample yet. Check the business rule |
+| Normalizing always makes data smaller | Small tables can end up with more cells. The gain is one place to change |
+| Equal values are always duplicates | The price at order time is history. Remove it and the past changes |
+| The more tables, the better | Cut on a column that is not a key, and the join can invent rows |
+| A foreign key comes with an index | PostgreSQL does not create one on the referencing column |
+| There is a trigger, so the total is always right | Concurrent changes can break it. Lock the row or add the difference |
+| With `jsonb` you need no design | Guarding names and types just moves into your code or a `CHECK` |
+
+## Try it yourself
+
+Start PostgreSQL in Docker and load the sheet. The container is removed when you stop it. The server takes a few seconds to start, so if the connection fails, run the second line again shortly.
+
+```bash
+docker run --rm -d --name norm-try -e POSTGRES_PASSWORD=x postgres:19
+docker exec -it norm-try psql -U postgres
+```
+
+Paste the `CREATE TABLE order_sheet` and `INSERT` from above, then go through these in order.
+
+```sql
+-- 1. change only some rows, then find who disagrees
+UPDATE order_sheet SET city = 'Jeju' WHERE order_no = 1003;
+SELECT buyer, array_agg(DISTINCT city) FROM order_sheet GROUP BY buyer HAVING count(DISTINCT city) > 1;
+
+-- 2. split while it disagrees: the primary key stops you
+CREATE TABLE buyers (buyer text PRIMARY KEY, city text NOT NULL);
+INSERT INTO buyers SELECT DISTINCT buyer, city FROM order_sheet;
+
+-- 3. repair it and split again
+UPDATE order_sheet SET city = 'Jeju' WHERE buyer = 'C1';
+INSERT INTO buyers SELECT DISTINCT buyer, city FROM order_sheet;
+TABLE buyers;
+```
+
+Number 1 gives `C1 | {Jeju,Seoul}`, number 2 gives `duplicate key value violates unique constraint "buyers_pkey"`, and number 3 gives two rows. Go on to create the other three tables, and compare their join with the sheet using `EXCEPT`.
+
+```bash
+docker stop norm-try
+```
+
+## Quiz
+
+<Quiz questions={NORMALIZATION_QUIZ} />
+
+## Sources
+
+- E. F. Codd, [A Relational Model of Data for Large Shared Data Banks](https://www.seas.upenn.edu/~zives/03f/cis550/codd.pdf), CACM 13(6), 1970: atomic values, the name normalization, primary key. [Further Normalization of the Data Base Relational Model](https://forum.thethirdmanifesto.com/wp-content/uploads/asgarosforum/987737/00-efc-further-normalization.pdf), IBM RJ909, 1971: functional dependency, candidate key, the definitions of 2NF and 3NF, and that single-column keys meet 2NF automatically. 2NF and 3NF in this lesson are these definitions in plain words
+- William Kent, [A Simple Guide to Five Normal Forms in Relational Database Theory](http://www.bkent.net/Doc/simple5.htm), CACM 26(2), 1983: the sentence about the key, the whole key and nothing but the key, 4NF and 5NF, and that there is no duty to normalize everything
+- Abiteboul, Hull, Vianu, [Foundations of Databases](http://webdam.inria.fr/Alice/pdfs/all.pdf), 1995: superkey and key, BCNF, 3NF stated with superkeys, lossless join and dependency preservation, and that a 3NF split can always keep both while a BCNF split may not
+- Microsoft, [Database normalization description](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/access/database-normalization-description): that 3NF is enough for most cases, and an example of calling BCNF the fourth normal form
+- PostgreSQL 19 documentation, [Constraints](https://www.postgresql.org/docs/19/ddl-constraints.html): primary keys, foreign keys, indexes on referencing columns. [Arrays](https://www.postgresql.org/docs/19/arrays.html), [JSON Types](https://www.postgresql.org/docs/19/datatype-json.html): when to use arrays and JSON. [Generated Columns](https://www.postgresql.org/docs/19/ddl-generated-columns.html), [Trigger Functions](https://www.postgresql.org/docs/19/plpgsql-trigger.html), [Materialized Views](https://www.postgresql.org/docs/19/rules-materializedviews.html): tools that keep copies equal. [Transaction Isolation](https://www.postgresql.org/docs/19/transaction-iso.html): an UPDATE that waited does not see changes to other rows. [CREATE TABLE](https://www.postgresql.org/docs/19/sql-createtable.html): `WITHOUT OVERLAPS`. [Aggregate Functions](https://www.postgresql.org/docs/19/functions-aggregate.html), [Error Codes](https://www.postgresql.org/docs/19/errcodes-appendix.html)
+- [Jakarta Persistence 3.2](https://jakarta.ee/specifications/persistence/3.2/jakarta-persistence-spec-3.2): `@ManyToOne`, `@ElementCollection` and the collection table, `@UniqueConstraint`. Java 21 API [Connection](https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/Connection.html), [SQLIntegrityConstraintViolationException](https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/SQLIntegrityConstraintViolationException.html)
+- The output and numbers in this lesson were taken, at the time of writing, from a `postgres:19` container with no network. The version was PostgreSQL 19.0. The Java part ran on OpenJDK 21 with PostgreSQL JDBC 42.7.15 and Hibernate 7.4.18.

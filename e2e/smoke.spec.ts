@@ -3411,6 +3411,61 @@ test("Binary search lesson in English", async ({ page }) => {
   await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([/^returns\s-10$/]);
 });
 
+test("데이터베이스 레슨: 정규화 재생기의 이상 현상, 표 나누기, 종속 검사, 잘못 나누기, 정지 장면, 퀴즈 (CASE-290, CASE-292, CASE-294, CASE-295)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/db/normalization/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "정규화: 1NF, 2NF, 3NF" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", { name: /^정규화: 주문 장부 한 장에/ });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  const scene = (name: RegExp) => player.getByRole("img", { name });
+  await expect(async () => {
+    await slider.fill("4");
+    await expect(scene(/^anomaly conflict: buyer -> city = conflict 4; /)).toBeVisible({
+      timeout: 1000,
+    });
+  }).toPass();
+
+  await player.getByRole("radio", { name: "표 나누기" }).click();
+  await slider.fill("5");
+  await expect(scene(/^split buyers: .*copies left 0$/)).toBeVisible();
+  await snap(page, "normalization-player", testInfo.project.name);
+
+  await player.getByRole("radio", { name: "종속 검사" }).click();
+  await slider.fill("3");
+  await expect(scene(/^check price-3: .*violated 3; /)).toBeVisible();
+
+  await player.getByRole("radio", { name: "잘못 나누기" }).click();
+  await slider.fill("6");
+  await expect(scene(/^lossy compare: .*invented 3; .*JOIN\(.*\) 7 rows/)).toBeVisible();
+
+  const stills = page.locator("figure.still");
+  await expect(stills).toHaveCount(4);
+  await stills.nth(2).scrollIntoViewIfNeeded();
+  await snap(page, "normalization-still", testInfo.project.name);
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 7" });
+  await q1.getByRole("radio").nth(2).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("normalization lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/db/normalization/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Normalization: 1NF, 2NF and 3NF" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", { name: /^Normalization: anomalies in one order sheet/ });
+  await player.getByRole("radio", { name: "A bad split" }).click();
+  await player.getByRole("slider", { name: "Position" }).fill("8");
+  await expect(player.getByRole("img", { name: /^lossy join-good: .*equal 4; / })).toBeVisible();
+});
+
 test("네트워크 레슨: DHCP 재생기의 처음 받기, 재바인딩, 두 서버, NAK, 정지 장면, 퀴즈 (CASE-260, CASE-264, CASE-265, CASE-266)", async ({
   page,
 }, testInfo) => {
@@ -4307,6 +4362,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/os/fork-exec-wait/",
     "/learn/os/linux-inode-links/",
     "/learn/network/dhcp-lease/",
+    "/learn/db/normalization/",
     "/learn/db/replication/",
     "/learn/network/tcp-flow-control/",
   ]) {
@@ -4698,6 +4754,8 @@ const SCENE_PAGES = [
   "/en/learn/os/linux-inode-links/",
   "/learn/network/dhcp-lease/",
   "/en/learn/network/dhcp-lease/",
+  "/learn/db/normalization/",
+  "/en/learn/db/normalization/",
   "/learn/db/replication/",
   "/en/learn/db/replication/",
   "/learn/network/tcp-flow-control/",
