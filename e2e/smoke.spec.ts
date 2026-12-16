@@ -3382,6 +3382,67 @@ test("Binary search lesson in English", async ({ page }) => {
   await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([/^returns\s-10$/]);
 });
 
+test("자료구조 레슨: 이진 탐색 트리 재생기의 찾기, 후속자 베끼기, 한 줄 나무, 레드블랙, 정지 장면, 퀴즈 (CASE-250, CASE-252, CASE-253, CASE-254)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/dsa/binary-search-tree/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "이진 탐색 트리와 균형" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "이진 탐색 트리: 찾기, 넣기, 지우기와 균형",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  const scene = (name: string) => player.getByRole("img", { name, exact: true });
+  await expect(async () => {
+    await slider.fill("3");
+    await expect(
+      scene("hit find(60) | 50(30(20 40) 70(60 80)) | p=60 | h=3 cmp=3 | found"),
+    ).toBeVisible({ timeout: 1000 });
+  }).toPass();
+
+  // 자식이 둘이면 후속자의 키를 베낀다
+  await player.getByRole("radio", { name: "지우기" }).click();
+  await slider.fill("8");
+  await expect(
+    scene("copy remove(50) | 60(40 70(60(- 65) 80)) | p=60 s=60 | h=4 cmp=1 | copied"),
+  ).toBeVisible();
+
+  // 레드블랙: 35 를 넣고 두 번 돌린 뒤 50 까지 넣은 모양이 TreeMap 과 같다
+  await player.getByRole("radio", { name: "레드블랙" }).click();
+  await slider.fill("14");
+  await expect(scene("done put(50) | 20B(10B 35R(30B 40B(- 50R))) | - | h=4 | ok")).toBeVisible();
+  await snap(page, "binary-search-tree-player", testInfo.project.name);
+
+  // 정지 장면: 정렬된 입력이 만든 한 줄 나무
+  const stills = page.locator("figure.still");
+  await expect(stills).toHaveCount(4);
+  await expect(
+    stills.nth(2).getByRole("img", { name: /^attach add\(60\) \| 10\(- 20\(- 30.* h=6 / }),
+  ).toBeVisible();
+  await stills.nth(2).scrollIntoViewIfNeeded();
+  await snap(page, "binary-search-tree-still", testInfo.project.name);
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 7" });
+  await q1.getByRole("radio", { name: "40", exact: true }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("Binary search tree lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/dsa/binary-search-tree/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Binary search trees and balance" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", { name: /^Binary search tree: / });
+  await player.getByRole("radio", { name: "Sorted input" }).click();
+  await player.getByRole("slider", { name: "Position" }).fill("5");
+  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText(["a chain"]);
+});
+
 test("자료구조 레슨: 동적 계획법 재생기의 메모 적중, 배낭 표와 거꾸로 따라가기, 1차원 방향, 퀴즈 (CASE-220, CASE-221, CASE-222, CASE-224)", async ({
   page,
 }, testInfo) => {
@@ -4350,6 +4411,8 @@ const SCENE_PAGES = [
   "/en/learn/dsa/binary-search/",
   "/learn/dsa/dynamic-programming/",
   "/en/learn/dsa/dynamic-programming/",
+  "/learn/dsa/binary-search-tree/",
+  "/en/learn/dsa/binary-search-tree/",
   "/learn/db/replication/",
   "/en/learn/db/replication/",
   "/learn/network/tcp-flow-control/",

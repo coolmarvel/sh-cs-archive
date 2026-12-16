@@ -7,6 +7,7 @@
 import { useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { StepPlayer } from "@/components/player/step-player";
+import { useStillChoice } from "@/components/player/still-context";
 import type { Locale } from "@/lib/i18n/config";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { keepText } from "@/lib/keep-words";
@@ -317,7 +318,7 @@ export function WindowsPathsDemo({
 }) {
   const locale = useLocale();
   const m = useMessages().player;
-  const [preset, setPreset] = useState(0);
+  const [preset, setPreset] = useState(useStillChoice());
   const id = scenarios[preset];
   const scenario = WIN_SCENARIOS.find((s) => s.id === id)!;
   const frames = useMemo(() => winFrames(scenario, locale), [scenario, locale]);

@@ -1,14 +1,64 @@
 import { MmapDemo } from "@/animations/mmap/mmap-demo";
+import { StepStill } from "@/components/player/step-still";
 import { Quiz } from "@/components/quiz/quiz";
 import { MMAP_QUIZ } from "./mmap.quiz";
 
-Open a large file in Java with `FileChannel.map` and you get back one `MappedByteBuffer`; calling `get(i)` reads byte i of the file. No `read` that copies bytes into a buffer appears anywhere in the code. This lesson looks at the system call underneath, `mmap`. Attach a file to a range of the virtual address space, and reading or writing that range becomes reading or writing the file. The page tables and page faults from the [paging and address translation](/en/learn/os/paging-address-translation/) lesson are used as they are, and the page cache and reclaim from the [page replacement](/en/learn/os/page-replacement/) lesson join in. The same machinery explains why `fork` is fast and what the numbers in `/proc/<pid>/smaps` mean. The experiments ran in a WSL2 virtual machine with x86-64 Linux kernel 6.18, using GCC 14.4.0 and glibc 2.41 in a `gcc:14` container and OpenJDK 21.0.13.1 in an `eclipse-temurin:21-jdk` container, both with networking disabled.
+Open a large file in Java with `FileChannel.map` and you get back one `MappedByteBuffer`. Calling `get(i)` reads byte i of the file, yet no `read` that copies bytes into a buffer appears anywhere in the code.
+
+The system call at work underneath is `mmap`. Attach a file to a range of the virtual address space, and **reading or writing that range becomes reading or writing the file**.
+
+## At a glance
+
+- Calling `mmap` loads no page at all. A page comes in with a page fault the moment it is first touched.
+- Writing to a `MAP_SHARED` mapping changes the file; writing to a `MAP_PRIVATE` mapping changes **only my copy**.
+- A private mapping copies only at the moment of a write, and only the page written. `fork` is fast for the same reason.
+- To be sure that writes to a shared mapping reached the disk, call `msync(MS_SYNC)`.
+- Java's `MappedByteBuffer` has no `close`. The mapping stays until the buffer is garbage-collected.
+
+Here are the two ways to read a file side by side.
+
+| | `read` | `mmap` |
+|---|---|---|
+| What it does | Copies bytes from the kernel's page into my buffer | Attaches the kernel's page to my addresses |
+| In Java terms | A copy from `Arrays.copyOfRange` | A reference to the original array |
+| Cost | A copy on every call | Creating the area, a fault on every first touch, unmapping |
+| Good for | Reading a small file once | Reading a large file many times at random, or by several processes together |
+
+> The page tables and page faults from the [paging and address translation](/en/learn/os/paging-address-translation/) lesson are used here as they are, and the page cache and reclaim from the [page replacement](/en/learn/os/page-replacement/) lesson join in.
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| Mapping | A file or memory attached to a range of virtual addresses. The kernel records it as one memory area |
+| Entry | One slot of the page table. It says which frame a virtual page is in |
+| Page cache | Memory where the kernel keeps file contents |
+| Minor fault | A page fault serviced without disk I/O |
+| Major fault | A page fault that required disk I/O |
+| Dirty page | A page that was modified and now differs from the disk |
+| Anonymous page | A page that belongs to no file |
+| Copy-on-write | Making a copy of a shared page only when someone first writes to it |
 
 ## read and mmap: copy or attach
 
-`read(fd, buf, n)` copies bytes from the file pages the kernel keeps in the page cache into a user buffer. `mmap` copies nothing: it hooks those pages into the process's page table. The Linux manual says that mmap creates a new mapping in the virtual address space of the calling process. The kernel documentation explains that whenever a file is read, the data is put into the page cache to avoid expensive disk access on later reads. Both paths go through the same page cache, so bytes one process writes into a shared mapping are visible right away to another process that uses `read`. In Java terms, `read` gives you a copy from `Arrays.copyOfRange`, and `mmap` gives you a reference to the original array.
+### Both go through the page cache
 
-Mappings come in two kinds. A file mapping attaches a range of a file to virtual addresses; an anonymous mapping is memory not backed by any file. The manual says a `MAP_ANONYMOUS` mapping is not backed by any file and its contents start as zero. The kernel documentation calls anonymous mappings memory that is not backed by a filesystem, and adds that they are created implicitly for a program's stack and heap or explicitly by calling `mmap`.
+When a file is read, the kernel puts its data into the **page cache**. That avoids expensive disk access on later reads.
+
+`read(fd, buf, n)` copies bytes from those pages into a user buffer. `mmap` **copies nothing**: it hooks those pages into the process's page table. A new mapping appears in the virtual address space of the calling process.
+
+Both paths go through the same page cache, so bytes one process writes into a shared mapping are visible right away to another process that uses `read`.
+
+### File mappings and anonymous mappings
+
+Mappings come in two kinds.
+
+| Kind | What is attached | Contents at first |
+|---|---|---|
+| File mapping | A range of a file | The file contents |
+| Anonymous mapping | Memory not backed by any file | Zero |
+
+You create an anonymous mapping explicitly by passing `MAP_ANONYMOUS` to `mmap`. For a program's **stack and heap** they are created implicitly, without a call.
 
 ## Reading one mmap call
 
@@ -22,13 +72,50 @@ p[0] = 'X';     // changes byte 0 of the file
 munmap(p, 8192);
 ```
 
-The arguments are, in order, a start address to suggest (usually `NULL`, letting the kernel choose), the length, the protection bits, the flags, the file descriptor and the offset in the file. The offset must be a multiple of the page size as returned by `sysconf(_SC_PAGE_SIZE)`, and the manual says a file is mapped in multiples of the page size. If the file length is not a multiple of the page size, the remaining bytes of the last page are zero, and what you write there never reaches the file. Touching a page that lies beyond the end of the mapped file raises SIGBUS; writing where the mapping is read-only raises SIGSEGV.
+### The six arguments
 
-Notice that `p` is still alive after `close(fd)`. The manual says the file descriptor can be closed immediately after mmap returns without invalidating the mapping, and that while the region is unmapped automatically when the process ends, closing the descriptor does not unmap it. What holds the mapping is the process's list of memory areas, not the descriptor.
+| Order | Value in the code above | Meaning |
+|---|---|---|
+| 1 | `NULL` | Start address. Usually `NULL`, letting the kernel choose |
+| 2 | `8192` | Length |
+| 3 | `PROT_READ`, `PROT_WRITE` | Protection bits, here readable and writable |
+| 4 | `MAP_SHARED` | Flags |
+| 5 | `fd` | File descriptor |
+| 6 | `0` | Offset in the file. It must be a multiple of the page size |
+
+The page size is what `sysconf(_SC_PAGE_SIZE)` returns.
+
+### A file is attached page by page
+
+A file is mapped in multiples of the page size. If the file length does not divide evenly, the remaining bytes of the last page are zero, and what you write there **never reaches the file**.
+
+Touching a place you should not raises a signal.
+
+| What you did | Signal |
+|---|---|
+| Touched a page beyond the end of the mapped file | SIGBUS |
+| Wrote where the mapping is read-only | SIGSEGV |
+
+### Closing fd keeps the mapping
+
+Notice that `p` is still alive after `close(fd)`. What holds the mapping is **the process's list of memory areas**, not the descriptor. So the descriptor can be closed immediately after mmap returns without invalidating the mapping.
+
+The area is unmapped automatically when the process ends, but closing the descriptor does not unmap it.
 
 ## Shared and private mappings
 
-The key flag choice is between `MAP_SHARED` and `MAP_PRIVATE`. The manual defines them as follows. `MAP_SHARED` shares the mapping: updates are visible to other processes mapping the same region and, for file mappings, are carried through to the underlying file. `MAP_PRIVATE` creates a private copy-on-write mapping: updates are not visible to other processes mapping the same file and are not carried through to the file. The manual then says it is unspecified whether changes made to the file after the `mmap` call are visible in a `MAP_PRIVATE` mapping.
+The key flag choice is between `MAP_SHARED` and `MAP_PRIVATE`. It is much like the difference between a shared document that several people edit and a copy only you edit.
+
+| Flag | To other processes mapping the same file | To the file underneath |
+|---|---|---|
+| `MAP_SHARED` | My changes are visible | Carried through |
+| `MAP_PRIVATE` | Not visible | Not carried through |
+
+The comparison breaks in one place. A private mapping does not make a whole copy up front. It is a **copy-on-write** mapping, which copies only the page written, at the moment of the write.
+
+> The manual says it is unspecified whether changes made to the file by others after the `mmap` call are visible in a `MAP_PRIVATE` mapping.
+
+### The four combinations
 
 | Combination | A write | Typical use |
 |---|---|---|
@@ -37,21 +124,57 @@ The key flag choice is between `MAP_SHARED` and `MAP_PRIVATE`. The manual define
 | anonymous + `MAP_PRIVATE` | changes only my page; copy-on-write after `fork` | heap, stack, large memory blocks |
 | anonymous + `MAP_SHARED` | parent and child see the same page after `fork` | shared memory between parent and child |
 
-The last letter of the permission field in `/proc/<pid>/maps` shows the split. The proc_pid_maps(5) manual explains `p` as private (copy on write) and `s` as shared. Mapping the same file twice in the experiment produced `rw-s` and `rw-p`.
+### Telling them apart in maps
+
+The last letter of the permission field in `/proc/<pid>/maps` shows the split. `p` is private (copy on write) and `s` is shared.
+
+Mapping the same file twice in the experiment produced `rw-s` and `rw-p`.
 
 ## The page cache: where a mapping really points
 
-The frame behind an entry of a shared file mapping is not separately allocated memory; it is the page cache page itself. That is why bytes written into a shared mapping are visible to `read` or `pread` even before `msync`: not because they reached the disk, but because both read the same page. The kernel documentation says that when one writes to a file, the data is placed in the page cache and eventually gets into the backing storage device; written pages are marked dirty, and when Linux decides to reuse them it first synchronizes the file contents on the device. This is where the reclaim story of the [page replacement](/en/learn/os/page-replacement/) lesson connects: a clean cache page can simply be dropped, while a dirty one must be written first.
+### Not separately allocated memory
 
-You can ask which pages are in the cache now with `mincore`. The manual says an application can determine which pages of a mapping are resident in the buffer or page cache using mincore. The experiment dropped the file's clean cache pages with `posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED)` before mapping it, and `mincore` reported both pages as not in memory.
+The frame behind an entry of a shared file mapping is not separately allocated memory. It is **the page cache page itself**.
+
+That is why bytes written into a shared mapping are visible to `read` or `pread` even before `msync`. Not because they reached the disk, but because both read the same page.
+
+<StepStill s={0} step={5} caption="pread after writing X into the mapping. The disk still holds A, yet X is read, because the mapping and pread both look at the same F0."><MmapDemo /></StepStill>
+
+### The disk comes later
+
+Data written to a file is placed in the page cache and eventually gets to the storage device. Written pages are marked **dirty**, and when Linux decides to reuse them it first synchronizes the file contents on the device.
+
+This is where the reclaim story of the [page replacement](/en/learn/os/page-replacement/) lesson connects. A clean cache page can simply be dropped, while a dirty one must be written first.
+
+### Asking what is in the cache
+
+`mincore` tells which pages of a mapping are in the cache right now.
+
+The experiment dropped the file's clean cache pages with `posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED)` before mapping it. `mincore` reported both pages as not in memory.
 
 ## Page faults on first touch
 
-`mmap` only creates the area; it loads no page. The entries are empty, and the first touch causes a page fault. The fault handler looks up the area, works out which file page it is, finds it in the cache or reads it from disk, and fills the entry. Two counters from `getrusage(2)` tell the cases apart: `ru_minflt` counts page faults serviced without any I/O activity, and `ru_majflt` counts page faults that required I/O. This lesson calls them minor and major faults.
+`mmap` only creates the area; it **loads no page**. The entries are empty. The first touch causes a page fault, and the fault handler works like this.
+
+1. Look up the area and work out which file page it is.
+2. Find that page in the cache, or read it from disk if it is not there.
+3. Fill the entry.
+
+### Minor and major faults
+
+Faults are split in two by whether they had to go to the disk. Two counters from `getrusage(2)` tell them apart.
+
+| Name in this lesson | Counter | Meaning |
+|---|---|---|
+| Minor fault | `ru_minflt` | A page fault serviced without any I/O |
+| Major fault | `ru_majflt` | A page fault that required I/O |
 
 ### Experiment: counting faults per access
 
-Three runs of the C program in Try it yourself below gave the same result. It drops an 8192-byte file from the cache, maps it with `MAP_SHARED`, reads byte 0, reads it again and writes it. It then maps the same file with `MAP_PRIVATE`, reads once and writes twice.
+An 8192-byte file was dropped from the cache, and then two mappings were touched in turn. It is the C program in Try it yourself below, and three runs all gave the same result.
+
+1. Mapped it with `MAP_SHARED`, read byte 0, read it again and wrote it.
+2. Mapped the same file with `MAP_PRIVATE`, read once and wrote twice.
 
 ```text
 shared: first read       minor +0 major +1
@@ -64,23 +187,81 @@ private: write Y again   minor +0 major +0
 after private write      mapping 'Y', file 'X'
 ```
 
-The first read is one major fault that read the disk; the second has none. The line to notice is the third: writing to a page whose entry was already filled still cost a minor fault. For shared writable mappings on file systems that can track dirty pages, the kernel first maps entries read-only. A comment in the kernel source mm/vma.c says some shared mappings will want the pages marked read-only to track write events, and the last question its decision function asks is whether the mapping can track dirty pages. The fault on the first write is how the kernel learns that the page is now dirty and puts it on the list to write back later. Only write permission needs to be granted, so nothing is copied; a comment in mm/memory.c states that pages in a shared writable mapping should not be copied on write.
+- First read of the shared mapping: one major fault that read the disk. The second read has none.
+- First write to the shared mapping: one minor fault. The reason is right below.
+- First read of the private mapping: one minor fault. The shared mapping just before had already brought the page into the cache, so the kernel read nothing from disk and only filled the entry.
+- First write to the private mapping: this time a copy happens. It is a different kind of fault, the subject of the next section.
 
-The first `MAP_PRIVATE` read was a minor fault. The shared mapping just before had already brought the page into the cache, so the kernel read nothing from disk and only filled the entry. The fault on the following write is a different kind: this time a copy happens, the subject of the next section.
+### Why does writing to a page already read cause a fault
 
-Two things do not show up in the fault counts. In an experiment that also printed `mincore` and smaps, only page 0 was read, yet `mincore` said page 1 was in memory too: that is readahead, the kernel expecting the file to be read in order and reading ahead. And Rss in `smaps` was 8 kB, not 4 kB, because the fault handler also mapped a neighbouring page already in the cache: fault-around. mm/memory.c explains that `do_fault_around()` maps a few pages around the fault address, hoping they will be needed soon, to lower the number of faults to handle. To fill every entry up front, pass `MAP_POPULATE`; the manual says it populates (prefaults) the page tables for a mapping and, for a file mapping, causes read-ahead on the file.
+Look at the third line. Writing to a page whose entry was already filled still cost a minor fault. That is because the kernel first mapped this entry **read-only**.
+
+The fault on the first write is how the kernel learns that the page is now dirty. Only then can it put the page on the list to write back later. Only write permission needs to be granted, so nothing is copied.
+
+<StepStill s={0} step={4} caption="The moment X is first written to a page already read. A minor fault happens, writing is allowed without a copy, and F0 becomes dirty."><MmapDemo /></StepStill>
+
+This happens for shared writable mappings on file systems that can track dirty pages. Comments in the kernel source give the reason.
+
+- mm/vma.c: some shared mappings will want the pages marked read-only to track write events. The last question its decision function asks is whether the mapping can track dirty pages.
+- mm/memory.c: pages in a shared writable mapping should not be copied on write.
+
+### Two things the fault counts do not show
+
+Read only page 0 and print `mincore` and smaps along with it, and you can see that the kernel did two **things nobody asked for**.
+
+| Name | What the kernel did | What the experiment showed |
+|---|---|---|
+| readahead | Expected the file to be read in order and read the following page ahead | `mincore` said page 1 was in memory too |
+| fault-around | Also mapped a neighbouring page already in the cache | Rss in `smaps` was 8 kB, not 4 kB |
+
+fault-around is the work of `do_fault_around()` in mm/memory.c. It maps a few pages around the fault address, hoping they will be needed soon, to lower the number of faults to handle.
+
+To fill every entry up front, pass `MAP_POPULATE`. It populates the page tables for the mapping ahead of time and, for a file mapping, causes read-ahead on the file.
 
 ## Copy-on-write and fork
 
-While a `MAP_PRIVATE` file mapping only reads, its entries point read-only at page cache pages. The moment it writes, a write-protect fault happens: the kernel takes a free frame, copies the original page into it, repoints the entry at the new frame and allows writes. The new frame is an anonymous page with no tie to the file. That is why the last line of the experiment shows Y in the mapping and X in the file. mm/memory.c sums up this path as: private mapping, create an exclusive anonymous page copy if reuse is impossible.
+### The first write to a private mapping
 
-`fork` uses the same machinery. The manual says that under Linux fork is implemented using copy-on-write pages, so its only cost is the time and memory to duplicate the parent's page tables and to create a task structure for the child. OSTEP explains that when the OS needs to copy a page from one address space to another, it can map it into the target address space and mark it read-only in both instead; when someone writes, the write traps into the OS, which only then allocates a new page and fills it. Java's `CopyOnWriteArrayList` copies the whole array on every write, but the OS copies one page at a time, and only on the first write to a page that is really shared.
+While a `MAP_PRIVATE` file mapping only reads, its entries also point read-only at page cache pages. The moment it writes, a write-protect fault happens, and the kernel does this.
 
-Anonymous memory has one more step. According to the kernel documentation, reading an anonymous mapping creates an entry that references a special physical page filled with zeroes, and a write then allocates a regular physical page. A write to the zero page has nothing to copy, so it simply gets a new zeroed page. OSTEP calls this demand zeroing.
+1. Take a free frame and copy the original page into it.
+2. Repoint the entry at the new frame and allow writes.
+
+The new frame is an **anonymous page** with no tie to the file. That is why the last line of the experiment shows Y in the mapping and X in the file.
+
+<StepStill s={1} step={3} caption="The moment Y is written to a private mapping. F0 is copied into F1 and the entry points at F1, while F0 in the cache and the disk stay A."><MmapDemo /></StepStill>
+
+> mm/memory.c sums up this path as: private mapping, create an exclusive anonymous page copy if reuse is impossible.
+
+### fork does not copy pages
+
+`fork` uses the same machinery. Its only cost is the time and memory to **duplicate the parent's page tables** and to create a task structure for the child.
+
+When a page has to be copied to another address space, the OS instead maps it there and marks it read-only in both. When someone writes, the write traps into the OS, which only then allocates a new page and fills it.
+
+<StepStill s={2} step={6} caption="The moment the child writes C after fork. F0, which both pointed at, is copied into F1 and only the child's entry changes. The parent still sees P."><MmapDemo /></StepStill>
+
+Java's `CopyOnWriteArrayList` copies the whole array on every write. The OS copies one page at a time, and only on the **first write** to a page that is really shared.
+
+### The zero page: only reading gets no new page
+
+Anonymous memory has one more step. Reading an anonymous mapping creates an entry that references a special physical page filled with zeroes. A regular physical page is allocated on a write.
+
+A write to the zero page has nothing to copy, so it simply gets a new zeroed page. This is called **demand zeroing**.
 
 ### Experiment: who copies after fork
 
-`/proc/self/pagemap` gives a 64-bit value for every virtual page. According to the kernel documentation, bits 0 to 54 hold the page frame number if the page is present, bit 56 says whether the page is exclusively mapped, and bit 63 says whether the page is present. Since Linux 4.0 only users with CAP_SYS_ADMIN can get frame numbers, and since 4.2 the field is zeroed for everyone else. So the experiment ran in a container with `--cap-add SYS_ADMIN`, and instead of frame numbers it printed the names A, B, C, D in the order frames were first seen. Without the capability, the exclusive bits and fault counts were the same. It creates a two-page anonymous private mapping, and the parent and the child take turns touching page 0.
+A program created a two-page anonymous private mapping, and the parent and the child took turns touching page 0. `/proc/self/pagemap` showed whether the frame changed. It is a file that gives a 64-bit value for every virtual page.
+
+| Bits | Meaning | Name in the output below |
+|---|---|---|
+| 0 to 54 | The page frame number if the page is present | frame |
+| 56 | Whether only one place maps this page | exclusive |
+| 63 | Whether the page is present in memory | present |
+
+Instead of frame numbers it printed the names A, B, C, D in the order frames were first seen.
+
+> Since Linux 4.0 only users with CAP_SYS_ADMIN can get frame numbers, and since 4.2 the field is zeroed for everyone else. So the experiment ran in a container with `--cap-add SYS_ADMIN`. Without the capability, the exclusive bits and fault counts were the same.
 
 ```text
 == case 1: the child writes first
@@ -107,11 +288,32 @@ child   after parent wrote             present 1  exclusive 1  frame B
 child   byte 0                         'Q'
 ```
 
-The read points at the zero page A, not exclusive, and the write gets a new frame B. Right after `fork` the child's entry points at B too, and the exclusive bit goes off. The child's read causes no fault; its write takes a minor fault and moves it to a new frame C. The interesting line comes next. When the parent wrote Q, a fault still happened, but the frame stayed B. Once the child had moved away, the parent was the only one mapping B, so the kernel just allowed writes again without copying. The comment on `wp_page_reuse` in mm/memory.c says that when the mapping is shared or we are the last reference to the page, all that is needed is to mark the page writable and update the bookkeeping. In the second case, the parent writes first while the child is alive; this time the parent moves to a new frame D and the child keeps B. Whoever writes first is the one who moves; the other keeps the original.
+### Case 1: the child writes first
+
+1. The parent's read points at the zero page A, not exclusive, and its write gets a new frame B.
+2. Right after `fork` the child's entry points at B too, and the exclusive bit goes off.
+3. The child's read causes no fault. Its write takes a minor fault and moves it to a new frame C.
+4. When the parent wrote Q, a fault still happened, but the frame stayed B.
+
+The last one is the interesting line. Once the child had moved away, **the parent was the only one** mapping B, so the kernel just allowed writes again without copying.
+
+> The comment on `wp_page_reuse` in mm/memory.c says that when the mapping is shared or we are the last reference to the page, all that is needed is to mark the page writable and update the bookkeeping.
+
+### Case 2: the parent writes first
+
+If the parent writes first while the child is alive, this time the parent moves to a new frame D and the child keeps B. **Whoever writes first is the one who moves**; the other keeps the original.
 
 ## Reading maps and smaps
 
-`/proc/<pid>/maps` is, in the manual's words, a file containing the currently mapped memory regions and their access permissions. Each line is one area: the address range, permissions, offset in the file, device, inode and path. A blank path means an anonymous mapping obtained with mmap. `/proc/<pid>/smaps` adds memory usage to each of the same areas. Here are the lines from an experiment that attached the same file first as a shared and then as a private mapping and printed smaps:
+### maps: what is attached where
+
+`/proc/<pid>/maps` is a file containing the currently mapped memory regions and their access permissions. **Each line is one area**: the address range, permissions, offset in the file, device, inode and path.
+
+A blank path means an anonymous mapping obtained with mmap.
+
+### smaps: how much memory is used
+
+`/proc/<pid>/smaps` adds memory usage to each of the same areas. The experiment attached the same file first as a shared and then as a private mapping and printed it.
 
 ```text
 smaps of the MAP_SHARED mapping:
@@ -130,27 +332,98 @@ smaps after the write:
   Anonymous:             4 kB
 ```
 
-The shared mapping is counted as Private_Clean, not Shared. The kernel documentation notes that even a page of a MAP_SHARED mapping is counted as private, not shared, if only a single pte maps it, that is, if only one process uses it right now. Shared and Private describe how many places map the page now, not the mapping flag. Dirty is 0 because this is after `msync`. After writing to the private mapping, Anonymous 4 kB appears; the proc_pid_smaps(5) manual says Anonymous shows the amount of memory that does not belong to any file. The kernel documentation explains that even a mapping associated with a file may contain anonymous pages: when a MAP_PRIVATE page is modified, the file page is replaced by a private anonymous copy. Page 1, never written, is still a cache page and stays as Private_Clean 4 kB. This experiment also showed that page 1 of the private mapping is open to changes from outside. After writing Z into page 1 of the file through another descriptor, the mapping's page 1 read Z as well, because a page without a copy still looks at the cache page.
+### Why a shared mapping counts as Private
 
-Pss answers how to count pages that several processes share. The kernel documentation defines PSS as the count of pages a process has in memory, where each page is divided by the number of processes sharing it. If 100 processes use a shared library, each one's Rss counts all of it, while Pss counts one hundredth each.
+The first block is a shared mapping, yet it is counted as Private_Clean, not Shared. Shared and Private describe **how many places map the page now**, not the mapping flag.
+
+Even a page of a MAP_SHARED mapping is counted as private if only a single entry (pte) maps it, that is, if only one process uses it right now. Dirty is 0 because this is after `msync`.
+
+### Anonymous in a private mapping
+
+After writing to the private mapping, Anonymous 4 kB appears. **Anonymous** is the amount of memory that does not belong to any file.
+
+Even a mapping associated with a file may contain anonymous pages. When a MAP_PRIVATE page is modified, the file page is replaced by a private anonymous copy. Page 1, never written, is still a cache page and stays as Private_Clean 4 kB.
+
+This page 1 is open to changes from outside. After writing Z into page 1 of the file through another descriptor, the mapping's page 1 read Z as well. A page without a copy still looks at the cache page.
+
+### Pss: how to count shared pages
+
+**Pss** answers how to count pages that several processes share. It is the count of pages a process has in memory, where each page is divided by the number of processes sharing it.
+
+If 100 processes use a shared library, each one's Rss counts all of it, while Pss counts one hundredth each.
 
 ## msync and munmap
 
-When writes to a shared mapping reach the disk is up to the kernel. The `msync` manual says it flushes changes made to the in-core copy of a file mapped with mmap back to the filesystem, and without it there is no guarantee that changes are written back before munmap is called. There are two flags to choose from. `MS_SYNC` requests an update and waits for it to complete; `MS_ASYNC` schedules an update and returns immediately. The manual says that since Linux 2.6.19 `MS_ASYNC` is in fact a no-op, because the kernel properly tracks dirty pages and flushes them to storage as necessary. When you really need to know the data reached the disk, as a database does, use `MS_SYNC`. A `MAP_PRIVATE` mapping has no changes headed for the file, so `msync` has nothing to do there.
+### msync: making sure it was written
 
-`munmap(addr, len)` removes the area and its entries; touching that address afterwards raises SIGSEGV. Page cache pages stay to be reused by the next read or mapping, and private copies are freed once nothing points at them. The manual says memory mapped by mmap is preserved across fork with the same attributes, so creating a shared anonymous mapping and then calling `fork` gives the parent and child shared memory that both see.
+When writes to a shared mapping reach the disk is up to the kernel. `msync` flushes changes made to the in-memory copy back to the filesystem. Without it there is **no guarantee** that changes are written back before munmap is called.
+
+| Flag | What it does |
+|---|---|
+| `MS_SYNC` | Requests an update and waits for it to complete |
+| `MS_ASYNC` | Schedules an update and returns immediately. Since Linux 2.6.19 it is in fact a no-op |
+
+`MS_ASYNC` has nothing to do because the kernel properly tracks dirty pages and flushes them to storage as necessary. When you really need to know the data reached the disk, as a database does, use `MS_SYNC`.
+
+A `MAP_PRIVATE` mapping has no changes headed for the file, so `msync` has nothing to do there.
+
+### munmap: detaching
+
+`munmap(addr, len)` removes the area and its entries. Touching that address afterwards raises SIGSEGV. What becomes of the pages depends on their kind.
+
+| Page | After munmap |
+|---|---|
+| Page cache page | Stays, to be reused by the next read or mapping |
+| Private copy | Freed once nothing points at it |
+
+### Shared memory across fork
+
+Memory mapped by mmap is preserved across fork with the same attributes. So creating a shared anonymous mapping and then calling `fork` gives the parent and child **shared memory** that both see.
 
 ## Windows: CreateFileMapping and MapViewOfFile
 
-Windows splits the same job into two steps. Its documentation defines file mapping as the association of a file's contents with a portion of the virtual address space of a process, and says the system creates a file mapping object, also known as a section object, to maintain this association. `CreateFileMappingW` creates or opens a named or unnamed file mapping object for a file, and `MapViewOfFile` maps a view of a file mapping into the address space of the calling process. One Linux `mmap` becomes object creation plus view mapping on Windows. The documentation also notes that multiple processes can use memory-mapped files to share data.
+Windows splits one Linux `mmap` into **two steps**. The association of a file's contents with a portion of a process's virtual address space is called file mapping, and a file mapping object is created to maintain it. It is also known as a section object.
 
-Passing `FILE_MAP_COPY` to `MapViewOfFile` maps a copy-on-write view of the file. The documentation says that when a process writes to a copy-on-write page, the system copies the original page to a new page private to the process, and the new page is backed by the paging file. It is the same picture as a Linux private-mapping copy becoming a swappable anonymous page. Closing has a fixed order too: to fully close a file mapping object, an application must unmap all views with `UnmapViewOfFile` and close the object handle with `CloseHandle`.
+1. `CreateFileMappingW` creates or opens a file mapping object for a file. It can be named or unnamed.
+2. `MapViewOfFile` maps a view of that object into the address space of the calling process.
+
+Multiple processes can also use memory-mapped files to share data.
+
+### Copy-on-write views
+
+Passing `FILE_MAP_COPY` to `MapViewOfFile` maps a copy-on-write view of the file. When a process writes to such a page, the system copies the original page to a new page private to the process, and the new page is backed by the **paging file**.
+
+It is the same picture as a Linux private-mapping copy becoming a swappable anonymous page.
+
+### Closing
+
+To fully close a file mapping object, an application must unmap all views with `UnmapViewOfFile` and close the object handle with `CloseHandle`. The two can be called in any order.
 
 ## Java: FileChannel.map and MappedByteBuffer
 
-In Java you map a file with `FileChannel.map(mode, position, size)`. There are three `MapMode` values: `READ_ONLY` for a read-only mapping, `READ_WRITE` for a read/write mapping, and `PRIVATE`, in the documentation's words the mode for a private (copy-on-write) mapping. The documentation says changes to a `READ_WRITE` buffer will eventually be propagated to the file and may or may not become visible to other programs that mapped the same file. Changes to a `PRIVATE` buffer reach neither the file nor other programs; instead they cause private copies of the modified portions of the buffer to be created. These are Linux's `MAP_SHARED` and `MAP_PRIVATE`. `force()` forces any changes made to the buffer to be written to the storage device containing the mapped file, the counterpart of `msync(MS_SYNC)`, though the documentation makes that guarantee only when the file resides on a local storage device; `load()` makes a best effort to bring the content into physical memory and, the documentation warns, may cause page faults and I/O along the way. `isLoaded()` asks whether the content is resident in physical memory, the `mincore` side, and its answer is a hint rather than a guarantee.
+### Three modes
 
-The catch is unmapping. `MappedByteBuffer` has no `close` or `unmap`. The documentation says a mapping, once established, does not depend on the file channel used to create it, and closing the channel has no effect on the validity of the mapping. The buffer and its mapping remain valid until the buffer itself is garbage-collected. The experiment's `MapDemo.java` shows this.
+In Java you map a file with `FileChannel.map(mode, position, size)`. The modes are Linux's `MAP_SHARED` and `MAP_PRIVATE` carried over as they are.
+
+| `MapMode` | Mapping | Changes to the buffer |
+|---|---|---|
+| `READ_ONLY` | Read-only | Not possible |
+| `READ_WRITE` | Read/write, the `MAP_SHARED` side | Eventually propagated to the file. They may or may not become visible to other programs that mapped the same file |
+| `PRIVATE` | Private (copy-on-write), the `MAP_PRIVATE` side | Reach neither the file nor other programs. Private copies of the modified portions are created |
+
+### Three methods of the buffer
+
+| Method | What it does |
+|---|---|
+| `force()` | Forces changes made to the buffer to be written to the storage device containing the mapped file. It is the counterpart of `msync(MS_SYNC)`, guaranteed only when the file is on a local storage device |
+| `load()` | Makes a best effort to bring the content into physical memory. It may cause page faults and I/O along the way |
+| `isLoaded()` | Asks whether the content is in physical memory. It is the `mincore` side, and the answer is a hint rather than a guarantee |
+
+### There is no method to unmap
+
+The catch is unmapping. `MappedByteBuffer` has no `close` or `unmap`. The buffer and its mapping remain valid **until the buffer itself is garbage-collected**.
+
+Closing the channel does not help. A mapping, once established, does not depend on the channel used to create it, so closing the channel has no effect on its validity. The experiment's `MapDemo.java` shows this.
 
 ```text
 READ_WRITE put 'X', force(): file starts with XAAA
@@ -162,19 +435,35 @@ Arena map, set 'Z' at 2: mappings 1
 after arena.close(): 0, file starts with XAZA
 ```
 
-After closing the channel and dropping both buffer references, `/proc/self/maps` still listed two mappings of the file; only after `System.gc()` collected the buffers did it drop to 0. Three runs agreed, but there is no guarantee when GC runs, so a server that maps large files many times can hold address space and files longer than expected. Java 21 offers an answer as a preview feature. `FileChannel.map(mode, offset, size, arena)` returns a `MemorySegment`, and the documentation says that if the given arena is a closeable arena, the segment is unmapped when the arena is closed. In the experiment the mapping count dropped to 0 right after `arena.close()`. Using this method on Java 21 requires `--enable-preview`.
+After closing the channel and dropping both buffer references, `/proc/self/maps` still listed two mappings of the file. Only after `System.gc()` collected the buffers did it drop to 0. Three runs agreed.
 
-The documentation also says when mapping is worth it. The `FileChannel.map` documentation says that for most operating systems, mapping a file into memory is more expensive than reading or writing a few tens of kilobytes with the usual read and write methods, and that it is generally only worth mapping large files. Mapping means creating an area, filling the tables and unmapping later. For reading a small file once, `read` is better.
+Still, there is no guarantee when GC runs. A server that maps large files many times can hold address space and files longer than expected.
+
+### Java 21's answer: Arena
+
+Java 21 offers an answer to this as a preview feature. `FileChannel.map(mode, offset, size, arena)` returns a `MemorySegment`. If the given arena is closeable, the segment is unmapped **when the arena is closed**.
+
+In the experiment the mapping count dropped to 0 right after `arena.close()`. Using this method on Java 21 requires `--enable-preview`.
+
+### When to use a mapping
+
+Mapping means creating an area, filling the tables and unmapping later. For most operating systems, mapping a file is more expensive than reading or writing a few tens of kilobytes with the usual read and write methods.
+
+So the `FileChannel.map` documentation says it is generally only worth mapping **large files**. For reading a small file once, `read` is better.
 
 ## Common pitfalls
 
 ### Assuming mmap always beats read
 
-Mapping has fixed costs: creating the area, a fault on every first touch, and unmapping. It pays off when a large file is read many times at random or read by several processes together; reading a small file once from start to end is no faster with it, or slower. The Java documentation gives the same warning.
+Mapping has fixed costs: creating the area, a fault on every first touch, and unmapping. It pays off when a large file is read many times at random or read by several processes together.
+
+Reading a small file once from start to end is no faster with it, or slower. The Java documentation gives the same warning.
 
 ### Writing to MAP_PRIVATE and waiting for the file to change
 
-Changes to a private mapping go nowhere, `msync` or not. To keep them, `write` them yourself or map with `MAP_SHARED` from the start. In the other direction, pages of a private mapping that have not been written yet can see outside changes to the file. Do not trust a private mapping as a snapshot of the file.
+Changes to a private mapping go nowhere, `msync` or not. To keep them, `write` them yourself or map with `MAP_SHARED` from the start.
+
+In the other direction, pages of a private mapping that have not been written yet can see outside changes to the file. **Do not trust a private mapping as a snapshot** of the file.
 
 ### Touching a mapping after the file shrank
 
@@ -186,11 +475,25 @@ A `MappedByteBuffer` lives until it is garbage-collected. Until then the address
 
 ### Adding up RSS as memory usage
 
-Shared mappings and pages after `fork` count once in the RSS of every process that maps them, so the sum of RSS values is larger than reality. To account for shared portions use Pss from smaps, and to see how much was modified look at Private_Dirty and Anonymous.
+Shared mappings and pages after `fork` count once in the RSS of every process that maps them. So the sum of RSS values is larger than reality.
+
+To account for shared portions use Pss from smaps, and to see how much was modified look at Private_Dirty and Anonymous.
 
 ## Following the animation
 
-The scene below turns the experiments into a small model. The file data.bin has two 4096-byte pages, and a single letter such as A or B stands for a page's content. The strip at the top shows the line of C just executed, and below it the process that ran it, event chips such as major fault, minor fault, copy, new page, now writable, no fault and written to disk, and the value read. On a wide screen the process boxes are on the left, with the mapping's permissions and file, and for each page its address, permission and entry. In the middle are the physical frames F0, F1, F2, plus the zero page Z in the anonymous scenario; each frame shows whether it is page cache or anonymous, how many entries map it, whether it is dirty, and its content letter. The file on disk is on the right. Lines run from entries to frames and from page cache frames to pages on disk. On a narrow screen the processes, frames and disk stack vertically, and instead of lines the entry's text, such as F0, names the frame. Empty entries and free frames are dashed; boxes and entries changed in this step get a blue outline, and the entry just accessed gets a blue bar under it and a blue line. The bottom strip shows each process's running count of minor and major faults. The model leaves out readahead and fault-around and loads only the page accessed.
+The scene below turns the experiments into a small model. The file data.bin has two 4096-byte pages, and a single letter such as A or B stands for a page's content.
+
+- Top strip: the line of C just executed. Below it are the process that ran it, event chips such as major fault, minor fault, copy, new page, now writable, no fault and written to disk, and the value read.
+- Process boxes: the mapping's permissions and file, and for each page its address, permission and entry.
+- Physical frames F0, F1, F2: each shows whether it is page cache or anonymous, how many entries map it, whether it is dirty, and its content letter. The anonymous scenario also has the zero page Z.
+- Disk: the two pages of the file.
+- Bottom strip: each process's running count of minor and major faults.
+
+On a wide screen the processes, frames and disk sit from left to right. Lines run from entries to frames and from page cache frames to pages on disk. On a narrow screen they stack vertically, and instead of lines the entry's text, such as F0, names the frame.
+
+Empty entries and free frames are dashed. Boxes and entries changed in this step get a blue outline, and the entry just accessed gets a blue bar under it and a blue line.
+
+> The model leaves out readahead and fault-around and loads only the page accessed.
 
 <MmapDemo />
 
@@ -200,7 +503,7 @@ The scene below turns the experiments into a small model. The file data.bin has 
 
 ## Try it yourself
 
-The C program `mapdemo.c` is the counting faults per access experiment above. With Linux and Docker, save it in a folder and run the first command below. The container's `/tmp` is on overlayfs, which tracks dirty pages, so the fault on the first write to the shared mapping shows up; on tmpfs that fault may not appear.
+The C program `mapdemo.c` is the counting faults per access experiment above. With Linux and Docker, save it in a folder and run the first command. The second command is for the Java `MapDemo.java`.
 
 ```bash
 docker run --rm --network none -v "$PWD":/lab:ro -w /tmp gcc:14 \
@@ -208,6 +511,8 @@ docker run --rm --network none -v "$PWD":/lab:ro -w /tmp gcc:14 \
 docker run --rm --network none -v "$PWD":/lab:ro -w /tmp eclipse-temurin:21-jdk \
   java --enable-preview --source 21 /lab/MapDemo.java
 ```
+
+> The container's `/tmp` is on overlayfs, which tracks dirty pages, so the fault on the first write to the shared mapping shows up. On tmpfs that fault may not appear.
 
 ```c
 // Two kinds of mmap: writing to MAP_SHARED changes the file, writing to MAP_PRIVATE changes only my copy. getrusage counts the faults.
@@ -268,7 +573,7 @@ int main(void) {
 }
 ```
 
-The Java `MapDemo.java` walks through the difference between the two modes, the mapping that outlives the channel, and the mapping an Arena releases. It reads `/proc/self/maps`, so it runs on Linux only.
+The Java program walks through the difference between the two modes, the mapping that outlives the channel, and the mapping an Arena releases. It reads `/proc/self/maps`, so it runs on Linux only.
 
 ```java
 // Memory mapping in Java: READ_WRITE and PRIVATE in FileChannel.map, force(), and when a mapping is released.
@@ -334,7 +639,10 @@ public class MapDemo {
 }
 ```
 
-For a running process, `cat /proc/<pid>/maps` lists its mappings, and `grep -A 20 data.bin /proc/<pid>/smaps` shows the usage of one area.
+For a running process, look like this.
+
+- List of mappings: `cat /proc/<pid>/maps`
+- Usage of one area: `grep -A 20 data.bin /proc/<pid>/smaps`
 
 ## Check quiz
 

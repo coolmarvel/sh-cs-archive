@@ -1,39 +1,151 @@
 import { ReplicationDemo } from "@/animations/replication/replication-demo";
+import { StepStill } from "@/components/player/step-still";
 import { Quiz } from "@/components/quiz/quiz";
 import { REPLICATION_QUIZ } from "./replication.quiz";
 
-In [WAL and crash recovery](/en/learn/db/wal-crash-recovery/) a server that died and came back replayed its WAL to bring committed data back. That only works while the disk survives. Lose the disk, or have the server stay down for hours, and the WAL goes with it, along with everything it could have restored. Replication keeps sending the same WAL to another server, and that server keeps replaying it without stopping. The redo that crash recovery did once and finished is carried on forever. This lesson centers on PostgreSQL streaming replication: standby servers and the path WAL takes, replication slots, synchronous commit levels and `synchronous_standby_names`, replication lag measured from the positions in `pg_stat_replication`, query conflicts when reading on a standby, promotion and timelines, and finally how a Java application runs into all of this. The positions, logs, errors and Java timings were all observed by running two official PostgreSQL 19.0 Docker images on an internal network cut off from the outside.
+Keep only one ledger, and the day you lose it you lose every record. So each time you write a line, you have the same line copied into a ledger in another building. Database servers doing this for each other is **replication**.
+
+The method in [WAL and crash recovery](/en/learn/db/wal-crash-recovery/) only works while the disk survives. Lose the disk, or have the server stay down for hours, and the WAL goes with it, along with everything it could have restored. Replication keeps sending the same WAL to another server, so the redo that crash recovery did once and finished is carried on forever.
+
+## At a glance
+
+- The **primary** accepts writes and sends WAL. The **standby** receives that WAL and replays it without stopping.
+- WAL passes four positions in order: sent, written, flushed, replayed. Queries on the standby see only what has been replayed.
+- The default is asynchronous. A commit does not wait for the standby, so commits it never received are gone after a promotion.
+- Synchronous replication makes a commit wait for the standby's reply. If the only synchronous standby stops, commits stop too.
+- A replication slot keeps WAL until the standby has received it. An abandoned slot can fill the disk.
+
+Can you read what you just wrote on the standby right away? The answer depends on the method.
+
+| Method | What the commit waits for | Visible on the standby right after |
+|---|---|---|
+| Asynchronous (default) | The primary's disk | No promise |
+| Synchronous, `on` | The standby's disk | No promise |
+| Synchronous, `remote_apply` | The standby's replay | Visible |
+| Asynchronous + `WAIT FOR LSN` | The primary's disk | Visible after the reader waits |
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| Primary | The server that accepts writes |
+| Standby | The server that keeps replaying the primary's WAL |
+| LSN | A position in WAL, written like 0/0304EA50 and growing toward the end |
+| walsender, walreceiver | The process that sends WAL on the primary, and the one that receives it on the standby |
+| Startup process | The process that replays the received WAL |
+| Replication slot | The primary's bookmark of how far a standby has received. WAL after it is not removed |
+| Promotion | Turning a standby into the new primary |
+| Timeline | The number of a WAL history, a new one at each promotion |
 
 ## Standby servers: a server that keeps replaying received WAL
 
-The PostgreSQL documentation says a server in standby mode continuously applies WAL received from the primary server. The side that accepts writes is the primary; the side that receives its WAL and replays it is the standby. A server enters standby mode if a `standby.signal` file is in its data directory when it starts, and it leaves standby mode and becomes a normal server when `pg_ctl promote` is run or `pg_promote()` is called.
+### Primary and standby
 
-A standby starts from a base backup of the primary. `pg_basebackup -R` creates `standby.signal` and appends the settings for connecting to the primary to `postgresql.auto.conf`. `-C -S standby1` creates the replication slot `standby1` on the primary and takes the backup through it; the documentation says this keeps the primary from removing necessary WAL between the end of the base backup and the start of streaming on the new standby. The role a standby connects as needs the `REPLICATION` privilege. The documentation explains that this privilege is very powerful, but unlike `SUPERUSER` it cannot modify data on the primary.
+The side that accepts writes is the primary. The side that keeps applying its WAL is the standby.
 
-A standby accepts read-only queries while it replays. This is called hot standby. The documentation says these connections are strictly read-only; not even temporary tables may be written.
+In Java terms the primary is the **producer** writing an append-only event log, and the standby is a **consumer** thread subscribed to that log, updating its in-memory read model. The consumer reaches the same state a little later than the producer. Writing directly to the consumer's read model is blocked.
 
-In Java terms the primary is the producer writing an append-only event log, and the standby is a consumer thread subscribed to that log, continuously updating its in-memory read model. The consumer reaches the same state a little later than the producer, and writing directly to the consumer's read model is blocked.
+### Entering and leaving standby mode
+
+| What you do | Result |
+|---|---|
+| Start the server with a `standby.signal` file in its data directory | It enters standby mode |
+| Run `pg_ctl promote` or call `pg_promote()` | It leaves standby mode and becomes a normal server |
+
+### It starts from a base backup
+
+A standby starts from a **base backup** of the primary. You take it with `pg_basebackup`, and its options do the preparation for a standby.
+
+| Option | What it does |
+|---|---|
+| `-R` | Creates `standby.signal` and appends the settings for connecting to the primary to `postgresql.auto.conf` |
+| `-C -S standby1` | Creates the replication slot `standby1` on the primary and takes the backup through it |
+
+The slot covers a gap. Between the end of the base backup and the start of streaming on the new standby, the primary does not remove the WAL it needs.
+
+The role a standby connects as needs the `REPLICATION` privilege. It is a very powerful privilege, but unlike `SUPERUSER` it cannot modify data on the primary.
+
+### It accepts reads: hot standby
+
+A standby accepts read queries while it replays. This is called **hot standby**. These connections are strictly read-only; not even temporary tables may be written.
 
 ### Experiment: a primary and a standby
 
-I created a network cut off from the outside with `docker network create --internal`, started `postgres:19` as the primary, and created a role `repl` with the `REPLICATION` privilege and a table `accounts (id int PRIMARY KEY, balance int)`. The standby, from the same image, took its backup with `pg_basebackup -R -X stream -C -S standby1` and started with `cluster_name=standby1`.
+1. Create a network cut off from the outside with `docker network create --internal`, and start `postgres:19` as the primary.
+2. Create a role `repl` with the `REPLICATION` privilege and a table `accounts (id int PRIMARY KEY, balance int)`.
+3. From the same image, take the backup with `pg_basebackup -R -X stream -C -S standby1`, and start the standby with `cluster_name=standby1`.
 
-The primary's `pg_stat_replication` has one row per standby. That row had `usename` `repl`, `application_name` `standby1`, `state` `streaming` and `sync_state` `async`. `pg_replication_slots` had `standby1` as `physical`, `active` `t`, `wal_status` `reserved`. On the standby, `pg_stat_wal_receiver` had `status` `streaming`, a receive start position of 0/03000000 and timeline 1.
+> The positions, logs, errors and Java timings in this lesson were all observed on two official PostgreSQL 19.0 Docker images.
 
-The process titles show the structure too. The standby ran `startup recovering 000000010000000000000003` and `walreceiver`, the primary ran `walsender repl ... streaming 0/03004980`. Right after inserting and committing one row, a read on the standby found it, and at that moment the standby's received and replayed positions were both 0/03004980. An `INSERT` sent to the standby ended like this.
+This is what the two servers showed. `pg_stat_replication` has one row per standby.
+
+| Server | Where | What it showed |
+|---|---|---|
+| Primary | `pg_stat_replication` | `usename` `repl`, `application_name` `standby1`, `state` `streaming`, `sync_state` `async` |
+| Primary | `pg_replication_slots` | `standby1` as `physical`, `active` `t`, `wal_status` `reserved` |
+| Standby | `pg_stat_wal_receiver` | `status` `streaming`, receive start position 0/03000000, timeline 1 |
+
+The process titles show the structure too.
+
+| Server | Processes running |
+|---|---|
+| Standby | `startup recovering 000000010000000000000003`, `walreceiver` |
+| Primary | `walsender repl ... streaming 0/03004980` |
+
+Right after inserting and committing one row on the primary, a read on the standby found it. At that moment the standby's received and replayed positions were both 0/03004980.
+
+An `INSERT` sent to the standby ended like this.
 
 ```text
 ERROR:  25006: cannot execute INSERT in a read-only transaction
 LOCATION:  PreventCommandIfReadOnly, utility.c:409
 ```
 
-In the error code appendix, 25006 is `read_only_sql_transaction`. In Java this value arrives through `SQLException.getSQLState()`.
+In the error code table, 25006 is `read_only_sql_transaction`. In Java this value arrives through `SQLException.getSQLState()`.
 
 ## The path WAL takes: walsender, walreceiver, startup
 
-The standby's walreceiver opens a replication connection to the primary and sends a command such as `START_REPLICATION SLOT standby1 PHYSICAL 0/03000000 TIMELINE 1`. The replication protocol documentation says this instructs the server to start streaming WAL from that location. On the primary, each such connection gets a walsender process that sends flushed WAL inside `CopyData`. A message carrying WAL is a WALData message whose first byte is `'w'`, and the documentation says a single WAL record is never split across two WALData messages, except that a record crossing a WAL page boundary, already split using continuation records, can be split at that page boundary. The connection is an ordinary TCP connection, so the connection setup and ordering from [TCP three-way handshake and connection close](/en/learn/network/tcp-handshake/) do their usual work.
+Three processes hand the WAL along.
 
-Messages going the other way are standby status updates whose first byte is `'r'`. They carry three positions: the location of the last WAL byte + 1 received and written, the last byte + 1 flushed to disk, and the last byte + 1 applied. The replaying is done not by the walreceiver but by the startup process. The very process that replayed WAL during crash recovery keeps running on a standby and never finishes. Status updates go out each time the write or flush position changes, and also at the interval set by `wal_receiver_status_interval` when it is non-zero. The configuration documentation lists cases where they are sent regardless of that interval, such as when processing of the existing WAL completes or when `synchronous_commit` is set to `remote_apply`.
+1. The **walsender** on the primary sends WAL that has been flushed to disk. In Java terms it is a producer thread writing to a socket.
+2. The **walreceiver** on the standby receives it, writes it and flushes it to disk. It is a thread that appends what it receives to a file.
+3. The **startup process** on the standby replays it. It is a consumer thread that reads that file and changes the state.
+
+The startup process is the very process that replayed WAL during crash recovery. On a standby it never finishes and keeps running.
+
+<StepStill s={0} step={6} caption="The standby has received the WAL, flushed it to disk and sends back a status update (r). It has not replayed it yet, so id 1 is still 100."><ReplicationDemo /></StepStill>
+
+### Going out: WALData
+
+The walreceiver first opens a replication connection to the primary and sends a command like this. It instructs the server to start streaming WAL from that location.
+
+```text
+START_REPLICATION SLOT standby1 PHYSICAL 0/03000000 TIMELINE 1
+```
+
+On the primary each such connection gets its own walsender process, which sends flushed WAL inside `CopyData`. A message carrying WAL is a **WALData** message, whose first byte is `'w'`.
+
+The connection is an ordinary TCP connection. The connection setup and ordering from [TCP three-way handshake and connection close](/en/learn/network/tcp-handshake/) do their usual work.
+
+> A single WAL record is never split across two WALData messages. The exception is a record that crosses a WAL page boundary and is already split using continuation records; it can be split at that page boundary.
+
+### Coming back: the status update
+
+Messages going the other way are **standby status updates**, whose first byte is `'r'`. They are the acknowledgment the standby sends back: "received up to here, stored up to here, processed up to here".
+
+So they carry three positions. Each is the location of the last byte + 1.
+
+1. Received and written by the standby
+2. Flushed to disk
+3. Applied, that is, replayed
+
+A status update goes out at these times.
+
+- Each time the write or flush position changes
+- At the interval set by `wal_receiver_status_interval`, when it is non-zero
+- Regardless of that interval, for example when processing of the existing WAL completes or when `synchronous_commit` is `remote_apply`
+
+### Seeing the four positions on the primary
 
 The primary shows these status updates in `pg_stat_replication`. Each column measures a different place.
 
@@ -44,9 +156,17 @@ The primary shows these status updates in `pg_stat_replication`. Each column mea
 | `flush_lsn` | Last WAL location flushed to disk by this standby | Second value of the status update |
 | `replay_lsn` | Last WAL location replayed into the database on this standby | Third value of the status update |
 
-"Written to disk" in `write_lsn` means the same as the write position in [WAL and crash recovery](/en/learn/db/wal-crash-recovery/): handed to the operating system, with no promise that it reached the storage device. The configuration documentation also describes `remote_write` as the standby having received the commit record and written it to its file system.
+Read "written to disk" in `write_lsn` with care. It means handed to the operating system, with **no promise that it reached the storage device**. That is the same as the write position in [WAL and crash recovery](/en/learn/db/wal-crash-recovery/).
 
-`write_lag`, `flush_lag` and `replay_lag` measure the same stages in time. The documentation says that for an asynchronous standby `replay_lag` approximates the delay before recent transactions became visible to queries, and adds that once the standby has fully caught up and there is no more WAL activity, the last measured values are shown for a short time and then become NULL. To measure in bytes, subtract two positions with `pg_wal_lsn_diff`; its documentation says it can be used with `pg_stat_replication` to get the replication lag.
+> The configuration documentation also describes `remote_write` as the standby having received the commit record and written it to its file system.
+
+### Measuring lag: time and bytes
+
+In **time**, `write_lag`, `flush_lag` and `replay_lag` measure the same stages. For an asynchronous standby, `replay_lag` approximates the delay before recent transactions became visible to queries.
+
+> Once the standby has fully caught up and there is no more WAL activity, the last measured values are shown for a short time and then become NULL.
+
+In **bytes**, subtract two positions with `pg_wal_lsn_diff`. Its documentation also says it can be used with `pg_stat_replication` to get the replication lag.
 
 ```sql
 SELECT application_name, state, sync_state,
@@ -56,8 +176,6 @@ SELECT application_name, state, sync_state,
        write_lag, flush_lag, replay_lag
   FROM pg_stat_replication;
 ```
-
-In Java terms the walsender is a producer thread writing to a socket, the walreceiver is a thread that receives and appends to a file, and the startup process is a consumer thread that reads that file and changes the state. The status update is the acknowledgment the consumer side sends back: "received up to here, stored up to here, processed up to here".
 
 ### Experiment: lag with replay paused
 
@@ -69,31 +187,102 @@ I paused replay on the standby with `pg_wal_replay_pause()`, then changed `balan
 | After commit, replay paused | 0/0304EA50 | 100 |
 | After `pg_wal_replay_resume()` | 0/0304EA50 | 150 |
 
-While paused, the standby's `pg_last_wal_receive_lsn()` was 0/0304EA50 and `pg_last_wal_replay_lsn()` 0/0304E970, and the primary's `pg_stat_replication` had `sent_lsn`, `write_lsn` and `flush_lsn` at 0/0304EA50 and `replay_lsn` at 0/0304E970. Subtracting with `pg_wal_lsn_diff` gives 224 bytes. `pg_waldump` shows those 224 bytes as three records: a 109-byte `FPI_FOR_HINT` page image left because of hint bits at 0/0304E970, a 71-byte `HOT_UPDATE` at 0/0304E9E0, and a 34-byte `COMMIT` at 0/0304EA28; aligned to 8-byte boundaries they take 112, 72 and 40 bytes. The standby had received and flushed everything up to the commit record, but had not replayed it, so queries saw the old value.
+While replay was paused, the received and replayed positions drifted apart.
+
+| | Seen on the standby | `pg_stat_replication` on the primary |
+|---|---|---|
+| Received | `pg_last_wal_receive_lsn()` 0/0304EA50 | `sent_lsn`, `write_lsn`, `flush_lsn` 0/0304EA50 |
+| Replayed | `pg_last_wal_replay_lsn()` 0/0304E970 | `replay_lsn` 0/0304E970 |
+
+Subtracting them with `pg_wal_lsn_diff` gives 224 bytes. `pg_waldump` shows those 224 bytes as three records.
+
+| Start | Record | Length | Aligned to 8 bytes |
+|---|---|---|---|
+| 0/0304E970 | `FPI_FOR_HINT`, a page image left because of hint bits | 109 bytes | 112 bytes |
+| 0/0304E9E0 | `HOT_UPDATE` | 71 bytes | 72 bytes |
+| 0/0304EA28 | `COMMIT` | 34 bytes | 40 bytes |
+
+The standby had received and flushed everything up to the commit record. But it **had not replayed it**, so queries saw the old value.
 
 ## Replication slots: keep WAL until it is received
 
-After a checkpoint the primary removes or recycles WAL segments it no longer needs. A standby that was disconnected for a while and comes back to find the segments it needs already removed has no way to catch up. The documentation describes replication slots as an automated way to keep the primary from removing WAL segments until all standbys have received them. A standby picks its slot with `primary_slot_name`.
+### What happens without a slot
 
-The documentation states the price as well. Replication slots can retain so much WAL that the space allocated for `pg_wal` fills up. The cap is `max_slot_wal_keep_size`, and at the default of -1 slots may retain an unlimited amount of WAL. In `pg_replication_slots`, `wal_status` is `reserved` when the claimed files are within `max_wal_size`, `extended` when that is exceeded but the files are still retained, `unreserved` when some of them will be removed at the next checkpoint (a state that can return to `reserved` or `extended`), and `lost` when the slot is no longer usable. `safe_wal_size` is the number of WAL bytes that can still be written without the slot being in danger of becoming `lost`, and it is NULL when `max_slot_wal_keep_size` is -1.
+After a checkpoint the primary removes or recycles WAL segments it no longer needs. A standby that was disconnected for a while and comes back to find the segments it needs already removed has no way to catch up.
 
-In Java terms a slot is a consumer group's committed offset. Log entries after the offset are not deleted, so a returning consumer can carry on reading, but the offset of a dead consumer makes the log pile up forever.
+A **replication slot** is an automated way to keep the primary from removing WAL segments until all standbys have received them. A standby picks its slot with `primary_slot_name`.
+
+In Java terms a slot is a consumer group's committed offset. Log entries after the offset are not deleted, so a returning consumer carries on reading. But the offset of a dead consumer makes the log pile up forever.
+
+### The price: the disk can fill up
+
+A slot can retain so much WAL that the space allocated for `pg_wal` fills up. The cap is `max_slot_wal_keep_size`, and **at the default of -1 there is no limit**.
+
+How close to trouble a slot is shows in `wal_status` of `pg_replication_slots`.
+
+| `wal_status` | Meaning |
+|---|---|
+| `reserved` | The claimed files are within `max_wal_size` |
+| `extended` | `max_wal_size` is exceeded but the files are still retained |
+| `unreserved` | Some files will be removed at the next checkpoint. It can return to `reserved` or `extended` |
+| `lost` | The slot is no longer usable |
+
+`safe_wal_size` is the number of WAL bytes that can still be written without the slot being in danger of becoming `lost`. It is NULL when `max_slot_wal_keep_size` is -1.
 
 ### Experiment: piling up WAL with the standby stopped
 
-When I stopped the standby with `docker stop`, its row disappeared from `pg_stat_replication`, and the slot turned `active` `f` while keeping `restart_lsn` 0/03004948. Creating a 3,000,000-row table in that state grew WAL to 0/1FB42B40; `pg_size_pretty` put the WAL held by the slot at 459 MB, and `wal_status` was `reserved`. The `safe_wal_size` column had been empty since the first experiment, because it is NULL at the default of -1.
+When I stopped the standby with `docker stop`, its row disappeared from `pg_stat_replication`. The slot turned `active` `f` but kept `restart_lsn` 0/03004948.
 
-When the standby started again, the server log said "started streaming WAL from primary at 0/03000000 on timeline 1": it received again from the start of the 16MB segment holding its stop point. Reading `pg_stat_replication` on the primary every 20ms, the first row had `state` `catchup` and `sync_state` `potential`, and the next different row was `streaming` and `sync` (this lab ran with the synchronous setting described below turned on). At that moment `flush_lsn` was 0/1FB42B40 but `replay_lsn` was still 0/1127D830. A little later all four positions were equal at 0/1FEE0F20, and `restart_lsn` had moved there too. Most of the WAL added in between was `PRUNE_VACUUM_SCAN` records written by autovacuum as it scanned the new table.
+Creating a 3,000,000-row table in that state grew WAL to 0/1FB42B40. `pg_size_pretty` put the WAL held by the slot at **459 MB**, and `wal_status` was `reserved`.
 
-About turning on only `hot_standby_feedback` without a slot, the documentation says it keeps vacuum from removing needed rows while the standby is connected, but gives no protection while the standby is disconnected.
+<StepStill s={2} step={4} caption="With the standby stopped, the slot's restart_lsn stays at 0/03004948 and the WAL it holds has grown to 459 MB."><ReplicationDemo /></StepStill>
+
+> The `safe_wal_size` column had been empty since the first experiment, because it is NULL at the default of -1.
+
+When the standby started again, its log said "started streaming WAL from primary at 0/03000000 on timeline 1". It received again from the start of the 16MB segment holding its stop point.
+
+Reading `pg_stat_replication` on the primary every 20ms showed it catching up.
+
+| When | `state` | `sync_state` | Positions |
+|---|---|---|---|
+| First row | `catchup` | `potential` | Catching up |
+| Next different row | `streaming` | `sync` | `flush_lsn` 0/1FB42B40, `replay_lsn` still 0/1127D830 |
+| A little later | `streaming` | `sync` | All four at 0/1FEE0F20, and `restart_lsn` moved there too |
+
+> This lab ran with the synchronous setting described below turned on. Most of the WAL added in between was `PRUNE_VACUUM_SCAN` records written by autovacuum as it scanned the new table.
+
+### Only hot_standby_feedback, without a slot
+
+While the standby is connected, it keeps VACUUM from removing needed rows. But it gives **no protection while the standby is disconnected**.
 
 ## Synchronous replication and synchronous_commit
 
-Asynchronous replication is the default. A commit returns once WAL is flushed on the primary's disk, and WAL goes to the standby after that. The documentation says the delay with streaming replication is much smaller than with file-based log shipping, typically under one second if the standby is powerful enough to keep up with the load. It also says that the amount of data lost when the primary dies and the standby takes over is proportional to the replication delay at the time of failover.
+### The default is asynchronous
 
-Synchronous replication is turned on by writing standby names in `synchronous_standby_names`. The name is the `application_name` in the standby's `primary_conninfo`; without one it is `cluster_name`, and without that `walreceiver`. With several standbys there are two methods. `'FIRST 2 (s1, s2, s3)'` makes the first two in the list, s1 and s2, synchronous, and if one of them disconnects the next in line takes its place right away. `'ANY 2 (s1, s2, s3)'` is quorum based and waits for replies from any two of the three.
+With asynchronous replication a commit returns once WAL is flushed on the primary's disk. WAL goes to the standby after that.
 
-How far to wait is set by `synchronous_commit`. Its values are `remote_apply`, `on` (the default), `remote_write`, `local` and `off`. Table 19.1 of the configuration documentation, restated: the middle three columns say whether the commit survives that failure, and the last column says whether it is visible to queries on the standby at the moment the commit returns.
+The gap is small. If the standby is powerful enough to keep up with the load, the delay is typically **under one second**, much shorter than with file-based log shipping.
+
+It is still not zero. The amount of data lost when the primary dies and the standby takes over is proportional to the replication delay at the time of failover.
+
+### Turning it on: synchronous_standby_names
+
+Writing standby names in `synchronous_standby_names` turns on synchronous replication. A standby's name is decided in this order.
+
+1. The `application_name` in its `primary_conninfo`
+2. Without one, its `cluster_name`
+3. Without that, `walreceiver`
+
+With several standbys there are two methods.
+
+| Syntax | Whose replies it waits for |
+|---|---|
+| `'FIRST 2 (s1, s2, s3)'` | The first two in the list, s1 and s2. If one disconnects, the next in line takes its place right away |
+| `'ANY 2 (s1, s2, s3)'` | Any two of the three. This is quorum based |
+
+### How far to wait: synchronous_commit
+
+`synchronous_commit` has five values, and the default is `on`. The middle three columns say whether the commit survives that failure. The last column says whether it is visible to queries on the standby at the moment the commit returns.
 
 | Value | When the commit returns | Primary failure | Standby PostgreSQL crash | Standby OS crash | Standby queries |
 |---|---|---|---|---|---|
@@ -103,45 +292,117 @@ How far to wait is set by `synchronous_commit`. Its values are `remote_apply`, `
 | `local` | After flushing on the primary's disk, without waiting for replication | survives | - | - | - |
 | `off` | Without waiting even for the primary's disk | - | - | - | - |
 
-If `synchronous_standby_names` is empty, the only meaningful values are `on` and `off`; `remote_apply`, `remote_write` and `local` all act like `on`. `sync_state` in `pg_stat_replication` is `sync` for a synchronous standby, `quorum` for a quorum candidate, `potential` for one that is asynchronous now but can become synchronous if a current synchronous one fails, and `async` otherwise.
+> This restates Table 19.1 of the configuration documentation.
 
-The promise the documentation makes for synchronous replication is a single sentence: the application will not receive explicit acknowledgment of a successful commit until the transaction's WAL is known to be safely received by all the synchronous standbys. It also says waiting uses no system resources, but the transaction's locks stay held until the transfer is confirmed. In Java terms the commit gets a `CompletableFuture` and calls `join()` on it straight away. The levels differ in what completes that future: the standby receiving it, flushing it, or replaying it.
+In the scene below the commit was sent with `remote_apply`. The chips show whether the same commit would already have returned at another level.
+
+<StepStill s={1} step={5} caption="Flush has reached 0/0304EC80. Under on the commit would have returned by now, but replay is still behind, so the remote_apply commit waits and id 1 on the standby is 153."><ReplicationDemo /></StepStill>
+
+If `synchronous_standby_names` is empty, the only meaningful values are `on` and `off`. `remote_apply`, `remote_write` and `local` all act like `on`.
+
+### Who is synchronous: sync_state
+
+`sync_state` in `pg_stat_replication` tells you.
+
+| Value | Meaning |
+|---|---|
+| `sync` | A synchronous standby |
+| `quorum` | A quorum candidate |
+| `potential` | Asynchronous now, but can become synchronous if a current synchronous one fails |
+| `async` | Any other, asynchronous standby |
+
+### The promise of synchronous replication
+
+The promise is a single sentence. Until the transaction's WAL is known to be safely received by all the synchronous standbys, **the application will not receive explicit acknowledgment of a successful commit**.
+
+Waiting uses no system resources. But the transaction's **locks stay held until the transfer is confirmed**.
+
+In Java terms the commit gets a `CompletableFuture` and calls `join()` on it straight away. The levels differ in what completes that future: the standby receiving it, flushing it, or replaying it.
 
 ### Experiment: a synchronous standby with replay paused
 
-With `synchronous_standby_names = 'standby1'` set on the primary, the standby's `sync_priority` became 1 and `sync_state` `sync`. With replay on the standby paused, I sent commits adding 1 to `balance` at each level, and `local`, `remote_write` and `on` all returned. Replay blocks none of those three levels.
+With `synchronous_standby_names = 'standby1'` set on the primary, the standby's `sync_priority` became 1 and `sync_state` `sync`. Then I paused replay on the standby and sent commits adding 1 to `balance` at each level.
 
-The `remote_apply` commit did not return. In `pg_stat_activity` that session had `wait_event_type` `IPC` and `wait_event` `SyncRep`, which the documentation describes as waiting for confirmation from a remote server during synchronous replication. At that moment `pg_stat_replication` had `sent_lsn`, `write_lsn` and `flush_lsn` at 0/0304EC80 and `replay_lsn` at 0/0304EA88. Another session on the primary read 153, the value before the waiting commit. The changes of a waiting commit are not visible to other sessions either. When replay on the standby resumed, the commit returned and the standby showed 154 too.
+| Level | The commit |
+|---|---|
+| `local`, `remote_write`, `on` | All returned. Replay blocks none of these three |
+| `remote_apply` | Did not return |
+
+In `pg_stat_activity` the waiting session had `wait_event_type` `IPC` and `wait_event` **`SyncRep`**. That means waiting for confirmation from a remote server during synchronous replication.
+
+At that moment `pg_stat_replication` had `sent_lsn`, `write_lsn` and `flush_lsn` at 0/0304EC80 and `replay_lsn` at 0/0304EA88. Only replay was stuck.
+
+Another session on the primary read 153, the value before the waiting commit. **The changes of a waiting commit are not visible to other sessions either.** When replay resumed, the commit returned and the standby showed 154 too.
 
 ### Experiment: the only synchronous standby stops
 
-With the synchronous standby stopped, I committed `UPDATE accounts SET balance = 999 WHERE id = 1`. WAL was flushed on the primary's disk up to 0/030049B8, but the session stopped at `SyncRep`. The documentation also says such commits may never complete if any one of the synchronous standbys crashes. During the wait other sessions read 154. When another session canceled the wait with `pg_cancel_backend`, psql showed a warning rather than an error and finished.
+With the synchronous standby stopped, I committed `UPDATE accounts SET balance = 999 WHERE id = 1`. WAL was flushed on the primary's disk up to 0/030049B8, but the session stopped at `SyncRep`.
+
+The documentation also says such commits **may never complete** if any one of the synchronous standbys crashes. During the wait other sessions read 154.
+
+### Canceling the wait does not undo the commit
+
+Another session canceled the wait with `pg_cancel_backend`. psql showed a warning rather than an error and finished.
 
 ```text
 WARNING:  canceling wait for synchronous replication due to user request
 DETAIL:  The transaction has already committed locally, but might not have been replicated to the standby.
 ```
 
-After that, other sessions read 999 as well. The transaction was already committed on the primary; the cancel could not change that and only ended the wait. The documentation also says that if the primary restarts while commits are waiting for acknowledgment, those transactions are marked fully committed once the primary recovers, and that there is no way to be certain all standbys received all outstanding WAL data at the time of the crash. If you cannot keep as many synchronous standbys as requested, the documentation advises decreasing the number to wait for in `synchronous_standby_names` (or disabling it) and reloading the configuration on the primary. With two standbys under `ANY 1 (s1, s2)`, commits keep returning when one of them stops.
+After that, other sessions read 999 as well. The transaction was already committed on the primary. The cancel could not change that and **only ended the wait**.
+
+A restart of the primary is similar. Transactions that were waiting for acknowledgment are marked fully committed once the primary recovers. There is no way to be certain all standbys received all outstanding WAL data at the time of the crash.
+
+### Preparing for a stopped standby
+
+- If you cannot keep as many synchronous standbys as requested, decrease the number to wait for in `synchronous_standby_names`, or disable it, and reload the configuration on the primary. This is the documentation's advice.
+- With two standbys under `ANY 1 (s1, s2)`, commits keep returning when one of them stops.
 
 ## Reading on a standby and query conflicts
 
-Queries on a standby also read row versions visible to their snapshot, by the rules in [MVCC and snapshots](/en/learn/db/mvcc-snapshots/). But the primary knows nothing about standby queries. VACUUM on the primary removes dead rows that nobody on the primary can see, and its cleanup record reaches the standby as WAL. A snapshot on the standby might still need to see those rows.
+### The primary knows nothing about standby queries
 
-The documentation lists several such conflicts. The `ACCESS EXCLUSIVE` locks taken on the primary by explicit `LOCK` commands and various DDL conflict with table access by standby queries; vacuum cleanup records conflict with snapshots that can still see the rows to be removed; dropping a database or tablespace conflicts with sessions using it. On the primary such cases simply mean waiting, but the standby is replaying what the primary has already done, so it cannot skip the record. All the standby can choose is to delay applying WAL or to cancel the conflicting query.
+Queries on a standby also read row versions visible to their snapshot, by the rules in [MVCC and snapshots](/en/learn/db/mvcc-snapshots/). The problem is that the primary knows nothing about those queries.
 
-How long to delay is set by `max_standby_streaming_delay`, 30 seconds by default, with -1 meaning wait forever. Past that, the query is canceled. The documentation names "early cleanup" by the primary as the most common reason, and says canceled queries may be retried immediately after beginning a new transaction. The first way to remove cleanup conflicts is `hot_standby_feedback`: the standby tells the primary about its queries so VACUUM does not remove recently dead rows, and the configuration documentation warns that it can bloat tables on the primary for some workloads. The number of cancels and their reasons are in `pg_stat_database_conflicts` on the standby.
+1. VACUUM on the primary removes dead rows that nobody on the primary can see.
+2. Its cleanup record reaches the standby as WAL.
+3. A snapshot on the standby might still need to see those rows.
+
+There are several conflicts of this kind.
+
+| From the primary | What it conflicts with on the standby |
+|---|---|
+| `ACCESS EXCLUSIVE` locks taken by explicit `LOCK` commands and various DDL | Queries accessing the table |
+| VACUUM cleanup records | Snapshots that can still see the rows to be removed |
+| Dropping a database or tablespace | Sessions using it |
+
+### Delay or cancel
+
+On the primary such cases simply mean waiting. The standby is replaying what the primary has already done, so it cannot skip the record. All it can choose is **to delay applying WAL or to cancel the conflicting query**.
+
+How long to delay is set by `max_standby_streaming_delay`. The default is 30 seconds, and -1 means wait forever. Past that time, the query is canceled.
+
+The most common reason is what the documentation calls "early cleanup" by the primary. Canceled queries may be retried immediately after beginning a new transaction. The number of cancels and their reasons are in `pg_stat_database_conflicts` on the standby.
+
+### Telling the primary first: hot_standby_feedback
+
+The first way to remove cleanup conflicts is `hot_standby_feedback`. The standby **tells the primary about its queries**, so VACUUM does not remove recently dead rows.
+
+It is not free. The configuration documentation warns that it can bloat tables on the primary for some workloads.
 
 ### Experiment: a long read and VACUUM
 
-With `max_standby_streaming_delay` at 2 seconds on the standby, a `REPEATABLE READ` transaction on the standby counted a 1000-row table, slept 8 seconds, and counted again. During the sleep the primary deleted 500 rows and ran `VACUUM (VERBOSE)`.
+1. Set `max_standby_streaming_delay` to 2 seconds on the standby.
+2. In a `REPEATABLE READ` transaction on the standby, count a 1000-row table once and sleep 8 seconds.
+3. During the sleep, delete 500 rows on the primary and run `VACUUM (VERBOSE)`.
+4. The standby counts the same table again.
 
 | | VACUUM on the primary | Second count on the standby |
 |---|---|---|
 | `hot_standby_feedback = off` | 500 removed, 500 remain, 0 are dead but not yet removable | canceled, `confl_snapshot` 1 |
 | `hot_standby_feedback = on` | 0 removed, 1000 remain, 500 are dead but not yet removable | 1000 |
 
-With it off, the standby got this error. This is a rerun at 1 second with psql's `VERBOSITY` set to `verbose` to see the error location as well.
+With it off, the standby got this error.
 
 ```text
 ERROR:  40001: canceling statement due to conflict with recovery
@@ -149,17 +410,38 @@ DETAIL:  User query might have needed to see row versions that must be removed.
 LOCATION:  report_recovery_conflict, postgres.c:3291
 ```
 
-40001 is `serialization_failure`. It is the same code `REPEATABLE READ` and `SERIALIZABLE` return to ask for a retry in [Isolation levels and anomalies](/en/learn/db/isolation-levels/), so that retry code handles recovery conflicts too. With it on, VACUUM on the primary left the 500 deleted rows as "dead but not yet removable", and the standby's second count returned 1000. The long query on the standby held back cleanup on the primary.
+> This is a rerun at 1 second, with psql's `VERBOSITY` set to `verbose` to see the error location as well.
+
+40001 is `serialization_failure`. It is the same code `REPEATABLE READ` and `SERIALIZABLE` return to ask for a retry in [Isolation levels and anomalies](/en/learn/db/isolation-levels/). So **that retry code handles recovery conflicts too**.
+
+With it on, VACUUM on the primary left the 500 deleted rows as "dead but not yet removable", and the standby's second count returned 1000. The long query on the standby held back cleanup on the primary.
 
 ## Promotion and timelines
 
-When the primary dies, a standby is promoted and used as the new primary. By default `pg_promote()` waits up to 60 seconds for promotion to finish and returns true or false. The promoted server replays the WAL it received to the end and then starts a new timeline. The documentation explains that whenever recovery completes, a new timeline is created to identify the WAL records generated after it, and that the timeline ID is part of WAL file names, so a new timeline does not overwrite WAL from earlier ones. The leading eight digits `00000001` of `000000010000000000000003` are timeline 1. Each new timeline also gets a timeline history file saying which timeline it branched off from and when.
+### Promotion: a standby becomes the primary
 
-In Java terms a timeline is like a git branch. Promotion creates a new branch at the current commit, and the history file is the note "branch 2 split from branch 1 at this location". If the old primary kept adding commits to its branch 1 after that location, the two branches can no longer be joined by a fast-forward.
+When the primary dies, a standby is **promoted** and used as the new primary. The promoted server replays the WAL it received to the end and then starts a new timeline.
+
+By default `pg_promote()` waits up to 60 seconds for promotion to finish and returns true or false.
+
+### Timelines: numbering a history that split
+
+Whenever an archive recovery completes, a new **timeline** is created. Promoting a standby creates one too. Its number identifies the WAL records generated after that.
+
+The number is part of WAL file names. The leading eight digits `00000001` of `000000010000000000000003` are timeline 1. That is why a new timeline does not overwrite WAL from earlier ones.
+
+Each new timeline also gets a timeline history file saying which timeline it branched off from and when.
+
+In git terms a timeline is like a **branch**. Promotion creates a new branch at the current commit, and the history file is the note "branch 2 split from branch 1 at this location".
+
+If the old primary kept adding commits to its branch 1 after that location, the two branches can no longer be joined by a fast-forward.
 
 ### Experiment: promoting with a commit the standby never received
 
-With asynchronous replication I inserted id 10 and let the standby reach 0/030049B8, cut the standby's network with `docker network disconnect`, and inserted id 11. The application got a successful commit. Then I killed the primary with `docker kill`, reconnected the network, and called `SELECT pg_promote();` on the standby.
+1. With asynchronous replication, insert id 10 and let the standby reach 0/030049B8.
+2. Cut the standby's network with `docker network disconnect` and insert id 11. The application gets a successful commit.
+3. Kill the primary with `docker kill` and reconnect the network.
+4. Call `SELECT pg_promote();` on the standby.
 
 | When | What was seen |
 |---|---|
@@ -170,9 +452,30 @@ With asynchronous replication I inserted id 10 and let the standby reach 0/03004
 | `00000002.history` | `1  0/030049B8  no recovery target specified` |
 | After committing id 12 on the new primary | 0/03009378, timeline 2, rows 1, 10, 12 |
 
-`sent_lsn` reaching 0/03004A98 only means the walsender wrote to the socket, not that the standby received it. The promoted server's WAL has `END_OF_RECOVERY tli 2; prev tli 1` at 0/030049B8 and `CHECKPOINT_REDO` at 0/030049F0, and the first changes after that carried page images because they were the first changes to those pages after the checkpoint. id 11, whose commit had succeeded, is nowhere on the new primary.
+`sent_lsn` reaching 0/03004A98 only means the walsender wrote to the socket. **Sent is not received.** id 11, whose commit had succeeded, is nowhere on the new primary.
 
-Worse happens if the old primary is simply started again. It finished crash recovery from its own WAL, came up as a timeline 1 primary, and accepted writes with rows 1, 10, 11. A Java application with the old primary first in its host list connected there with `targetServerType=primary`, saw `pg_is_in_recovery()` return `false`, and read 10 and 11. Both servers believe they are the primary. The failover documentation says there must be a mechanism to tell the old primary it is no longer the primary when it restarts, calls this STONITH (Shoot The Other Node In The Head), and warns that otherwise the result is confusion and ultimately data loss. The same page says PostgreSQL does not provide the system software that detects a primary failure and notifies the standby.
+In the promoted server's WAL, the new timeline starts like this.
+
+| Position | Record |
+|---|---|
+| 0/030049B8 | `END_OF_RECOVERY tli 2; prev tli 1` |
+| 0/030049F0 | `CHECKPOINT_REDO` |
+
+> The first changes after that carried page images, because they were the first changes to those pages after the checkpoint.
+
+### Simply starting the old primary again
+
+This is where worse things happen. The old primary finished crash recovery from its own WAL, came up as a timeline 1 primary, and accepted writes with rows 1, 10, 11.
+
+<StepStill s={3} step={7} caption="There are two primaries. The old one, primary, is on timeline 1 with id 11, and the new one, standby1, is on timeline 2 with id 12."><ReplicationDemo /></StepStill>
+
+A Java application with the old primary first in its host list connected there with `targetServerType=primary`. It saw `pg_is_in_recovery()` return `false` and read 10 and 11. **Both servers believe they are the primary.**
+
+So there must be a mechanism to tell the old primary it is no longer the primary when it restarts. The failover documentation calls this STONITH (Shoot The Other Node In The Head) and warns that otherwise the result is confusion and ultimately data loss.
+
+> PostgreSQL does not provide the system software that detects a primary failure and notifies the standby.
+
+### The old primary cannot simply follow
 
 Giving the old primary `standby.signal` and a `primary_conninfo` pointing to the new primary and restarting it did not make it follow.
 
@@ -182,11 +485,15 @@ LOG:  restarted WAL streaming at 0/03000000 on timeline 1
 DETAIL:  End of WAL reached on timeline 1 at 0/030049B8.
 ```
 
-The old primary had already replayed its own WAL up to 0/03009430, while timeline 2 forked earlier, at 0/030049B8. It has no way to undo its own changes after the fork, so it sits repeating the same lines.
+The old primary had already replayed its own WAL up to 0/03009430, while timeline 2 forked earlier, at 0/030049B8. It has **no way to undo its own changes after the fork**, so it sits repeating the same lines.
 
 ### Experiment: rewinding the old primary with pg_rewind
 
-The `pg_rewind` documentation presents its typical use as bringing an old primary back after failover as a standby that follows the new primary. The target needs `wal_log_hints` on or data checksums enabled at `initdb` time (the default); the lab servers had `data_checksums` `on`. After repeating the same failover on a fresh pair, I ran `pg_rewind` on the dead old primary's data directory with the new primary as the source.
+`pg_rewind` brings a diverged server back in line. Its typical use is exactly this: after failover, **bringing an old primary back as a standby** that follows the new primary.
+
+The target has a requirement: `wal_log_hints` on, or data checksums enabled at `initdb` time (the default). The lab servers had `data_checksums` `on`.
+
+After repeating the same failover on a fresh pair, I ran `pg_rewind` on the dead old primary's data directory with the new primary as the source.
 
 ```text
 pg_rewind: executing "/usr/lib/postgresql/19/bin/postgres" for target server to complete crash recovery
@@ -195,11 +502,25 @@ pg_rewind: rewinding from last common checkpoint at 0/02000080 on timeline 1
 pg_rewind: Done!
 ```
 
-The old primary had not shut down cleanly, so `pg_rewind` first finished crash recovery in single-user mode. A container killed with `docker kill` leaves PID 1 in `postmaster.pid`, and in the fresh container that ran `pg_rewind`, PID 1 is alive too, so the first attempt stopped with "lock file already exists". The output above is from the rerun after confirming the server was stopped and deleting that file. Then, given `standby.signal` and a `primary_conninfo` pointing to the new primary, the old primary attached with "started streaming WAL from primary at 0/03000000 on timeline 2", became a standby receiving timeline 2, and had rows 1, 10, 12. That is how id 11 disappeared. If a commit must not be lost, synchronous replication has to prevent it before any promotion.
+The old primary had not shut down cleanly, so `pg_rewind` first finished crash recovery in single-user mode.
+
+> The first attempt stopped with "lock file already exists". A container killed with `docker kill` leaves PID 1 in `postmaster.pid`, and in the fresh container that ran `pg_rewind`, PID 1 is alive too. The output above is from the rerun after confirming the server was stopped and deleting that file.
+
+Then I started it with `standby.signal` and a `primary_conninfo` pointing to the new primary. This time it attached with "started streaming WAL from primary at 0/03000000 on timeline 2", became a standby receiving timeline 2, and had rows 1, 10, 12.
+
+That is how id 11 disappeared. If a commit must not be lost, **synchronous replication has to prevent it before any promotion**.
 
 ## In Java
 
-The first place a Java application meets replication is the connection URL. The PostgreSQL JDBC driver accepts several hosts in one URL, and `targetServerType` chooses which kind of server to connect to. The allowed values in the documentation are `any`, `primary`, `master`, `slave`, `secondary`, `preferSlave`, `preferSecondary` and `preferPrimary`, and it says the primary/secondary distinction is currently made by observing whether the server allows writes. With `loadBalanceHosts` at its default of false, hosts are tried in the given order. As in the documentation's example, keep a write pool and a read pool.
+### Choosing a server in the connection URL
+
+The first place a Java application meets replication is the connection URL. The PostgreSQL JDBC driver accepts several hosts in one URL, and `targetServerType` chooses **which kind of server** to connect to.
+
+- The allowed values are `any`, `primary`, `master`, `slave`, `secondary`, `preferSlave`, `preferSecondary` and `preferPrimary`.
+- The primary/secondary distinction is currently made by observing whether the server allows writes.
+- With `loadBalanceHosts` at its default of false, hosts are tried in the given order.
+
+As in the documentation's example, keep a write pool and a read pool.
 
 ```java
 // Write pool: only servers that accept writes
@@ -208,9 +529,23 @@ String writeUrl = "jdbc:postgresql://db1:5432,db2:5432/app?targetServerType=prim
 String readUrl = "jdbc:postgresql://db1:5432,db2:5432/app?targetServerType=preferSecondary&loadBalanceHosts=true";
 ```
 
-In the lab, with Temurin OpenJDK 21.0.13.1 and PostgreSQL JDBC 42.7.15 and a URL listing the standby and then the primary, `any` connected to the standby `standby1`, `primary` to the primary, and `preferSecondary` to `standby1`. An `UPDATE` sent by mistake on a read-pool connection fails with `PSQLException: ERROR: cannot execute UPDATE in a read-only transaction`, `SQLState 25006`.
+This is what actually happened with a URL listing the standby and then the primary.
 
-The more common problem is not reading what you just wrote. A user edits a profile and saves, the next screen reads the profile from the read pool, and the old value can appear. I committed the same `UPDATE` on the primary and immediately read on the standby, 2000 times.
+| `targetServerType` | Connected to |
+|---|---|
+| `any` | The standby `standby1` |
+| `primary` | The primary |
+| `preferSecondary` | The standby `standby1` |
+
+An `UPDATE` sent by mistake on a read-pool connection fails with `PSQLException: ERROR: cannot execute UPDATE in a read-only transaction`, `SQLState 25006`.
+
+> The Java labs used Temurin OpenJDK 21.0.13.1 and PostgreSQL JDBC 42.7.15.
+
+### What you just wrote is not there
+
+This problem is more common. A user edits a profile and saves, the next screen reads the profile from the read pool, and **the old value can appear**.
+
+How often? I committed the same `UPDATE` on the primary and immediately read on the standby, 2000 times.
 
 | Standby, `synchronous_commit` | Reads that saw the old value | Time per commit |
 |---|---|---|
@@ -221,9 +556,25 @@ The more common problem is not reading what you just wrote. A user edits a profi
 | sync, apply delayed 100ms, `on` (200 times) | 200 / 200 | 2.260ms |
 | sync, apply delayed 100ms, `remote_apply` (200 times) | 0 / 200 | 101.263ms |
 
-`on` reading the new value in all 2000 tries happened because replay was fast in this lab. With `recovery_min_apply_delay = 100ms` on the standby to slow replay down, `on` read the old value in all 200 tries. What `on` promises ends at the standby's disk; only `remote_apply` promises visibility to queries. In exchange, the standby's replay time was added straight onto the `remote_apply` commit time.
+`on` read the new value in all 2000 tries because replay was fast in this lab. With `recovery_min_apply_delay = 100ms` on the standby to slow replay down, `on` read the old value in all 200 tries.
 
-So there are three approaches. First, do reads right after a write on the write pool. It is the simplest and the surest. Second, commit only the transactions that need it with `remote_apply`. As when choosing `off` in [WAL and crash recovery](/en/learn/db/wal-crash-recovery/), use `SET LOCAL` to apply it to that transaction only.
+What `on` promises ends at the standby's disk. **Only `remote_apply`** promises visibility to queries. In exchange, the standby's replay time was added straight onto the `remote_apply` commit time.
+
+So there are three approaches. They differ in who pays for the wait.
+
+| Approach | Who waits |
+|---|---|
+| Read from the write pool | Nobody. The primary serves the read |
+| Commit with `remote_apply` | The writer. Commits take longer |
+| `WAIT FOR LSN` | The reader |
+
+### Approach 1: read from the write pool right after a write
+
+Do only the reads right after a write on the write pool. **It is the simplest and the surest.**
+
+### Approach 2: remote_apply for that transaction only
+
+Commit only the transactions that need it with `remote_apply`. As when choosing `off` in [WAL and crash recovery](/en/learn/db/wal-crash-recovery/), use **`SET LOCAL`** to apply it to that transaction only.
 
 ```java
 primary.setAutoCommit(false);
@@ -237,7 +588,13 @@ try (Statement s = primary.createStatement();
 primary.commit(); // returns after the synchronous standby replayed it and made it visible to queries
 ```
 
-Third, use `WAIT FOR LSN`, new in PostgreSQL 19. The documentation says asynchronous replication always has a short window where changes on the primary are not yet visible on the standby, and gives a way to wait on the standby for a position taken after the commit. Once the command returns `success`, all changes up to that position are guaranteed to have been applied; the possible return values are `success`, `timeout` and `not in recovery`. The default mode `standby_replay` waits for replay, and there are also `standby_write`, `standby_flush`, and `primary_flush` for a primary. The position to wait for has to be kept on the application or connection pooler side. The documentation's example reads `pg_current_wal_insert_lsn()` after the commit so that it works even if `synchronous_commit` is `off`.
+### Approach 3: WAIT FOR LSN on the standby
+
+Asynchronous replication always has a short window where changes on the primary are not yet visible on the standby. `WAIT FOR LSN`, new in PostgreSQL 19, waits that window out **on the reader's side**.
+
+1. After committing on the primary, take the WAL position.
+2. On the standby, wait for that position.
+3. When `success` comes back, read. All changes up to that position are guaranteed to have been applied.
 
 ```java
 // 1. Primary: after writing and committing, take the end of WAL (carry it in the session or request context)
@@ -260,9 +617,38 @@ try (Statement s = standby.createStatement();
 Profile p = "success".equals(status) ? readProfile(standby) : readProfile(primary);
 ```
 
-Without `NO_THROW`, a timeout arrives as an error. The documentation says `WAIT` must be sent as a top-level command and cannot run while the transaction holds a snapshot; in a `REPEATABLE READ` transaction, put it before the first query. If the standby is promoted before reaching the position, `not in recovery` comes back, and since the awaited write may never reach that server, reading from the primary side as in the code above is the safe choice. With apply on an async standby delayed by 100ms, over 200 tries a plain read always saw the old value, a read after `WAIT FOR LSN` never missed, and each wait took 113.1ms on average. Waiting 50ms for a far-away position returned `timeout`, and sending it to the primary returned `not in recovery`. Unlike `remote_apply`, which makes commits longer, here the reader pays for the wait.
+The position to wait for has to be kept on the application or connection pooler side. Reading `pg_current_wal_insert_lsn()` after the commit follows the documentation's example, and it works even if `synchronous_commit` is `off`.
 
-A read canceled by a recovery conflict arrives as `SQLState 40001`. Retry it in a new transaction, as with a serialization failure.
+### Modes and results of WAIT FOR LSN
+
+The default mode `standby_replay` waits for replay. There are also `standby_write`, `standby_flush`, and `primary_flush` for a primary.
+
+| Result | Meaning | What to do |
+|---|---|---|
+| `success` | Everything up to that position has been applied | Read on the standby |
+| `timeout` | The position was not reached in the given time | Read from the primary side |
+| `not in recovery` | The standby was promoted before reaching it, or the command went to a primary | Read from the primary side |
+
+On a promoted server the awaited write **may never arrive**. So reading from the primary side, as in the code above, is the safe choice.
+
+There are a few things to watch.
+
+- Without `NO_THROW`, a timeout arrives as an error.
+- `WAIT` must be sent as a top-level command.
+- It cannot run while the transaction holds a snapshot. In a `REPEATABLE READ` transaction, put it before the first query.
+
+With apply on an async standby delayed by 100ms, I read 200 times each way.
+
+| How it read | Reads that saw the old value |
+|---|---|
+| Plain read | 200 / 200 |
+| Read after `WAIT FOR LSN` | 0 / 200, each wait 113.1ms on average |
+
+Waiting 50ms for a far-away position returned `timeout`, and sending it to the primary returned `not in recovery`. Unlike `remote_apply`, which makes commits longer, here the reader pays for the wait.
+
+### Retry a canceled read
+
+A read canceled by a recovery conflict arrives as `SQLState 40001`. Retry it **in a new transaction**, as with a serialization failure.
 
 ```java
 for (int attempt = 1; ; attempt++) {
@@ -275,32 +661,129 @@ for (int attempt = 1; ; attempt++) {
 }
 ```
 
-A commit made while the synchronous standby is down simply hangs in Java too. While an autocommit `executeUpdate` was waiting on `SyncRep`, an operator canceled it with `pg_cancel_backend`; `executeUpdate` returned 1 without an exception, and the warning was left in `Statement.getWarnings()` as `SQLState 01000`, "canceling wait for synchronous replication due to user request". The value was already visible to other sessions. Code that never looks at warnings does not know this commit is missing from the standby.
+### A hung commit leaves only a warning
 
-Be careful with host lists after failover as well. In the lab above, when the old primary came back, `targetServerType=primary` picked the old primary at the front of the list. The driver only checks whether a server accepts writes; it cannot tell which one is the real primary. The driver remembers a host's state for `hostRecheckSeconds`, 10 seconds by default.
+A commit made while the synchronous standby is down simply hangs in Java too. I had an operator cancel an autocommit `executeUpdate` with `pg_cancel_backend` while it was waiting on `SyncRep`.
+
+- `executeUpdate` returned 1 **without an exception**.
+- `Statement.getWarnings()` held `SQLState 01000`, "canceling wait for synchronous replication due to user request".
+- The changed value was already visible to other sessions.
+
+Code that never looks at warnings does not know this commit is missing from the standby.
+
+### Host lists after failover
+
+In the lab above, when the old primary came back, `targetServerType=primary` picked the old primary at the front of the list. The driver only checks whether a server accepts writes; it **cannot tell which one is the real primary**.
+
+> The driver remembers a host's state for `hostRecheckSeconds`, 10 seconds by default.
 
 ## MySQL
 
-The MySQL 8.4 manual says MySQL replication is asynchronous by default, and that with asynchronous replication, if the source crashes, transactions it committed might not have been transmitted to any replica. With semisynchronous replication, enabled through plugins, the committing thread waits until at least one replica acknowledges that it has received all events of the transaction, or until a timeout. The replica acknowledges only after the events are written to its relay log and flushed to disk. Like PostgreSQL's `on`, it waits for received and flushed, not applied.
+Side by side with PostgreSQL it looks like this. The sections below take the rows one by one.
 
-The big difference is the timeout. If no replica acknowledges before the time set by `rpl_semi_sync_source_timeout`, the source reverts to asynchronous replication. The default is 10000ms, that is 10 seconds. In the lab above PostgreSQL waited forever when the synchronous standby disappeared. It is a choice between not stopping writes and not breaking the promise.
+| | PostgreSQL synchronous (`on`) | MySQL 8.4 semisynchronous |
+|---|---|---|
+| Waits for | The standby flushing to disk | The replica flushing its relay log to disk |
+| With no acknowledgment | Waits forever | Reverts to asynchronous after 10 seconds (default) |
+| A waiting commit, to other sessions | Not visible | Not visible with `AFTER_SYNC` (default), can be visible with `AFTER_COMMIT` |
 
-Where the wait happens is set by `rpl_semi_sync_source_wait_point`. With the default `AFTER_SYNC`, all clients see the committed transaction at the same time, after the replica acknowledged it and it was committed to the storage engine on the source. With `AFTER_COMMIT` the source commits to the storage engine first, so other clients can see the transaction before the acknowledgment, and the manual says those clients can see a loss of data after a failover. In the lab PostgreSQL did not show the waiting commit to other sessions, which puts it on the `AFTER_SYNC` side here (until the wait is canceled). The manual also says that after a source crash and failover under semisynchronous replication, the failed source should not be reused and should be discarded, because it could have transactions no replica acknowledged. It is the same story as the old primary above. The MySQL content in this section was checked against the documentation only.
+> The MySQL content in this section was checked against the documentation only.
+
+### Asynchronous and semisynchronous
+
+MySQL replication is **asynchronous by default** too. If the source crashes, transactions it committed might not have been transmitted to any replica.
+
+With **semisynchronous** replication, enabled through plugins, the committing thread waits. It waits until at least one replica acknowledges that it has received all events of the transaction, or until a timeout.
+
+The replica acknowledges only after the events are written to its relay log and flushed to disk. Like PostgreSQL's `on`, it waits for received and flushed, not applied.
+
+### The timeout: stop, or break the promise
+
+This is the big difference. If no replica acknowledges before the time set by `rpl_semi_sync_source_timeout`, the source **reverts to asynchronous replication**. The default is 10000ms, that is 10 seconds.
+
+In the lab above PostgreSQL waited forever when the synchronous standby disappeared. It is a choice between not stopping writes and not breaking the promise.
+
+### Where the wait happens: AFTER_SYNC and AFTER_COMMIT
+
+`rpl_semi_sync_source_wait_point` decides.
+
+| Value | When other clients see it | After a failover |
+|---|---|---|
+| `AFTER_SYNC` (default) | After the replica acknowledged it and it was committed to the storage engine on the source. All clients see it at the same time | - |
+| `AFTER_COMMIT` | The source commits to the storage engine first, so it can be visible before the acknowledgment | Those clients can see a loss of data |
+
+In the lab PostgreSQL did not show the waiting commit to other sessions, which puts it on the `AFTER_SYNC` side here. Once the wait is canceled, though, it is visible.
+
+### Do not reuse a crashed source
+
+After a source crash and failover under semisynchronous replication, the failed source **should not be reused and should be discarded**. It could have transactions no replica acknowledged. It is the same story as the old primary above.
 
 ## Common pitfalls
 
-- Assuming a `sync_state` of `sync` means reads on the standby are fresh: in the lab a `sync` standby's `replay_lsn` was hundreds of MB behind its `flush_lsn`. `sync` means commits wait for that server's reply, and under the default `on` the reply covers only flushing to disk.
-- Believing `on` or `remote_write` lets you read what you just wrote on the standby: it breaks as soon as replay slows down. For read consistency use `remote_apply`, `WAIT FOR LSN`, or read from the primary.
-- Leaving the slot of a discarded standby in place: with `max_slot_wal_keep_size` at its default of -1, WAL piles up until the primary's `pg_wal` is full. When you remove a standby, drop its slot with `pg_drop_replication_slot`, and monitor `active` and the retained amount in `pg_replication_slots`.
-- Putting every write behind a single synchronous standby: when it stops, every commit stops. Run two or more standbys with a quorum such as `ANY 1`, or have a procedure ready for changing the setting when one stops.
-- Thinking canceling the wait cancels the commit: in the lab the changes of a canceled wait were already committed and visible to other sessions. In Java only a warning is left, with no exception.
-- Using `hot_standby_feedback` as a free fix: long queries on the standby hold back VACUUM on the primary and tables bloat. Separate long reports, or weigh it against `max_standby_streaming_delay`.
-- Assuming promotion under asynchronous replication keeps every acknowledged commit: WAL the standby never received is gone, like id 11 in the lab. `sent_lsn` is not the received position.
-- Simply starting the old primary after failover: both primaries accept writes, and applications connect to the old one depending on host order. Fence the old server first, then turn it into a standby with `pg_rewind` or a new base backup.
+### Assuming sync means fresh reads on the standby
+
+`sync` means commits wait for that server's reply, and under the default `on` the reply covers only flushing to disk. In the lab a standby with `sync_state` `sync` had its `replay_lsn` hundreds of MB behind its `flush_lsn`.
+
+### Believing on or remote_write lets you read your own writes
+
+It breaks as soon as replay slows down. For read consistency use `remote_apply`, `WAIT FOR LSN`, or read from the primary.
+
+### Leaving the slot of a discarded standby in place
+
+With `max_slot_wal_keep_size` at its default of -1, WAL piles up until the primary's `pg_wal` is full. When you remove a standby, drop its slot with `pg_drop_replication_slot`, and monitor `active` and the retained amount in `pg_replication_slots`.
+
+### Putting every write behind a single synchronous standby
+
+When it stops, every commit stops. Run two or more standbys with a quorum such as `ANY 1`, or have a procedure ready for changing the setting when one stops.
+
+### Thinking canceling the wait cancels the commit
+
+In the lab the changes of a canceled wait were already committed and visible to other sessions. In Java only a warning is left, with no exception.
+
+### Treating hot_standby_feedback as a free fix
+
+Long queries on the standby hold back VACUUM on the primary and tables bloat. Separate long reports, or weigh it against `max_standby_streaming_delay`.
+
+### Assuming promotion keeps every acknowledged commit
+
+Under asynchronous replication, WAL the standby never received is gone, like id 11 in the lab. `sent_lsn` is not the received position.
+
+### Simply starting the old primary after failover
+
+Both primaries accept writes, and applications connect to the old one depending on host order. Fence the old server first, then turn it into a standby with `pg_rewind` or a new base backup.
 
 ## Following the animation
 
-The scene below replays the labs above, one step at a time. The top strip shows the command the app sent and a result chip. The chip colors are blue for running, yellow for waiting and for a warning, green for committed and for success, and red for cannot follow. The line below it is the value the app read on the standby or in another session on the primary, with a yellow chip for an old value and a green chip for a new value. The synchronous commit scenario adds chips showing whether the same commit would already have returned under `remote_write`, `on` or `remote_apply`. In the middle are the primary and standby panels, side by side on wide screens and stacked on narrow ones. Each panel header has the server name, a role chip and a timeline chip, and below it a positions box (insert and flush on the primary, write, flush and replay on the standby), the rows of `accounts`, and the three latest WAL records. Each record line has the start LSN, the record type, and one of the states buffer, written, flushed or replayed. The strip between the panels is the message in flight, drawn as an arrow: WALData (w) going out from the primary or a standby status update (r) coming back from the standby, with a dashed line for a message that never arrives or a cut network. At the bottom are the primary's `pg_stat_replication` row with state, sync_state and the four positions, and the replication slot `standby1` with active, restart_lsn and the WAL held; the promotion scenario adds a `00000002.history` box. Positions and record lines that changed in this step get a light background, and boxes that changed get a blue outline. Positions, record sizes and log lines are all values seen in the labs above. The status updates in the async and sync scenarios are drawn one position at a time, and the catch-up in the stopped standby scenario copies the rows seen every 20ms.
+The scene replays the labs above, one step at a time. Read it from top to bottom.
+
+| Place | What it shows |
+|---|---|
+| Top strip | The command the app sent and a result chip |
+| The line below it | The value the app read on the standby or in another session on the primary. Yellow chip for an old value, green for a new one |
+| Level chips (synchronous commit scenario) | Whether the same commit would already have returned under `remote_write`, `on` or `remote_apply` |
+| The two panels in the middle | The primary and the standby, side by side on wide screens and stacked on narrow ones |
+| The strip between the panels | The message in flight: WALData (w) from the primary, or a standby status update (r) from the standby |
+| Boxes at the bottom | The primary's `pg_stat_replication` row: state, sync_state, the four positions. The replication slot `standby1`: active, restart_lsn, WAL held |
+| History file box (promotion scenario) | `00000002.history` |
+
+Each server panel has the server name, a role chip and a timeline chip in its header. Below that come these parts.
+
+- A positions box: insert and flush on the primary, write, flush and replay on the standby
+- The rows of `accounts`
+- The three latest WAL records: the start LSN, the record type, and one of the states buffer, written, flushed or replayed
+
+Colors and lines mean this.
+
+| Mark | Meaning |
+|---|---|
+| Blue chip | Running |
+| Yellow chip | Waiting, or a warning |
+| Green chip | Committed, or success |
+| Red chip | Cannot follow |
+| Dashed line | A message that never arrives, or a cut network |
+| Light background, blue outline | Positions and record lines, and boxes, that changed in this step |
+
+> Positions, record sizes and log lines are all values seen in the labs above. The status updates in the async and sync scenarios are drawn one position at a time, and the catch-up in the stopped standby scenario copies the rows seen every 20ms.
 
 <ReplicationDemo />
 
@@ -325,6 +808,8 @@ docker run -d --name repl-standby --network repl-net --user postgres -e PGPASSWO
   exec postgres -D "$D" -c cluster_name=standby1'
 ```
 
+### Read with replay paused
+
 Write on the primary, and read on the standby with replay paused.
 
 ```sql
@@ -341,7 +826,22 @@ SELECT pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();
 SELECT pg_wal_replay_resume();
 ```
 
-Turn on synchronous replication on the primary with `ALTER SYSTEM SET synchronous_standby_names = 'standby1';` and `SELECT pg_reload_conf();`. Then pause replay on the standby, and an `UPDATE` from a primary session that sent `SET synchronous_commit = remote_apply;` does not return its commit; in another session on the primary, `SELECT wait_event FROM pg_stat_activity` shows `SyncRep`. Calling `SELECT pg_wal_replay_resume();` on the standby lets that commit return. For promotion, cut the standby with `docker network disconnect repl-net repl-standby`, insert one more row on the primary, run `docker kill repl-primary`, reconnect with `docker network connect repl-net repl-standby`, and call `SELECT pg_promote();` on the standby. `docker exec repl-standby cat /var/lib/postgresql/19/docker/pg_wal/00000002.history` shows the fork point. When you are done, clean up with `docker rm -f -v repl-primary repl-standby` and `docker network rm repl-net`.
+### Turn on synchronous replication
+
+1. On the primary, turn it on with `ALTER SYSTEM SET synchronous_standby_names = 'standby1';` and `SELECT pg_reload_conf();`.
+2. Pause replay on the standby.
+3. In a primary session that sent `SET synchronous_commit = remote_apply;`, run an `UPDATE`. Its commit does not return.
+4. In another session on the primary, run `SELECT wait_event FROM pg_stat_activity`. It shows `SyncRep`.
+5. On the standby, call `SELECT pg_wal_replay_resume();`. That commit returns.
+
+### Promote the standby
+
+1. Cut the standby with `docker network disconnect repl-net repl-standby`, and insert one more row on the primary.
+2. Kill the primary with `docker kill repl-primary`, and reconnect with `docker network connect repl-net repl-standby`.
+3. On the standby, call `SELECT pg_promote();`.
+4. See the fork point with `docker exec repl-standby cat /var/lib/postgresql/19/docker/pg_wal/00000002.history`.
+
+When you are done, clean up with `docker rm -f -v repl-primary repl-standby` and `docker network rm repl-net`.
 
 ## Quiz
 
@@ -351,7 +851,7 @@ Turn on synchronous replication on the primary with `ALTER SYSTEM SET synchronou
 
 - PostgreSQL 19 documentation [26.2. Log-Shipping Standby Servers](https://www.postgresql.org/docs/19/warm-standby.html): standby mode continuously applies received WAL, `standby.signal`, `pg_promote()`, the `REPLICATION` privilege, streaming delay typically under one second, data loss proportional to the delay at failover, replication slots and the risk of filling `pg_wal`, `hot_standby_feedback` without a slot, the synchronous replication guarantee and held locks, the `FIRST` and `ANY` examples, commits that may never complete if a synchronous standby crashes, fully committed after the primary restarts, the advice to decrease the number to wait for, 26.2.9 Read-Your-Writes Consistency. [26.3. Failover](https://www.postgresql.org/docs/19/warm-standby-failover.html): a mechanism to inform the old primary and STONITH, no failure detection software provided. [26.4. Hot Standby](https://www.postgresql.org/docs/19/hot-standby.html): strictly read-only, kinds of conflicts, waiting on the primary, delay or cancel, early cleanup, retry immediately, `hot_standby_feedback`, `pg_stat_database_conflicts`.
 - PostgreSQL 19 documentation [19.5. Write Ahead Log](https://www.postgresql.org/docs/19/runtime-config-wal.html): the values of `synchronous_commit`, what each level means and Table 19.1, same as `on` when the name list is empty. [19.6. Replication](https://www.postgresql.org/docs/19/runtime-config-replication.html): the syntax and default name for `synchronous_standby_names`, `max_slot_wal_keep_size` default -1, `max_standby_streaming_delay` default 30 seconds, `hot_standby_feedback` and bloat, `wal_receiver_status_interval`, `recovery_min_apply_delay`. [27.2. The Cumulative Statistics System](https://www.postgresql.org/docs/19/monitoring-stats.html): the position and lag columns of `pg_stat_replication`, the values of `state` and `sync_state`, the `SyncRep` wait, `confl_snapshot`. [53.22. pg_replication_slots](https://www.postgresql.org/docs/19/view-pg-replication-slots.html): the four `wal_status` values, `safe_wal_size`. [9.29. System Administration Functions](https://www.postgresql.org/docs/19/functions-admin.html): `pg_promote` and its 60-second default, `pg_wal_replay_pause`, `pg_last_wal_replay_lsn`, replication lag with `pg_wal_lsn_diff`.
-- PostgreSQL 19 documentation [54.4. Streaming Replication Protocol](https://www.postgresql.org/docs/19/protocol-replication.html): `START_REPLICATION`, WALData `'w'`, a record is never split, the three positions of the status update `'r'`. [25.3. Continuous Archiving and Point-in-Time Recovery](https://www.postgresql.org/docs/19/continuous-archiving.html): 25.3.6 Timelines, a new timeline whenever recovery completes, the timeline ID in WAL file names, the timeline history file. [pg_basebackup](https://www.postgresql.org/docs/19/app-pgbasebackup.html): `-R`, `-C`, `-S`. [pg_rewind](https://www.postgresql.org/docs/19/app-pgrewind.html): bringing an old primary back as a standby after failover, `wal_log_hints` or data checksums, single-user crash recovery when not shut down cleanly. [WAIT](https://www.postgresql.org/docs/19/sql-wait.html): the four modes, `TIMEOUT` and `NO_THROW`, the three return values, the top-level and snapshot restrictions, `not in recovery` after promotion, the position kept on the application side. [Appendix A. PostgreSQL Error Codes](https://www.postgresql.org/docs/19/errcodes-appendix.html): 25006 `read_only_sql_transaction`, 40001 `serialization_failure`.
+- PostgreSQL 19 documentation [54.4. Streaming Replication Protocol](https://www.postgresql.org/docs/19/protocol-replication.html): `START_REPLICATION`, WALData `'w'`, a record is never split, the three positions of the status update `'r'`. [25.3. Continuous Archiving and Point-in-Time Recovery](https://www.postgresql.org/docs/19/continuous-archiving.html): 25.3.6 Timelines, a new timeline whenever an archive recovery completes, the timeline ID in WAL file names, the timeline history file. [pg_basebackup](https://www.postgresql.org/docs/19/app-pgbasebackup.html): `-R`, `-C`, `-S`. [pg_rewind](https://www.postgresql.org/docs/19/app-pgrewind.html): bringing an old primary back as a standby after failover, `wal_log_hints` or data checksums, single-user crash recovery when not shut down cleanly. [WAIT](https://www.postgresql.org/docs/19/sql-wait.html): the four modes, `TIMEOUT` and `NO_THROW`, the three return values, the top-level and snapshot restrictions, `not in recovery` after promotion, the position kept on the application side. [Appendix A. PostgreSQL Error Codes](https://www.postgresql.org/docs/19/errcodes-appendix.html): 25006 `read_only_sql_transaction`, 40001 `serialization_failure`.
 - PostgreSQL JDBC documentation [Initializing the Driver](https://jdbc.postgresql.org/documentation/use/): the values of `targetServerType`, distinguished by whether the server allows writes, `preferSecondary`, `loadBalanceHosts` defaulting to the given order, `hostRecheckSeconds` default 10 seconds, the write pool and read pool example. This page carries no version number, so the behavior was checked with the 42.7.15 driver used in the lab.
 - MySQL 8.4 manual [19.4.10 Semisynchronous Replication](https://dev.mysql.com/doc/refman/8.4/en/replication-semisync.html): asynchronous by default, the replica acknowledges after flushing its relay log, reverts to asynchronous on timeout, discard the failed source. [19.4.10.2 Configuring Semisynchronous Replication](https://dev.mysql.com/doc/refman/8.4/en/replication-semisync-interface.html): `rpl_semi_sync_source_timeout` default 10000, when transactions become visible under `AFTER_SYNC` and `AFTER_COMMIT`.
 - Observed: the positions, `pg_waldump` output, server logs, errors, `pg_rewind` output, and Java counts and timings in this lesson were observed while writing it, on two official PostgreSQL 19.0 Docker images `postgres:19` on an `--internal` network. Data checksums were on. The Java labs used Eclipse Temurin OpenJDK 21.0.13.1 and PostgreSQL JDBC 42.7.15. Positions can differ by a record or so between runs (records the server writes on its own, such as `RUNNING_XACTS`), so the promotion table and scene come from a single run; timings vary widely from machine to machine.

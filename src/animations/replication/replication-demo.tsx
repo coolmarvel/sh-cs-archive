@@ -7,6 +7,7 @@
 // 무엇을 어디에 그릴지는 layout.ts 의 sceneItems 가 정하고, 이 부품은 그 목록을 SVG 로 옮기기만 한다.
 import { useMemo, useState } from "react";
 import { StepPlayer } from "@/components/player/step-player";
+import { useStillChoice } from "@/components/player/still-context";
 import type { Locale } from "@/lib/i18n/config";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { keepText } from "@/lib/keep-words";
@@ -89,7 +90,7 @@ function ReplStage({
 export function ReplicationDemo({ title }: { title?: { ko: string; en: string } }) {
   const locale = useLocale();
   const m = useMessages().player;
-  const [preset, setPreset] = useState(0);
+  const [preset, setPreset] = useState(useStillChoice());
   const scenario: ReplScenario = SCENARIOS[preset];
   const frames = useMemo(() => replicationFrames(scenario, locale), [scenario, locale]);
   const gw = useMemo(() => wide(scenario), [scenario]);

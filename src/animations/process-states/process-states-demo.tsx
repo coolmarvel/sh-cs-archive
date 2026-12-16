@@ -6,6 +6,7 @@
 import { useId, useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { StepPlayer } from "@/components/player/step-player";
+import { useStillChoice } from "@/components/player/still-context";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { keepText } from "@/lib/keep-words";
 import { NARROW, TOKEN_H, TOKEN_W, WIDE, pathOf, type PsLayout } from "./layout";
@@ -196,7 +197,7 @@ export function ProcessStatesDemo() {
   const locale = useLocale();
   const m = useMessages().player;
   const ko = locale === "ko";
-  const [preset, setPreset] = useState(0);
+  const [preset, setPreset] = useState(useStillChoice());
   const { scenario } = PROCESS_PRESETS[preset];
   const frames = useMemo(() => processStatesFrames(scenario, locale), [scenario, locale]);
   const quantum =

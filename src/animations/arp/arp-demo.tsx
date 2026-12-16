@@ -7,6 +7,7 @@
 // 색과 글자는 globals.css 의 stage-arp-*, 표 칸은 조인 장면의 stage-join-* 를 쓴다.
 import { useMemo, useState } from "react";
 import { StepPlayer } from "@/components/player/step-player";
+import { useStillChoice } from "@/components/player/still-context";
 import type { Locale } from "@/lib/i18n/config";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { keepText } from "@/lib/keep-words";
@@ -344,7 +345,7 @@ export function ArpDemo({ title }: { title?: { ko: string; en: string } }) {
   const locale = useLocale();
   const m = useMessages().player;
   const scenarios: ArpScenario[] = ["arp", "switch", "gateway"];
-  const [preset, setPreset] = useState(0);
+  const [preset, setPreset] = useState(useStillChoice());
   const scenario = scenarios[preset];
   const frames = useMemo(() => arpFramesFor(scenario, locale), [scenario, locale]);
   const heading =

@@ -7,6 +7,7 @@
 import { useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { StepPlayer } from "@/components/player/step-player";
+import { useStillChoice } from "@/components/player/still-context";
 import type { Locale } from "@/lib/i18n/config";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { keepText } from "@/lib/keep-words";
@@ -246,7 +247,7 @@ function Scene({ s, label, locale }: { s: SearchState; label: string; locale: Lo
 export function BinarySearchDemo() {
   const locale = useLocale();
   const m = useMessages().player;
-  const [si, setSi] = useState(0);
+  const [si, setSi] = useState(useStillChoice());
   const scenario = SCENARIOS[si];
   const frames = useMemo(() => searchFrames(scenario, locale), [scenario, locale]);
   const heading =

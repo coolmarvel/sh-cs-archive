@@ -7,6 +7,7 @@
 // 자바로 치면 페이지 프레임 배열을 들여다보는 디버거 화면이고, 정책 값 칸이 각 정책의 비교 기준(Comparator 의 키)이다.
 import { useMemo, useState } from "react";
 import { StepPlayer } from "@/components/player/step-player";
+import { useStillChoice } from "@/components/player/still-context";
 import type { Locale } from "@/lib/i18n/config";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { keepText } from "@/lib/keep-words";
@@ -321,7 +322,7 @@ function ReplacementStage({
 export function PageReplacementDemo({ title }: { title?: { ko: string; en: string } }) {
   const locale = useLocale();
   const m = useMessages().player;
-  const [preset, setPreset] = useState(0);
+  const [preset, setPreset] = useState(useStillChoice());
   const scenario: ReplacementScenario = SCENARIOS[preset];
   const frames = useMemo(() => replacementFrames(scenario, locale), [scenario, locale]);
   const gw = useMemo(() => geometry(scenario, false, locale), [scenario, locale]);

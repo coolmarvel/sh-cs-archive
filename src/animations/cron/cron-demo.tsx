@@ -8,6 +8,7 @@
 // 그리고 재생기 폭으로 하나만 보인다(layout.ts, ADR-0008).
 import { useMemo, useState } from "react";
 import { StepPlayer } from "@/components/player/step-player";
+import { useStillChoice } from "@/components/player/still-context";
 import type { Locale } from "@/lib/i18n/config";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { keepText } from "@/lib/keep-words";
@@ -585,7 +586,7 @@ function CronStage({
 export function CronDemo({ title }: { title?: { ko: string; en: string } }) {
   const locale = useLocale();
   const m = useMessages().player;
-  const [preset, setPreset] = useState(0);
+  const [preset, setPreset] = useState(useStillChoice());
   const scenario = SCENARIOS[preset];
   const frames = useMemo(() => cronFrames(scenario, locale), [scenario, locale]);
   return (

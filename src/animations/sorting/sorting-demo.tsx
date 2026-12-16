@@ -7,6 +7,7 @@
 import { useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { StepPlayer } from "@/components/player/step-player";
+import { useStillChoice } from "@/components/player/still-context";
 import type { Locale } from "@/lib/i18n/config";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { keepText } from "@/lib/keep-words";
@@ -323,7 +324,7 @@ export function SortDemo() {
   const locale = useLocale();
   const m = useMessages().player;
   const scenarios: SortScenario[] = ["merge", "quick", "sorted"];
-  const [si, setSi] = useState(0);
+  const [si, setSi] = useState(useStillChoice());
   const scenario = scenarios[si];
   const frames = useMemo(() => sortFrames(scenario, locale), [scenario, locale]);
   const heading =

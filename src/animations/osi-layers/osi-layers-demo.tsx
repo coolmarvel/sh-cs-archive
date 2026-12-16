@@ -11,6 +11,7 @@
 import { useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { StepPlayer } from "@/components/player/step-player";
+import { useStillChoice } from "@/components/player/still-context";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { keepText } from "@/lib/keep-words";
 import type { Locale } from "@/lib/i18n/config";
@@ -466,7 +467,7 @@ export function OsiLayersDemo() {
   const locale = useLocale();
   const m = useMessages().player;
   const ko = locale === "ko";
-  const [preset, setPreset] = useState(0);
+  const [preset, setPreset] = useState(useStillChoice());
   const scenario = OSI_SCENARIOS[preset];
   const frames = useMemo(() => osiFrames(scenario, locale), [scenario, locale]);
 

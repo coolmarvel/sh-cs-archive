@@ -7,6 +7,7 @@
 import { useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { StepPlayer } from "@/components/player/step-player";
+import { useStillChoice } from "@/components/player/still-context";
 import type { Locale } from "@/lib/i18n/config";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { keepText } from "@/lib/keep-words";
@@ -254,7 +255,7 @@ export function DnsDemo() {
   const locale = useLocale();
   const m = useMessages().player;
   const scenarios: DnsScenario[] = ["first", "cache", "nx"];
-  const [si, setSi] = useState(0);
+  const [si, setSi] = useState(useStillChoice());
   const scenario = scenarios[si];
   const frames = useMemo(() => dnsFrames(scenario, locale), [scenario, locale]);
   const heading =

@@ -5,6 +5,7 @@
 // 코드 패널은 시나리오의 자바 코드이고 단계마다 지금 줄을 강조한다.
 import { useMemo, useState } from "react";
 import { StepPlayer } from "@/components/player/step-player";
+import { useStillChoice } from "@/components/player/still-context";
 import type { Locale } from "@/lib/i18n/config";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { keepText } from "@/lib/keep-words";
@@ -390,7 +391,7 @@ export function BfsDemo({ title }: { title?: { ko: string; en: string } }) {
   const locale = useLocale();
   const m = useMessages().player;
   const scenarios: BfsScenario[] = ["basic", "late", "grid"];
-  const [preset, setPreset] = useState(0);
+  const [preset, setPreset] = useState(useStillChoice());
   const scenario = scenarios[preset];
   const frames = useMemo(() => bfsFrames(scenario, locale), [scenario, locale]);
   const heading =

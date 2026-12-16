@@ -6,6 +6,7 @@
 // stage-dl-pc 막대. 위험, 성공, 경고 색은 칩 바탕에만 쓰고 글자는 흰색이다(DESIGN 17.4). 넓은 640 과 좁은 400(ADR-0008).
 import { useMemo, useState } from "react";
 import { StepPlayer } from "@/components/player/step-player";
+import { useStillChoice } from "@/components/player/still-context";
 import type { Locale } from "@/lib/i18n/config";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { keepText } from "@/lib/keep-words";
@@ -311,7 +312,7 @@ function PortsStage({
 export function PortsSocketsDemo({ title }: { title?: { ko: string; en: string } }) {
   const locale = useLocale();
   const m = useMessages().player;
-  const [preset, setPreset] = useState(0);
+  const [preset, setPreset] = useState(useStillChoice());
   const scenario: PortsScenario = SCENARIOS[preset];
   const frames = useMemo(() => portsFrames(scenario, locale), [scenario, locale]);
   const gw = useMemo(() => wide(), []);

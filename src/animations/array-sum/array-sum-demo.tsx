@@ -4,6 +4,7 @@
 import { useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { StepPlayer } from "@/components/player/step-player";
+import { useStillChoice } from "@/components/player/still-context";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { ARRAY_SUM_CODE, ARRAY_SUM_PRESETS, arraySumFrames, type ArraySumState } from "./frames";
 
@@ -73,7 +74,7 @@ function ArraySumStage({ state, label }: { state: ArraySumState; label: string }
 export function ArraySumDemo() {
   const locale = useLocale();
   const m = useMessages().player;
-  const [preset, setPreset] = useState(0);
+  const [preset, setPreset] = useState(useStillChoice());
   const values = ARRAY_SUM_PRESETS[preset];
   const frames = useMemo(() => arraySumFrames(values, locale), [values, locale]);
   const ko = locale === "ko";

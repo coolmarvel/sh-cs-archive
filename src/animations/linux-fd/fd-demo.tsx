@@ -4,6 +4,7 @@
 // 출력 상자(터미널, out.txt 또는 파이프). 색과 글자는 globals.css 의 stage-fd-*.
 import { useMemo, useState } from "react";
 import { StepPlayer } from "@/components/player/step-player";
+import { useStillChoice } from "@/components/player/still-context";
 import type { Locale } from "@/lib/i18n/config";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { keepText } from "@/lib/keep-words";
@@ -200,7 +201,7 @@ export function FdTableDemo({ title }: { title?: { ko: string; en: string } }) {
   const locale = useLocale();
   const m = useMessages().player;
   const scenarios: FdScenario[] = ["outErr", "errOut", "pipe"];
-  const [preset, setPreset] = useState(0);
+  const [preset, setPreset] = useState(useStillChoice());
   const scenario = scenarios[preset];
   const frames = useMemo(() => fdFrames(scenario, locale), [scenario, locale]);
   const heading =

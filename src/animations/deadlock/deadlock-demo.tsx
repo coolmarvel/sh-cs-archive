@@ -7,6 +7,7 @@
 // 보인다(layout.ts, ADR-0008).
 import { useMemo, useState } from "react";
 import { StepPlayer } from "@/components/player/step-player";
+import { useStillChoice } from "@/components/player/still-context";
 import type { Locale } from "@/lib/i18n/config";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { keepText } from "@/lib/keep-words";
@@ -286,7 +287,7 @@ function DeadlockStage({
 export function DeadlockDemo({ title }: { title?: { ko: string; en: string } }) {
   const locale = useLocale();
   const m = useMessages().player;
-  const [preset, setPreset] = useState(0);
+  const [preset, setPreset] = useState(useStillChoice());
   const scenario: DeadlockScenario = SCENARIOS[preset];
   const frames = useMemo(() => deadlockFrames(scenario, locale), [scenario, locale]);
   const gw = useMemo(() => wide(scenario), [scenario]);

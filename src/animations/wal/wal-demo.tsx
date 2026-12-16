@@ -6,6 +6,7 @@
 // 복구가 지금 다시 하는 기록은 왼쪽 stage-dl-pc 막대. 넓은 배치와 좁은 배치(400)를 함께 그린다(layout.ts, ADR-0008).
 import { useMemo, useState } from "react";
 import { StepPlayer } from "@/components/player/step-player";
+import { useStillChoice } from "@/components/player/still-context";
 import type { Locale } from "@/lib/i18n/config";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { keepText } from "@/lib/keep-words";
@@ -357,7 +358,7 @@ function WalStage({
 export function WalDemo({ title }: { title?: { ko: string; en: string } }) {
   const locale = useLocale();
   const m = useMessages().player;
-  const [preset, setPreset] = useState(0);
+  const [preset, setPreset] = useState(useStillChoice());
   const scenario: WalScenario = SCENARIOS[preset];
   const frames = useMemo(() => walFrames(scenario, locale), [scenario, locale]);
   const gw = useMemo(() => wide(), []);

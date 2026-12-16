@@ -1,18 +1,69 @@
 import { LocksDemo } from "@/animations/locks/locks-demo";
+import { StepStill } from "@/components/player/step-still";
 import { Quiz } from "@/components/quiz/quiz";
 import { LOCKS_DEADLOCK_QUIZ } from "./locks-deadlock.quiz";
 
-The [Isolation levels and anomalies](/en/learn/db/isolation-levels/) lesson introduced `SELECT ... FOR UPDATE` and an atomic `UPDATE` as ways to stop lost updates, and the [MVCC and snapshots](/en/learn/db/mvcc-snapshots/) lesson showed why readers and writers do not wait for each other in PostgreSQL. Writers, however, do wait for each other. When two transactions change the same row at the same time, one stops until the other finishes, and when two transactions each wait for a row the other holds, both can stop forever. In Java terms, the database does per row what `synchronized` does in the [Race conditions and mutexes](/en/learn/os/race-mutex/) lesson, and two threads that take two monitors in opposite order get stuck the same way. With PostgreSQL as the main engine, this lesson covers which statement takes which lock, how to see who is waiting, how to stop waiting forever and how to skip locked rows, how a deadlock forms and gets broken, and how to handle all of it from Java JDBC, Spring and JPA. Every SQL result and error message here was observed by attaching several sessions to a PostgreSQL 17.12 container.
+In PostgreSQL, readers and writers do not wait for each other. The [MVCC and snapshots](/en/learn/db/mvcc-snapshots/) lesson showed why. **Writers, however, do wait for each other.**
+
+In Java terms, the database does per row what `synchronized` does in the [Race conditions and mutexes](/en/learn/os/race-mutex/) lesson. Two threads that take two monitors in opposite order get stuck, and two transactions that each wait for a row the other holds can both stop forever.
+
+## At a glance
+
+- Changing a row, or reading it with `FOR UPDATE`, takes that row's lock and holds it until the transaction ends.
+- The next transaction that wants to change the row stops until the first one finishes. A plain `SELECT` does not stop.
+- `ALTER TABLE` locks the whole table. While it waits, even `SELECT`s that come later queue up behind it.
+- Two transactions waiting for each other are in a **deadlock**. PostgreSQL checks after a wait of one second by default and aborts one side with error `40P01`.
+- Locking in the same order prevents deadlocks. If one happens anyway, retry the whole transaction.
+
+| What you want | What to use |
+|---|---|
+| Compute the new value inside SQL | An atomic `UPDATE` |
+| Let the program decide from the value it read, then change it | `SELECT ... FOR UPDATE` |
+| Cap the wait | `lock_timeout` |
+| Give up at once instead of waiting | `NOWAIT` |
+| Skip locked rows and take one | `SKIP LOCKED` |
+| See who blocks whom | `pg_blocking_pids(pid)` |
+
+> `SELECT ... FOR UPDATE` and an atomic `UPDATE` were introduced as ways to stop lost updates in the [Isolation levels and anomalies](/en/learn/db/isolation-levels/) lesson. Every SQL result and error message here was observed by attaching several sessions to a PostgreSQL 17.12 container.
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| Row lock | A lock on one row. It blocks only those that write to or lock the same row |
+| Table lock | A lock on the whole table. Every statement takes one on its own |
+| Conflict | Two locks that cannot be held together. The later one waits |
+| Wait-for graph | A picture with an arrow from each waiter to the holder |
+| Deadlock | A cycle in the wait-for graph, so nobody can move |
+| SQLSTATE | A code that tells errors apart, written like `40P01` or `55P03` |
+| Pessimistic locking | Locking the row up front, when reading it |
+| Optimistic locking | Reading without a lock, and checking at update time whether the row changed meanwhile |
 
 ## Locks are released when the transaction ends
 
-The PostgreSQL docs say that once acquired, a lock is normally held until the end of the transaction. It is not released when a statement finishes; everything is released at `COMMIT` or `ROLLBACK`. The exception is savepoints: a lock acquired after a savepoint is released immediately if you roll back to that savepoint. If a Java `synchronized` block releases its monitor at the end of the block, the database's block runs from `BEGIN` to `COMMIT`. A long transaction holds its locks just as long.
+### The end of a statement releases nothing
 
-Row locks do not block reading. In the docs' words, row-level locks do not affect data querying; they block only writers and lockers to the same row. A plain `SELECT` takes no row lock and reads the committed version through its snapshot. Row locks are marked on the row itself, not in memory. The docs say PostgreSQL does not remember modified rows in memory, so there is no limit on the number of rows locked at one time, and add that `SELECT FOR UPDATE` marks the selected rows as locked and so causes disk writes.
+Once acquired, a lock is normally held **until the end of the transaction**. It is not released when a statement finishes; everything is released at `COMMIT` or `ROLLBACK`.
+
+If a Java `synchronized` block releases its monitor at the end of the block, the database's block runs from `BEGIN` to `COMMIT`. A long transaction holds its locks just as long.
+
+> The exception is savepoints. A lock acquired after a savepoint is released immediately if you roll back to that savepoint.
+
+### Row locks do not block reading
+
+Row locks block **only writers and lockers to the same row** and do not affect data querying. A plain `SELECT` takes no row lock and reads the committed version through its snapshot.
+
+### The mark is on the row
+
+Row locks are marked on the row itself, not in memory. PostgreSQL does not remember modified rows in memory, so there is no limit on the number of rows locked at one time.
+
+In exchange, `SELECT FOR UPDATE` marks the selected rows as locked and so causes disk writes.
 
 ## Four row locks
 
 PostgreSQL has four row locks of different strength. You can take them by adding a clause to `SELECT`, and `UPDATE` and `DELETE` take them on their own.
+
+### Who takes it, what it blocks
 
 | Lock | Who takes it | What it blocks |
 |---|---|---|
@@ -21,7 +72,11 @@ PostgreSQL has four row locks of different strength. You can take them by adding
 | `FOR SHARE` | `SELECT ... FOR SHARE` | Changes and both `UPDATE` locks; other `FOR SHARE` locks can be held together |
 | `FOR KEY SHARE` | `SELECT ... FOR KEY SHARE`, foreign key checks | Only `DELETE` and an `UPDATE` that changes the key |
 
-Per the docs, the key columns for the `UPDATE` case are currently those with a unique index that a foreign key can use. An ordinary `UPDATE` of a non-key column such as an account balance takes the one-step weaker `FOR NO KEY UPDATE`. Whether two transactions block each other on the same row is set by Table 13.3 in the docs. Rows are the newly requested lock and columns the lock already held.
+The **key columns** for the `UPDATE` case are currently those with a unique index that a foreign key can use. An ordinary `UPDATE` of a non-key column such as an account balance takes the one-step weaker `FOR NO KEY UPDATE`.
+
+### When two want the same row
+
+The table below sets whether two transactions block each other on the same row. Rows are the newly requested lock and columns the lock already held.
 
 | Requested \ held | `FOR KEY SHARE` | `FOR SHARE` | `FOR NO KEY UPDATE` | `FOR UPDATE` |
 |---|---|---|---|---|
@@ -30,11 +85,28 @@ Per the docs, the key columns for the `UPDATE` case are currently those with a u
 | `FOR NO KEY UPDATE` | together | conflict | conflict | conflict |
 | `FOR UPDATE` | conflict | conflict | conflict | conflict |
 
-`FOR SHARE` and `FOR UPDATE` compare to the read lock and write lock of Java's `ReentrantReadWriteLock`: read locks can be held together, a write lock only alone. The two weaker locks that single out the key exist for foreign keys. In the PostgreSQL 17 source `ri_triggers.c`, inserting a child row locks the parent row with `SELECT 1 FROM ... FOR KEY SHARE OF x`. The parent row must not be deleted or have its key changed, but other columns such as the balance may change freely. When I tried it, while a row with `account_id = 1` sat uncommitted in the `transfers` table, another session's `UPDATE accounts SET balance = balance + 1 WHERE id = 1` finished in 1.6 ms, and `DELETE FROM accounts WHERE id = 1` waited until `lock_timeout` ended it.
+`FOR SHARE` and `FOR UPDATE` compare to the read lock and write lock of Java's `ReentrantReadWriteLock`. Read locks can be held together, a write lock only alone.
+
+> This is Table 13.3 in the PostgreSQL docs.
+
+### The two weaker locks exist for foreign keys
+
+When a child row is inserted, PostgreSQL locks the parent row with `SELECT 1 FROM ... FOR KEY SHARE OF x`. The parent row must not be deleted or have its key changed, but **other columns such as the balance may change freely**.
+
+I tried it. While a row with `account_id = 1` sat uncommitted in the `transfers` table, another session touched the parent row.
+
+| Statement in the other session | Result |
+|---|---|
+| `UPDATE accounts SET balance = balance + 1 WHERE id = 1` | Finished in 1.6 ms |
+| `DELETE FROM accounts WHERE id = 1` | Waited until `lock_timeout` ended it |
+
+> The statement that locks the parent row is in the PostgreSQL 17 source, `ri_triggers.c`.
 
 ## Table locks: why ALTER TABLE stops everyone
 
 Besides row locks, every statement also takes a lock on the whole table. The docs list eight modes, but only a few come up day to day.
+
+### The table lock each statement takes
 
 | Statement | Table lock |
 |---|---|
@@ -45,9 +117,23 @@ Besides row locks, every statement also takes a lock on the whole table. The doc
 | `CREATE INDEX` (without CONCURRENTLY) | `SHARE` |
 | Most `ALTER TABLE`, `DROP TABLE`, `TRUNCATE`, `VACUUM FULL`, `REINDEX`, `CLUSTER` | `ACCESS EXCLUSIVE` |
 
-The first three modes do not conflict with each other. Ordinary reads and writes run together at the table level, and collisions happen at the row level. The `SHARE` of `CREATE INDEX` conflicts with `ROW EXCLUSIVE`, so writes stop while the index is built, which is what `CONCURRENTLY` avoids. The `ACCESS EXCLUSIVE` at the bottom conflicts with every mode, and the docs say it is the only mode that blocks a plain `SELECT`. The `ALTER TABLE` page also says that `ACCESS EXCLUSIVE` is acquired unless explicitly noted.
+### What conflicts with what
 
-What makes this dangerous in a running service is the wait queue. Here is what four sessions showed. T1 read `accounts` and left its transaction open, idle; one second later T2 sent `ALTER TABLE accounts ADD COLUMN note text`, and half a second after that T3 sent a plain `SELECT id FROM accounts WHERE id = 1`.
+- **The first three modes** do not conflict with each other. Ordinary reads and writes run together at the table level, and collisions happen at the row level.
+- The `SHARE` of `CREATE INDEX` conflicts with `ROW EXCLUSIVE`. Writes stop while the index is built, which is what `CONCURRENTLY` avoids.
+- The `ACCESS EXCLUSIVE` at the bottom conflicts with **every mode**. It is the only mode that blocks a plain `SELECT`.
+
+> The `ALTER TABLE` page says that `ACCESS EXCLUSIVE` is acquired unless explicitly noted.
+
+### Experiment: one idle transaction stops everyone
+
+What makes `ALTER TABLE` dangerous in a running service is **the wait queue**. Four sessions were used to watch it.
+
+1. T1 reads `accounts` and leaves its transaction open, idle.
+2. One second later T2 sends `ALTER TABLE accounts ADD COLUMN note text`.
+3. Half a second after that T3 sends a plain `SELECT id FROM accounts WHERE id = 1`.
+
+These are the locks and the blockers at that point.
 
 ```text
  who |        mode         | granted |                   query
@@ -63,23 +149,57 @@ What makes this dangerous in a running service is the wait queue. Here is what f
  T3  | {T2}
 ```
 
-T3's `ACCESS SHARE` does not conflict with T1's `ACCESS SHARE`, but it does conflict with the `ACCESS EXCLUSIVE` that T2 is waiting for. The README of PostgreSQL's lock manager says a new request is granted at once only if it conflicts with neither held locks nor waiting requests, and conflicting requests are granted in order of arrival. So T3 got its result only after waiting 2.5 seconds. Every request that reads this table queues behind T2 because of one idle T1. So before sending `ALTER TABLE` to a busy table, put `SET lock_timeout = '1s'` in front of it. In the observation it ended after 1,000 ms with `ERROR:  55P03: canceling statement due to lock timeout`, so requests queued behind it never waited longer than that either. If it fails, send it again a little later.
+T3's `ACCESS SHARE` does not conflict with T1's `ACCESS SHARE`. But it does conflict with the `ACCESS EXCLUSIVE` that T2 **is waiting for**.
+
+So T3 got its result only after waiting 2.5 seconds. Every request that reads this table queues behind T2 because of one idle T1.
+
+> The rule is in the README of PostgreSQL's lock manager. A new request is granted at once only if it conflicts with neither held locks nor waiting requests, and conflicting requests are granted in order of arrival.
+
+### On a busy table, lock_timeout first
+
+Before sending `ALTER TABLE` to a busy table, put `SET lock_timeout = '1s'` in front of it. Then requests queued behind it never wait longer than that either. If it fails, send it again a little later.
+
+In the observation it ended after 1,000 ms with `ERROR:  55P03: canceling statement due to lock timeout`.
 
 ## Lost updates and the two fixes, again
 
-Let us revisit the lost update from the isolation lesson from the locking side. Row id 1 has a balance of 100; T1 deposits 50 and T2 deposits 30. If both read with `SELECT ... FOR UPDATE`, T2's read stops until T1 commits. In the observation T2's `SELECT` waited 3,002 ms and then returned not 100 but the 150 that T1 committed, and adding 30 to it left 180. The docs say that in READ COMMITTED, when a `SELECT FOR UPDATE` finishes waiting and the other side has committed, it locks and returns the updated version of the row.
+Let us revisit the lost update from the isolation lesson, this time from the locking side. Row id 1 has a balance of 100; T1 deposits 50 and T2 deposits 30.
 
-When the new value can be computed inside SQL, an atomic `UPDATE` is simpler, even with a condition.
+### Read with FOR UPDATE, then change
+
+If both read with `SELECT ... FOR UPDATE`, T2's read stops until T1 commits. On waking, T2 gets not 100 but **the 150 that T1 committed**.
+
+<StepStill s={0} step={7} caption="When T1 committed, the lock went to T2. T2's waiting SELECT receives not 100 but the committed 150."><LocksDemo /></StepStill>
+
+In the observation T2's `SELECT` waited 3,002 ms and returned 150, and adding 30 to it left **180**. Both deposits survived.
+
+> In READ COMMITTED, when a `SELECT FOR UPDATE` finishes waiting and the other side has committed, it locks and returns the updated version of the row.
+
+### One atomic UPDATE
+
+When the new value can be computed inside SQL, **an atomic `UPDATE`** is simpler, even with a condition.
 
 ```sql
 UPDATE accounts SET balance = balance - 50 WHERE id = 1 AND balance >= 50;
 ```
 
-Per the docs, a waiting `UPDATE` in READ COMMITTED re-checks its `WHERE` condition against the new version once the other side commits. In the observation, while T1 changed 100 to 20 with `balance - 80`, T2's statement above waited 1,003 ms, and on waking the new value 20 no longer matched, so it returned `UPDATE 0`. Zero changed rows means the balance was short. Read with `FOR UPDATE` only when program logic has to decide in between, and finish the rest with a short atomic `UPDATE`; that is how you keep lock hold times down.
+In READ COMMITTED, a waiting `UPDATE` **re-checks** its `WHERE` condition against the new version once the other side commits. This is what was observed.
+
+1. T1 changes 100 to 20 with `balance - 80`.
+2. T2 sends the statement above and waits 1,003 ms.
+3. On waking, the new value 20 no longer matches, so T2 returns `UPDATE 0`.
+
+Zero changed rows means the balance was short.
+
+### Which to pick
+
+Read with `FOR UPDATE` only when program logic has to decide in between. Finish the rest with a short atomic `UPDATE`; that is how you keep **lock hold times** down.
 
 ## Seeing who waits: pg_stat_activity and pg_locks
 
-This is what a third session saw while T1 held id 1 `FOR UPDATE` and sat idle, and T2 waited on the same row `FOR UPDATE`. Each session set its `application_name` to T1 or T2.
+### Experiment: watching from a third session
+
+T1 holds id 1 `FOR UPDATE` and sits idle, and T2 waits on the same row `FOR UPDATE`. Each session set its `application_name` to T1 or T2, and a third session looked on.
 
 ```text
  who | state  | wait_event_type |  wait_event   |                        query
@@ -96,11 +216,36 @@ This is what a third session saw while T1 held id 1 `FOR UPDATE` and sat idle, a
  T2  | transactionid |          | ShareLock           | f
 ```
 
-- In `pg_stat_activity`, a `wait_event_type` of `Lock` means waiting for a lock. Table 27.11 in the docs describes `transactionid` as waiting for a transaction to finish and `tuple` as waiting to acquire a lock on a tuple.
-- Row locks do not show up in `pg_locks`. The docs say row-level lock information is stored on disk, not in memory, so it normally does not appear in this view, and a process waiting for a row lock usually appears as waiting for the transaction ID of the row's current holder. Above, T1 holds its own transaction ID as `ExclusiveLock`, and T2 waits for a `ShareLock` on that ID with `granted = f`: T2 wakes only when T1 ends and releases its ID lock.
-- T2 also holds a `tuple` lock. When a third transaction T3 also requested the row `FOR UPDATE`, T3's `wait_event` was `tuple`, and `pg_blocking_pids` showed T3 blocked by T2, not by T1. Going by this observation, the `tuple` lock marks the head of the queue for that row. That reading comes from the observation, not from the docs.
+### pg_stat_activity: what it waits for
 
-`pg_blocking_pids(pid)` shows who blocks whom directly.
+A `wait_event_type` of **`Lock`** means waiting for a lock. `wait_event` tells what it is waiting for.
+
+| `wait_event` | Meaning (Table 27.11 in the docs) |
+|---|---|
+| `transactionid` | Waiting for a transaction to finish |
+| `tuple` | Waiting to acquire a lock on a tuple |
+
+### pg_locks: row locks do not show
+
+Row-level lock information is stored on disk, not in memory, so it normally does not appear in this view. A process waiting for a row lock usually appears as waiting for **the transaction ID of the row's current holder**.
+
+The pair is there in the output above.
+
+- T1 holds its own transaction ID as `ExclusiveLock`.
+- T2 waits for a `ShareLock` on that ID, with `granted = f`.
+- T2 wakes only when T1 ends and releases its ID lock.
+
+### The tuple lock: head of the queue
+
+T2 also holds a `tuple` lock. When a third transaction T3 also requested the row `FOR UPDATE`, T3's `wait_event` was `tuple`. `pg_blocking_pids` showed T3 blocked **by T2, not by T1**.
+
+Going by this observation, the `tuple` lock marks the head of the queue for that row.
+
+> That reading comes from the observation, not from the docs.
+
+### Who blocks whom: pg_blocking_pids
+
+`pg_blocking_pids(pid)` shows it directly.
 
 ```sql
 SELECT pid, wait_event_type, wait_event, pg_blocking_pids(pid) AS blocked_by,
@@ -109,16 +254,34 @@ FROM pg_stat_activity
 WHERE wait_event_type = 'Lock';
 ```
 
-The docs warn that frequent calls to this function could have some impact on performance, because it needs exclusive access to the lock manager's shared state for a short time. A few calls while investigating an incident are fine. To keep a record of waits, turn on `log_lock_waits`. It is off by default, and when on it writes a line to the server log for every session that waits longer than `deadlock_timeout`.
+> This function needs exclusive access to the lock manager's shared state for a short time, so frequent calls could have some impact on performance. A few calls while investigating an incident are fine.
+
+### Keeping a record: log_lock_waits
+
+To keep a record of waits, turn on `log_lock_waits`. It is off by default, and when on it writes a line to the server log for every session that waits longer than `deadlock_timeout`.
 
 ## Not waiting forever: lock_timeout and NOWAIT
 
-The docs say that so long as no deadlock is detected, a transaction seeking a table or row lock waits indefinitely for conflicting locks to be released. There are two ways to cap the wait.
+So long as no deadlock is detected, a transaction seeking a table or row lock **waits indefinitely** for conflicting locks to be released. There are two ways to cap the wait.
 
-- `lock_timeout`: aborts any statement that waits longer than this for a lock. The limit applies separately to each lock acquisition attempt. The default, 0, disables it. Unlike `statement_timeout`, it can only fire while waiting for locks. The docs advise against setting it in `postgresql.conf`, since it would affect all sessions. Set it only where needed, for example `SET LOCAL lock_timeout = '500ms'` inside a transaction.
-- `NOWAIT`: `SELECT ... FOR UPDATE NOWAIT` reports an error instead of waiting if a selected row cannot be locked immediately.
+### Two ways
 
-Here is what T2 got while T1 held id 1, with `\set VERBOSITY verbose` to show the SQLSTATE and the `LOCATION` lines left out.
+| | `lock_timeout` | `NOWAIT` |
+|---|---|---|
+| What it does | Aborts any statement that waits longer than this for a lock | Reports an error instead of waiting if a selected row cannot be locked immediately |
+| How to use it | `SET LOCAL lock_timeout = '500ms'` | `SELECT ... FOR UPDATE NOWAIT` |
+| In Java terms | `ReentrantLock.tryLock(500, TimeUnit.MILLISECONDS)` | `tryLock()` |
+
+What to know about `lock_timeout`.
+
+- The limit applies separately to each lock acquisition attempt.
+- The default, 0, disables it.
+- Unlike `statement_timeout`, it can only fire while waiting for locks.
+- Set it only where needed, with `SET LOCAL` inside a transaction. The docs advise against setting it in `postgresql.conf`, since it would affect all sessions.
+
+### Experiment: the two errors
+
+Here is what T2 got while T1 held id 1.
 
 ```text
 postgres=# SET lock_timeout = '500ms';
@@ -132,7 +295,13 @@ ERROR:  55P03: could not obtain lock on row in relation "accounts"
 Time: 0.442 ms
 ```
 
-Both errors carry SQLSTATE `55P03`, named `lock_not_available` in Appendix A. In Java terms, `lock_timeout` resembles `ReentrantLock.tryLock(500, TimeUnit.MILLISECONDS)` and `NOWAIT` resembles `tryLock()`. The difference is that they raise an error instead of returning `false`, and in PostgreSQL an error ruins the whole transaction.
+Both errors carry SQLSTATE **`55P03`**, named `lock_not_available` in Appendix A.
+
+> `\set VERBOSITY verbose` was set to show the SQLSTATE, and the `LOCATION` lines are left out.
+
+### One error ruins the whole transaction
+
+The difference from Java's `tryLock` is that they **raise an error** instead of returning `false`. In PostgreSQL an error ruins the whole transaction.
 
 ```text
 BEGIN;
@@ -144,17 +313,41 @@ SELECT balance FROM accounts WHERE id = 2;
 ERROR:  25P02: current transaction is aborted, commands ignored until end of transaction block
 ```
 
-After the error nothing but `ROLLBACK` is accepted. To keep the earlier work, put `SAVEPOINT before_lock` before the statement that may wait, and on failure roll back only that far with `ROLLBACK TO SAVEPOINT before_lock`. In the observation, doing so let the change to id 2, now 101, survive the `COMMIT`.
+After the error nothing but `ROLLBACK` is accepted.
+
+### Keeping the earlier work: savepoints
+
+1. Put `SAVEPOINT before_lock` before the statement that may wait.
+2. On failure, roll back only that far with `ROLLBACK TO SAVEPOINT before_lock`.
+3. Go on to `COMMIT`.
+
+In the observation, doing so let the change to id 2, now 101, survive the commit.
 
 ## Skipping locked rows: SKIP LOCKED and job queues
 
-Picture a job queue where several workers each take one task from a table. If all of them try to lock the first row with `FOR UPDATE`, every worker after the first waits for the first, and `NOWAIT` just fails. `SKIP LOCKED` skips rows that cannot be locked immediately.
+### When workers crowd onto one row
+
+Picture a **job queue** where several workers each take one task from a table. If all of them try to lock the first row, this is what each method does.
+
+| Method | Every worker after the first |
+|---|---|
+| `FOR UPDATE` | Waits for the first |
+| `FOR UPDATE NOWAIT` | Just fails |
+| `FOR UPDATE SKIP LOCKED` | Skips rows that cannot be locked immediately |
+
+In Java terms it looks like several threads calling `ConcurrentLinkedQueue.poll()` and each picking up a different item.
+
+### Taking one each
 
 ```sql
 SELECT id FROM jobs WHERE state = 'ready' ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED;
 ```
 
-When T1 and T2 sent this one after the other, T1 got id 1, and T2, sent before T1 committed, got id 2 in 1.0 ms. The docs say that with `LIMIT`, locking stops once enough rows have been returned, so each worker locks only one row. Taking the job and changing its state can be one statement.
+T1 and T2 sent this one after the other. T1 got id 1, and T2, sent before T1 committed, got **id 2** in 1.0 ms.
+
+With `LIMIT`, locking stops once enough rows have been returned. So each worker locks only one row.
+
+Taking the job and changing its state can be one statement.
 
 ```sql
 UPDATE jobs SET state = 'running'
@@ -162,13 +355,19 @@ WHERE id = (SELECT id FROM jobs WHERE state = 'ready' ORDER BY id LIMIT 1 FOR UP
 RETURNING id;
 ```
 
-The docs warn that skipping locked rows gives an inconsistent view of the data, so it is not suitable for general purpose work, but it can be used to avoid lock contention with multiple consumers of a queue-like table. Used in a query that must see every row, such as a total or a report, it gives a wrong answer with the locked rows missing. In Java terms it looks like several threads calling `ConcurrentLinkedQueue.poll()` and each picking up a different item.
+### Not for ordinary queries
+
+Skipping locked rows gives **an inconsistent view** of the data. Used in a query that must see every row, such as a total or a report, it gives a wrong answer with the locked rows missing.
+
+> The docs too say it is not suitable for general purpose work, but can be used to avoid lock contention with multiple consumers of a queue-like table.
 
 ## Deadlocks
 
 ### Changing two rows in opposite order
 
-T1 moves 30 from id 1 to id 2, and T2 moves 50 from id 2 to id 1. Each changes its own source account first, so they lock the two rows in opposite order. Here are the order and results with two sessions on a shared clock.
+T1 moves 30 from id 1 to id 2, and T2 moves 50 from id 2 to id 1. Each changes its own source account first, so they lock **the two rows in opposite order**.
+
+Here are the order and results with two sessions on a shared clock.
 
 | Time | T1 | T2 | What happened |
 |---|---|---|---|
@@ -179,7 +378,11 @@ T1 moves 30 from id 1 to id 2, and T2 moves 50 from id 2 to id 1. Each changes i
 | 3.0 s | `ERROR: deadlock detected` | `UPDATE 1` | T1 aborted, T2 wakes |
 | 3.0 s | `COMMIT` answers `ROLLBACK` | `COMMIT` | id 1 is 150, id 2 is 50 |
 
-Below is the error T1 received, shown again with `\errverbose`. The SQLSTATE on the first line appears only in this view, and the trailing `LOCATION` line is left out.
+<StepStill s={1} step={6} caption="T1 waits for id 2 and T2 waits for id 1. The two arrows of the wait-for graph now form a cycle, but nobody has checked yet."><LocksDemo /></StepStill>
+
+### Reading the error
+
+This is the error T1 received, shown again with `\errverbose`.
 
 ```text
 ERROR:  40P01: deadlock detected
@@ -189,7 +392,20 @@ HINT:  See server log for query details.
 CONTEXT:  while updating tuple (0,2) in relation "accounts"
 ```
 
-`DETAIL` walks once around the cycle. Matching it against the server log, process 230 is T1 and 229 is T2, and transaction 789 is T1's and 790 is T2's. T1 waits for T2's transaction 790, and T2 waits for T1's transaction 789. As the previous section showed, waiting for a row lock appears as waiting for a `ShareLock` on the other transaction's ID. The client only gets process numbers; as the `HINT` says, the statement each process sent goes to the server log.
+`DETAIL` walks **once around the cycle**. Matching it against the server log, the numbers belong to these.
+
+| | Process | Own transaction | Waits for transaction |
+|---|---|---|---|
+| T1 | 230 | 789 | 790 |
+| T2 | 229 | 790 | 789 |
+
+As the previous section showed, waiting for a row lock appears as waiting for a `ShareLock` on the other transaction's ID.
+
+> The SQLSTATE on the first line appears only with `\errverbose`, and the trailing `LOCATION` line is left out.
+
+### The statements are in the server log
+
+The client only gets process numbers. As the `HINT` says, the statement each process sent goes to **the server log**.
 
 ```text
 ERROR:  deadlock detected
@@ -200,31 +416,85 @@ DETAIL:  Process 230 waits for ShareLock on transaction 790; blocked by process 
 STATEMENT:  UPDATE accounts SET balance = balance + 30 WHERE id = 2;
 ```
 
-In Appendix A, `40P01` is `deadlock_detected`, and together with `40001 serialization_failure` it belongs to Class 40 Transaction Rollback. Both mean the whole transaction was rolled back, a signal to start over from the beginning.
+### 40P01 and 40001: start over
+
+| SQLSTATE | Name |
+|---|---|
+| `40P01` | `deadlock_detected` |
+| `40001` | `serialization_failure` |
+
+Both mean the whole transaction was rolled back, a signal to **start over from the beginning**.
+
+> In Appendix A both belong to Class 40 Transaction Rollback.
 
 ### The check runs after one second
 
-The Java Language Specification says Java neither prevents nor requires detection of deadlock conditions. `ThreadMXBean.findDeadlockedThreads()` can find cycles of threads waiting for each other's monitors, but finding them does not break them. PostgreSQL finds them and breaks them.
+Java and PostgreSQL treat deadlocks differently.
 
-The lock manager's README calls its approach optimistic waiting. A process that cannot get a lock at once goes to sleep without any check, but sets a timer of `deadlock_timeout`. If the timer expires before it is granted the lock, it runs the deadlock check then. Usually there is no deadlock and it goes back to sleep; if there is one, it is resolved, usually by aborting the detecting process' transaction. The check follows the arrows of the wait-for graph, from the waiter to the holder, to see whether it comes back to the start. There is a deadlock only if there is a cycle.
+| | Finding | Breaking |
+|---|---|---|
+| Java | `ThreadMXBean.findDeadlockedThreads()` can find cycles of threads waiting for each other's monitors | Finding them does not break them |
+| PostgreSQL | Finds them on its own | Breaks them by aborting one side |
 
-The table above is exactly this behavior. The cycle formed at 2.5 s, but nobody noticed right away. T1, waiting since 2.0 s, had its timer fire at 3.0 s, ran the check, found the cycle and aborted its own transaction. In the observation, T1's second `UPDATE` failed exactly 1,000 ms later, and T2's `UPDATE` finished after waiting 499 ms.
+> The Java Language Specification says Java neither prevents nor requires detection of deadlock conditions.
 
-The default `deadlock_timeout` is one second. The docs say increasing it reduces the time wasted in needless deadlock checks but slows down reporting of real deadlock errors, and that ideally it should exceed your typical transaction time, to improve the odds that a lock is released before the waiter checks. Which side is aborted, the docs say, is difficult to predict and should not be relied upon. Indeed, running the Java experiment below four times, the loser alternated: T2, T1, T2, T1.
+### Sleep first, check later
+
+PostgreSQL waits first, betting that usually there is no deadlock. The lock manager's README calls this **optimistic waiting**.
+
+1. A process that cannot get a lock at once goes to sleep without any check, but sets a timer of `deadlock_timeout`.
+2. If the timer expires before it is granted the lock, it runs the deadlock check then.
+3. Usually there is no deadlock and it goes back to sleep.
+4. If there is one, it is resolved, usually by aborting the detecting process' transaction.
+
+The check follows the arrows of **the wait-for graph**, from the waiter to the holder, to see whether it comes back to the start. There is a deadlock only if there is a cycle.
+
+### On the experiment's clock
+
+The cycle formed at 2.5 s, but nobody noticed right away. **T1's timer**, running since 2.0 s, **fired at 3.0 s**, and T1 ran the check, found the cycle and aborted its own transaction.
+
+<StepStill s={1} step={7} caption="T1, which waited first, checked after 1 second, found the cycle and was aborted with 40P01. Its lock is released, so T2 sets id 1 to 150."><LocksDemo /></StepStill>
+
+In the observation, T1's second `UPDATE` failed exactly 1,000 ms later, and T2's `UPDATE` finished after waiting 499 ms.
+
+### Changing deadlock_timeout
+
+The default is one second. Increasing it is a trade-off.
+
+- **Gain**: less time is wasted in needless deadlock checks.
+- **Cost**: real deadlock errors are reported later.
+
+> The docs say that ideally it should exceed your typical transaction time, to improve the odds that a lock is released before the waiter checks.
+
+### No telling which side is aborted
+
+Which side is aborted, the docs say, is **difficult to predict and should not be relied upon**. Indeed, running the Java experiment below four times, the loser alternated: T2, T1, T2, T1.
 
 ### Prevention: lock in the same order
 
-The docs say the best defense against deadlocks is generally to avoid them by being certain that all applications acquire locks on multiple objects in a consistent order. If both transfers above change the row with the smaller id first, T2 waits right away at the first row, id 1. While waiting, T2 holds no lock, so no transaction waits for T2 and no cycle can form. In the observation T2's first `UPDATE` waited 1,009 ms and finished with no error, leaving 120 in id 1 and 80 in id 2.
+The best defense against deadlocks is generally to avoid them, by being certain that all applications acquire locks on multiple objects **in a consistent order**.
 
-- Sort the ids to change in the program and change them in that order. For a transfer, lock whichever of the source and target accounts has the smaller id first.
-- You can also lock several rows up front in one statement. The plan for `SELECT id FROM accounts WHERE id IN (2, 1) ORDER BY id FOR UPDATE` puts `LockRows` above `Sort`, so it locks rows as they come out sorted.
-- Keep transactions short. Calling an external API or waiting for user input while holding a lock makes every transaction that wants the same rows queue up, and gives deadlocks more chances.
+If both transfers above change the row with the smaller id first, T2 waits right away at the first row, id 1. While waiting, T2 holds no lock, so no transaction waits for T2 and **no cycle can form**.
+
+<StepStill s={2} step={5} caption="T2 waits at the first row, id 1, holding nothing. The wait-for graph has only one arrow, so the check finds no cycle."><LocksDemo /></StepStill>
+
+In the observation T2's first `UPDATE` waited 1,009 ms and finished with no error, leaving 120 in id 1 and 80 in id 2.
+
+### Three habits that help
+
+- **Change in sorted order.** Sort the ids to change and change them in that order. For a transfer, lock whichever of the source and target accounts has the smaller id first.
+- **Lock up front in one statement.** The plan for `SELECT id FROM accounts WHERE id IN (2, 1) ORDER BY id FOR UPDATE` puts `LockRows` above `Sort`, so it locks rows as they come out sorted.
+- **Keep transactions short.** Calling an external API or waiting for user input while holding a lock makes every transaction that wants the same rows queue up, and gives deadlocks more chances.
 
 ### If it still happens: retry
 
-Sometimes a consistent order is hard to arrange. The docs say such deadlocks can be handled on the fly by retrying transactions that abort due to deadlocks. Retry the whole transaction from the beginning, not just the failed statement, and never carry on with values read in the aborted transaction.
+Sometimes a consistent order is hard to arrange. Such deadlocks can be handled on the fly by **retrying** the transactions they abort.
+
+Retry **the whole transaction** from the beginning, not just the failed statement. Never carry on with values read in the aborted transaction.
 
 ## Retrying with Java JDBC
+
+### The code
 
 When two threads deadlock while transferring in opposite order, the loser gets `40P01` and starts over. This is a trimmed version of the code from the experiment.
 
@@ -256,7 +526,9 @@ static void transfer(DataSource ds, int from, int to, int amount) throws SQLExce
 }
 ```
 
-This is one of four runs, with both threads lined up so that each finishes its first `UPDATE` before moving to the second. The versions were OpenJDK 21.0.13.1 and PostgreSQL JDBC driver 42.7.15.
+### What happened
+
+Both threads were lined up so that each finishes its first `UPDATE` before moving to the second, and the program ran four times. This is the first run.
 
 ```text
 T1: attempt 1 committed
@@ -266,13 +538,25 @@ id 1 balance 120
 id 2 balance 80
 ```
 
-In the next three runs the loser was T1, T2, T1, and the balances were always 120 and 80. Tell failures apart by SQLState. `javap` shows that the driver's `PSQLException` extends `java.sql.SQLException` directly, so you cannot catch it as a subclass such as `SQLTransactionRollbackException`. Cap the number of retries, and under heavy contention add a short random pause between attempts.
+In the next three runs the loser was T1, T2, T1, and the balances were **always 120 and 80**.
+
+> The versions were OpenJDK 21.0.13.1 and PostgreSQL JDBC driver 42.7.15.
+
+### Tell failures apart by SQLState
+
+The driver's `PSQLException` extends `java.sql.SQLException` directly. So you cannot catch it as a subclass such as `SQLTransactionRollbackException`; **look at the SQLState**.
+
+Cap the number of retries, and under heavy contention add a short random pause between attempts.
+
+> The inheritance was checked with `javap`.
 
 ## In Spring
 
 ### Exception names
 
-Spring turns `SQLException` into its own exception hierarchy. Deadlocks and lock failures land under `TransientDataAccessException`, at `PessimisticLockingFailureException`. Which subclass you get, though, depends on the path. These are the results of actually running Spring 7.1.0's `JdbcTemplate`.
+Spring turns `SQLException` into its own exception hierarchy. Deadlocks and lock failures land under `TransientDataAccessException`, at **`PessimisticLockingFailureException`**.
+
+Which subclass you get, though, **depends on the path**.
 
 | Path | `40P01` deadlock | `55P03` lock_timeout, NOWAIT |
 |---|---|---|
@@ -280,15 +564,36 @@ Spring turns `SQLException` into its own exception hierarchy. Deadlocks and lock
 | `JdbcTemplate` + `sql-error-codes.xml` at the classpath root | `DeadlockLoserDataAccessException` | `CannotAcquireLockException` |
 | JPA (Hibernate 7.4) | `CannotAcquireLockException` | `CannotAcquireLockException` |
 
-- First row: the `JdbcAccessor` docs say `SQLExceptionSubclassTranslator` has been the default translator since 6.0. `PSQLException` matches no subclass, so it falls to the first two characters of the SQLState, and class `40` becomes `PessimisticLockingFailureException`. Class `55` is in no list and became `UncategorizedSQLException`, which is not part of the transient hierarchy.
-- Second row: with a user-provided `sql-error-codes.xml` at the classpath root, the error-code translator is used. With a plain copy of the file of the same name that Spring ships, the PostgreSQL entry's `deadlockLoserCodes` 40P01 and `cannotAcquireLockCodes` 55P03 applied. `DeadlockLoserDataAccessException` has been deprecated since 6.0.3.
-- The third row was half run. Running Hibernate 7.4.18 directly, `40P01` became `LockAcquisitionException` and the `55P03` of `NOWAIT` became its subclass `LockTimeoutException`, both wrapped in `jakarta.persistence.PessimisticLockException`. That Spring's `HibernateExceptionTranslator` then turns the wrapped cause, `LockAcquisitionException`, into `CannotAcquireLockException` was checked in source only.
+The Spring docs also recommend handling `PessimisticLockingFailureException` itself rather than relying on specific subclasses. A deadlock is caught **by that parent on all three paths**.
 
-The Spring docs also recommend handling `PessimisticLockingFailureException` itself rather than relying on specific subclasses. A deadlock is caught by that parent on all three paths.
+> The first two rows are the results of actually running Spring 7.1.0's `JdbcTemplate`. The third row was half run, as described below.
+
+### Why the names differ
+
+The first row is decided by **the first two characters of the SQLState**. `PSQLException` matches no subclass, so it falls through to this.
+
+- Class `40` becomes `PessimisticLockingFailureException`.
+- Class `55` is in no list and became `UncategorizedSQLException`, which is not part of the transient hierarchy.
+
+The second row uses **the error-code translator**, which is chosen when a user-provided `sql-error-codes.xml` is at the classpath root. With a plain copy of the file of the same name that Spring ships, its PostgreSQL entry applied.
+
+- `deadlockLoserCodes` has 40P01.
+- `cannotAcquireLockCodes` has 55P03.
+
+The third row goes through **two stages**.
+
+| Stage | `40P01` | `55P03` of `NOWAIT` | How it was checked |
+|---|---|---|---|
+| Hibernate 7.4.18 | `LockAcquisitionException` | Its subclass `LockTimeoutException` | Run directly |
+| Spring's `HibernateExceptionTranslator` | `CannotAcquireLockException` | `CannotAcquireLockException` | In source only |
+
+Both exceptions of the first stage come up wrapped in `jakarta.persistence.PessimisticLockException`. The second stage looks at **the wrapped cause** and turns it into the Spring exception.
+
+> The `JdbcAccessor` docs say `SQLExceptionSubclassTranslator` has been the default translator since 6.0. `DeadlockLoserDataAccessException` has been deprecated since 6.0.3.
 
 ### @Retryable and @Transactional
 
-Since Spring 7.0, retry is part of the framework. Put `@EnableResilientMethods` on a `@Configuration` class and `@Retryable` takes effect.
+Since Spring 7.0, retry is **part of the framework**. Put `@EnableResilientMethods` on a `@Configuration` class and `@Retryable` takes effect.
 
 ```java
 @Configuration
@@ -308,9 +613,22 @@ class TransferService {
 }
 ```
 
-Per the Spring docs, when both annotations are present, retry is the outer advice and the transaction the inner one. Each attempt starts a fresh transaction, and when the method throws, the transaction is rolled back before `@Retryable` decides whether to retry. The docs call this usually the desired behavior for transient failures such as database deadlocks. The defaults retry any exception up to 3 times after the first failure, one second apart, so narrow the exceptions with `includes`. It applies only to calls that go through the proxy, so a call from inside the same class gets neither retry nor a transaction.
+When both annotations are present, **retry is on the outside and the transaction on the inside**. So it runs in this order.
+
+1. Each attempt starts a fresh transaction.
+2. When the method throws, the transaction is rolled back.
+3. After that, `@Retryable` decides whether to retry.
+
+> The Spring docs call this usually the desired behavior for transient failures such as database deadlocks.
+
+Two things to watch.
+
+- The defaults retry **any exception** up to 3 times after the first failure, one second apart. Narrow the exceptions with `includes`.
+- It applies **only to calls that go through the proxy**. A call from inside the same class gets neither retry nor a transaction.
 
 ## JPA: pessimistic locks and @Version
+
+### Pessimistic locking: @Lock
 
 In Spring Data JPA, put `@Lock` on a repository method to make it a locking read.
 
@@ -322,13 +640,56 @@ interface AccountRepository extends Repository<Account, Long> {
 }
 ```
 
-The Jakarta Persistence 3.2 docs describe `PESSIMISTIC_WRITE` as a lock that forces serialization among transactions attempting to update the entity, to be used when there is a high likelihood of deadlock or update failure among concurrent updating transactions. `PESSIMISTIC_READ` is the read lock. Despite the name, the SQL sent to PostgreSQL is not always `FOR UPDATE`. With Hibernate attached to PostgreSQL and `show_sql` on, both 6.6.59 and 7.4.18 sent `find(..., PESSIMISTIC_WRITE)` as the one-step weaker `for no key update`, and `PESSIMISTIC_READ` as `for share`. But locking an already loaded entity with `lock(..., PESSIMISTIC_WRITE)` sent `select id from accounts where id=? for update` on 6.6.59, while 7.4.18 sent `for no key update` for the same call. It depends on the version and the call path, so check the SQL log of the version you use. `for no key update` does not conflict with the `FOR KEY SHARE` of foreign key checks, so child rows pointing at the locked account can still be inserted meanwhile. The Jakarta docs distinguish two failures to obtain the lock: `PessimisticLockException` when the whole transaction is rolled back, and `LockTimeoutException` when only the statement is.
+| Mode | Meaning |
+|---|---|
+| `PESSIMISTIC_WRITE` | A lock that forces serialization among transactions attempting to update the entity. Used when there is a high likelihood of deadlock or update failure among concurrent updating transactions |
+| `PESSIMISTIC_READ` | The read lock |
 
-On the other side is optimistic locking. With a `@Version` field on the entity, nothing is locked when reading; the update checks `WHERE version = the value read` and fails if someone changed the row in the meantime. The Jakarta docs define this failure as the version in the database changing between reading the entity and updating or deleting it, and say that when `OptimisticLockException` is thrown, the current transaction is marked for rollback. In Spring it arrives as `ObjectOptimisticLockingFailureException`. Holding no locks means no waiting and no deadlocks, but on a collision the work has to be thrown away and redone. `@Version` fits when collisions are rare, or when locks cannot be held for long, as with a user keeping an edit screen open for minutes; pessimistic locks reduce retries when collisions are frequent and transactions short. The SQL for checking a version column is covered under the fixes in the isolation lesson.
+The exception for failing to obtain the lock depends on **what gets rolled back**.
+
+| What is rolled back | Exception |
+|---|---|
+| The whole transaction | `PessimisticLockException` |
+| Only the statement | `LockTimeoutException` |
+
+> Both tables follow the Jakarta Persistence 3.2 docs.
+
+### The SQL depends on the version
+
+Despite the name, the SQL sent to PostgreSQL is **not always `FOR UPDATE`**. This is what `show_sql` showed with Hibernate attached to PostgreSQL.
+
+| Call | Hibernate 6.6.59 | Hibernate 7.4.18 |
+|---|---|---|
+| `find(..., PESSIMISTIC_WRITE)` | `for no key update` | `for no key update` |
+| `PESSIMISTIC_READ` | `for share` | `for share` |
+| `lock(..., PESSIMISTIC_WRITE)` on an already loaded entity | `select id from accounts where id=? for update` | `for no key update` |
+
+It depends on the version and the call path, so check **the SQL log of the version you use**.
+
+`for no key update` is one step weaker and does not conflict with the `FOR KEY SHARE` of foreign key checks. Child rows pointing at the locked account can still be inserted meanwhile.
+
+### Optimistic locking: @Version
+
+On the other side is optimistic locking. With a `@Version` field on the entity, **nothing is locked** when reading. The update checks `WHERE version = the value read` and fails if someone changed the row in the meantime.
+
+The failure is thrown as `OptimisticLockException`, and the current transaction is marked for rollback. In Spring it arrives as `ObjectOptimisticLockingFailureException`.
+
+> The Jakarta docs define this failure as the version in the database changing between reading the entity and updating or deleting it.
+
+### Which to pick: pessimistic or optimistic
+
+| | Pessimistic locking | Optimistic locking, `@Version` |
+|---|---|---|
+| On reading | Locks the row | Locks nothing |
+| Waiting and deadlocks | Can happen | None |
+| On a collision | The later side waits | The work has to be thrown away and redone |
+| Fits when | Collisions are frequent and transactions short. It reduces retries | Collisions are rare, or locks cannot be held for long, as with a user keeping an edit screen open for minutes |
+
+> The SQL for checking a version column is covered under the fixes in the isolation lesson.
 
 ## How MySQL InnoDB differs
 
-I ran the same experiments in a MySQL 8.4.13 container with default settings, REPEATABLE READ. Only the differences are listed here.
+I ran the same experiments in a MySQL 8.4.13 container with default settings, REPEATABLE READ. **Only the differences** are listed here.
 
 | Comparison | PostgreSQL 17 | MySQL 8.4 InnoDB |
 |---|---|---|
@@ -339,25 +700,91 @@ I ran the same experiments in a MySQL 8.4.13 container with default settings, RE
 | `NOWAIT` error | `55P03` | `ERROR 3572 (HY000)` |
 | Another session's `INSERT ... (3, 100)` during `WHERE id > 1 FOR UPDATE` | goes in after 1.3 ms | waits, then `1205` |
 
-- Timeout: in MySQL the transaction was still alive after `1205`, and the earlier change to id 2, now 101, survived the `COMMIT`. `innodb_rollback_on_timeout` was off by default. PostgreSQL would have refused with `25P02` at that point.
-- Deadlock: in the same opposite-order transfer, MySQL aborted T2 the moment T2 sent the second `UPDATE` that closed the cycle, and the waiting T1's `UPDATE` finished after 0.49 seconds. `innodb_deadlock_detect` was on, and the last deadlock was kept in `SHOW ENGINE INNODB STATUS` under `LATEST DETECTED DEADLOCK`, with `WE ROLL BACK TRANSACTION (2)`.
-- SQLSTATE: a MySQL deadlock is `40001`, not `40P01`. Retry code that serves both databases has to check both, as the Java example above does.
-- Range locks: InnoDB under REPEATABLE READ locked the gaps between rows on a locking range read, keeping new rows out of the range. The MySQL docs call these gap locks and next-key locks. PostgreSQL has no such gap locks, so the `INSERT` went straight in. Because of this, waits and deadlocks can happen more often in InnoDB than in PostgreSQL.
+### Timeout: only the statement is rolled back
+
+In MySQL **the transaction was still alive** after `1205`. The earlier change to id 2, now 101, survived the `COMMIT`. PostgreSQL would have refused with `25P02` at that point.
+
+> `innodb_rollback_on_timeout` was off by default.
+
+### Deadlock: the moment the cycle closes
+
+In the same opposite-order transfer, MySQL aborted T2 **the moment** T2 sent the second `UPDATE` that closed the cycle. The waiting T1's `UPDATE` finished after 0.49 seconds.
+
+The last deadlock was kept in `SHOW ENGINE INNODB STATUS` under `LATEST DETECTED DEADLOCK`, with `WE ROLL BACK TRANSACTION (2)`.
+
+> `innodb_deadlock_detect` was on.
+
+### SQLSTATE: 40001, not 40P01
+
+Retry code that serves both databases has to check **both**, as the Java example above does.
+
+### Range locks: the gaps too
+
+InnoDB under REPEATABLE READ locked **the gaps between rows** too on a locking range read, keeping new rows out of the range. The MySQL docs call these gap locks and next-key locks.
+
+PostgreSQL has no such gap locks, so the `INSERT` went straight in. Because of this, waits and deadlocks can happen more often in InnoDB than in PostgreSQL.
 
 ## Common pitfalls
 
-- Staying put while holding locks: a connection that calls an external API after reading `FOR UPDATE`, or idles with a transaction open, stops every request that wants the same rows. Look in `pg_stat_activity` for connections that have been `idle in transaction` for a long time.
-- `ALTER TABLE` on a busy table without `lock_timeout`: as shown above, one idle transaction makes every request that reads the table queue up.
-- Different order per request: a batch job that changes the same rows in a different order per request deadlocks. Sort by id before changing.
-- Using the same transaction after an error: PostgreSQL refuses every later statement with `25P02`. Roll back and start over, or use a savepoint.
-- Retrying only the failed statement: `40P01` and `40001` mean the whole transaction was rolled back. Every earlier statement has to be sent again.
-- Relying on exception names: the same deadlock arrives as a different Spring exception per path. Test for `PessimisticLockingFailureException` or the SQLState, and remember that MySQL uses `40001`.
-- Using `SKIP LOCKED` for ordinary reads: locked rows drop out of the result, so totals and lists come out wrong. Use it only where any one row will do, as in a queue.
-- Making `deadlock_timeout` very short: deadlocks are reported sooner, but every ordinary wait that would have cleared in a moment pays for a check.
+### Staying put while holding locks
+
+A connection that calls an external API after reading `FOR UPDATE`, or idles with a transaction open, stops **every request that wants the same rows**. Look in `pg_stat_activity` for connections that have been `idle in transaction` for a long time.
+
+### ALTER TABLE on a busy table without lock_timeout
+
+As shown above, one idle transaction makes every request that reads the table queue up.
+
+### A different order per request
+
+A batch job that changes the same rows in a different order per request deadlocks. **Sort by id** before changing.
+
+### Using the same transaction after an error
+
+PostgreSQL refuses every later statement with `25P02`. Roll back and start over, or use a savepoint.
+
+### Retrying only the failed statement
+
+`40P01` and `40001` mean **the whole transaction was rolled back**. Every earlier statement has to be sent again.
+
+### Relying on exception names
+
+The same deadlock arrives as a different Spring exception per path. Test for `PessimisticLockingFailureException` or the SQLState, and remember that MySQL uses `40001`.
+
+### Using SKIP LOCKED for ordinary reads
+
+Locked rows drop out of the result, so totals and lists come out wrong. Use it only where **any one row** will do, as in a queue.
+
+### Making deadlock_timeout very short
+
+Deadlocks are reported sooner, but every ordinary wait that would have cleared in a moment pays for a check.
 
 ## Follow along with the animation
 
-The scene below steps through two transactions and two rows of the `accounts` table. At the top are the current time and `deadlock_timeout`. The T1 and T2 boxes list the SQL that transaction will send, top to bottom; a triangle marks the next line to send, and a border marks the line sent in this step. If the sent line has to wait, the border takes the waiting color, and if it fails, the border turns red. The SQL in the scene is abbreviated: `UPDATE id=1 -30` is an `UPDATE` that subtracts 30 from the balance of id 1, and `SELECT id=1 FOR UPDATE` reads the balance of id 1 `FOR UPDATE`. The head of each box shows its state, one of idle, active, waiting, committed or aborted, with the last answer it received below; while it waits, the bottom of the box shows the row it waits for and for how long. The row cards show the committed balance, the uncommitted new value and its owner, the transaction holding the row lock with the lock's strength, and the queue waiting for the row. The wait-for graph below draws an arrow from waiter to holder and turns red when a cycle forms. In a step where a waiter has waited for `deadlock_timeout` and runs the check, the result appears next to the checker. In the step where a deadlock aborts a transaction, its answer becomes `ERROR 40P01` and the bottom box shows the error as psql prints it, with the two `DETAIL` lines. In the Deadlock scenario, times, SQL and balances match the experiment table above. The times in the other two scenarios, and the process and transaction numbers, are examples chosen for the explanation.
+The scene steps through two transactions and two rows of the `accounts` table. It is laid out like this.
+
+| Place | What it shows |
+|---|---|
+| Top | The current time and `deadlock_timeout` |
+| T1 and T2 boxes | The state at the head (idle, active, waiting, committed or aborted), the last answer received below it, and the SQL to send, top to bottom. While waiting, the bottom of the box shows the row it waits for and for how long |
+| Row cards | The committed balance, the uncommitted new value and its owner, the transaction holding the row lock with the lock's strength, and the queue waiting for the row |
+| Wait-for graph | An arrow from waiter to holder. In a step that runs the check, the result appears next to the checker |
+| Bottom box | In the step where a deadlock aborts a transaction, the error as psql prints it, with the two `DETAIL` lines |
+
+Read the marks and colors like this.
+
+| Mark | Meaning |
+|---|---|
+| A triangle before an SQL line | The next line to send |
+| A border around an SQL line | The line sent in this step. It takes the waiting color if the line has to wait, and turns red if it fails |
+| A red wait-for graph | A cycle has formed |
+| The answer `ERROR 40P01` | Aborted by a deadlock |
+
+The SQL in the scene is abbreviated.
+
+- `UPDATE id=1 -30`: an `UPDATE` that subtracts 30 from the balance of id 1
+- `SELECT id=1 FOR UPDATE`: reads the balance of id 1 `FOR UPDATE`
+
+> In the Deadlock scenario, times, SQL and balances match the experiment table above. The times in the other two scenarios, and the process and transaction numbers, are examples chosen for the explanation.
 
 <LocksDemo />
 
@@ -393,7 +820,13 @@ Type these in order of the numbers. Steps 3 and 4 go to different terminals, and
 5  COMMIT; in both terminals  (the side that got the error answers ROLLBACK)
 ```
 
-While step 3 waits, open a third terminal and send the `pg_stat_activity` query from above; `wait_event` shows `transactionid`. Change `id = 2` in step 2 to `id = 1` and `id = 1` in step 4 to `id = 2` so both change rows in the same order, and T2 just waits at step 2 with no error. For `SKIP LOCKED`, send `BEGIN;` and then `SELECT id FROM accounts ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED;` in the two terminals in turn, and they get different ids. When done, remove it with `docker stop lock-pg`.
+### Going further
+
+- **See the wait**: while step 3 waits, open a third terminal and send the `pg_stat_activity` query from above. `wait_event` shows `transactionid`.
+- **Same order**: change `id = 2` in step 2 to `id = 1` and `id = 1` in step 4 to `id = 2`. T2 just waits at step 2 with no error.
+- **Skipping**: in the two terminals in turn, send `BEGIN;` and then `SELECT id FROM accounts ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED;`. They get different ids.
+
+When done, remove it with `docker stop lock-pg`.
 
 ## Quiz
 

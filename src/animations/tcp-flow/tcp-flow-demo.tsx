@@ -7,6 +7,7 @@
 // 자바로 치면 보내는 쪽 소켓의 내부 필드(snd_una, snd_nxt, snd_cwnd, snd_ssthresh)를 디버거로 한 단계씩 들여다보는 화면이다.
 import { useMemo, useState } from "react";
 import { StepPlayer } from "@/components/player/step-player";
+import { useStillChoice } from "@/components/player/still-context";
 import type { Locale } from "@/lib/i18n/config";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { keepText } from "@/lib/keep-words";
@@ -497,7 +498,7 @@ function TcpStage({
 export function TcpFlowDemo({ title }: { title?: { ko: string; en: string } }) {
   const locale = useLocale();
   const m = useMessages().player;
-  const [preset, setPreset] = useState(0);
+  const [preset, setPreset] = useState(useStillChoice());
   const scenario: TcpScenario = SCENARIOS[preset];
   const frames = useMemo(() => tcpFrames(scenario, locale), [scenario, locale]);
   const gw = useMemo(() => geometry(scenario, false, locale), [scenario, locale]);

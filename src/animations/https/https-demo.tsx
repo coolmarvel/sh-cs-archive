@@ -6,6 +6,7 @@
 // 평문 값 칩과 왕복 수. 넓은 배치와 좁은 배치(400)를 함께 그리고 재생기 폭으로 하나만 보인다(layout.ts, ADR-0008).
 import { useMemo, useState } from "react";
 import { StepPlayer } from "@/components/player/step-player";
+import { useStillChoice } from "@/components/player/still-context";
 import type { Locale } from "@/lib/i18n/config";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { keepText } from "@/lib/keep-words";
@@ -603,7 +604,7 @@ function HttpsStage({
 export function HttpsDemo({ title }: { title?: { ko: string; en: string } }) {
   const locale = useLocale();
   const m = useMessages().player;
-  const [preset, setPreset] = useState(0);
+  const [preset, setPreset] = useState(useStillChoice());
   const scenario = SCENARIOS[preset];
   const frames = useMemo(() => httpsFrames(scenario, locale), [scenario, locale]);
   // 엿보는 쪽 띠에서 이번 단계에 새로 읽힌 값만 hover-edge 로 칠하려고 앞 단계 값을 같이 넘긴다

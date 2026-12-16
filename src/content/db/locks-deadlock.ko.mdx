@@ -1,18 +1,69 @@
 import { LocksDemo } from "@/animations/locks/locks-demo";
+import { StepStill } from "@/components/player/step-still";
 import { Quiz } from "@/components/quiz/quiz";
 import { LOCKS_DEADLOCK_QUIZ } from "./locks-deadlock.quiz";
 
-[격리 수준과 이상 현상](/learn/db/isolation-levels/) 레슨은 갱신 손실을 막는 방법으로 `SELECT ... FOR UPDATE` 와 원자적 `UPDATE` 를 소개했고, [MVCC 와 스냅숏](/learn/db/mvcc-snapshots/) 레슨은 PostgreSQL 에서 읽는 쪽과 쓰는 쪽이 서로를 기다리지 않는 까닭을 봤습니다. 그런데 쓰는 쪽끼리는 기다립니다. 같은 행을 두 트랜잭션이 동시에 고치면 한쪽은 다른 쪽이 끝날 때까지 멈추고, 두 트랜잭션이 서로가 쥔 행을 기다리면 둘 다 영원히 멈출 수도 있습니다. 자바로 치면 [경쟁 상태와 뮤텍스](/learn/os/race-mutex/) 레슨의 `synchronized` 와 같은 일을 데이터베이스가 행마다 대신 해 주는 셈이고, 두 스레드가 두 모니터를 반대 순서로 잡으면 멈추는 것도 같습니다. 이 레슨은 PostgreSQL 을 중심으로 어떤 문장이 어떤 잠금을 얻는지, 기다리는 모습을 어떻게 보는지, 끝없이 기다리지 않는 법과 잠긴 행을 건너뛰는 법, 교착 상태가 생기고 풀리는 과정, 그리고 자바 JDBC, 스프링, JPA 에서 이를 다루는 법을 차례로 봅니다. SQL 결과와 오류 문구는 모두 PostgreSQL 17.12 컨테이너에 세션을 여럿 붙여 직접 돌려 본 것입니다.
+PostgreSQL 에서 읽는 쪽과 쓰는 쪽은 서로를 기다리지 않습니다. 그 까닭은 [MVCC 와 스냅숏](/learn/db/mvcc-snapshots/) 레슨에서 봤습니다. 그런데 **쓰는 쪽끼리는 기다립니다**.
+
+자바로 치면 [경쟁 상태와 뮤텍스](/learn/os/race-mutex/) 레슨의 `synchronized` 를 데이터베이스가 행마다 대신 걸어 주는 셈입니다. 두 스레드가 두 모니터를 반대 순서로 잡으면 멈추듯, 두 트랜잭션도 서로가 쥔 행을 기다리면 둘 다 영원히 멈출 수 있습니다.
+
+## 한눈에 보기
+
+- 행을 고치거나 `FOR UPDATE` 로 읽으면 그 행의 잠금을 얻고, 트랜잭션이 끝날 때까지 쥔다.
+- 같은 행을 고치려는 다음 트랜잭션은 앞 트랜잭션이 끝날 때까지 멈춘다. 보통 `SELECT` 는 멈추지 않는다.
+- `ALTER TABLE` 은 표 전체를 잠근다. 기다리는 동안 뒤에 온 `SELECT` 까지 줄을 세운다.
+- 두 트랜잭션이 서로를 기다리면 **교착 상태**다. PostgreSQL 은 기본값으로 1초를 기다린 뒤 검사해 한쪽을 오류 `40P01` 로 중단한다.
+- 같은 순서로 잠그면 교착 상태를 막고, 그래도 나면 트랜잭션 전체를 다시 한다.
+
+| 하고 싶은 일 | 쓰는 것 |
+|---|---|
+| SQL 안에서 계산해 고치기 | 원자적 `UPDATE` |
+| 프로그램이 읽은 값으로 판단한 뒤 고치기 | `SELECT ... FOR UPDATE` |
+| 기다림에 상한 두기 | `lock_timeout` |
+| 기다리지 않고 바로 포기하기 | `NOWAIT` |
+| 잠긴 행은 건너뛰고 하나 집기 | `SKIP LOCKED` |
+| 누가 누구를 막는지 보기 | `pg_blocking_pids(pid)` |
+
+> 갱신 손실을 막는 방법으로 `SELECT ... FOR UPDATE` 와 원자적 `UPDATE` 를 소개한 곳은 [격리 수준과 이상 현상](/learn/db/isolation-levels/) 레슨입니다. 이 레슨의 SQL 결과와 오류 문구는 모두 PostgreSQL 17.12 컨테이너에 세션을 여럿 붙여 직접 돌려 본 것입니다.
+
+## 핵심 용어
+
+| 용어 | 뜻 |
+|---|---|
+| 행 잠금 | 행 하나에 거는 잠금. 같은 행에 쓰거나 잠그려는 쪽만 막는다 |
+| 표 잠금 | 표 전체에 거는 잠금. 문장마다 저절로 얻는다 |
+| 충돌 | 두 잠금을 함께 쥘 수 없는 것. 나중 쪽이 기다린다 |
+| 대기 그래프 | 기다리는 쪽에서 쥔 쪽으로 화살표를 그린 그림 |
+| 교착 상태 | 대기 그래프에 고리가 생겨 아무도 나아갈 수 없는 상태 |
+| SQLSTATE | 오류의 종류를 가리는 코드. `40P01`, `55P03` 처럼 적는다 |
+| 비관적 잠금 | 읽을 때 미리 행을 잠가 두는 방식 |
+| 낙관적 잠금 | 잠그지 않고 읽고, 고칠 때 그사이 바뀌었는지 확인하는 방식 |
 
 ## 잠금은 트랜잭션이 끝날 때 풀린다
 
-PostgreSQL 문서는 한 번 얻은 잠금은 보통 트랜잭션이 끝날 때까지 쥐고 있다고 적습니다. 문장 하나가 끝났다고 풀리지 않고 `COMMIT` 이나 `ROLLBACK` 에서 한꺼번에 풀립니다. 예외는 세이브포인트로, 세이브포인트를 만든 뒤에 얻은 잠금은 그 세이브포인트로 되돌리면 곧바로 풀립니다. 자바의 `synchronized` 블록이 블록 끝에서 모니터를 놓는다면, 데이터베이스의 블록은 `BEGIN` 부터 `COMMIT` 까지입니다. 그래서 트랜잭션이 길면 잠금도 그만큼 오래 쥡니다.
+### 문장이 끝나도 풀리지 않는다
 
-행 잠금은 읽기를 막지 않습니다. 문서의 말로는 행 수준 잠금은 데이터 조회에 영향을 주지 않고, 같은 행에 쓰거나 잠그려는 쪽만 막습니다. 보통 `SELECT` 는 행 잠금을 얻지 않고 스냅숏으로 확정된 버전을 읽기 때문입니다. 행 잠금은 메모리가 아니라 행 자체에 표시합니다. 문서는 PostgreSQL 이 고친 행의 정보를 메모리에 기억하지 않아 한 번에 잠글 수 있는 행 수에 제한이 없다고 하면서, 대신 `SELECT FOR UPDATE` 는 고른 행에 잠금 표시를 하므로 디스크 쓰기가 생긴다고 덧붙입니다.
+한 번 얻은 잠금은 보통 **트랜잭션이 끝날 때까지** 쥐고 있습니다. 문장 하나가 끝났다고 풀리지 않고, `COMMIT` 이나 `ROLLBACK` 에서 한꺼번에 풀립니다.
+
+자바의 `synchronized` 블록이 블록 끝에서 모니터를 놓는다면, 데이터베이스의 블록은 `BEGIN` 부터 `COMMIT` 까지입니다. 그래서 트랜잭션이 길면 잠금도 그만큼 오래 쥡니다.
+
+> 예외는 세이브포인트입니다. 세이브포인트를 만든 뒤에 얻은 잠금은 그 세이브포인트로 되돌리면 곧바로 풀립니다.
+
+### 행 잠금은 읽기를 막지 않는다
+
+행 잠금은 **같은 행에 쓰거나 잠그려는 쪽만** 막고, 데이터 조회에는 영향을 주지 않습니다. 보통 `SELECT` 는 행 잠금을 얻지 않고 스냅숏으로 확정된 버전을 읽기 때문입니다.
+
+### 잠금 표시는 행에 남는다
+
+행 잠금은 메모리가 아니라 행 자체에 표시합니다. PostgreSQL 은 고친 행의 정보를 메모리에 기억하지 않아, 한 번에 잠글 수 있는 행 수에 제한이 없습니다.
+
+대신 `SELECT FOR UPDATE` 는 고른 행에 잠금 표시를 하므로 디스크 쓰기가 생깁니다.
 
 ## 행 잠금 네 가지
 
 PostgreSQL 의 행 잠금은 세기가 다른 네 가지입니다. `SELECT` 뒤에 붙여 직접 얻을 수도 있고, `UPDATE` 와 `DELETE` 가 저절로 얻기도 합니다.
+
+### 누가 얻고 무엇을 막나
 
 | 잠금 | 누가 얻나 | 무엇을 막나 |
 |---|---|---|
@@ -21,7 +72,11 @@ PostgreSQL 의 행 잠금은 세기가 다른 네 가지입니다. `SELECT` 뒤�
 | `FOR SHARE` | `SELECT ... FOR SHARE` | 변경과 두 `UPDATE` 잠금. 다른 `FOR SHARE` 는 함께 쥠 |
 | `FOR KEY SHARE` | `SELECT ... FOR KEY SHARE`, 외래 키 검사 | `DELETE` 와 키를 바꾸는 `UPDATE` 만 |
 
-문서에 따르면 `UPDATE` 에서 키 열이란 지금은 외래 키가 가리킬 수 있는 유일 인덱스가 걸린 열입니다. 계좌 잔액처럼 키가 아닌 열을 고치는 보통의 `UPDATE` 는 한 단계 약한 `FOR NO KEY UPDATE` 를 얻습니다. 두 트랜잭션이 같은 행을 잠그려 할 때 막히는지는 문서의 표 13.3 이 정합니다. 줄이 새로 요청한 잠금, 칸이 이미 쥔 잠금입니다.
+`UPDATE` 에서 **키 열**이란 지금은 외래 키가 가리킬 수 있는 유일 인덱스가 걸린 열입니다. 계좌 잔액처럼 키가 아닌 열을 고치는 보통의 `UPDATE` 는 한 단계 약한 `FOR NO KEY UPDATE` 를 얻습니다.
+
+### 둘이 같은 행을 원하면
+
+두 트랜잭션이 같은 행을 잠그려 할 때 막히는지는 아래 표가 정합니다. 줄이 새로 요청한 잠금, 칸이 이미 쥔 잠금입니다.
 
 | 요청 \ 쥔 것 | `FOR KEY SHARE` | `FOR SHARE` | `FOR NO KEY UPDATE` | `FOR UPDATE` |
 |---|---|---|---|---|
@@ -30,11 +85,28 @@ PostgreSQL 의 행 잠금은 세기가 다른 네 가지입니다. `SELECT` 뒤�
 | `FOR NO KEY UPDATE` | 함께 | 충돌 | 충돌 | 충돌 |
 | `FOR UPDATE` | 충돌 | 충돌 | 충돌 | 충돌 |
 
-`FOR SHARE` 와 `FOR UPDATE` 는 자바 `ReentrantReadWriteLock` 의 읽기 잠금과 쓰기 잠금에 견줄 수 있습니다. 읽기 잠금끼리는 함께 쥐고, 쓰기 잠금은 혼자만 쥡니다. 키를 따로 가르는 두 약한 잠금은 외래 키 때문에 있습니다. PostgreSQL 17 의 소스 `ri_triggers.c` 를 보면 자식 표에 행을 넣을 때 부모 행을 `SELECT 1 FROM ... FOR KEY SHARE OF x` 로 잠급니다. 부모 행이 지워지거나 키가 바뀌면 안 되지만 잔액 같은 다른 열은 바뀌어도 상관없기 때문입니다. 직접 해 보니 `transfers` 표에 `account_id = 1` 인 행을 넣고 확정하지 않은 동안, 다른 세션의 `UPDATE accounts SET balance = balance + 1 WHERE id = 1` 은 1.6 ms 만에 끝났고 `DELETE FROM accounts WHERE id = 1` 은 기다리다가 `lock_timeout` 으로 끝났습니다.
+`FOR SHARE` 와 `FOR UPDATE` 는 자바 `ReentrantReadWriteLock` 의 읽기 잠금과 쓰기 잠금에 견줄 수 있습니다. 읽기 잠금끼리는 함께 쥐고, 쓰기 잠금은 혼자만 쥡니다.
+
+> 이 표는 PostgreSQL 문서의 표 13.3 입니다.
+
+### 약한 잠금 둘은 외래 키 때문에 있다
+
+자식 표에 행을 넣을 때 PostgreSQL 은 부모 행을 `SELECT 1 FROM ... FOR KEY SHARE OF x` 로 잠급니다. 부모 행이 지워지거나 키가 바뀌면 안 되지만, **잔액 같은 다른 열은 바뀌어도 상관없기** 때문입니다.
+
+직접 해 봤습니다. `transfers` 표에 `account_id = 1` 인 행을 넣고 확정하지 않은 동안, 다른 세션에서 부모 행을 건드렸습니다.
+
+| 다른 세션의 문장 | 결과 |
+|---|---|
+| `UPDATE accounts SET balance = balance + 1 WHERE id = 1` | 1.6 ms 만에 끝남 |
+| `DELETE FROM accounts WHERE id = 1` | 기다리다가 `lock_timeout` 으로 끝남 |
+
+> 부모 행을 잠그는 문장은 PostgreSQL 17 의 소스 `ri_triggers.c` 에서 볼 수 있습니다.
 
 ## 표 잠금: ALTER TABLE 은 왜 모두를 세우나
 
 문장마다 행 잠금과 따로 표 전체에 대한 잠금도 얻습니다. 문서의 모드는 여덟 가지이지만 평소에 만나는 것은 몇 가지뿐입니다.
+
+### 문장마다 얻는 표 잠금
 
 | 문장 | 표 잠금 |
 |---|---|
@@ -45,9 +117,23 @@ PostgreSQL 의 행 잠금은 세기가 다른 네 가지입니다. `SELECT` 뒤�
 | `CREATE INDEX`(CONCURRENTLY 없이) | `SHARE` |
 | 대부분의 `ALTER TABLE`, `DROP TABLE`, `TRUNCATE`, `VACUUM FULL`, `REINDEX`, `CLUSTER` | `ACCESS EXCLUSIVE` |
 
-위의 세 모드는 서로 충돌하지 않습니다. 그래서 평소의 읽기와 쓰기는 표 수준에서 함께 돌고, 부딪침은 행 수준에서 생깁니다. `CREATE INDEX` 의 `SHARE` 는 `ROW EXCLUSIVE` 와 충돌하므로 인덱스를 만드는 동안 쓰기가 멈추고, 이를 피하려고 `CONCURRENTLY` 가 있습니다. 맨 아래의 `ACCESS EXCLUSIVE` 는 모든 모드와 충돌하며, 문서는 보통 `SELECT` 를 막는 것은 이 모드뿐이라고 적습니다. `ALTER TABLE` 문서도 따로 적지 않은 형태는 `ACCESS EXCLUSIVE` 를 얻는다고 합니다.
+### 무엇끼리 부딪치나
 
-이것이 운영 중인 서비스에서 위험한 까닭은 기다리는 줄 때문입니다. 아래는 세션 넷으로 관찰한 것입니다. T1 이 `accounts` 를 읽은 트랜잭션을 열어 둔 채 쉬고, 1초 뒤 T2 가 `ALTER TABLE accounts ADD COLUMN note text` 를, 다시 0.5초 뒤 T3 가 보통 `SELECT id FROM accounts WHERE id = 1` 을 보냈습니다.
+- **위의 세 모드**는 서로 충돌하지 않는다. 평소의 읽기와 쓰기는 표 수준에서 함께 돌고, 부딪침은 행 수준에서 생긴다.
+- `CREATE INDEX` 의 `SHARE` 는 `ROW EXCLUSIVE` 와 충돌한다. 인덱스를 만드는 동안 쓰기가 멈추고, 이를 피하려고 `CONCURRENTLY` 가 있다.
+- 맨 아래의 `ACCESS EXCLUSIVE` 는 **모든 모드와** 충돌한다. 보통 `SELECT` 를 막는 것은 이 모드뿐이다.
+
+> `ALTER TABLE` 문서에 따르면 따로 적지 않은 형태는 `ACCESS EXCLUSIVE` 를 얻습니다.
+
+### 실험: 쉬는 트랜잭션 하나가 모두를 세운다
+
+`ALTER TABLE` 이 운영 중인 서비스에서 위험한 까닭은 **기다리는 줄** 때문입니다. 세션 넷으로 이렇게 관찰했습니다.
+
+1. T1 이 `accounts` 를 읽은 트랜잭션을 열어 둔 채 쉰다.
+2. 1초 뒤 T2 가 `ALTER TABLE accounts ADD COLUMN note text` 를 보낸다.
+3. 다시 0.5초 뒤 T3 가 보통 `SELECT id FROM accounts WHERE id = 1` 을 보낸다.
+
+그때 본 잠금과 막는 쪽입니다.
 
 ```text
  who |        mode         | granted |                   query
@@ -63,23 +149,57 @@ PostgreSQL 의 행 잠금은 세기가 다른 네 가지입니다. `SELECT` 뒤�
  T3  | {T2}
 ```
 
-T3 의 `ACCESS SHARE` 는 T1 의 `ACCESS SHARE` 와는 충돌하지 않지만, 앞에서 기다리는 T2 의 `ACCESS EXCLUSIVE` 와 충돌합니다. PostgreSQL 잠금 관리자의 README 는 새 요청이 쥔 잠금뿐 아니라 기다리는 요청과도 충돌하지 않아야 곧바로 주고, 충돌하는 요청은 온 순서대로 준다고 적습니다. 그래서 T3 는 2.5초를 기다린 뒤에야 결과를 받았습니다. 이 표를 읽는 모든 요청이 쉬고 있는 T1 하나 때문에 T2 뒤에 줄을 섭니다. 그래서 바쁜 표에 `ALTER TABLE` 을 보낼 때는 앞에 `SET lock_timeout = '1s'` 를 둡니다. 관찰에서는 1,000 ms 뒤 `ERROR:  55P03: canceling statement due to lock timeout` 으로 끝났습니다. 이렇게 하면 뒤에 줄 선 요청도 그 시간 이상 기다리지 않습니다. 실패하면 조금 뒤에 다시 보냅니다.
+T3 의 `ACCESS SHARE` 는 T1 의 `ACCESS SHARE` 와는 충돌하지 않습니다. 하지만 **앞에서 기다리는** T2 의 `ACCESS EXCLUSIVE` 와 충돌합니다.
+
+그래서 T3 는 2.5초를 기다린 뒤에야 결과를 받았습니다. 이 표를 읽는 모든 요청이 쉬고 있는 T1 하나 때문에 T2 뒤에 줄을 섭니다.
+
+> PostgreSQL 잠금 관리자의 README 에 이 규칙이 있습니다. 새 요청은 쥔 잠금뿐 아니라 기다리는 요청과도 충돌하지 않아야 곧바로 받고, 충돌하는 요청은 온 순서대로 받습니다.
+
+### 바쁜 표에는 lock_timeout 을 먼저
+
+바쁜 표에 `ALTER TABLE` 을 보낼 때는 앞에 `SET lock_timeout = '1s'` 를 둡니다. 그러면 뒤에 줄 선 요청도 그 시간 이상 기다리지 않습니다. 실패하면 조금 뒤에 다시 보냅니다.
+
+관찰에서는 1,000 ms 뒤 `ERROR:  55P03: canceling statement due to lock timeout` 으로 끝났습니다.
 
 ## 갱신 손실, 두 가지 해결 다시 보기
 
-격리 수준 레슨에서 본 갱신 손실을 잠금 쪽에서 다시 보겠습니다. 잔액 100 인 id 1 에 T1 은 50 을, T2 는 30 을 입금합니다. 둘 다 `SELECT ... FOR UPDATE` 로 읽으면 T2 의 읽기는 T1 이 확정할 때까지 멈춥니다. 관찰에서 T2 의 `SELECT` 는 3,002 ms 를 기다린 뒤 100 이 아니라 T1 이 확정한 150 을 돌려주었고, 그 위에 30 을 더해 180 이 남았습니다. 문서는 READ COMMITTED 에서 `SELECT FOR UPDATE` 가 기다린 끝에 상대가 확정하면, 고쳐진 새 버전의 행을 잠그고 돌려준다고 적습니다.
+격리 수준 레슨에서 본 갱신 손실을 잠금 쪽에서 다시 보겠습니다. 잔액 100 인 id 1 에 T1 은 50 을, T2 는 30 을 입금합니다.
 
-새 값을 SQL 안에서 계산할 수 있으면 원자적 `UPDATE` 가 더 간단합니다. 조건이 붙어도 됩니다.
+### FOR UPDATE 로 읽고 고치기
+
+둘 다 `SELECT ... FOR UPDATE` 로 읽으면 T2 의 읽기는 T1 이 확정할 때까지 멈춥니다. 깨어난 T2 는 100 이 아니라 **T1 이 확정한 150** 을 받습니다.
+
+<StepStill s={0} step={7} caption="T1 이 확정하자 잠금이 T2 로 넘어갔습니다. 기다리던 T2 의 SELECT 는 100 이 아니라 확정된 150 을 받습니다."><LocksDemo /></StepStill>
+
+관찰에서 T2 의 `SELECT` 는 3,002 ms 를 기다린 뒤 150 을 돌려주었고, 그 위에 30 을 더해 **180** 이 남았습니다. 두 입금이 모두 살았습니다.
+
+> READ COMMITTED 에서 `SELECT FOR UPDATE` 는 기다린 끝에 상대가 확정하면, 고쳐진 새 버전의 행을 잠그고 돌려줍니다.
+
+### 원자적 UPDATE 로 한 번에
+
+새 값을 SQL 안에서 계산할 수 있으면 **원자적 `UPDATE`** 가 더 간단합니다. 조건이 붙어도 됩니다.
 
 ```sql
 UPDATE accounts SET balance = balance - 50 WHERE id = 1 AND balance >= 50;
 ```
 
-문서에 따르면 READ COMMITTED 에서 기다리던 `UPDATE` 는 상대가 확정한 뒤 새 버전에 `WHERE` 조건을 다시 확인합니다. 관찰에서 T1 이 `balance - 80` 으로 100 을 20 으로 고친 동안 T2 의 위 문장은 1,003 ms 를 기다렸고, 깨어나서는 새 값 20 이 조건에 맞지 않아 `UPDATE 0` 을 돌려주었습니다. 고친 행 수가 0 이면 잔액이 모자란 것입니다. 판단에 프로그램의 논리가 끼어들어야 할 때만 `FOR UPDATE` 로 읽고, 나머지는 원자적 `UPDATE` 로 짧게 끝내는 것이 잠금을 쥐는 시간을 줄이는 길입니다.
+READ COMMITTED 에서 기다리던 `UPDATE` 는 상대가 확정한 뒤 새 버전에 `WHERE` 조건을 **다시 확인**합니다. 관찰한 모습입니다.
+
+1. T1 이 `balance - 80` 으로 100 을 20 으로 고친다.
+2. T2 가 위 문장을 보내고 1,003 ms 를 기다린다.
+3. 깨어난 T2 는 새 값 20 이 조건에 맞지 않아 `UPDATE 0` 을 돌려준다.
+
+고친 행 수가 0 이면 잔액이 모자란 것입니다.
+
+### 무엇을 고를까
+
+판단에 프로그램의 논리가 끼어들어야 할 때만 `FOR UPDATE` 로 읽습니다. 나머지는 원자적 `UPDATE` 로 짧게 끝내는 것이 **잠금을 쥐는 시간**을 줄이는 길입니다.
 
 ## 기다리는 모습 보기: pg_stat_activity 와 pg_locks
 
-T1 이 id 1 을 `FOR UPDATE` 로 쥔 채 쉬고, T2 가 같은 행을 `FOR UPDATE` 로 기다릴 때 세 번째 세션에서 본 모습입니다. 세션마다 `application_name` 을 T1, T2 로 붙였습니다.
+### 실험: 세 번째 세션에서 들여다보기
+
+T1 이 id 1 을 `FOR UPDATE` 로 쥔 채 쉬고, T2 가 같은 행을 `FOR UPDATE` 로 기다립니다. 세션마다 `application_name` 을 T1, T2 로 붙이고, 세 번째 세션에서 봤습니다.
 
 ```text
  who | state  | wait_event_type |  wait_event   |                        query
@@ -96,11 +216,36 @@ T1 이 id 1 을 `FOR UPDATE` 로 쥔 채 쉬고, T2 가 같은 행을 `FOR UPDAT
  T2  | transactionid |          | ShareLock           | f
 ```
 
-- `pg_stat_activity` 의 `wait_event_type` 이 `Lock` 이면 잠금을 기다리는 중입니다. 문서의 표 27.11 은 `transactionid` 를 트랜잭션이 끝나기를 기다림, `tuple` 을 튜플 잠금을 얻으려고 기다림이라고 설명합니다.
-- `pg_locks` 에 행 잠금은 보이지 않습니다. 문서는 행 잠금 정보가 메모리가 아니라 디스크에 있어서 보통 이 뷰에 나오지 않고, 행 잠금을 기다리는 프로세스는 대개 그 행을 쥔 트랜잭션의 ID 를 기다리는 것으로 보인다고 적습니다. 위에서 T1 은 자기 트랜잭션 ID 를 `ExclusiveLock` 으로 쥐고, T2 는 그 ID 의 `ShareLock` 을 `granted = f` 로 기다립니다. T1 이 끝나 ID 잠금을 놓아야 T2 가 깨어난다는 뜻입니다.
-- T2 는 `tuple` 잠금도 쥐었습니다. 세 번째 트랜잭션 T3 도 같은 행을 `FOR UPDATE` 로 요청하자 T3 의 `wait_event` 는 `tuple` 이었고, `pg_blocking_pids` 는 T3 를 막는 쪽이 T1 이 아니라 T2 라고 보여 주었습니다. 이 관찰로 보면 `tuple` 잠금은 그 행을 기다리는 줄의 맨 앞자리 표시입니다. 이 풀이는 관찰에서 나온 것이고 문서에서 확인한 설명은 아닙니다.
+### pg_stat_activity: 무엇을 기다리나
 
-누가 누구를 막는지는 `pg_blocking_pids(pid)` 로 바로 볼 수 있습니다.
+`wait_event_type` 이 **`Lock`** 이면 잠금을 기다리는 중입니다. `wait_event` 가 무엇을 기다리는지 알려 줍니다.
+
+| `wait_event` | 뜻 (문서의 표 27.11) |
+|---|---|
+| `transactionid` | 트랜잭션이 끝나기를 기다림 |
+| `tuple` | 튜플 잠금을 얻으려고 기다림 |
+
+### pg_locks: 행 잠금은 보이지 않는다
+
+행 잠금 정보는 메모리가 아니라 디스크에 있어서 보통 이 뷰에 나오지 않습니다. 행 잠금을 기다리는 프로세스는 대개 **그 행을 쥔 트랜잭션의 ID** 를 기다리는 것으로 보입니다.
+
+위의 출력에서 짝을 찾아보면 이렇습니다.
+
+- T1 은 자기 트랜잭션 ID 를 `ExclusiveLock` 으로 쥐고 있다.
+- T2 는 그 ID 의 `ShareLock` 을 `granted = f` 로 기다린다.
+- T1 이 끝나 ID 잠금을 놓아야 T2 가 깨어난다.
+
+### tuple 잠금: 줄의 맨 앞자리
+
+T2 는 `tuple` 잠금도 쥐었습니다. 세 번째 트랜잭션 T3 도 같은 행을 `FOR UPDATE` 로 요청하자, T3 의 `wait_event` 는 `tuple` 이었습니다. `pg_blocking_pids` 는 T3 를 막는 쪽이 **T1 이 아니라 T2** 라고 보여 주었습니다.
+
+이 관찰로 보면 `tuple` 잠금은 그 행을 기다리는 줄의 맨 앞자리 표시입니다.
+
+> 이 풀이는 관찰에서 나온 것이고 문서에서 확인한 설명은 아닙니다.
+
+### 누가 누구를 막나: pg_blocking_pids
+
+`pg_blocking_pids(pid)` 로 바로 볼 수 있습니다.
 
 ```sql
 SELECT pid, wait_event_type, wait_event, pg_blocking_pids(pid) AS blocked_by,
@@ -109,16 +254,34 @@ FROM pg_stat_activity
 WHERE wait_event_type = 'Lock';
 ```
 
-문서는 이 함수가 잠금 관리자의 공유 상태를 잠깐 독점해야 하므로 너무 자주 부르면 성능에 영향이 있을 수 있다고 적습니다. 장애를 살필 때 몇 번 부르는 정도는 괜찮습니다. 기다림을 기록으로 남기고 싶으면 `log_lock_waits` 를 켭니다. 기본은 꺼져 있고, 켜면 `deadlock_timeout` 보다 오래 기다린 세션마다 서버 로그에 한 줄이 남습니다.
+> 이 함수는 잠금 관리자의 공유 상태를 잠깐 독점해야 하므로 너무 자주 부르면 성능에 영향이 있을 수 있습니다. 장애를 살필 때 몇 번 부르는 정도는 괜찮습니다.
+
+### 기록으로 남기기: log_lock_waits
+
+기다림을 기록으로 남기고 싶으면 `log_lock_waits` 를 켭니다. 기본은 꺼져 있고, 켜면 `deadlock_timeout` 보다 오래 기다린 세션마다 서버 로그에 한 줄이 남습니다.
 
 ## 끝없이 기다리지 않기: lock_timeout 과 NOWAIT
 
-문서는 교착 상태가 없는 한 표나 행의 잠금을 원하는 트랜잭션은 충돌하는 잠금이 풀릴 때까지 끝없이 기다린다고 적습니다. 기다림에 상한을 두는 방법이 둘 있습니다.
+교착 상태가 없는 한, 표나 행의 잠금을 원하는 트랜잭션은 충돌하는 잠금이 풀릴 때까지 **끝없이 기다립니다**. 기다림에 상한을 두는 방법이 둘 있습니다.
 
-- `lock_timeout`: 잠금 하나를 얻으려고 이 시간보다 오래 기다리는 문장을 중단합니다. 시간은 잠금을 얻는 시도마다 따로 잽니다. 기본값 0 은 끈다는 뜻입니다. `statement_timeout` 과 달리 잠금을 기다리는 동안에만 일어납니다. 문서는 모든 세션에 걸리므로 `postgresql.conf` 에 두지 말라고 권합니다. 트랜잭션 안에서 `SET LOCAL lock_timeout = '500ms'` 처럼 필요한 곳에만 겁니다.
-- `NOWAIT`: `SELECT ... FOR UPDATE NOWAIT` 는 고른 행을 곧바로 잠글 수 없으면 기다리지 않고 오류를 냅니다.
+### 두 방법
 
-T1 이 id 1 을 쥔 동안 T2 에서 해 본 결과입니다. `\set VERBOSITY verbose` 로 SQLSTATE 를 함께 보고, `LOCATION` 줄은 뺐습니다.
+| | `lock_timeout` | `NOWAIT` |
+|---|---|---|
+| 하는 일 | 잠금 하나를 얻으려고 이 시간보다 오래 기다리는 문장을 중단한다 | 고른 행을 곧바로 잠글 수 없으면 기다리지 않고 오류를 낸다 |
+| 쓰는 법 | `SET LOCAL lock_timeout = '500ms'` | `SELECT ... FOR UPDATE NOWAIT` |
+| 자바로 치면 | `ReentrantLock.tryLock(500, TimeUnit.MILLISECONDS)` | `tryLock()` |
+
+`lock_timeout` 을 쓸 때 알아 둘 것입니다.
+
+- 시간은 잠금을 얻는 시도마다 따로 잰다.
+- 기본값 0 은 끈다는 뜻이다.
+- `statement_timeout` 과 달리 잠금을 기다리는 동안에만 일어난다.
+- 트랜잭션 안에서 `SET LOCAL` 로 필요한 곳에만 건다. 문서는 모든 세션에 걸리므로 `postgresql.conf` 에 두지 말라고 권한다.
+
+### 실험: 두 오류
+
+T1 이 id 1 을 쥔 동안 T2 에서 해 본 결과입니다.
 
 ```text
 postgres=# SET lock_timeout = '500ms';
@@ -132,7 +295,13 @@ ERROR:  55P03: could not obtain lock on row in relation "accounts"
 Time: 0.442 ms
 ```
 
-두 오류의 SQLSTATE 는 모두 `55P03` 으로, 부록 A 의 이름은 `lock_not_available` 입니다. 자바로 치면 `lock_timeout` 은 `ReentrantLock.tryLock(500, TimeUnit.MILLISECONDS)`, `NOWAIT` 는 `tryLock()` 과 비슷합니다. 다른 점은 `false` 를 돌려주는 대신 오류를 낸다는 것이고, PostgreSQL 에서 오류는 트랜잭션 전체를 망가뜨립니다.
+두 오류의 SQLSTATE 는 모두 **`55P03`** 으로, 부록 A 의 이름은 `lock_not_available` 입니다.
+
+> `\set VERBOSITY verbose` 로 SQLSTATE 를 함께 봤고, `LOCATION` 줄은 뺐습니다.
+
+### 오류 하나가 트랜잭션 전체를 망가뜨린다
+
+자바의 `tryLock` 과 다른 점은 `false` 를 돌려주는 대신 **오류를 낸다**는 것입니다. PostgreSQL 에서 오류는 트랜잭션 전체를 망가뜨립니다.
 
 ```text
 BEGIN;
@@ -144,17 +313,41 @@ SELECT balance FROM accounts WHERE id = 2;
 ERROR:  25P02: current transaction is aborted, commands ignored until end of transaction block
 ```
 
-오류 뒤에는 `ROLLBACK` 말고는 아무것도 받지 않습니다. 앞에서 한 일을 살리고 싶으면 잠금을 기다릴 문장 앞에 `SAVEPOINT before_lock` 을 두고, 실패하면 `ROLLBACK TO SAVEPOINT before_lock` 으로 그 앞까지만 되돌립니다. 관찰에서 이렇게 하자 id 2 의 변경 101 이 남은 채로 `COMMIT` 되었습니다.
+오류 뒤에는 `ROLLBACK` 말고는 아무것도 받지 않습니다.
+
+### 앞의 일을 살리려면: 세이브포인트
+
+1. 잠금을 기다릴 문장 앞에 `SAVEPOINT before_lock` 을 둔다.
+2. 실패하면 `ROLLBACK TO SAVEPOINT before_lock` 으로 그 앞까지만 되돌린다.
+3. 이어서 `COMMIT` 한다.
+
+관찰에서 이렇게 하자 id 2 의 변경 101 이 남은 채로 확정되었습니다.
 
 ## 잠긴 행은 건너뛰기: SKIP LOCKED 와 작업 큐
 
-여러 작업자가 한 표에서 할 일을 하나씩 가져가는 작업 큐를 생각해 봅니다. 모두 `FOR UPDATE` 로 첫 행을 잠그려 하면 둘째 작업자부터는 첫 작업자를 기다리고, `NOWAIT` 는 오류로 끝납니다. `SKIP LOCKED` 는 곧바로 잠글 수 없는 행을 건너뜁니다.
+### 작업자들이 같은 행에 몰릴 때
+
+여러 작업자가 한 표에서 할 일을 하나씩 가져가는 **작업 큐**를 생각해 봅니다. 모두 첫 행을 잠그려 하면 방법에 따라 이렇게 됩니다.
+
+| 방법 | 둘째 작업자부터 |
+|---|---|
+| `FOR UPDATE` | 첫 작업자를 기다린다 |
+| `FOR UPDATE NOWAIT` | 오류로 끝난다 |
+| `FOR UPDATE SKIP LOCKED` | 곧바로 잠글 수 없는 행을 건너뛴다 |
+
+자바로 치면 여러 스레드가 `ConcurrentLinkedQueue.poll()` 로 서로 다른 항목을 집어 가는 모습입니다.
+
+### 하나씩 집어 가기
 
 ```sql
 SELECT id FROM jobs WHERE state = 'ready' ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED;
 ```
 
-T1 과 T2 가 이 문장을 차례로 보내자 T1 은 id 1 을, T1 이 확정하기 전에 보낸 T2 는 1.0 ms 만에 id 2 를 받았습니다. 문서는 `LIMIT` 이 있으면 필요한 만큼 행을 돌려준 뒤 잠그기를 멈춘다고 적으므로, 작업자마다 한 행씩만 잠급니다. 가져오기와 상태 바꾸기를 한 문장으로 묶을 수도 있습니다.
+T1 과 T2 가 이 문장을 차례로 보냈습니다. T1 은 id 1 을, T1 이 확정하기 전에 보낸 T2 는 1.0 ms 만에 **id 2** 를 받았습니다.
+
+`LIMIT` 이 있으면 필요한 만큼 행을 돌려준 뒤 잠그기를 멈춥니다. 그래서 작업자마다 한 행씩만 잠급니다.
+
+가져오기와 상태 바꾸기를 한 문장으로 묶을 수도 있습니다.
 
 ```sql
 UPDATE jobs SET state = 'running'
@@ -162,13 +355,19 @@ WHERE id = (SELECT id FROM jobs WHERE state = 'ready' ORDER BY id LIMIT 1 FOR UP
 RETURNING id;
 ```
 
-다만 문서는 잠긴 행을 건너뛰면 데이터의 일관되지 않은 모습을 보게 되므로 일반 작업에는 맞지 않고, 큐 같은 표를 여러 소비자가 쓸 때 경합을 피하는 데 쓸 수 있다고 적습니다. 합계나 보고서처럼 모든 행을 봐야 하는 질의에 쓰면 잠긴 행이 빠진 틀린 답이 나옵니다. 자바로 치면 여러 스레드가 `ConcurrentLinkedQueue.poll()` 로 서로 다른 항목을 집어 가는 모습입니다.
+### 보통 질의에는 쓰지 않는다
+
+잠긴 행을 건너뛰면 데이터의 **일관되지 않은 모습**을 봅니다. 합계나 보고서처럼 모든 행을 봐야 하는 질의에 쓰면 잠긴 행이 빠진 틀린 답이 나옵니다.
+
+> 문서도 일반 작업에는 맞지 않고, 큐 같은 표를 여러 소비자가 쓸 때 경합을 피하는 데 쓸 수 있다고 적습니다.
 
 ## 교착 상태
 
 ### 반대 순서로 두 행 고치기
 
-T1 은 id 1 에서 id 2 로 30 을, T2 는 id 2 에서 id 1 로 50 을 옮깁니다. 둘 다 자기 출금 계좌부터 고치므로 두 행을 반대 순서로 잠급니다. 세션 둘로 시각을 맞춰 보낸 순서와 결과입니다.
+T1 은 id 1 에서 id 2 로 30 을, T2 는 id 2 에서 id 1 로 50 을 옮깁니다. 둘 다 자기 출금 계좌부터 고치므로 **두 행을 반대 순서로** 잠급니다.
+
+세션 둘로 시각을 맞춰 보낸 순서와 결과입니다.
 
 | 시각 | T1 | T2 | 일어난 일 |
 |---|---|---|---|
@@ -179,7 +378,11 @@ T1 은 id 1 에서 id 2 로 30 을, T2 는 id 2 에서 id 1 로 50 을 옮깁니
 | 3.0초 | `ERROR: deadlock detected` | `UPDATE 1` | T1 중단, T2 가 깨어남 |
 | 3.0초 | `COMMIT` 은 `ROLLBACK` | `COMMIT` | id 1 은 150, id 2 는 50 |
 
-아래는 T1 이 받은 오류를 `\errverbose` 로 다시 본 것입니다. 첫 줄의 SQLSTATE 는 이렇게 볼 때만 붙고, 끝의 `LOCATION` 줄은 뺐습니다.
+<StepStill s={1} step={6} caption="T1 은 id 2 를, T2 는 id 1 을 기다립니다. 대기 그래프의 두 화살표가 고리가 됐지만 아직 아무도 검사하지 않았습니다."><LocksDemo /></StepStill>
+
+### 오류 읽기
+
+T1 이 받은 오류를 `\errverbose` 로 다시 본 것입니다.
 
 ```text
 ERROR:  40P01: deadlock detected
@@ -189,7 +392,20 @@ HINT:  See server log for query details.
 CONTEXT:  while updating tuple (0,2) in relation "accounts"
 ```
 
-`DETAIL` 은 고리를 한 바퀴 돕니다. 서버 로그와 맞춰 보면 프로세스 230 이 T1, 229 가 T2 이고, 트랜잭션 789 가 T1, 790 이 T2 입니다. T1 은 T2 의 트랜잭션 790 을, T2 는 T1 의 트랜잭션 789 를 기다립니다. 앞 절에서 본 대로 행 잠금 기다림이 상대 트랜잭션 ID 의 `ShareLock` 기다림으로 나타난 것입니다. 클라이언트에는 프로세스 번호만 오고, `HINT` 가 말하듯 각 프로세스가 보낸 문장은 서버 로그에 함께 남습니다.
+`DETAIL` 은 **고리를 한 바퀴** 돕니다. 서버 로그와 맞춰 보면 번호의 주인은 이렇습니다.
+
+| | 프로세스 | 자기 트랜잭션 | 기다리는 트랜잭션 |
+|---|---|---|---|
+| T1 | 230 | 789 | 790 |
+| T2 | 229 | 790 | 789 |
+
+앞 절에서 본 대로, 행 잠금 기다림이 상대 트랜잭션 ID 의 `ShareLock` 기다림으로 나타났습니다.
+
+> 첫 줄의 SQLSTATE 는 `\errverbose` 로 볼 때만 붙고, 끝의 `LOCATION` 줄은 뺐습니다.
+
+### 보낸 문장은 서버 로그에
+
+클라이언트에는 프로세스 번호만 옵니다. `HINT` 가 말하듯 각 프로세스가 보낸 문장은 **서버 로그**에 함께 남습니다.
 
 ```text
 ERROR:  deadlock detected
@@ -200,31 +416,85 @@ DETAIL:  Process 230 waits for ShareLock on transaction 790; blocked by process 
 STATEMENT:  UPDATE accounts SET balance = balance + 30 WHERE id = 2;
 ```
 
-`40P01` 은 부록 A 에서 `deadlock_detected` 이고, `40001` 의 `serialization_failure` 와 함께 Class 40 Transaction Rollback 에 속합니다. 둘 다 트랜잭션 전체가 되돌려졌으니 처음부터 다시 하라는 신호입니다.
+### 40P01 과 40001: 처음부터 다시
+
+| SQLSTATE | 이름 |
+|---|---|
+| `40P01` | `deadlock_detected` |
+| `40001` | `serialization_failure` |
+
+둘 다 트랜잭션 전체가 되돌려졌으니 **처음부터 다시 하라**는 신호입니다.
+
+> 부록 A 에서 둘은 함께 Class 40 Transaction Rollback 에 속합니다.
 
 ### 1초 뒤에 검사한다
 
-자바 언어 명세는 자바가 교착 상태를 막지도 않고 찾아내라고 요구하지도 않는다고 적습니다. `ThreadMXBean.findDeadlockedThreads()` 로 모니터를 서로 기다리는 스레드의 고리를 찾을 수는 있지만, 찾아도 풀어 주지는 않습니다. PostgreSQL 은 찾아서 풉니다.
+자바와 PostgreSQL 은 교착 상태를 다르게 대합니다.
 
-잠금 관리자의 README 는 이 방식을 낙관적 기다림이라고 부릅니다. 잠금을 곧바로 얻지 못한 프로세스는 아무 검사 없이 잠들되 `deadlock_timeout` 만큼의 타이머를 겁니다. 그 시간이 지나도록 잠금을 받지 못하면 그때 교착 상태 검사를 돌립니다. 대개는 교착 상태가 없어 다시 잠들고, 교착 상태가 있으면 대개 검사한 프로세스의 트랜잭션을 중단해 풉니다. 검사는 대기 그래프에서 기다리는 쪽에서 쥔 쪽으로 화살표를 따라가 출발점으로 돌아오는지 보는 것입니다. 고리가 있어야 교착 상태입니다.
+| | 찾기 | 풀기 |
+|---|---|---|
+| 자바 | `ThreadMXBean.findDeadlockedThreads()` 로 모니터를 서로 기다리는 스레드의 고리를 찾을 수 있다 | 찾아도 풀어 주지 않는다 |
+| PostgreSQL | 스스로 찾는다 | 한쪽을 중단해 푼다 |
 
-위의 표가 그대로 이 동작입니다. 고리는 2.5초에 생겼지만 아무도 곧바로 알아채지 못했습니다. 2.0초부터 기다린 T1 의 타이머가 3.0초에 울려 T1 이 검사를 했고, 고리를 찾아 자기 트랜잭션을 중단했습니다. 관찰에서 T1 의 두 번째 `UPDATE` 는 정확히 1,000 ms 뒤에 오류로 끝났고, T2 의 `UPDATE` 는 499 ms 기다린 뒤 끝났습니다.
+> 자바 언어 명세는 자바가 교착 상태를 막지도 않고 찾아내라고 요구하지도 않는다고 적습니다.
 
-`deadlock_timeout` 의 기본값은 1초입니다. 문서는 이 값을 늘리면 쓸데없는 검사에 드는 시간이 줄지만 진짜 교착 상태의 보고는 늦어진다고 하고, 잠금이 풀릴 가능성을 높이려면 보통의 트랜잭션 시간보다 길게 두는 것이 이상적이라고 적습니다. 어느 쪽이 중단될지는 문서가 예측하기 어렵고 기대면 안 된다고 못 박습니다. 실제로 아래의 자바 실험을 네 번 돌리자 진 쪽이 T2, T1, T2, T1 로 번갈아 바뀌었습니다.
+### 먼저 자고, 나중에 검사한다
+
+PostgreSQL 은 대개는 교착 상태가 아닐 것이라고 보고 먼저 기다립니다. 잠금 관리자의 README 는 이것을 **낙관적 기다림**이라고 부릅니다.
+
+1. 잠금을 곧바로 얻지 못한 프로세스는 아무 검사 없이 잠들되 `deadlock_timeout` 만큼의 타이머를 건다.
+2. 그 시간이 지나도록 잠금을 받지 못하면 그때 교착 상태 검사를 돌린다.
+3. 대개는 교착 상태가 없어 다시 잠든다.
+4. 교착 상태가 있으면 대개 검사한 프로세스의 트랜잭션을 중단해 푼다.
+
+검사는 **대기 그래프**에서 기다리는 쪽에서 쥔 쪽으로 화살표를 따라가, 출발점으로 돌아오는지 보는 것입니다. 고리가 있어야 교착 상태입니다.
+
+### 실험의 시각으로 보면
+
+고리는 2.5초에 생겼지만 아무도 곧바로 알아채지 못했습니다. 2.0초부터 기다린 **T1 의 타이머가 3.0초에** 울렸고, T1 이 검사에서 고리를 찾아 자기 트랜잭션을 중단했습니다.
+
+<StepStill s={1} step={7} caption="먼저 기다린 T1 이 1초 만에 검사해 고리를 찾고 40P01 로 중단됐습니다. 잠금이 풀려 T2 가 id 1 을 150 으로 고칩니다."><LocksDemo /></StepStill>
+
+관찰에서 T1 의 두 번째 `UPDATE` 는 정확히 1,000 ms 뒤에 오류로 끝났고, T2 의 `UPDATE` 는 499 ms 기다린 뒤 끝났습니다.
+
+### deadlock_timeout 을 바꾼다면
+
+기본값은 1초입니다. 값을 늘리면 이렇게 맞바꿉니다.
+
+- **얻는 것**: 쓸데없는 검사에 드는 시간이 준다.
+- **치르는 것**: 진짜 교착 상태의 보고가 늦어진다.
+
+> 문서는 검사하기 전에 잠금이 풀릴 가능성을 높이려면 보통의 트랜잭션 시간보다 길게 두는 것이 이상적이라고 적습니다.
+
+### 누가 중단될지는 모른다
+
+어느 쪽이 중단될지는 **예측하기 어렵고 기대면 안 된다**고 문서가 못 박습니다. 실제로 아래의 자바 실험을 네 번 돌리자 진 쪽이 T2, T1, T2, T1 로 번갈아 바뀌었습니다.
 
 ### 막는 법: 같은 순서로 잠그기
 
-문서는 교착 상태에 대한 가장 좋은 방어가 대개 모든 응용이 여러 객체의 잠금을 일관된 순서로 얻게 해서 아예 피하는 것이라고 적습니다. 위의 이체를 두 트랜잭션 모두 id 가 작은 행부터 고치게 바꾸면 T2 는 첫 행 id 1 에서 바로 기다립니다. 기다리는 동안 T2 는 아무 잠금도 쥐지 않았으므로 T2 를 기다리는 트랜잭션이 없고, 고리가 생길 수 없습니다. 관찰에서 T2 의 첫 `UPDATE` 는 1,009 ms 를 기다렸을 뿐 오류 없이 끝났고 id 1 은 120, id 2 는 80 이 남았습니다.
+교착 상태에 대한 가장 좋은 방어는 대개, 모든 응용이 여러 객체의 잠금을 **일관된 순서로** 얻게 해서 아예 피하는 것입니다.
 
-- 프로그램에서 고칠 id 를 정렬한 뒤 그 순서로 고칩니다. 이체라면 출금과 입금 계좌 가운데 id 가 작은 쪽부터 잠급니다.
-- 여러 행을 한 문장으로 미리 잠글 수도 있습니다. `SELECT id FROM accounts WHERE id IN (2, 1) ORDER BY id FOR UPDATE` 의 실행 계획을 보면 `LockRows` 가 `Sort` 위에 있어, 정렬된 순서로 행을 받아 잠급니다.
-- 트랜잭션을 짧게 둡니다. 잠금을 쥔 채 외부 API 를 부르거나 사용자 입력을 기다리면, 그동안 같은 행을 원하는 트랜잭션이 모두 줄을 서고 교착 상태의 기회도 늘어납니다.
+위의 이체를 두 트랜잭션 모두 id 가 작은 행부터 고치게 바꾸면, T2 는 첫 행 id 1 에서 바로 기다립니다. 기다리는 동안 T2 는 아무 잠금도 쥐지 않았으므로 T2 를 기다리는 트랜잭션이 없고, **고리가 생길 수 없습니다**.
+
+<StepStill s={2} step={5} caption="T2 는 첫 행 id 1 에서 아무것도 쥐지 않은 채 기다립니다. 대기 그래프의 화살표가 하나뿐이라 검사해도 고리가 없습니다."><LocksDemo /></StepStill>
+
+관찰에서 T2 의 첫 `UPDATE` 는 1,009 ms 를 기다렸을 뿐 오류 없이 끝났고, id 1 은 120, id 2 는 80 이 남았습니다.
+
+### 순서를 맞추는 세 가지 습관
+
+- **정렬해서 고친다**. 고칠 id 를 정렬한 뒤 그 순서로 고친다. 이체라면 출금과 입금 계좌 가운데 id 가 작은 쪽부터 잠근다.
+- **한 문장으로 미리 잠근다**. `SELECT id FROM accounts WHERE id IN (2, 1) ORDER BY id FOR UPDATE` 의 실행 계획을 보면 `LockRows` 가 `Sort` 위에 있어, 정렬된 순서로 행을 받아 잠근다.
+- **트랜잭션을 짧게 둔다**. 잠금을 쥔 채 외부 API 를 부르거나 사용자 입력을 기다리면, 그동안 같은 행을 원하는 트랜잭션이 모두 줄을 서고 교착 상태의 기회도 늘어난다.
 
 ### 그래도 생기면: 다시 하기
 
-순서를 맞추기 어려운 경우도 있습니다. 문서는 그런 교착 상태를 교착 상태로 중단된 트랜잭션을 다시 해서 그때그때 처리할 수 있다고 적습니다. 다시 할 때는 실패한 문장 하나가 아니라 트랜잭션 전체를 처음부터 다시 합니다. 중단된 트랜잭션에서 읽은 값으로 판단을 이어 가면 안 됩니다.
+순서를 맞추기 어려운 경우도 있습니다. 그런 교착 상태는 중단된 트랜잭션을 **다시 해서** 그때그때 처리할 수 있습니다.
+
+다시 할 때는 실패한 문장 하나가 아니라 **트랜잭션 전체를** 처음부터 다시 합니다. 중단된 트랜잭션에서 읽은 값으로 판단을 이어 가면 안 됩니다.
 
 ## 자바 JDBC 로 다시 하기
+
+### 코드
 
 두 스레드가 반대 순서로 이체하다 교착 상태에 빠지면, 진 쪽이 `40P01` 을 받고 처음부터 다시 합니다. 실험에 쓴 코드를 줄인 것입니다.
 
@@ -256,7 +526,9 @@ static void transfer(DataSource ds, int from, int to, int amount) throws SQLExce
 }
 ```
 
-두 스레드가 첫 `UPDATE` 를 마친 뒤 둘째 `UPDATE` 로 넘어가게 맞춰 네 번 돌린 결과입니다. 버전은 OpenJDK 21.0.13.1 과 PostgreSQL JDBC 드라이버 42.7.15 입니다.
+### 돌려 본 결과
+
+두 스레드가 첫 `UPDATE` 를 마친 뒤 둘째 `UPDATE` 로 넘어가게 맞춰 네 번 돌렸습니다. 첫 번째 결과입니다.
 
 ```text
 T1: attempt 1 committed
@@ -266,13 +538,25 @@ id 1 balance 120
 id 2 balance 80
 ```
 
-다음 세 번은 진 쪽이 T1, T2, T1 이었고 잔액은 언제나 120 과 80 이었습니다. 실패의 종류는 SQLState 로 가립니다. `javap` 로 보면 드라이버의 `PSQLException` 은 `java.sql.SQLException` 을 바로 이어받으므로, `SQLTransactionRollbackException` 같은 하위 클래스로 잡을 수 없습니다. 다시 하기 횟수에는 상한을 두고, 경쟁이 심하면 시도 사이에 짧고 무작위한 간격을 둡니다.
+다음 세 번은 진 쪽이 T1, T2, T1 이었고, 잔액은 **언제나 120 과 80** 이었습니다.
+
+> 버전은 OpenJDK 21.0.13.1 과 PostgreSQL JDBC 드라이버 42.7.15 입니다.
+
+### 실패는 SQLState 로 가린다
+
+드라이버의 `PSQLException` 은 `java.sql.SQLException` 을 바로 이어받습니다. 그래서 `SQLTransactionRollbackException` 같은 하위 클래스로 잡을 수 없고, **SQLState 를 봐야** 합니다.
+
+다시 하기 횟수에는 상한을 두고, 경쟁이 심하면 시도 사이에 짧고 무작위한 간격을 둡니다.
+
+> 이어받는 관계는 `javap` 로 봤습니다.
 
 ## 스프링에서
 
 ### 예외 이름
 
-스프링은 `SQLException` 을 자기 예외 계층으로 바꿉니다. 교착 상태와 잠금 실패는 `TransientDataAccessException` 아래 `PessimisticLockingFailureException` 의 자리에 옵니다. 그런데 어느 하위 클래스로 오는지는 경로에 따라 다릅니다. 스프링 7.1.0 의 `JdbcTemplate` 으로 직접 돌려 본 결과입니다.
+스프링은 `SQLException` 을 자기 예외 계층으로 바꿉니다. 교착 상태와 잠금 실패는 `TransientDataAccessException` 아래 **`PessimisticLockingFailureException`** 의 자리에 옵니다.
+
+그런데 어느 하위 클래스로 오는지는 **경로에 따라 다릅니다**.
 
 | 경로 | `40P01` 교착 상태 | `55P03` lock_timeout, NOWAIT |
 |---|---|---|
@@ -280,15 +564,36 @@ id 2 balance 80
 | `JdbcTemplate` + 클래스패스 루트의 `sql-error-codes.xml` | `DeadlockLoserDataAccessException` | `CannotAcquireLockException` |
 | JPA(Hibernate 7.4) | `CannotAcquireLockException` | `CannotAcquireLockException` |
 
-- 첫 줄: `JdbcAccessor` 문서는 6.0 부터 `SQLExceptionSubclassTranslator` 가 기본 변환기라고 적습니다. `PSQLException` 은 하위 클래스로 가려지지 않으므로 SQLState 의 앞 두 글자로 넘어가고, 분류 `40` 은 `PessimisticLockingFailureException` 이 됩니다. 분류 `55` 는 어느 목록에도 없어 `UncategorizedSQLException` 이 되었고, 이것은 일시적인 오류의 계층에 들지 않습니다.
-- 둘째 줄: 클래스패스 루트에 사용자의 `sql-error-codes.xml` 이 있으면 오류 코드 변환기를 씁니다. 스프링이 싣고 있는 같은 이름의 파일을 그대로 복사해 두자 PostgreSQL 항목의 `deadlockLoserCodes` 40P01 과 `cannotAcquireLockCodes` 55P03 이 적용되었습니다. `DeadlockLoserDataAccessException` 은 6.0.3 부터 폐기 예정입니다.
-- 셋째 줄은 반만 돌려 봤습니다. Hibernate 7.4.18 을 직접 돌리자 `40P01` 은 `LockAcquisitionException`, `NOWAIT` 의 `55P03` 은 그 하위 클래스인 `LockTimeoutException` 이 되었고, 둘 다 `jakarta.persistence.PessimisticLockException` 에 싸여 올라왔습니다. 그 뒤 스프링의 `HibernateExceptionTranslator` 가 감싼 예외의 원인인 `LockAcquisitionException` 을 `CannotAcquireLockException` 으로 바꾸는 것은 소스로만 확인했습니다.
+스프링 문서도 특정 하위 클래스에 기대지 말고 `PessimisticLockingFailureException` 자체를 다루라고 권합니다. 교착 상태는 **세 경로 모두에서 이 부모로** 잡힙니다.
 
-스프링 문서도 특정 하위 클래스에 기대지 말고 `PessimisticLockingFailureException` 자체를 다루라고 권합니다. 교착 상태는 세 경로 모두에서 이 부모로 잡힙니다.
+> 앞의 두 줄은 스프링 7.1.0 의 `JdbcTemplate` 으로 직접 돌려 본 결과입니다. 셋째 줄은 반만 돌려 봤고, 아래에 적었습니다.
+
+### 왜 이렇게 갈리나
+
+첫 줄은 **SQLState 의 앞 두 글자**로 정해집니다. `PSQLException` 은 하위 클래스로 가려지지 않으므로 여기로 넘어갑니다.
+
+- 분류 `40` 은 `PessimisticLockingFailureException` 이 된다.
+- 분류 `55` 는 어느 목록에도 없어 `UncategorizedSQLException` 이 되었다. 이것은 일시적인 오류의 계층에 들지 않는다.
+
+둘째 줄은 **오류 코드 변환기**를 씁니다. 클래스패스 루트에 사용자의 `sql-error-codes.xml` 이 있으면 이쪽이 쓰입니다. 스프링이 싣고 있는 같은 이름의 파일을 그대로 복사해 두자 PostgreSQL 항목이 적용되었습니다.
+
+- `deadlockLoserCodes` 에는 40P01 이 있다.
+- `cannotAcquireLockCodes` 에는 55P03 이 있다.
+
+셋째 줄은 **두 단계**를 거칩니다.
+
+| 단계 | `40P01` | `NOWAIT` 의 `55P03` | 확인한 방법 |
+|---|---|---|---|
+| Hibernate 7.4.18 | `LockAcquisitionException` | 그 하위 클래스인 `LockTimeoutException` | 직접 돌림 |
+| 스프링의 `HibernateExceptionTranslator` | `CannotAcquireLockException` | `CannotAcquireLockException` | 소스로만 |
+
+첫 단계의 두 예외는 모두 `jakarta.persistence.PessimisticLockException` 에 싸여 올라옵니다. 둘째 단계는 감싼 예외의 **원인**을 보고 바꿉니다.
+
+> `JdbcAccessor` 문서는 6.0 부터 `SQLExceptionSubclassTranslator` 가 기본 변환기라고 적습니다. `DeadlockLoserDataAccessException` 은 6.0.3 부터 폐기 예정입니다.
 
 ### @Retryable 과 @Transactional
 
-스프링 7.0 부터는 다시 하기가 프레임워크 안에 들어왔습니다. `@Configuration` 클래스에 `@EnableResilientMethods` 를 붙이면 `@Retryable` 이 동작합니다.
+스프링 7.0 부터는 다시 하기가 **프레임워크 안에** 들어왔습니다. `@Configuration` 클래스에 `@EnableResilientMethods` 를 붙이면 `@Retryable` 이 동작합니다.
 
 ```java
 @Configuration
@@ -308,9 +613,22 @@ class TransferService {
 }
 ```
 
-스프링 문서에 따르면 두 어노테이션을 함께 쓰면 다시 하기가 바깥, 트랜잭션이 안쪽입니다. 시도마다 새 트랜잭션이 시작되고, 메서드가 예외를 던지면 트랜잭션이 되돌려진 뒤에 `@Retryable` 이 다시 할지 정합니다. 문서는 이것이 데이터베이스 교착 상태 같은 일시적인 실패에 대개 원하는 동작이라고 적습니다. 기본값은 어떤 예외든 처음 실패 뒤 최대 3번, 1초 간격이므로 `includes` 로 잡을 예외를 좁힙니다. 프록시를 거친 호출에만 걸리므로 같은 클래스 안에서 부르면 다시 하기도 트랜잭션도 붙지 않습니다.
+두 어노테이션을 함께 쓰면 **다시 하기가 바깥, 트랜잭션이 안쪽**입니다. 그래서 이런 순서로 돕니다.
+
+1. 시도마다 새 트랜잭션이 시작된다.
+2. 메서드가 예외를 던지면 트랜잭션이 되돌려진다.
+3. 그 뒤에 `@Retryable` 이 다시 할지 정한다.
+
+> 스프링 문서는 이것이 데이터베이스 교착 상태 같은 일시적인 실패에 대개 원하는 동작이라고 적습니다.
+
+쓸 때 조심할 것이 둘 있습니다.
+
+- 기본값은 **어떤 예외든** 처음 실패 뒤 최대 3번, 1초 간격이다. `includes` 로 잡을 예외를 좁힌다.
+- **프록시를 거친 호출에만** 걸린다. 같은 클래스 안에서 부르면 다시 하기도 트랜잭션도 붙지 않는다.
 
 ## JPA: 비관적 잠금과 @Version
+
+### 비관적 잠금: @Lock
 
 스프링 데이터 JPA 에서는 저장소 메서드에 `@Lock` 을 붙여 잠그는 읽기를 만듭니다.
 
@@ -322,13 +640,56 @@ interface AccountRepository extends Repository<Account, Long> {
 }
 ```
 
-Jakarta Persistence 3.2 문서는 `PESSIMISTIC_WRITE` 를 엔티티를 고치려는 트랜잭션들을 차례로 줄 세우는 잠금이라고 설명하고, 동시에 고치는 트랜잭션 사이에 교착 상태나 갱신 실패가 일어날 가능성이 높을 때 쓴다고 적습니다. `PESSIMISTIC_READ` 는 읽기 잠금입니다. 이름과 달리 PostgreSQL 에 나가는 SQL 이 언제나 `FOR UPDATE` 는 아닙니다. Hibernate 를 PostgreSQL 에 붙여 `show_sql` 로 보니 6.6.59 와 7.4.18 모두 `find(..., PESSIMISTIC_WRITE)` 를 한 단계 약한 `for no key update` 로, `PESSIMISTIC_READ` 를 `for share` 로 보냈습니다. 그런데 6.6.59 에서 이미 읽은 엔티티를 `lock(..., PESSIMISTIC_WRITE)` 로 잠그자 `select id from accounts where id=? for update` 가 나갔고, 7.4.18 은 같은 호출에도 `for no key update` 를 보냈습니다. 판과 호출 경로에 따라 다르므로 쓰는 판의 SQL 로그로 확인합니다. `for no key update` 는 외래 키 검사의 `FOR KEY SHARE` 와 충돌하지 않으므로, 잠근 계좌를 가리키는 자식 행은 그동안에도 들어갈 수 있습니다. Jakarta 문서는 잠금을 얻지 못했을 때 트랜잭션 전체가 되돌려지면 `PessimisticLockException`, 문장만 되돌려지면 `LockTimeoutException` 을 던진다고 구분합니다.
+| 모드 | 뜻 |
+|---|---|
+| `PESSIMISTIC_WRITE` | 엔티티를 고치려는 트랜잭션들을 차례로 줄 세우는 잠금. 동시에 고치는 트랜잭션 사이에 교착 상태나 갱신 실패가 일어날 가능성이 높을 때 쓴다 |
+| `PESSIMISTIC_READ` | 읽기 잠금 |
 
-반대편에 낙관적 잠금이 있습니다. 엔티티에 `@Version` 필드를 두면 읽을 때는 아무것도 잠그지 않고, 고칠 때 `WHERE version = 읽은 값` 으로 확인해 그사이 누가 고쳤으면 실패합니다. Jakarta 문서는 이 실패를 데이터베이스의 버전이 엔티티를 읽은 뒤 고치거나 지우기 전에 바뀐 경우라고 정의하고, `OptimisticLockException` 이 나면 진행 중인 트랜잭션은 되돌리도록 표시된다고 적습니다. 스프링에서는 `ObjectOptimisticLockingFailureException` 으로 옵니다. 잠금을 쥐지 않으니 기다림도 교착 상태도 없지만, 부딪치면 그 작업을 버리고 다시 해야 합니다. 부딪침이 드물거나, 사용자가 화면을 몇 분씩 띄워 두는 편집처럼 잠금을 오래 쥘 수 없는 일에는 `@Version` 이 맞고, 부딪침이 잦고 트랜잭션이 짧으면 비관적 잠금이 다시 하기를 줄입니다. 버전 열로 확인하는 SQL 은 격리 수준 레슨의 고치는 방법에서 다뤘습니다.
+잠금을 얻지 못했을 때의 예외는 **무엇이 되돌려지느냐**로 나뉩니다.
+
+| 되돌려지는 것 | 예외 |
+|---|---|
+| 트랜잭션 전체 | `PessimisticLockException` |
+| 문장만 | `LockTimeoutException` |
+
+> 두 표는 Jakarta Persistence 3.2 문서의 설명입니다.
+
+### 나가는 SQL 은 판마다 다르다
+
+이름과 달리 PostgreSQL 에 나가는 SQL 이 **언제나 `FOR UPDATE` 는 아닙니다**. Hibernate 를 PostgreSQL 에 붙여 `show_sql` 로 본 결과입니다.
+
+| 호출 | Hibernate 6.6.59 | Hibernate 7.4.18 |
+|---|---|---|
+| `find(..., PESSIMISTIC_WRITE)` | `for no key update` | `for no key update` |
+| `PESSIMISTIC_READ` | `for share` | `for share` |
+| 이미 읽은 엔티티를 `lock(..., PESSIMISTIC_WRITE)` | `select id from accounts where id=? for update` | `for no key update` |
+
+판과 호출 경로에 따라 다르므로 **쓰는 판의 SQL 로그로** 확인합니다.
+
+`for no key update` 는 한 단계 약해서 외래 키 검사의 `FOR KEY SHARE` 와 충돌하지 않습니다. 잠근 계좌를 가리키는 자식 행은 그동안에도 들어갈 수 있습니다.
+
+### 낙관적 잠금: @Version
+
+반대편에 낙관적 잠금이 있습니다. 엔티티에 `@Version` 필드를 두면 읽을 때는 **아무것도 잠그지 않습니다**. 고칠 때 `WHERE version = 읽은 값` 으로 확인해 그사이 누가 고쳤으면 실패합니다.
+
+이 실패는 `OptimisticLockException` 으로 나고, 진행 중인 트랜잭션은 되돌리도록 표시됩니다. 스프링에서는 `ObjectOptimisticLockingFailureException` 으로 옵니다.
+
+> Jakarta 문서는 이 실패를, 데이터베이스의 버전이 엔티티를 읽은 뒤 고치거나 지우기 전에 바뀐 경우라고 정의합니다.
+
+### 무엇을 고를까: 비관적 또는 낙관적
+
+| | 비관적 잠금 | 낙관적 잠금 `@Version` |
+|---|---|---|
+| 읽을 때 | 행을 잠근다 | 잠그지 않는다 |
+| 기다림과 교착 상태 | 생길 수 있다 | 없다 |
+| 부딪치면 | 나중 쪽이 기다린다 | 그 작업을 버리고 다시 해야 한다 |
+| 맞는 곳 | 부딪침이 잦고 트랜잭션이 짧을 때. 다시 하기를 줄인다 | 부딪침이 드물 때. 사용자가 화면을 몇 분씩 띄워 두는 편집처럼 잠금을 오래 쥘 수 없는 일 |
+
+> 버전 열로 확인하는 SQL 은 격리 수준 레슨의 고치는 방법에서 다뤘습니다.
 
 ## MySQL InnoDB 는 이렇게 다르다
 
-같은 실험을 MySQL 8.4.13 컨테이너에서 기본 설정, REPEATABLE READ 로 돌렸습니다. 다른 점만 모았습니다.
+같은 실험을 MySQL 8.4.13 컨테이너에서 기본 설정, REPEATABLE READ 로 돌렸습니다. **다른 점만** 모았습니다.
 
 | 견주기 | PostgreSQL 17 | MySQL 8.4 InnoDB |
 |---|---|---|
@@ -339,25 +700,91 @@ Jakarta Persistence 3.2 문서는 `PESSIMISTIC_WRITE` 를 엔티티를 고치려
 | `NOWAIT` 오류 | `55P03` | `ERROR 3572 (HY000)` |
 | `WHERE id > 1 FOR UPDATE` 동안 다른 세션의 `INSERT ... (3, 100)` | 1.3 ms 만에 들어감 | 기다리다 `1205` |
 
-- 시간 초과: MySQL 에서 `1205` 를 받은 뒤에도 트랜잭션은 살아 있어, 앞서 고친 id 2 의 101 이 `COMMIT` 으로 남았습니다. `innodb_rollback_on_timeout` 이 기본으로 꺼져 있었습니다. PostgreSQL 이라면 `25P02` 로 막혔을 자리입니다.
-- 교착 상태: 같은 반대 순서 이체에서 MySQL 은 T2 가 고리를 닫는 둘째 `UPDATE` 를 보내는 순간 T2 를 중단했고, 기다리던 T1 의 `UPDATE` 는 0.49초 만에 끝났습니다. `innodb_deadlock_detect` 가 켜져 있었고, 마지막 교착 상태는 `SHOW ENGINE INNODB STATUS` 의 `LATEST DETECTED DEADLOCK` 에 `WE ROLL BACK TRANSACTION (2)` 와 함께 남았습니다.
-- SQLSTATE: MySQL 의 교착 상태는 `40P01` 이 아니라 `40001` 입니다. 두 데이터베이스를 함께 다루는 다시 하기 코드는 위의 자바 예처럼 둘 다 봐야 합니다.
-- 범위 잠금: REPEATABLE READ 의 InnoDB 는 범위를 잠그는 읽기에서 행 사이의 틈까지 잠가, 그 사이에 새 행이 들어오는 것을 막았습니다. MySQL 문서는 이것을 갭 잠금, 다음 키 잠금이라 부릅니다. PostgreSQL 에는 이런 틈 잠금이 없어 `INSERT` 가 바로 들어갔습니다. InnoDB 에서는 이 때문에 PostgreSQL 보다 기다림과 교착 상태가 더 자주 생길 수 있습니다.
+### 시간 초과: 그 문장만 되돌린다
+
+MySQL 에서 `1205` 를 받은 뒤에도 **트랜잭션은 살아 있습니다**. 앞서 고친 id 2 의 101 이 `COMMIT` 으로 남았습니다. PostgreSQL 이라면 `25P02` 로 막혔을 자리입니다.
+
+> `innodb_rollback_on_timeout` 이 기본으로 꺼져 있었습니다.
+
+### 교착 상태: 고리가 닫히는 순간
+
+같은 반대 순서 이체에서 MySQL 은 T2 가 고리를 닫는 둘째 `UPDATE` 를 **보내는 순간** T2 를 중단했습니다. 기다리던 T1 의 `UPDATE` 는 0.49초 만에 끝났습니다.
+
+마지막 교착 상태는 `SHOW ENGINE INNODB STATUS` 의 `LATEST DETECTED DEADLOCK` 에 `WE ROLL BACK TRANSACTION (2)` 와 함께 남았습니다.
+
+> `innodb_deadlock_detect` 가 켜져 있었습니다.
+
+### SQLSTATE: 40P01 이 아니라 40001
+
+두 데이터베이스를 함께 다루는 다시 하기 코드는 위의 자바 예처럼 **둘 다** 봐야 합니다.
+
+### 범위 잠금: 틈까지 잠근다
+
+REPEATABLE READ 의 InnoDB 는 범위를 잠그는 읽기에서 **행 사이의 틈까지** 잠가, 그 사이에 새 행이 들어오는 것을 막았습니다. MySQL 문서는 이것을 갭 잠금, 다음 키 잠금이라 부릅니다.
+
+PostgreSQL 에는 이런 틈 잠금이 없어 `INSERT` 가 바로 들어갔습니다. 이 때문에 InnoDB 에서는 PostgreSQL 보다 기다림과 교착 상태가 더 자주 생길 수 있습니다.
 
 ## 흔한 함정
 
-- 잠금을 쥔 채 오래 머물기: `FOR UPDATE` 로 읽은 뒤 외부 API 를 부르거나 트랜잭션을 연 채 쉬는 연결은 같은 행을 원하는 모든 요청을 세웁니다. `pg_stat_activity` 에서 `idle in transaction` 상태가 오래된 연결을 찾아봅니다.
-- 바쁜 표에 `lock_timeout` 없이 `ALTER TABLE`: 앞에서 본 것처럼 쉬는 트랜잭션 하나 때문에 그 표를 읽는 모든 요청이 줄을 섭니다.
-- 행마다 다른 순서: 같은 행들을 고치는 일괄 작업이 요청마다 다른 순서로 돌면 교착 상태가 납니다. id 순서로 정렬해서 고칩니다.
-- 오류 뒤에 같은 트랜잭션 계속 쓰기: PostgreSQL 은 오류 뒤의 모든 문장을 `25P02` 로 거절합니다. 되돌리고 처음부터 하거나 세이브포인트를 씁니다.
-- 실패한 문장 하나만 다시 하기: `40P01` 과 `40001` 은 트랜잭션 전체가 되돌려졌다는 뜻입니다. 앞의 문장까지 모두 다시 보내야 합니다.
-- 예외 이름에 기대기: 같은 교착 상태가 경로마다 다른 스프링 예외로 옵니다. `PessimisticLockingFailureException` 이나 SQLState 로 가리고, MySQL 은 `40001` 이라는 것도 기억합니다.
-- `SKIP LOCKED` 를 보통 읽기에 쓰기: 잠긴 행이 결과에서 빠지므로 합계나 목록이 틀립니다. 큐처럼 아무 행이나 하나 집으면 되는 곳에만 씁니다.
-- `deadlock_timeout` 을 아주 짧게 줄이기: 교착 상태가 빨리 보고되지만, 잠깐 기다리면 풀릴 평범한 기다림마다 검사를 돌게 됩니다.
+### 잠금을 쥔 채 오래 머문다
+
+`FOR UPDATE` 로 읽은 뒤 외부 API 를 부르거나 트랜잭션을 연 채 쉬는 연결은 **같은 행을 원하는 모든 요청**을 세웁니다. `pg_stat_activity` 에서 `idle in transaction` 상태가 오래된 연결을 찾아봅니다.
+
+### 바쁜 표에 lock_timeout 없이 ALTER TABLE 을 보낸다
+
+앞에서 본 것처럼 쉬는 트랜잭션 하나 때문에 그 표를 읽는 모든 요청이 줄을 섭니다.
+
+### 요청마다 다른 순서로 고친다
+
+같은 행들을 고치는 일괄 작업이 요청마다 다른 순서로 돌면 교착 상태가 납니다. **id 순서로 정렬해서** 고칩니다.
+
+### 오류 뒤에 같은 트랜잭션을 계속 쓴다
+
+PostgreSQL 은 오류 뒤의 모든 문장을 `25P02` 로 거절합니다. 되돌리고 처음부터 하거나 세이브포인트를 씁니다.
+
+### 실패한 문장 하나만 다시 한다
+
+`40P01` 과 `40001` 은 **트랜잭션 전체가 되돌려졌다**는 뜻입니다. 앞의 문장까지 모두 다시 보내야 합니다.
+
+### 예외 이름에 기댄다
+
+같은 교착 상태가 경로마다 다른 스프링 예외로 옵니다. `PessimisticLockingFailureException` 이나 SQLState 로 가리고, MySQL 은 `40001` 이라는 것도 기억합니다.
+
+### SKIP LOCKED 를 보통 읽기에 쓴다
+
+잠긴 행이 결과에서 빠지므로 합계나 목록이 틀립니다. 큐처럼 **아무 행이나 하나** 집으면 되는 곳에만 씁니다.
+
+### deadlock_timeout 을 아주 짧게 줄인다
+
+교착 상태가 빨리 보고되지만, 잠깐 기다리면 풀릴 평범한 기다림마다 검사를 돌게 됩니다.
 
 ## 애니메이션으로 따라가기
 
-아래 장면은 두 트랜잭션과 `accounts` 표의 두 행을 한 단계씩 보여 줍니다. 맨 위에는 지금 시각과 `deadlock_timeout` 이 있습니다. T1 과 T2 의 칸에는 그 트랜잭션이 보낼 SQL 이 위에서 아래로 있고, 다음에 보낼 줄 앞에는 삼각 표시가, 이번 단계에 보낸 줄에는 테두리가 있습니다. 보낸 줄에서 기다리게 되면 테두리가 기다림 색으로, 오류가 나면 빨간색으로 바뀝니다. 장면의 SQL 은 줄여 썼습니다. `UPDATE id=1 -30` 은 id 1 의 잔액에서 30 을 빼는 `UPDATE` 이고, `SELECT id=1 FOR UPDATE` 는 id 1 의 잔액을 `FOR UPDATE` 로 읽는 문장입니다. 칸 머리에는 시작 전, 진행 중, 기다림, 확정, 중단 가운데 하나인 상태가, 그 아래에는 마지막으로 받은 답이 있고, 기다리는 동안에는 칸 아래쪽에 기다리는 행과 기다린 시간이 나옵니다. 행 카드에는 확정된 잔액, 아직 확정하지 않은 새 값과 그 주인, 행 잠금을 쥔 트랜잭션과 잠금 세기, 그 행을 기다리는 줄이 있습니다. 아래의 대기 그래프에는 기다리는 쪽에서 쥔 쪽으로 화살표가 그려지고, 고리가 생기면 빨갛게 바뀝니다. 기다린 지 `deadlock_timeout` 이 지나 검사를 하는 단계에는 검사한 쪽 옆에 결과가 나옵니다. 교착 상태로 중단되는 단계에는 그 트랜잭션의 답이 `ERROR 40P01` 로 바뀌고, 맨 아래 상자에 psql 이 보여 주는 오류와 `DETAIL` 두 줄이 나옵니다. 교착 상태 시나리오의 시각과 SQL, 잔액은 위의 실험 표와 같습니다. 다른 두 시나리오의 시각, 그리고 프로세스 번호와 트랜잭션 번호는 설명을 위해 고른 예시입니다.
+두 트랜잭션과 `accounts` 표의 두 행을 한 단계씩 보여 줍니다. 장면은 이렇게 나뉩니다.
+
+| 자리 | 보이는 것 |
+|---|---|
+| 맨 위 | 지금 시각과 `deadlock_timeout` |
+| T1, T2 칸 | 머리에 상태(시작 전, 진행 중, 기다림, 확정, 중단), 그 아래에 마지막으로 받은 답, 그리고 보낼 SQL 이 위에서 아래로. 기다리는 동안에는 칸 아래쪽에 기다리는 행과 기다린 시간 |
+| 행 카드 | 확정된 잔액, 아직 확정하지 않은 새 값과 그 주인, 행 잠금을 쥔 트랜잭션과 잠금 세기, 그 행을 기다리는 줄 |
+| 대기 그래프 | 기다리는 쪽에서 쥔 쪽으로 화살표. 검사를 하는 단계에는 검사한 쪽 옆에 결과 |
+| 맨 아래 상자 | 교착 상태로 중단되는 단계에 psql 이 보여 주는 오류와 `DETAIL` 두 줄 |
+
+표시와 색은 이렇게 읽습니다.
+
+| 표시 | 뜻 |
+|---|---|
+| SQL 줄 앞의 삼각 표시 | 다음에 보낼 줄 |
+| SQL 줄의 테두리 | 이번 단계에 보낸 줄. 기다리게 되면 기다림 색, 오류가 나면 빨간색 |
+| 빨간 대기 그래프 | 고리가 생겼다 |
+| 답 `ERROR 40P01` | 교착 상태로 중단됐다 |
+
+장면의 SQL 은 줄여 썼습니다.
+
+- `UPDATE id=1 -30`: id 1 의 잔액에서 30 을 빼는 `UPDATE`
+- `SELECT id=1 FOR UPDATE`: id 1 의 잔액을 `FOR UPDATE` 로 읽는 문장
+
+> 교착 상태 시나리오의 시각과 SQL, 잔액은 위의 실험 표와 같습니다. 다른 두 시나리오의 시각, 그리고 프로세스 번호와 트랜잭션 번호는 설명을 위해 고른 예시입니다.
 
 <LocksDemo />
 
@@ -393,7 +820,13 @@ INSERT INTO accounts VALUES (1, 100), (2, 100);
 5  두 터미널에서 COMMIT;  (오류를 받은 쪽은 ROLLBACK 으로 답한다)
 ```
 
-3 에서 기다리는 동안 세 번째 터미널을 열어 앞에서 본 `pg_stat_activity` 질의를 보내면 `wait_event` 가 `transactionid` 로 보입니다. 2 의 `id = 2` 를 `id = 1` 로, 4 의 `id = 1` 을 `id = 2` 로 바꿔 같은 순서로 고치면 T2 가 2 에서 기다릴 뿐 오류가 나지 않습니다. `SKIP LOCKED` 는 두 터미널에서 `BEGIN;` 뒤에 `SELECT id FROM accounts ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED;` 를 차례로 보내면 서로 다른 id 를 받습니다. 다 했으면 `docker stop lock-pg` 로 지웁니다.
+### 더 해 보기
+
+- **기다림 보기**: 3 에서 기다리는 동안 세 번째 터미널을 열어 앞에서 본 `pg_stat_activity` 질의를 보낸다. `wait_event` 가 `transactionid` 로 보인다.
+- **같은 순서**: 2 의 `id = 2` 를 `id = 1` 로, 4 의 `id = 1` 을 `id = 2` 로 바꾼다. T2 가 2 에서 기다릴 뿐 오류가 나지 않는다.
+- **건너뛰기**: 두 터미널에서 `BEGIN;` 뒤에 `SELECT id FROM accounts ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED;` 를 차례로 보낸다. 서로 다른 id 를 받는다.
+
+다 했으면 `docker stop lock-pg` 로 지웁니다.
 
 ## 확인 퀴즈
 

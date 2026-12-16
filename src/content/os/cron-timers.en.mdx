@@ -1,12 +1,46 @@
 import { CronDemo } from "@/animations/cron/cron-demo";
+import { StepStill } from "@/components/player/step-still";
 import { Quiz } from "@/components/quiz/quiz";
 import { CRON_TIMERS_QUIZ } from "./cron-timers.quiz";
 
-Running a settlement batch every night or collecting status every 15 minutes is everyday server work. On Linux two tools handle it: the old cron, and the systemd timer, which the [systemd and units](/en/learn/os/systemd-units/) lesson only mentioned as a unit type. Yet a `java -jar batch.jar` that works fine in the terminal often ends with `java: not found` once it is in a crontab, and even that error is left nowhere. Why? This lesson first looks at the five fields of a crontab line and how to work out the next run, where crontabs live, the environment cron gives a job, the OR rule for the two day fields, and time zones and daylight saving time. Then it covers the systemd timer's `OnCalendar=` and `systemd-analyze calendar`, `Persistent=` for catching up on runs missed while the machine was off, accuracy and spreading, and boot-relative timers, and ends with how to choose between the two. It also points out where Spring's `@Scheduled(cron = ...)` and `ScheduledExecutorService`, which Java developers meet often, differ. cron has several implementations. This lesson follows the cron package of Debian and Ubuntu, from the Vixie cron 3.0pl1 line, and notes where the manual of another implementation, cronie, says something different.
+Set a time and days on a phone alarm and it rings every time they come around. A server that runs a settlement batch every night and collects status every 15 minutes needs the same kind of alarm. On Linux two tools do this: the old **cron**, and the **systemd timer**, which the [systemd and units](/en/learn/os/systemd-units/) lesson only mentioned as a unit type.
+
+Yet a `java -jar batch.jar` that works fine in the terminal often ends with `java: not found` once it is in a crontab, and even that error is left nowhere. Why?
+
+## At a glance
+
+- cron takes five time fields and a command on one crontab line. It wakes up every minute and checks whether now matches all five.
+- A cron job **does not go through a login shell**. So the `PATH` you had in the terminal may be missing.
+- A cron job's output goes out by mail. Without a program to send mail, it is thrown away.
+- Fill in both the day-of-month and day-of-week fields, and cron reads them as OR; systemd and Spring read them as AND.
+- A systemd timer can catch up on runs missed while the machine was off, does not overlap, and keeps output in the journal.
+
+Here are the three side by side, including Spring, which Java developers meet often.
+
+| | cron | systemd timer | Spring `@Scheduled` |
+|---|---|---|---|
+| How you write the time | Five fields, minute first | Day of week, date, hour:minute:second | Six fields, second first |
+| Day of month and day of week together | OR. AND if one starts with `*` | Always AND | Always AND |
+| Runs missed while it was off | Lost | With `Persistent=true`, one run at start | Not caught up |
+| The weekly shorthand | Sunday midnight | Monday midnight | Sunday midnight |
+
+> cron has several implementations. This lesson follows the cron package of Debian and Ubuntu, from the Vixie cron 3.0pl1 line, and notes where the manual of another implementation, cronie, says something different.
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| crontab | A table with one line for each thing to run and when |
+| cron daemon | The process that wakes every minute and starts the commands whose time matches |
+| Step | Values in a range, skipping by a set amount. Written like `*/15` |
+| MTA | Mail transfer agent, a program that sends mail. cron needs one to send a job's output |
+| Timer unit | A systemd unit that activates another unit when the time comes |
+| Calendar time | A moment written as day of week, date and time. Used in `OnCalendar=` |
+| Monotonic timer | A timer measured not by the calendar but by time elapsed since some moment |
 
 ## A crontab line: five fields and a command
 
-A crontab line is five fields giving the time, followed by the command. Fields are separated by spaces or tabs.
+A crontab line is **five time fields and a command**. Fields are separated by spaces or tabs.
 
 ```text
 # min hour dom mon dow  command
@@ -21,7 +55,7 @@ A crontab line is five fields giving the time, followed by the command. Fields a
 | month | 1 to 12 | `jan` to `dec` |
 | day of week | 0 to 7, both 0 and 7 are Sunday | `sun` to `sat` |
 
-A field can contain:
+### What a field can contain
 
 | Form | Example | Meaning |
 |---|---|---|
@@ -31,11 +65,25 @@ A field can contain:
 | step | `0-23/2`, `*/15` | values in the range, skipping by that amount. `*/15` in the minute field is 0, 15, 30, 45 |
 | name | `mon`, `Dec` | first three letters, case does not matter |
 
-The manuals disagree about names. Debian's crontab(5) says ranges or lists of names are not allowed, while cronie's crontab(5) allows ranges and lists such as `mon,wed,fri` and `jan-mar`. The Ubuntu cron 3.0pl1-200ubuntu1 tested in the lab accepted both `mon-fri` and `mon,wed`. If you want a line to mean the same thing across implementations, numbers such as `1-5` for weekdays are the safe choice.
+### Numbers are safer for days of the week
+
+The manuals disagree on whether names can form ranges and lists.
+
+| Where | Ranges and lists of names |
+|---|---|
+| Debian's crontab(5) | Says they are not allowed |
+| cronie's crontab(5) | Allows them, as in `mon,wed,fri` and `jan-mar` |
+| Ubuntu's cron 3.0pl1-200ubuntu1 in the lab | Accepted both `mon-fri` and `mon,wed` |
+
+If you want a line to mean the same thing across implementations, write weekdays as **the numbers `1-5`**.
 
 ### Working out the next run
 
-What the cron daemon does is simple. It wakes up every minute, checks whether this minute matches all five fields, and starts the command if it does. In the lab, too, the jobs all started together at the same moment a few seconds into each minute. When a person works out "when does it run next" by hand, the fast way is to try the minutes from the next one on and, whenever a field does not match, jump to that field's next value.
+What the cron daemon does is simple. It **wakes up every minute**, checks whether this minute matches all five fields, and starts the command if it does.
+
+> In the lab, too, the jobs all started together at the same moment a few seconds into each minute.
+
+When a person works out "when does it run next" by hand, there is a faster way. Try the minutes from the next one on and, whenever a field does not match, **jump to that field's next value**.
 
 Looking at `*/15 9-17 * * 1-5` on a Friday at 17:47:
 
@@ -45,7 +93,9 @@ Looking at `*/15 9-17 * * 1-5` on a Friday at 17:47:
 4. Monday 00:00: the hour does not match, so jump to the first matching hour, 09:00.
 5. Monday 09:00: all five fields match.
 
-The runs after that are 09:15 and 09:30, and since hour 17 is inside the range, the last run of the day is 17:45. The first scenario of the animation below walks through this step by step.
+<StepStill s={0} step={3} caption="Saturday 00:00 is not in the day-of-week field 1-5, so the day chip is an X. The next candidate jumps one day ahead."><CronDemo /></StepStill>
+
+The runs after that are 09:15 and 09:30. Since hour 17 is inside the range, the last run of the day is 17:45. The first scenario of the animation below walks through this step by step.
 
 ### Shorthands and @reboot
 
@@ -60,11 +110,26 @@ Instead of the five fields you can use a shorthand starting with `@`. The Debian
 | `@hourly` | `0 * * * *` |
 | `@reboot` | once, at startup |
 
-The "startup" of `@reboot` is not the machine's boot but the start of the cron daemon. In the lab, when the container started, cron logged `Running @reboot jobs`, and when the daemon was started again by hand in the same container it logged `Skipping @reboot jobs -- not system startup` and skipped them.
+In the manual, the "startup" of `@reboot` is not the machine's boot but **the start of the cron daemon**. Still, the jobs did not run on every restart of the daemon. In the lab container the daemon was started twice.
+
+| When | What cron logged |
+|---|---|
+| When the container started | `Running @reboot jobs` |
+| When the daemon was started again by hand in the same container | `Skipping @reboot jobs -- not system startup`. It skipped them |
 
 ### Mistakes crontab catches and mistakes it does not
 
-`crontab -e` checks the lines when you save. In the lab, a 0 in the day-of-month field was rejected with `"-":0: bad day-of-month` and `errors in crontab file, can't install.`, and 60 in the minute field with `bad minute`. But a line with one field too many gets through. Paste Spring's six-field expression `0 */15 9-17 * * MON-FRI` together with a command and it saves without error, because crontab reads the first five fields as the time and everything from `MON-FRI` on as the command. The Java section comes back to what that line ends up meaning. Also, the last line of a crontab must end with a newline too.
+`crontab -e` checks the lines when you save. But **a line with one field too many** gets through.
+
+| Line entered | Reaction in the lab |
+|---|---|
+| 0 in the day-of-month field | Rejected with `"-":0: bad day-of-month` and `errors in crontab file, can't install.` |
+| 60 in the minute field | Rejected with `bad minute` |
+| Spring's six-field expression `0 */15 9-17 * * MON-FRI` and a command | Saved without error |
+
+crontab reads the first five fields as the time and everything from `MON-FRI` on as the command. So a six-field expression looks like a perfectly good line. The Java section comes back to what it ends up meaning.
+
+> The last line of a crontab must end with a newline too.
 
 ## Where crontabs live
 
@@ -74,19 +139,38 @@ The "startup" of `@reboot` is not the machine's boot but the start of the cron d
 | `/etc/crontab` | directly in an editor (root) | the user named on each line | five fields + user + command |
 | files in `/etc/cron.d/` | directly in an editor (root) | the user named on each line | five fields + user + command |
 
-User crontabs are stored under `/var/spool/cron/crontabs/` by user name, but cron(8) says not to touch that directory directly and to use the crontab command. `/etc/crontab` and the files in `/etc/cron.d/` have one more field, the user name, after the five time fields. In the lab, with `* * * * * app echo "cron.d as $(id -un)"` in `/etc/cron.d/demo`, the output file read `cron.d as app`.
+User crontabs are stored under `/var/spool/cron/crontabs/` by user name. Do not touch that directory directly; edit them with **the crontab command**.
 
-`/etc/cron.d/` has rules that, when broken, make cron silently ignore a file.
+### The files in /etc have one more field, the user
+
+`/etc/crontab` and the files in `/etc/cron.d/` have one more field after the five time fields: **the user name**. In the lab, with `* * * * * app echo "cron.d as $(id -un)"` in `/etc/cron.d/demo`, the output file read `cron.d as app`.
+
+### When a file in /etc/cron.d is silently ignored
+
+`/etc/cron.d/` has rules that, when broken, make cron **silently ignore** a file.
 
 - The file must be owned by root and must not be writable by the group or others.
 - Debian cron allows only letters, digits, underscores and hyphens in the file name. A name with a dot, such as `backup.cron`, is not read.
-- It does not inherit environment variables set in `/etc/crontab`.
 
-cron checks every minute whether a crontab changed and rereads it, so there is no need to restart the daemon after an edit. In the lab journal, too, `(app) RELOAD (crontabs/app)` appeared in the minute after the user crontab changed. Directories such as `/etc/cron.hourly` and `/etc/cron.daily` are collections of scripts that Debian's default `/etc/crontab` runs with `run-parts`. According to cron(8), if anacron is installed, the daily, weekly and monthly lines (all but hourly) are disabled on the cron side so the two daemons do not conflict.
+Also, files in `/etc/cron.d/` do not inherit environment variables set in `/etc/crontab`.
+
+### No restart after an edit
+
+cron checks **every minute** whether a crontab changed and rereads it. So there is no need to restart the daemon after an edit. In the lab journal, too, `(app) RELOAD (crontabs/app)` appeared in the minute after the user crontab changed.
+
+### Directories such as cron.daily
+
+Directories such as `/etc/cron.hourly` and `/etc/cron.daily` are collections of scripts. Debian's default `/etc/crontab` runs them with `run-parts`.
+
+> If anacron is installed, the daily, weekly and monthly lines (all but hourly) are disabled on the cron side so the two daemons do not conflict.
 
 ## The environment cron gives a job
 
-The most common reason a command that works in the terminal fails in cron is the environment. cron does not go through a login shell. Per crontab(5), cron only sets `SHELL` to sh and `LOGNAME` and `HOME` from the crontab owner's line in `/etc/passwd`. In the lab, the environment captured with `* * * * * env | sort > /tmp/cron-env.txt` was all of this:
+### No login shell
+
+The most common reason a command that works in the terminal fails in cron is **the environment**. cron does not go through a login shell.
+
+cron sets only three things. `SHELL` is sh, and `LOGNAME` and `HOME` come from the crontab owner's line in `/etc/passwd`. In the lab, the environment captured with `* * * * * env | sort > /tmp/cron-env.txt` was all of this.
 
 ```text
 HOME=/home/app
@@ -97,41 +181,89 @@ PWD=/home/app
 SHELL=/bin/sh
 ```
 
-The `PATH` is the value Ubuntu's `/etc/pam.d/cron` reads from `/etc/environment` through `pam_env.so`. Opening a login shell as the same user with `su - app` adds values such as `SHELL=/bin/bash`, `USER` and `MAIL`, and reads `~/.profile`. cron does not read that file. In the lab, after adding `export PATH=/opt/java/openjdk/bin:$PATH` to `~/.profile`, `su - app -c "command -v java"` found java, but the cron job still said `/bin/sh: 1: java: not found`. As the [Windows environment variables and PATH](/en/learn/os/windows-env-path/) lesson showed, what turns a command name into an executable is the `PATH` that process received.
+> The `PATH` is the value Ubuntu's `/etc/pam.d/cron` reads from `/etc/environment` through `pam_env.so`.
 
-There are three fixes.
+### Why the java your terminal found is gone
 
-- Write commands with absolute paths: `/opt/java/openjdk/bin/java -jar /opt/app/batch.jar`
-- Set variables at the top of the crontab: `PATH=/opt/java/openjdk/bin:/usr/bin:/bin`. crontab(5) says the value is not parsed for variable substitution or `~` expansion, though, so you cannot append `$PATH` or `$HOME`.
+Opening a login shell as the same user with `su - app` adds values such as `SHELL=/bin/bash`, `USER` and `MAIL`, and reads `~/.profile`. cron **does not read that file**. After adding `export PATH=/opt/java/openjdk/bin:$PATH` to `~/.profile`, the two compared like this.
+
+| Where | Result |
+|---|---|
+| `su - app -c "command -v java"` | Found java |
+| The cron job | `/bin/sh: 1: java: not found` |
+
+As the [Windows environment variables and PATH](/en/learn/os/windows-env-path/) lesson showed, what turns a command name into an executable is **the `PATH` that process received**.
+
+### Three fixes
+
+- Write **absolute paths**: `/opt/java/openjdk/bin/java -jar /opt/app/batch.jar`
+- Set variables at the top of the crontab: `PATH=/opt/java/openjdk/bin:/usr/bin:/bin`
 - Keep a wrapper script that builds the environment it needs and call that script.
+
+> A crontab value is not parsed for variable substitution or `~` expansion. So you cannot append `$PATH` or `$HOME`.
 
 ### % is a newline
 
-In the command field of a crontab, `%` is special. Both crontab(5) and POSIX say `%` becomes a newline, only the part up to the first `%` is run as the command, and the rest goes to the command's standard input. In the lab, `cat > /tmp/pct.txt %first line%second line` left two lines in the file, `first line` and `second line`. On the other hand, `echo "date is $(date +%F)" > /tmp/pct2.txt` never created its file. The journal showed the command cut at the first `%`, as `(app) CMD (echo "date is $(date +)`. When you need a `%`, as in `date +%F`, escape it as `date +\%F` or move the command into a script file.
+In the command field of a crontab, `%` **becomes a newline**. Only the part up to the first `%` is run as the command, and the rest goes to the command's standard input. POSIX has the same rule.
+
+| In the command field | Result in the lab |
+|---|---|
+| `cat > /tmp/pct.txt %first line%second line` | Left two lines in the file, `first line` and `second line` |
+| `echo "date is $(date +%F)" > /tmp/pct2.txt` | Never created its file |
+
+The journal showed the second one cut at the first `%`, as `(app) CMD (echo "date is $(date +)`. When you need a `%`, as in `date +%F`, **escape it with a backslash** as `date +\%F`, or move the command into a script file.
 
 ### Output is mailed or thrown away
 
-What a job writes to standard output or standard error is mailed to the crontab owner, or to whoever the `MAILTO` variable names. On a server without a mail transfer agent (MTA) it is simply thrown away. The lab container had no MTA, and the journal only said this:
+This is the other half of the opening question. What a job writes to standard output or standard error is mailed to the crontab owner, or to whoever the `MAILTO` variable names. On a server without a mail transfer agent (MTA) it is **simply thrown away**.
+
+The lab container had no MTA, and the journal only said this.
 
 ```text
 CRON[300]: (CRON) info (No MTA installed, discarding output)
 ```
 
-So a cron job had better keep its own output. Use the redirection from the [Linux file descriptors and pipes](/en/learn/os/linux-fd-pipes/) lesson as is.
+So a cron job had better **keep its own output**. Use the redirection from the [Linux file descriptors and pipes](/en/learn/os/linux-fd-pipes/) lesson as is.
 
 ```text
 0 2 * * * /opt/batch/run.sh >> /var/log/batch.log 2>&1
 ```
 
-cron's own records go to the cron facility of syslog. On a system with the journal, `journalctl -u cron` shows which command was started when (the `CMD` lines), but the command's output does not end up there.
+cron's own records go to the cron facility of syslog. On a system with the journal, the `CMD` lines of `journalctl -u cron` show which command was started when. The command's output does not end up there.
 
 ## Two day fields: day of month and day of week are OR
 
-Filling in both the day-of-month and day-of-week fields behaves against intuition. crontab(5) says minute, hour and month must all match, but for the two day fields at least one has to match. If both fields are restricted, that is, neither is `*`, the job runs when either one matches. The manual's own example is `30 4 1,15 * 5`, and that line runs at 4:30 not on "the 1st and 15th when they are Fridays" but on "the 1st, the 15th and every Friday of every month". The POSIX crontab specification has the same rule.
+### One match is enough
 
-There is one more trap. The LIMITATIONS section of Debian's crontab(5) says this implementation only checks whether the first character of a field is `*`. So a field that starts with `*`, such as `*/2`, counts as unrestricted and both fields must match. The manual's example `0 0 */2 * sun` runs only on Sundays that are odd dates, while under POSIX it would run on every Sunday and every odd date.
+Filling in both the day-of-month and day-of-week fields behaves against intuition. Minute, hour and month must all match, but if neither day field is `*`, the job runs when **either one** matches.
 
-In the lab, faketime set the cron daemon's clock to just before noon on four days in December 2026 to see which of four lines ran.
+The manual's own example is `30 4 1,15 * 5`. The POSIX crontab specification has the same rule.
+
+| Reading | Days it runs at 4:30 |
+|---|---|
+| Common misreading | The 1st and 15th when they are Fridays |
+| Actual | The 1st, the 15th and every Friday of every month |
+
+<StepStill s={1} step={3} caption="Every day matching either 1,15 in the day-of-month field or Friday in the day-of-week field is filled blue. Six runs in December."><CronDemo /></StepStill>
+
+### The trap: starting with * turns it into AND
+
+Debian cron decides whether a field is restricted only by **whether its first character is `*`**. So a field that starts with `*`, such as `*/2`, counts as unrestricted, and both fields must match.
+
+Take the manual's example `0 0 */2 * sun` and read it under both rules.
+
+| Rule | Days it runs |
+|---|---|
+| Debian cron | Only Sundays that are odd dates |
+| Under POSIX | Every Sunday and every odd date |
+
+<StepStill s={1} step={5} caption="When the day-of-month field starts with *, as in */2, both fields must match. Only the 11th and 25th, odd dates that are Fridays, are left."><CronDemo /></StepStill>
+
+> This behavior is documented in the LIMITATIONS section of Debian's crontab(5).
+
+### Experiment: four lines on four days
+
+faketime set the cron daemon's clock to just before noon on four days in December 2026 to see which of four lines ran.
 
 | Line | 4th Fri | 8th Tue | 11th Fri | 15th Tue |
 |---|---|---|---|---|
@@ -140,25 +272,61 @@ In the lab, faketime set the cron daemon's clock to just before noon on four day
 | C `0 12 */2 * 5` | | | ran | |
 | D `0 12 1,15 * *` | | | | ran |
 
-A ran on the 4th and 11th, which are Fridays, and on the 15th, a Tuesday. C did not run on the 4th, an even date, and ran only on the 11th, an odd date.
+- A ran on the 4th and 11th, which are Fridays, and on the 15th, a Tuesday. That is **OR**.
+- C did not run on the 4th, an even date, and ran only on the 11th, an odd date. That is **AND**.
 
-Write the same days with a systemd timer or Spring and the rule changes. Both always match the day of week and the date together (AND). The systemd.time(7) example `Thu,Fri 2012-*-1,5 11:12:13` means 11:12:13 on the 1st or 5th of any month in 2012, but only if that day is a Thursday or Friday. In the lab, `Fri *-*-01,15 12:00` and Spring's `0 0 12 1,15 * FRI` both gave 2027-01-01, 2027-01-15, 2027-10-01 and 2027-10-15. In December the 1st and 15th are Tuesdays, so it never runs.
+### systemd and Spring are always AND
 
-When you need both conditions, as in "the first Friday of the month", writing `0 12 1-7 * 5` in cron runs every day from the 1st to the 7th plus every Friday, because of the OR rule. A common workaround is to put only the dates in the fields and check the day of week in the command. Do not forget the backslash before `%`.
+Write the same days with a systemd timer or Spring and the rule changes. Both **always match together** the day of week and the date.
+
+> The manual's example `Thu,Fri 2012-*-1,5 11:12:13` means 11:12:13 on the 1st or 5th of any month in 2012, but only if that day is a Thursday or Friday.
+
+In the lab, `Fri *-*-01,15 12:00` and Spring's `0 0 12 1,15 * FRI` both gave 2027-01-01, 2027-01-15, 2027-10-01 and 2027-10-15. In December the 1st and 15th are Tuesdays, so it never runs.
+
+### Writing "the first Friday of the month"
+
+Sometimes you need both conditions. Writing `0 12 1-7 * 5` in cron runs every day from the 1st to the 7th plus every Friday, because of the OR rule.
+
+A common workaround is to put only the dates in the fields and **check the day of week in the command**. Do not forget the backslash before `%`.
 
 ```text
 0 12 1-7 * * [ "$(date +\%u)" = 5 ] && /opt/batch/monthly.sh
 ```
 
-With systemd you can write it directly as `Fri *-*-01..07 12:00`, and with Spring as `0 0 12 1-7 * FRI` or `0 0 12 ? * FRI#1`. In the lab all three gave 2026-12-04, 2027-01-01 and 2027-02-05.
+systemd and Spring can say it directly.
+
+| Tool | Noon on the first Friday of the month |
+|---|---|
+| systemd | `Fri *-*-01..07 12:00` |
+| Spring | `0 0 12 1-7 * FRI` or `0 0 12 ? * FRI#1` |
+
+In the lab all three gave 2026-12-04, 2027-01-01 and 2027-02-05.
 
 ## Time zones and daylight saving time
 
-The cron daemon runs in one time zone. Debian's cron(8) says it uses `/etc/localtime` if present, and the LIMITATIONS of crontab(5) say per-user time zones are not supported and that a `TZ` set in a crontab only changes the environment the commands get, not when they run. cronie documents a `CRON_TZ` variable for a per-crontab time zone, but Debian cron has no such feature.
+### cron runs in a single time zone
 
-A time zone with daylight saving time has nights when the clock jumps forward or back an hour. cron(8) treats clock changes of less than 3 hours specially. When the clock moves forward, jobs that would have run in the skipped time run soon after the change; when it moves back, jobs in the repeated time are not run again. This special handling only applies to jobs at a particular time; jobs with `*` in the minute or hour field just follow the new time. A change of more than 3 hours is treated as a clock correction and the new time is used immediately.
+The cron daemon runs in **one time zone**. Debian cron uses `/etc/localtime` if present, and per-user time zones are not supported.
 
-In the lab, a cron daemon with `TZ=America/New_York` was started at 01:59:50 on 2027-03-14, when daylight saving time begins. That night 02:00 turns straight into 03:00.
+A `TZ` set in a crontab only changes the environment the commands get, not when they run.
+
+> cronie documents a `CRON_TZ` variable for a per-crontab time zone, but Debian cron has no such feature.
+
+### Nights when the clock jumps or goes back
+
+A time zone with daylight saving time has nights when the clock jumps forward or back an hour. cron treats clock changes of **less than 3 hours** specially.
+
+| Clock change | What cron does |
+|---|---|
+| Forward | Runs jobs that would have run in the skipped time soon after the change |
+| Back | Does not run jobs in the repeated time again |
+| More than 3 hours | Treats it as a clock correction and uses the new time immediately |
+
+This special handling only applies to jobs at a particular time. Jobs with `*` in the minute or hour field **just follow the new time**.
+
+### Experiment: the night 02:00 becomes 03:00
+
+A cron daemon with `TZ=America/New_York` was started at 01:59:50 on 2027-03-14, when daylight saving time begins. That night 02:00 turns straight into 03:00.
 
 | Line | Result |
 |---|---|
@@ -167,7 +335,9 @@ In the lab, a cron daemon with `TZ=America/New_York` was started at 01:59:50 on 
 | `* 2 * * *` | minute is `*`, so it follows the new time. Hour 2 does not exist that day, so it did not run |
 | `1 3 * * *` | ran at 03:01 |
 
-systemd and Spring handle it differently again. Both let you give a time zone, at the end of `OnCalendar=` or with the `zone` of `@Scheduled`. In the lab, daily 02:30 and 01:30 in the New York time zone were computed.
+### All three tools differ
+
+systemd takes a time zone at the end of `OnCalendar=`, Spring in the `zone` of `@Scheduled`. Daily 02:30 and 01:30 in the New York time zone were computed with each.
 
 | | 02:30 on the spring-forward day (does not exist) | 01:30 on the fall-back day (comes twice) |
 |---|---|---|
@@ -175,11 +345,16 @@ systemd and Spring handle it differently again. Both let you give a time zone, a
 | systemd 259 | skips that day (`systemd-analyze calendar`) | once (the earlier, EDT one) |
 | Spring 7.1.0 | skips that day (`CronExpression.next`) | twice (EDT and EST) |
 
-All three tools differ, so for a job that must run exactly once a day, keep the server in UTC or schedule it away from 1 to 3 a.m., when daylight saving time switches.
+For a job that must run exactly once a day, **keep the server in UTC** or schedule it away from 1 to 3 a.m., when daylight saving time switches.
 
 ## systemd timers: a .timer paired with a .service
 
-In systemd, what runs something at set times is a timer unit. Per systemd.timer(5), each timer needs a unit to activate, and by default it activates the service with the same name apart from the suffix: `backup.timer` activates `backup.service`. To activate a different unit, set `Unit=`.
+In systemd, what runs something at set times is a timer unit. The alarm and the work go into **two files**.
+
+- `.timer`: says when to ring.
+- `.service`: says what to run.
+
+Each timer needs a unit to activate. By default it activates **the service with the same name**, apart from the suffix: `backup.timer` activates `backup.service`. To activate a different unit, set `Unit=`.
 
 ```ini
 # /etc/systemd/system/backup.service
@@ -209,17 +384,43 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now backup.timer
 ```
 
-What you enable and start is the timer, not the service. The service does not need an `[Install]` section. The service is the same kind of service as in the [systemd and units](/en/learn/os/systemd-units/) lesson, so settings such as `User=`, resource limits and `Restart=` work as usual, and it runs inside a cgroup.
+### Enable the timer, not the service
+
+What you enable and start is **the timer**, not the service. The service does not need an `[Install]` section.
+
+The service is the same kind of service as in the [systemd and units](/en/learn/os/systemd-units/) lesson. Settings such as `User=`, resource limits and `Restart=` work as usual, and it runs inside a cgroup.
 
 ### No overlap
 
-What happens if the service is still running when the timer elapses? systemd.timer(5) says a unit that is already active is not restarted but simply left running. In the lab, a timer firing every 10 seconds was attached to a `Type=oneshot` service that takes 25 seconds. The second run started right after the first one ended, and two never ran at the same time. The two elapses that passed during a run were merged into one run.
+What happens if the service is still running when the timer elapses? A unit that is already active is not restarted but **simply left running**.
 
-cron is different. When the time comes it starts the job again without checking whether the previous run has finished. In the lab, `* * * * * root sleep 101` left two `sleep 101` processes running at once. To prevent overlap in cron, people often use `flock` from util-linux. In the same lab, with `flock -n /run/lock/demo.lock sleep 102`, the next run exited right away while the previous run held the lock, so only one ran.
+In the lab, a timer firing every 10 seconds was attached to a `Type=oneshot` service that takes 25 seconds. The second run started right after the first one ended, and two never ran at the same time. The two elapses that passed during a run were merged into one run.
+
+### cron starts another one
+
+When the time comes, cron **starts the job again** without checking whether the previous run has finished. To prevent overlap, people often use `flock` from util-linux.
+
+| In the lab | Result |
+|---|---|
+| `* * * * * root sleep 101` | Two `sleep 101` processes ran at once |
+| `flock -n /run/lock/demo.lock sleep 102` | The next run exited right away while the previous run held the lock, so only one ran |
 
 ## OnCalendar and systemd-analyze calendar
 
-`OnCalendar=` writes a calendar time in the order day of week, year-month-day, hour:minute:second, as in `Fri 2012-11-23 11:12:13`. The leading day of week and date may be left out, and a missing seconds part is taken as `:00`. Inside a component you can use comma lists, `..` ranges and `/` repetition, and `~` in the date counts from the end of the month. A time zone can be added at the very end.
+### Writing a calendar time
+
+`OnCalendar=` writes a calendar time in the order **day of week, year-month-day, hour:minute:second**, as in `Fri 2012-11-23 11:12:13`. The leading day of week and date may be left out, and a missing seconds part is taken as `:00`. A time zone can be added at the very end.
+
+Inside a component you can use these.
+
+| Symbol | Meaning |
+|---|---|
+| `,` | a list |
+| `..` | a range |
+| `/` | a repetition |
+| `~` | in the date, counts from the end of the month |
+
+Side by side with crontab:
 
 | What you want | crontab | OnCalendar |
 |---|---|---|
@@ -230,9 +431,13 @@ cron is different. When the time comes it starts the job again without checking 
 | 23:00 on the last day of the month | not possible with fields | `*-*~01 23:00` |
 | every 15 minutes | `*/15 * * * *` | `*:0/15` |
 
-Be careful with the shorthand `weekly`. In systemd.time(7), `weekly` is `Mon *-*-* 00:00:00`, Monday midnight. In crontab and Spring, `@weekly` is Sunday midnight.
+### weekly is Monday
 
-Check an expression with `systemd-analyze calendar`; systemd.time(7) also recommends it for validating and normalizing. It shows the normalized form and the next elapse, and `--iterations=` shows several, `--base-time=` sets the starting point. Here is the output from systemd 259 in the lab, with the "From now" lines removed.
+Be careful with the shorthand `weekly`. In systemd, `weekly` is `Mon *-*-* 00:00:00`, **Monday midnight**. In crontab and Spring, `@weekly` is Sunday midnight.
+
+### The command that checks an expression
+
+Check an expression with **`systemd-analyze calendar`**. It shows the normalized form and the next elapse. `--iterations=` shows several, and `--base-time=` sets the starting point.
 
 ```text
 $ systemd-analyze calendar --iterations=5 --base-time='2026-12-18 17:47 UTC' 'Mon..Fri *-*-* 09..17:00/15'
@@ -245,15 +450,26 @@ Normalized form: Mon..Fri *-*-* 09..17:00/15:00
    Iteration #5: Mon 2026-12-21 10:00:00 UTC
 ```
 
-Drop `Mon..Fri` and the next run becomes Saturday 09:00. A crontab line as is gets rejected with `Failed to parse calendar specification '*/15 9-17 * * 1-5': Invalid argument`.
+- Drop `Mon..Fri` and the next run becomes Saturday 09:00.
+- A crontab line as is gets rejected with `Failed to parse calendar specification '*/15 9-17 * * 1-5': Invalid argument`.
+
+> systemd.time(7) also recommends this command for validating and normalizing. The output above is from systemd 259 in the lab, with the "From now" lines removed.
 
 ## Missed runs and accuracy
 
 ### Persistent=: catching up on time spent off
 
-With `Persistent=true`, the timer stores on disk when it last activated the service. When the timer is activated again and the service would have run at least once while the timer was inactive, it activates the service right away. systemd.timer(5) says this is useful for catching up on runs missed while the system was powered down, that it only affects timers configured with `OnCalendar=`, and that it defaults to false. The stored time can be cleared with `systemctl clean --what=state`.
+With `Persistent=true`, the timer **stores on disk** when it last activated the service. When the timer is activated again and the service would have run at least once while the timer was inactive, it activates the service right away. This is useful for catching up on runs missed while the system was powered down.
 
-In the lab the same 16:23 job was set up three ways, and the container was stopped at 16:21:51 and started again at 16:23:43.
+<StepStill s={2} step={5} caption="Right after the 08:20 boot, only the Persistent=true row catches up on the 03:00 run missed while off. The other two wait for 03:00 the next day."><CronDemo /></StepStill>
+
+- It defaults to false.
+- It only affects timers configured with `OnCalendar=`.
+- The stored time can be cleared with `systemctl clean --what=state`.
+
+### Experiment: a container that was off at run time
+
+The same 16:23 job was set up three ways, and the container was stopped at 16:21:51 and started again at 16:23:43.
 
 | | Setting | Result |
 |---|---|---|
@@ -261,21 +477,46 @@ In the lab the same 16:23 job was set up three ways, and the container was stopp
 | timer | `OnCalendar=*-*-* 16:23:00` | did not run. Next run 16:23 the next day |
 | timer + Persistent | the same line plus `Persistent=true` | ran at 16:23:43, right after start |
 
-The modification time of `/var/lib/systemd/timers/stamp-job-p.timer` then changed to 16:23:43. cron has no such catching up. crontab(5) itself notes that the system jobs in the default `/etc/crontab` run between 6 and 7 a.m., so on a machine that is off during that hour only the hourly jobs run unless the defaults are changed. Suspend is another matter: systemd.timer(5) says calendar timers that elapsed while the system was asleep are processed once it resumes, and several missed elapses result in a single activation.
+The modification time of `/var/lib/systemd/timers/stamp-job-p.timer` then changed to 16:23:43.
+
+### cron does not catch up
+
+cron has **no such catching up**. The system jobs in the default `/etc/crontab` run between 6 and 7 a.m. On a machine that is off during that hour, only the hourly jobs run unless the defaults are changed.
+
+### After waking from suspend
+
+Suspend is another matter. Calendar timers that elapsed while the system was asleep are processed once it resumes, and several missed elapses result in **a single activation**.
 
 ### AccuracySec=: up to a minute late by default
 
-A timer may not elapse exactly at the set time. Per systemd.timer(5), `AccuracySec=` defaults to 1 minute, and the timer elapses somewhere within a window from the set time to that much later. The position is random per host but stable, and synchronized between the timers on one machine, which cuts unnecessary CPU wake-ups and saves power. Lower the value when precision matters; for the best accuracy, set it to `1us`.
+A timer may not elapse exactly at the set time. `AccuracySec=` defaults to **1 minute**, and the timer elapses somewhere within a window from the set time to that much later.
 
-In the lab, a timer with `OnCalendar=*:*:00/20` and no `AccuracySec=` ran at 16:18:20.967, 16:18:58.402, 16:19:13.986 and 16:20:07.242: 18, 14 and 47 seconds late, with the 16:19:20, 16:19:40 and 16:20:00 elapses merged into one. A timer with `AccuracySec=1s` ran within a second of the set time every time. Also, while a precise timer and a default timer were both enabled, the default timer ran along whenever the precise one woke the machine and was not late, because of that synchronized wake-up.
+The position is random per host but stable, and synchronized between the timers on one machine. That cuts unnecessary CPU wake-ups and saves power. Lower the value when precision matters; for the best accuracy, set it to `1us`.
+
+In the lab, a timer with `OnCalendar=*:*:00/20` and no `AccuracySec=` ran like this.
+
+| Actual run | Against the set time |
+|---|---|
+| 16:18:20.967 | within 1 second |
+| 16:18:58.402 | 18 seconds late |
+| 16:19:13.986 | 14 seconds late |
+| 16:20:07.242 | 47 seconds late. The 16:19:20, 16:19:40 and 16:20:00 elapses merged into one |
+
+A timer with `AccuracySec=1s` ran within a second of the set time every time.
+
+> While a precise timer and a default timer were both enabled, the default timer ran along whenever the precise one woke the machine and was not late, because of that synchronized wake-up.
 
 ### RandomizedDelaySec=: spreading on purpose
 
-When many servers send backups to the same storage at exactly midnight, they pile up. `RandomizedDelaySec=` delays a run by a random, evenly distributed time between 0 and the given value. It defaults to 0. systemd.timer(5) recommends combining it with `AccuracySec=1us` to spread runs widely. In the lab, a timer with `OnCalendar=*:0/5` and `RandomizedDelaySec=2min` ran at 16:25:16, 16:30:25, 16:35:44 and 16:40:26, 16, 25, 44 and 26 seconds after each five-minute mark.
+When many servers send backups to the same storage at exactly midnight, they pile up. `RandomizedDelaySec=` delays a run by **a random, evenly distributed time** between 0 and the given value. It defaults to 0.
+
+In the lab, a timer with `OnCalendar=*:0/5` and `RandomizedDelaySec=2min` ran at 16:25:16, 16:30:25, 16:35:44 and 16:40:26. That is 16, 25, 44 and 26 seconds after each five-minute mark.
+
+> The manual recommends combining it with `AccuracySec=1us` to spread runs widely.
 
 ## Monotonic timers: OnBootSec=, OnUnitActiveSec=
 
-Some timers are set by time elapsed since a moment instead of a calendar time. systemd.timer(5) calls these monotonic timers, independent of wall-clock time and time zones.
+Some timers are set by **time elapsed since a moment** instead of a calendar time. They work like a kitchen timer set to "10 minutes from now". They do not depend on wall-clock time or time zones, so they are called monotonic timers.
 
 | Setting | Counted from |
 |---|---|
@@ -285,13 +526,24 @@ Some timers are set by time elapsed since a moment instead of a calendar time. s
 | `OnUnitActiveSec=` | when the unit it activates was last activated |
 | `OnUnitInactiveSec=` | when the unit it activates was last deactivated |
 
-Combine `OnBootSec=10min` with `OnUnitActiveSec=1h` and you get a timer that runs every hour starting 10 minutes after boot. Time spans use the units of systemd.time(7), such as `s`, `min`, `h` and `d`; without a unit, seconds are generally assumed.
+Combine `OnBootSec=10min` with `OnUnitActiveSec=1h` and you get a timer that runs **every hour** starting 10 minutes after boot. Time spans use units such as `s`, `min`, `h` and `d`; without a unit, seconds are generally assumed.
 
-In the lab, a timer with `OnBootSec=20s` ran once as soon as it was enabled; as the manual says, if the time is already in the past when the timer is activated, it elapses immediately. When the container was started again, it ran 20 seconds after `Startup finished in 574ms`. The manual says that for the system manager in a container, `OnBootSec=` maps to `OnStartupSec=`, and that is what happened.
+### Experiment: already past means right away
+
+A timer with `OnBootSec=20s` was watched on two occasions.
+
+| When | Result |
+|---|---|
+| Enabled in a running container | Ran once right away. If the time is **already in the past** on activation, it elapses immediately |
+| The container was started again | Ran 20 seconds after `Startup finished in 574ms` |
+
+> The manual says that for the system manager in a container, `OnBootSec=` maps to `OnStartupSec=`, and that is what happened.
 
 ## Looking at timers: list-timers, journalctl, systemd-run
 
-`systemctl list-timers` lists the timers in memory in the order they elapse next. Add `--all` to include inactive timers. Part of the output from the lab container:
+### list-timers: what elapses next
+
+`systemctl list-timers` lists the timers in memory in **the order they elapse next**. Add `--all` to include inactive timers. Part of the output from the lab container:
 
 ```text
 NEXT                        LEFT LAST                         PASSED UNIT         ACTIVATES
@@ -300,11 +552,23 @@ Wed 2026-12-16 16:23:00 UTC  23h Tue 2026-12-15 16:23:43 UTC 26s ago job-p.timer
 -                              - Tue 2026-12-15 16:24:03 UTC  7s ago tick.timer   tick.service
 ```
 
-NEXT and LEFT are when it elapses next and how long until then, LAST and PASSED are when it last elapsed and how long ago, and ACTIVATES is the unit it activates. Only job-p, with `Persistent=true`, has a LAST: that is the catching up from the previous section.
+| Column | Meaning |
+|---|---|
+| NEXT, LEFT | When it elapses next and how long until then |
+| LAST, PASSED | When it last elapsed and how long ago |
+| ACTIVATES | The unit it activates |
 
-Unless set otherwise, a service's standard output and standard error go to the journal (systemd.exec(5)). Instead of worrying about mail or redirection as with cron, read them with `journalctl -u backup.service`. Like cron, the environment is not a login shell. Per systemd.exec(5), the system manager uses the fixed value `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin` as a service's `PATH`. So here too, use absolute paths or `Environment=`.
+Of the two job timers, only job-p, with `Persistent=true`, has a LAST. That is the catching up from the previous section.
 
-For a timer you need once or briefly, `systemd-run` makes transient units without any files. Per systemd-run(1), timer options such as `--on-calendar=` create a transient timer alongside the service, and only the timer is started right away; it activates the service when the time comes.
+### Output in the journal, and a small environment here too
+
+Unless set otherwise, a service's standard output and standard error go to **the journal**. Instead of worrying about mail or redirection as with cron, read them with `journalctl -u backup.service`.
+
+Like cron, the environment is not a login shell. A service's `PATH` is the fixed value `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin`. So here too, use absolute paths or `Environment=`.
+
+### systemd-run: once, without files
+
+For a timer you need once or briefly, `systemd-run` makes **transient units** without any files. Timer options such as `--on-calendar=` create a transient timer alongside the service. Only the timer is started right away; it activates the service when the time comes.
 
 ```text
 $ systemd-run --on-active=5s --unit=hello /bin/echo hello
@@ -312,7 +576,9 @@ Running timer as unit: hello.timer
 Will run service as unit: hello.service
 ```
 
-In the lab, the transient timer shown by `systemctl cat` lived under `/run/systemd/transient/` with a comment saying not to edit it. It is a unit that disappears on reboot. For something like "once, five minutes from now", `--on-active=5min` is enough.
+For something like "once, five minutes from now", `--on-active=5min` is enough. The unit disappears on reboot.
+
+> In the lab, the transient timer shown by `systemctl cat` lived under `/run/systemd/transient/` with a comment saying not to edit it.
 
 ## cron or a timer: which to choose
 
@@ -329,7 +595,10 @@ In the lab, the transient timer shown by `systemctl cat` lived under `/run/syste
 | Execution settings | in a shell script | unit settings such as `User=`, resource limits, `Restart=` |
 | Overview | `crontab -l`, the files | `systemctl list-timers` |
 
-On a server that already manages its services with systemd, timers cost little, because missed runs, overlap and logging come handled. On the other hand, in a container where systemd is not PID 1, on another Unix, or for a personal job where one line is enough, cron is simpler. Either way, if the job script uses absolute paths, keeps its output and survives running twice, switching tools later is easy.
+- A server that already manages its services with systemd: **timers** cost little. Missed runs, overlap and logging come handled.
+- A container where systemd is not PID 1, another Unix, or a personal job where one line is enough: **cron** is simpler.
+
+Either way, let the job script use absolute paths, keep its output and survive running twice. Then switching tools later is easy.
 
 ## In Java: Spring @Scheduled and ScheduledExecutorService
 
@@ -337,7 +606,11 @@ Scheduling inside a Java application uses similar ideas, but the details differ.
 
 ### Spring cron expressions have six fields
 
-Spring's `CronExpression` has six fields: second, minute, hour, day of month, month, day of week. Seconds come first. Day of week is 0 to 7 (0 and 7 are Sunday) or `MON` to `SUN`; the day fields accept `?` in place of `*`, along with `L`, `W` and `#` from Quartz. There are also the shorthands `@yearly`, `@monthly`, `@weekly`, `@daily` and `@hourly`.
+Spring's `CronExpression` has **six fields**: second, minute, hour, day of month, month, day of week. Seconds come first.
+
+- Day of week: 0 to 7 (0 and 7 are Sunday) or `MON` to `SUN`
+- Day fields: `?` is accepted in place of `*`, along with `L`, `W` and `#` from Quartz.
+- Shorthands: `@yearly`, `@monthly`, `@weekly`, `@daily`, `@hourly`
 
 | What you want | crontab | Spring |
 |---|---|---|
@@ -346,34 +619,95 @@ Spring's `CronExpression` has six fields: second, minute, hour, day of month, mo
 | noon on the first Friday of the month | check the weekday in the command | `0 0 12 ? * FRI#1` |
 | Sunday midnight | `@weekly` | `@weekly` or `0 0 0 * * 0` |
 
-In the lab, `CronExpression.next` in Spring 7.1.0 did not accept the five-field crontab expression and threw `Cron expression must consist of 6 fields (found 5 in "*/15 9-17 * * 1-5")`. It read day of month and day of week as AND (the next run of `0 0 12 1,15 * FRI` was 2027-01-01). For daylight saving time, as in the table above, it skipped the day of a nonexistent time and ran twice at a time that comes twice. The `zone` attribute of `@Scheduled` sets the time zone the expression is read in.
+### Spring rejects a five-field expression
 
-The opposite mistake, pasting a Spring expression into a crontab, is more dangerous. `0 */15 9-17 * * MON-FRI /usr/local/bin/report.sh` is saved, but crontab reads it as minute 0, hour `*/15` (0 and 15), day of month 9 to 17, every month, every day of week, and reads the command as `MON-FRI /usr/local/bin/report.sh`. From the 9th to the 17th of every month, at 00:00 and 15:00, it fails to find a command called `MON-FRI`, and that error is mailed or thrown away as shown earlier.
+In the lab, `CronExpression.next` in Spring 7.1.0 did not accept the five-field crontab expression and **threw an exception**. The message was `Cron expression must consist of 6 fields (found 5 in "*/15 9-17 * * 1-5")`.
 
-`@Scheduled` only runs while the application is up. It does not catch up on runs missed while it was down, and if you run the same application on three servers, all three run the job.
+- It read day of month and day of week as AND. The next run of `0 0 12 1,15 * FRI` was 2027-01-01.
+- For daylight saving time, as in the table above, it skipped the day of a nonexistent time and ran twice at a time that comes twice.
+- The `zone` attribute of `@Scheduled` sets the time zone the expression is read in.
+
+### crontab swallows a six-field expression
+
+The opposite mistake, pasting a Spring expression into a crontab, is **more dangerous**. `0 */15 9-17 * * MON-FRI /usr/local/bin/report.sh` is saved, but crontab reads it like this.
+
+| Field | Read as |
+|---|---|
+| minute | 0 |
+| hour | `*/15`, which is 0 and 15 |
+| day of month | 9 to 17 |
+| month | every month |
+| day of week | every day of week |
+| command | `MON-FRI /usr/local/bin/report.sh` |
+
+From the 9th to the 17th of every month, at 00:00 and 15:00, it fails to find a command called `MON-FRI`. That error is mailed or thrown away as shown earlier.
+
+### It only runs while the application is up
+
+`@Scheduled` only runs **while the application is up**. It does not catch up on runs missed while it was down. If you run the same application on three servers, all three run the job.
 
 ### fixedRate and fixedDelay
 
-For interval-based scheduling instead of a cron expression there are two choices. Per the Spring docs, `fixedDelay` is measured from the completion of the previous invocation and `fixedRate` between the start times of successive invocations. The JDK's `ScheduledExecutorService` has the same pair, `scheduleWithFixedDelay` and `scheduleAtFixedRate`. In the lab, start times were recorded with a 1000 ms period and different task durations.
+For interval-based scheduling instead of a cron expression there are two choices. You measure from **the start** of the previous run or from **its end**.
+
+| Measured from | Spring | JDK `ScheduledExecutorService` |
+|---|---|---|
+| The start of the previous run | `fixedRate` | `scheduleAtFixedRate` |
+| The end of the previous run | `fixedDelay` | `scheduleWithFixedDelay` |
+
+In the lab, start times were recorded with a 1000 ms period and different task durations.
 
 | Method | 300 ms task | 1500 ms task |
 |---|---|---|
 | `scheduleAtFixedRate` | 23, 1021, 2021, 3021, 4021 | 0, 1500, 3000, 4500 |
 | `scheduleWithFixedDelay` | 0, 1300, 2600, 3901 | 0, 2500, 5000 |
 
-When a task takes longer than its period, `scheduleAtFixedRate` starts the next run late but never concurrently. The JDK docs say so, and the 1500 ms row shows it. It is the same property as the systemd timer above; in terms of monotonic timers, `OnUnitActiveSec=` is close to fixedRate and `OnUnitInactiveSec=` close to fixedDelay.
+When a task takes longer than its period, `scheduleAtFixedRate` starts the next run late but **never concurrently**. The 1500 ms row shows it, and it is the same property as the systemd timer above.
 
-Exceptions need more care. The JDK docs say that if an execution throws, subsequent executions are suppressed. In the lab, a task running every 300 ms threw on its second run; after 1.5 seconds the run count was still two, and the `ScheduledFuture` was done and returned that exception from `get()`. Since it can stop without a single log line, wrap the task body in `try`/`catch` and log exceptions yourself.
+> In terms of monotonic timers, `OnUnitActiveSec=` is close to fixedRate and `OnUnitInactiveSec=` close to fixedDelay.
+
+### One exception stops the schedule
+
+Exceptions need more care. In the JDK, if one execution throws, **subsequent executions are suppressed**.
+
+In the lab, a task running every 300 ms threw on its second run. After 1.5 seconds the run count was still two, and the `ScheduledFuture` was done and returned that exception from `get()`.
+
+Since it can stop without a single log line, wrap the task body in `try`/`catch` and log exceptions yourself.
 
 ## Follow along with the animation
 
-The scene below draws three scenarios from real computation. Next run and Two day fields expand a crontab line into per-field values and match them; While off is a small simulation of cron, a plain timer and a `Persistent=true` timer. Field checks are chips: a green chip with O when the field matches, a red chip with X when it fails, and the chip of the field that forces the jump gets a blue outline. Times are calendar times without a time zone.
+The scene below draws three scenarios from real computation. Next run and Two day fields expand a crontab line into per-field values and match them. While off is a small simulation of cron, a plain timer and a `Persistent=true` timer.
+
+Field checks are shown as chips.
+
+- Green chip with O: the field matches.
+- Red chip with X: it does not.
+- Blue outline: the field that forces the jump.
+
+> Times are calendar times without a time zone.
 
 <CronDemo />
 
-- Next run: looks at `*/15 9-17 * * 1-5` on a Friday at 17:47. The top shows each field with its text and a value band: cells holding a value are filled blue, and a triangle under the band points at the candidate's value. The bottom shows the candidate time, check chips in the order month, day, hour, minute, and the day verdict. Whenever a field fails, the search jumps to that field's next value and reaches Monday 09:00 after the weekend. The last step also shows the two runs after it. Jump to: [step 3](?s=0&step=3#anim-1), [step 6](?s=0&step=6#anim-1), [step 7](?s=0&step=7#anim-1).
-- Two day fields: on the December 2026 calendar, a square at the top left marks days matching the day-of-month field and a circle at the top right marks days matching the day-of-week field; the days the job runs under the rule are filled blue. `0 12 1,15 * 5` is OR, so six runs; `0 12 */2 * 5` is AND because its day-of-month field starts with `*`, so two runs; the same fields written for systemd and Spring are always AND, so no run at all in December. Jump to: [step 3](?s=1&step=3#anim-1), [step 5](?s=1&step=5#anim-1), [step 6](?s=1&step=6#anim-1).
-- While off: a machine with a daily 03:00 job set up three ways powers off on Wednesday at 01:30 and boots at 08:20. On a time axis, each row draws runs as white dots, missed runs as an X and the next run as an open circle, and a run made in this step gets a blue ring. The `Persistent=true` row also shows the time in its stamp file. Only `Persistent=true` catches up right after boot. Jump to: [step 2](?s=2&step=2#anim-1), [step 5](?s=2&step=5#anim-1).
+**Next run**: looks at `*/15 9-17 * * 1-5` on a Friday at 17:47. The top shows each field with its text and a value band. Cells holding a value are filled blue, and a triangle under the band points at the candidate's value.
+
+The bottom shows the candidate time, check chips in the order month, day, hour, minute, and the day verdict.
+
+- [step 3](?s=0&step=3#anim-1): Saturday fails the day-of-week field, so the search jumps to the next day. Whenever a field fails, it goes to that field's next value.
+- [step 6](?s=0&step=6#anim-1): it reaches Monday 09:00 after the weekend.
+- [step 7](?s=0&step=7#anim-1): the two runs after it are shown as well.
+
+**Two day fields**: the December 2026 calendar. A square at the top left marks days matching the day-of-month field and a circle at the top right marks days matching the day-of-week field; the days the job runs under the rule are filled blue.
+
+- [step 3](?s=1&step=3#anim-1): `0 12 1,15 * 5` is OR, so six runs.
+- [step 5](?s=1&step=5#anim-1): `0 12 */2 * 5` is AND because its day-of-month field starts with `*`, so two runs.
+- [step 6](?s=1&step=6#anim-1): the first line's fields written for systemd and Spring are always AND, so no run at all in December.
+
+**While off**: a machine with a daily 03:00 job set up three ways powers off on Wednesday at 01:30 and boots at 08:20. On a time axis, each row draws runs as white dots, missed runs as an X and the next run as an open circle.
+
+A run made in this step gets a blue ring, and the `Persistent=true` row also shows the time in its stamp file.
+
+- [step 2](?s=2&step=2#anim-1): it is 03:00 but the machine is off, so all three miss it.
+- [step 5](?s=2&step=5#anim-1): only `Persistent=true` catches up right after boot.
 
 > The scene does not touch any real crontab or timer. To try things yourself, use the read-only commands below, and run experiments that create jobs in a throwaway virtual machine or container.
 
@@ -413,7 +747,9 @@ The timer is what keeps the schedule. Run `systemctl enable --now name.timer` an
 
 ## Try it yourself
 
-Read-only commands for a Linux system with cron and systemd.
+### Read-only commands
+
+These work on a Linux system with cron and systemd.
 
 ```bash
 crontab -l
@@ -432,18 +768,26 @@ journalctl -u cron -n 20
 - `systemd-analyze calendar`: normalizes expressions and computes the next run. Check that `weekly` comes out as Monday.
 - `journalctl -u cron`: the `CMD` lines for commands cron started. On Debian and Ubuntu the service is named `cron`.
 
-If you have a throwaway virtual machine or container, you can repeat this lesson's lab. Put the two lines below in with `crontab -e`, and after two minutes or so look at `/tmp/cron-env.txt` and `journalctl -u cron`. The second line should appear as a `CMD` cut at the `%`.
+### Check the environment and % yourself
+
+If you have a throwaway virtual machine or container, you can repeat this lesson's lab. Put the two lines below in with `crontab -e`.
 
 ```text
 * * * * * env | sort > /tmp/cron-env.txt
 * * * * * echo "date is $(date +%F)" > /tmp/pct.txt
 ```
 
-On the systemd side, start a transient timer with `systemd-run`, no files needed. `/tmp/foo` appears after 30 seconds, and until then the timer shows up in `systemctl list-timers`. It is the same command as the systemd-run(1) example.
+After two minutes or so look at `/tmp/cron-env.txt` and `journalctl -u cron`. The second line should appear as a `CMD` cut at the `%`.
+
+### Start a transient timer
+
+On the systemd side, start a transient timer with `systemd-run`, no files needed.
 
 ```bash
 sudo systemd-run --on-active=30 --timer-property=AccuracySec=100ms /bin/touch /tmp/foo
 ```
+
+`/tmp/foo` appears after 30 seconds, and until then the timer shows up in `systemctl list-timers`. It is the same command as the systemd-run(1) example.
 
 ## Quiz
 

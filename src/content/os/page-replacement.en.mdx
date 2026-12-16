@@ -1,14 +1,53 @@
 import { PageReplacementDemo } from "@/animations/page-replacement/page-replacement-demo";
+import { StepStill } from "@/components/player/step-still";
 import { Quiz } from "@/components/quiz/quiz";
 import { PAGE_REPLACEMENT_QUIZ } from "./page-replacement.quiz";
 
-The [Paging and address translation](/en/learn/os/paging-address-translation/) lesson said that on a page fault the kernel finds a frame and fills in the table entry. But what if no frame is free? Then it has to pick a page that is already in use, evict it, and reuse its frame. This lesson looks at replacement policies that decide which page to evict, what eviction costs, what Linux actually does, and how a Java server in a container meets swap and the OOM killer. The experiments ran on an x86-64 Linux kernel 6.18 WSL2 virtual machine with a swap partition, and on OpenJDK 21.0.13.1 in `eclipse-temurin:21-jdk` containers on top of it, with networking off and memory limited by Docker's `--memory` and `--memory-swap`.
+Only a few books fit open on a desk. To open a new one when there is no room, one of the books already there has to go back on the shelf. Put away the one you need next and you will soon be fetching it again, so which book you put away matters.
+
+Memory is the same. The [Paging and address translation](/en/learn/os/paging-address-translation/) lesson said that on a page fault the kernel finds a frame and fills in the table entry. **If no frame is free**, it has to pick a page that is already in use, evict it, and reuse its frame.
+
+## At a glance
+
+- The rule for which page to evict is the **replacement policy**. Its goal is to keep the pages that will be used again soon, so that there are fewer page faults.
+- The cost of eviction differs per page. A clean file page is just dropped; a modified page must be written to disk first.
+- Exact LRU is costly, so real systems approximate it: the clock algorithm with one bit, Linux with two lists.
+- If more pages are in active use than fit in memory, no policy helps.
+- When nothing is left to reclaim, the **OOM killer** kills a process. A Java server in a container vanishes without even an exception.
+
+These are the fault counts when four policies process the same 12 references. The sections below work through where each number comes from.
+
+| Policy | Page to evict | 3 frames | 4 frames | 5 frames |
+|---|---|---|---|---|
+| OPT | Used furthest in the future | 7 | 6 | 5 |
+| FIFO | First to come in | 9 | 10 | 5 |
+| LRU | Unused the longest | 10 | 8 | 5 |
+| Clock | Met by the hand with A bit 0 | 9 | 10 | 5 |
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| Frame | One page-sized slot of physical memory |
+| Page fault | The page being used has no frame attached, so the kernel steps in. It is a major fault if it waits for the disk |
+| Reference string | The page numbers a program uses, written in order |
+| Swap space | Disk space that holds pages moved out of memory |
+| Anonymous memory | Memory with no file behind it: heap, stack, the Java heap |
+| Dirty page | A page modified while in memory |
+| Working set | The pages in active use right now |
+| Thrashing | Constantly bringing pages in and out because memory is short |
 
 ## When no frame is free
 
-Physical memory is smaller than what programs want. The operating system moves pages it is not using right now out to disk and gives their frames to other pages. OSTEP calls the disk space that holds pages moved out of memory swap space, and explains that the OS reads and writes it in page-sized units.
+### Swap space: where pages are put down
 
-The Linux documentation calls pages that can be freed at any time reclaimable, and names page cache and anonymous memory as the most notable kinds. The two are evicted differently.
+Physical memory is smaller than what programs want. So the operating system moves pages it is not using right now out to disk and gives their frames to other pages.
+
+The disk space that holds pages moved out of memory is **swap space**. The operating system reads and writes it in page-sized units.
+
+### Different pages are evicted differently
+
+Pages that can be freed at any time are called reclaimable. The most notable kinds are page cache and anonymous memory, and the two are evicted differently.
 
 | Kind of page | Example | On eviction |
 |---|---|---|
@@ -16,27 +55,69 @@ The Linux documentation calls pages that can be freed at any time reclaimable, a
 | File page, dirty | file contents changed with `write` | write it to the file first, then drop it |
 | Anonymous page | heap, stack, the Java heap | write it to swap space first, then drop it |
 
-According to the Linux documentation, reading a file puts its data in the page cache, pages written to a file are marked dirty, and when Linux reuses such a page it first synchronizes the file contents on the device. Anonymous memory is memory not backed by a filesystem; when the program writes, a regular page is allocated and marked dirty, and if the kernel repurposes it, the dirty page is swapped out. The same document says that only reading anonymous memory creates a table entry that points to a special physical page filled with zeroes. An anonymous page that was never written has nothing to evict.
+Reading a file puts its data in the **page cache**. Pages written to a file are marked dirty, and when Linux reuses such a page it first synchronizes the file contents on the device.
 
-Either way, using an evicted page again causes a page fault, and this time it is a major fault that waits for the disk. So the goal of a replacement policy is to keep the pages that will be used again soon and evict the ones that will not be needed for a while, so that there are fewer faults. In Java terms, memory is a fixed-size cache and the replacement policy is the rule for which entry to remove when the cache is full.
+**Anonymous memory** is memory not backed by a filesystem. When the program writes, a regular page is allocated and marked dirty, and if the kernel repurposes it, the page is swapped out.
+
+> Only reading anonymous memory creates a table entry that points to a special physical page filled with zeroes. An anonymous page that was never written has nothing to evict.
+
+### The goal of a policy: fewer faults
+
+Either way, using an evicted page again causes a page fault. This time it is a **major fault**, one that waits for the disk.
+
+So a replacement policy tries to keep the pages that will be used again soon and evict the ones that will not be needed for a while. In Java terms, memory is a fixed-size cache and the policy is the rule for which entry to remove when the cache is full.
 
 ## Reference strings and counting faults
 
-To compare policies we use a reference string: just the page numbers a program uses, in order. We fix the number of frames, walk the string one reference at a time, and count a hit if the page is in memory and a fault if it is not. OSTEP calls the misses at the start, when the cache is empty, cold-start misses or compulsory misses. With a string that uses five distinct pages, no policy can avoid the five faults that happen when each page is used for the first time.
+To compare policies, all of them must run on the same input. So we use a **reference string**: just the page numbers a program uses, in order.
 
-This lesson uses the string `1 2 3 4 1 2 5 1 2 3 4 5`, which Belady and colleagues found while studying FIFO. It has 12 references to five distinct pages.
+1. Fix the number of frames.
+2. Walk the string one reference at a time.
+3. Count a hit if the page is in memory and a fault if it is not.
+
+This lesson uses the string `1 2 3 4 1 2 5 1 2 3 4 5`. Belady and colleagues found it while studying FIFO, and it has 12 references to five distinct pages.
+
+### Faults nobody can avoid
+
+At the start memory is empty, so faults are bound to happen. These are called cold-start misses or compulsory misses.
+
+With this string of five distinct pages, no policy can avoid the **five** faults that happen when each page is used for the first time.
 
 ## OPT: the yardstick that knows the future
 
-What is the best possible policy? OSTEP writes that Belady showed that evicting the page that will be used furthest in the future is the optimal policy, giving the fewest possible misses. Belady originally called it MIN; it is also commonly called OPT.
+What is the best possible policy? It is to evict the page that will be used **furthest in the future**. Belady showed that this is the optimal policy, giving the fewest possible misses.
 
-With 3 frames, the first three references fill empty frames and the first eviction happens at reference 4, page 4. At that point pages 1, 2 and 3 in memory are next used at references 5, 6 and 10, so OPT evicts 3, the latest. Run to the end, it makes 7 faults.
+Belady originally called it MIN; it is also commonly called OPT.
 
-The catch is that it needs to know the future. The operating system does not know which page a program will use next. So OSTEP says OPT is not very practical as a real policy but incredibly useful as a comparison point in simulation or other studies. Saying a new policy hits 80 % of the time tells you less than saying it hits 80 % where OPT hits 82 %.
+### Example: the first eviction
+
+With 3 frames, the first three references fill empty frames, and the first eviction happens at reference 4, page 4. This is when the three pages in memory are next used.
+
+| Page | Next use |
+|---|---|
+| 1 | reference 5 |
+| 2 | reference 6 |
+| 3 | reference 10 |
+
+<StepStill s={0} step={4} caption="Reference 4, page 4. Page 3, whose next use at reference 10 is the latest, gets the evict chip."><PageReplacementDemo /></StepStill>
+
+OPT evicts 3, the latest. Run to the end, it makes 7 faults.
+
+### Not usable, but a yardstick
+
+The catch is that it needs to know the future. The operating system does not know which page a program will use next. So OPT is not very practical as a real policy.
+
+It is incredibly useful as a **comparison point** in simulation or other studies, though. Saying a new policy hits 80 % of the time tells you less than saying it hits 80 % where OPT hits 82 %.
 
 ## FIFO and Belady's anomaly
 
-The simplest policy is FIFO. Pages queue in the order they entered memory, and eviction picks the one that entered first. A hit does not change the order. It is like adding to a Java `ArrayDeque` and removing from the front. Running the same string with 3 and 4 frames gives this, where F is a fault and a dot is a hit.
+The simplest policy is FIFO. Pages queue in the order they entered memory, and eviction picks the one that **entered first**.
+
+It is like adding to a Java `ArrayDeque` and removing from the front. A hit does not change the order.
+
+### One more frame, more faults
+
+Here is the same string with 3 and 4 frames. F is a fault and a dot is a hit.
 
 ```text
 ref       1  2  3  4  1  2  5  1  2  3  4  5
@@ -44,112 +125,293 @@ ref       1  2  3  4  1  2  5  1  2  3  4  5
 4 frames  F  F  F  F  .  .  F  F  F  F  F  F    faults 10
 ```
 
-One more frame, and faults went from 9 to 10. OSTEP notes that you would expect the hit rate to improve when the cache gets larger, but with FIFO it gets worse here, and this odd behavior is generally called Belady's Anomaly.
+You would expect the hit rate to improve when the cache gets larger. But here one more frame made the faults **go up**, from 9 to 10. This odd behavior is called Belady's Anomaly.
 
-It is not common. This lesson's tests run 20,000 random strings of length 20 over six pages through FIFO with 3 and 4 frames; 21 of them, about 0.1 %, fault more with 4 frames. Still, a single case means FIFO gives no guarantee that more memory will not make things worse.
+<StepStill s={2} step={7} caption="FIFO with 4 frames, reference 7, page 5. Page 1, the first to come in, is evicted, yet the very next reference is 1."><PageReplacementDemo /></StepStill>
+
+With 4 frames, things go wrong from reference 7. After 1 is evicted to load 5, a chain follows in which every eviction removes the very next page needed.
+
+### Rare, but no guarantee
+
+It is not common. Out of 20,000 random strings of length 20 over six pages, 21, about 0.1 %, fault more with 4 frames than with 3.
+
+Still, a single case means FIFO gives **no guarantee** that more memory will not make things worse.
+
+> This lesson's tests count these with the same engine as the scene.
 
 ## LRU: guessing the future from the recent past
 
-Since we cannot see the future, we look at the past. OSTEP explains that such policies rely on the principle of locality, which comes in two kinds: spatial locality, where pages near a used page are likely to be used soon, and temporal locality, where pages used in the near past are likely to be used again in the near future. The policy that turns temporal locality directly into a rule is LRU, Least Recently Used: evict the page that has gone unused the longest.
+### Locality: why look at the past
 
-| Policy | 3 frames | 4 frames | 5 frames |
-|---|---|---|---|
-| OPT | 7 | 6 | 5 |
-| FIFO | 9 | 10 | 5 |
-| LRU | 10 | 8 | 5 |
-| Clock (next section) | 9 | 10 | 5 |
+Since we cannot see the future, we look at the past. Programs often come back soon to what they used recently and to what lies near it. This is called the **principle of locality**.
 
-On this string, 3-frame LRU faults more than FIFO. The string uses 1, 2 and 3, wanders off, and comes back, so recent history predicts the future poorly. In exchange, LRU never gets worse with more frames. OSTEP writes that LRU has what is known as a stack property: a cache of size N + 1 naturally includes the contents of a cache of size N, so growing the cache keeps the hit rate the same or improves it, while FIFO and Random do not obey the stack property and so suffer from the anomaly. This lesson's tests also check, on 300 random strings, that as LRU gets one more frame the set of resident pages always contains the smaller set at every step.
+| Locality | Meaning |
+|---|---|
+| Spatial locality | Pages near a used page are likely to be used soon |
+| Temporal locality | Pages used in the near past are likely to be used again in the near future |
 
-LRU is familiar to Java developers. The Java 21 documentation says `LinkedHashMap` has a special constructor that orders entries from least-recently accessed to most-recently, and that such a map is well-suited to building LRU caches; overriding `removeEldestEntry` imposes a policy for removing stale mappings when new ones are added. Feeding the Belady string to the program under Try it yourself gives 10 faults with 3 entries and 8 with 4, matching the table.
+The policy that turns temporal locality directly into a rule is LRU, Least Recently Used. It evicts the page that has gone **unused the longest**.
+
+### More frames never make it worse
+
+In the table at the top, 3-frame LRU faults 10 times, more than FIFO's 9. The string uses 1, 2 and 3, wanders off, and comes back, so recent history predicts the future poorly.
+
+In exchange, LRU never gets worse with more frames. A cache of size N + 1 always includes the contents of a cache of size N, so growing the cache keeps the hit rate the same or improves it. This is the **stack property**.
+
+FIFO and Random do not have this property, and so suffer from the anomaly.
+
+> This lesson's tests also check, on 300 random strings, that as LRU gets one more frame the set of resident pages always contains the smaller set at every step.
+
+### An LRU cache in Java
+
+LRU is familiar to Java developers. `LinkedHashMap` has a special constructor that keeps entries in the order they were last accessed, which makes it well-suited to building LRU caches.
+
+Overriding `removeEldestEntry` sets a rule for removing old entries when new ones are added. Feeding this string to the program under Try it yourself gives 10 faults with 3 entries and 8 with 4, matching the table.
 
 ### Why exact LRU is costly
 
-`LinkedHashMap` reorders its list on every `get`. That is a few linked-list updates per method call, which is fine for a software cache. Page replacement is different. OSTEP writes that implementing LRU perfectly means updating a data structure to move the page to the front of the list on every memory access, whether an instruction fetch or a load or store. Even if hardware wrote a time on each access, a machine with 4GB of memory chopped into 4KB pages has 1 million pages, and scanning all those times just to find the least recently used one is prohibitively expensive.
+`LinkedHashMap` reorders its list on every `get`. That is a few linked-list updates per method call, which is fine for a software cache.
+
+Page replacement is different. Exact LRU means updating a data structure to move the page to the front of the list on **every memory access**, whether an instruction fetch, a load or a store.
+
+Even if hardware wrote down a time on each access, a problem remains. A machine with 4GB of memory chopped into 4KB pages has 1 million pages. Scanning all those times just to find the least recently used one is prohibitively expensive.
 
 ## The A bit and the clock algorithm
 
-So real systems approximate LRU. OSTEP explains that hardware keeps one use bit per page and sets it to 1 whenever the page is read or written; the hardware never clears it, which is the OS's job. On x86-64, the A bit of the table entry seen in the previous lesson plays this role.
+### Approximating with one bit
 
-A simple way to use the bit is the clock algorithm. As OSTEP describes it, the frames are arranged in a circle and a clock hand points at one page. When a page must be evicted, if the page under the hand has the bit set to 1, it was used recently, so the bit is cleared to 0 and the hand moves on. The first page found with the bit at 0 is evicted. A page with the bit at 1 effectively gets one more chance, until the hand comes around again; if it is not used in the meantime, it goes next time. If every page has the bit at 1, the hand clears them all in one lap and comes back to the first page.
+So real systems approximate LRU. Hardware keeps one use bit per page and sets it to 1 whenever the page is read or written. On x86-64, the **A bit** of the table entry seen in the previous lesson plays this role.
 
-For clock to behave like LRU, the pages used again after the hand passed must differ from the ones that were not. The Belady string reuses pages in a short cycle, so every bit is set each time the hand moves. The hand then clears them all in one lap and evicts the first page, which is exactly FIFO, and as the table shows the anomaly at 4 frames appears too.
+The hardware only sets this bit and never clears it. Clearing it is the operating system's job.
 
-The scene's clock scenario runs the string `2 1 2 3w 1w 4 1 2 1 5`, which has a frequently used page 1, with 3 frames. A w marks a write. Page 1 is used again soon after the hand clears its bit, so the bit is set again and the page stays to the end. Clock makes 6 faults, fewer than FIFO's 7 and the same as LRU. OPT makes 5.
+### How the hand moves
+
+A simple way to use the bit is the **clock algorithm**. The frames are arranged in a circle and a clock hand points at one page. When a page must be evicted, the hand moves like this.
+
+1. If the page under the hand has the bit at 1, it was used recently. Clear the bit to 0 and move to the next page.
+2. When a page with the bit at 0 is found, evict it.
+
+A page with the bit at 1 effectively gets **one more chance**, until the hand comes around again. If it is not used in the meantime, it goes next time.
+
+If every page has the bit at 1, the hand clears them all in one lap and comes back to the first page.
+
+<StepStill s={4} step={9} caption="Reference 6, page 4, in the example below. The hand cleared the A bits of all three pages in one lap, came back to where it began, and evicts page 2."><PageReplacementDemo /></StepStill>
+
+### Example: the frequently used page stays
+
+The clock scene runs the string `2 1 2 3w 1w 4 1 2 1 5` with 3 frames. A w marks a write, and page 1 is used often.
+
+Page 1 is used again soon after the hand clears its bit, so the bit is set again. It stays to the end. These are the faults of the four policies.
+
+| Policy | OPT | Clock | LRU | FIFO |
+|---|---|---|---|---|
+| Faults | 5 | 6 | 6 | 7 |
+
+### When clock turns into FIFO
+
+For clock to behave like LRU, the pages used again after the hand passed must differ from the ones that were not.
+
+The Belady string from earlier reuses pages in a short cycle, so every bit is set each time the hand moves. The hand then clears them all and evicts the first page, which is **exactly FIFO**. As the table at the top shows, the anomaly at 4 frames appears too.
 
 ## Dirty pages and write-back
 
-The cost of eviction also differs per page. OSTEP explains that a page modified while in memory is dirty and must be written back to disk before it can be evicted, which is expensive, while a clean page can be evicted for free, its frame reused without additional I/O. So some VM systems prefer to evict clean pages over dirty pages. The information for this is the modified bit, also called the dirty bit, set on every write; on x86-64 it is the D bit of the table entry.
+### Clean is free, dirty is expensive
 
-In the clock scenario, pages 3 and 1 are written. When reference 8 loads page 2, the hand picks page 3, whose D bit is 1, so it must be written to disk first: one write-back. Running the same string with FIFO also evicts page 1, which is used often and was modified, so there are 2 write-backs. Keeping frequently used pages cuts not just faults but disk writes as well.
+The cost of eviction also differs per page.
+
+| Page | Cost of eviction |
+|---|---|
+| Clean page | Free. Its frame is reused right away without additional I/O |
+| Dirty page | Expensive. It must be written back to disk before it can be evicted |
+
+So some virtual memory systems prefer to evict clean pages over dirty pages. The information for this is the modified bit, also called the dirty bit, set on every write. On x86-64 it is the **D bit** of the table entry.
+
+### Example: one write-back and two
+
+In the clock scene, pages 3 and 1 are written. When reference 8 loads page 2, the hand picks page 3, whose D bit is 1, so it must be written to disk first. That is one write-back.
+
+<StepStill s={4} step={13} caption="Reference 8, page 2. Page 3, about to be evicted, has its D bit at 1, so it gets the write back chip as well."><PageReplacementDemo /></StepStill>
+
+Running the same string with FIFO also evicts page 1, which is used often and was modified, so there are 2 write-backs. Keeping frequently used pages cuts not just faults but **disk writes as well**.
 
 ## Thrashing and the working set
 
-No policy helps if the pages in active use, the working set, do not fit in memory. OSTEP writes that when the memory demands of the running processes exceed the available physical memory, the system will constantly be paging, a condition called thrashing. Some earlier systems used admission control, choosing not to run a subset of processes so that the rest have working sets that fit; and some versions of Linux run an out-of-memory killer that chooses a memory-intensive process and kills it.
+### When no policy can help
 
-A sequential loop is the worst case for LRU and FIFO. OSTEP writes that with a workload that loops over 50 pages in order, even a cache of 49 pages gets a 0 % hit rate. Both policies evict the oldest pages, and in a loop the oldest pages are exactly the ones used next.
+The pages in active use are called the **working set**. If the working set does not fit in memory, no policy helps.
+
+When the memory demands of the running processes exceed the available physical memory, the system will constantly be paging. This condition is called **thrashing**.
+
+| Response | What it does |
+|---|---|
+| admission control | Used by some earlier systems. They choose not to run a subset of processes so that the rest have working sets that fit in memory |
+| out-of-memory killer | Run by some versions of Linux. When memory is oversubscribed, it chooses a memory-intensive process and kills it |
+
+### A sequential loop is the worst case
+
+LRU and FIFO both evict the oldest pages. But in a loop that goes in order, **the oldest pages are exactly the ones used next**.
+
+So with a workload that loops over 50 pages in order, even a cache of 49 pages gets a 0 % hit rate.
 
 ### Experiment: repeatedly reading an array larger than memory
 
-A Java program allocated a 256 MiB array and made three passes reading one byte every 4096 bytes, once with no limit and once in a container with `--memory 128m --memory-swap 640m`. The cgroup values read inside that container were `memory.max` 128 MiB and `memory.swap.max` 512 MiB, so `--memory-swap` was taken as memory and swap combined. Fault counts came from the process's `/proc/self/stat`, memory and swap use from the cgroup's `memory.current` and `memory.swap.current`.
+A Java program allocated a 256 MiB array and made three passes reading one byte every 4096 bytes. It ran once with no limit and once in a container with `--memory 128m --memory-swap 640m`.
 
 | Condition | Time per pass | minflt per pass | majflt per pass | Memory / swap |
 |---|---|---|---|---|
 | No limit | 4 to 12 ms | 54 to 188 | 0 | 344 MiB / 0 |
 | Memory 128 MiB + swap | 317 to 651 ms | 48003 to 49536 | 17206 to 18213 | 127 MiB / 255 MiB |
 
-With the limit, each pass made about 66,000 faults, close to 256 MiB / 4 KiB = 65536 pages. Every page faulted on every pass. The same data took 26 to 163 times longer per pass. This machine has `vm.page-cluster` set to 2, so up to 4 pages are read from swap together, which is consistent with major and minor faults running at roughly 1 to 3. In the cgroup's `memory.stat`, `workingset_refault_anon`, the number of previously evicted anonymous pages faulted back in, was 206095 at the end of the first run. Timings depend heavily on the virtual machine's disk.
+With the limit, each pass made about 66,000 faults. That is close to 256 MiB / 4 KiB = 65536 pages, so **every page faulted on every pass**. The same data took 26 to 163 times longer per pass.
+
+- Major and minor faults run at roughly 1 to 3. This machine has `vm.page-cluster` set to 2, so up to 4 pages are read from swap together, which is consistent with that ratio.
+- The number of previously evicted anonymous pages faulted back in, `workingset_refault_anon` in the cgroup's `memory.stat`, was 206095 at the end of the first run.
+- `--memory-swap` is memory and swap combined. The cgroup values read inside the container were `memory.max` 128 MiB and `memory.swap.max` 512 MiB.
+
+> Fault counts came from the process's `/proc/self/stat`, memory and swap use from the cgroup's `memory.current` and `memory.swap.current`. Timings depend heavily on the virtual machine's disk.
 
 ## What Linux actually does
 
 ### Reclaim and watermarks
 
-According to the Linux documentation, when the system is not loaded most memory is free and allocations are served from free pages immediately. As free pages drop to the low watermark, an allocation wakes the kswapd daemon, which scans pages in the background and either frees them if their data is available elsewhere or evicts them to the backing storage device. When usage rises further to the min watermark, an allocation triggers direct reclaim and stalls until enough pages are reclaimed to satisfy it. This is the same idea as the high and low watermarks in OSTEP and the swap daemon that works between them.
+When the system is not loaded, most memory is free. As free pages drop, what the kernel does changes.
 
-The gap between the watermarks is set by `vm.watermark_scale_factor`. The sysctl documentation says it controls how aggressive kswapd is, in units of fractions of 10,000, and that the default of 10 means the distances between watermarks are 0.1 % of memory. `vm.min_free_kbytes` is the minimum to keep free, and the kernel computes the min watermark from it. Direct reclaim means the allocating thread stops right there. The same document says that a high rate of threads entering direct reclaim, which shows up as `allocstall` in `/proc/vmstat`, can indicate that kswapd keeps too few free pages for the allocation bursts, and that `watermark_scale_factor` can then be used to tune kswapd's aggressiveness.
+| Free pages | On an allocation |
+|---|---|
+| Plenty | Served from free pages immediately |
+| Down to the low watermark | Wakes the kswapd daemon. It scans pages in the background and either frees them if their data is available elsewhere or evicts them to the storage device |
+| Down to the min watermark | Triggers direct reclaim. The allocation stalls until enough pages are reclaimed to satisfy it |
+
+**Direct reclaim** means the allocating thread stops right there.
+
+> This is the same idea as the high and low watermarks in OSTEP and the swap daemon that works between them.
+
+### Settings that move the watermarks
+
+| Setting | What it sets |
+|---|---|
+| `vm.watermark_scale_factor` | The gap between the watermarks, that is, how aggressive kswapd is. In units of fractions of 10,000; the default of 10 means 0.1 % of memory |
+| `vm.min_free_kbytes` | The minimum to keep free. The kernel computes the min watermark from it |
+
+When many threads enter direct reclaim, `allocstall` in `/proc/vmstat` grows fast. It can indicate that kswapd keeps too few free pages for the allocation bursts.
+
+In that case `watermark_scale_factor` can be used to tune kswapd's aggressiveness.
 
 ### The active and inactive lists
 
-Linux does not record a time per page; it approximates LRU with two lists. The comment in kernel v6.12 `mm/workingset.c` describes two clock lists per node for file pages, the inactive list and the active list: freshly faulted pages start at the head of the inactive list, and reclaim scans from the tail. Pages accessed multiple times on the inactive list are promoted to the active list to protect them from reclaim, and active pages are demoted to the inactive list when the active list grows too big. As the same comment observes, a page is promoted when it is accessed for the second time, so a page used only once never reaches the active list and leaves from the tail of the inactive list. This keeps one pass over a file from pushing out frequently used pages. The same comment defines thrashing as a workload whose pages are frequently used but evicted from the inactive list every time before another access would have promoted them.
+Linux does not record a time per page; it approximates LRU with **two lists**. Each node has two clock lists for file pages, the inactive list and the active list.
 
-`Active` and `Inactive` in `/proc/meminfo` are the sizes of these lists, split further into `(anon)` and `(file)`. `proc_meminfo(5)` describes Active as memory used more recently and usually not reclaimed unless absolutely necessary, and Inactive as memory less recently used and more eligible to be reclaimed.
+1. Freshly faulted pages start at the head of the inactive list.
+2. A page accessed for the second time while on the inactive list is promoted to the active list. This protects pages accessed multiple times from reclaim.
+3. When the active list grows too big, active pages are demoted to the inactive list.
+4. Reclaim scans from the tail of the inactive list.
+
+A page used only once never reaches the active list and leaves from the tail of the inactive list. So one pass over a file **cannot push out frequently used pages**.
+
+Seen from this structure, thrashing is when pages are frequently used but evicted from the inactive list every time before another access would have promoted them.
+
+> This is the structure described by the comment in kernel v6.12 `mm/workingset.c`.
+
+The sizes of the two lists are in `/proc/meminfo`, split further into `(anon)` and `(file)`.
+
+| Entry | Meaning |
+|---|---|
+| `Active` | Memory used more recently, usually not reclaimed unless absolutely necessary |
+| `Inactive` | Memory less recently used, more eligible to be reclaimed |
 
 ### swappiness
 
-When memory is short, `vm.swappiness` tilts the choice between dropping page cache and swapping out anonymous pages. The sysctl documentation says it defines the rough relative I/O cost of swapping and filesystem paging, as a value between 0 and 200. At 100 the two costs are assumed equal and the page cache and swap-backed pages get equal pressure; lower values mean swap I/O is treated as more expensive. The default is 60, and the test machine was 60. Zero does not turn swap off: the document says that at 0 the kernel will not initiate swap until free and file-backed pages fall below the zone's high watermark.
+When memory is short, the kernel drops page cache or swaps out anonymous pages. `vm.swappiness` sets which way it leans.
+
+The value is the rough relative I/O cost of swapping and filesystem paging, between 0 and 200.
+
+| Value | Meaning |
+|---|---|
+| 100 | The two costs are assumed equal, and the page cache and swap-backed pages get equal pressure |
+| Lower | Swap I/O is treated as more expensive |
+| 60 | The default. The test machine was 60 too |
+| 0 | Swap does not start until free and file-backed pages fall below the zone's high watermark |
+
+Zero **does not turn swap off**. It only puts off when swap starts.
 
 ### MGLRU
 
-There is another implementation besides the two lists. The kernel documentation introduces the multi-gen LRU as an alternative LRU implementation that optimizes page reclaim and improves performance under memory pressure, where each generation represents a group of pages with similar access recency. On the kernel documentation site this document is absent from the 6.0 tree and present from 6.1. It is built in with `CONFIG_LRU_GEN`, and a kernel that has it turns it on and off under `/sys/kernel/mm/lru_gen/`. The WSL2 kernel used here has `# CONFIG_LRU_GEN is not set` in `/proc/config.gz`, so that directory did not exist. Distribution kernels differ, so check your own machine.
+There is another implementation besides the two lists. The multi-gen LRU is an alternative LRU implementation that optimizes page reclaim and improves performance under memory pressure. A group of pages with similar access recency is called a **generation**.
+
+It is built in with `CONFIG_LRU_GEN`, and a kernel that has it turns it on and off under `/sys/kernel/mm/lru_gen/`. Distribution kernels differ, so check your own machine.
+
+> On the kernel documentation site this document is absent from the 6.0 tree and present from 6.1. The WSL2 kernel used here has `# CONFIG_LRU_GEN is not set` in `/proc/config.gz`, so that directory did not exist.
 
 ### The OOM killer
 
-When there is nothing left to reclaim, one last resort remains. The Linux documentation explains that on a loaded machine memory may be exhausted and the kernel unable to reclaim enough to continue, and to save the rest of the system it invokes the OOM killer, which selects a task to sacrifice for the sake of overall system health. In containers the same thing happens per cgroup. The cgroup v2 documentation calls `memory.max` the memory usage hard limit and says that if a cgroup's usage reaches it and cannot be reduced, the OOM killer is invoked in the cgroup. Going over `memory.high` only throttles the processes under heavy reclaim pressure and never invokes the OOM killer, and under extreme conditions the limit may be breached. Kills are counted in `oom_kill` in `memory.events`.
+When there is nothing left to reclaim, one last resort remains. If a loaded machine runs out of memory and the kernel cannot reclaim enough to continue, it invokes the **OOM killer** to save the rest of the system. The OOM killer selects a task to sacrifice for the sake of overall system health.
+
+In containers the same thing happens per cgroup.
+
+| cgroup value | Meaning |
+|---|---|
+| `memory.max` | The hard limit. If usage reaches it and cannot be reduced, the OOM killer is invoked in the cgroup |
+| `memory.high` | Going over it only throttles the processes under heavy reclaim pressure and never invokes the OOM killer. Under extreme conditions the limit may be breached |
+| `oom_kill` in `memory.events` | The number of kills |
 
 ## Java and page replacement
 
 ### A swapped-out heap and GC
 
-The Java heap is anonymous memory, so when memory is short it goes to swap. The trouble is GC. A full GC traces live objects to mark and move them. The HotSpot GC tuning guide likewise describes G1's last-resort Full GC as a collection that performs in-place compaction of the entire heap. So pages holding objects untouched for a while are read again, and the very pages an LRU-like policy considers best to evict are the ones GC pulls back in all at once.
+The Java heap is anonymous memory, so when memory is short it goes to swap. The trouble is GC. A full GC traces live objects to mark and move them.
 
-A program built a linked list of 3 million small objects, about 180 MiB, and called `System.gc()` three times, with `-Xms384m -Xmx384m -XX:+UseSerialGC`.
+So pages holding objects untouched for a while are read again. The very pages an LRU-like policy considers **best to evict** are the ones GC pulls back in all at once.
+
+> The HotSpot GC tuning guide likewise describes G1's last-resort Full GC as a collection that performs in-place compaction of the entire heap.
+
+### Experiment: a full GC over a swapped-out heap
+
+A program built a linked list of 3 million small objects, about 180 MiB, and called `System.gc()` three times. The heap was `-Xms384m -Xmx384m -XX:+UseSerialGC`.
 
 | Condition | One full GC | majflt per GC |
 |---|---|---|
 | No limit (three runs) | 121 to 337 ms | 0 |
 | `--memory 160m --memory-swap 1g` (six runs) | 3.2 to 6.5 s | 15746 to 27103 |
 
-GC became 10 to 50 times slower, with over 15,000 major faults per GC. And three of the six runs ended in `Killed` during the third GC. The two of those that recorded cgroup data had `oom_kill` at 1 in `memory.events`, and the exit status was 137, which is 128 + 9, SIGKILL, as in the [Linux signals](/en/learn/os/linux-signals/) lesson. The swap limit was 864 MiB, yet the peak swap use in the killed runs, `memory.swap.peak`, was 317 to 318 MiB. The observation: even with swap room left, a cgroup that hits its limit and cannot cut usage in time can get the OOM killer.
+GC became **10 to 50 times** slower, with over 15,000 major faults per GC.
+
+### Killed with swap to spare
+
+Three of the six limited runs ended in `Killed` during the third GC. These are the values from the two of them that recorded cgroup data.
+
+| Item | Value |
+|---|---|
+| `oom_kill` in `memory.events` | 1 |
+| Exit status | 137, which is 128 + 9, SIGKILL |
+| Swap limit | 864 MiB |
+| Peak swap use, `memory.swap.peak` | 317 to 318 MiB |
+
+The observation: even with swap room left, a cgroup that hits its limit and **cannot cut usage in time** can get the OOM killer. Exit status 137 appeared in the [Linux signals](/en/learn/os/linux-signals/) lesson.
 
 ### -Xms, -Xmx and AlwaysPreTouch
 
-The `java` manual says that for server deployments `-Xms` and `-Xmx` are often set to the same value, and the GC tuning guide says that setting the two to the same value disables heap resizing work. The same guide says that setting minimum and maximum heap sizes to the same value and pre-touching all memory with `-XX:+AlwaysPreTouch`, seen in the previous lesson, moves this work to the VM startup phase. Neither one pins heap pages in memory. Under memory pressure the kernel can swap out pre-touched heap pages too, and as the GC experiment shows, the cost comes back later.
+For server deployments, `-Xms` and `-Xmx` are often set to the same value. That disables heap resizing work.
 
-If anything, pre-touching brings the moment of crossing the limit forward. In a 256 MiB container with no swap, a JVM started with `-Xms256m -Xmx256m -XX:+AlwaysPreTouch` ended in `Killed` with exit status 137 before the program even ran, and `oom_kill` was 1. With a 192 MiB heap it finished normally. The JVM uses memory beyond the heap, so the heap must not be set equal to the container limit.
+On top of that, pre-touching all memory with `-XX:+AlwaysPreTouch`, seen in the previous lesson, moves this work to the VM startup phase.
+
+Neither setting **pins heap pages in memory**. Under memory pressure the kernel can swap out pre-touched heap pages too, and as the GC experiment shows, the cost comes back later.
+
+If anything, pre-touching brings the moment of crossing the limit forward. Here a 256 MiB container with no swap started a JVM with only the heap size changed.
+
+| Heap | Result |
+|---|---|
+| `-Xms256m -Xmx256m -XX:+AlwaysPreTouch` | `Killed` before the program even ran. Exit status 137, `oom_kill` 1 |
+| Reduced to 192 MiB | Finished normally |
+
+The JVM uses memory beyond the heap, so the heap must not be set equal to the container limit.
 
 ### Container limits and the default heap size
 
-Without `-Xmx`, the JVM decides. The `java` manual says the default of `-XX:MaxRAM` is the maximum amount of memory available to the JVM process or 128 GB, whichever is lower, and that the former is the minimum of the machine's physical memory and any constraints set by the environment, such as a container. The maximum heap is `-XX:MaxRAMPercentage` of that, 25 percent by default. For small heaps, around 125 MB, `-XX:MinRAMPercentage` applies, 50 percent by default. The `-XX:-UseContainerSupport` entry says container support is enabled by default.
+Without `-Xmx`, the JVM decides. It goes in this order.
+
+1. It looks at the maximum memory available: the lower of the machine's physical memory and any constraints set by the environment, such as a container.
+2. The lower of that value and 128 GB becomes the default of `-XX:MaxRAM`.
+3. The maximum heap is `-XX:MaxRAMPercentage` of that, 25 % by default. For small heaps, around 125 MB, `-XX:MinRAMPercentage` applies, 50 % by default.
 
 | Container limit | Max heap (`MaxHeapSize`) | Allocating a 200 MiB array |
 |---|---|---|
@@ -157,7 +419,20 @@ Without `-Xmx`, the JVM decides. The `java` manual says the default of `-XX:MaxR
 | 1 GiB | 268435456 (256 MiB, 25 %) | `OutOfMemoryError: Java heap space` |
 | 1 GiB, `-XX:MaxRAMPercentage=75` | 805306368 (768 MiB) | succeeds |
 
-Two kinds of OOM need to be told apart here. `java.lang.OutOfMemoryError` is an exception the JVM throws when it cannot find space within its own heap limit; the process is still alive and can catch it or log it. In the experiment the exit status was 1. The kernel's OOM killer ends the process with SIGKILL when a cgroup or the whole machine cannot reclaim memory, and Java code gets no chance to do anything. In a 256 MiB container with no swap, `-Xmx1g` and a 512 MiB array stay within the heap limit, so there was no exception; the JVM filled memory until the kernel killed it, with exit status 137 and `OOMKilled` as `true` in `docker inspect`.
+> Container support is enabled by default. The `-XX:-UseContainerSupport` entry of the `java` manual says so.
+
+### Telling two kinds of OOM apart
+
+The names are alike, but who acts, and why, is different.
+
+| | `java.lang.OutOfMemoryError` | The kernel's OOM killer |
+|---|---|---|
+| Who | An exception thrown by the JVM | SIGKILL sent by the kernel |
+| When | The JVM cannot find space within its own heap limit | A cgroup or the whole machine cannot reclaim memory |
+| The process | Is alive and can catch it or log it | Ends. Java code gets no chance to do anything |
+| Exit status in the experiment | 1 | 137 |
+
+In a 256 MiB container with no swap, a program allocated a 512 MiB array with `-Xmx1g`. That is within the heap limit, so it filled memory **without an exception** until the kernel killed it. The exit status was 137 and `OOMKilled` in `docker inspect` was `true`.
 
 ## Common pitfalls
 
@@ -167,23 +442,46 @@ Only policies with the stack property, like LRU, guarantee that more frames neve
 
 ### Reading low free memory as a shortage
 
-Linux uses free memory as page cache. With plenty of clean file pages that can simply be dropped, memory is ample even if free is low. `proc_meminfo(5)` describes `MemAvailable` as an estimate of how much memory is available for starting new applications, without swapping. Watch that, major faults and swap I/O instead of free.
+Linux uses free memory as page cache. With plenty of clean file pages that can simply be dropped, memory is ample even if free is low.
+
+Instead of free, watch `MemAvailable`, major faults and swap I/O. `MemAvailable` is an estimate of how much memory is available for starting new applications, without swapping (`proc_meminfo(5)`).
 
 ### Thinking swappiness 0 means no swap
 
-Zero means swap does not start until free and file pages fall below the high watermark; below it, swap is used. To avoid swap entirely, have no swap device, or in a container set `memory.swap.max` to 0. The price is less room to reclaim and meeting the OOM killer sooner.
+Zero means swap does not start until free and file pages fall below the high watermark. Below it, swap is used.
+
+To avoid swap entirely, have no swap device, or in a container set `memory.swap.max` to 0. The price is less room to reclaim and meeting the OOM killer sooner.
 
 ### Believing swap keeps a container from being killed
 
-In the GC experiment, three of six runs were killed by the OOM killer while using less than half the swap limit. Swap does not widen the memory limit; it only lets you hold out longer within it. For a Java server, size the heap plus off-heap memory to fit within the container limit with room to spare.
+In the GC experiment, three of six runs were killed by the OOM killer while using less than half the swap limit. Swap does not widen the memory limit; it only lets you hold out longer within it.
+
+For a Java server, size the heap plus off-heap memory to fit within the container limit with room to spare.
 
 ### A Java process in a container vanishes without an OutOfMemoryError
 
-No exception in the log and exit status 137 means it ended by SIGKILL, and the JVM could do nothing. Someone might have sent `kill -9`, but in a container suspect the OOM killer first. Check `oom_kill` in the container's `memory.events`, `OOMKilled` in `docker inspect`, and the host's kernel log.
+No exception in the log and exit status 137 means it ended by SIGKILL, and the JVM could do nothing. Someone might have sent `kill -9`, but in a container suspect the OOM killer first.
+
+Check `oom_kill` in the container's `memory.events`, `OOMKilled` in `docker inspect`, and the host's kernel log.
 
 ## Follow the animation
 
-The scene below processes the reference string one entry at a time and shows which page each policy evicts. The top box is the reference string. The number above each cell is its position in the string (the policy values use these positions), the cell holds the page number, and a write reference carries a w. The cell being processed gets a blue bar along its inner bottom edge, and each past cell gets an F chip below it for a fault or an H chip for a hit. The middle box holds the frames: each row shows the frame number, the page in it and the value the policy looks at. FIFO shows when the page was loaded, LRU when it was last used, OPT when it will next be used, and clock shows the A and D bit cells. In the clock scenario a hand chip sits in front of the frame the hand points at. The page to be evicted gets an "evict" chip, and a dirty page that must be written first also gets a "write back" chip. Cells that changed in this step are outlined, values that changed get an outlined box, and the bottom of the frame box states the policy's rule in one line. The strip at the bottom keeps running counts of faults, hits and, for clock, write backs.
+The scene below processes the reference string one entry at a time and shows which page each policy evicts. Read it from the top like this.
+
+- Reference string box: the number above each cell is its position in the string, the cell holds the page number, and a write reference carries a w. The cell being processed gets a blue bar along its inner bottom edge, and each past cell gets an F chip below it for a fault or an H chip for a hit.
+- Frame box: each row shows the frame number, the page in it and the value the policy looks at. The bottom states the policy's rule in one line.
+- Chips: the page to be evicted gets an "evict" chip, and a dirty page that must be written first also gets a "write back" chip. In the clock scenario a hand chip sits in front of the frame the hand points at.
+- Outlines: cells that changed in this step are outlined, and values that changed get an outlined box.
+- Bottom strip: running counts of faults, hits and, for clock, write backs.
+
+These are the values each policy looks at. All times are positions in the reference string.
+
+| Policy | Value shown in the frame row |
+|---|---|
+| FIFO | When the page was loaded |
+| LRU | When it was last used |
+| OPT | When it will next be used |
+| Clock | The A and D bit cells |
 
 <PageReplacementDemo />
 
@@ -195,7 +493,7 @@ The scene below processes the reference string one entry at a time and shows whi
 
 ## Try it yourself
 
-Look at the memory lists, faults and swap I/O.
+### See the memory lists, faults and swap I/O
 
 ```bash
 grep -E '^(MemFree|MemAvailable|Cached|SwapCached|Active|Inactive|SwapTotal|SwapFree|Dirty)' /proc/meminfo
@@ -205,7 +503,20 @@ cat /proc/sys/vm/swappiness /proc/sys/vm/watermark_scale_factor /proc/sys/vm/pag
 ls /sys/kernel/mm/lru_gen 2>/dev/null || echo 'no multi-gen LRU'
 ```
 
-In `vmstat`, `si` and `so` are, as the manual puts it, the amount of memory swapped in from disk and swapped to disk per second. Nonzero values that persist in normal operation are a sign that the working set is larger than memory. The values in `/proc/vmstat` are counters that only grow, so read twice and look at the difference. `pgfault` and `pgmajfault` are faults and major faults, `allocstall_normal` is how many times allocating threads entered direct reclaim, and `workingset_refault_anon` is how many previously evicted anonymous pages were faulted back in. Values with the same names exist in the cgroup's `memory.stat`. On the test machine the last two commands printed `60`, `10`, `2` and `no multi-gen LRU`.
+On the test machine the last two commands printed `60`, `10`, `2` and `no multi-gen LRU`. Read the other values like this.
+
+| Where | Name | Meaning |
+|---|---|---|
+| `vmstat` | `si`, `so` | The amount of memory swapped in from disk and swapped to disk per second |
+| `/proc/vmstat` | `pgfault`, `pgmajfault` | Faults and major faults |
+| `/proc/vmstat` | `allocstall_normal` | How many times allocating threads entered direct reclaim |
+| `/proc/vmstat` | `workingset_refault_anon` | How many previously evicted anonymous pages were faulted back in |
+
+Nonzero `si` and `so` that persist in normal operation are a sign that **the working set is larger than memory**.
+
+The values in `/proc/vmstat` are counters that only grow, so read twice and look at the difference. Values with the same names exist in the cgroup's `memory.stat`.
+
+### Count faults with LinkedHashMap
 
 An LRU cache takes a few lines with `LinkedHashMap`. This counts Belady string faults for capacities 1 to 5.
 
@@ -239,9 +550,15 @@ public class Lru {
 }
 ```
 
-It prints 12 for capacities 1 and 2, 10 for 3, 8 for 4 and 5 for 5. The constructor's third argument, `true`, means access order. Change it to `false` for insertion order, that is FIFO, and you get 9 with 3 and 10 with 4.
+| Capacity | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| Faults | 12 | 12 | 10 | 8 | 5 |
 
-Container limits and the OOM killer can be seen with Docker. `Big.java` is a program that creates one `new byte[Integer.parseInt(args[0]) << 20]`.
+The constructor's third argument, `true`, means **access order**. Change it to `false` for insertion order, that is FIFO, and you get 9 with 3 and 10 with 4.
+
+### See container limits and the OOM killer
+
+`Big.java` is a program that creates one `new byte[Integer.parseInt(args[0]) << 20]`. The first command goes over the limit, and the second shows the heap size the JVM chose.
 
 ```bash
 docker run --rm --network none --memory 256m --memory-swap 256m -v "$PWD":/lab -w /lab \
@@ -250,7 +567,7 @@ docker run --rm --network none --memory 1g -v "$PWD":/lab -w /lab \
   eclipse-temurin:21-jdk java -XX:+PrintFlagsFinal -version | grep -E ' (MaxHeapSize|MaxRAMPercentage|MinRAMPercentage) '
 ```
 
-This is the output on the test machine. `max` is, per the cgroup documentation, the number of times memory usage was about to go over `memory.max`, so it varies between runs.
+This is the output on the test machine.
 
 ```text
 Killed
@@ -266,7 +583,9 @@ oom_group_kill 0
    double MinRAMPercentage                         = 50.000000                                 {product} {default}
 ```
 
-It ends in `Killed` with no Java exception, and `oom_kill` is 1. Under the 1 GiB limit the JVM chose a maximum heap of 268435456, which is 25 %.
+- It ends in `Killed` with no Java exception, and `oom_kill` is 1.
+- `max` is the number of times memory usage was about to go over `memory.max`, so it varies between runs.
+- Under the 1 GiB limit the JVM chose a maximum heap of 268435456, which is 25 %.
 
 ## Check quiz
 

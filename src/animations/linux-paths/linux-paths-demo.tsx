@@ -9,6 +9,7 @@
 import { useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { StepPlayer } from "@/components/player/step-player";
+import { useStillChoice } from "@/components/player/still-context";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { keepText } from "@/lib/keep-words";
 import type { Locale } from "@/lib/i18n/config";
@@ -351,7 +352,7 @@ export function LinuxPathsDemo({
   const locale = useLocale();
   const m = useMessages().player;
   const ko = locale === "ko";
-  const [preset, setPreset] = useState(0);
+  const [preset, setPreset] = useState(useStillChoice());
   const id = scenarios[preset];
   const resolve = RESOLVE_SCENARIOS.find((s) => s.id === id);
   const frames = useMemo(

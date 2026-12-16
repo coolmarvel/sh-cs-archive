@@ -8,6 +8,7 @@
 // 넓은 배치와 좁은 배치(400)를 함께 그린다(ADR-0008). 자바로 치면 HashMap 의 table 배열과 Node 사슬을 그대로 그린 디버거 화면이다.
 import { useMemo, useState } from "react";
 import { StepPlayer } from "@/components/player/step-player";
+import { useStillChoice } from "@/components/player/still-context";
 import type { Locale } from "@/lib/i18n/config";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { keepText } from "@/lib/keep-words";
@@ -400,7 +401,7 @@ function HashStage({
 export function HashTableDemo({ title }: { title?: { ko: string; en: string } }) {
   const locale = useLocale();
   const m = useMessages().player;
-  const [preset, setPreset] = useState(0);
+  const [preset, setPreset] = useState(useStillChoice());
   const scenario: HashScenario = SCENARIOS[preset];
   const frames = useMemo(() => hashFrames(scenario, locale), [scenario, locale]);
   const states = useMemo(() => frames.map((f) => f.state), [frames]);

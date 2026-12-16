@@ -7,6 +7,7 @@
 // `hover-edge` 테두리. 넓은 배치(640)와 좁은 배치(400)를 함께 그리고 재생기 폭으로 하나만 보인다(layout.ts, ADR-0008).
 import { useMemo, useState } from "react";
 import { StepPlayer } from "@/components/player/step-player";
+import { useStillChoice } from "@/components/player/still-context";
 import type { Locale } from "@/lib/i18n/config";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { keepText } from "@/lib/keep-words";
@@ -507,8 +508,8 @@ export function SystemdDemo() {
   const locale = useLocale();
   const m = useMessages().player;
   const scenarios: SystemdScenario[] = ["boot", "restart", "stop"];
-  const [si, setSi] = useState(0);
-  const [ti, setTi] = useState(0);
+  const [si, setSi] = useState(useStillChoice());
+  const [ti, setTi] = useState(useStillChoice(1));
   const scenario = scenarios[si];
   const setting = STOP_SETTINGS[ti];
   const frames = useMemo(
