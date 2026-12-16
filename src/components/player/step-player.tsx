@@ -67,12 +67,17 @@ export function StepPlayer<S>(props: StepPlayerProps<S>) {
 }
 
 /** 레슨 글 옆의 정지 장면 (step-still.tsx): 조작 줄 없이 그 단계의 장면과 설명, 재생기로 가는 링크만 */
-function StillFigure<S>({ still, frames, renderStage }: StepPlayerProps<S> & { still: Still }) {
+function StillFigure<S>({
+  still,
+  frames,
+  renderStage,
+  code,
+}: StepPlayerProps<S> & { still: Still }) {
   const m = useMessages().player;
   const frame = frames[still.step];
   if (!frame) throw new Error(`정지 장면의 단계가 범위를 넘는다: ${still.href}`);
   return (
-    <figure className="still" aria-label={still.caption}>
+    <figure className={code ? "still still--code" : "still"} aria-label={still.caption}>
       <div className="anim__body anim__body--single">
         <div className="anim__stage">
           <div className="anim__scene">

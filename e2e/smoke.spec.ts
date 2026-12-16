@@ -3382,6 +3382,83 @@ test("Binary search lesson in English", async ({ page }) => {
   await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([/^returns\s-10$/]);
 });
 
+test("자료구조 레슨: 동적 계획법 재생기의 메모 적중, 배낭 표와 거꾸로 따라가기, 1차원 방향, 퀴즈 (CASE-220, CASE-221, CASE-222, CASE-224)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/dsa/dynamic-programming/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "동적 계획법: 메모와 표 채우기" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "동적 계획법: 피보나치 메모, 0/1 배낭 표와 거꾸로 따라가기, 1차원 배열의 반복 방향",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  const chips = player.locator(".stage-iso-chip-label:visible");
+  // 메모: 10단계에서 memo[2] 를 다시 쓰고, 끝까지 11번 불러 3번 적중
+  await expect(async () => {
+    await slider.fill("10");
+    await expect(chips).toHaveText(["메모 적중"], { timeout: 1000 });
+  }).toPass();
+  await slider.fill("16");
+  await expect(
+    player.getByRole("img", {
+      name: "fib(6); return; stack -; calls 11 hits 3; values 0 1 1 2 3 5 8; current -; deps 0,6; result 8",
+    }),
+  ).toBeVisible();
+
+  // 0/1 배낭 표: 거꾸로 따라가 A 와 C 를 고르고 값은 17
+  await player.getByRole("radio", { name: "0/1 배낭 표" }).click();
+  await slider.fill("19");
+  await expect(
+    player.getByRole("img", {
+      name: "knapsack W 6 table; done; item -; work 21; values 0 0 0 0 0 0 0 | 0 0 8 8 8 8 8 | 0 0 8 8 8 15 15 | 0 0 8 8 9 15 17; current -; deps -; result 17",
+    }),
+  ).toBeVisible();
+  await expect(player.getByText("고름 A, C")).toBeVisible();
+  await snap(page, "dynamic-programming-player", testInfo.project.name);
+
+  // 1차원 배열을 앞으로 돌면 같은 물건을 다시 넣어 24 가 나온다
+  await player.getByRole("radio", { name: "1차원 앞으로" }).click();
+  await slider.fill("13");
+  await expect(
+    player.getByRole("img", {
+      name: "knapsack W 6 up; done; item -; work 12; values 0 0 8 8 16 16 24; current -; deps 0,6; result 24",
+    }),
+  ).toBeVisible();
+
+  // 코드 패널이 있던 장면의 정지 그림은 480 을 넘게 커지지 않고 가로 스크롤도 없다
+  const stills = page.locator("figure.still");
+  await expect(stills).toHaveCount(3);
+  await stills.nth(1).scrollIntoViewIfNeeded();
+  await snap(page, "dynamic-programming-still", testInfo.project.name);
+  for (const still of await stills.all()) {
+    const size = await still.locator(".anim__scene").evaluate((el) => ({
+      over: el.scrollWidth - el.clientWidth,
+      width: el.clientWidth,
+    }));
+    expect(size.over).toBeLessThanOrEqual(0);
+    expect(size.width).toBeLessThanOrEqual(480);
+  }
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 7" });
+  await q1.getByRole("radio", { name: /^79\.\s2n\s-\s1\s번$/ }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("Dynamic programming lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/dsa/dynamic-programming/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Dynamic programming: memos and filling tables" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", { name: /^Dynamic programming: / });
+  await player.getByRole("slider", { name: "Position" }).fill("12");
+  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText(["memo hit"]);
+});
+
 test("데이터베이스 레슨: 복제와 WAL 보내기 재생기의 비동기, 동기 커밋 단계, 멈춘 대기 서버, 승격, 퀴즈 (CASE-170, CASE-171, CASE-172, CASE-173)", async ({
   page,
 }, testInfo) => {
@@ -4271,6 +4348,8 @@ const SCENE_PAGES = [
   "/en/learn/os/cpu-scheduling/",
   "/learn/dsa/binary-search/",
   "/en/learn/dsa/binary-search/",
+  "/learn/dsa/dynamic-programming/",
+  "/en/learn/dsa/dynamic-programming/",
   "/learn/db/replication/",
   "/en/learn/db/replication/",
   "/learn/network/tcp-flow-control/",

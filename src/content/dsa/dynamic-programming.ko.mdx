@@ -1,0 +1,787 @@
+import { DynamicProgrammingDemo } from "@/animations/dynamic-programming/dynamic-programming-demo";
+import { StepStill } from "@/components/player/step-still";
+import { Quiz } from "@/components/quiz/quiz";
+import { DYNAMIC_PROGRAMMING_QUIZ } from "./dynamic-programming.quiz";
+
+1 + 1 + 1 + 1 + 1 을 셈하고 나서, 끝에 + 1 을 하나 더 붙이면 얼마일까요? 처음부터 다시 세지 않고 방금 답에 1 만 더합니다. 앞의 답을 기억하고 있기 때문입니다.
+
+한 번 푼 답을 적어 두었다가 다시 쓰는 것, 이것이 **동적 계획법**, 영어로 dynamic programming 의 핵심입니다.
+
+## 한눈에 보기
+
+- 같은 문제를 여러 번 풀게 되면, 답을 **한 번만 구해 적어 두고** 다시 쓴다.
+- 통하는 조건은 둘이다. 부분 문제가 **겹치고**, 작은 답을 엮어 큰 답을 만들 수 있어야 한다.
+- 짜는 방법도 둘이다. 재귀에 메모를 붙이거나(위에서 아래로), 작은 칸부터 표를 채운다(아래에서 위로).
+- 0/1 배낭을 배열 한 줄로 풀 때는 용량을 **큰 쪽부터 거꾸로** 돈다.
+- 자바의 `computeIfAbsent` 로 재귀 메모를 하면 깨진다.
+
+| | 위에서 아래로 (메모) | 아래에서 위로 (표) |
+|---|---|---|
+| 모양 | 재귀 + 적어 둔 답 | 반복문 + 배열 |
+| 푸는 차례 | 필요할 때 부른다 | 작은 것부터 내가 정한다 |
+| 스택 | n 단까지 쌓인다 | 쌓이지 않는다 |
+| 공간 줄이기 | 어렵다 | 읽는 칸만 남기면 된다 |
+
+## 핵심 용어
+
+| 용어 | 뜻 |
+|---|---|
+| 부분 문제 | 큰 문제를 푸느라 풀어야 하는 같은 꼴의 작은 문제 |
+| 겹치는 부분 문제 | 같은 부분 문제를 여러 번 만나는 것 |
+| 최적 부분 구조 | 큰 문제의 최적해가 부분 문제의 최적해로 만들어지는 성질 |
+| 메모(memoization) | 구한 답을 적어 두었다가 같은 입력이 오면 바로 꺼내는 것 |
+| 메모 적중 | 적어 둔 답을 찾아 다시 셈하지 않은 것 |
+| 기저 사례 | 더 쪼개지 않고 바로 답하는 가장 작은 문제 |
+
+## 왜 필요한가: 같은 문제를 몇 번이고 푼다
+
+피보나치 수는 앞의 두 수를 더해 만듭니다. 0, 1, 1, 2, 3, 5, 8, 13 처럼 이어집니다. 정의를 그대로 옮기면 재귀 메서드가 됩니다.
+
+```java
+static long naive(int n) {
+    if (n <= 1) return n;
+    return naive(n - 1) + naive(n - 2);
+}
+```
+
+짧고 바르지만 **느립니다**. `naive(5)` 를 부르면 이런 일이 벌어집니다.
+
+```text
+naive(5)
+|- naive(4)
+|  |- naive(3)
+|  |  |- naive(2) ...    <- 첫 번째
+|  |  '- naive(1)
+|  '- naive(2) ...       <- 두 번째
+'- naive(3)
+   |- naive(2) ...       <- 세 번째
+   '- naive(1)
+```
+
+`naive(2)` 를 세 번이나 처음부터 셈합니다. n 이 커질수록 이런 되풀이가 쌓입니다.
+
+### 몇 번이나 부를까
+
+아래 직접 해 보기의 `Fib` 로 세어 본 값입니다.
+
+| n | fib(n) | 메모 없이 부른 수 | 메모로 부른 수 | 메모 적중 |
+|---|---|---|---|---|
+| 0 | 0 | 1 | 1 | 0 |
+| 1 | 1 | 1 | 1 | 0 |
+| 2 | 1 | 3 | 3 | 0 |
+| 3 | 2 | 5 | 5 | 0 |
+| 4 | 3 | 9 | 7 | 1 |
+| 5 | 5 | 15 | 9 | 2 |
+| 6 | 8 | 25 | 11 | 3 |
+| 10 | 55 | 177 | 19 | 7 |
+| 20 | 6,765 | 21,891 | 39 | 17 |
+| 30 | 832,040 | 2,692,537 | 59 | 27 |
+| 40 | 102,334,155 | 331,160,281 | 79 | 37 |
+
+fib(40) 하나에 **3억 3천만 번**을 넘게 부릅니다. 이 기기에서 0.4 ~ 0.5초쯤 걸렸습니다. 그런데 서로 다른 문제는 fib(0) 부터 fib(40) 까지 41개뿐입니다.
+
+답을 적어 두면 같은 fib(40) 이 79번으로 끝납니다.
+
+> 메모 없이 부르는 수를 c(n) 이라 하면 c(n) = c(n - 1) + c(n - 2) + 1 이고 c(0) = c(1) = 1 입니다. 양쪽에 1 을 더하면 c(n) + 1 = 2 x fib(n + 1) 이 됩니다. 부르는 수가 답 자체만큼 빠르게 늘어난다는 뜻입니다.
+
+## 동적 계획법이 통하는 두 조건
+
+### 겹치는 부분 문제
+
+재귀로 풀 때 새로운 문제가 계속 나오는 것이 아니라 **같은 문제를 자꾸 다시** 만나야 합니다. 그래야 적어 둔 답을 쓸 일이 생깁니다. 피보나치가 꼭 그렇습니다.
+
+[병합 정렬과 퀵 정렬](/learn/dsa/merge-quick-sort/) 레슨의 두 정렬은 배열을 겹치지 않는 두 조각으로 나눕니다. 같은 조각을 다시 만나지 않으니 적어 둘 까닭이 없습니다. 이런 방법은 동적 계획법이 아니라 **분할 정복**이라고 부릅니다.
+
+### 최적 부분 구조
+
+큰 문제의 가장 좋은 답을 **작은 문제의 가장 좋은 답으로** 만들 수 있어야 합니다.
+
+최단 경로가 좋은 예입니다. u 에서 v 로 가는 가장 짧은 길이 w 를 지난다면, 그 길의 u 에서 w 까지도 u 에서 w 로 가는 가장 짧은 길입니다. 더 짧은 길이 있다면 그쪽으로 바꿔 전체도 줄일 수 있기 때문입니다.
+
+[다익스트라 최단 경로](/learn/dsa/dijkstra/) 레슨의 완화가 이 성질에 기댑니다.
+
+> 이름의 programming 은 코드를 짠다는 뜻이 아닙니다. 1950년대에 리처드 벨먼이 이 방법을 만들 때, 훈련이나 물자 수송의 일정 같은 최적의 계획을 찾는다는 뜻으로 썼습니다. 선형 계획법의 계획과 같은 말입니다. dynamic 은 시간에 따라 바뀌는 문제라는 뜻과 멋있게 들린다는 까닭으로 골랐다고 하지만, 위키백과는 이 유래가 정확하지 않을 수 있다고 덧붙입니다.
+
+## 위에서 아래로: 메모
+
+재귀는 그대로 두고, 답을 적을 `long` 배열 하나만 더합니다.
+
+```java
+static long[] memo; // new long[n + 1] 로 만든다. 0 은 "아직 없음"
+
+static long fib(int n) {
+    if (n <= 1) return n;               // 기저 사례는 메모하지 않는다
+    if (memo[n] != 0) return memo[n];   // 이미 푼 부분 문제
+    long r = fib(n - 1) + fib(n - 2);
+    memo[n] = r;
+    return r;
+}
+```
+
+더한 일은 두 가지입니다.
+
+1. 셈하기 전에 적어 둔 답이 있는지 본다. 있으면 바로 돌려준다.
+2. 셈한 뒤에 답을 적는다.
+
+### fib(6) 따라가기
+
+fib(6) 은 fib(5), fib(4), fib(3), fib(2) 를 차례로 부르며 다섯 단을 내려갑니다. 맨 아래에서 fib(2) = 1 을 처음 적습니다.
+
+그다음 fib(4) 가 fib(2) 를 두 번째로 부를 때가 중요합니다. 답이 적혀 있으니 셈하지 않고 바로 돌려줍니다.
+
+<StepStill s={0} step={10} caption="fib(4) 가 fib(2) 를 두 번째로 부릅니다. memo[2] 에 1 이 있어 바로 돌려받습니다. 첫 메모 적중입니다."><DynamicProgrammingDemo /></StepStill>
+
+이런 적중이 세 번 나와 2 + 4 + 8 = 14번을 아낍니다. 메모 없는 25번이 11번으로 줄어듭니다.
+
+### 부르는 수는 2n - 1
+
+- fib(2) 부터 fib(n) 까지 n - 1 개의 문제를 **한 번씩만** 셈한다.
+- 셈할 때마다 두 번 부르니 2(n - 1) 번이다.
+- 맨 처음 부른 한 번을 더하면 1 + 2(n - 1) = 2n - 1 이다.
+
+n 이 3 이상이면 그 가운데 n - 3 번이 메모 적중입니다. 지수로 늘던 시간이 n 에 비례하게 바뀌었습니다.
+
+### 메모할 수 있는 메서드
+
+같은 입력에 늘 같은 값을 돌려주는 메서드만 메모할 수 있습니다. 이런 함수를 **순수 함수**라고 합니다.
+
+바깥 상태를 읽는 메서드를 메모하면, 상태가 바뀌어도 옛 값이 나옵니다.
+
+### 배열을 쓸까 HashMap 을 쓸까
+
+키가 작은 정수면 배열이 맞습니다. 키가 크거나 드문드문하면 [해시 테이블](/learn/dsa/hash-table/) 레슨의 `HashMap` 이 맞습니다.
+
+```java
+static Map<Integer, Long> memo = new HashMap<>();
+
+static long fib(int n) {
+    if (n <= 1) return n;
+    Long v = memo.get(n);
+    if (v != null) return v;
+    long r = fib(n - 1) + fib(n - 2);
+    memo.put(n, r);
+    return r;
+}
+```
+
+찾고, 없으면 셈한 뒤 넣습니다. 셈이 `get` 과 `put` **사이**에 있는 것이 중요합니다. 까닭은 뒤의 자바의 함정 절에서 봅니다.
+
+### 재귀는 깊이가 남는다
+
+메모로 시간은 줄었지만 재귀는 그대로입니다. `fib(n)` 이 `fib(n - 1)` 을 먼저 부르고 그것이 또 `fib(n - 2)` 를 부르니, 호출 스택이 **n 단**까지 쌓입니다.
+
+| 스택 크기 | n | 결과 |
+|---|---|---|
+| 기본 (1024 KB) | 10000 | 끝까지 감 |
+| 기본 (1024 KB) | 20000 | `StackOverflowError` |
+| `-Xss64m` | 1000000 | 끝까지 감 |
+
+몇 단에서 넘치는지는 메서드 한 번이 스택에서 차지하는 크기에 달려 있어 정해진 수가 아닙니다. 스택을 키우기보다 반복문으로 바꾸는 쪽이 낫습니다.
+
+> `-Xss` 는 스레드 스택 크기를 정합니다. 기본값은 플랫폼마다 다르고 Linux/x64 에서는 1024 KB 입니다.
+
+## 아래에서 위로: 표 채우기
+
+재귀 대신 반복문으로 **작은 칸부터** 채웁니다.
+
+```java
+static long table(int n) {
+    if (n <= 1) return n;
+    long[] dp = new long[n + 1];
+    dp[1] = 1;
+    for (int i = 2; i <= n; i++) dp[i] = dp[i - 1] + dp[i - 2];
+    return dp[n];
+}
+```
+
+### 채우는 차례가 먼저다
+
+`dp[i]` 를 채울 때 `dp[i - 1]` 과 `dp[i - 2]` 는 이미 채워져 있어야 합니다. 그래서 아래에서 위로 짤 때는 **채우는 차례**부터 정합니다.
+
+메모 재귀도 실제로는 같은 차례로 채웠습니다. 장면의 [7단계](?s=0&step=7#anim-1), [9단계](?s=0&step=9#anim-1), [11단계](?s=0&step=11#anim-1) 에서 memo[2], memo[3], memo[4] 가 작은 쪽부터 적힙니다.
+
+### 필요한 칸만 남기기
+
+`dp[i]` 는 바로 앞 두 칸만 읽습니다. 그러면 배열 전체 대신 변수 둘이면 됩니다.
+
+```java
+static long twoVars(int n) {
+    long a = 0, b = 1; // fib(0), fib(1)
+    for (int i = 0; i < n; i++) { long t = a + b; a = b; b = t; }
+    return a;
+}
+```
+
+| 방법 | 시간 | 공간 |
+|---|---|---|
+| 메모 없는 재귀 | 지수 | O(n) 스택 |
+| 메모 | O(n) | O(n) |
+| 변수 둘 | O(n) | O(1) |
+
+대신 버린 칸은 다시 볼 수 없습니다. 뒤의 배낭에서 고른 물건을 되살리려면 표 전체가 있어야 하는 것도 같은 까닭입니다.
+
+### long 은 fib(92) 까지
+
+```text
+fib(92) = 7540113804746346429
+fib(93) = -6246583658587674878     <- 넘쳐서 음수
+```
+
+자바의 정수 덧셈은 넘쳐도 **예외를 내지 않습니다**. [이진 탐색](/learn/dsa/binary-search/) 레슨의 `(lo + hi) / 2` 와 같은 넘침입니다.
+
+넘치는 순간을 알고 싶으면 `Math.addExact` 를 씁니다. `long` 을 넘으면 `ArithmeticException` 을 던집니다. 더 큰 수는 `BigInteger` 로 셈합니다.
+
+## 예제: 0/1 배낭
+
+용량 6 인 배낭에 물건을 담아 값의 합을 가장 크게 만듭니다. 물건마다 **넣거나 빼거나** 둘 중 하나이고, 같은 물건을 두 번 넣을 수 없습니다. 그래서 0/1 배낭입니다.
+
+| 물건 | 무게 | 값 | 값 / 무게 |
+|---|---|---|---|
+| A | 2 | 8 | 4 |
+| B | 3 | 7 | 약 2.33 |
+| C | 4 | 9 | 2.25 |
+
+### 욕심내면 틀린다
+
+무게에 견줘 값이 비싼 것부터 담는 탐욕법을 써 봅니다.
+
+| 방법 | 담은 것 | 무게 | 값 |
+|---|---|---|---|
+| 탐욕법 | A, B | 5 | 15 |
+| 가장 좋은 답 | A, C | 6 | 17 |
+
+A, B 를 담으면 용량이 1 남아 C 가 들어가지 않습니다. 조합을 다 보는 방법은 물건 n 개에 2 의 n 제곱 가지라 n 이 작을 때만 됩니다.
+
+### 부분 문제 정하기
+
+동적 계획법에서 가장 어려운 일은 **칸의 뜻을 정하는 것**입니다. 여기서는 이렇게 정합니다.
+
+> `dp[i][c]` = 앞의 물건 i 개만 써서 용량 c 안에 담을 수 있는 가장 큰 값
+
+용량이 열 번호가 되므로 무게는 양의 정수, 용량은 0 이상의 정수여야 합니다. i 번째 물건의 무게를 `wt`, 값을 `val` 이라 하면 고를 수 있는 일은 둘입니다.
+
+- **뺀다**: 앞의 i - 1 개로 용량 c 를 채운다. `dp[i - 1][c]`
+- **넣는다**: 남은 용량을 앞의 i - 1 개로 채운다. `dp[i - 1][c - wt] + val`. `wt` 가 c 보다 크면 넣을 수 없다.
+
+둘 가운데 큰 쪽이 `dp[i][c]` 입니다.
+
+두 조건도 맞습니다. 넣은 뒤 남는 문제의 최적해를 그대로 쓰니 최적 부분 구조가 있습니다. i 와 c 의 짝은 (n + 1) x (W + 1) 개뿐인데 재귀로 풀면 같은 짝을 여러 번 만나니 부분 문제도 겹칩니다.
+
+### 표 채우기
+
+```java
+// dp[i][c]: 앞의 물건 i 개로 용량 c 안에서 얻는 가장 큰 값
+static int[][] table(int[] wt, int[] val, int W) {
+    int n = wt.length;
+    int[][] dp = new int[n + 1][W + 1];
+    for (int i = 1; i <= n; i++)
+        for (int c = 0; c <= W; c++) {
+            dp[i][c] = dp[i - 1][c];                  // 뺀다
+            if (wt[i - 1] <= c)                        // 넣을 수 있으면 넣는 쪽과 견준다
+                dp[i][c] = Math.max(dp[i][c], dp[i - 1][c - wt[i - 1]] + val[i - 1]);
+        }
+    return dp;
+}
+```
+
+배열 인덱스는 0 부터라 i 번째 물건은 `wt[i - 1]` 입니다. 행 i 는 행 i - 1 만 읽으니 행이 커지는 차례로 채웁니다.
+
+한 칸을 들여다봅니다. B 까지 쓸 수 있고 용량이 5 일 때입니다.
+
+<StepStill s={1} step={10} caption="dp[2][5]. B 를 빼면 위 칸의 8, 넣으면 남은 용량 2 의 8 에 7 을 더해 15 입니다. 큰 쪽인 15 를 적습니다."><DynamicProgrammingDemo /></StepStill>
+
+반대로 용량이 3 일 때는 B 를 빼는 쪽 8 이 넣는 쪽 7 보다 커서 위 칸을 그대로 씁니다([8단계](?s=1&step=8#anim-1)). 다 채운 표는 이렇습니다.
+
+| 행 i | c = 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|---|
+| 0, 물건 없음 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 1, A 까지 | 0 | 0 | 8 | 8 | 8 | 8 | 8 |
+| 2, B 까지 | 0 | 0 | 8 | 8 | 8 | 15 | 15 |
+| 3, C 까지 | 0 | 0 | 8 | 8 | 9 | 15 | 17 |
+
+오른쪽 아래 **`dp[3][6]` = 17** 이 답입니다.
+
+### 얼마나 걸리나
+
+칸 하나를 앞 행의 두 칸만 보고 정하니 시간은 칸 수만큼, 곧 O(nW) 입니다.
+
+빠르게 들리지만 조심할 점이 있습니다. W 는 입력의 길이가 아니라 **값**입니다. W 의 자릿수가 하나 늘 때마다 표는 열 배가 됩니다. 이런 시간을 **의사 다항 시간**(pseudo-polynomial time)이라고 부릅니다.
+
+### 무엇을 골랐는지 되살리기
+
+표에는 가장 큰 값만 있고 고른 물건은 없습니다. 오른쪽 아래에서 위로 거슬러 올라가며 되살립니다.
+
+- 위 칸과 **다르면** 그 물건을 넣어야만 나오는 값이다. 물건을 고르고 그 무게만큼 왼쪽으로 간다.
+- 위 칸과 **같으면** 빼고도 나오는 값이다. 고르지 않고 바로 위로 간다.
+
+```java
+static String backtrack(int[][] dp, int[] wt) {
+    StringBuilder take = new StringBuilder();
+    for (int i = wt.length, c = dp[0].length - 1; i > 0; i--)
+        if (dp[i][c] != dp[i - 1][c]) {
+            take.insert(0, NAMES.charAt(i - 1));
+            c -= wt[i - 1];
+        }
+    return take.toString();
+}
+```
+
+| 칸 | 위 칸과 견주기 | 정한 것 | 장면 |
+|---|---|---|---|
+| `dp[3][6]` = 17 | 위는 15, 다르다 | C 를 고르고 c = 2 로 | [16단계](?s=1&step=16#anim-1) |
+| `dp[2][2]` = 8 | 위도 8, 같다 | B 는 고르지 않는다 | [17단계](?s=1&step=17#anim-1) |
+| `dp[1][2]` = 8 | 위는 0, 다르다 | A 를 고른다 | [18단계](?s=1&step=18#anim-1) |
+
+고른 것은 A 와 C 입니다. 같을 때 빼는 쪽을 고르므로, 최적해가 여럿이면 그 가운데 하나만 나옵니다.
+
+## 배열 한 줄로 줄이기: 용량은 거꾸로
+
+행 i 는 행 i - 1 만 읽습니다. 그러면 표 전체 대신 **한 줄을 고쳐 쓰면** 됩니다. 공간이 O(nW) 에서 O(W) 로 줄어듭니다.
+
+```java
+int[] dp = new int[W + 1];
+for (int i = 0; i < n; i++)
+    for (int c = W; c >= wt[i]; c--)   // 큰 용량부터 거꾸로
+        dp[c] = Math.max(dp[c], dp[c - wt[i]] + val[i]);
+```
+
+이때 용량을 도는 방향이 답을 가릅니다.
+
+### 왜 거꾸로인가
+
+`dp[c]` 를 고칠 때 왼쪽 칸 `dp[c - wt[i]]` 를 읽습니다. 그 칸이 어떤 값인지가 방향에 따라 다릅니다.
+
+| 도는 방향 | 왼쪽 칸의 상태 | 결과 |
+|---|---|---|
+| 큰 용량부터 | 아직 고치지 않음. 이번 물건을 넣기 전의 값 | 물건을 한 번만 넣는다 |
+| 작은 용량부터 | 방금 이번 물건으로 고침 | **같은 물건을 또 넣는다** |
+
+물건 A 차례를 두 방향으로 찍으면 차이가 보입니다.
+
+```
+  down A: dp[6] = max(0, dp[4] + 8) = 8
+  down A: dp[5] = max(0, dp[3] + 8) = 8
+  down A: dp[4] = max(0, dp[2] + 8) = 8
+  down A: dp[3] = max(0, dp[1] + 8) = 8
+  down A: dp[2] = max(0, dp[0] + 8) = 8
+  up A: dp[2] = max(0, dp[0] + 8) = 8
+  up A: dp[3] = max(0, dp[1] + 8) = 8
+  up A: dp[4] = max(0, dp[2] + 8) = 16
+  up A: dp[5] = max(0, dp[3] + 8) = 16
+  up A: dp[6] = max(0, dp[4] + 8) = 24
+```
+
+`up` 의 `dp[4]` 는 두 줄 위에서 방금 A 로 고친 `dp[2]` = 8 을 읽었습니다. A 를 두 번 넣은 16 이 되고, `dp[6]` 은 세 번 넣은 24 가 됩니다.
+
+<StepStill s={3} step={3} caption="앞으로 돌 때의 dp[4]. 읽는 칸 dp[2] 를 고친 물건이 이번 물건 A 라서 A 가 한 번 더 들어갑니다."><DynamicProgrammingDemo /></StepStill>
+
+물건 셋을 다 돌고 나면 이렇게 갈립니다.
+
+| 방향 | 마지막 한 줄 |
+|---|---|
+| 거꾸로 | `[0, 0, 8, 8, 9, 15, 17]` 표의 마지막 행과 같다 |
+| 앞으로 | `[0, 0, 8, 8, 16, 16, 24]` |
+
+### 앞으로 도는 쪽이 맞는 문제도 있다
+
+같은 물건을 **몇 개든** 넣을 수 있는 문제라면 앞으로 도는 것이 정답입니다. 개수 제한 없는 배낭(unbounded knapsack)이라고 부릅니다. 동전을 몇 개든 쓸 수 있는 거스름돈 문제도 그렇습니다.
+
+> `Knap` 은 무작위 문제 20만 개로 이것을 확인합니다. 앞으로 돈 값은 개수 제한 없는 배낭을 정의대로 푼 값과 같고, 거꾸로 돈 값은 2차원 표, 그리고 모든 부분집합을 본 값과 같습니다.
+
+### 줄이면 잃는 것
+
+한 줄로 줄이면 지나간 행이 없어 고른 물건을 되살릴 수 없습니다. 고른 물건이 필요하면 2차원 표를 둡니다.
+
+## 애니메이션으로 따라가기
+
+시나리오마다 표 하나를 한 칸씩 채웁니다. 칸의 모양은 이런 뜻입니다.
+
+| 모양 | 뜻 |
+|---|---|
+| 파란 면 | 지금 적는 칸 |
+| 파란 테두리 | 그 칸을 셈하려고 읽는 칸 |
+| 더 어두운 칸의 흐린 숫자 | 기저 사례 |
+| 점선 | 아직 적지 않은 칸 |
+| 초록 면 | 거꾸로 따라가며 넣었다고 정한 칸 |
+
+<DynamicProgrammingDemo />
+
+- 피보나치 메모: fib(2) 까지 내려가 memo[2] 를 처음 적고, 그 뒤 두 번째로 부르는 fib(2), fib(3), fib(4) 가 모두 적중입니다. 부른 수 11, 적중 3 으로 8 을 돌려줍니다. 바로 가기: [5단계](?s=0&step=5#anim-1), [7단계](?s=0&step=7#anim-1), [10단계](?s=0&step=10#anim-1), [16단계](?s=0&step=16#anim-1).
+- 0/1 배낭 표: 물건이 못 드는 앞쪽 칸은 한 번에 내리고, 나머지 칸은 빼는 쪽과 넣는 쪽을 견줘 적습니다. 끝나면 거꾸로 따라가 C 를 넣고 B 를 빼고 A 를 넣습니다. 바로 가기: [1단계](?s=1&step=1#anim-1), [8단계](?s=1&step=8#anim-1), [15단계](?s=1&step=15#anim-1), [19단계](?s=1&step=19#anim-1).
+- 1차원 거꾸로: 용량 6 부터 고칩니다. B 의 용량 6 은 A 까지의 값 `dp[3]` = 8 을 읽어 15 를 적습니다. 바로 가기: [1단계](?s=2&step=1#anim-1), [6단계](?s=2&step=6#anim-1), [13단계](?s=2&step=13#anim-1).
+- 1차원 앞으로: 물건 무게부터 고칩니다. A 의 용량 4 에서 방금 고친 `dp[2]` 를 읽어 A 를 또 넣고, 끝에는 24 가 됩니다. 바로 가기: [3단계](?s=3&step=3#anim-1), [5단계](?s=3&step=5#anim-1), [13단계](?s=3&step=13#anim-1).
+
+## 자바의 함정: computeIfAbsent 로 재귀 메모
+
+`get` 과 `put` 을 `computeIfAbsent` 한 줄로 줄이고 싶어집니다. 자바 문서도 이 메서드의 흔한 쓰임으로 메모를 듭니다.
+
+```java
+static Map<Integer, Long> memo = new HashMap<>();
+
+static long fib(int n) {
+    if (n <= 1) return n;
+    return memo.computeIfAbsent(n, k -> fib(k - 1) + fib(k - 2));
+}
+```
+
+깔끔해 보이지만 **깨집니다**. 실행한 결과입니다.
+
+```
+HashMap fib(2) = 1
+HashMap fib(3): java.util.ConcurrentModificationException, map {2=1}
+TreeMap fib(6): java.util.ConcurrentModificationException, map {2=1}
+ConcurrentHashMap fib(13) = 233
+ConcurrentHashMap fib(14): java.lang.IllegalStateException: Recursive update, map {2=1, 3=2, 4=3, 5=5, 6=8, 7=13, 8=21, 9=34, 10=55, 11=89, 12=144, 13=233}
+get and put fib(90) = 2880067194370816120, map size 89
+```
+
+### 깨지는 까닭
+
+`computeIfAbsent` 에 넘긴 매핑 함수는 셈하는 동안 **그 맵을 바꾸면 안 됩니다**. 그런데 위 코드는 매핑 함수 안에서 `fib(k - 1)` 을 부르고, 그것이 같은 맵에 값을 넣습니다.
+
+`fib(2)` 는 기저 사례 둘만 불러 맵을 건드리지 않으니 지나갑니다. `fib(3)` 은 안에서 `fib(2)` 가 키 2 를 넣는 순간 깨집니다.
+
+> OpenJDK 21 의 `HashMap` 은 매핑 함수를 부르기 전에 변경 횟수 `modCount` 를 적어 두고, 돌아온 뒤 값이 다르면 예외를 던집니다. 스택 추적의 첫 줄 `HashMap.java:1229` 가 그 비교 줄입니다. 문서는 이 검사가 최선을 다하는 것일 뿐이라고 적습니다.
+
+### ConcurrentHashMap 은 늦게 깨진다
+
+더 고약합니다. n 이 13 이하면 맞는 값이 나오고, **14 부터** 깨집니다. 작은 n 으로만 시험하면 지나가는 버그입니다.
+
+> 왜 14 일까요. 이 예외는 표를 새 표로 옮기는 `transfer` 가 셈 중인 칸의 표시 `ReservationNode` 를 만날 때도 납니다. 깨진 때에 맵에는 열두 개가 들어 있었고, 기본 표 크기 16 과 부하율 0.75 로 표를 키우는 문턱이 12 개입니다. 소스와 실행 결과를 맞춰 본 추론입니다.
+
+### 고치는 법
+
+앞에서 본 `get` 과 `put` 판을 씁니다. 셈하는 동안 맵을 붙잡지 않으니 재귀가 맵에 넣어도 됩니다. 출력의 마지막 줄이 그 결과입니다.
+
+여러 스레드가 함께 쓰는 메모라면 셈은 맵 밖에서 하고, 넣기만 `putIfAbsent` 로 합니다.
+
+## 흔한 함정
+
+| 함정 | 어떻게 되나 | 이렇게 한다 |
+|---|---|---|
+| 겹치지 않는 문제에 메모를 붙인다 | 다시 만나지 않아 공간만 쓴다 | 병합 정렬 같은 분할 정복은 그냥 둔다 |
+| 채우는 차례를 잊는다 | 아직 안 채운 칸을 읽는다 | 읽는 칸이 먼저 채워지게 돈다 |
+| 0 을 "아직 없음" 으로 쓴다 | 답이 0 인 문제는 매번 다시 셈한다 | -1 로 채우거나 `boolean` 배열을 둔다 |
+| 바깥 상태에 기대는 메서드를 메모한다 | 옛 값이 나온다 | 순수 함수만 메모한다 |
+| 큰 n 에 메모 재귀를 쓴다 | 기본 스택에서 n = 20000 에 넘쳤다 | 아래에서 위로 바꾼다 |
+| `long` 이 넘치는 줄 모른다 | fib(93) 부터 조용히 음수 | `Math.addExact`, `BigInteger` |
+| 1차원 0/1 배낭을 앞으로 돈다 | 같은 물건을 여러 번 넣는다 | 큰 용량부터 거꾸로 |
+| 1차원으로 줄인 뒤 고른 물건을 찾는다 | 지나간 행이 없다 | 2차원 표를 둔다 |
+| `computeIfAbsent` 안에서 재귀한다 | 예외가 난다 | `get` 과 `put` 으로 나눈다 |
+| 탐욕법이면 된다고 믿는다 | 이 예에서 17 대신 15 | 맞다는 증명이 없으면 표를 채운다 |
+
+> 피보나치에서 0 을 "아직 없음" 으로 써도 괜찮았던 것은 `n >= 2` 이면 fib(n) 이 1 이상이기 때문입니다.
+
+## 직접 해 보기
+
+자바 21 이상에서 `java 파일이름.java` 로 바로 돌립니다. 코드 아래의 출력은 OpenJDK 21.0.13.1 에서 나온 값입니다.
+
+피보나치를 네 방법으로 셈해 서로 같은지 보고, 부른 수와 메모 적중 수를 셉니다. 끝에서는 `long` 이 넘치는 자리를 찾습니다.
+
+```java
+public class Fib {
+    static long naiveCalls, memoCalls, hits;
+
+    // 메모 없는 재귀: 부를 때마다 센다
+    static long naive(int n) {
+        naiveCalls++;
+        if (n <= 1) return n;
+        return naive(n - 1) + naive(n - 2);
+    }
+
+    // 레슨의 메모 재귀. 0 은 "아직 없음" 표시 (n >= 2 이면 fib(n) >= 1)
+    static long[] memo;
+    static long fib(int n) {
+        memoCalls++;
+        if (n <= 1) return n;
+        if (memo[n] != 0) { hits++; return memo[n]; }
+        long r = fib(n - 1) + fib(n - 2);
+        memo[n] = r;
+        return r;
+    }
+
+    // 아래에서 위로: 작은 칸부터 채운다
+    static long table(int n) {
+        if (n <= 1) return n;
+        long[] dp = new long[n + 1];
+        dp[1] = 1;
+        for (int i = 2; i <= n; i++) dp[i] = dp[i - 1] + dp[i - 2];
+        return dp[n];
+    }
+
+    // 바로 앞 두 칸만 있으면 된다
+    static long twoVars(int n) {
+        long a = 0, b = 1; // fib(0), fib(1)
+        for (int i = 0; i < n; i++) { long t = a + b; a = b; b = t; }
+        return a;
+    }
+
+    public static void main(String[] args) {
+        System.out.println("n  fib(n)  naive calls  memo calls  memo hits");
+        for (int n : new int[] {0, 1, 2, 3, 4, 5, 6, 10, 20, 30, 40}) {
+            naiveCalls = 0;
+            long v = naive(n);
+            memo = new long[n + 1];
+            memoCalls = 0;
+            hits = 0;
+            long m = fib(n);
+            if (v != m || v != table(n) || v != twoVars(n)) throw new AssertionError(n);
+            System.out.printf("%d  %d  %d  %d  %d%n", n, v, naiveCalls, memoCalls, hits);
+        }
+        System.out.println("fib(92) = " + twoVars(92));
+        System.out.println("fib(93) = " + twoVars(93) + " (long wrapped)");
+        long a = 0, b = 1;
+        int i = 0;
+        try {
+            for (i = 0; i < 100; i++) { long t = Math.addExact(a, b); a = b; b = t; }
+        } catch (ArithmeticException e) {
+            System.out.println("Math.addExact at fib(" + (i + 2) + "): " + e);
+        }
+    }
+}
+```
+
+```
+n  fib(n)  naive calls  memo calls  memo hits
+0  0  1  1  0
+1  1  1  1  0
+2  1  3  3  0
+3  2  5  5  0
+4  3  9  7  1
+5  5  15  9  2
+6  8  25  11  3
+10  55  177  19  7
+20  6765  21891  39  17
+30  832040  2692537  59  27
+40  102334155  331160281  79  37
+fib(92) = 7540113804746346429
+fib(93) = -6246583658587674878 (long wrapped)
+Math.addExact at fib(93): java.lang.ArithmeticException: long overflow
+```
+
+배낭 표를 채우고 거꾸로 따라가며, 1차원 배열의 두 방향을 견줍니다. 끝에서는 무작위 문제 20만 개로 네 가지 푸는 법을 서로 대조합니다.
+
+```java
+import java.util.*;
+
+public class Knap {
+    static final String NAMES = "ABC";
+
+    // 2차원 표: dp[i][c] 는 앞의 물건 i 개로 용량 c 안에서 얻는 가장 큰 값
+    static int[][] table(int[] wt, int[] val, int W) {
+        int n = wt.length;
+        int[][] dp = new int[n + 1][W + 1];
+        for (int i = 1; i <= n; i++)
+            for (int c = 0; c <= W; c++) {
+                dp[i][c] = dp[i - 1][c];
+                if (wt[i - 1] <= c)
+                    dp[i][c] = Math.max(dp[i][c], dp[i - 1][c - wt[i - 1]] + val[i - 1]);
+            }
+        return dp;
+    }
+
+    // 표를 거꾸로 따라가며 고른 물건을 되살린다
+    static String backtrack(int[][] dp, int[] wt) {
+        StringBuilder take = new StringBuilder();
+        for (int i = wt.length, c = dp[0].length - 1; i > 0; i--)
+            if (dp[i][c] != dp[i - 1][c]) {
+                take.insert(0, NAMES.charAt(i - 1));
+                c -= wt[i - 1];
+            }
+        return take.toString();
+    }
+
+    // 1차원 배열. down 이면 용량을 큰 쪽부터, 아니면 작은 쪽부터 돈다. 물건 A 의 차례만 찍는다
+    static int[] oneRow(int[] wt, int[] val, int W, boolean down) {
+        int[] dp = new int[W + 1];
+        for (int i = 0; i < wt.length; i++)
+            for (int k = 0; k <= W - wt[i]; k++) {
+                int c = down ? W - k : wt[i] + k;
+                int old = dp[c];
+                dp[c] = Math.max(dp[c], dp[c - wt[i]] + val[i]);
+                if (i == 0)
+                    System.out.printf("  %s A: dp[%d] = max(%d, dp[%d] + 8) = %d%n",
+                        down ? "down" : "up", c, old, c - wt[i], dp[c]);
+            }
+        return dp;
+    }
+
+    // 개수 제한 없는 배낭을 정의대로 푼 값
+    static int unbounded(int[] wt, int[] val, int W) {
+        int[] best = new int[W + 1];
+        for (int c = 1; c <= W; c++)
+            for (int i = 0; i < wt.length; i++)
+                if (wt[i] <= c) best[c] = Math.max(best[c], best[c - wt[i]] + val[i]);
+        return best[W];
+    }
+
+    // 모든 부분집합을 본 값 (n 이 작을 때의 정답)
+    static int brute(int[] wt, int[] val, int W) {
+        int best = 0;
+        for (int m = 0; m < (1 << wt.length); m++) {
+            int w = 0, v = 0;
+            for (int i = 0; i < wt.length; i++)
+                if ((m >> i & 1) == 1) { w += wt[i]; v += val[i]; }
+            if (w <= W) best = Math.max(best, v);
+        }
+        return best;
+    }
+
+    public static void main(String[] args) {
+        int[] wt = {2, 3, 4}, val = {8, 7, 9};
+        int W = 6;
+        int[][] dp = table(wt, val, W);
+        for (int i = 0; i <= 3; i++) System.out.println("dp[" + i + "] = " + Arrays.toString(dp[i]));
+        System.out.println("best " + dp[3][W] + ", take " + backtrack(dp, wt));
+        System.out.println("down " + Arrays.toString(oneRow(wt, val, W, true)));
+        System.out.println("up   " + Arrays.toString(oneRow(wt, val, W, false)));
+        System.out.println("unbounded " + unbounded(wt, val, W) + ", all subsets " + brute(wt, val, W));
+
+        // 무작위 대조: 표 = 거꾸로 1차원 = 모든 부분집합, 앞으로 1차원 = 개수 제한 없는 배낭
+        Random r = new Random(20261216);
+        for (int t = 0; t < 200_000; t++) {
+            int n = 1 + r.nextInt(8), cap = r.nextInt(30);
+            int[] w = new int[n], v = new int[n];
+            for (int i = 0; i < n; i++) { w[i] = 1 + r.nextInt(12); v[i] = r.nextInt(50); }
+            int a = table(w, v, cap)[n][cap], c = brute(w, v, cap), e = unbounded(w, v, cap);
+            int b = quiet(w, v, cap, true), d = quiet(w, v, cap, false);
+            if (a != b || a != c || d != e) throw new AssertionError(t);
+        }
+        System.out.println("200000 random cases: table == down == all subsets, up == unbounded");
+    }
+
+    // 찍지 않는 1차원 판 (무작위 대조용)
+    static int quiet(int[] wt, int[] val, int W, boolean down) {
+        int[] dp = new int[W + 1];
+        for (int i = 0; i < wt.length; i++)
+            for (int k = 0; k <= W - wt[i]; k++) {
+                int c = down ? W - k : wt[i] + k;
+                dp[c] = Math.max(dp[c], dp[c - wt[i]] + val[i]);
+            }
+        return dp[W];
+    }
+}
+```
+
+```
+dp[0] = [0, 0, 0, 0, 0, 0, 0]
+dp[1] = [0, 0, 8, 8, 8, 8, 8]
+dp[2] = [0, 0, 8, 8, 8, 15, 15]
+dp[3] = [0, 0, 8, 8, 9, 15, 17]
+best 17, take AC
+  down A: dp[6] = max(0, dp[4] + 8) = 8
+  down A: dp[5] = max(0, dp[3] + 8) = 8
+  down A: dp[4] = max(0, dp[2] + 8) = 8
+  down A: dp[3] = max(0, dp[1] + 8) = 8
+  down A: dp[2] = max(0, dp[0] + 8) = 8
+down [0, 0, 8, 8, 9, 15, 17]
+  up A: dp[2] = max(0, dp[0] + 8) = 8
+  up A: dp[3] = max(0, dp[1] + 8) = 8
+  up A: dp[4] = max(0, dp[2] + 8) = 16
+  up A: dp[5] = max(0, dp[3] + 8) = 16
+  up A: dp[6] = max(0, dp[4] + 8) = 24
+up   [0, 0, 8, 8, 16, 16, 24]
+unbounded 24, all subsets 17
+200000 random cases: table == down == all subsets, up == unbounded
+```
+
+`computeIfAbsent` 재귀 메모가 맵마다 어떻게 되는지 보고, `get` 과 `put` 으로 고친 판을 돌립니다.
+
+```java
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.*;
+
+public class MemoTrap {
+    static Map<Integer, Long> memo;
+
+    // 매핑 함수 안의 재귀가 같은 맵에 넣는다
+    static long fib(int n) {
+        if (n <= 1) return n;
+        return memo.computeIfAbsent(n, k -> fib(k - 1) + fib(k - 2));
+    }
+
+    // 고친 판: 찾고, 없으면 셈한 뒤 넣는다
+    static long fixedFib(int n) {
+        if (n <= 1) return n;
+        Long v = memo.get(n);
+        if (v != null) return v;
+        long r = fixedFib(n - 1) + fixedFib(n - 2);
+        memo.put(n, r);
+        return r;
+    }
+
+    static void run(String name, Supplier<Map<Integer, Long>> make, int n) {
+        memo = make.get();
+        try {
+            System.out.println(name + " fib(" + n + ") = " + fib(n));
+        } catch (RuntimeException e) {
+            System.out.println(name + " fib(" + n + "): " + e + ", map " + memo);
+        }
+    }
+
+    public static void main(String[] args) {
+        run("HashMap", HashMap::new, 2);
+        run("HashMap", HashMap::new, 3);
+        run("TreeMap", TreeMap::new, 6);
+        run("ConcurrentHashMap", ConcurrentHashMap::new, 13);
+        run("ConcurrentHashMap", ConcurrentHashMap::new, 14);
+        memo = new HashMap<>();
+        System.out.println("get and put fib(90) = " + fixedFib(90) + ", map size " + memo.size());
+    }
+}
+```
+
+출력은 앞의 자바의 함정 절에 실은 여섯 줄과 같습니다.
+
+메모 재귀의 깊이를 잽니다. 레슨의 `fib` 를 그대로 두고 n 만 받습니다. 같은 컨테이너에서 `javac` 로 컴파일해 기본 스택에서는 n 마다 세 번씩 돌렸고 세 번 모두 같았습니다. `-Xss64m` 은 한 번 돌렸습니다.
+
+```java
+// 레슨의 메모 재귀 그대로: fib(n) 은 fib(n - 1) 을 먼저 불러 스택이 n 단 쌓인다.
+// fib(93) 부터는 long 이 넘쳐 값은 틀리지만 여기서는 끝까지 가는지만 본다
+public class Deep {
+    static long[] memo;
+    static long fib(int n) {
+        if (n <= 1) return n;
+        if (memo[n] != 0) return memo[n];
+        long r = fib(n - 1) + fib(n - 2);
+        memo[n] = r;
+        return r;
+    }
+    public static void main(String[] args) {
+        int n = Integer.parseInt(args[0]);
+        memo = new long[n + 1];
+        try {
+            fib(n);
+            System.out.println("n=" + n + " ok");
+        } catch (StackOverflowError e) {
+            System.out.println("n=" + n + " " + e);
+        }
+    }
+}
+```
+
+```
+$ javac -d out Deep.java
+$ java -cp out Deep 10000
+n=10000 ok
+$ java -cp out Deep 20000
+n=20000 java.lang.StackOverflowError
+$ java -Xss64m -cp out Deep 1000000
+n=1000000 ok
+```
+
+## 확인 퀴즈
+
+<Quiz questions={DYNAMIC_PROGRAMMING_QUIZ} />
+
+## 출처
+
+- 위키백과 [Dynamic programming](https://en.wikipedia.org/w/index.php?title=Dynamic_programming&oldid=1385371281)(판 1385371281). 수학적 최적화 방법이자 알고리즘 패러다임, 리처드 벨먼이 1950년대에 만듦, 문제가 꼭 지녀야 하는 두 성질(최적 부분 구조와 겹치는 부분 문제), 겹치지 않는 부분 문제를 엮으면 분할 정복이라 병합 정렬과 퀵 정렬은 동적 계획법이 아님, 최적 부분 구조의 정의와 최단 경로 예, 겹치는 부분 문제의 정의와 부분 문제마다 한 번만 풂, 위에서 아래로 가는 방법은 부분 문제의 답을 표에 적어 둠, 아래에서 위로 가는 방법은 작은 부분 문제부터 풂, fib(5) 에서 fib(2) 를 세 번 처음부터 셈함, 메모는 위에서 아래로 가는 방법, 두 값만 두고 아래에서 위로 가는 판은 O(n) 시간과 상수 공간이고 메모 판은 O(n) 공간, 이름의 dynamic 과 programming 이 뜻한 것과 그 유래가 정확하지 않을 수 있다는 단서.
+- 위키백과 [Memoization](https://en.wikipedia.org/w/index.php?title=Memoization&oldid=1385784074)(판 1385784074). 비싼 순수 함수 호출의 결과를 적어 두었다가 같은 입력이 다시 오면 바로 돌려주는 최적화, 흔히 해시 테이블로 구현하는 캐시의 한 꼴.
+- 위키백과 [Knapsack problem](https://en.wikipedia.org/w/index.php?title=Knapsack_problem&oldid=1388421422)(판 1388421422). 동적 계획법을 쓰는 의사 다항 시간 알고리즘, 개수 제한 없는 배낭은 물건마다 넣는 개수에 제한이 없음, 무게와 값이 정수이면 약한 NP-완전.
+- 자바 21 문서 [Map](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Map.html), [HashMap](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html), [ConcurrentHashMap](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ConcurrentHashMap.html). `computeIfAbsent` 의 가장 흔한 쓰임은 처음 값이나 메모해 둔 결과를 만드는 것, 매핑 함수는 셈하는 동안 이 맵을 바꾸면 안 됨, `HashMap` 은 알아차리면 최선을 다해 `ConcurrentModificationException`, 동시성 맵은 매핑 함수가 맵을 바꿔 셈이 끝나지 않을 것을 알아차리면 최선을 다해 `IllegalStateException` 을 던져야 함, `ConcurrentHashMap` 은 그대로 두면 끝나지 않을 재귀 갱신을 알아차리면 같은 예외, `ConcurrentHashMap` 의 기본 표 크기 16 과 표를 키우는 부하율 0.75.
+- 자바 21 문서 [Math](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Math.html)(`addExact` 는 결과가 `long` 을 넘으면 예외), [StackOverflowError](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/StackOverflowError.html)(애플리케이션이 너무 깊이 재귀해 스택이 넘칠 때), [java 명령](https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html)(`-Xss` 는 스레드 스택 크기, 기본값은 플랫폼마다 다르고 Linux/x64 는 1024 KB).
+- 자바 언어 명세 SE 21 [15.18.2 더하기](https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.18.2)(정수 덧셈이 넘치면 수학적 합의 아래쪽 비트, 부호가 달라짐). 자바 가상 머신 명세 SE 21 [2.5.2 JVM 스택](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-2.html#jvms-2.5.2)(허용된 것보다 큰 스택을 요구하면 `StackOverflowError`).
+- OpenJDK 21 소스 [HashMap.java](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/java/util/HashMap.java)(태그 jdk-21+35). `computeIfAbsent` 가 매핑 함수를 부르기 전에 `int mc = modCount;` 로 바꾼 횟수를 적어 두고, 돌아온 뒤 `if (mc != modCount) { throw new ConcurrentModificationException(); }` 로 견준다. 1227 ~ 1229행. [ConcurrentHashMap.java](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/java/util/concurrent/ConcurrentHashMap.java)(같은 태그). 노드를 새 표로 옮기는 `transfer` 가 `ReservationNode` 를 만나면 `IllegalStateException("Recursive update")`. `transfer` 는 2424행, 던지는 줄은 2552행.
+- 레슨의 자바 프로그램 `Fib`, `Knap`, `MemoTrap`, `Deep` 은 이 글을 쓸 때 OpenJDK 21.0.13.1(Eclipse Temurin) 컨테이너에서 네트워크 없이 그대로 돌린 결과다. 장면의 단계는 같은 코드를 옮긴 엔진으로 셈했고, fib(6) 의 부르기 차례, 배낭 표의 값, 1차원 두 방향의 칸 값이 자바 실행과 같다. `ConcurrentHashMap` 의 결과는 n = 2 ~ 60 을 따로 돌려 13 까지 맞고 14 부터 60 까지 모두 `Recursive update` 인 것을 확인했고, fib(40) 의 메모 없는 재귀 시간은 같은 이미지의 컨테이너에서 두 번 재어 545ms 와 410ms 였다.
