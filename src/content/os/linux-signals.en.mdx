@@ -144,13 +144,13 @@ State:  Z (zombie)
 PPid:   712846
 ```
 
-ps(1) describes `Z` as a defunct ("zombie") process, terminated but not reaped by its parent. After 4 seconds, when `sleep 4` ended, the zombie disappeared too. The next section explains why.
+ps(1) describes `Z` as a defunct ("zombie") process, terminated but not reaped by its parent. It adds that `Z` is also shown for a process whose main thread has exited while other threads still run. After 4 seconds, when `sleep 4` ended, the zombie disappeared too. The next section explains why.
 
 > In Java terms, a zombie is the result inside a `Future`. The task is done, but the result object stays until someone takes it out with `get()`. The parent calling wait is the `get()`.
 
 ### Orphan: the parent finished first
 
-The other way round, when the parent ends first, the child becomes an orphan. _exit(2) says that when a process ends, its children are inherited by init(1) or by the nearest subreaper. A subreaper is a process marked with prctl(2) `PR_SET_CHILD_SUBREAPER`, which plays init's role for its descendants. An orphan is reparented to the nearest living ancestor subreaper; from then on `getppid` returns the new parent, and when the orphan ends, the new parent gets SIGCHLD and reaps it with wait. prctl(2) notes that init frameworks such as systemd use this feature.
+The other way round, when the parent ends first, the child becomes an orphan. _exit(2) says that when a process ends, its children are inherited by init(1) or by the nearest subreaper. A subreaper is a process marked with prctl(2) `PR_SET_CHILD_SUBREAPER`, which plays init's role for its descendants. An orphan is reparented to the nearest living ancestor subreaper; from then on `getppid` returns the new parent, and when the orphan ends, the new parent gets SIGCHLD and reaps it with wait. Its manual page, PR_SET_CHILD_SUBREAPER(2const), notes that init frameworks such as systemd use this feature.
 
 The NOTES of wait(2) say init automatically waits for the zombies it inherits and removes them. That is why the zombie `sleep 1` disappeared when `sleep 4` ended in the experiment above: the new parent of the orphaned zombie (init or a subreaper) reaped it.
 
@@ -167,7 +167,7 @@ $ ps -o pid,ppid,stat,comm -p 53041
   53041   53040 S    Relay(53042)
 ```
 
-When the parent 714029 ended, the PPID of `sleep 3` changed to 53041, an ancestor process of WSL called `Relay`. It is not PID 1, yet it received the orphan, which by the rule in prctl(2) means it is the nearest subreaper. On an ordinary Linux system with no subreaper, the PPID becomes 1.
+When the parent 714029 ended, the PPID of `sleep 3` changed to 53041, an ancestor process of WSL called `Relay`. It is not PID 1, yet it received the orphan, which by the rule in PR_SET_CHILD_SUBREAPER(2const) means it is the nearest subreaper. On an ordinary Linux system with no subreaper, the PPID becomes 1.
 
 ## Process states in ps
 
@@ -222,7 +222,7 @@ A process can change the disposition of each signal with sigaction(2): take the 
 | SIGSEGV | 11 | Core | invalid memory reference |
 | SIGPIPE | 13 | Term | write to a pipe with no readers |
 | SIGTERM | 15 | Term | termination request. The default of `kill` |
-| SIGCHLD | 17 | Ign | a child stopped or terminated |
+| SIGCHLD | 17 | Ign | a child stopped, terminated or continued |
 | SIGCONT | 18 | Cont | resume a stopped process |
 | SIGSTOP | 19 | Stop | stop. Cannot be caught, blocked or ignored |
 | SIGTSTP | 20 | Stop | stop typed at the terminal (Ctrl+Z) |
@@ -247,7 +247,7 @@ signal(7) settles it in one line: SIGKILL and SIGSTOP cannot be caught, blocked,
 
 bash's `trap` is a little confusing here. `trap 'echo caught' KILL` returns status 0 without an error and even shows up in `trap -p`. But no handler is installed in the kernel. The `/proc/PID/status` of that shell had no bit 9 in its caught-signal mask (`SigCgt`), and `kill -9` ended it at once without "caught", with exit status 137.
 
-Because these two are exceptions, any process can always be stopped or killed by someone with permission to signal it. There is a price: a process that receives SIGKILL gets no chance at all to clean up.
+Because these two are exceptions, any process can always be stopped or killed by someone with permission to signal it. The exception is PID 1: kill(2) says init can only be sent signals it has installed handlers for (see the container section below). There is a price: a process that receives SIGKILL gets no chance at all to clean up.
 
 ### Handlers: catch and clean up
 
@@ -296,11 +296,11 @@ The system call behind the command is kill(2). Its first argument `pid` decides 
 |---|---|
 | positive | the process with that PID |
 | 0 | every process in the caller's process group |
-| -1 | every process the caller may signal, except PID 1 |
+| -1 | every process the caller may signal, except PID 1 and, on Linux, the caller itself |
 | less than -1 | every process in process group `-pid` |
 
 - Signal number 0 sends nothing but still checks existence and permission (kill(2)). `kill -0 PID` tells you whether that process still exists.
-- To send a signal, the sender must be privileged (`CAP_KILL`), or the sender's real or effective user ID must equal the target's real or saved set-user-ID (kill(2)). That is why an ordinary user cannot kill another user's processes.
+- To send a signal, the sender must be privileged (`CAP_KILL`), or the sender's real or effective user ID must equal the target's real or saved set-user-ID (kill(2)). For SIGCONT alone, being in the same session is enough. That is why an ordinary user cannot kill another user's processes.
 
 Here is a whole process group at once. In a shell with job control on (`set -m`), `bash -c 'sleep 30 & sleep 30 & wait'` started in the background puts all three into one group, and a negative PID ends them together. `--` makes `-718313` read as an argument rather than an option.
 
@@ -471,7 +471,7 @@ bash -c 'sleep 3 & echo $!'; sleep 0.5; ps -o pid,ppid,cmd -C sleep       # PPID
 - [kill(1)](https://man7.org/linux/man-pages/man1/kill.1.html), [kill(2)](https://man7.org/linux/man-pages/man2/kill.2.html). Default signal TERM, `-9`, `-KILL`, `-l`, negative PIDs for process groups, positive, 0, -1 and less than -1 for `pid`, signal 0 checks existence and permission, permission to send (`CAP_KILL`, user IDs).
 - [fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html). Duplicates the caller, the child's PID and PPID, the child PID to the parent and 0 to the child, copy-on-write. [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html). Replaces the running program, no new process and the PID stays, caught signals reset to default.
 - [wait(2)](https://man7.org/linux/man-pages/man2/wait.2.html). Waits for state changes, wait releases resources, `WIFEXITED`, `WEXITSTATUS`, `WIFSIGNALED`, `WTERMSIG`, zombies in NOTES (what is kept, the process table slot), init or a subreaper inherits and reaps them, no zombies when SIGCHLD is set to `SIG_IGN`. [_exit(2)](https://man7.org/linux/man-pages/man2/_exit.2.html). `status & 0xFF`, children go to init or the nearest subreaper, SIGCHLD to the parent.
-- [prctl(2)](https://man7.org/linux/man-pages/man2/prctl.2.html). `PR_SET_CHILD_SUBREAPER`: orphans go to the nearest living ancestor subreaper, the new parent gets SIGCHLD and waits, init frameworks such as systemd use it. [pid_namespaces(7)](https://man7.org/linux/man-pages/man7/pid_namespaces.7.html). Only signals with a handler reach the namespace init, SIGKILL and SIGSTOP from an ancestor namespace are the exception.
+- [PR_SET_CHILD_SUBREAPER(2const)](https://man7.org/linux/man-pages/man2/PR_SET_CHILD_SUBREAPER.2const.html), a prctl(2) operation: orphans go to the nearest living ancestor subreaper, the new parent gets SIGCHLD and waits, init frameworks such as systemd use it. [pid_namespaces(7)](https://man7.org/linux/man-pages/man7/pid_namespaces.7.html). Only signals with a handler reach the namespace init, SIGKILL and SIGSTOP from an ancestor namespace are the exception.
 - [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html). PID and PPID, kept across execve, process groups (jobs) and sessions, the shell makes a group per command or pipeline, signal keys go to the foreground job. [termios(3)](https://man7.org/linux/man-pages/man3/termios.3.html). VINTR (Ctrl+C) SIGINT, VQUIT SIGQUIT, VSUSP (Ctrl+Z) SIGTSTP.
 - [ps(1)](https://man7.org/linux/man-pages/man1/ps.1.html). PROCESS STATE CODES (R, S, D, T, t, Z and `s`, `+`, `l`). [proc_pid_status(5)](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html). Values of `State`, `PPid`, `SigIgn`, `SigCgt`. [pstree(1)](https://man7.org/linux/man-pages/man1/pstree.1.html). Processes as a tree, rooted at init.
 - [sigaction(2)](https://man7.org/linux/man-pages/man2/sigaction.2.html). `EINVAL` when changing the disposition of SIGKILL or SIGSTOP. [signal-safety(7)](https://man7.org/linux/man-pages/man7/signal-safety.7.html). Functions safe inside a handler, stdio is not.

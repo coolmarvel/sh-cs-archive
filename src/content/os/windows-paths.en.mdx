@@ -31,7 +31,7 @@ The difference between the first two rows is a common source of Windows path bug
 
 ### Every drive has its own current directory
 
-Windows does not only remember the process's current drive and current directory; it also remembers **the last current directory of each drive letter**. So the same `D:report.txt` names a different file depending on where you last moved to on D:. If you never moved on D:, only the drive is applied and the result is `D:\report.txt`.
+Windows does not only remember the process's current drive and current directory; it also remembers **the last current directory of each drive letter**. The .NET docs describe this as the last directory set for that drive from the command shell (cmd). A move the program makes itself with `SetCurrentDirectory` is not remembered per drive. So the same `D:report.txt` names a different file depending on where you last moved to on D:. If you never moved on D:, only the drive is applied and the result is `D:\report.txt`.
 
 You can watch this in the Command Prompt (cmd). `cd D:\` changes only D:'s current directory and leaves the current drive at C:. `cd D:` shows D:'s current directory.
 
@@ -45,14 +45,14 @@ D:\
 
 A program started from the Command Prompt inherits these per-drive current directories (the .NET docs explain that the Command Prompt passes them on in a hidden environment variable). While writing this lesson, the Command Prompt on Windows 11 was kept on C: with `cd /d C:\Windows`, D:'s current directory was changed with `cd D:\<folder>`, and PowerShell was started from there: `[IO.Path]::GetFullPath("D:report.txt")` gave `D:\<folder>\report.txt`, and `[IO.Path]::GetFullPath("C:report.txt")` gave `C:\Windows\report.txt`.
 
-Java follows the same rule. According to the Java docs, on Windows `File.getAbsolutePath()` makes a relative path absolute by resolving it against "the current directory of the drive named by the pathname, if any; if not, the current user directory" (`user.dir`). The .NET docs add a warning: the current directory is a per-process setting that any thread can change at any time, so relative paths are dangerous in multithreaded programs.
+Java follows the same rule. According to the Java docs, on Windows `File.getAbsolutePath()` makes a relative path absolute by resolving it against the current directory of the drive named in the path, or against the current user directory (`user.dir`) if no drive is named. The .NET docs add a warning: the current directory is a per-process setting that any thread can change at any time, so relative paths are dangerous in multithreaded programs.
 
 ## Path normalization: the five steps Windows applies
 
 Almost every path passed to the Windows APIs is **normalized**. Normalization is what the Win32 function `GetFullPathName` does, and .NET's `Path.GetFullPath` wraps it. There are five steps:
 
-1. **Identify the type**: the start of the path decides it. `\\?` or `\\.` means a device path, any other `\\` a UNC path, `C:\` an absolute path, a single `\` a rooted path, `C:` with no `\` after it a drive relative path, and anything else a relative path. A legacy device name such as `CON` or `LPT1` is turned into a device path by prepending `\\.\` and returned.
-2. **Apply the current directory**: only to paths that are not fully qualified. A path starting with `\` gets just the drive of the current directory, one starting with `D:` gets D:'s last current directory, and anything else gets the whole current directory. UNC paths, device paths and paths starting with `C:\` get nothing.
+1. **Identify the type**: the start of the path decides it. `\\?` or `\\.` means a device path, any other `\\` a UNC path, `C:\` an absolute path, a single `\` a rooted path, `C:` with no `\` after it a drive relative path, and anything else a relative path. Before Windows 11, a legacy device name such as `CON` or `LPT1` is turned into a device path by prepending `\\.\` and returned.
+2. **Apply the current directory**: only to paths that are not fully qualified. A path starting with `\` gets just the drive of the current directory, one starting with `D:` gets the last current directory set for D: from the command shell, and anything else gets the whole current directory. UNC paths, device paths and paths starting with `C:\` get nothing.
 3. **Canonicalize separators**: every `/` becomes `\`. The first two (the `\\` of a UNC path) are kept, and any run of `\` after them is collapsed into one.
 4. **Evaluate `.` and `..`**: a `.` segment is removed, and a `..` is removed together with the segment before it. It never goes above the root, though. The root is `C:\` for DOS paths, `\\server\share` for UNC paths, and `\\?\` or `\\.\` for device paths.
 5. **Trim characters**: if a segment ends in a single period, that period is removed (three periods, `...`, is a valid name and stays). If the path does not end in `\`, all trailing periods and spaces are removed.
@@ -116,7 +116,7 @@ new File("\\temp\\log.txt").isAbsolute();    // false: there is no drive
 ## Naming rules: characters and names you cannot use
 
 - Reserved characters: `<` `>` `:` `"` `/` `\` `|` `?` `*`, plus the character value 0 and the control characters 1 to 31. `\` separates path components, so it cannot be part of a name.
-- Reserved names: `CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9` (also with the superscript digits 1, 2 and 3 in place of the digit). Adding an extension does not help: `NUL.txt` and `NUL.tar.gz` are both equivalent to `NUL`. They are all device names kept from long ago.
+- Reserved names: `CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9` (also with the superscript digits 1, 2 and 3 in place of the digit). Adding an extension does not help: `NUL.txt` and `NUL.tar.gz` are both equivalent to `NUL`. The .NET docs say Windows 11 no longer reads names like `CON.TXT` as a device, so write `\\.\CON` in full when you want one; still avoid these names if older Windows versions matter. They are all device names kept from long ago.
 - Do not end a name with a space or a period. Even if the filesystem accepts it, the Windows shell and user interface do not. A leading period (`.temp`) is fine.
 - Names are case-insensitive. `OSCAR`, `Oscar` and `oscar` are the same name, and `D:\` and `d:\` are the same volume. A name still shows the case it was created with. NTFS supports case sensitivity, but it is not the default behavior.
 
@@ -155,7 +155,7 @@ Instead of a directory standard like the Linux FHS, Windows defines its key fold
 
 Some folder names mean the opposite of what they seem to say. On 64-bit Windows, `%windir%\System32` is for **64-bit** programs. Most DLL file names were kept when the 64-bit versions were made, so the 32-bit DLLs are stored in a different folder, `%windir%\SysWOW64`.
 
-When a 32-bit program accesses `C:\Windows\System32`, the WOW64 **file system redirector** sends the access to `C:\Windows\SysWOW64` instead (`SysArm32` for 32-bit ARM programs). The same path opens a different folder depending on whether the program asking is 32-bit or 64-bit. In Java terms it is a proxy that returns a different implementation depending on the caller. A Java program running in a 32-bit JVM is a 32-bit process, so it is redirected the same way.
+When a 32-bit program accesses `C:\Windows\System32`, the WOW64 **file system redirector** in most cases sends the access to `C:\Windows\SysWOW64` instead (`SysArm32` for 32-bit ARM programs). The exception is an access that brings up a User Account Control (UAC) prompt: then the 64-bit file is launched. The same path opens a different folder depending on whether the program asking is 32-bit or 64-bit. In Java terms it is a proxy that returns a different implementation depending on the caller. A Java program running in a 32-bit JVM is a 32-bit process, so it is redirected the same way.
 
 - A few subdirectories, such as `System32\drivers\etc`, `System32\spool` and `System32\driverstore`, are exempt from redirection.
 - A 32-bit program that needs the real `System32` uses `%windir%\Sysnative`. It is an alias the redirector recognizes, not a real folder, so 64-bit programs cannot use it.

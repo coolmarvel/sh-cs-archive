@@ -14,7 +14,7 @@ domain: content
 - 소챕터가 끝날 때마다 `npm run verify:full` -> 문서 갱신 -> 커밋 -> 푸시 -> 다음 소챕터.
 - 아이디어가 바닥나거나 사용자만 정할 수 있는 결정이 나올 때만 묻는다.
 - 사용자 피드백(`feedback/`)이 들어오면 그것을 먼저 처리하고 다시 이 목록으로 돌아온다.
-- 레슨을 공개하기 전 `docs/domain-contract.md` 에 규칙과 출처를 적고 원문과 대조한다(checked). 사용자 확인 뒤 confirmed.
+- 레슨을 공개하기 전 `docs/domain-contract.md` 에 규칙과 출처를 적고 원문과 대조한다(checked). 다른 에이전트의 독립 재대조와 고침까지 마치면 confirmed(사용자 위임 2026-12-16).
 
 ## 순서 원칙
 

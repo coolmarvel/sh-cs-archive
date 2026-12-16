@@ -67,7 +67,7 @@ A.ROOT-SERVERS.NET.      3600000      A     198.41.0.4
 A.ROOT-SERVERS.NET.      3600000      AAAA  2001:503:ba3e::2:30
 ```
 
-The resolver algorithm in RFC 1034 section 5.3.3 has the same idea: if the cache has no server to ask, start from servers listed in a configuration file, usually a few root servers. The root server in the scene below is `a.root-servers.net` with the address `198.41.0.4` from this file.
+The resolver algorithm in RFC 1034 section 5.3.3 has the same idea: if the cache has no server to ask, start from servers listed in a configuration file, usually two root servers and two servers for the host's own domain. The root server in the scene below is `a.root-servers.net` with the address `198.41.0.4` from this file.
 
 ## Who asks whom: stub, recursive resolver, authoritative server
 
@@ -93,7 +93,7 @@ The broad outline a recursive resolver follows is the four steps of RFC 1034 sec
 1. If the answer is in the cache, return it.
 2. Find the best servers to ask. Starting at the name being looked up, go to its parent, then the grandparent, up to the root, and pick the closest zone whose NS records are in the cache.
 3. Send them queries until one responds.
-4. Look at the response. If it is the answer or "no such name", cache it and return it. If it is a better delegation, cache the delegation and go to step 2. If it is a CNAME, cache the CNAME, change the name being looked up and go to step 1. If the server failed, drop it and go to step 3.
+4. Look at the response. If it is the answer or "no such name", cache it and return it. If it is a better delegation, cache the delegation and go to step 2. If it is a CNAME and that is not itself the answer, cache the CNAME, change the name being looked up and go to step 1. If the server failed, drop it and go to step 3.
 
 Thanks to step 2, later lookups skip the root. With the NS records of `example.com` in the cache, a query for `shop.example.com` goes straight to the servers for `example.com`.
 
@@ -136,7 +136,7 @@ RFC 1035 defines RCODE 0 to 5.
 | 4 | NOTIMP | That kind of query is not supported |
 | 5 | REFUSED | Refused for policy reasons |
 
-A record is made of six fields: name, TYPE, class, TTL (32 bits, seconds), data length, and the data itself, RDATA. A zone file line such as `www.example.com. 300 IN A 203.0.113.80` goes into the message in the same order.
+A record is made of six fields: name, TYPE, class, TTL (32 bits, seconds), data length, and the data itself, RDATA. A zone file line such as `www.example.com. 300 IN A 203.0.113.80` is written in the order name, TTL, class, type, data, but goes into the message in the order of the six fields above.
 
 ## Records you will see often
 
@@ -171,11 +171,11 @@ Asking from the root again every time a missing name comes up would be wasteful.
 
 | Response | RCODE | Answer section | Authority section | Meaning |
 |---|---|---|---|---|
-| NXDOMAIN | 3 | empty | the zone's SOA | the name does not exist at all (for any type) |
-| NODATA | 0 | empty | the zone's SOA | the name exists but has no record of that type |
+| NXDOMAIN | 3 | empty (only the CNAME if an alias was followed) | the zone's SOA | the name does not exist at all (for any type) |
+| NODATA | 0 | empty (only the CNAME if an alias was followed) | the zone's SOA | the name exists but has no record of that type |
 | Referral | 0 | empty | NS of the next zone | this server does not know; ask those servers |
 
-NODATA has no RCODE of its own, so it is recognized by its shape: no error, an empty answer, and an SOA in the Authority section. NS records there instead mean a referral.
+NODATA has no RCODE of its own, so it is recognized by its shape: no error, an empty answer, and an SOA in the Authority section. NS records there without an SOA mean a referral. SOA and NS together are still NODATA, and so is an Authority section with neither; RFC 2308 notes that some resolvers misread a NODATA response with both as a referral (section 2.2.1).
 
 An authoritative server reporting a negative answer must put the zone's SOA record in the Authority section, with its TTL set to the smaller of the SOA record's own TTL and the SOA's MINIMUM value (RFC 2308 section 3). That TTL is how long the negative answer may be cached. The example zone above has an SOA TTL of 3600 and a MINIMUM of 900, so the answer is 900 seconds. A negative response without an SOA should not be cached.
 
@@ -225,7 +225,7 @@ It matters that the tools for checking a name go two different ways.
 - `getent hosts name` goes through `nsswitch.conf`, so it also finds names written in `/etc/hosts`. When nothing is found, the exit status is 2.
 - `dig` is a DNS-only tool. Unless told otherwise it sends DNS queries straight to the servers in `/etc/resolv.conf`, so it never looks at `/etc/hosts`.
 
-A name in `/etc/hosts` that shows up with `getent` but not with `dig` is not a fault; it is this difference.
+A name in `/etc/hosts` that shows up with `getent` but not with `dig` is not a fault; it is this difference. If `/etc/resolv.conf` points to systemd-resolved at `127.0.0.53`, though, that service reads `/etc/hosts` and answers from it, so `dig` shows the name too ([systemd-resolved(8)](https://man7.org/linux/man-pages/man8/systemd-resolved.service.8.html)).
 
 ## The stub resolver on Windows: the DNS Client service
 

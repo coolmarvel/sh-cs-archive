@@ -47,7 +47,7 @@ T1 changes a value and, before T1 commits, T2 changes the same value again. If e
 | 3 | `ROLLBACK` | | T2 wakes up and writes |
 | 4 | | `COMMIT` | A = 2 |
 
-Even at the lowest level PostgreSQL made the second `UPDATE` wait until the first transaction ended. The 1995 paper discussed below points out that the standard does not separately forbid this phenomenon, and argues that every level should forbid it.
+Even at the lowest level PostgreSQL made the second `UPDATE` wait until the first transaction ended. The 1995 paper discussed below points out that the standard does not exclude this phenomenon at any level except SERIALIZABLE, and argues that every level should forbid it.
 
 ### Dirty read (P1)
 
@@ -154,7 +154,7 @@ The descriptions of the JDBC `Connection` constants copy this table. For example
 - The wording of the three phenomena is ambiguous. For example, reading dirty read as "only when T1 actually rolls back" (the strict interpretation) excludes far fewer histories than "whenever T2 reads before T1 finishes" (the broad interpretation). The paper concludes that the broad interpretation is the right one.
 - Dirty write, P0, is missing from the table. The paper says the standard should be changed to forbid P0 at every level (Remark 3).
 - It defines phenomena the table lacks. Lost update, P4, is possible at READ COMMITTED but not at REPEATABLE READ, which makes it useful for telling apart levels between the two. Read skew, A5A, and write skew, A5B, were also named in this paper.
-- It defines Snapshot Isolation. A transaction reads a snapshot of the data committed as of its start, and at commit time it is aborted if another transaction that committed in the meantime wrote an item it also wrote (First-Committer-Wins).
+- It defines Snapshot Isolation. A transaction reads a snapshot of the data committed as of its start, with its own writes reflected on top, and at commit time it is aborted if another transaction that committed in the meantime wrote an item it also wrote (First-Committer-Wins).
 
 It then places snapshot isolation like this:
 
@@ -170,7 +170,7 @@ PostgreSQL keeps data consistent with a multiversion model, MVCC (Multiversion C
 
 ### READ COMMITTED: a new snapshot for every statement
 
-A `SELECT` sees only data committed before that statement began. Uncommitted values stay invisible (no dirty reads), but the next statement in the same transaction sees whatever was committed in between (non-repeatable reads, phantoms and read skew happen).
+A `SELECT` sees only data committed before that statement began. The exception, at every level, is the transaction's own earlier changes, which it sees even before committing. Other transactions' uncommitted values stay invisible (no dirty reads), but the next statement in the same transaction sees whatever was committed in between (non-repeatable reads, phantoms and read skew happen).
 
 `UPDATE` and `DELETE` behave a little differently. If another transaction has already changed the target row, they wait for it to finish; if it committed, they re-check the `WHERE` condition against the updated row and, if it still matches, change that new row. So writing the lost update example as a single statement, without computing in the program, gives a different result.
 
@@ -239,7 +239,7 @@ Collecting the results of all the examples above gives this table. "Prevented" m
 | Lost update | happens | error | error | happens |
 | Write skew | happens | happens | error | happens |
 
-The first four rows of PG SERIALIZABLE and the InnoDB dirty read and read skew cells come from the documentation: PostgreSQL's SERIALIZABLE behaves like REPEATABLE READ plus monitoring, and InnoDB's consistent reads never see uncommitted changes. The other cells were run for real.
+The first four rows of PG SERIALIZABLE and the InnoDB dirty read and read skew cells come from the documentation: PostgreSQL's SERIALIZABLE behaves like REPEATABLE READ plus monitoring, and InnoDB's consistent reads never see changes other transactions have not committed. The other cells were run for real.
 
 ## How to fix it
 
@@ -304,7 +304,7 @@ static boolean leaveOnCall(Connection con, String name) throws SQLException {
 - A retry starts again from the `SELECT`. Continuing with a value read in a failed attempt defeats the purpose.
 - The PostgreSQL documentation says deadlock failures may be worth retrying as well; their SQLSTATE is `40P01`. The MySQL deadlock error seen above carried SQLSTATE `40001`.
 - Put an upper bound on retries. The documentation also notes that under high contention a transaction may need many attempts.
-- With Spring, `@Transactional(isolation = Isolation.SERIALIZABLE)` chooses the same level. According to the Spring documentation, the default `Isolation.DEFAULT` uses the data store's default level, and the attribute applies only to newly started transactions. You still write the retry yourself.
+- With Spring, `@Transactional(isolation = Isolation.SERIALIZABLE)` chooses the same level. According to the Spring documentation, the default `Isolation.DEFAULT` uses the data store's default level, and the attribute applies only to newly started transactions. The annotation does not retry for you. Write the retry yourself or combine it with [`@Retryable`](https://docs.spring.io/spring-framework/docs/7.1.0/javadoc-api/org/springframework/resilience/annotation/Retryable.html), available since Spring 7.0.
 
 ## Follow the animation
 

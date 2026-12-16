@@ -109,8 +109,8 @@ export const SQL_JOIN_QUIZ: readonly QuizQuestion[] = [
         en: "Nested loop 7, hash join 12",
       },
       {
-        ko: "중첩 루프 12번, 해시 조인은 부서 3개를 넣고 직원 4명을 한 번씩 찾아본다",
-        en: "Nested loop 12; the hash join puts 3 departments in and looks up each of 4 employees once",
+        ko: "중첩 루프 12번, 해시 조인은 부서 3개를 넣고 키가 있는 직원 3명을 한 번씩 찾아본다",
+        en: "Nested loop 12; the hash join puts 3 departments in and looks up each of the 3 employees with a key once",
       },
       {
         ko: "둘 다 12번",
@@ -123,8 +123,8 @@ export const SQL_JOIN_QUIZ: readonly QuizQuestion[] = [
     ],
     answer: 1,
     explanation: {
-      ko: "중첩 루프는 바깥 행마다 안쪽 표를 처음부터 끝까지 훑으므로 4 x 3 = 12번이다. 해시 조인은 한쪽을 해시 표에 넣고(3번) 다른 쪽 행마다 한 번씩 찾아본다(4번). 대신 같음(=) 조건에만 쓸 수 있다.",
-      en: "A nested loop scans the whole inner table for each outer row, so 4 x 3 = 12. A hash join puts one side into a hash table (3) and looks up each row of the other side once (4). It only works for equality (=) conditions.",
+      ko: "중첩 루프는 바깥 행마다 안쪽 표를 처음부터 끝까지 훑으므로 4 x 3 = 12번이다. 해시 조인은 한쪽을 해시 표에 넣고(3번) 키가 있는 다른 쪽 행마다 한 번씩 찾아본다(3번, 키가 NULL 인 Choi 는 건너뛴다). 대신 같음(=) 조건에만 쓸 수 있다.",
+      en: "A nested loop scans the whole inner table for each outer row, so 4 x 3 = 12. A hash join puts one side into a hash table (3) and looks up each row of the other side that has a key once (3; Choi's key is NULL, so it is skipped). It only works for equality (=) conditions.",
     },
   },
   {

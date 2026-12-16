@@ -35,7 +35,7 @@
 
 - **PATCH**: 이미 공개한 레슨, 애니메이션, 화면 기능의 수정과 다듬기(피드백 반영 포함), 문서만 바뀐 커밋. +1.
 - **MINOR**: 새 레슨(소챕터)을 공개하거나 새 화면 기능(예: 갤러리, 오른쪽 쪽 목차, 단계 주소 공유)을 완성했을 때. PATCH 는 0 으로.
-- **MAJOR**: 1.0.0 은 사용자가 2026-12-16 첫 Vercel 운영 배포와 함께 선언했다. 계획의 v1.0 기준 가운데 레슨 수는 채웠고, 레슨 규칙 confirmed 는 아직 사용자 확인 대기다(규칙은 checked). 1.x.x 에서는 주소 구조처럼 기존 링크가 깨지는 변경만 MAJOR. MINOR, PATCH 는 위 기준대로 에이전트가 올린다.
+- **MAJOR**: 1.0.0 은 사용자가 2026-12-16 첫 Vercel 운영 배포와 함께 선언했다. 레슨 규칙 confirmed 는 사용자가 에이전트에게 맡겨(2026-12-16) v1.0.2 에서 모두 마쳤다. 1.x.x 에서는 주소 구조처럼 기존 링크가 깨지는 변경만 MAJOR. MINOR, PATCH 는 위 기준대로 에이전트가 올린다.
 - 한 커밋에 새 레슨과 수정이 섞이면 큰 쪽(MINOR)을 따른다. 판단 근거를 session-log 블록 제목의 버전 옆에 남긴다.
 
 버전 위치: `package.json` 의 `version`.
@@ -145,7 +145,7 @@ scripts/hooks/                          # env-guard, git-add-guard, format, test
 **새 레슨 추가**
 
 1. `src/content/catalog.ts` 에 항목 추가 (slug 는 영어 kebab-case, 두 언어 제목·요약·키워드, 쓰는 동안 `planned`)
-2. 레슨 내용 규칙을 `docs/domain-contract.md` 에 출처와 함께 적고, 원문 대조 후 confirmed
+2. 레슨 내용 규칙을 `docs/domain-contract.md` 에 출처와 함께 적고 원문 대조(checked). 쓴 에이전트가 아닌 다른 에이전트가 출처를 다시 받아 재대조하고, 짚은 곳을 고친 뒤 확인자 칸에 결과를 적고 confirmed
 3. `src/content/<topic>/<slug>.ko.mdx` 와 `.en.mdx` 작성 (제목과 요약은 catalog 가 그린다. 본문은 h2 부터. 절 제목은 자동으로 검색에 잡힌다)
 4. 애니메이션이 있으면 아래 순서, 퀴즈는 M1 퀴즈 부품 이후
 5. `published` 로 바꾸고 e2e 시나리오 1개 추가 -> `npm run verify:full` -> 챕터(레슨) 하나마다 커밋, 푸시

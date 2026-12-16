@@ -142,7 +142,7 @@ The RFC calls CLOSED fictional: it represents the state when there is no TCB, an
 
 ## Closing: FIN means "nothing more to send"
 
-Each direction closes on its own. RFC 9293 section 3.6 defines CLOSE as an operation meaning "I have no more data to send", and says the side that closes may keep receiving until it learns that the peer has closed too. This one-direction-closed shape is often called a half-close. In this lesson's scene the client closes first.
+Each direction closes on its own. RFC 9293 section 3.6 defines CLOSE as an operation meaning "I have no more data to send", and says the side that closes may keep receiving until it learns that the peer has closed too. An implementation may, however, stop the application from reading after CLOSE (section 3.6.1). Java's `close()` works that way, while `shutdownOutput()` closes only the sending side. This one-direction-closed shape is often called a half-close. In this lesson's scene the client closes first.
 
 | Order | Direction | Flags | seq | ack | State change |
 |---|---|---|---|---|---|
@@ -204,14 +204,14 @@ If CLOSE-WAIT keeps growing in a server's `ss` output, it usually means some cod
 
 - **A port with nobody listening.** RFC 9293 section 3.5.2 says that when a segment arrives where no connection exists (CLOSED), the answer is an RST, unless the incoming segment is itself an RST. A client that sent a SYN gets an RST right away, and Java's `connect` ends with a `ConnectException`. The Java documentation describes this exception as typically meaning the connection was refused remotely (for example, no process is listening on the remote address and port).
 - **No answer at all.** If a firewall silently drops the SYN or the other computer is off, not even an RST comes back. The client stays in SYN-SENT and sends the SYN again. The kernel documentation (IP Sysctl) says the `tcp_syn_retries` default of 6, together with the `tcp_syn_linear_timeouts` default of 4 that sends the first four retries at the same interval, corresponds to 67 seconds until the last retransmission and 131 seconds until the attempt ends. The tcp(7) manual still carries the older figure of "approximately 127 seconds". When this lesson was written, connecting to the unanswered documentation address 192.0.2.1 on Ubuntu 24.04 (WSL, kernel 6.18) showed the first few retries about 1 second apart, then gaps doubling to 2, 4, 8, 16, 32 and 64 seconds, 10 retransmissions in all, with the last retransmission at about 71 seconds and `Connection timed out` after about 138 seconds (`tcp_syn_retries` 6, `tcp_syn_linear_timeouts` 4), a few seconds off the documented figures. The numbers vary by kernel and settings, so in Java it is safer to set the limit yourself with `connect(address, timeout)`. The Java documentation says a timeout of zero is treated as infinite.
-- **The connection is made even without accept.** The operating system's TCP does the handshake; `accept()` only takes an already ESTABLISHED connection off a queue. The listen(2) manual says that since Linux 2.2 the backlog is the queue length for "completely established sockets waiting to be accepted", and that the queue for incomplete requests is set separately with `tcp_max_syn_backlog`.
+- **The connection is made even without accept.** The operating system's TCP does the handshake; `accept()` only takes an already ESTABLISHED connection off a queue. The listen(2) manual says that since Linux 2.2 the backlog is the queue length for "completely established sockets waiting to be accepted", and that the queue for incomplete requests is set separately with `tcp_max_syn_backlog`. While syncookies are enabled, though, that setting is ignored and the queue has no logical maximum length.
 - **When SYNs pour in.** A SYN flood exploits the record a server keeps for every half-open connection by pouring in SYNs that will never be completed (RFC 4987). When Linux's `tcp_syncookies` is 1 (the default), the kernel sends SYN cookies once the SYN queue overflows: instead of storing the record, it encodes the connection details in the server's ISN itself and recovers them from the ack number of the third segment. tcp(7) warns that this should be a last resort.
 
 ## Options that ride on the SYN
 
 The SYN segment is also where the options for the whole connection are agreed.
 
-- **MSS** (Maximum Segment Size): "the largest segment data I can receive". According to RFC 9293 section 3.7.1, this option is sent only in SYN segments, and if none is received an IPv4 TCP must assume 536 bytes (MUST). The value to announce is the MTU minus the fixed IP and TCP headers, so with an [Ethernet](/en/learn/network/ethernet-arp/) `mtu 1500` it is 1500 - 20 - 20 = 1460.
+- **MSS** (Maximum Segment Size): "the largest segment data I can receive". According to RFC 9293 section 3.2, this option is sent only in SYN segments. Section 3.7.1 says that if none is received, an IPv4 TCP must assume 536 bytes (MUST). The value to announce is the MTU minus the fixed IP and TCP headers, so with an [Ethernet](/en/learn/network/ethernet-arp/) `mtu 1500` it is 1500 - 20 - 20 = 1460.
 - **Window Scale** (RFC 7323) and **SACK-permitted** (RFC 2018) are also exchanged on the SYN. Window scaling is used only if both sides put it on their SYN. When this lesson was written, `ss -ti` on a loopback connection showed `wscale:10,10`, the scale factors the two sides announced on their SYNs.
 
 ## Follow the animation
@@ -244,7 +244,7 @@ ss -tan state established
 ss -tano state time-wait
 ```
 
-The state filter names in the ss(8) manual are `established`, `syn-sent`, `syn-recv`, `fin-wait-1`, `fin-wait-2`, `time-wait`, `closed`, `close-wait`, `last-ack`, `listening` and `closing`. In the `-o` output `timer:(name,expire time,retransmissions)`, the name is one of `on` (retransmission timer), `keepalive`, `timewait` and `persist`.
+The state filter names in the ss(8) manual are `established`, `syn-sent`, `syn-recv`, `fin-wait-1`, `fin-wait-2`, `time-wait`, `closed`, `close-wait`, `last-ack`, `listening` and `closing`. In the `-o` output `timer:(name,expire time,retransmissions)`, there are six names: `on`, which is the retransmission, early retransmission or tail loss probe timer, then `keepalive`, `timewait`, `persist`, the delayed ACK timer `delack`, and `unknown` for none of these.
 
 Check with `nc` (OpenBSD) that TIME-WAIT stays on the side that closes first. `-N` shuts down the sending side of the socket (FIN) once input ends.
 
@@ -315,7 +315,7 @@ In the Windows Command Prompt, the state column of `netstat -an` shows the same 
 
 ## Sources
 
-- [RFC 9293 (TCP)](https://www.rfc-editor.org/rfc/rfc9293). Section 3.3.1 the TCB and its variables (ISS, IRS, SND.UNA, SND.NXT, RCV.NXT), 3.3.2 the definitions of the eleven states and the fictional CLOSED, 3.4 SYN and FIN take sequence numbers (SEG.LEN), 3.4.1 the four-step synchronization and the name three-way, the 4-microsecond clock and about 4.55 hours, the RFC 6528 ISN expression, 3.4.2 MSL of 2 minutes, 3.5 the three-way handshake and old duplicate SYNs, 3.5.2 when to send an RST, 3.6 the meaning of CLOSE, normal and simultaneous close, 3.7.1 the MSS option (SYN only, 536 if absent), 3.8.6.3 delayed ACK (under 0.5 seconds, every second segment), 3.9.1 PSH, 3.10.7.3 the ack check and RST in SYN-SENT, 3.10.7.4 a FIN that arrives again in TIME-WAIT.
+- [RFC 9293 (TCP)](https://www.rfc-editor.org/rfc/rfc9293). Section 3.3.1 the TCB and its variables (ISS, IRS, SND.UNA, SND.NXT, RCV.NXT), 3.3.2 the definitions of the eleven states and the fictional CLOSED, 3.4 SYN and FIN take sequence numbers (SEG.LEN), 3.4.1 the four-step synchronization and the name three-way, the 4-microsecond clock and about 4.55 hours, the RFC 6528 ISN expression, 3.2 the MSS option only on SYN, 3.4.2 MSL of 2 minutes, 3.5 the three-way handshake and old duplicate SYNs, 3.5.2 when to send an RST, 3.6 the meaning of CLOSE, normal and simultaneous close, 3.6.1 implementations that stop reads after CLOSE, 3.7.1 536 when the MSS option is absent, 3.8.6.3 delayed ACK (under 0.5 seconds, every second segment), 3.9.1 PSH, 3.10.7.3 the ack check and RST in SYN-SENT, 3.10.7.4 a FIN that arrives again in TIME-WAIT.
 - [RFC 6528](https://www.rfc-editor.org/rfc/rfc6528). Defending against sequence number attacks, ISN = M + F(four values, secret key), F a pseudorandom function with a secret key. RFC 9293 now obsoletes it.
 - [RFC 4987](https://www.rfc-editor.org/rfc/rfc4987). SYN flooding and SYN cookies.
 - [RFC 7323](https://www.rfc-editor.org/rfc/rfc7323). The Window Scale option on the SYN, used only if both sides send it.

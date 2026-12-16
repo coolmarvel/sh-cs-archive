@@ -144,13 +144,13 @@ State:  Z (zombie)
 PPid:   712846
 ```
 
-ps(1) 은 `Z` 를 defunct("zombie") 프로세스, 곧 끝났지만 부모가 거두지 않은 프로세스라고 적습니다. 4초가 지나 `sleep 4` 가 끝나자 좀비도 사라졌습니다. 그 까닭이 다음 절입니다.
+ps(1) 은 `Z` 를 defunct("zombie") 프로세스, 곧 끝났지만 부모가 거두지 않은 프로세스라고 적습니다. 주 스레드만 끝나고 다른 스레드는 아직 도는 프로세스도 `Z` 로 보인다고 덧붙입니다. 4초가 지나 `sleep 4` 가 끝나자 좀비도 사라졌습니다. 그 까닭이 다음 절입니다.
 
 > 자바로 치면 좀비는 `Future` 의 결과입니다. 작업은 끝났지만 누군가 `get()` 으로 결과를 꺼내 갈 때까지 결과 객체가 남아 있습니다. 부모가 wait 를 부르는 것이 `get()` 입니다.
 
 ### 고아: 부모가 먼저 끝난 프로세스
 
-거꾸로 부모가 먼저 끝나면 자식은 고아(orphan)가 됩니다. _exit(2) 는 프로세스가 끝나면 그 자식들이 init(1) 에게, 또는 가장 가까운 subreaper 에게 넘어간다고 적습니다. subreaper 는 prctl(2) 의 `PR_SET_CHILD_SUBREAPER` 로 표시한 프로세스로, 자기 아래 자손들에게 init 역할을 합니다. 고아는 살아 있는 가장 가까운 subreaper 조상에게 다시 붙고, 그 뒤로 `getppid` 는 새 부모를 돌려주며, 고아가 끝나면 새 부모가 SIGCHLD 를 받고 wait 로 거둡니다. prctl(2) 는 systemd 같은 init 이 이 기능을 쓴다고 적습니다.
+거꾸로 부모가 먼저 끝나면 자식은 고아(orphan)가 됩니다. _exit(2) 는 프로세스가 끝나면 그 자식들이 init(1) 에게, 또는 가장 가까운 subreaper 에게 넘어간다고 적습니다. subreaper 는 prctl(2) 의 `PR_SET_CHILD_SUBREAPER` 로 표시한 프로세스로, 자기 아래 자손들에게 init 역할을 합니다. 고아는 살아 있는 가장 가까운 subreaper 조상에게 다시 붙고, 그 뒤로 `getppid` 는 새 부모를 돌려주며, 고아가 끝나면 새 부모가 SIGCHLD 를 받고 wait 로 거둡니다. 그 설명서인 PR_SET_CHILD_SUBREAPER(2const) 는 systemd 같은 init 이 이 기능을 쓴다고 적습니다.
 
 wait(2) 의 NOTES 는 init 이 넘겨받은 좀비를 자동으로 wait 해서 치운다고 적습니다. 위 실험에서 `sleep 4` 가 끝나자 좀비 `sleep 1` 이 사라진 이유가 이것입니다. 고아가 된 좀비를 새 부모(init 이나 subreaper)가 거둔 것입니다.
 
@@ -167,7 +167,7 @@ $ ps -o pid,ppid,stat,comm -p 53041
   53041   53040 S    Relay(53042)
 ```
 
-부모 714029 가 끝나자 `sleep 3` 의 PPID 가 53041 로 바뀌었습니다. 53041 은 WSL 의 `Relay` 라는 조상 프로세스입니다. 이것이 PID 1 이 아닌데도 고아를 받았다는 것은, prctl(2) 의 규칙대로 그 프로세스가 가장 가까운 subreaper 라는 뜻입니다. subreaper 가 없는 보통 리눅스라면 PPID 는 1 이 됩니다.
+부모 714029 가 끝나자 `sleep 3` 의 PPID 가 53041 로 바뀌었습니다. 53041 은 WSL 의 `Relay` 라는 조상 프로세스입니다. 이것이 PID 1 이 아닌데도 고아를 받았다는 것은, PR_SET_CHILD_SUBREAPER(2const) 의 규칙대로 그 프로세스가 가장 가까운 subreaper 라는 뜻입니다. subreaper 가 없는 보통 리눅스라면 PPID 는 1 이 됩니다.
 
 ## ps 로 보는 상태
 
@@ -222,7 +222,7 @@ State:  S (sleeping)
 | SIGSEGV | 11 | Core | 잘못된 메모리 참조 |
 | SIGPIPE | 13 | Term | 읽는 쪽이 없는 파이프에 씀 |
 | SIGTERM | 15 | Term | 종료 요청. `kill` 의 기본값 |
-| SIGCHLD | 17 | Ign | 자식이 멈추거나 끝남 |
+| SIGCHLD | 17 | Ign | 자식이 멈추거나, 끝나거나, 다시 돌기 시작함 |
 | SIGCONT | 18 | Cont | 멈춘 프로세스를 다시 돌림 |
 | SIGSTOP | 19 | Stop | 멈춤. 잡거나 막거나 무시할 수 없음 |
 | SIGTSTP | 20 | Stop | 터미널에서 멈춤 (Ctrl+Z) |
@@ -247,7 +247,7 @@ signal(7) 은 한 줄로 정합니다. SIGKILL 과 SIGSTOP 은 잡을 수도, �
 
 bash 의 `trap` 은 조금 헷갈립니다. `trap 'echo caught' KILL` 은 오류 없이 종료 상태 0 을 돌려주고 `trap -p` 에도 나옵니다. 하지만 커널에는 처리기가 걸리지 않습니다. 그 셸의 `/proc/PID/status` 를 보니 잡는 시그널 표시(`SigCgt`)에 9번이 없었고, `kill -9` 를 보내자 "caught" 없이 바로 끝나 종료 상태 137 이 되었습니다.
 
-이 둘이 예외라서, 보낼 권한만 있으면 어떤 프로세스든 반드시 멈추거나 끝낼 수 있습니다. 대신 대가가 있습니다. SIGKILL 을 받은 프로세스는 정리할 기회가 전혀 없습니다.
+이 둘이 예외라서, 보낼 권한만 있으면 어떤 프로세스든 반드시 멈추거나 끝낼 수 있습니다. 예외는 PID 1 입니다. kill(2) 은 init 에게는 init 이 처리기를 단 시그널만 보낼 수 있다고 적습니다(아래 컨테이너 절). 대신 대가가 있습니다. SIGKILL 을 받은 프로세스는 정리할 기회가 전혀 없습니다.
 
 ### 처리기: 잡아서 정리하기
 
@@ -296,11 +296,11 @@ fork 한 자식은 부모의 처리 방식을 그대로 물려받고, execve 를
 |---|---|
 | 양수 | 그 PID 의 프로세스 |
 | 0 | 호출한 프로세스와 같은 프로세스 그룹의 모두 |
-| -1 | 보낼 권한이 있는 모든 프로세스(PID 1 은 빼고) |
+| -1 | 보낼 권한이 있는 모든 프로세스(PID 1 과, 리눅스에서는 부른 프로세스 자신도 빼고) |
 | -1 보다 작음 | 프로세스 그룹 `-pid` 의 모두 |
 
 - 시그널 번호 0 은 아무것도 보내지 않고 존재와 권한만 검사합니다(kill(2)). `kill -0 PID` 로 그 프로세스가 아직 있는지 볼 수 있습니다.
-- 보내려면 특권(`CAP_KILL`)이 있거나, 보내는 쪽의 실제 또는 유효 사용자 ID 가 받는 쪽의 실제 또는 저장된 사용자 ID 와 같아야 합니다(kill(2)). 그래서 일반 사용자는 다른 사용자의 프로세스를 끌 수 없습니다.
+- 보내려면 특권(`CAP_KILL`)이 있거나, 보내는 쪽의 실제 또는 유효 사용자 ID 가 받는 쪽의 실제 또는 저장된 사용자 ID 와 같아야 합니다(kill(2)). SIGCONT 만은 같은 세션이면 보낼 수 있습니다. 그래서 일반 사용자는 다른 사용자의 프로세스를 끌 수 없습니다.
 
 프로세스 그룹에 한 번에 보내는 모습입니다. 작업 제어를 켠(`set -m`) 셸에서 `bash -c 'sleep 30 & sleep 30 & wait'` 를 뒤에 띄우면 셋이 같은 그룹이 되고, 음수 PID 로 셋을 함께 끝낼 수 있습니다. `--` 는 `-718313` 을 옵션이 아니라 인자로 읽게 합니다.
 
@@ -471,7 +471,7 @@ bash -c 'sleep 3 & echo $!'; sleep 0.5; ps -o pid,ppid,cmd -C sleep       # PPID
 - [kill(1)](https://man7.org/linux/man-pages/man1/kill.1.html), [kill(2)](https://man7.org/linux/man-pages/man2/kill.2.html). 기본 시그널 TERM, `-9`, `-KILL`, `-l`, 음수 PID 는 프로세스 그룹, `pid` 의 양수, 0, -1, -1 보다 작음, 시그널 0 은 존재와 권한 검사, 보낼 권한(`CAP_KILL`, 사용자 ID).
 - [fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html). 호출한 프로세스를 복제, 자식의 PID 와 PPID, 부모에게 자식 PID, 자식에게 0, 쓰기 시 복사. [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html). 실행 중인 프로그램을 바꿈, 새 프로세스가 아니며 PID 가 그대로, 잡던 시그널은 기본으로.
 - [wait(2)](https://man7.org/linux/man-pages/man2/wait.2.html). 상태 변화를 기다림, wait 로 자원을 풂, `WIFEXITED`, `WEXITSTATUS`, `WIFSIGNALED`, `WTERMSIG`, NOTES 의 좀비(남기는 정보, 프로세스 표의 칸), init 이나 subreaper 가 넘겨받아 거둠, SIGCHLD 를 `SIG_IGN` 으로 두면 좀비가 생기지 않음. [_exit(2)](https://man7.org/linux/man-pages/man2/_exit.2.html). `status & 0xFF`, 자식은 init 이나 가장 가까운 subreaper 에게, 부모에게 SIGCHLD.
-- [prctl(2)](https://man7.org/linux/man-pages/man2/prctl.2.html). `PR_SET_CHILD_SUBREAPER`: 고아는 살아 있는 가장 가까운 subreaper 조상에게, 새 부모가 SIGCHLD 를 받고 wait, systemd 같은 init 이 씀. [pid_namespaces(7)](https://man7.org/linux/man-pages/man7/pid_namespaces.7.html). 네임스페이스의 init 에게는 처리기를 단 시그널만, 바깥에서 보낸 SIGKILL 과 SIGSTOP 은 예외.
+- [PR_SET_CHILD_SUBREAPER(2const)](https://man7.org/linux/man-pages/man2/PR_SET_CHILD_SUBREAPER.2const.html), prctl(2) 의 한 조작: 고아는 살아 있는 가장 가까운 subreaper 조상에게, 새 부모가 SIGCHLD 를 받고 wait, systemd 같은 init 이 씀. [pid_namespaces(7)](https://man7.org/linux/man-pages/man7/pid_namespaces.7.html). 네임스페이스의 init 에게는 처리기를 단 시그널만, 바깥에서 보낸 SIGKILL 과 SIGSTOP 은 예외.
 - [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html). PID 와 PPID, execve 뒤에도 그대로, 프로세스 그룹(작업)과 세션, 셸은 명령이나 파이프라인마다 그룹을 만듦, 시그널을 만드는 키는 앞쪽 작업에. [termios(3)](https://man7.org/linux/man-pages/man3/termios.3.html). VINTR(Ctrl+C) SIGINT, VQUIT SIGQUIT, VSUSP(Ctrl+Z) SIGTSTP.
 - [ps(1)](https://man7.org/linux/man-pages/man1/ps.1.html). PROCESS STATE CODES(R, S, D, T, t, Z 와 `s`, `+`, `l`). [proc_pid_status(5)](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html). `State` 의 값, `PPid`, `SigIgn`, `SigCgt`. [pstree(1)](https://man7.org/linux/man-pages/man1/pstree.1.html). 프로세스를 나무로, init 에서 시작.
 - [sigaction(2)](https://man7.org/linux/man-pages/man2/sigaction.2.html). SIGKILL, SIGSTOP 의 처리 방식을 바꾸면 `EINVAL`. [signal-safety(7)](https://man7.org/linux/man-pages/man7/signal-safety.7.html). 처리기 안에서 안전한 함수, stdio 는 안전하지 않음.

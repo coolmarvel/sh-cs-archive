@@ -38,8 +38,8 @@ export const WINDOWS_REGISTRY_QUIZ: readonly QuizQuestion[] = [
     ],
     answer: 0,
     explanation: {
-      ko: "HKCR 는 HKLM\\Software\\Classes 와 HKCU\\Software\\Classes 를 합친 보기이고, 같은 키가 양쪽에 있으면 사용자 쪽이 이긴다(Merged View of HKEY_CLASSES_ROOT). 그래서 관리자 권한 없이도 자기 계정에서만 쓰는 파일 연결로 컴퓨터 기본값을 덮을 수 있다. HKCU 쪽에 키가 없는 .log 같은 확장자는 HKLM 쪽 값을 읽는다.",
-      en: "HKCR is a view merging HKLM\\Software\\Classes and HKCU\\Software\\Classes, and when the same key exists on both sides the user side wins (Merged View of HKEY_CLASSES_ROOT). That is how a user without administrator rights can override the computer's default with an association for their own account. An extension with no key on the HKCU side, such as .log, reads the HKLM value.",
+      ko: "HKCR 는 HKLM\\Software\\Classes 와 HKCU\\Software\\Classes 를 합친 보기이고, 같은 키가 양쪽에 있으면 사용자 쪽이 이긴다(Merged View of HKEY_CLASSES_ROOT. CLSID 처럼 문서가 따로 꼽은 키만 바로 아래 하위 키를 합친다). 그래서 관리자 권한 없이도 자기 계정에서만 쓰는 파일 연결로 컴퓨터 기본값을 덮을 수 있다. HKCU 쪽에 키가 없는 .log 같은 확장자는 HKLM 쪽 값을 읽는다.",
+      en: "HKCR is a view merging HKLM\\Software\\Classes and HKCU\\Software\\Classes, and when the same key exists on both sides the user side wins (Merged View of HKEY_CLASSES_ROOT; only keys the page lists, such as CLSID, have their immediate subkeys merged). That is how a user without administrator rights can override the computer's default with an association for their own account. An extension with no key on the HKCU side, such as .log, reads the HKLM value.",
     },
   },
   {

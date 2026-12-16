@@ -22,7 +22,6 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 - [ ] 콘텐츠 확장은 `plans/0003-content-roadmap.md` 순서로 (소챕터마다 커밋, 푸시)
 
 - [ ] 갤러리 화면 (주제별 애니메이션 목록)
-- [ ] 레슨 규칙 confirmed: 1.0.0 은 사용자가 2026-12-16 첫 Vercel 운영 배포와 함께 선언했다. 계획의 v1.0 기준 가운데 레슨 수는 v0.20.0 에 채웠고, 남은 것은 domain-contract 의 레슨 규칙을 사용자가 confirmed 로 바꾸는 일(사용자 확인 대기) - `docs/domain-contract.md`
 - [ ] L2 스위치, 라우터, L4 장비 레슨
 
 ## P3 - 품질

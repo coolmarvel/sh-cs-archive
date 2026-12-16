@@ -113,8 +113,8 @@ export const WINDOWS_ENV_PATH_QUIZ: readonly QuizQuestion[] = [
     ],
     answer: 1,
     explanation: {
-      ko: "프로그램이 CreateProcess 로 이름만 넘기면 확장자가 없을 때 .exe 하나만 붙여 찾는다. tool.exe 가 없으니 찾지 못하고, 자바는 CreateProcess error=2 가 든 IOException 을 던진다. 배치 파일은 cmd.exe /c 로 실행한다.",
-      en: "When a program passes a bare name to CreateProcess, only .exe is appended. With no tool.exe it is not found, and Java throws an IOException mentioning CreateProcess error=2. Run batch files through cmd.exe /c.",
+      ko: "프로그램이 CreateProcess 로 이름만 넘기면 확장자가 없을 때 .exe 하나만 붙여 찾는다. tool.exe 가 없으니 찾지 못하고, 자바는 CreateProcess error=2 가 든 IOException 을 던진다. 배치 파일은 CreateProcess 가 바로 찾지 못하고, 문서는 cmd.exe /c 로 실행하는 방법을 적으면서 MSRC 는 이를 권하지 않는다고 덧붙인다.",
+      en: "When a program passes a bare name to CreateProcess, only .exe is appended. With no tool.exe it is not found, and Java throws an IOException mentioning CreateProcess error=2. CreateProcess does not find batch files directly; the documentation describes running them through cmd.exe /c but adds that MSRC advises against it.",
     },
   },
   {

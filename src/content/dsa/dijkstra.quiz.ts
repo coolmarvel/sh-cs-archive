@@ -15,8 +15,8 @@ export const DIJKSTRA_QUIZ: readonly QuizQuestion[] = [
     ],
     answer: 1,
     explanation: {
-      ko: "A 를 확정하면 C 가 1, B 가 4 다. C 를 확정하며 B 를 1 + 2 = 3 으로 고치고, B(3) 를 확정하며 D 를 8 로 고친다. 그다음 D(8), E(11) 순서다. A, B, C, D, E 는 무게를 무시한 BFS 순서이고, A, B, D, C, E 는 같은 그래프의 재귀 DFS 순서다.",
-      en: "Settling A gives C 1 and B 4. Settling C corrects B to 1 + 2 = 3, and settling B (3) corrects D to 8. Then come D (8) and E (11). A, B, C, D, E is the BFS order, which ignores weights, and A, B, D, C, E is the recursive DFS order on the same graph.",
+      ko: "A 를 확정하면 C 가 1, B 가 4 다. C 를 확정하며 B 를 1 + 2 = 3 으로 고치고, B(3) 를 확정하며 D 를 8 로 고친다. 그다음 D(8), E(11) 순서다. A, B, C, D, E 는 무게를 무시한 BFS 순서이고, 재귀 DFS 도 이 그래프에서는 A, B, C, D, E 다. A, B, D, C, E 는 B-C 간선이 없는 DFS 레슨 그래프의 재귀 DFS 순서다.",
+      en: "Settling A gives C 1 and B 4. Settling C corrects B to 1 + 2 = 3, and settling B (3) corrects D to 8. Then come D (8) and E (11). A, B, C, D, E is the BFS order, which ignores weights, and recursive DFS also gives A, B, C, D, E on this graph. A, B, D, C, E is the recursive DFS order on the DFS lesson's graph, which has no B-C edge.",
     },
   },
   {

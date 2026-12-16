@@ -78,8 +78,8 @@ export const ETHERNET_ARP_QUIZ: readonly QuizQuestion[] = [
     ],
     answer: 0,
     explanation: {
-      ko: "첫 바이트의 맨 아래 비트가 그룹 비트다(RFC 9542). 0x01 은 0000 0001 이라 그룹 주소이고, 01-00-5E 로 시작하는 블록은 IPv4 멀티캐스트용이다. 0x02(0000 0010)와 0x0a(0000 1010)는 맨 아래 비트가 0 인 유니캐스트이고, 둘째 비트가 1 이라 로컬 주소다. 00:00:5e:00:53:02 는 문서용 전역 유니캐스트다.",
-      en: "The lowest bit of the first byte is the group bit (RFC 9542). 0x01 is 0000 0001, so it is a group address, and the block starting 01-00-5E is for IPv4 multicast. 0x02 (0000 0010) and 0x0a (0000 1010) have a lowest bit of 0, so they are unicast, and their second bit of 1 makes them local addresses. 00:00:5e:00:53:02 is a global unicast address reserved for documentation.",
+      ko: "첫 바이트의 맨 아래 비트가 그룹 비트다(RFC 9542). 0x01 은 0000 0001 이라 그룹 주소이고, 01-00-5E-00-00-00 ~ 01-00-5E-7F-FF-FF 는 IPv4 멀티캐스트용이다. 0x02(0000 0010)와 0x0a(0000 1010)는 맨 아래 비트가 0 인 유니캐스트이고, 둘째 비트가 1 이라 로컬 주소다. 00:00:5e:00:53:02 는 문서용 전역 유니캐스트다.",
+      en: "The lowest bit of the first byte is the group bit (RFC 9542). 0x01 is 0000 0001, so it is a group address, and 01-00-5E-00-00-00 to 01-00-5E-7F-FF-FF is for IPv4 multicast. 0x02 (0000 0010) and 0x0a (0000 1010) have a lowest bit of 0, so they are unicast, and their second bit of 1 makes them local addresses. 00:00:5e:00:53:02 is a global unicast address reserved for documentation.",
     },
   },
   {

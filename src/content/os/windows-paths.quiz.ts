@@ -15,8 +15,8 @@ export const WINDOWS_PATHS_QUIZ: readonly QuizQuestion[] = [
     ],
     answer: 2,
     explanation: {
-      ko: "드라이브 문자와 콜론 뒤에 \\ 가 없으면 그 드라이브의 현재 디렉터리 기준 상대 경로다. 윈도우는 드라이브마다 마지막 현재 디렉터리를 따로 기억하므로 D:\\data 가 붙는다.",
-      en: "A drive letter and colon with no \\ after them make a path relative to that drive's current directory. Windows remembers the last current directory of each drive separately, so D:\\data is applied.",
+      ko: "드라이브 문자와 콜론 뒤에 \\ 가 없으면 그 드라이브의 현재 디렉터리 기준 상대 경로다. 윈도우는 명령 셸에서 드라이브마다 마지막으로 정한 현재 디렉터리를 따로 기억하므로 D:\\data 가 붙는다.",
+      en: "A drive letter and colon with no \\ after them make a path relative to that drive's current directory. Windows separately remembers the last current directory set for each drive from the command shell, so D:\\data is applied.",
     },
   },
   {

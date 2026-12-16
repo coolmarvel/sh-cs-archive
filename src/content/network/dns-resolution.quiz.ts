@@ -101,8 +101,8 @@ export const DNS_RESOLUTION_QUIZ: readonly QuizQuestion[] = [
   },
   {
     prompt: {
-      ko: "리눅스의 /etc/nsswitch.conf 에는 hosts: files dns 가 있고, /etc/hosts 에 198.51.100.7 test.example.com 한 줄을 적었다. DNS 에는 test.example.com 이 없다. getent hosts test.example.com 과 dig test.example.com 의 결과로 맞는 것은?",
-      en: "On Linux, /etc/nsswitch.conf has hosts: files dns, and /etc/hosts has the line 198.51.100.7 test.example.com. DNS has no test.example.com. Which describes the results of getent hosts test.example.com and dig test.example.com?",
+      ko: "리눅스의 /etc/nsswitch.conf 에는 hosts: files dns 가 있고, /etc/hosts 에 198.51.100.7 test.example.com 한 줄을 적었다. /etc/resolv.conf 는 systemd-resolved 가 아니라 바깥의 재귀 리졸버를 가리키고, DNS 에는 test.example.com 이 없다. getent hosts test.example.com 과 dig test.example.com 의 결과로 맞는 것은?",
+      en: "On Linux, /etc/nsswitch.conf has hosts: files dns, and /etc/hosts has the line 198.51.100.7 test.example.com. /etc/resolv.conf points to an outside recursive resolver, not systemd-resolved, and DNS has no test.example.com. Which describes the results of getent hosts test.example.com and dig test.example.com?",
     },
     choices: [
       { ko: "둘 다 198.51.100.7 을 보인다", en: "Both show 198.51.100.7" },
