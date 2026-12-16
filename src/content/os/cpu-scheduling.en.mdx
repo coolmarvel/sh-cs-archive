@@ -1,0 +1,529 @@
+import { CpuSchedulingDemo } from "@/animations/cpu-scheduling/cpu-scheduling-demo";
+import { StepStill } from "@/components/player/step-still";
+import { Quiz } from "@/components/quiz/quiz";
+import { CPU_SCHEDULING_QUIZ } from "./cpu-scheduling.quiz";
+
+Four customers line up in a shop with a single checkout. You could serve them in the order they came, serve the ones with few items first, or serve everyone a little at a time. Each choice changes how long people wait.
+
+Several processes sharing one CPU raise the same question. The part of the kernel that decides is the **scheduler**.
+
+## At a glance
+
+- The scheduler picks which process waiting in the **ready queue** gets the CPU.
+- Doing short jobs first lowers the average wait; taking turns in small slices makes the first response faster. No policy is best at both.
+- A real operating system does not know how long the next job is. So it guesses from past behavior (MLFQ) or splits the CPU fairly (Linux).
+- Linux nice changes the **share**, not the order. Java thread priorities have no effect at all in the default Linux setup.
+
+Here are the same four processes under four policies. The sections below work through where each number comes from.
+
+| Policy | Picks | Preemptive | Avg waiting | Avg response |
+|---|---|---|---|---|
+| FCFS | First to arrive | No | 4.75 | 4.75 |
+| SJF | Shortest CPU burst | No | 4.00 | 4.00 |
+| SRTF | Shortest time left | Yes | 2.25 | 0.50 |
+| RR (quantum 2) | Next in line, 2 at a time | Yes | 4.50 | 1.75 |
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| Ready queue | The line of processes that could run right away if they got the CPU |
+| CPU burst | One stretch of computing before going off to wait for I/O |
+| Preemption | Stopping a running process midway and giving the CPU to another |
+| Quantum | The time slice a process may use in one turn of round robin |
+| Starvation | Being passed over again and again, so the turn never comes |
+| Context switch | Changing which process uses the CPU, saving and restoring registers |
+
+## What the scheduler does
+
+### Processes alternate between computing and waiting
+
+A process computes, waits for the disk or the network, then computes again. The computing stretches are called **CPU bursts**, the waiting stretches I/O bursts.
+
+The scheduler does not pick a whole program, only the next CPU burst. When one process goes off to wait for I/O the CPU is free, so another runs in the meantime. Keeping the CPU and the disk busy together is the first goal of scheduling.
+
+> The examples and the animation in this lesson use processes with one CPU burst each and no I/O. That simplification keeps the numbers easy to follow by hand.
+
+### When to choose: non-preemptive and preemptive
+
+The scheduler makes a decision at four moments.
+
+1. The running process goes off to wait, for I/O for example
+2. An interrupt sends it from running back to ready
+3. The I/O it waited for finishes and it returns to ready
+4. The process terminates
+
+Choosing only at 1 and 4 is **non-preemptive**, or cooperative. A process that has the CPU keeps it until it lets go by itself. Java's `Executors.newFixedThreadPool(1)` behaves this way: the worker thread takes the next task only when the current one is done.
+
+If the running process can also be pushed out at 2 and 3, the scheduler is **preemptive**. For that the kernel needs a way to win the CPU back, and a timer interrupt that fires at regular intervals gives it one.
+
+The dispatch and time slice expiry that moved a process between Ready and Running in the [process state transitions](/en/learn/os/process-states/) lesson are exactly this decision.
+
+### What to measure: turnaround, waiting and response time
+
+Three times tell whether a policy is good or bad.
+
+| Measure | Formula | In plain words |
+|---|---|---|
+| Turnaround time | completion - arrival | From handing it in until it is all done |
+| Waiting time | total time spent in the ready queue | Time spent standing in line |
+| Response time | first time on the CPU - arrival | Until the first reaction |
+
+Without I/O, waiting time equals turnaround time - CPU burst. Lowering one often raises another, so decide first which one matters to you.
+
+### The example: four processes
+
+Every policy gets the same four. Time is counted in plain units of 1.
+
+| Process | Arrival | CPU burst |
+|---|---|---|
+| A | 0 | 6 |
+| B | 1 | 3 |
+| C | 2 | 1 |
+| D | 3 | 2 |
+
+## FCFS: in order of arrival
+
+FCFS is short for First-Come, First-Served. The ready queue is a plain FIFO line, and being non-preemptive, a process that starts runs to the end. It is the easiest to build.
+
+```text
+FCFS  | A  A  A  A  A  A | B  B  B | C | D  D |
+      0                  6         9   10     12
+```
+
+| Process | First on the CPU - arrival | Waiting |
+|---|---|---|
+| A | 0 - 0 | 0 |
+| B | 6 - 1 | 5 |
+| C | 9 - 2 | 7 |
+| D | 10 - 3 | 7 |
+
+The average wait is 19 / 4 = 4.75.
+
+### The convoy effect
+
+Look at C. It has only 1 unit of work but waited 7, because A in front of it was long.
+
+<StepStill s={0} step={10} caption="Time 9. C, with a burst of only 1, gets the CPU at last. It waited 7 behind A and B."><CpuSchedulingDemo /></StepStill>
+
+Short jobs lining up behind one heavy job is called the **convoy effect**. Think of a checkout line where the customer in front has a full cart.
+
+## SJF: short jobs first
+
+SJF is short for Shortest Job First. Whenever the CPU is free, it picks the process in the ready queue with the **shortest** next CPU burst.
+
+With short jobs in front, fewer processes are kept waiting for them. When all jobs arrive together, SJF is known to give the shortest average turnaround time.
+
+```text
+SJF   | A  A  A  A  A  A | C | D  D | B  B  B |
+      0                  6   7      9         12
+```
+
+In the example only A is there at time 0, so A is picked. SJF is non-preemptive, so A runs until 6 even though the shorter B, C and D arrive. After that it goes by length: C, D, B.
+
+The waits are A 0, B 8, C 4, D 4, an average of 16 / 4 = 4.00. That beats FCFS, but the short jobs that came late still waited for A.
+
+## SRTF: push out when something shorter arrives
+
+Add preemption to SJF and you get SRTF, Shortest Remaining Time First. Each time a new job arrives it picks again, by the **time left**. It is also called STCF or preemptive SJF.
+
+```text
+SRTF  | A | B | C | B  B | D  D | A  A  A  A  A |
+      0   1   2   3       5      7               12
+```
+
+Step by step:
+
+1. Time 1: B with 3 left pushes out A with 5 left.
+2. Time 2: C with 1 left pushes out B with 2 left.
+3. Time 3: C is done. B and D both have 2 left, so B, which came first, is picked.
+4. D follows at time 5, and A at time 7.
+
+<StepStill s={2} step={3} caption="Time 2. C has just arrived, pushes out B and takes the CPU. B goes back to the ready queue."><CpuSchedulingDemo /></StepStill>
+
+| Process | End - arrival - burst | Waiting |
+|---|---|---|
+| A | 12 - 0 - 6 | 6 |
+| B | 5 - 1 - 3 | 1 |
+| C | 3 - 2 - 1 | 0 |
+| D | 7 - 3 - 2 | 2 |
+
+The average wait is 9 / 4 = 2.25, the shortest of the four. Running 300 random process sets through this lesson's engine never gave SRTF a longer average wait than FCFS, SJF or RR.
+
+### Problem: the next burst length is unknown
+
+There is a big hole here. The operating system cannot know in advance how long the next burst will be. The textbook OSTEP calls assuming that it knows the worst assumption it could make.
+
+So the next burst is guessed from past ones. A common way is the **exponential average**.
+
+```text
+guess[n+1] = a * actual[n] + (1 - a) * guess[n]      (0 <= a <= 1)
+```
+
+With `a` at 1 only the last burst counts; at 0 the actual values are ignored. 0.5 is the most common choice. Starting from a guess of 8 with `a` at 0.5, the guesses follow like this.
+
+| Actual burst | 4 | 4 | 10 | 10 |
+|---|---|---|---|---|
+| Guess before it | 8 | 6 | 5 | 7.5 |
+| New guess | 6 | 5 | 7.5 | 8.75 |
+
+A single guess carries every past burst. The older the burst, the smaller its weight.
+
+### Problem: long jobs starve
+
+If short jobs keep coming, a long job can be pushed back forever. That is **starvation**. In the example, A came first but finished last.
+
+## Round robin: a little at a time
+
+Round robin, RR for short, gives the process at the head of the ready queue the CPU for one fixed time slice, the **quantum**. If work is left when the quantum runs out, the process goes to the tail.
+
+It needs no burst lengths, and nobody starves for long. Everyone gets an early turn, so it is strong on response time.
+
+```text
+RR 2  | A  A | B  B | C | A  A | D  D | B | A  A |
+      0      2      4   5      7      9   10     12
+```
+
+<StepStill s={3} step={3} caption="Time 2. A has used up its quantum of 2 and goes to the tail. C, arriving at the same moment, lines up ahead of A."><CpuSchedulingDemo /></StepStill>
+
+The average wait of 4.50 is longer than SJF's. In return the average response is 1.75, far shorter than FCFS at 4.75 and SJF at 4.00.
+
+> When a process arrives at the same moment another uses up its quantum, this lesson puts the new arrival first. It is a convention that can vary between textbooks.
+
+### How long should the quantum be
+
+Changing only the quantum in the same example gives this. Context switches are counted as free.
+
+| Quantum | Avg waiting | Avg turnaround | Avg response | Preemptions | Switches between segments |
+|---|---|---|---|---|---|
+| 1 | 3.75 | 6.75 | 0.75 | 6 | 9 |
+| 2 | 4.50 | 7.50 | 1.75 | 3 | 6 |
+| 3 | 4.00 | 7.00 | 2.50 | 1 | 4 |
+| 4 | 4.75 | 7.75 | 3.25 | 1 | 4 |
+| 6 | 4.75 | 7.75 | 4.75 | 0 | 3 |
+
+- A short quantum gives faster response but more switches.
+- A quantum of 6 or more, the longest burst, is identical to FCFS.
+- The average wait does not simply rise or fall with the quantum.
+
+On a real system every switch costs something. Registers are saved and restored, and the caches and the TLB have to warm up again. A 10 ms quantum with a 1 ms switch wastes about 10%; a 100 ms quantum brings that under 1% but slows the response of interactive jobs.
+
+The quantum must be a multiple of the timer interrupt period. A rule of thumb is to choose it so that 80% of CPU bursts are shorter than the quantum.
+
+## Following it in the animation
+
+The same four processes go through each of the four policies. The Gantt box on top shows the segments of elapsed time growing; dashed cells are time yet to come. The run box shows the process using the CPU and the order of the ready queue, and the table shows each process's time left, waiting time and finish time. Numbers that changed in this step get a framed box, and arrivals, preemptions and completions get chips.
+
+<CpuSchedulingDemo />
+
+- FCFS: while A holds the CPU until 6, B, C and D line up, and C, with a burst of 1, first gets the CPU at time 9 after waiting 7. Average wait 4.75. Jump to: [step 1](?s=0&step=1#anim-1), [step 4](?s=0&step=4#anim-1), [step 10](?s=0&step=10#anim-1), [step 13](?s=0&step=13#anim-1).
+- SJF: the shorter B arrives but A keeps running because SJF is non-preemptive; when A finishes at 6, C with the shortest burst of 1 is picked. Average wait 4.00. Jump to: [step 2](?s=1&step=2#anim-1), [step 7](?s=1&step=7#anim-1), [step 13](?s=1&step=13#anim-1).
+- SRTF: B preempts A, C preempts B, and after C finishes, B wins the tie with D because it came first. The average wait of 2.25 is the shortest. Jump to: [step 2](?s=2&step=2#anim-1), [step 3](?s=2&step=3#anim-1), [step 4](?s=2&step=4#anim-1), [step 13](?s=2&step=13#anim-1).
+- RR, quantum 2: A, its quantum used up, lines up behind the newly arrived C, and B and then A use up their quanta and go to the tail. Average response 1.75. Jump to: [step 3](?s=3&step=3#anim-1), [step 5](?s=3&step=5#anim-1), [step 8](?s=3&step=8#anim-1), [step 13](?s=3&step=13#anim-1).
+
+## Priority scheduling
+
+Give each process a priority number and run the **highest**. It can be preemptive or not. SJF can be seen as the special case where a shorter next burst means a higher priority.
+
+Be careful with the direction of the numbers, which differs between systems.
+
+| System | More favorable |
+|---|---|
+| Linux nice | Smaller (-20 is the most favorable) |
+| Windows threads | Larger (31 is the highest) |
+| Java threads | Larger (10 is the highest) |
+
+### Starvation and aging
+
+If high priority work keeps arriving, low priority work never runs. The usual fix is **aging**: slowly raise the priority of a job that has waited long, so its turn comes in the end.
+
+### Priority inversion
+
+When priorities meet locks, the order can turn upside down. Picture three threads.
+
+1. The low thread holds a lock.
+2. The high thread waits for that lock.
+3. The medium thread keeps pushing out the low one. The lock is never released, so the high thread ends up waiting for the medium one.
+
+Locks themselves are covered in the [race conditions and mutexes](/en/learn/os/race-mutex/) lesson.
+
+## MLFQ: guessing from past behavior
+
+MLFQ is short for Multi-Level Feedback Queue. Without knowing burst lengths, it aims to finish short jobs first like SJF and to respond well like RR.
+
+It keeps several queues at different priorities and moves jobs between them by **how they actually behaved**. OSTEP's final rules are five.
+
+1. The job with the higher priority runs (the lower one does not).
+2. Jobs of equal priority run round robin with the quantum of their queue.
+3. A new job enters the topmost queue.
+4. Once a job has used up its time allotment at a level, it moves down one, however many times it gave up the CPU along the way.
+5. After some period S, all jobs move to the topmost queue.
+
+Short interactive jobs stay near the top, and long CPU-bound jobs sink. Short jobs run first, although nobody asked how long they were.
+
+| Rule | The problem it stops |
+|---|---|
+| 4 | The trick of issuing I/O just before the allotment ends to stay high |
+| 5 | Starvation of jobs that sank. It also lifts jobs that turned interactive |
+
+## Linux
+
+### CFS: the task that has run least goes first
+
+From 2.6.23 Linux used CFS, the Completely Fair Scheduler. It counts the virtual runtime `vruntime` each task has used so far and picks the task with the **smallest** value. The turn goes to whoever has run least.
+
+To find the smallest value quickly, tasks sit in a time-ordered red-black tree. This is not RR with a fixed quantum but a fair split in proportion to weight.
+
+### EEVDF: what is owed and the deadline
+
+Since kernel 6.6 Linux has been moving to EEVDF, Earliest Eligible Virtual Deadline First. The goal of giving tasks of the same priority equal CPU time stays; choosing now takes two steps.
+
+1. For each task, measure **lag**, which tells whether it got its share. Positive means time is owed, negative means it went over.
+2. Among tasks with lag of zero or more, pick the one with the earliest virtual deadline.
+
+Tasks can also ask for a time slice of their own with `sched_setattr()`. It helps programs that need a quick response.
+
+### Nice values and weights
+
+The **nice value** sets the share of a normal task. It ranges from -20 to +19, and -20 is the most favorable. As the name says, the larger the value, the nicer the task is to others.
+
+The kernel turns nice into a weight (the `sched_prio_to_weight` table in `kernel/sched/core.c`).
+
+| nice | -20 | 0 | 1 | 5 | 19 |
+|---|---|---|---|---|---|
+| Weight | 88761 | 1024 | 820 | 335 | 15 |
+
+The share of a task on a contended CPU is its weight / the sum of the weights. When nice 0 competes with nice 5, that is 1024 / (1024 + 335), about 75% to 25%.
+
+One step of nice is a factor of about 1.25 in weight. The source comment explains that the values were chosen so that each step up costs about 10% of CPU.
+
+### The five scheduling policies
+
+Besides nice, each task has a policy.
+
+| Policy | Kind | Priority | Description |
+|---|---|---|---|
+| `SCHED_OTHER` | normal | 0 | The default time-sharing policy; `SCHED_NORMAL` in the kernel source |
+| `SCHED_BATCH` | normal | 0 | Always assumed CPU-intensive, so mildly disfavored on wakeup |
+| `SCHED_IDLE` | normal | 0 | Jobs at extremely low priority, lower even than nice +19 |
+| `SCHED_FIFO` | real-time | 1 to 99 | No time slice; runs until a higher priority pushes it out or it blocks |
+| `SCHED_RR` | real-time | 1 to 99 | `SCHED_FIFO` plus a maximum quantum; when used up, to the end of its priority's list |
+
+**Real-time threads always run before normal threads.** An infinite loop that never blocks can therefore keep the others out forever.
+
+To prevent that, real-time work has had a limit since Linux 2.6.25. `/proc/sys/kernel/sched_rt_runtime_us` defaults to 950000, so it may use only 0.95 seconds of each default one-second period. The remaining 5% is left for normal processes.
+
+### Handling it with commands
+
+| Command | What it does |
+|---|---|
+| `nice -n 10 command` | Runs it with nice raised by 10 (also 10 without the option) |
+| `renice -n 5 -p PID` | Changes the nice of a running process |
+| `chrt -f 10 command` | Runs it under `SCHED_FIFO` priority 10 |
+| `chrt -b 0 command` | Runs it under `SCHED_BATCH` |
+| `chrt -p PID` | Shows the current policy |
+| `cat /proc/<pid>/sched` | Shows the scheduler's values for the task |
+
+An ordinary user can only raise nice. Lowering it takes a suitable `RLIMIT_NICE` resource limit or a privilege. An easy way to remember it: anyone may step back, but getting ahead of others takes a privilege.
+
+### Experiment: nice values and CPU share
+
+Two busy shell loops shared one CPU (`taskset -c 0`), and the CPU time each used over 5 seconds was measured three times.
+
+| Pair | Measured share | Share from the weights |
+|---|---|---|
+| nice 0 vs 0 | 50.0% vs 50.0% | 50.0% vs 50.0% |
+| nice 0 vs 1 | 55.4 to 55.6% vs 44.4 to 44.6% | 1024 / (1024 + 820) = 55.5% |
+| nice 0 vs 5 | 75.2 to 75.4% vs 24.6 to 24.8% | 1024 / (1024 + 335) = 75.3% |
+| nice 0 vs 19 | 98.6% vs 1.4% | 1024 / (1024 + 15) = 98.6% |
+
+The weight table turns straight into the measurements. Even nice 19 gets 1.4%. Unlike fixed priorities, nice changes **the share, not the order**.
+
+The nice 5 loop's `/proc/<pid>/sched` showed `se.load.weight : 343040` (335 x 1024), `prio : 125` (120 + 5), `policy : 0` and `se.slice : 2800000`. In 2 seconds it had 107 involuntary context switches, that is, preemptions.
+
+### Experiment: a real-time loop stops at 95%
+
+Privileges first. Inside the container used for the experiments the user is uid 0, but the default setup lacks the CAP_SYS_NICE capability.
+
+| Command | Without it | `--cap-add SYS_NICE` |
+|---|---|---|
+| `nice -n 5` | Works | Works |
+| `nice -n -5` | `Permission denied`, runs at nice 0 | Works |
+| `chrt -f 10` | `Operation not permitted` | Works |
+| `chrt -i 0`, `chrt -b 0` | Works | Works |
+
+In the container with the capability, a normal loop was started first on one CPU, a `SCHED_FIFO` 10 loop was added, and 5 seconds were measured. In all three runs the real-time loop used 94.6 to 95.2% and the normal loop 4.6 to 5.2%. That is exactly the **95% limit** above.
+
+The normal loop got its 5% only thanks to this limit. With the limit off, a real-time loop that never blocks can take a whole CPU, so code that uses a real-time policy must have points where it blocks.
+
+## Windows
+
+### Priorities 0 to 31
+
+The Windows scheduler looks at a priority from 0 to 31 for each thread. 31 is the highest, and 0 is only for the system thread that zeroes free pages.
+
+It gives time slices round robin to the threads at the highest priority, and moves down to the next priority only when none of those is ready. When a higher thread becomes ready, a lower one stops before its time slice is over. This is **fixed priority preemption + RR within a priority**.
+
+The base priority comes from the class of the process combined with the level of the thread.
+
+| Process class | Thread level | Base priority |
+|---|---|---|
+| NORMAL | NORMAL | 8 |
+| HIGH | NORMAL | 13 |
+| REALTIME | TIME_CRITICAL | 31 |
+
+The six classes are IDLE, BELOW_NORMAL, NORMAL, ABOVE_NORMAL, HIGH and REALTIME. The seven levels are IDLE, LOWEST, BELOW_NORMAL, NORMAL, ABOVE_NORMAL, HIGHEST and TIME_CRITICAL.
+
+Almost never use the REALTIME class. It interrupts even the system threads that handle mouse input, keyboard input and disk flushing.
+
+### Raised for a while: boosts
+
+Threads with base priorities 0 to 15 are raised for a while in these cases. The ideas of aging and MLFQ are at work here.
+
+- The window of the process comes to the foreground.
+- A window owned by the thread receives input.
+- The disk or keyboard I/O the thread waited for finishes.
+
+A raised priority drops one level for each time slice used, until it is back at the base. Threads at 16 to 31 are not boosted.
+
+For priority inversion there is AutoBoost. When a high thread waits for a critical section held by a low thread, the owner is raised to the priority of the waiter until it releases the resource.
+
+> Microsoft's documentation lists three common reasons for a context switch: the quantum expired, a higher priority thread became ready, or the running thread needs to wait.
+
+## Java
+
+### Platform threads: priority is not a promise
+
+Java priorities run from 1 (`MIN_PRIORITY`) to 10 (`MAX_PRIORITY`), with 5 (`NORM_PRIORITY`) as the default. But the API documentation **does not promise** how the value affects execution order or CPU share.
+
+A platform thread is usually tied 1:1 to a kernel thread, and the operating system schedules it. So it depends on whether the JVM passes the priority on. HotSpot on Linux does this.
+
+| `ThreadPriorityPolicy` | What it does on Linux |
+|---|---|
+| 0 (default) | Ignores priorities |
+| 1 | Maps priorities 1 to 10 to nice 4 to -5. May need root or CAP_SYS_NICE |
+
+The flag description gives the reason for ignoring them by default: `SCHED_OTHER`, which ordinary programs use, has no static priority.
+
+> If the value given to `setPriority` is above the maximum priority of the thread group, that maximum is used. `Thread.yield()` too is only a hint, which the scheduler is free to ignore.
+
+### Virtual threads: scheduled by the JDK
+
+Virtual threads are run by the JDK's scheduler, not by the operating system. It mounts them on platform threads called **carriers**, and the operating system schedules the carriers as usual.
+
+- The scheduler is a work-stealing `ForkJoinPool` in FIFO mode.
+- The number of carriers defaults to the available processors and is changed with `jdk.virtualThreadScheduler.parallelism`.
+- The priority is always `NORM_PRIORITY`, and a value given to `setPriority` is ignored.
+- There is no time sharing for now.
+
+The last line matters. A virtual thread that uses the CPU for long does not let go of its carrier until it reaches a point where it blocks. That is close to non-preemptive, so long computations are a poor fit.
+
+### Experiment: CPU share of threads at priorities 1 to 10
+
+Pinned to one CPU, ten platform threads at priorities 1 to 10 ran busy loops for 2 seconds. The table shows each thread's share of the iterations.
+
+| Condition | Priority 1 | 3 | 5 | 7 | 10 |
+|---|---|---|---|---|---|
+| Default (`ThreadPriorityPolicy=0`) | 9.7% | 10.1% | 10.7% | 10.2% | 9.4% |
+| Policy 1, with CAP_SYS_NICE | 3.2% | 4.5% | 7.8% | 11.3% | 22.5% |
+| Policy 1, without CAP_SYS_NICE | 4.7% | 7.6% | 12.0% | 12.2% | 11.9% |
+
+- Default: the ten threads split evenly at 9.0 to 10.7%. Priority did nothing.
+- Policy 1 with the privilege: they spread by the weights of nice 4 to -5, matching the 3.0% to 22.4% computed from the weights.
+- Policy 1 without it: only 1 to 4, which raise nice, take effect. 6 to 10 need a negative nice, fail silently and cluster around 12% with 5.
+
+In all three cases, calling `setPriority(10)` on a virtual thread left `getPriority()` at 5.
+
+## Common pitfalls
+
+### Choosing a policy by average wait alone
+
+SRTF has the shortest average wait, but that number alone makes it easy to forget the starvation of long jobs. Interactive systems look at response, batch systems at turnaround.
+
+### Thinking a shorter quantum is always better
+
+A short quantum makes response faster, but context switch costs eat into real work. Too long, and RR turns back into FCFS.
+
+### Reading nice as an order
+
+Nice changes how much a task gets, not who goes first. Even nice 19 keeps running a little.
+
+Between processes started from two terminals, nice may not work at all. **Autogroup** is on by default, so sessions split the CPU first and nice only matters inside each one. With two sessions on one CPU, each gets half however many processes it runs.
+
+> Autogroup is off if the kernel was booted with `noautogroup`.
+
+### Reaching for a real-time policy to go faster
+
+A `SCHED_FIFO` loop starves the normal processes on its CPU. In the experiment the normal loop got only 5%. Use real-time policies only for short work with deadlines.
+
+### Ordering work with Java thread priorities
+
+HotSpot on Linux ignores priorities by default, and virtual threads do not take the value at all. When order matters, enforce it yourself with tools like locks, queues or `CountDownLatch`.
+
+## Try it yourself
+
+On Linux, pin two loops to one CPU at nice 0 and 5 and measure the shares. End both loops with `kill` at the end; the SIGTERM it sends by default is covered in the [Linux processes and signals](/en/learn/os/linux-signals/) lesson.
+
+```bash
+spin() { while :; do :; done; }; export -f spin
+taskset -c 0 nice -n 0 bash -c spin & A=$!
+taskset -c 0 nice -n 5 bash -c spin & B=$!
+sleep 5
+ps -o pid,ni,pcpu,cmd -p $A,$B      # shares near 75 and 25
+grep -E 'se.load.weight|^prio|^policy' /proc/$B/sched
+renice -n 10 -p $B                  # the gap widens
+kill $A $B
+```
+
+A program to check Java priorities. Run it once as `taskset -c 0 java Prio` and once as `taskset -c 0 java -XX:ThreadPriorityPolicy=1 Prio` and compare. The negative nice values of policy 1 apply only with root or CAP_SYS_NICE.
+
+```java
+import java.util.concurrent.atomic.AtomicBoolean;
+
+public class Prio {
+    public static void main(String[] args) throws Exception {
+        AtomicBoolean go = new AtomicBoolean(false), stop = new AtomicBoolean(false);
+        long[] counts = new long[11];
+        Thread[] ts = new Thread[11];
+        for (int p = 1; p <= 10; p++) {
+            final int pr = p;
+            ts[p] = new Thread(() -> {
+                while (!go.get()) Thread.onSpinWait();
+                long n = 0;
+                while (!stop.get()) n++;
+                counts[pr] = n;
+            });
+            ts[p].setPriority(p);
+            ts[p].start();
+        }
+        Thread.sleep(200);
+        go.set(true);
+        Thread.sleep(2000);
+        stop.set(true);
+        long total = 0;
+        for (int p = 1; p <= 10; p++) { ts[p].join(); total += counts[p]; }
+        for (int p = 1; p <= 10; p++)
+            System.out.printf("prio %2d: %5.1f%%%n", p, 100.0 * counts[p] / total);
+        Thread v = Thread.ofVirtual().unstarted(() -> {});
+        v.setPriority(Thread.MAX_PRIORITY);
+        System.out.println("virtual: " + v.getPriority());   // always 5
+    }
+}
+```
+
+## Quiz
+
+<Quiz questions={CPU_SCHEDULING_QUIZ} />
+
+## Sources
+
+- [OSTEP](https://pages.cs.wisc.edu/~remzi/OSTEP/) version 1.10, chapter 7 [Scheduling: Introduction](https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-sched.pdf): turnaround and response time, the convoy effect, SJF and STCF, round robin and amortizing the quantum, overlapping I/O, not knowing job lengths
+- [OSTEP](https://pages.cs.wisc.edu/~remzi/OSTEP/) version 1.10, chapter 8 [Scheduling: The Multi-Level Feedback Queue](https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-sched-mlfq.pdf): rules 1 to 5, starvation and gaming
+- UIC lecture notes [CPU Scheduling](https://www.cs.uic.edu/~jbell/CourseNotes/OperatingSystems/6_CPU_Scheduling.html): CPU and I/O bursts, the four decision points, waiting time, exponential averaging, priority and aging, the quantum rule of thumb
+- Linux kernel documentation v7.3 [EEVDF Scheduler](https://www.kernel.org/doc/html/v7.3/scheduler/sched-eevdf.html), [CFS Scheduler](https://www.kernel.org/doc/html/v7.3/scheduler/sched-design-CFS.html), [Scheduler Nice Design](https://www.kernel.org/doc/html/v7.3/scheduler/sched-nice-design.html)
+- Linux kernel source v6.12 [kernel/sched/core.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/sched/core.c?h=v6.12): the `sched_prio_to_weight` table and its 10% comment
+- Linux manual pages [sched(7)](https://man7.org/linux/man-pages/man7/sched.7.html): policies and priority ranges, the nice range and the factor of 1.25, real-time limits, autogroup; also [setpriority(2)](https://man7.org/linux/man-pages/man2/setpriority.2.html), [nice(1)](https://man7.org/linux/man-pages/man1/nice.1.html), [renice(1)](https://man7.org/linux/man-pages/man1/renice.1.html), [chrt(1)](https://man7.org/linux/man-pages/man1/chrt.1.html)
+- Microsoft documentation [Scheduling Priorities](https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities), [Priority Boosts](https://learn.microsoft.com/en-us/windows/win32/procthread/priority-boosts), [Context Switches](https://learn.microsoft.com/en-us/windows/win32/procthread/context-switches), [Priority Inversion](https://learn.microsoft.com/en-us/windows/win32/procthread/priority-inversion)
+- Java 21 API [Thread](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Thread.html), [Constant Field Values](https://docs.oracle.com/en/java/javase/21/docs/api/constant-values.html), and [JEP 444: Virtual Threads](https://openjdk.org/jeps/444)
+- OpenJDK source jdk-21+35 [globals.hpp](https://github.com/openjdk/jdk/blob/jdk-21+35/src/hotspot/share/runtime/globals.hpp): the `ThreadPriorityPolicy` description, and [os_linux.cpp](https://github.com/openjdk/jdk/blob/jdk-21+35/src/hotspot/os/linux/os_linux.cpp): the `java_to_os_priority` table
+- The numbers in this lesson were observed while writing it, on a WSL2 virtual machine running x86-64 Linux 6.18, in a network-less `eclipse-temurin:21-jdk` image with Ubuntu 26.04, util-linux 2.41.3 and OpenJDK 21.0.13.1. Different kernel settings, cgroups, autogroup or CPU counts can change the shares and tick counts.

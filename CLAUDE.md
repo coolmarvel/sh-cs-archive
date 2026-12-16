@@ -79,8 +79,8 @@ algomaster.io 의 단계 재생 방식만 참고하고 내용은 모두 직접 �
 | `docs/session-log.md` | 세션별 진행 이력. **"언제 무슨 일" SSOT** (최신이 위) |
 | `docs/todo.md` | 미해결·향후 작업만 (P1~P4). 완료분은 session-log 로 |
 | `docs/changelog.md` | 릴리스 단위 사람용 요약 |
-| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로, 0004 묶음 페이지, 0005 줄바꿈, 0006 역슬래시 글리프, 0007 쪽 목차, 0008 좁은 장면 배치, 0009 터치 크기, 0010 단계 주소, 0011 재생기 전체 화면, 0012 목차 기본 펼침, 0013 Vercel 배포 |
-| `docs/plans/*.md` | 앞으로 만들 것 - 0001 MVP(M1, v1.0, 로드맵), 0002 참고 사이트 관찰, 0003 콘텐츠 로드맵(자율 확장 순서) |
+| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로, 0004 묶음 페이지, 0005 줄바꿈, 0006 역슬래시 글리프, 0007 쪽 목차, 0008 좁은 장면 배치, 0009 터치 크기, 0010 단계 주소, 0011 재생기 전체 화면, 0012 목차 기본 펼침, 0013 Vercel 배포, 0014 정지 장면 |
+| `docs/plans/*.md` | 앞으로 만들 것 - 0001 MVP(M1, v1.0, 로드맵), 0002 참고 사이트 관찰, 0003 콘텐츠 로드맵(자율 확장 순서), 0004 레슨 가독성과 다듬기 차례 |
 | `docs/guides/*.md` | 현재 구현된 동작·코드 위치 (기능별) - deploy(Vercel 운영, 로컬 Docker) |
 | `docs/feedback-archive/` | 처리 완료한 사용자 피드백 보관소 |
 | `DESIGN.md` | 디자인 계약. 1~16절 sh-classic, 17절 프로젝트 규칙 |
@@ -113,7 +113,7 @@ src/
 │   └── globals.css                     # 토큰·부품 CSS import + 프로젝트 화면 규칙 (DESIGN.md 17절)
 ├── components/
 │   ├── pages/                          # RootDocument(html 골격), HomePage, LearnPage(주소 해석: 레슨 또는 묶음), LessonPage(MDX 동적 import, 이전/다음), SectionPage(주제, 묶음 표), CatalogTable(레슨 표 공용), Crumbs(갈피)
-│   ├── player/                         # StepPlayer(조작 줄, 상태 줄, 키보드, 주소 복사, 전체 화면), step-link-dom(단계 주소 적용), CodePanel, 아이콘
+│   ├── player/                         # StepPlayer(조작 줄, 상태 줄, 키보드, 주소 복사, 전체 화면), step-link-dom(단계 주소 적용), step-still(글 옆 정지 장면, ADR-0014), CodePanel, 아이콘
 │   ├── shell/                          # AppShell(메뉴바, 상태 줄, 검색 색인 생성), SiteNav(검색칸 + 여러 단계 목차 트리, 주제만 펼치고 지금 길을 펼침, 좁은 화면 서랍), NavSplitter(목차 폭 끌기), LanguageSwitch
 │   ├── quiz/quiz.tsx                   # 확인 퀴즈 (데이터는 레슨 옆 <slug>.quiz.ts)
 │   └── mdx/                            # code-block(Shiki, 빌드 시 HTML), external-link(바깥 링크: 글자 + 사이트 칩 + 새 탭), lesson-table(표, "A -> B" 열 정렬), step-link(글 안의 단계 링크 [5단계](?s=1&step=5#anim-1), ADR-0010)
@@ -122,6 +122,7 @@ src/
 │   ├── catalog.test.ts                 # 목록과 언어별 MDX 파일 1:1 검사
 │   ├── outline.ts                      # 빌드 때 MDX 에서 절 제목(##, ###) 추출 -> 검색 색인
 │   ├── quiz.test.ts                    # 모든 <slug>.quiz.ts 형식 검사
+│   ├── readability.test.ts             # 문단 길이 검사. TODO 는 아직 다듬지 않은 레슨 목록
 │   └── <topic>/<slug>.<ko|en>.mdx      # 레슨 본문 (frontmatter 없음, h2 부터) + <slug>.quiz.ts
 ├── lib/
 │   ├── i18n/                           # config(언어, 주소 변환), messages(화면 틀 문구 ko/en), locale-context(useLocale, useMessages)
@@ -146,7 +147,7 @@ scripts/hooks/                          # env-guard, git-add-guard, format, test
 
 1. `src/content/catalog.ts` 에 항목 추가 (slug 는 영어 kebab-case, 두 언어 제목·요약·키워드, 쓰는 동안 `planned`)
 2. 레슨 내용 규칙을 `docs/domain-contract.md` 에 출처와 함께 적고 원문 대조(checked). 쓴 에이전트가 아닌 다른 에이전트가 출처를 다시 받아 재대조하고, 짚은 곳을 고친 뒤 확인자 칸에 결과를 적고 confirmed
-3. `src/content/<topic>/<slug>.ko.mdx` 와 `.en.mdx` 작성 (제목과 요약은 catalog 가 그린다. 본문은 h2 부터. 절 제목은 자동으로 검색에 잡힌다)
+3. `src/content/<topic>/<slug>.ko.mdx` 와 `.en.mdx` 작성 (글 짜임은 `docs/writing-guide.md` "레슨 글": 한눈에 보기, 용어 표, 짧은 문단, 정지 장면. 제목과 요약은 catalog 가 그린다. 본문은 h2 부터. 절 제목은 자동으로 검색에 잡힌다)
 4. 애니메이션이 있으면 아래 순서, 퀴즈는 M1 퀴즈 부품 이후
 5. `published` 로 바꾸고 e2e 시나리오 1개 추가 -> `npm run verify:full` -> 챕터(레슨) 하나마다 커밋, 푸시
 
@@ -154,7 +155,7 @@ scripts/hooks/                          # env-guard, git-add-guard, format, test
 
 1. `src/animations/<name>/frames.ts`: 상태 타입 + `xxxFrames(input, locale): Frame<State>[]`. 알고리즘을 실제로 돌리며 단계마다 push. 단계 설명은 locale 별 문구 표에서. 코드 패널을 쓰면 코드 줄 배열을 두고 `Frame.line` 은 1부터
 2. `frames.test.ts`: 단계 수, 단계별 값, 빈 입력 같은 경계 (domain-contract 의 사례 ID 와 맞춘다)
-3. `<name>-demo.tsx` ("use client"): SVG 장면 + `StepPlayer` 연결. `useLocale()` 로 언어를 받는다. 색과 글자는 `globals.css` 의 `stage-*` 클래스, 움직임은 무대 안에서만 Motion
+3. `<name>-demo.tsx` ("use client"): SVG 장면 + `StepPlayer` 연결. `useLocale()` 로 언어를 받고, 시나리오 첫 값은 `useState(useStillChoice())` 로 둔다(정지 장면). 색과 글자는 `globals.css` 의 `stage-*` 클래스, 움직임은 무대 안에서만 Motion
 4. MDX 에서 import 해 배치
 
 **어기면 재발하는 함정**

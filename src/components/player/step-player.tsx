@@ -3,6 +3,7 @@
 // 모든 애니메이션이 함께 쓰는 단계 재생기.
 // 화면 틀(제목 띠, 도구모음, 상태 줄)은 sh-classic 부품 그대로, 움직임은 무대(.anim__stage) 안에서만 허용한다.
 import {
+  useContext,
   useEffect,
   useReducer,
   useRef,
@@ -23,6 +24,7 @@ import {
   type PlaybackSpeed,
 } from "@/lib/player/player";
 import { useMessages } from "@/lib/i18n/locale-context";
+import { StepLink } from "@/components/mdx/step-link";
 import { CodePanel } from "./code-panel";
 import {
   IconExitFullscreen,
@@ -43,6 +45,7 @@ import {
   markApplied,
   registerSeeker,
 } from "./step-link-dom";
+import { StillContext, type Still } from "./still-context";
 
 export interface StepPlayerProps<S> {
   title: string;
@@ -58,7 +61,33 @@ export interface StepPlayerProps<S> {
 /** 바뀌지 않는 브라우저 값(요소 전체 화면 지원)을 읽을 때 쓰는 빈 구독. 서버 렌더는 false, 브라우저는 실제 값 */
 const noSubscribe = () => () => undefined;
 
-export function StepPlayer<S>({ title, frames, renderStage, code, options }: StepPlayerProps<S>) {
+export function StepPlayer<S>(props: StepPlayerProps<S>) {
+  const still = useContext(StillContext);
+  return still ? <StillFigure still={still} {...props} /> : <LivePlayer {...props} />;
+}
+
+/** 레슨 글 옆의 정지 장면 (step-still.tsx): 조작 줄 없이 그 단계의 장면과 설명, 재생기로 가는 링크만 */
+function StillFigure<S>({ still, frames, renderStage }: StepPlayerProps<S> & { still: Still }) {
+  const m = useMessages().player;
+  const frame = frames[still.step];
+  if (!frame) throw new Error(`정지 장면의 단계가 범위를 넘는다: ${still.href}`);
+  return (
+    <figure className="still" aria-label={still.caption}>
+      <div className="anim__body anim__body--single">
+        <div className="anim__stage">
+          <div className="anim__scene">
+            <MotionConfig reducedMotion="always">{renderStage(frame)}</MotionConfig>
+          </div>
+        </div>
+      </div>
+      <figcaption className="still__caption">
+        {keepText(still.caption)} <StepLink href={still.href}>{m.openStep(still.step)}</StepLink>
+      </figcaption>
+    </figure>
+  );
+}
+
+function LivePlayer<S>({ title, frames, renderStage, code, options }: StepPlayerProps<S>) {
   const m = useMessages().player;
   const [player, dispatch] = useReducer(playerReducer, frames.length, initPlayer);
   const last = lastIndex(player);

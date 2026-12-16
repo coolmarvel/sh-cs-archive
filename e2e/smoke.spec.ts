@@ -3225,6 +3225,88 @@ test("Memory mapping lesson in English", async ({ page }) => {
   await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText(["minor fault", "copy"]);
 });
 
+test("운영체제 레슨: CPU 스케줄링 재생기의 FCFS, SRTF 선점과 같은 값, RR 줄 서기, 퀴즈 (CASE-240, CASE-242, CASE-243)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/os/cpu-scheduling/");
+  await expect(page.getByRole("heading", { level: 1, name: "CPU 스케줄링 비교" })).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "CPU 스케줄링: FCFS, SJF, SRTF, RR 이 같은 프로세스 넷을 돌리는 순서와 평균 대기 시간",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  const chips = player.locator(".stage-iso-chip-label:visible");
+  // FCFS 끝: 버스트 1 인 C 가 7 을 기다렸고 평균 대기는 4.75 (호위 효과)
+  await expect(async () => {
+    await slider.fill("13");
+    await expect(
+      player.getByRole("img", {
+        name: "fcfs done 12 run -; queue []; left A0 B0 C0 D0; wait A0 B5 C7 D7; preempt 0; avg w4.75 t7.75 r4.75",
+      }),
+    ).toBeVisible({ timeout: 1000 });
+  }).toPass();
+
+  // SRTF: 새로 온 C 가 B 를 밀어내고, 그 다음 시각에는 남은 시간이 같은 B 와 D 가운데 먼저 온 B 를 고른다
+  await player.getByRole("radio", { name: "SRTF", exact: true }).click();
+  await slider.fill("3");
+  await expect(
+    player.getByRole("img", {
+      name: "srtf t2 run C; queue [A B]; left A5 B2 C0 D2; wait A2 B1 C0 D0; preempt 2",
+    }),
+  ).toBeVisible();
+  await expect(chips).toHaveText(["C", "A", "B", "밀려남", "도착", "끝"]);
+  await snap(page, "cpu-scheduling-player", testInfo.project.name);
+  await slider.fill("4");
+  await expect(
+    player.getByRole("img", {
+      name: "srtf t3 run B; queue [A D]; left A5 B1 C0 D2; wait A3 B1 C0 D1; preempt 2",
+    }),
+  ).toBeVisible();
+
+  // RR 퀀텀 2: 같은 시각에 새로 온 C 가 퀀텀을 다 쓴 A 보다 앞에 선다
+  await player.getByRole("radio", { name: "RR 퀀텀 2" }).click();
+  await slider.fill("3");
+  await expect(
+    player.getByRole("img", {
+      name: "rr t2 run B q1/2; queue [C A]; left A4 B2 C1 D2; wait A1 B1 C1 D0; preempt 1",
+    }),
+  ).toBeVisible();
+  await expect(chips).toHaveText(["B", "C", "A", "밀려남", "도착"]);
+
+  // 정지 장면 (ADR-0014): 글 옆 그림이 재생기의 같은 단계를 그리고, 링크가 재생기를 그 단계로 옮긴다
+  const stills = page.locator("figure.still");
+  await expect(stills).toHaveCount(3);
+  const srtf3 = "srtf t2 run C; queue [A B]; left A5 B2 C0 D2; wait A2 B1 C0 D0; preempt 2";
+  await expect(stills.nth(1).getByRole("img", { name: srtf3 })).toBeVisible();
+  await stills.nth(1).scrollIntoViewIfNeeded();
+  await snap(page, "cpu-scheduling-still", testInfo.project.name);
+  await stills.nth(1).getByRole("link", { name: "재생기에서 보기 (3단계)" }).click();
+  await expect(player.getByRole("img", { name: srtf3 })).toBeVisible();
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1.getByRole("radio", { name: "4.75" }).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("CPU scheduling lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/os/cpu-scheduling/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Comparing CPU scheduling" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", { name: /^CPU scheduling: / });
+  await player.getByRole("radio", { name: "SRTF", exact: true }).click();
+  await player.getByRole("slider", { name: "Position" }).fill("2");
+  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
+    "B",
+    "A",
+    "preempted",
+    "new",
+  ]);
+});
+
 test("자료구조 레슨: 이진 탐색 재생기의 있는 키, 없는 키, lowerBound 와 upperBound, 퀴즈 (CASE-190, CASE-191, CASE-193, CASE-194)", async ({
   page,
 }, testInfo) => {
@@ -3812,6 +3894,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/dsa/hash-table/",
     "/learn/os/page-replacement/",
     "/learn/os/mmap/",
+    "/learn/os/cpu-scheduling/",
     "/learn/db/replication/",
     "/learn/network/tcp-flow-control/",
   ]) {
@@ -4184,6 +4267,8 @@ const SCENE_PAGES = [
   "/en/learn/os/page-replacement/",
   "/learn/os/mmap/",
   "/en/learn/os/mmap/",
+  "/learn/os/cpu-scheduling/",
+  "/en/learn/os/cpu-scheduling/",
   "/learn/dsa/binary-search/",
   "/en/learn/dsa/binary-search/",
   "/learn/db/replication/",
