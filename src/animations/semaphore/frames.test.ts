@@ -203,7 +203,8 @@ describe("코드와 줄", () => {
 });
 
 describe("문구", () => {
-  const banned = /[—–←-⇿⟵-⟿①-⓿❶-➓\u{1f300}-\u{1faff}☀-➿]/u;
+  const banned =
+    /[\u2014\u2013\u2190-\u21ff\u27f5-\u27ff\u2460-\u24ff\u2776-\u2793\u{1f300}-\u{1faff}\u2600-\u27bf]/u;
 
   it.each(["ko", "en"] as const)(
     "모든 단계에 설명이 있고 금지 글자, 굵게가 없다 (%s)",

@@ -3382,6 +3382,63 @@ test("Binary search lesson in English", async ({ page }) => {
   await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([/^returns\s-10$/]);
 });
 
+test("운영체제 레슨: inode 와 링크 재생기의 링크 수, 매달린 링크, 열린 채 지우기, 로그 교체, 정지 장면, 퀴즈 (CASE-280, CASE-283, CASE-284, CASE-285)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/os/linux-inode-links/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "inode 와 하드 링크, 심볼릭 링크" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", { name: /^이름, inode, 데이터 블록: / });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  const scene = (name: RegExp) => player.getByRole("img", { name });
+  await expect(async () => {
+    await slider.fill("2");
+    await expect(
+      scene(/^hard link; .*names a\.txt>13 b\.txt>13; inodes 13 file links 2 /),
+    ).toBeVisible({ timeout: 1000 });
+  }).toPass();
+
+  await player.getByRole("radio", { name: "심볼릭 링크" }).click();
+  await slider.fill("5");
+  await expect(scene(/^sym enoent; .*No such file or directory$/)).toBeVisible();
+
+  await player.getByRole("radio", { name: "열린 채 지우기" }).click();
+  await slider.fill("3");
+  await expect(scene(/^open unlink; .*names none; .*links 0 open 1 .*df 2 du 0$/)).toBeVisible();
+  await snap(page, "linux-inode-links-player", testInfo.project.name);
+
+  await player.getByRole("radio", { name: "로그 교체" }).click();
+  await slider.fill("5");
+  await expect(scene(/^rotate reopen; .*fd 14; /)).toBeVisible();
+
+  const stills = page.locator("figure.still");
+  await expect(stills).toHaveCount(4);
+  await stills.nth(1).scrollIntoViewIfNeeded();
+  await snap(page, "linux-inode-links-still", testInfo.project.name);
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q5 = quiz.getByRole("group", { name: "문제 5 / 7" });
+  await q5.getByRole("radio", { name: "app.log.1", exact: true }).check();
+  await expect(q5.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("inode and links lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/os/linux-inode-links/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Inodes, hard links and symbolic links" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", { name: /^Names, inodes and data blocks: / });
+  await player.getByRole("radio", { name: "log rotation" }).click();
+  await player.getByRole("slider", { name: "Position" }).fill("5");
+  await expect(player.locator(".stage-iso-chip-label:visible", { hasText: "reopen" })).toHaveCount(
+    1,
+  );
+});
+
 test("운영체제 레슨: fork, exec, wait 재생기의 셸 순서, 상태 값, 입양, 정지 장면, 퀴즈 (CASE-230, CASE-233, CASE-234, CASE-236, CASE-238)", async ({
   page,
 }, testInfo) => {
@@ -4094,6 +4151,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/os/mmap/",
     "/learn/os/cpu-scheduling/",
     "/learn/os/fork-exec-wait/",
+    "/learn/os/linux-inode-links/",
     "/learn/db/replication/",
     "/learn/network/tcp-flow-control/",
   ]) {
@@ -4481,6 +4539,8 @@ const SCENE_PAGES = [
   "/en/learn/dsa/binary-search-tree/",
   "/learn/os/fork-exec-wait/",
   "/en/learn/os/fork-exec-wait/",
+  "/learn/os/linux-inode-links/",
+  "/en/learn/os/linux-inode-links/",
   "/learn/db/replication/",
   "/en/learn/db/replication/",
   "/learn/network/tcp-flow-control/",

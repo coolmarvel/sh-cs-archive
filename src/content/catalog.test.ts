@@ -128,13 +128,14 @@ describe("catalog", () => {
     expect(sectionLessons(linux).map((r) => r.lesson.slug)).toEqual([
       "linux-directories",
       "linux-permissions",
+      "linux-inode-links",
       "linux-fd-pipes",
       "linux-signals",
       "fork-exec-wait",
       "systemd-units",
       "cron-timers",
     ]);
-    expect(sectionLessons(findSection("os", [])!).length).toBe(19);
+    expect(sectionLessons(findSection("os", [])!).length).toBe(20);
     expect(findSection("os", ["filesystem"])).toBeUndefined();
     // 모든 묶음은 아래에 레슨이 하나 이상 있다
     for (const s of allSections()) expect(sectionLessons(s).length).toBeGreaterThan(0);

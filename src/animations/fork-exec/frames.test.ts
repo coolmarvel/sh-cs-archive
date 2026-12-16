@@ -17,7 +17,7 @@ describe("단계와 설명", () => {
         for (const f of forkFrames(sc, locale)) expect(f.caption, stateLine(f.state)).toBeTruthy();
   });
   it("한국어 설명은 '니다.' 로 끝나고 영어 설명에는 한글이 없다", () => {
-    const glyph = new RegExp("[—–←-⇿①-⓿…]");
+    const glyph = new RegExp("[\u2014\u2013\u2190-\u21ff\u2460-\u24ff\u2026]");
     for (const sc of SCENARIOS) {
       for (const f of forkFrames(sc, "ko")) {
         expect(f.caption).toMatch(/니다\.$/);

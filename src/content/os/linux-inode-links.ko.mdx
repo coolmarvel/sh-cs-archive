@@ -1,0 +1,587 @@
+import { InodeLinksDemo } from "@/animations/inode-links/inode-links-demo";
+import { StepStill } from "@/components/player/step-still";
+import { Quiz } from "@/components/quiz/quiz";
+import { LINUX_INODE_LINKS_QUIZ } from "./linux-inode-links.quiz";
+
+도서관에는 책이 있고, 책을 찾을 때 보는 목록 카드가 따로 있습니다. 카드 두 장이 같은 책을 가리킬 수도 있고, 카드 한 장을 버려도 책은 그대로 있습니다.
+
+리눅스의 파일 이름이 이 목록 카드입니다. 파일의 실체는 번호가 붙은 **inode** 이고, 이름은 디렉터리에 적힌 한 줄입니다. 지운 로그가 디스크를 계속 차지하는 일도, 옮긴 로그에 줄이 계속 쌓이는 일도 여기서 풀립니다.
+
+## 한눈에 보기
+
+- 디렉터리는 **이름과 inode 번호의 표**다. 파일의 정보는 inode 에 있고, inode 에는 이름이 없다.
+- 하드 링크는 같은 번호를 가리키는 이름을 하나 더 적는 것이다. 원본과 사본의 구분이 없다.
+- 심볼릭 링크는 경로가 적힌 작은 파일이다. 열 때마다 그 경로를 다시 찾는다.
+- `rm` 은 이름을 지운다. 이름이 하나도 없고 열어 둔 프로세스도 없어야 자리가 빈다.
+- 같은 파일 시스템 안의 `mv` 는 이름만 바꾼다. 파일을 이미 열어 둔 프로세스는 옛 inode 를 계속 쓴다.
+
+| | 하드 링크 | 심볼릭 링크 |
+|---|---|---|
+| 만들기 | `ln a.txt b.txt` | `ln -s a.txt b.txt` |
+| 가리키는 것 | inode 번호 | 글자로 적은 경로 |
+| 새 inode | 쓰지 않음 | 하나 씀 |
+| 원본의 링크 수 | 1 늘어남 | 그대로 |
+| 원본 이름을 지우면 | 내용이 남음 | 끊어짐 |
+| 다른 파일 시스템, 디렉터리 | 안 됨 | 됨 |
+
+> 경로를 한 칸씩 찾아가는 차례는 [리눅스 디렉터리 구조와 마운트](/learn/os/linux-directories/) 레슨에, 지울 때 필요한 권한은 [리눅스 파일 권한과 umask](/learn/os/linux-permissions/) 레슨에, 서술자는 [리눅스 파일 서술자와 파이프](/learn/os/linux-fd-pipes/) 레슨에 있습니다.
+
+## 핵심 용어
+
+| 용어 | 뜻 |
+|---|---|
+| inode | 파일 하나의 종류, 권한, 소유자, 크기, 시각, 링크 수, 블록 위치를 담은 기록. 번호로 찾는다 |
+| 디렉터리 항목 | 디렉터리에 적힌 이름 하나와 inode 번호 하나 |
+| 하드 링크 | inode 를 바로 가리키는 디렉터리 항목. 처음 만든 파일 이름도 하드 링크다 |
+| 링크 수 | 그 inode 를 가리키는 이름의 수. `ls -l` 에서 권한 바로 뒤의 숫자 |
+| 심볼릭 링크 | 다른 경로를 내용으로 담은 파일. 소프트 링크라고도 한다 |
+| 매달린 링크 | 적힌 경로에 아무것도 없는 심볼릭 링크 |
+| unlink | 이름 하나를 지우는 시스템 호출. `rm` 이 부른다 |
+
+## 이름은 파일 안에 없다
+
+### 디렉터리는 이름과 번호의 표
+
+디렉터리도 파일입니다. 내용이 글이 아니라 이름과 inode 번호를 짝지은 표일 뿐입니다. 자바로 치면 `Map<String, Long>` 입니다.
+
+파일을 열 때 커널은 이 표에서 번호를 찾고, 그 번호의 inode 에서 내용이 든 블록의 위치를 얻습니다.
+
+```text
+이름       inode          inode 13                블록 500
+a.txt  ->  13      ->     일반 파일, 6바이트   ->  draft
+b.txt  ->  13             링크 수 2
+```
+
+말로만 그런 것이 아닙니다. ext4 이미지를 만들어 디렉터리의 블록을 바이트 그대로 찍어 보면, 번호 13 을 뜻하는 `0d` 가 이름마다 한 번씩 적혀 있습니다.
+
+```text
+inode        길이   이름길이 종류  이름
+0d 00 00 00  10 00  05       01    61 2e 74 78 74   ->  13, 5바이트, 일반 파일, a.txt
+0d 00 00 00  10 00  05       01    62 2e 74 78 74   ->  13, 5바이트, 일반 파일, b.txt
+```
+
+### inode 에 들어 있는 것
+
+| inode 에 있는 것 | `stat -c` 로 보기 |
+|---|---|
+| 종류와 권한 | `%A` |
+| 소유자와 그룹 | `%U`, `%G` |
+| 크기, 쓰는 블록 수(512바이트 단위) | `%s`, `%b` |
+| 링크 수 | `%h` |
+| 내용을 바꾼 시각 mtime, inode 를 바꾼 시각 ctime | `%y`, `%z` |
+
+이 표에 없는 것이 **이름**입니다. 그래서 번호만 알 때 이름을 찾으려면 `find . -inum 13` 처럼 디렉터리를 뒤져야 합니다.
+
+하드 링크를 더하면 링크 수가 바뀌므로 ctime 은 바뀌고, 내용은 그대로이므로 mtime 은 바뀌지 않습니다.
+
+### 번호와 링크 수 보기
+
+```text
+$ echo draft > a.txt
+$ ln a.txt b.txt
+$ ls -li
+247262 -rw-r--r-- 2 root root 6 Dec 16 03:39 a.txt
+247262 -rw-r--r-- 2 root root 6 Dec 16 03:39 b.txt
+```
+
+`-i` 를 붙이면 맨 앞에 inode 번호가 나옵니다. 권한 뒤의 `2` 가 링크 수입니다.
+
+번호는 **한 파일 시스템 안에서만** 하나뿐입니다. 다른 파일 시스템에도 247262 번 파일이 있을 수 있으니, 같은 파일인지 보려면 장치 번호도 함께 견줍니다. 장치 번호는 `stat -c %d` 가 찍습니다.
+
+## 하드 링크
+
+### 이름을 하나 더 적는다
+
+`ln a.txt b.txt` 는 내용을 복사하지 않습니다. 디렉터리에 `b.txt` 와 같은 번호를 적은 줄을 더하고, inode 의 링크 수를 1 올립니다.
+
+<StepStill s={0} step={2} caption="두 이름의 선이 모두 inode 13 으로 갑니다. 바뀐 값은 링크 수 2 하나이고, 아래의 inode 자리는 비어 있는 그대로입니다."><InodeLinksDemo /></StepStill>
+
+### 원본은 따로 없다
+
+어느 이름으로 쓰든 고치는 것은 같은 inode 입니다. 내용도, 크기도, 권한도 두 이름에서 함께 바뀝니다. 어느 이름이 먼저였는지는 알 길이 없습니다.
+
+```text
+$ echo final >> b.txt
+$ cat a.txt
+draft
+final
+$ du -k -c a.txt b.txt
+4       a.txt
+4       total
+```
+
+`du` 는 한 번 실행하는 동안 같은 inode 를 한 번만 셉니다. 이름이 둘이어도 쓰는 자리는 4KiB 하나입니다.
+
+자바의 변수 둘이 같은 객체를 가리키는 모습과 닮았습니다. 다른 점은 정리하는 때입니다. 자바 객체는 GC 가 나중에 치우지만, 파일은 참조가 모두 사라지는 순간 정리됩니다.
+
+> 백업 도구가 이 성질을 씁니다. `rsync --link-dest` 는 지난 백업과 내용과 속성이 같은 파일을 복사하지 않고 하드 링크로 걸어, 날마다 전체 사본처럼 보이면서도 바뀐 파일만큼만 자리를 씁니다.
+
+### 새 디렉터리의 링크 수는 왜 2 일까
+
+```text
+$ mkdir d
+$ stat -c "%n links=%h" d
+d links=2
+$ mkdir d/s1 d/s2 d/s3
+$ touch d/file
+$ stat -c "%n links=%h" d
+d links=5
+```
+
+디렉터리 `d` 의 번호를 적어 둔 곳을 세어 보면 됩니다.
+
+1. 부모 디렉터리에 적힌 `d`
+2. `d` 안에 적힌 `.`
+3. 하위 디렉터리마다 그 안에 적힌 `..`
+
+그래서 **링크 수에서 2 를 빼면 바로 아래 디렉터리의 수**입니다. 보통 파일인 `d/file` 은 세지 않습니다.
+
+모든 파일 시스템이 그런 것은 아닙니다.
+
+| 파일 시스템 | 디렉터리의 링크 수 |
+|---|---|
+| ext4, tmpfs | 2 + 하위 디렉터리 수 |
+| ext4, 하위 디렉터리가 64,998개를 넘을 때 | 1. 몇 개인지 모른다는 표시(기본으로 켜진 `dir_nlink` 기능) |
+| overlayfs, 여러 층이 합쳐진 디렉터리 | 1. 컨테이너에서 `/etc` 가 그랬다 |
+
+### 하드 링크로 할 수 없는 일
+
+| 하려는 일 | 나오는 오류 | 까닭 |
+|---|---|---|
+| 디렉터리에 걸기 | `hard link not allowed for directory` | 트리에 고리가 생기지 않게 |
+| 다른 파일 시스템에 걸기 | `Invalid cross-device link` | 번호는 그 파일 시스템 안에서만 뜻이 있다 |
+| 이미 있는 이름으로 | `File exists` | `link` 는 덮어쓰지 않는다 |
+| 읽고 쓸 수 없거나 setuid 가 붙은 남의 파일에 | `Operation not permitted` | `fs.protected_hardlinks` 가 1 일 때 |
+| ext4 에서 65,000개 넘게 | `Too many links` | 한도 |
+
+두 번째 오류의 이름은 `EXDEV` 입니다. 정확히는 **마운트가 다르면** 실패합니다. 같은 호스트 디렉터리를 컨테이너의 두 곳에 붙였더니, 두 곳의 inode 번호가 같은데도 그 사이의 `ln` 은 실패했습니다.
+
+## rm 이 지우는 것
+
+### 이름을 지우고 링크 수를 줄인다
+
+`rm` 이 부르는 시스템 호출의 이름은 delete 가 아니라 **unlink** 입니다. 하는 일은 셋입니다.
+
+1. 디렉터리에서 이름 한 줄을 지운다.
+2. inode 의 링크 수를 1 줄인다.
+3. 링크 수가 0 이고 열어 둔 프로세스도 없으면 inode 와 블록을 놓아준다.
+
+이름이 하나라도 남으면 3번까지 가지 않습니다.
+
+```text
+$ rm a.txt
+$ cat b.txt
+draft
+final
+$ stat -c "%n inode=%i links=%h size=%s" b.txt
+b.txt inode=247262 links=1 size=12
+```
+
+### 열려 있는 파일은 이름이 없어도 산다
+
+이름이 모두 사라져도 열어 둔 프로세스가 있으면 파일은 남습니다. 그 프로세스는 계속 읽고 쓸 수 있고, **마지막 서술자가 닫힐 때** 자리가 빕니다.
+
+<StepStill s={2} step={3} caption="이름표는 비었고 링크 수는 0 인데, 열림이 1 이라 블록 둘이 남아 있습니다. 맨 아래에서 df 는 2, du 는 0 을 셉니다."><InodeLinksDemo /></StepStill>
+
+`mmap` 으로 붙여 둔 파일도 같습니다([메모리 매핑과 mmap](/learn/os/mmap/) 레슨). 서술자를 닫고 이름을 지웠는데도, 매핑을 풀 때까지 자리가 비지 않는 것을 확인했습니다.
+
+### 지웠는데 디스크가 비지 않을 때
+
+`du` 는 이름을 따라가며 세고, `df` 는 파일 시스템 전체가 쓰는 자리를 묻습니다. 그래서 **이름 없는 파일은 df 에만 보입니다**.
+
+```text
+$ exec 7>>app.log; head -c 8M /dev/zero >&7; rm app.log
+$ df -m /t; du -sm /t
+Filesystem     1M-blocks  Used Available Use% Mounted on
+tmpfs                 64     8        56  13% /t
+0       /t
+$ ls -l /proc/$$/fd/7
+l-wx------ 1 root root 64 Dec 16 03:39 /proc/1/fd/7 -> /t/app.log (deleted)
+$ exec 7>&-; df -m /t | tail -1
+tmpfs                 64     0        64   0% /t
+```
+
+| 하고 싶은 일 | 방법 |
+|---|---|
+| 붙잡고 있는 프로세스 찾기 | `lsof +L1`. 링크 수가 1보다 작은 열린 파일만 보인다 |
+| 내용 살리기 | `cp /proc/PID/fd/7 saved.log` |
+| 프로세스를 두고 자리만 비우기 | `: > /proc/PID/fd/7` |
+| 원인 없애기 | 프로세스가 파일을 다시 열게 하거나 다시 띄우기 |
+
+끝의 `(deleted)` 는 파일 이름이 아니라 커널이 덧붙인 표시입니다. `/proc/PID/fd` 의 링크는 특별해서, 적힌 경로를 다시 찾지 않고 열린 파일에 바로 닿습니다. 그래서 이름이 없어도 열립니다.
+
+## 심볼릭 링크
+
+### 경로를 적은 작은 파일
+
+목록 카드에 책의 자리 대신 "저 카드를 보라"고 적은 것이 심볼릭 링크입니다. 커널은 경로를 찾다가 이런 파일을 만나면, **안에 적힌 글자로 바꿔서** 계속 찾습니다.
+
+```text
+$ echo v1 > notes.txt
+$ ln -s notes.txt link
+$ ls -li
+247314 lrwxrwxrwx 1 root root 9 Dec 16 03:39 link -> notes.txt
+247313 -rw-r--r-- 1 root root 3 Dec 16 03:39 notes.txt
+$ stat -c "%N %F size=%s blocks=%b" link
+'link' -> 'notes.txt' symbolic link size=9 blocks=0
+$ stat -L -c "%N %F size=%s" link
+'link' regular file size=3
+```
+
+- inode 번호가 다르다. 링크는 따로 있는 파일이다.
+- `notes.txt` 의 링크 수는 1 그대로다. 심볼릭 링크는 세지 않는다.
+- 크기 9 는 `notes.txt` 라는 경로의 바이트 수다. ext4 는 60바이트보다 짧은 경로를 inode 안에 넣으므로 블록도 쓰지 않는다.
+
+### 상대 경로는 링크가 있는 곳에서 센다
+
+가장 흔한 실수입니다. 적은 경로는 명령을 친 곳이 아니라 **링크가 놓인 디렉터리**에서 셉니다.
+
+```text
+$ ln -s app/conf/app.conf app/current.conf
+$ cat app/current.conf
+cat: app/current.conf: No such file or directory
+$ ln -sf conf/app.conf app/current.conf
+$ cat app/current.conf
+port=80
+```
+
+첫 링크는 `app/app/conf/app.conf` 를 찾은 셈입니다. 헷갈리면 `ln -srf app/conf/app.conf app/current.conf` 처럼 `-r` 을 붙입니다. 지금 자리에서 본 경로를 링크 자리에서 본 경로로 바꿔 적어 줍니다.
+
+| 적은 경로 | 링크만 옮기면 | 디렉터리째 옮기면 |
+|---|---|---|
+| 상대 경로 `conf/app.conf` | 끊어짐 | 이어짐 |
+| 절대 경로 `/w/app/conf/app.conf` | 이어짐 | 끊어짐 |
+
+### 매달린 링크
+
+심볼릭 링크는 원본을 붙잡아 두지 못합니다. 원본이 사라지면 경로만 남은 **매달린 링크**가 됩니다. 처음부터 없는 경로를 적어도 `ln -s` 는 막지 않습니다.
+
+<StepStill s={1} step={5} caption="link 와 inode 14 는 멀쩡합니다. 안에 적힌 notes.txt 가 왼쪽 표에 없어 선이 이어지지 않고, 오류에는 link 라는 이름이 찍힙니다."><InodeLinksDemo /></StepStill>
+
+```text
+$ rm notes.txt
+$ ls -l link
+lrwxrwxrwx 1 root root 9 Dec 16 03:39 link -> notes.txt
+$ cat link
+cat: link: No such file or directory
+$ find . -xtype l
+./link
+$ echo v2 > link
+$ cat notes.txt
+v2
+```
+
+눈앞에 있는 파일이 없다고 나오면 `ls -l` 로 링크인지부터 봅니다. `find . -xtype l` 은 끊어진 링크만 찾아 줍니다.
+
+마지막 두 명령도 눈여겨보세요. 끊어진 링크에 `>` 로 쓰면 링크가 아니라 **적힌 이름으로 새 파일**이 생깁니다. GNU `cp` 는 이런 링크에 쓰기를 거절합니다.
+
+### 고리와 ELOOP
+
+```text
+$ ln -s x y; ln -s y x; cat x
+cat: x: Too many levels of symbolic links
+```
+
+서로를 가리키는 링크는 끝이 없으므로, 리눅스는 경로 하나에서 링크를 40번까지만 따라가고 `ELOOP` 오류를 냅니다. 고리가 아니어도 링크 41개를 이으면 같은 오류가 났습니다.
+
+### 따라가는 명령, 링크를 다루는 명령
+
+경로 중간에 있는 링크는 거의 모든 호출이 따라갑니다. 갈리는 것은 **마지막 이름**이 링크일 때입니다.
+
+| 명령 | 마지막 이름이 링크면 | 반대로 하려면 |
+|---|---|---|
+| `cat`, 리다이렉션 `>` | 따라간다 | |
+| `cp` (`-r` 없이) | 따라간다 | `cp -P`, `cp -a` |
+| `chmod` | 따라간다 | 링크의 권한은 쓰이지 않는다 |
+| `chown` | 따라간다 | `chown -h` |
+| `rm`, `mv` | 링크 자체 | |
+| `ls -l`, `stat` | 링크 자체 | `ls -lL`, `stat -L` |
+| `find`, `grep -r` (트리 안의 링크) | 들어가지 않는다 | `find -L`, `grep -R` |
+
+시스템 호출에서는 이름이 뒤집힙니다. 함수 `stat` 은 따라가고 `lstat` 이 링크 자체를 봅니다. 명령 `stat` 의 기본은 `lstat` 쪽입니다.
+
+> `/tmp` 처럼 누구나 쓰는 sticky 디렉터리에서는 `fs.protected_symlinks` 가 1 이면 남이 만든 링크를 root 도 따라가지 못하고 `Permission denied` 가 납니다. 링크 주인이 그 디렉터리의 주인이면 따라갑니다.
+
+### 끝 슬래시 하나의 차이
+
+경로 끝에 `/` 를 붙이면 "여기는 디렉터리"라는 뜻이 되어, 열거나 들여다볼 때 마지막 링크도 따라갑니다. 이름을 지우거나 바꾸는 호출은 따라가지 않고 `Not a directory` 로 실패합니다.
+
+`dl -> real` 이고 `real` 안에 파일 `f` 가 있을 때 다섯 가지를 해 보았습니다.
+
+| 명령 | `real/f` | 링크 `dl` |
+|---|---|---|
+| `rm dl`, `rm -r dl` | 남음 | 지워짐 |
+| `rm dl/` | 남음 | 남음. `Is a directory` |
+| `rm -r dl/` | **지워짐** | 남음. `Not a directory` |
+| `rm -rf dl/` | **지워짐** | 남음. 오류도 나오지 않음 |
+
+마지막 두 줄이 무섭습니다. `-r` 만 주면 오류라도 보이지만, `-rf` 는 **아무 말 없이 성공**으로 끝납니다. 두 경우 모두 대상 디렉터리 안은 이미 비어 있습니다.
+
+링크를 지울 때는 슬래시 없이 `rm dl` 이라고 씁니다.
+
+> `rm -r dl/` 은 GNU coreutils 8.32, 9.1, 9.7 에서, `rm -rf dl/` 은 9.1, 9.4, 9.7 에서 같았습니다. BusyBox 1.37 의 `rm -r dl/` 은 링크만 지웠습니다.
+
+## 이름 바꾸기와 바꿔치기
+
+### mv 가 하는 두 가지 일
+
+| | 같은 파일 시스템 | 다른 파일 시스템 |
+|---|---|---|
+| 하는 일 | `rename` 한 번. 이름표만 고친다 | `rename` 이 `EXDEV` 로 실패하고, 복사한 뒤 원본을 지운다 |
+| inode 번호 | 그대로 | 새 번호 |
+| 걸리는 시간 | 크기와 상관없다 | 크기만큼 |
+| 열어 둔 프로세스 | 같은 파일을 계속 쓴다 | 지워진 옛 파일을 계속 쓴다 |
+
+파일 시스템을 넘는 `mv` 는 원자적이지 않습니다. 복사로 넘어가지 않고 실패하게 하려면 `mv --no-copy` 를 씁니다(GNU coreutils 9.7 에서 확인).
+
+### 임시 파일에 쓰고 이름을 바꾼다
+
+설정 파일을 그 자리에서 덮어쓰면, 마침 읽던 프로세스가 반쯤 쓴 내용을 볼 수 있습니다. 그래서 편집기와 배포 도구는 두 단계로 바꿉니다.
+
+1. **같은 디렉터리**에 임시 파일을 만들어 새 내용을 다 쓴다.
+2. `rename` 으로 원래 이름 위에 옮긴다.
+
+`rename` 은 이름을 한 번에 바꿉니다. 다른 프로세스는 옛 파일이나 새 파일 가운데 하나만 보고, 이름이 없는 순간은 없습니다. 대신 같은 이름의 **다른 inode** 가 됩니다.
+
+| | 그 자리에서 덮어쓰기: `>`, `cp` | 바꿔치기: `mv`, `sed -i` |
+|---|---|---|
+| inode 번호 | 그대로 | 바뀜 |
+| 이미 열어 둔 프로세스 | 새 내용을 본다 | 옛 내용을 계속 본다 |
+| 다른 하드 링크 | 함께 바뀐다 | 옛 내용으로 남는다 |
+| 그 이름이 심볼릭 링크였다면 | 대상이 바뀐다 | 링크가 일반 파일로 바뀐다 |
+
+```text
+$ ls -i app.conf backup.conf
+247343 app.conf
+247343 backup.conf
+$ sed -i s/80/90/ app.conf
+$ ls -i app.conf backup.conf
+247345 app.conf
+247343 backup.conf
+```
+
+Vim 은 둘을 섞어 씁니다. 기본값 `backupcopy=auto` 로 저장해 보니, 링크가 아닌 파일은 새 inode 가 되었고 하드 링크나 심볼릭 링크는 그 자리에서 덮어썼습니다.
+
+> 한 번에 바뀐다는 것은 다른 프로세스의 눈에 그렇다는 뜻입니다. 전원이 나가도 남는지는 `fsync` 의 문제이고, [WAL 과 장애 복구](/learn/db/wal-crash-recovery/) 레슨에서 다룹니다.
+
+### 배포: current 링크 바꾸기
+
+버전마다 디렉터리를 두고 `current` 링크만 옮기는 배포가 많습니다. 여기서 `-n` 을 빠뜨리면 조용히 잘못됩니다.
+
+```text
+$ ln -s rel/1 current
+$ ln -s rel/2 current
+$ cat current/v; ls rel/1
+one
+2
+v
+$ ln -sfn rel/2 current
+$ cat current/v
+two
+```
+
+두 번째 명령은 `current` 를 따라가 `rel/1` 안에 `2` 라는 링크를 만들었습니다. `-n` 은 디렉터리를 가리키는 링크라도 따라가지 말라는 뜻입니다.
+
+`ln -sfn` 이 한 번에 바꾸는지는 구현마다 다릅니다. GNU 9.7 은 임시 이름으로 만들어 `rename` 하고, BusyBox 1.37 은 지우고 다시 만들어 잠깐 링크가 없습니다. 확실히 한 번에 바꾸려면 두 단계를 직접 씁니다.
+
+```bash
+ln -s rel/2 current.tmp
+mv -T current.tmp current    # -T: current 안으로 넣지 말고 current 자리에
+```
+
+### 옮긴 로그에 줄이 계속 쌓이는 까닭
+
+서버는 로그를 쓸 때마다 이름을 찾지 않습니다. 처음에 연 서술자로 씁니다. `mv` 는 서술자를 건드리지 않으므로, 줄은 이름이 바뀐 파일에 계속 쌓입니다.
+
+<StepStill s={3} step={4} caption="새 app.log 를 만들었는데도 fd 3 의 선은 inode 13 에 그대로 있습니다. req3 이 app.log.1 의 블록에 붙고, 새 파일은 0바이트입니다."><InodeLinksDemo /></StepStill>
+
+`logrotate` 에는 푸는 방법이 둘 있습니다.
+
+| 방식 | 하는 일 | 조심할 것 |
+|---|---|---|
+| `create` | 이름을 바꾸고 새 파일을 만든다 | `postrotate` 에서 서버에 다시 열라고 알려야 한다. HUP 을 다루지 않는 프로그램은 그 신호에 끝난다 |
+| `copytruncate` | 복사한 뒤 원래 파일을 0바이트로 자른다 | 복사와 자르기 사이의 줄을 잃을 수 있다 |
+
+보는 쪽도 갈립니다. `tail -f` 는 서술자를 따라가 옛 파일에 남고, `tail -F` 는 이름을 따라가 새 파일로 옮겨 갑니다.
+
+## inode 가 모자랄 때, 번호가 돌아올 때
+
+### 자리가 남는데 No space left on device
+
+ext4 는 파일 시스템을 만들 때 inode 수를 정합니다. 데비안 13 의 기본값은 512MiB 이상 4TiB 미만일 때 16KiB 마다 하나라, 100GiB 면 6,553,600개입니다. 작은 파일이 아주 많으면 블록보다 **inode 가 먼저** 떨어집니다.
+
+```text
+$ touch a/{1..900}
+$ touch b/{1..200} 2>&1 | tail -1
+touch: cannot touch 'b/200': No space left on device
+$ df -h /n; df -i /n
+Filesystem      Size  Used Avail Use% Mounted on
+tmpfs            64M     0   64M   0% /n
+Filesystem     Inodes IUsed IFree IUse% Mounted on
+tmpfs            1000  1000     0  100% /n
+$ du --inodes -s * | sort -n
+98      b
+901     a
+```
+
+`df -h` 가 멀쩡한데 파일이 안 만들어지면 `df -i` 를 봅니다. 어느 디렉터리에 많은지는 `du --inodes` 가 알려 줍니다. ext4 는 만든 뒤에 이 비율을 바꿀 수 없으니, 파일을 지우거나 파일 시스템을 키우거나 다시 만듭니다.
+
+> 위 출력은 inode 를 1,000개로 묶은 tmpfs 에서 얻었습니다. 이미 있는 파일에 덧붙여 쓰는 것은 그때도 됐습니다.
+
+### 번호는 다시 쓰인다
+
+```text
+$ echo one > f1; ls -i f1; rm f1; echo two > f2; ls -i f2
+247360 f1
+247360 f2
+```
+
+지운 파일의 번호를 바로 다음 파일이 받았습니다(ext4). **번호가 같으면 같은 파일**이라는 말은 한 파일 시스템 안에서도 두 이름이 동시에 있을 때만 맞습니다. 적어 둔 번호로 나중에 파일을 알아보면 틀릴 수 있습니다.
+
+## 애니메이션으로 따라가기
+
+왼쪽이 디렉터리의 표, 가운데가 inode, 오른쪽이 데이터 블록입니다. 파란 선은 이번 단계에 지나간 길, 테두리는 바뀐 값, 점선 화살표는 심볼릭 링크에 적힌 이름입니다.
+
+<InodeLinksDemo />
+
+### 하드 링크: 링크 수를 본다
+
+- [2단계](?s=0&step=2#anim-1): `ln` 뒤에 inode 수와 블록 수는 그대로이고 링크 수만 2 가 된다.
+- [5단계](?s=0&step=5#anim-1): 처음 만든 이름을 지워도 파일은 남는다.
+- [8단계](?s=0&step=8#anim-1): 다 지운 뒤 만든 새 파일이 13번을 다시 받는다.
+
+### 심볼릭 링크: 이름을 한 번 더 찾는다
+
+- [3단계](?s=1&step=3#anim-1): `link`, 14번, 적힌 이름 `notes.txt`, 13번을 차례로 거쳐 내용에 닿는다.
+- [6단계](?s=1&step=6#anim-1): 13번을 다른 파일이 받았지만 링크는 그리로 가지 않는다.
+- [8단계](?s=1&step=8#anim-1): 같은 이름의 새 파일로 다시 이어진다.
+
+### 열린 채 지우기: df 와 du 를 견준다
+
+- [3단계](?s=2&step=3#anim-1): 이름을 지운 순간 du 만 0 이 된다.
+- [6단계](?s=2&step=6#anim-1): `/proc/4242/fd/3` 으로 내용을 살려 낸다.
+- [7단계](?s=2&step=7#anim-1): 프로세스가 끝나야 블록 셋이 풀려난다.
+
+### 로그 교체: fd 3 의 선을 본다
+
+- [1단계](?s=3&step=1#anim-1): 이름만 바뀌고 선은 모두 그대로다.
+- [5단계](?s=3&step=5#anim-1): 서버가 이름을 다시 열 때 비로소 14번으로 옮겨 간다.
+
+## 자바에서는
+
+```java
+Path report = Files.writeString(Path.of("report.txt"), "draft\n");
+Path copy = Files.createLink(Path.of("copy.txt"), report);                     // ln report.txt copy.txt
+Path link = Files.createSymbolicLink(Path.of("link"), Path.of("report.txt")); // ln -s report.txt link
+
+report.equals(copy);              // false: 경로 글자가 다르다
+Files.isSameFile(report, copy);   // true: 같은 inode
+Files.isSameFile(report, link);   // true: 링크를 따라간 끝이 같다
+
+var target = Files.readAttributes(link, BasicFileAttributes.class);
+var self = Files.readAttributes(link, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+target.size();                    // 6
+self.size();                      // 10: "report.txt" 의 길이
+target.fileKey();                 // (dev=850,ino=247307)
+self.fileKey();                   // (dev=850,ino=247308)
+```
+
+두 메서드는 **새로 만들 이름이 먼저**입니다. `ln` 명령과 차례가 반대입니다.
+
+| 메서드 | 심볼릭 링크를 만나면 |
+|---|---|
+| `Files.exists(link)` | 따라간다. 매달린 링크는 `false`. `NOFOLLOW_LINKS` 를 주면 `true` |
+| `Files.copy` | 따라간다. `NOFOLLOW_LINKS` 를 주면 링크를 복사한다 |
+| `Files.delete`, `Files.move` | 링크 자체 |
+| `Files.walk` | 들어가지 않는다. `FOLLOW_LINKS` 를 주면 들어가고, 고리를 만나면 `UncheckedIOException` 이 난다. 원인은 `FileSystemLoopException` 이다 |
+
+### 바꿔치기를 자바로
+
+`Files.writeString` 은 그 자리에서 덮어씁니다. 읽는 쪽이 반쯤 쓴 파일을 보지 않게 하려면 임시 파일과 `ATOMIC_MOVE` 를 씁니다.
+
+```java
+static void replace(Path file, String text) throws IOException {
+    Path real = file.toRealPath();                                     // 심볼릭 링크면 대상 파일을 바꾼다
+    Path tmp = Files.createTempFile(real.getParent(), ".new", ".tmp"); // 같은 디렉터리 = 같은 파일 시스템
+    try {
+        Files.writeString(tmp, text);
+        Files.setPosixFilePermissions(tmp, Files.getPosixFilePermissions(real));
+        Files.move(tmp, real, StandardCopyOption.ATOMIC_MOVE);
+    } finally {
+        Files.deleteIfExists(tmp);
+    }
+}
+```
+
+- 첫 줄이 없으면 심볼릭 링크가 일반 파일로 바뀐다.
+- 권한 줄이 없으면 결과가 `rw-------` 이 된다. `createTempFile` 이 소유자만 읽고 쓰는 파일을 만들기 때문이다.
+- 임시 파일이 다른 파일 시스템에 있으면 `AtomicMoveNotSupportedException` 이 난다. `/tmp` 를 쓰지 않는 까닭이다.
+- 소유자와 그룹은 옮기지 않으므로 실행한 사용자의 것이 된다.
+- 파일이 이미 있어야 한다. 없으면 `toRealPath` 가 `NoSuchFileException` 을 던진다.
+
+> OpenJDK 21.0.13, 리눅스 ext4 에서 확인했습니다. 대상이 이미 있을 때 `ATOMIC_MOVE` 가 바꿔치기할지 실패할지는 구현에 달렸다고 API 문서가 적습니다.
+
+## 윈도우에서는
+
+NTFS 에도 같은 생각이 있고 이름만 다릅니다. inode 번호에 해당하는 것은 파일 ID 이고 `fsutil file queryfileid` 로 봅니다.
+
+| 윈도우 | 만들기 | 리눅스와 견주면 |
+|---|---|---|
+| 하드 링크 | `mklink /h` | 같은 볼륨의 파일만. 한 파일에 1,023개까지 |
+| 심볼릭 링크 | `mklink`, 디렉터리는 `mklink /d` | 파일용과 디렉터리용이 따로 있다. 관리자 권한으로 실행하지 않으면 개발자 모드나 심볼릭 링크 만들기 권한이 필요하다 |
+| 정션 | `mklink /j` | 디렉터리만. 같은 컴퓨터의 다른 볼륨도 된다 |
+| 바로 가기 `.lnk` | 탐색기 | 링크가 아니라 탐색기가 읽는 보통 파일 |
+
+가장 크게 다른 것은 열린 파일을 지울 때입니다. 다른 프로세스가 `FILE_SHARE_DELETE` 를 허락하지 않고 열어 두었다면 `DeleteFile` 이 실패합니다. 리눅스의 `rm` 은 누가 열고 있든 이름을 지웁니다.
+
+> 이 절은 Microsoft 문서만 보고 적었고 직접 돌려 보지 않았습니다. 심볼릭 링크와 정션이 기대는 재분석 지점은 [윈도우 드라이브와 경로](/learn/os/windows-paths/) 레슨에 나옵니다.
+
+## 흔한 함정
+
+| 실수 | 생기는 일 | 고치는 법 |
+|---|---|---|
+| 컨테이너에 설정 파일 하나만 바인드 마운트 | 호스트에서 바꿔치기로 고치면 새 inode 가 되어, 컨테이너는 옛 내용을 계속 본다 | 파일이 든 디렉터리를 마운트 |
+| 심볼릭 링크에 `sed -i` | 링크가 일반 파일로 바뀌고 원본은 그대로다 | `--follow-symlinks` |
+| 하드 링크로 백업 | 원본을 그 자리에서 고치면 백업도 바뀐다 | 복사하기. 하드 링크는 지우거나 바꿔치기한 때만 옛 내용을 지켜 준다 |
+| `O_APPEND` 없이 연 로그에 `copytruncate` | 서버가 옛 위치부터 이어 써서, 그 앞이 값 0 인 바이트로 찬다 | `O_APPEND` 로 열기 |
+| `mv current.tmp current` | `current` 가 가리키는 디렉터리 안으로 들어간다 | `mv -T` |
+
+## 직접 해 보기
+
+1. 아래를 차례로 치면서 `ls -li` 의 첫 칸과 링크 수가 어떻게 바뀔지 먼저 적어 보세요.
+
+```bash
+mkdir lab && cd lab
+echo one > a; ln a b; ln -s a c; ls -li
+mv a z; cat b; cat c; ls -li
+echo two > a; cat b; cat c
+```
+
+답: `mv` 뒤에도 `b` 의 첫 칸과 링크 수 2 는 그대로이고, `b` 는 `one`, `c` 는 오류입니다. 새 `a` 는 다른 번호에 링크 수 1 이고, 이제 `b` 가 `one`, `c` 가 `two` 입니다. `b` 는 번호를, `c` 는 이름을 따라갑니다.
+
+2. `exec 7>>big; head -c 100M /dev/zero >&7; rm big` 을 치고 `df -m .` 과 `du -sm .` 을 견줘 보세요. 그다음 `exec 7>&-` 로 닫고 `df` 를 다시 봅니다.
+
+3. `find / -xdev -xtype l 2>/dev/null | head` 로 여러분의 컴퓨터에 매달린 링크가 있는지 찾아보세요.
+
+## 확인 퀴즈
+
+<Quiz questions={LINUX_INODE_LINKS_QUIZ} />
+
+## 출처
+
+맨페이지는 man7.org 의 2026년 12월 판, 커널 문서는 v7.3, 자바는 21 API 입니다.
+
+- [inode(7)](https://man7.org/linux/man-pages/man7/inode.7.html). inode 에 담기는 것, 번호가 한 파일 시스템 안에서만 하나뿐인 것, mtime 과 ctime.
+- 커널 문서 [ext4 directory](https://www.kernel.org/doc/html/v7.3/filesystems/ext4/directory.html), [ext4 inodes](https://www.kernel.org/doc/html/v7.3/filesystems/ext4/inodes.html), [i_block](https://www.kernel.org/doc/html/v7.3/filesystems/ext4/ifork.html). 디렉터리 항목의 꼴, 링크 65,000개와 값 1, 60바이트보다 짧은 심볼릭 링크.
+- [link(2)](https://man7.org/linux/man-pages/man2/link.2.html), [unlink(2)](https://man7.org/linux/man-pages/man2/unlink.2.html), [rename(2)](https://man7.org/linux/man-pages/man2/rename.2.html), [symlink(2)](https://man7.org/linux/man-pages/man2/symlink.2.html), [stat(2)](https://man7.org/linux/man-pages/man2/stat.2.html). 네 호출이 하는 일과 오류, 열린 파일이 남는 규칙, 한 번에 바뀌는 이름, `lstat`.
+- [symlink(7)](https://man7.org/linux/man-pages/man7/symlink.7.html), [path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html). 명령마다 링크를 따라가는 규칙, `/proc/PID/fd` 의 특별한 링크, 40번 한도, 끝 슬래시.
+- [ln(1)](https://man7.org/linux/man-pages/man1/ln.1.html), [ls(1)](https://man7.org/linux/man-pages/man1/ls.1.html), [stat(1)](https://man7.org/linux/man-pages/man1/stat.1.html), [sed(1)](https://man7.org/linux/man-pages/man1/sed.1.html), [cp(1)](https://man7.org/linux/man-pages/man1/cp.1.html), [mv(1)](https://man7.org/linux/man-pages/man1/mv.1.html), [chmod(1)](https://man7.org/linux/man-pages/man1/chmod.1.html), [chown(1)](https://man7.org/linux/man-pages/man1/chown.1.html), [grep(1)](https://man7.org/linux/man-pages/man1/grep.1.html), [find(1)](https://man7.org/linux/man-pages/man1/find.1.html), [tail(1)](https://man7.org/linux/man-pages/man1/tail.1.html), [du(1)](https://man7.org/linux/man-pages/man1/du.1.html), [df(1)](https://man7.org/linux/man-pages/man1/df.1.html), [lsof(8)](https://man7.org/linux/man-pages/man8/lsof.8.html), [rsync(1)](https://man7.org/linux/man-pages/man1/rsync.1.html). 옵션의 뜻과 기본값. 디렉터리 링크 수의 규칙은 find(1) 의 `-noleaf` 설명.
+- [proc_sys_fs(5)](https://man7.org/linux/man-pages/man5/proc_sys_fs.5.html), [proc_pid_fd(5)](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html), [logrotate(8)](https://man7.org/linux/man-pages/man8/logrotate.8.html), [mke2fs(8)](https://man7.org/linux/man-pages/man8/mke2fs.8.html), [tmpfs(5)](https://man7.org/linux/man-pages/man5/tmpfs.5.html). `protected_hardlinks`, 열린 파일의 링크, `create` 와 `copytruncate`, inode 비율과 개수.
+- 소스 코드: 리눅스 v6.12 [d_path.c](https://github.com/torvalds/linux/blob/v6.12/fs/d_path.c)(`(deleted)` 표시), [overlayfs inode.c](https://github.com/torvalds/linux/blob/v6.12/fs/overlayfs/inode.c)(링크 수 1), coreutils 9.7 [force-link.c](https://github.com/coreutils/coreutils/blob/v9.7/src/force-link.c)(`ln -f`), Vim 9.1 [options.txt](https://github.com/vim/vim/blob/v9.1.0/runtime/doc/options.txt)(`backupcopy`).
+- Microsoft Learn [Hard links and junctions](https://learn.microsoft.com/en-us/windows/win32/fileio/hard-links-and-junctions), [CreateHardLink](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createhardlinkw), [CreateSymbolicLink](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createsymboliclinkw), [DeleteFile](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-deletefilew), [BY_HANDLE_FILE_INFORMATION](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/ns-fileapi-by_handle_file_information), [Shell Links](https://learn.microsoft.com/en-us/windows/win32/shell/links), [mklink](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/mklink), [fsutil file](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-file). 링크의 종류와 한도, 열린 파일 지우기, 파일 ID.
+- 자바 21 API [Files](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/Files.html), [BasicFileAttributes](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/attribute/BasicFileAttributes.html). 메서드마다 링크를 다루는 법, `fileKey`, `ATOMIC_MOVE`.
+
+직접 확인한 것은 데비안 13 컨테이너와 OpenJDK 21.0.13 컨테이너에서 돌렸습니다. ext4 볼륨과 tmpfs, 리눅스 6.18, GNU coreutils 9.7, sed 4.9, Vim 9.1, logrotate 3.22 입니다.
+
+- 명령과 출력 전부, 끝 슬래시 다섯 가지, `mv` 와 `ln -sfn` 의 시스템 호출(strace), 파일 하나만 바인드 마운트했을 때 남는 옛 inode, `copytruncate` 뒤의 0 바이트, 자바 코드의 결과.
+- 애니메이션의 명령을 ext4 와 tmpfs 에서 그대로 쳐서 번호의 차례, 링크 수, 크기, df 와 du 가 장면과 같은지 견줬습니다. 장면의 inode 13, 블록 500, PID 4242 는 보기 좋게 고른 번호입니다.

@@ -22,7 +22,7 @@ const states = (sc: (typeof SCENARIOS)[number]) => dpFrames(sc, "ko").map((f) =>
 const last = (sc: (typeof SCENARIOS)[number]) => states(sc).at(-1) as DpState;
 
 // 금지 글자: em-dash, 유니코드 화살표, 원문자, 이모지 (글자 그대로 쓰지 않고 이스케이프로 적는다)
-const BANNED = /[—←-⇿①-⓿✀-➿\u{1f300}-\u{1faff}]/u;
+const BANNED = /[\u2014\u2190-\u21ff\u2460-\u24ff\u2700-\u27bf\u{1f300}-\u{1faff}]/u;
 // 닫는 괄호 바로 뒤 조사 (띄어 쓴 조사는 이 레슨들의 꼴)
 const PAREN_JOSA = /[)\]][은는이가을를에의와과도로](?=[ ,.])/;
 

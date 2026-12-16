@@ -244,7 +244,7 @@ describe("ICMP 프레임 (CASE-102 ~ 104)", () => {
   });
 
   it("설명과 이름에 금지 글자(em-dash, en-dash, 유니코드 화살표, 원문자)가 없다", () => {
-    const banned = /[—–←-⇿①-⓿]/;
+    const banned = /[\u2014\u2013\u2190-\u21ff\u2460-\u24ff]/;
     for (const s of SCENARIOS)
       for (const loc of ["ko", "en"] as const)
         for (const x of icmpFrames(s, loc)) {

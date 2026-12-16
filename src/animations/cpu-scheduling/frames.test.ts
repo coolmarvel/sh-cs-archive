@@ -289,7 +289,7 @@ describe("단계와 문구", () => {
       }
   });
   it("금지 글리프(긴 줄표, 유니코드 화살표, 원문자, 말줄임표, 굵게 표시)가 없다", () => {
-    const banned = /[—–←-⇿①-⓿…➔➡]|\*\*/;
+    const banned = /[\u2014\u2013\u2190-\u21ff\u2460-\u24ff\u2026\u2794\u27a1]|\*\*/;
     for (const { frames } of all) for (const f of frames) expect(f.caption).not.toMatch(banned);
     for (const l of ["ko", "en"] as const)
       for (const v of Object.values(SCENARIO_LABELS[l])) expect(v).not.toMatch(banned);
