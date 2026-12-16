@@ -1,12 +1,46 @@
 import { WindowsRegistryDemo } from "@/animations/registry/registry-demo";
+import { StepStill } from "@/components/player/step-still";
 import { Quiz } from "@/components/quiz/quiz";
 import { WINDOWS_REGISTRY_QUIZ } from "./windows-registry.quiz";
 
-The [Windows environment variables and PATH](/en/learn/os/windows-env-path/) lesson said that user variables live in the key `HKEY_CURRENT_USER\Environment` and system variables in a key under `HKEY_LOCAL_MACHINE`. But what exactly are these names? There is also a root called `HKEY_USERS`, so why is there a separate "current user" key? And when a 32-bit installer says it wrote a key under `HKLM\SOFTWARE`, why can you not find it in regedit? This lesson reads the registry, the settings store of Windows, as a tree of keys and values. It shows which of the five root keys are real stores and which are views onto somewhere else, which files on disk the tree lives in, and, in the animation, two mechanisms that make programs read different places when they open the same name: the merged view of HKCR and 32-bit redirection.
+Picture a filing cabinet. Its compartments are split up like folders, and each holds notes with names on them. Windows keeps its settings in a cabinet like this, called the **registry**.
+
+It has its oddities too. Open a compartment by the same name and you may find a different note, depending on who opens it. This lesson follows up on why.
+
+## At a glance
+
+- The registry is a tree of keys and values. A key is like a folder, a value like a file.
+- There are five root keys, but **only two**, HKLM and HKU, hold data directly. The other three are views onto somewhere else.
+- On disk the tree is split across several files (hives). Your own settings are in the `NTUSER.DAT` of your profile.
+- Values have types. The `%name%` inside a `REG_EXPAND_SZ` is expanded by the program that reads it, not when it is stored.
+
+These are the cases where the name you open and the place you read differ.
+
+| Name you open | Place actually read |
+|---|---|
+| `HKCU` | `HKU\<user SID>` |
+| `HKCR\.txt` | The user side `HKCU\Software\Classes` first, otherwise the computer side `HKLM\Software\Classes` |
+| `HKLM\SOFTWARE\ExampleApp`, 64-bit program | Exactly as written |
+| `HKLM\SOFTWARE\ExampleApp`, 32-bit program | `HKLM\SOFTWARE\WOW6432Node\ExampleApp` |
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| Key | A node of the tree. It holds subkeys and values |
+| Value | One setting, made of a name, a type and data |
+| Default value | The one value without a name that each key can have |
+| Root key | A key at the top of the tree. Five of them, all starting with `HKEY_` |
+| SID | The security identifier of a user. It names the keys under `HKEY_USERS` |
+| Hive | One logical group of the registry, loaded into memory from files holding its contents |
+| View | Something with no data of its own that shows another place under another name |
+| Redirection | The system sending a program from the location it opened to a different one |
 
 ## The registry: a tree of keys and values
 
-The Win32 documentation describes the registry as a hierarchical database shaped like a tree. Each node of the tree is a key, and a key can hold subkeys and values. Compared with a file system:
+The registry is a **hierarchical database shaped like a tree**. Each node of the tree is a key, and a key can hold subkeys and values.
+
+Compared with the file system you use every day:
 
 | Registry | File system | Example |
 |---|---|---|
@@ -18,18 +52,37 @@ The Win32 documentation describes the registry as a hierarchical database shaped
 
 A value has three parts: a name, a type and data. A key may have subkeys and no values, or values and no subkeys.
 
+### Naming rules
+
 The naming rules look like a file system's too.
 
-- Key names are not case sensitive. `environment` and `Environment` are the same key.
+- Key names are **not case sensitive**. `environment` and `Environment` are the same key.
 - A key name cannot contain a backslash (`\`), because the backslash separates the parts of a path. Value names and data can contain one.
 - Subkey names do not repeat under the same parent.
-- Size limits (Registry Element Size Limits): a key name is up to 255 characters (the page says this length includes the absolute path starting at a root key such as `HKEY_LOCAL_MACHINE`), a value name up to 16,383 characters, and the tree can be 512 levels deep.
 
-> In Java terms, a key is a node that holds its subkeys in a `Map<String, Key>` and its values in a `Map<String, Value>`, and a value is `record Value(String name, Type type, byte[] data)`. Make both maps a `TreeMap` compared with `String.CASE_INSENSITIVE_ORDER` and even the case rule matches.
+There are size limits as well.
+
+| What | Limit |
+|---|---|
+| Key name | 255 characters |
+| Value name | 16,383 characters |
+| Depth of the tree | 512 levels |
+
+> The documentation says the 255 characters of a key name include the absolute path starting at a root key such as `HKEY_LOCAL_MACHINE`.
+
+### In Java terms
+
+A key is a node with two maps. It holds its subkeys in a `Map<String, Key>` and its values in a `Map<String, Value>`. A value is `record Value(String name, Type type, byte[] data)`.
+
+Make both maps a `TreeMap` compared with `String.CASE_INSENSITIVE_ORDER` and even the case rule matches.
 
 ### The value with no name: the default value
 
-Every key can have one value without a name. The `RegSetValueEx` documentation says that passing NULL or an empty string as the value name sets the key's unnamed value, its default value. While writing this lesson, `reg query` on Windows 11 with a Korean display language showed the default value under the Korean label; English Windows labels it `(Default)`. A default value with no data looked like this (labels shown in English):
+Every key can have one value without a name. This is its **default value**. Pass NULL or an empty string as the value name to the `RegSetValueEx` function and you set this value.
+
+The default value is common where a key needs to say just one thing about itself, as a file extension key does. The `.txt` key in the HKCR section below is such a case.
+
+The `/ve` option of `reg query` asks for the "empty value name". A default value with no data looked like this.
 
 ```text
 C:\> reg query HKCU\Environment /ve
@@ -38,11 +91,11 @@ HKEY_CURRENT_USER\Environment
     (Default)    REG_SZ    (value not set)
 ```
 
-The `/ve` option asks for the "empty value name". The default value is common where a key needs to say just one thing about itself, as a file extension key does. The `.txt` key in the HKCR section below is such a case.
+> Seen while writing this lesson on Windows 11 with a Korean display language, which shows Korean labels. English Windows labels it `(Default)`, and the labels above are in English.
 
 ### Value types
 
-A value's data is just bytes with a type label. These are the types from the Win32 page Registry Value Types that you see most:
+A value's data is just **bytes with a type label**. These are the types you see most.
 
 | Type | Data | How `reg query` shows it |
 |---|---|---|
@@ -53,15 +106,35 @@ A value's data is just bytes with a type label. These are the types from the Win
 | `REG_QWORD` | A 64-bit number | `0x100000000` |
 | `REG_BINARY` | Bytes in any form | `FE340EAD` |
 
-- `REG_EXPAND_SZ` keeps the `%name%` in its data unexpanded. The documentation says to expand the references with the `ExpandEnvironmentStrings` function. Expanding is the job of the program that reads the value.
-- The documentation's example for `REG_MULTI_SZ` is `String1\0String2\0String3\0LastString\0\0`. `reg query` shows the gaps between strings as the two characters `\0`, and the `/se` option picks another separator.
-- A type is a promise, not a check. The documentation defines `REG_DWORD` as a little-endian 32-bit number, but if a program writes data that is not 4 bytes long under that type, the registry does not stop it. Code that reads values checks both the type and the length.
+In Java terms, each type corresponds to one of these.
 
-> In Java terms, `REG_SZ` is a `String`, `REG_MULTI_SZ` a `List<String>`, `REG_DWORD` and `REG_QWORD` an `int` and a `long`, and `REG_BINARY` a `byte[]`. `REG_EXPAND_SZ` is a template string with placeholders left in, like `"${user.home}/bin"`: it is complete only once the reader substitutes them.
+| Type | Java |
+|---|---|
+| `REG_SZ` | `String` |
+| `REG_MULTI_SZ` | `List<String>` |
+| `REG_DWORD`, `REG_QWORD` | `int`, `long` |
+| `REG_BINARY` | `byte[]` |
+| `REG_EXPAND_SZ` | A template string with placeholders left in, like `"${user.home}/bin"` |
+
+### REG_EXPAND_SZ: the reader expands it
+
+`REG_EXPAND_SZ` keeps the `%name%` in its data unexpanded. Expanding is the **job of the program that reads the value**. The text is complete only once the reader substitutes the references.
+
+A Win32 program expands the references with the `ExpandEnvironmentStrings` function.
+
+### REG_MULTI_SZ: several strings
+
+The strings sit in a row, each ended by NUL, with an empty string at the end. The documentation's example is `String1\0String2\0String3\0LastString\0\0`.
+
+`reg query` shows the gaps between strings as the two characters `\0`. The `/se` option picks another separator.
+
+### A type is a promise, not a check
+
+The documentation defines `REG_DWORD` as a little-endian 32-bit number. But if a program writes data that is not 4 bytes long under that type, the registry **does not stop it**. So code that reads values checks both the type and the length.
 
 ## The five root keys
 
-Open regedit and there are five root keys at the top. A summary of the Win32 page Predefined Keys:
+Open regedit and there are five root keys at the top.
 
 | Root key | Short | What it holds | What it is |
 |---|---|---|---|
@@ -71,13 +144,25 @@ Open regedit and there are five root keys at the top. A summary of the Win32 pag
 | `HKEY_CLASSES_ROOT` | HKCR | File type and COM class information | A view merging `Software\Classes` of HKLM and HKCU |
 | `HKEY_CURRENT_CONFIG` | HKCC | The current hardware profile | A view onto `HKLM\System\CurrentControlSet\Hardware Profiles\Current` |
 
-Only two of the five, HKLM and HKU, hold data directly; the other three show a place inside them under another name. The help text of `reg add /?` gives this away: on a remote computer, only HKLM and HKU can be used. "The current user" is not something the remote side can decide.
+### Only two are real roots
 
-> In Java terms, HKLM and HKU are actual objects, HKCU and HKCC are reference variables pointing at one object inside them, and HKCR is closer to a view stacked over two maps (look in the first, and if the key is missing, look in the second).
+Only two of the five, **HKLM and HKU, hold data directly**. The other three show a place inside them under another name.
+
+The help text of `reg add /?` gives this away: on a remote computer, only HKLM and HKU can be used. "The current user" is not something the remote side can decide.
+
+In Java terms:
+
+- HKLM and HKU: actual objects.
+- HKCU and HKCC: reference variables pointing at one object inside them.
+- HKCR: closer to a view stacked over two maps. Look in the first, and if the key is missing, look in the second.
 
 ### HKCU is one branch of HKEY_USERS
 
-Under `HKEY_USERS` there is a key named after each user's SID (security identifier). While writing this lesson, `reg query HKU` on Windows 11 printed this shape (the user's SID replaced with an example value):
+Under `HKEY_USERS` there is a key named after each user's SID (security identifier). **HKCU is an alias for the current user's key** among them. That is why there seems to be a separate "current user" key.
+
+<StepStill s={0} step={1} caption="HKCU carries an alias tag, and what really opens is the SID key under HKEY_USERS. The note shows that path."><WindowsRegistryDemo /></StepStill>
+
+`reg query HKU` lists those keys.
 
 ```text
 HKEY_USERS\.DEFAULT
@@ -88,17 +173,44 @@ HKEY_USERS\S-1-5-21-1111111111-2222222222-3333333333-1001_Classes
 HKEY_USERS\S-1-5-18
 ```
 
-- The `S-1-5-21-...-1001` key is the signed-in user's settings. When a program that user runs opens HKCU, it lands here.
-- The key ending in `_Classes` is the same user's `Software\Classes`. It comes back in the hive and HKCR sections below.
-- `S-1-5-18`, `S-1-5-19` and `S-1-5-20` are the well-known SIDs of the accounts services use (LocalSystem, LocalService, NetworkService). Services and their accounts are covered in the [Windows services and processes](/en/learn/os/windows-services/) lesson.
-- Its name makes `.DEFAULT` look like the template for new users, but it is the hive the LocalSystem account (`S-1-5-18`) uses. While writing this lesson, the `hivelist` below had no file line of its own for `S-1-5-18`, and `HKU\S-1-5-18` and `HKU\.DEFAULT` had the same number of subkeys (8). The template for new user profiles is the `NTUSER.DAT` file in the `C:\Users\Default` folder. Raymond Chen's post [The .Default user is not the default user](https://devblogs.microsoft.com/oldnewthing/20070302-00/?p=27783) also says that `.DEFAULT` is the profile of the Local System account, an alias for `HKEY_USERS\S-1-5-18`, and that new users' settings do not come from it.
-- `whoami /user` shows your own SID.
+> The shape seen on Windows 11 while writing this lesson. The user's SID is replaced with an example value.
 
-The Predefined Keys page points out one more thing. The link between HKCU and HKU is set per process: it is made the first time the process uses HKCU, from the security context of that thread (which user it runs as), and once made it stays even if the thread's security context changes. If that user's hive is not loaded in `HKEY_USERS`, the link goes to `HKEY_USERS\.Default`. So a program that impersonates another user, as services do, can see the wrong user's key through HKCU. The same page tells such programs to call `RegOpenCurrentUser` instead of using HKCU; that function opens the key of the user the thread is impersonating.
+| Key | Whose it is |
+|---|---|
+| `S-1-5-21-...-1001` | The signed-in user. A program that user runs lands here when it opens HKCU |
+| `S-1-5-21-...-1001_Classes` | The same user's `Software\Classes`. It comes back in the hive and HKCR sections below |
+| `S-1-5-18` | LocalSystem, an account services use |
+| `S-1-5-19` | LocalService, an account services use |
+| `S-1-5-20` | NetworkService, an account services use |
+| `.DEFAULT` | Despite its name, the LocalSystem account. See just below |
+
+`S-1-5-18`, `S-1-5-19` and `S-1-5-20` are well-known SIDs. Services and their accounts are covered in the [Windows services and processes](/en/learn/os/windows-services/) lesson. `whoami /user` shows your own SID.
+
+### .DEFAULT is not the template for new users
+
+Its name makes `.DEFAULT` look like the template for new users. It is really **the hive the LocalSystem account (`S-1-5-18`) uses**. The template for new user profiles is the `NTUSER.DAT` file in the `C:\Users\Default` folder.
+
+Raymond Chen's post [The .Default user is not the default user](https://devblogs.microsoft.com/oldnewthing/20070302-00/?p=27783) says the same. `.DEFAULT` is the profile of the Local System account and an alias for `HKEY_USERS\S-1-5-18`, and new users' settings do not come from it.
+
+> While writing this lesson, the `hivelist` below had no file line of its own for `S-1-5-18`. `HKU\S-1-5-18` and `HKU\.DEFAULT` also had the same number of subkeys (8).
+
+### The HKCU link is set on first use
+
+Which user HKCU points at is decided **per process**.
+
+1. The first time the process uses HKCU, the link is made from the security context of that thread (which user it runs as).
+2. If that user's hive is not loaded in `HKEY_USERS`, the link goes to `HKEY_USERS\.Default`.
+3. Once made, it stays even if the thread's security context changes.
+
+So a program that impersonates another user, as services do, can see **the wrong user's key** through HKCU.
+
+Such a program should call `RegOpenCurrentUser` instead of using HKCU. That function opens the key of the user the thread is impersonating.
 
 ## Hives: the registry lives in files
 
-The registry looks like one tree, but on disk it is split across several files. The Win32 page Registry Hives calls one logical group of the registry a hive, and explains that each hive has files holding its contents, which Windows loads into memory when it starts or when a user signs in.
+The registry looks like one tree, but on disk it is **split across several files**. One logical group of the registry is called a hive, and each hive has files holding its contents.
+
+Windows loads these files into memory when it starts or when a user signs in.
 
 | Hive (place in the registry) | File |
 |---|---|
@@ -111,7 +223,11 @@ The registry looks like one tree, but on disk it is split across several files. 
 | `HKU\<SID>_Classes` (HKCU's `Software\Classes`) | `AppData\Local\Microsoft\Windows\UsrClass.dat` in the profile |
 | `HKLM\HARDWARE` | None. Built in memory at every boot from the hardware found |
 
-Which hive is attached to which file right now is written in the registry itself. Part of the `hivelist` key seen on Windows 11 while writing this (the user name and SID replaced with example values):
+In Java terms, a hive is one file holding a serialized object graph, and the registry is the in-memory object made by reading several of those files and threading them into one tree. Signing in is reading that user's file with an `ObjectInputStream` and hanging it under the tree's `HKU` node.
+
+### Which files are attached: hivelist
+
+Which hive is attached to which file right now is written in the registry itself. This is part of the `hivelist` key.
 
 ```text
 C:\> reg query HKLM\SYSTEM\CurrentControlSet\Control\hivelist
@@ -123,26 +239,52 @@ C:\> reg query HKLM\SYSTEM\CurrentControlSet\Control\hivelist
     \REGISTRY\USER\S-1-5-21-1111111111-2222222222-3333333333-1001_Classes    REG_SZ    \Device\HarddiskVolume3\Users\user\AppData\Local\Microsoft\Windows\UsrClass.dat
 ```
 
+> Seen on Windows 11 while writing this lesson. The user name and SID are replaced with example values.
+
 - The left side is the registry's real name as the kernel uses it. There is one root, `\REGISTRY`, with two branches under it, `MACHINE` and `USER`. That is what "only HKLM and HKU are real roots" looks like.
-- The file paths on the right are written with the device names (`\Device\HarddiskVolumeN`) from the [Windows drives and paths](/en/learn/os/windows-paths/) lesson, because drive letters are a user-side alias.
+- The file paths on the right are written with device names (`\Device\HarddiskVolumeN`), because drive letters are a user-side alias. The [Windows drives and paths](/en/learn/os/windows-paths/) lesson covers them.
 - The HARDWARE line has no file. It is a volatile hive, rebuilt at every boot.
-- While writing this lesson, `HKCU\Software\Classes` and `HKU\<SID>_Classes` had the same number of subkeys (801). The two names show the same tree, which is the `UsrClass.dat` file.
+- `HKU\<SID>_Classes` on the last line had the same number of subkeys (801) as `HKCU\Software\Classes`. The two names show the same tree, which is the `UsrClass.dat` file.
 
-A user's hive is loaded when that user signs in and unloaded at sign-out, so HKU shows only the users loaded right now, not every user of the computer. Because a hive is a file, an administrator can attach a hive file for a while with `reg load HKU\Temp <file path>` and detach it with `reg unload HKU\Temp`. The command page only covers `.hiv` files made with `reg save`, but the same command is commonly used on the `NTUSER.DAT` of another, signed-out user. Hive files in use are locked and cannot simply be copied; backups go through `reg save` or `reg export`.
+### A user's hive is attached at sign-in
 
-`HKLM\SAM` (local accounts) and `HKLM\SECURITY` (security policy) are almost entirely hidden even from administrators with the default permissions. While writing this lesson, `reg query HKLM\SAM\SAM` without elevation ended with an access-denied error. Registry keys have access control lists, just like files.
+A user's hive is loaded when that user signs in and unloaded at sign-out. So HKU shows **only the users loaded right now**, not every user of the computer.
 
-> In Java terms, a hive is one file holding a serialized object graph, and the registry is the in-memory object made by reading several of those files and threading them into one tree. Signing in is reading that user's file with an `ObjectInputStream` and hanging it under the tree's `HKU` node.
+Because a hive is a file, an administrator can also attach one for a while and detach it.
+
+1. Attach the hive file with `reg load HKU\Temp <file path>` and read it.
+2. Detach it with `reg unload HKU\Temp`.
+
+> The command page only covers `.hiv` files made with `reg save`, but the same command is commonly used on the `NTUSER.DAT` of another, signed-out user.
+
+Hive files in use are locked and cannot simply be copied. Backups go through `reg save` or `reg export`.
+
+### Hives even administrators cannot see
+
+Registry keys have **access control lists**, just like files. `HKLM\SAM` (local accounts) and `HKLM\SECURITY` (security policy) are almost entirely hidden even from administrators with the default permissions.
+
+> While writing this lesson, `reg query HKLM\SAM\SAM` without elevation ended with an access-denied error.
 
 ## HKCR: a view that merges two places
 
-File type and COM class information lives in two places. According to the Win32 page HKEY_CLASSES_ROOT Key, `HKLM\Software\Classes` holds default settings for every user of the computer, `HKCU\Software\Classes` holds settings for the current user only, and `HKEY_CLASSES_ROOT` is a view that merges the two. When the same key exists on both sides, the user side wins (Merged View of HKEY_CLASSES_ROOT: the merged view leaves out the HKLM contents of duplicate subkeys). A set of keys the page lists separately, such as `CLSID`, `AppID`, `Interface`, `Folder` and `Typelib`, are different: even when they exist on both sides, their immediate subkeys are merged. The steps below are for other keys such as `.txt`.
+File type and COM class information lives in two places. `HKEY_CLASSES_ROOT` is a **view that merges the two**.
+
+| Place | Who it applies to |
+|---|---|
+| `HKLM\Software\Classes` | Every user of the computer. These are the default settings |
+| `HKCU\Software\Classes` | The current user only |
+
+### Reading: the user side wins
+
+When the same key exists on both sides, **the user side wins**. The merged view leaves out the HKLM contents of duplicate subkeys.
 
 ```text
 Reading HKCR\.txt
   1. If HKCU\Software\Classes\.txt exists, read it
   2. Otherwise read HKLM\Software\Classes\.txt
 ```
+
+<StepStill s={1} step={2} caption="The .txt key exists on both sides. The user-side row is the one found, while the machine-side row stays struck through and tagged hidden. The result is the user side's value."><WindowsRegistryDemo /></StepStill>
 
 In Java, it is the lookup order across two maps.
 
@@ -153,15 +295,46 @@ Value readClassesRoot(String path) {
 }
 ```
 
-This lets a user without administrator rights create a file association that applies only to their own account, on the HKCU side, and override the computer's default. It is also why an installer writes to the HKCU side when you choose "install for this user only".
+> There is an exception. A set of keys the documentation lists separately, such as `CLSID`, `AppID`, `Interface`, `Folder` and `Typelib`, have their immediate subkeys merged even when they exist on both sides. The steps above are for other keys such as `.txt`.
 
-Writing is a little more involved. The page HKEY_CLASSES_ROOT Key says that a new key created under HKCR is stored on the HKLM side, while a value written to a key that already exists on the HKCU side is stored on the HKCU side. Writing to the HKLM side needs administrator rights, so it is clearer for a program to choose a side and open `HKCU\Software\Classes` or `HKLM\Software\Classes` directly instead of HKCR. For processes such as services that deal with users other than the interactive user, the page Merged View of HKEY_CLASSES_ROOT says the `RegOpenUserClassesRoot` function gives that user's merged view.
+### What the merged view is good for
 
-The default value of the `.txt` key (usually `txtfile`) names the file type (ProgID) of the extension, and what opens that type is written in subkeys such as `shell\open\command` under the `txtfile` key. The program that actually opens when you double-click in Explorer also depends on other information, such as the choice the user made in "Open with", so this lesson covers only reading values through HKCR.
+A user without administrator rights can create a file association that applies only to their own account, on the HKCU side, and **override the computer's default**.
+
+It is also why an installer writes to the HKCU side when you choose "install for this user only".
+
+### Writing: which side it lands on
+
+Writing is a little more involved. Write through HKCR and the side it is stored on depends on the case.
+
+| What you do under HKCR | Where it is stored |
+|---|---|
+| Create a new key | HKLM |
+| Write a value to a key that already exists on the HKCU side | HKCU |
+
+Writing to the HKLM side needs administrator rights. So it is clearer for a program to **choose a side** and open `HKCU\Software\Classes` or `HKLM\Software\Classes` directly instead of HKCR.
+
+> For processes such as services that deal with users other than the interactive user, the `RegOpenUserClassesRoot` function gives that user's merged view.
+
+### From .txt to a program
+
+From an extension to the program that opens it takes two steps.
+
+1. The default value of the `.txt` key (usually `txtfile`) names the file type (ProgID) of the extension.
+2. What opens that type is written in subkeys such as `shell\open\command` under the `txtfile` key.
+
+> The program that actually opens when you double-click in Explorer also depends on other information, such as the choice the user made in "Open with". This lesson covers only reading values through HKCR.
 
 ## 32-bit programs and WOW6432Node
 
-64-bit Windows still runs 32-bit programs, through a layer called WOW64. The [Windows drives and paths](/en/learn/os/windows-paths/) lesson showed that a 32-bit process opening `System32` is sent to `SysWOW64`. The registry has the same mechanism. According to the Win32 page Registry Redirector, the WOW64 registry redirector splits parts of the registry into two logical views, one for 32-bit and one for 64-bit programs, and sends a 32-bit program's calls to the physical location of the 32-bit view. The page says the redirection is transparent to the program: it believes it opened exactly the name it asked for.
+Sometimes an installer says it wrote a key under `HKLM\SOFTWARE`, yet you cannot find it in regedit. If it was a 32-bit installer, here is why.
+
+### The redirector: one name, two views
+
+64-bit Windows still runs 32-bit programs, through a layer called WOW64. Its **registry redirector** does two things.
+
+1. It splits parts of the registry into two logical views, one for 32-bit and one for 64-bit programs.
+2. It sends a 32-bit program's calls to the physical location of the 32-bit view.
 
 ```text
 Opening the same name HKLM\SOFTWARE\ExampleApp
@@ -169,11 +342,34 @@ Opening the same name HKLM\SOFTWARE\ExampleApp
   32-bit program -> HKLM\SOFTWARE\WOW6432Node\ExampleApp
 ```
 
-- The main redirected key is `HKLM\SOFTWARE`, and the physical location of its 32-bit view is the `WOW6432Node` key under it. Some subkeys are not redirected and are shared by both views (the list is on the page Registry Keys Affected by WOW64).
-- The documentation says physical locations such as `WOW6432Node` are reserved by the system and programs should not open them directly, because the location may change. Instead, a program picks a view when it opens a key by ORing `KEY_WOW64_64KEY` (64-bit view) or `KEY_WOW64_32KEY` (32-bit view) into the access rights (page Accessing an Alternate Registry View; passing both flags fails). 32-bit Windows ignores both flags (page Registry Key Security and Access Rights).
-- The `reg` command picks a view with `/reg:32` and `/reg:64`. On 64-bit Windows, `C:\Windows\System32\reg.exe` is a 64-bit program, so without an option it uses the 64-bit view.
+<StepStill s={2} step={3} caption="The 32-bit reg opened SOFTWARE\ExampleApp, but the found tag is on the key under WOW6432Node. The value it read is the (x86) folder too."><WindowsRegistryDemo /></StepStill>
 
-While writing this lesson, the two views were compared on Windows 11 with a value that Windows itself sets differently in each view from the start.
+Files have the same mechanism. The [Windows drives and paths](/en/learn/os/windows-paths/) lesson showed that a 32-bit process opening `System32` is sent to `SysWOW64`.
+
+> The main redirected key is `HKLM\SOFTWARE`, and the physical location of its 32-bit view is the `WOW6432Node` key under it. Some subkeys are not redirected and are shared by both views. The list is on the page Registry Keys Affected by WOW64 in the sources.
+
+### The program does not notice
+
+The redirection is **transparent** to the program. It believes it opened exactly the name it asked for.
+
+In Java terms, it is a proxy that steps in only for 32-bit callers. Call `registry.open("SOFTWARE\\ExampleApp")` and the proxy quietly puts `WOW6432Node` into the path before passing it on. `getName()` on the key it returns still gives the original name.
+
+### Picking a view yourself
+
+A program should **not open physical locations** such as `WOW6432Node` directly. They are reserved by the system and may change. Instead, it picks a view when it opens a key.
+
+| View | In a program | In the `reg` command |
+|---|---|---|
+| 64-bit | `KEY_WOW64_64KEY` | `/reg:64` |
+| 32-bit | `KEY_WOW64_32KEY` | `/reg:32` |
+
+The flags are ORed into the access rights. Passing both fails, and 32-bit Windows ignores them.
+
+On 64-bit Windows, `C:\Windows\System32\reg.exe` is a 64-bit program, so without an option it uses the 64-bit view.
+
+### Experiment: a value that differs between the views
+
+There is a value that Windows itself sets differently in each view from the start. The two views were compared with it on Windows 11 while writing this lesson.
 
 ```text
 C:\> reg query HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion /v ProgramFilesDir /reg:64
@@ -187,13 +383,21 @@ HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion
     ProgramFilesDir    REG_SZ    C:\Program Files (x86)
 ```
 
-The heading line of the second result has no `WOW6432Node` in it, and that is what "transparent" means: the same name was asked for, and only the value differs. Asking for `HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion` directly gave the same `C:\Program Files (x86)`. Reading the key from 32-bit PowerShell (`C:\Windows\SysWOW64\WindowsPowerShell\v1.0\powershell.exe`) also gave the `(x86)` value, and opening the 64-bit view with .NET's `RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64)` gave `C:\Program Files`. `RegistryView.Registry64` is the .NET way to use `KEY_WOW64_64KEY`.
+The heading line of the second result has **no** `WOW6432Node` in it. The same name was asked for, and only the value differs. That is what "transparent" means.
 
-> In Java terms, the redirector is a proxy that steps in only for 32-bit callers. Call `registry.open("SOFTWARE\\ExampleApp")` and the proxy quietly puts `WOW6432Node` into the path before passing it on, while `getName()` on the key it returns still gives the original name.
+Reading it in other ways gave matching results.
+
+| How it was read | Value |
+|---|---|
+| Asking for `HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion` directly | `C:\Program Files (x86)` |
+| 32-bit PowerShell (`C:\Windows\SysWOW64\WindowsPowerShell\v1.0\powershell.exe`) | The `(x86)` value |
+| .NET's `RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64)` | `C:\Program Files` |
+
+`RegistryView.Registry64` is the .NET way to use `KEY_WOW64_64KEY`.
 
 ## Where environment variables live: picking up the last lesson
 
-The two keys from the last lesson can now be read in registry terms.
+The [Windows environment variables and PATH](/en/learn/os/windows-env-path/) lesson said that user variables live in the key `HKEY_CURRENT_USER\Environment` and system variables in a key under `HKEY_LOCAL_MACHINE`. Both keys can now be read in registry terms.
 
 ```text
 User variables:   HKCU\Environment
@@ -202,58 +406,121 @@ System variables: HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environm
                   file: %SystemRoot%\System32\config\SYSTEM
 ```
 
-While writing this lesson, the `Path` value in both keys on Windows 11 was `REG_EXPAND_SZ`, and the system `Path` held references such as `%SystemRoot%\system32` unexpanded. Expanding is the reader's job, so the same value looks different in different tools.
+### Path is stored unexpanded
 
-- `reg query` shows the stored characters as they are. While writing this lesson, its output for the system `Path` contained 10 `%` characters.
-- PowerShell's `Get-ItemProperty` returns the expanded value: 0 `%` characters for the same value. That is because .NET's `RegistryKey.GetValue` expands `REG_EXPAND_SZ` by default.
-- To get the unexpanded characters, pass the option that says not to expand, as in `GetValue("Path", $null, "DoNotExpandEnvironmentNames")`. Read that way, the value had 10 `%` characters again.
-- The Win32 function `RegGetValue` also expands `REG_EXPAND_SZ` unless you pass the `RRF_NOEXPAND` flag. `RegQueryValueEx` returns the stored data as is, so to expand it you call `ExpandEnvironmentStrings` yourself, as the page Registry Value Types says.
+The `Path` value in both keys was `REG_EXPAND_SZ`. The system `Path` held references such as `%SystemRoot%\system32` unexpanded. Expanding is the reader's job, so **the same value looks different in different tools**.
 
-As the last lesson showed, a program that writes to these keys has to broadcast a `WM_SETTINGCHANGE` message with `lParam` set to `"Environment"` so that the shell (Explorer) picks up the new value. A value changed directly with `reg add` is only written to the registry, so without the broadcast even a window newly opened from Explorer can inherit the old value. That is why environment variables are safer to change with tools that announce the change after writing, such as the Environment Variables window, `setx` or `[Environment]::SetEnvironmentVariable`.
+<StepStill s={0} step={5} caption="The Path row of the value table still says %USERPROFILE%\bin. The result is C:\Users\user\bin, after the reading program expanded it."><WindowsRegistryDemo /></StepStill>
+
+The same system `Path` was read in three ways, counting the `%` characters.
+
+| How it was read | `%` count | Why |
+|---|---|---|
+| `reg query` | 10 | It shows the stored characters as they are |
+| PowerShell's `Get-ItemProperty` | 0 | .NET's `RegistryKey.GetValue` expands `REG_EXPAND_SZ` by default |
+| `GetValue("Path", $null, "DoNotExpandEnvironmentNames")` | 10 | The option says not to expand |
+
+> Types and counts as seen on Windows 11 while writing this lesson.
+
+The Win32 functions split the same way.
+
+- `RegGetValue`: expands `REG_EXPAND_SZ` unless you pass the `RRF_NOEXPAND` flag.
+- `RegQueryValueEx`: returns the stored data as is. To expand it you call `ExpandEnvironmentStrings` yourself.
+
+### After writing, announce it
+
+As the last lesson showed, a program that writes to these keys has to broadcast a `WM_SETTINGCHANGE` message with `lParam` set to `"Environment"`. Only then does the shell (Explorer) pick up the new value.
+
+A value changed directly with `reg add` is **only written to the registry**. Without the broadcast, even a window newly opened from Explorer can inherit the old value.
+
+That is why environment variables are safer to change with tools that announce the change after writing, such as the Environment Variables window, `setx` or `[Environment]::SetEnvironmentVariable`.
 
 ## Following it in the animation
 
-The scene below reads a small registry built from this lesson's example values (user `user`, SID `S-1-5-21-1111111111-2222222222-3333333333-1001`, program key `ExampleApp`). The top line is the command just run; in the 32-bit redirection scenario, the bitness of the reading program sits at its right end (64-bit in blue, 32-bit in orange). On the left is a regedit-like key tree. It holds only the keys the scenario needs, and the SID is shortened to `S-1-5-21-...-1001`. A found key is a blue row, a redirected key an orange row, an alias (HKCU, HKCR) has a dashed border, a hidden key is struck through, and a place where a lookup found nothing has a red dashed border; a short tag sits at the right end of the row. On the right (below the tree on a narrow screen) are notes (where an alias points, the hive file, the redirected path) and the result, and at the bottom is the value table of the key that was found (name, type, data).
+The scene below reads a small registry built from this lesson's example values.
+
+- Top line: the command just run. In the 32-bit redirection scenario, the bitness of the reading program sits at its right end, 64-bit in blue and 32-bit in orange.
+- Left: a regedit-like key tree. It holds only the keys the scenario needs.
+- Right (below the tree on a narrow screen): notes and the result. The notes say where an alias points, the hive file and the redirected path.
+- Bottom: the value table of the key that was found, with name, type and data.
+
+Read the rows of the tree like this. A short tag sits at the right end of a row.
+
+| Look of the row | Meaning |
+|---|---|
+| Blue | The key that was found |
+| Orange | A redirected key |
+| Dashed border | An alias (HKCU, HKCR) |
+| Struck through | A hidden key |
+| Red dashed border | A place where a lookup found nothing |
+
+> The user `user`, the program key `ExampleApp` and `MyEditor.txt` are example names. The SID `S-1-5-21-1111111111-2222222222-3333333333-1001` is an example value too, its digits deliberately filled with 1, 2 and 3, and the tree shortens it to `S-1-5-21-...-1001`.
 
 <WindowsRegistryDemo />
 
-- **Reading an HKCU value**: run `reg query HKCU\Environment /v Path`. First, HKCU is an alias: the note shows `HKEY_USERS\S-1-5-21-...-1001` and that key opens in the tree. The next note is that key's hive file, `C:\Users\user\NTUSER.DAT`. Opening the `Environment` key fills the value table with three rows, the unnamed `(Default)` (value not set), `JAVA_HOME` and `Path`, and the `Path` row (`REG_EXPAND_SZ`, `%USERPROFILE%\bin`) is highlighted. The result is first the stored text that reg shows as is, then in the next step the form `C:\Users\user\bin` that a reading program expands it to. Jump to: [step 1](?s=0&step=1#anim-1), [step 4](?s=0&step=4#anim-1), [step 5](?s=0&step=5#anim-1).
-- **HKCR merged view**: run `reg query HKCR\.txt /ve`. The user side `HKCU\Software\Classes\.txt` exists, so `(Default) = MyEditor.txt` is found, and the machine side `HKLM\SOFTWARE\Classes\.txt` (default `txtfile`) stays with a hidden tag and a strike-through. Then `reg query HKCR\.log /ve` puts a "no .log key" tag on the user-side `Classes` row and uses `(Default) = txtfile` from the machine-side `.log`. Jump to: [step 2](?s=1&step=2#anim-1), [step 5](?s=1&step=5#anim-1).
-- **32-bit redirection**: running `reg query HKLM\SOFTWARE\ExampleApp /v InstallDir` with the 64-bit reg reaches the `SOFTWARE\ExampleApp` key and reads `C:\Program Files\ExampleApp`. Running the same command with the 32-bit reg hides the `SOFTWARE\ExampleApp` row and turns the `WOW6432Node\ExampleApp` row into the redirected one, and the value is `C:\Program Files (x86)\ExampleApp`. Finally, adding `/reg:64` (`KEY_WOW64_64KEY` in a program) lets the 32-bit reg read the 64-bit key too. Jump to: [step 1](?s=2&step=1#anim-1), [step 3](?s=2&step=3#anim-1), [step 4](?s=2&step=4#anim-1).
+**Reading an HKCU value**: run `reg query HKCU\Environment /v Path`.
 
-> The SID in the animation is an example value whose digits are deliberately filled with 1, 2 and 3, and `ExampleApp`, `MyEditor.txt` and `user` are example names too.
+- [step 1](?s=0&step=1#anim-1): HKCU is an alias. The note shows `HKEY_USERS\S-1-5-21-...-1001` and that key opens in the tree. The next note is that key's hive file, `C:\Users\user\NTUSER.DAT`.
+- [step 4](?s=0&step=4#anim-1): the value table of the `Environment` key has three rows, the unnamed `(Default)` (value not set), `JAVA_HOME` and `Path`. The `Path` row (`REG_EXPAND_SZ`, `%USERPROFILE%\bin`) is highlighted, and the result is the stored text that reg shows as is.
+- [step 5](?s=0&step=5#anim-1): the result becomes `C:\Users\user\bin`, the form a reading program expands it to.
+
+**HKCR merged view**: run `reg query HKCR\.txt /ve`, then `reg query HKCR\.log /ve`.
+
+- [step 2](?s=1&step=2#anim-1): the user side `HKCU\Software\Classes\.txt` exists, so `(Default) = MyEditor.txt` is found. The machine side `HKLM\SOFTWARE\Classes\.txt` (default `txtfile`) stays with a hidden tag and a strike-through.
+- [step 5](?s=1&step=5#anim-1): for `.log`, the user-side `Classes` row gets a "no .log key" tag, and `(Default) = txtfile` from the machine-side `.log` is used.
+
+**32-bit redirection**: run `reg query HKLM\SOFTWARE\ExampleApp /v InstallDir` with the 64-bit reg and the 32-bit reg.
+
+- [step 1](?s=2&step=1#anim-1): the 64-bit reg reaches the `SOFTWARE\ExampleApp` key and reads `C:\Program Files\ExampleApp`.
+- [step 3](?s=2&step=3#anim-1): running the same command with the 32-bit reg hides the `SOFTWARE\ExampleApp` row and turns the `WOW6432Node\ExampleApp` row into the redirected one. The value is `C:\Program Files (x86)\ExampleApp`.
+- [step 4](?s=2&step=4#anim-1): adding `/reg:64` (`KEY_WOW64_64KEY` in a program) lets the 32-bit reg read the 64-bit key too.
 
 ## Common traps
 
 ### What happens when you edit Path with reg add
 
-Type this in the Command Prompt to add one folder to `Path`, and three things go wrong at once.
+Type this in the Command Prompt to add one folder to `Path`, and **three things go wrong at once**.
 
 ```text
 reg add HKCU\Environment /v Path /d "%USERPROFILE%\bin" /f
 ```
 
-- Type: the help text of `reg add /?` says that without `/t` the type is taken to be `REG_SZ`. `Path`, which was `REG_EXPAND_SZ`, becomes `REG_SZ`.
-- Characters: the Command Prompt expands `%USERPROFILE%` before it runs the command, so what gets stored is not a reference but the characters `C:\Users\user\bin`.
-- Contents: `/d` replaces the whole value. The folders that were in `Path` are gone, and `/f` means you are not even asked.
+| What goes wrong | Why |
+|---|---|
+| Type | `Path`, which was `REG_EXPAND_SZ`, becomes `REG_SZ`. The help text of `reg add /?` says that without `/t` the type is taken to be `REG_SZ` |
+| Characters | What gets stored is not a reference but the characters `C:\Users\user\bin`. The Command Prompt expands `%USERPROFILE%` before it runs the command |
+| Contents | The folders that were in `Path` are gone. `/d` replaces the whole value, and `/f` means you are not even asked |
 
-To keep the reference, pass `/t REG_EXPAND_SZ` and keep `%` from being expanded first. In the command prompt put a caret before each `%`, as the page's example does (`/d ^%USERPROFILE^%\bin`); in PowerShell, which does not expand `%`, use single quotes (`/d '%USERPROFILE%\bin'`). It still replaces the whole value, so environment variables are safer to change with the tools from the previous section.
+To keep the reference, pass `/t REG_EXPAND_SZ` and keep `%` from being expanded first.
+
+- Command Prompt: put a caret before each `%`, as the page's example does. `/d ^%USERPROFILE^%\bin`
+- PowerShell: it does not expand `%`, so use single quotes. `/d '%USERPROFILE%\bin'`
+
+It still replaces the whole value, so environment variables are safer to change with the tools from the previous section.
 
 ### A key a 32-bit program wrote is not there
 
-If a 32-bit installer says it wrote `HKLM\SOFTWARE\ExampleApp` but 64-bit regedit shows nothing there, it is very likely in `HKLM\SOFTWARE\WOW6432Node\ExampleApp`. The reverse happens too: a setting put in with a 64-bit tool that a 32-bit program cannot read. The program's bitness decides which view it uses, so when you check with `reg`, add `/reg:32` and `/reg:64` and look at both views.
+If a 32-bit installer says it wrote `HKLM\SOFTWARE\ExampleApp` but 64-bit regedit shows nothing there, it is very likely in `HKLM\SOFTWARE\WOW6432Node\ExampleApp`.
+
+The reverse happens too: a setting put in with a 64-bit tool that a 32-bit program cannot read. **The program's bitness** decides which view it uses. When you check with `reg`, add `/reg:32` and `/reg:64` and look at both views.
 
 ### VirtualStore for old programs
 
-According to the Win32 page Registry Virtualization, since Windows Vista an old 32-bit interactive program that tries to write to `HKLM\Software` without administrator rights may be redirected to a per-user location (`HKU\<SID>_Classes\VirtualStore\Machine\Software`) instead of failing. It does not apply to 64-bit programs, programs whose manifest declares a requested execution level, or services. If the same program sees different settings for different users, look there.
+Since Windows Vista, an old 32-bit interactive program that tries to write to `HKLM\Software` without administrator rights may be **redirected to a per-user location** instead of failing. That location is `HKU\<SID>_Classes\VirtualStore\Machine\Software`.
+
+If the same program sees different settings for different users, look there.
+
+> It does not apply to 64-bit programs, programs whose manifest declares a requested execution level, or services.
 
 ### Export before you edit
 
-The registry has no undo. Export the key to a file before editing it, for example `reg export HKCU\Environment env-backup.reg`, and you can restore it with `reg import` or by double-clicking the file if something goes wrong.
+The registry has **no undo**. Export the key to a file before editing it, for example `reg export HKCU\Environment env-backup.reg`. If something goes wrong, restore it with `reg import` or by double-clicking the file.
 
 ## The registry in Java
 
-Standard Java has no API to read and write arbitrary registry keys. The closest thing is `java.util.prefs.Preferences`. The Java documentation says preferences are kept in an implementation-dependent backing store (flat files, OS-specific registries, directory servers, SQL databases and so on), and the Windows implementation in OpenJDK (`WindowsPreferences`) uses the registry as that store.
+Standard Java has no API to read and write arbitrary registry keys. The closest thing is **`java.util.prefs.Preferences`**.
+
+The Java documentation says preferences are kept in an implementation-dependent backing store: flat files, OS-specific registries, directory servers, SQL databases and so on. The Windows implementation in OpenJDK (`WindowsPreferences`) uses the registry as that store.
 
 ```java
 import java.util.prefs.Preferences;
@@ -264,13 +531,24 @@ p.flush();
 Preferences.systemRoot();   // the HKLM\Software\JavaSoft\Prefs side; writing needs admin rights
 ```
 
-- The user side is under `HKCU\Software\JavaSoft\Prefs` and the system side under `HKLM\Software\JavaSoft\Prefs` (OpenJDK source `WindowsPreferences.java`). The user side is in HKCU, so in the end it is stored in that user's `NTUSER.DAT` file.
-- The OpenJDK implementation does not store names as they are. It puts a `/` before each capital letter (`Theme` becomes `/Theme`), because registry key names are not case sensitive while Java node names are.
-- To read a key another program made, run `reg query` with `ProcessBuilder` and read its output, or call the Win32 functions through an external library such as JNA. A 32-bit JVM gets redirected as well.
+### Where they are stored
+
+| Side | Place in the registry |
+|---|---|
+| User side | `HKCU\Software\JavaSoft\Prefs`. It is in HKCU, so in the end it is stored in that user's `NTUSER.DAT` file |
+| System side | `HKLM\Software\JavaSoft\Prefs` |
+
+The OpenJDK implementation does not store names as they are. It **puts a `/` before each capital letter**, so `Theme` becomes `/Theme`. Registry key names are not case sensitive, while Java node names are.
+
+### Reading a key another program made
+
+Run `reg query` with `ProcessBuilder` and read its output, or call the Win32 functions through an external library such as JNA. A 32-bit JVM gets redirected as well.
 
 ## Try it yourself
 
-Read-only commands for the Command Prompt (cmd):
+### Command Prompt
+
+**Read-only** commands for the Command Prompt (cmd).
 
 ```text
 reg query HKCU\Environment
@@ -289,7 +567,9 @@ reg query HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion /v ProgramFilesDir /reg
 - `hivelist`: the hives attached right now and their files.
 - The last two lines: the same name, two views, two different values.
 
-In PowerShell the registry looks like drives. According to about_Registry_Provider, the default drives are `HKLM:` and `HKCU:`, and other roots are opened with a `Registry::` path.
+### PowerShell
+
+In PowerShell the registry looks **like drives**. The default drives are `HKLM:` and `HKCU:`, and other roots are opened with a `Registry::` path.
 
 ```text
 Get-PSDrive -PSProvider Registry
@@ -304,6 +584,8 @@ Get-ChildItem Registry::HKEY_USERS
 - `Get-ItemProperty`: shows values expanded. Compare with the fourth line to see what happens to references like `%USERPROFILE%`.
 - `GetValueKind`: the value's type. For `Path` it is `ExpandString` (`REG_EXPAND_SZ`).
 - `Registry::HKEY_USERS`: the path for a root that has no drive.
+
+### Back up before commands that write
 
 Before using commands that write (`reg add`, `reg delete`, `Set-ItemProperty`), read the traps above and back up with `reg export` first. Practice on a key of your own under `HKCU\Software`, and delete it when you are done.
 

@@ -1,19 +1,69 @@
 import { TcpHandshakeDemo } from "@/animations/tcp-handshake/tcp-handshake-demo";
+import { StepStill } from "@/components/player/step-still";
 import { Quiz } from "@/components/quiz/quiz";
 import { TCP_HANDSHAKE_QUIZ } from "./tcp-handshake.quiz";
 
-The [TCP and UDP](/en/learn/network/tcp-udp/) lesson said that TCP "sets up a connection first". Yet a TCP connection has no physical line like a telephone circuit. Between the two computers, IP datagrams still travel one by one, each on its own. A TCP connection is a **record that each computer keeps for itself**: the peer's address and port, the sequence number I will send next, the sequence number I expect to receive next, and which stage the connection is in. By the time `new Socket("example.com", 80)` returns in Java, or `ServerSocket.accept()` hands you a socket, the three greetings that line these records up, the **three-way handshake**, are already over. This lesson follows what SYN, SYN-ACK and ACK line up, how the sequence number (seq) and acknowledgment number (ack) move together while data flows, and why, after FIN closes the connection, one side waits in TIME-WAIT for a while, with an animation.
+On a phone call both sides ask "can you hear me" and wait for a "yes" before they start talking. TCP also exchanges three greetings before any data. That is the **three-way handshake**.
+
+The comparison breaks in one place. A TCP connection has no physical line like a telephone circuit; between the two computers, IP datagrams still travel one by one, each on its own. A TCP connection is a **record that each computer keeps for itself**.
+
+> The [TCP and UDP](/en/learn/network/tcp-udp/) lesson said that TCP "sets up a connection first". This lesson follows how that connection is opened, used and closed, with an animation.
+
+## At a glance
+
+- To open, SYN, SYN-ACK and ACK line up **both starting numbers**. By the time Java's `new Socket(...)` returns, this is already done.
+- seq is the number of the first byte I send, ack the next number I expect. A SYN and a FIN take one number too.
+- Each direction closes on its own. FIN means "nothing more to send".
+- The side that closes first waits for a while in **TIME-WAIT**. An app that forgets to close leaves **CLOSE-WAIT** behind.
+
+The two states have similar names and are easy to mix up. This is how they differ.
+
+| | TIME-WAIT | CLOSE-WAIT |
+|---|---|---|
+| Who | The side that closed first | The side that got a FIN and has not closed yet |
+| Waiting for | Time to pass | My own app to call `close()` |
+| Released by | A timer, by itself | Only by the app closing |
+| Many of them mean | Many short connections closed from here | Usually that some code never closes its sockets |
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| Segment | The piece TCP sends. Its header holds flags and numbers |
+| SYN | The flag that opens a connection and announces a starting number |
+| FIN | The flag that says there is nothing more to send |
+| RST | The flag that refuses or drops a connection |
+| seq, ack | The sequence number and the acknowledgment number |
+| ISN | Initial sequence number, a starting number chosen anew for every connection |
+| TCB | The record of one connection: addresses, ports, numbers and state |
+| MSL | The longest time a segment can stay in the network |
 
 ## A connection is a record each side keeps
 
-RFC 9293 section 3.3.1 says that the variables needed to maintain a connection are stored in a connection record called the **TCB** (Transmission Control Block). It holds the local and remote IP addresses and ports, the send and receive buffers, the retransmit queue, and the variables for sequence numbers. A connection is told apart by four values: the address and port at each end.
+### What the record holds
+
+Each computer keeps one record per connection. It says the peer's address and port, the sequence number I will send next, the sequence number I expect to receive next, and which stage the connection is in.
+
+The record is called the **TCB** (Transmission Control Block). RFC 9293 section 3.3.1 says it holds the local and remote IP addresses and ports, the send and receive buffers, the retransmit queue, and the variables for sequence numbers.
+
+By the time `new Socket("example.com", 80)` returns in Java, or `ServerSocket.accept()` hands you a socket, lining up the two records is already over.
+
+### Told apart by four values
+
+A connection is told apart by **four values**: the address and port at each end.
 
 | Value | Seen by the client | Seen by the server |
 |---|---|---|
 | My address and port | 192.0.2.10:50000 | 198.51.100.20:80 |
 | Peer address and port | 198.51.100.20:80 | 192.0.2.10:50000 |
 
-The server's port 80 is fixed in advance; the client's port 50000 is picked by the operating system from the free ones. On Linux the range is `/proc/sys/net/ipv4/ip_local_port_range`, and when this lesson was written it read 32768 to 60999. A thousand clients can connect to the same server port 80, and because the client address or port differs, the thousand records never mix.
+The server's port 80 is fixed in advance; the client's port 50000 is picked by the operating system from the free ones.
+
+A thousand clients can connect to the same server port 80. Because the client address or port differs, the thousand records never mix.
+
+> On Linux the range the client port is picked from is in `/proc/sys/net/ipv4/ip_local_port_range`. When this lesson was written it read 32768 to 60999.
+
+### Five variables that count
 
 The sequence variables are easiest to discuss with the names from RFC 9293 section 3.3.1. This lesson uses five of them.
 
@@ -25,20 +75,26 @@ The sequence variables are easiest to discuss with the names from RFC 9293 secti
 | SND.NXT | The next number to send |
 | RCV.NXT | The next number I expect to receive |
 
-When a new segment goes out, think of the seq field as holding the current SND.NXT and the ack field as holding the current RCV.NXT. Every number in this lesson then falls into place.
+When a new segment goes out, think of **seq as SND.NXT and ack as RCV.NXT** at that moment. Every number in this lesson then falls into place.
 
 > In Java terms, a TCB is a `Connection` object that each computer holds. Its fields are things like `state`, `sndUna`, `sndNxt` and `rcvNxt`, and the two objects share no memory, so each learns the other's values only by exchanging segments. The handshake is the construction step that first lines up the fields of the two objects.
 
 ## The three-way handshake: lining up both starting numbers
 
-TCP numbers each direction separately. Bytes the client sends carry the client's numbers; bytes the server sends carry the server's. So at the start, each side must **announce its own starting number and hear that the peer received it**. RFC 9293 section 3.4.1 writes this synchronization as four steps.
+### Announce a number, hear it confirmed
+
+TCP numbers each direction separately. Bytes the client sends carry the client's numbers; bytes the server sends carry the server's.
+
+So at the start, each side must **announce its own starting number and hear that the peer received it**. RFC 9293 section 3.4.1 writes this synchronization as four steps.
 
 1. Client to server, SYN: my sequence numbers start at 1000
 2. Server to client, ACK: I got your number 1000
 3. Server to client, SYN: my sequence numbers start at 5000
 4. Client to server, ACK: I got your number 5000
 
-Steps 2 and 3 go the same way, so one segment can carry both the SYN flag and the ACK flag. Four steps become three segments, which the RFC calls the three-way (or three message) handshake.
+### Four steps become three segments
+
+Steps 2 and 3 go the same way. So one segment can carry **both the SYN flag and the ACK flag**. Four steps become three segments, which the RFC calls the three-way (or three message) handshake.
 
 | Order | Direction | Flags | seq | ack | Sender's state |
 |---|---|---|---|---|---|
@@ -46,13 +102,15 @@ Steps 2 and 3 go the same way, so one segment can carry both the SYN flag and th
 | 2 | Server -> Client | SYN, ACK | 5000 | 1001 | SYN-RECEIVED |
 | 3 | Client -> Server | ACK | 1001 | 5001 | ESTABLISHED |
 
+<StepStill s={0} step={2} caption="The server has received the SYN and answers. One arrow carries both SYN and ACK, and the ack in the segment table is 1001, one more than 1000."><TcpHandshakeDemo /></StepStill>
+
 - The first SYN has its ACK flag off. Nothing has been received yet, so there is nothing to acknowledge.
 - The ack 1001 in the second segment means "I have everything up to 1000, send 1001 next". Why it is 1001 when no data was sent is explained just below.
-- The client becomes ESTABLISHED the moment it receives the second segment; the server becomes ESTABLISHED only when the third arrives. The two sides reach ESTABLISHED half a round trip apart.
+- The client becomes ESTABLISHED when it receives the second segment, the server only when the third arrives. The two moments are half a round trip apart.
 
 ### SYN and FIN take one number, an ACK takes none
 
-RFC 9293 section 3.4 says that, for sequence numbering, the SYN counts as occurring before the first data byte of its segment and the FIN as occurring after the last data byte, and that the segment length (SEG.LEN) counts these two flags along with the data.
+A SYN and a FIN **take one number each** even without data. A segment that carries only an ACK takes none.
 
 | Segment | Data | Numbers used (SEG.LEN) |
 |---|---|---|
@@ -61,11 +119,21 @@ RFC 9293 section 3.4 says that, for sequence numbering, the SYN counts as occurr
 | 100 bytes of data | 100 bytes | 100 |
 | FIN | none | 1 |
 
-So the first data byte after a SYN with seq 1000 is number 1001, and the ack that acknowledges that SYN is 1001. Taking a number is what lets a cumulative acknowledgment say "received", and if no acknowledgment comes, the retransmission timer sends it again. A segment that carries only an ACK and no data takes no number, so it is never acknowledged and never retransmitted.
+So the ack that acknowledges a SYN with seq 1000 is 1001, and the first data byte after it is number 1001 too.
+
+> RFC 9293 section 3.4 counts the SYN as occurring before the first data byte of its segment and the FIN as occurring after the last data byte. The segment length (SEG.LEN) counts these two flags along with the data.
+
+### Why give them a number
+
+Taking a number is what lets a **cumulative acknowledgment** say "received". If no acknowledgment comes, the retransmission timer sends it again.
+
+A segment that carries only an ACK and no data takes no number. So it is never acknowledged and never retransmitted.
 
 ### Why not two? Old SYNs
 
-RFC 9293 section 3.5 gives the principal reason for the third segment: to prevent old duplicate connection initiations from causing confusion. Suppose an old SYN that got lost in the network reaches the server much later. The server cannot tell a fresh SYN from an old one, so it answers with a SYN-ACK anyway. The client makes the call.
+The principal reason for the third segment is to keep **old duplicate connection requests** from causing confusion (RFC 9293 section 3.5).
+
+Suppose an old SYN that got lost in the network reaches the server much later. The server cannot tell a fresh SYN from an old one, so it answers with a SYN-ACK anyway. The client makes the call.
 
 | Order | Direction | Segment | What happens |
 |---|---|---|---|
@@ -74,7 +142,13 @@ RFC 9293 section 3.5 gives the principal reason for the third segment: to preven
 | 3 | Server -> Client | SYN, ACK seq 5000 ack 701 | The server answers 700 |
 | 4 | Client -> Server | RST seq 701 | Not an answer to my SYN (1000), so reset |
 
-Following the rule in RFC 9293 section 3.10.7.3, a client in SYN-SENT that receives an ack less than or equal to ISS, or greater than SND.NXT, sends an RST whose seq is that ack value. On receiving the RST, the server deletes the record it made for the old SYN and goes back to LISTEN. When the delayed SYN 1000 finally reaches the server, a normal handshake follows. Had the server opened a connection on a single SYN, a connection nobody wanted would have appeared.
+On receiving the RST, the server deletes the record it made for the old SYN and goes back to LISTEN. When the delayed SYN 1000 finally arrives, a normal handshake follows.
+
+Had the server opened a connection on a single SYN, **a connection nobody wanted** would have appeared.
+
+### The client's decision in code
+
+A client in SYN-SENT that receives an ack less than or equal to ISS, or greater than SND.NXT, sends an **RST whose seq is that ack value** (RFC 9293 section 3.10.7.3).
 
 ```java
 // The client receives a SYN, ACK in SYN-SENT (condensed from RFC 9293 section 3.10.7.3)
@@ -94,14 +168,36 @@ if (state == State.SYN_SENT && seg.ack() && seg.syn()) {
 
 ## The initial sequence number (ISN) is new for every connection
 
-The animation starts the client at 1000 and the server at 5000 to keep things readable, but a real ISN is a hard-to-predict 32-bit value. There are two reasons.
+The animation starts the client at 1000 and the server at 5000 to keep things readable. A real ISN is a **hard-to-predict** 32-bit value. There are two reasons.
 
-- **A connection with the same four values can come back.** If a connection with the same addresses and ports closes and soon reopens, a delayed segment from the old one could fall inside the new connection's number range and be taken as new data. So RFC 9293 section 3.4.1 ties the ISN to a 32-bit clock that ticks roughly every 4 microseconds, and notes that the clock cycles in about 4.55 hours.
-- **A guessable number invites forgery.** An attacker who cannot see the traffic can still inject a genuine-looking segment if they can guess the next number. RFC 6528 recommends ISN = M + F(local IP, local port, remote IP, remote port, secret key): the clock M plus a pseudorandom function F of the four values and a secret key. RFC 9293 section 3.4.1 recommends the same expression (SHOULD) and requires that F not be computable from outside (MUST).
+### Reason 1: a connection with the same four values can come back
+
+A connection with the same addresses and ports can close and soon reopen. A delayed segment from the old one could then fall inside the new connection's number range and be **taken as new data**.
+
+So RFC 9293 section 3.4.1 ties the ISN to a 32-bit clock that ticks roughly every 4 microseconds. The clock cycles in about 4.55 hours.
+
+### Reason 2: a guessable number invites forgery
+
+An attacker who cannot see the traffic can still inject a genuine-looking segment if they can guess the next number. So the clock alone is not used; a **secret is mixed in**. RFC 6528 recommends this expression.
+
+```text
+ISN = M + F(local IP, local port, remote IP, remote port, secret key)
+```
+
+| Symbol | Meaning |
+|---|---|
+| M | The clock above |
+| F | A pseudorandom function of the four values and a secret key |
+
+> RFC 9293 section 3.4.1 recommends the same expression (SHOULD) and requires that F not be computable from outside (MUST).
+
+### Why captures show ack 1
 
 When you capture a real connection with tcpdump or Wireshark, the ACK after the first SYN often shows a small number such as `ack 1`. Both tools show **relative numbers** by default, with the ISN treated as 0. With `-S`, tcpdump prints the real (absolute) numbers.
 
 ## Data and acknowledgments: seq and ack follow each other
+
+### Example: a 100-byte request and a 300-byte response
 
 Once the connection is open, the client sends a 100-byte request and the server returns a 300-byte response.
 
@@ -111,16 +207,31 @@ Once the connection is open, the client sends a 100-byte request and the server 
 | 2 | Server -> Client | ACK | 5001 | 1101 | 300 bytes (5001 to 5300) | Client RCV.NXT 5301, SND.UNA 1101 |
 | 3 | Client -> Server | ACK | 1101 | 5301 | none | Server SND.UNA 5301 |
 
-- seq is the number of the first byte in the segment, and the next seq is seq plus the data length. The client sent 100 bytes at seq 1001, so its SND.NXT becomes 1101.
-- ack is the receiver's RCV.NXT, "the next number I expect". Having received 1001 to 1100, the server sends ack 1101. It is 1101, not 1100.
-- The server did not send a separate acknowledgment; it carried ack 1101 on its response data. This is often called piggybacking. RFC 9293 section 3.8.6.3 recommends this kind of delayed ACK (SHOULD), while requiring the delay to be under 0.5 seconds (MUST) and an ACK for at least every second full-sized segment in a stream (SHOULD). If the server takes long to build its response, a segment with only ack 1101 may go out first.
-- The third segment carries only an acknowledgment and takes no number. Whatever the client sends next, its seq is 1101 again.
+### seq is the first byte, ack the next one
 
-In real captures, data segments often have the PSH flag on as well (tcpdump's `[P.]`). It tells the receiver to hand the data to the application rather than hold it, and it has nothing to do with the sequence arithmetic.
+seq is the number of the first byte in the segment. The next seq is seq **plus the data length**. The client sent 100 bytes at seq 1001, so its SND.NXT becomes 1101.
+
+ack is the receiver's RCV.NXT, "the next number I expect". Having received 1001 to 1100, the server sends ack 1101. It is **1101, not 1100**.
+
+<StepStill s={1} step={2} caption="After 100 bytes the server's RCV.NXT has risen to 1101, and that value goes back as the ack. Unlike the table, the animation sends this acknowledgment on its own before the response."><TcpHandshakeDemo /></StepStill>
+
+The third segment carries only an acknowledgment and takes no number. Whatever the client sends next, its seq is 1101 again.
+
+### Carrying the acknowledgment on data
+
+The server did not send a separate acknowledgment; it carried ack 1101 on its response data. This is often called **piggybacking**. If the server takes long to build its response, a segment with only ack 1101 may go out first.
+
+Holding the acknowledgment back a little like this is a delayed ACK. RFC 9293 section 3.8.6.3 has three rules.
+
+- Using delayed ACKs is recommended (SHOULD).
+- The delay must be under 0.5 seconds (MUST).
+- In a stream of full-sized segments, send an ACK for at least every second one (SHOULD).
+
+> In real captures, data segments often have the PSH flag on as well (tcpdump's `[P.]`). It tells the receiver to hand the data to the application rather than hold it, and it has nothing to do with the sequence arithmetic.
 
 ## State labels: eleven of them
 
-Each TCB records which stage the connection is in. Condensed from the definitions in RFC 9293 section 3.3.2:
+Each TCB records **which stage** the connection is in. Condensed from the definitions in RFC 9293 section 3.3.2:
 
 | State | Meaning | In this lesson |
 |---|---|---|
@@ -136,13 +247,23 @@ Each TCB records which stage the connection is in. Condensed from the definition
 | TIME-WAIT | Waiting long enough to be sure the peer got my acknowledgment, and that delayed segments of the old connection cannot affect a new one | Side closing first, after the last ACK |
 | CLOSED | No connection state at all | Start and end |
 
-The RFC calls CLOSED fictional: it represents the state when there is no TCB, and so no connection. Linux's `ss` uses the same names but shortens ESTABLISHED to ESTAB, and Windows `netstat` writes them with underscores, as in TIME_WAIT.
+The RFC calls CLOSED fictional. It represents the state when there is no TCB, and so no connection.
+
+Tools show the names slightly differently. Linux's `ss` uses the same names but shortens ESTABLISHED to ESTAB, and Windows `netstat` writes them with underscores, as in TIME_WAIT.
 
 > In Java terms, the state is an `enum State { CLOSED, LISTEN, SYN_SENT, ... TIME_WAIT }`, and TCP is a state machine that picks what to do with a `switch (state)` every time a segment arrives. The Java fragment above is one branch of it.
 
 ## Closing: FIN means "nothing more to send"
 
-Each direction closes on its own. RFC 9293 section 3.6 defines CLOSE as an operation meaning "I have no more data to send", and says the side that closes may keep receiving until it learns that the peer has closed too. An implementation may, however, stop the application from reading after CLOSE (section 3.6.1). Java's `close()` works that way, while `shutdownOutput()` closes only the sending side. This one-direction-closed shape is often called a half-close. In this lesson's scene the client closes first.
+### Each direction closes on its own
+
+CLOSE means "**I have no more data to send**". The side that closes may keep receiving until it learns that the peer has closed too (RFC 9293 section 3.6). This one-direction-closed shape is often called a half-close.
+
+> An implementation may, however, stop the application from reading after CLOSE (section 3.6.1). Java's `close()` works that way, while `shutdownOutput()` closes only the sending side.
+
+### Four segments
+
+In this lesson's scene the client closes first.
 
 | Order | Direction | Flags | seq | ack | State change |
 |---|---|---|---|---|---|
@@ -151,14 +272,30 @@ Each direction closes on its own. RFC 9293 section 3.6 defines CLOSE as an opera
 | 3 | Server -> Client | FIN, ACK | 5301 | 1102 | Server LAST-ACK |
 | 4 | Client -> Server | ACK | 1102 | 5302 | Client TIME-WAIT, server on receipt CLOSED |
 
-- After step 4 the client waits another 2 MSL in TIME-WAIT before it becomes CLOSED. The next section explains why.
-- FIN also takes one number, so the acknowledgment for the FIN at seq 1101 is ack 1102, and the acknowledgment for the server's FIN (seq 5301) is ack 5302.
-- TCP can send the step 2 ACK on its own, but the step 3 FIN goes out only when the server application calls `close()`. Meanwhile the server application learns that the client has finished sending when `read()` returns -1 (end of stream). If the server application closes as soon as the FIN arrives, steps 2 and 3 can merge into one FIN, ACK segment, and the close takes three segments.
+FIN also takes **one number**. The acknowledgment for the FIN at seq 1101 is ack 1102, and the acknowledgment for the server's FIN (seq 5301) is ack 5302.
+
+After step 4 the client waits another 2 MSL in TIME-WAIT before it becomes CLOSED. The next section explains why.
+
+### Step 3 waits for the app
+
+TCP can send the step 2 ACK on its own. The step 3 FIN goes out only when the **server app calls `close()`**.
+
+Meanwhile the server app learns that the client has finished sending when `read()` returns -1 (end of stream).
+
+<StepStill s={2} step={3} caption="The client's FIN is acknowledged but the server app has not closed yet. The client is in FIN-WAIT-2 and the server in CLOSE-WAIT, and this step has no new arrow."><TcpHandshakeDemo /></StepStill>
+
+### Three segments, or closing at once
+
+- If the server app closes as soon as the FIN arrives, steps 2 and 3 can merge into one FIN, ACK segment, and the close takes three segments.
 - If both sides send FIN at nearly the same time, each receives the other's FIN in FIN-WAIT-1, passes through CLOSING, and both enter TIME-WAIT (the simultaneous close in RFC 9293 section 3.6).
 
-Either side may close first. Whichever sends the first FIN gets the TIME-WAIT. When this lesson was written, a single `curl` request to Python's `http.server` showed the server closing first after sending its response, and the TIME-WAIT stayed on the server's port.
+Either side may close first. **Whichever sends the first FIN** gets the TIME-WAIT.
 
-In Java, `shutdownOutput()` is the half-close. The Java documentation says it disables the socket's output stream and, for a TCP socket, sends any previously written data followed by TCP's normal connection termination sequence.
+> When this lesson was written, a single `curl` request to Python's `http.server` showed the server closing first after sending its response, and the TIME-WAIT stayed on the server's port.
+
+### The half-close in Java
+
+In Java, `shutdownOutput()` is the half-close. It disables the socket's output stream and, for a TCP socket, sends any previously written data followed by TCP's normal connection termination sequence (Java documentation).
 
 ```java
 // Signal with FIN that the request is complete, then read the whole response (example address)
@@ -174,18 +311,55 @@ try (Socket socket = new Socket()) {
 
 The TIME-WAIT definition in RFC 9293 section 3.3.2 contains both reasons.
 
-1. **In case the last ACK is lost.** If the step 4 ACK is lost, the server, still in LAST-ACK without an acknowledgment, sends its FIN again. The client can answer with another ACK only if it still remembers the connection in TIME-WAIT. The processing rules in RFC 9293 section 3.10.7.4 say the same: a FIN that arrives again in TIME-WAIT is acknowledged, and the 2 MSL timer restarts. A client that had already forgotten the connection would treat the FIN as an unknown segment and answer with an RST, and the server would see an error instead of a clean close.
-2. **To let delayed segments of the old connection die out.** If a segment is delayed somewhere in the network and a new connection with the same four values opens right away, that segment could mix into the new connection's data. While the side waits, delayed segments run out their lifetime and disappear.
+### Reason 1: the last ACK may be lost
 
-How long? MSL (Maximum Segment Lifetime) is the longest a segment can stay in the network, and RFC 9293 gives 2 minutes as "an engineering choice". 2 MSL is 4 minutes. The usual explanation for the factor of two: the last ACK can take up to one MSL to reach the peer, and if it is lost, the peer's retransmitted FIN can take up to another MSL to come back. Linux fixes this time at 60 seconds (the kernel constant `TCP_TIMEWAIT_LEN`), and the TIME-WAIT lines seen with `ss -o` while writing this lesson showed `timer:(timewait,59sec,0)`.
+If the step 4 ACK is lost, the server, still in LAST-ACK without an acknowledgment, sends its FIN again. The client can answer with another ACK only if it **still remembers the connection** in TIME-WAIT.
 
-It is easy to confuse with `tcp_fin_timeout`. According to the tcp(7) manual, that value (default 60) is how many seconds to wait for a final FIN before the socket is forcibly closed: the lifetime of orphaned FIN-WAIT-2 sockets that the application has already let go of. It does not change the length of TIME-WAIT.
+A client that had already forgotten the connection would treat the FIN as an unknown segment and answer with an RST. The server would see an error instead of a clean close.
 
-TIME-WAIT piles up on the side that closes first. A server that handles many short connections and closes them first can show thousands of TIME-WAIT sockets, and Linux caps their number with `tcp_max_tw_buckets` (tcp(7)). The Java documentation for `ServerSocket.setReuseAddress` also explains that after a connection closes it may remain in a TIME_WAIT (2MSL wait) state for a while, which can stop a bind to a well-known address or port, and that enabling SO_REUSEADDR before the bind allows it anyway.
+> The processing rules in RFC 9293 section 3.10.7.4 say the same: a FIN that arrives again in TIME-WAIT is acknowledged, and the 2 MSL timer restarts.
+
+<StepStill s={2} step={5} caption="The client has just sent the last ACK (ack 5302). It cannot know whether it arrived, so it stays in TIME-WAIT for the orange dashed 2MSL on its line."><TcpHandshakeDemo /></StepStill>
+
+### Reason 2: let delayed segments die out
+
+If a segment is delayed somewhere in the network and a new connection with the same four values opens right away, that segment could **mix into the new connection's data**. While the side waits, delayed segments run out their lifetime and disappear.
+
+### How long it waits
+
+The wait is **2 MSL**. MSL (Maximum Segment Lifetime) is the longest a segment can stay in the network.
+
+| | MSL | Time waited |
+|---|---|---|
+| RFC 9293 | 2 minutes, given as "an engineering choice" | 4 minutes |
+| Linux | | Fixed at 60 seconds (the kernel constant `TCP_TIMEWAIT_LEN`) |
+
+Why twice? The usual explanation: the last ACK can take up to one MSL to reach the peer, and if it is lost, the peer's retransmitted FIN can take up to another MSL to come back.
+
+> The TIME-WAIT lines seen with `ss -o` while writing this lesson showed `timer:(timewait,59sec,0)`.
+
+### tcp_fin_timeout is a different value
+
+It is easy to confuse with `tcp_fin_timeout`. That value **does not change the length of TIME-WAIT**. It is how many seconds to wait for a final FIN before the socket is forcibly closed (default 60): the lifetime of orphaned FIN-WAIT-2 sockets that the application has already let go of (tcp(7)).
+
+### When they pile up
+
+TIME-WAIT piles up on the side that closes first. A server that handles many short connections and closes them first can show **thousands of** TIME-WAIT sockets. Linux caps their number with `tcp_max_tw_buckets` (tcp(7)).
+
+The Java documentation for `ServerSocket.setReuseAddress` explains it like this.
+
+- After a connection closes it may remain in a TIME_WAIT (2MSL wait) state for a while, which can stop a bind to a well-known address or port.
+- Enabling SO_REUSEADDR before the bind allows it anyway.
 
 ## If you never close: CLOSE-WAIT stays
 
-CLOSE-WAIT is defined as "waiting for a connection termination request from the local user". The peer has already sent its FIN and TCP has acknowledged it, so the only thing left is for this side's application to call `close()`. If it never does, the socket stays in CLOSE-WAIT, and unlike TIME-WAIT, no timer releases it.
+### Only the app's close is left
+
+CLOSE-WAIT is defined as "waiting for a connection termination request from the local user". The peer has already sent its FIN and TCP has acknowledged it. The only thing left is for **this side's app to call `close()`**.
+
+If it never does, the socket stays in CLOSE-WAIT, and unlike TIME-WAIT, no timer releases it.
+
+### Experiment: a server that does not close for 3 seconds
 
 When this lesson was written, a test program whose server received the FIN but did not close for 3 seconds showed this in `ss -tano` (server port 18080, client port 50001).
 
@@ -195,48 +369,152 @@ CLOSE-WAIT 0      0          127.0.0.1:18080    127.0.0.1:50001
 FIN-WAIT-2 0      0          127.0.0.1:50001    127.0.0.1:18080 timer:(timewait,59sec,0)
 ```
 
-- The server side received and acknowledged the FIN, but the application has not closed, so it is in CLOSE-WAIT.
-- The client side's FIN was acknowledged, so it is in FIN-WAIT-2. The client application has already called `close()` and let go, making this an orphaned socket, so it waits for the server's FIN only for the 60 seconds of `tcp_fin_timeout`. `ss` shows this timer under the name timewait too. That is because the kernel source combines the orphaned FIN-WAIT-2 timeout with the TIME-WAIT timer (`TCP_FIN_TIMEOUT` is `TCP_TIMEWAIT_LEN`).
+The server side received and acknowledged the FIN, but the app has not closed, so it is in CLOSE-WAIT. The client side's FIN was acknowledged, so it is in FIN-WAIT-2.
 
-If CLOSE-WAIT keeps growing in a server's `ss` output, it usually means some code finishes reading from a socket and never closes it. In Java, close sockets with try-with-resources. It is the same problem as an unclosed `FileInputStream` holding on to a file descriptor.
+The client app has already called `close()` and let go, making this an **orphaned socket**. So it waits for the server's FIN only for the 60 seconds of `tcp_fin_timeout`.
+
+> `ss` shows this timer under the name timewait too. That is because the kernel source combines the orphaned FIN-WAIT-2 timeout with the TIME-WAIT timer (`TCP_FIN_TIMEOUT` is `TCP_TIMEWAIT_LEN`).
+
+### If CLOSE-WAIT keeps growing
+
+If CLOSE-WAIT keeps growing in a server's `ss` output, it usually means some code finishes reading from a socket and **never closes it**. In Java, close sockets with try-with-resources.
+
+It is the same problem as an unclosed `FileInputStream` holding on to a file descriptor.
 
 ## When a connection fails: RST and SYN retransmission
 
-- **A port with nobody listening.** RFC 9293 section 3.5.2 says that when a segment arrives where no connection exists (CLOSED), the answer is an RST, unless the incoming segment is itself an RST. A client that sent a SYN gets an RST right away, and Java's `connect` ends with a `ConnectException`. The Java documentation describes this exception as typically meaning the connection was refused remotely (for example, no process is listening on the remote address and port).
-- **No answer at all.** If a firewall silently drops the SYN or the other computer is off, not even an RST comes back. The client stays in SYN-SENT and sends the SYN again. The kernel documentation (IP Sysctl) says the `tcp_syn_retries` default of 6, together with the `tcp_syn_linear_timeouts` default of 4 that sends the first four retries at the same interval, corresponds to 67 seconds until the last retransmission and 131 seconds until the attempt ends. The tcp(7) manual still carries the older figure of "approximately 127 seconds". When this lesson was written, connecting to the unanswered documentation address 192.0.2.1 on Ubuntu 24.04 (WSL, kernel 6.18) showed the first few retries about 1 second apart, then gaps doubling to 2, 4, 8, 16, 32 and 64 seconds, 10 retransmissions in all, with the last retransmission at about 71 seconds and `Connection timed out` after about 138 seconds (`tcp_syn_retries` 6, `tcp_syn_linear_timeouts` 4), a few seconds off the documented figures. The numbers vary by kernel and settings, so in Java it is safer to set the limit yourself with `connect(address, timeout)`. The Java documentation says a timeout of zero is treated as infinite.
-- **The connection is made even without accept.** The operating system's TCP does the handshake; `accept()` only takes an already ESTABLISHED connection off a queue. The listen(2) manual says that since Linux 2.2 the backlog is the queue length for "completely established sockets waiting to be accepted", and that the queue for incomplete requests is set separately with `tcp_max_syn_backlog`. While syncookies are enabled, though, that setting is ignored and the queue has no logical maximum length.
-- **When SYNs pour in.** A SYN flood exploits the record a server keeps for every half-open connection by pouring in SYNs that will never be completed (RFC 4987). When Linux's `tcp_syncookies` is 1 (the default), the kernel sends SYN cookies once the SYN queue overflows: instead of storing the record, it encodes the connection details in the server's ISN itself and recovers them from the ack number of the third segment. tcp(7) warns that this should be a last resort.
+### A port with nobody listening: RST at once
+
+When a segment arrives where no connection exists (CLOSED), **the answer is an RST**, unless the incoming segment is itself an RST (RFC 9293 section 3.5.2). A client that sent a SYN gets an RST right away, and Java's `connect` ends with a `ConnectException`.
+
+> The Java documentation describes this exception as typically meaning the connection was refused remotely (for example, no process is listening on the remote address and port).
+
+### No answer at all: the SYN is sent again
+
+If a firewall silently drops the SYN or the other computer is off, not even an RST comes back. The client stays in SYN-SENT and **sends the SYN again**.
+
+How long until it gives up depends on where you look.
+
+| Source | Last retransmission | Attempt ends |
+|---|---|---|
+| Kernel documentation (IP Sysctl) | 67 seconds | 131 seconds |
+| Manual tcp(7), the older figure | | Approximately 127 seconds |
+| Experiment | About 71 seconds | About 138 seconds, `Connection timed out` |
+
+The kernel documentation's figures combine two defaults: `tcp_syn_retries` at 6, and `tcp_syn_linear_timeouts` at 4, which sends the first four retries at the same interval.
+
+### Experiment: connecting to an address that never answers
+
+I connected to the unanswered documentation address 192.0.2.1 on Ubuntu 24.04 (WSL, kernel 6.18) with the same defaults.
+
+1. The first few retries go out about 1 second apart.
+2. After that the gaps double to 2, 4, 8, 16, 32 and 64 seconds.
+3. After **10 retransmissions** in all, it gives up.
+
+That is a few seconds off the documented figures. The numbers vary by kernel and settings, so in Java it is safer to set the limit yourself with **`connect(address, timeout)`**. A timeout of zero is infinite (Java documentation).
+
+### The connection is made even without accept
+
+The **operating system's TCP** does the handshake. `accept()` only takes an already ESTABLISHED connection off a queue. There are two queues (listen(2)).
+
+| Queue | Length set by |
+|---|---|
+| Completely established sockets waiting to be accepted | The backlog (since Linux 2.2) |
+| Incomplete requests | `tcp_max_syn_backlog` |
+
+> While syncookies are enabled, `tcp_max_syn_backlog` is ignored and the queue has no logical maximum length.
+
+### When SYNs pour in: the SYN flood
+
+A server keeps a record for every half-open connection. A **SYN flood** exploits that by pouring in SYNs that will never be completed (RFC 4987).
+
+When Linux's `tcp_syncookies` is 1 (the default), the kernel sends SYN cookies once the SYN queue overflows. Instead of storing the record, it encodes the connection details in the **server's ISN itself** and recovers them from the ack number of the third segment.
+
+> tcp(7) warns that this should be a last resort.
 
 ## Options that ride on the SYN
 
 The SYN segment is also where the options for the whole connection are agreed.
 
-- **MSS** (Maximum Segment Size): "the largest segment data I can receive". According to RFC 9293 section 3.2, this option is sent only in SYN segments. Section 3.7.1 says that if none is received, an IPv4 TCP must assume 536 bytes (MUST). The value to announce is the MTU minus the fixed IP and TCP headers, so with an [Ethernet](/en/learn/network/ethernet-arp/) `mtu 1500` it is 1500 - 20 - 20 = 1460.
-- **Window Scale** (RFC 7323) and **SACK-permitted** (RFC 2018) are also exchanged on the SYN. Window scaling is used only if both sides put it on their SYN. When this lesson was written, `ss -ti` on a loopback connection showed `wscale:10,10`, the scale factors the two sides announced on their SYNs.
+| Option | What it announces | Rules |
+|---|---|---|
+| MSS (Maximum Segment Size) | The largest segment data I can receive | Sent only in SYN segments (RFC 9293 section 3.2). If none is received, an IPv4 TCP must assume 536 bytes (section 3.7.1, MUST) |
+| Window Scale (RFC 7323) | The factor that enlarges the window | Used only if both sides put it on their SYN |
+| SACK-permitted (RFC 2018) | Whether SACK may be used | Exchanged on the SYN |
+
+### Where the MSS comes from
+
+The value to announce is the MTU minus the fixed IP and TCP headers. With an [Ethernet](/en/learn/network/ethernet-arp/) `mtu 1500` it is 1500 - 20 - 20 = **1460**.
+
+> When this lesson was written, `ss -ti` on a loopback connection showed `wscale:10,10`, the scale factors the two sides announced on their SYNs.
 
 ## Follow the animation
 
 The left vertical line is the client (192.0.2.10:50000), the right one is the server (198.51.100.20:80), and time runs from top to bottom.
 
-- The box at the top is that side's current state. The box of a side whose state changed in this step gets a blue border.
-- Each state change stays on the line as a dot, with the state name outside the line. Reading down a line shows the states that side went through, in order.
-- Each slanted arrow between the lines is one segment. It slants because it arrives later than it was sent. The arrow carries only the flags (and `len` when there is data), and the arrow sent in this step is drawn in blue.
-- The "Segments" table below lists every segment so far: direction, flags, seq, ack and data length (the same facts as one tcpdump line). The first SYN has no ACK flag, so its ack cell is `-`.
-- The "Numbers" table holds SND.UNA, SND.NXT and RCV.NXT from each side's TCB. Cells that changed in this step get a blue border.
-- One step is "one segment arrives and the receiver does what it does right away". If the receiver replies, the reply is that step's arrow.
-- On a narrow screen the two tables sit one above the other.
+One step is "one segment arrives and the receiver does what it does right away". If the receiver replies, the reply is that step's arrow.
+
+| On screen | How to read it |
+|---|---|
+| Box at the top | That side's current state. A blue border means it changed in this step |
+| Dots and names on a line | Where the state changed. Reading down shows the states in order |
+| Slanted arrow | One segment. It slants because it arrives later than it was sent. It carries only the flags (and `len` when there is data), and this step's arrow is blue |
+| "Segments" table | Every segment so far: direction, flags, seq, ack and data length, the same facts as one tcpdump line |
+| "Numbers" table | SND.UNA, SND.NXT and RCV.NXT from each side's TCB. Cells that changed in this step get a blue border |
+
+> The first SYN has no ACK flag, so its ack cell is `-`. On a narrow screen the two tables sit one above the other.
 
 <TcpHandshakeDemo />
 
-- **Opening**: the server starts in LISTEN and the client in CLOSED. The client sends SYN (seq 1000) with ISS 1000 and becomes SYN-SENT (SND.NXT 1001). When the SYN arrives, the server records RCV.NXT 1001, sends SYN, ACK (seq 5000, ack 1001) with ISS 5000 and becomes SYN-RECEIVED. When the SYN-ACK arrives, the client's SND.UNA rises to 1001, it becomes ESTABLISHED and sends ACK (seq 1001, ack 5001). In the last step that ACK arrives and the server becomes ESTABLISHED too. Jump to: [step 3](?s=0&step=3#anim-1), [step 4](?s=0&step=4#anim-1).
-- **Data and ACK**: unlike the table above, here the server sends its acknowledgment on its own first instead of putting it on the response. The client sends 100 bytes (seq 1001), so SND.NXT is 1101; the server raises RCV.NXT to 1101 and sends an ACK with no data (ack 1101). In the step where that ACK arrives and the client's SND.UNA becomes 1101, the server sends 300 bytes (seq 5001), and the client, now at RCV.NXT 5301, returns ACK (ack 5301). At the end SND.UNA equals SND.NXT on both sides. Jump to: [step 2](?s=1&step=2#anim-1), [step 3](?s=1&step=3#anim-1), [step 5](?s=1&step=5#anim-1).
-- **Closing**: the client's FIN (seq 1101) puts it in FIN-WAIT-1; the server answers with ack 1102 and becomes CLOSE-WAIT. When that ACK arrives the client is in FIN-WAIT-2, a step with no arrow. When the server application closes, the server's FIN (seq 5301) goes out and it becomes LAST-ACK; the client sends ack 5302 and enters TIME-WAIT. An orange dashed line (2MSL) appears on the client's line; the server becomes CLOSED when the last ACK arrives, and the client becomes CLOSED only in the last step, after 2MSL. Jump to: [step 3](?s=2&step=3#anim-1), [step 5](?s=2&step=5#anim-1), [step 7](?s=2&step=7#anim-1).
+### Opening
+
+The server starts in LISTEN and the client in CLOSED.
+
+1. The client sends SYN (seq 1000) with ISS 1000 and becomes SYN-SENT (SND.NXT 1001).
+2. When the SYN arrives, the server records RCV.NXT 1001, sends SYN, ACK (seq 5000, ack 1001) with ISS 5000 and becomes SYN-RECEIVED.
+3. When the SYN-ACK arrives, the client's SND.UNA rises to 1001, it becomes ESTABLISHED and sends ACK (seq 1001, ack 5001).
+4. That ACK arrives and the server becomes ESTABLISHED too.
+
+Jump to: [step 3](?s=0&step=3#anim-1), [step 4](?s=0&step=4#anim-1).
+
+### Data and ACK
+
+Unlike the table above, here the server sends its acknowledgment on its own first instead of putting it on the response.
+
+1. The client sends 100 bytes (seq 1001), so SND.NXT is 1101.
+2. The server raises RCV.NXT to 1101 and sends an ACK with no data (ack 1101).
+3. In the step where that ACK arrives and the client's SND.UNA becomes 1101, the server sends 300 bytes (seq 5001).
+4. The client, now at RCV.NXT 5301, returns ACK (ack 5301).
+5. At the end SND.UNA equals SND.NXT on both sides.
+
+Jump to: [step 2](?s=1&step=2#anim-1), [step 3](?s=1&step=3#anim-1), [step 5](?s=1&step=5#anim-1).
+
+### Closing
+
+1. The client's FIN (seq 1101) puts it in FIN-WAIT-1.
+2. The server answers with ack 1102 and becomes CLOSE-WAIT.
+3. When that ACK arrives the client is in FIN-WAIT-2, a step with no arrow.
+4. When the server app closes, the server's FIN (seq 5301) goes out and it becomes LAST-ACK.
+5. The client sends ack 5302 and enters TIME-WAIT. An orange dashed line (2MSL) appears on the client's line.
+6. The server becomes CLOSED when the last ACK arrives.
+7. The client becomes CLOSED only in the last step, after 2MSL.
+
+Jump to: [step 3](?s=2&step=3#anim-1), [step 5](?s=2&step=5#anim-1), [step 7](?s=2&step=7#anim-1).
 
 > The addresses 192.0.2.10 and 198.51.100.20 in the animation come from blocks that [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737) reserves for documentation (192.0.2.0/24, 198.51.100.0/24). The client port 50000 is inside Linux's ephemeral port range, and the ISNs 1000 and 5000 were chosen for readability.
 
 ## Try it yourself
 
-On Linux (including WSL), use `ss` to see connection states. `-t` is TCP, `-a` includes listening sockets, `-n` keeps numbers as numbers, and `-o` shows timers.
+### Seeing states with ss
+
+On Linux (including WSL), use `ss` to see connection states.
+
+| Option | Meaning |
+|---|---|
+| `-t` | TCP |
+| `-a` | Includes listening sockets |
+| `-n` | Keeps numbers as numbers |
+| `-o` | Shows timers |
 
 ```bash
 ss -tan
@@ -244,9 +522,20 @@ ss -tan state established
 ss -tano state time-wait
 ```
 
-The state filter names in the ss(8) manual are `established`, `syn-sent`, `syn-recv`, `fin-wait-1`, `fin-wait-2`, `time-wait`, `closed`, `close-wait`, `last-ack`, `listening` and `closing`. In the `-o` output `timer:(name,expire time,retransmissions)`, there are six names: `on`, which is the retransmission, early retransmission or tail loss probe timer, then `keepalive`, `timewait`, `persist`, the delayed ACK timer `delack`, and `unknown` for none of these.
+The state filter names are `established`, `syn-sent`, `syn-recv`, `fin-wait-1`, `fin-wait-2`, `time-wait`, `closed`, `close-wait`, `last-ack`, `listening` and `closing` (ss(8)).
 
-Check with `nc` (OpenBSD) that TIME-WAIT stays on the side that closes first. `-N` shuts down the sending side of the socket (FIN) once input ends.
+`-o` prints `timer:(name,expire time,retransmissions)`. There are **six names**.
+
+| Name | Timer |
+|---|---|
+| `on` | One of retransmission, early retransmission and tail loss probe |
+| `keepalive`, `timewait`, `persist` | As the names say |
+| `delack` | Delayed ACK |
+| `unknown` | None of these |
+
+### TIME-WAIT stays on the side that closes first
+
+Check it with `nc` (OpenBSD). `-N` shuts down the sending side of the socket (FIN) once input ends.
 
 ```bash
 # The client closes first
@@ -260,7 +549,7 @@ nc 127.0.0.1 9001 < /dev/null
 ss -tano state time-wait '( sport = :9001 or dport = :9001 )'
 ```
 
-When this lesson was written, the first left a TIME-WAIT line on the client's ephemeral port (57364) and the second on server port 9001.
+When this lesson was written, the first left a TIME-WAIT line on the **client's ephemeral port** (57364) and the second on **server port** 9001.
 
 ```text
 Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess
@@ -269,6 +558,8 @@ Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess
 Recv-Q Send-Q Local Address:Port Peer Address:Port Process
 0      0          127.0.0.1:9001    127.0.0.1:35380 timer:(timewait,59sec,0)
 ```
+
+### A port where nobody listens
 
 Connecting to a port where nobody listens gets an RST and fails at once.
 
@@ -279,6 +570,8 @@ nc -z -v 127.0.0.1 1
 ```text
 nc: connect to 127.0.0.1 port 1 (tcp) failed: Connection refused
 ```
+
+### Connections made without accept
 
 You can see in Java that the handshake completes without `accept`. Paste the following into the JDK's `jshell`, and partway through run `ss -tan 'sport = :9002 or dport = :9002'` in another terminal.
 
@@ -292,7 +585,7 @@ Socket b = new Socket("127.0.0.1", 9002);
 Socket first = server.accept();                           // only takes one off the queue
 ```
 
-Run in OpenJDK 21's `jshell` while writing this lesson (with `ss` called from inside `jshell` through `ProcessBuilder`), both connects returned at once without `accept`, and `ss` showed this.
+Both connects **returned at once** without `accept`, and `ss` showed this.
 
 ```text
 State  Recv-Q Send-Q      Local Address:Port        Peer Address:Port
@@ -303,11 +596,31 @@ ESTAB  0      0      [::ffff:127.0.0.1]:37516 [::ffff:127.0.0.1]:9002
 ESTAB  0      0      [::ffff:127.0.0.1]:37530 [::ffff:127.0.0.1]:9002
 ```
 
-Each connection has one ESTAB line per side, four in all. In the LISTEN line, Recv-Q 2 matched the number of connections waiting for accept and Send-Q 8 the backlog, and after one call to `accept` Recv-Q dropped to 1.
+Each connection has one ESTAB line per side, four in all. Read the LISTEN line like this.
 
-The addresses show as `[::ffff:127.0.0.1]` rather than `127.0.0.1` because of a Java default. The Java documentation says that if the operating system supports IPv6, the native socket is by default an IPv6 socket that accepts both IPv4 and IPv6 peers (`java.net.preferIPv4Stack` defaults to false). So the LISTEN line shows `*:9002`, every address, and a connection that came in over IPv4 appears as the IPv4-mapped address `::ffff:127.0.0.1`, an IPv4 address written in IPv6 form. Started as `jshell -R-Djava.net.preferIPv4Stack=true` (`-R` passes an option to the JVM that actually runs the code), the same steps showed `0.0.0.0:9002` and `127.0.0.1`.
+| Field | Value | Meaning |
+|---|---|---|
+| Recv-Q | 2 | Connections waiting for accept. After one call to `accept` it dropped to 1 |
+| Send-Q | 8 | backlog |
 
-In the Windows Command Prompt, the state column of `netstat -an` shows the same states with underscore names such as ESTABLISHED, TIME_WAIT, CLOSE_WAIT and LISTENING (the spellings seen on Windows 11 while writing this lesson; the state list in the netstat documentation spells some of them TIMED_WAIT and LISTEN), and in PowerShell `Get-NetTCPConnection -State TimeWait` picks out only the TIME-WAIT connections.
+> This is from OpenJDK 21's `jshell` while writing this lesson, with `ss` called from inside `jshell` through `ProcessBuilder`.
+
+### Why the addresses start with ::ffff:
+
+The addresses show as `[::ffff:127.0.0.1]` rather than `127.0.0.1` because of a Java default. If the operating system supports IPv6, the native socket is by default an **IPv6 socket** that accepts both IPv4 and IPv6 peers (Java documentation, `java.net.preferIPv4Stack` defaults to false).
+
+- `*:9002` in the LISTEN line means every address.
+- A connection that came in over IPv4 appears as the IPv4-mapped address `::ffff:127.0.0.1`, an IPv4 address written in IPv6 form.
+- Started as `jshell -R-Djava.net.preferIPv4Stack=true`, the same steps showed `0.0.0.0:9002` and `127.0.0.1`. `-R` passes an option to the JVM that actually runs the code.
+
+### On Windows
+
+| Where | Command | What it shows |
+|---|---|---|
+| Command Prompt | `netstat -an` | Underscore names such as ESTABLISHED, TIME_WAIT, CLOSE_WAIT and LISTENING in the state column |
+| PowerShell | `Get-NetTCPConnection -State TimeWait` | Only the TIME-WAIT connections |
+
+> These are the spellings seen on Windows 11 while writing this lesson. The state list in the netstat documentation spells some of them TIMED_WAIT and LISTEN.
 
 ## Check yourself
 

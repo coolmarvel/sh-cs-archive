@@ -30,5 +30,5 @@ domain: content
 ## 다듬기
 
 - 새 레슨은 처음부터 이 방식으로 쓴다. 첫 레슨은 CPU 스케줄링(v1.1.0).
-- 기존 레슨은 긴 문단이 많은 것부터 몇 개씩 다듬는다. 남은 목록의 SSOT 는 `src/content/readability.test.ts` 의 `TODO`(45개로 시작).
+- 기존 레슨 45개는 v1.3.0(11개)과 v1.4.0(34개)에서 모두 다듬었다. 이제 `src/content/readability.test.ts` 가 모든 레슨을 검사한다.
 - 다듬을 때 사실을 바꾸지 않는다. 바꿔야 할 사실을 찾으면 출처를 다시 확인하고 domain-contract 도 함께 고친다.

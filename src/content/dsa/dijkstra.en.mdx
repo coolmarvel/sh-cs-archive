@@ -1,14 +1,54 @@
 import { DijkstraDemo } from "@/animations/dijkstra/dijkstra-demo";
+import { StepStill } from "@/components/player/step-still";
 import { Quiz } from "@/components/quiz/quiz";
 import { DIJKSTRA_QUIZ } from "./dijkstra.quiz";
 
-Say a map app is looking for the fastest way from home to the office. With intersections as vertices and roads as edges it is a graph, but it differs from the graphs in the [breadth-first search (BFS)](/en/learn/dsa/bfs/) lesson in one way: each road takes a different amount of time. So the route through the fewest intersections is not guaranteed to be the fastest. **Dijkstra's algorithm** works on graphs where every edge carries a **weight** of zero or more (time, distance, cost), and finds, from one source, the path of smallest total weight to every vertex it can reach. It is the method E. W. Dijkstra published in a 1959 paper. This lesson puts weights on the example graph from the BFS and DFS lessons and covers why BFS gets it wrong, **relaxation** (the step every shortest-path algorithm is built on), the rule of settling the nearest vertex first and why that rule is right, how to write it with Java's `PriorityQueue` while skipping stale entries, its running time, and what breaks when an edge is negative.
+Say a map app is looking for the fastest way from home to the office. With intersections as vertices and roads as edges it is a graph. It differs from the graphs in the [breadth-first search (BFS)](/en/learn/dsa/bfs/) lesson in one way: each road takes a different amount of time.
+
+So the route through the fewest intersections is not guaranteed to be the fastest. The method for this situation is **Dijkstra's algorithm**.
+
+## At a glance
+
+- It works on graphs where every edge carries a **weight** of zero or more (time, distance, cost). From one source it finds the path of smallest total weight to every vertex it can reach.
+- It is built on one operation, **relaxation**: when a cheaper path turns up, correct the written distance.
+- It settles the nearest vertex first. With weights of zero or more, a settled distance never drops again.
+- In Java you write it with `PriorityQueue`. Its entries cannot be updated, so add a new one and throw stale ones away when they come out.
+- With negative edges it becomes wrong or slow. Use Bellman-Ford there.
+
+This is what BFS and Dijkstra pick from A to E on the same graph.
+
+| | Criterion | Path found | Edges | Weight |
+|---|---|---|---|---|
+| BFS | Fewest edges | A-B-D-E | 3 | 12 |
+| Dijkstra | Smallest weight | A-C-B-D-E | 4 | 11 |
+
+> E. W. Dijkstra published the method in a 1959 paper.
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| Weight | The number on an edge: time, distance, cost. A path's weight is the sum over its edges |
+| Shortest path | The path of smallest weight between two vertices |
+| Relaxation | Looking at one edge and correcting the distance if it gives a cheaper path |
+| Settle | To decide that the distance to a vertex is final |
+| Priority queue | A queue that hands out the smallest element first, whatever the insertion order |
+| Stale entry | An entry still in the queue although its distance has since been corrected to a cheaper one |
+| Shortest-paths tree | The tree `edgeTo` makes. Every path in it is a shortest path |
 
 ## When edges have weights
 
-An **edge-weighted graph** attaches a number to every edge. The **weight** of a path is the sum of the weights of its edges, and a **shortest path** from source s to vertex t is a path from s to t of smallest weight. algs4 section 4.4 points out that weights need not be distances; they may be times or costs. If several paths tie for the smallest weight, finding any one of them is enough.
+### Weighted graphs and shortest paths
 
-The example in this lesson is an **undirected** graph: the same five vertices as in the BFS and DFS lessons, one extra edge B-C, and a weight on every edge. Being undirected, the edge A-B weighs 4 from A to B and from B to A.
+An **edge-weighted graph** attaches a number to every edge. The weight of a path is the sum of the weights of its edges.
+
+A **shortest path** from source s to vertex t is a path from s to t of smallest weight. If several paths tie for the smallest weight, finding any one of them is enough.
+
+> algs4 section 4.4 points out that weights need not be distances; they may be times or costs.
+
+### The example graph
+
+It has the same five vertices as in the BFS and DFS lessons, one extra edge B-C, and a weight on every edge. It is **undirected**, so the edge A-B weighs 4 from A to B and from B to A.
 
 ```text
       A
@@ -20,11 +60,17 @@ The example in this lesson is an **undirected** graph: the same five vertices as
       E
 ```
 
-Edges and weights: A-B 4, A-C 1, B-C 2, B-D 5, C-D 8, D-E 3. That is 5 vertices and 6 edges.
+| Edge | A-B | A-C | B-C | B-D | C-D | D-E |
+|---|---|---|---|---|---|---|
+| Weight | 4 | 1 | 2 | 5 | 8 | 3 |
+
+That is 5 vertices and 6 edges.
 
 ### Holding it in Java: weighted adjacency lists
 
-Replace each "neighbor number" in the adjacency list with "neighbor number and weight". A `record` (available since Java 16) keeps one edge short. An undirected edge goes into both lists once, that is, as two edges pointing in opposite directions.
+Replace each "neighbor number" in the adjacency list with **"neighbor number and weight"**. A `record`, available since Java 16, keeps one edge short.
+
+An undirected edge goes into both lists once, that is, as two edges pointing in opposite directions.
 
 ```java
 record Edge(int to, int weight) {}   // one edge: where it goes, its weight
@@ -38,13 +84,21 @@ List<List<Edge>> adj = List.of(
         List.of(new Edge(3, 3)));                                 // E: D 3
 ```
 
-algs4 stores edges as `DirectedEdge` objects (from, to, weight) and has a separate `Edge` type for undirected graphs. Here the list index already says where an edge starts, so only the far end and the weight are stored.
+> algs4 stores edges as `DirectedEdge` objects (from, to, weight) and has a separate `Edge` type for undirected graphs. Here the list index already says where an edge starts, so only the far end and the weight are stored.
 
 ## Why BFS is not enough
 
-BFS from A takes the vertices in the order A, B, C, D, E, and its `edgeTo` sends B and C to A, D to B and E to D. B is first discovered through edge A-B when A is taken, and it is marked on the spot. But A-B weighs 4, while going around through A-C-B costs 1 + 2 = 3, which is cheaper. That cheaper route only shows up when C is taken, and by then B already has its mark, so BFS does not change anything.
+### It already goes wrong at B
 
-The same happens on the way to E. There are four paths from A to E that do not repeat a vertex.
+BFS from A takes the vertices in the order A, B, C, D, E. Its `edgeTo` sends B and C to A, D to B and E to D.
+
+1. When A is taken, B is first discovered through edge A-B and marked on the spot. That edge weighs 4.
+2. Going around through A-C-B costs 1 + 2 = 3, which is cheaper. That route only shows up when C is taken.
+3. By then B already has its mark, so BFS does not change anything.
+
+### The same happens on the way to E
+
+There are four paths from A to E that do not repeat a vertex.
 
 | Path | Edges | Weight |
 |---|---|---|
@@ -53,16 +107,28 @@ The same happens on the way to E. There are four paths from A to E that do not r
 | A-C-B-D-E | 4 | 1 + 2 + 5 + 3 = 11 |
 | A-B-C-D-E | 4 | 4 + 2 + 8 + 3 = 17 |
 
-BFS finds A-B-D-E, the one with fewest edges (weight 12), while the cheapest path is A-C-B-D-E, which has one more edge (weight 11). BFS's rule that "the moment of first discovery is final" only holds when every edge weighs the same 1. With different weights a cheaper path can turn up later, so a written distance must be **open to correction**.
+BFS finds A-B-D-E, the one with fewest edges (weight 12). The cheapest path is A-C-B-D-E (weight 11), which has **one more edge**.
+
+<StepStill s={1} step={2} caption="The path BFS picks to E, A-B-D-E. It has only 3 edges, but the weights add up to 4 + 5 + 3 = 12."><DijkstraDemo /></StepStill>
+
+### Distances must be open to correction
+
+BFS's rule that "the moment of first discovery is final" only holds when every edge weighs the same 1. With different weights a cheaper path can turn up later, so a written distance must be **open to correction**.
 
 ## Relaxation: when a cheaper path turns up, write it down
 
-Dijkstra keeps two values per vertex. The names follow algs4's `DijkstraSP`.
+### Two values per vertex
 
-- `distTo[v]`: the smallest weight from s to v among the paths found so far. At the start only the source has 0; everything else is infinity (no path known yet).
-- `edgeTo[v]`: the vertex just before v on that path.
+| Array | Meaning | Starting value |
+|---|---|---|
+| `distTo[v]` | The smallest weight from s to v among the paths found so far | 0 for the source, infinity for the rest (no path known yet) |
+| `edgeTo[v]` | The vertex just before v on that path | None |
 
-**Edge relaxation** looks at one edge v-w and asks: "is going from s to v and then taking this edge cheaper than the best path to w known so far?" If it is, both values are updated.
+> The names follow algs4's `DijkstraSP`.
+
+### Relaxing one edge
+
+**Edge relaxation** looks at one edge v-w and asks: is going from s to v and then taking this edge cheaper than the best path to w known so far? If it is, both values are updated.
 
 ```java
 // Relax edge v -> w (weight weight)
@@ -72,33 +138,67 @@ if (distTo[w] > distTo[v] + weight) {
 }
 ```
 
-In the example, relaxing A's edges sets `distTo[B]` to 4 and `distTo[C]` to 1. Relaxing C's edge C-B next gives 1 + 2 = 3, less than 4, so `distTo[B]` becomes 3 and `edgeTo[B]` becomes C. That is exactly what BFS could not do.
+Take the edges of A and then of C in the example.
 
-algs4 notes that all its shortest-path implementations are built on this one operation. What differs between algorithms is **the order of relaxation**. The Bellman-Ford algorithm, for example, relaxes every edge once in any order and repeats that V times, so it always performs V x E relaxations (algs4 section 4.4). Dijkstra picks the order carefully so that relaxing each vertex's outgoing edges once is enough.
+1. Relaxing A's edges sets `distTo[B]` to 4 and `distTo[C]` to 1.
+2. Relaxing C's edge C-B gives 1 + 2 = 3, less than 4.
+3. `distTo[B]` becomes 3 and `edgeTo[B]` becomes C. That is exactly what BFS could not do.
+
+<StepStill s={0} step={6} caption="The edge from C to B is being relaxed. B's distTo cell went from 4 to 3 and its edgeTo cell from A to C."><DijkstraDemo /></StepStill>
+
+### What differs is the order
+
+Shortest-path algorithms are all built on this one operation. What differs is **the order of relaxation**.
+
+| Algorithm | Order of relaxation |
+|---|---|
+| Bellman-Ford | Every edge once in any order, repeated V times. Always V x E relaxations |
+| Dijkstra | Picks the order carefully, so relaxing each vertex's outgoing edges once is enough |
+
+> This follows algs4 section 4.4. All its shortest-path implementations are built on relaxation.
 
 ## The idea: settle the nearest vertex first
 
-Spelled out from algs4 section 4.4, the rule is:
+### The rule
 
 1. Set `distTo` of the source to 0 and all others to infinity.
-2. Among the vertices not yet settled, pick the one with the smallest `distTo`, **settle** it, and relax all edges leaving it.
-3. Repeat step 2 until every vertex is settled or every remaining vertex has `distTo` infinity (unreachable).
+2. Among the vertices not yet settled, pick the one with the smallest `distTo` and **settle** it.
+3. Relax all edges leaving it.
+4. Stop when every vertex is settled or every remaining vertex has `distTo` infinity (unreachable). Otherwise go back to step 2.
 
-An approach that always takes whatever looks best right now is called a greedy algorithm. Greedy approaches are often wrong, so why is this one right? Here is the intuition.
+An approach that always takes whatever looks best right now is called a greedy algorithm.
 
-Say vertex v is picked with `distTo[v]` equal to d. Picking v means every other unsettled vertex has `distTo` of at least d. Now suppose there is some other path from s to v. It runs among settled vertices until, at some point, it first steps onto an unsettled vertex u. The vertex just before u was settled and relaxed its edges, so the weight of that path up to u is at least `distTo[u]`, which in turn is at least d. The remaining edges weigh zero or more, so the weight cannot go down. When that path reaches v it still weighs at least d. No other path is cheaper than d, so d is final.
+> The rule is spelled out from algs4 section 4.4.
 
-The last link in that chain is "the remaining edges weigh zero or more". A negative edge breaks it (see "When an edge is negative" below).
+### Why it is right
 
-The OSPF routing protocol specification (RFC 2328 section 16.1) puts the same idea this way: paths to the candidate vertices have been found, but not necessarily the shortest ones; however, the path to the candidate closest to the root is guaranteed to be shortest, so that vertex is added to the shortest-path tree and its neighbors are examined.
+Greedy approaches are often wrong. Here is the intuition for why this one is right. Say vertex v is picked with `distTo[v]` equal to d.
+
+1. Picking v means every other unsettled vertex has `distTo` of at least d.
+2. Suppose there is some other path from s to v. It runs among settled vertices until, at some point, it first steps onto an unsettled vertex u.
+3. The vertex just before u was settled and relaxed its edges. So the weight of that path up to u is at least `distTo[u]`, which in turn is at least d.
+4. The remaining edges weigh zero or more, so the weight cannot go down. When that path reaches v it still weighs at least d.
+
+No other path is cheaper than d, so **d is final**.
+
+The last link in that chain is **"the remaining edges weigh zero or more"**. A negative edge breaks it; see "When an edge is negative" below.
+
+> The OSPF routing protocol specification (RFC 2328 section 16.1) puts the same idea this way. Paths to the candidate vertices have been found, but not necessarily the shortest ones. However, the path to the candidate closest to the root is guaranteed to be shortest, so that vertex is added to the shortest-path tree and its neighbors are examined.
 
 ### BFS is Dijkstra with every weight equal to 1
 
-If every edge weighs 1, `distTo` equals the number of edges. As the [BFS lesson](/en/learn/dsa/bfs/) showed, the BFS queue always holds vertices at distance d followed only by vertices at distance d + 1, so the front of the queue is the vertex with the smallest distance. And no path found later can be cheaper than the distance written at first discovery, so nothing ever needs correcting. With varied weights both properties break, so we need a structure that can "take out the smallest" and allow "corrections". That structure is a **priority queue**.
+If every edge weighs 1, `distTo` equals the number of edges. A plain queue is then enough, for two reasons.
+
+- The BFS queue always holds vertices at distance d followed only by vertices at distance d + 1. The front of the queue is the vertex with the smallest distance, as the [BFS lesson](/en/learn/dsa/bfs/) showed.
+- No path found later can be cheaper than the distance written at first discovery. Nothing ever needs correcting.
+
+With varied weights both properties break. We need a structure that can "take out the smallest" and allow "corrections", and that is a **priority queue**.
 
 ## Writing it in Java: PriorityQueue and stale entries
 
-Java's `PriorityQueue` always hands out its smallest element first. We put "(distance at the time, vertex)" pairs into it and compare by distance.
+### The Java code
+
+Java's `PriorityQueue` always hands out its **smallest element first**. We put pairs of the distance at the time and the vertex into it, and compare by distance.
 
 ```java
 record Edge(int to, int weight) {}
@@ -136,52 +236,111 @@ class Dijkstra {
 }
 ```
 
-`if (nd < distTo[w])` is the relaxation condition `distTo[w] > distTo[v] + weight` from the previous section, written the other way round. A polled vertex v has a finite `distTo[v]`, so computing `nd` never adds to `Integer.MAX_VALUE`, the stand-in for infinity. With very large weights the sum can still overflow `int`, in which case use `long`. A vertex whose `distTo` is still `Integer.MAX_VALUE` at the end cannot be reached from the source.
+- `if (nd < distTo[w])` is the relaxation condition `distTo[w] > distTo[v] + weight` from the previous section, written the other way round.
+- A polled vertex v has a finite `distTo[v]`. Computing `nd` never adds to `Integer.MAX_VALUE`, the stand-in for infinity.
+- With very large weights the sum can still overflow `int`. In that case use `long`.
+- A vertex whose `distTo` is still `Integer.MAX_VALUE` at the end cannot be reached from the source.
 
-Here is the run from A on the example graph. Neighbors are examined in number order, and the queue is listed in the order entries will come out (smallest distance first). `-` means unknown (infinity).
+### Example: from A, one step at a time
+
+Neighbors are examined in number order. The queue is listed in the order entries will come out, smallest distance first. `-` means unknown (infinity).
 
 | Step | Entry taken | What happens | distTo (A B C D E) | Queue |
 |---|---|---|---|---|
 | Start | | A set to 0 | 0 - - - - | (0,A) |
 | 1 | (0,A) | Settle A. B becomes 4, C becomes 1 | 0 4 1 - - | (1,C) (4,B) |
-| 2 | (1,C) | Settle C. A unchanged, B corrected to 3 (1 + 2 < 4), D becomes 9 | 0 3 1 9 - | (3,B) (4,B) (9,D) |
-| 3 | (3,B) | Settle B. A, C unchanged, D corrected to 8 (3 + 5 < 9) | 0 3 1 8 - | (4,B) (8,D) (9,D) |
+| 2 | (1,C) | Settle C. A unchanged, B corrected to 3 (`1 + 2 < 4`), D becomes 9 | 0 3 1 9 - | (3,B) (4,B) (9,D) |
+| 3 | (3,B) | Settle B. A, C unchanged, D corrected to 8 (`3 + 5 < 9`) | 0 3 1 8 - | (4,B) (8,D) (9,D) |
 | 4 | (4,B) | Stale entry (4 > 3), skipped | 0 3 1 8 - | (8,D) (9,D) |
 | 5 | (8,D) | Settle D. B, C unchanged, E becomes 11 | 0 3 1 8 11 | (9,D) (11,E) |
 | 6 | (9,D) | Stale entry (9 > 8), skipped | 0 3 1 8 11 | (11,E) |
 | 7 | (11,E) | Settle E. D unchanged | 0 3 1 8 11 | empty |
 
-The settling order is A, C, B, D, E, and the shortest distances are A 0, B 3, C 1, D 8, E 11. Unlike the BFS order A, B, C, D, E on the same graph, C comes before B: C, at the end of a weight-1 edge, is closer than B, at the end of a weight-4 edge.
+The settling order is A, C, B, D, E, and the shortest distances are A 0, B 3, C 1, D 8, E 11.
+
+Unlike the BFS order A, B, C, D, E on the same graph, **C comes before B**. C, at the end of a weight-1 edge, is closer than B, at the end of a weight-4 edge.
 
 ### Where stale entries come from
 
-Step 2 corrected B's distance from 4 to 3. The queue already holds (4,B). The tidiest fix would be to find (4,B) inside the queue and change it to 3, but Java's `PriorityQueue` has no method for changing an element's priority. It does have `remove(Object)`, but as the Java documentation states, that takes linear time. So the old (4,B) stays where it is and a new entry (3,B) goes in next to it. (3,B) comes out first and settles B; when (4,B) comes out later, its distance 4 is greater than the settled `distTo[B]` of 3, so it is skipped. That is the whole job of the line that checks `top.dist() > distTo[v]` and calls `continue`. In the example two entries, (4,B) and (9,D), were thrown away like this.
+Step 2 corrected B's distance from 4 to 3. But the queue already holds (4,B).
 
-> In Java terms, a queue entry is "a quote as of that moment". When a cheaper quote arrives, you do not dig the old one out of the drawer to fix it; you file a new one, and when the old quote surfaces later and its amount disagrees with the ledger (`distTo`), you throw it away.
+The tidiest fix would be to find (4,B) inside the queue and change it to 3. But Java's `PriorityQueue` has **no method for changing an element's priority**. It does have `remove(Object)`, but that takes linear time.
 
-Leaving that line out does not change the answer when weights are zero or more. When the stale B comes out, `distTo[B]` is already the settled 3, and B's edges were already relaxed with that same 3, so relaxing them again cannot produce anything cheaper. What it does do is rescan the neighbors of an already settled vertex for nothing, which costs time on graphs with many edges.
+So this is what happens instead.
 
-algs4 calls this way of leaving stale entries behind the **lazy** version of Dijkstra's algorithm. Its `LazyDijkstraSP` lists the drawback that the number of items on the priority queue can grow in proportion to the number of edges E instead of the number of vertices V, and the advantage that it can use a plain priority queue instead of an indexed one.
+1. The old (4,B) stays where it is and a new entry (3,B) goes in next to it.
+2. (3,B) comes out first and settles B.
+3. When (4,B) comes out later, its distance 4 is greater than the settled `distTo[B]` of 3, so it is skipped.
+
+That is the whole job of the line that checks `top.dist() > distTo[v]` and calls `continue`. In the example two entries, (4,B) and (9,D), were thrown away like this.
+
+<StepStill s={0} step={12} caption="The leftover (4,B) has just come out. B's distTo is already 3, so 4 is an outdated value and the entry is thrown away without looking at any edge."><DijkstraDemo /></StepStill>
+
+In Java terms, a queue entry is "a quote as of that moment". When a cheaper quote arrives, you do not dig the old one out of the drawer to fix it; you file a new one. When the old quote surfaces later and its amount disagrees with the ledger, `distTo`, you throw it away.
+
+> That `remove(Object)` takes linear time is stated in the Java documentation.
+
+### If you leave the skip line out
+
+When weights are zero or more, **the answer does not change**. When the stale B comes out, `distTo[B]` is already the settled 3. B's edges were already relaxed with that same 3, so relaxing them again cannot produce anything cheaper.
+
+What it does do is rescan the neighbors of an already settled vertex for nothing. That costs time on graphs with many edges.
+
+### Its name: lazy Dijkstra
+
+algs4 calls this way of leaving stale entries behind the **lazy** version of Dijkstra's algorithm. Its `LazyDijkstraSP` lists one advantage and one drawback.
+
+| Advantage | Drawback |
+|---|---|
+| It can use a plain priority queue instead of an indexed one | The number of items on the queue can grow in proportion to the number of edges E instead of the number of vertices V |
 
 ### A priority queue that can decrease a key
 
-algs4's main implementation, `DijkstraSP`, uses an **indexed priority queue**, `IndexMinPQ`. Elements can be reached by vertex number, so when relaxation lowers a distance it checks `pq.contains(w)` and, if the vertex is there, lowers its value in place with `decreaseKey(w, distTo[w])`; otherwise it calls `insert`. Thanks to an extra array that records each element's position in the heap, insert, delete-the-minimum and decrease-key all take Θ(log n) in the worst case. The queue holds at most one entry per vertex, so stale entries never appear. The Java standard library has no such queue, which is why everyday Java code often uses the lazy approach above.
+algs4's main implementation, `DijkstraSP`, uses an **indexed priority queue**, `IndexMinPQ`. Elements can be reached by vertex number. When relaxation lowers a distance, it does this.
+
+1. Check with `pq.contains(w)` whether the vertex is in the queue.
+2. If it is, lower its value in place with `decreaseKey(w, distTo[w])`.
+3. If it is not, call `insert`.
+
+An extra array records each element's position in the heap. Thanks to it, insert, delete-the-minimum and decrease-key all take Θ(log n) in the worst case.
+
+The queue holds at most one entry per vertex, so **stale entries never appear**. The Java standard library has no such queue, which is why everyday Java code often uses the lazy approach above.
 
 ## Time and space
 
-With an indexed priority queue (a binary heap), each vertex is inserted and removed once, and each edge triggers at most one decrease-key. Each operation is O(log V), so the total is O((V + E) log V). The proposition in algs4 section 4.4 states it as "time proportional to E log V and extra space proportional to V, in the worst case". At most E + 1 vertices are reachable from the source, so the number of vertices entering the queue is covered by E.
+| Approach | Time | Size of the queue |
+|---|---|---|
+| Indexed priority queue (binary heap) | O((V + E) log V) | At most V |
+| Lazy approach | O(E log E), the same order as O(E log V) | Can grow in proportion to E |
 
-The lazy approach counts like this:
+### With an indexed priority queue
 
-- With weights of zero or more, each edge succeeds in relaxing at most once, because a distance can only drop when going from the endpoint settled earlier to the one settled later. Every success adds one entry, so at most E + 1 entries ever enter the queue. The example hits that bound exactly: 6 edges, 7 entries (including the initial A).
-- Each add and each removal is O(log E), so the total is O(E log E).
-- The number of edges never exceeds the square of the number of vertices (E is at most V^2), so log E is at most 2 log V, which makes O(E log E) the same order as O(E log V). The difference is space: the queue can grow in proportion to E instead of V.
+Each vertex is inserted and removed once, and each edge triggers at most one decrease-key. Each operation is O(log V), so the total is **O((V + E) log V)**.
 
-BFS on the same graph is O(V + E). The extra log factor is the price of "take out the smallest".
+> The proposition in algs4 section 4.4 states it as "time proportional to E log V and extra space proportional to V, in the worst case". At most E + 1 vertices are reachable from the source, so the number of vertices entering the queue is covered by E.
+
+### With the lazy approach
+
+1. With weights of zero or more, each edge succeeds in relaxing at most once. A distance can only drop when going from the endpoint settled earlier to the one settled later.
+2. Every success adds one entry. **At most E + 1 entries** ever enter the queue.
+3. Each add and each removal is O(log E), so the total is O(E log E).
+4. The number of edges never exceeds the square of the number of vertices. E is at most V^2, so log E is at most 2 log V, which makes O(E log E) the same order as O(E log V).
+
+The example hits that bound exactly: 6 edges, 7 entries, including the initial A. The difference between the two approaches is space rather than time.
+
+### Compared with BFS
+
+BFS on the same graph is O(V + E). The extra log factor is **the price of "take out the smallest"**.
 
 ## Retracing the path: edgeTo
 
-`edgeTo` is read the same way as in BFS. Following it backwards from the target gives the cheapest path in reverse. In the example, after the run `edgeTo` sends B to C, C to A, D to B and E to D. Climbing from E through E, D, B, C, A and reversing gives A-C-B-D-E with weight 1 + 2 + 5 + 3 = 11. Each vertex points to one parent, so `edgeTo` as a whole is a tree rooted at the source; algs4 calls it the **shortest-paths tree**, and every path in it is a shortest path.
+`edgeTo` is read the same way as in BFS. Following it backwards from the target gives the cheapest path in reverse.
+
+1. In the example, after the run `edgeTo` sends B to C, C to A, D to B and E to D.
+2. Climb from E through E, D, B, C, A.
+3. Reversed, that is A-C-B-D-E with weight 1 + 2 + 5 + 3 = 11.
+
+Each vertex points to one parent, so `edgeTo` as a whole is a tree rooted at the source. This is the **shortest-paths tree**, and every path in it is a shortest path.
 
 ```java
 // Cheapest path from source s to v. Empty list if v cannot be reached
@@ -193,6 +352,8 @@ List<Integer> pathTo(int[] distTo, int[] edgeTo, int v) {
 }
 ```
 
+Side by side with the paths BFS chose:
+
 | Vertex | Path chosen by BFS (weight) | Path chosen by Dijkstra (weight) |
 |---|---|---|
 | B | A-B (4) | A-C-B (3) |
@@ -202,11 +363,19 @@ List<Integer> pathTo(int[] distTo, int[] edgeTo, int v) {
 
 ## When an edge is negative
 
-The last link in the earlier intuition was "the remaining edges weigh zero or more". With a negative edge, a cheaper path can appear after a vertex has been settled.
+The last link in the earlier intuition was "the remaining edges weigh zero or more". With a negative edge, **a cheaper path can appear after** a vertex has been settled.
 
-Negative edges have to be studied on **directed graphs**. If an undirected graph had an edge B-C of weight -3, going back and forth B, C, B, C would lower the weight without end, and no "cheapest path" would exist. algs4 calls a directed cycle whose total weight is negative a **negative cycle**, and states that the concept of a shortest path is meaningless when one is present.
+### Why directed graphs
 
-Take a directed graph with four vertices: edges A->B 2, A->C 4, C->B -3, B->D 1, source A. There is no negative cycle.
+Say an undirected graph had an edge B-C of weight -3. Going back and forth B, C, B, C would lower the weight without end, and no "cheapest path" would exist. So negative edges have to be studied on **directed graphs**.
+
+A directed cycle whose total weight is negative is a **negative cycle**. When one is present, the concept of a shortest path is meaningless.
+
+> The name and the statement follow algs4.
+
+### Example: four vertices
+
+The edges are A->B 2, A->C 4, C->B -3, B->D 1, and the source is A. There is no negative cycle.
 
 ```text
 A ---2--> B ---1--> D
@@ -217,7 +386,16 @@ v         |
 C --------+
 ```
 
-The cheapest paths are A->C->B for B, at 4 - 3 = 1, and then B->D on top of that for D, at 2. Now run a version that turns "a polled vertex is settled and never looked at again" literally into code, recording settled vertices in a `settled` array.
+The cheapest paths are these.
+
+| Vertex | Cheapest path | Weight |
+|---|---|---|
+| B | A->C->B | 4 - 3 = 1 |
+| D | Then B->D on top | 2 |
+
+### Code that settles on poll
+
+This version turns "a polled vertex is settled and never looked at again" literally into code. Settled vertices are recorded in a `settled` array.
 
 ```java
 boolean[] settled = new boolean[n];
@@ -247,27 +425,71 @@ while (!pq.isEmpty()) {
 | 3 | (3,D) | Settle D at 3. No outgoing edges | 0 2 4 3 | (4,C) |
 | 4 | (4,C) | Settle C. C->B gives 4 - 3 = 1, cheaper than 2, but B is already settled and is not corrected | 0 2 4 3 | empty |
 
-It finishes with B 2 and D 3, while the true shortest distances are B 1 and D 2. When B was settled in step 2, the reasoning was "C, still unsettled, is already at 4, so any path to B through C costs at least 4"; the negative edge C->B broke that belief. And because D was settled on top of B's wrong value, the error spread further down.
+It finishes with B 2 and D 3. The true shortest distances are B 1 and D 2, so **both are wrong**.
 
-The lazy code from the earlier section compares distances only, with no `settled` array, so it behaves differently. In step 4 it corrects `distTo[B]` to 1 and adds (1,B) again, processes the already polled B and D one more time each, and ends with the right answer B 1, D 2 (six polls). The price is that the promise "a polled vertex is settled" is broken, and a vertex may be processed again and again. The Q&A section of algs4 sums up the difference. There, "enqueued more than once" means whether a vertex that has been taken out can come back into the queue.
+<StepStill s={2} step={9} caption="The end of the settled version. B 2 and D 3 in the table have red borders; the true shortest distances in the bottom line are B 1 and D 2."><DijkstraDemo /></StepStill>
 
-- The version in which a polled vertex can come back (algs4's `DijkstraSP`, and the lazy code above is on the same side) is correct with negative edges as long as there is no negative cycle, but its running time is exponential in the worst case.
-- The version that stops it from coming back (marking processed vertices in a `marked` array, like the `settled` code above) is guaranteed to run in E log V time but may give wrong answers when there are negative edges.
-- With weights of zero or more, a polled vertex's distance never drops again, so the two versions give the same result.
+When B was settled in step 2, the reasoning was: C, still unsettled, is already at 4, so any path to B through C costs at least 4. **The negative edge C->B broke that belief.** And because D was settled on top of B's wrong value, the error spread further down.
 
-That is why algs4's `DijkstraSP` throws an `IllegalArgumentException` from its constructor if any edge has a negative weight. The Q&A says the point is that a programmer should not be surprised by the exponential behavior. For graphs with negative edges, use the **Bellman-Ford** algorithm. algs4 states that it finds shortest paths when there is no negative cycle (or finds a negative cycle reachable from the source), in time proportional to E V in the worst case.
+### The lazy code gets it right, but may be slow
 
-"Why not add the same number to every edge to get rid of the negatives?" algs4 has an exercise whose answer is that "adding a constant to every edge weight does not change the solution" is false. Each path gains the constant once per edge, so paths with more edges are penalized. Adding 3 to every edge in the graph above gives A->B 5, A->C 7, C->B 0, and now A->B (5) is cheaper than A->C->B (7) for reaching B. The original answer A->C->B has been pushed out.
+The lazy code from the earlier section compares distances only, with no `settled` array, so it behaves differently.
+
+1. In step 4 it corrects `distTo[B]` to 1 and adds (1,B) again.
+2. It processes the already polled B and D one more time each.
+3. It ends with the right answer B 1, D 2, after six polls.
+
+The price is that the promise "a polled vertex is settled" is broken, and a vertex may be processed again and again. The Q&A section of algs4 sums up the difference between the two versions.
+
+| | A polled vertex can come back | It is stopped from coming back |
+|---|---|---|
+| Examples | algs4's `DijkstraSP`, the lazy code above | The version marking processed vertices in a `marked` array, the `settled` code above |
+| Answer with negative edges | Correct as long as there is no negative cycle | May be wrong |
+| Running time | Exponential in the worst case | Guaranteed E log V |
+| When all weights are zero or more | Same result: a polled vertex's distance never drops again | Same result |
+
+> There, "enqueued more than once" means whether a vertex that has been taken out can come back into the queue.
+
+### Bellman-Ford for negative edges
+
+For graphs with negative edges, use the **Bellman-Ford** algorithm. It finds shortest paths when there is no negative cycle, or finds a negative cycle reachable from the source. It takes time proportional to E V in the worst case.
+
+algs4's `DijkstraSP` throws an `IllegalArgumentException` from its constructor if any edge has a negative weight.
+
+> The reason is in the Q&A: a programmer should not be surprised by the exponential behavior. The statements about Bellman-Ford are from algs4 too.
+
+### What about adding a constant?
+
+Adding the same number to every edge to get rid of the negatives **does not work**. Each path gains the constant once per edge, so paths with more edges are penalized.
+
+Adding 3 to every edge in the graph above gives A->B 5, A->C 7, C->B 0. Now A->B (5) is cheaper than A->C->B (7) for reaching B. The original answer A->C->B has been pushed out.
+
+> algs4 has an exercise whose answer is that "adding a constant to every edge weight does not change the solution" is false.
 
 ## Follow the animation
 
-The scene below runs the Java code above one step at a time, showing the graph, the priority queue and the arrays together. At the top is the graph, with each edge's weight beside it. Vertices not yet seen are dark, vertices with a distance written but not yet settled are grey, the vertex just polled is blue, and settled vertices are darker. The edge being relaxed turns dashed and its far vertex gets a ring, and edges recorded in `edgeTo` are thick blue lines, so the shortest-paths tree shows itself. The strip in the middle is the priority queue, with the smallest entry ("front") on the left. The entry just polled leaves the queue and stays as a blue cell at the far left ("polled"), entries added in the current step have a bright border, and an entry that is polled but thrown away as stale has a red border. The table at the bottom is `distTo` and `edgeTo`, and a cell gets a border when its value is corrected. The code panel on the left highlights the line being run (above the scene on narrow screens).
+The scene below runs the Java code above one step at a time, showing the graph, the priority queue and the arrays together. The code panel on the left highlights the line being run (above the scene on narrow screens).
+
+| What you see | Meaning |
+|---|---|
+| Number beside an edge | Its weight |
+| Dark vertex, grey vertex | Not yet seen, distance written but not yet settled |
+| Blue vertex, darker vertex | Just polled, settled |
+| Dashed edge and ring | The edge being relaxed and its far vertex |
+| Thick blue edge | Recorded in `edgeTo`. The shortest-paths tree shows itself |
+| Strip in the middle | The priority queue, with the smallest entry ("front") on the left |
+| Thick green edge, thicker edge | In the comparison with BFS: the BFS tree, the chosen path |
+| Dashed orange ring | In the comparison with BFS: the target E |
+| Arrowhead, orange number | In the negative-edge scenario: the edge's direction, the negative weight |
+| Blue cell at the far left ("polled") | The entry just polled; it has left the queue |
+| Bright border, red border | An entry added in this step, an entry polled but thrown away as stale |
+| Table at the bottom | `distTo` and `edgeTo`. A cell gets a border when its value is corrected |
 
 <DijkstraDemo />
 
-- **Basic**: Dijkstra from A on the example graph above. Taking C corrects B from 4 to 3, taking B corrects D from 9 to 8, and the entries (4,B) and (9,D) left behind each time are thrown away as soon as they are polled later. The settling order is A, C, B, D, E, and the final distances are A 0, B 3, C 1, D 8, E 11. Jump to: [step 6](?s=0&step=6#anim-1), [step 12](?s=0&step=12#anim-1), [step 20](?s=0&step=20#anim-1).
-- **Versus BFS**: on the same weighted graph, first draw the BFS tree (by edge count) and add up the weights along its path to E, A-B-D-E: 3 edges, weight 12. Then switch to Dijkstra's shortest-paths tree: A-C-B-D-E to E, 4 edges, weight 11. The BFS tree is drawn in thick green and Dijkstra's tree in thick blue, the chosen path is thicker still, and the target E has a dashed orange ring. The two rows of the table are the two trees' `edgeTo`. Jump to: [step 2](?s=1&step=2#anim-1), [step 5](?s=1&step=5#anim-1).
-- **Negative edge**: on the directed graph from the section above (A->B 2, A->C 4, C->B -3, B->D 1), run the `settled` version that settles a vertex the moment it is polled. After B is settled at 2 and D at 3, a path of weight 1 to B through C appears, but the settled B is not corrected. Arrowheads show edge directions and the negative weight is in orange. At the end, the vertices and `distTo` cells that differ from the true shortest distances (B 2, D 3) get a red border, and the bottom line shows the true distances B 1 and D 2. Jump to: [step 8](?s=2&step=8#anim-1), [step 9](?s=2&step=9#anim-1).
+- Basic: Dijkstra from A on the example graph above. Taking C corrects B from 4 to 3, and taking B corrects D from 9 to 8. The entries (4,B) and (9,D) left behind each time are thrown away as soon as they are polled later. The settling order is A, C, B, D, E, and the final distances are A 0, B 3, C 1, D 8, E 11. Jump to: [step 6](?s=0&step=6#anim-1), [step 12](?s=0&step=12#anim-1), [step 20](?s=0&step=20#anim-1).
+- Versus BFS: on the same weighted graph, the BFS tree (by edge count) is drawn first. The weights along its path to E, A-B-D-E, add up to 12 over 3 edges. Then it switches to Dijkstra's shortest-paths tree: A-C-B-D-E, 4 edges, weight 11. The two rows of the table are the two trees' `edgeTo`. Jump to: [step 2](?s=1&step=2#anim-1), [step 5](?s=1&step=5#anim-1).
+- Negative edge: on the directed graph from the section above, this runs the `settled` version that settles a vertex the moment it is polled. After B is settled at 2 and D at 3, a path of weight 1 to B through C appears, but the settled B is not corrected. At the end, the vertices and `distTo` cells that differ from the true shortest distances (B 2, D 3) get a red border, and the bottom line shows the true distances B 1 and D 2. Jump to: [step 8](?s=2&step=8#anim-1), [step 9](?s=2&step=9#anim-1).
 
 ## BFS and Dijkstra
 
@@ -281,23 +503,70 @@ The scene below runs the Java code above one step at a time, showing the graph, 
 | Time (adjacency lists) | O(V + E) | O((V + E) log V) (binary heap) |
 | Negative edges | Not applicable | Wrong or slow (use Bellman-Ford) |
 
-Running [depth-first search (DFS)](/en/learn/dsa/dfs/) on this example graph finds A-B-C from A to C, with weight 6. It keeps the path it entered first even though A-C weighs only 1. The three searches differ only in "which vertex to look at next": the one added earliest (BFS), the one added latest (DFS), or the one with the smallest distance (Dijkstra).
+The three searches differ only in **"which vertex to look at next"**.
+
+| Search | Next vertex |
+|---|---|
+| BFS | The one added earliest |
+| DFS | The one added latest |
+| Dijkstra | The one with the smallest distance |
+
+Running [depth-first search (DFS)](/en/learn/dsa/dfs/) on this example graph finds A-B-C from A to C, with weight 6. It keeps the path it entered first even though A-C weighs only 1.
 
 ## Where it is used
 
-- **Maps and route finding**: with intersections as vertices, roads as edges and travel time or distance as weights, the fastest route from the start is Dijkstra's answer. If only one destination matters, you can stop the moment it comes off the queue and is settled, since a settled distance never changes again. The real data sets in algs4 section 4.4 are road networks too: Rome, built from intersections and roads (weights are distances in meters), and New York City (weights are strictly positive travel times).
-- **Routing**: OSPF, a link-state routing protocol, builds a shortest-path tree rooted at the router itself with Dijkstra's algorithm, on a graph whose vertices are routers and networks (RFC 2328 section 16.1), and fills in the routing table from that tree. Edges leaving a router weigh the output cost set on each interface, and the specification requires that cost to be greater than zero. Edges from networks to routers always cost 0 (section 2.1.2). Dijkstra's "no negatives" requirement is written into the specification. algs4 also notes that OSPF uses Dijkstra's algorithm, while another routing protocol, RIP, is based on Bellman-Ford. The TTL in [the IP header](/en/learn/network/ip-header/) counts hops, but which way a packet goes is decided by cost calculations like this one.
-- **All-pairs shortest distances**: running Dijkstra once from every vertex gives the shortest distance between every pair. algs4's `DijkstraAllPairsSP` does exactly that and uses extra space proportional to V^2 to hold the results.
+### Maps and route finding
+
+With intersections as vertices, roads as edges and travel time or distance as weights, the fastest route from the start is Dijkstra's answer.
+
+If only one destination matters, **you can stop the moment it comes off the queue and is settled**. A settled distance never changes again.
+
+> The real data sets in algs4 section 4.4 are road networks too: Rome, built from intersections and roads, with distances in meters as weights, and New York City, with strictly positive travel times.
+
+### Routing: OSPF
+
+OSPF is a link-state routing protocol. On a graph whose vertices are routers and networks, it builds **a shortest-path tree rooted at the router itself** with Dijkstra's algorithm. It fills in the routing table from that tree.
+
+| Edge | Weight |
+|---|---|
+| Leaving a router | The output cost set on each interface. It must be greater than zero |
+| From a network to a router | Always 0 |
+
+Dijkstra's "no negatives" requirement is written into the specification. The TTL in [the IP header](/en/learn/network/ip-header/) counts hops, but which way a packet goes is decided by cost calculations like this one.
+
+> The tree is in RFC 2328 section 16.1, the edges that always cost 0 in section 2.1.2. algs4 also notes that OSPF uses Dijkstra's algorithm, while another routing protocol, RIP, is based on Bellman-Ford.
+
+### All-pairs shortest distances
+
+Running Dijkstra once from every vertex gives the shortest distance between **every pair**. algs4's `DijkstraAllPairsSP` does exactly that and uses extra space proportional to V^2 to hold the results.
 
 ## Java notes: PriorityQueue
 
-- `PriorityQueue` is an unbounded priority heap. Order comes from the elements' natural ordering (`Comparable`) or from the `Comparator` given at construction, and `poll()` takes out the smallest element in that order.
-- If several elements tie for smallest, which one comes out first is not specified (the Java documentation says ties are broken arbitrarily). To make results repeatable, add a second key to the comparator, for example by appending `.thenComparingInt(Entry::v)` to `comparingInt(Entry::dist)` so that equal distances are ordered by vertex number.
-- `offer` and `poll` are O(log n), `peek` and `size` are constant time, and `remove(Object)` and `contains(Object)` are linear (the implementation note in the Java documentation). Imitating decrease-key with `remove` followed by `offer` is therefore slow.
-- `null` elements are not allowed. Several threads must not use one queue together if any of them modifies it; for that the documentation recommends `PriorityBlockingQueue`.
-- The iterator and `toString()` do not guarantee any order. Printing `pq` in jshell shows the heap array order, which looks unsorted. For a sorted view, the documentation suggests `Arrays.sort(pq.toArray())` (the elements must be `Comparable`).
+### How the order is decided
+
+- It is an unbounded priority heap. Order comes from the elements' natural ordering (`Comparable`) or from the `Comparator` given at construction. `poll()` takes out the smallest element in that order.
+- If several elements tie for smallest, **which one comes out first is not specified**. The Java documentation says ties are broken arbitrarily.
+- To make results repeatable, add a second key to the comparator. Appending `.thenComparingInt(Entry::v)` to `comparingInt(Entry::dist)` orders equal distances by vertex number.
+
+### What each method costs
+
+| Method | Time |
+|---|---|
+| `offer`, `poll` | O(log n) |
+| `peek`, `size` | Constant |
+| `remove(Object)`, `contains(Object)` | Linear |
+
+Imitating decrease-key with `remove` followed by `offer` is therefore **slow**.
+
+> These figures come from the implementation note in the Java documentation.
+
+### Common traps
+
+- `null` elements are not allowed.
+- Several threads must not use one queue together if any of them modifies it. For that the documentation recommends `PriorityBlockingQueue`.
+- The iterator and `toString()` **do not guarantee any order**. Printing `pq` in jshell shows the heap array order, which looks unsorted. For a sorted view, the documentation suggests `Arrays.sort(pq.toArray())`; the elements must be `Comparable`.
 - Writing the comparator as a subtraction, like `(a, b) -> a.dist() - b.dist()`, can overflow `int` and flip the sign when the two values are large and have opposite signs. Distances that are all zero or more, as in this lesson, never overflow, but `Integer.compare` and `Comparator.comparingInt` are the safer habit.
-- Changing the value an element is compared by while it sits in the queue breaks the order, because the heap does not know about the change. Putting immutable entries such as a `record` in the queue, and adding a new entry when a value changes, as the lazy approach does, avoids this trap.
+- Changing the value an element is compared by while it sits in the queue breaks the order, because the heap does not know about the change. Putting **immutable entries** such as a `record` in the queue, and adding a new entry when a value changes, as the lazy approach does, avoids this trap.
 
 ## Try it yourself
 
@@ -344,9 +613,24 @@ for (int x = 4; x != -1; x = edgeTo[x]) path.push(name[x]);
 System.out.println(String.join("-", path) + " " + distTo[4]);
 ```
 
-- It prints `settle A 0`, `settle C 1`, `settle B 3`, `skip   B 4`, `settle D 8`, `skip   D 9`, `settle E 11` in turn, and the last line is `A-C-B-D-E 11`.
-- Change the weight of edge B-C from 2 to 3 (in both B's list and C's list, recreating the variables from the top). A-C-B now costs 1 + 3 = 4, the same as A-B, so neither taking C nor taking B corrects anything. No stale entries appear and the `skip` lines are gone. D is written as 9 through C, and going through B also gives 4 + 5 = 9, so it stays, and the last line is `A-C-D-E 12`. When several paths tie, the one written first stays.
-- Delete the `if` that skips stale entries and run it again. `settle B` and `settle D` are each printed twice, but the last line does not change. Same result, more work.
+Running it prints this, in order.
+
+- `settle A 0`, `settle C 1`, `settle B 3`, `skip   B 4`, `settle D 8`, `skip   D 9`, `settle E 11`.
+- The last line is `A-C-B-D-E 11`.
+
+### Try a change: weights with no stale entries
+
+Change the weight of edge B-C from 2 to 3. It appears in two places, B's list and C's list; recreate the variables from scratch.
+
+1. A-C-B becomes 1 + 3 = 4, equal to A-B's 4. Neither taking C nor taking B corrects anything.
+2. No stale entries appear and the `skip` lines are gone.
+3. D is written as 9 through C, and going through B gives 4 + 5 = 9 as well, so it stays. The last line is `A-C-D-E 12`.
+
+When several paths tie in weight, **the one written first stays**.
+
+### Try a change: delete the skip line
+
+Delete the `if` that skips stale entries and run it again. `settle B` and `settle D` are printed twice each, but the last line is the same. The result is equal, the work is not.
 
 ## Quiz
 

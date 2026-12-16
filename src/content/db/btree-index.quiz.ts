@@ -28,8 +28,8 @@ export const BTREE_INDEX_QUIZ: readonly QuizQuestion[] = [
     ],
     answer: 0,
     explanation: {
-      ko: "노드에 키가 300개쯤이면 3단으로 300 x 300 x 300 = 2,700만 개를 담습니다. SQLite 3.45.1 에서 키 100만 개 인덱스는 리프당 평균 키 315개, 3단이었습니다. 자식이 둘인 이진 트리라면 높이가 20 남짓입니다.",
-      en: "With about 300 keys per node, 3 levels hold 300 x 300 x 300 = 27 million keys. In SQLite 3.45.1 a 1,000,000-key index had about 315 keys per leaf and 3 levels. A binary tree with two children per node would be a little over 20 levels tall.",
+      ko: "노드에 키가 300개쯤이면 3단으로 300 x 300 x 300 = 2,700만 개를 담습니다. SQLite 3.45.1 에서 키 100만 개 인덱스는 리프당 평균 키 315개, 3단이었습니다. 자식이 둘인 이진 트리라면 빈틈없이 고르게 펼쳐도 20단이 필요합니다.",
+      en: "With about 300 keys per node, 3 levels hold 300 x 300 x 300 = 27 million keys. In SQLite 3.45.1 a 1,000,000-key index had about 315 keys per leaf and 3 levels. A binary tree with two children per node needs 20 levels even when perfectly spread.",
     },
   },
   {

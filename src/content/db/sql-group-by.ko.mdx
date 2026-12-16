@@ -1,12 +1,45 @@
 import { GroupByDemo } from "@/animations/sql-group-by/group-by-demo";
+import { StepStill } from "@/components/player/step-still";
 import { Quiz } from "@/components/quiz/quiz";
 import { SQL_GROUP_BY_QUIZ } from "./sql-group-by.quiz";
 
-부서별 직원 수를 보려고 `GROUP BY` 를 썼더니 부서 번호가 빈 줄이 하나 더 나오고, "두 명 이상인 부서만" 보려고 `WHERE count(*) >= 2` 를 붙였더니 이번에는 쿼리가 오류로 멈췄다고 해 봅시다. 둘 다 GROUP BY 가 행을 **언제**, **어떻게** 묶는지를 알면 바로 설명됩니다. 이 레슨은 집계 함수가 여러 행에서 값 하나를 만드는 방법, GROUP BY 가 행을 무리로 나누는 방법, 묶을 때 NULL 이 어떻게 다뤄지는지, SELECT 에 쓸 수 있는 열과 없는 열, WHERE 와 HAVING 이 거르는 시점의 차이, 절이 처리되는 순서, 그리고 데이터베이스가 실제로 행을 묶는 두 방법(정렬과 해시)을 차례로 다룹니다.
+영수증을 가게별로 봉투에 나눠 담고, 봉투마다 장수와 합계를 적는다고 해 봅시다. SQL 의 `GROUP BY` 가 하는 일이 이것입니다. 자바라면 가게를 키로, 합계를 값으로 두는 `HashMap` 을 쓸 것입니다.
+
+그런데 부서별 직원 수를 세어 보니 부서 번호가 빈 줄이 하나 더 나옵니다. "두 명 이상인 부서만" 보려고 `WHERE count(*) >= 2` 를 붙였더니 이번에는 쿼리가 오류로 멈춥니다. 둘 다 GROUP BY 가 행을 **언제**, **어떻게** 묶는지를 알면 바로 설명됩니다.
+
+## 한눈에 보기
+
+- **집계 함수**는 여러 행에서 값 하나를 만든다. `count`, `sum`, `avg`, `max`, `min` 이 있다.
+- `GROUP BY` 는 같은 값을 가진 행을 한 무리로 모으고, 무리마다 결과 한 행을 낸다.
+- NULL 끼리는 비교하면 "알 수 없음" 이지만, **묶을 때는 한 무리**가 된다.
+- `WHERE` 는 묶기 전에 행을, `HAVING` 은 묶은 뒤에 무리를 거른다. 그래서 집계 조건은 HAVING 에 쓴다.
+- 데이터베이스는 정렬하거나 해시 표를 써서 묶는다. 결과 순서가 필요하면 `ORDER BY` 를 쓴다.
+
+가장 많이 헷갈리는 두 절을 먼저 비교하면 이렇습니다.
+
+| | WHERE | HAVING |
+|---|---|---|
+| 거르는 대상 | 행 하나하나 | 묶인 무리 |
+| 시점 | GROUP BY 전 | GROUP BY 와 집계 뒤 |
+| 예 | `WHERE salary >= 250` | `HAVING count(*) >= 2` |
+
+## 핵심 용어
+
+| 용어 | 뜻 |
+|---|---|
+| 집계 함수 (aggregate function) | 여러 입력 행에서 결과 하나를 계산하는 함수 |
+| 무리 (group) | 묶는 열의 값이 모두 같은 행들. 결과에서 한 행이 된다 |
+| 묶는 열 | `GROUP BY` 뒤에 나열한 열. 해시 표의 키와 같은 역할이다 |
+| 누적값 | 무리마다 들고 있는 개수와 합. 행을 읽을 때마다 더한다 |
+| 함수적 종속 | 한 열의 값이 정해지면 다른 열의 값도 하나로 정해지는 관계. 기본 키와 나머지 열이 그렇다 |
+| bare column | SQLite 문서의 말. 집계 함수에도 GROUP BY 에도 없는 열 |
+| 별칭 | `AS` 로 붙인 이름 |
+
+> 이 레슨의 모든 결과는 이 글을 쓸 때 SQLite 3.45.1 로 직접 돌린 값입니다.
 
 ## 예시 테이블
 
-[SQL 조인 레슨](/learn/db/sql-join/)의 두 표를 그대로 쓰고, 직원 표에 급여 열 `salary` 만 더했습니다(이름과 값은 설명용 예시입니다).
+[SQL 조인 레슨](/learn/db/sql-join/) 의 두 표를 그대로 쓰고, 직원 표에 급여 열 `salary` 만 더했습니다. 이름과 값은 설명용 예시입니다.
 
 ```sql
 CREATE TABLE departments (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
@@ -23,11 +56,11 @@ INSERT INTO employees VALUES (1, 'Kim', 10, 300), (2, 'Lee', 20, 200), (3, 'Park
 | 3 | Park | 10 | 400 |
 | 4 | Choi | NULL | 250 |
 
-조인 레슨과 마찬가지로 Choi 는 부서가 없고(`dept_id` 가 NULL), HR 에는 아무도 없습니다. 이 레슨의 모든 결과는 이 글을 쓸 때 SQLite 3.45.1 로 직접 돌린 값입니다.
+조인 레슨과 마찬가지로 **Choi 는 부서가 없고**(`dept_id` 가 NULL), HR 에는 아무도 없습니다.
 
 ## 집계 함수: 여러 행에서 값 하나
 
-PostgreSQL 문서는 집계 함수(aggregate function)를 여러 입력 행에서 결과 하나를 계산하는 함수라고 설명하고, 대표로 `count`, `sum`, `avg`, `max`, `min` 을 듭니다. GROUP BY 없이 집계 함수만 쓰면 표 전체가 한 무리가 되어 결과는 한 행입니다.
+집계 함수는 여러 입력 행에서 **결과 하나**를 계산합니다. GROUP BY 없이 집계 함수만 쓰면 표 전체가 한 무리가 되어 결과는 한 행입니다.
 
 ```sql
 SELECT count(*), count(dept_id), sum(salary), avg(salary) FROM employees;
@@ -37,9 +70,23 @@ SELECT count(*), count(dept_id), sum(salary), avg(salary) FROM employees;
 |---|---|---|---|
 | 4 | 3 | 1150 | 287.5 |
 
-- `count(*)` 는 **행** 수, `count(dept_id)` 는 그 열이 NULL 이 **아닌** 행 수입니다(PostgreSQL, SQLite 문서). Choi 의 `dept_id` 가 NULL 이라 4와 3이 다릅니다.
-- `sum`, `avg`, `max`, `min` 도 NULL 이 아닌 값만 봅니다. PostgreSQL 문서는 "NULL 이 아닌 입력 값의" 합, 평균, 최댓값, 최솟값이라고 적고, SQLite 문서도 NULL 이 아닌 값만 본다고 설명합니다.
-- `avg(salary)` 는 287.5 이지만 `sum(salary) / count(*)` 는 287 입니다. 정수끼리 나누면 소수점 아래를 버리기 때문입니다(PostgreSQL 문서: 정수 나눗셈은 0 쪽으로 버림). 자바의 `int / int` 와 같습니다. SQLite 문서는 NULL 이 아닌 입력이 하나라도 있으면 `avg` 의 결과는 입력이 모두 정수여도 늘 부동소수점이라고 적고, PostgreSQL 의 `avg(integer)` 는 `numeric` 을 돌려줍니다.
+### NULL 은 빼고 센다
+
+| 함수 | 보는 것 |
+|---|---|
+| `count(*)` | **행** 수. NULL 이 있어도 센다 |
+| `count(dept_id)` | 그 열이 NULL 이 **아닌** 행 수 |
+| `sum`, `avg`, `max`, `min` | NULL 이 아닌 값만 |
+
+Choi 의 `dept_id` 가 NULL 이라 위 결과에서 **4와 3이 다릅니다**.
+
+> PostgreSQL 문서와 SQLite 문서가 같은 말을 합니다. PostgreSQL 문서는 네 함수를 "NULL 이 아닌 입력 값의" 합, 평균, 최댓값, 최솟값이라고 적습니다.
+
+### 정수 나눗셈은 소수점을 버린다
+
+`avg(salary)` 는 287.5 이지만 `sum(salary) / count(*)` 는 **287** 입니다. 정수끼리 나누면 소수점 아래를 버리기 때문입니다. 자바의 `int / int` 와 같습니다.
+
+> PostgreSQL 문서는 정수 나눗셈이 0 쪽으로 버린다고 적습니다. `avg` 는 다릅니다. SQLite 문서는 NULL 이 아닌 입력이 하나라도 있으면 입력이 모두 정수여도 결과가 늘 부동소수점이라고 적고, PostgreSQL 의 `avg(integer)` 는 `numeric` 을 돌려줍니다.
 
 ### 행이 하나도 없으면
 
@@ -53,11 +100,20 @@ SELECT count(*), sum(salary), avg(salary), max(salary) FROM employees WHERE sala
 0 | NULL | NULL | NULL
 ```
 
-`count` 만 0이고 나머지는 NULL 입니다. PostgreSQL 문서는 `count` 를 빼면 집계 함수는 선택된 행이 없을 때 NULL 을 돌려주며, 특히 행이 없는 `sum` 은 기대와 달리 0이 아니라 NULL 이라고 경고하고 `coalesce(sum(salary), 0)` 처럼 바꿔 쓰라고 권합니다. SQLite 문서도 표준이 그렇게 정했기 때문에 `sum` 이 NULL 을 돌려준다고 설명하고, 대신 늘 실수(빈 입력이면 0.0)를 돌려주는 비표준 함수 `total()` 을 따로 둡니다.
-
-> 자바 스트림과 비교하면 차이가 보입니다. `IntStream.sum()` 은 `reduce(0, Integer::sum)` 과 같아서 빈 스트림이면 0이지만, `average()` 는 빈 스트림이면 빈 `OptionalDouble` 을 돌려줍니다(자바 문서). SQL 의 `avg` 가 NULL 인 것은 `average()` 쪽과 닮았고, `sum` 이 NULL 인 것은 자바와 다릅니다.
+`count` 만 0이고 **나머지는 NULL** 입니다. 행이 없는 `sum` 은 기대와 달리 0이 아니라 NULL 입니다. 0이 필요하면 `coalesce(sum(salary), 0)` 처럼 바꿔 씁니다.
 
 또 하나, GROUP BY 없이 집계만 쓴 쿼리는 입력 행이 0개여도 **반드시 한 행**을 돌려줍니다(SQLite 문서). 위 쿼리도 행이 없는데 결과는 한 행이었습니다.
+
+> PostgreSQL 문서는 `count` 를 빼면 집계 함수가 선택된 행이 없을 때 NULL 을 돌려준다고 경고하고 `coalesce` 를 권합니다. SQLite 문서는 표준이 그렇게 정했기 때문에 `sum` 이 NULL 을 돌려준다고 설명하고, 늘 실수(빈 입력이면 0.0) 를 돌려주는 비표준 함수 `total()` 을 따로 둡니다.
+
+### 자바 스트림과 비교하면
+
+| 빈 입력에서 | 자바 (자바 문서) | SQL |
+|---|---|---|
+| 합 | `IntStream.sum()` 은 0. `reduce(0, Integer::sum)` 과 같다 | `sum` 은 NULL |
+| 평균 | `average()` 는 빈 `OptionalDouble` | `avg` 는 NULL |
+
+평균은 둘이 닮았고, **합은 다릅니다**.
 
 ## GROUP BY: 같은 값끼리 한 무리
 
@@ -74,15 +130,35 @@ ORDER BY dept_id;
 | 10 | 2 | 700 |
 | 20 | 1 | 200 |
 
-PostgreSQL 문서의 정의는 이렇습니다. GROUP BY 는 나열한 열의 값이 모두 같은 행들을 한 무리로 모으고, 각 무리를 그 무리 전체를 대표하는 **한 행**으로 합칩니다. 집계 함수는 무리마다 따로 계산됩니다. 그래서 4행이 3행이 되었고, Dev(10)의 두 사람은 `count` 2, `sum` 700 인 한 행이 되었습니다.
+GROUP BY 가 하는 일은 세 단계입니다.
 
-- 열을 여러 개 나열하면 그 값의 조합이 같은 행끼리 묶이고, 나열 순서는 상관없습니다(PostgreSQL 문서).
-- 열 대신 식으로도 묶을 수 있습니다. `GROUP BY salary / 100 * 100` 은 급여를 100 단위 구간으로 묶어 200 구간 2명(Lee, Choi), 300 구간 1명, 400 구간 1명이 됩니다(여기서도 정수 나눗셈의 버림이 쓰입니다). 다만 GROUP BY 식에는 집계 함수를 넣을 수 없습니다(PostgreSQL 문서).
-- 집계 없이 GROUP BY 만 쓰면 사실상 서로 다른 값의 목록을 구하는 것이라 `DISTINCT` 와 같습니다(PostgreSQL 문서의 팁).
+1. 나열한 열의 값이 **모두 같은 행**들을 한 무리로 모은다.
+2. 집계 함수를 무리마다 따로 계산한다.
+3. 각 무리를 그 무리 전체를 대표하는 **한 행**으로 합친다.
+
+그래서 4행이 3행이 되었습니다. Dev(10) 의 두 사람은 `count` 2, `sum` 700 인 한 행이 되었습니다.
+
+> 한 무리로 모아 한 행으로 합친다는 것은 PostgreSQL 문서의 정의입니다.
+
+### 묶는 기준을 바꾸기
+
+| 쓰는 법 | 하는 일 |
+|---|---|
+| 열 여러 개 | 값의 조합이 같은 행끼리 묶는다. 나열 순서는 상관없다 |
+| 식 | 열 대신 식의 값으로 묶는다. 집계 함수는 넣을 수 없다 |
+| 집계 없이 | 서로 다른 값의 목록을 구하는 것과 같다. 사실상 `DISTINCT` 다 |
+
+식의 예로 `GROUP BY salary / 100 * 100` 은 급여를 **100 단위 구간으로** 묶습니다. 200 구간 2명(Lee, Choi), 300 구간 1명, 400 구간 1명이 됩니다. 여기서도 정수 나눗셈의 버림이 쓰입니다.
+
+> 세 가지 모두 PostgreSQL 문서의 설명입니다.
 
 ### NULL 은 묶을 때는 한 무리다
 
-결과 첫 줄의 `NULL | 1 | 250` 이 Choi 입니다. [조인 레슨](/learn/db/sql-join/)에서는 `NULL = NULL` 이 참이 아니라 "알 수 없음"이라 NULL 끼리 짝이 되지 않았습니다. 그런데 묶을 때는 다릅니다. SQLite 문서는 행을 무리로 나눌 때 **NULL 값들을 서로 같다고 본다**고 적습니다. 부서가 없는 직원이 셋이었다면 셋이 `NULL` 한 무리에 들어갑니다. PostgreSQL 문서도 `DISTINCT` 로 중복을 지울 때 NULL 값들을 같다고 본다고 적습니다.
+결과 첫 줄의 `NULL | 1 | 250` 이 Choi 입니다. [조인 레슨](/learn/db/sql-join/) 에서는 `NULL = NULL` 이 참이 아니라 "알 수 없음" 이라 NULL 끼리 짝이 되지 않았습니다.
+
+그런데 묶을 때는 다릅니다. 행을 무리로 나눌 때는 **NULL 값들을 서로 같다고 봅니다**. 부서가 없는 직원이 셋이었다면 셋이 `NULL` 한 무리에 들어갑니다.
+
+<StepStill s={0} step={4} caption="Choi 의 키는 NULL 이지만 버려지지 않고 새 무리를 열었습니다. 이제 무리 표에는 10, 20, NULL 세 무리가 있습니다."><GroupByDemo /></StepStill>
 
 | 어디서 | NULL 과 NULL | 결과 |
 |---|---|---|
@@ -90,23 +166,41 @@ PostgreSQL 문서의 정의는 이렇습니다. GROUP BY 는 나열한 열의 �
 | GROUP BY, DISTINCT | 같다 | 한 무리, 한 행 |
 | `count(dept_id)`, `count(DISTINCT dept_id)` | 세지 않는다 | 3, 2 |
 
-마지막 줄이 함정입니다. `SELECT DISTINCT dept_id` 는 NULL 을 포함해 3행이지만, `count(DISTINCT dept_id)` 는 NULL 을 세지 않아 2입니다. 부서가 없는 무리를 결과에서 빼고 싶으면 `WHERE dept_id IS NOT NULL` 로 묶기 전에 거릅니다.
+마지막 줄이 **함정**입니다. `SELECT DISTINCT dept_id` 는 NULL 을 포함해 3행이지만, `count(DISTINCT dept_id)` 는 NULL 을 세지 않아 2입니다.
 
-> 자바로 치면 `dept_id` 를 키로, 누적값을 값으로 두는 `HashMap` 에 넣는 것과 같습니다. 자바 문서는 `HashMap` 이 null 키를 허용한다고 적으므로, null 키도 다른 키와 똑같이 한 칸(한 무리)이 됩니다. `Collectors` 문서에는 바로 이 예가 있습니다. `groupingBy(Employee::getDepartment, summingInt(Employee::getSalary))` 가 "부서별 급여 합"입니다. 다만 `groupingBy` 문서는 분류 함수가 null 을 돌려줄 때 어떻게 하는지 약속하지 않으므로, null 이 섞일 수 있으면 미리 기본값으로 바꿔 두는 편이 안전합니다.
+부서가 없는 무리를 결과에서 빼고 싶으면 `WHERE dept_id IS NOT NULL` 로 **묶기 전에** 거릅니다.
+
+> 묶을 때 NULL 을 같다고 보는 것은 SQLite 문서의 설명입니다. PostgreSQL 문서도 `DISTINCT` 로 중복을 지울 때 NULL 값들을 같다고 본다고 적습니다.
+
+### 자바로 치면: null 키가 있는 HashMap
+
+`dept_id` 를 키로, 누적값을 값으로 두는 `HashMap` 에 넣는 것과 같습니다. `HashMap` 은 **null 키를 허용합니다**(자바 문서). 그래서 null 키도 다른 키와 똑같이 한 칸, 곧 한 무리가 됩니다.
+
+`Collectors` 문서에는 바로 이 예가 있습니다. `groupingBy(Employee::getDepartment, summingInt(Employee::getSalary))` 가 "부서별 급여 합" 입니다.
+
+> 다만 `groupingBy` 문서는 분류 함수가 null 을 돌려줄 때 어떻게 하는지 약속하지 않습니다. null 이 섞일 수 있으면 미리 기본값으로 바꿔 두는 편이 안전합니다.
 
 ## SELECT 에 쓸 수 있는 열
 
-무리마다 결과가 한 행이므로, SELECT 목록에 쓰는 값도 무리마다 **하나로 정해져야** 합니다. PostgreSQL 문서는 GROUP BY 가 있으면 GROUP BY 에 나열하지 않은 열은 집계 함수 안에서만 쓸 수 있다고 적습니다. 무리 안에서 그 열의 값이 여러 개일 수 있기 때문입니다.
+### 무리마다 값이 하나여야 한다
+
+무리마다 결과가 한 행이므로, SELECT 목록에 쓰는 값도 무리마다 **하나로 정해져야** 합니다. 그래서 GROUP BY 에 나열하지 않은 열은 집계 함수 안에서만 쓸 수 있습니다(PostgreSQL 문서). 무리 안에서 그 열의 값이 여러 개일 수 있기 때문입니다.
 
 ```sql
 SELECT dept_id, name, count(*) FROM employees GROUP BY dept_id;
 ```
 
-Dev 무리에는 Kim 과 Park 이 있는데 `name` 칸에 누구를 적어야 할까요? 정할 수 없으니 PostgreSQL 은 이 쿼리를 거부합니다. 예외는 하나입니다. 묶은 열이 그 표의 기본 키이면 같은 표의 다른 열은 기본 키에 딸려 있어서(함수적 종속) 값이 하나로 정해지므로 써도 됩니다(PostgreSQL 문서). 그래서 `GROUP BY d.id` 로 묶고 `d.name` 을 SELECT 에 쓰는 것은 괜찮습니다.
+Dev 무리에는 Kim 과 Park 이 있는데 `name` 칸에 누구를 적어야 할까요? 정할 수 없으니 PostgreSQL 은 이 쿼리를 **거부합니다**.
 
-SQLite 는 이 쿼리를 받아 줍니다. SQLite 문서는 집계 함수에도 GROUP BY 에도 없는 열을 "bare column" 이라 부르고, 그 값은 무리를 이룬 행 **중 하나**에서 가져오지만 어느 행인지는 보통 알 수 없다고 적습니다. 실제로 돌리면 Dev 무리의 `name` 은 Kim 으로 나왔지만, 이것은 약속이 아닙니다.
+### 예외: 기본 키로 묶었을 때
 
-한 가지 특별한 경우가 있습니다. 쿼리에 `max()` 나 `min()` 이 정확히 하나 있으면, bare column 은 최댓값이나 최솟값을 가진 행에서 가져옵니다(SQLite 문서).
+묶은 열이 그 표의 **기본 키**이면 같은 표의 다른 열도 써도 됩니다. 다른 열은 기본 키에 딸려 있어서(함수적 종속) 값이 하나로 정해지기 때문입니다(PostgreSQL 문서). 그래서 `GROUP BY d.id` 로 묶고 `d.name` 을 SELECT 에 쓰는 것은 괜찮습니다.
+
+### SQLite 는 받아 준다
+
+SQLite 는 위 쿼리를 받아 줍니다. 집계 함수에도 GROUP BY 에도 없는 열의 값은 무리를 이룬 행 **중 하나**에서 가져오지만, 어느 행인지는 보통 알 수 없습니다. 실제로 돌리면 Dev 무리의 `name` 은 Kim 으로 나왔지만, 이것은 약속이 아닙니다.
+
+한 가지 특별한 경우가 있습니다. 쿼리에 `max()` 나 `min()` 이 **정확히 하나** 있으면, 이런 열은 최댓값이나 최솟값을 가진 행에서 가져옵니다.
 
 ```sql
 SELECT dept_id, name, max(salary) FROM employees GROUP BY dept_id ORDER BY dept_id;
@@ -118,7 +212,11 @@ SELECT dept_id, name, max(salary) FROM employees GROUP BY dept_id ORDER BY dept_
 | 10 | Park | 400 |
 | 20 | Lee | 200 |
 
-"부서별 최고 급여자" 가 한 줄로 나와 편해 보이지만, 같은 최댓값이 여럿이면 어느 행인지 임의이고, 다른 데이터베이스 대부분은 오류를 낸다고 SQLite 문서 스스로 적습니다. 어디서나 같은 답을 얻으려면 부서별 최댓값을 구한 뒤 다시 조인합니다.
+> SQLite 문서는 이런 열을 "bare column" 이라 부릅니다. 같은 최댓값이 여럿이면 어느 행인지 임의이고, 다른 데이터베이스 대부분은 오류를 낸다고 문서 스스로 적습니다.
+
+### 어디서나 통하는 방법: 다시 조인하기
+
+"부서별 최고 급여자" 를 어디서나 같은 답으로 얻으려면 부서별 최댓값을 구한 뒤 **다시 조인**합니다.
 
 ```sql
 SELECT e.dept_id, e.name, e.salary
@@ -127,9 +225,15 @@ JOIN (SELECT dept_id, max(salary) AS top FROM employees GROUP BY dept_id) m
   ON e.dept_id = m.dept_id AND e.salary = m.top;
 ```
 
-이 쿼리는 Park 400, Lee 200 두 행만 돌려줍니다. Choi 가 사라졌습니다. 묶을 때는 NULL 끼리 한 무리였지만, 다시 조인하는 `e.dept_id = m.dept_id` 는 비교라서 NULL 끼리 짝이 되지 않기 때문입니다. 앞 절의 표가 실제로 부딪히는 자리입니다. NULL 무리까지 살리려면 비교를 `e.dept_id IS NOT DISTINCT FROM m.dept_id` 로 바꿉니다(PostgreSQL 문서. SQLite 3.45.1 에서도 돌아가 Choi 를 포함한 3행이 나왔습니다).
+이 쿼리는 Park 400, Lee 200 두 행만 돌려줍니다. **Choi 가 사라졌습니다**. 묶을 때는 NULL 끼리 한 무리였지만, 다시 조인하는 `e.dept_id = m.dept_id` 는 비교라서 NULL 끼리 짝이 되지 않습니다.
+
+앞 절의 표가 실제로 부딪히는 자리입니다. NULL 무리까지 살리려면 비교를 **`e.dept_id IS NOT DISTINCT FROM m.dept_id`** 로 바꿉니다.
+
+> `IS NOT DISTINCT FROM` 은 PostgreSQL 문서에 있습니다. SQLite 3.45.1 에서도 돌아가 Choi 를 포함한 3행이 나왔습니다.
 
 ## WHERE 와 HAVING: 행을 거르나, 무리를 거르나
+
+### WHERE 에 집계를 쓰면 오류
 
 처음의 오류로 돌아가 봅시다.
 
@@ -141,7 +245,9 @@ SELECT dept_id, count(*) FROM employees WHERE count(*) >= 2 GROUP BY dept_id;
 misuse of aggregate: count()
 ```
 
-SQLite 는 집계 함수를 잘못된 자리에 썼다는 오류를 냅니다. PostgreSQL 문서의 설명이 정확합니다. WHERE 는 **어느 행이 집계에 들어갈지**를 정하는 절이라 집계보다 먼저 평가되어야 하고, 그래서 WHERE 에는 집계 함수를 쓸 수 없습니다. 무리를 거르는 조건은 HAVING 에 씁니다.
+SQLite 는 집계 함수를 **잘못된 자리에 썼다**는 오류를 냅니다. WHERE 는 어느 행이 집계에 들어갈지를 정하는 절이라 집계보다 먼저 평가되어야 합니다. 그래서 WHERE 에는 집계 함수를 쓸 수 없습니다(PostgreSQL 문서).
+
+### 무리를 거르는 조건은 HAVING 에
 
 ```sql
 SELECT dept_id, count(*) FROM employees GROUP BY dept_id HAVING count(*) >= 2;
@@ -151,7 +257,7 @@ SELECT dept_id, count(*) FROM employees GROUP BY dept_id HAVING count(*) >= 2;
 10 | 2
 ```
 
-PostgreSQL 문서는 둘의 근본적인 차이를 이렇게 정리합니다. WHERE 는 무리와 집계를 계산하기 **전에** 입력 행을 고르고, HAVING 은 무리와 집계를 계산한 **뒤에** 무리 행을 고릅니다.
+WHERE 는 무리와 집계를 계산하기 **전에** 입력 행을 고르고, HAVING 은 계산한 **뒤에** 무리 행을 고릅니다. PostgreSQL 문서가 정리한 근본적인 차이입니다.
 
 | | WHERE | HAVING |
 |---|---|---|
@@ -160,7 +266,9 @@ PostgreSQL 문서는 둘의 근본적인 차이를 이렇게 정리합니다. WH
 | 집계 함수 | 쓸 수 없다 | 쓸 수 있다 |
 | 걸러진 것 | 집계에 들어가지 않는다 | 결과에서 빠진다 |
 
-둘을 함께 쓰면 순서대로 일어납니다.
+### 둘을 함께 쓰면
+
+둘을 함께 쓰면 **순서대로** 일어납니다.
 
 ```sql
 SELECT dept_id, count(*), sum(salary)
@@ -171,12 +279,16 @@ HAVING count(*) >= 2;
 ```
 
 1. WHERE 가 급여 200 인 Lee 를 먼저 버립니다. Sales(20) 무리는 행이 하나도 남지 않아 **아예 생기지 않습니다**.
-2. 남은 세 행을 묶으면 10 무리(2명, 700)와 NULL 무리(1명, 250)가 됩니다.
+2. 남은 세 행을 묶으면 2명에 700 인 10 무리와 1명에 250 인 NULL 무리가 됩니다.
 3. HAVING 이 `count(*)` 가 1인 NULL 무리를 버립니다. 결과는 `10 | 2 | 700` 한 행입니다.
+
+<StepStill s={1} step={2} caption="WHERE 가 Lee 를 버린 순간입니다. 200 >= 250 이 거짓이라 Lee 의 행은 점선 칸으로 남고, 무리 표에는 10 무리만 있습니다."><GroupByDemo /></StepStill>
+
+<StepStill s={1} step={6} caption="묶은 뒤 HAVING 이 NULL 무리를 지운 순간입니다. count 가 1 이라 2 에 못 미칩니다. 결과에는 10 무리 한 행만 있습니다."><GroupByDemo /></StepStill>
 
 ### 조건을 어디에 두느냐가 질문을 바꾼다
 
-WHERE 는 집계에 들어갈 행을 바꾸므로, 같은 숫자를 써도 둘은 다른 질문이 됩니다.
+WHERE 는 집계에 들어갈 행을 바꿉니다. 그래서 같은 숫자를 써도 둘은 **다른 질문**이 됩니다.
 
 ```sql
 -- 급여 350 이상인 사람이 2명 이상인 부서
@@ -185,15 +297,34 @@ SELECT dept_id, count(*) FROM employees WHERE salary >= 350 GROUP BY dept_id HAV
 SELECT dept_id, count(*) FROM employees GROUP BY dept_id HAVING count(*) >= 2 AND max(salary) >= 350;
 ```
 
-첫 쿼리는 0행입니다. 350 이상은 Park 한 명뿐이라 Dev 무리가 1명이 되기 때문입니다. 둘째 쿼리는 `10 | 2` 입니다.
+| 쿼리 | 결과 | 까닭 |
+|---|---|---|
+| 첫째 | 0행 | 350 이상은 Park 한 명뿐이라 Dev 무리가 1명이 된다 |
+| 둘째 | 10 무리 한 행, 2명 | Dev 는 2명 그대로이고 최댓값이 400 이다 |
 
-- 집계가 필요 없는 조건은 HAVING 에 써도 결과는 같습니다. `HAVING dept_id = 10` 과 `WHERE dept_id = 10` 은 모두 `10 | 2` 입니다. 하지만 PostgreSQL 문서는 WHERE 에 두는 편이 더 효율적이라고 적습니다. 어차피 버릴 행까지 묶고 집계하는 일을 피하기 때문입니다.
-- 집계 하나에만 거르기를 걸고 싶으면 `FILTER` 를 씁니다. `count(*) FILTER (WHERE salary >= 300)` 은 그 `count` 의 입력에서만 행을 빼고 다른 집계에는 영향을 주지 않습니다(PostgreSQL 문서, SQLite 문서). 부서별로 `count(*)` 와 나란히 쓰면 NULL `1, 0`, 10 `2, 2`, 20 `1, 0` 이 나옵니다.
-- GROUP BY 없이 HAVING 만 써도 쿼리는 묶는 쿼리가 됩니다. 모든 행이 한 무리라서, 조건이 참이면 한 행, 아니면 0행입니다(PostgreSQL 문서). `SELECT count(*) FROM employees HAVING count(*) > 10` 은 0행입니다.
+### 집계가 필요 없는 조건은 WHERE 에
+
+집계가 필요 없는 조건은 HAVING 에 써도 결과가 같습니다. `HAVING dept_id = 10` 과 `WHERE dept_id = 10` 은 모두 `10 | 2` 입니다. 하지만 **WHERE 가 더 효율적**입니다. 어차피 버릴 행까지 묶고 집계하는 일을 피하기 때문입니다(PostgreSQL 문서).
+
+### 집계 하나만 거르기: FILTER
+
+집계 하나에만 거르기를 걸고 싶으면 **`FILTER`** 를 씁니다. `count(*) FILTER (WHERE salary >= 300)` 은 그 `count` 의 입력에서만 행을 빼고 다른 집계에는 영향을 주지 않습니다. 부서별로 `count(*)` 와 나란히 쓰면 이렇게 나옵니다.
+
+| dept_id | `count(*)`, `FILTER` 를 건 `count(*)` |
+|---|---|
+| NULL | `1, 0` |
+| 10 | `2, 2` |
+| 20 | `1, 0` |
+
+> `FILTER` 는 PostgreSQL 문서와 SQLite 문서에 모두 있습니다.
+
+### GROUP BY 없이 HAVING 만 쓰면
+
+GROUP BY 없이 HAVING 만 써도 쿼리는 묶는 쿼리가 됩니다. **모든 행이 한 무리**라서, 조건이 참이면 한 행, 아니면 0행입니다(PostgreSQL 문서). `SELECT count(*) FROM employees HAVING count(*) > 10` 은 0행입니다.
 
 ## 절은 어떤 순서로 처리되나
 
-SQL 은 SELECT 부터 쓰지만, 결과가 정의되는 순서는 다릅니다. PostgreSQL 의 SELECT 문서가 적는 처리 순서를 GROUP BY 에 필요한 만큼 줄이면 이렇습니다.
+SQL 은 SELECT 부터 쓰지만, **결과가 정의되는 순서는 다릅니다**. PostgreSQL 의 SELECT 문서가 적는 처리 순서를 GROUP BY 에 필요한 만큼 줄이면 이렇습니다.
 
 | 순서 | 절 | 하는 일 |
 |---|---|---|
@@ -206,17 +337,25 @@ SQL 은 SELECT 부터 쓰지만, 결과가 정의되는 순서는 다릅니다. 
 | 7 | ORDER BY | 정렬한다. 없으면 시스템이 가장 빨리 내는 순서 |
 | 8 | LIMIT, OFFSET | 일부만 돌려준다 |
 
-이것은 결과가 무엇인지를 정하는 순서이고, 실제 실행은 플래너가 더 빠른 방법으로 바꿀 수 있습니다(아래 "데이터베이스는 실제로 어떻게 묶을까"). 그래도 이 표 하나로 앞의 규칙들이 모두 설명됩니다. WHERE(2)는 집계(3)보다 먼저라 집계를 쓸 수 없고, HAVING(4)은 집계 뒤라 쓸 수 있습니다.
+이 표 하나로 앞의 규칙들이 모두 설명됩니다. **WHERE(2) 는 집계(3) 보다 먼저**라 집계를 쓸 수 없고, HAVING(4) 은 집계 뒤라 쓸 수 있습니다.
+
+> 이것은 결과가 무엇인지를 정하는 순서입니다. 실제 실행은 플래너가 더 빠른 방법으로 바꿀 수 있습니다. 아래 "데이터베이스는 실제로 어떻게 묶을까" 에서 봅니다.
 
 ### 별칭은 어디서 쓸 수 있나
 
-`count(*) AS n` 처럼 SELECT 목록에서 붙인 이름은 5단계에서 생깁니다. 그래서 PostgreSQL 문서는 출력 열 이름을 ORDER BY 와 GROUP BY 에서는 쓸 수 있지만 WHERE 와 HAVING 에서는 쓸 수 없고, 거기서는 식을 다시 적어야 한다고 적습니다(GROUP BY 는 예외로 출력 열 이름과 번호를 받아 줍니다).
+`count(*) AS n` 처럼 SELECT 목록에서 붙인 이름은 **5단계에서** 생깁니다. 그래서 그보다 앞선 절에서는 쓸 수 없습니다. PostgreSQL 문서의 규칙은 이렇습니다.
 
-SQLite 3.45.1 에서는 `HAVING n >= 2` 도, `WHERE yearly >= 3000`(`salary * 12 AS yearly`)도 실제로 돌아갔습니다. 하지만 PostgreSQL 에서는 쓸 수 없는 문법이므로, 옮겨 갈 수 있는 쿼리를 쓰려면 `HAVING count(*) >= 2` 처럼 식을 그대로 씁니다.
+| 절 | 출력 열 이름 |
+|---|---|
+| WHERE, HAVING | 쓸 수 없다. 식을 다시 적는다 |
+| GROUP BY | 쓸 수 있다. 예외로 이름과 번호를 받아 준다 |
+| ORDER BY | 쓸 수 있다 |
+
+SQLite 3.45.1 에서는 `HAVING n >= 2` 도, `WHERE yearly >= 3000`(`salary * 12 AS yearly`) 도 실제로 돌아갔습니다. 하지만 PostgreSQL 에서는 쓸 수 없는 문법입니다. **옮겨 갈 수 있는 쿼리**를 쓰려면 `HAVING count(*) >= 2` 처럼 식을 그대로 씁니다.
 
 ## ORDER BY 와 LIMIT: 묶은 결과를 정렬하기
 
-ORDER BY 는 7단계라 별칭과 집계 결과로 정렬할 수 있습니다. "급여 합이 가장 큰 부서" 는 이렇게 씁니다.
+ORDER BY 는 7단계라 **별칭과 집계 결과로** 정렬할 수 있습니다. "급여 합이 가장 큰 부서" 는 이렇게 씁니다.
 
 ```sql
 SELECT dept_id, count(*) AS n, sum(salary) AS total
@@ -232,18 +371,32 @@ LIMIT 1;
 
 ### NULL 무리는 어디에 정렬되나
 
-같은 `ORDER BY dept_id` 라도 데이터베이스마다 NULL 의 자리가 다릅니다.
+같은 `ORDER BY dept_id` 라도 데이터베이스마다 **NULL 의 자리가 다릅니다**.
 
-- SQLite 문서: 정렬할 때 NULL 을 어떤 값보다도 **작게** 본다. 그래서 오름차순이면 맨 앞, 내림차순이면 맨 뒤입니다. 앞의 결과표에서 NULL 무리가 첫 줄이었던 이유입니다.
-- PostgreSQL 문서: 기본값은 오름차순이면 `NULLS LAST`, 내림차순이면 `NULLS FIRST` 다. 곧 NULL 을 어떤 값보다도 **크게** 본 것처럼 정렬합니다. 같은 쿼리를 PostgreSQL 에서 돌리면 NULL 무리가 마지막 줄에 옵니다.
+| | SQLite | PostgreSQL |
+|---|---|---|
+| NULL 을 보는 법 | 어떤 값보다도 **작게** 본다 | 어떤 값보다도 **크게** 본 것처럼 정렬한다 |
+| 오름차순 | 맨 앞 | 맨 뒤 (기본값 `NULLS LAST`) |
+| 내림차순 | 맨 뒤 | 맨 앞 (기본값 `NULLS FIRST`) |
 
-자리가 중요하면 `ORDER BY dept_id NULLS LAST` 처럼 직접 적습니다. 두 데이터베이스 모두 이 문법을 받아 줍니다(SQLite 에서 돌리면 10, 20, NULL 순서).
+앞의 결과표에서 NULL 무리가 첫 줄이었던 이유입니다. 같은 쿼리를 PostgreSQL 에서 돌리면 NULL 무리가 마지막 줄에 옵니다. 자리가 중요하면 **`ORDER BY dept_id NULLS LAST`** 처럼 직접 적습니다.
 
-ORDER BY 가 없을 때의 순서는 아무것도 약속되지 않습니다(PostgreSQL 문서: 시스템이 가장 빨리 내는 순서). 같은 SQLite 에서 `GROUP BY dept_id` 는 ORDER BY 없이도 NULL, 10, 20 으로 정렬되어 나왔지만, `SELECT DISTINCT dept_id` 는 10, 20, NULL 로 나왔습니다. 정렬된 것처럼 보이는 것은 묶는 방식의 부산물일 뿐입니다(다음 절).
+> 두 데이터베이스 모두 이 문법을 받아 줍니다. SQLite 에서 돌리면 10, 20, NULL 순서입니다.
+
+### ORDER BY 가 없으면
+
+ORDER BY 가 없을 때의 순서는 **아무것도 약속되지 않습니다**. 시스템이 가장 빨리 내는 순서입니다(PostgreSQL 문서). 같은 SQLite 에서 돌린 결과도 쿼리마다 달랐습니다.
+
+| ORDER BY 없는 쿼리 | 나온 순서 |
+|---|---|
+| `GROUP BY dept_id` | NULL, 10, 20 |
+| `SELECT DISTINCT dept_id` | 10, 20, NULL |
+
+정렬된 것처럼 보이는 것은 묶는 방식의 **부산물**일 뿐입니다. 묶는 방식은 아래에서 봅니다.
 
 ## 조인과 함께: count(*) 와 count(열)
 
-부서마다 직원 수를 세되 직원이 없는 HR 도 0명으로 보이게 하려면 [LEFT JOIN](/learn/db/sql-join/)을 한 뒤 묶습니다. 여기서 `count(*)` 와 `count(e.id)` 가 갈립니다.
+부서마다 직원 수를 세되 직원이 없는 HR 도 0명으로 보이게 하려면 [LEFT JOIN](/learn/db/sql-join/) 을 한 뒤 묶습니다. 여기서 **`count(*)`** 와 **`count(e.id)`** 가 갈립니다.
 
 ```sql
 SELECT d.name, count(*), count(e.id), sum(e.salary)
@@ -259,18 +412,39 @@ ORDER BY d.id;
 | Sales | 1 | 1 | 200 |
 | HR | 1 | 0 | NULL |
 
-HR 의 `count(*)` 가 1입니다. LEFT JOIN 은 짝 없는 HR 에 직원 열을 NULL 로 채운 **한 행**을 붙이고, `count(*)` 는 행을 세므로 그 행도 셉니다. 직원 수를 세려면 오른쪽 표의 NULL 이 될 수 없는 열(여기서는 기본 키 `e.id`)을 `count` 에 넘겨야 0이 나옵니다. `sum(e.salary)` 도 NULL 이라 `coalesce(sum(e.salary), 0)` 으로 바꾸면 `HR | 0 | 0` 이 됩니다.
+HR 의 `count(*)` 가 1입니다. LEFT JOIN 은 짝 없는 HR 에 직원 열을 NULL 로 채운 **한 행**을 붙입니다. `count(*)` 는 행을 세므로 그 행도 셉니다.
 
-`GROUP BY d.id, d.name` 은 어느 데이터베이스에서나 통하도록 `d.name` 까지 적은 것입니다. PostgreSQL 에서는 `d.id` 가 기본 키이므로 `GROUP BY d.id` 만 써도 됩니다(앞의 함수적 종속).
+직원 수를 세려면 **오른쪽 표의 NULL 이 될 수 없는 열**을 `count` 에 넘겨야 0이 나옵니다. 여기서는 기본 키 `e.id` 입니다.
+
+`sum(e.salary)` 도 NULL 입니다. `coalesce(sum(e.salary), 0)` 으로 바꾸면 `HR | 0 | 0` 이 됩니다.
+
+> `GROUP BY d.id, d.name` 은 어느 데이터베이스에서나 통하도록 `d.name` 까지 적은 것입니다. PostgreSQL 에서는 `d.id` 가 기본 키이므로 `GROUP BY d.id` 만 써도 됩니다(앞의 함수적 종속).
 
 ## 데이터베이스는 실제로 어떻게 묶을까: 정렬과 해시
 
-같은 값의 행을 모으는 방법은 크게 둘입니다.
+같은 값의 행을 모으는 방법은 크게 **둘**입니다.
 
-- **정렬해서 묶기**: 행을 묶는 열로 정렬하면 같은 무리의 행이 연달아 놓입니다. 그다음 위에서부터 읽으며 **바로 앞 행과 키가 같은지**만 보면 됩니다. 키가 바뀌는 순간 앞 무리가 끝난 것이니 그 무리의 결과 한 행을 내보냅니다. 한 번에 한 무리의 누적값만 들고 있으면 되고, 결과는 키 순서로 나옵니다.
-- **해시로 묶기**: 키를 해시 표에 넣으며 무리마다 누적값(개수, 합)을 하나씩 둡니다. 자바에서 키마다 누적값을 담는 `HashMap` 그대로입니다. 정렬이 필요 없지만 모든 무리의 누적값을 동시에 들고 있어야 하고, 결과 순서는 해시 표의 순서입니다.
+| | 정렬해서 묶기 | 해시로 묶기 |
+|---|---|---|
+| 먼저 하는 일 | 묶는 열로 행을 정렬한다 | 없다. 바로 읽는다 |
+| 무리를 찾는 법 | 바로 앞 행과 키가 같은지만 본다 | 키로 해시 표를 찾는다 |
+| 들고 있는 누적값 | 한 번에 한 무리 | 모든 무리를 동시에 |
+| 결과 순서 | 키 순서 | 해시 표의 순서 |
+| 자바로 치면 | 정렬한 목록을 한 번 훑기 | 키마다 누적값을 담는 `HashMap` |
 
-SQLite 의 실행 계획을 보면 정렬 방식이 보입니다.
+### 정렬해서 묶기
+
+행을 정렬하면 같은 무리의 행이 **연달아** 놓입니다. 그다음 위에서부터 읽습니다. 키가 바뀌는 순간 앞 무리가 끝난 것이니 그 무리의 결과 한 행을 내보냅니다.
+
+<StepStill s={2} step={3} caption="Kim 을 읽자 키가 NULL 에서 10 으로 바뀌었습니다. 끝난 NULL 무리를 결과로 내보내고 10 무리를 새로 엽니다. 열린 무리는 늘 하나입니다."><GroupByDemo /></StepStill>
+
+### 해시로 묶기
+
+키를 해시 표에 넣으며 **무리마다 누적값**(개수, 합) 을 하나씩 둡니다. 정렬이 필요 없지만 모든 무리의 누적값을 동시에 들고 있어야 합니다.
+
+### SQLite 의 실행 계획
+
+SQLite 의 실행 계획을 보면 **정렬 방식**이 보입니다.
 
 ```sql
 EXPLAIN QUERY PLAN SELECT dept_id, count(*) FROM employees GROUP BY dept_id;
@@ -281,19 +455,41 @@ SCAN employees
 USE TEMP B-TREE FOR GROUP BY
 ```
 
-(`sqlite3` 명령에서는 맨 위에 `QUERY PLAN` 이 붙고 줄 앞에 나무 모양 선이 그려집니다.) SQLite 문서는 ORDER BY, GROUP BY, DISTINCT 에 맞춰 행을 정렬하려고 임시 B-트리를 쓸 수 있고, 그때 계획에 `USE TEMP B-TREE FOR GROUP BY` 줄이 나온다고 설명합니다. 인덱스로 이 정렬을 피할 수도 있습니다. `CREATE INDEX emp_dept ON employees(dept_id);` 를 만든 뒤 다시 보면 계획은 `SCAN employees USING COVERING INDEX emp_dept` 한 줄이 되고 임시 B-트리 줄이 사라집니다. 인덱스가 이미 `dept_id` 순서라서 같은 무리의 행이 연달아 나오기 때문입니다. SQLite 최적화 문서도 같은 무리의 행이 연달아 오게 할 수 있으면 현재 행을 바로 앞 행과 비교하는 것만으로 같은 무리인지 판단할 수 있다고 적습니다.
+`USE TEMP B-TREE FOR GROUP BY` 는 행을 정렬하려고 **임시 B-트리**를 쓴다는 뜻입니다. SQLite 문서는 ORDER BY, GROUP BY, DISTINCT 에 맞춰 정렬할 때 임시 B-트리를 쓸 수 있다고 설명합니다.
 
-PostgreSQL 은 해시 방식도 씁니다. EXPLAIN 문서의 예에는 `HashAggregate` 노드와 그 아래 `Group Key: foo` 가 나오고, 설정 `enable_hashagg` 는 "해시 집계 계획 종류"를 켜고 끄는 스위치로 소개됩니다. 어느 방식을 쓸지는 조인처럼 플래너가 비용을 따져 고릅니다. 그러니 결과가 키 순서로 나왔다고 해서 기대면 안 되고, 순서가 필요하면 늘 ORDER BY 를 씁니다.
+> `sqlite3` 명령에서는 맨 위에 `QUERY PLAN` 이 붙고 줄 앞에 나무 모양 선이 그려집니다.
+
+### 인덱스가 있으면 정렬이 사라진다
+
+인덱스로 이 정렬을 피할 수도 있습니다. `CREATE INDEX emp_dept ON employees(dept_id);` 를 만든 뒤 다시 보면 계획은 `SCAN employees USING COVERING INDEX emp_dept` **한 줄**이 되고 임시 B-트리 줄이 사라집니다. 인덱스가 이미 `dept_id` 순서라서 같은 무리의 행이 연달아 나오기 때문입니다.
+
+> SQLite 최적화 문서도 같은 무리의 행이 연달아 오게 할 수 있으면 현재 행을 바로 앞 행과 비교하는 것만으로 같은 무리인지 판단할 수 있다고 적습니다.
+
+### PostgreSQL 은 해시도 쓴다
+
+PostgreSQL 은 **해시 방식도** 씁니다. 어느 방식을 쓸지는 조인처럼 플래너가 비용을 따져 고릅니다. 그러니 결과가 키 순서로 나왔다고 해서 기대면 안 되고, 순서가 필요하면 늘 ORDER BY 를 씁니다.
+
+> EXPLAIN 문서의 예에는 `HashAggregate` 노드와 그 아래 `Group Key: foo` 가 나옵니다. 설정 `enable_hashagg` 는 "해시 집계 계획 종류" 를 켜고 끄는 스위치로 소개됩니다.
 
 ## 애니메이션으로 따라가기
 
-아래 장면은 예시 직원 표의 네 행을 한 행씩 읽으며 무리를 만듭니다. 왼쪽 코드 패널(좁은 화면에서는 위)은 같은 일을 하는 자바 코드이고, 지금 실행하는 줄이 강조됩니다. 지금 읽는 직원 행은 파랗게 칠해지고, 무리 표에는 키(`dept_id`)마다 개수와 합이 쌓이며, 방금 바뀐 칸은 테두리로 표시됩니다. 결과 표에는 내보낸 무리가 한 행씩 나타납니다. 오른쪽 아래 판정 칸에는 지금 따지는 식(`get(10)`, `300 >= 250`, `count 2 >= 2`, `NULL -> 10`)과 결론(새 무리, 더함, 참, 거짓, 키가 바뀜)이 보입니다. WHERE 에서 걸러진 행과 HAVING 에서 지운 무리는 점선 칸에 흐린 글자로 남습니다.
+예시 직원 표의 네 행을 한 행씩 읽으며 무리를 만듭니다.
+
+| 자리 | 보이는 것 |
+|---|---|
+| 왼쪽 코드 패널 (좁은 화면에서는 위) | 같은 일을 하는 자바 코드. 지금 실행하는 줄이 강조된다 |
+| 직원 표 | 지금 읽는 행이 파랗게 칠해진다 |
+| 무리 표 | 키(`dept_id`) 마다 개수와 합이 쌓인다. 방금 바뀐 칸은 테두리로 표시된다 |
+| 결과 표 | 내보낸 무리가 한 행씩 나타난다 |
+| 오른쪽 아래 판정 칸 | 지금 따지는 식(`get(10)`, `300 >= 250`, `count 2 >= 2`, `NULL -> 10`) 과 결론(새 무리, 더함, 참, 거짓, 키가 바뀜) |
+
+WHERE 에서 걸러진 행과 HAVING 에서 지운 무리는 **점선 칸**에 흐린 글자로 남습니다.
 
 <GroupByDemo />
 
-- **해시로 묶기**: Kim(10)이 10 무리를 만들고, Lee(20)가 20 무리를, Park(10)은 이미 있는 10 무리에 더해져 개수 2, 합 700 이 됩니다. Choi 는 키가 NULL 이지만 버려지지 않고 NULL 무리를 새로 만듭니다(`HashMap` 의 null 키). 마지막에 무리 셋이 결과 세 행이 됩니다. 결과 순서는 해시 표의 순서라 ORDER BY 가 없으면 약속되지 않습니다. 바로 가기: [3단계](?s=0&step=3#anim-1), [4단계](?s=0&step=4#anim-1), [7단계](?s=0&step=7#anim-1).
-- **WHERE 와 HAVING**: `WHERE salary >= 250` 이 먼저 행마다 판정합니다. Lee(200)는 거짓이라 점선 칸으로 남고 무리 표에 들어가지 않아 20 무리는 생기지도 않습니다. 묶은 뒤 `HAVING count(*) >= 2` 가 무리마다 판정해 10 무리는 남고 NULL 무리는 지워집니다. 결과는 `10 | 2 | 700` 한 행입니다. 바로 가기: [2단계](?s=1&step=2#anim-1), [6단계](?s=1&step=6#anim-1), [7단계](?s=1&step=7#anim-1).
-- **정렬해서 묶기**: 먼저 행을 `dept_id` 로 정렬합니다(SQLite 처럼 NULL 이 맨 앞). 그다음 한 행씩 읽으며 앞 행과 키를 비교하고, 키가 바뀔 때마다 앞 무리를 결과로 내보냅니다. 누적값은 늘 하나만 열려 있고, 결과는 NULL, 10, 20 순서로 나옵니다. 자바 코드의 `Objects.equals` 는 null 과 null 을 같다고 보므로 NULL 무리도 하나로 묶입니다. 바로 가기: [1단계](?s=2&step=1#anim-1), [3단계](?s=2&step=3#anim-1), [6단계](?s=2&step=6#anim-1).
+- 해시로 묶기: 키가 10 인 Kim 이 10 무리를, 20 인 Lee 가 20 무리를 만듭니다. Park 의 키는 10 이라 이미 있는 10 무리에 더해져 개수 2, 합 700 이 됩니다. Choi 는 키가 NULL 이지만 버려지지 않고 NULL 무리를 새로 만듭니다(`HashMap` 의 null 키). 마지막에 무리 셋이 결과 세 행이 됩니다. 결과 순서는 해시 표의 순서라 ORDER BY 가 없으면 약속되지 않습니다. 바로 가기: [3단계](?s=0&step=3#anim-1), [4단계](?s=0&step=4#anim-1), [7단계](?s=0&step=7#anim-1).
+- WHERE 와 HAVING: `WHERE salary >= 250` 이 먼저 행마다 판정합니다. 급여 200 인 Lee 는 거짓이라 점선 칸으로 남고 무리 표에 들어가지 않아 20 무리는 생기지도 않습니다. 묶은 뒤 `HAVING count(*) >= 2` 가 무리마다 판정해 10 무리는 남고 NULL 무리는 지워집니다. 결과는 `10 | 2 | 700` 한 행입니다. 바로 가기: [2단계](?s=1&step=2#anim-1), [6단계](?s=1&step=6#anim-1), [7단계](?s=1&step=7#anim-1).
+- 정렬해서 묶기: 먼저 행을 `dept_id` 로 정렬합니다(SQLite 처럼 NULL 이 맨 앞). 그다음 한 행씩 읽으며 앞 행과 키를 비교하고, 키가 바뀔 때마다 앞 무리를 결과로 내보냅니다. 누적값은 늘 하나만 열려 있고, 결과는 NULL, 10, 20 순서로 나옵니다. 자바 코드의 `Objects.equals` 는 null 과 null 을 같다고 보므로 NULL 무리도 하나로 묶입니다. 바로 가기: [1단계](?s=2&step=1#anim-1), [3단계](?s=2&step=3#anim-1), [6단계](?s=2&step=6#anim-1).
 
 ## 자바에서 집계 결과 읽기 (JDBC)
 
@@ -317,13 +513,26 @@ try (PreparedStatement ps = con.prepareStatement(sql);
 }
 ```
 
-- 집계 열에는 꼭 `AS` 로 이름을 붙입니다. 자바 문서는 열 이름으로 읽을 때의 이름이 SQL 의 `AS` 로 붙인 이름이고, 없으면 열 이름이라고 적는데, 집계 식의 이름은 데이터베이스가 정합니다. SQLite 는 `count(*)` 라는 이름을 붙였고, PostgreSQL 문서의 예에서는 `sum` 이라는 이름이 나옵니다.
-- `count` 는 행이 없어도 0이라 `getLong` 으로 바로 읽어도 됩니다. 하지만 `sum` 은 HR 처럼 NULL 일 수 있고, `getLong` 은 SQL NULL 이면 **0** 을 돌려줍니다(자바 문서). "합이 0"과 "더할 행이 없음"을 구별하려면 읽은 직후 `wasNull()` 을 부르거나, SQL 에서 `coalesce` 로 뜻을 정해 둡니다.
-- `con` 은 어딘가에서 얻은 `Connection` 이라고 가정한 조각입니다.
+> `con` 은 어딘가에서 얻은 `Connection` 이라고 가정한 조각입니다.
+
+### 집계 열에는 AS 로 이름을 붙인다
+
+집계 열에는 **꼭 `AS` 로** 이름을 붙입니다. 열 이름으로 읽을 때의 이름은 SQL 의 `AS` 로 붙인 이름이고, 없으면 열 이름입니다(자바 문서). 그런데 집계 식의 이름은 데이터베이스가 정합니다.
+
+> SQLite 는 `count(*)` 라는 이름을 붙였고, PostgreSQL 문서의 예에서는 `sum` 이라는 이름이 나옵니다.
+
+### sum 은 NULL 일 수 있다
+
+`count` 는 행이 없어도 0이라 `getLong` 으로 바로 읽어도 됩니다. 하지만 `sum` 은 HR 처럼 NULL 일 수 있고, `getLong` 은 SQL NULL 이면 **0** 을 돌려줍니다(자바 문서).
+
+"합이 0" 과 "더할 행이 없음" 을 구별하는 방법은 둘입니다.
+
+- 읽은 **직후** `wasNull()` 을 부른다.
+- SQL 에서 `coalesce` 로 뜻을 정해 둔다.
 
 ## 직접 해 보기
 
-`sqlite3` 명령(SQLite 명령줄 도구)이 있으면 파일 없이 메모리에서 바로 해 볼 수 있습니다. 없으면 Python 의 `sqlite3` 모듈로 같은 SQL 을 돌릴 수 있습니다([SQL 조인 레슨](/learn/db/sql-join/)의 "직접 해 보기" 참고).
+`sqlite3` 명령(SQLite 명령줄 도구) 이 있으면 파일 없이 메모리에서 바로 해 볼 수 있습니다. 없으면 Python 의 `sqlite3` 모듈로 같은 SQL 을 돌릴 수 있습니다. [SQL 조인 레슨](/learn/db/sql-join/) 의 "직접 해 보기" 를 참고합니다.
 
 ```bash
 sqlite3
@@ -346,9 +555,19 @@ EXPLAIN QUERY PLAN SELECT dept_id, count(*) FROM employees GROUP BY dept_id;
 .quit
 ```
 
-- 차례로 `4 | 3 | 1150 | 287.5 | 287`, 무리 세 행(NULL, 10, 20), `misuse of aggregate: count()` 오류, `10 | 2 | 700`, HR 의 `1 | 0`, 그리고 `SCAN employees` 와 `USE TEMP B-TREE FOR GROUP BY` 가 나옵니다.
-- 이어서 `CREATE INDEX emp_dept ON employees(dept_id);` 를 실행하고 마지막 EXPLAIN 을 다시 돌려 보세요. 임시 B-트리 줄이 사라집니다.
-- `SELECT dept_id, name, count(*) FROM employees GROUP BY dept_id;` 도 돌려 보세요. SQLite 는 결과를 내지만, `name` 칸의 값은 약속된 것이 아닙니다.
+차례로 이런 결과가 나옵니다.
+
+1. 집계는 `4 | 3 | 1150 | 287.5 | 287` 이다.
+2. GROUP BY 는 무리 세 행(NULL, 10, 20) 이다.
+3. WHERE 의 집계는 `misuse of aggregate: count()` 오류다.
+4. WHERE 와 HAVING 을 함께 쓰면 `10 | 2 | 700` 이다.
+5. LEFT JOIN 에서 HR 은 `1 | 0` 이다.
+6. 계획은 `SCAN employees` 와 `USE TEMP B-TREE FOR GROUP BY` 두 줄이다.
+
+이어서 두 가지를 **더 돌려 보세요**.
+
+- `CREATE INDEX emp_dept ON employees(dept_id);` 를 실행하고 마지막 EXPLAIN 을 다시 돌린다. 임시 B-트리 줄이 사라진다.
+- `SELECT dept_id, name, count(*) FROM employees GROUP BY dept_id;` 를 돌린다. SQLite 는 결과를 내지만, `name` 칸의 값은 약속된 것이 아니다.
 
 ## 확인 퀴즈
 

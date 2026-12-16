@@ -122,7 +122,7 @@ src/
 │   ├── catalog.test.ts                 # 목록과 언어별 MDX 파일 1:1 검사
 │   ├── outline.ts                      # 빌드 때 MDX 에서 절 제목(##, ###) 추출 -> 검색 색인
 │   ├── quiz.test.ts                    # 모든 <slug>.quiz.ts 형식 검사
-│   ├── readability.test.ts             # 문단 길이 검사. TODO 는 아직 다듬지 않은 레슨 목록
+│   ├── readability.test.ts             # 문단 길이 검사 (모든 레슨, ko 260자, en 520자)
 │   └── <topic>/<slug>.<ko|en>.mdx      # 레슨 본문 (frontmatter 없음, h2 부터) + <slug>.quiz.ts
 ├── lib/
 │   ├── i18n/                           # config(언어, 주소 변환), messages(화면 틀 문구 ko/en), locale-context(useLocale, useMessages)

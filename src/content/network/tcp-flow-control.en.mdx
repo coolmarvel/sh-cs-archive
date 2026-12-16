@@ -1,8 +1,40 @@
 import { TcpFlowDemo } from "@/animations/tcp-flow/tcp-flow-demo";
+import { StepStill } from "@/components/player/step-still";
 import { Quiz } from "@/components/quiz/quiz";
 import { TCP_FLOW_QUIZ } from "./tcp-flow-control.quiz";
 
-The [TCP and UDP](/en/learn/network/tcp-udp/) lesson said TCP resends lost segments, the [TCP three-way handshake and connection close](/en/learn/network/tcp-handshake/) lesson showed sequence and acknowledgment numbers moving with the data, and the [Ports and sockets](/en/learn/network/ports-sockets/) lesson showed that a socket is an object inside the operating system. This lesson looks at the two windows that decide how much that socket sends at once: the receive window the receiver advertises and the congestion window the sender estimates on its own. It covers window probing when the window drops to 0, the Nagle algorithm and delayed ACKs that keep segments from getting tiny, slow start and congestion avoidance, three duplicate ACKs and fast recovery, the RTO and its backoff, CUBIC as the Linux default, and finally reading these values with `ss -ti` and the Java socket options. Every `ss` line and Java output here comes from containers with networking turned off, talking only over 127.0.0.1, with delay added to loopback using `tc netem`.
+One person talks fast and another takes notes. The note taker can raise a hand and say "wait", or the talker can notice that the room is noisy and slow down without being told.
+
+A TCP socket does both. The **receive window** the receiver advertises and the **congestion window** the sender estimates on its own decide how much goes out at once.
+
+> This builds on earlier lessons. [TCP and UDP](/en/learn/network/tcp-udp/) said TCP resends lost segments, [TCP three-way handshake and connection close](/en/learn/network/tcp-handshake/) showed sequence and acknowledgment numbers moving with the data, and [Ports and sockets](/en/learn/network/ports-sockets/) showed that a socket is an object inside the operating system.
+
+## At a glance
+
+- What may be sent without waiting for an ACK is **min(cwnd, rwnd)**: the smaller of the window that protects the receive buffer and the one that protects the network.
+- When the receiving app reads slowly, the receive window drops to 0 and even the sending app's `write` stops.
+- The congestion window starts small and doubles every RTT (slow start). Once it reaches ssthresh it grows by about one segment per RTT (congestion avoidance).
+- Linux uses CUBIC by default, and `ss -ti` shows all of these values.
+
+There are two signs that a segment was lost, and the window shrinks by a different amount for each. Under the Reno rules of RFC 5681 they compare like this.
+
+| Sign | Resent | ssthresh | cwnd |
+|---|---|---|---|
+| Three duplicate ACKs | Right away | Half the data in flight | ssthresh + 3, then ssthresh once recovery ends |
+| Timeout | After the RTO expires | Half the data in flight | 1 |
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| Flow control | Matching what is sent to what the receive buffer can hold |
+| Congestion control | Matching what is sent to what the network in between can carry |
+| MSS | The size of one full-sized segment. Written SMSS in the formulas of RFC 5681 |
+| RTT | The time from sending a segment until its ACK comes back |
+| ACK number | The next number expected. Everything before it has arrived |
+| Duplicate ACK | An ACK repeating the same number: a segment arrived out of order |
+| ssthresh | The threshold between slow start and congestion avoidance |
+| RTO | The length of the retransmission timer. With no acknowledgment for that long, the segment is resent |
 
 ## Two windows: rwnd and cwnd
 
@@ -13,21 +45,57 @@ How much the sender may send without waiting for an ACK has two upper limits.
 | receive window rwnd | the receiver | the receive buffer (flow control) | the Window field in every ACK |
 | congestion window cwnd | the sender | the network in between (congestion control) | the sender's own estimate from ACKs and losses |
 
-RFC 5681 says a TCP MUST NOT send data with a sequence number higher than the highest acknowledged sequence number plus the minimum of cwnd and rwnd. So the usable window is min(cwnd, rwnd), and once the data sent but not yet acknowledged, the FlightSize, fills that window, the sender waits for the next ACK.
+### The smaller one decides
 
-> In Java terms rwnd is the number of free slots in the consumer's `ArrayBlockingQueue`, and cwnd is a rate limiter the producer adjusts by watching how congested the road is. The producer follows whichever of the two is tighter.
+The usable window is **min(cwnd, rwnd)**. The data sent but not yet acknowledged is called the FlightSize. Once it fills the window, the sender waits for the next ACK.
+
+In the first scene of the animation below, for example, cwnd is 10 but rwnd is 4, so only segments 1 to 4 go out.
+
+> In the words of RFC 5681, a TCP MUST NOT send data with a sequence number higher than the highest acknowledged sequence number plus the minimum of cwnd and rwnd.
+
+### In Java terms
+
+rwnd is the number of free slots in the consumer's `ArrayBlockingQueue`, and cwnd is a rate limiter the producer adjusts by watching how congested the road is. The producer follows whichever of the two is tighter.
 
 ## The receive window rwnd: free space in a buffer
 
-The TCP header's Window is a 16-bit field, and RFC 9293 defines it as the number of data octets, beginning with the one in the acknowledgment field, that the sender of this segment is willing to accept. The receiving kernel keeps incoming data in the socket's receive buffer, and space is freed only when the app takes data with `read`. When the app reads slowly, the window in each ACK shrinks to 3, 2, 1 and then 0. The first scenario of the animation below shows exactly that.
+### What the Window field says
 
-At a window of 0 the sender cannot send new data, and once the sending kernel's send buffer fills, the app's `write` stops too. A slow receiving app pushes its slowness all the way back to the sending app. In the Java experiment the receiver did not read for 2 seconds, and the writer thread's `OutputStream.write` never got past 2129920 bytes (see "Try it yourself").
+The TCP header's Window is a 16-bit field. It says **how many bytes** the sender of this segment is willing to accept, counting from the acknowledgment number (RFC 9293).
+
+The receiving kernel keeps incoming data in the socket's receive buffer. Space is freed only when the app takes data with `read`.
+
+### The window closes when the app does not read
+
+When the app reads slowly, the buffer fills. The window in each ACK then shrinks to 3, 2, 1 and finally **0**.
+
+<StepStill s={0} step={3} caption="Segments 2 to 5 fill the receiver's 4-slot buffer. ACK 6 advertises a window of 0, so the sender stops and sets its window probe timer."><TcpFlowDemo /></StepStill>
+
+At a window of 0 the blockage travels backward.
+
+1. The sender cannot send new data.
+2. The sending kernel's send buffer fills.
+3. The sending app's `write` stops too.
+
+A slow receiving app pushes its slowness all the way back to the sending app. In the Java experiment the receiver did not read for 2 seconds, and the writer thread's `OutputStream.write` never got past 2129920 bytes (see "Try it yourself").
 
 ### Window scaling: going past 64 KiB
 
-A 16-bit field can advertise at most 65535 bytes. RFC 7323 therefore says the largest window is 2^16 = 64 KiB and enlarges it by shifting it left with the Window Scale option. The shift is capped at 14, so the window can grow to 2^(14+16) = 1 GiB.
+A 16-bit field can advertise at most 65535 bytes. RFC 7323 therefore says the largest window is 2^16 = 64 KiB.
 
-The option has a deadline. RFC 7323 says both sides MUST send Window Scale options in their SYN segments to enable scaling in either direction, a Window Scale option in a segment without SYN MUST be ignored, and the Window field of a SYN or SYN-ACK itself MUST NOT be scaled. In other words, the shift is fixed once during the handshake, and if the receive buffer was small at that moment, the connection never gets past 64 KiB.
+The **Window Scale** option enlarges it by shifting the value left. The shift is capped at 14, so the window can grow to 2^(14+16) = 1 GiB.
+
+### The shift is fixed once, at SYN time
+
+The option has a deadline. RFC 7323 has three rules.
+
+- To enable scaling in either direction, both sides MUST send Window Scale options in their SYN segments.
+- A Window Scale option in a segment without SYN MUST be ignored.
+- The Window field of a SYN or SYN-ACK itself MUST NOT be scaled.
+
+In other words, the shift is fixed **once, during the handshake**. If the receive buffer was small at that moment, the connection never gets past 64 KiB.
+
+### Experiment: when the buffer is set
 
 On loopback with an RTT of 100 ms, I changed only when the receiving socket's buffer size was set and sent for 3 seconds each time.
 
@@ -38,13 +106,33 @@ On loopback with an RTT of 100 ms, I changed only when the receiving socket's bu
 | 8192 before listen, 4 MiB after accept | 0 | 0.61 MB/s |
 | 4 MiB before listen | 7 | 35.50 MB/s |
 
-The third row is the trap. The buffer grew to 4 MiB after the connection was set up, but the SYN had already fixed wscale at 0, so one advertisement could not exceed 65535 bytes, and 65535 bytes once every 0.1 s is about 0.65 MB/s. The window is what can be sent in one RTT, so throughput cannot exceed window / RTT.
+> Every `ss` line and Java output in this lesson comes from containers with networking turned off, talking only over 127.0.0.1, with delay added to loopback using `tc netem`.
+
+The third row is the trap. The buffer grew to 4 MiB after the connection was set up, but the SYN had already fixed wscale at 0, so one advertisement could not exceed 65535 bytes. Sending 65535 bytes once every 0.1 s is about 0.65 MB/s.
+
+The window is what can be sent in one RTT. So **throughput cannot exceed window / RTT**.
 
 ## When the window is 0: window probes
 
-After the receiver has advertised a window of 0 and the app then reads and frees space, the receiver sends an ACK saying the window has opened: a window update. ACKs are never retransmitted, though, so if that one ACK is lost, the sender waits forever thinking the window is 0 while the receiver waits for data. That is why RFC 9293 says probing of zero windows MUST be supported (MUST-36). The sender regularly sends at least one octet of new data even when the window is zero, to "probe" it, and the receiver must answer even with a zero window, with an ACK carrying its next expected sequence number and its current window, 0.
+### Lose the window update and both sides wait
 
-The timing is specified too. RFC 1122 says the sender SHOULD send the first zero-window probe once the zero window has lasted a retransmission timeout, and SHOULD increase the interval between probes exponentially. Linux `ss` shows this timer as `timer:(persist,...)`. Sampling the sender's line every 0.5 s while the receiving app is not reading, the timer is named persist, `backoff` climbs 1, 2, 3, 4, and the time left grows roughly 0.4 s, 0.9 s, 2 s, 3.5 s.
+After a window of 0 was advertised, the app reads and frees space. The receiver then sends an ACK saying the window has opened: a **window update**.
+
+ACKs are never retransmitted, though. If that one ACK is lost, the sender waits forever thinking the window is 0 while the receiver waits for data.
+
+### Knocking with one byte
+
+So even when the window is zero, the sender regularly sends **at least one octet** of new data to "probe" it. The receiver must answer even with a zero window, with an ACK carrying its next expected sequence number and its current window, 0.
+
+| Rule | Source |
+|---|---|
+| Probing of zero windows must be supported | RFC 9293, MUST-36 |
+| Send the first probe once the zero window has lasted a retransmission timeout | RFC 1122, SHOULD |
+| Increase the interval between probes exponentially | RFC 1122, SHOULD |
+
+### Experiment: the persist timer in ss
+
+Linux `ss` shows this timer as `timer:(persist,...)`. Sampling the sender's line every 0.5 s while the receiving app is not reading, `backoff` climbs 1, 2, 3, 4 and the time left grows roughly 0.4 s, 0.9 s, 2 s, 3.5 s.
 
 ```text
 Recv-Q Send-Q Local Address:Port  Peer Address:Port
@@ -52,30 +140,86 @@ Recv-Q Send-Q Local Address:Port  Peer Address:Port
 	 cubic wscale:0,10 rto:248 backoff:1 rtt:45.12/16.38 mss:1448 cwnd:10 rwnd_limited:500ms(100.0%) notsent:56472
 ```
 
-That is the sender's line with only some fields kept. `notsent:56472` is the bytes queued in the send buffer that have never been sent, and `rwnd_limited:500ms(100.0%)` means it spent the whole last half second stalled by the receive window. At the same moment the receiver's line showed a `Recv-Q` of 8264: bytes the app had not read were filling the buffer.
+That is the sender's line with only some fields kept. Read it like this.
+
+| Field | Meaning |
+|---|---|
+| `notsent:56472` | Bytes queued in the send buffer that have never been sent |
+| `rwnd_limited:500ms(100.0%)` | It spent the whole last half second stalled by the receive window |
+
+At the same moment the receiver's line showed a `Recv-Q` of 8264: bytes the app had not read were filling the buffer.
 
 ## The small segment problem: SWS, Nagle and delayed ACKs
 
-A window that opens a little at a time near 0 causes trouble. RFC 1122 explains that it happens when the receiver advances the right window edge whenever any buffer space frees up, and the sender uses any window, no matter how small, to send more data. It calls this the Silly Window Syndrome (SWS): a stream of segments carrying 1 byte of data behind 40 bytes of headers. So both sides get a guard.
+### The Silly Window Syndrome
 
-- Receiver: do not open the window in small steps. RFC 1122 4.2.3.3 says to keep the right edge of the advertised window where it is until the freed space reaches the smaller of half the buffer and one MSS (the recommended fraction is 1/2).
-- Sender: RFC 1122 4.2.3.4 says a TCP MUST include an SWS avoidance algorithm in the sender, SHOULD implement the Nagle algorithm to coalesce short segments, and MUST offer a way to disable Nagle on an individual connection.
+When a window opens a little at a time near 0, a stream of segments can appear that carry 1 byte of data behind 40 bytes of headers. This is the **Silly Window Syndrome** (SWS).
 
-The Nagle algorithm, from RFC 896, is simple. While there is unacknowledged data, small new data from the app is held until that data is acknowledged or there is enough for one full-sized segment. The problem RFC 896 describes is single characters typed at a keyboard: each useful byte went out as a 41-byte packet, one byte of data behind 40 bytes of header.
+Both sides have a hand in it (RFC 1122).
 
-The receiver has delayed ACKs. RFC 1122 and RFC 5681 allow an ACK to be delayed, but the delay MUST stay under 0.5 seconds, and in a stream of full-sized segments there should be an ACK for at least every second segment. If a reply is produced during the delay, the ACK rides on it and fewer segments are sent. The `ato:40` in `ss` is this delayed-ACK timer, in ms. On Linux, setting tcp(7)'s `TCP_QUICKACK` enters quickack mode, where ACKs are sent immediately rather than delayed; the flag is not permanent and only switches into or out of that mode.
+- Receiver: it advances the right window edge whenever any buffer space frees up.
+- Sender: it uses any window, no matter how small, to send more data.
 
-Together they stall. Picture a client that sends a request as a 100-byte header and a 100-byte body with two `write` calls, then waits for the answer. The server answers only once it has all 200 bytes.
+So both sides get a guard.
+
+| Side | Guard | Source |
+|---|---|---|
+| Receiver | Do not open the window in small steps. Keep the right edge of the advertised window where it is until the freed space reaches the smaller of half the buffer and one MSS (the recommended fraction is 1/2) | RFC 1122 4.2.3.3 |
+| Sender | MUST include an SWS avoidance algorithm and SHOULD implement the Nagle algorithm to coalesce short segments. MUST offer a way to disable Nagle on an individual connection | RFC 1122 4.2.3.4 |
+
+### The Nagle algorithm: gather small data
+
+The Nagle algorithm, from RFC 896, is simple. While there is unacknowledged data, small new data from the app is **held**. It waits until that data is acknowledged or there is enough for one full-sized segment.
+
+The problem RFC 896 describes is single characters typed at a keyboard. Each useful byte went out as a 41-byte packet, one byte of data behind 40 bytes of header.
+
+### Delayed ACKs: hold the acknowledgment a little
+
+The receiver may delay an ACK a little. If a reply is produced in the meantime, the **ACK rides on that reply** and fewer segments are sent.
+
+There are limits (RFC 1122, RFC 5681).
+
+- The delay MUST stay under 0.5 seconds.
+- In a stream of full-sized segments there should be an ACK for at least every second segment.
+
+The `ato:40` in `ss` is this delayed-ACK timer, in ms.
+
+> On Linux, setting tcp(7)'s `TCP_QUICKACK` enters quickack mode, where ACKs are sent immediately rather than delayed. The flag is not permanent and only switches into or out of that mode.
+
+### Together they stall
+
+Picture a client that sends a request as a 100-byte header and a 100-byte body with two `write` calls, then waits for the answer. The server answers only once it has all 200 bytes.
 
 1. The 100-byte header goes out. There is now unacknowledged data, so Nagle holds the 100-byte body.
 2. The server has only the header and nothing to reply yet, so it delays its ACK by the delayed-ACK timer.
 3. When the timer fires and the ACK arrives, the body finally goes out and the server answers.
 
-Repeating this 20 times on loopback with an RTT of 40 ms took 122.0 ms per request on average, and with `setTcpNoDelay(true)` on the client socket it dropped to 40.4 ms, one RTT. Linux `TCP_NODELAY`, as tcp(7) describes it, disables Nagle so segments are sent as soon as possible even when the data is tiny. The same page notes that `TCP_CORK` overrides it (setting it still flushes pending output). Before turning Nagle off, though, check whether a request can be written in one `write`. Gather the header and body in a `BufferedOutputStream` and send them with one `flush`, and there is never a small piece left behind unacknowledged data.
+Nagle waits for the ACK, and the ACK waits for its timer. Time passes while they **wait on each other**.
+
+### Experiment: the time per request
+
+These are averages over 20 repetitions of that request on loopback with an RTT of 40 ms.
+
+| Client socket | Time per request |
+|---|---|
+| Left alone | 122.0 ms |
+| `setTcpNoDelay(true)` | 40.4 ms, one RTT |
+
+Linux `TCP_NODELAY` disables Nagle, so segments are sent as soon as possible even when the data is tiny.
+
+> The description of `TCP_NODELAY` follows tcp(7). The same page notes that `TCP_CORK` overrides it (setting it still flushes pending output).
+
+### Before turning it off, write once
+
+Before turning Nagle off, check whether a request can be written in **one `write`**. Gather the header and body in a `BufferedOutputStream` and send them with one `flush`, and there is never a small piece left behind unacknowledged data.
 
 ## The congestion window cwnd and ssthresh
 
-However roomy the receiver is, router queues in between can still overflow. Congestion control avoids that by having the sender grow and shrink cwnd itself. These are the names RFC 5681 uses.
+### The sender holds itself back
+
+However roomy the receiver is, router queues in between can still overflow. Congestion control avoids that by having the sender **grow and shrink cwnd itself**.
+
+These are the names RFC 5681 uses.
 
 | Name | Meaning |
 |---|---|
@@ -86,59 +230,173 @@ However roomy the receiver is, router queues in between can still overflow. Cong
 | IW | initial window, cwnd after the handshake completes |
 | LW | loss window, cwnd after the retransmission timer detects a loss: one full-sized segment |
 
-ssthresh SHOULD start arbitrarily high, for example the largest possible advertised window, and MUST be reduced on congestion. Linux starts ssthresh at `TCP_INFINITE_SSTHRESH`, 0x7fffffff, and while it is there `ss` leaves the ssthresh field out entirely. In the experiment the field did not appear until the first loss.
+### ssthresh starts very high
 
-RFC 5681 capped the initial window at 2 to 4 segments depending on SMSS, and RFC 6928 raised the bound to min(10 x MSS, max(2 x MSS, 14600)). Linux sets `TCP_INIT_CWND` to 10 in `include/net/tcp.h`, with a comment saying it follows RFC 6928. Every connection in the experiments started at `cwnd:10`.
+ssthresh SHOULD start arbitrarily high, for example the largest possible advertised window. It MUST be reduced on congestion.
+
+Linux starts ssthresh at `TCP_INFINITE_SSTHRESH`, 0x7fffffff. While it is there `ss` leaves the ssthresh field out entirely. In the experiment the field did not appear until the first loss.
+
+### The initial window: 10 on Linux
+
+The cwnd used right after the handshake is the initial window. Its upper bound was raised once.
+
+| Document | Upper bound on the initial window |
+|---|---|
+| RFC 5681 | 2 to 4 segments depending on SMSS |
+| RFC 6928 | min(10 x MSS, max(2 x MSS, 14600)) |
+
+Linux sets `TCP_INIT_CWND` to **10** in `include/net/tcp.h`, with a comment saying it follows RFC 6928. Every connection in the experiments started at `cwnd:10`.
 
 ## Slow start: doubling every RTT
 
-While cwnd is below ssthresh the sender is in slow start. RFC 5681's formula is `cwnd += min(N, SMSS)` for each ACK that acknowledges new data, N being the newly acknowledged bytes. When all cwnd segments of one RTT are acknowledged, cwnd ACKs arrive and cwnd grows by cwnd, so despite the name it doubles every RTT. "Slow" means starting small instead of using the whole window from the first segment.
+### One segment per ACK
+
+While cwnd is below ssthresh the sender is in slow start. Each ACK that acknowledges new data adds `cwnd += min(N, SMSS)` (RFC 5681). N is the number of newly acknowledged bytes.
+
+When all cwnd segments of one RTT are acknowledged, cwnd ACKs arrive. cwnd grows by cwnd, so it **doubles every RTT**.
+
+It grows fast, despite the name. "Slow" means starting small instead of using the whole window from the first segment.
+
+<StepStill s={1} step={3} caption="Four ACKs, 4 to 7, came back and doubled cwnd from 4 to 8. The thick line in the chart has reached the dashed ssthresh of 8, so slow start ends here."><TcpFlowDemo /></StepStill>
+
+### Experiment: 10, 20, 40, then a loss
 
 On loopback limited to 20 Mbit/s with an RTT of 100 ms and a queue cut to 40 packets, I sent a large transfer and ran `ss -ti` every 0.05 s. cwnd doubled each RTT through 10, 20 and 40, and around 80 the queue overflowed and a loss happened.
 
 ## Congestion avoidance: one segment per RTT
 
-When cwnd reaches ssthresh the sender switches to congestion avoidance (when the two are equal, either is allowed). From now on cwnd grows by only about one full-sized segment per RTT. RFC 5681 recommends counting the bytes acknowledged for new data and adding one SMSS to cwnd once that count reaches cwnd, and also lists the per-ACK formula `cwnd += SMSS*SMSS/cwnd`. A window that used to double now grows one step at a time, creeping up on the point where the queue overflows.
+When cwnd reaches ssthresh the sender switches to congestion avoidance. From now on cwnd grows by only about **one full-sized segment per RTT**. A window that used to double now grows one step at a time, creeping up on the point where the queue overflows.
+
+RFC 5681 lists two ways to count.
+
+| Method | How |
+|---|---|
+| Recommended | Count the bytes acknowledged for new data and add one SMSS to cwnd once that count reaches cwnd |
+| Also listed | `cwnd += SMSS*SMSS/cwnd` on every ACK |
+
+> When cwnd and ssthresh are equal, either slow start or congestion avoidance is allowed.
 
 ## Three duplicate ACKs: fast retransmit and fast recovery
 
-When one segment disappears, the segments after it reach the receiver out of order. RFC 5681 says the receiver SHOULD send an immediate duplicate ACK when that happens. The next expected number does not change, so the same ACK number repeats, and every later segment adds one duplicate ACK until the hole is filled.
+### Later segments arrive first: duplicate ACKs
 
-A single duplicate ACK may only mean the segments were briefly reordered. So RFC 5681 takes 3 duplicate ACKs, without any intervening ACK that moves SND.UNA, as a sign that a segment was lost, and retransmits what appears to be the missing segment without waiting for the retransmission timer. That is fast retransmit, and fast recovery follows in these steps (RFC 5681 section 3.2, Reno).
+When one segment disappears, the segments after it reach the receiver out of order. The receiver SHOULD send an immediate **duplicate ACK** when that happens (RFC 5681).
 
-1. First and second duplicate ACKs: if the receive window allows, FlightSize would stay at or below cwnd + 2 x SMSS and new data is available, send one new segment each without changing cwnd. This is RFC 3042's Limited Transmit, which RFC 5681 recommends (SHOULD).
-2. Third duplicate ACK: set ssthresh to no more than `max(FlightSize / 2, 2*SMSS)` (Reno uses exactly that value). Segments sent by limited transmit MUST NOT be counted in that FlightSize.
-3. Retransmit the lost segment starting at SND.UNA and set cwnd to ssthresh + 3 x SMSS. The 3 inflates the window by the three segments that have left the network and sit in the receiver's buffer.
-4. For each further duplicate ACK, inflate cwnd by one SMSS, since it signals that another segment has left the network.
+The next expected number does not change, so the same ACK number repeats. Every later segment adds one until the hole is filled.
+
+### Fast retransmit: three means lost
+
+A single duplicate ACK may only mean the segments were briefly reordered. So a segment counts as lost once **3 duplicate ACKs** arrive without any intervening ACK that moves SND.UNA, the first unacknowledged number.
+
+The sender then retransmits what appears to be the missing segment without waiting for the retransmission timer. That is fast retransmit.
+
+<StepStill s={2} step={6} caption="ACK 3 repeats for the third time and segment 3 is resent at once. ssthresh is half of the 8 that were in flight, 4, and cwnd is 4 + 3 = 7."><TcpFlowDemo /></StepStill>
+
+### The six steps of fast recovery
+
+Fast retransmit and the fast recovery that follows take these steps (RFC 5681 section 3.2, Reno).
+
+1. First and second duplicate ACKs: send one new segment each without changing cwnd.
+2. Third duplicate ACK: set ssthresh to no more than `max(FlightSize / 2, 2*SMSS)`. Reno uses exactly that value.
+3. Retransmit the lost segment starting at SND.UNA and set cwnd to ssthresh + 3 x SMSS.
+4. For each further duplicate ACK, inflate cwnd by one SMSS.
 5. Send a new segment if the inflated cwnd and the receive window allow it.
-6. When an ACK for new data arrives, set cwnd to the ssthresh of step 2. This step is called deflating the window.
+6. When an ACK for new data arrives, set cwnd to the ssthresh of step 2.
 
-With two or more losses in one window, the step 6 ACK may cover only part of the lost data. RFC 6582's NewReno treats such partial acknowledgments, ACKs that cover new data but not everything outstanding when the loss was detected, by staying in fast recovery and retransmitting the next hole right away. With a single loss, as in the animation, Reno and NewReno behave the same.
+### Why inflate the window and then deflate it
 
-Linux computes how much to send during recovery with RFC 6937's PRR, Proportional Rate Reduction, instead of RFC 5681's window inflation. A comment in `net/ipv4/tcp_input.c` says the cwnd reduction in recovery uses PRR. That is why `ss` does not show cwnd jumping to ssthresh + 3 after a loss but stepping down toward ssthresh over several samples (in the experiment, from about 80 through 70 to 57).
+Each duplicate ACK signals that one segment has **left the network**. The 3 in step 3 inflates the window by the three segments that now sit in the receiver's buffer, and step 4 does the same for each one after. Step 6 lets that air out again and is called deflating the window.
+
+Step 1 is RFC 3042's Limited Transmit, which RFC 5681 recommends (SHOULD). It has three conditions.
+
+- The receive window allows it.
+- FlightSize would stay at or below cwnd + 2 x SMSS.
+- New data is available to send.
+
+> Segments sent by limited transmit MUST NOT be counted in the FlightSize of step 2.
+
+### Two or more losses: NewReno
+
+With two or more losses in one window, the step 6 ACK may cover only part of the lost data. An ACK that covers new data but not everything outstanding when the loss was detected is a **partial acknowledgment**.
+
+On a partial acknowledgment, RFC 6582's NewReno stays in fast recovery and retransmits the next hole right away. With a single loss, as in the animation, Reno and NewReno behave the same.
+
+### Linux counts with PRR
+
+Linux computes how much to send during recovery with RFC 6937's **PRR**, Proportional Rate Reduction, instead of window inflation. A comment in `net/ipv4/tcp_input.c` says the cwnd reduction in recovery uses PRR.
+
+That is why `ss` does not show cwnd jumping to ssthresh + 3 after a loss. It steps down toward ssthresh over several samples. In the experiment it went from about 80 through 70 to 57.
 
 ## Timeouts: the RTO and backoff
 
-When three duplicate ACKs never arrive, say because the last segment of the window was lost or the link went down entirely, nothing is resent until the retransmission timer fires. RFC 6298 defines its length, the RTO.
+### When even duplicate ACKs do not come
 
-- Before any RTT has been measured, the RTO SHOULD be 1 second.
-- With the first sample R, SRTT = R and RTTVAR = R/2; after that RTTVAR and SRTT follow new samples with gains of 1/4 and 1/8.
-- RTO = SRTT + max(G, 4 x RTTVAR), where G is the clock granularity.
-- If the computed RTO is under 1 second it SHOULD be rounded up to 1 second. A maximum MAY be placed on it as long as it is at least 60 seconds.
-- When the timer fires, retransmit the earliest unacknowledged segment and double the RTO (MUST): the timer backs off.
-- RTT samples MUST NOT be taken from retransmitted segments (Karn's algorithm), because there is no telling whether the ACK answers the original or the retransmission. The timestamp option removes that ambiguity and is the exception. A new sample from a segment that was not retransmitted can collapse the backed-off RTO again.
+When the last segment of the window is lost or the link goes down entirely, three duplicate ACKs never arrive. Then nothing is resent until the **retransmission timer** fires. Its length is the RTO, defined by RFC 6298.
 
-The congestion window drops hard too. RFC 5681 says that on a timeout ssthresh is set to no more than `max(FlightSize / 2, 2*SMSS)` and cwnd MUST be set to no more than the loss window LW, one full-sized segment regardless of IW. If the same segment has to be retransmitted by the timer again, ssthresh is held constant. What follows is slow start again from cwnd 1 up to ssthresh.
+### How the RTO is computed
 
-Linux uses 200 ms rather than RFC 6298's 1 second as the RTO floor. In `include/net/tcp.h`, `TCP_RTO_MIN` is HZ/5 (200 ms), `TCP_RTO_MAX` is 120 seconds, and the first RTO, `TCP_TIMEOUT_INIT`, is 1 second as RFC 6298 section 2.1 asks; the kernel documentation also gives `tcp_rto_min_us` a default of 200000 microseconds. So `ss` printed `rto:244` in the experiment with a 40 ms RTT, and `rto:304` with a 100 ms RTT.
+It is the measured RTT plus some room for its variation.
+
+1. Before any RTT has been measured, the RTO SHOULD be 1 second.
+2. With the first sample R, SRTT = R and RTTVAR = R/2.
+3. After that RTTVAR and SRTT follow new samples with gains of 1/4 and 1/8.
+4. **RTO = SRTT + max(G, 4 x RTTVAR)**, where G is the clock granularity.
+5. If the computed RTO is under 1 second it SHOULD be rounded up to 1 second. A maximum MAY be placed on it as long as it is at least 60 seconds.
+
+SRTT is the smoothed RTT, and RTTVAR is how much the RTT varies.
+
+### When the timer fires
+
+Retransmit the earliest unacknowledged segment and **double the RTO** (MUST). This is called backing off.
+
+The congestion window drops hard too (RFC 5681).
+
+- ssthresh is set to no more than `max(FlightSize / 2, 2*SMSS)`.
+- cwnd MUST be set to no more than the loss window LW, one full-sized segment regardless of IW.
+- If the same segment has to be retransmitted by the timer again, ssthresh is held constant.
+
+What follows is slow start again from cwnd 1 up to ssthresh.
+
+<StepStill s={3} step={2} caption="No ACK came for 1 second: a timeout. The window that had 4 in flight drops to 1, so only segment 1 is resent. ssthresh becomes 2 and the RTO doubles to 2 seconds."><TcpFlowDemo /></StepStill>
+
+### No samples from resent segments
+
+RTT samples MUST NOT be taken from retransmitted segments (**Karn's algorithm**). There is no telling whether the ACK answers the original or the retransmission.
+
+A new sample from a segment that was not retransmitted can collapse the backed-off RTO again.
+
+> The timestamp option removes that ambiguity and is the exception.
+
+### The Linux floor is 200 ms
+
+Linux uses **200 ms** rather than RFC 6298's 1 second as the RTO floor. These are the values in `include/net/tcp.h`.
+
+| Name | Value | Meaning |
+|---|---|---|
+| `TCP_RTO_MIN` | HZ/5 (200 ms) | RTO floor |
+| `TCP_RTO_MAX` | 120 seconds | RTO ceiling |
+| `TCP_TIMEOUT_INIT` | 1 second | First RTO, as RFC 6298 section 2.1 asks |
+
+The kernel documentation also gives `tcp_rto_min_us` a default of 200000 microseconds. So `ss` printed `rto:244` in the experiment with a 40 ms RTT, and `rto:304` with a 100 ms RTT.
 
 > In Java terms the RTO is the exponential backoff of a retry policy: double the wait after each failure, and come back down once a fresh response time has been measured.
 
 ## The Linux default: CUBIC, and BBR
 
-The Reno-style rules so far halve the window on a loss and add one segment per RTT. On paths with large bandwidth and long RTTs, winning the window back takes far too long. CUBIC, in RFC 9438, grows the window with a cubic function instead of Reno's straight line and multiplies it by 0.7 instead of Reno's 0.5 when it backs off. RFC 9438 says CUBIC has been adopted as the default congestion control algorithm by the Linux, Windows and Apple stacks, and Linux's `net/ipv4/tcp_cubic.c` sets `beta` to 717 with the comment 717/1024, about 0.7.
+### How fast the window comes back
 
-Switching only the algorithm on the same path shows the difference. Both connections hit their first loss with cwnd a little above 80; ssthresh became 57 with CUBIC and 41 with Reno. At its second loss CUBIC also cut 75 to 53 (75 x 0.7 = 52.5).
+The Reno-style rules so far halve the window on a loss and add one segment per RTT. On paths with large bandwidth and long RTTs, winning the window back takes far too long.
+
+| | Reno | CUBIC (RFC 9438) |
+|---|---|---|
+| Window growth | Straight line | Cubic function |
+| Multiplied by on a loss | 0.5 | 0.7 |
+
+**CUBIC** has been adopted as the default congestion control algorithm by the Linux, Windows and Apple stacks (RFC 9438). Linux's `net/ipv4/tcp_cubic.c` sets `beta` to 717 with the comment 717/1024, about 0.7.
+
+### Experiment: same path, different algorithm
+
+I switched only the algorithm on the same path. Both connections hit their first loss with cwnd a little above 80; ssthresh became **57 with CUBIC and 41 with Reno**.
 
 | Time | cubic cwnd | cubic ssthresh | reno cwnd | reno ssthresh |
 |---|---|---|---|---|
@@ -149,13 +407,31 @@ Switching only the algorithm on the same path shows the difference. Both connect
 | 0.42 s | 70 | 57 | 64 | 41 |
 | 0.53 s | 57 | 57 | 41 | 41 |
 
-The algorithm is chosen by sysctl. The kernel documentation says `tcp_congestion_control` is the algorithm for new connections, that reno is always available, and that the default is set by the kernel configuration; `tcp_available_congestion_control` shows the registered choices. In the experiment container they were `cubic` and `reno cubic`. To change a single connection, use the `TCP_CONGESTION` socket option from tcp(7). Unprivileged processes can only choose one of the algorithms in `tcp_allowed_congestion_control`.
+At its second loss CUBIC also cut 75 to 53 (75 x 0.7 = 52.5).
 
-BBR goes another way. The header comment of `net/ipv4/tcp_bbr.c` says BBR computes the sending rate from the delivery rate estimated from ACKs, and that its core algorithm does not react directly to packet losses or delays (with the caveats that it may adjust the size of the next send when it sees loss, or adjust the sending rate if it estimates there is a traffic policer, to keep the drop rate reasonable). That is a different idea from Reno and CUBIC, which treat loss as the congestion signal, and it needs the module in the kernel to be used. This lesson stops at CUBIC, the default, and RFC 5681 underneath it.
+### Choosing the algorithm
+
+| Where | What it does |
+|---|---|
+| sysctl `tcp_congestion_control` | The algorithm for new connections. reno is always available, and the default is set by the kernel configuration |
+| sysctl `tcp_available_congestion_control` | Shows the registered choices |
+| Socket option `TCP_CONGESTION` (tcp(7)) | Changes a single connection |
+
+In the experiment container the two sysctls were `cubic` and `reno cubic`.
+
+> Unprivileged processes can only choose one of the algorithms in `tcp_allowed_congestion_control`.
+
+### BBR: watching the delivery rate instead of losses
+
+Reno and CUBIC treat loss as the congestion signal. BBR has a different idea: it computes the sending rate from the **delivery rate** estimated from ACKs, and its core algorithm does not react directly to packet losses or delays (header comment of `net/ipv4/tcp_bbr.c`).
+
+> The same comment has caveats. BBR may adjust the size of the next send when it sees loss, or adjust the sending rate if it estimates there is a traffic policer, to keep the drop rate reasonable.
+
+Using BBR needs the module in the kernel. This lesson stops at CUBIC, the default, and RFC 5681 underneath it.
 
 ## Looking inside with ss -ti
 
-The `-i` in `ss -ti` is the ss(8) option that shows internal TCP information. The fields you will read most are these.
+The `-i` in `ss -ti` is the option that shows internal TCP information (ss(8)). The fields you will read most are these.
 
 | Field | Meaning (ss(8)) |
 |---|---|
@@ -169,11 +445,37 @@ The `-i` in `ss -ti` is the ss(8) option that shows internal TCP information. Th
 | `ssthresh` | slow start threshold |
 | `rcv_space` | a value used by receive buffer autotuning |
 
-Besides these, `timer:(persist,...)` is the window probe timer, `rwnd_limited` is time spent stalled by the receive window, and on an ESTAB socket `Recv-Q` and `Send-Q` are the bytes the app has not read yet and the bytes the peer has not acknowledged yet. When a transfer is slow and `rwnd_limited` is large, the receiving app or its receive buffer is to blame; when cwnd is small and `retrans` keeps growing, losses in the network are the likely cause.
+A few more fields are worth reading alongside them. The meanings of `Recv-Q` and `Send-Q` are for an ESTAB socket.
+
+| Field | Meaning |
+|---|---|
+| `timer:(persist,...)` | The window probe timer |
+| `rwnd_limited` | Time spent stalled by the receive window |
+| `Recv-Q` | Bytes the app has not read yet |
+| `Send-Q` | Bytes the peer has not acknowledged yet |
+
+### Telling why a transfer is slow
+
+These fields tell you **which window is holding things up**.
+
+| What you see | Where to look |
+|---|---|
+| `rwnd_limited` is large | The receiving app or its receive buffer is to blame |
+| cwnd is small and `retrans` keeps growing | Losses in the network are the likely cause |
 
 ## Buffers: tcp_rmem, tcp_wmem and autotuning
 
-Linux grows the receive and send buffers of each connection automatically. Per the kernel documentation, `tcp_rmem` holds three values (min, default, max), its default of 131072 bytes results in an initial window of 65535, and with `tcp_moderate_rcvbuf` enabled the buffer is sized automatically, up to `tcp_rmem[2]`, to what the path needs for full throughput. The default of `tcp_wmem` is 16K. The experiment container had these values.
+### Each connection grows its own
+
+Linux grows the receive and send buffers of **each connection automatically**. The kernel documentation describes the settings like this.
+
+| Setting | Meaning |
+|---|---|
+| `tcp_rmem` | Three values for the receive buffer: min, default, max. The default of 131072 bytes results in an initial window of 65535 |
+| `tcp_moderate_rcvbuf` | When enabled, the buffer is sized automatically, up to `tcp_rmem[2]`, to what the path needs for full throughput |
+| `tcp_wmem` | Three values for the send buffer. The default is 16K |
+
+The experiment container had these values.
 
 ```text
 net.ipv4.tcp_rmem = 4096	131072	33554432
@@ -182,20 +484,50 @@ net.ipv4.tcp_window_scaling = 1
 net.ipv4.tcp_moderate_rcvbuf = 1
 ```
 
-There is a trap here. The same documentation says calling `setsockopt()` with SO_RCVBUF disables automatic tuning of that socket's receive buffer. Setting SO_RCVBUF to make the buffer bigger can pin it below what autotuning would have reached. socket(7) adds that the kernel doubles the SO_RCVBUF value to leave room for bookkeeping, and `getsockopt` returns the doubled value. Setting 8192 from Python and reading it back gave 16384. Java's `getReceiveBufferSize()` returned 8192, because OpenJDK's Linux code divides SO_SNDBUF and SO_RCVBUF by 2 when reading them, to match what was set.
+### Setting SO_RCVBUF turns autotuning off
+
+There is a trap here. Calling `setsockopt()` with SO_RCVBUF **disables automatic tuning** of that socket's receive buffer (kernel documentation). Setting it to make the buffer bigger can pin it below what autotuning would have reached.
+
+### The value set and the value read
+
+Setting 8192 and reading it back gave a different value in each language.
+
+| Read from | Result | Why |
+|---|---|---|
+| Python | 16384 | The kernel doubles the value to leave room for bookkeeping, and `getsockopt` returns the doubled value (socket(7)) |
+| Java `getReceiveBufferSize()` | 8192 | OpenJDK's Linux code divides SO_SNDBUF and SO_RCVBUF by 2 when reading them, to match what was set |
 
 ## In Java: setTcpNoDelay, setReceiveBufferSize and slow readers
 
+### Turning Nagle off
+
 `Socket.setTcpNoDelay(boolean on)`, in the Java documentation's words, enables or disables TCP_NODELAY, that is, disables or enables Nagle's algorithm. `StandardSocketOptions.TCP_NODELAY` is the same option.
 
-With `setReceiveBufferSize`, order matters. The `Socket` documentation says SO_RCVBUF is only a hint for the size of the platform's network buffers, so check the real size with `getReceiveBufferSize()`, and that the value is also used to set the TCP receive window advertised to the peer. If a receive window larger than 64K is required, it must be requested before the socket is connected.
+### Set the receive buffer before connecting
 
-- Client sockets: call `setReceiveBufferSize` before `connect`. Create the socket with `new Socket()`, set the option, then `connect`.
-- Sockets a server gets from `accept`: call `ServerSocket.setReceiveBufferSize` before the `ServerSocket` is bound to an address. Create it with the no-argument constructor, set the buffer, and `bind` last.
+With `setReceiveBufferSize`, order matters. If a receive window larger than 64K is required, it must be requested **before the socket is connected** (`Socket` documentation).
 
-The `ServerSocket` documentation notes that breaking this order causes no error: the buffer may well get the requested size, but the TCP receive window of sockets accepted from it will be no larger than 64K. The third row of the window scaling table above is exactly that case. On Linux, setting the option at all turns autotuning off, so unless you have a specific reason, leaving it alone is often better for throughput (the first row of the table).
+- Client sockets: create the socket with `new Socket()`, call `setReceiveBufferSize`, then `connect`.
+- Sockets a server gets from `accept`: create the `ServerSocket` with the no-argument constructor, set the buffer with `ServerSocket.setReceiveBufferSize`, and `bind` it to an address last.
 
-Slow readers come up often in server code. One thread reads from a socket and processes the data, the processing is slow, the receive buffer fills, the window drops to 0, the peer's send buffer fills, and the peer's `write` stops. It is the same backpressure as `BlockingQueue.put` blocking on a full queue, carried across the network. When the peer looks frozen, check your own side's `Recv-Q` first.
+> The same documentation says SO_RCVBUF is only a hint for the size of the platform's network buffers, so check the real size with `getReceiveBufferSize()`. The value is also used to set the TCP receive window advertised to the peer.
+
+### The wrong order raises no error
+
+Breaking the order for a `ServerSocket` causes no error. The buffer may well get the requested size, but the TCP receive window of accepted sockets will be **no larger than 64K**. The third row of the window scaling table above is exactly that case.
+
+On Linux, setting the option at all turns autotuning off. Unless you have a specific reason, leaving it alone is often better for throughput (the first row of the table).
+
+### A slow reader stops the peer
+
+Slow readers come up often in server code. One thread reads from a socket and processes the data, and when the processing is slow this follows.
+
+1. The receive buffer fills.
+2. The window drops to 0.
+3. The peer's send buffer fills.
+4. The peer's `write` stops.
+
+It is the same **backpressure** as `BlockingQueue.put` blocking on a full queue, carried across the network. When the peer looks frozen, check your own side's `Recv-Q` first.
 
 ## Common traps
 
@@ -206,20 +538,38 @@ Slow readers come up often in server code. One thread reads from a socket and pr
 - Assuming losses are always repaired by a timeout: most are repaired by fast retransmit on three duplicate ACKs, long before the RTO. A timeout drops cwnd to 1 and costs far more.
 - Believing the Linux RTO floor is 1 second: RFC 6298 recommends 1 second, but the Linux default floor is 200 ms.
 
+
 ## Follow the animation
+
+One segment stands for one MSS, numbered from 1, and an ACK number is the next segment expected. The scenario buttons switch between four scenes.
+
+| Set up as | Value |
+|---|---|
+| One-way delay | 50 ms, so the RTT is 100 ms |
+| Putting one segment on the wire | 10 ms |
+| The receiver's ACKs | Immediately for every segment. Delayed ACKs are left out |
+
+Read the screen from top to bottom like this.
+
+- Top: the time of the step's last event and the event chips.
+- Sender strip: acked (green outline), in flight (gray), lost (red), resent (blue), may send (dashed). The blue underline is the usable window min(cwnd, rwnd).
+- Wire box: the segments put on the wire this step and the ACKs that came back. Gray ACKs are duplicates.
+- Receiver strip: in the same columns, segments delivered to the app have a green outline, segments waiting in the buffer are gray, and holes are dashed.
+- Chart: cwnd per step as a thick line, ssthresh dashed and rwnd as a thin line. 64 stands for "very large" and is not drawn.
+- Strip at the bottom: values that changed this step get a box.
 
 <TcpFlowDemo />
 
-One segment stands for one MSS, numbered from 1, and an ACK number is the next segment expected. The one-way delay is 50 ms, so the RTT is 100 ms, and the sender puts one segment on the wire every 10 ms. The receiver ACKs every segment immediately; delayed ACKs are left out. The scenario buttons above switch between four scenes. At the top are the time of the step's last event and the event chips. The sender strip shows acked (green outline), in flight (gray), lost (red), resent (blue) and may-send (dashed) cells, and the blue underline is the usable window min(cwnd, rwnd). The wire box holds the segments put on the wire this step and the ACKs that came back; gray ACKs are duplicates. The receiver strip uses the same columns to show segments delivered to the app with a green outline, segments waiting in the buffer in gray, and holes dashed. The chart draws cwnd per step as a thick line, ssthresh dashed and rwnd as a thin line; 64 stands for "very large" and is not drawn. In the strip at the bottom, values that changed this step get a box.
-
-- Receive window, zero window: the receiver's 4-slot buffer is not being read, so the window shrinks to 3, 2, 1, 1 and then 0. After one RTO of 1 s the sender probes with 1 byte and doubles the interval to 2 s. When the app reads, the receiver sends a window update and four more segments go out. Jump to: [step 2](?s=0&step=2#anim-1), [step 3](?s=0&step=3#anim-1), [step 4](?s=0&step=4#anim-1), [step 7](?s=0&step=7#anim-1).
-- Slow start, congestion avoidance: cwnd doubles every RTT through 2, 4 and 8 until it reaches ssthresh 8, then grows by one per RTT through 9, 10 and 11. Jump to: [step 2](?s=1&step=2#anim-1), [step 3](?s=1&step=3#anim-1), [step 4](?s=1&step=4#anim-1).
-- Three duplicate ACKs: segment 3 is lost and ACK 3 repeats. The first and second duplicates trigger limited transmit, the third a fast retransmit with ssthresh 4 and cwnd 7; each later duplicate inflates cwnd until a new segment goes out at cwnd 11, and ACK 13 deflates cwnd to 4. Jump to: [step 4](?s=2&step=4#anim-1), [step 6](?s=2&step=6#anim-1), [step 10](?s=2&step=10#anim-1), [step 13](?s=2&step=13#anim-1).
-- Timeout: the link is down, and after 1 s the timer fires: ssthresh 2, cwnd 1, RTO 2 s. The second timeout keeps ssthresh and only doubles the RTO to 4 s. ACKs of retransmitted segments give no RTT samples; once a new segment's ACK gives one, the RTO comes back to 1 s. Jump to: [step 2](?s=3&step=2#anim-1), [step 3](?s=3&step=3#anim-1), [step 6](?s=3&step=6#anim-1).
+- **Receive window, zero window**: the receiver's 4-slot buffer is not being read, so the window shrinks to 3, 2, 1, 1 and then 0. After one RTO of 1 s the sender probes with 1 byte and doubles the interval to 2 s. When the app reads, the receiver sends a window update and four more segments go out. Jump to: [step 2](?s=0&step=2#anim-1), [step 3](?s=0&step=3#anim-1), [step 4](?s=0&step=4#anim-1), [step 7](?s=0&step=7#anim-1).
+- **Slow start, congestion avoidance**: cwnd doubles every RTT through 2, 4 and 8 until it reaches ssthresh 8, then grows by one per RTT through 9, 10 and 11. Jump to: [step 2](?s=1&step=2#anim-1), [step 3](?s=1&step=3#anim-1), [step 4](?s=1&step=4#anim-1).
+- **Three duplicate ACKs**: segment 3 is lost and ACK 3 repeats. The first and second duplicates trigger limited transmit, the third a fast retransmit with ssthresh 4 and cwnd 7. Each later duplicate inflates cwnd until a new segment goes out at cwnd 11, and ACK 13 deflates cwnd to 4. Jump to: [step 4](?s=2&step=4#anim-1), [step 6](?s=2&step=6#anim-1), [step 10](?s=2&step=10#anim-1), [step 13](?s=2&step=13#anim-1).
+- **Timeout**: the link is down, and after 1 s the timer fires: ssthresh 2, cwnd 1, RTO 2 s. The second timeout keeps ssthresh and only doubles the RTO to 4 s. ACKs of retransmitted segments give no RTT samples; once a new segment's ACK gives one, the RTO comes back to 1 s. Jump to: [step 2](?s=3&step=2#anim-1), [step 3](?s=3&step=3#anim-1), [step 6](?s=3&step=6#anim-1).
 
 ## Try it yourself
 
-One Java file shows a slow reader and Nagle. Every socket binds only to 127.0.0.1. Loopback RTT on Linux is nearly 0, so to see the difference add a one-way delay of 20 ms inside a container with `tc qdisc add dev lo root netem delay 20ms` (it needs the `NET_ADMIN` capability).
+One Java file shows a slow reader and Nagle. Every socket binds only to 127.0.0.1.
+
+Loopback RTT on Linux is nearly 0. To see the difference, add a one-way delay of 20 ms inside a container with `tc qdisc add dev lo root netem delay 20ms` (it needs the `NET_ADMIN` capability).
 
 ```java
 import java.io.*;
@@ -330,7 +680,17 @@ tcpNoDelay=false: 122.0 ms per request
 tcpNoDelay=true: 40.4 ms per request
 ```
 
-While the receiver sleeps, `written` does not grow by a single byte. Running `ss -tino state established '( sport = :18090 or dport = :18090 )'` in another terminal at that point shows `timer:(persist,...)` and `rwnd_limited` on the sender's line and the queued bytes in the receiver's `Recv-Q`. To watch the congestion window grow, limit bandwidth and queue with something like `tc qdisc add dev lo root netem delay 50ms rate 20mbit limit 40`, send a large amount of data and run `ss -ti` repeatedly. Switching with `sysctl -w net.ipv4.tcp_congestion_control=reno`, or setting `TCP_CONGESTION` per socket, lets you see the ssthresh difference between CUBIC and Reno yourself.
+While the receiver sleeps, `written` does **not grow by a single byte**. To look inside the sockets at that point, open another terminal.
+
+### Watching with ss from another terminal
+
+Run `ss -tino state established '( sport = :18090 or dport = :18090 )'`. It shows `timer:(persist,...)` and `rwnd_limited` on the sender's line and the queued bytes in the receiver's `Recv-Q`.
+
+### Watching the congestion window grow
+
+1. Limit bandwidth and queue with something like `tc qdisc add dev lo root netem delay 50ms rate 20mbit limit 40`.
+2. Send a large amount of data and run `ss -ti` repeatedly.
+3. Switch with `sysctl -w net.ipv4.tcp_congestion_control=reno`, or set `TCP_CONGESTION` per socket. This lets you see the ssthresh difference between CUBIC and Reno yourself.
 
 ## Check quiz
 

@@ -1,20 +1,74 @@
 import { RaceDemo } from "@/animations/race/race-demo";
+import { StepStill } from "@/components/player/step-still";
 import { Quiz } from "@/components/quiz/quiz";
 import { RACE_MUTEX_QUIZ } from "./race-mutex.quiz";
 
-A Spring service keeps an `int count` field for visitors and does `count++` on every request. A load test sends 2 million requests, and the number stops at about 1.7 million. No exception, clean logs. Where did the missing 300,000 go? This lesson looks at race conditions, which happen when several threads change the same memory; why `count++` is not one step; mutexes, which let one thread in at a time, along with Java's `synchronized` and `ReentrantLock`; and CAS, which changes a value without locking. Then an animation follows two threads doing `count++` once each, line by line. For the states a thread passes through as it blocks and wakes up, think of Waiting and Ready in the [process state transitions](/en/learn/os/process-states/) lesson.
+A Spring service keeps an `int count` field for visitors and does `count++` on every request. A load test sends 2 million requests, and the number stops at about 1.7 million. No exception, clean logs.
+
+Where did the missing 300,000 go? Several threads changed the same memory and **overwrote each other's results**.
+
+## At a glance
+
+- `count++` is one line but three steps: read, add, write. If another thread gets in between, **an increment is lost**.
+- A mutex lets one thread in at a time. In Java that is `synchronized` and `ReentrantLock`.
+- A lock protects only when **everyone touching the data uses the same lock**.
+- `volatile` makes written values visible, but it does not stop interleaving.
+- CAS does not lock. If the value changed in the meantime, it fails and tries again.
+
+Here is a preview of the experiment in which two threads each increment the same variable a million times. The expected value is 2,000,000.
+
+| Variant | Lost increments? | Why |
+|---|---|---|
+| Plain `int`, `volatile int` | Yes | Nothing stops interleaving |
+| `synchronized`, `ReentrantLock` | No | One thread enters at a time |
+| `AtomicInteger` | No | It increments the current value atomically |
+
+> For the states a thread passes through as it blocks and wakes up, think of Waiting and Ready in the [process state transitions](/en/learn/os/process-states/) lesson.
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| Race condition | A situation where the result depends on how several threads interleave |
+| Critical section | A stretch of code that changes shared data |
+| Mutual exclusion | Letting only one thread into the critical section at a time |
+| Mutex | A lock that only one thread can hold at a time |
+| Atomic | Happens all at once without stopping halfway, or does not happen at all |
+| Lost update | Two increments ran, but the value went up only once |
+| happens-before | The ordering that guarantees one thread's work is visible to another |
+| CAS | An atomic operation that sets a new value only if the current one is as expected |
 
 ## Race conditions: when the result depends on the order
 
-Threads in one process share memory. In Java, object fields and static fields are shared variables that every thread can see, while local variables inside a method belong to each thread. JLS 17.4.1 calls two accesses to the same variable conflicting if at least one of them is a write, and 17.4.5 defines a data race: a program contains one when two conflicting accesses are not ordered by a happens-before relationship.
+### What threads share
 
-A race condition is the broader term. It is any situation where the result depends on the order in which the actions of several threads interleave. The same input gives the right answer one day and the wrong one the next. The Java Tutorials call this thread interference and explain that it happens when two operations in different threads act on the same data, consist of multiple steps, and the sequences of steps overlap.
+Threads in one process **share memory**. Picture several people updating a number on one whiteboard.
 
-A stretch of code that changes shared data is called a critical section. The basic way to remove a race condition is to let only one thread into the critical section at a time: mutual exclusion.
+| Java variable | Who sees it |
+|---|---|
+| Object fields, static fields | Every thread. These are shared variables |
+| Local variables inside a method | Each thread has its own |
+
+### Race conditions and data races
+
+A **race condition** is any situation where the result depends on the order in which the actions of several threads interleave. The same input gives the right answer one day and the wrong one the next.
+
+> The Java Tutorials call this thread interference. They explain that it happens when two operations in different threads act on the same data, consist of multiple steps, and the sequences of steps overlap.
+
+The Java Language Specification (JLS) has a narrower term, **data race**. It is defined in two pieces.
+
+1. Conflicting accesses: two accesses to the same variable, at least one of them a write (JLS 17.4.1).
+2. Data race: two conflicting accesses that are not ordered by a happens-before relationship (JLS 17.4.5).
+
+### The fix is to let them in one at a time
+
+A stretch of code that changes shared data is called a **critical section**. The basic way to remove a race condition is to let only one thread into it at a time: **mutual exclusion**.
 
 ## count++ is not one step
 
-`count++` is one line but does three things: read the current value, add 1, and write the result back. While writing this lesson I compiled the class below and looked at its bytecode with `javap -c`.
+### Three steps in the bytecode
+
+`count++` is one line but does three things: **read** the current value, **add** 1, and **write** the result back. Compile the class below, look at it with `javap -c`, and the steps are right there.
 
 ```java
 public class Counter {
@@ -38,7 +92,16 @@ public class Counter {
       10: return
 ```
 
-`getfield` fetches the field value from the object onto the operand stack, `iconst_1` pushes the int 1, `iadd` adds the two, and `putfield` stores the result into the field (the instruction descriptions in chapter 6 of the JVM specification). If another thread reads the same field between the read and the write, both threads add 1 to the same value and write the same result. Two increments ran, but the value went up only once. This is called a lost update.
+| Instruction | What it does |
+|---|---|
+| `getfield` | Fetches the field value from the object onto the operand stack (read) |
+| `iconst_1` | Pushes the int 1 |
+| `iadd` | Adds the two (add) |
+| `putfield` | Stores the result into the field (write) |
+
+### When someone gets in between read and write
+
+If another thread reads the same field between the read and the write, both threads add 1 to the same value and write the same result. Two increments ran, but the value went up only once. This is called a **lost update**.
 
 | Turn | T1 | T2 | count |
 |---|---|---|---|
@@ -49,11 +112,17 @@ public class Counter {
 | 5 | | add: r = 1 | 1 |
 | 6 | | write: count = 1 | 1 |
 
-The Java Tutorials also say that an increment expression such as `c++` does not describe an atomic action. An atomic action happens all at once, without stopping halfway, or does not happen at all. Reading one `int` and writing one `int` are each atomic, but `count++`, which chains the three together, is not.
+<StepStill s={0} step={2} caption="Turn 2. T1 has read 0 but not written yet, and T2 reads count too. Both threads now hold r = 0."><RaceDemo /></StepStill>
+
+### Not an atomic action
+
+An **atomic** action happens all at once, without stopping halfway, or does not happen at all. The Java Tutorials also say that an increment expression such as `c++` does not describe an atomic action.
+
+Reading one `int` and writing one `int` are each atomic. But `count++`, which chains the three together, is not.
 
 ## Experiment: two threads, a million each
 
-Rather than just saying it, I ran it. While writing this lesson, in a throwaway container (OpenJDK 21.0.13.1 (Eclipse Temurin), 16 CPUs visible, no network), two threads each incremented the same variable 1,000,000 times and printed the result. The expected value is 2,000,000. Each variant ran five times.
+Rather than just saying it, I ran it. Two threads each increment the same variable 1,000,000 times and print the result. The expected value is **2,000,000**, and each variant ran five times.
 
 ```java
 static int plain;
@@ -78,9 +147,21 @@ System.out.println(plain);
 | `ReentrantLock` | 2,000,000 all five times | 91 to 102 ms |
 | `AtomicInteger.incrementAndGet()` | 2,000,000 all five times | 19 to 25 ms |
 
-The plain `int` and the `volatile int` gave a different value every time, all below 2,000,000. The three variants with a lock or an atomic variable were never wrong. The times are single measurements, so only their rough size matters. Being correct has a cost.
+- Plain `int` and `volatile int`: a different value every time, all below 2,000,000.
+- The three variants with a lock or an atomic variable: never wrong.
+- Time: single measurements, so only their rough size matters. **Being correct has a cost**.
 
-One plain `int` run lost more than 900,000 at once. JLS 17.4 says that compilers may reorder the instructions in a thread when this does not affect that thread in isolation, and that a JIT compiler in the JVM may rearrange code. In a loop with no synchronization, that freedom also allows optimizations that read and write the field less often, so the loss can be larger than simple interleaving would cause. This experiment did not check which optimization actually happened. But it is not only the JIT. In the same container with `java -Xint` (interpreter only), the plain `int` gave 1,300,262 / 1,304,313 / 1,445,266.
+> The runs were in a throwaway container (OpenJDK 21.0.13.1 (Eclipse Temurin), 16 CPUs visible, no network).
+
+### Sometimes more is lost than interleaving explains
+
+One plain `int` run lost **more than 900,000** at once. With optimization in play, the loss can be larger than simple interleaving would cause.
+
+JLS 17.4 says that compilers may reorder the instructions in a thread when this does not affect that thread in isolation, and that a JIT compiler in the JVM may rearrange code. In a loop with no synchronization, that also allows optimizations that read and write the field less often.
+
+But it is not only the JIT. In the same container with `java -Xint` (interpreter only), the plain `int` gave 1,300,262 / 1,304,313 / 1,445,266.
+
+> This experiment did not check which optimization actually happened.
 
 ### It happens on one CPU too
 
@@ -92,22 +173,35 @@ I pinned the container to one CPU (`--cpuset-cpus=0`, `nproc` printing 1) and ra
 | `volatile int` | 1,420,633 / 2,000,000 / 1,485,429 |
 | `synchronized` block, `AtomicInteger` | 2,000,000 every time |
 
-With one CPU the two threads never run at the same moment, but the operating system splits time and runs them in turns. If a thread loses its turn after reading and before writing, turn 2 in the table above happens exactly as shown. Some runs right and some wrong: that is what makes race conditions hard to find.
+With one CPU the two threads never run at the same moment, but the operating system splits time and runs them in turns. If a thread **loses its turn** after reading and before writing, turn 2 in the interleaving table above happens exactly as shown.
+
+Some runs right and some wrong: that is what makes race conditions hard to find.
 
 ## Mutexes: a lock with one owner
 
-A mutex, short for mutual exclusion, is a lock that only one thread can hold at a time. It does two things.
+### A meeting room with a single key
 
-- Lock: if the lock is free, the calling thread becomes its owner and goes straight to the next line. If another thread owns it, the caller stops and waits until it is free.
-- Unlock: the owner releases the lock. If threads are waiting, one of them gets the lock and continues.
+Picture an office with a single key to the meeting room. Only the person holding the key enters the room, and everyone else lines up at the door. If nobody returns the key on the way out, the line waits forever.
 
-Put the critical section between lock and unlock, and while one thread is inside, the others wait at the entrance. In turn 2 of the table above, T2 cannot read count and stops, so no interleaving happens. A thread waiting for a lock does not use the CPU; it sits in the Waiting state and returns to Ready when the lock is released.
+The key is the **mutex** and the room is the critical section. Short for mutual exclusion, a mutex is a lock that only one thread can hold at a time.
 
-> As a Java-flavored picture, a mutex is an office with a single key to the meeting room. Only the person holding the key enters the room (the critical section), and everyone else lines up at the door. If nobody returns the key on the way out, the line waits forever.
+### Lock and unlock
+
+| Operation | Situation | What happens |
+|---|---|---|
+| Lock | The lock is free | The calling thread becomes its owner and goes straight to the next line |
+| Lock | Another thread owns it | The caller stops and waits until it is free |
+| Unlock | The caller is the owner | Releases the lock. If threads are waiting, one of them gets it and continues |
+
+Put the critical section between lock and unlock, and while one thread is inside, the others **wait at the entrance**. In turn 2 of the interleaving table, T2 cannot read count and stops, so no interleaving happens.
+
+<StepStill s={1} step={3} caption="The same moment, now guarded by a mutex. T1 owns the lock, so T2 stops at lock.lock() and joins the waiting line without having read count."><RaceDemo /></StepStill>
+
+A waiting thread does not use the CPU. It sits in the Waiting state and returns to Ready when the lock is released.
 
 ### synchronized and monitors
 
-Java's built-in lock is the monitor. According to JLS 17.1, every object in Java is associated with a monitor that a thread can lock or unlock. Only one thread at a time may hold the lock on a monitor, and other threads trying to lock that monitor are blocked until they can obtain it.
+Java's built-in lock is the **monitor**. Every object in Java is associated with a monitor, and only one thread at a time may hold its lock. Other threads trying to lock that monitor are blocked until they can obtain it (JLS 17.1).
 
 ```java
 private final Object lock = new Object();
@@ -120,13 +214,23 @@ void increment() {
 }
 ```
 
-- The `synchronized` statement locks the monitor of the object in parentheses, runs the body, and unlocks the same monitor automatically whether the body completes normally or abruptly (JLS 17.1, 14.19).
-- A `synchronized` instance method locks the monitor of `this`; a static one locks the monitor of the `Class` object that represents its class.
-- A thread may lock a monitor it already holds again, and each unlock reverses one lock. So a `synchronized` method calling another `synchronized` method of the same object does not block itself. This property is called reentrancy.
+The `synchronized` statement locks the monitor of the object in parentheses and runs the body. It **unlocks the same monitor automatically**, whether the body completes normally or abruptly (JLS 17.1, 14.19).
+
+| Where it is used | What it locks |
+|---|---|
+| A `synchronized (lock)` block | The monitor of the `lock` object |
+| A `synchronized` instance method | The monitor of `this` |
+| A `synchronized` static method | The monitor of the `Class` object that represents its class |
+
+### Reentrancy: a lock you already hold can be locked again
+
+A thread may lock a monitor it already holds again, and each unlock reverses one lock. This property is called **reentrancy**.
+
+So a `synchronized` method calling another `synchronized` method of the same object does not block itself.
 
 ### ReentrantLock and finally
 
-`java.util.concurrent.locks.ReentrantLock` is, in the words of its documentation, a reentrant mutual exclusion lock with the same basic behavior and semantics as the monitor lock of `synchronized`, but with extended capabilities.
+`java.util.concurrent.locks.ReentrantLock` is a reentrant mutual exclusion lock. It has the same basic behavior and semantics as the monitor lock of `synchronized`, but with **extended capabilities**.
 
 ```java
 private final ReentrantLock lock = new ReentrantLock();
@@ -142,30 +246,78 @@ void increment() {
 }
 ```
 
-- The owner is the thread that last locked it successfully and has not yet unlocked it. `lock()` takes a free lock and returns immediately; if the calling thread already owns it, the hold count goes up by one and it returns. If another thread owns it, the current thread is disabled for scheduling and lies dormant until it acquires the lock.
-- `unlock()` decrements the hold count and releases the lock when it reaches 0. Called by a thread that is not the owner, it throws `IllegalMonitorStateException`.
-- Unlike `synchronized`, nothing releases it automatically at the end of a block. That is why the Lock documentation recommends the idiom of a `try` right after `lock()` with `unlock()` in `finally`.
-- Extra capabilities: `tryLock()`, which reports success immediately; `lockInterruptibly()`, which lets an interrupt end the wait; and a fair mode that favors the longest-waiting thread. The documentation adds that fair locks used by many threads may show lower overall throughput. The default mode does not guarantee any access order.
+Unlike `synchronized`, **nothing releases it automatically** at the end of a block. That is why the Lock documentation recommends the idiom of a `try` right after `lock()` with `unlock()` in `finally`.
+
+### The owner and the hold count
+
+The owner is the thread that last locked it successfully and has not yet unlocked it. Reentrancy is tracked with a **hold count**.
+
+| Call | What happens |
+|---|---|
+| `lock()`, lock is free | Takes it and returns immediately |
+| `lock()`, caller already owns it | Adds one to the hold count and returns |
+| `lock()`, another thread owns it | Is disabled for scheduling and lies dormant until it acquires the lock |
+| `unlock()`, by the owner | Takes one off the hold count and releases the lock at 0 |
+| `unlock()`, by another thread | Throws `IllegalMonitorStateException` |
+
+### What synchronized does not have
+
+| Capability | What it does |
+|---|---|
+| `tryLock()` | Reports success immediately |
+| `lockInterruptibly()` | Lets an interrupt end the wait |
+| Fair mode | Favors the longest-waiting thread |
+
+> The default mode does not guarantee any access order. The documentation adds that fair locks used by many threads may show lower overall throughput.
 
 ### Releasing a lock makes writes visible: happens-before
 
-A lock does more than stop interleaving. It also decides when one thread's writes become visible to another. JLS 17.4.5 says an unlock on a monitor happens-before every subsequent lock on that monitor. The java.util.concurrent package documentation spells it out: everything a thread did before releasing a lock happens-before everything another thread does after acquiring that lock. `Lock` implementations must keep the same memory synchronization semantics (Lock documentation).
+A lock does more than stop interleaving. It also decides **when one thread's writes become visible** to another.
 
-So a `count` guarded by a mutex shows T1's write the moment T2 gets the lock. Conversely, a thread that reads without the lock has no guarantee of when it will see another thread's writes. JLS 14.19 also notes that acquiring an object's lock does not by itself stop other threads from accessing the object's fields or calling its non-`synchronized` methods. A lock protects only when everyone agrees to go through the same lock. Code touching the same data must use the same lock on both the reading side and the writing side.
+An unlock on a monitor comes before every subsequent lock on that monitor. This relation is **happens-before** (JLS 17.4.5). Put simply, everything a thread did before releasing a lock comes before everything another thread does after acquiring that lock.
+
+So a `count` guarded by a mutex shows T1's write the moment T2 gets the lock. Conversely, a thread that reads without the lock has no guarantee of when it will see another thread's writes.
+
+> The plain version follows the java.util.concurrent package documentation. `Lock` implementations must keep the same memory synchronization semantics (Lock documentation).
+
+### A lock protects only if everyone goes through it
+
+Acquiring an object's lock does not by itself stop other threads from accessing the object's fields or calling its non-`synchronized` methods (JLS 14.19). Locking the door does not stop someone coming in through the window.
+
+Code touching the same data must use **the same lock on both the reading side and the writing side**.
 
 ## volatile is not a lock
 
-As the experiment showed, `volatile` did not protect `count++`. JLS 8.3.1.4 says that for a `volatile` field the Java memory model ensures all threads see a consistent value. By 17.4.5, a write to a `volatile` field happens-before every subsequent read of that field. It does guarantee that a written value becomes visible to other threads.
+### What it guarantees and what it does not
 
-But the java.util.concurrent package documentation is explicit: reads and writes of `volatile` fields have memory consistency effects similar to entering and exiting monitors, but do not entail mutual exclusion locking. JLS 17.4.3 also notes that freedom from data races still allows errors from groups of operations that need to be perceived atomically and are not. `count++` on a `volatile int count` is still a read, an add and a write, and nothing stops another thread from running in between.
+In the experiment, `volatile` did not protect `count++`. It only guarantees that values **become visible**; it does not stop **interleaving**.
 
-The right place for `volatile` is a flag-like value written by one thread and read by many. For example, a worker thread checks a `volatile boolean running` on every loop iteration to decide whether to stop.
+| | Guaranteed? | Source |
+|---|---|---|
+| All threads see a consistent value | Yes | JLS 8.3.1.4 |
+| A write happens-before every subsequent read of the field | Yes | JLS 17.4.5 |
+| Mutual exclusion | No | java.util.concurrent package documentation |
+
+`count++` on a `volatile int count` is still a read, an add and a write. Nothing stops another thread from running in between.
+
+> The package documentation says reads and writes of `volatile` fields have memory consistency effects similar to entering and exiting monitors. JLS 17.4.3 also notes that freedom from data races still allows errors from groups of operations that need to be perceived atomically and are not.
+
+### Where volatile fits
+
+A **flag-like value** written by one thread and read by many. For example, a worker thread checks a `volatile boolean running` on every loop iteration to decide whether to stop.
 
 ## CAS: changing without locking
 
-`AtomicInteger.incrementAndGet()` was always right in the experiment, with no lock at all. The java.util.concurrent.atomic package documentation introduces the package as a small toolkit of classes that support lock-free thread-safe programming on single variables. `incrementAndGet()`, as documented, atomically increments the current value.
+### Change it only if it is still what I read
 
-The operation underneath is compare-and-set (CAS). `compareAndSet(expected, newValue)` atomically sets the new value only if the current value equals the expected value, and returns `true`. A `false` return means the actual value was not equal to the expected one (AtomicInteger documentation). Writing the increment with CAS by hand looks like this.
+It is like saving a shared document that is accepted only if nobody has changed it since you opened it; otherwise you reopen it and redo the edit. This **compare, then set** operation is compare-and-set, or **CAS**.
+
+| Result of `compareAndSet(expected, newValue)` | Meaning |
+|---|---|
+| `true` | The current value equaled the expected value, and the new value was set atomically |
+| `false` | The actual value was not equal to the expected one |
+
+### Writing the increment with CAS by hand
 
 ```java
 static final AtomicInteger count = new AtomicInteger();
@@ -179,7 +331,21 @@ static void increment() {
 }
 ```
 
-If another thread changes the value between the read and the write, `compareAndSet` fails, so a stale value never overwrites a newer one. The thread that lost does not stop to wait; it reads the new value and tries once more. While writing this lesson I counted the failures: during 2,000,000 increments, `compareAndSet` failed 221,287 / 541,411 / 279,513 times, and the result was 2,000,000 all three times.
+If another thread changes the value between the read and the write, `compareAndSet` fails, so **a stale value never overwrites a newer one**. The thread that lost does not stop to wait; it reads the new value and tries once more.
+
+<StepStill s={2} step={4} caption="Both threads had read 0. T1 changed it to 1 first, so T2's compareAndSet(0, 1), which expects 0, fails and T2 goes back to the top of the loop."><RaceDemo /></StepStill>
+
+I also counted how often it fails. During 2,000,000 increments, `compareAndSet` failed 221,287 / 541,411 / 279,513 times, and the result was 2,000,000 all three times.
+
+### What AtomicInteger does
+
+`AtomicInteger.incrementAndGet()`, which was always right in the experiment, **atomically increments** the current value with no lock at all.
+
+In the Java source of JDK 21 it is a CAS loop that repeats until it succeeds. On x86-64, HotSpot can replace that with a single add instruction that carries a `lock` prefix. Then there is nothing to retry.
+
+> The java.util.concurrent.atomic package documentation introduces the package as a small toolkit of classes that support lock-free thread-safe programming on single variables.
+
+### Mutex versus CAS
 
 | | Mutex | CAS |
 |---|---|---|
@@ -187,13 +353,20 @@ If another thread changes the value between the read and the write, `compareAndS
 | What it protects | All the code inside the lock (several variables, several lines) | One change to one variable |
 | Java | `synchronized`, `ReentrantLock` | `AtomicInteger`, `AtomicLong`, `AtomicReference` |
 
-When several lines must be protected as one unit, such as keeping two variables in step, a single CAS is not enough and a lock is needed.
+When **several lines must be protected as one unit**, such as keeping two variables in step, a single CAS is not enough and a lock is needed.
 
 ## The operating system side: pthread mutexes and futex
 
-Outside Java a mutex means the same thing. The POSIX `pthread_mutex_lock()` locks the mutex with the calling thread as its owner, and if another thread has already locked it, the caller blocks until the mutex becomes available. On `pthread_mutex_unlock()`, if threads are blocked on the mutex, the scheduling policy decides which one gets it.
+### POSIX mutexes
 
-What happens when a thread locks a mutex it already holds depends on the mutex type.
+Outside Java a mutex means the same thing. Two functions in the POSIX standard do the locking and unlocking.
+
+- `pthread_mutex_lock()`: locks the mutex with the calling thread as its owner. If another thread has already locked it, the caller blocks until it becomes available.
+- `pthread_mutex_unlock()`: releases the mutex. If threads are blocked on it, the **scheduling policy** decides which one gets it.
+
+### What relocking does
+
+What happens when a thread locks a mutex it already holds depends on the **mutex type**.
 
 | Type | Relock | Unlock by a non-owner |
 |---|---|---|
@@ -202,13 +375,33 @@ What happens when a thread locks a mutex it already holds depends on the mutex t
 | `PTHREAD_MUTEX_RECURSIVE` | Counts the locks; free after as many unlocks | Error `EPERM` |
 | `PTHREAD_MUTEX_DEFAULT` | Undefined (may act like one of the three above) | Undefined (error if robust) |
 
-Java monitors and `ReentrantLock` are always reentrant, but for C's default mutex the standard leaves relocking undefined.
+Java monitors and `ReentrantLock` are always reentrant. For C's default mutex, by contrast, the standard leaves relocking undefined.
 
-Linux provides the futex (fast user-space mutex) as a building block for such locks. futex(7) says that in the noncontended case futex operation happens entirely in user space, and the kernel is involved only to arbitrate the contended case. futex(2) likewise explains that most synchronization is done in user space, and a program uses the `futex()` system call only when it is likely to block for a longer time. futex(7) also adds that most programmers do not use futexes directly but rely on system libraries built on them, such as NPTL. Remember just this much: an uncontended lock is cheap, and a contended one costs putting threads to sleep and waking them up.
+### futex: into the kernel only when contended
+
+Linux provides the **futex** (fast user-space mutex) as a building block for such locks. An uncontended lock is cheap, and a contended one costs putting threads to sleep and waking them up.
+
+| Case | Where it is handled |
+|---|---|
+| Not contended | Entirely in user space |
+| Contended | The kernel is involved. The `futex()` system call is used only when the program is likely to block for a longer time |
+
+> This is from futex(7) and futex(2). Most programmers do not use futexes directly but rely on system libraries built on them, such as NPTL.
 
 ## Following it in the animation
 
-The scene below runs a tiny machine with two threads, T1 and T2, and one shared variable `count`, one line at a time. Both threads run the same code, so the code appears once at the top, with a chip for each thread pointing at the line it runs next (T1 on the left, T2 on the right). The line that just ran gets an outline, and a finished thread's chip drops to the end row at the bottom. The color of a chip, and of the state box inside each thread box, is the thread's state (ready gray, running blue, blocked brown, done green). Each thread box holds its local variable `r`, and an arrow to or from `count` in the middle is this step's read or write. Next to `count` is the number of increments finished so far; when finished increments outnumber `count`, the difference is what was lost. Boxes that changed in this step get an outline. Which thread moves when follows a fixed order for each scenario. In reality the operating system's scheduler decides, and the order differs on every run.
+The scene below runs a tiny machine with two threads, T1 and T2, and one shared variable `count`, one line at a time. Both threads run the same code, so the code appears once at the top.
+
+| Place | What it shows |
+|---|---|
+| Chips beside the code | The line each thread runs next. T1 on the left, T2 on the right; a finished thread's chip drops to the end row at the bottom |
+| Color of the chip and the state box | The thread's state: ready gray, running blue, blocked brown, done green |
+| Thread box | That thread's local variable `r` |
+| Arrow to or from `count` in the middle | This step's read or write |
+| Number next to `count` | Increments finished so far. When it is larger than `count`, the difference is what was lost |
+| Outline | The line that just ran and the boxes that changed in this step |
+
+> Which thread moves when follows a fixed order for each scenario. In reality the operating system's scheduler decides, and the order differs on every run.
 
 <RaceDemo />
 
@@ -226,23 +419,33 @@ if (!map.containsKey(key)) {   // check
 }
 ```
 
-If two threads check at the same time, both see "absent" and both put. The gap between check and act is the same gap as between the read and the write of `count++`. Wrap both lines in the same lock, or use a method that does it in one call. For `computeIfAbsent` and `merge` of `ConcurrentHashMap`, the documentation says the entire method invocation is performed atomically.
+If two threads check at the same time, both see "absent" and both put. The gap between check and act is **the same gap** as between the read and the write of `count++`.
+
+Wrap both lines in the same lock, or use a method that does it in one call. For `computeIfAbsent` and `merge` of `ConcurrentHashMap`, the documentation says the entire method invocation is performed atomically.
 
 ### Several threads change a HashMap
 
-The `HashMap` documentation says the implementation is not synchronized, and if multiple threads access it concurrently and at least one of them modifies it structurally (adds or removes keys), it must be synchronized externally. For a map shared between threads, use `ConcurrentHashMap`. Even then, chaining two method calls as in check, then act opens the gap again.
+`HashMap` is not synchronized. The documentation says that if multiple threads access it concurrently and at least one of them modifies it structurally (adds or removes keys), it must be **synchronized externally**.
+
+For a map shared between threads, use `ConcurrentHashMap`. Even then, chaining two method calls as in check, then act opens the gap again.
 
 ### Locking different objects
 
-If code locks a new object on every call, like `synchronized (new Object())`, or each thread uses its own lock object, nobody blocks anybody. Mutual exclusion only happens between threads locking the same monitor. While writing this lesson, two threads each synchronized on an object they had made and incremented the same `count`, and still lost updates: 1,901,482 / 1,928,139 / 1,831,418. All code guarding the same data must use the same lock object, usually kept in a `private final` field.
+Mutual exclusion only happens between threads locking **the same monitor**. If code locks a new object on every call, like `synchronized (new Object())`, or each thread uses its own lock object, nobody blocks anybody.
+
+I had two threads each synchronize on an object they had made and increment the same `count`. Updates were still lost: 1,901,482 / 1,928,139 / 1,831,418.
+
+All code guarding the same data must use the same lock object, usually kept in a `private final` field.
 
 ### Forgetting to unlock
 
-If an exception is thrown between `lock()` and `unlock()`, `unlock()` is never reached. The lock stays held, and threads waiting for it stay blocked. Always wrap a `ReentrantLock` in `try` and `finally`. `synchronized` releases the lock however the block exits, so if you do not need the extra capabilities, `synchronized` leaves less room for mistakes.
+If an exception is thrown between `lock()` and `unlock()`, `unlock()` is never reached. The lock stays held, and threads waiting for it stay blocked. **Always wrap a `ReentrantLock` in `try` and `finally`**.
+
+`synchronized` releases the lock however the block exits. If you do not need the extra capabilities, `synchronized` leaves less room for mistakes.
 
 ### Staying in the lock too long
 
-While one thread holds the lock, the others queue up. Calling the network or reading a file inside the lock makes the waiting threads stop for that long. Keep only the lines that change shared data inside the lock.
+While one thread holds the lock, the others queue up. Calling the network or reading a file inside the lock makes the waiting threads stop for that long. Keep **only the lines that change shared data** inside the lock.
 
 ## Try it yourself
 
@@ -274,7 +477,7 @@ public class TryRace {
 }
 ```
 
-Three runs in the container while writing this lesson. `plain` differed every time and `atomic` was always 2000000.
+These are three runs in the container. `plain` differed every time and `atomic` was always 2000000.
 
 ```text
 plain  = 1693364
@@ -286,8 +489,10 @@ atomic = 2000000
 ```
 
 - Wrap `plain++` in a `synchronized (TryRace.class)` block and compare the result and the time.
-- Run `javap -c -p TryRace` to see what `plain++` becomes. The loop is inside a lambda, so `-p` is needed to show the hidden method `lambda$main$0`, and since this is a static field, unlike `Counter` above, you get `getstatic`, `iconst_1`, `iadd`, `putstatic` instead of `getfield` and `putfield`.
-- On an idle machine or with one CPU you may see 2000000 once in a while. One correct run is no proof that there is no race condition.
+- Run `javap -c -p TryRace` to see what `plain++` becomes. Since this is a static field, unlike `Counter` above, you get `getstatic`, `iconst_1`, `iadd`, `putstatic` instead of `getfield` and `putfield`.
+- On an idle machine or with one CPU you may see 2000000 once in a while. **One correct run is no proof that there is no race condition**.
+
+> `javap` needs `-p` because the loop is inside a lambda. Without it the hidden method `lambda$main$0` is not shown.
 
 ## Quiz
 
@@ -300,7 +505,7 @@ atomic = 2000000
 - [The Java Virtual Machine Specification, Java SE 21, chapter 6](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-6.html). The `getfield`, `iconst_1`, `iadd` and `putfield` instructions.
 - The Memory Consistency Properties section of the [java.util.concurrent package documentation](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/package-summary.html). Everything before an unlock happens-before everything after a later lock of the same monitor; `volatile` has similar memory effects but is not mutual exclusion locking; happens-before between `Lock.unlock` and `Lock.lock`.
 - [ReentrantLock](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/locks/ReentrantLock.html). Same basic behavior as the monitor lock, the definition of the owner, `lock()` and the hold count, lying dormant while waiting, `unlock()` and `IllegalMonitorStateException`, the `try` and `finally` idiom, fair mode and throughput. [Lock](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/locks/Lock.html). No automatic release, `unlock()` in `finally`, the same memory synchronization as the monitor.
-- [java.util.concurrent.atomic package documentation](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/atomic/package-summary.html). Lock-free thread-safe programming on single variables. [AtomicInteger](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/atomic/AtomicInteger.html). `incrementAndGet()` atomically increments; `compareAndSet` sets only if the current value equals the expected one, and `false` means it did not.
+- [java.util.concurrent.atomic package documentation](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/atomic/package-summary.html). Lock-free thread-safe programming on single variables. [AtomicInteger](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/atomic/AtomicInteger.html). `incrementAndGet()` atomically increments; `compareAndSet` sets only if the current value equals the expected one, and `false` means it did not. OpenJDK source jdk-21+35, `getAndAddInt` in [Unsafe.java](https://github.com/openjdk/jdk/blob/jdk-21+35/src/java.base/share/classes/jdk/internal/misc/Unsafe.java) (a CAS loop, `@IntrinsicCandidate`) and `xaddI` in [x86_64.ad](https://github.com/openjdk/jdk/blob/jdk-21+35/src/hotspot/cpu/x86/x86_64.ad).
 - [HashMap](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html) (not synchronized, structural changes need external synchronization), [ConcurrentHashMap](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ConcurrentHashMap.html) (the entire invocation of `computeIfAbsent` and `merge` is atomic).
 - The Java Tutorials: [Thread Interference](https://docs.oracle.com/javase/tutorial/essential/concurrency/interfere.html) (overlapping multi-step operations, `c++` split into three steps), [Atomic Access](https://docs.oracle.com/javase/tutorial/essential/concurrency/atomic.html) (`c++` is not an atomic action), [Intrinsic Locks and Synchronization](https://docs.oracle.com/javase/tutorial/essential/concurrency/locksync.html).
 - POSIX [pthread_mutex_lock, pthread_mutex_unlock](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_lock.html) (The Open Group Base Specifications Issue 8). Owner, blocking, the per-type table for relock and unlock by a non-owner, `EDEADLK`, `EPERM`, the scheduling policy choosing who gets the mutex on unlock.

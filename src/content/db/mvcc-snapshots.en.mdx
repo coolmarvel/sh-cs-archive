@@ -1,14 +1,57 @@
 import { MvccDemo } from "@/animations/mvcc/mvcc-demo";
+import { StepStill } from "@/components/player/step-still";
 import { Quiz } from "@/components/quiz/quiz";
 import { MVCC_SNAPSHOTS_QUIZ } from "./mvcc-snapshots.quiz";
 
-The [Isolation levels and anomalies](/en/learn/db/isolation-levels/) lesson said that PostgreSQL's READ COMMITTED sees a new snapshot for every statement, while REPEATABLE READ keeps the snapshot of its first statement to the end. But what exactly is a snapshot, and how can a transaction keep reading the old value of a row that another transaction has already changed? The answer is that PostgreSQL never changes a row in place; it writes one more version of it. This approach is called Multiversion Concurrency Control, MVCC for short. This lesson covers row versions and the `xmin`, `xmax` and `ctid` written in their headers, transaction IDs, the three parts of a snapshot and the rule that decides whether a row version is visible, `pg_xact` and the hint bits that record commit status, VACUUM, which clears away dead versions, and the long transactions that stop it, HOT updates, transaction ID wraparound and freezing, and finally MySQL InnoDB, which keeps old versions somewhere else. Every SQL result in this lesson was observed by attaching two sessions to the official PostgreSQL 17.12 Docker image. Numbers such as transaction IDs come out differently on every run.
+A Java `String` cannot be changed. Call a method that seems to change it and you get one more object, while whoever holds the old object keeps seeing the old value. An `UPDATE` in PostgreSQL is much the same: it never changes a row in place but **writes one more version** of it.
+
+The [Isolation levels and anomalies](/en/learn/db/isolation-levels/) lesson said that READ COMMITTED sees a new snapshot for every statement, while REPEATABLE READ keeps the snapshot of its first statement to the end. This lesson follows what exactly a snapshot is, and how a transaction keeps reading the old value of a row another transaction has already changed.
+
+This approach is called Multiversion Concurrency Control, **MVCC** for short.
+
+## At a glance
+
+- Changing a row leaves the old version and adds a new one. Each version records the transaction that inserted it, `xmin`, and the one that deleted it, `xmax`.
+- A **snapshot** is not a copy of the data. It is a small record of which transactions had finished and which were still running at one moment.
+- A version is visible when its inserter committed, and its deleter does not exist, has not finished yet, or rolled back.
+- VACUUM clears away old versions nobody can see. One transaction left open for long can block that cleanup.
+- Transaction IDs wrap around about every 4 billion. Unless VACUUM freezes old versions, perfectly good rows become invisible.
+
+The two isolation levels feed different snapshots into the same rule.
+
+| Isolation level | When the snapshot is taken | Reading again after another transaction changed the row and committed |
+|---|---|---|
+| READ COMMITTED | Anew for every statement | The new version is visible |
+| REPEATABLE READ | Once, at the first statement | The old version stays visible |
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| Row version (tuple) | One state of a row. Every update of the row adds one |
+| Transaction ID (xid) | The 32-bit number a transaction gets when it first writes |
+| Snapshot | A record of which transactions had finished and which were running at one moment |
+| `pg_xact` | Where each transaction is recorded as committed or rolled back |
+| Hint bit | A mark in the row header that copies the commit status there in advance |
+| Dead tuple | An old version no transaction could ever see again |
+| VACUUM | Clearing away dead tuples so the space can be reused |
+| Freezing | Marking an old version so that it always looks like the past |
+
+> Every SQL result in this lesson was observed by attaching two sessions to the official PostgreSQL 17.12 Docker image. Numbers such as transaction IDs come out differently on every run.
 
 ## One row, many versions
 
-What we call a row in a PostgreSQL table is a logical row; on disk there are one or more versions of it. The documentation describes a row version as one state of a row, and every update of the row adds a new version of the same logical row. A row version is also called a tuple.
+### Logical rows and row versions
 
-Every table carries hidden system columns that you never created, and three of them are at the heart of MVCC.
+What we call a row in a PostgreSQL table is a logical row. On disk there are **one or more versions** of it.
+
+One version is one state of the row. Every update of the row adds a new version of the same logical row. A row version is also called a tuple.
+
+> In Java terms, a row version resembles an immutable object. An old object that nobody references any more is cleaned up by the garbage collector. In PostgreSQL that garbage collector is VACUUM, which comes later in this lesson.
+
+### Hidden system columns
+
+Every table carries hidden system columns that you never created. Three of them, `xmin`, `xmax` and `ctid`, are at the heart of MVCC.
 
 | System column | Meaning |
 |---|---|
@@ -32,19 +75,37 @@ SELECT xmin, xmax, ctid, id, balance FROM accounts;
   758 |    0 | (0,2) | B  |     200
 ```
 
-Transaction 758 inserted both rows, nobody has deleted them yet, and they sit in items 1 and 2 of page 0. A table is an array of fixed-size pages, usually 8 kB each. At the front of each page is a 4-byte item identifier per row that points to where the row actually lies within the page, and the second number of `ctid` is the number of that item identifier. Each row version carries a header of about 23 bytes, which holds `xmin`, `xmax` and `t_ctid`, the location of the next version.
+Both rows read like this.
 
-> In Java terms, a row version resembles an immutable object. The Java documentation calls strings constant, so a method that seems to change a `String` actually returns a new object, and whoever still holds the old object keeps seeing the old value. An old object that nobody references any more is cleaned up by the garbage collector. In PostgreSQL that garbage collector is VACUUM, which comes later in this lesson.
+- `xmin` 758: transaction 758 inserted it.
+- `xmax` 0: nobody has deleted it yet.
+- `ctid` (0,1) and (0,2): they sit in items 1 and 2 of page 0.
+
+### Where a version sits in a page
+
+A table is an **array of fixed-size pages**, usually 8 kB each. At the front of each page is a 4-byte item identifier per row that points to where the row actually lies within the page. The second number of `ctid` is the number of that item identifier.
+
+Each row version carries a header of about 23 bytes. It holds `xmin`, `xmax` and `t_ctid`, the location of the next version.
 
 ## What INSERT, UPDATE and DELETE do
 
-What the three statements do to row versions is simple.
+### What the three statements do to versions
 
-- `INSERT` writes a new row version and puts its own transaction ID in `xmin`. `xmax` is 0.
-- `DELETE` does not remove the row version; it only writes its own transaction ID into that version's `xmax`.
-- `UPDATE` writes its own ID into the old version's `xmax` (a delete) and writes a new version with the new value (an insert). The old version's `t_ctid` points to the new version's location.
+Below, "my ID" is the ID of the transaction running the statement.
 
-I checked this with two sessions. With T1 inside `BEGIN`, having changed A to 150 but not yet committed, reading the same row from T2 gives this:
+| Statement | What it does to the existing version | Version it writes |
+|---|---|---|
+| `INSERT` | Nothing | One new version, with `xmin` my ID and `xmax` 0 |
+| `DELETE` | Only writes my ID into `xmax`. The version is not removed | None |
+| `UPDATE` | Writes my ID into `xmax` (a delete). `t_ctid` points to the new version's location | One new version with the new value (an insert) |
+
+So an `UPDATE` is **a delete and an insert in one**. The transaction IDs 600 and 601 in the picture are examples chosen for the explanation.
+
+<StepStill s={[0, 0]} step={2} caption="Right after T1 changed 100 to 150. The value in lp1 is untouched; only its xmax now says 601. The 150 is in the new version lp2."><MvccDemo /></StepStill>
+
+### Experiment: two versions at the same moment
+
+T1 has run `BEGIN` and changed A to 150, but has not committed yet. Now T2 reads the same row.
 
 ```sql
 -- T1
@@ -66,7 +127,13 @@ SELECT xmin, xmax, ctid, balance FROM accounts;
   741 |  753 | (0,1) |     100
 ```
 
-At the same moment T1 sees the new version `(0,2)` it wrote, and T2 sees the old version `(0,1)`. The `xmax` of the old version T2 saw is not 0. The documentation also says a visible row version can have a nonzero `xmax`, usually because the deleting transaction has not committed yet or because an attempted deletion was rolled back. Opening page 0 with `heap_page_items` from the `pageinspect` extension, which shows a page as it is, reveals both versions side by side.
+At the same moment T1 sees the new version `(0,2)` it wrote, and T2 sees the old version `(0,1)`. The `xmax` of the old version T2 saw is 753, not 0. **A visible version can have a nonzero `xmax`**.
+
+> The documentation gives two usual reasons: the deleting transaction has not committed yet, or an attempted deletion was rolled back.
+
+### Opening the page: the update chain
+
+The `pageinspect` extension shows a page as it is. Opening page 0 with its `heap_page_items` reveals both versions side by side.
 
 ```sql
 CREATE EXTENSION pageinspect;
@@ -80,9 +147,23 @@ SELECT lp, t_xmin, t_xmax, t_ctid FROM heap_page_items(get_raw_page('accounts', 
   2 |    753 |      0 | (0,2)
 ```
 
-Item 1 is the old version, inserted by transaction 741 and deleted by 753, and its `t_ctid` points to item 2. Item 2 is the new version inserted by 753, and it points to itself. Versions linked like this form an update chain.
+| Item | Which version | Where `t_ctid` points |
+|---|---|---|
+| 1 | The old version, inserted by transaction 741 and deleted by 753 | Item 2 |
+| 2 | The new version inserted by 753 | Itself |
 
-One point is easy to confuse. The `ctid` system column you read with `SELECT` is the location of that row version itself, while `t_ctid` in the header is the location of a newer version. The difference shows up after a rolled-back update. When T1 changed A to 999 and then ran `ROLLBACK`, the visible row had `ctid` `(0,3)` and an `xmax` of 755, the rolled-back transaction, and on the page that version's `t_ctid` was `(0,4)`, pointing at the abandoned 999 version.
+Versions linked like this form an **update chain**.
+
+### ctid is not t_ctid
+
+The names are alike and easy to confuse.
+
+| Name | Where you see it | Whose location it is |
+|---|---|---|
+| `ctid` | The system column you read with `SELECT` | That row version itself |
+| `t_ctid` | The row header in the page | A newer version |
+
+The difference shows up after a rolled-back update. T1 changed A to 999 and then ran `ROLLBACK`.
 
 ```text
  xmin | xmax | ctid  | balance
@@ -95,11 +176,22 @@ One point is easy to confuse. The `ctid` system column you read with `SELECT` is
   4 |    755 |      0 | (0,4)
 ```
 
-`ROLLBACK` does not go around removing the versions it wrote. It only records in one place that transaction 755 was rolled back; readers see that record, ignore item 4 and show item 3.
+- The visible row has `ctid` `(0,3)`, and its `xmax` is 755, the rolled-back transaction.
+- On the page that version's `t_ctid` is `(0,4)`, pointing at the abandoned 999 version.
+
+### ROLLBACK does not clean up
+
+`ROLLBACK` does not go around removing the versions it wrote. It **only records in one place** that transaction 755 was rolled back. Readers see that record, ignore item 4 and show item 3.
+
+<StepStill s={[1, 0]} step={4} caption="A read after the rollback. lp1 still has xmax 601, but its deleter rolled back, so it is visible. lp2 with 999 is not."><MvccDemo /></StepStill>
 
 ## Transaction IDs: a number you get when you write
 
-The transaction ID, or xid, written into `xmin` and `xmax` is a 32-bit number handed out in sequence from a counter shared by the whole cluster. According to the documentation, a transaction gets its xid when it first writes to the database. A transaction that only reads finishes without one. So xid order is the order in which transactions started writing, which can differ from the order in which they started.
+### Numbers follow the order of first writes
+
+The number written into `xmin` and `xmax` is the transaction ID, or **xid**. It is a 32-bit number handed out in sequence from a counter shared by the whole cluster.
+
+According to the documentation, a transaction gets its xid **when it first writes to the database**. A transaction that only reads finishes without one. So xid order is the order in which transactions started writing, which can differ from the order in which they started.
 
 ```sql
 BEGIN;
@@ -110,13 +202,29 @@ UPDATE accounts SET balance = 150 WHERE id = 'A';
 SELECT pg_current_xact_id_if_assigned();   -- 753
 ```
 
-In my run there was no xid while the transaction only read, and it got 753 after the first `UPDATE`. `pg_current_xact_id()` assigns a new xid if there is none, so the documentation recommends `pg_current_xact_id_if_assigned()` in a transaction that might otherwise be read-only. The old name `txid_current()` still works, but the documentation says it may be removed in a future release.
+In this run there was no xid while the transaction only read, and it got 753 after the first `UPDATE`.
 
-Because the xid is 32 bits, it wraps around about every 4 billion transactions. The `xid8` type these functions return is a 64-bit value with the wraparound count, the epoch, in front, so it never repeats. Row headers on disk hold only the 32-bit xid, so wraparound gets its own section on freezing below.
+### Functions that tell you the xid
+
+| Function | What it does |
+|---|---|
+| `pg_current_xact_id_if_assigned()` | Returns the xid, or NULL if there is none. The documentation recommends it in a transaction that might otherwise be read-only |
+| `pg_current_xact_id()` | **Assigns a new xid** if there is none |
+| `txid_current()` | An old name. It still works, but the documentation says it may be removed in a future release |
+
+### Around once every 4 billion
+
+Because the xid is 32 bits, it wraps around about every 4 billion transactions. The `xid8` type returned by functions such as `pg_current_xact_id()` is a 64-bit value with the wraparound count, the epoch, in front, so it never repeats.
+
+Row headers on disk hold only the 32-bit xid. The problem that causes gets its own section on freezing below.
 
 ## Snapshots: who had finished at that moment
 
-A snapshot is not a copy of the data. It is a small record of which transactions had finished and which were still running at one moment. The documentation describes it in three parts.
+### Not a copy but a register
+
+A snapshot is not a copy of the data. It is a **small record** of "which transactions had finished and which were still running at this moment". Less a photo of the building than a visitor register saying who had left by then and who was still inside.
+
+The documentation describes it in three parts.
 
 | Part | Meaning |
 |---|---|
@@ -124,7 +232,11 @@ A snapshot is not a copy of the data. It is a small record of which transactions
 | `xmax` | One past the highest finished xid. Any xid at or above it had not finished when the snapshot was taken, so it is invisible |
 | `xip_list` | xids in progress when the snapshot was taken. An X with `xmin <= X < xmax` that is not in this list had finished |
 
-`pg_current_snapshot()` prints this as text in the form `xmin:xmax:xip_list`. The documentation's example `10:20:10,14,15` means xmin 10, xmax 20, and transactions 10, 14 and 15 in progress. In the experiment above, T2 took this snapshot while T1, with xid 753, had not committed yet:
+### A snapshot as text
+
+`pg_current_snapshot()` prints this as text in the form `xmin:xmax:xip_list`. The documentation's example `10:20:10,14,15` means xmin 10, xmax 20, and transactions 10, 14 and 15 in progress.
+
+In the experiment above, T2 took this snapshot while T1, with xid 753, had not committed yet.
 
 ```text
  pg_current_snapshot
@@ -132,21 +244,27 @@ A snapshot is not a copy of the data. It is a small record of which transactions
  753:753:
 ```
 
-The list is empty, yet T1 was running. The highest finished xid was 752, so `xmax` became 753, and 753 is judged "not finished" simply because it is at or above `xmax`; there is nothing to list. A snapshot judges one xid in this order:
+The list is empty, yet T1 was running. That is because the highest finished xid was 752, which made `xmax` 753. Being at or above `xmax`, 753 is judged "not finished" without having to be listed.
+
+### Judging one xid
+
+A snapshot judges one xid in this order.
 
 1. If it is my own transaction's xid, it is my own work, so it is visible.
 2. If it is at or above `xmax`, it finished after the snapshot or is still running, so it is invisible.
 3. If it is in `xip_list`, it was running at that time, so it is invisible.
 4. Anything else finished before the snapshot was taken. If it committed it is visible; if it rolled back it never happened.
 
-Whether step 4 committed or rolled back is not in the snapshot. That information comes from `pg_xact`, which is kept separately; we look at it in the next section.
+Whether step 4 committed or rolled back is **not in the snapshot**. That information comes from `pg_xact`, which is kept separately; a later section looks at it.
 
 ### Is this row version visible?
 
-Whether a row version is visible to a snapshot is decided by judging its `xmin` and `xmax` with the rule above. Boiled down, `HeapTupleSatisfiesMVCC` in the PostgreSQL source says a version is visible when both conditions hold:
+Whether a row version is visible to a snapshot is decided by judging its `xmin` and `xmax` with the rule above. It is visible when **both conditions** hold.
 
 - Inserting side: `xmin` is a transaction committed according to this snapshot, or my own transaction.
 - Deleting side: `xmax` is 0, or a transaction not yet finished according to this snapshot, or a rolled-back transaction.
+
+Spelled out, the cases fit in one table.
 
 | `xmin` judged as | `xmax` judged as | Visible? |
 |---|---|---|
@@ -157,9 +275,19 @@ Whether a row version is visible to a snapshot is decided by judging its `xmin` 
 | Committed | Rolled back | Yes. The delete never happened |
 | Committed | Committed | No. This version is already deleted |
 
+> The two conditions boil down `HeapTupleSatisfiesMVCC` in the PostgreSQL source.
+
+### How I see my own changes
+
 Changes my transaction made in earlier commands are visible, and changes made by the command currently running are not. `cmin` and `cmax` are used for that distinction. That is why `UPDATE accounts SET balance = balance + 1` never goes on to update the new version it just wrote.
 
-I checked this rule under REPEATABLE READ. After T2 took the snapshot `766:766:`, T1, which received xid 766, changed A and committed, and T2 read the same row again.
+### Experiment: a committed delete that stays invisible
+
+The rule was checked under REPEATABLE READ.
+
+1. T2 takes the snapshot `766:766:`.
+2. T1, which received xid 766, changes A and commits.
+3. T2 reads the same row again.
 
 ```sql
 -- T2 (REPEATABLE READ, snapshot 766:766:)
@@ -179,13 +307,23 @@ FROM accounts WHERE id = 'A';
  f               | committed
 ```
 
-The deleting transaction 766 had really committed (`committed`), but it is not visible in T2's snapshot (`f`), so the old version 150 stays visible. That is the fourth row of the table above.
+The deleting transaction 766 had really committed (`committed`). Still, it is not visible in T2's snapshot (`f`), so **the old version 150 stays visible**. That is the fourth row of the table above.
 
 ## When is the snapshot taken?
 
-The difference between isolation levels is which snapshot is fed into the same rule. According to the PostgreSQL documentation, a `SELECT` under READ COMMITTED uses a snapshot as of the instant the query begins, and REPEATABLE READ uses a snapshot as of the start of the first ordinary statement in the transaction. Transaction control statements such as `BEGIN` do not count. SERIALIZABLE uses the same snapshot as REPEATABLE READ and also watches for dangerous dependencies.
+### One rule, different snapshots
 
-While T1, which received xid 753, changed A to 150, I ran T2 at both levels.
+The difference between isolation levels is **which snapshot is fed into the same rule**. The PostgreSQL documentation puts it like this.
+
+| Isolation level | The snapshot it uses |
+|---|---|
+| READ COMMITTED | For each `SELECT`, a snapshot as of the instant the query begins |
+| REPEATABLE READ | A snapshot as of the start of the first ordinary statement in the transaction. Transaction control statements such as `BEGIN` do not count |
+| SERIALIZABLE | The same snapshot as REPEATABLE READ. It also watches for dangerous dependencies |
+
+### Experiment: T2 at both levels
+
+While T1, which received xid 753, changed A to 150, T2 was run at both levels.
 
 ```text
 -- T2: REPEATABLE READ
@@ -207,15 +345,30 @@ SELECT pg_current_snapshot(), xmin, xmax, ctid, balance FROM accounts;  -- 755:7
 COMMIT;
 ```
 
-At REPEATABLE READ, T2 kept using the snapshot `753:753:` even after T1 committed, judged 753 as "not finished" and read the old version 100. Inside the transaction `pg_current_snapshot()` also returned the same value. At READ COMMITTED, T2 got a new snapshot for every statement, `754:754:` and then `755:755:`, and read the 180 committed in between. Not a single row was copied; the only thing that changed was the snapshot used for judging.
+| T2's level | Snapshot used | Value read, and why |
+|---|---|---|
+| REPEATABLE READ | Still `753:753:` even after T1 committed | Judged 753 as "not finished", so the old version 100 |
+| READ COMMITTED | A new one per statement: `754:754:`, then `755:755:` | The 180 committed in between |
 
-> Think back to the `CopyOnWriteArrayList` iterator from the isolation lesson. Its documentation says this "snapshot" style iterator keeps a reference to the array as it was when the iterator was created; nothing is copied. A database snapshot likewise holds no data, only the criterion for "which versions to see".
+Inside the REPEATABLE READ transaction, `pg_current_snapshot()` also returned the same value. Not a single row was copied; **the only thing that changed was the snapshot used for judging**.
+
+<StepStill s={[0, 1]} step={5} caption="The last read at REPEATABLE READ. 601 has already committed, but in the snapshot 601:601: it has not finished, so the 100 in lp1 is visible."><MvccDemo /></StepStill>
+
+> Think back to the `CopyOnWriteArrayList` iterator from the isolation lesson. What the iterator holds is not a copy of the whole array but a reference to the array as it was at that moment. A database snapshot likewise holds no data, only the criterion for "which versions to see".
 
 ## Where commit status lives: pg_xact and hint bits
 
-A snapshot only says whether a transaction had finished, not whether a finished transaction committed or rolled back. That outcome is recorded in `pg_xact` in the data directory, two bits per transaction. According to the documentation, when a top-level transaction with an xid commits, it is marked as committed in `pg_xact`. You can query that record with `pg_xact_status(xid)`, which answers `in progress`, `committed` or `aborted`.
+### pg_xact: two bits per transaction
 
-Visiting `pg_xact` every time a row version is read would be slow, so whoever learns the outcome leaves a mark in the row header's `t_infomask`. These marks are called hint bits. The source file `htup_details.h` defines bits such as `HEAP_XMIN_COMMITTED`, `HEAP_XMIN_INVALID` (the inserter rolled back), `HEAP_XMAX_COMMITTED` and `HEAP_XMAX_INVALID`. According to the source comments, these bits are set by the first visitor that sees the inserting or deleting transaction as done. In my run the page had no `HEAP_XMIN_COMMITTED` right after the `INSERT`, and the bit was set once another session had read the rows with `SELECT`.
+A snapshot only says whether a transaction had finished, not whether a finished transaction committed or rolled back. That outcome is recorded in **`pg_xact`** in the data directory, two bits per transaction.
+
+According to the documentation, when a top-level transaction with an xid commits, it is marked as committed in `pg_xact`. You can query that record with `pg_xact_status(xid)`, which answers `in progress`, `committed` or `aborted`.
+
+### Hint bits: a note stuck on the row header
+
+Visiting `pg_xact` every time a row version is read would be slow. So whoever learns the outcome leaves a mark in the row header's `t_infomask`. These marks are called **hint bits**.
+
+According to the source comments, these bits are set by the **first visitor** that sees the inserting or deleting transaction as done. In this run the page had no `HEAP_XMIN_COMMITTED` right after the `INSERT`, and the bit was set once another session had read the rows with `SELECT`.
 
 ```text
 -- right after INSERT
@@ -226,31 +379,70 @@ Visiting `pg_xact` every time a row version is read would be slow, so whoever le
   1 |    763 |      0 | {HEAP_HASVARWIDTH,HEAP_XMIN_COMMITTED,HEAP_XMAX_INVALID}
 ```
 
-So the first `SELECT` after loading many rows can dirty pages while writing hint bits, even though it only reads. The source comments also say that changing hint bits marks the buffer dirty.
+> The source file `htup_details.h` defines bits such as `HEAP_XMIN_COMMITTED`, `HEAP_XMIN_INVALID` (the inserter rolled back), `HEAP_XMAX_COMMITTED` and `HEAP_XMAX_INVALID`.
+
+### Reading alone can dirty a page
+
+The first `SELECT` after loading many rows writes hint bits into the pages. So it **can dirty pages** even though it only reads. The source comments also say that changing hint bits marks the buffer dirty.
 
 ## Dead versions and VACUUM
 
-An old version left by `UPDATE` or `DELETE` becomes useless only once no transaction could ever see it again. Such a version is called a dead tuple. The documentation says not removing old versions right away is necessary to get the benefits of MVCC, and that `VACUUM` reclaims the space of versions no longer of interest so new rows can reuse it. `VACUUM` does four jobs:
+### Dead tuples
+
+An old version left by `UPDATE` or `DELETE` becomes useless only once no transaction could ever see it again. Such a version is called a **dead tuple**.
+
+The documentation explains that not removing old versions right away is necessary to get the benefits of MVCC. `VACUUM` reclaims the space of versions no longer of interest so new rows can reuse it.
+
+### The four jobs of VACUUM
 
 - Recover or reuse the space taken by updated or deleted rows.
 - Update the statistics used by the query planner.
 - Update the visibility map, which speeds up index-only scans.
 - Protect against losing old data to transaction ID wraparound.
 
-A standard `VACUUM` removes dead versions from tables and indexes and marks the space as reusable; apart from empty pages at the end of a table, it does not return disk space to the operating system. `VACUUM FULL` rewrites the whole table to shrink it, but it is slow and blocks the table with an `ACCESS EXCLUSIVE` lock while it runs. The documentation recommends running standard `VACUUM` often enough that `VACUUM FULL` is never needed.
+### Standard VACUUM and VACUUM FULL
 
-This work belongs to autovacuum. It is on by default and looks at the tables of each database once every `autovacuum_naptime`, which defaults to one minute. A table is vacuumed when the number of rows updated or deleted since the last vacuum exceeds `autovacuum_vacuum_threshold + autovacuum_vacuum_scale_factor * number of rows`, which with the defaults is 50 + 0.2 * number of rows. An insert-only table is also vacuumed once inserted rows pass a separate threshold, by default 1000 + 0.2 * number of rows.
+| | `VACUUM` | `VACUUM FULL` |
+|---|---|---|
+| What it does | Removes dead versions from tables and indexes and marks the space as reusable | Rewrites the whole table |
+| Disk | Returned to the operating system only for empty pages at the end of the table | The table shrinks |
+| Price | Has to run often | Slow, and blocks the table with an `ACCESS EXCLUSIVE` lock while it runs |
+
+The documentation recommends running standard `VACUUM` often enough that **`VACUUM FULL` is never needed**.
+
+### Automatic cleanup: autovacuum
+
+This work belongs to **autovacuum**. It is on by default and looks at the tables of each database once every `autovacuum_naptime`, which defaults to one minute.
+
+A table is vacuumed when a row count passes its threshold.
+
+| What is counted | Threshold | With the defaults |
+|---|---|---|
+| Rows updated or deleted since the last vacuum | `autovacuum_vacuum_threshold + autovacuum_vacuum_scale_factor * number of rows` | 50 + 0.2 * number of rows |
+| Rows inserted, so that insert-only tables are vacuumed too | A separate threshold | 1000 + 0.2 * number of rows |
 
 ### Long transactions block cleanup
 
-A dead version cannot be removed while even one snapshot that could still see it remains. With T2 holding a snapshot after reading A at REPEATABLE READ, T1 changed A and committed, and then I ran `VACUUM (VERBOSE)`.
+A dead version cannot be removed while **even one snapshot** that could still see it remains. This sequence shows it.
+
+1. T2 reads A at REPEATABLE READ and holds its snapshot.
+2. T1 changes A and commits.
+3. `VACUUM (VERBOSE)` runs.
 
 ```text
 tuples: 0 removed, 3 remain, 1 are dead but not yet removable
 removable cutoff: 759, which was 1 XIDs old when operation ended
 ```
 
-One old version stayed as "dead but not yet removable". The `removable cutoff` is the oldest point any open transaction can still see, and only versions deleted before it can be cleaned up. The transaction that deleted the old version was 759, and T2's snapshot still judges 759 as "not finished", so it could not be removed. At that moment `pg_stat_activity` showed T2 like this:
+One old version stayed as "dead but not yet removable".
+
+The `removable cutoff` is the oldest point any open transaction can still see, and only versions deleted before it can be cleaned up. The transaction that deleted the old version was 759. T2's snapshot still judges 759 as "not finished", so it could not be removed.
+
+<StepStill s={[2, 0]} step={4} caption="VACUUM ran while T2 held its snapshot. lp1 is still visible to T2, so 0 were removed and 1 is not yet removable."><MvccDemo /></StepStill>
+
+### Who is holding it: backend_xmin
+
+At that moment `pg_stat_activity` showed T2 like this.
 
 ```text
         state        | backend_xid | backend_xmin
@@ -258,27 +450,52 @@ One old version stayed as "dead but not yet removable". The `removable cutoff` i
  idle in transaction |             |          759
 ```
 
-T2 only read, so it has no xid in `backend_xid`, but the snapshot's xmin 759 shown in `backend_xmin` holds the cleanup cutoff back. After T2 ran `COMMIT`, vacuuming again gave a different result:
+T2 only read, so `backend_xid` is empty. But the snapshot's xmin 759 shown in `backend_xmin` **holds the cleanup cutoff back**.
+
+After T2 ran `COMMIT`, vacuuming again gave a different result.
 
 ```text
 tuples: 1 removed, 2 remain, 0 are dead but not yet removable
 removable cutoff: 760, which was 0 XIDs old when operation ended
 ```
 
-Running the same sequence at READ COMMITTED was different. Resting between statements, T2 had an empty `backend_xmin`, and the first `VACUUM`, before T2 had finished, already reported `1 removed`. READ COMMITTED lets go of its snapshot when a statement ends. A transaction that has written even once has an xid, though, and at any level that xid holds the cutoff back until the transaction ends.
+### READ COMMITTED lets go after each statement
 
-The description of `idle_in_transaction_session_timeout` makes the same point: an open transaction, even one holding no important locks, keeps VACUUM from removing recent dead tuples that only it might still see, so a long idle period can bloat tables. One transaction left open all day can stop cleanup for the whole database. Find such sessions in `pg_stat_activity` as rows where `age(backend_xid)` or `age(backend_xmin)` is large.
+Running the same sequence at READ COMMITTED was different. Resting between statements, T2 had an empty `backend_xmin`, and the first `VACUUM`, before T2 had finished, already reported `1 removed`. READ COMMITTED **lets go of its snapshot when a statement ends**.
 
-> Java's garbage collector cannot clean up an object that is still referenced from somewhere either. A long-open snapshot is like a collection forgotten in a static field: it keeps old versions nobody uses any more alive and bloats the table. The fix is to open transactions briefly and close them, rather than calling external APIs or waiting for user input inside one.
+A transaction that has written even once has an xid, though. At any level that xid holds the cutoff back until the transaction ends.
+
+### One transaction left open all day
+
+One transaction left open all day can **stop cleanup for the whole database**. Find such sessions in `pg_stat_activity` as rows where `age(backend_xid)` or `age(backend_xmin)` is large.
+
+Java's garbage collector cannot clean up an object that is still referenced from somewhere either. A long-open snapshot is like a collection forgotten in a static field. It keeps old versions nobody uses any more alive and bloats the table.
+
+The fix is to **open transactions briefly and close them**. Do not call external APIs or wait for user input inside one.
+
+> The description of `idle_in_transaction_session_timeout` makes the same point: an open transaction, even one holding no important locks, keeps VACUUM from removing recent dead tuples that only it might still see, so a long idle period can bloat tables.
 
 ## HOT updates
 
-When `UPDATE` writes a new version, normally every index on the table also needs a new entry pointing to it. For an update that changes no indexed column, that is wasted work. PostgreSQL uses HOT (Heap-Only Tuple) updates for this case. The documentation names two conditions:
+### An update that leaves the indexes alone
+
+When `UPDATE` writes a new version, normally every index on the table also needs a new entry pointing to it. For an update that changes no indexed column, that is wasted work.
+
+PostgreSQL uses **HOT** (Heap-Only Tuple) updates for this case. The documentation names two conditions.
 
 - The update does not modify any column referenced by the table's indexes (summarizing indexes such as BRIN excepted).
 - The page holding the old version has enough free space for the new one.
 
-When both hold, no new index entry is created and the index points only to the first item of the update chain. Versions in the middle of the chain can be removed during normal access such as `SELECT`, without waiting for `VACUUM`. I tried two kinds of update: one that changed only A's balance, and one that changed the primary key `id` from B to C.
+### Two things that get better
+
+- No new index entry is created. The index points only to the first item of the update chain.
+- Versions in the middle of the chain can be removed during normal access such as `SELECT`, without waiting for `VACUUM`.
+
+The documentation says lowering a table's `fillfactor` to leave free space on its pages makes HOT updates more likely.
+
+### Experiment: one HOT update, one not
+
+Two kinds of update were tried: one that changed only A's balance, and one that changed the primary key `id` from B to C.
 
 ```text
  lp | t_xmin | t_xmax | t_ctid | raw_flags
@@ -289,7 +506,16 @@ When both hold, no new index entry is created and the index points only to the f
   4 |    765 |      0 | (0,4)  | {HEAP_HASVARWIDTH,HEAP_XMAX_INVALID,HEAP_UPDATED}
 ```
 
-The balance update marked the old version `HEAP_HOT_UPDATED` and the new one `HEAP_ONLY_TUPLE`. The key update was not HOT, so its new version has no such mark and the index gets a new entry. In `pg_stat_user_tables`, `n_tup_upd` was 2 and `n_tup_hot_upd` was 1. After running `VACUUM`, the item flags looked like this:
+| Update | Mark on the old version | Mark on the new version | Index |
+|---|---|---|---|
+| A's balance (item 1 -> item 3) | `HEAP_HOT_UPDATED` | `HEAP_ONLY_TUPLE` | No new entry |
+| B's key (item 2 -> item 4) | No HOT mark | No HOT mark | Gets a new entry |
+
+In `pg_stat_user_tables`, `n_tup_upd` was 2 and `n_tup_hot_upd` was 1.
+
+### After VACUUM: a redirect
+
+After running `VACUUM`, the item flags looked like this.
 
 ```text
  lp | lp_flags | lp_off | t_xmin | t_xmax | t_ctid
@@ -300,13 +526,30 @@ The balance update marked the old version `HEAP_HOT_UPDATED` and the new one `HE
   4 |        1 |   8128 |    765 |      0 | (0,4)
 ```
 
-According to `itemid.h` in the source, `lp_flags` 2 is a HOT redirect, and in that case `lp_off` holds the item number to redirect to. Item 1 now holds no data and points to item 3. The index still points to item 1, so it reaches the new version without being changed. Item 2, where the old version of the key update lived, has `lp_flags` 0, an unused item that the next row will reuse. The documentation says lowering a table's `fillfactor` to leave free space on its pages makes HOT updates more likely.
+| Item | `lp_flags` | What it means |
+|---|---|---|
+| 1 | 2 | A HOT redirect. `lp_off` holds the item number to redirect to, so it holds no data and points to item 3 |
+| 2 | 0 | An unused item. The old version of the key update lived here, and the next row will reuse it |
+
+The index still points to item 1. So it reaches the new version **without being changed**. The flag values are defined in `itemid.h` in the source.
 
 ## Transaction ID wraparound and freezing
 
-PostgreSQL compares xids in a circular space using modulo-2^32 arithmetic. According to the documentation, every normal xid has two billion xids that are older and two billion that are newer. So once more than two billion transactions have passed after a row version was created, its `xmin` suddenly looks like it is in the future, and the version disappears. The data is still on disk, but invisible, which amounts to losing it. To prevent this, every table in every database must be vacuumed at least once every two billion transactions.
+### After two billion, the past looks like the future
 
-`VACUUM` freezes row versions that are old enough. A frozen version is treated as if a special xid older than every other xid had inserted it, so it always looks like the past, however many times the counter wraps. Since version 9.4 the `xmin` is left unchanged and only a flag bit is set. After `VACUUM (FREEZE)`, the `xmin` values were still 758 and 759, and the headers carried `HEAP_XMIN_FROZEN`, which is `HEAP_XMIN_COMMITTED` and `HEAP_XMIN_INVALID` set together.
+PostgreSQL compares xids in a circular space using modulo-2^32 arithmetic. According to the documentation, every normal xid has two billion xids that are older and two billion that are newer.
+
+So once more than two billion transactions have passed after a row version was created, its `xmin` **suddenly looks like it is in the future**, and the version disappears. The data is still on disk, but invisible, which amounts to losing it.
+
+To prevent this, every table in every database must be vacuumed at least once every two billion transactions.
+
+### Freezing: always in the past
+
+`VACUUM` **freezes** row versions that are old enough. A frozen version is treated as if a special xid older than every other xid had inserted it, so it always looks like the past, however many times the counter wraps.
+
+Since version 9.4 the `xmin` is left unchanged and only a flag bit is set. After `VACUUM (FREEZE)`, the `xmin` values were still 758 and 759, and the headers carried `HEAP_XMIN_FROZEN`. That mark is `HEAP_XMIN_COMMITTED` and `HEAP_XMIN_INVALID` set together.
+
+### Settings and thresholds
 
 The freezing settings and the documentation's numbers:
 
@@ -318,17 +561,52 @@ The freezing settings and the documentation's numbers:
 | Warning | 40 million left before wraparound | The server warns `must be vacuumed within ... transactions` |
 | Refusing new xids | 3 million left before wraparound | No new xids are assigned, so transactions that write cannot start |
 
-The oldest unfrozen xid of each table is in `pg_class.relfrozenxid`, the minimum per database is in `pg_database.datfrozenxid`, and `age()` tells how many transactions ago that was. If the database reaches the refusing state, the documentation says not to stop the server, but to resolve old prepared transactions, end long-running transactions, drop stale replication slots, and then vacuum the whole database. Because `pg_xact` uses two bits per transaction, the documentation also calculates that the default of 200 million comes to about 50 MB of `pg_xact`.
+This is where you see how old things are now.
+
+| Where | What it holds |
+|---|---|
+| `pg_class.relfrozenxid` | The oldest unfrozen xid of each table |
+| `pg_database.datfrozenxid` | The minimum of those per database |
+| `age()` | How many transactions ago that xid was |
+
+> Because `pg_xact` uses two bits per transaction, the documentation also calculates that the default of 200 million comes to about 50 MB of `pg_xact`.
+
+### When new xids are refused
+
+If the database reaches the refusing state, the documentation says **not to stop the server**. Clean up in this order instead.
+
+1. Resolve old prepared transactions.
+2. End long-running transactions.
+3. Drop stale replication slots.
+4. Vacuum the whole database.
 
 ## How MySQL InnoDB does it
 
-InnoDB is also a multi-version storage engine, but it keeps old versions in a different place. Records in the table, that is the clustered index, are changed in place, and the content before the change goes into the undo log. According to the documentation, InnoDB adds three hidden fields to each row.
+### Tables change in place, old content goes to the undo log
 
-- `DB_TRX_ID` (6 bytes): ID of the last transaction that inserted or updated the row. A delete is handled internally as an update that sets a deleted bit.
-- `DB_ROLL_PTR` (7 bytes): the roll pointer to an undo log record, which holds what is needed to rebuild the row as it was before the update.
-- `DB_ROW_ID` (6 bytes): a row ID used when InnoDB generates the clustered index itself because there is no primary key.
+InnoDB is also a multi-version storage engine, but it **keeps old versions in a different place**. Records in the table, that is the clustered index, are changed in place. The content before the change goes into the undo log.
 
-A consistent read walks back through the undo log to rebuild the old version that matches its snapshot. Insert undo logs are discarded on commit, but an update undo log cannot be discarded while any snapshot might still need it. Physically removing deleted rows is the job of a background task called purge. So long transactions cause trouble in InnoDB as well. The documentation recommends committing regularly, even transactions that only do consistent reads, because otherwise InnoDB cannot discard update undo logs and the rollback segment may grow too big. The backlog of purge work shows as `History list length` in `SHOW ENGINE INNODB STATUS`.
+According to the documentation, InnoDB adds three hidden fields to each row.
+
+| Field | Size | What it holds |
+|---|---|---|
+| `DB_TRX_ID` | 6 bytes | ID of the last transaction that inserted or updated the row. A delete is handled internally as an update that sets a deleted bit |
+| `DB_ROLL_PTR` | 7 bytes | The roll pointer to an undo log record, which holds what is needed to rebuild the row as it was before the update |
+| `DB_ROW_ID` | 6 bytes | A row ID used when InnoDB generates the clustered index itself because there is no primary key |
+
+### Reading and discarding old versions
+
+A consistent read **walks back** through the undo log to rebuild the old version that matches its snapshot.
+
+- An insert undo log is discarded on commit.
+- An update undo log cannot be discarded while any snapshot might still need it.
+- Physically removing deleted rows is the job of a background task called purge.
+
+So long transactions cause trouble in InnoDB as well. The documentation recommends **committing regularly, even transactions that only do consistent reads**. Otherwise InnoDB cannot discard update undo logs and the rollback segment may grow too big.
+
+The backlog of purge work shows as `History list length` in `SHOW ENGINE INNODB STATUS`.
+
+### The two side by side
 
 | Compared | PostgreSQL | MySQL InnoDB |
 |---|---|---|
@@ -339,37 +617,76 @@ A consistent read walks back through the undo log to rebuild the old version tha
 | Cost of a long transaction | Dead tuples pile up and the table bloats | Undo logs pile up and the rollback segment grows |
 | Rolling back | Only the commit record changes (`pg_xact`) | Old content is written back from the undo log |
 
-Neither is simply better; they pay the cost in different places. PostgreSQL rolls back almost for free but tables bloat and need cleaning, while InnoDB keeps tables tidy but has to go through the undo log to read old versions or roll back. When each level takes its snapshot was covered in the [Isolation levels and anomalies](/en/learn/db/isolation-levels/) lesson.
+Neither is simply better; they **pay the cost in different places**. PostgreSQL rolls back almost for free, but tables bloat and need cleaning. InnoDB keeps tables tidy, but has to go through the undo log to read old versions or roll back.
+
+When each level takes its snapshot was covered in the [Isolation levels and anomalies](/en/learn/db/isolation-levels/) lesson.
 
 ## Common pitfalls
 
-- Using `ctid` as a row identifier: an update or a move by `VACUUM FULL` changes `ctid`. The documentation says to identify logical rows by a primary key.
-- Leaving a transaction open and idle: as seen above, one session's snapshot stops cleanup of every table. `idle_in_transaction_session_timeout`, or `transaction_timeout`, added in version 17, can put a limit on it; both are off by default.
-- Trusting xids as commit order: xids are assigned in order of first write. A transaction with a smaller xid can commit later, so "the row with the bigger xid was committed more recently" is a wrong assumption.
-- Being surprised that space does not come back: a standard `VACUUM` lets space be reused inside the table but does not shrink the file. Shrinking needs a rewrite such as `VACUUM FULL`, which blocks the table meanwhile.
-- Frequently changing indexed columns: an update that changes an indexed column cannot be HOT, so entries pile up in every index. Ask whether a frequently changing column really needs an index.
-- Calling `pg_current_xact_id()` in a read-only transaction: it assigns a new xid, wasting one. To just check, use `pg_current_xact_id_if_assigned()`.
-- Ignoring wraparound warnings: turning autovacuum off or leaving long transactions around lets `relfrozenxid` age. When a warning appears, remove the cause first, then vacuum.
+### Using ctid as a row identifier
+
+An update or a move by `VACUUM FULL` changes `ctid`. The documentation says to identify logical rows by a primary key.
+
+### Leaving a transaction open and idle
+
+As seen above, one session's snapshot stops cleanup of every table. `idle_in_transaction_session_timeout`, or `transaction_timeout`, added in version 17, can put a limit on it. Both are off by default.
+
+### Trusting xids as commit order
+
+xids are assigned in order of first write. A transaction with a smaller xid can commit later. So "the row with the bigger xid was committed more recently" is a wrong assumption.
+
+### Being surprised that space does not come back
+
+A standard `VACUUM` lets space be reused inside the table but does not shrink the file. Shrinking needs a rewrite such as `VACUUM FULL`, which blocks the table meanwhile.
+
+### Frequently changing indexed columns
+
+An update that changes an indexed column cannot be HOT, so entries pile up in every index. Ask whether a frequently changing column really needs an index.
+
+### Calling pg_current_xact_id while only reading
+
+`pg_current_xact_id()` assigns a new xid, so a read-only transaction wastes one. To just check, use `pg_current_xact_id_if_assigned()`.
+
+### Ignoring wraparound warnings
+
+Turning autovacuum off or leaving long transactions around lets `relfrozenxid` age. When a warning appears, remove the cause first, then vacuum.
 
 ## Follow the animation
 
-The scene below shows the page holding the versions of one row, and two transactions. Each version shows `xmin`, `xmax`, the location of the next version and its value, together with whether it is visible to the reading transaction's snapshot and why. The transaction IDs and values are examples chosen for the explanation; the judging rule follows the PostgreSQL rule shown above. At the top are the side that caused the step (T1, T2 or VACUUM) and the statements it sent; below them are the two transactions' states, T2's snapshot and the commit status recorded in `pg_xact`. Cells that changed since the previous step have a blue border, versions T2 can see are green cells, and versions it cannot see are dashed cells. READ COMMITTED takes a snapshot per statement and drops it when the statement ends, so while T2 is idle its snapshot shows "-" and the verdict cells are empty. REPEATABLE READ keeps the snapshot from its first statement until the end, so the verdicts are always shown.
+The scene shows the page holding the versions of one row, and two transactions. The transaction IDs and values are examples chosen for the explanation; the judging rule follows the PostgreSQL rule shown above.
+
+| Place | What it shows |
+|---|---|
+| Top | The side that caused the step (T1, T2 or VACUUM) and the statements it sent |
+| Below it | The two transactions' states, T2's snapshot and the commit status recorded in `pg_xact` |
+| Page | Each version's `xmin`, `xmax`, the location of the next version and its value |
+| Verdict cells | Whether the version is visible to the reading transaction's snapshot, and why |
+
+Cells that changed since the previous step have a blue border. Versions T2 can see are green cells, and versions it cannot see are dashed cells.
+
+READ COMMITTED takes a snapshot per statement and drops it when the statement ends. So while T2 is idle its snapshot shows "-" and the verdict cells are empty. REPEATABLE READ keeps the snapshot from its first statement until the end, so the verdicts are always shown.
 
 <MvccDemo />
 
-- **Reading an update**: while T2 reads A, T1 changes A from 100 to 150 and commits. READ COMMITTED reads 150 with a new snapshot on its last read, and REPEATABLE READ reads 100 to the end with its first snapshot. Jump to: [READ COMMITTED step 5](?s=0-0&step=5#anim-1), [REPEATABLE READ step 5](?s=0-1&step=5#anim-1).
-- **Rolled-back update**: T1 changes A to 999 and rolls back. The old version's `xmax` stays nonzero, but because the deleting transaction rolled back the version stays visible, and the 999 version is never visible to anyone. Jump to: [step 3](?s=1-0&step=3#anim-1), [step 4](?s=1-0&step=4#anim-1).
-- **Cleanup**: while T2 at REPEATABLE READ holds its snapshot, `VACUUM` cannot remove the old version; the `VACUUM` after T2 ends cleans it up and turns its item into a redirect to the new version. Jump to: [step 4](?s=2-0&step=4#anim-1), [step 7](?s=2-0&step=7#anim-1).
+- Reading an update: while T2 reads A, T1 changes A from 100 to 150 and commits. READ COMMITTED reads 150 with a new snapshot on its last read, and REPEATABLE READ reads 100 to the end with its first snapshot. Jump to: [READ COMMITTED step 5](?s=0-0&step=5#anim-1), [REPEATABLE READ step 5](?s=0-1&step=5#anim-1).
+- Rolled-back update: T1 changes A to 999 and rolls back. The old version's `xmax` stays nonzero, but because the deleting transaction rolled back the version stays visible, and the 999 version is never visible to anyone. Jump to: [step 3](?s=1-0&step=3#anim-1), [step 4](?s=1-0&step=4#anim-1).
+- Cleanup: while T2 at REPEATABLE READ holds its snapshot, `VACUUM` cannot remove the old version; the `VACUUM` after T2 ends cleans it up and turns its item into a redirect to the new version. Jump to: [step 4](?s=2-0&step=4#anim-1), [step 7](?s=2-0&step=7#anim-1).
 
 ## Try it yourself
 
-With Docker you can start PostgreSQL and look inside the pages yourself. The `pageinspect` functions can be used only by superusers, and the `postgres` user of the official image is one. Open two terminals and attach `psql` in each.
+### Start PostgreSQL
+
+With Docker you can start PostgreSQL and look inside the pages yourself. Open two terminals and attach `psql` in each.
 
 ```bash
 docker run -d --rm --name mvcc-pg -e POSTGRES_PASSWORD=pw postgres:17
 docker exec -it mvcc-pg psql -U postgres     # terminal 1 (T1)
 docker exec -it mvcc-pg psql -U postgres     # terminal 2 (T2)
 ```
+
+> The `pageinspect` functions can be used only by superusers, and the `postgres` user of the official image is one.
+
+### Prepare the table and the page query
 
 Turn autovacuum off for this table only, so it does not clean the page in the middle of the experiment, and enable `pageinspect`.
 
@@ -385,7 +702,9 @@ SELECT lp, lp_flags, t_xmin, t_xmax, t_ctid,
 FROM heap_page_items(get_raw_page('accounts', 0));
 ```
 
-Type the statements in numbered order.
+### Type the statements in numbered order
+
+Running the `heap_page_items` query above after each step shows versions being added and removed.
 
 ```text
 1  T2: BEGIN ISOLATION LEVEL REPEATABLE READ;
@@ -401,7 +720,13 @@ Type the statements in numbered order.
 11 T1: VACUUM (VERBOSE) accounts;
 ```
 
-At 6 and 8, T2 reads the old version whose `xmax` is T1's xid. The output of 9 should include a `1 are dead but not yet removable` line, and the output of 11 a `1 removed` line. If you change `REPEATABLE READ` to `READ COMMITTED` in step 1, T2 reads 150 at 8 and the old version can already be cleaned up at 9. Running the `heap_page_items` query above after each step shows versions being added and removed. When you are done, remove the container with `docker stop mvcc-pg`.
+| Number | What you should see |
+|---|---|
+| 6, 8 | T2 reads the old version whose `xmax` is T1's xid |
+| 9 | A `1 are dead but not yet removable` line |
+| 11 | A `1 removed` line |
+
+If you change `REPEATABLE READ` to `READ COMMITTED` in step 1, T2 reads 150 at 8 and the old version can already be cleaned up at 9. When you are done, remove the container with `docker stop mvcc-pg`.
 
 ## Quiz
 

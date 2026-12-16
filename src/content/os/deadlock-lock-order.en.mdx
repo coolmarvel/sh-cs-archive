@@ -1,14 +1,53 @@
 import { DeadlockDemo } from "@/animations/deadlock/deadlock-demo";
+import { StepStill } from "@/components/player/step-still";
 import { Quiz } from "@/components/quiz/quiz";
 import { DEADLOCK_LOCK_ORDER_QUIZ } from "./deadlock-lock-order.quiz";
 
-A transfer service has one lock per account. During a load test a few requests never finish, and after them the thread pool drains one thread at a time. The CPU is idle and there is no exception and no log. A thread dump ends with `Found one Java-level deadlock`. The [Race conditions and mutexes](/en/learn/os/race-mutex/) lesson stopped a race condition with a lock, but once there are two or more locks, threads can wait for each other forever. This lesson looks at the deadlock you get when two threads take two locks in opposite order, the four conditions for a deadlock, cycles in the wait-for graph, the Java tools that find deadlocks, and fixes such as a lock order and `tryLock`, and then follows three cases step by step in an animation.
+Two cars meet in a narrow alley. If each waits for the other to back up first, nobody gets through. Threads can end up the same way over locks, **waiting for each other forever**.
+
+Picture a transfer service with one lock per account. During a load test a few requests never finish, and after them the thread pool drains one thread at a time. The CPU is idle and there is no exception and no log, yet a thread dump ends with `Found one Java-level deadlock`.
+
+## At a glance
+
+- A deadlock is threads waiting for **each other to let go**. Time does not fix it.
+- All four conditions must hold for it to occur. Breaking one is enough.
+- The most practical prevention is for every thread to lock **in the same order**.
+- A thread dump finds the cycle and shows it. Even so, the JVM wakes nobody.
+- In a thread dump `synchronized` shows as `BLOCKED` and `ReentrantLock` as `WAITING`.
+
+Here are the fixes side by side.
+
+| Fix | Condition it breaks | Price |
+|---|---|---|
+| Lock in the same order | Circular wait | Everyone must respect the order |
+| Take them all at once, or one coarser lock | Hold and wait | Less concurrency |
+| Back off with `tryLock` | No preemption | A failed attempt's work is thrown away and redone |
+
+> The [Race conditions and mutexes](/en/learn/os/race-mutex/) lesson stopped a race condition with a lock. Deadlock is the next problem, which comes with two or more locks.
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| Deadlock | Two or more threads blocked forever, waiting for each other |
+| Owner of a lock | The thread that holds it now. Waiting threads wake only when the owner releases it |
+| Wait-for graph | A drawing with an arrow from each waiting thread to the owner of the lock |
+| Cycle | Following the arrows brings you back to the start |
+| Thread dump | A snapshot of where every thread in the JVM is right now |
+| Livelock | Both threads keep running, but the work does not move |
 
 ## Deadlock: each waits for the other to let go
 
-The Java tutorial describes a deadlock as a situation where two or more threads are blocked forever, waiting for each other. What sets it apart from being slow is that time does not fix it. A thread waiting for a lock wakes up only when the owner releases it, but that owner is stopped waiting for another lock, and if the owner of that lock is the first thread again, nobody can let go first.
+The Java tutorial describes a **deadlock** as a situation where two or more threads are blocked forever, waiting for each other. What sets it apart from being slow is that **time does not fix it**.
 
-The smallest example is two locks and two threads. T1 waits for B while holding A, and T2 waits for A while holding B.
+The smallest example is two locks and two threads.
+
+| Thread | Holds | Waits for |
+|---|---|---|
+| T1 | A | B |
+| T2 | B | A |
+
+A thread waiting for a lock wakes up only when the owner releases it. But that owner is stopped waiting for another lock, and if the owner of that lock is the first thread again, **nobody can let go first**.
 
 ## Two threads taking locks in opposite order
 
@@ -32,7 +71,7 @@ Thread t2 = new Thread(() -> {
 }, "T2");
 ```
 
-While writing this lesson I ran it in a container and printed the two thread states a second later.
+I ran it and printed the two thread states a second later.
 
 ```text
 T1 holds A
@@ -42,7 +81,9 @@ T1 wants B
 T1 state BLOCKED, T2 state BLOCKED
 ```
 
-Both threads are `BLOCKED`. The `Thread.State` documentation describes `BLOCKED` as the state of a thread blocked waiting for a monitor lock, that is, waiting to enter a `synchronized` block or method. The program never ends, and even after `main` returns the JVM stays up because the two threads are not daemons.
+Both threads are **`BLOCKED`**. That is the state of a thread blocked waiting for a monitor lock, waiting to enter a `synchronized` block or method.
+
+The program never ends. Even after `main` returns, the JVM stays up because the two threads are not daemons.
 
 ### With ReentrantLock
 
@@ -60,17 +101,21 @@ static void both(ReentrantLock first, ReentrantLock second) {
 // T1: both(lockA, lockB), T2: both(lockB, lockA)
 ```
 
-Writing it carefully with `try` and `finally` changes nothing. `finally` runs when a block is left, and neither thread ever gets past `second.lock()`. This time the states differ.
+Writing it carefully with `try` and `finally` changes nothing. `finally` runs when a block is left, and **neither thread ever gets past** `second.lock()`.
+
+This time the states differ.
 
 ```text
 T1 state WAITING, T2 state WAITING
 ```
 
-`ReentrantLock` puts waiting threads to sleep with `LockSupport.park`, so per the `Thread.State` documentation they are `WAITING`. If you only look for `BLOCKED` in a thread dump, you miss deadlocks on `ReentrantLock`. For lock waits and state transitions, think of the waiting state in the [Process state transitions](/en/learn/os/process-states/) lesson.
+`ReentrantLock` puts waiting threads to sleep with `LockSupport.park`, so they are **`WAITING`**. If you only look for `BLOCKED` in a thread dump, you miss deadlocks on `ReentrantLock`.
+
+> The meaning of both states follows the `Thread.State` documentation. For lock waits and state transitions, think of the waiting state in the [Process state transitions](/en/learn/os/process-states/) lesson.
 
 ## The four conditions
 
-OSTEP lists four conditions that must all hold for a deadlock to occur, and says that if any of them is not met, deadlock cannot occur. Every fix therefore breaks one of the four.
+**All** four conditions must hold for a deadlock to occur. If any of them is not met, deadlock cannot occur. Every fix therefore **breaks one of the four**.
 
 | Condition | Meaning | In the example | How to break it |
 |---|---|---|---|
@@ -79,22 +124,30 @@ OSTEP lists four conditions that must all hold for a deadlock to occur, and says
 | No preemption | Held resources cannot be taken away by force | Nobody can take B from T2 | Put an end on the wait with `tryLock` and let go voluntarily |
 | Circular wait | The waits form a cycle | T1 waits for T2, T2 waits for T1 | Every thread locks in the same order |
 
-Of these, OSTEP calls never inducing a circular wait probably the most practical and frequently employed prevention technique, and says the most straightforward way to do that is a total ordering on lock acquisition.
+Of these, **never inducing a circular wait** is probably the most practical and frequently employed prevention technique. The most straightforward way is a total ordering on lock acquisition.
+
+> The four conditions and this assessment come from the OSTEP textbook.
 
 ## The wait-for graph and cycles
 
-A deadlock becomes visible when you draw who waits for whom. Put one dot per thread and draw an arrow from a thread waiting for a lock to the owner of that lock. This is the wait-for graph. Drawing both threads and locks as dots with "holds" and "wanted by" arrows, as in OSTEP's Figure 32.7, tells the same story.
+### Who waits for whom
 
-- If following the arrows brings you back to the start, there is a cycle, and for resources with a single owner such as locks, a cycle is a deadlock. Every thread on the cycle waits for the next one to let go, and the next one is stopped too.
-- Arrows without a cycle are just waiting. The thread at the end of the arrows is not stopped, so it will release its lock eventually.
+A deadlock becomes visible when you draw who waits for whom. Put one dot per thread and draw an arrow from a thread waiting for a lock **to the owner of that lock**. This is the **wait-for graph**.
 
-Finding a cycle in this graph is also what PostgreSQL does when it looks for deadlocks (the [Locks and deadlocks](/en/learn/db/locks-deadlock/) lesson).
+| Picture | Meaning | Why |
+|---|---|---|
+| The arrows lead back to the start | A cycle. For resources with a single owner such as locks, that is a deadlock | Every thread on the cycle waits for the next one to let go, and the next one is stopped too |
+| Arrows without a cycle | Just waiting | The thread at the end of the arrows is not stopped, so it will release its lock eventually |
+
+<StepStill s={0} step={4} caption="T1 waits for B while holding A, and T2 waits for A while holding B. The two arrows run T1, T2 and back to T1: a cycle."><DeadlockDemo /></StepStill>
+
+> Drawing both threads and locks as dots with "holds" and "wanted by" arrows, as in OSTEP's Figure 32.7, tells the same story. Finding a cycle in this graph is also what PostgreSQL does when it looks for deadlocks, as the [Locks and deadlocks](/en/learn/db/locks-deadlock/) lesson shows.
 
 ## Finding it in Java
 
 ### jstack and jcmd Thread.print
 
-A thread dump of a stuck JVM ends with the result of a deadlock check. Here is the `synchronized` version dumped with `jstack`, with part of the thread header lines and the middle of the dump trimmed.
+A thread dump of a stuck JVM **ends with the result of a deadlock check**. Here is the `synchronized` version dumped with `jstack`.
 
 ```text
 "T1" #28 [84] prio=5 os_prio=0 ... waiting for monitor entry
@@ -116,7 +169,14 @@ Found one Java-level deadlock:
 Found 1 deadlock.
 ```
 
-T1 holds `...848` (`locked`) and waits for `...858`, whose owner is T2. These two lines are the arrows of the wait-for graph. The `ReentrantLock` version looks like this.
+The two lines of T1 are the arrow of the wait-for graph.
+
+- The `locked` line: T1 holds `...848`.
+- The `waiting to lock` line: T1 waits for `...858`. The check below says its owner is T2.
+
+> Part of the thread header lines and the middle of the dump are trimmed.
+
+### A ReentrantLock dump looks different
 
 ```text
 "T1" #28 [252] prio=5 os_prio=0 ... waiting on condition
@@ -133,10 +193,21 @@ Found one Java-level deadlock:
   which is held by "T2"
 ```
 
-It says ownable synchronizer instead of monitor, and the stack has no `locked` line. To see what T1 holds, dump with `jstack -l`, which lists it under `Locked ownable synchronizers:` for each thread. The jstack documentation says `-l` prints additional information about locks.
+It says ownable synchronizer instead of monitor, and the stack has **no `locked` line**. To see what T1 holds, dump with `jstack -l`. It lists the locks under `Locked ownable synchronizers:` for each thread.
 
-- `jcmd <pid> Thread.print` prints the same dump. In the lab the two outputs differed only in a pid line that `jcmd` prints at the top and in the elapsed-time numbers, and the owners of `ReentrantLock`s appeared with `Thread.print -l`. The JDK documentation calls `jstack` experimental and unsupported, and the troubleshooting guide suggests `jcmd` instead of `jstack`.
-- On Linux, `kill -QUIT <pid>` also takes a dump. As the guide says, the dump goes to the target program's standard output, the deadlock check runs with it, and the program keeps running after the dump.
+> The jstack documentation says `-l` prints additional information about locks.
+
+### Three ways to take a dump
+
+| Command | What to know |
+|---|---|
+| `jstack <pid>` | The JDK documentation calls it experimental and unsupported |
+| `jcmd <pid> Thread.print` | The troubleshooting guide suggests it instead of `jstack`. The owners of `ReentrantLock`s appear with `Thread.print -l` |
+| `kill -QUIT <pid>` | For Linux. The dump goes to the target program's **standard output** |
+
+The deadlock check runs with all three. The program keeps running after a `kill -QUIT` dump.
+
+> In the lab the outputs of `jstack` and `jcmd` differed only in a pid line that `jcmd` prints at the top and in the elapsed-time numbers.
 
 ### With ThreadMXBean
 
@@ -156,13 +227,21 @@ if (ids != null)
 | `findMonitorDeadlockedThreads()` | 2 threads | `null` |
 | `findDeadlockedThreads()` | 2 threads | 2 threads |
 
-As documented, `findMonitorDeadlockedThreads` only looks at object monitors, while `findDeadlockedThreads` looks at monitors and ownable synchronizers. Neither finds cycles that include virtual threads, and the documentation says they are designed for troubleshooting, not for synchronization control, and might be expensive. Use them from a watchdog thread that calls them now and then and raises an alarm.
+The difference is **what they look at**. `findMonitorDeadlockedThreads` only looks at object monitors, while `findDeadlockedThreads` looks at monitors and ownable synchronizers.
+
+Neither finds cycles that include virtual threads. Use them from a watchdog thread that calls them now and then and raises an alarm.
+
+> The documentation says they are designed for troubleshooting, not for synchronization control, and might be expensive.
 
 ### Finding is not fixing
 
-JLS 17.1 says the Java programming language neither prevents nor requires detection of deadlock conditions, and tells programs that hold locks on multiple objects to use conventional techniques for deadlock avoidance. The checks above show the cycle but wake nobody. PostgreSQL breaks a cycle by aborting one transaction with `40P01`, but the JVM has no such victim selection.
+The checks above show the cycle but **wake nobody**. PostgreSQL breaks a cycle by aborting one transaction with `40P01`, but the JVM has no such victim selection.
 
-Interrupts do not help either. In the lab I interrupted the deadlocked T1.
+> JLS 17.1 says the Java programming language neither prevents nor requires detection of deadlock conditions, and tells programs that hold locks on multiple objects to use conventional techniques for deadlock avoidance.
+
+### Interrupts do not help either
+
+I interrupted the deadlocked T1 with `interrupt()`.
 
 ```text
 synchronized: after interrupting T1, T1 BLOCKED interrupted=true, T2 BLOCKED
@@ -170,13 +249,18 @@ lock(): after interrupting T1, T1 WAITING (still waiting), T2 WAITING
 lockInterruptibly(): after interrupting T1, T1 TERMINATED (InterruptedException, released A), T2 TERMINATED
 ```
 
-With `synchronized` and `lock()` only the interrupt status was set. Only the T1 that waited in `lockInterruptibly()` got `InterruptedException` and released A in `finally`, which let T2, waiting for A, finish too. In the end a stuck JVM has to be restarted, and the real job is to write code in which no cycle can form.
+| How T1 was waiting | When interrupted |
+|---|---|
+| `synchronized`, `lock()` | Only the interrupt status is set; nothing else changes |
+| `lockInterruptibly()` | T1 gets `InterruptedException` and releases A in `finally`. T2, waiting for A, finishes too |
+
+In the end a stuck JVM has to be restarted. The real job is to write code in which **no cycle can form**.
 
 ## Fixes
 
 ### Pick an order
 
-If a transfer locks the source account first, a transfer from a1 to a2 and one from a2 to a1 take the two locks in opposite order. Lock the account with the smaller id first, whatever the argument order.
+If a transfer locks the source account first, opposite orders appear: a transfer from a1 to a2 and one from a2 to a1 take the two locks the other way round. **Lock the account with the smaller id first**, whatever the argument order.
 
 ```java
 static void transfer(Account from, Account to, long amount) {
@@ -191,6 +275,12 @@ static void transfer(Account from, Account to, long amount) {
 }
 ```
 
+Now no thread can hold the second lock while waiting for the first.
+
+<StepStill s={1} step={2} caption="Both threads lock A first. T2 waits for A but holds nothing. There is a single arrow and no cycle."><DeadlockDemo /></StepStill>
+
+### Experiment: a million transfers each way
+
 I had two threads transfer 1 a million times in opposite directions and waited 5 seconds.
 
 | Version | Run 1 | Run 2 | Run 3 |
@@ -198,18 +288,29 @@ I had two threads transfer 1 a million times in opposite directions and waited 5
 | Source account first | stuck, T1 42881, T2 5638 | stuck, T1 886, T2 0 | stuck, T1 45047, T2 29 |
 | Smaller id first | done in 109 ms | done in 114 ms | done in 90 ms |
 
-The source-first version got stuck every time, but at a different point each time. Once T2 did not finish a single transfer. The id-ordered version finished all three times with both balances unchanged.
+- Source account first: stuck every time, but **at a different point each time**. Once T2 did not finish a single transfer.
+- Smaller id first: finished all three times with both balances unchanged.
 
-- The order must come from a value every thread sees the same way. OSTEP shows a C trick that orders locks by their addresses. Java has no addresses to compare, so use a value that never changes and never repeats, such as an id.
-- With many locks, a total order over all of them is hard. OSTEP says a partial order can be useful and points to the comment at the top of the Linux memory mapping code, which lists ten groups of lock acquisition orders. It adds that an order is just a convention, and a programmer who ignores it in one place can cause a deadlock.
+### Choosing what to order by
+
+The order must come from **a value every thread sees the same way**. Java has no lock addresses to compare, so use a value that never changes and never repeats, such as an id.
+
+With many locks, a total order over all of them is hard. A **partial order** that covers only some of them can still be useful. But an order is just a convention, and a programmer who ignores it in one place can cause a deadlock.
+
+> This is OSTEP's explanation. It also shows a C trick that orders locks by their addresses, and points to the comment at the top of the Linux memory mapping code, which lists ten groups of lock acquisition orders.
 
 ### Take them all at once, or one coarser lock
 
-To break hold and wait, take all needed locks at once. OSTEP shows wrapping the whole acquisition in one more lock, and notes the problems: you must know in advance which locks you need, and taking them early reduces concurrency. Simpler still, one lock can guard all accounts. With a single lock there is no order to get wrong, but transfers between unrelated accounts also have to queue.
+These break hold and wait by getting every needed lock in one go. Both pay **with less concurrency**.
+
+| Method | How | Problem |
+|---|---|---|
+| Take them all at once | Wrap the whole acquisition in one more lock | You must know in advance which locks you need, and taking them early reduces concurrency |
+| One coarser lock | One lock guards all accounts. There is no order to get wrong | Transfers between unrelated accounts also have to queue |
 
 ### tryLock and backing off
 
-The `Lock` documentation lists three things `synchronized` lacks: a non-blocking attempt `tryLock()`, an attempt that can be interrupted `lockInterruptibly()`, and an attempt that can time out `tryLock(long, TimeUnit)`. Wait for the second lock for a limited time, and if it does not come, release the lock you hold too, back off, and try again.
+Wait for the second lock **for a limited time**. If it does not come, release the lock you hold too, back off, and try again. It is one of the two cars backing out of the alley.
 
 ```java
 while (true) {
@@ -225,20 +326,50 @@ while (true) {
 }
 ```
 
-Per the `ReentrantLock` documentation, `tryLock(timeout, unit)` puts the thread to sleep while it waits and returns `false` when the time runs out. In the lab a thread that waited 1000 ms for a lock held by another thread was `TIMED_WAITING` meanwhile and got `false` after 1000 ms. Giving up the lock it holds breaks no preemption, and the cycle falls apart.
+Giving up the lock it holds **breaks no preemption**, and the cycle falls apart.
 
-A new problem appears instead. If both threads back off and collide again in step, both keep running but the work does not move. This is called a livelock. OSTEP suggests a random delay before trying again to reduce the odds of repeated interference. I ran the code above with two threads in opposite order until each succeeded 20 times (10 ms of work after the first lock, 20 ms of waiting for the second).
+<StepStill s={2} step={6} caption="At 55 ms. T2 gave up after waiting 50 ms for A and released B too. T1, which was waiting, gets B and holds both locks, and the cycle is broken."><DeadlockDemo /></StepStill>
+
+`synchronized` lacks three kinds of attempt.
+
+| Method | How it waits |
+|---|---|
+| `tryLock()` | Does not wait |
+| `lockInterruptibly()` | Can be interrupted |
+| `tryLock(long, TimeUnit)` | Returns `false` when the time runs out. The thread sleeps while it waits |
+
+> This is from the `Lock` and `ReentrantLock` documentation. In the lab a thread that waited with `tryLock(timeout, unit)` for 1000 ms on a lock held by another thread was `TIMED_WAITING` meanwhile and got `false` after 1000 ms.
+
+### A new problem: livelock
+
+If both threads back off and collide again in step, both keep running but the work does not move. This is a **livelock**, like two people in a corridor who keep stepping aside to the same side.
+
+A **random delay** before trying again reduces the odds of repeated interference. I ran the code above with two threads in opposite order until each succeeded 20 times.
 
 | Back-off | Timeouts | Time |
 |---|---|---|
 | Always 10 ms | 28, 36, 30 | 1020, 1179, 1064 ms |
 | Random 1 to 49 ms | 12, 14, 11 | 710, 737, 690 ms |
 
-The fixed interval still finished thanks to scheduler jitter, but it had more than twice as many timeouts. A timed `tryLock` throws away the work of a failed attempt and starts over, so use it only for code that is safe to repeat.
+The fixed interval still finished thanks to scheduler jitter, but it had **more than twice as many** timeouts.
+
+A timed `tryLock` throws away the work of a failed attempt and starts over. So use it only for code that is safe to repeat.
+
+> The random delay is OSTEP's suggestion. In the lab each thread did 10 ms of work after the first lock and waited 20 ms for the second.
 
 ## Follow along with the animation
 
-The scene below runs a tiny machine with only threads T1 and T2 and two `ReentrantLock`s, A and B, one step at a time. Each thread shows its code and the next line, a chip with its Java `Thread.State`, and the locks it holds; the lock boxes in the middle show each owner and the waiting threads. The wait-for graph draws an arrow from a waiting thread to the owner, dashed for a wait with a time limit. When a cycle forms, the nodes in it get a red outline and a cycle chip appears. The next line to run has a blue bar on its left, and the line run in this step has a blue outline. Time is counted in ms from the first step, and which thread moves when follows a fixed order per scenario.
+The scene below runs a tiny machine with only threads T1 and T2 and two `ReentrantLock`s, A and B, one step at a time. Time is counted in ms from the first step, and which thread moves when follows a fixed order per scenario.
+
+| Place | What it shows |
+|---|---|
+| Thread boxes | The code and the next line, a chip with the Java `Thread.State`, and the locks it holds |
+| Lock boxes in the middle | The owner and the waiting threads |
+| Wait-for graph | An arrow from a waiting thread to the owner, dashed for a wait with a time limit |
+
+- Red outline and cycle chip: a cycle has formed. The outlined nodes are in it.
+- Blue bar: the line with a blue bar on its left runs next.
+- Blue outline: the line run in this step.
 
 <DeadlockDemo />
 
@@ -250,19 +381,34 @@ The scene below runs a tiny machine with only threads T1 and T2 and two `Reentra
 
 ### One clean run proves nothing
 
-In the transfer experiment above, the number of transfers before the hang ranged from 886 to 45047. With luck no cycle forms for a whole test run and the first one shows up in production. Review code that holds two or more locks against an ordering rule, not against test results.
+In the transfer experiment above, the number of transfers before the hang ranged from 886 to 45047. With luck no cycle forms for a whole test run and the first one shows up in production.
+
+Review code that holds two or more locks **against an ordering rule**, not against test results.
 
 ### Calling foreign code while holding a lock
 
-If you call listeners, callbacks or another object's `synchronized` methods inside a lock, you do not know what that code locks. When two objects call each other's `synchronized` methods, each side takes only one lock in its own code, yet the order is opposite. OSTEP uses `Vector`'s `AddAll` as an example of encapsulation not meshing well with locking: if `v1.addAll(v2)` and `v2.addAll(v1)` are called at nearly the same time, the two vectors' locks can be taken in opposite order. In JDK 21, however, `Vector.addAll` calls the argument's `toArray()` outside its own lock before entering `synchronized (this)`, and in the lab two threads calling `addAll` on each other 200,000 times each never got stuck. It is still safer not to call foreign code inside a lock.
+If you call listeners, callbacks or another object's `synchronized` methods inside a lock, you do not know what that code locks. When two objects call each other's `synchronized` methods, each side takes only one lock in its own code, yet the order is **opposite**.
+
+OSTEP uses `Vector`'s `AddAll` as an example. If `v1.addAll(v2)` and `v2.addAll(v1)` are called at nearly the same time, the two vectors' locks can be taken in opposite order. It shows encapsulation not meshing well with locking.
+
+So it is safer **not to call foreign code** inside a lock.
+
+> `Vector.addAll` in JDK 21 is different. It calls the argument's `toArray()` outside its own lock before entering `synchronized (this)`. In the lab two threads calling `addAll` on each other 200,000 times each never got stuck.
 
 ### JVM locks mixed with database locks
 
-If one thread waits for a database row lock while holding a Java lock, and the thread of the transaction that holds the row waits for that Java lock, the cycle spans two worlds. The JVM sees one thread reading a socket, and PostgreSQL sees one transaction idle rather than waiting for a lock, so neither checker sees the whole cycle. Do not take Java locks inside a transaction, and set `lock_timeout` on the database side.
+A cycle can also **span two worlds**.
+
+1. One thread waits for a database row lock while holding a Java lock.
+2. The thread of the transaction that holds the row waits for that Java lock.
+
+The JVM sees one thread reading a socket. PostgreSQL sees one transaction idle rather than waiting for a lock. **Neither checker sees the whole cycle**.
+
+Do not take Java locks inside a transaction, and set `lock_timeout` on the database side.
 
 ## Try it yourself
 
-Where a JDK is installed, save the `synchronized` example above as `SyncDeadlock.java`, run it, and take a dump from another terminal. Experiment in a throwaway container or virtual machine.
+Where a JDK is installed, save the `synchronized` example above as `SyncDeadlock.java`, run it, and take a dump from another terminal.
 
 ```bash
 javac SyncDeadlock.java
@@ -276,7 +422,8 @@ kill <pid>                   # end it when you are done
 
 - Switch `synchronized` to `ReentrantLock` and watch `BLOCKED` become `WAITING (parking)` and `waiting to lock` become `parking to wait for` in the dump.
 - Make both threads lock in the same order, run it again, and check that the program ends.
-- Inside the container `jps` works, but as the documentation notes, when the JVM runs in a separate docker instance, find the pid with `ps` from outside.
+
+> Experiment in a throwaway container or virtual machine. Inside the container `jps` works, but when the JVM runs in a separate docker instance, find the pid with `ps` from outside.
 
 ## Quiz
 

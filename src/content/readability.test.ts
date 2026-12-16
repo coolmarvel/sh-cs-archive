@@ -7,44 +7,6 @@ import { describe, expect, it } from "vitest";
 const ROOT = join(process.cwd(), "src", "content");
 const LIMIT = { ko: 260, en: 520 } as const;
 
-/** 규칙을 만들기 전에 쓴 레슨. 다듬으면 여기서 지운다 (docs/plans/0004-readability.md) */
-const TODO: readonly string[] = [
-  "db/btree-index",
-  "db/isolation-levels",
-  "db/mvcc-snapshots",
-  "db/sql-group-by",
-  "db/sql-join",
-  "dsa/bfs",
-  "dsa/binary-search",
-  "dsa/dfs",
-  "dsa/dijkstra",
-  "dsa/hash-table",
-  "dsa/heap",
-  "dsa/merge-quick-sort",
-  "network/dns-resolution",
-  "network/ethernet-arp",
-  "network/https-tls",
-  "network/ip-header",
-  "network/osi-layers",
-  "network/ports-sockets",
-  "network/subnet-routing",
-  "network/tcp-flow-control",
-  "network/tcp-handshake",
-  "network/tcp-udp",
-  "os/deadlock-lock-order",
-  "os/linux-directories",
-  "os/linux-fd-pipes",
-  "os/linux-permissions",
-  "os/linux-signals",
-  "os/paging-address-translation",
-  "os/race-mutex",
-  "os/semaphore-producer-consumer",
-  "os/windows-env-path",
-  "os/windows-paths",
-  "os/windows-registry",
-  "os/windows-services",
-];
-
 export function longParagraphs(mdx: string, limit: number): string[] {
   return mdx
     .split(/\n## (?:출처|Sources)\n/)[0]
@@ -69,11 +31,7 @@ const long = (slug: string) =>
   );
 
 describe("레슨 문단 길이", () => {
-  it.each(lessons.filter((slug) => !TODO.includes(slug)))("%s", (slug) => {
+  it.each(lessons)("%s", (slug) => {
     expect(long(slug)).toEqual([]);
-  });
-
-  it("다듬은 레슨은 남은 목록에서 지운다", () => {
-    expect(TODO.filter((slug) => !lessons.includes(slug) || long(slug).length === 0)).toEqual([]);
   });
 });

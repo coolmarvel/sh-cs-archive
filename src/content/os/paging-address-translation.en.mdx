@@ -1,20 +1,77 @@
 import { PagingDemo } from "@/animations/paging/paging-demo";
+import { StepStill } from "@/components/player/step-still";
 import { Quiz } from "@/components/quiz/quiz";
 import { PAGING_ADDRESS_TRANSLATION_QUIZ } from "./paging-address-translation.quiz";
 
-Start a Java server with `java -Xmx4g` and look at it with `ps -o vsz,rss`, and VSZ may say several GB while RSS stays at a few hundred MB. `new long[1 << 27]` feels like receiving 1 GiB, but at that moment the operating system has only handed out a range of virtual addresses; physical memory is attached separately. This lesson is about the machinery in between. Every address a program uses is a virtual address, and the CPU turns it into a physical address on every memory access. The rules for that are the page tables, and the cache that remembers the results is the TLB. It also picks up two threads from earlier lessons: what a context switch from [Process state transitions](/en/learn/os/process-states/) leaves behind in the TLB, and where the SIGSEGV from [Linux processes and signals](/en/learn/os/linux-signals/) comes from. The experiments ran on a WSL2 virtual machine with the x86-64 Linux kernel 6.18 and on OpenJDK 21.0.13.1 in an `eclipse-temurin:21-jdk` container with networking off.
+In Java, `new long[1 << 27]` feels like receiving 1 GiB. At that moment, though, the operating system has only handed out a range of virtual addresses, and **physical memory is attached separately**.
+
+Start a server with `java -Xmx4g` and look at it with `ps -o vsz,rss`, and the gap shows. VSZ may say several GB while RSS stays at a few hundred MB. This lesson is about the machinery in between.
+
+## At a glance
+
+- Every address a program uses is a virtual address. The CPU turns it into a physical address on every memory access.
+- The rules are in the **page tables**, and a cache called the **TLB** remembers the results.
+- On x86-64 one translation reads four table entries. If the TLB has it, none are read.
+- Physical memory arrives one page at a time when a page is first written, not when the memory is obtained.
+- When the tables have no answer, a page fault happens. A fault is not necessarily an error.
+
+Two kinds of "miss" are easy to mix up, and they are different things.
+
+| | TLB miss | Page fault |
+|---|---|---|
+| What happened | The TLB lacks the translation | The tables have no answer either |
+| Who resolves it | The hardware alone, by reading the tables | The operating system is called |
+| What follows | The translation goes into the TLB | A frame is attached and the instruction reruns, or SIGSEGV is sent |
+
+> Two earlier lessons continue here: what a context switch from [Process state transitions](/en/learn/os/process-states/) leaves behind in the TLB, and where the SIGSEGV from [Linux processes and signals](/en/learn/os/linux-signals/) comes from.
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| Virtual address | The address a program uses. Every process has an address space of its own |
+| Physical address | The address the memory controller understands |
+| Page | One equal-sized slot of the virtual address space |
+| Page frame | One equal-sized slot of physical memory |
+| Page table | The record of which frame each virtual page lives in |
+| TLB | The cache where the CPU keeps recent translations |
+| Page fault | The exception the CPU raises when the tables cannot translate |
+| PCID | The address space tag that says whose TLB entry it is |
 
 ## Virtual and physical addresses
 
-Physical memory is divided into equal-sized slots called page frames. A process does not see these slots directly; it uses addresses in a virtual address space of its own. The Linux documentation puts it this way: with virtual memory, every memory access uses a virtual address, and when the CPU decodes an instruction it translates the virtual address in it into a physical address the memory controller understands.
+### Two kinds of address
 
-The virtual address space is divided into pages of the same size, and the page table records which frame each virtual page lives in. Every process has its own tables, so two processes can use the same virtual address and reach different frames. In the other direction, one frame can be mapped into virtual pages of several processes, as with shared libraries. In Java terms, the virtual address is the interface and the physical address is the implementing object. The program only holds the interface, and the operating system decides through the tables which implementation it reaches.
+Physical memory is divided into equal-sized slots called **page frames**. A process does not see these slots directly; it uses addresses in a virtual address space of its own.
 
-This indirection buys three things: demand paging, which keeps only the pages that are needed in physical memory; protection, which stops processes from reading or writing each other's memory; and sharing of exactly the pages meant to be shared.
+With virtual memory, every memory access uses a virtual address. When the CPU decodes an instruction, it translates the virtual address in it into a physical address the memory controller understands.
+
+### The page table connects them
+
+The virtual address space is divided into pages of the same size. The **page table** records which frame each virtual page lives in.
+
+In Java terms, the virtual address is the interface and the physical address is the implementing object. The program only holds the interface, and the operating system decides through the tables which implementation it reaches.
+
+- Every process has its own tables. Two processes can use the same virtual address and reach different frames.
+- In the other direction, one frame can be mapped into virtual pages of several processes, as with shared libraries.
+
+### What the indirection buys
+
+Going through a table instead of using addresses directly makes three things possible.
+
+| Gain | Meaning |
+|---|---|
+| Demand paging | Only the pages that are needed stay in physical memory |
+| Protection | Processes cannot read or write each other's memory |
+| Sharing | Exactly the pages meant to be shared are shared |
 
 ## Page size and splitting an address
 
-The default page on x86-64 Linux is 4096 bytes. `getconf PAGESIZE` returns it, and on the test machine it was 4096. Since 4096 is 2 to the 12th, the low 12 bits of a virtual address are the offset within the page and the remaining high bits are the virtual page number. The kernel documentation explains the same thing: with 4KB pages the page base address uses bits 12 and up, which is why `PAGE_SHIFT` is 12.
+### Low 12 bits for the offset, the rest for the number
+
+An address splits in two, like a page number and a line number in a book. The high bits are the **virtual page number** and the low bits are the **offset within the page**.
+
+The default page on x86-64 Linux is 4096 bytes. 4096 is 2 to the 12th, so the low 12 bits are the offset, and that is also why the kernel's `PAGE_SHIFT` is 12.
 
 | Virtual address | Offset (low 12 bits) | Virtual page number (the rest) |
 |---|---|---|
@@ -22,21 +79,42 @@ The default page on x86-64 Linux is 4096 bytes. `getconf PAGESIZE` returns it, a
 | 0x7f3a12345fff | 0xfff | 0x7f3a12345 |
 | 0x7f3a12346000 | 0x000 | 0x7f3a12346 |
 
-The offset is not translated. Only the page number is replaced by a frame number, and the offset is appended unchanged to form the physical address. All addresses in one page therefore share one translation, which is why the TLB, coming up later, works so well.
+### The offset is not translated
 
-Do not hard-code 4096. The `getpagesize(2)` manual page says a user program should not hard-code a page size, because some architectures support several. Ask with `sysconf(_SC_PAGESIZE)` in C or `getconf PAGESIZE` in the shell.
+Only the page number is replaced by a frame number; append the offset unchanged and you have the physical address. So **all addresses in one page share one translation**, which is why the TLB, coming up later, works so well.
 
-The scene below uses a toy machine so the numbers are easy to follow by eye. Virtual addresses are 16 bits, pages are 256 bytes so the offset is 8 bits, and there are two levels of 16-entry tables. In hex, for 0x2A7C the first digit 2 is the level 1 index, the second digit A is the level 2 index and the last two digits 7C are the offset. Real x86-64 has 9-bit indexes that do not line up with hex digits, but the structure is the same.
+### Do not hard-code 4096
+
+Some architectures support several page sizes. That is why the `getpagesize(2)` manual page says a user program should not hard-code one.
+
+| Where | How to ask |
+|---|---|
+| C | `sysconf(_SC_PAGESIZE)` |
+| Shell | `getconf PAGESIZE` (4096 on the test machine too) |
 
 ## A single-level table is too big
 
-The simplest table is an array indexed directly by the virtual page number. With 48-bit virtual addresses and 4 KiB pages, the page number has 36 bits, so the array has 2 to the 36th entries; at 8 bytes each, every process would need a 512 GiB table. Most entries would be empty, describing addresses nobody uses.
+The simplest table is an array indexed directly by the virtual page number. With 48-bit virtual addresses and 4 KiB pages, its size works out like this.
 
-According to the kernel documentation, when Linux was created it used 4KB pages and a single 1024-entry table, `swapper_pg_dir`, covering 4MB. Two-level tables came later and the levels kept growing, and the document explains why: with hierarchical tables, large unused holes in the address space can be marked unmapped at a higher level, which saves page table memory. The OSTEP textbook describes the same idea: chop the page table into page-sized pieces, do not allocate a piece at all if every entry in it is invalid, and let a page directory at the level above say where each piece is.
+1. The page number has 36 bits.
+2. So the array has 2 to the 36th entries.
+3. At 8 bytes each, **every process needs a 512 GiB table**.
+
+On top of that, most entries would be empty, describing addresses nobody uses.
+
+### The fix: do not build the empty pieces
+
+Chop the page table into page-sized pieces, and **do not allocate a piece at all** if every entry in it is invalid. A **page directory** at the level above says where each piece is.
+
+That is how the OSTEP textbook puts it, and the kernel documentation agrees. With hierarchical tables, large unused holes in the address space can be marked unmapped at a higher level, which saves page table memory.
+
+> According to the kernel documentation, when Linux was created it used 4KB pages and a single 1024-entry table, `swapper_pg_dir`, covering 4MB. Two-level tables came later and the levels kept growing.
 
 ## The four-level x86-64 table
 
-Four-level paging on x86-64 splits a 48-bit virtual address into four 9-bit indexes and a 12-bit offset. Each table has 512 entries of 8 bytes, so one table is exactly 4096 bytes, one page. Linux calls the levels PGD, PUD, PMD and PTE from the top; P4D, which exists for five-level machines, is folded away with four levels.
+### Four 9-bit indexes and a 12-bit offset
+
+Four-level paging on x86-64 splits a 48-bit virtual address into **four 9-bit indexes and a 12-bit offset**. Each table has 512 entries of 8 bytes, so one table is exactly 4096 bytes, one page.
 
 | Bits | Role | Linux name | Range covered by one entry |
 |---|---|---|---|
@@ -46,17 +124,50 @@ Four-level paging on x86-64 splits a 48-bit virtual address into four 9-bit inde
 | 20 to 12 | Last table index | PTE | 4 KiB |
 | 11 to 0 | Offset within the page | | |
 
-The `PGDIR_SHIFT` 39 in the table is the value from the kernel source branch where the five-level option `CONFIG_X86_5LEVEL` is off. With it on, the same name is defined as the variable `pgdir_shift`.
+Linux calls the levels PGD, PUD, PMD and PTE from the top. P4D, which exists for five-level machines, is folded away with four levels.
 
-The physical address of the top table is in the CR3 register. The kernel documentation describes the walk: the CPU uses this register to reach the top table, picks an entry with the high bits of the virtual address, follows it to the next level and picks an entry there with the next bits, and so on, and the lowest bits are the offset within the page. Each user process has its own PGD, referenced from its `struct mm_struct`. Changing CR3 on a context switch is what switching address spaces means.
+> The `PGDIR_SHIFT` 39 in the table is the value from the kernel source branch where the five-level option `CONFIG_X86_5LEVEL` is off. With it on, the same name is defined as the variable `pgdir_shift`.
 
-Four levels give 256 TiB of virtual address space, and Linux uses the lower half, 0 to 0x00007fffffffefff or about 128 TB, as user space that differs per process. According to the kernel documentation, five-level paging adds one more level, raising the virtual address space to 128 PiB and user space to 56 bits.
+### Walking the tables
 
-The key point is that one translation reads four table entries. Without a TLB, reading memory once would mean reading memory five times.
+The physical address of the top table is in the **CR3** register. The CPU starts there and goes down one level at a time.
+
+1. Use CR3 to reach the top table.
+2. Pick an entry with the high bits of the virtual address.
+3. Follow it to the next level and pick an entry there with the next bits. Repeat down to the last table.
+4. Use the lowest bits as the offset within the page.
+
+The key point is that one translation reads **four table entries**. Without a TLB, reading memory once would mean reading memory five times.
+
+### Changing CR3 changes the address space
+
+Each user process has its own PGD, referenced from its `struct mm_struct`. Changing CR3 on a context switch is what switching address spaces means.
+
+### How wide it is
+
+| | Four levels | Five levels |
+|---|---|---|
+| Virtual address space | 256 TiB | 128 PiB |
+| User space | Lower half, 0 to 0x00007fffffffefff, about 128 TB | 56 bits |
+
+User space is the part that differs per process. Five-level paging adds one more level of tables.
+
+### The walk on a toy machine
+
+The figures and the animation below use a toy machine so the numbers are easy to follow by eye. Real x86-64 has 9-bit indexes that do not line up with hex digits, but the structure is the same.
+
+| | Toy machine |
+|---|---|
+| Virtual address | 16 bits |
+| Page | 256 bytes, so the offset is 8 bits |
+| Tables | Two levels of 16 entries |
+| Splitting 0x2A7C | First digit 2 is the level 1 index, second digit A the level 2 index, last two digits 7C the offset |
+
+<StepStill s={0} step={4} caption="The translation of 0x2A7C is done. Entry 2 of the level 1 table and entry A of the level 2 table give frame 0x3F, and the offset 7C is appended unchanged to make 0x3F7C."><PagingDemo /></StepStill>
 
 ## One entry: a frame number and some bits
 
-The high bits of an entry hold the frame number; the low bits and the top bit hold permissions and state. These are the definitions and comments from `arch/x86/include/asm/pgtable_types.h` in Linux v6.12.
+The high bits of an entry hold the **frame number**; the low bits and the top bit hold **permissions and state**.
 
 | Bit | Name | Meaning |
 |---|---|---|
@@ -69,13 +180,32 @@ The high bits of an entry hold the frame number; the low bits and the top bit ho
 | 8 | G (`_PAGE_BIT_GLOBAL`) | Global TLB entry |
 | 63 | NX (`_PAGE_BIT_NX`) | No execute |
 
-The hardware sets A and D and the operating system reads them. The kernel documentation says the dirty bit is set when the page is written to and indicates the page was modified since it was loaded. For a file mapping, only pages with D set need to be written back to disk. A helps tell which pages were used recently; the `/proc` documentation notes that writing to `/proc/PID/clear_refs` resets the ACCESSED bits on a process's pages.
+> These are the definitions and comments from `arch/x86/include/asm/pgtable_types.h` in Linux v6.12.
 
-The `r`, `w` and `x` in `/proc/PID/maps` are the permissions of an area, and the R/W and NX bits in the entries convey those permissions to the hardware page by page.
+### Permission bits: where r, w, x in maps end up
+
+The `r`, `w` and `x` in `/proc/PID/maps` are the permissions of an area. The R/W and NX bits in the entries convey those permissions **to the hardware page by page**.
+
+### A and D: set by the hardware, read by the OS
+
+| Bit | When it is set | What it is for |
+|---|---|---|
+| D | When the page is written to. It means modified since it was loaded | For a file mapping, only pages with D set need to be written back to disk |
+| A | When the page is accessed | Tells which pages were used recently |
+
+> The `/proc` documentation notes that writing to `/proc/PID/clear_refs` resets the ACCESSED bits on a process's pages.
 
 ## Page faults: when the tables have no answer
 
-If the walk meets an entry with P clear, or a write meets R/W clear, or a user-mode access meets U/S clear, the CPU stops the instruction and raises a page fault exception. The kernel documentation calls page faults exceptions that make the CPU pause the current execution and run a special function. The CPU leaves an error code, and the comment in the kernel's `trap_pf.h` lists its bits.
+### When it happens
+
+If the walk meets any of these, the CPU stops the instruction and raises a **page fault** exception. It is an exception that makes the CPU pause the current execution and run a special function.
+
+- An entry has P clear.
+- A write meets R/W clear.
+- A user-mode access meets U/S clear.
+
+The CPU leaves an **error code**. The comment in the kernel's `trap_pf.h` lists its bits.
 
 | Error code bit | When 0 | When 1 |
 |---|---|---|
@@ -84,9 +214,37 @@ If the walk meets an entry with P clear, or a write meets R/W clear, or a user-m
 | 2 | Kernel mode | User mode |
 | 4 | | Instruction fetch |
 
-A fault is not necessarily an error. The kernel documentation lists Lazy Allocation and Copy-on-Write as common and expected causes, and says faults also happen when frames have been swapped out. The kernel's handler looks for the area that contains the faulting address, which is one line of `/proc/PID/maps`. If the address is inside an area with the right permissions, the handler prepares a frame, fills the entry and returns from the exception, and the CPU runs the same instruction again from the start. If the address is outside every area or the permissions do not match, then, as the kernel documentation says, the kernel sends SIGSEGV to the current thread in user space, which usually terminates the thread and its process.
+<StepStill s={1} step={3} caption="The first write to 0x4304 in the heap. Entry 3 of the level 2 table has P clear, so a fault is raised, and error code 6 means no page, a write, user mode."><PagingDemo /></StepStill>
 
-Linux counts two kinds of fault. `proc_pid_stat(5)` describes minflt as minor faults that have not required loading a memory page from disk, and majflt as major faults that have. The typical minor fault is the first write to freshly obtained anonymous memory. The `mmap(2)` manual page says a `MAP_ANONYMOUS` mapping is not backed by a file and starts out zeroed, so the kernel only needs to attach a zero-filled frame. The first read of an executable's code, or reading back a page that went to swap, waits for the disk and is a major fault.
+### A fault is not necessarily an error
+
+These are causes of faults named in the kernel documentation. The first two are **common and expected**.
+
+- Lazy Allocation
+- Copy-on-Write
+- Frames that have been swapped out
+
+### How the kernel handles a fault
+
+The kernel's handler looks for the **area** that contains the faulting address. An area is one line of `/proc/PID/maps`.
+
+| What it finds | What the kernel does |
+|---|---|
+| Inside an area with the right permissions | Prepares a frame, fills the entry and returns from the exception. The CPU runs **the same instruction again from the start** |
+| Outside every area, or the permissions do not match | In user space, sends SIGSEGV to the current thread. This usually terminates the thread and its process |
+
+### Minor and major faults
+
+Linux counts faults in **two kinds**, by whether the disk had to be read.
+
+| Name | Counter | Meaning | Typical case |
+|---|---|---|---|
+| Minor fault | minflt | Did not require loading a memory page from disk | The first write to freshly obtained anonymous memory |
+| Major fault | majflt | Had to load a page from disk | The first read of an executable's code, or reading back a page that went to swap |
+
+The first write to anonymous memory is minor because there is no file behind it. A `MAP_ANONYMOUS` mapping is not backed by a file and starts out zeroed, so the kernel only needs to attach a zero-filled frame.
+
+> The two counters are described in `proc_pid_stat(5)`, and the zeroed start of anonymous mappings in `mmap(2)`.
 
 ### Experiment: obtaining versus touching
 
@@ -106,48 +264,137 @@ perf stat -e page-faults,minor-faults,major-faults \
 | Touch the first half | 33827 to 33828 | 0 |
 | Touch all of it | 66604 to 66605 | 0 |
 
-Obtaining the mapping costs about the same as an empty program. Touching all of it adds about 65550 faults, matching 256 MiB / 4 KiB = 65536 pages, and touching half adds half as many. Almost no faults are major. Physical memory arrives one page at a time when a page is first written, not when the memory is obtained.
+- Obtaining the mapping costs about the same as an empty program.
+- Touching all of it adds about 65550 faults, matching 256 MiB / 4 KiB = 65536 pages. Touching half adds half as many.
+- Almost no faults are major.
+
+Physical memory arrives one page at a time **when a page is first written**, not when the memory is obtained.
+
+> The experiments in this lesson ran on a WSL2 virtual machine with the x86-64 Linux kernel 6.18 and on OpenJDK 21.0.13.1 in an `eclipse-temurin:21-jdk` container with networking off.
 
 ## The TLB: a cache of translations
 
-Reading four tables on every translation would be far too slow, so the CPU remembers recent translations in the TLB, the Translation Lookaside Buffer. OSTEP describes the TLB as part of the chip's MMU and simply a hardware cache of popular virtual-to-physical address translations, adding that a better name would be an address-translation cache. The Linux documentation gives the reason: translation takes several memory accesses, memory is slow relative to the CPU, so the CPU keeps a cache of translations called the TLB.
+### Keeping popular translations within reach
 
-If the virtual page number is found in the TLB, that is a hit, and the physical address is formed without reading any table. If not, that is a TLB miss: the hardware walks the tables, gets the translation and puts it in the TLB. The kernel documentation says the MMU checks the TLB and the Page Walk Caches and, if no translation is found, uses page walks to determine the physical address. A TLB miss and a page fault are different things. The hardware resolves a TLB miss alone by reading the tables; a page fault means the tables have no answer either and the operating system is called.
+Reading four tables on every translation would be far too slow, because memory is slow relative to the CPU. So the CPU remembers recent translations in the **TLB**, the Translation Lookaside Buffer.
 
-The TLB is small. The Linux x86 TLB document notes that data and instructions have separate TLBs, as do different page sizes, and that the TLB has become a multi-level cache on modern CPUs. Even with a thousand entries, 4 KiB pages cover only about 4 MB. A program that reads a large array at random suffers TLB misses on top of data cache misses.
+It is like writing the numbers you call often on a notepad instead of looking them up in the phone book each time. The TLB is part of the MMU, a hardware cache of popular virtual-to-physical address translations.
 
-When the kernel unmaps memory or changes its permissions, stale translations must also leave the TLB. The same document describes two choices. Flushing the entire TLB is quick but destroys entries from other areas that must be refilled later; `invlpg` invalidates one page at a time, which is precise but takes many more instructions.
+> OSTEP adds that a better name would be an address-translation cache.
+
+### Hit and miss
+
+| Result | What the hardware does |
+|---|---|
+| Hit | The virtual page number is in the TLB. The physical address is formed without reading any table |
+| TLB miss | It is not there. The hardware walks the tables, gets the translation and puts it in the TLB |
+
+The hardware **resolves a TLB miss alone** by reading the tables. A page fault means the tables have no answer either and **the operating system is called**.
+
+> According to the kernel documentation, the MMU checks the Page Walk Caches as well as the TLB. If no translation is found, it uses page walks to determine the physical address.
+
+### The TLB is small
+
+Even with a thousand entries, 4 KiB pages cover only **about 4 MB**. A program that reads a large array at random suffers TLB misses on top of data cache misses.
+
+There is more than one TLB. Data and instructions have separate TLBs, as do different page sizes, and on modern CPUs the TLB has become a multi-level cache.
+
+### Removing stale translations
+
+When the kernel unmaps memory or changes its permissions, **stale translations must also leave the TLB**. There are two choices.
+
+| Method | Good | Bad |
+|---|---|---|
+| Flush the entire TLB | Quick | Destroys entries from other areas that must be refilled later |
+| Invalidate one page at a time with `invlpg` | Precise | Takes many more instructions |
 
 ## Context switches and PCID
 
-Each process has its own tables, so a context switch changes CR3. The translations the previous process left in the TLB are then wrong answers for the new one. OSTEP describes one approach, flushing the TLB on every context switch so it is empty before the next process runs, and its cost: each time a process runs it takes TLB misses again on its code and data pages. The Linux documentation also says that on systems without PCID support, each CR3 write flushes the entire TLB.
+### The problem: the previous process leaves translations behind
 
-The fix is to tag entries with an address space. OSTEP calls the tag an ASID and says that with it the TLB can hold translations from different processes at the same time without confusion. On x86 the tag is the PCID, the Process Context IDentifier. The Linux documentation describes PCID as a CPU feature that lets the kernel skip flushing the entire TLB when switching page tables, by setting a special bit in CR3. According to the comment in the kernel source `arch/x86/mm/tlb.c`, Linux does not use the traditional scheme where each process gets a fixed ID; instead each CPU keeps a small array of ASIDs caching the last few address spaces that ran on it. In v6.12 `TLB_NR_DYN_ASIDS` is 6. Entries of a process that has not run for a while may be gone.
+Each process has its own tables, so a context switch changes CR3. The translations the previous process left in the TLB are then **wrong answers** for the new one.
 
-Kernel-space virtual memory is shared by all processes, so TLB entries for entries with the global G bit can survive a CR3 change. The Page Table Isolation document says global pages let different processes share TLB entries mapping the kernel, and adds that with PTI, global pages are disabled for kernel structures not mapped into both the kernel and the user page tables. The test machine's `/proc/cpuinfo` listed both `pcid` and `invpcid`.
+One approach is to flush the TLB on every context switch. The cost is that each time a process runs, it takes TLB misses again on its code and data pages.
+
+> On systems without PCID support, each CR3 write flushes the entire TLB.
+
+### The fix: tag each entry with its owner
+
+Put an **address space tag** on every entry. The TLB can then hold translations from different processes at the same time without confusion, like name labels on food containers in a shared fridge.
+
+| Name | Where it is used |
+|---|---|
+| ASID | The OSTEP textbook |
+| PCID (Process Context IDentifier) | x86. A CPU feature that lets the kernel skip flushing the entire TLB when switching page tables, by setting a special bit in CR3 |
+
+<StepStill s={2} step={6} caption="After switching from A to B, B read the same 0x2A7C. A's entry stays in the TLB tagged PCID 1, and B's own entry went in beside it tagged PCID 2."><PagingDemo /></StepStill>
+
+### Linux remembers only a few per CPU
+
+Linux does not use the traditional scheme where each process gets a fixed ID. Instead each CPU keeps a small array of ASIDs caching **the last few address spaces** that ran on it. In v6.12 `TLB_NR_DYN_ASIDS` is 6.
+
+Entries of a process that has not run for a while may therefore be gone.
+
+> This comes from the comment in the kernel source `arch/x86/mm/tlb.c`. The test machine's `/proc/cpuinfo` listed both `pcid` and `invpcid`.
+
+### Kernel entries can stay
+
+Kernel-space virtual memory is shared by all processes. So TLB entries for entries with the global **G bit** can survive a CR3 change, and different processes share them.
+
+> Page Table Isolation, PTI, narrows this. With PTI, global pages are disabled for kernel structures not mapped into both the kernel and the user page tables.
 
 ## Huge pages
 
-If a higher-level entry points directly at a large frame instead of a table, one entry covers a wide range. The Linux documentation says that on x86 the second and third level entries can map 2M and 1G pages, and that huge pages significantly reduce TLB pressure, improving the hit rate and performance. One 2 MiB page covers 512 4 KiB pages with a single TLB entry, and the walk ends at the PMD after three table reads.
+### Covering more with one entry
 
-Linux offers two routes: hugetlbfs, which an administrator sets up in advance, and Transparent HugePages, THP, where the kernel attaches and breaks up huge pages on its own. The THP behavior is set by always, madvise or never in `/sys/kernel/mm/transparent_hugepage/enabled`, and the test machine used madvise. In madvise mode, huge pages are used only for areas marked with `madvise(MADV_HUGEPAGE)`. The JVM can mark its heap this way with `-XX:+UseTransparentHugePages`; the `java` manual page says the option is disabled by default, that performance problems may appear as the OS moves other pages around to create huge pages, and that it is available for experimentation.
+If a higher-level entry points **directly at a large frame** instead of a table, one entry covers a wide range. On x86 the second and third level entries can map 2M and 1G pages.
+
+One 2 MiB page covers 512 4 KiB pages with a single TLB entry. The walk also ends at the PMD, after three table reads.
+
+> The Linux documentation says huge pages significantly reduce TLB pressure, improving the hit rate and performance.
+
+### Two routes on Linux
+
+| Route | Who sets it up |
+|---|---|
+| hugetlbfs | An administrator sets it up in advance |
+| THP (Transparent HugePages) | The kernel attaches and breaks up huge pages on its own |
+
+THP behavior is set by always, madvise or never in `/sys/kernel/mm/transparent_hugepage/enabled`. The test machine used madvise. In that mode, huge pages are used **only for areas marked** with `madvise(MADV_HUGEPAGE)`.
+
+The JVM can mark its heap this way with `-XX:+UseTransparentHugePages`. The option is disabled by default.
+
+> The `java` manual page says performance problems may appear as the OS moves other pages around to create huge pages, and that the option is available for experimentation.
 
 ### Experiment: random reads over a 1 GiB array
 
-The test filled a 1 GiB `long` array and timed 20 million reads at indexes chosen by xorshift. The heap was pre-touched with `-Xms2g -Xmx2g -XX:+AlwaysPreTouch` so that fault time did not mix in, and the fastest of seven rounds was kept.
+The test filled a 1 GiB `long` array and timed 20 million reads at indexes chosen by xorshift.
 
 | Setting | `AnonHugePages` | 20 million reads (three runs) |
 |---|---|---|
 | Default (4 KiB pages) | 0 kB | 434.6, 371.7, 353.9 ms |
 | `-XX:+UseTransparentHugePages` | 1935360 to 2095104 kB | 289.8, 203.0, 197.5 ms |
 
-`AnonHugePages` in `/proc/self/smaps_rollup` is the anonymous memory mapped by THP at the PMD level; with huge pages on it was about 2 GB, nearly the whole heap. The same reads got 30 to 45 percent faster. The data read and the cache misses are the same, so most of the difference can be attributed to TLB misses and table walks. These numbers come from a virtual machine and vary greatly between computers.
+The same reads got **30 to 45 percent faster**. The data read and the cache misses are the same, so most of the difference can be attributed to TLB misses and table walks.
 
-Huge pages do not always win. The `java` manual page warns that pinning a large amount of memory in large pages can starve other applications of regular memory and slow down the whole system, and that a system up for a long time can be too fragmented to reserve enough large pages.
+`AnonHugePages` in `/proc/self/smaps_rollup` is the anonymous memory mapped by THP at the PMD level. With huge pages on it was about 2 GB, nearly the whole heap.
+
+> The heap was pre-touched with `-Xms2g -Xmx2g -XX:+AlwaysPreTouch` so that fault time did not mix in, and the fastest of seven rounds was kept. These numbers come from a virtual machine and vary greatly between computers.
+
+### Huge pages do not always win
+
+The `java` manual page warns about two things.
+
+- Pinning a large amount of memory in large pages can starve other applications of regular memory and slow down the whole system.
+- A system up for a long time can be too fragmented to reserve enough large pages.
 
 ## The Java heap and virtual addresses
 
-At startup the JVM reserves one range of virtual addresses as large as `-Xmx`. The `java` manual page describes `-Xmx` as the maximum heap size and `-Xms` as the minimum and initial heap size. The experiment printed only the mappings larger than 64 MiB from `/proc/self/maps`.
+### The JVM reserves -Xmx of addresses at startup
+
+At startup the JVM reserves **one range of virtual addresses** as large as `-Xmx`. `-Xmx` is the maximum heap size and `-Xms` is the minimum and initial heap size.
+
+The experiment printed only the mappings larger than 64 MiB from `/proc/self/maps`.
 
 ```text
 java -Xms64m -Xmx1g
@@ -158,7 +405,15 @@ java -Xms1g -Xmx1g
   1022 MiB  c0000000-ffe00000 rw-p 00000000 00:00 0
 ```
 
-1 GiB of virtual addresses is reserved in one piece, and only `-Xms` of it is open as `rw-p`. The rest, `---p`, is a reserved range that can be neither read nor written; the JVM opens it up as the heap grows. The top 2 MiB held heap objects from the CDS archive file `classes.jsa`. The start address 0xc0000000 is simply where the JVM put the heap on this run and may differ under other conditions. With compressed oops, enabled by default, the `java` manual page says object references are represented as 32-bit offsets instead of 64-bit pointers, so a Java reference value is not itself a virtual address either.
+1 GiB of virtual addresses is reserved in one piece, and only `-Xms` of it is open as `rw-p`. The rest, `---p`, is a **reserved range** that can be neither read nor written; the JVM opens it up as the heap grows.
+
+> The top 2 MiB held heap objects from the CDS archive file `classes.jsa`. The start address 0xc0000000 is simply where the JVM put the heap on this run and may differ under other conditions.
+
+### A Java reference is not a virtual address
+
+With **compressed oops**, enabled by default, object references are represented as 32-bit offsets instead of 64-bit pointers. So a Java reference value is not itself a virtual address either.
+
+### Open does not mean frames are attached
 
 `rw-p` does not mean frames are attached. For a JVM started with `-Xms1g -Xmx1g`, the program read `/proc/self/status` and minflt from `/proc/self/stat`.
 
@@ -169,29 +424,58 @@ java -Xms1g -Xmx1g
 | Right after start, `-XX:+AlwaysPreTouch` | 4808236 kB | 1120460 kB | 275336 |
 | Then `new byte[256 << 20]` | 4808236 kB | 1122068 kB | 275709 |
 
-VmSize is the total of reserved virtual addresses, over 3.9 GB from the start, while VmRSS was 48 MB. Creating a 256 MiB array makes Java zero it and touch its pages, so VmRSS grew by about 258 MiB and minflt by 66133, matching 65536 pages. `-XX:+AlwaysPreTouch`, as the manual page says, touches every page of the heap obtained from the operating system before handing memory to the application. VmRSS is over 1 GiB from the start, and creating the array causes almost no faults. The price is startup time: with a 4 GiB heap, `java -version` went from 47 to 210 ms to 1.2 to 4.4 seconds.
+- VmSize is the total of reserved virtual addresses, over 3.9 GB from the start. VmRSS was 48 MB at that point.
+- Creating a 256 MiB array makes Java zero it and touch its pages. VmRSS grew by about 258 MiB and minflt by 66133, matching 65536 pages.
+
+### AlwaysPreTouch: touching everything up front
+
+`-XX:+AlwaysPreTouch` **touches every page** of the heap obtained from the operating system before handing memory to the application. As the last two rows above show, VmRSS is over 1 GiB from the start, and creating the array causes almost no faults.
+
+The price is startup time. With a 4 GiB heap, `java -version` went from 47 to 210 ms to 1.2 to 4.4 seconds.
 
 ## Common pitfalls
 
 ### Reading VSZ as memory use
 
-VSZ in `ps` and VmSize in `/proc/PID/status` are virtual address sizes that include ranges that are only reserved. The JVM in the experiment had a VmSize of 3.9 GB and a VmRSS of 48 MB. For physical memory look at VmRSS, keeping in mind that, as `proc_pid_status(5)` says, it is the sum of RssAnon, RssFile and RssShmem, it is inaccurate, and it includes file pages shared with other processes.
+VSZ in `ps` and VmSize in `/proc/PID/status` are virtual address sizes that **include ranges that are only reserved**. The JVM in the experiment had a VmSize of 3.9 GB and a VmRSS of 48 MB.
+
+For physical memory look at VmRSS. Even that is the sum of RssAnon, RssFile and RssShmem, and it includes file pages shared with other processes.
+
+> `proc_pid_status(5)` says the VmRSS value is inaccurate.
 
 ### Treating every page fault as a problem
 
-Minor faults on first use of anonymous memory are normal, and a program with a large heap takes hundreds of thousands of them. The trouble is a steadily growing number of major faults that wait for the disk. Watch them separately with `ps -o min_flt,maj_flt -p PID` or `perf stat -e major-faults`.
+Minor faults on first use of anonymous memory are normal, and a program with a large heap takes hundreds of thousands of them. The trouble is a **steadily growing number of major faults** that wait for the disk.
+
+Watch them separately with `ps -o min_flt,maj_flt -p PID` or `perf stat -e major-faults`.
 
 ### Benchmarking memory layouts while forgetting the TLB
 
-Touching a wide range at random is slower even for the same amount of data, because TLB misses rise. A difference in a microbenchmark may come from the access range rather than the algorithm. In the experiment above the same code changed by more than 30 percent with the page size alone.
+Touching a wide range at random is slower even for the same amount of data, because TLB misses rise. A difference in a microbenchmark may come from the **access range** rather than the algorithm.
+
+In the experiment above the same code changed by more than 30 percent with the page size alone.
 
 ### Turning on AlwaysPreTouch when startup time matters
 
-Pre-touching removes faults while running but adds startup time proportional to the heap size. With a large heap and frequent restarts, measure which hurts more, faults at run time or the startup delay, and choose.
+Pre-touching removes faults while running but adds startup time **proportional to the heap size**. With a large heap and frequent restarts, measure which hurts more, faults at run time or the startup delay, and choose.
 
 ## Following the animation
 
-The scene below runs the toy machine from earlier one step at a time. Addresses are 16 bits, pages are 256 bytes, the tables have two levels of 16 entries, and the TLB has 4 entries. At the top are the current instruction and its virtual address, that address split into level 1 index, level 2 index and offset, the frame and offset of the physical address once translation finishes, and a chip naming the current stage (TLB hit, page walk, page fault and so on). On a wide screen, below that, the left holds the current process, CR3, PCID and the TLB; the middle holds the level 1 table and the level 2 table for the current access; the right holds the memory areas the kernel sees, the number of resident pages and the page fault error code. On a narrow screen these boxes stack two by two. A table box lists only the filled entries and the entry being read, each with its index, frame number and the bits that are set among P, W, U, A and D. A blue bar stands just outside the box, to the left of the entry being read, a line or box that changed in this step gets a blue outline, and a faulting entry, the error code and SIGSEGV are marked with red chips. At the bottom are running counts of TLB hits, TLB misses, table reads and page faults.
+The scene below runs the toy machine from earlier one step at a time. Addresses are 16 bits, pages are 256 bytes, the tables have two levels of 16 entries, and the TLB has 4 entries.
+
+| Place | What it shows |
+|---|---|
+| Top | The current instruction and its virtual address, and that address split into level 1 index, level 2 index and offset. Once translation finishes, the frame and offset of the physical address. A chip naming the current stage (TLB hit, page walk, page fault and so on) |
+| Left | The current process, CR3, PCID and the TLB |
+| Middle | The level 1 table and the level 2 table for the current access. Only the filled entries and the entry being read, each with its index, frame number and the bits that are set among P, W, U, A and D |
+| Right | The memory areas the kernel sees, the number of resident pages and the page fault error code |
+| Bottom | Running counts of TLB hits, TLB misses, table reads and page faults |
+
+- Blue bar: stands just outside the box, to the left of the entry being read.
+- Blue outline: a line or box that changed in this step.
+- Red chip: a faulting entry, the error code or SIGSEGV.
+
+> Left, middle and right apply to a wide screen. On a narrow screen these boxes stack two by two.
 
 <PagingDemo />
 
@@ -214,7 +498,7 @@ grep -o -w -E 'pcid|invpcid' /proc/cpuinfo | sort -u
 
 `cat /proc/self/maps` prints the mappings of `cat` itself: the executable's `r-xp` code and `rw-p` data, `[heap]`, shared libraries, `[stack]` and `[vdso]`.
 
-The program below shows when the Java heap becomes resident. With Docker, run it with `docker run --rm --network none -v "$PWD":/lab -w /lab eclipse-temurin:21-jdk sh -c 'javac -d /tmp Rss.java && java -Xms1g -Xmx1g -cp /tmp Rss'`. Compare with `-Xms64m`, or with `-XX:+AlwaysPreTouch` added.
+The program below shows when the Java heap becomes resident. Compare with `-Xms64m`, or with `-XX:+AlwaysPreTouch` added.
 
 ```java
 import java.nio.file.Files;
@@ -246,7 +530,11 @@ public class Rss {
 }
 ```
 
-`perf stat -e page-faults,minor-faults,major-faults` counts faults for any command. TLB counters such as `dTLB-load-misses` may be missing depending on the hardware and the virtual machine; on the WSL2 virtual machine used here they showed `<not supported>`.
+With Docker, run it like this. `docker run --rm --network none -v "$PWD":/lab -w /lab eclipse-temurin:21-jdk sh -c 'javac -d /tmp Rss.java && java -Xms1g -Xmx1g -cp /tmp Rss'`
+
+`perf stat -e page-faults,minor-faults,major-faults` counts faults for any command.
+
+> TLB counters such as `dTLB-load-misses` may be missing depending on the hardware and the virtual machine; on the WSL2 virtual machine used here they showed `<not supported>`.
 
 ## Check quiz
 

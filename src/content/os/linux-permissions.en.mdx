@@ -1,17 +1,42 @@
 import { PermissionsDemo, UmaskDemo } from "@/animations/linux-permissions/permissions-demo";
+import { StepStill } from "@/components/player/step-still";
 import { Quiz } from "@/components/quiz/quiz";
 import { LINUX_PERMISSIONS_QUIZ } from "./linux-permissions.quiz";
 
-Say a Java program on a Linux server calls `Files.readString(path)` on `/srv/team/report.txt` and gets an `AccessDeniedException`. The Java docs say this exception is thrown "when a file system operation is denied, typically due to a file permission or other access check". The file is clearly there, so why can't it be read? The answer sits in the ten characters at the start of `ls -l`, such as `-rw-r-----`. This lesson covers how to read them, the order in which the kernel checks permissions, the numbers and symbols of `chmod`, and `umask`, which sets the permissions of new files.
+In an office building, the group on your badge decides which doors open. Linux puts a similar tag on every file. The **ten characters** at the start of `ls -l`, such as `-rw-r-----`, are that tag.
+
+Say a Java program calls `Files.readString(path)` on `/srv/team/report.txt` and gets an `AccessDeniedException`. The file is clearly there, so why can't it be read? The answer sits in those ten characters.
+
+> The Java docs say this exception is thrown "when a file system operation is denied, typically due to a file permission or other access check".
+
+## At a glance
+
+- Permissions come in three sets of three characters, for **the owner, the group and others**, in that order.
+- The kernel looks at **only one** of the three. If the owner is refused, it does not matter that the group is allowed.
+- On a directory, `r` lets you see the list of names and `x` lets you pass through. Every directory along a path needs `x`.
+- Removing a file is **a permission of the directory**, not of the file.
+- The umask turns bits off in the permissions of new files. It does not subtract.
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| Owner, group | The one user and one group set on every file |
+| Others | Everyone who is neither the owner nor in the group |
+| Mode | The permission bits as one value, written in octal such as `640` |
+| Effective user ID | The number saying on whose behalf a process runs. Permission checks use it |
+| Supplementary groups | The additional groups a process belongs to. Permission checks use them too |
+| umask | The bits to turn off in new files and directories |
+| setuid, setgid, sticky | Three more special bits in front of the nine |
 
 ## Reading one line of ls -l
+
+The long format of `ls` (`-l`) prints the type, permissions, number of hard links, owner, group, size and timestamp, **in that order**.
 
 ```text
 -rw-r----- 1 sh dev 1024 Dec 15 10:00 report.txt
 drwxr-x--- 2 sh dev 4096 Dec 15 10:00 team
 ```
-
-(The user `sh`, the group `dev`, the dates and the sizes are examples.)
 
 | Column | Example | Meaning |
 |---|---|---|
@@ -22,17 +47,35 @@ drwxr-x--- 2 sh dev 4096 Dec 15 10:00 team
 | Next number | `1` | Number of hard links |
 | Next two names | `sh dev` | Owner and group |
 
-The GNU `ls` manual says the long format (`-l`) prints the file type, file mode bits, number of hard links, owner name, group name, size and timestamp, in that order. The nine permission characters are three sets of three, and inside each set the order is always `r` (read), `w` (write), `x` (execute). A bit that is not set shows as `-`. A string such as `"rwxr-x---"` passed to Java's `PosixFilePermissions.fromString` follows exactly this nine-character rule.
+> The user `sh`, the group `dev`, the dates and the sizes are examples.
+
+### The nine permission characters
+
+There are three sets of three, and inside each set the order is **always the same**. A bit that is not set shows as `-`.
+
+| Character | Meaning |
+|---|---|
+| `r` | Read |
+| `w` | Write |
+| `x` | Execute |
+
+A string such as `"rwxr-x---"` passed to Java's `PosixFilePermissions.fromString` follows exactly this nine-character rule.
 
 ## Three classes, and only one is checked
 
-Every file has one owner and one group. When a process accesses a file, the kernel decides which **one** of three classes the process belongs to and looks only at that class's three bits. path_resolution(7) gives the order:
+Every file has one owner and one group. When a process accesses a file, the kernel decides which **one** of three classes the process belongs to and looks only at that class's three bits.
 
 1. If the process's effective user ID equals the file's owner, the **first set** (owner) is used.
 2. Otherwise, if the file's group is the process's effective group ID or one of its supplementary groups, the **second set** (group) is used.
 3. If neither holds, the **third set** (others) is used.
 
-The easy-to-miss part: **once a class is chosen, the check never falls through to the next one.** If a file's owner set is `---` and its group set is `rw-` (`0060`), the owner is refused, even if the owner is in that group. I confirmed this with a file of my own while writing:
+### Once chosen, it never falls through
+
+This part is easy to miss. **Once a class is chosen, the check never falls through to the next one**. If a file's owner set is `---` and its group set is `rw-` (`0060`), the owner is refused, even if the owner is in that group.
+
+<StepStill s={1} step={4} caption="In the bottom row, report.txt, only the owner set --- is outlined. The group set right next to it has rw-, but the second box of the strip says the group is not asked."><PermissionsDemo /></StepStill>
+
+I confirmed this with a file of my own while writing.
 
 ```text
 $ chmod 0060 own
@@ -42,13 +85,17 @@ $ cat own
 cat: own: Permission denied
 ```
 
-> In Java terms it is `if / else if / else`. When the owner condition is true only that block runs, even if the group block would be more generous.
+In Java terms it is `if / else if / else`. When the owner condition is true **only that block** runs, even if the group block would be more generous.
 
-Supplementary groups are what credentials(7) calls "a set of additional group IDs that are used for permission checks when accessing files". Type `id` in a terminal and they appear after `groups=`. Strictly speaking, Linux checks with filesystem IDs (fsuid, fsgid) instead of the effective IDs, but the kernel changes the filesystem IDs whenever the effective IDs change, so they normally hold the same values (credentials(7)).
+### Where to see supplementary groups
+
+Type `id` in a terminal and they appear **after `groups=`**. They are additional group IDs that are also used when checking permission to access files.
+
+> Strictly speaking, Linux checks with filesystem IDs (fsuid, fsgid) instead of the effective IDs. The kernel changes the filesystem IDs whenever the effective IDs change, so they normally hold the same values (credentials(7)).
 
 ## What r, w and x mean on files and on directories
 
-The same `r`, `w` and `x` mean different things on files and on directories. This table is the key to most permission puzzles.
+The same letters **mean different things** on files and on directories. This table is the key to most permission puzzles.
 
 | Bit | On a file | On a directory |
 |---|---|---|
@@ -56,15 +103,24 @@ The same `r`, `w` and `x` mean different things on files and on directories. Thi
 | `w` | Change the contents | **Create and remove** files inside (add and drop names) |
 | `x` | Run it as a program | **Pass through** it (search): access files inside and `cd` into it |
 
-The GNU coreutils manual also says that for directories read "means permission to list the contents of the directory", write "means permission to create and remove files in the directory", and execute "means permission to access files in the directory". chmod(2) calls `x` "execute/search" and explains that "search" applies to directories and "means that entries within the directory can be accessed".
+The table makes sense once you think of a directory as **a list of name tags**. Each file's contents are stored elsewhere, where the tag points.
 
-The table makes sense once you think of a directory as **a list of name tags**, with each file's contents stored elsewhere. Reading the list (`r`) and going through the list (`x`) are separate permissions.
+Reading the list (`r`) and going through the list (`x`) are **separate permissions**.
+
+> chmod(2) calls `x` "execute/search". Search applies to directories and means that entries within the directory can be accessed. The GNU coreutils manual explains the three bits the same way as the table.
 
 ### Four cases I tried
 
-I tested these as a normal user on Ubuntu 24.04 (WSL) while writing (directory names changed to fit the text).
+| Directory | Tried | Result |
+|---|---|---|
+| `r` only (`dr--------`) | Listing, reading a file inside | Only listing works |
+| `x` only (`d--x------`) | Listing, reading a file by its name | Only reading works |
+| `rw` only (`drw-------`) | Creating and removing files | Neither works |
+| No write (`555`) | Appending to a `666` file inside, removing it | Only appending works |
 
-A directory with `r` but no `x` (`dr--------`): the names show, but the files inside cannot be reached.
+> I tested these as a normal user on Ubuntu 24.04 (WSL) while writing. Directory names are changed to fit the text.
+
+**With `r` but no `x`**, the names show, but the files inside cannot be reached.
 
 ```text
 $ ls rdir
@@ -77,9 +133,9 @@ $ cat rdir/f
 cat: rdir/f: Permission denied
 ```
 
-`ls -l` knows only the name and cannot find out the permissions, link count, owner or size, so it prints question marks. The GNU `ls` manual says the same: information that cannot be determined is shown as question marks.
+> `ls -l` knows only the name and cannot find out the permissions, link count, owner or size, so it prints question marks. The GNU `ls` manual says the same.
 
-A directory with `x` but no `r` (`d--x------`): the list is refused, but a file inside opens if you know its name.
+**With `x` but no `r`**, the list is refused, but a file inside opens if you know its name.
 
 ```text
 $ ls xdir
@@ -88,7 +144,7 @@ $ cat xdir/f
 hello
 ```
 
-A directory with `rw` but no `x` (`drw-------`): even with write permission, nothing could be created or removed, because the directory cannot be passed through.
+**With `rw` but no `x`**, the directory cannot be passed through even with write permission. Nothing could be created or removed.
 
 ```text
 $ touch wdir/new
@@ -97,13 +153,24 @@ $ rm wdir/f
 rm: cannot remove 'wdir/f': Permission denied
 ```
 
-Removing a file is **a permission of the directory**. Inside a directory without write permission (`555`), a `666` file could be appended to but not removed. The other way round, a `000` file inside a writable directory could not be read but was removed by `rm -f`.
+### Removing is a permission of the directory
 
-This is why every directory along a path needs `x`. In step 2 of path resolution, which you saw in the [Linux directories and mounts](/en/learn/os/linux-directories/) lesson, the kernel returns "EACCES (Permission denied)" for each non-final component "if the process does not have search permission on the current lookup directory" (path_resolution(7)). open(2) likewise lists EACCES for when "search permission is denied for one of the directories in the path prefix".
+Removing a file means dropping a name from the list. So what counts is **write permission on the directory**.
+
+- A `666` file inside a directory without write permission (`555`): it could be appended to but not removed.
+- A `000` file inside a writable directory: it could not be read but was removed by `rm -f`.
+
+### Every directory along the way needs x
+
+**Every directory along a path needs `x`**. The kernel checks search permission for each component except the last. Without it, it returns EACCES (Permission denied).
+
+<StepStill s={2} step={3} caption="In the others set r-- of /srv/team, the x position is red. The walk is blocked here, and the report.txt row below has not been checked at all."><PermissionsDemo /></StepStill>
+
+> This is step 2 of path resolution, which you saw in the [Linux directories and mounts](/en/learn/os/linux-directories/) lesson (path_resolution(7)). open(2) likewise lists EACCES for when "search permission is denied for one of the directories in the path prefix".
 
 ## Numeric modes: add 4, 2 and 1
 
-The number in `chmod 640 report.txt` is three octal digits, one digit per class. Each digit is the sum of `r`=4, `w`=2 and `x`=1 (chmod(1)).
+The number in `chmod 640 report.txt` is three octal digits, **one digit per class**. Each digit is the sum of `r`=4, `w`=2 and `x`=1.
 
 | Number | Nine characters | Typical use |
 |---|---|---|
@@ -114,16 +181,31 @@ The number in `chmod 640 report.txt` is three octal digits, one digit per class.
 | `750` | `rwxr-x---` | A directory the group may enter but no one else |
 | `700` | `rwx------` | A directory only I enter |
 
-To read a number back, write each digit as three binary digits. `754` is `111 101 100`, that is `rwx r-x r--`. With four digits, the first one holds the special bits (setuid 4, setgid 2, sticky 1); omitted digits are leading zeros (chmod(1)).
+### Reading it back
 
-> In Java terms each digit is a 3-bit flag set. A leading 0 makes an octal literal in Java too, as in `int mode = 0640;`, and `(mode & 0040) != 0` means group read is on.
+Write each digit as **three binary digits**. `754` is `111 101 100`, that is `rwx r-x r--`.
+
+<StepStill s={0} step={2} figure={2} caption="7, 5 and 4 have each unfolded into three cells. Only set cells keep their letter, giving rwx r-x r--. Add the 4, 2 and 1 above the set cells and you get the digits back."><UmaskDemo /></StepStill>
+
+> With four digits, the first one holds the special bits (setuid 4, setgid 2, sticky 1). Omitted digits are leading zeros (chmod(1)).
+
+### In Java terms, bit flags
+
+Each digit is **a 3-bit flag set**.
+
+- A leading 0 makes an octal literal in Java too, as in `int mode = 0640;`.
+- `(mode & 0040) != 0` means group read is on.
 
 ## Symbolic modes: who, what, how
 
-A number overwrites all nine bits at once. To change only some of them, symbolic modes are handier. The format is `[ugoa][+-=][rwx]` (chmod(1)).
+A number overwrites all nine bits at once. **To change only some of them**, symbolic modes are handier. The format is `[ugoa][+-=][rwx]`.
 
-- Who: `u` owner, `g` group, `o` others, `a` all. If omitted it acts like `a`, but bits set in the umask are left alone.
-- How: `+` add, `-` remove, `=` exactly these (unmentioned bits are turned off, except a directory's setuid and setgid bits, which stay unless mentioned).
+| Part | Character | Meaning |
+|---|---|---|
+| Who | `u`, `g`, `o`, `a` | Owner, group, others, all |
+| How | `+` | Add |
+| How | `-` | Remove |
+| How | `=` | Exactly these. Unmentioned bits are turned off |
 
 Results I ran:
 
@@ -134,21 +216,49 @@ Results I ran:
 | `rwxrwxrwx` (777) | `chmod o=` | `rwxrwx---` (770) |
 | `rwxrwx---` (770) | `chmod u=rw,g=r,o=` | `rw-r-----` (640) |
 
-Only the file's owner (or a privileged process) may change the mode. chmod(2) says it otherwise fails with EPERM.
+### Exceptions to know
+
+- **If who is omitted** it acts like `a`, but bits set in the umask are left alone.
+- **Even with `=`**, a directory's setuid and setgid bits stay unless mentioned.
+- **Only the file's owner** or a privileged process may change the mode. Otherwise it fails with EPERM (chmod(2)).
 
 ## Following it in the animation
 
-The scene below steps through the checks the kernel makes when it opens `/srv/team/report.txt` for reading. Each path entry is a row showing owner:group and the ten mode characters. When an entry is checked, the chosen class gets an outline, and the bit examined in it (`x` for a directory, `r` for the final file) turns blue if it passes and red if it is refused. The strip at the bottom shows the three decisions made for that entry: is the process the owner, is it in the group, is the bit set. The users and groups are examples.
+The scene below steps through the checks the kernel makes when it opens `/srv/team/report.txt` for reading. The users and groups are examples.
+
+- Each path entry is a row showing owner:group and the ten mode characters.
+- The chosen class gets an outline.
+- The bit examined in it turns blue if it passes and red if it is refused. For a directory that is `x`, for the final file `r`.
+- The strip at the bottom shows the three decisions made for that entry: is the process the owner, is it in the group, is the bit set.
 
 <PermissionsDemo />
 
-- **Via group**: the process runs as user `sh` in groups `sh` and `dev`. `/` and `/srv` are `root:root 755`, `/srv/team` is `root:dev 750`, and `report.txt` is `alice:dev 640`. The process passes `/` and `/srv` with the others class's `x`, passes `/srv/team` with the group class's `x`, and reads the file with the group class's `r`. Jump to: [step 1](?s=0&step=1#anim-1), [step 3](?s=0&step=3#anim-1), [step 4](?s=0&step=4#anim-1).
-- **Owner class only**: only the file changes, to `sh:dev 060`. The process is the owner, so only the first class `---` is checked and access is refused. The second box of the strip reads "group not asked", and the group class `rw-` never gets an outline. Jump to: [step 4](?s=1&step=4#anim-1), [step 5](?s=1&step=5#anim-1).
-- **Blocked on the way**: the process is user `kim`, not in `dev`, and `/srv/team` is `754`. The others class is `r--` with no `x`, so the result is EACCES and the file row fades to "not checked". Jump to: [step 3](?s=2&step=3#anim-1), [step 4](?s=2&step=4#anim-1).
+**Via group**: the process runs as user `sh` in groups `sh` and `dev`.
+
+- [step 1](?s=0&step=1#anim-1): `/` is `root:root 755`. The process passes with the others class's `x`. `/srv` is the same.
+- [step 3](?s=0&step=3#anim-1): `/srv/team` is `root:dev 750`. It passes with the group class's `x`.
+- [step 4](?s=0&step=4#anim-1): `report.txt` is `alice:dev 640`. It is read with the group class's `r`.
+
+**Owner class only**: only the file changes, to `sh:dev 060`.
+
+- [step 4](?s=1&step=4#anim-1): the process is the owner, so only the first class `---` is checked. The second box of the strip reads "group not asked", and the group class `rw-` never gets an outline.
+- [step 5](?s=1&step=5#anim-1): access is refused.
+
+**Blocked on the way**: the process is user `kim`, not in `dev`, and `/srv/team` is `754`.
+
+- [step 3](?s=2&step=3#anim-1): the others class is `r--` with no `x`.
+- [step 4](?s=2&step=4#anim-1): the result is EACCES, and the file row fades to "not checked".
 
 ## umask: how a new file gets its permissions
 
-A file made with `touch` is usually `644`, and a directory made with `mkdir` is usually `755`. The bits set in the process's **umask** are turned off from the mode the program asked for. open(2) gives the new file's mode as `mode & ~umask`, and mkdir(2) as `mode & ~umask & 0777`. umask(2) uses the common case of `0666` requested for a new file, and mkdir(1) says the default directory mode is `a=rwx - umask`, that is, `0777` trimmed. The typical default umask is `022` (umask(2)).
+A file made with `touch` is usually `644`, and a directory made with `mkdir` is usually `755`. That is because the bits set in the process's **umask** are turned off from the mode the program asked for.
+
+| Creating | Common request | Formula for the result |
+|---|---|---|
+| A file (open(2)) | `0666` | `mode & ~umask` |
+| A directory (mkdir(2)) | `0777` | `mode & ~umask & 0777` |
+
+The typical default umask is `022`. Changing the umask changes the result like this.
 
 | umask | File (0666 requested) | Directory (0777 requested) |
 |---|---|---|
@@ -156,21 +266,45 @@ A file made with `touch` is usually `644`, and a directory made with `mkdir` is 
 | `027` | `640` `rw-r-----` | `750` `rwxr-x---` |
 | `033` | `644` `rw-r--r--` | `744` `rwxr--r--` |
 
-I checked all three rows while writing, by changing `umask` and running `touch` and `mkdir`.
+> I checked all three rows while writing, by changing `umask` and running `touch` and `mkdir`. mkdir(1) describes the default directory mode as `a=rwx - umask`, that is, `0777` trimmed.
 
-umask **turns bits off; it does not subtract**. The last row shows the difference. `666 - 033` in octal is `633` (`rw--wx-wx`), which would wrongly switch on write and execute bits, but the real result is `0666 & ~0033` = `644`. An execute bit that was never requested cannot be "subtracted" in a way that disturbs other bits. For directories (`0777`) every bit is on, so subtraction happens to give the same answer.
+### It turns bits off; it does not subtract
 
-> In Java terms it is one line, `requested & ~umask`. Subtraction (`requested - umask`) borrows from the next digit whenever the umask has a bit the request lacks, and corrupts another position.
+**The last row** of the table shows the difference. The file was requested with `0666`.
 
-The scene below lays the nine bits out as cells. "Decode 754" unfolds the three digits into binary and letters. The umask scenarios stack the umask, its flipped bits `~umask`, the request (`0666` for a file, `0777` for a directory) and the result from top to bottom. Set bits of the umask have a red outline; set bits of the result are blue. The last step adds the row you would get by subtracting, for comparison (`033` and `027` are wrong; `022` happens to agree).
+| Calculation | Result |
+|---|---|
+| Turning bits off, `0666 & ~0033` | `644`. The real result |
+| Subtracting, `666 - 033` | `633` (`rw--wx-wx`). Write and execute bits are wrongly switched on |
+
+<StepStill s={3} step={4} figure={2} caption="The result row says 644, the subtract row at the bottom says 633. The subtract row has x bits that were never requested, and it is marked wrong."><UmaskDemo /></StepStill>
+
+An execute bit that was never requested cannot be "subtracted" in a way that **disturbs other bits**. For directories (`0777`) every bit is on, so subtraction happens to give the same answer.
+
+In Java terms it is one line, **`requested & ~umask`**. Subtraction (`requested - umask`) borrows from the next bit whenever the umask has a bit the request lacks, and corrupts another position.
+
+### Working it out in bits
+
+The scene below lays **the nine bits out as cells**.
+
+- "Decode 754": unfolds the three digits into binary and letters.
+- The umask scenarios: stack the umask, its flipped bits `~umask`, the request (`0666` for a file, `0777` for a directory) and the result from top to bottom.
+- Colors: set bits of the umask have a red outline; set bits of the result are blue.
+- The last step: adds the row you would get by subtracting, for comparison. `033` and `027` are wrong; `022` happens to agree.
 
 <UmaskDemo />
 
-Each process has its own umask. A child created by fork(2) inherits its parent's umask, and execve(2) leaves it unchanged (umask(2)). That is why `umask 027` in a shell applies to every file created by programs started from that shell, Java included. If the parent directory has a default ACL, that ACL is used instead of the umask (umask(2)).
+### Whose umask is it?
+
+**Each process has its own** umask. A child created by fork(2) inherits its parent's umask, and execve(2) leaves it unchanged.
+
+That is why `umask 027` in a shell applies to every file created by programs started from that shell. Java programs are no exception.
+
+> If the parent directory has a default ACL, that ACL is used instead of the umask (umask(2)).
 
 ## Special bits: setuid, setgid, sticky
 
-Three more bits sit in front of the nine (inode(7): `S_ISUID 04000`, `S_ISGID 02000`, `S_ISVTX 01000`). `ls` gives them no column of their own; it overlays them on the third character (the `x` position) of each set.
+Three more bits sit in front of the nine. `ls` gives them no column of their own; it **overlays them on the third character** (the `x` position) of each set.
 
 ```text
 $ stat -c '%A %a %U %G %n' /usr/bin/passwd /tmp /etc/shadow
@@ -179,22 +313,69 @@ drwxrwxrwt 1777 root root /tmp
 -rw-r----- 640 root shadow /etc/shadow
 ```
 
-- **setuid (`s`, 4000)**: running a program with this bit changes the process's effective user ID to **the owner of the program file** (execve(2)). `passwd` is a setuid program owned by root, so even when a normal user runs it, it can modify `/etc/shadow`, which only root may write (the `passwd` manual lists this file as "secure user account information"). The bit is ignored on a filesystem mounted `nosuid`, for a thread with `no_new_privs` set, while the process is being traced with ptrace, and on `#!` scripts (execve(2)).
-- **setgid (`s`, 2000)**: on an executable it changes the effective group ID to the file's group. On a directory, files created inside inherit **the directory's group** rather than the creator's, and directories created inside also get the setgid bit (inode(7)). Shared team directories use it.
-- **sticky (`t`, 1000)**: on a directory, a file inside can be removed or renamed only by the file's owner, the directory's owner, or a privileged process (inode(7)). That is why the world-writable `/tmp` is `1777`: everyone may write there, but no one may remove other people's files.
+| Bit | Set on | What it does |
+|---|---|---|
+| setuid (`s`, 4000) | An executable | Runs it as **the file's owner** |
+| setgid (`s`, 2000) | An executable | Runs it with the file's group |
+| setgid (`s`, 2000) | A directory | Files created inside inherit **the directory's group** |
+| sticky (`t`, 1000) | A directory | Stops you from removing other people's files |
 
-`ls` uses a capital letter when a special bit is set without the matching execute bit. `s` means setuid/setgid with its execute bit, `S` means without it, `t` means sticky together with the others execute bit, and `T` means sticky without it (GNU `ls` manual). Try `chmod 4644 e` and you get `-rwSr--r--`.
+> The constant names are `S_ISUID 04000`, `S_ISGID 02000` and `S_ISVTX 01000` (inode(7)).
 
-A numeric mode such as `chmod 755` does not clear setuid and setgid on a directory. chmod(1) says that clearing these bits on a directory with a numeric mode needs an extra leading zero, as in `00755`, or a form such as `=755` or `-6000`. Indeed, `chmod 1777` on a setgid directory gave `drwxrwsrwt` (3777), with setgid still on.
+### setuid: as the file's owner
+
+Running a program with this bit changes the process's effective user ID to **the owner of the program file**. `passwd` is a setuid program owned by root. So even when a normal user runs it, it can modify `/etc/shadow`, which only root may write.
+
+The bit is **ignored in some cases** (execve(2)).
+
+- On a filesystem mounted `nosuid`
+- For a thread with `no_new_privs` set
+- While the process is being traced with ptrace
+- On `#!` scripts
+
+> The `passwd` manual lists `/etc/shadow` as "secure user account information".
+
+### setgid: shared team directories
+
+- **On an executable** it changes the effective group ID to the file's group.
+- **On a directory**, files created inside inherit the directory's group rather than the creator's, and directories created inside also get the setgid bit. Shared team directories use it.
+
+### sticky: no removing other people's files
+
+On a directory, a file inside can be removed or renamed **only by the file's owner, the directory's owner, or a privileged process**. That is why the world-writable `/tmp` is `1777`: everyone may write there, but no one may remove other people's files.
+
+### Capital S and T
+
+`ls` uses a capital letter when a special bit is set **without the matching execute bit**. Try `chmod 4644 e` and you get `-rwSr--r--`.
+
+| Special bit | Execute bit also set | No execute bit |
+|---|---|---|
+| setuid, setgid | `s` | `S` |
+| sticky (overlaid on the others execute bit) | `t` | `T` |
+
+### On directories, a number does not clear them
+
+A numeric mode such as `chmod 755` **does not clear** setuid and setgid on a directory. Clearing them needs an extra leading zero, as in `00755`, or a form such as `=755` or `-6000` (chmod(1)).
+
+> Indeed, `chmod 1777` on a setgid directory gave `drwxrwsrwt` (3777), with setgid still on.
 
 ## root and symbolic links
 
-- **root**: on a traditional UNIX system root (user ID 0) bypasses all permission checks. Linux splits that power into capabilities, and `CAP_DAC_OVERRIDE` overrides all permission checking, but it grants execute permission only when at least one of the file's three execute bits is set (path_resolution(7)). Even root cannot run an `rw-r--r--` file as a program.
-- **Symbolic links**: in `ls -l` a link always shows `lrwxrwxrwx`, but on Linux those permissions are never used and cannot be changed ([symlink(7)](https://man7.org/linux/man-pages/man7/symlink.7.html)). `chmod` cannot change a link's own permissions; for a link named on the command line it changes **the file it points to** (chmod(1)). When I tried `chmod 644 link`, the link stayed `lrwxrwxrwx` and the target file went from `600` to `644`.
+### root skips the checks
+
+On a traditional UNIX system root (user ID 0) **bypasses all permission checks**. Linux splits that power into capabilities, and `CAP_DAC_OVERRIDE` overrides all permission checking.
+
+Execution is the exception. It is granted only when **at least one of the three execute bits** is set. Even root cannot run an `rw-r--r--` file as a program (path_resolution(7)).
+
+### A symbolic link's permissions are not used
+
+In `ls -l` a link always shows `lrwxrwxrwx`. On Linux those permissions are **never used and cannot be changed** ([symlink(7)](https://man7.org/linux/man-pages/man7/symlink.7.html)).
+
+For a link named on the command line, `chmod` changes not the link itself but **the file it points to**. When I tried `chmod 644 link`, the link stayed `lrwxrwxrwx` and the target file went from `600` to `644`.
 
 ## Permissions in Java
 
-`java.nio.file` handles POSIX permissions as a `Set` of the `PosixFilePermission` enum (nine constants, from `OWNER_READ` to `OTHERS_EXECUTE`).
+`java.nio.file` handles POSIX permissions as **a `Set` of the `PosixFilePermission` enum**. It has nine constants, from `OWNER_READ` to `OTHERS_EXECUTE`.
 
 ```java
 Path report = Path.of("report.txt");
@@ -211,16 +392,17 @@ Files.createFile(Path.of("secret.txt"),
         PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
 ```
 
-- `fromString` reads "three sets of three", the first set for the owner, the next for the group and the last for others, and the docs guarantee that the output of `toString` can be parsed by `fromString`.
-- `getPosixFilePermissions` and `setPosixFilePermissions` throw `UnsupportedOperationException` if the file system does not support `PosixFileAttributeView`. You will meet it if you run this code where there are no POSIX permissions, such as on Windows NTFS.
-- The code above is a fragment without imports and exception handling.
+- **Between string and set**: `fromString` reads three sets of three, for the owner, the group and others in turn. The docs guarantee that the output of `toString` can be parsed by `fromString`.
+- **Where it is not supported**: `getPosixFilePermissions` and `setPosixFilePermissions` throw `UnsupportedOperationException` if the file system does not support `PosixFileAttributeView`. You will meet it where there are no POSIX permissions, such as on Windows NTFS.
+
+> The code above is a fragment without imports and exception handling.
 
 ## Try it yourself
 
-On Linux (WSL included), inside an empty directory you can throw away:
+On Linux (WSL included), try this inside **an empty directory you can throw away**.
 
 ```bash
-umask                      # current umask (usually 0022)
+umask                      # current umask (usually 0022, some login setups give 0002)
 touch f && mkdir d
 stat -c '%A %a %n' f d     # -rw-r--r-- 644 f, drwxr-xr-x 755 d
 chmod 640 f && stat -c '%A %a' f
@@ -234,9 +416,9 @@ stat -c '%A %a %n' /tmp /usr/bin/passwd   # the t and the s
 id                         # my user, group and supplementary groups
 ```
 
-- In `stat -c`, `%A` is the permissions and type in human-readable form and `%a` the permissions in octal (stat(1)).
+- In `stat -c`, `%A` is the permissions and type in human-readable form and `%a` the permissions in octal.
 - Wrapping commands in parentheses, as in `(umask 033; ...)`, changes the umask only in a subshell, so your current shell keeps its own.
-- As root the permission checks are bypassed and you will not see the refusals. Use a normal user.
+- As root the permission checks are bypassed and you will not see the refusals. Use **a normal user**.
 
 ## Quiz
 
@@ -246,7 +428,7 @@ id                         # my user, group and supplementary groups
 
 - [chmod(1)](https://man7.org/linux/man-pages/man1/chmod.1.html). Symbolic mode format (`ugoa`, `+-=`, `rwxXst`), numeric modes (4, 2, 1), setuid and setgid kept on directories and `00755`, the sticky bit, and that a symbolic link argument changes the file it points to. [symlink(7)](https://man7.org/linux/man-pages/man7/symlink.7.html). On Linux a symbolic link's permissions are not used and are always 0777.
 - [chmod(2)](https://man7.org/linux/man-pages/man2/chmod.2.html). Bit values (`S_IRUSR 00400` and so on), the meaning of search, only the owner or a privileged process changes the mode (EPERM).
-- [umask(2)](https://man7.org/linux/man-pages/man2/umask.2.html). The umask turns bits off in the mode of open and mkdir, the default 022, `0666 & ~022 = 0644`, inherited across fork and unchanged by execve, default ACLs.
+- [pam_umask(8)](https://man7.org/linux/man-pages/man8/pam_umask.8.html): with `usergroups`, 022 becomes 002. [umask(2)](https://man7.org/linux/man-pages/man2/umask.2.html). The umask turns bits off in the mode of open and mkdir, the default 022, `0666 & ~022 = 0644`, inherited across fork and unchanged by execve, default ACLs.
 - [open(2)](https://man7.org/linux/man-pages/man2/open.2.html), [mkdir(2)](https://man7.org/linux/man-pages/man2/mkdir.2.html), [mkdir(1)](https://man7.org/linux/man-pages/man1/mkdir.1.html). New file `mode & ~umask`, new directory `mode & ~umask & 0777`, the `mkdir` command's default `a=rwx - umask`, EACCES when search permission is missing on the path prefix.
 - [inode(7)](https://man7.org/linux/man-pages/man7/inode.7.html). Mode bit constants, setgid and sticky on directories.
 - [path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html). The order for choosing one of the three sets, search permission on directories along the way, root and `CAP_DAC_OVERRIDE`, the execute-bit exception.

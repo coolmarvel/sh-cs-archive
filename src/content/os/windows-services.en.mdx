@@ -1,23 +1,21 @@
 import { ServicesDemo } from "@/animations/services/services-demo";
+import { StepStill } from "@/components/player/step-still";
 import { Quiz } from "@/components/quiz/quiz";
 import { WINDOWS_SERVICES_QUIZ } from "./windows-services.quiz";
 
-When Windows starts, work such as the print queue, time synchronization and the DNS cache is already running before anyone signs in. How is that different from the programs on the desktop? Why does Task Manager show dozens of `svchost.exe` processes, and who decides that a service cannot be stopped because "other services depend on it"? This lesson reads Windows services as programs that the Service Control Manager (the SCM) launches and governs. It walks through the states a service reports to the SCM and the control codes the SCM sends, start types and dependencies, the account a service runs as and session 0, `svchost.exe` which packs several services into one process, and the recovery actions taken on failure, and then follows the start, stop and recovery of a service in an animation. Along the way it notes that a service's settings live under `HKLM\SYSTEM` from the [Windows registry structure](/en/learn/os/windows-registry/) lesson, and that service states are a different layer from the states in the [process state transitions](/en/learn/os/process-states/) lesson.
+Some staff are at work in the back before the shop opens. Windows is like that too. Before anyone signs in, work such as the print queue, time synchronization and the DNS cache is already running.
 
-## Services: programs the SCM launches and governs
+Programs like these are **services**. The one that launches and governs them is the Service Control Manager, the **SCM** for short.
 
-The Win32 documentation describes a service program as one that follows the interface rules of the SCM, short for Service Control Manager. A service can be started automatically when the system boots, by a user from the Services tool `services.msc`, or by a program that uses the service functions, and it runs even when nobody is signed in. Device drivers appear in the same list, but they are driver services that do not talk to the SCM, so this lesson leaves them out.
+## At a glance
 
-The SCM is an RPC server started at boot. The documentation lists six jobs for it.
+- A service is launched by **the SCM**, not by the user. It runs regardless of sign-in and has no screen to show the user.
+- The SCM does not find out a service's state. It is **the value the service itself reported**.
+- If other running services depend on a service, the SCM refuses to stop it, with error 1051.
+- `svchost.exe` is a shell that holds services. Task Manager shows dozens of them because most services are split up, each into a shell of its own.
+- A service that ends without reporting STOPPED counts as failed. The SCM then works through the recovery actions set for it.
 
-- Maintain the database of installed services.
-- Start services at boot or on request.
-- Enumerate installed services.
-- Keep status information for running services.
-- Pass control requests to running services.
-- Lock and unlock the service database.
-
-The SCM's process is `services.exe`. The ChangeServiceConfig2 page refers to services that share the SCM's process as "all services whose executable image is Services.exe". On Windows 11 at the time of writing, the parent of the Print Spooler `spoolsv.exe` and of the `svchost.exe` processes was `services.exe`, and the parent of `services.exe` was `wininit.exe`.
+Side by side with an ordinary program:
 
 | | Ordinary program | Service |
 |---|---|---|
@@ -28,21 +26,92 @@ The SCM's process is `services.exe`. The ChangeServiceConfig2 page refers to ser
 | How to stop it | Close the window, end the process | Send the SCM a stop control code |
 | Where its state is known | Whether the process is alive | The state the service reported to the SCM |
 
-> In Java terms the SCM is a servlet container such as Tomcat, and a service is a servlet. A servlet does not run its own `main`; the container calls `init`, hands it requests and ends it with `destroy`. Likewise the SCM launches the service's process and hands it start and stop requests, and the service handles them and reports its current state to the SCM.
+> A service's settings live under `HKLM\SYSTEM` from the [Windows registry structure](/en/learn/os/windows-registry/) lesson. Service states are a different layer from the states in the [process state transitions](/en/learn/os/process-states/) lesson.
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| SCM | Service Control Manager. It launches services, passes requests to them and keeps their status |
+| Control code | The number of a request the SCM sends to a service, such as stop or pause |
+| PENDING state | A state that is still under way, such as starting or stopping |
+| Start type | Whether the service is launched at boot or only on request |
+| Dependency | A service or group that must start before this one |
+| Session 0 | The session all services run in, separate from the user's desktop |
+| `svchost.exe` | The host program that loads and holds services built as DLLs |
+| Recovery action | What the SCM does when a service fails, such as restart it or run a command |
+
+## Services: programs the SCM launches and governs
+
+A service program is one that **follows the interface rules of the SCM**. It runs even when nobody is signed in.
+
+A service can be started in three ways.
+
+- Automatically, when the system boots
+- By a user, from the Services tool `services.msc`
+- By a program that uses the service functions
+
+> Device drivers appear in the same list. They are driver services that do not talk to the SCM, so this lesson leaves them out.
+
+### What the SCM does
+
+The SCM is an **RPC server** started at boot. It has six jobs.
+
+- Maintain the database of installed services.
+- Start services at boot or on request.
+- Enumerate installed services.
+- Keep status information for running services.
+- Pass control requests to running services.
+- Lock and unlock the service database.
+
+The SCM's process is `services.exe`. That is why the documentation refers to services that share the SCM's process as "all services whose executable image is Services.exe".
+
+> On Windows 11 at the time of writing, the parent of the Print Spooler `spoolsv.exe` and of the `svchost.exe` processes was `services.exe`, and the parent of `services.exe` was `wininit.exe`.
+
+### In Java terms: a servlet container
+
+The SCM is a servlet container such as Tomcat, and a service is a servlet. A servlet does not run its own `main`; the container calls `init`, hands it requests and ends it with `destroy`.
+
+Services work the same way. The SCM launches the process and hands it start and stop requests. The service handles them and **reports its current state to the SCM**.
 
 ## The skeleton of a service program: main, ServiceMain, the handler
 
-According to the Service Entry Point page, a service program usually starts in `main` like a console program, and `main` receives the arguments written in the registry's `ImagePath`. The difference is that it must call `StartServiceCtrlDispatcher` right away to connect to the SCM. A service program has three parts.
+A service program usually starts in `main` like a console program, and receives the arguments written in the registry's `ImagePath`. The difference is that it must **connect to the SCM** right away. `StartServiceCtrlDispatcher` does that.
 
-- `main`: after launching the process the SCM waits for this call, and the documentation says to make it within 30 seconds. If the call succeeds, this thread does not return until every service in the process is STOPPED; it becomes the dispatcher that hands out the requests the SCM sends over a named pipe.
-- `ServiceMain`: when a start request arrives, the dispatcher creates a new thread that calls this function. It first registers a handler with `RegisterServiceCtrlHandler`, and once initialization is done it uses `SetServiceStatus` to report `SERVICE_RUNNING` and the control codes it will accept.
-- The handler (`Handler`, `HandlerEx`): called on the dispatcher thread when a control request such as stop or pause arrives. It must return within 30 seconds, so lengthy cleanup goes to another thread, and the handler only reports `SERVICE_STOP_PENDING` before returning.
+A service program has three parts.
 
-What happens if you double-click a service executable in Explorer? The `StartServiceCtrlDispatcher` page says that when the program runs as a console application rather than as a service, the function fails with 1063 `ERROR_FAILED_SERVICE_CONTROLLER_CONNECT`. A service is only a service when the SCM launches it. If you want it to run in a console as well for debugging, the documentation's advice is to skip the service-specific code when this error comes back.
+| Part | When it is called | What it does |
+|---|---|---|
+| `main` | When the SCM launches the process | Connects to the SCM and becomes the dispatcher |
+| `ServiceMain` | When a start request arrives, on a new thread | Initializes and reports RUNNING |
+| The handler | When a control request such as stop or pause arrives, on the dispatcher thread | Takes the request and returns right away |
+
+### main becomes the dispatcher
+
+After launching the process, the SCM waits for the `StartServiceCtrlDispatcher` call. It should be made **within 30 seconds**.
+
+If the call succeeds, this thread does not return until every service in the process is STOPPED. Until then it works as the dispatcher, handing out the requests the SCM sends over a named pipe.
+
+### ServiceMain is where the service starts
+
+When a start request arrives, the dispatcher creates a new thread that calls this function.
+
+1. It first registers a handler with `RegisterServiceCtrlHandler`.
+2. Once initialization is done, it uses `SetServiceStatus` to report `SERVICE_RUNNING` and the control codes it will accept.
+
+### The handler must return quickly
+
+The handler is a function of the form `Handler` or `HandlerEx`. It must **return within 30 seconds**. So lengthy cleanup goes to another thread, and the handler only reports `SERVICE_STOP_PENDING` before returning.
+
+### What happens if you double-click it
+
+Double-click a service executable in Explorer and it runs as a console application, so `StartServiceCtrlDispatcher` fails with 1063 `ERROR_FAILED_SERVICE_CONTROLLER_CONNECT`. A service is only a service **when the SCM launches it**.
+
+> If you want it to run in a console as well for debugging, the documentation's advice is to skip the service-specific code when this error comes back.
 
 ## States: what a service reports to the SCM
 
-The `dwCurrentState` member of the `SERVICE_STATUS` structure is the service's state. There are seven values.
+The `dwCurrentState` member of the `SERVICE_STATUS` structure is the service's state. There are **seven values**.
 
 | State | Value | Meaning |
 |---|---|---|
@@ -54,25 +123,66 @@ The `dwCurrentState` member of the `SERVICE_STATUS` structure is the service's s
 | `SERVICE_PAUSE_PENDING` | 6 | Pausing |
 | `SERVICE_PAUSED` | 7 | Paused |
 
-The Service State Transitions page describes the flow like this.
+### How start and stop flow
 
-- The initial state is STOPPED. When the SCM starts the service, it sets the state to START_PENDING and calls `ServiceMain`. When the service finishes initializing and reports RUNNING, it has started successfully. If it reports any other state, the SCM or monitoring tools may treat it as a failed start.
-- The state usually changes while handling control requests such as stop, pause and continue. If the work takes a while, the service first reports the matching PENDING state and then reports the next state when the work is done.
-- The only state that can follow STOP_PENDING is STOPPED, and the SCM sends no more control requests to a service that has reported STOP_PENDING. If a service reports an invalid transition, though, the SCM does not fail the call.
+1. The initial state is STOPPED.
+2. When the SCM starts the service, it sets the state to START_PENDING and calls `ServiceMain`.
+3. When the service finishes initializing and reports RUNNING, it has started successfully.
+4. The state usually changes while handling control requests such as stop, pause and continue. If the work takes a while, the service first reports the matching PENDING state and then reports the next state when the work is done.
 
-`StartService` does not wait for the service's first report. It returns once the dispatcher says the `ServiceMain` thread was created, and the defaults the SCM sets at that moment are state START_PENDING, no accepted control codes (0), checkpoint 0 and a wait hint of 2 seconds.
+If it reports any state other than RUNNING in step 3, the SCM or monitoring tools may treat it as **a failed start**.
 
-While a PENDING state lasts, `dwCheckPoint` and `dwWaitHint` come into play. The service increments the checkpoint and must report again before the wait hint, in milliseconds, runs out. According to the Service Startup page, if a starting service does not update its status within 80 seconds plus the last wait hint, the SCM decides it has stopped responding, logs an event and stops the service.
+The only state that can follow STOP_PENDING is STOPPED. The SCM sends no more control requests to a service that has reported STOP_PENDING.
 
-These states are a different layer from Ready, Running and Waiting in the process state transitions lesson. Those states describe how the kernel puts threads on a CPU; a service's state is the value the service reported to the SCM to say "this is where I am". Even a RUNNING service spends most of its time with its process's threads in the Waiting state when there is nothing to do.
+> If a service reports an invalid transition, the SCM does not fail the call.
 
-> Compared with the lifecycle of an `ExecutorService`, RUNNING is the state that accepts work, STOP_PENDING is after `shutdown()` when `isShutdown()` is true but `isTerminated()` is still false, and STOPPED is when `isTerminated()` is true. The difference is that the SCM does not find out a service's state; the service reports it. If it does not report, the state the SCM knows does not change either.
+### StartService does not wait for the first report
 
-The `Status` that PowerShell's `Get-Service` returns is the .NET enumeration `ServiceControllerStatus`, which uses the same numbers (Stopped 1, Running 4). That is why sorting `Get-Service` output by status in ascending order puts Stopped before Running.
+`StartService` returns once the dispatcher says the `ServiceMain` thread was created. So a success does **not mean the service is fully up**.
+
+These are the defaults the SCM sets at that moment.
+
+| Field | Default |
+|---|---|
+| State | START_PENDING |
+| Accepted control codes | None (0) |
+| Checkpoint | 0 |
+| Wait hint | 2 seconds |
+
+<StepStill s={0} step={3} caption="The SCM result is success, yet W32Time is still START_PENDING. The values in the table are the SCM's defaults, not a report from the service."><ServicesDemo /></StepStill>
+
+### When it takes long, say you are alive
+
+While a PENDING state lasts, `dwCheckPoint` and `dwWaitHint` come into play: the checkpoint and the wait hint. The service **increments the checkpoint** and must report again before the wait hint, in milliseconds, runs out.
+
+If a starting service does not update its status within 80 seconds plus the last wait hint, the SCM decides it has stopped responding. It logs an event and stops the service.
+
+### A different layer from process states
+
+Ready, Running and Waiting in the process state transitions lesson describe how the kernel puts threads on a CPU. A service's state is the value **the service reported to the SCM** to say "this is where I am".
+
+So even a RUNNING service spends most of its time with its process's threads in the Waiting state when there is nothing to do.
+
+### Compared with the life of an ExecutorService
+
+| Service state | In `ExecutorService` terms |
+|---|---|
+| RUNNING | It accepts work |
+| STOP_PENDING | After `shutdown()`: `isShutdown()` is true but `isTerminated()` is still false |
+| STOPPED | `isTerminated()` is true |
+
+There is a difference. The SCM does not find out a service's state; **the service reports it**. If it does not report, the state the SCM knows does not change either.
+
+> The `Status` that PowerShell's `Get-Service` returns is the .NET enumeration `ServiceControllerStatus`, which uses the same numbers (Stopped 1, Running 4). That is why sorting the output by status in ascending order puts Stopped before Running.
 
 ### Control codes
 
-Service control programs such as `sc.exe`, the Services tool and PowerShell send control codes to the SCM with `ControlService`, and the SCM passes the code to the service's handler. The service declares which codes it accepts in `dwControlsAccepted`, and the SCM sends only those.
+Service control programs such as `sc.exe`, the Services tool and PowerShell do not talk to the service directly.
+
+1. The control program sends a control code to the SCM with `ControlService`.
+2. The SCM passes the code to the service's handler.
+
+The service declares which codes it accepts in `dwControlsAccepted`, and **the SCM sends only those**.
 
 | Control code | Value | Meaning | Declare to receive it |
 |---|---|---|---|
@@ -84,9 +194,11 @@ Service control programs such as `sc.exe`, the Services tool and PowerShell send
 | `SERVICE_CONTROL_PARAMCHANGE` | 6 | Startup parameters changed | `SERVICE_ACCEPT_PARAMCHANGE` |
 | 128 to 255 | | User-defined codes whose meaning the service decides | |
 
-The parentheses under the state line in `sc.exe query` output, for example `(STOPPABLE, NOT_PAUSABLE, IGNORES_SHUTDOWN)`, spell out the codes the service accepts. This service accepts stop, does not accept pause and does not take shutdown notifications.
+The parentheses under the state line in `sc.exe query` output spell out the codes the service accepts. `(STOPPABLE, NOT_PAUSABLE, IGNORES_SHUTDOWN)` means it accepts stop, but not pause or shutdown notifications.
 
-The ControlService page has a table of what the SCM does in each state.
+### The SCM refuses depending on the state
+
+The same request may be passed on or refused, depending on the service's state.
 
 | Service state | Stop request | Other control requests |
 |---|---|---|
@@ -95,11 +207,17 @@ The ControlService page has a table of what the SCM does in each state.
 | START_PENDING | Passed on if accepted | 1061 `ERROR_SERVICE_CANNOT_ACCEPT_CTRL` |
 | RUNNING, PAUSED, other PENDING states | Passed on if accepted | Passed on if accepted |
 
-Sending a code the service did not declare returns 1052 `ERROR_INVALID_SERVICE_CONTROL`. The SCM also handles control requests one at a time. If one service is stuck in its handler, a `ControlService` call aimed at another service blocks for up to 30 seconds and then fails with 1053 `ERROR_SERVICE_REQUEST_TIMEOUT`. That is why the handler has to return within 30 seconds.
+Sending **a code the service did not declare** returns 1052 `ERROR_INVALID_SERVICE_CONTROL`.
+
+### One request at a time
+
+The SCM handles control requests **one at a time**. If one service is stuck in its handler, a `ControlService` call aimed at another service blocks for up to 30 seconds. If that is not enough, it fails with 1053 `ERROR_SERVICE_REQUEST_TIMEOUT`.
+
+That is why the handler has to return within 30 seconds.
 
 ## Start types: when to launch
 
-The `Start` value in the service's key is its start type. Each tool shows the same value under a different name.
+The `Start` value in the service's key is its start type. **Each tool shows the same value under a different name**.
 
 | `Start` value | `CreateService` name | `sc.exe config start=` | `StartMode` in `Win32_Service` | Meaning |
 |---|---|---|---|---|
@@ -110,12 +228,41 @@ The `Start` value in the service's key is its start type. Each tool shows the sa
 | 3 | `SERVICE_DEMAND_START` | `demand` | Manual | When someone asks for it |
 | 4 | `SERVICE_DISABLED` | `disabled` | Disabled | Cannot be started |
 
-- Auto-start: at boot the SCM starts every auto-start service and the services they depend on. A dependency is started too even if it is demand-start. The order comes from the group order in `ServiceGroupOrder`, the tag order within a group in `GroupOrderList`, and each service's dependencies. The CreateService page adds, however, that tags are only used for drivers whose start type is boot or system.
-- Delayed auto-start: an auto-start service with the delayed flag `SERVICE_DELAYED_AUTO_START_INFO` added. During boot the SCM builds a list of delayed services and, a short while after the other auto-start services have started, starts them one at a time while honoring dependencies. There is no guarantee of exactly when, and the `ServiceMain` thread runs at the low priority `THREAD_PRIORITY_LOWEST` until it reports RUNNING. The flag only affects auto-start services, and a change takes effect at the next boot.
-- Demand-start: started when a program calls `StartService`. `sc.exe start` and the Start button in the Services tool use this function.
-- Disabled: a start request fails with 1058 `ERROR_SERVICE_DISABLED`. To start the service, first change its start type to another value.
+### Auto-start
 
-According to the Service Trigger Events page, since Windows 7 a service can register to be started or stopped when a trigger event occurs. The examples given are the arrival of a device of a given interface class and the availability of a particular firewall port. So a demand-start service may be running although nobody started it, and a trigger-started service may stop itself after an idle period when it has nothing to do. At the time of writing, `sc.exe qtriggerinfo W32Time` showed W32Time registered to start on the domain-joined status and on a custom system state change event.
+At boot the SCM starts every auto-start service **and the services they depend on**. A dependency is started too even if it is demand-start.
+
+Three things decide the order.
+
+1. The group order in `ServiceGroupOrder`
+2. The tag order within a group in `GroupOrderList`
+3. Each service's dependencies
+
+> The CreateService page adds, however, that tags are only used for drivers whose start type is boot or system.
+
+### Delayed auto-start
+
+This is an auto-start service with the delayed flag `SERVICE_DELAYED_AUTO_START_INFO` added. During boot the SCM builds a list of delayed services. **A short while after** the other auto-start services have started, it starts them one at a time while honoring dependencies.
+
+- There is no guarantee of exactly when.
+- The `ServiceMain` thread runs at the low priority `THREAD_PRIORITY_LOWEST` until it reports RUNNING.
+- The flag only affects auto-start services, and a change takes effect at the next boot.
+
+### Demand-start and disabled
+
+A demand-start service starts when a program calls `StartService`. `sc.exe start` and the Start button in the Services tool use this function.
+
+If the service is disabled, a start request **fails** with 1058 `ERROR_SERVICE_DISABLED`. To start it, first change its start type to another value.
+
+### Trigger start: launched by an event
+
+Since Windows 7, a service can register to be started or stopped when a **trigger event** occurs. Examples are the arrival of a device of a given interface class and the availability of a particular firewall port.
+
+So a demand-start service may be running although nobody started it. A trigger-started service may also stop itself after an idle period when it has nothing to do.
+
+> At the time of writing, `sc.exe qtriggerinfo W32Time` showed W32Time registered to start on the domain-joined status and on a custom system state change event.
+
+### On real services
 
 Here are a few built-in services as `Get-CimInstance Win32_Service` showed them on Windows 11 at the time of writing.
 
@@ -127,15 +274,34 @@ Here are a few built-in services as `Get-CimInstance Win32_Service` showed them 
 | MapsBroker | Stopped | Auto | True | NT AUTHORITY\NetworkService |
 | sppsvc | Stopped | Auto | True | NT AUTHORITY\NetworkService |
 
-- BITS has the delayed flag set but is demand-start. By the documentation, the flag is ignored for anything that is not an auto-start service, so it has no effect.
-- MapsBroker and sppsvc are auto-start (delayed) but were stopped. The start type only decides when the SCM starts a service; it is not a promise that the service keeps running. A service can report STOPPED and end on its own without a stop request from the SCM, like the trigger-started services above. Why these two were stopped was not checked.
-- On the same machine, `Get-Service` in Windows PowerShell 5.1 showed MapsBroker's `StartType` as plain `Automatic`. To see whether a service is delayed, look at `AUTO_START  (DELAYED)` in `sc.exe qc` or `DelayedAutoStart` in `Win32_Service`.
+**BITS** has the delayed flag set but is demand-start. The flag is ignored for anything that is not an auto-start service, so it has no effect.
 
-If an auto-start service fails to start at boot, its `ErrorControl` value decides what follows: 0 ignore and continue, 1 normal (log the error in the event log and continue), 2 severe, 3 critical. Values 2 and 3 reboot into the last-known-good configuration, and with 3 the boot stops if that configuration fails too.
+**MapsBroker and sppsvc** are auto-start (delayed) but were stopped. The start type only decides when the SCM starts a service; it is not a promise that the service keeps running.
+
+A service can report STOPPED and end on its own without a stop request from the SCM. The trigger-started services above do that. Why these two were stopped was not checked.
+
+> On the same machine, `Get-Service` in Windows PowerShell 5.1 showed MapsBroker's `StartType` as plain `Automatic`. To see whether a service is delayed, look at `AUTO_START  (DELAYED)` in `sc.exe qc` or `DelayedAutoStart` in `Win32_Service`.
+
+### When it fails to start at boot: ErrorControl
+
+If an auto-start service fails to start at boot, its `ErrorControl` value decides what follows.
+
+| Value | Name | What follows |
+|---|---|---|
+| 0 | Ignore | Boot continues |
+| 1 | Normal | The error is logged in the event log and boot continues |
+| 2 | Severe | Reboot into the last-known-good configuration |
+| 3 | Critical | As with 2. If that configuration fails too, the boot stops |
 
 ## Where the settings live: the Services key
 
-The SCM keeps its database of installed services in the registry under `HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services`. Each service has a subkey with the same name as the service, and the settings given to `CreateService` or `ChangeServiceConfig` become values of that key. On Windows 11 at the time of writing, the Print Spooler's key looked like this.
+The SCM keeps its database of installed services in the registry. The place is under `HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services`.
+
+Each service has **a subkey with the same name as the service**. The settings given to `CreateService` or `ChangeServiceConfig` become values of that key.
+
+### Reading the Print Spooler's key
+
+On Windows 11 at the time of writing, the Print Spooler's key looked like this.
 
 ```text
 C:\> reg query HKLM\SYSTEM\CurrentControlSet\Services\Spooler
@@ -167,15 +333,33 @@ HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\Spooler
 | `DisplayName` | `@%systemroot%\system32\spoolsv.exe,-1` | The display name, in a form that points at a string resource inside the executable |
 | `FailureActions` | A run of bytes | The recovery actions on failure, decoded in the failure and recovery section below |
 
-The `@file,-number` form of `DisplayName` matches `@[path]dllname,-strID`, the form the SERVICE_FAILURE_ACTIONS page gives for localized strings. `sc.exe qc Spooler` resolved this value and showed `Print Spooler`.
+> The `@file,-number` form of `DisplayName` matches `@[path]dllname,-strID`, the form the documentation gives for localized strings. `sc.exe qc Spooler` resolved this value and showed `Print Spooler`.
 
-The service name and the display name are different things. The service name is the key name and is what `sc.exe` and `Get-Service -Name` take. According to the CreateService page it is at most 256 characters, its case is preserved but comparisons ignore case, and `/` and `\` are not allowed. The display name is what the Services tool shows (Print Spooler for Spooler, Workstation for LanmanWorkstation, DNS Client for Dnscache).
+### Service name and display name
 
-The Database of Installed Services page says not to edit this database directly but to use the SCM's functions. On the command line, `sc.exe config` and `sc.exe failure` call those functions.
+The two are different things. The **service name** is the key name and is what `sc.exe` and `Get-Service -Name` take. The **display name** is what the Services tool shows.
+
+| Service name | Display name |
+|---|---|
+| Spooler | Print Spooler |
+| LanmanWorkstation | Workstation |
+| Dnscache | DNS Client |
+
+> A service name is at most 256 characters. Its case is preserved but comparisons ignore case, and `/` and `\` are not allowed.
+
+### Do not edit it directly
+
+The documentation says not to edit this database directly but to **use the SCM's functions**. On the command line, `sc.exe config` and `sc.exe failure` call those functions.
 
 ## Dependencies: services that must come up first
 
-A service lists the services or groups that must start before it in `DependOnService` and `DependOnGroup`. The `lpDependencies` argument of `CreateService` is that list, and depending on a group means the service can run if at least one member of the group is running after an attempt to start them all. The Workstation service looked like this at the time of writing.
+A service lists the services or groups that **must start before it** in `DependOnService` and `DependOnGroup`. The `lpDependencies` argument of `CreateService` is that list.
+
+> Depending on a group means the service can run if at least one member of the group is running after an attempt to start them all.
+
+### Looking both ways
+
+`sc.exe qc` shows the services this one depends on. The Workstation service looked like this at the time of writing.
 
 ```text
 C:\> sc.exe qc LanmanWorkstation
@@ -218,18 +402,45 @@ DISPLAY_NAME: Netlogon
 
 > These outputs were captured on a Korean Windows 11, where a few labels and status lines are translated. They are shown here with English labels: `TYPE`, `STATE` and `CHECKPOINT` are the names the sc.exe query documentation uses, `SUCCESS` appears in the English example on the Service Trigger Events page, and `TAG`, `DEPENDENCIES` and `entries read` are plain translations that were not observed on an English Windows.
 
-- On start: the SCM starts the dependencies first. If a dependency fails to start, the result is 1068 `ERROR_SERVICE_DEPENDENCY_FAIL`.
-- On stop: according to the Stopping a Service page, if services that depend on the target are running, the SCM does not forward the stop request and returns 1051 `ERROR_DEPENDENT_SERVICES_RUNNING`. In the example above, stopping LanmanWorkstation requires stopping the running SessionEnv first. The stopped Netlogon does not matter. A program that stops a service uses `EnumDependentServices` to find the running dependents and stops them first (the page's `DoStopSvc` example does exactly that).
+Netlogon's `WIN32_EXIT_CODE` of 1077 is **not a failure**. It is `ERROR_SERVICE_NEVER_STARTED`, which means "no attempts to start the service have been made since the last boot".
+
+### On start: dependencies first
+
+The SCM starts the dependencies first. If a dependency fails to start, the result is 1068 `ERROR_SERVICE_DEPENDENCY_FAIL`.
+
+### On stop: refused while dependents run
+
+If services that depend on the target are running, the SCM **does not forward** the stop request and returns 1051 `ERROR_DEPENDENT_SERVICES_RUNNING`.
+
+<StepStill s={1} step={1} caption="Stopping LanmanWorkstation was refused with 1051. The red dashed cell is the reason: SessionEnv is running. The states of all three services are unchanged."><ServicesDemo /></StepStill>
+
+In the example above, stopping LanmanWorkstation requires stopping the running SessionEnv first. The stopped Netlogon does not matter.
+
+- From a program: use `EnumDependentServices` to find the running dependents and stop them first. The `DoStopSvc` example in the documentation does exactly that.
 - PowerShell: `Stop-Service` needs `-Force` to stop a service that has dependents, and then it stops the dependents too. Its documentation recommends checking with `Get-Service -DependentServices` first to see what will stop along with it.
-- At system shutdown: according to the Service Control Handler Function page, the SCM does not consider dependencies by default and sends the shutdown notification to the running services. A service can therefore fail because something it depends on has already stopped. If order matters, list it in the `PreshutdownOrder` value under `HKLM\SYSTEM\CurrentControlSet\Control`.
 
-Netlogon's `WIN32_EXIT_CODE` of 1077 is not a failure. 1077 `ERROR_SERVICE_NEVER_STARTED` means "no attempts to start the service have been made since the last boot".
+Like Spring's `@DependsOn`, this records what must come up first. The difference shows when stopping. The SCM only refuses the stop; it **does not stop the dependents for you**.
 
-> Like Spring's `@DependsOn`, this records what must come up first. The difference shows when stopping: the SCM only refuses the stop while dependents are running; it does not stop them for you.
+### At system shutdown: order is ignored
+
+At system shutdown the SCM **does not consider dependencies** by default and sends the shutdown notification to the running services. A service can therefore fail because something it depends on has already stopped.
+
+> If order matters, list it in the `PreshutdownOrder` value under `HKLM\SYSTEM\CurrentControlSet\Control`.
 
 ## Accounts: whose rights a service runs with
 
-According to the Service User Accounts page, every service runs in the security context of one account. When starting a service the SCM signs in to that account and, if the sign-in succeeds, attaches the resulting access token to the service process. It also loads the user profile. The Starting Services on Demand page gives the order for a demand-start service: read the account information, sign in to the account, load the profile, create the process suspended, assign the token, let it run.
+Every service runs in the **security context of one account**. When starting a service the SCM signs in to that account and, if the sign-in succeeds, attaches the resulting access token to the service process. It also loads the user profile.
+
+For a demand-start service the order is this.
+
+1. Read the account information.
+2. Sign in to the account.
+3. Load the profile.
+4. Create the process suspended.
+5. Assign the token.
+6. Let it run.
+
+### The accounts to choose from
 
 | Account | Name in the configuration | On this computer | On the network | SID |
 |---|---|---|---|---|
@@ -239,16 +450,29 @@ According to the Service User Accounts page, every service runs in the security 
 | Virtual account | `NT SERVICE\ServiceName` | A local account Windows manages, no password | With the computer account's credentials | Starts with `S-1-5-80` |
 | User account | `Domain\User`, `.\User` | That account's rights | As that account | That account's SID |
 
-- Names: the LocalService and NetworkService pages say that although the account names appear localized, the SCM does not accept localized names, so always write `NT AUTHORITY\LocalService` and `NT AUTHORITY\NetworkService`.
-- HKCU under LocalSystem: for a service running as LocalSystem, `HKEY_CURRENT_USER` is associated with the default user, not with whoever is signed in. LocalService and NetworkService have their own subkeys under `HKEY_USERS`.
-- User accounts: the SCM leaves the password to a secure part of the LSA and does not manage it. If the password expires, the sign-in fails and the service cannot start, and an account without the "Log on as a service" right fails with 1069 `ERROR_SERVICE_LOGON_FAILED`.
-- Keep rights small: the LocalSystem page says most services do not need such a high privilege level and suggests LocalService or NetworkService instead. The `RequiredPrivileges` value in the Services key above lists in advance the privileges a service will use.
+These SIDs are the same names you saw under `HKEY_USERS` in the registry lesson. They connect to that lesson's point that `.DEFAULT` is the LocalSystem profile.
 
-These SIDs are the same names you saw under `HKEY_USERS` in the registry lesson, and they connect to that lesson's point that `.DEFAULT` is the LocalSystem profile.
+> Always write LocalService and NetworkService as `NT AUTHORITY\LocalService` and `NT AUTHORITY\NetworkService`. Although the account names appear localized, the SCM does not accept localized names.
+
+### Whose HKCU a service sees
+
+For a service running as LocalSystem, `HKEY_CURRENT_USER` is **not whoever is signed in**. It is associated with the default user. LocalService and NetworkService have their own subkeys under `HKEY_USERS`.
+
+### With a user account, the password matters
+
+The SCM leaves the password to a secure part of the LSA and does not manage it. So if the password **expires**, the sign-in fails and the service cannot start.
+
+An account without the "Log on as a service" right also fails, with 1069 `ERROR_SERVICE_LOGON_FAILED`.
+
+### Keep rights small
+
+Most services do not need a privilege level as high as LocalSystem's. The documentation suggests **LocalService or NetworkService instead**.
+
+The `RequiredPrivileges` value in the Services key above lists in advance the privileges a service will use.
 
 ## Session 0: services have no screen
 
-The Interactive Services page says that since Windows Vista services cannot interact with the user directly and that all services run in session 0. In the session column of `tasklist` at the time of writing, the signed-in user's Explorer was in session 1 (PIDs and memory removed; the Korean column names are translated).
+Since Windows Vista services cannot interact with the user directly, and **all services run in session 0**. In the session column of `tasklist`, the signed-in user's Explorer is in session 1.
 
 ```text
 Image Name                     PID Session Name        Session#
@@ -258,17 +482,39 @@ spoolsv.exe                    ... Services                   0
 explorer.exe                   ... Console                    1
 ```
 
-- The Print Spooler's `Type` carries the `0x100` flag for interacting with the desktop. But when `NoInteractiveServices` under `HKLM\SYSTEM\CurrentControlSet\Control\Windows` has its default value of 1 (the default is 0 on Windows 7 and Server 2008 R2), no service may run interactively, flag or not.
-- To show the user something, a service takes an indirect route: it uses `WTSSendMessage` to put up a dialog in the user's session, or it relies on a separate program running in the user's session that talks to the service through interprocess communication such as a named pipe.
-- If a highly privileged service such as one running as LocalSystem creates a window on the user's desktop, other programs on that desktop can interact with the window. That is why the documentation warns such services not to create windows on the interactive desktop.
+> Output at the time of writing, with PIDs and memory removed and the Korean column names translated.
 
-> A service written in Java can open a Swing window or a `JOptionPane` and nothing will appear on the user's screen. If it needs to talk to the user, build a small tray program separately and let it exchange messages with the service over a local socket or a named pipe.
+### The interactive flag does not help
+
+The Print Spooler's `Type` carries the `0x100` flag for interacting with the desktop. But when `NoInteractiveServices` has its **default value of 1**, no service may run interactively, flag or not.
+
+> The value is under `HKLM\SYSTEM\CurrentControlSet\Control\Windows`. Its default is 0 on Windows 7 and Server 2008 R2.
+
+### Showing something to the user
+
+A service takes **an indirect route**.
+
+- It uses `WTSSendMessage` to put up a dialog in the user's session.
+- It relies on a separate program running in the user's session that talks to the service through interprocess communication such as a named pipe.
+
+A service written in Java is no different. It can open a Swing window or a `JOptionPane` and nothing will appear on the user's screen. Build a small tray program separately and let it exchange messages with the service over a local socket or a named pipe.
+
+### A window with high privileges is dangerous
+
+If a highly privileged service such as one running as LocalSystem creates a window on the user's desktop, **other programs on that desktop can interact with the window**. That is why the documentation warns such services not to create windows on the interactive desktop.
 
 ## One process, several services: svchost
 
-In the service type of `SERVICE_STATUS`, a service with its own process is `SERVICE_WIN32_OWN_PROCESS`, value `0x10`, and a service that shares a process with other services is `SERVICE_WIN32_SHARE_PROCESS`, value `0x20`. The Service Programs page names the service host `svchost.exe` as the typical shared example and says it is reserved for the operating system, so services that are not part of Windows should implement their own host program.
+A service may have a process to itself or share one. The service type in `SERVICE_STATUS` says which.
 
-According to the Service Host page, `svchost.exe` is a shell that loads services from DLLs, and services with the same security requirements are grouped into host groups, each running in a different `svchost.exe`. The part after `-k` in the `ImagePath` values above is that group.
+| Type | Value | Process |
+|---|---|---|
+| `SERVICE_WIN32_OWN_PROCESS` | `0x10` | Has its own process |
+| `SERVICE_WIN32_SHARE_PROCESS` | `0x20` | Shares a process with other services |
+
+### svchost.exe is a shell
+
+`svchost.exe` is **a shell that loads services from DLLs**. Services with the same security requirements are grouped into host groups, each running in a different `svchost.exe`. The part after `-k` in `ImagePath` is that group.
 
 | Service | Account | `ImagePath` |
 |---|---|---|
@@ -276,7 +522,22 @@ According to the Service Host page, `svchost.exe` is a shell that loads services
 | LanmanWorkstation | NT AUTHORITY\NetworkService | `svchost.exe -k NetworkService -p` |
 | LanmanServer | LocalSystem | `svchost.exe -k netsvcs -p` |
 
-Since Windows 10 version 1703, desktop editions with more than 3.5 GB of memory split the previously grouped services so that each runs in its own `svchost.exe`. This keeps a problem in one service from spreading to others and lets resource use be seen per service. Some stay grouped, though. The examples the page gives are the Base Filtering Engine BFE with the Windows Firewall mpssvc, and the RPC Endpoint Mapper RpcEptMapper with Remote Procedure Call RpcSs, and such services have a `SvcHostSplitDisable` value of 1 in their keys. `tasklist /svc` at the time of writing showed exactly that (PIDs are example values; column names translated from Korean).
+> The service host is reserved for the operating system. The documentation says services that are not part of Windows should implement their own host program.
+
+### Why there are dozens of them
+
+Since Windows 10 version 1703, desktop editions with more than 3.5 GB of memory split the previously grouped services so that **each runs in its own `svchost.exe`**.
+
+This keeps a problem in one service from spreading to others and lets resource use be seen per service.
+
+### Services that stay grouped
+
+Some stay grouped. Such services have a `SvcHostSplitDisable` value of 1 in their keys. The documentation gives two pairs as examples.
+
+- The Base Filtering Engine BFE with the Windows Firewall mpssvc
+- The RPC Endpoint Mapper RpcEptMapper with Remote Procedure Call RpcSs
+
+`tasklist /svc` at the time of writing showed exactly that.
 
 ```text
 C:\> tasklist /svc /fi "services eq BFE"
@@ -292,14 +553,23 @@ Image Name                     PID Services
 svchost.exe                   1032 RpcEptMapper, RpcSs
 ```
 
-That machine was running dozens of `svchost.exe` processes, and only a few of them held more than one service. Two things follow from this design.
+> PIDs are example values, and the column names are translated from Korean. That machine was running dozens of `svchost.exe` processes, and only a few of them held more than one service.
 
-- Ending one `svchost.exe` in Task Manager kills every service inside it. To stop a single service, ask the SCM to stop it instead of ending the process.
-- The SERVICE_STATUS page says that even for a service that stopped responding past its wait hint, the SCM cannot end the process if the service shares it with others, because that would end the other services too.
+### Living together, dying together
+
+Ending one `svchost.exe` in Task Manager **kills every service inside it**. To stop a single service, ask the SCM to stop it instead of ending the process.
+
+The SCM is in the same position. Even for a service that stopped responding past its wait hint, it cannot end the process if the service shares it with others. That would end the other services too.
 
 ## Failure and recovery
 
-The SERVICE_FAILURE_ACTIONS page considers a service failed when it ends without reporting SERVICE_STOPPED. The SCM counts each service's failures since boot, and on the Nth failure it performs the Nth action (`[N-1]`) in the action array. If N is greater than the number of actions, it repeats the last one. If there is no failure for the set time (the reset period, in seconds), the count goes back to 0.
+A service has failed when it **ends without reporting** SERVICE_STOPPED. The SCM counts each service's failures since boot.
+
+- On the Nth failure it performs the Nth action (`[N-1]`) in the action array.
+- If N is greater than the number of actions, it repeats the last one.
+- If there is no failure for the set time, the count goes back to 0. That time is the reset period, in seconds.
+
+There are four actions to choose from, and each carries **a delay** in milliseconds.
 
 | Action (`SC_ACTION_TYPE`) | Value | What it does |
 |---|---|---|
@@ -308,7 +578,9 @@ The SERVICE_FAILURE_ACTIONS page considers a service failed when it ends without
 | `SC_ACTION_REBOOT` | 2 | Restart the computer |
 | `SC_ACTION_RUN_COMMAND` | 3 | Run a command, under the same account as the service |
 
-Each action carries a delay in milliseconds. The Print Spooler's recovery settings in `sc.exe qfailure` look like this (the Korean action lines are translated).
+### The Print Spooler's recovery settings
+
+`sc.exe qfailure` shows this (the Korean action lines are translated).
 
 ```text
 C:\> sc.exe qfailure Spooler
@@ -322,7 +594,7 @@ SERVICE_NAME: Spooler
                                        RESTART -- Delay = 5000 milliseconds.
 ```
 
-Reading the registry's `FailureActions` bytes in the order of the structure (reset period, reboot message, command, number of actions, action array) reveals one more action. The numbers are stored little-endian.
+But reading the registry's `FailureActions` bytes reveals **one more action**. The structure's order is reset period, reboot message, command, number of actions, action array. The numbers are stored little-endian.
 
 ```text
 10 0E 00 00   reset period 0x00000E10 = 3600 seconds
@@ -335,17 +607,46 @@ Reading the registry's `FailureActions` bytes in the order of the structure (res
 00 00 00 00   00 00 00 00   third action: 0 take no action
 ```
 
-`sc.exe qfailure` did not show the third action, the one that does nothing. So with these settings the first and second failures within an hour lead to a restart after 5 seconds, and from the third failure on nothing happens and the service stays stopped. The fourth failure also repeats the last action, "take no action". After an hour without failures it starts again from the first action.
+`sc.exe qfailure` did not show the third action, the one that does nothing. So these settings do the following.
 
-- Unclean stops: if `fFailureActionsOnNonCrashFailures` in `SERVICE_FAILURE_ACTIONS_FLAG` is true, a service that reported STOPPED with a nonzero `dwWin32ExitCode` also counts as failed. If it is false, only ending without STOPPED counts. The Print Spooler showed FALSE in `sc.exe qfailureflag Spooler`.
-- Exit codes: a service writes an error from starting or stopping into `dwWin32ExitCode`. To use its own code, it sets that value to 1066 `ERROR_SERVICE_SPECIFIC_ERROR` and puts the code in `dwServiceSpecificExitCode`.
-- Services that share the SCM's process, `services.exe`, cannot have recovery actions.
+| Failure | What happens |
+|---|---|
+| First and second within an hour | Restart after 5 seconds |
+| Third | Nothing, and the service stays stopped |
+| Fourth | Repeats the last action, "take no action" |
+| After an hour without failures | Starts again from the first action |
+
+<StepStill s={2} step={7} caption="The failure count has reached 3. The third line of the action table is take no action, so Spooler does not come back and stays STOPPED."><ServicesDemo /></StepStill>
+
+### Counting unclean stops as failures
+
+`fFailureActionsOnNonCrashFailures` in `SERVICE_FAILURE_ACTIONS_FLAG` decides this.
+
+| Value | What counts as a failure |
+|---|---|
+| True | Ending without STOPPED, and also reporting STOPPED with a nonzero `dwWin32ExitCode` |
+| False | Only ending without STOPPED |
+
+> The Print Spooler showed FALSE in `sc.exe qfailureflag Spooler`.
+
+### Exit codes and an exception
+
+A service writes an error from starting or stopping into `dwWin32ExitCode`. To use **its own code**, it sets that value to 1066 `ERROR_SERVICE_SPECIFIC_ERROR` and puts the code in `dwServiceSpecificExitCode`.
+
+> Services that share the SCM's process, `services.exe`, cannot have recovery actions.
 
 ## Running a Java application as a service
 
-The Java launcher `java.exe` is not a service program that calls `StartServiceCtrlDispatcher`, so running a Java application as a service takes a wrapper that keeps the SCM's side of the bargain for it. Tomcat's Windows service `Tomcat10.exe` uses procrun from Apache Commons Daemon, and the Spring Boot documentation points to winsw for Windows services.
+The Java launcher `java.exe` is not a service program that calls `StartServiceCtrlDispatcher`. So running a Java application as a service takes a **wrapper** that keeps the SCM's side of the bargain for it.
 
-procrun's jvm mode maps the service's start and stop to two static Java methods. Its documentation says the start method should not return until the stop method has been called, and that the two are called from different threads. That is the same shape as the `ServiceMain` thread and the handler thread.
+- Tomcat: its Windows service `Tomcat10.exe` uses procrun from Apache Commons Daemon.
+- Spring Boot: its documentation points to winsw for Windows services.
+
+### procrun's jvm mode
+
+This mode maps the service's start and stop to **two static Java methods**. The start method should not return until the stop method has been called, and the two are called from different threads.
+
+That is the same shape as the `ServiceMain` thread and the handler thread.
 
 ```java
 import java.util.concurrent.*;
@@ -372,22 +673,51 @@ public final class ExampleService {
 ```
 
 - procrun's `--StopTimeout` defaults to 60 seconds. If the service has not stopped by then, procrun tries to kill the service's whole process tree. The `awaitTermination` above is kept shorter than that.
-- The account is set with `--ServiceUser`. The Tomcat documentation also says that because the SCM does not accept localized names, you write `NT Authority\LocalService`, `NT Authority\NetworkService` or `LocalSystem`.
+- The account is set with `--ServiceUser`. Because the SCM does not accept localized names, you write `NT Authority\LocalService`, `NT Authority\NetworkService` or `LocalSystem`.
 - A service has no console window. Redirect standard output to a file, as procrun's `--StdOutput` does, or write to files with a logging library from the start.
 
-On Linux, systemd does the same job, but it runs an ordinary program as a service as it is and stops it with signals. The [systemd and units](/en/learn/os/systemd-units/) lesson covers unit files, start order, restarting and stopping, side by side with the tables in this lesson.
+> On Linux, systemd does the same job, but it runs an ordinary program as a service as it is and stops it with signals. The [systemd and units](/en/learn/os/systemd-units/) lesson covers unit files, start order, restarting and stopping, side by side with the tables in this lesson.
 
 ## Following it in the animation
 
-The scene below is a small imitation of the SCM and a few services. The top line is either the command run in this step or an event that happened without a command, such as a status report from the service, a process exit or an SCM recovery action. The table in the middle has one row per service with its state, accepted control codes, checkpoint and wait hint, and, depending on the scenario, the process image name and PID or the service it depends on. The state chip is gray for STOPPED, brown for START_PENDING and STOP_PENDING, and green for RUNNING. Cells that changed since the previous step have a blue border, and a cell that caused an error has a red dashed border. On a narrow screen the checkpoint, wait hint and process move to small text under each service row.
+The scene below is a small imitation of the SCM and a few services.
 
-The SCM result at the bottom is the last value the SCM returned: a green chip for success, or a red chip with the error number and name. Under it, the starting scenario shows the service lock and the Services key values the SCM read, and the failure scenario shows the failure count and the action table, with the action in use painted blue. The service names and recovery settings are real Windows values, but checkpoints, wait hints and PIDs are example values built from the documented rules.
+- Top line: the command run in this step, or an event that happened without a command, such as a status report from the service, a process exit or an SCM recovery action.
+- Table in the middle: one row per service with its state, accepted control codes, checkpoint and wait hint, and, depending on the scenario, the process image name and PID or the service it depends on.
+- SCM result at the bottom: the last value the SCM returned, a green chip for success or a red chip with the error number and name.
+
+What sits under the result depends on the scenario.
+
+| Scenario | Under the result |
+|---|---|
+| Starting | The service lock and the Services key values the SCM read |
+| Failure and recovery | The failure count and the action table, with the action in use painted blue |
+
+The state chip is gray for STOPPED, brown for START_PENDING and STOP_PENDING, and green for RUNNING. Cells that changed since the previous step have a blue border, and a cell that caused an error has a red dashed border.
+
+On a narrow screen the checkpoint, wait hint and process move to small text under each service row.
+
+> The service names and recovery settings are real Windows values, but checkpoints, wait hints and PIDs are example values built from the documented rules.
 
 <ServicesDemo />
 
-- **Starting**: the demand-start service W32Time has the display name Windows Time and runs as `NT AUTHORITY\LocalService` inside `svchost.exe -k LocalService`. It receives `sc.exe start W32Time`. The SCM reads the settings from the service's key, signs in to the account and creates a process in session 0. At the moment `StartService` returns, the state is START_PENDING with no accepted codes, checkpoint 0 and a wait hint of 2 seconds. The service reports once with a higher checkpoint, then reports RUNNING with the code it accepts, stop, and the start is complete. Jump to: [step 3](?s=0&step=3#anim-1), [step 5](?s=0&step=5#anim-1).
-- **Stop with dependents**: LanmanWorkstation is running; of the services depending on it, SessionEnv is running and Netlogon is stopped. `sc.exe stop LanmanWorkstation` is refused with 1051 `ERROR_DEPENDENT_SERVICES_RUNNING`. After SessionEnv is stopped first, going through STOP_PENDING to STOPPED, the same command is accepted and LanmanWorkstation also passes through STOP_PENDING to STOPPED. Finally, sending stop again to the stopped service returns 1062 `ERROR_SERVICE_NOT_ACTIVE`. Jump to: [step 1](?s=1&step=1#anim-1), [step 5](?s=1&step=5#anim-1), [step 6](?s=1&step=6#anim-1).
-- **Failure and recovery**: with the Print Spooler's actual default settings (reset 3600 seconds, restart after 5000 ms, restart after 5000 ms, take no action), the process ends three times without reporting STOPPED. After the first and second failures it restarts after 5 seconds and returns through START_PENDING to RUNNING; after the third there is no action and it stays STOPPED. Jump to: [step 1](?s=2&step=1#anim-1), [step 3](?s=2&step=3#anim-1), [step 7](?s=2&step=7#anim-1).
+**Starting**: the demand-start service W32Time receives `sc.exe start W32Time`. Its display name is Windows Time, and it runs as `NT AUTHORITY\LocalService` inside `svchost.exe -k LocalService`.
+
+- First the SCM reads the settings from the service's key, signs in to the account and creates a process in session 0.
+- [step 3](?s=0&step=3#anim-1): the moment `StartService` returns. The state is START_PENDING with no accepted codes, checkpoint 0 and a wait hint of 2 seconds.
+- [step 5](?s=0&step=5#anim-1): the service has reported once with a higher checkpoint, then reports RUNNING with the code it accepts, stop, and the start is complete.
+
+**Stop with dependents**: LanmanWorkstation is running. Of the services depending on it, SessionEnv is running and Netlogon is stopped.
+
+- [step 1](?s=1&step=1#anim-1): `sc.exe stop LanmanWorkstation` is refused with 1051 `ERROR_DEPENDENT_SERVICES_RUNNING`.
+- [step 5](?s=1&step=5#anim-1): SessionEnv is stopped first, going through STOP_PENDING to STOPPED. Then the same command is accepted and LanmanWorkstation also passes through STOP_PENDING to STOPPED.
+- [step 6](?s=1&step=6#anim-1): sending stop again to the stopped service returns 1062 `ERROR_SERVICE_NOT_ACTIVE`.
+
+**Failure and recovery**: the Print Spooler's process ends three times without reporting STOPPED. The settings are its actual defaults: reset 3600 seconds, restart after 5000 ms, restart after 5000 ms, take no action.
+
+- [step 1](?s=2&step=1#anim-1): the first failure. The action chosen is a restart after 5 seconds. The same happens after the second.
+- [step 3](?s=2&step=3#anim-1): the service has returned through START_PENDING to RUNNING.
+- [step 7](?s=2&step=7#anim-1): after the third failure there is no action and it stays STOPPED.
 
 > The scene does not stop services on a real machine. Actually stopping a service such as LanmanWorkstation cuts off file sharing, so when you try things yourself, use only the read commands below.
 
@@ -395,31 +725,52 @@ The SCM result at the bottom is the last value the SCM returned: a green chip fo
 
 ### Typing sc in PowerShell
 
-In Windows PowerShell 5.1, `sc` is an alias of `Set-Content` (it is in the alias list of the Set-Content page, and `Get-Alias sc` confirmed it at the time of writing). So `sc query Spooler` does not ask about a service; by `Set-Content`'s positional parameters it writes the text `Spooler` into a file named `query`. In PowerShell always type `sc.exe` with the extension. The Set-Content page for PowerShell 7 does not list this alias, but typing `sc.exe` out of habit is the safe choice.
+In Windows PowerShell 5.1, `sc` is **an alias of `Set-Content`**. So `sc query Spooler` does not ask about a service. By `Set-Content`'s positional parameters it writes the text `Spooler` into a file named `query`.
+
+In PowerShell always type `sc.exe` with the extension. The Set-Content page for PowerShell 7 does not list this alias, but typing `sc.exe` out of habit is the safe choice.
+
+> The alias is in the alias list of the Set-Content page, and `Get-Alias sc` confirmed it at the time of writing.
 
 ### start=auto fails
 
-An `sc.exe` option includes the equals sign in its name, and there must be one space after the equals sign. `sc.exe config ExampleSvc start= auto` works and `start=auto` fails (sc.exe config page).
+An `sc.exe` option includes the equals sign in its name, and there must be **one space after the equals sign**.
+
+| Command | Result |
+|---|---|
+| `sc.exe config ExampleSvc start= auto` | Works |
+| Written together as `start=auto` | Fails |
 
 ### Reading sc output as text
 
-On a Korean Windows only some labels in `sc.exe` output are Korean (the ones for type, state, checkpoint, tag and dependencies). A program that searches for the text `STATE` fails there. Read the number in `4  RUNNING` instead of the label, or use a tool that returns named properties, such as `Get-CimInstance Win32_Service`.
+On a Korean Windows **only some labels** in `sc.exe` output are Korean: the ones for type, state, checkpoint, tag and dependencies. A program that searches for the text `STATE` fails there.
+
+Read the number in `4  RUNNING` instead of the label, or use a tool that returns named properties, such as `Get-CimInstance Win32_Service`.
 
 ### qc and query disagree on the type
 
-`sc.exe qc` shows the configuration from the service database, while `sc.exe query` shows the status the SCM holds right now. At the time of writing W32Time was `20  WIN32_SHARE_PROCESS` in `qc` but `30  WIN32` in `query`. 0x30 is 0x10 and 0x20 combined. No documentation explaining this difference was found, so check `qc` for whether a service is shared.
+`sc.exe qc` shows the **configuration** from the service database, while `sc.exe query` shows the **status the SCM holds right now**. Even the type can differ between the two.
+
+At the time of writing W32Time was `20  WIN32_SHARE_PROCESS` in `qc` but `30  WIN32` in `query`. 0x30 is 0x10 and 0x20 combined.
+
+> No documentation explaining this difference was found. Check `qc` for whether a service is shared.
 
 ### A queued restart cannot be canceled
 
-According to the ChangeServiceConfig2 page, for a service configured to restart after failure the SCM queues the restart to happen after the delay, and a queued restart cannot be canceled. If you restart the service by hand and stop it again in the meantime, the service will restart unexpectedly when the delay runs out. To keep it stopped for sure, set its start type to Disabled.
+For a service configured to restart after failure, the SCM queues the restart to happen after the delay. A queued restart **cannot be canceled**.
+
+If you restart the service by hand and stop it again in the meantime, the service will restart unexpectedly when the delay runs out. To keep it stopped for sure, set its start type to Disabled.
 
 ### Changed environment variables do not reach services
 
-The Service Startup page says the SCM does not pass custom environment variables to a service and does not pass on changes to environment variables while the service runs. In terms of the [Windows environment variables and PATH](/en/learn/os/windows-env-path/) lesson, changing `Path` does not reach a service that is already running. The documentation suggests passing settings through registry values or `ServiceMain` arguments instead of environment variables.
+The SCM does not pass custom environment variables to a service. Nor does it pass on changes to environment variables **while the service runs**.
+
+In terms of the [Windows environment variables and PATH](/en/learn/os/windows-env-path/) lesson, changing `Path` does not reach a service that is already running. The documentation suggests passing settings through registry values or `ServiceMain` arguments instead of environment variables.
 
 ## Try it yourself
 
-These commands only read, in the command prompt (cmd). In PowerShell, type `sc.exe` instead of `sc`.
+### Command Prompt
+
+These commands **only read**, in the command prompt (cmd). In PowerShell, type `sc.exe` instead of `sc`.
 
 ```text
 sc.exe query Spooler
@@ -439,7 +790,9 @@ reg query HKLM\SYSTEM\CurrentControlSet\Services\Spooler
 - `sc.exe query state= all`: every service, stopped ones included. The output is long.
 - `tasklist /svc`: the services held by each process. Look for a `svchost.exe` that holds more than one.
 
-In PowerShell services come out as objects.
+### PowerShell
+
+In PowerShell services come out **as objects**.
 
 ```text
 Get-Service Spooler | Format-List *
@@ -450,10 +803,16 @@ Get-CimInstance Win32_Service | Where-Object { $_.StartMode -eq 'Auto' -and $_.S
 ```
 
 - `-DependentServices`, `-RequiredServices`: the two directions of the dependencies.
-- `Win32_Service`: shows by name properties that `Get-Service` in Windows PowerShell 5.1 lacks, such as `StartMode`, `DelayedAutoStart`, `StartName` (the account), `ProcessId` and `PathName`. Since PowerShell 6, `Get-Service` also shows `UserName`, `DelayedAutoStart`, `BinaryPathName` and `StartupType`.
+- `Win32_Service`: shows by name properties that `Get-Service` in Windows PowerShell 5.1 lacks, such as `StartMode`, `DelayedAutoStart`, `StartName` (the account), `ProcessId` and `PathName`.
 - The last line: auto-start services that are not running. They are often delayed or have finished their work and stopped.
 
-The properties window in `services.msc` shows the same information in tabs (General, Log On, Recovery, Dependencies). Use commands that change the start type or recovery actions (`sc.exe config`, `sc.exe failure`) only on a practice service you created yourself.
+> Since PowerShell 6, `Get-Service` also shows `UserName`, `DelayedAutoStart`, `BinaryPathName` and `StartupType`.
+
+### In a window
+
+The properties window in `services.msc` shows the same information in tabs: General, Log On, Recovery and Dependencies.
+
+> Use commands that change the start type or recovery actions (`sc.exe config`, `sc.exe failure`) only on **a practice service you created yourself**.
 
 ## Quiz
 

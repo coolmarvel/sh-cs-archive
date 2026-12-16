@@ -1,12 +1,36 @@
 import { HttpsDemo } from "@/animations/https/https-demo";
+import { StepStill } from "@/components/player/step-still";
 import { Quiz } from "@/components/quiz/quiz";
 import { HTTPS_TLS_QUIZ } from "./https-tls.quiz";
 
-The HTTP messages from the [HTTP requests and responses](/en/learn/network/http-messages/) lesson cross TCP as plain text. Anyone on the same network can read the path, the headers and the body, the receiver cannot tell if someone changed them on the way, and there is no way to check that the peer really is that site. HTTPS stops all three by sending the same HTTP messages over a TLS connection. This lesson follows the messages TLS 1.3 exchanges after the connection is opened by the [TCP three-way handshake](/en/learn/network/tcp-handshake/) and before the first HTTP request leaves, using bytes actually captured on a lab network while writing it. It also covers how certificates are checked, what is visible on the wire and what is hidden, how TLS 1.2 differs, and what the `PKIX path building failed` error often seen in Java means.
+Plain HTTP is like a postcard: whoever carries it can read and change it, and nobody can tell whether the sender is real. HTTPS puts the same content in a **sealed envelope** and also checks the identity of the other side.
+
+The envelope and the identity check are the job of TLS. The `PKIX path building failed` error often seen in Java comes from that identity check too.
+
+## At a glance
+
+- HTTPS sends [HTTP messages](/en/learn/network/http-messages/) **over a TLS connection**. Methods, status codes and headers keep their meaning.
+- TLS stops eavesdropping, silent changes and fake servers.
+- A TLS 1.3 handshake takes **one round trip**, TLS 1.2 takes two. Both run after the [TCP three-way handshake](/en/learn/network/tcp-handshake/) opens the connection.
+- The client checks the certificate's name, period and chain. If any of them is wrong it hangs up without sending the HTTP request.
+- Even with encryption, the site name (SNI) and the length of the data stay visible.
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| TLS | The protocol that encrypts a connection and checks the peer. This lesson covers 1.3 and 1.2 |
+| Handshake | The exchange before any data that picks the version and cipher, agrees on keys and checks the server |
+| Record | The box TLS puts bytes in |
+| Certificate | A document, signed by a certificate authority, that says which name owns which public key |
+| Trust store | The set of root certificates a client trusts in advance. Each one in it is a trust anchor |
+| SNI | The extension that names the wanted site in the ClientHello |
+| ALPN | The extension that picks the protocol to speak on this connection |
+| Forward secrecy | The property that a later leak of the server's private key is not enough to decrypt past connections |
 
 ## The three things HTTPS adds
 
-RFC 8446 section 1 lists three properties of the secure channel TLS provides.
+The secure channel TLS makes has **three properties** (RFC 8446 section 1).
 
 | Property | What RFC 8446 says | With plain HTTP |
 |---|---|---|
@@ -14,11 +38,13 @@ RFC 8446 section 1 lists three properties of the secure channel TLS provides.
 | Confidentiality | Data sent after the connection is set up is visible only to the two endpoints. The length of the data is not hidden | Anyone reads the path, headers, cookies and body |
 | Integrity | Data sent after the connection is set up cannot be modified by attackers without detection | The body can be changed on the way without the receiver knowing |
 
-RFC 9110 section 4.2.2 defines an `https` URI as the address of a server that can set up a TLS connection secured for HTTP, where secured means the server has been authenticated as acting on behalf of the named authority, and the communication has confidentiality and integrity protection acceptable to both sides. Without a port, it is 443. Methods, status codes and headers mean exactly what they meant in the HTTP lesson. TLS only puts those bytes in a box and encrypts them.
+Only the channel changes. Methods, status codes and headers mean exactly what they meant in the HTTP lesson, and TLS only puts those bytes in a box and encrypts them. Without a port, it is **443**.
+
+> RFC 9110 section 4.2.2 defines an `https` URI as the address of a server that can set up a TLS connection secured for HTTP. Secured means the server has been authenticated as acting on behalf of the named authority, with confidentiality and integrity protection acceptable to both sides.
 
 ## Lab setup: root, intermediate and server certificates
 
-Like a real site, the lab uses three certificates, all with ECDSA P-256 keys.
+Every number in this lesson comes from **bytes actually captured** on a lab network while writing it. Like a real site, the lab uses three certificates, all with ECDSA P-256 keys.
 
 | Certificate | Issuer | Contents | DER size |
 |---|---|---|---|
@@ -26,20 +52,45 @@ Like a real site, the lab uses three certificates, all with ECDSA P-256 keys.
 | Example Lab Issuing CA | Example Lab Root CA | Intermediate CA. `CA:TRUE, pathlen:0` | 470 bytes |
 | shop.example | Example Lab Issuing CA | Server certificate. SAN `shop.example`, `www.shop.example`, valid for 90 days | 503 bytes |
 
-The server is an nginx 1.29.8 (OpenSSL 3.5.6) container serving two sites, `shop.example` and `blog.example`, on one port 443. Its `ssl_certificate` file holds the server certificate followed by the intermediate. The client is `s_client` from OpenSSL 3.0.13. `-trace` decodes every message exchanged, and `-verify_return_error` makes it abort the handshake when certificate checking fails.
+| Role | What was used |
+|---|---|
+| Server | An nginx 1.29.8 (OpenSSL 3.5.6) container serving two sites, `shop.example` and `blog.example`, on one port 443 |
+| The server's `ssl_certificate` | A file with the server certificate followed by the intermediate |
+| Client | `s_client` from OpenSSL 3.0.13 |
 
 ```bash
 openssl s_client -connect 127.0.0.1:8443 -servername shop.example -alpn http/1.1 \
   -CAfile pki/root.crt -verify_hostname shop.example -verify_return_error -trace
 ```
 
-tcpdump attached to the server container's network captured the packets as well. The lengths in the tables below were counted by reading record headers from those packets, and they all matched the `-trace` output.
+- `-trace`: decodes every message exchanged.
+- `-verify_return_error`: aborts the handshake when certificate checking fails.
+
+> tcpdump attached to the server container's network captured the packets as well. The lengths in the tables below were counted by reading record headers from those packets, and they all matched the `-trace` output.
 
 ## Records: the boxes TLS carries bytes in
 
-TLS puts what it sends into records. A record header is 5 bytes: a 1-byte content type, a 2-byte version and a 2-byte length. The content types are handshake 22, ChangeCipherSpec 20, alert 21 and application data 23.
+TLS puts what it sends into **records**. A record header is 5 bytes.
 
-TLS 1.3 encrypts every record once keys exist, and always writes 23 (application_data) as the outer type. RFC 8446 section 5.2 says this is for compatibility with middleboxes that understood older versions; the real type is read from the last byte inside after decryption. So an encrypted record is the content + 1 type byte + a 16-byte authentication tag. The 66-byte HTTP request in this lab became an 83-byte record. Following section 5.1 the version field is 0x0303 (TLS 1.2); only the very first ClientHello may say 0x0301 for compatibility. The lab's ClientHello record said 0x0301.
+| Field | Size | Value |
+|---|---|---|
+| Content type | 1 byte | handshake 22, ChangeCipherSpec 20, alert 21, application data 23 |
+| Version | 2 bytes | 0x0303, the number of TLS 1.2 |
+| Length | 2 bytes | Number of bytes after the header |
+
+> The version field follows section 5.1; only the very first ClientHello may say 0x0301 for compatibility. The lab's ClientHello record said 0x0301.
+
+### Once encrypted, the outside always says 23
+
+TLS 1.3 encrypts every record once keys exist and **always writes application_data**, that is 23, as the outer type. The real type is read from the last byte inside after decryption.
+
+<StepStill s={0} step={3} caption="The server sent EncryptedExtensions. From here on the server's records only say application_data on the outside, and the observer strip at the bottom still holds just the plaintext values from the two Hellos."><HttpsDemo /></StepStill>
+
+So an encrypted record is **the content + 1 type byte + a 16-byte authentication tag**. The 66-byte HTTP request in this lab became an 83-byte record.
+
+> RFC 8446 section 5.2 says the outer type is written this way for compatibility with middleboxes that understood older versions.
+
+### The records of one visit
 
 These records crossed the wire while fetching `https://shop.example/hello.txt` once. Lengths exclude the 5-byte record header.
 
@@ -59,13 +110,21 @@ These records crossed the wire while fetching `https://shop.example/hello.txt` o
 | server -> client | application_data | 259 | HTTP response |
 | both | application_data | 19 | Closing alert `close_notify` |
 
-The six records the server sent in one go, ServerHello through Finished, arrived as a single 1391-byte TCP segment. `s_client` also summarized that it read 1391 bytes and wrote 409 bytes during the handshake.
+> The six records the server sent in one go, ServerHello through Finished, arrived as a single 1391-byte TCP segment. `s_client` also summarized that it read 1391 bytes and wrote 409 bytes during the handshake.
 
 ## One TLS 1.3 handshake
 
-RFC 8446 section 2 splits the handshake into three phases. Key exchange creates shared keying material and picks the cryptographic parameters; everything after this phase is encrypted. Server parameters settles the rest of the setup. Authentication authenticates the server and confirms the keys and the handshake are intact.
+The handshake has **three phases** (RFC 8446 section 2).
+
+| Phase | What it does |
+|---|---|
+| Key exchange | Creates shared keying material and picks the cryptographic parameters. Everything after this phase is encrypted |
+| Server parameters | Settles the rest of the setup |
+| Authentication | Authenticates the server and confirms the keys and the handshake are intact |
 
 ### ClientHello: the client lists what it can do
+
+The first message, ClientHello, is a list that says "this is what I can do".
 
 | Field | Value seen in the lab | Meaning |
 |---|---|---|
@@ -78,19 +137,36 @@ RFC 8446 section 2 splits the handshake into three phases. Key exchange creates 
 | signature_algorithms | 20, including `ecdsa_secp256r1_sha256` | Signature schemes it accepts |
 | legacy_session_id | 32 bytes | A trace of compatibility mode |
 
-Following RFC 8446 section 4.1.2, a TLS 1.3 client states its versions in the `supported_versions` extension and leaves the old version field at 0x0303, because some servers rejected higher version numbers. Filling the `legacy_session_id`, which could be empty, with 32 bytes and the 1-byte ChangeCipherSpec records seen later are the middlebox compatibility mode of appendix D.4, which makes the handshake look like a TLS 1.2 session resumption. The server sends this record right after its first handshake message, and the client, if not offering early data, right before its second flight.
+The key to TLS 1.3's speed is **`key_share`**. The client sends a public key for the group the server is likely to pick, before being asked.
 
-The key to TLS 1.3's speed is `key_share`. The client sends, in advance, a public key for the group the server is likely to pick. If the server does not accept that group, it sends a HelloRetryRequest to ask again as section 4.1.1 says, which costs one more round trip.
+> If the server does not accept that group, it sends a HelloRetryRequest to ask again as section 4.1.1 says, which costs one more round trip.
+
+### Why it pretends to be TLS 1.2
+
+A TLS 1.3 client states its real versions in the `supported_versions` extension and leaves the old version field at 0x0303, because **some servers rejected** higher version numbers (RFC 8446 section 4.1.2).
+
+The **middlebox compatibility mode** of appendix D.4 has a similar purpose. To make the handshake look like a TLS 1.2 session resumption, it adds two things.
+
+- 32 bytes in `legacy_session_id`, which could be empty.
+- A 1-byte ChangeCipherSpec that means nothing. The server sends it right after its first handshake message, and the client, if not offering early data, right before its second flight.
 
 ### ServerHello: choose, and agree on keys
 
 In its ServerHello the server chose TLS 1.3 and `TLS_AES_256_GCM_SHA384` and sent its own x25519 public key. The chosen version also goes in `supported_versions`, and the old version field still says 0x0303.
 
-Here the two sides reach the same secret with ECDHE. Each makes a private key just for this connection and sends the matching public key. Mixing your own private key with the peer's public key gives the same value on both sides, yet someone who saw both public keys on the wire cannot compute it. From this shared secret and the messages so far, both derive the handshake keys. RFC 8446 section 1.2 says TLS 1.3 removed static RSA key exchange, so every public-key based key exchange provides forward secrecy. Even if the server's private key leaks later, that alone cannot recover the keys of past connections.
+Here the two sides reach the same secret with **ECDHE**.
 
-The 1-byte ChangeCipherSpec after the ServerHello is the compatibility record mentioned above and means nothing.
+1. Each makes a private key just for this connection and sends the matching public key.
+2. Each mixes its own private key with the peer's public key. Both sides get the same value.
+3. From this shared secret and the messages so far, both derive the handshake keys.
+
+Someone who saw both public keys on the wire **cannot compute that value**.
+
+> RFC 8446 section 1.2 says TLS 1.3 removed static RSA key exchange, so every public-key based key exchange provides forward secrecy. Even if the server's private key leaks later, that alone cannot recover the keys of past connections.
 
 ### The server's other four: all encrypted
+
+After the ServerHello the server sends four more messages, all encrypted with the handshake keys.
 
 | Message | Record length | Seen in the lab |
 |---|---|---|
@@ -99,16 +175,43 @@ The 1-byte ChangeCipherSpec after the ServerHello is the compatibility record me
 | CertificateVerify | 97 | 72-byte `ecdsa_secp256r1_sha256` signature |
 | Finished | 69 | 48-byte MAC over the whole handshake |
 
-- EncryptedExtensions, following section 4.3.1, comes right after the ServerHello and is the first message encrypted with handshake keys. Extensions that TLS 1.2 carried in the plaintext ServerHello moved here.
-- In Certificate the first entry is the server's own certificate, and each following one should certify the one before it (section 4.4.2). A trust anchor may be left out, since the client must have it already. The lab server did not send the root.
-- CertificateVerify, following section 4.4.3, is explicit proof that the endpoint has the private key matching its certificate. It signs the hash of the handshake messages so far, so a fake server that copied the certificate cannot produce it.
-- Finished, following section 4.4.4, is the last message of the authentication phase and is essential for authenticating the handshake and the computed keys. If anyone changed even one earlier message, it would not match the value the client computes. Its 48 bytes equal the length of SHA-384, the hash of the chosen suite.
+### EncryptedExtensions: the rest of the setup
+
+It comes right after the ServerHello and is the **first message** encrypted with handshake keys (section 4.3.1). Extensions that TLS 1.2 carried in the plaintext ServerHello moved here.
+
+### Certificate: the identity card
+
+The first entry is the server's own certificate, and each following one should **certify the one before it** (section 4.4.2). A trust anchor may be left out, since the client must have it already. The lab server did not send the root.
+
+### CertificateVerify: proof of owning the identity card
+
+Anyone can copy a certificate. So the server gives **explicit proof that it has the private key** matching its certificate (section 4.4.3).
+
+It signs the hash of the handshake messages so far, so a fake server that copied the certificate cannot produce this message.
+
+### Finished: the check that nobody changed anything
+
+It is the last message of the authentication phase and is essential for authenticating the handshake and the computed keys (section 4.4.4). If anyone **changed even one** earlier message, it would not match the value the client computes.
+
+> The 48 bytes of Finished equal the length of SHA-384, the hash of the chosen suite.
 
 ### The client's Finished and the first request: one round trip
 
-The client checks the certificate (next section), verifies the CertificateVerify signature and the server's Finished, then sends its own Finished, and right after that it sent the HTTP request. It received only one answer from the server after sending the ClientHello, so a full TLS 1.3 handshake takes one round trip. Counting the round trip that opens the TCP connection, the request leaves in the second round trip.
+Once the client has the server's answer, it goes in this order.
 
-After the request the server sent two NewSessionTickets. Following section 4.6.1 the server may send this message at any time after receiving the client's Finished, and the client can use the ticket to reconnect later. The ticket's 300-second lifetime hint matches nginx's default `ssl_session_timeout` of 5 minutes.
+1. It checks the certificate (next section).
+2. It verifies the CertificateVerify signature and the server's Finished.
+3. It sends its own Finished, and right after that the HTTP request.
+
+It received only one answer from the server after sending the ClientHello, so a full TLS 1.3 handshake takes **one round trip**. Counting the round trip that opens the TCP connection, the request leaves in the second round trip.
+
+### Two session tickets
+
+After the request the server sent two NewSessionTickets. The client can use a ticket to **reconnect later**.
+
+> Following section 4.6.1 the server may send this message at any time after receiving the client's Finished. The ticket's 300-second lifetime hint matches nginx's default `ssl_session_timeout` of 5 minutes.
+
+### The summary of s_client
 
 This is the summary `s_client` printed at the end.
 
@@ -129,7 +232,7 @@ Verify return code: 0 (ok)
 
 ## Certificate checks: name, period and chain
 
-Encryption alone is not enough: an encrypted connection with an attacker is worth nothing. RFC 9110 section 4.3.4 says the client must verify that the service's identity matches the origin server of the URI, which requires a configured set of trust anchors. The client checks three things.
+Encryption alone is not enough: **an encrypted connection with an attacker** is worth nothing. So the client checks three things.
 
 | Check | Rule | The shop.example certificate |
 |---|---|---|
@@ -137,9 +240,35 @@ Encryption alone is not enough: an encrypted connection with an attacker is wort
 | Period | Is now between `notBefore` and `notAfter` (for every certificate in the chain) | 90 days from 2026-12-15 |
 | Chain | Following issuers, does it reach a root in the trust store, and does every signature verify | shop.example -> Issuing CA -> Root CA |
 
-The name comes from the SAN, not the subject's common name (CN). RFC 9110 says clients must not use CN for matching, and RFC 9525 section 2 says the CN must not be used to identify a service because it is free-form text and so ambiguous. Comparison is label by label without case, and a wildcard matches a single label only when it is the whole left-most label (section 6.3). `*.shop.example` matches `api.shop.example` but not `shop.example` or `a.b.shop.example`.
+<StepStill s={0} step={5} caption="Name, period and chain in the certificate check panel all pass. The chain went through Issuing CA and reached Example Lab Root CA in the trust store."><HttpsDemo /></StepStill>
 
-The chain check is path validation from RFC 5280 section 6.1. Section 6.1.3 checks for each certificate in the path that the signature verifies, the current time is in the validity period, it is not revoked, and the issuer name links to the previous certificate. Section 6.1.4 also requires `cA` in `basicConstraints` to be TRUE on intermediates. The lab has no revocation list, so revocation checking is not covered here.
+> RFC 9110 section 4.3.4 says the client must verify that the service's identity matches the origin server of the URI, which requires a configured set of trust anchors.
+
+### The name comes from the SAN
+
+The name comes from the **SAN**, not the subject's common name (CN). Comparison is label by label without case. A wildcard matches a single label only when it is the whole left-most label (RFC 9525 section 6.3).
+
+| Name in the address | Does `*.shop.example` match |
+|---|---|
+| `api.shop.example` | Yes |
+| `shop.example` | No |
+| `a.b.shop.example` | No |
+
+> RFC 9110 says clients must not use CN for matching. RFC 9525 section 2 says the CN must not be used to identify a service because it is free-form text and so ambiguous.
+
+### The chain is followed to the root
+
+The chain check follows the issuers and confirms the points below **for each certificate**. RFC 5280 section 6.1 calls it path validation.
+
+- Does the signature verify
+- Is the current time in the validity period
+- Is it not revoked
+- Does the issuer name link to the previous certificate
+- On an intermediate, is `cA` in `basicConstraints` TRUE (section 6.1.4)
+
+> The first four are in section 6.1.3. The lab has no revocation list, so revocation checking is not covered here.
+
+### Checking under changed conditions
 
 `openssl verify` checked the same certificate under changed conditions.
 
@@ -160,22 +289,51 @@ CN = shop.example
 error 10 at 0 depth lookup: certificate has expired
 ```
 
-The second case is what happens when a server does not send its intermediate. The root is there, but the link between shop.example and the root is missing, so the chain breaks. The `-attime` in the fourth case moves the check time to 25 March 2027.
+| Case | What changed | Result |
+|---|---|---|
+| First | Nothing | Passes |
+| Second | The intermediate is not given | The root is there, but the link between shop.example and the root is missing, so the chain breaks |
+| Third | The name is `api.shop.example` | The name is wrong |
+| Fourth | `-attime` moves the check time to 25 March 2027 | The period is over |
 
-When a check fails during the handshake, the client sends an alert and hangs up. The lab's `s_client` sent `unknown_ca(48)` when the root was missing from its trust store and `bad_certificate(42)` when the name was wrong. RFC 8446 section 6.2 uses `unknown_ca` when a chain was received but not accepted because the CA certificate could not be located or matched with a known trust anchor. curl ended with exit code 60 in both cases.
+The second case is what happens when a server **does not send its intermediate**.
+
+### A failed check ends in an alert
+
+When a check fails during the handshake, the client **sends an alert and hangs up**.
+
+<StepStill s={1} step={6} caption="The lab root is not in the trust store, so the chain check fails. The client sent the unknown_ca(48) alert and hung up, leaving CertificateVerify and Finished unread."><HttpsDemo /></StepStill>
+
+| Why it failed | Alert the lab's `s_client` sent | curl exit code |
+|---|---|---|
+| The root is missing from the trust store | `unknown_ca(48)` | 60 |
+| The name is wrong | `bad_certificate(42)` | 60 |
 
 ```text
 curl: (60) SSL certificate OpenSSL verify result: unable to get local issuer certificate (20)
 curl: (60) SSL: no alternative certificate subject name matches target hostname 'api.shop.example'
 ```
 
-The wording varies a little between curl versions. The two lines above came from curl 8.17.0 inside the server container; the same connection with curl 8.5.0 spells it `target host name`.
+> RFC 8446 section 6.2 uses `unknown_ca` when a chain was received but not accepted because the CA certificate could not be located or matched with a known trust anchor.
+>
+> The wording varies a little between curl versions. The two lines above came from curl 8.17.0 inside the server container; the same connection with curl 8.5.0 spells it `target host name`.
 
-One caution with `s_client`: as the OpenSSL documentation says, it is a test tool, so without `-verify_return_error` it continues the handshake after verification errors and accepts any chain. Always look for `Verify return code` 0 at the end of its output. curl's `-k` likewise skips the verification step, as its manual says. In the lab, `curl -k https://api.shop.example/hello.txt` fetched `hello, tls` even with a certificate for the wrong name. RFC 9110 notes that ignoring the server's identity leaves a connection open to active attack.
+### Test tools can skip the check
+
+Before trusting the result of a test tool, see **whether it checked at all**.
+
+| Tool | What to watch |
+|---|---|
+| `s_client` | Without `-verify_return_error` it continues the handshake after verification errors and accepts any chain. Always look for `Verify return code` 0 at the end of its output |
+| `curl -k` | Skips the verification step. In the lab, `curl -k https://api.shop.example/hello.txt` fetched `hello, tls` even with a certificate for the wrong name |
+
+> Both behaviors are in the tools' documentation, and the OpenSSL documentation calls `s_client` a test tool. RFC 9110 notes that ignoring the server's identity leaves a connection open to active attack.
 
 ## SNI: several certificates on one address
 
-The certificate is sent in the handshake, before the HTTP request. A server with several sites on one IP address must choose a certificate before it sees any `Host` header. RFC 6066 section 3 starts from the problem that TLS gives the client no way to tell the server which name it is contacting, and adds the `server_name` extension to the ClientHello. The nginx documentation likewise says that without SNI the server can only hand out the default server's certificate, whatever name was requested.
+The certificate is sent in the handshake, **before** the HTTP request. A server with several sites on one IP address must choose a certificate before it sees any `Host` header.
+
+So the client writes the name it wants in the ClientHello. That is **SNI**, the `server_name` extension. These are the certificates received in the lab for different names.
 
 | SNI in the ClientHello | Certificate received |
 |---|---|
@@ -184,17 +342,28 @@ The certificate is sent in the handshake, before the HTTP request. A server with
 | none (`-noservername`) | `CN = shop.example` (default server) |
 | `api.shop.example` | `CN = shop.example` (no matching site, so the default server; the name check fails) |
 
-SNI lives in the ClientHello, so it is plaintext. The ClientHello record captured in the lab held the bytes of `shop.example` as they are. RFC 6066 does not allow IP addresses in `HostName`, so a client connecting by IP address usually sends no SNI.
+SNI lives in the ClientHello, so it is **plaintext**. The ClientHello record captured in the lab held the bytes of `shop.example` as they are.
+
+> RFC 6066 section 3 starts from the problem that TLS gives the client no way to tell the server which name it is contacting. It also does not allow IP addresses in `HostName`, so a client connecting by IP address usually sends no SNI.
+>
+> The nginx documentation likewise says that without SNI the server can only hand out the default server's certificate, whatever name was requested.
 
 ## ALPN: what to speak on this connection
 
-ALPN settles, inside the handshake, which protocol runs on the TLS connection. Following RFC 7301 section 1 the client sends a list in the ClientHello and the server returns its choice, so no extra round trip is needed. The server picks one it supports that the client also offered (section 3.2).
+ALPN settles, inside the handshake, which **protocol** runs on the TLS connection.
 
-Java 21's HttpClient sent `[h2, http/1.1]`, and the lab's nginx, without http2 enabled, chose `http/1.1`. So `res.version()` was `HTTP_1_1`. The choice traveled in the encrypted EncryptedExtensions in TLS 1.3 and in the plaintext ServerHello in TLS 1.2. The client's list is plaintext in both versions.
+1. The client sends a list in the ClientHello.
+2. The server picks one it supports that the client also offered and returns it (RFC 7301 section 3.2).
+
+It rides on the handshake, so **no extra round trip** is needed (section 1).
+
+Java 21's HttpClient sent `[h2, http/1.1]`, and the lab's nginx, without http2 enabled, chose `http/1.1`. So `res.version()` was `HTTP_1_1`.
+
+> The choice traveled in the encrypted EncryptedExtensions in TLS 1.3 and in the plaintext ServerHello in TLS 1.2. The client's list is plaintext in both versions.
 
 ## What the wire shows and hides
 
-This is what someone who only watches packets could read in the lab. Scanning every record in the captured packets, the text `Host:` appeared nowhere.
+This is what someone who only watches packets could read in the lab. **The name and the lengths are visible, the content is not.**
 
 | Item | TLS 1.3 | TLS 1.2 |
 |---|---|---|
@@ -206,11 +375,13 @@ This is what someone who only watches packets could read in the lab. Scanning ev
 | Path, headers, cookies, body | Hidden | Hidden |
 | Record lengths and timing | Visible | Visible |
 
-The visible lengths are worth remembering. As RFC 8446 section 1 says, TLS does not hide the length of the data. The HTTP response in this lab was a 259-byte record, and response sizes can help tell pages apart.
+The visible lengths are worth remembering. The HTTP response in this lab was a 259-byte record, and response sizes can help tell pages apart.
+
+> Scanning every record in the captured packets, the text `Host:` appeared nowhere. RFC 8446 section 1 says that the length is not hidden.
 
 ## Compared with TLS 1.2: two round trips
 
-Connecting to the same server with `s_client -tls1_2` goes like this.
+Connecting to the same server with `s_client -tls1_2` takes **two round trips** before the request leaves.
 
 | Turn | client -> server | server -> client |
 |---|---|---|
@@ -218,26 +389,73 @@ Connecting to the same server with `s_client -tls1_2` goes like this.
 | Second round trip | ClientKeyExchange 37, ChangeCipherSpec 1, Finished 40 | NewSessionTicket 218, ChangeCipherSpec 1, Finished 40 |
 | After that | HTTP request 90 | HTTP response 266 |
 
-- The chosen suite was `ECDHE-ECDSA-AES256-GCM-SHA384`. Its name holds the key exchange (ECDHE), the certificate's signature scheme (ECDSA) and the cipher (AES-256-GCM). A TLS 1.3 suite name has only the cipher and the hash; key exchange and signatures are negotiated separately through `key_share` and `signature_algorithms`.
-- The server's x25519 public key arrives in ServerKeyExchange, signed with the certificate's private key. The client's public key goes in the second round trip's ClientKeyExchange. Because no key exchange value is sent in advance, the client can send the request only after receiving the server's Finished.
-- TLS 1.2 AES-GCM records carry an 8-byte explicit nonce and a 16-byte tag, as RFC 5288 defines, so the 66-byte request became 90 bytes. The encrypted Finished still had handshake as its outer type.
-- `s_client` summarized that it read 1482 bytes and wrote 317 bytes during the handshake.
+### Why one more round trip
 
-nginx's default `ssl_protocols` is `TLSv1.2 TLSv1.3`. The older TLS 1.0 and 1.1 were formally deprecated by RFC 8996.
+Because **no key exchange value is sent in advance**. The server's public key goes in the first round trip and the client's in the second. So the client can send the request only after receiving the server's Finished.
+
+> The server's x25519 public key arrives in ServerKeyExchange, signed with the certificate's private key. The client's public key goes in ClientKeyExchange.
+
+### The certificate is in plain view
+
+The TLS 1.2 Certificate travels in **plaintext**. Someone watching can read from it which site it is.
+
+<StepStill s={2} step={3} caption="The 986-byte Certificate of TLS 1.2 is plaintext with handshake as its outer type, so the two certificate names appear in the observer strip at the bottom."><HttpsDemo /></StepStill>
+
+### Suite names and record sizes
+
+A TLS 1.2 suite name holds **the key exchange and the signature too**. The suite chosen this time was `ECDHE-ECDSA-AES256-GCM-SHA384`.
+
+| | TLS 1.3 | TLS 1.2 |
+|---|---|---|
+| In the suite name | The cipher and the hash | The key exchange (ECDHE), the certificate's signature scheme (ECDSA) and the cipher (AES-256-GCM) |
+| Key exchange and signatures | Negotiated separately through `key_share` and `signature_algorithms` | Bundled in the suite |
+| Record for the 66-byte request | 83 bytes | 90 bytes. It carries an 8-byte explicit nonce and a 16-byte tag (RFC 5288) |
+| Outer type of the encrypted Finished | application_data | Still handshake |
+| Read and written by `s_client` during the handshake | 1391 bytes, 409 bytes | 1482 bytes, 317 bytes |
+
+> nginx's default `ssl_protocols` is `TLSv1.2 TLSv1.3`. The older TLS 1.0 and 1.1 were formally deprecated by RFC 8996.
 
 ## Reconnecting: session tickets and 0-RTT
 
-Saving the ticket from the first connection with `-sess_out` and reconnecting with `-sess_in` makes `s_client` print `Reused, TLSv1.3`. The ClientHello grew to 612 bytes because of the `pre_shared_key` extension holding the ticket (299 bytes), but the server sent no Certificate or CertificateVerify, and the handshake the server sent shrank to 267 bytes. `psk_key_exchange_modes` was `psk_dhe_ke`, so an x25519 key exchange still took place, and the new connection's keys do not depend on the ticket alone.
+### Reconnecting with a ticket
 
-0-RTT goes one step further and sends the first request together with the ClientHello of such a reconnection. RFC 8446 section 2.3 warns that 0-RTT data has weaker security properties: it is encrypted only with keys from the ticket and is not forward secret, and there is no guarantee against replay between connections. An attacker can resend the same 0-RTT request, so it is safest not to use it for requests that change state. nginx's `ssl_early_data` is off by default, and the lab's summary printed `Early data was not sent`.
+With a ticket from the first connection, the next one **does not send the certificate again**. Saving the ticket with `-sess_out` and reconnecting with `-sess_in` makes `s_client` print `Reused, TLSv1.3`.
+
+| | First connection | Reconnection |
+|---|---|---|
+| ClientHello | 324 bytes | 612 bytes, because of the `pre_shared_key` extension holding the ticket (299 bytes) |
+| Certificate, CertificateVerify | Sent | Not sent |
+| Handshake from the server | 1391 bytes | 267 bytes |
+
+> `psk_key_exchange_modes` was `psk_dhe_ke`, so an x25519 key exchange still took place. The new connection's keys therefore do not depend on the ticket alone.
+
+### 0-RTT: sending the first request along
+
+0-RTT goes one step further and sends **even the first request** together with the ClientHello of such a reconnection. In return its security properties are weaker (RFC 8446 section 2.3).
+
+- It is encrypted only with keys from the ticket and is not forward secret.
+- There is no guarantee against replay between connections. An attacker can resend the same 0-RTT request.
+
+So it is safest not to use it for **requests that change state**.
+
+> nginx's `ssl_early_data` is off by default, and the lab's summary printed `Early data was not sent`.
 
 ## Newer OpenSSL: X25519MLKEM768
 
-curl 8.17.0 inside the server container uses OpenSSL 3.5.6. Connecting to the same server with it printed `SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 / X25519MLKEM768`, and the Client hello curl reported was 1558 bytes, far larger than the 324-byte ClientHello of OpenSSL 3.0.13, which sent x25519 alone. The OpenSSL 3.5 release notes say the default key shares were changed to X25519MLKEM768 and X25519. X25519MLKEM768 is a key exchange group that combines x25519 with ML-KEM-768, and the server's EncryptedExtensions listed it (number 4588) first among its supported groups. The key exchange values grow, but the order of the handshake and the round trips stay the same.
+Newer OpenSSL offers first a key exchange group that **combines x25519 with ML-KEM-768**. Its name is X25519MLKEM768. The key exchange values grow, but the order of the handshake and the round trips stay the same.
+
+| Client | Key exchange value sent | ClientHello |
+|---|---|---|
+| `s_client` from OpenSSL 3.0.13 | x25519 alone | 324 bytes |
+| curl 8.17.0 with OpenSSL 3.5.6 | Connected with X25519MLKEM768 | 1558 bytes (the Client hello curl reported) |
+
+> That curl is the one inside the server container, and it printed `SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 / X25519MLKEM768`. The server's EncryptedExtensions also listed this group (number 4588) first among its supported groups.
+>
+> The OpenSSL 3.5 release notes say the default key shares were changed to X25519MLKEM768 and X25519.
 
 ## In Java: HttpClient, trust stores and the debug log
 
-This code ran on Eclipse Temurin OpenJDK 21.0.13.1 while writing this lesson. The container was attached to the lab network so that `shop.example` resolved to nginx.
+Java's HttpClient opens the same address. On success it prints the version and the suite; on failure, the exception on one line.
 
 ```java
 import java.net.URI;
@@ -263,14 +481,26 @@ public class Tls {
 }
 ```
 
-The first run used the default trust store. The JDK's `cacerts` held 117 root certificates, but not Example Lab Root CA.
+> It ran on Eclipse Temurin OpenJDK 21.0.13.1 while writing this lesson. The container was attached to the lab network so that `shop.example` resolved to nginx.
+
+### PKIX path building failed
+
+The first run used the **default trust store**. The JDK's `cacerts` held 117 root certificates, but not Example Lab Root CA.
 
 ```text
 $ java Tls.java https://shop.example/hello.txt
 javax.net.ssl.SSLHandshakeException: (certificate_unknown) PKIX path building failed: sun.security.provider.certpath.SunCertPathBuilderException: unable to find valid certification path to requested target
 ```
 
-PKIX is the name for the certificate path rules of RFC 5280, and the error means the received chain could not be linked to a root in the trust store: the same situation as curl's error 20 above. Following the cause chain leads to `sun.security.validator.ValidatorException` and `SunCertPathBuilderException`. The `certificate_unknown` in parentheses is the TLS alert name JSSE attached to this failure, and the debug log printed `Fatal (CERTIFICATE_UNKNOWN)` too. Yet a packet capture of the same run showed that Java sent only the 1-byte compatibility ChangeCipherSpec and closed the TCP connection without any alert record. Looking for the alert name in server logs may come up empty. The fix is to put the root certificate into a trust store.
+The error means the received chain **could not be linked to a root in the trust store**: the same situation as curl's error 20 above. PKIX is the name for the certificate path rules of RFC 5280.
+
+> Following the cause chain leads to `sun.security.validator.ValidatorException` and `SunCertPathBuilderException`. The `certificate_unknown` in parentheses is the TLS alert name JSSE attached to this failure, and the debug log printed `Fatal (CERTIFICATE_UNKNOWN)` too.
+>
+> Yet a packet capture of the same run showed that Java sent only the 1-byte compatibility ChangeCipherSpec and closed the TCP connection without any alert record. Looking for the alert name in server logs may come up empty.
+
+### Putting the root into a trust store
+
+The fix is to put the root certificate **into a trust store**.
 
 ```bash
 keytool -importcert -alias example-lab-root -file root.crt \
@@ -285,17 +515,42 @@ TLSv1.3 TLS_AES_256_GCM_SHA384
 peer: CN=shop.example
 ```
 
-- As the JSSE guide says, with `javax.net.ssl.trustStore` set, only that file is used. Without the property, JSSE looks for `java-home/lib/security/jssecacerts`, then `cacerts`. The `lab-trust.p12` above holds only the lab root, so this JVM cannot open public sites. In practice, give it a copy of `cacerts` with the internal root added. As the keytool documentation says, the initial password of `cacerts` is `changeit`.
-- With the same trust store, opening `https://api.shop.example/hello.txt` fails the name check.
+JSSE looks for a trust store in this order.
+
+1. If `javax.net.ssl.trustStore` is set, **only that file** is used.
+2. Without it, `java-home/lib/security/jssecacerts`
+3. Then `cacerts`
+
+The `lab-trust.p12` above holds only the lab root, so this JVM cannot open public sites. In practice, give it **a copy of `cacerts` with the internal root added**.
+
+> As the keytool documentation says, the initial password of `cacerts` is `changeit`.
+
+### When the name is wrong
+
+With the same trust store, opening `https://api.shop.example/hello.txt` fails the **name check**.
 
 ```text
 javax.net.ssl.SSLHandshakeException: (certificate_unknown) No subject alternative DNS name matching api.shop.example found.
 ```
 
-- Code that silences the error with a `TrustManager` accepting every certificate is common online, but it lets a fake server's certificate through as well. Fix chain problems with the trust store, and name problems with the certificate's SAN or the name used to connect.
-- With `-Djdk.tls.client.protocols=TLSv1.2` the client uses only that version, as the JSSE guide says. In the lab it connected with `TLSv1.2 TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384`. This helps when narrowing down problems with old servers.
+### Do not turn the check off
 
-To look inside the handshake, pass `-Djavax.net.debug=ssl:handshake`. The JSSE guide describes `handshake` as the option that prints each handshake message. Of the 754 lines the lab produced, this is just the order of messages (times and source line numbers removed).
+Code that silences the error with a `TrustManager` accepting every certificate is common online. It lets **a fake server's certificate** through as well.
+
+| Problem | Where to fix it |
+|---|---|
+| Chain | The trust store |
+| Name | The certificate's SAN or the name used to connect |
+
+### Choosing the version
+
+With `-Djdk.tls.client.protocols=TLSv1.2` the client uses **only that version**. This helps when narrowing down problems with old servers.
+
+> The property is in the JSSE guide. In the lab it connected with `TLSv1.2 TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384`.
+
+### Seeing the handshake in the log
+
+Pass `-Djavax.net.debug=ssl:handshake` and the log prints **each handshake message**. This is just the order of messages.
 
 ```text
 javax.net.ssl|DEBUG|...|HttpClient-1-Worker-0|...|Produced ClientHello handshake message (
@@ -310,23 +565,58 @@ javax.net.ssl|DEBUG|...|HttpClient-1-Worker-0|...|Produced client Finished hands
 javax.net.ssl|DEBUG|...|HttpClient-1-Worker-0|...|Consuming NewSessionTicket message (
 ```
 
-Java's ClientHello differed a little from OpenSSL's. The record was larger at 456 bytes, `key_share` carried both x25519 and secp256r1 public keys, and ALPN offered `[h2, http/1.1]`.
+> The JSSE guide describes `handshake` as the option that prints each handshake message. These lines were picked from the 754 the lab produced, with times and source line numbers removed.
+>
+> Java's ClientHello differed a little from OpenSSL's. The record was larger at 456 bytes, `key_share` carried both x25519 and secp256r1 public keys, and ALPN offered `[h2, http/1.1]`.
 
 ## Following the animation
 
-The scene below shows the records TLS exchanges, step by step, as a client opens `https://shop.example/hello.txt`. The client is on the left and the server on the right. Each side's panel shows the keys it currently sends and receives with (plaintext, handshake keys or application data keys) and the chosen version, cipher suite, key exchange group and ALPN. The records exchanged so far stack from top to bottom in the middle, each with its name, outer type and length, and the line color shows the key that protects it. Records sent in this step have a blue border. The certificate check panel runs the name, validity and chain checks in turn, and the chain panel shows the certificates the server sent and their sizes. The bottom strip shows the plaintext values someone watching the wire can read, with the number of round trips completed so far at its top right.
+The scene shows the records TLS exchanges, step by step, as a client opens `https://shop.example/hello.txt`. The screen is divided like this.
+
+| Where | What it shows |
+|---|---|
+| Client on the left, server on the right | The keys it currently sends and receives with (plaintext, handshake keys or application data keys) and the chosen version, cipher suite, key exchange group and ALPN |
+| Middle | The records so far stack from top to bottom, each with its name, outer type and length. The line color shows the key that protects it. A blue border marks this step's records |
+| Certificate check panel | Runs the name, validity and chain checks in turn |
+| Chain panel | The certificates the server sent and their sizes |
+| Bottom strip | The plaintext values someone watching the wire can read, with the number of completed round trips at its top right |
 
 <HttpsDemo />
 
-- TLS 1.3: ten steps from the ClientHello to the HTTP response. Watch the server's messages turn into application_data records after the ServerHello, the certificate checks finish before CertificateVerify, and the client send its request right after Finished, so the round trip count stops at 1. Jump to: [step 3](?s=0&step=3#anim-1), [step 5](?s=0&step=5#anim-1), [step 9](?s=0&step=9#anim-1).
-- Untrusted certificate: a client whose trust store lacks the lab root connects to the same server. The name and period pass, but the chain does not reach a root, so the OpenSSL client from the lab leaves the CertificateVerify and Finished that came in the same TCP segment unread, sends the `unknown_ca(48)` alert and hangs up. No HTTP request is sent. Jump to: [step 5](?s=1&step=5#anim-1), [step 6](?s=1&step=6#anim-1).
-- TLS 1.2: the same request over TLS 1.2. The Certificate is plaintext, so the certificate names appear in the observer strip, and the request leaves only after two round trips. Jump to: [step 3](?s=2&step=3#anim-1), [step 8](?s=2&step=8#anim-1).
+### TLS 1.3
 
-> Record lengths, certificate sizes, signature lengths and chosen values are those seen in the lab while writing this lesson, and the engine computes record lengths from message lengths. An ECDSA signature varies from 70 to 72 bytes between runs, so a record can differ by a byte or two. The shared secret and key values themselves are not computed; the scene only shows which key protects what.
+**Ten steps** from the ClientHello to the HTTP response.
+
+- After the ServerHello, the server's messages turn into application_data records ([step 3](?s=0&step=3#anim-1)).
+- The certificate checks finish before CertificateVerify ([step 5](?s=0&step=5#anim-1)).
+- The client sends its request right after Finished, so the round trip count stops at 1 ([step 9](?s=0&step=9#anim-1)).
+
+### Untrusted certificate
+
+A client whose trust store **lacks the lab root** connects to the same server.
+
+- The name and period pass, but the chain does not reach a root ([step 5](?s=1&step=5#anim-1)).
+- The OpenSSL client from the lab sends the `unknown_ca(48)` alert and hangs up. The CertificateVerify and Finished that came in the same TCP segment stay unread ([step 6](?s=1&step=6#anim-1)).
+- No HTTP request is sent.
+
+### TLS 1.2
+
+The same request over TLS 1.2.
+
+- The Certificate is plaintext, so the certificate names appear in the observer strip ([step 3](?s=2&step=3#anim-1)).
+- The request leaves **only after two round trips** ([step 8](?s=2&step=8#anim-1)).
+
+> Record lengths, certificate sizes, signature lengths and chosen values are those seen in the lab while writing this lesson, and the engine computes record lengths from message lengths. An ECDSA signature varies from 70 to 72 bytes between runs, so a record can differ by a byte or two.
+>
+> The shared secret and key values themselves are not computed; the scene only shows which key protects what.
 
 ## Try it yourself
 
-With Docker and OpenSSL, you can repeat the lab in bash on WSL or Linux. First make the three certificates. All keys are throwaway lab keys.
+With Docker and OpenSSL, you can repeat the lab in bash on WSL or Linux.
+
+### 1. Make three certificates
+
+All keys are throwaway lab keys.
 
 ```bash
 mkdir -p tlslab/pki && cd tlslab/pki
@@ -344,6 +634,8 @@ openssl x509 -req -in shop.csr -CA inter.crt -CAkey inter.key -CAcreateserial -s
 cat shop.crt inter.crt > shop-fullchain.crt
 cd ..
 ```
+
+### 2. Start nginx
 
 Write the nginx configuration and start the container.
 
@@ -363,6 +655,10 @@ docker run -d --rm --name tls-web --network tlslab --network-alias shop.example 
 docker exec tls-web sh -c 'printf "hello, tls\n" > /usr/share/nginx/html/hello.txt'
 ```
 
+### 3. Connect with OpenSSL and curl
+
+The 20 and 60 in the comments are the **error number and exit code** seen above.
+
 ```bash
 openssl s_client -connect 127.0.0.1:8443 -servername shop.example -CAfile pki/root.crt \
   -verify_hostname shop.example -verify_return_error -trace < /dev/null | less      # every message
@@ -372,7 +668,9 @@ curl -v --cacert pki/root.crt --resolve shop.example:8443:127.0.0.1 https://shop
 curl --cacert pki/root.crt --resolve api.shop.example:8443:127.0.0.1 https://api.shop.example:8443/hello.txt   # 60
 ```
 
-For Java, attach a container to the same network and `shop.example` resolves to nginx. Put the `Tls.java` above in the current folder and run it. `--user` keeps the `lab-trust.p12` the container creates from being owned by root.
+### 4. Connect with Java
+
+For Java, attach a container to the same network and `shop.example` resolves to nginx. Put the `Tls.java` above in the current folder and run it.
 
 ```bash
 docker run --rm --network tlslab --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/w" -w /w \
@@ -381,6 +679,10 @@ docker run --rm --network tlslab --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PW
   'keytool -importcert -alias example-lab-root -file pki/root.crt -keystore lab-trust.p12 -storetype PKCS12 -storepass changeit -noprompt &&
    java -Djavax.net.ssl.trustStore=lab-trust.p12 -Djavax.net.ssl.trustStorePassword=changeit -Djavax.net.debug=ssl:handshake Tls.java https://shop.example/hello.txt'
 ```
+
+> `--user` keeps the `lab-trust.p12` the container creates from being owned by root.
+
+### 5. Clean up
 
 When you are done, clean up with `docker stop tls-web` and `docker network rm tlslab`.
 

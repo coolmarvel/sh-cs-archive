@@ -78,4 +78,18 @@ describe("keep-words: 하이픈, 슬래시, 괄호가 든 짧은 조각만 한 �
     );
     expect(html(keepWords(["앞 ", " 를"]))).toBe("앞  를");
   });
+
+  it("긴 조각 뒤의 조사는 조사도 한 덩어리로 묶어, 줄이 모자라도 조사 가운데서 갈라지지 않는다", () => {
+    const path = "HKU\\SID_Classes\\VirtualStore\\Machine\\Software";
+    expect(html(keepWords([<code key="c">{path}</code>, " 입니다."]))).toBe(
+      `<code>${path}</code><span>\u00a0<span class="nobr">입니다.</span></span>`,
+    );
+    expect(html(keepText(`${"a".repeat(40)} 으로`))).toBe(
+      `<span>${"a".repeat(40)}\u00a0<span class="nobr">으로</span></span>`,
+    );
+    // 공백이 있는 코드는 마지막 조각만 잰다
+    expect(html(keepWords([<code key="c">ln -s app/conf/app.conf link</code>, " 처럼"]))).toBe(
+      "<code>ln -s app/conf/app.conf link</code>\u00a0처럼",
+    );
+  });
 });

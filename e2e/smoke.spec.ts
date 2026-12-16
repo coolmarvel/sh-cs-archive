@@ -3382,6 +3382,66 @@ test("Binary search lesson in English", async ({ page }) => {
   await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([/^returns\s-10$/]);
 });
 
+test("운영체제 레슨: fork, exec, wait 재생기의 셸 순서, 상태 값, 입양, 정지 장면, 퀴즈 (CASE-230, CASE-233, CASE-234, CASE-236, CASE-238)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/os/fork-exec-wait/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "fork, exec, wait 와 프로세스 나무" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", { name: /^프로세스 만들기와 거두기: / });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  const scene = (name: RegExp) => player.getByRole("img", { name });
+  await expect(async () => {
+    await slider.fill("8");
+    await expect(
+      scene(/^shell exec; 200: execve\(.*200 uname R \[ppid 100, pgid 200, fd0 tty, fd1 out\.txt/),
+    ).toBeVisible({ timeout: 1000 });
+  }).toPass();
+
+  await player.getByRole("radio", { name: "wait 와 상태" }).click();
+  await slider.fill("8");
+  await expect(
+    scene(/^wait reap; 300: waitpid\(-1, &st, 0\) = 302; .*st 0x000f.*302 by 300$/),
+  ).toBeVisible();
+
+  await player.getByRole("radio", { name: "이중 fork" }).click();
+  await slider.fill("4");
+  await expect(scene(/^daemon orphan; .*402 server R \[ppid 1, sid 401\]/)).toBeVisible();
+  await snap(page, "fork-exec-wait-player", testInfo.project.name);
+
+  await player.getByRole("radio", { name: "fork 두 번" }).click();
+  await slider.fill("10");
+  await expect(scene(/^twice write; .*out 4 lines$/)).toBeVisible();
+
+  const stills = page.locator("figure.still");
+  await expect(stills).toHaveCount(4);
+  await expect(stills.nth(3).getByRole("img", { name: /^daemon orphan; / })).toBeVisible();
+  await stills.nth(1).scrollIntoViewIfNeeded();
+  await snap(page, "fork-exec-wait-still", testInfo.project.name);
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q4 = quiz.getByRole("group", { name: "문제 4 / 7" });
+  await q4.getByRole("radio", { name: "시그널 15(SIGTERM)로 끝났다" }).check();
+  await expect(q4.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("fork, exec, wait lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/os/fork-exec-wait/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "fork, exec, wait and the process tree" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", { name: /^Making and reaping processes: / });
+  await player.getByRole("radio", { name: "double fork" }).click();
+  await player.getByRole("slider", { name: "Position" }).fill("4");
+  await expect(player.locator(".stage-iso-chip-label:visible", { hasText: "adopted" })).toHaveCount(
+    1,
+  );
+});
+
 test("자료구조 레슨: 이진 탐색 트리 재생기의 찾기, 후속자 베끼기, 한 줄 나무, 레드블랙, 정지 장면, 퀴즈 (CASE-250, CASE-252, CASE-253, CASE-254)", async ({
   page,
 }, testInfo) => {
@@ -4033,30 +4093,36 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/os/page-replacement/",
     "/learn/os/mmap/",
     "/learn/os/cpu-scheduling/",
+    "/learn/os/fork-exec-wait/",
     "/learn/db/replication/",
     "/learn/network/tcp-flow-control/",
   ]) {
     await page.goto(path);
-    const scene = page.locator(".anim__body--single .anim__scene").first();
-    await scene.scrollIntoViewIfNeeded();
-    const m = await scene.evaluate((el) => {
-      const svg = [...el.querySelectorAll<SVGSVGElement>("svg.stage-svg")].find(
-        (s) => s.getBoundingClientRect().width > 0,
-      )!;
-      return {
-        narrow: svg.classList.contains("stage-only-narrow"),
-        scale: svg.getBoundingClientRect().width / svg.viewBox.baseVal.width,
-        scrolls: el.scrollWidth > el.clientWidth,
-      };
-    });
-    expect(m.narrow, path).toBe(isMobile);
-    expect(m.scale, path).toBeGreaterThanOrEqual(isMobile ? 0.95 : 1);
-    expect(m.scrolls, path).toBe(false);
+    // 재생기와 정지 장면을 모두 잰다. 첫 장면만 재면 정지 장면이 앞에 와서 재생기를 놓친다(v1.4.0)
+    await expect(page.locator("figure.anim .anim__scene").first()).toBeVisible();
+    const scenes = await page.locator(".anim__body--single .anim__scene").evaluateAll((els) =>
+      els.map((el) => {
+        const svg = [...el.querySelectorAll<SVGSVGElement>("svg.stage-svg")].find(
+          (s) => s.getBoundingClientRect().width > 0,
+        )!;
+        return {
+          narrow: svg.classList.contains("stage-only-narrow"),
+          scale: svg.getBoundingClientRect().width / svg.viewBox.baseVal.width,
+          scrolls: el.scrollWidth > el.clientWidth,
+        };
+      }),
+    );
+    expect(scenes.length, path).toBeGreaterThan(0);
+    for (const m of scenes) {
+      expect(m.narrow, path).toBe(isMobile);
+      expect(m.scale, path).toBeGreaterThanOrEqual(isMobile ? 0.95 : 1);
+      expect(m.scrolls, path).toBe(false);
+    }
   }
   // 688 장면(OSI)의 넓은 배치는 넓은 화면에서 1.2배 이상 (DESIGN.md 17.4)
   if (!isMobile) {
     await page.goto("/learn/network/osi-layers/");
-    const svg = page.locator(".anim__body--single svg.stage-only-wide").first();
+    const svg = page.locator("figure.anim .anim__body--single svg.stage-only-wide").first();
     await svg.scrollIntoViewIfNeeded();
     const scale = await svg.evaluate(
       (el) => el.getBoundingClientRect().width / (el as SVGSVGElement).viewBox.baseVal.width,
@@ -4413,6 +4479,8 @@ const SCENE_PAGES = [
   "/en/learn/dsa/dynamic-programming/",
   "/learn/dsa/binary-search-tree/",
   "/en/learn/dsa/binary-search-tree/",
+  "/learn/os/fork-exec-wait/",
+  "/en/learn/os/fork-exec-wait/",
   "/learn/db/replication/",
   "/en/learn/db/replication/",
   "/learn/network/tcp-flow-control/",
@@ -4690,10 +4758,10 @@ test("단어와 경로는 줄 사이에서 갈라지지 않는다: SMTP, NetBIOS
   page,
   isMobile,
 }) => {
-  // 모든 페이지 x 세 폭이라 혼자서도 1분 남짓, 모든 단계 시험과 함께 돌면 2분을 넘는다
-  test.setTimeout(300_000);
-  // 넓은 화면 프로젝트는 창 폭을 줄여 가며 본다(목차가 서랍이 되는 경계 근처 포함)
-  const widths = isMobile ? [0] : [1440, 1024, 820];
+  // 넓은 화면 프로젝트는 창 폭을 줄여 가며 본다(목차가 서랍이 되는 경계 근처 포함). 휴대폰은 360 폭도 본다(긴 코드 뒤 조사, v1.4.0)
+  const widths = isMobile ? [0, 360] : [1440, 1024, 820];
+  // 모든 페이지를 폭마다 열므로 제한도 쪽 수와 폭 수를 따라 늘린다. 고정 5분은 레슨이 늘자 넘겼다(v1.4.0)
+  test.setTimeout(ALL_PAGES_TIMEOUT * widths.length);
   for (const width of widths) {
     if (width) await page.setViewportSize({ width, height: 900 });
     for (const path of ALL_PAGES) {

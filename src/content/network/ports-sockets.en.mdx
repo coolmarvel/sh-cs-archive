@@ -1,12 +1,51 @@
 import { PortsSocketsDemo } from "@/animations/ports-sockets/ports-sockets-demo";
+import { StepStill } from "@/components/player/step-still";
 import { Quiz } from "@/components/quiz/quiz";
 import { PORTS_SOCKETS_QUIZ } from "./ports-sockets.quiz";
 
-The [TCP and UDP](/en/learn/network/tcp-udp/) lesson said a port is the 16-bit number that finds a program inside a host, and the [TCP three-way handshake and connection close](/en/learn/network/tcp-handshake/) lesson said a TCP connection is a record that each host keeps on its own. This lesson looks at the handle a program holds on that record: the socket. In order, it covers the three port ranges and the ephemeral ports the operating system hands out, the socket behind a file descriptor, one listening socket next to the many connected sockets that accept creates, the four values that tell connections apart, the familiar `BindException: Address already in use` together with TIME-WAIT and `SO_REUSEADDR`, the difference between 0.0.0.0 and 127.0.0.1, connectionless UDP sockets, and how to read `ss` and `netstat`. All Java output and `ss` lines come from OpenJDK 21 in a container with networking turned off, using 127.0.0.1 only.
+Walk into a bank and there is one reception desk but many consultation desks. The reception desk seats a customer at a consultation desk and goes straight on to the next one. Many connections share one server port in the same way.
+
+The [TCP and UDP](/en/learn/network/tcp-udp/) lesson said a port is the 16-bit number that finds a program inside a host. The [TCP three-way handshake and connection close](/en/learn/network/tcp-handshake/) lesson said a TCP connection is a record that each host keeps on its own. The handle a program holds on that record is the **socket**.
+
+## At a glance
+
+- A socket is an object inside the kernel, and a program refers to it by a number, the **file descriptor**.
+- One server port holds **one listening socket and many connected sockets**. Connections are told apart by four values, the addresses and ports.
+- The operating system picks the client port from the **ephemeral port** range.
+- The familiar `BindException: Address already in use` does not only mean that someone is listening on the port. It can also come from the **TIME-WAIT** left on the side that closed first.
+- Opened on 127.0.0.1, a server accepts only from the same host; on 0.0.0.0, from every interface.
+
+On the server side you meet three kinds of socket.
+
+| Kind | Listening socket | Connected socket | UDP socket |
+|---|---|---|---|
+| Made by | `socket`, `bind`, `listen` | `accept` | `socket`, `bind` |
+| How many | One | One per connection | One takes every peer |
+| State in `ss` | LISTEN | ESTAB | UNCONN |
+| Java | `ServerSocket` | `Socket` | `DatagramSocket` |
+
+> All Java output and `ss` lines in this lesson come from OpenJDK 21 in a container with networking turned off, using 127.0.0.1 only.
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| Socket | An endpoint for communication. An object inside the kernel |
+| File descriptor (fd) | The small integer a process uses to refer to an open file or socket |
+| Ephemeral port | A port the operating system picks for the client side |
+| Listening socket | The socket that takes connection requests. Also called a passive socket |
+| Connected socket | A socket connected to one peer. On a server, `accept` makes it |
+| backlog | The maximum queue length for established connections not yet taken by `accept` |
+| TIME-WAIT | The state in which the side that closed first remembers the connection for a while |
+| `SO_REUSEADDR` | The option that lets you bind an address left behind by a non-listening socket, such as one in TIME-WAIT |
 
 ## Port numbers: 16 bits, three ranges
 
-RFC 6335 says TCP, UDP, UDP-Lite, SCTP and DCCP use 16-bit namespaces for their port number registries. So the numbers run from 0 to 65535, and the Java `ServerSocket` documentation also says the port must be between 0 and 65535. IANA divides the space into three ranges.
+### From 0 to 65535
+
+Port numbers are **16 bits**, so they run from 0 to 65535. RFC 6335 says TCP, UDP, UDP-Lite, SCTP and DCCP use 16-bit namespaces for their port number registries. The Java `ServerSocket` documentation also says the port must be between 0 and 65535.
+
+IANA divides the space into three ranges.
 
 | Range | Name in RFC 6335 | Assignment |
 |---|---|---|
@@ -14,13 +53,20 @@ RFC 6335 says TCP, UDP, UDP-Lite, SCTP and DCCP use 16-bit namespaces for their 
 | 1024 to 49151 | User Ports, Registered Ports | Assigned by IANA (the two above or Expert Review) |
 | 49152 to 65535 | Dynamic Ports, Private Ports, Ephemeral Ports | Never assigned |
 
-The dynamic range is never assigned to anyone. RFC 6335 says application software may simply use any dynamic port that is free on the local host, without any assignment, and in return a number in that range MUST NOT be used as a service identifier. In other words, do not pick 49152 or above as the number a server always waits on.
+### Dynamic ports are not service numbers
+
+The dynamic range is **never assigned to anyone**. RFC 6335 says two things about using it.
+
+- Allowed: application software may simply use any dynamic port that is free on the local host, without any assignment.
+- Not allowed (MUST NOT): using a number in that range as a service identifier.
+
+In other words, do not pick 49152 or above as the number a server always waits on.
 
 > In Java terms, the IANA registry is a constants table everyone shares, like `static final int HTTP = 80;`, and a dynamic port is a number that never goes into that table, more like a local variable you get afresh on every run.
 
 ### Ephemeral ports chosen by the operating system
 
-When a client does `new Socket(host, port)`, the operating system picks the client-side port. This is called an ephemeral port. The operating system sets the range, and it does not always match the IANA dynamic range.
+When a client does `new Socket(host, port)`, **the operating system picks** the client-side port. This is called an ephemeral port. The operating system sets the range, and it does not always match the IANA dynamic range.
 
 | Operating system | Default range | How to see it |
 |---|---|---|
@@ -28,25 +74,57 @@ When a client does `new Socket(host, port)`, the operating system picks the clie
 | Windows Vista, Server 2008 and later | 49152 to 65535 | `netsh int ipv4 show dynamicport tcp` |
 | Earlier Windows | 1025 to 5000 | |
 
-The Linux kernel documentation describes `ip_local_port_range` as the range TCP and UDP use to choose the local port, with defaults of 32768 and 60999. That was also the value on Ubuntu 24.04 (WSL) while writing this, and the client ports 59932 and 59944 in the lab fall inside it. Microsoft's documentation says that to follow the IANA recommendation, Windows Vista and Server 2008 changed the range to 49152 to 65535, while earlier versions used 1025 to 5000. The range is set separately for TCP and UDP. On Windows 11, `netsh` showed a start port of 49152 and 16384 ports for both TCP and UDP.
+- **Linux**: the kernel documentation describes `ip_local_port_range` as the range TCP and UDP use to choose the local port, with defaults of 32768 and 60999.
+- **Windows**: Microsoft's documentation says the range was changed in Windows Vista and Server 2008 to follow the IANA recommendation. It is set separately for TCP and UDP.
+
+> The value on Ubuntu 24.04 (WSL) while writing this was the same, and the client ports 59932 and 59944 in the lab fall inside it. On Windows 11, `netsh` showed a start port of 49152 and 16384 ports for both TCP and UDP.
 
 ### Below 1024: privileged ports
 
-The ip(7) manual calls ports below 1024 privileged ports (or reserved ports) on Linux. In the kernel documentation, `ip_unprivileged_port_start` is the first unprivileged port, with a default of 1024. Binding below it needs root or the `CAP_NET_BIND_SERVICE` capability. In the lab, an ordinary user binding 127.0.0.1:80 got `BindException: Permission denied`. That is `EACCES` from bind(2): the address is protected and the user is not the superuser.
+On Linux, **not everyone can bind** a port below 1024. It needs root or the `CAP_NET_BIND_SERVICE` capability. The ip(7) manual calls these privileged ports (or reserved ports).
 
-This value is kept per network namespace. While writing this it read 0 inside a Docker container, which is why the same code at first bound port 80 without complaint. If port 80 works inside a container but not outside, look at this value first.
+In the lab, an ordinary user binding 127.0.0.1:80 got `BindException: Permission denied`. That is `EACCES` from bind(2): the address is protected and the user is not the superuser.
+
+### If port 80 works in a container but not outside
+
+Look at `ip_unprivileged_port_start` first. In the kernel documentation it is **the first unprivileged port**, with a default of 1024. The value is kept per network namespace.
+
+While writing this it read 0 inside a Docker container. That is why the same code at first bound port 80 without complaint.
 
 ## A socket: the operating system object behind a file descriptor
 
-The socket(2) manual says `socket()` creates an endpoint for communication and returns a file descriptor that refers to that endpoint. The number is the lowest one not currently open in the process. The socket itself is an object inside the kernel, and the process refers to it by a small integer, the file descriptor (fd). That is why the same `read`, `write` and `close` used for files also work on sockets.
+### The program refers to it by number
 
-> In Java terms, an fd is a handle to an object the kernel holds, and `java.net.Socket` is a wrapper around that handle. If you lose the wrapper object without calling `close()`, the kernel socket and the fd stay. That is why sockets are opened with try-with-resources.
+The socket itself is **an object inside the kernel**. The process refers to it by a small integer, the file descriptor (fd). That is why the same `read`, `write` and `close` used for files also work on sockets.
 
-fds are counted per process. In the lab's `ss -tanp` below, the Java process's listening socket was fd 5, and the sockets created after it got 6, 7, 8 and 9 in turn. Starting at 5 instead of 3 means every number below 5 was already open at that moment. Another process can have its own fd 5, unrelated to this one.
+The socket(2) manual says `socket()` creates an endpoint for communication and returns a file descriptor that refers to that endpoint. The number is **the lowest one** not currently open in the process.
+
+> In Java terms, an fd is a handle to an object the kernel holds, and `java.net.Socket` is a wrapper around that handle. If you lose the wrapper without calling `close()`, the kernel socket and the fd stay until garbage collection clears the wrapper away. You cannot know when that will be, so open sockets with try-with-resources.
+
+### fds are counted per process
+
+In the lab's `ss -tanp` below, the Java process's listening socket was fd 5. The sockets created after it got 6, 7, 8 and 9 in turn.
+
+Starting at 5 instead of 3 means every number below 5 was already open at that moment. Another process can have its own fd 5, **unrelated** to this one.
 
 ## Four values tell connections apart
 
-RFC 9293 says TCP uses port numbers to identify application services and to multiplex distinct flows between hosts. In its glossary, a socket is an internet address concatenated with a TCP port, and a connection is defined by a pair of sockets. So one TCP connection is identified by four values: local address, local port, remote address and remote port. TCP and UDP keep separate port numbers, so across the whole operating system it takes five values including the protocol. In the lab, a UDP socket bound to the same address and port, 127.0.0.1:18087, where TCP was already listening.
+### A pair of sockets is one connection
+
+One TCP connection is identified by **four values**.
+
+1. Local address
+2. Local port
+3. Remote address
+4. Remote port
+
+In the RFC 9293 glossary, a socket is an internet address concatenated with a TCP port, and a connection is defined by a pair of sockets. It also says TCP uses port numbers to identify application services and to multiplex distinct flows between hosts.
+
+### TCP and UDP keep separate numbers
+
+Each protocol has its own port numbers. So across the whole operating system it takes **five values including the protocol**. In the lab, a UDP socket bound to the same address and port, 127.0.0.1:18087, where TCP was already listening.
+
+### The sockets on one port
 
 The table shows the five sockets after two clients connected to one server (from the run in Try it yourself).
 
@@ -58,11 +136,30 @@ The table shows the five sockets after two clients connected to one server (from
 | Client c2 | 8 | 127.0.0.1:59944 | 127.0.0.1:18080 | ESTAB |
 | a2, accepted by the server | 9 | 127.0.0.1:18080 | 127.0.0.1:59944 | ESTAB |
 
-a1 and a2 have exactly the same local address and port. The server's TCP matches all four values, including the source address and port of an incoming segment, to pick a socket, so the two never mix. That is why any number of connections can share one server port. In the other direction, connections from one client address to the same server address and port need different client ports, so the ephemeral range caps how many can be open at once. ip(7) notes that the error used to report an exhausted ephemeral range differs between system calls.
+a1 and a2 have **exactly the same** local address and port. Still, the two never mix. The server's TCP matches all four values, including the source address and port of an incoming segment, to pick a socket.
 
-In Java, `getLocalPort()` returns the local port the socket is bound to, and `getPort()` returns the remote port it is connected to. In the lab, client c1 printed `local 59932 remote 18080` and the server's a1 printed `local 18080 remote 59932`: the same connection seen from both ends, like a mirror.
+<StepStill s={0} step={9} caption="All four lines on the server are on port 8080. The segment from B goes to the line whose peer is 192.0.2.10:50001, that is fd 5. A blue bar stands just outside the box next to that line."><PortsSocketsDemo /></StepStill>
+
+That is why any number of connections can share one server port.
+
+### The client side has a limit
+
+In the other direction, connections from one client address to the same server address and port **need different client ports**. So the ephemeral range caps how many can be open at once.
+
+> ip(7) notes that the error used to report an exhausted ephemeral range differs between system calls.
+
+### Seeing both ends in Java
+
+| Method | What it returns | Client c1 | The server's a1 |
+|---|---|---|---|
+| `getLocalPort()` | The local port the socket is bound to | 59932 | 18080 |
+| `getPort()` | The remote port it is connected to | 18080 | 59932 |
+
+In the lab, c1 printed `local 59932 remote 18080` and a1 printed `local 18080 remote 59932`. It is the same connection seen from both ends, **like a mirror**.
 
 ## Listening socket and connected sockets
+
+### System calls and Java
 
 Here are the system calls a server and a client make, with their Java counterparts.
 
@@ -74,23 +171,67 @@ Here are the system calls a server and a client make, with their Java counterpar
 | Server | `accept` | Takes the first connection off the queue and makes a new connected socket with a new fd | the `Socket` returned by `accept()` |
 | Client | `socket`, `connect` | If not bound, binds a free ephemeral port automatically, then connects | `new Socket(host, port)` |
 
-The listen(2) manual says `listen()` marks the socket as a passive socket, that is, one that will be used to accept incoming connection requests using accept(2). In the lab, right after Java's `ServerSocket.bind(address, 50)` returned, `ss` already showed a LISTEN line. The constructor `new ServerSocket(18080)`, as documented, creates a server socket that is already bound to that port.
+### listen: turn it into a receiving socket
 
-The accept(2) manual's description is the core of this lesson. `accept` extracts the first connection request on the listening socket's queue of pending connections, creates a new connected socket, and returns a new fd referring to it. The new socket is not in the listening state, and the original listening socket is unaffected. So a server port holds one listening socket alongside one connected socket per connection. RFC 9293 also says a TCP implementation that supports multiple concurrent connections must let an application LISTEN on a port while a connection block with the same local port is in SYN-SENT or SYN-RECEIVED state (MUST-42). Contrary to a common belief, an accepted socket does not move to a new port.
+`listen()` marks the socket as a **passive socket**. That is one that will be used to accept incoming connection requests using accept(2), says the listen(2) manual.
 
-The listening socket's peer shows as `0.0.0.0:*` because a passive OPEN in RFC 9293 can leave the remote socket unspecified and wait for any call. On the client side, as ip(7) says, calling `connect` on an unbound socket automatically binds it to a free port.
+In Java, `bind` goes this far. In the lab, right after `ServerSocket.bind(address, 50)` returned, `ss` already showed a LISTEN line. The constructor `new ServerSocket(18080)`, as documented, creates a server socket that is already bound to that port.
 
-> In Java terms, the listening socket is the reception desk, and `accept()` seats the next customer with a ticket at a consultation desk and hands you that desk. The reception desk keeps taking the next customer. That is why a server usually looks like `while (true) { Socket s = server.accept(); executor.submit(() -> handle(s)); }`: it passes the connected socket to another thread and goes straight back to `accept`.
+### accept: a new socket and a new fd
+
+This is the core of the lesson. The accept(2) manual describes it like this.
+
+1. It extracts the first connection request on the listening socket's queue of pending connections.
+2. It creates **a new connected socket** and returns a new fd referring to it.
+3. The new socket is not in the listening state. The original listening socket is **unaffected**.
+
+So a server port holds one listening socket alongside one connected socket per connection. Contrary to a common belief, an accepted socket does not move to a new port.
+
+> RFC 9293 also says a TCP implementation that supports multiple concurrent connections must let an application LISTEN on a port while a connection block with the same local port is in SYN-SENT or SYN-RECEIVED state (MUST-42).
+
+### When the peer address is set
+
+- **Listening socket**: its peer shows as `0.0.0.0:*`. A passive OPEN in RFC 9293 can leave the remote socket unspecified and wait for any call.
+- **Client socket**: calling `connect` on an unbound socket automatically binds it to a free port (ip(7)).
+
+### The shape of server code
+
+> In Java terms, the listening socket is the reception desk, and `accept()` seats the next customer with a ticket at a consultation desk and hands you that desk. The reception desk keeps taking the next customer.
+
+That is why a server usually looks like `while (true) { Socket s = server.accept(); executor.submit(() -> handle(s)); }`. It **passes the connected socket to another thread** and goes straight back to `accept`.
 
 ### backlog: the queue of waiting connections
 
-The listen(2) manual defines backlog as the maximum length to which the queue of pending connections may grow, and says that since Linux 2.2 it is the queue length for completely established sockets waiting to be accepted, not the number of incomplete connection requests. The limit for incomplete requests (the SYN-received stage) is set separately by `/proc/sys/net/ipv4/tcp_max_syn_backlog`. A backlog larger than `/proc/sys/net/core/somaxconn` is silently capped to that value, whose default has been 4096 since Linux 5.4. The value seen while writing this was 4096 too.
+The operating system finishes the handshake, and `accept` **merely takes out connections that are already established**. The maximum length of the queue where they wait in between is the backlog.
 
-The Java `ServerSocket(int port)` documentation sets the maximum queue length for incoming connection indications to 50 and says a connection indication arriving when the queue is full is refused. It also says the backlog argument is only the requested maximum and its exact semantics are implementation specific. In the lab, the `ss` line of a listening socket bound with backlog 50 had 50 in its Send-Q column. That the operating system finishes the handshake and `accept` merely takes out connections that are already established was covered in the TCP three-way handshake lesson, in the section on failed connections.
+<StepStill s={0} step={4} caption="The second line in the server box is dashed. The connection with A is already ESTAB, but it has not been accepted yet, so it has no fd and its owner column says queue. The listening socket, fd 3, took the SYN."><PortsSocketsDemo /></StepStill>
+
+Linux has two queues with separate limits (listen(2)).
+
+| Queue | What waits there | Limit |
+|---|---|---|
+| Accept queue | Completely established sockets waiting to be accepted | backlog. Silently capped to `/proc/sys/net/core/somaxconn` if larger |
+| Queue of the SYN-received stage | Incomplete connection requests | `/proc/sys/net/ipv4/tcp_max_syn_backlog` |
+
+> The backlog has meant the queue of completely established sockets since Linux 2.2. The default of `somaxconn` has been 4096 since Linux 5.4, and the value seen while writing this was 4096 too.
+
+### The backlog in Java
+
+- The Java `ServerSocket(int port)` documentation sets the maximum queue length to **50** and says a connection indication arriving when the queue is full is refused.
+- It also says the backlog argument is only the requested maximum and its exact semantics are implementation specific.
+- In the lab, the `ss` line of a listening socket bound with backlog 50 had 50 in its Send-Q column.
+
+> That the operating system finishes the handshake was covered in the TCP three-way handshake lesson, in the section on failed connections.
 
 ## Address already in use: when bind fails
 
-The ip(7) manual says only one IP socket may be bound to any given local (address, port) pair. In Java this failure is `java.net.BindException`, which the documentation describes as an error while binding a socket to a local address and port, typically because the port is in use or the requested local address could not be assigned. Here is what the lab showed.
+### One socket per seat
+
+The ip(7) manual says **only one IP socket** may be bound to any given local (address, port) pair. In Java this failure is `java.net.BindException`.
+
+The Java documentation describes it as an error while binding a socket to a local address and port. Typically the port is in use or the requested local address could not be assigned.
+
+Here is what the lab showed.
 
 | Existing socket | Address to bind | Result |
 |---|---|---|
@@ -102,17 +243,51 @@ The ip(7) manual says only one IP socket may be bound to any given local (addres
 | None | 127.0.0.1:80, ordinary user | `Permission denied` |
 | None | Port 0 | Success, 41035 chosen by the operating system |
 
-Overlapping addresses clash, meaning the two are equal or either one is 0.0.0.0. Another loopback address, 127.0.0.2, does not overlap, so it bound to the same port. Port 0, as the Java documentation says, is allocated automatically, typically from the ephemeral range, and `getLocalPort()` reads the number. It is a common way to get a free port in test code.
+### Overlapping addresses clash
 
-The fourth row shows that even with SO_REUSEADDR on, a bind still clashes with a listening socket. The socket(7) manual says exactly this: for AF_INET sockets, a socket may bind except when there is an active listening socket bound to the address, and when the listening socket is bound to INADDR_ANY with a specific port, it is not possible to bind to this port for any local address. SO_REUSEADDR is not an option for letting two servers listen on the same port.
+If the two are equal or either one is 0.0.0.0, **the addresses overlap** and clash. Another loopback address, 127.0.0.2, does not overlap, so it bound to the same port.
 
-To find who holds the port, use `ss -tlnp 'sport = :18080'` on Linux, or the last column (PID) of `netstat -ano` on Windows.
+### SO_REUSEADDR does not let two servers listen
+
+Look at the fourth row of the table. Even with SO_REUSEADDR on, a bind **still clashes with a listening socket**. It is not an option for letting two servers listen on the same port.
+
+The socket(7) manual says exactly this.
+
+- For AF_INET sockets, a socket may bind except when there is an active listening socket bound to the address.
+- When the listening socket is bound to INADDR_ANY with a specific port, it is not possible to bind to this port for any local address.
+
+### Port 0: ask for a free port
+
+With port 0, a number is **allocated automatically**, typically from the ephemeral range (Java documentation). `getLocalPort()` reads the number. It is a common way to get a free port in test code.
+
+### Finding who holds the port
+
+| Operating system | Command | Where to look |
+|---|---|---|
+| Linux | `ss -tlnp 'sport = :18080'` | The process column |
+| Windows | `netstat -ano` | The last column, PID |
 
 ## TIME-WAIT and SO_REUSEADDR
 
-Sometimes a server is stopped and started again right away, gets `Address already in use`, and yet `ss -tlnp` shows no process listening on that port. The culprit is TIME-WAIT. Why the side that closes first remembers the connection for a while after the last ACK, and the 60 seconds Linux uses, were covered in the [TCP three-way handshake and connection close](/en/learn/network/tcp-handshake/) lesson.
+### It fails although nobody is listening
 
-The ip(7) manual says a TCP local socket address that has been bound is unavailable for some time after closing unless the SO_REUSEADDR flag has been set, and adds that care should be taken because the flag makes TCP less reliable. The Java `ServerSocket.setReuseAddress` documentation explains that after a TCP connection is closed it may remain in a timeout state for a while (the TIME_WAIT or 2MSL wait state), and enabling SO_REUSEADDR before bind allows binding even though a previous connection is in that state. Yet it also says the initial setting when a `ServerSocket` is created is not defined, and `StandardSocketOptions.SO_REUSEADDR` says its default is system dependent.
+A server is stopped and started again right away, and it gets `Address already in use`. Yet `ss -tlnp` shows no process listening on that port. The culprit is **TIME-WAIT**.
+
+<StepStill s={2} step={5} caption="The first line is TIME-WAIT with 57 seconds left. No process owns it, yet it still holds port 8080. The new server, with SO_REUSEADDR off, failed to bind with EADDRINUSE."><PortsSocketsDemo /></StepStill>
+
+> Why the side that closes first remembers the connection for a while after the last ACK, and the 60 seconds Linux uses, were covered in the [TCP three-way handshake and connection close](/en/learn/network/tcp-handshake/) lesson.
+
+### What SO_REUSEADDR solves
+
+Turn SO_REUSEADDR on **before bind** and you can bind even though a previous connection is in the TIME_WAIT state. The manual and the Java documentation put it this way.
+
+| Document | What it says |
+|---|---|
+| ip(7) | A TCP local socket address that has been bound is unavailable for some time after closing unless the flag has been set. Care should be taken because the flag makes TCP less reliable |
+| `ServerSocket.setReuseAddress` | After a TCP connection is closed it may remain in a timeout state for a while (the TIME_WAIT or 2MSL wait state). The initial setting when a `ServerSocket` is created is not defined |
+| `StandardSocketOptions.SO_REUSEADDR` | The default is system dependent |
+
+### Lab: restarting with it on and off
 
 Here is what the lab (Linux, OpenJDK 21) showed.
 
@@ -122,15 +297,25 @@ Here is what the lab (Linux, OpenJDK 21) showed.
 | Client closed first, TIME-WAIT on the client's ephemeral port | Success | | |
 | The old server ran with SO_REUSEADDR off | `Address already in use` | `Address already in use` | |
 
-- On Linux, a Java `ServerSocket` returned `true` from `getReuseAddress()` from the start. That is why Java servers rarely hit this problem; you meet it after turning the option off or moving to another language. A client `Socket` returned `false`.
-- TIME-WAIT stays on the side that closed first. When the client closed first, the local port of the TIME-WAIT line was the client's ephemeral port, and the server port could be bound again right away even without SO_REUSEADDR.
-- An accepted socket inherited the listening socket's SO_REUSEADDR value. When the old server ran with it off, its TIME-WAIT sockets had it off too, and the new server failed to bind even with it on. To make restarts easy, turn it on from the very first start.
+### Why Java servers rarely hit this
+
+On Linux, a Java `ServerSocket` returned **`true` from the start** for `getReuseAddress()`. That is why Java servers rarely hit this problem; you meet it after turning the option off or moving to another language. A client `Socket` returned `false`.
+
+### TIME-WAIT stays on the side that closed first
+
+When the client closed first, the local port of the TIME-WAIT line was **the client's ephemeral port**. The server port could be bound again right away even without SO_REUSEADDR.
+
+### The old server must have had it on too
+
+An accepted socket **inherited** the listening socket's SO_REUSEADDR value. When the old server ran with it off, its TIME-WAIT sockets had it off too, and the new server failed to bind even with it on. To make restarts easy, turn it on from the very first start.
 
 > In Java terms, SO_REUSEADDR is a consent form from both sides saying "I will share this seat even while the previous user is still clearing up." The seat changes hands only when the socket still clearing up signed one and the new socket signed one too. If a listening socket is sitting in the seat, no form gets it to move.
 
 ## 0.0.0.0 and 127.0.0.1
 
-The ip(7) manual defines an IP socket address as a combination of an IP interface address and a 16-bit port number. The address you give to bind decides where connections may come from.
+### The bind address decides who can connect
+
+The address you give to bind decides **where connections may come from**. The ip(7) manual defines an IP socket address as a combination of an IP interface address and a 16-bit port number.
 
 | Bind address | Meaning in ip(7) | Connections accepted | Java |
 |---|---|---|---|
@@ -138,17 +323,39 @@ The ip(7) manual defines an IP socket address as a combination of an IP interfac
 | 127.0.0.1 (INADDR_LOOPBACK) | always the local host via the loopback device | only from the same host | `InetAddress.getLoopbackAddress()` |
 | A specific address like 192.0.2.10 | that interface address | only those sent to that address | `InetAddress.getByName("192.0.2.10")` |
 
-The Java `ServerSocket` documentation says a null bindAddr accepts connections on any/all local addresses. That is why a server opened on 127.0.0.1 during development cannot be reached from other hosts, while one opened on 0.0.0.0 can be reached from every network the host is on. A server that never needs outside access, such as an admin port, should be opened on 127.0.0.1.
+### Which one to open on
 
-Even when a server listens on 0.0.0.0, its accepted sockets do not have 0.0.0.0 as their local address. In the lab, a server listening on 0.0.0.0:18085 accepted a socket whose local address was 127.0.0.1:18085, the address the client had connected to.
+- **127.0.0.1**: other hosts cannot reach it. That is why a server opened this way during development cannot be reached from the computer next to it. Use it for a server that never needs outside access, such as an admin port.
+- **0.0.0.0**: it can be reached from every network the host is on. The Java `ServerSocket` documentation says a null bindAddr accepts connections on any/all local addresses.
 
-The labs in this lesson ran with `-Djava.net.preferIPv4Stack=true` to show IPv4 addresses only. How addresses look when Java uses IPv6 sockets without this option is shown in the Try it yourself section of the TCP three-way handshake lesson.
+### An accepted socket has a specific local address
+
+Even when a server listens on 0.0.0.0, its accepted sockets **do not have 0.0.0.0** as their local address. In the lab, a server listening on 0.0.0.0:18085 accepted a socket whose local address was 127.0.0.1:18085. It is the address the client had connected to.
+
+> The labs in this lesson ran with `-Djava.net.preferIPv4Stack=true` to show IPv4 addresses only. How addresses look when Java uses IPv6 sockets without this option is shown in the Try it yourself section of the TCP three-way handshake lesson.
 
 ## UDP sockets: one socket, no connections
 
-The udp(7) manual describes UDP as a connectionless, unreliable datagram service, and says that when a UDP socket is created, its local and remote addresses are unspecified. If it is not bound first, the socket layer automatically assigns a free local port from the `ip_local_port_range` range and binds the socket to INADDR_ANY. Java's `new DatagramSocket()`, as documented, creates the socket and binds it at once to any available port and the wildcard address.
+### One socket takes everyone
 
-UDP has no `listen` and no `accept`. The listen(2) manual limits its socket to SOCK_STREAM or SOCK_SEQPACKET, and the accept(2) manual to connection-based socket types. The Java `DatagramSocket` documentation says each packet sent or received on a datagram socket is individually addressed and routed. A server receives datagrams from many peers on one socket, gets the sender's address with each one, and replies to that address. The lab's `ss -uanp` looked like this.
+UDP has **no `listen` and no `accept`**. A server receives datagrams from many peers on one socket, gets the sender's address with each one, and replies to that address.
+
+<StepStill s={3} step={4} caption="The server has only two lines. The datagram from C arrived on the UDP socket, fd 4, just as the one from A did before. More peers do not mean more sockets on the server."><PortsSocketsDemo /></StepStill>
+
+The Java `DatagramSocket` documentation says each packet sent or received on a datagram socket is individually addressed and routed. The udp(7) manual describes UDP as a connectionless, unreliable datagram service.
+
+> The listen(2) manual limits its socket to SOCK_STREAM or SOCK_SEQPACKET, and the accept(2) manual to connection-based socket types.
+
+### When the address and port are set
+
+When a UDP socket is created, its local and remote addresses are **unspecified** (udp(7)).
+
+- If it is not bound first, the socket layer automatically assigns a free local port from the `ip_local_port_range` range and binds the socket to INADDR_ANY.
+- Java's `new DatagramSocket()`, as documented, creates the socket and binds it at once to any available port and the wildcard address.
+
+### Three UDP sockets in ss
+
+The lab's `ss -uanp` looked like this.
 
 ```text
 State  Recv-Q Send-Q Local Address:Port  Peer Address:Port Process
@@ -157,13 +364,24 @@ UNCONN 0      0            0.0.0.0:49295      0.0.0.0:*     users:(("java",pid=1
 UNCONN 0      0          127.0.0.1:18081      0.0.0.0:*     users:(("java",pid=1,fd=5))
 ```
 
-- 127.0.0.1:18081 is the server. `ss` shows an unconnected UDP socket as UNCONN.
-- 0.0.0.0:49295 is a client created with `new DatagramSocket()` that sent right away. The packet the server got from `receive` carried the address `/127.0.0.1:49295`.
-- The ESTAB socket on 55494 is a UDP socket that called `connect`. The connect(2) manual says that for a SOCK_DGRAM socket, the address is where datagrams are sent by default and the only address from which datagrams are received. Without sending anything, the peer was set and the local address also changed from 0.0.0.0 to 127.0.0.1. In the lab, a datagram that another socket sent to this port was never received, and the receive timed out.
+| Local address | What it is |
+|---|---|
+| 127.0.0.1:18081 | The server. `ss` shows an unconnected UDP socket as UNCONN |
+| 0.0.0.0:49295 | A client created with `new DatagramSocket()` that sent right away. The packet the server got from `receive` carried the address `/127.0.0.1:49295` |
+| 127.0.0.1:55494 | A UDP socket that called `connect`. That is why it is ESTAB |
+
+### Calling connect on UDP
+
+For a SOCK_DGRAM socket, the address given to connect is **where datagrams are sent by default** and **the only address** from which datagrams are received (connect(2)).
+
+- Without sending anything, the peer was set and the local address also changed from 0.0.0.0 to 127.0.0.1.
+- In the lab, a datagram that another socket sent to this port was never received, and the receive timed out.
 
 > In Java terms, a TCP server is a call center that lays one phone line per customer (a new `Socket` per `accept`), while a UDP server is a single mailbox. Each letter carries the sender's address (`packet.getSocketAddress()`), and the reply goes to that address.
 
 ## Reading ss and netstat
+
+### The ss options you will use most
 
 The ss(8) manual describes the options you will use most with `ss` on Linux.
 
@@ -175,9 +393,34 @@ The ss(8) manual describes the options you will use most with `ss` on Linux.
 | `-n` | do not resolve service names |
 | `-p` | processes using the sockets |
 
-A line of `ss -tanp` reads: state, receive queue (Recv-Q), send queue (Send-Q), local address and port, peer address and port, process. In the process column, `users:(("java",pid=1,fd=5))` is the program name, the PID and the fd inside that process. While writing this, `ss` run as a different user left the process column empty, and run as the same user it filled it in. TIME-WAIT lines belong to no process, so their process column was always empty. Filtering by state, as in `state time-wait`, drops the state column.
+### Reading a line of ss -tanp
 
-For Windows `netstat`, Microsoft's documentation says `-a` displays all active TCP connections and the TCP and UDP ports the computer is listening on, `-n` shows addresses and port numbers numerically, and `-o` includes the process ID (PID) for each connection. These lines come from the same setup built with PowerShell on Windows 11 and viewed with `netstat -ano`. The first three are one connection to 127.0.0.1:18080, the fourth is after the server closed first, and the last is a UDP server socket from a separate run.
+A line reads in this order from the left.
+
+1. State
+2. Receive queue (Recv-Q)
+3. Send queue (Send-Q)
+4. Local address and port
+5. Peer address and port
+6. Process
+
+In the process column, `users:(("java",pid=1,fd=5))` is **the program name, the PID and the fd inside that process**.
+
+### When a column is empty or missing
+
+- `ss` run as a different user left the process column empty, and run as the same user it filled it in.
+- TIME-WAIT lines **belong to no process**, so their process column was always empty.
+- Filtering by state, as in `state time-wait`, drops the state column.
+
+### netstat on Windows
+
+| Option | Meaning (Microsoft's documentation) |
+|---|---|
+| `-a` | All active TCP connections and the TCP and UDP ports the computer is listening on |
+| `-n` | Addresses and port numbers shown numerically |
+| `-o` | The process ID (PID) for each connection |
+
+These lines come from the same setup built with PowerShell on Windows 11 and viewed with `netstat -ano`.
 
 ```text
   TCP    127.0.0.1:18080        0.0.0.0:0              LISTENING       27256
@@ -187,6 +430,12 @@ For Windows `netstat`, Microsoft's documentation says `-a` displays all active T
   UDP    127.0.0.1:18081        *:*                                    12852
 ```
 
+- The first three: one connection to 127.0.0.1:18080
+- The fourth: after the server closed first
+- The last: a UDP server socket from a separate run
+
+### Matching the two tools
+
 | Linux `ss` | Windows `netstat` | Note |
 |---|---|---|
 | `LISTEN`, peer `0.0.0.0:*` | `LISTENING`, peer `0.0.0.0:0` | the documented state list spells it LISTEN |
@@ -194,30 +443,96 @@ For Windows `netstat`, Microsoft's documentation says `-a` displays all active T
 | `TIME-WAIT`, no process | `TIME_WAIT`, PID 0 | the documented list spells it TIMED_WAIT |
 | UDP `UNCONN` | UDP with an empty state column, peer `*:*` | |
 
-The Windows client port 64879 lies in the dynamic range 49152 to 65535 above, and the Linux port 59932 lies in 32768 to 60999. The same job shows ephemeral ports in different places on different operating systems.
+### Where the ephemeral ports show up
+
+The same job shows ephemeral ports in **different places on different operating systems**. The Windows client port 64879 lies in the dynamic range 49152 to 65535 above, and the Linux port 59932 lies in 32768 to 60999.
 
 ## Common pitfalls
 
-- Thinking one port means one connection. One server port holds a listening socket and many connected sockets, and connections are told apart by four values. An accepted socket does not move to a new port.
-- Thinking SO_REUSEADDR lets two servers listen on the same port. As socket(7) says, an active listening socket still gives `Address already in use`. What the option hands over is an address left behind by a non-listening socket, such as one in TIME-WAIT.
-- Hunting for a process to kill after a BindException on restart. If `ss -tlnp` shows no listener and `ss -tan state time-wait` shows the port, it is TIME-WAIT. Wait a minute or turn SO_REUSEADDR on, and the old server should have had it on too.
-- Opening on 127.0.0.1 and connecting from another host. A loopback address is reachable only from the host itself. Conversely, 0.0.0.0 opens on every interface, so use it only for servers that need it.
-- Choosing a server port of 49152 or above, or one inside the ephemeral range. RFC 6335 says not to use the dynamic range as a service identifier, and Linux's ephemeral range 32768 to 60999 starts lower than that. In the lab, a server could not bind a number held as an ephemeral port by an outgoing connection, on 0.0.0.0 or 127.0.0.1, even with SO_REUSEADDR on. Linux has `ip_local_reserved_ports` to keep such numbers out of automatic assignment.
-- A port below 1024 that works in a container but not outside. `ip_unprivileged_port_start` is per network namespace, and inside a Docker container it read 0 while writing this.
-- Thinking a UDP server gets one socket per client. One socket receives datagrams from every peer, and the sender's address comes with each datagram.
+### Mixing up ports and connections
+
+- **Thinking one port means one connection.** One server port holds a listening socket and many connected sockets, and connections are told apart by four values. An accepted socket does not move to a new port.
+- **Thinking a UDP server gets one socket per client.** One socket receives datagrams from every peer, and the sender's address comes with each datagram.
+
+### Facing Address already in use
+
+- **Thinking SO_REUSEADDR lets two servers listen on the same port.** As socket(7) says, an active listening socket still gives `Address already in use`. What the option hands over is an address left behind by a non-listening socket, such as one in TIME-WAIT.
+- **Hunting for a process to kill after a BindException on restart.** If `ss -tlnp` shows no listener and `ss -tan state time-wait` shows the port, it is TIME-WAIT. Wait a minute or turn SO_REUSEADDR on, and the old server should have had it on too.
+
+### Picking the wrong address or number
+
+- **Opening on 127.0.0.1 and connecting from another host.** A loopback address is reachable only from the host itself. Conversely, 0.0.0.0 opens on every interface, so use it only for servers that need it.
+- **A port below 1024 that works in a container but not outside.** `ip_unprivileged_port_start` is per network namespace, and inside a Docker container it read 0 while writing this.
+- **Choosing a server port of 49152 or above, or one inside the ephemeral range.** RFC 6335 says not to use the dynamic range as a service identifier, and Linux's ephemeral range 32768 to 60999 starts lower than that.
+
+The last pitfall causes real trouble. In the lab, a server **could not bind** a number held as an ephemeral port by an outgoing connection, even with SO_REUSEADDR on. It was the same on 0.0.0.0 and on 127.0.0.1.
+
+> Linux has `ip_local_reserved_ports` to keep such numbers out of automatic assignment.
 
 ## Follow along with the animation
 
+The scene draws the socket tables of a server host (198.51.100.20) and two client hosts (192.0.2.10 and 203.0.113.7) like lines of `ss`. Switch between the four scenes with the scenario buttons.
+
 <PortsSocketsDemo />
 
-The scene draws the socket tables of a server host (198.51.100.20) and two client hosts (192.0.2.10 and 203.0.113.7) like lines of `ss`. All addresses are RFC 5737 documentation addresses, and the handshake and FIN exchange are folded into one step each. Switch between the four scenes with the scenario buttons above. In each box one line is one socket, and the columns from the left are owner (pid/fd), protocol, state, local address and peer address. The state chip is blue for LISTEN, green for ESTAB and yellow for the closing states FIN-WAIT-2, CLOSE-WAIT and TIME-WAIT; a new socket with no state yet shows new. A connection waiting in the accept queue has a dashed outline and "queue" in the owner column, and a socket the process has let go shows - there. A socket with SO_REUSEADDR on ends with reuse, and a TIME-WAIT socket shows the seconds left. The two strips at the bottom are the packet and the system call of this step. The packet strip reads `source > destination -> receiving socket`, with a red chip when no socket takes it; the call strip reads `pid: call = result`, and a failure puts a red chip and the Java exception in place of the result. A blue bar stands just outside the box next to the line that received the packet, and lines that changed in this step get a blue outline. On a narrow screen each line puts the local and peer addresses on a second row.
+> All addresses are RFC 5737 documentation addresses, and the handshake and FIN exchange are folded into one step each.
 
-- Three connections, one port: `socket` returns fd 3, and bind and listen make it LISTEN on 0.0.0.0:8080. The listening socket takes A's SYN, the connection waits in the accept queue without an fd, and `accept` gives it fd 4. B on the same host is a different process, so its fd is 3 again, and its ephemeral port is the next one, 50001. In the last two steps, data segments find fd 5 and fd 6 by their four values. Jump to [step 4](?s=0&step=4#anim-1), [step 5](?s=0&step=5#anim-1), [step 9](?s=0&step=9#anim-1).
-- A port already in use: a second server process gets `EADDRINUSE` binding both 0.0.0.0:8080 and the specific 198.51.100.20:8080, and `EACCES` on 80. Port 0 gets ephemeral port 41035. Jump to [step 2](?s=1&step=2#anim-1), [step 4](?s=1&step=4#anim-1), [step 5](?s=1&step=5#anim-1).
-- Restart after TIME-WAIT: the server closes first, goes through FIN-WAIT-2, and keeps a 60-second TIME-WAIT on its side. The line outlives the process; a new socket with SO_REUSEADDR off fails, and one with it on binds and listens. Jump to [step 2](?s=2&step=2#anim-1), [step 5](?s=2&step=5#anim-1), [step 7](?s=2&step=7#anim-1).
-- UDP sockets: a UDP socket binds the 8080 that TCP is listening on, and datagrams from A and C both arrive on the same fd 4. B's socket, after `connect`, becomes ESTAB and ignores datagrams from other peers. Jump to [step 3](?s=3&step=3#anim-1), [step 6](?s=3&step=6#anim-1), [step 7](?s=3&step=7#anim-1).
+### How to read the picture
+
+In each box **one line is one socket**. The columns from the left are owner (pid/fd), protocol, state, local address and peer address. On a narrow screen each line puts the local and peer addresses on a second row.
+
+| What you see | Meaning |
+|---|---|
+| Blue state chip | LISTEN |
+| Green state chip | ESTAB |
+| Yellow state chip | The closing states FIN-WAIT-2, CLOSE-WAIT and TIME-WAIT |
+| new | A new socket with no state yet |
+| Dashed outline, owner "queue" | A connection waiting in the accept queue |
+| - in the owner column | A socket the process has let go |
+| reuse at the end of a line | A socket with SO_REUSEADDR on |
+| Seconds at the end of a line | The time left in TIME-WAIT |
+| Blue bar just outside the box | The line that received the packet |
+| Blue outline | A line that changed in this step |
+
+The two strips at the bottom are the packet and the system call of this step.
+
+- The packet strip reads `source > destination -> receiving socket`, with a red chip when no socket takes it.
+- The call strip reads `pid: call = result`, and a failure puts a red chip and the Java exception in place of the result.
+
+### Three connections, one port
+
+1. `socket` returns fd 3, and bind and listen make it LISTEN on 0.0.0.0:8080.
+2. The listening socket takes A's SYN, and the connection waits in the accept queue without an fd ([step 4](?s=0&step=4#anim-1)).
+3. `accept` gives that connection fd 4 ([step 5](?s=0&step=5#anim-1)).
+4. B on the same host is a different process, so its fd is 3 again, and its ephemeral port is the next one, 50001.
+5. In the last two steps, data segments find fd 5 and fd 6 by their four values ([step 9](?s=0&step=9#anim-1)).
+
+### A port already in use
+
+A second server process binds four times.
+
+1. 0.0.0.0:8080 gives `EADDRINUSE` ([step 2](?s=1&step=2#anim-1)).
+2. The specific 198.51.100.20:8080 gives `EADDRINUSE` too.
+3. Port 80 gives `EACCES` ([step 4](?s=1&step=4#anim-1)).
+4. Port 0 gets ephemeral port 41035 ([step 5](?s=1&step=5#anim-1)).
+
+### Restart after TIME-WAIT
+
+1. The server closes first, goes through FIN-WAIT-2, and keeps a 60-second TIME-WAIT on its side ([step 2](?s=2&step=2#anim-1)).
+2. The line outlives the process.
+3. A new socket with SO_REUSEADDR off fails ([step 5](?s=2&step=5#anim-1)).
+4. One with it on binds and listens ([step 7](?s=2&step=7#anim-1)).
+
+### UDP sockets
+
+1. A UDP socket binds the 8080 that TCP is listening on.
+2. Datagrams from A and C both arrive on the same fd 4 ([step 3](?s=3&step=3#anim-1)).
+3. B's socket, after `connect`, becomes ESTAB ([step 6](?s=3&step=6#anim-1)).
+4. B's socket ignores datagrams from other peers ([step 7](?s=3&step=7#anim-1)).
 
 ## Try it yourself
+
+### The program
 
 One Java file runs a server with two clients, a restart and UDP. Every socket stays on 127.0.0.1. At each pause, look with `ss` in another terminal and press Enter.
 
@@ -293,7 +608,9 @@ public class PortsLab {
 java -Djava.net.preferIPv4Stack=true PortsLab.java
 ```
 
-The Java output follows. Port numbers change on every run.
+### The Java output
+
+Port numbers change on every run.
 
 ```text
 default reuseAddress = true
@@ -311,7 +628,9 @@ udp from /127.0.0.1:49295
 -- 3) ss -uanp (Enter)
 ```
 
-At the first pause, look at the listening socket and the four connections.
+### First pause: the listening socket and four connections
+
+Look at the lines with 18080 in `ss`. The first command shows only the listening socket, the second the connections as well.
 
 ```bash
 ss -tlnp 'sport = :18080'
@@ -330,7 +649,9 @@ ESTAB  0      0          127.0.0.1:18080    127.0.0.1:59932 users:(("java",pid=1
 ESTAB  0      0          127.0.0.1:18080    127.0.0.1:59944 users:(("java",pid=1,fd=9))
 ```
 
-At the second pause, look at the TIME-WAIT left on the server port. The lines remain even though the program closed every socket, which is why the `reuse=false` restart right after fails.
+### Second pause: TIME-WAIT left on the server port
+
+**The lines remain** even though the program closed every socket. That is why the `reuse=false` restart right after fails.
 
 ```bash
 ss -tano state time-wait '( sport = :18080 or dport = :18080 )'
@@ -341,6 +662,8 @@ Recv-Q Send-Q Local Address:Port  Peer Address:Port
 0      0          127.0.0.1:18080    127.0.0.1:59932 timer:(timewait,59sec,0)
 0      0          127.0.0.1:18080    127.0.0.1:59944 timer:(timewait,59sec,0)
 ```
+
+### Third pause, and Windows
 
 The `ss -uanp` output from the third pause is in the UDP section above. On Windows, these commands show the same things.
 
@@ -361,7 +684,7 @@ netsh int ipv4 show dynamicport tcp
 - Linux manual pages [socket(2)](https://man7.org/linux/man-pages/man2/socket.2.html) (endpoint and fd, the lowest free number), [bind(2)](https://man7.org/linux/man-pages/man2/bind.2.html) (`EADDRINUSE`, `EACCES`), [listen(2)](https://man7.org/linux/man-pages/man2/listen.2.html) (passive socket, SOCK_STREAM or SOCK_SEQPACKET, meaning of backlog, `tcp_max_syn_backlog`, `somaxconn` default 4096), [accept(2)](https://man7.org/linux/man-pages/man2/accept.2.html) (connection-based types, new connected socket and new fd, listening socket unaffected), [connect(2)](https://man7.org/linux/man-pages/man2/connect.2.html) (for SOCK_DGRAM, the default destination and the only source received).
 - Linux manual pages [ip(7)](https://man7.org/linux/man-pages/man7/ip.7.html) (one socket per address and port pair, INADDR_ANY and INADDR_LOOPBACK, automatic bind on listen and connect, addresses unavailable after closing and SO_REUSEADDR, privileged ports, ephemeral exhaustion errors), [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html) (SO_REUSEADDR and active listening sockets), [udp(7)](https://man7.org/linux/man-pages/man7/udp.7.html) (connectionless datagrams, automatic bind), [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html) (`-t`, `-u`, `-a`, `-l`, `-n`, `-p`).
 - Linux kernel documentation [IP Sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html) (`ip_local_port_range` defaults 32768 and 60999, `ip_local_reserved_ports`, per-namespace `ip_unprivileged_port_start` default 1024 and `CAP_NET_BIND_SERVICE`).
-- Java 21 API documentation [ServerSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/ServerSocket.html) (port 0 and `getLocalPort`, queue length 50 and refusal, implementation-specific backlog, a null bindAddr means all addresses, `setReuseAddress` and TIME_WAIT, undefined initial setting), [Socket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Socket.html) (`getLocalPort`, `getPort`), [DatagramSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/DatagramSocket.html) (each packet individually addressed, the constructor that binds the wildcard address), [StandardSocketOptions](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/StandardSocketOptions.html) (SO_REUSEADDR default is system dependent), [BindException](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/BindException.html).
+- Java 21 API documentation [ServerSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/ServerSocket.html) (port 0 and `getLocalPort`, queue length 50 and refusal, implementation-specific backlog, a null bindAddr means all addresses, `setReuseAddress` and TIME_WAIT, undefined initial setting), [Socket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Socket.html) (`getLocalPort`, `getPort`), [DatagramSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/DatagramSocket.html) (each packet individually addressed, the constructor that binds the wildcard address), [StandardSocketOptions](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/StandardSocketOptions.html) (SO_REUSEADDR default is system dependent), [BindException](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/BindException.html). OpenJDK source jdk-21+35 [NioSocketImpl.java](https://github.com/openjdk/jdk/blob/jdk-21+35/src/java.base/share/classes/sun/nio/ch/NioSocketImpl.java): a `Cleaner` closes sockets that were left open.
 - Microsoft documentation [netstat](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netstat) (`-a`, `-n`, `-o`, the state list), [The default dynamic port range for TCP/IP has changed since Windows Vista and in Windows Server 2008](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/default-dynamic-port-range-tcpip-chang) (49152-65535, the earlier 1025-5000, viewing with `netsh`, TCP and UDP set separately).
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737). The documentation addresses 192.0.2.10, 198.51.100.20 and 203.0.113.7 in the animation.
 - The Java output, `ss` lines, bind result table, SO_REUSEADDR default and inheritance, and UDP connect behavior were observed while writing this lesson with OpenJDK 21.0.13.1 (Eclipse Temurin) in a container with networking turned off, using 127.0.0.1 only, and `ss` was run from an iproute2 container attached to the same network namespace. The kernel was WSL's 6.18, and the `ip_local_port_range` and `somaxconn` values were read on Ubuntu 24.04 (WSL). The `netstat -ano` lines and `netsh` values were checked directly on Windows 11.
