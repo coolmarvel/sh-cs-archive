@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currentHeading, tocTree, type TocItem } from "./lesson-toc";
+import { currentHeading, scrollToShow, tocTree, type TocItem } from "./lesson-toc";
 
 describe("쪽 목차의 지금 절 고르기 (CASE-044)", () => {
   const ids = ["a", "b", "c"];
@@ -26,5 +26,22 @@ describe("쪽 목차 트리 (CASE-044)", () => {
       ["a", ["a1", "a2"]],
       ["b", []],
     ]);
+  });
+});
+
+describe("긴 쪽 목차가 지금 절을 따라가기 (CASE-330)", () => {
+  const view = { top: 100, height: 200 };
+  it("이웃 줄까지 보이면 그대로", () => {
+    expect(scrollToShow(view, { top: 140, height: 20 }, 40)).toBe(100);
+    expect(scrollToShow(view, { top: 240, height: 20 }, 40)).toBe(100);
+  });
+  it("위나 아래로 벗어나면 이웃 줄 둘까지 보이게 옮긴다", () => {
+    expect(scrollToShow(view, { top: 139, height: 20 }, 40)).toBe(99);
+    expect(scrollToShow(view, { top: 241, height: 20 }, 40)).toBe(101);
+    expect(scrollToShow(view, { top: 900, height: 20 }, 40)).toBe(760);
+  });
+  it("맨 위 줄은 0 아래로 내려가지 않고, 아주 낮은 목록에서는 가운데에 둔다", () => {
+    expect(scrollToShow(view, { top: 0, height: 20 }, 40)).toBe(0);
+    expect(scrollToShow({ top: 0, height: 60 }, { top: 300, height: 20 }, 40)).toBe(280);
   });
 });

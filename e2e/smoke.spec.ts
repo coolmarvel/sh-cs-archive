@@ -3887,8 +3887,11 @@ test("넓은 화면의 레슨 오른쪽 쪽 목차: 왼쪽 목차 | 본문 | 쪽
     els.map((e) => e.getBoundingClientRect().height),
   ))
     expect(h).toBeLessThan(24);
-  const cutRow = toc.locator(".lesson-toc__row:has(.lesson-toc__tip)").first();
-  const tip = cutRow.locator(".lesson-toc__tip");
+  const cutIndex = await links.evaluateAll((els) =>
+    els.findIndex((e) => e.scrollWidth > e.clientWidth + 1),
+  );
+  const cutRow = toc.locator(".lesson-toc__row").nth(cutIndex);
+  const tip = toc.locator(".lesson-toc__tip");
   await expect(tip).toBeHidden();
   await cutRow.locator(".lesson-toc__link").hover();
   await expect(tip).toBeVisible();
@@ -3905,6 +3908,75 @@ test("넓은 화면의 레슨 오른쪽 쪽 목차: 왼쪽 목차 | 본문 | 쪽
   await expect(target).toHaveAttribute("aria-current", "location");
   await expect(links.first()).not.toHaveAttribute("aria-current", "location");
   await expect(toc).toBeInViewport();
+});
+
+test("긴 쪽 목차: 화면보다 길면 목록만 따로 스크롤하고, 본문을 읽으면 지금 절을 따라간다 (CASE-330)", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "넓은 화면 전용");
+  await page.setViewportSize({ width: 1920, height: 900 });
+  await page.goto("/learn/os/systemd-units/");
+  const toc = page.getByRole("navigation", { name: "이 페이지" });
+  const list = toc.locator(".lesson-toc__tree");
+  const main = page.locator("#main");
+  const links = toc.getByRole("link");
+  const inList = (index: number) =>
+    links.nth(index).evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const l = el.closest(".lesson-toc__tree")!.getBoundingClientRect();
+      return r.top >= l.top - 1 && r.bottom <= l.bottom + 1;
+    });
+  const last = (await links.count()) - 1;
+  // 목차는 본문 칸 안에 들어오고, 넘치는 만큼은 목록이 스스로 스크롤한다
+  expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight + 20)).toBe(true);
+  const navBox = (await toc.boundingBox())!;
+  const mainBox = (await main.boundingBox())!;
+  expect(navBox.y + navBox.height).toBeLessThanOrEqual(mainBox.y + mainBox.height - 15);
+  expect(await inList(last)).toBe(false);
+
+  // 목록 위에서 휠을 굴리면 끝 항목까지 보이고 본문과 제목은 그대로다
+  await list.hover();
+  await page.mouse.wheel(0, 3000);
+  await expect.poll(() => inList(last)).toBe(true);
+  expect(await main.evaluate((el) => el.scrollTop)).toBe(0);
+  await expect(toc.locator(".lesson-toc__title")).toBeInViewport();
+  await snap(page, "lesson-toc-scrolled", testInfo.project.name);
+
+  // 아래로 내린 목록에서도 줄인 제목의 말풍선은 잘리지 않고 그 행에 붙는다
+  const cut = await links.evaluateAll((els) => {
+    const l = els[0].closest(".lesson-toc__tree")!.getBoundingClientRect();
+    return els.findIndex(
+      (e) => e.scrollWidth > e.clientWidth + 1 && e.getBoundingClientRect().top > l.top + 40,
+    );
+  });
+  await links.nth(cut).hover();
+  const tip = toc.locator(".lesson-toc__tip");
+  await expect(tip).toBeVisible();
+  const tipBox = (await tip.boundingBox())!;
+  const rowBox = (await toc.locator(".lesson-toc__row").nth(cut).boundingBox())!;
+  expect(Math.abs(tipBox.y - rowBox.y)).toBeLessThanOrEqual(1);
+  expect(tipBox.width).toBeGreaterThan(rowBox.width);
+
+  // 손으로 내려 둔 목록은 지금 절이 그대로인 동안 제자리다
+  expect(await inList(0)).toBe(false);
+  // 본문을 처음부터 끝까지 읽으면 어느 때나 지금 절이 목록 안에 보인다
+  const height = await main.evaluate((el) => el.scrollHeight - el.clientHeight);
+  await main.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect(links.nth(last)).toHaveAttribute("aria-current", "location");
+  const seen = new Set<number>();
+  for (let i = 0; i <= 20; i++) {
+    await main.evaluate((el, top) => el.scrollTo(0, top), (height * i) / 20);
+    await page.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))),
+    );
+    const now = await links.evaluateAll((els) =>
+      els.findIndex((e) => e.getAttribute("aria-current") === "location"),
+    );
+    seen.add(now);
+    await expect.poll(() => inList(now)).toBe(true);
+  }
+  expect(seen.has(last)).toBe(true);
+  expect(seen.size).toBeGreaterThan(5);
 });
 
 test("운영체제 레슨: 서술자 표 재생기의 리다이렉션 순서와 파이프, 퀴즈 (CASE-041, CASE-042, CASE-043)", async ({
@@ -4897,6 +4969,38 @@ test("목차 폭은 분할 막대로 조절하고 본문 열 폭은 그대로다
   expect(Math.round((await nav.boundingBox())!.width)).toBe(200);
   await splitter.dblclick();
   expect(Math.round((await nav.boundingBox())!.width)).toBe(288);
+});
+
+test("쪽 목차의 글자와 앵커는 모든 레슨에서 본문 절 제목과 같다 (CASE-331)", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "화면 크기와 무관");
+  await page.goto("/");
+  const lessons = ALL_PAGES.filter((path) => /\/learn\/[^/]+\/[^/]+\/$/.test(path));
+  expect(lessons.length).toBeGreaterThanOrEqual(publishedLessons().length * 2);
+  // 그리지 않고 HTML 만 읽어 견준다
+  const { wrong, seen } = await page.evaluate(async (paths) => {
+    const wrong: string[] = [];
+    let seen = 0;
+    for (const path of paths) {
+      const doc = new DOMParser().parseFromString(await (await fetch(path)).text(), "text/html");
+      const read = (selector: string, id: (el: Element) => string) =>
+        [...doc.querySelectorAll(selector)].map(
+          (el) => `${id(el)} ${el.textContent!.replace(/\s+/g, " ").trim()}`,
+        );
+      const body = read(".lesson__body h2, .lesson__body h3", (el) => `#${el.id}`);
+      const toc = read(".lesson-toc__link", (el) => decodeURI(el.getAttribute("href")!));
+      if (!doc.querySelector(".lesson__body")) continue; // 묶음 쪽
+      seen++;
+      if (body.length === 0 || body.length !== toc.length) wrong.push(`${path} 수가 다름`);
+      body.forEach((text, i) => {
+        if (text !== toc[i]) wrong.push(`${path} ${text} | ${toc[i]}`);
+      });
+    }
+    return { wrong, seen };
+  }, lessons);
+  expect(wrong).toEqual([]);
+  expect(seen).toBe(publishedLessons().length * 2);
 });
 
 test("단어와 경로는 줄 사이에서 갈라지지 않는다: SMTP, NetBIOS, TCP/IP, 6계층(표현) (CASE-025)", async ({
