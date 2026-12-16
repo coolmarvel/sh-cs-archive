@@ -9,6 +9,13 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v1.0.0 (2026-12-16)
+
+- 첫 운영 배포: https://sh-cs-archive.vercel.app (Vercel). GitHub 저장소를 연결해 main 에 푸시할 때마다 운영에 자동으로 올라간다
+- 1.0.0 은 사용자가 운영 배포와 함께 선언했다. 이때 레슨 47개(운영체제 17, 네트워크 14, 자료구조와 알고리즘 7, 데이터베이스 8, 사용법 1), 레슨마다 애니메이션과 퀴즈, 두 언어. 레슨 규칙 confirmed 는 사용자 확인 대기
+- 배포 설정: `vercel.json`(정적 `out/`, 끝 슬래시, 보안 머리글, 정적 파일 캐시), `.vercelignore`, Node 24 고정, `npm run deploy:site`(예비 경로)
+- 문서: ADR-0013 Vercel 배포, 배포 가이드 `docs/guides/deploy.md`
+
 ## v0.50.0 (2026-12-16)
 
 - 새 레슨: 네트워크 > 전송 계층 > TCP 흐름 제어와 혼잡 제어. 받는 쪽 버퍼가 정하는 받는 창과 창 크기 조절, 창 0 과 창 탐색 타이머, SWS 와 네이글, 지연 ACK, 보내는 쪽이 어림하는 혼잡 창 cwnd 와 ssthresh, 느린 시작과 혼잡 회피, 중복 ACK 셋과 빠른 재전송, 빠른 회복, 타임아웃과 RTO 두 배, 리눅스 CUBIC 과 PRR, BBR, `ss -i` 읽기, 자바 소켓 버퍼와 TCP_NODELAY. 실험 출력: 느린 읽기, CUBIC 과 Reno, 창 크기 조절, 네이글

@@ -26,6 +26,8 @@
 3. 버전을 판단해 올린다 (아래 "버전 정책").
 4. 산출물 전달: `npm run docker:up` 으로 컨테이너를 갱신하고 http://localhost:8084 주소와
    `test-results/screens/` 의 desktop, mobile 스크린샷을 직접 확인한 뒤 보고한다.
+5. 운영 배포: main 푸시가 곧 Vercel 운영 배포다(https://sh-cs-archive.vercel.app, GitHub 연동, ADR-0013). 따로 배포 명령을 돌리지 않는다.
+   검증을 통과하지 않은 커밋은 푸시하지 않는다. 방법과 되돌리기는 `docs/guides/deploy.md`.
 
 ## 버전 정책 (semver `MAJOR.MINOR.PATCH`)
 
@@ -33,7 +35,7 @@
 
 - **PATCH**: 이미 공개한 레슨, 애니메이션, 화면 기능의 수정과 다듬기(피드백 반영 포함), 문서만 바뀐 커밋. +1.
 - **MINOR**: 새 레슨(소챕터)을 공개하거나 새 화면 기능(예: 갤러리, 오른쪽 쪽 목차, 단계 주소 공유)을 완성했을 때. PATCH 는 0 으로.
-- **MAJOR**: `docs/plans/0001-mvp.md` 의 v1.0 기준(주제별 레슨 3개 이상, 모두 12개 이상, 레슨마다 애니메이션과 퀴즈, 레슨 규칙 confirmed)을 채웠을 때 1.0.0. confirmed 는 사용자 확인이 필요하므로 그때 묻는다. 그 뒤에는 주소 구조처럼 기존 링크가 깨지는 변경만 MAJOR.
+- **MAJOR**: 1.0.0 은 사용자가 2026-12-16 첫 Vercel 운영 배포와 함께 선언했다. 계획의 v1.0 기준 가운데 레슨 수는 채웠고, 레슨 규칙 confirmed 는 아직 사용자 확인 대기다(규칙은 checked). 1.x.x 에서는 주소 구조처럼 기존 링크가 깨지는 변경만 MAJOR. MINOR, PATCH 는 위 기준대로 에이전트가 올린다.
 - 한 커밋에 새 레슨과 수정이 섞이면 큰 쪽(MINOR)을 따른다. 판단 근거를 session-log 블록 제목의 버전 옆에 남긴다.
 
 버전 위치: `package.json` 의 `version`.
@@ -41,7 +43,7 @@
 ## 커밋 컨벤션
 
 Conventional Commits - `<type>: <한국어 제목>` + 리스트형 본문 + `Co-Authored-By` 트레일러.
-**검증 통과 후 에이전트가 직접 커밋하고, origin 이 있으면 푸시까지 한다** (사용자 위임).
+**검증 통과 후 에이전트가 직접 커밋하고, origin 이 있으면 푸시까지 한다** (사용자 위임). main 푸시는 곧 Vercel 운영 배포다(ADR-0013).
 레슨 작업은 소챕터 하나마다 검증, 커밋, 푸시하고 다음 단계로 스스로 넘어간다. 사용자가 말한 주제만 하지 않고 더할 내용과 고칠 내용을 스스로 찾아 `docs/plans/0003-content-roadmap.md` 순서로 계속 이어 간다. 아이디어가 바닥나거나 사용자만 정할 결정일 때만 묻는다 (사용자 지시 2026-12-15).
 파일을 하나씩 지정해 stage 한다(`git add -A`, `git add .` 금지). 원격 저장소 생성 같은 외부 리소스 생성은 사용자 확인 후.
 커밋 저자는 전역 git identity 를 그대로 쓰고 로컬 identity 를 설정하지 않는다.
@@ -63,7 +65,7 @@ type: `feat` `fix` `refactor` `chore` `docs` `style` `test` `perf` `ci` `build` 
 본인(이성현)이 CS 지식을 공부하려고 만드는 개인 학습 아카이브. 운영체제, 네트워크, 자료구조와 알고리즘,
 데이터베이스 개념을 레슨 글로 읽고, 값이 한 단계씩 바뀌는 애니메이션을 넘겨 보고, 퀴즈로 확인한다.
 algomaster.io 의 단계 재생 방식만 참고하고 내용은 모두 직접 만든다. 로그인과 저장이 없는 정적 사이트이고
-로컬 Docker(nginx, http://localhost:8084)로 연다. 상세는 `docs/brief.md`, 스택 근거는 `docs/adr/0002-stack.md`.
+로컬에서는 Docker 의 nginx 로 http://localhost:8084 에서 열고, 운영 주소는 Vercel 의 https://sh-cs-archive.vercel.app 다. 상세는 `docs/brief.md`, 스택 근거는 `docs/adr/0002-stack.md`.
 
 ## 문서 인덱스 (docs/)
 
@@ -77,9 +79,9 @@ algomaster.io 의 단계 재생 방식만 참고하고 내용은 모두 직접 �
 | `docs/session-log.md` | 세션별 진행 이력. **"언제 무슨 일" SSOT** (최신이 위) |
 | `docs/todo.md` | 미해결·향후 작업만 (P1~P4). 완료분은 session-log 로 |
 | `docs/changelog.md` | 릴리스 단위 사람용 요약 |
-| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로, 0004 묶음 페이지, 0005 줄바꿈, 0006 역슬래시 글리프, 0007 쪽 목차, 0008 좁은 장면 배치, 0009 터치 크기, 0010 단계 주소, 0011 재생기 전체 화면, 0012 목차 기본 펼침 |
+| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로, 0004 묶음 페이지, 0005 줄바꿈, 0006 역슬래시 글리프, 0007 쪽 목차, 0008 좁은 장면 배치, 0009 터치 크기, 0010 단계 주소, 0011 재생기 전체 화면, 0012 목차 기본 펼침, 0013 Vercel 배포 |
 | `docs/plans/*.md` | 앞으로 만들 것 - 0001 MVP(M1, v1.0, 로드맵), 0002 참고 사이트 관찰, 0003 콘텐츠 로드맵(자율 확장 순서) |
-| `docs/guides/*.md` | 현재 구현된 동작·코드 위치 (기능별, 아직 없음) |
+| `docs/guides/*.md` | 현재 구현된 동작·코드 위치 (기능별) - deploy(Vercel 운영, 로컬 Docker) |
 | `docs/feedback-archive/` | 처리 완료한 사용자 피드백 보관소 |
 | `DESIGN.md` | 디자인 계약. 1~16절 sh-classic, 17절 프로젝트 규칙 |
 
@@ -91,6 +93,7 @@ npm run verify         # typecheck + lint + format:check + test + test:hooks + b
 npm run verify:full    # verify + docker:up + e2e. 화면·경로·레슨을 바꿨을 때
 npm run docker:up      # 정적 빌드 이미지로 http://localhost:8084 갱신 (docker compose up -d --build)
 npm run docker:down    # 컨테이너 내리기
+npm run deploy:site    # 예비 경로: CLI 로 Vercel 운영 배포 (평소에는 main 푸시가 배포, ADR-0013)
 npm run e2e            # Playwright desktop(1440x900) + mobile(Pixel 7), E2E_BASE_URL 기본 http://localhost:8084
 npm run format         # Prettier 쓰기 (md, mdx 는 제외)
 npx playwright install chromium   # @playwright/test 버전을 바꾼 뒤

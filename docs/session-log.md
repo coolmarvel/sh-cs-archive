@@ -12,6 +12,17 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-16 - Vercel 운영 배포와 1.0.0 (v1.0.0, MAJOR: 사용자 선언)
+
+- **요청**: "vercel에 배포해줄래? 배포하면서 1.0.0으로 버저닝을 올리고 다시 1.x.x로 마이너랑 패치 버전을 너가 갱신해줘. ... 다음부터는 일단 커밋이랑 푸시만 하면 좋겠는데, 뭔가 vercel에서 자동으로 github actions처럼 ci/cd가 되는 기능도 있나?" 이어서 "다른 프로젝트들에서 vercel에 배포한 것들이 몇 개 있어. sh-design-system이나 sh-web-editor등".
+- **따른 틀**: 두 프로젝트의 `vercel.json`(`framework: null`, 빌드, 출력 폴더, nosniff, Referrer-Policy), 루트 기준 `.vercelignore`, `deploy:site` 스크립트, 이미 로그인된 CLI 에서 `vercel link --yes --project <이름>`.
+- **설정**: `vercel.json`(npm ci, `npm run build`, 출력 `out`, `trailingSlash: true`, 보안 머리글, `/_next/static/` 1년 immutable), `.vercelignore`(`.dockerignore` 와 같은 범위, 모두 `/` 루트 기준), `.gitignore` 에 `/.vercel/`, `package.json` 버전 1.0.0, `engines.node` 를 `>=24` 에서 `24.x` 로(Vercel 은 `>=24` 를 26.x 로 빌드해 Docker 의 Node 24 와 달라짐), `deploy:site` 스크립트.
+- **연결과 배포**: `npx -y vercel@latest whoami` 로 로그인 확인, `link --yes --project sh-cs-archive` 가 프로젝트를 만들고 GitHub 저장소도 함께 연결(main 푸시마다 운영 배포). `link` 가 `.gitignore` 끝에 덧붙인 `.vercel`, `.env*` 는 되돌림(이 저장소의 `.env.*`, `/.vercel/` 로 이미 빠짐). `link` 가 만든 `.env.local` 은 git 과 업로드 양쪽에서 빠짐. `npm run deploy:site` 로 첫 운영 배포, 원격 빌드 성공.
+- **운영 확인**: 홈, `/en/`, 두 언어 레슨 200, `/learn/os` 308 로 `/learn/os/`, 없는 주소 404 와 `404 | sh-cs-archive`, `server: Vercel`, nosniff, Referrer-Policy, HSTS, 정적 js 의 immutable 캐시. `E2E_BASE_URL` 을 운영 주소로 두고 TCP 와 복제 재생기, 두 언어, 모든 페이지 스크롤 검사를 돌려 8 통과.
+- **버전**: 사용자 지시로 1.0.0. 계획의 v1.0 기준 가운데 레슨 수는 채웠고 레슨 규칙 confirmed 는 아직 사용자 확인 대기라 todo 와 계획에 그대로 남김. 이후는 1.x.x 에서 새 레슨과 새 화면 기능은 MINOR, 수정은 PATCH 로 에이전트가 올린다.
+- **문서**: ADR-0013, `docs/guides/deploy.md`(평소는 푸시, 예비 CLI, 되돌리기, 운영 확인, 처음 한 번), CLAUDE.md(배포 규칙, 버전 정책, 소개, 명령, 문서 목록), current-state(동적 계획법 초안이 끝났다고 바로잡음), todo(사용자 도메인, 푸시 때 시험), 계획 0001.
+- **검증**: `npm run verify` 통과(Vitest 81 파일 1315 시험). 화면, 경로, 레슨은 바뀌지 않아 `verify:full` 은 돌리지 않음(v0.50.0 에서 통과). 이 커밋의 푸시가 Git 연동의 첫 자동 운영 배포다.
+
 ## 2026-12-16 - 네트워크 레슨 "TCP 흐름 제어와 혼잡 제어" (v0.50.0, MINOR: 새 레슨)
 
 - **요청/피드백**: 로드맵 "다음 차례" (포트와 소켓 다음).

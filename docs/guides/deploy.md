@@ -1,0 +1,64 @@
+---
+title: 배포 가이드 (Vercel 운영, 로컬 Docker)
+created: 2026-12-16
+status: current
+---
+
+# 배포 가이드
+
+결정과 이유는 `docs/adr/0013-vercel-deploy.md`. 이 문서는 지금 동작과 명령만 적는다.
+
+## 운영: Vercel
+
+- 운영 주소: https://sh-cs-archive.vercel.app (Vercel 프로젝트 `sh-cs-archive`)
+- 설정 파일: `vercel.json`(빌드 `npm run build`, 출력 `out`, 끝 슬래시, 보안 머리글, 정적 파일 캐시), `.vercelignore`(업로드에서 뺄 것, 모두 `/` 루트 기준), `package.json` 의 `engines.node` `24.x`
+
+### 평소: 푸시가 곧 배포
+
+```bash
+npm run verify        # 화면, 경로, 레슨을 바꿨으면 npm run verify:full
+git push origin main  # Vercel 이 이 커밋을 빌드해 운영에 올린다
+```
+
+- main 이 아닌 브랜치나 PR 을 푸시하면 미리보기 배포가 임시 주소로 생기고 운영 주소는 그대로다.
+- 배포 상태 보기: `npx -y vercel@latest ls` 또는 Vercel 대시보드의 Deployments.
+- Vercel 은 빌드만 한다. Vitest, Playwright 는 돌리지 않으므로 푸시 전에 로컬 검증을 통과해야 한다.
+
+### 예비: CLI 로 직접 운영 배포
+
+```bash
+npm run deploy:site   # npx -y vercel@latest deploy --prod, 작업 트리를 올려 원격 빌드
+```
+
+출력 끝의 `Production URL` 로 확인한다. `--prod` 없이 `npx -y vercel@latest deploy` 는 미리보기만 만든다.
+
+### 되돌리기
+
+- `npx -y vercel@latest rollback` 은 바로 앞 운영 배포로 되돌린다(Hobby 는 바로 앞 배포만). 다시 빌드하지 않고 몇 초 안에 바뀐다.
+- 대시보드 배포 목록의 지난 배포를 지워도 운영에는 영향이 없다. 그 배포로 되돌릴 수 없게 될 뿐이다.
+
+### 운영 확인
+
+```bash
+B=https://sh-cs-archive.vercel.app
+curl -s -o /dev/null -w "%{http_code}\n" $B/                 # 200
+curl -s -o /dev/null -w "%{http_code} %{redirect_url}\n" $B/learn/os   # 308 -> /learn/os/
+curl -sI $B/ | grep -i "server\|nosniff\|referrer"            # server: Vercel
+E2E_BASE_URL=$B npx playwright test -g "<시험 이름>"            # e2e 를 운영 주소에
+```
+
+### 처음 한 번 (이미 함, 다시 할 때만)
+
+1. 사용자: Vercel 계정에 GitHub 로그인이 연결되어 있어야 한다(커밋 작성자와 Vercel 계정이 맞지 않으면 배포가 Blocked).
+2. 사용자: `npx vercel login`(브라우저 인증). 에이전트가 `npx -y vercel@latest whoami` 로 확인.
+3. 에이전트: `npx -y vercel@latest link --yes --project sh-cs-archive`. 저장소에 GitHub 원격이 있으면 이때 Git 연동도 함께 된다. 안 되었으면 `npx -y vercel@latest git connect`.
+4. `link` 가 `.gitignore` 끝에 덧붙인 `.vercel`, `.env*` 는 되돌린다(이 저장소는 `/.vercel/` 와 `.env.*` 규칙이 이미 있다). `link` 가 만든 `.env.local` 은 VERCEL_OIDC_TOKEN 을 담고 `.env.*` 로 git 에서 빠지고 `.vercelignore` 로 업로드에서도 빠진다.
+
+## 로컬: Docker
+
+```bash
+npm run docker:up     # 정적 빌드 이미지로 http://localhost:8084 (nginx)
+npm run docker:down
+```
+
+e2e 는 기본으로 이 주소를 본다(`E2E_BASE_URL` 기본값).

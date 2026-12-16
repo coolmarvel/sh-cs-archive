@@ -22,7 +22,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 - [ ] 콘텐츠 확장은 `plans/0003-content-roadmap.md` 순서로 (소챕터마다 커밋, 푸시)
 
 - [ ] 갤러리 화면 (주제별 애니메이션 목록)
-- [ ] v1.0: 레슨 수 기준은 v0.20.0 에 채움(19개). 남은 것은 domain-contract 의 레슨 규칙을 사용자가 confirmed 로 바꾸는 일(사용자 확인 대기) - `docs/domain-contract.md`
+- [ ] 레슨 규칙 confirmed: 1.0.0 은 사용자가 2026-12-16 첫 Vercel 운영 배포와 함께 선언했다. 계획의 v1.0 기준 가운데 레슨 수는 v0.20.0 에 채웠고, 남은 것은 domain-contract 의 레슨 규칙을 사용자가 confirmed 로 바꾸는 일(사용자 확인 대기) - `docs/domain-contract.md`
 - [ ] L2 스위치, 라우터, L4 장비 레슨
 
 ## P3 - 품질
@@ -49,6 +49,9 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 - [ ] e2e 흔들림: "스페이스바: 재생기에 초점이 있으면 재생/일시정지, 밖이면 페이지 스크롤" 이 v0.27.1 전체 실행에서 desktop 한 번 실패(본문 문단을 누른 뒤 Space 에도 scrollTop 그대로). 단독 10번은 모두 통과. 문단 누르기 뒤 초점이 재생기 밖으로 옮겨졌는지(`document.activeElement`)를 먼저 기다리게 고칠지 볼 것 - `e2e/smoke.spec.ts`
 
 ## P4 - 아이디어
+
+- [ ] 운영 사용자 도메인: coolmarvel.com 아래 하위 도메인을 붙이려면 사용자가 DNS 에 CNAME 을 더해야 한다(sh-web-editor 와 같은 방식). 지금은 sh-cs-archive.vercel.app - `docs/guides/deploy.md`
+- [ ] 푸시 때 시험 돌리기: Vercel 은 빌드만 하고 Vitest, Playwright 는 돌리지 않는다. 푸시 전 로컬 검증으로 충분한지, GitHub Actions 로 `npm run verify` 를 돌릴지 - `docs/adr/0013-vercel-deploy.md`
 
 - [ ] systemd 장면에 Type=notify 와 Type=exec 의 차이 시나리오(같은 유닛 뒤에 선 서비스가 언제 시작하나), RestartSteps= 로 늘어나는 간격. 실제 기계의 network-online.target 기다림과 reset-failed 뒤 NRestarts 값은 아직 관찰하지 않음 - `src/animations/systemd/frames.ts`
 - [ ] NAT 장면에 UDP 매핑과 타이머 만료 시나리오: 지금은 TCP 셋뿐이다. UDP 30초(conntrack 기본), 응답이 오면 120초로 늘고, 줄이 지워진 뒤 들어온 답은 막히는 순서를 더하면 RFC 4787 REQ-5 와 keep-alive 까닭이 보인다 - `src/animations/nat/frames.ts`
