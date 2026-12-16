@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test as base, type Page } from "@playwright/test";
 
 // 데스크톱(1440x900)과 모바일(Pixel 7) 두 프로젝트에서 같은 시나리오를 돈다 (playwright.config.ts).
 // 화면 사진은 test-results/screens/<프로젝트>-<이름>.png 로 남겨 사람이 눈으로도 확인한다.
@@ -16,6 +16,35 @@ import {
 const lessonCount = (topic: string, groups: string[] = []) =>
   sectionLessons(findSection(topic, groups)!).length;
 import { GLUE_AFTER, PARTICLES } from "../src/lib/particles";
+
+/**
+ * 쪽을 연 뒤 React 가 조작 요소에 붙을 때까지(hydration) 기다린다. 정적 HTML 은 먼저 보이므로, 그 사이에 막대나 단추를
+ * 움직이면 입력이 사라지고 처음 값으로 돌아간다(v1.6.0 cron 영어 시험, 기계가 바쁠 때만 실패). React 는 붙인 요소에
+ * __reactProps$ 로 시작하는 속성을 단다. 조작 요소가 없는 404 쪽은 바로 지나간다.
+ */
+const test = base.extend({
+  page: async ({ page }, provide) => {
+    const hydrated = () =>
+      page.waitForFunction(() =>
+        [...document.querySelectorAll("input, select, button")].every((el) =>
+          Object.keys(el).some((key) => key.startsWith("__reactProps$")),
+        ),
+      );
+    const goto = page.goto.bind(page);
+    const reload = page.reload.bind(page);
+    page.goto = async (url, options) => {
+      const response = await goto(url, options);
+      await hydrated();
+      return response;
+    };
+    page.reload = async (options) => {
+      const response = await reload(options);
+      await hydrated();
+      return response;
+    };
+    await provide(page);
+  },
+});
 
 const LESSON = "/learn/start/how-to-read/";
 /** 두 언어의 모든 공개 레슨 주소 (목록에서 바로 만든다) */
@@ -3382,6 +3411,59 @@ test("Binary search lesson in English", async ({ page }) => {
   await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([/^returns\s-10$/]);
 });
 
+test("네트워크 레슨: DHCP 재생기의 처음 받기, 재바인딩, 두 서버, NAK, 정지 장면, 퀴즈 (CASE-260, CASE-264, CASE-265, CASE-266)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/network/dhcp-lease/");
+  await expect(page.getByRole("heading", { level: 1, name: "DHCP 로 주소 받기" })).toBeVisible();
+  const player = page.getByRole("figure", { name: /^DHCP: PC 와 서버가 주고받는 메시지/ });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  const scene = (name: RegExp) => player.getByRole("img", { name });
+  await expect(async () => {
+    await slider.fill("6");
+    await expect(scene(/BOUND 192\.0\.2\.100 \| A 192\.0\.2\.100 leased$/)).toBeVisible({
+      timeout: 1000,
+    });
+  }).toPass();
+
+  await player.getByRole("radio", { name: "갱신과 재바인딩" }).click();
+  await slider.fill("6");
+  await expect(scene(/^t=4950 \| REQUEST C->all \| REBINDING 192\.0\.2\.100 /)).toBeVisible();
+  await snap(page, "dhcp-lease-player", testInfo.project.name);
+
+  await player.getByRole("radio", { name: "두 서버" }).click();
+  await slider.fill("3");
+  await expect(scene(/OFFER B->C .*B 192\.0\.2\.150 offered$/)).toBeVisible();
+
+  await player.getByRole("radio", { name: "옛 주소와 NAK" }).click();
+  await slider.fill("2");
+  await expect(scene(/NAK A->all \| INIT no address/)).toBeVisible();
+
+  const stills = page.locator("figure.still");
+  await expect(stills).toHaveCount(4);
+  await stills.nth(1).scrollIntoViewIfNeeded();
+  await snap(page, "dhcp-lease-still", testInfo.project.name);
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 7" });
+  await q1.getByRole("radio").nth(2).check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("DHCP lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/network/dhcp-lease/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Getting an address with DHCP" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", { name: /^DHCP: messages between a PC/ });
+  await player.getByRole("radio", { name: "Old address" }).click();
+  await player.getByRole("slider", { name: "Position" }).fill("2");
+  await expect(player.getByRole("img", { name: /NAK A->all/ })).toBeVisible();
+});
+
 test("운영체제 레슨: inode 와 링크 재생기의 링크 수, 매달린 링크, 열린 채 지우기, 로그 교체, 정지 장면, 퀴즈 (CASE-280, CASE-283, CASE-284, CASE-285)", async ({
   page,
 }, testInfo) => {
@@ -4152,6 +4234,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/os/cpu-scheduling/",
     "/learn/os/fork-exec-wait/",
     "/learn/os/linux-inode-links/",
+    "/learn/network/dhcp-lease/",
     "/learn/db/replication/",
     "/learn/network/tcp-flow-control/",
   ]) {
@@ -4541,6 +4624,8 @@ const SCENE_PAGES = [
   "/en/learn/os/fork-exec-wait/",
   "/learn/os/linux-inode-links/",
   "/en/learn/os/linux-inode-links/",
+  "/learn/network/dhcp-lease/",
+  "/en/learn/network/dhcp-lease/",
   "/learn/db/replication/",
   "/en/learn/db/replication/",
   "/learn/network/tcp-flow-control/",
