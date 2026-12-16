@@ -3340,6 +3340,63 @@ test("Replication lesson in English", async ({ page }) => {
   ).toHaveCount(1);
 });
 
+test("네트워크 레슨: TCP 흐름 제어와 혼잡 제어 재생기의 창 0, 빠른 재전송, 타임아웃, 퀴즈 (CASE-201, CASE-206, CASE-210)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/network/tcp-flow-control/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "TCP 흐름 제어와 혼잡 제어" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", {
+    name: "TCP 흐름 제어와 혼잡 제어: 받는 창, 느린 시작, 빠른 회복, 타임아웃에서 cwnd, ssthresh, rwnd 가 바뀌는 모습",
+  });
+  await player.scrollIntoViewIfNeeded();
+  const slider = player.getByRole("slider", { name: "진행 위치" });
+  const chips = player.locator(".stage-iso-chip-label:visible");
+  // 받는 창과 창 0: ACK 6 이 창 0 을 알린다
+  await slider.fill("3");
+  await expect(
+    player.getByRole("img", {
+      name: "flow t230 zeroWindow; una 6 nxt 6; cwnd 10 ssthresh 64 rwnd 0 flight 0 dup 0 rto 1000 persist 1000; acks [6w0] sent []; send 1:aaaaa........... recv rhhhh........... buf [2 3 4 5]/4",
+    }),
+  ).toBeVisible();
+  await expect(chips).toHaveText([/^창\s0$/]);
+  await snap(page, "tcp-flow-control-player", testInfo.project.name);
+
+  // 중복 ACK 셋: 셋째 중복 ACK 에서 빠른 재전송
+  await player.getByRole("radio", { name: "중복 ACK 셋" }).click();
+  await expect(slider).toHaveAttribute("max", "13");
+  await slider.fill("6");
+  await expect(chips).toHaveText([/^중복\sACK$/, /^빠른\s재전송$/]);
+
+  // 타임아웃: 마지막 단계까지 있다
+  await player.getByRole("radio", { name: "타임아웃" }).click();
+  await expect(slider).toHaveAttribute("max", "6");
+
+  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
+  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
+  await q1
+    .getByRole("radio", { name: /^105\.\s보낼\s수\s있는\s창은\smin\(cwnd,\srwnd\)\s=\s6\s이다$/ })
+    .check();
+  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("TCP flow control lesson in English", async ({ page }) => {
+  await page.goto("/en/learn/network/tcp-flow-control/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "TCP flow control and congestion control" }),
+  ).toBeVisible();
+  const player = page.getByRole("figure", { name: /^TCP flow and congestion control: / });
+  await player.getByRole("radio", { name: "Three duplicate ACKs" }).click();
+  await player.getByRole("slider", { name: "Position" }).fill("6");
+  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
+    /^duplicate\sACK$/,
+    /^fast\sretransmit$/,
+  ]);
+});
+
 test("Linux processes and signals lesson in English", async ({ page }) => {
   await page.goto("/en/learn/os/linux-signals/");
   await expect(
@@ -3736,6 +3793,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/os/page-replacement/",
     "/learn/os/mmap/",
     "/learn/db/replication/",
+    "/learn/network/tcp-flow-control/",
   ]) {
     await page.goto(path);
     const scene = page.locator(".anim__body--single .anim__scene").first();
@@ -4110,6 +4168,8 @@ const SCENE_PAGES = [
   "/en/learn/dsa/binary-search/",
   "/learn/db/replication/",
   "/en/learn/db/replication/",
+  "/learn/network/tcp-flow-control/",
+  "/en/learn/network/tcp-flow-control/",
 ];
 
 for (const path of SCENE_PAGES) {

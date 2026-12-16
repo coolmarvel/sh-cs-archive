@@ -9,6 +9,13 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v0.50.0 (2026-12-16)
+
+- 새 레슨: 네트워크 > 전송 계층 > TCP 흐름 제어와 혼잡 제어. 받는 쪽 버퍼가 정하는 받는 창과 창 크기 조절, 창 0 과 창 탐색 타이머, SWS 와 네이글, 지연 ACK, 보내는 쪽이 어림하는 혼잡 창 cwnd 와 ssthresh, 느린 시작과 혼잡 회피, 중복 ACK 셋과 빠른 재전송, 빠른 회복, 타임아웃과 RTO 두 배, 리눅스 CUBIC 과 PRR, BBR, `ss -i` 읽기, 자바 소켓 버퍼와 TCP_NODELAY. 실험 출력: 느린 읽기, CUBIC 과 Reno, 창 크기 조절, 네이글
+- 장면: 보내는 쪽과 받는 쪽 16칸 띠, 이번 단계의 조각과 ACK, cwnd, ssthresh, rwnd 그래프, 값 줄. 시나리오 넷(받는 창과 창 0, 느린 시작과 혼잡 회피, 중복 ACK 셋, 타임아웃)
+- 퀴즈 6문항, 시나리오마다 바로 가기 링크
+- TCP 와 UDP 레슨의 빠른 재전송 항목에서 이 레슨으로 링크
+
 ## v0.49.0 (2026-12-16)
 
 - 새 레슨: 데이터베이스 > 복구 > 복제와 WAL 보내기 (PostgreSQL 19). 대기 서버가 받은 WAL 을 계속 다시 하는 스트리밍 복제, walsender 와 walreceiver, pg_stat_replication 의 네 위치로 재는 지연, WAL 을 붙잡는 복제 슬롯, synchronous_commit 단계와 synchronous_standby_names, 멈춘 동기 대기 서버와 취소 경고, 대기 서버의 질의 충돌과 40001, 승격과 타임라인, pg_rewind, 자바의 25006 과 방금 쓴 값 읽기(remote_apply, WAIT FOR LSN), MySQL 반동기 복제. 실험 16개의 출력
