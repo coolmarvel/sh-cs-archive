@@ -9,6 +9,11 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v1.0.1 (2026-12-16)
+
+- 탭 아이콘(favicon): 쌓인 기록 세 층 가운데 지금 층에 재생 표시. 밝은 탭과 어두운 탭, 애플 홈 화면용까지
+- 운영 주소에 사용자 도메인 연결: https://sh-cs-archive.coolmarvel.com
+
 ## v1.0.0 (2026-12-16)
 
 - 첫 운영 배포: https://sh-cs-archive.vercel.app (Vercel). GitHub 저장소를 연결해 main 에 푸시할 때마다 운영에 자동으로 올라간다

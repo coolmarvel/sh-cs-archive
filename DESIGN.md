@@ -1013,7 +1013,7 @@ PACS 뷰어, 메신저 PC 판)의 문법을 지금 기술로 다시 만든다.
 
 ### 17.8 리터럴 예외
 
-화면 코드는 `--sh-*` 토큰만 쓴다. 예외는 미디어·컨테이너 쿼리 경계값(767px, 719px), SVG viewBox 좌표와 SVG 안 글자 크기(viewBox 단위라 함께 줄어든다), 프로젝트 레이아웃 변수(`--app-nav-width`, `--app-reading-width`, `--app-reading-line-height`, `--app-toc-width`, `--app-touch-target`).
+화면 코드는 `--sh-*` 토큰만 쓴다. 예외는 미디어·컨테이너 쿼리 경계값(767px, 719px), SVG viewBox 좌표와 SVG 안 글자 크기(viewBox 단위라 함께 줄어든다), 탭 아이콘 파일의 색(17.11), 프로젝트 레이아웃 변수(`--app-nav-width`, `--app-reading-width`, `--app-reading-line-height`, `--app-toc-width`, `--app-touch-target`).
 
 ### 17.9 줄바꿈과 정렬
 
@@ -1035,3 +1035,8 @@ PACS 뷰어, 메신저 PC 판)의 문법을 지금 기술로 다시 만든다.
 - 재생기 조작 줄은 두 줄: 윗줄에 단추 넷(사이 8px)과 속도 선택, 아랫줄에 진행 막대(남는 폭 전부, 손잡이 20 x 32), 주소 복사, 전체 화면 단추. 360 폭에서도 두 줄(ADR-0011).
 - 갈피와 홈 표의 링크는 높이 44(홀로 선 누르기 칸). 레슨 본문 문장 속 링크는 WCAG 2.5.8 예외라 그대로.
 - 좁은 화면 목차 서랍 폭은 화면의 85%, 최대 384px(분할 막대 폭을 따르지 않는다).
+
+### 17.11 탭 아이콘
+
+- 원본은 `src/app/icon.svg` 하나(16 x 16 격자, 모서리 직각). 쌓인 기록 세 층 가운데 지금 층에 재생 표시를 둔다: 바탕 `stage-image`, 지나온 층 `stage-document`, 지금 층 `accent`, 표시 `on-accent`, 아직 안 간 층 `stage-viewer`. 파일 안에서는 CSS 변수를 쓸 수 없어 토큰 값을 그대로 적는다(17.8 의 예외).
+- 16, 32, 48 을 담은 `favicon.ico` 와 180 크기 `apple-icon.png` 는 `node scripts/make-icons.mjs` 가 원본에서 만든다. 손으로 고치지 않는다.

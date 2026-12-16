@@ -10,7 +10,8 @@ status: current
 
 ## 운영: Vercel
 
-- 운영 주소: https://sh-cs-archive.vercel.app (Vercel 프로젝트 `sh-cs-archive`)
+- 운영 주소: https://sh-cs-archive.coolmarvel.com (Vercel 프로젝트 `sh-cs-archive`). https://sh-cs-archive.vercel.app 도 같은 배포를 연다
+- 도메인: 사용자가 Lightsail DNS 에 `sh-cs-archive` CNAME 을 Vercel 이 준 `vercel-dns-017.com` 아래 이름으로 걸었다(2026-12-16). 인증서는 Vercel 이 발급하고 갱신한다. sh-web-editor 와 sh-design-system 도 같은 방식
 - 설정 파일: `vercel.json`(빌드 `npm run build`, 출력 `out`, 끝 슬래시, 보안 머리글, 정적 파일 캐시), `.vercelignore`(업로드에서 뺄 것, 모두 `/` 루트 기준), `package.json` 의 `engines.node` `24.x`
 
 ### 평소: 푸시가 곧 배포
@@ -40,7 +41,7 @@ npm run deploy:site   # npx -y vercel@latest deploy --prod, 작업 트리를 올
 ### 운영 확인
 
 ```bash
-B=https://sh-cs-archive.vercel.app
+B=https://sh-cs-archive.coolmarvel.com
 curl -s -o /dev/null -w "%{http_code}\n" $B/                 # 200
 curl -s -o /dev/null -w "%{http_code} %{redirect_url}\n" $B/learn/os   # 308 -> /learn/os/
 curl -sI $B/ | grep -i "server\|nosniff\|referrer"            # server: Vercel

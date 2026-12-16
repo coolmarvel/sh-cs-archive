@@ -12,6 +12,16 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-16 - 탭 아이콘과 사용자 도메인 (v1.0.1, PATCH: 화면 틀 다듬기)
+
+- **요청**: "sh-web-editor, sh-cs-archive는 지금 lightsail쪽 dns에서 cname을 묶어서 sh-cs-archive.coolmarvel.com으로 접속이 가능해. 한 번 확인해줄래?", "sh-design-system도 cname으로 물려놨어. 일단 favicon도 하나 생성해줄래? ... 그리고 나서 이제 다시 작업을 이어 나가줘".
+- **도메인 확인**: 세 도메인(sh-cs-archive, sh-web-editor, sh-design-system 의 coolmarvel.com 하위) 모두 CNAME 이 `vercel-dns-017.com` 아래로 풀리고 HTTPS 200, 인증서 주체가 도메인과 같음. sh-cs-archive 는 vercel.app 주소와 같은 배포를 가리키고 레슨 200, `/learn/os` 308, 없는 주소 404 도 같음. 운영 주소 표기를 사용자 도메인으로 바꿈(CLAUDE.md, README, 배포 가이드, ADR-0013 결과, current-state).
+- **탭 아이콘**: 그동안 아이콘이 없어 운영의 `/favicon.ico` 가 404 였다. 시안 셋을 16px 로 그려(칸 셋과 포인터, 막대 셋과 포인터, 쌓인 층과 재생 표시) 밝은 탭과 어두운 탭에서 비교해 셋째를 골랐다. 첫째는 16px 에서 흐리고 둘째는 통계 차트로 보임. 색은 sh-classic 토큰 값, 규칙은 DESIGN.md 17.11.
+- **파일**: `src/app/icon.svg` 가 원본, 16, 32, 48 을 담은 `favicon.ico` 와 180 크기 `apple-icon.png` 는 `scripts/make-icons.mjs` 가 만든다. Next 파일 규칙이라 두 언어 루트 레이아웃과 `global-not-found` 에 링크가 모두 들어감.
+- **막힌 곳**: 첫 빌드가 "The PNG is not in RGBA format" 으로 실패. Playwright 화면 캡처는 투명 배경을 켜도 불투명한 그림을 RGB 로 저장한다. canvas 픽셀을 읽어 Node `zlib` 로 RGBA PNG 를 직접 쓰게 바꿈.
+- **시험**: e2e "탭 아이콘" 이 홈, 영어 홈, 레슨, 404 의 링크 셋과 파일이 200, image/* 로 열리는지 검사.
+- **검증**: `npm run verify:full` 통과. Vitest 81 파일 1315 시험, Playwright 421 통과 5 건너뜀(기기 전용 시험), 11.4분. 홈 화면 desktop 과 mobile 스크린샷을 직접 봄.
+
 ## 2026-12-16 - Vercel 운영 배포와 1.0.0 (v1.0.0, MAJOR: 사용자 선언)
 
 - **요청**: "vercel에 배포해줄래? 배포하면서 1.0.0으로 버저닝을 올리고 다시 1.x.x로 마이너랑 패치 버전을 너가 갱신해줘. ... 다음부터는 일단 커밋이랑 푸시만 하면 좋겠는데, 뭔가 vercel에서 자동으로 github actions처럼 ci/cd가 되는 기능도 있나?" 이어서 "다른 프로젝트들에서 vercel에 배포한 것들이 몇 개 있어. sh-design-system이나 sh-web-editor등".

@@ -33,4 +33,4 @@ Accepted (2026-12-16, 사용자 지시: "vercel에 배포해줄래? ... 다음�
 
 - CLI 로 한 첫 운영 배포를 밖에서 확인: 홈과 두 언어 레슨 200, `/learn/os` 는 308 로 `/learn/os/`, 없는 주소 404(`404 | sh-cs-archive`), `server: Vercel`, nosniff, Referrer-Policy, HSTS, 정적 파일 immutable 캐시. `E2E_BASE_URL` 을 운영 주소로 두고 e2e 일부, 곧 TCP 와 복제 재생기, 모든 페이지 스크롤 검사를 돌려 8 통과.
 - Vercel 대시보드의 배포 목록에는 지금 운영에 걸린 배포와 지난 운영 배포, 미리보기 배포가 쌓인다. 지난 배포를 지우면 그 배포로 즉시 되돌리기, 곧 Instant Rollback 을 못 할 뿐 운영에는 영향이 없다. Hobby 는 바로 앞 운영 배포로만 되돌릴 수 있다.
-- coolmarvel.com 아래 하위 도메인 같은 사용자 도메인을 붙이려면 사용자가 DNS 에 CNAME 을 더해야 한다. 아직 하지 않았다.
+- 사용자 도메인(2026-12-16 추가): 사용자가 Lightsail DNS 에 CNAME 을 더해 https://sh-cs-archive.coolmarvel.com 으로 연다. 인증서는 Vercel 이 발급했고, vercel.app 주소와 같은 배포를 가리킨다.

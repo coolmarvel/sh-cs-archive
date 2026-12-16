@@ -237,6 +237,26 @@ test("목차: 넓은 화면은 늘 보이고 좁은 화면은 버튼으로 연�
   await expect(nav).toBeHidden();
 });
 
+test("탭 아이콘: 모든 화면 틀에 아이콘 링크가 있고 파일이 열린다", async ({ page, request }) => {
+  // 두 언어 루트 레이아웃과 404 가 따로라 넷을 다 본다
+  for (const path of ["/", "/en/", LESSON, "/no-such-page/"]) {
+    await page.goto(path);
+    const icons = await page
+      .locator('link[rel="icon"], link[rel="apple-touch-icon"]')
+      .evaluateAll((links) => links.map((link) => link.getAttribute("href")!));
+    expect(icons.map((href) => href.split("?")[0])).toEqual([
+      "/favicon.ico",
+      "/icon.svg",
+      "/apple-icon.png",
+    ]);
+    for (const href of icons) {
+      const response = await request.get(href);
+      expect(response.status(), href).toBe(200);
+      expect(response.headers()["content-type"], href).toMatch(/^image\//);
+    }
+  }
+});
+
 test("없는 주소는 두 언어 404 화면", async ({ page }) => {
   const response = await page.goto("/learn/nope/missing/");
   expect(response?.status()).toBe(404);

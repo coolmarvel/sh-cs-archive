@@ -50,9 +50,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 ## P4 - 아이디어
 
-- [ ] 운영 사용자 도메인: coolmarvel.com 아래 하위 도메인을 붙이려면 사용자가 DNS 에 CNAME 을 더해야 한다(sh-web-editor 와 같은 방식). 지금은 sh-cs-archive.vercel.app - `docs/guides/deploy.md`
 - [ ] 푸시 때 시험 돌리기: Vercel 은 빌드만 하고 Vitest, Playwright 는 돌리지 않는다. 푸시 전 로컬 검증으로 충분한지, GitHub Actions 로 `npm run verify` 를 돌릴지 - `docs/adr/0013-vercel-deploy.md`
-
 - [ ] systemd 장면에 Type=notify 와 Type=exec 의 차이 시나리오(같은 유닛 뒤에 선 서비스가 언제 시작하나), RestartSteps= 로 늘어나는 간격. 실제 기계의 network-online.target 기다림과 reset-failed 뒤 NRestarts 값은 아직 관찰하지 않음 - `src/animations/systemd/frames.ts`
 - [ ] NAT 장면에 UDP 매핑과 타이머 만료 시나리오: 지금은 TCP 셋뿐이다. UDP 30초(conntrack 기본), 응답이 오면 120초로 늘고, 줄이 지워진 뒤 들어온 답은 막히는 순서를 더하면 RFC 4787 REQ-5 와 keep-alive 까닭이 보인다 - `src/animations/nat/frames.ts`
 - [ ] MVCC 장면에 셋째 트랜잭션 시나리오: 지금 세 시나리오는 T1 이 T2 보다 늦게 xid 를 받아 늘 스냅숏 xmax 이상이라, 진행 중 목록(xip)이 차는 판정(`xmin-in-xip`, `xmax-in-xip`)이 나오지 않는다. 먼저 xid 를 받은 T3 가 돌고 있는 동안 T2 가 스냅숏을 찍는 순서를 더하면 보인다 - `src/animations/mvcc/frames.ts`

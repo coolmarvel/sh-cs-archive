@@ -26,7 +26,7 @@
 3. 버전을 판단해 올린다 (아래 "버전 정책").
 4. 산출물 전달: `npm run docker:up` 으로 컨테이너를 갱신하고 http://localhost:8084 주소와
    `test-results/screens/` 의 desktop, mobile 스크린샷을 직접 확인한 뒤 보고한다.
-5. 운영 배포: main 푸시가 곧 Vercel 운영 배포다(https://sh-cs-archive.vercel.app, GitHub 연동, ADR-0013). 따로 배포 명령을 돌리지 않는다.
+5. 운영 배포: main 푸시가 곧 Vercel 운영 배포다(https://sh-cs-archive.coolmarvel.com, GitHub 연동, ADR-0013). 따로 배포 명령을 돌리지 않는다.
    검증을 통과하지 않은 커밋은 푸시하지 않는다. 방법과 되돌리기는 `docs/guides/deploy.md`.
 
 ## 버전 정책 (semver `MAJOR.MINOR.PATCH`)
@@ -65,7 +65,7 @@ type: `feat` `fix` `refactor` `chore` `docs` `style` `test` `perf` `ci` `build` 
 본인(이성현)이 CS 지식을 공부하려고 만드는 개인 학습 아카이브. 운영체제, 네트워크, 자료구조와 알고리즘,
 데이터베이스 개념을 레슨 글로 읽고, 값이 한 단계씩 바뀌는 애니메이션을 넘겨 보고, 퀴즈로 확인한다.
 algomaster.io 의 단계 재생 방식만 참고하고 내용은 모두 직접 만든다. 로그인과 저장이 없는 정적 사이트이고
-로컬에서는 Docker 의 nginx 로 http://localhost:8084 에서 열고, 운영 주소는 Vercel 의 https://sh-cs-archive.vercel.app 다. 상세는 `docs/brief.md`, 스택 근거는 `docs/adr/0002-stack.md`.
+로컬에서는 Docker 의 nginx 로 http://localhost:8084 에서 열고, 운영 주소는 Vercel 의 https://sh-cs-archive.coolmarvel.com 이다(https://sh-cs-archive.vercel.app 도 같은 배포). 상세는 `docs/brief.md`, 스택 근거는 `docs/adr/0002-stack.md`.
 
 ## 문서 인덱스 (docs/)
 
@@ -108,6 +108,7 @@ src/
 │   ├── (ko)/page.tsx, (ko)/learn/[topic]/page.tsx(주제), (ko)/learn/[topic]/[...path]/page.tsx(레슨 또는 묶음)   # 얇은 route: 공용 부품에 locale 만 넘긴다
 │   ├── (en)/layout.tsx                 # 영어 루트 레이아웃 (html lang=en)
 │   ├── (en)/en/page.tsx, (en)/en/learn/[topic]/page.tsx, (en)/en/learn/[topic]/[...path]/page.tsx
+│   ├── icon.svg, favicon.ico, apple-icon.png   # 탭 아이콘. 원본은 icon.svg, 나머지는 scripts/make-icons.mjs 가 만든다 (DESIGN.md 17.11)
 │   ├── global-not-found.tsx            # 두 언어 404 (out/404.html, 실험 기능 experimental.globalNotFound)
 │   └── globals.css                     # 토큰·부품 CSS import + 프로젝트 화면 규칙 (DESIGN.md 17절)
 ├── components/
@@ -137,6 +138,7 @@ src/
 e2e/smoke.spec.ts                       # Playwright 시나리오 (스크린샷 test-results/screens/)
 deploy/                                 # web.Dockerfile(node:24-slim 빌드 -> nginx), nginx.conf
 design-tokens/, sh-ds.json              # sh-design-system 산출물. 직접 고치지 않는다
+scripts/make-icons.mjs                  # icon.svg -> favicon.ico, apple-icon.png
 scripts/hooks/                          # env-guard, git-add-guard, format, test-hooks
 ```
 
