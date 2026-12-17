@@ -1,0 +1,54 @@
+// 장면 캔버스의 크기와 글자 폭 어림 (ADR-0015). 모든 레슨의 장면은 이 두 크기 가운데 하나로만 그린다.
+// 자바로 치면 모든 장면이 함께 쓰는 상수 클래스다. 장면마다 크기를 정하던 layout.ts 를 대신한다.
+
+import { textUnits } from "@/lib/text-units";
+
+export { textUnits };
+
+/** 그리는 사람이 받는 캔버스. 좌표의 원점은 왼쪽 위, 가운데는 (cx, cy) */
+export interface StageView {
+  w: number;
+  h: number;
+  cx: number;
+  cy: number;
+  narrow: boolean;
+  /** 넓은 캔버스의 값과 좁은 캔버스의 값 가운데 하나 */
+  pick: <T>(wide: T, narrow: T) => T;
+}
+
+const makeView = (w: number, h: number, narrow: boolean): StageView => ({
+  w,
+  h,
+  cx: w / 2,
+  cy: h / 2,
+  narrow,
+  pick: (wide, small) => (narrow ? small : wide),
+});
+
+/** 넓은 재생기(600px 이상) */
+export const WIDE_VIEW = makeView(960, 540, false);
+/** 휴대폰 */
+export const NARROW_VIEW = makeView(400, 460, true);
+export const VIEWS = [WIDE_VIEW, NARROW_VIEW] as const;
+
+/** 그림이 닿지 않게 비워 두는 가장자리 */
+export const SAFE = { wide: 40, narrow: 12 } as const;
+/** 캔버스 안 글자의 하한 (넓은 쪽 1단위 = 큰 창에서 1px) */
+export const MIN_TEXT = { wide: 15, narrow: 12 } as const;
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** 폭 안에 들어가는 글자 크기. size 에서 시작해 넘치면 줄이고 min 에서 멈춘다 */
+export function fitSize(text: string, width: number, size: number, min: number, mono = false) {
+  const units = textUnits(text, mono);
+  if (units * size <= width) return size;
+  return Math.max(min, Math.floor((width / units) * 2) / 2);
+}
+
+/** 가운데를 기준으로 n 개를 같은 간격으로 놓을 때 i 번째의 자리 */
+export function spread(center: number, n: number, gap: number, i: number): number {
+  return center + (i - (n - 1) / 2) * gap;
+}

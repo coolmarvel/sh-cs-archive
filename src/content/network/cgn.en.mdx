@@ -1,0 +1,115 @@
+import { CgnScene } from "@/animations/cgn/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { CGN_QUIZ } from "./cgn.quiz";
+
+In a large building a letter may pass two mail rooms. Each company has its own, and the ground floor has another one for the whole building.
+
+The Internet can be like that. When public addresses run short, the provider puts one more NAT beyond the home router. Then it can happen that you set up port forwarding on your router and still nobody gets in from outside.
+
+## At a glance
+
+- The large NAT run by a provider is called a **CGN**, a Carrier-Grade NAT. The packet's address changes twice.
+- If your router's outside address is inside **100.64.0.0/10**, there is a CGN beyond it.
+- An incoming connection needs a way through every NAT. One rule on the home router is not enough.
+- WSL 2 on Windows also sits behind one extra NAT.
+
+## Watch it work
+
+Three networks lie side by side, with one NAT on each border. Watch how the address changes whenever the card crosses a border. On a narrow screen the home is at the bottom and the Internet at the top.
+
+<CgnScene />
+
+- [Step 2](?s=0&step=2#anim-1): changed once, and still not a public address. This one works only inside the provider's network.
+- [Step 3](?s=0&step=3#anim-1): only after the second NAT is it an address that works on the Internet.
+- [Coming in, step 2](?s=1&step=2#anim-1): the home router has a way in, but the packet never even gets that far.
+
+## Why add another NAT
+
+IPv4 addresses are nearly used up. Still, providers have to keep taking on new subscribers until IPv6 is everywhere. So they run a **CGN** that lets many subscribers share public addresses (RFC 6598).
+
+The link between the CGN and the home router then needs addresses as well. Which ones could it use?
+
+| Candidate | Can it be used? |
+|---|---|
+| Public addresses | There are too few, which is why there is a CGN at all |
+| Private addresses | They collide when a subscriber uses the same block at home |
+| **100.64.0.0/10** | The Shared Address Space, set aside for exactly this |
+
+> The Shared Address Space has no routes on the Internet either and can be reused in many places. But it is meant for provider networks and is not a private block for use at home.
+
+## Is my router behind a CGN?
+
+Look up the outside (WAN) address on your router's settings page. If it lies between 100.64.0.0 and 100.127.255.255, you are behind a CGN.
+
+Java's `isSiteLocalAddress` returns `false` for such an address, because it is not in any of the three private blocks. That does not make it a public address, so it needs a check of its own.
+
+```java
+import java.net.InetAddress;
+
+public class SharedSpace {
+    // 100.64.0.0/10: the first byte is 100, and the second starts with the bits 01
+    static boolean isShared(InetAddress address) {
+        byte[] b = address.getAddress();
+        return b.length == 4 && b[0] == 100 && (b[1] & 0xC0) == 0x40;
+    }
+
+    public static void main(String[] args) throws Exception {
+        InetAddress wan = InetAddress.getByName("100.64.12.34");
+        System.out.println(wan.isSiteLocalAddress()); // false
+        System.out.println(isShared(wan));            // true
+    }
+}
+```
+
+## When port forwarding does not help
+
+A connection from outside reaches the CGN's public address first. If the CGN's table has no line for it, that is the end. [The rule on the home router](/en/learn/network/port-forwarding/) never gets its turn.
+
+To open the way, the CGN needs a line too. RFC 6888 says that a CGN has to give subscribers a means to ask for one.
+
+| RFC 6888 requires | Meaning |
+|---|---|
+| REQ-9 | A protocol that lets subscribers control mappings, preferably PCP (Port Control Protocol) |
+| REQ-4 | It must be possible to limit how many outside ports each subscriber uses |
+
+The second one follows from sharing. It keeps one home from taking all the ports and shutting the others out.
+
+## WSL 2 is behind a NAT too
+
+WSL 2 on Windows uses **NAT by default**. Linux gets a virtual Ethernet adapter with an IP address of its own and goes out through Windows. So the address to use depends on who is calling whom.
+
+| Who to whom | Address to use |
+|---|---|
+| Windows app to a server inside WSL | localhost |
+| WSL to a server on Windows | The IP address of Windows, the host |
+| Another machine on the LAN to a server inside WSL | Not possible by default |
+
+Inside WSL, the host's address is the next hop of the default route.
+
+```bash
+$ ip route show | grep -i default | awk '{ print $3}'
+```
+
+There are two ways to let the LAN in.
+
+- `netsh interface portproxy add v4tov4` connects a Windows port to the WSL address. It is the same idea as port forwarding.
+- On Windows 11 22H2 and later, mirrored mode is recommended. `networkingMode=mirrored` under `[wsl2]` in `.wslconfig` mirrors the Windows network interfaces into Linux.
+
+## What about IPv6?
+
+IPv6 addresses are 128 bits long, so the first reason for NAT, **running out of addresses, does not apply**. With no need to share addresses, NAT is not a must either.
+
+Linux still supports `SNAT`, `MASQUERADE` and `DNAT` for IPv6, since kernel 3.7. The Docker documentation notes that particularly with IPv6 you may prefer to avoid NAT and route directly to container addresses.
+
+## Check yourself
+
+<Quiz questions={CGN_QUIZ} />
+
+## Sources
+
+- [RFC 6598](https://www.rfc-editor.org/rfc/rfc6598) IANA-Reserved IPv4 Prefix for Shared Address Space. Section 1: CGN and 100.64.0.0/10. Section 3: when private space cannot be used. Section 4: where it is used.
+- [RFC 6888](https://www.rfc-editor.org/rfc/rfc6888) Common Requirements for Carrier-Grade NATs. REQ-4 and REQ-9.
+- Microsoft, [Accessing network applications with WSL](https://learn.microsoft.com/en-us/windows/wsl/networking). NAT by default, localhost, the host IP, portproxy, mirrored mode.
+- [RFC 1631](https://www.rfc-editor.org/rfc/rfc1631): address depletion as the reason for NAT. [iptables-extensions(8)](https://man7.org/linux/man-pages/man8/iptables-extensions.8.html): IPv6 since kernel 3.7.
+- Docker documentation, [Port publishing and mapping](https://docs.docker.com/engine/network/port-publishing/). Direct routing with IPv6.
+- Java 21 documentation, [InetAddress](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/InetAddress.html). The code was run on OpenJDK 21.

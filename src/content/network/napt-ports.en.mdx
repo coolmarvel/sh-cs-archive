@@ -1,0 +1,151 @@
+import { NaptPortsScene } from "@/animations/napt-ports/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { NAPT_PORTS_QUIZ } from "./napt-ports.quiz";
+
+A company has one main phone number but many employees. Extension numbers tell whose call it is.
+
+A router shares one public address among several PCs, and **the port** plays the part of the extension. But what if two PCs happen to use the same port?
+
+## At a glance
+
+- A home router changes **the port as well** as the address. This kind of NAT is called NAPT.
+- It keeps the port where it can. If the number is already in use, it picks another one.
+- If two PCs got the same outside port, nobody could tell whose reply is whose. So that is forbidden.
+
+## Watch it work
+
+The two lanes inside the router are its table. On the left is the inside port the PC used, on the right the outside port the router chose. Blue belongs to A and purple to B. On a narrow screen the inside is at the top and the outside at the bottom.
+
+<NaptPortsScene />
+
+- [Step 5](?step=5#anim-1): giving 50000 to B as well causes a clash. With the same number twice, a reply has no clear owner.
+- [Step 7](?step=7#anim-1): the server sees the same address twice. Only the port tells the two connections apart.
+- [Step 10](?step=10#anim-1): both PCs only ever know 50000. The outside port is a number known to the router alone.
+
+## Two kinds of NAT
+
+NAT for connections that start inside comes in **two kinds**. The difference is whether the port changes too.
+
+| Kind | Fields changed on the way out | Outside address |
+|---|---|---|
+| Basic NAT | Source address | One each from a block set aside |
+| NAPT | Source address and **port** | One shared by many PCs |
+
+NAPT fits homes and small offices, where several machines have to go out through the single address the provider assigned. It is also by far the most common kind of NAT in use (RFC 4787).
+
+## Rules for picking the outside port
+
+Each PC's operating system looks only at its own ports, so nothing stops two PCs from picking the same one. The router has to sort it out.
+
+| Name | Meaning | Rule |
+|---|---|---|
+| port preservation | Keeping the inside port on the outside | Not required |
+| port overloading | Giving one outside port to two endpoints even though they clash | **Forbidden** (MUST NOT) |
+
+In our experiment the Linux router gave A, who came first, 50000 unchanged, and gave B 3732. It leaves the port alone where possible, and maps ports of 1024 and above only to 1024 and above.
+
+Which number it picks is not specified. B's outside port was different every time we repeated the experiment (20055, 51310, 3732, 32131).
+
+> The names and rules come from RFC 4787 section 4.2.1 and RFC 5382. Applications must cope both with an outside port equal to the inside one and with a different one.
+
+### Ping has no port
+
+ICMP, which ping uses, has no ports. Instead the request and the reply carry the same **query ID**. NAPT rewrites this ID the way it rewrites a port, and so keeps pings from several PCs apart.
+
+## Making two lines on Linux
+
+Two iptables targets do NAPT.
+
+| Target | What it does | When |
+|---|---|---|
+| `SNAT` | Changes the source to a fixed address | For a static address |
+| `MASQUERADE` | Changes it to the address of the interface the packet leaves by | Only when the address is assigned dynamically |
+
+On the router of [the network built in the first lesson](/en/learn/network/private-addresses/), turn on `MASQUERADE`, connect from A and B with the same port 50000, and look at the table.
+
+```bash
+$ ip netns exec r iptables -t nat -A POSTROUTING -o wan -j MASQUERADE
+$ ip netns exec a curl -s -o /dev/null --local-port 50000 http://203.0.113.80:443/
+$ ip netns exec b curl -s -o /dev/null --local-port 50000 http://203.0.113.80:443/
+$ ip netns exec r conntrack -L -p tcp
+tcp      6 119 TIME_WAIT src=192.168.0.10 dst=203.0.113.80 sport=50000 dport=443 src=203.0.113.80 dst=198.51.100.40 sport=443 dport=50000 [ASSURED] mark=0 use=1
+tcp      6 119 TIME_WAIT src=192.168.0.20 dst=203.0.113.80 sport=50000 dport=443 src=203.0.113.80 dst=198.51.100.40 sport=443 dport=32131 [ASSURED] mark=0 use=1
+```
+
+The last `dport=` on each line is the outside port. A kept 50000 and B got 32131. The server's log shows 198.51.100.40 both times.
+
+> `MASQUERADE` forgets its connections when the interface goes down, because the address may be different when it comes back up.
+
+## When the destination changes: mapping behavior
+
+If A uses the same port 50000 to reach **another server**, will the router give it 198.51.100.40:50000 again? RFC 4787 distinguishes three behaviors.
+
+| Behavior | The outside endpoint is reused |
+|---|---|
+| Endpoint-Independent Mapping | Always, whatever the destination |
+| Address-Dependent Mapping | Only if the destination address is the same |
+| Address and Port-Dependent Mapping | Only if both destination address and port are the same |
+
+The RFC requires **the first** (REQ-1). The reason is methods like STUN, which ask an outside server for your outside address and tell it to a peer. That address is useful only if the outside endpoint stays the same toward other peers.
+
+## Imitating it in Java
+
+The table becomes two `HashMap`s, one searched on the way out and one when a reply comes.
+
+```java
+import java.util.HashMap;
+import java.util.Map;
+
+public class NaptTable {
+    record Endpoint(String ip, int port) {}
+    record Flow(Endpoint src, Endpoint dst) {} // key for one flow
+
+    private final Map<Flow, Endpoint> outbound = new HashMap<>(); // outgoing flow -> outside endpoint
+    private final Map<Flow, Endpoint> inbound = new HashMap<>();  // returning flow -> inside endpoint
+    private int nextPort = 1024;
+
+    Endpoint out(Endpoint src, Endpoint dst) {
+        return outbound.computeIfAbsent(new Flow(src, dst), flow -> {
+            Endpoint mapped = new Endpoint("198.51.100.40", src.port()); // keep the port if possible
+            while (inbound.putIfAbsent(new Flow(dst, mapped), src) != null) {
+                mapped = new Endpoint("198.51.100.40", nextPort++);      // taken: another port
+            }
+            return mapped;
+        });
+    }
+
+    Endpoint in(Endpoint src, Endpoint dst) {
+        return inbound.get(new Flow(src, dst)); // null if unknown: nobody knows whose it is
+    }
+
+    public static void main(String[] args) {
+        NaptTable r = new NaptTable();
+        Endpoint server = new Endpoint("203.0.113.80", 443);
+        Endpoint a = new Endpoint("192.168.0.10", 50000);
+        Endpoint b = new Endpoint("192.168.0.20", 50000);
+        System.out.println(r.out(a, server).port());                 // 50000
+        System.out.println(r.out(b, server).port());                 // 1024
+        System.out.println(r.in(server, r.out(b, server)).ip());     // 192.168.0.20
+    }
+}
+```
+
+When `putIfAbsent` returns something other than `null`, that outside port already has an owner. This code counts up from 1024, so B gets 1024.
+
+- A clash is judged together with the peer endpoint. Toward a different peer, the same outside port can be used again.
+- On the other hand, the same inside endpoint can get different outside ports for different destinations. It does not always behave like the first row above.
+
+## Check yourself
+
+<Quiz questions={NAPT_PORTS_QUIZ} />
+
+## Sources
+
+- [RFC 2663](https://www.rfc-editor.org/rfc/rfc2663) section 4.1. The fields Basic NAT and NAPT change.
+- [RFC 3022](https://www.rfc-editor.org/rfc/rfc3022) section 2.2. Homes and small offices sharing one address, rewriting the ICMP query ID.
+- [RFC 4787](https://www.rfc-editor.org/rfc/rfc4787) NAT Behavioral Requirements for Unicast UDP. Section 3: NAPT is by far the most common. 4.1: mapping behaviors and REQ-1. 4.2.1: port preservation, port overloading and REQ-3.
+- [RFC 5382](https://www.rfc-editor.org/rfc/rfc5382) NAT Behavioral Requirements for TCP. REQ-1 and section 7.1 REQ-7, which forbids port overloading for TCP.
+- [iptables-extensions(8)](https://man7.org/linux/man-pages/man8/iptables-extensions.8.html). How `SNAT` picks ports, and `MASQUERADE` for dynamic addresses only.
+- [conntrack(8)](https://manpages.debian.org/bookworm/conntrack/conntrack.8.en.html). `-L` and `-p`.
+- Java 21 documentation, [Record](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Record.html). `equals` and `hashCode` derived from the components, so a record can be a key. The code was run on OpenJDK 21.
+- Experiment: the outside port values and the table output come from a network built with Linux network namespaces (conntrack-tools 1.4.7).

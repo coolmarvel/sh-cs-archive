@@ -2,6 +2,7 @@
 // 화살표가 세로 한 줄에 서게 한다(피드백 2026-12-15, DESIGN.md 17.9). 나눈 세 칸 사이 선은 CSS 가 감춘다.
 // 브라우저 표 배치가 열 폭을 맞추므로 글꼴과 상관없이 가장 긴 출발 이름에 맞춰 정렬된다.
 import { Children, cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
+import { textUnits } from "@/lib/text-units";
 
 type El = ReactElement<{ children?: ReactNode; colSpan?: number; className?: string }>;
 
@@ -34,6 +35,44 @@ function cellContent(cell: El): ReactNode {
   return kids.length === 1 ? kids[0] : cell.props.children;
 }
 
+/** 부품 안의 글자까지 이어 붙인 칸의 글 */
+function plainText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(plainText).join("");
+  return isValidElement<{ children?: ReactNode }>(node) ? plainText(node.props.children) : "";
+}
+
+/** 줄을 바꾸지 않을 만큼 짧은 글의 폭(em). 첫 열은 이름이라 더 길어도 한 줄에 둔다 */
+export const ONE_LINE = { name: 18, value: 10 } as const;
+
+/**
+ * 짧은 칸의 클래스(피드백 2026-12-17: "NAT 와 사설 / 주소" 처럼 이름이 갈라진다).
+ * 칸이 좁아지는 것은 옆 설명 칸이 남는 폭을 다 가져가기 때문이다. 짧은 칸이 먼저 제 폭을 갖고 긴 글이 줄을 바꾼다.
+ */
+export function oneLineClass(text: string, column: number): string | undefined {
+  const units = textUnits(text.trim());
+  if (units === 0) return undefined;
+  if (units <= ONE_LINE.value) return "cell-short";
+  return column === 0 && units <= ONE_LINE.name ? "cell-name" : undefined;
+}
+
+/** 머리글과 몸통의 짧은 칸에 클래스를 단다. 이미 클래스가 있는 칸("A -> B" 세 칸)은 그대로 */
+function markShort(sections: El[]): El[] {
+  const mark = (cell: El, column: number) =>
+    cell.props.className
+      ? cell
+      : cloneElement(cell, { className: oneLineClass(plainText(cell.props.children), column) });
+  return sections.map((section) =>
+    cloneElement(
+      section,
+      {},
+      elements(section.props.children).map((tr) =>
+        cloneElement(tr, {}, elements(tr.props.children).map(mark)),
+      ),
+    ),
+  );
+}
+
 export function LessonTable({ children }: { children?: ReactNode }) {
   const sections = elements(children);
   const body = sections.find((s) => s.type === "tbody");
@@ -42,7 +81,7 @@ export function LessonTable({ children }: { children?: ReactNode }) {
 
   const rendered =
     cols.length === 0
-      ? children
+      ? sections
       : sections.map((section) =>
           cloneElement(
             section,
@@ -68,7 +107,7 @@ export function LessonTable({ children }: { children?: ReactNode }) {
 
   return (
     <div className="lesson__table sh-scroll">
-      <table className="sh-table">{rendered}</table>
+      <table className="sh-table">{markShort(rendered)}</table>
     </div>
   );
 }

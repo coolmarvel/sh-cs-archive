@@ -1,4 +1,5 @@
-import { expect, test as base, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./test";
 
 // 데스크톱(1440x900)과 모바일(Pixel 7) 두 프로젝트에서 같은 시나리오를 돈다 (playwright.config.ts).
 // 화면 사진은 test-results/screens/<프로젝트>-<이름>.png 로 남겨 사람이 눈으로도 확인한다.
@@ -16,35 +17,6 @@ import {
 const lessonCount = (topic: string, groups: string[] = []) =>
   sectionLessons(findSection(topic, groups)!).length;
 import { GLUE_AFTER, PARTICLES } from "../src/lib/particles";
-
-/**
- * 쪽을 연 뒤 React 가 조작 요소에 붙을 때까지(hydration) 기다린다. 정적 HTML 은 먼저 보이므로, 그 사이에 막대나 단추를
- * 움직이면 입력이 사라지고 처음 값으로 돌아간다(v1.6.0 cron 영어 시험, 기계가 바쁠 때만 실패). React 는 붙인 요소에
- * __reactProps$ 로 시작하는 속성을 단다. 조작 요소가 없는 404 쪽은 바로 지나간다.
- */
-const test = base.extend({
-  page: async ({ page }, provide) => {
-    const hydrated = () =>
-      page.waitForFunction(() =>
-        [...document.querySelectorAll("input, select, button")].every((el) =>
-          Object.keys(el).some((key) => key.startsWith("__reactProps$")),
-        ),
-      );
-    const goto = page.goto.bind(page);
-    const reload = page.reload.bind(page);
-    page.goto = async (url, options) => {
-      const response = await goto(url, options);
-      await hydrated();
-      return response;
-    };
-    page.reload = async (options) => {
-      const response = await reload(options);
-      await hydrated();
-      return response;
-    };
-    await provide(page);
-  },
-});
 
 const LESSON = "/learn/start/how-to-read/";
 /** 두 언어의 모든 공개 레슨 주소 (목록에서 바로 만든다) */
@@ -1733,77 +1705,6 @@ test("MVCC lesson in English", async ({ page }) => {
     }),
   ).toBeVisible();
   await expect(player.locator(".anim__caption")).toContainText("pg_xact says aborted");
-});
-
-test("NAT 레슨: 같은 포트의 두 PC 는 바깥 포트로 갈리고, 규칙 없는 들어오는 SYN 은 막힌다", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/network/nat-private/");
-  await expect(page.getByRole("heading", { level: 1, name: "NAT 와 사설 주소" })).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "NAT: 공유기 R 의 주소 변환 표 (NAPT, 예시 주소)",
-  });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  // 나가는 연결: R 이 출발지만 바꿔 내보내고 체크섬 값을 적는다
-  await slider.fill("3");
-  await expect(
-    player.getByRole("img", {
-      name: "SYN R -> S out 198.51.100.40:50000 -> 203.0.113.80:443 | 1: 192.168.0.10:50000 198.51.100.40:50000 203.0.113.80:443 out | rule -",
-    }),
-  ).toBeVisible();
-  await expect(player.locator(".stage-nat-field--changed:visible")).toHaveCount(1);
-  // 가로 선은 높이 0 이라 보임 판정에서 빠진다. 화살촉으로 센다
-  await expect(player.locator(".stage-nat-arrow:visible")).toHaveCount(1);
-  await expect(player.locator(".anim__caption")).toContainText("TCP 체크섬 1774 -> adca");
-  await snap(page, "nat-player", testInfo.project.name);
-  // 두 PC 같은 포트: 마지막 단계에 두 줄, 50000 으로 온 데이터는 A 에게
-  await player.getByRole("radio", { name: "두 PC 같은 포트", exact: true }).click();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", {
-      name: "data R -> A in 203.0.113.80:443 -> 192.168.0.10:50000 | 1: 192.168.0.10:50000 198.51.100.40:50000 203.0.113.80:443 out, 2: 192.168.0.20:50000 198.51.100.40:3732 203.0.113.80:443 out | rule -",
-    }),
-  ).toBeVisible();
-  await expect(player.locator(".anim__caption")).toContainText("섞이지 않는다");
-  // 들어오는 연결: 표에도 규칙에도 없으면 안으로 보내지 않는다
-  await player.getByRole("radio", { name: "들어오는 연결", exact: true }).click();
-  await slider.fill("2");
-  await expect(
-    player.getByRole("img", {
-      name: "SYN C -> R at 192.0.2.77:40000 -> 198.51.100.40:8080 blocked | empty | rule -",
-    }),
-  ).toBeVisible();
-  await expect(player.locator(".stage-nat-chip--blocked:visible")).toHaveCount(1);
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1
-    .getByRole("radio", { name: "B 에게 50000 이 아닌 다른 바깥 포트를 준다", exact: true })
-    .check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("NAT lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/network/nat-private/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "NAT and private addresses" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "NAT: router R's translation table (NAPT, example addresses)",
-  });
-  await player.getByRole("radio", { name: "Incoming connection", exact: true }).click();
-  const slider = player.getByRole("slider", { name: "Position" });
-  await slider.fill("2");
-  await expect(player.locator(".anim__caption")).toContainText("does not send it in");
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", {
-      name: "SYN-ACK R -> C out 198.51.100.40:8080 -> 192.0.2.77:40000 | 1: 192.168.0.20:80 198.51.100.40:8080 192.0.2.77:40000 forward | rule 8080 -> 192.168.0.20:80",
-    }),
-  ).toBeVisible();
 });
 
 test("HTTP 레슨: Content-Length 는 12바이트만 읽고, HEAD 의 응답은 Content-Length 가 있어도 본문이 없다", async ({
@@ -4395,7 +4296,6 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/db/mvcc-snapshots/",
     "/learn/os/windows-paths/",
     "/learn/os/windows-env-path/",
-    "/learn/network/nat-private/",
     "/learn/network/http-messages/",
     "/learn/os/systemd-units/",
     "/learn/os/linux-directories/",
@@ -4772,8 +4672,6 @@ const SCENE_PAGES = [
   "/en/learn/db/mvcc-snapshots/",
   "/learn/network/tcp-handshake/",
   "/en/learn/network/tcp-handshake/",
-  "/learn/network/nat-private/",
-  "/en/learn/network/nat-private/",
   "/learn/network/http-messages/",
   "/en/learn/network/http-messages/",
   "/learn/network/https-tls/",
@@ -4887,7 +4785,7 @@ for (const path of SCENE_PAGES) {
                   }
                   // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                   for (const t of svg.querySelectorAll(
-                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-nat-chip-label, .stage-nat-field-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-https-key-label, .stage-https-pending-label, .stage-https-chip-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday, .stage-dl-code, .stage-sem-value, .stage-ipf-cell, .stage-pg-cell, .stage-ht-key, .stage-pr-bit, .stage-bs-value",
+                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-https-key-label, .stage-https-pending-label, .stage-https-chip-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday, .stage-dl-code, .stage-sem-value, .stage-ipf-cell, .stage-pg-cell, .stage-ht-key, .stage-pr-bit, .stage-bs-value",
                   )) {
                     const rect = t.previousElementSibling;
                     if (!(rect instanceof SVGRectElement)) continue;
@@ -5141,22 +5039,64 @@ test("단어와 경로는 줄 사이에서 갈라지지 않는다: SMTP, NetBIOS
   }
 });
 
-test("재생기의 모든 시나리오, 모든 단계 설명과 퀴즈 해설에서도 단어가 줄 사이에서 갈라지지 않는다 (CASE-025)", async ({
+test("표의 짧은 이름은 두 줄로 갈라지지 않고, 그래도 표가 옆으로 넘치지 않는다 (CASE-360)", async ({
   page,
   isMobile,
 }) => {
-  // 첫 단계 설명과 답하기 전 퀴즈만 보던 검사를 넓힌다. 단계 설명은 단계마다 글이 바뀌고, 해설은 답한 뒤에야 보인다
-  test.setTimeout(900_000);
-  const widths = isMobile ? [0] : [1440, 820];
-  const lessons = publishedLessons().flatMap(({ topic, lesson }) => [
-    lessonHref("ko", topic.id, lesson.slug),
-    lessonHref("en", topic.id, lesson.slug),
-  ]);
-  for (const width of widths) {
-    if (width) await page.setViewportSize({ width, height: 900 });
+  test.skip(isMobile, "넓은 화면의 규칙");
+  test.setTimeout(ALL_PAGES_TIMEOUT);
+  for (const path of ALL_PAGES) {
+    await page.setViewportSize({ width: 1912, height: 920 });
+    await page.goto(path);
+    for (const width of [1912, 1280]) {
+      await page.setViewportSize({ width, height: 920 });
+      const found = await page.evaluate(() => {
+        const out: string[] = [];
+        const names = ".cell-short, .cell-name, .home-table__unit, .home-table__topic";
+        for (const cell of document.querySelectorAll<HTMLElement>(`.lesson__table :is(${names})`)) {
+          const range = document.createRange();
+          range.selectNodeContents(cell);
+          const line = parseFloat(getComputedStyle(cell).lineHeight) || 20;
+          if (range.getBoundingClientRect().height > line * 1.6)
+            out.push(`갈라짐: ${cell.innerText}`);
+        }
+        for (const box of document.querySelectorAll<HTMLElement>(".lesson__table"))
+          if (box.scrollWidth > box.clientWidth + 1)
+            out.push(`넘침: ${box.innerText.slice(0, 30)}`);
+        return out;
+      });
+      expect(found, `${width} ${path}`).toEqual([]);
+    }
+  }
+});
+
+// 주제마다 시험 하나: 레슨이 늘어도 한 시험이 한없이 길어지지 않고 브라우저 여럿이 나눠 맡는다.
+// 쪽은 레슨마다 한 번만 열고 폭을 바꿔 가며 잰다(쪽을 여는 시간이 가장 길다)
+for (const topicId of new Set(publishedLessons().map(({ topic }) => topic.id)))
+  test(`재생기의 모든 시나리오, 모든 단계 설명과 퀴즈 해설에서도 단어가 줄 사이에서 갈라지지 않는다: ${topicId} (CASE-025)`, async ({
+    page,
+    isMobile,
+  }) => {
+    // 첫 단계 설명과 답하기 전 퀴즈만 보던 검사를 넓힌다. 단계 설명은 단계마다 글이 바뀌고, 해설은 답한 뒤에야 보인다
+    const widths = isMobile ? [0] : [1440, 820];
+    const lessons = publishedLessons()
+      .filter(({ topic }) => topic.id === topicId)
+      .flatMap(({ topic, lesson }) => [
+        lessonHref("ko", topic.id, lesson.slug),
+        lessonHref("en", topic.id, lesson.slug),
+      ]);
+    test.setTimeout(60_000 + lessons.length * 15_000);
+    const measure = async (target: Parameters<typeof findBrokenWords>[0], where: string) => {
+      for (const width of widths) {
+        if (width) await page.setViewportSize({ width, height: 900 });
+        expect(
+          await page.evaluate(findBrokenWords, target),
+          `${width || "mobile"} ${where}`,
+        ).toEqual([]);
+      }
+    };
     for (const path of lessons) {
       await page.goto(path);
-      const where = `${width || "mobile"} ${path}`;
       const players = page.locator("figure.anim");
       for (let k = 0; k < (await players.count()); k++) {
         const player = players.nth(k);
@@ -5174,10 +5114,7 @@ test("재생기의 모든 시나리오, 모든 단계 설명과 퀴즈 해설에
               await slider.fill("1");
               expect(await caption.textContent()).not.toBe(first);
             }).toPass();
-          expect(
-            await page.evaluate(findBrokenWords, { player: k }),
-            `${where} 재생기 ${k} 시나리오 ${r}`,
-          ).toEqual([]);
+          await measure({ player: k }, `${path} 재생기 ${k} 시나리오 ${r}`);
         }
       }
       // 퀴즈: 문항마다 첫 보기를 골라 해설을 연다
@@ -5191,14 +5128,10 @@ test("재생기의 모든 시나리오, 모든 단계 설명과 퀴즈 해설에
         for (let q = 1; q < count; q++)
           await items.nth(q).locator("input[type=radio]").first().check();
         await expect(page.locator(".quiz__explain")).toHaveCount(count);
-        expect(
-          await page.evaluate(findBrokenWords, { root: ".quiz__body" }),
-          `${where} 퀴즈`,
-        ).toEqual([]);
+        await measure({ root: ".quiz__body" }, `${path} 퀴즈`);
       }
     }
-  }
-});
+  });
 
 test("영문, 숫자, 코드 뒤 띄어 쓴 조사는 앞 낱말과 같은 줄에 남는다: ACK 3 을, `HELLO` 를 (CASE-028)", async ({
   page,

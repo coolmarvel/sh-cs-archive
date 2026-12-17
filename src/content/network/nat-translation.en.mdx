@@ -1,0 +1,101 @@
+import { NatTranslationScene } from "@/animations/nat-translation/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { NAT_TRANSLATION_QUIZ } from "./nat-translation.quiz";
+
+Think of a company mail room. When an employee sends a letter, the mail room puts the company's address in the sender's place and notes in a ledger whose letter it was. When a reply comes, it looks in the ledger and passes the letter on.
+
+This is what a home router does. It is called **Network Address Translation**, NAT for short.
+
+## At a glance
+
+- On the way out, the router replaces the source with **its own public address** and writes that down in a table.
+- On the way back, it finds that line and puts the original PC back as the destination.
+- Neither the PC nor the server notices that the address changed.
+
+## Watch it work
+
+The blue card is the packet, and the orange line is the field the router has just changed. The one line written in the table below decides the way back.
+
+<NatTranslationScene />
+
+Three places are worth a closer look.
+
+- [Step 2](?step=2#anim-1): the router writes the line before it changes anything. Without it, nobody could tell whose reply it is.
+- [Step 4](?step=4#anim-1): the source the server sees is the router's address. The private address never gets this far.
+- [Step 7](?step=7#anim-1): the reply's destination is looked up in the table, and the line written on the way out comes up.
+
+## What goes into one line
+
+A home router writes down not just the address but **the port as well**. An address and port pair is called an endpoint.
+
+| Field | Example value | Meaning |
+|---|---|---|
+| Inside endpoint | 192.168.0.10:50000 | The address and port the PC used |
+| Outside endpoint | 198.51.100.40:50000 | The address and port the router put in their place |
+| Peer endpoint | 203.0.113.80:443 | The server's address and port |
+
+The table gets **one line per connection**. The scene shows only the inside and outside parts, but a real table also records the peer endpoint and uses it in the lookup.
+
+## Reading the table on Linux
+
+On Linux this table belongs to the kernel's connection tracking, **conntrack**. We built a small network, connected from the PC, and right after that the router's table looked like this.
+
+```text
+tcp      6 431999 ESTABLISHED
+  src=192.168.0.10 dst=203.0.113.80 sport=50000 dport=443
+  src=203.0.113.80 dst=198.51.100.40 sport=443 dport=50000
+  [ASSURED] mark=0 use=1
+```
+
+The real output is a single line, broken up here to make it easier to read. There are two groups that start with `src=`.
+
+| Group | Source | Destination |
+|---|---|---|
+| First: the packet exactly as the PC sent it | 192.168.0.10:50000 | 203.0.113.80:443 |
+| Second: what the reply must look like | 203.0.113.80:443 | 198.51.100.40:50000 |
+
+Flip the second group and line it up with the first, and **the fields that differ are the ones NAT rewrote**. Here they are 192.168.0.10 and 198.51.100.40.
+
+## One line, two keys
+
+A tracking entry goes into the hash table **twice**, once for the original direction and once for the reply direction with the addresses reversed. So an outgoing packet and an incoming reply are both found with a single lookup.
+
+In Java terms, it is like putting the same value object into a `HashMap` under two keys.
+
+## A small version in Java
+
+Writing on the way out and looking up on the way back can be copied with one `HashMap`.
+
+```java
+import java.util.HashMap;
+import java.util.Map;
+
+public class NatTable {
+    record Endpoint(String ip, int port) {}
+
+    public static void main(String[] args) {
+        Map<Endpoint, Endpoint> table = new HashMap<>(); // outside endpoint -> inside endpoint
+
+        Endpoint pc = new Endpoint("192.168.0.10", 50000);
+        Endpoint outside = new Endpoint("198.51.100.40", pc.port());
+
+        table.put(outside, pc);                 // way out: write it down, source becomes outside
+        System.out.println(table.get(outside)); // way back: the destination becomes this again
+        // Endpoint[ip=192.168.0.10, port=50000]
+    }
+}
+```
+
+A `record` builds `equals` and `hashCode` from all of its components, so the address and port pair can be used as a key as it is.
+
+## Check yourself
+
+<Quiz questions={NAT_TRANSLATION_QUIZ} />
+
+## Sources
+
+- [RFC 3022 section 2.2, Overview of NAPT](https://www.rfc-editor.org/rfc/rfc3022). Changing the source on the way out and the destination on the way in.
+- [RFC 2663 section 4.1, Traditional NAT](https://www.rfc-editor.org/rfc/rfc2663). The kinds of NAT and their names.
+- Linux kernel documentation, [Netfilter Conntrack Sysfs variables](https://www.kernel.org/doc/html/v7.3/networking/nf_conntrack-sysctl.html). An entry is stored twice, once per direction.
+- Java 21 documentation, [Record](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Record.html). `equals` and `hashCode` derived from the components.
+- The table output comes from a small network built with Linux network namespaces and actually run. All addresses are private or documentation addresses.

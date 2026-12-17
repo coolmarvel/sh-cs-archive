@@ -5,54 +5,19 @@
 // (피드백 2026-12-15: 갈피와 목차의 주제, 묶음 이름을 눌러 들어가기). 첫 단계 묶음 id 와 레슨 slug 는 주제 안에서 겹치지 않는다.
 // 레슨 본문은 src/content/<주제 id>/<slug>.<언어>.mdx (catalog.test.ts 가 1:1 대응을 검사).
 // keywords 는 검색 전용: 본문 제목(절)은 MDX 에서 자동으로 뽑으므로 여기에는 개념어, 약어, 다른 표기를 적는다.
-import { withLocale, type Locale, type Localized } from "@/lib/i18n/config";
+import { withLocale, type Locale } from "@/lib/i18n/config";
+import {
+  group,
+  lesson,
+  type CatalogNode,
+  type GroupEntry,
+  type LessonEntry,
+  type Topic,
+} from "./catalog-model";
 
-export type LessonStatus = "published" | "planned";
+import { NAT_GROUP } from "./network/nat.group";
 
-export interface LessonEntry {
-  kind: "lesson";
-  /** URL 과 파일 이름에 쓰는 영어 kebab-case. 주제 안에서 겹치지 않는다 */
-  slug: string;
-  title: Localized;
-  summary: Localized;
-  keywords: Localized<string[]>;
-  /** planned 는 목차에 회색으로만 보이고 페이지를 만들지 않는다 */
-  status: LessonStatus;
-}
-
-export interface GroupEntry {
-  kind: "group";
-  /** 같은 부모 안에서 겹치지 않는 영어 kebab-case (목차 펼침 상태의 열쇠) */
-  id: string;
-  title: Localized;
-  /** 묶음 페이지 제목 아래 한 줄 (주제의 summary 와 같은 자리) */
-  summary: Localized;
-  children: CatalogNode[];
-}
-
-export type CatalogNode = LessonEntry | GroupEntry;
-
-export interface Topic {
-  id: string;
-  title: Localized;
-  summary: Localized;
-  children: CatalogNode[];
-}
-
-const group = (
-  id: string,
-  title: Localized,
-  summary: Localized,
-  children: CatalogNode[],
-): GroupEntry => ({
-  kind: "group",
-  id,
-  title,
-  summary,
-  children,
-});
-
-const lesson = (entry: Omit<LessonEntry, "kind">): LessonEntry => ({ kind: "lesson", ...entry });
+export type { CatalogNode, GroupEntry, LessonEntry, LessonStatus, Topic } from "./catalog-model";
 
 export const TOPICS: readonly Topic[] = [
   {
@@ -1816,65 +1781,7 @@ export const TOPICS: readonly Topic[] = [
             },
             status: "published",
           }),
-          lesson({
-            slug: "nat-private",
-            title: { ko: "NAT 와 사설 주소", en: "NAT and private addresses" },
-            summary: {
-              ko: "사설 주소로 인터넷에 나가는 길, 주소와 포트와 체크섬을 바꿔 적는 NAPT 표, 같은 포트를 쓴 두 PC, 들어오는 연결과 포트 포워딩, 표의 수명과 CGN",
-              en: "How private addresses reach the Internet, the NAPT table that rewrites addresses, ports and checksums, two PCs on the same port, incoming connections and port forwarding, table timers and CGN",
-            },
-            keywords: {
-              ko: [
-                "NAT",
-                "NAPT",
-                "주소 변환",
-                "포트 변환",
-                "사설 IP",
-                "공인 IP",
-                "공유기",
-                "포트 포워딩",
-                "DNAT",
-                "SNAT",
-                "MASQUERADE",
-                "마스커레이드",
-                "conntrack",
-                "연결 추적",
-                "헤어핀",
-                "CGN",
-                "100.64.0.0/10",
-                "킵얼라이브",
-                "WSL",
-                "도커 포트",
-                "체크섬",
-                "인터넷 계층",
-              ],
-              en: [
-                "NAT",
-                "NAPT",
-                "network address translation",
-                "port translation",
-                "private IP",
-                "public IP",
-                "home router",
-                "port forwarding",
-                "DNAT",
-                "SNAT",
-                "MASQUERADE",
-                "conntrack",
-                "connection tracking",
-                "hairpinning",
-                "CGN",
-                "carrier-grade NAT",
-                "100.64.0.0/10",
-                "keepalive",
-                "WSL",
-                "Docker publish",
-                "checksum",
-                "internet layer",
-              ],
-            },
-            status: "published",
-          }),
+          NAT_GROUP,
           lesson({
             slug: "icmp-ping",
             title: { ko: "ICMP 와 ping, traceroute", en: "ICMP, ping and traceroute" },
@@ -4062,6 +3969,11 @@ export function findSection(topicId: string, groupIds: readonly string[]): Secti
       s.groups.length === groupIds.length &&
       s.groups.every((g, i) => g.id === groupIds[i]),
   );
+}
+
+/** 나누기 전 레슨의 slug 로 그 묶음을 찾는다 (ADR-0016) */
+export function findLegacySection(topicId: string, slug: string): SectionRef | undefined {
+  return allSections().find((s) => s.topic.id === topicId && s.groups.at(-1)?.legacy === slug);
 }
 
 /** 이 주제(또는 묶음) 아래의 모든 레슨 (목차 순서) */

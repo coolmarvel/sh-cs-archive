@@ -1,0 +1,112 @@
+import { PortForwardingScene } from "@/animations/port-forwarding/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { PORT_FORWARDING_QUIZ } from "./port-forwarding.quiz";
+
+A stranger calls a company's main number and only says "the person in charge, please". The operator has no idea whom to connect. If a note says "orders go to desk 3", the call goes straight through.
+
+It is the same when someone outside connects to a server at home. Telling the router "whatever comes to this port goes to that machine" is **port forwarding**.
+
+## At a glance
+
+- A connection that starts outside has no line in the NAT table. The router cannot tell who inside should get it.
+- **Port forwarding** is a rule that ties one port of the router to one port of a machine inside.
+- Only the destination is changed. So the server inside sees the guest's real address.
+- When a PC inside reaches a server inside through the outside address, that path is called a **hairpin**.
+
+## Watch it work
+
+The wall in the middle is the router. Outside is above it and inside is below, and the door numbered 8080 opens only when there is a rule.
+
+<PortForwardingScene />
+
+- [Step 2](?s=0&step=2#anim-1): the packet is at the door, but two ways lead on inside, and nothing says which one to take.
+- [Step 7](?s=0&step=7#anim-1): the source is still the guest's address. B's access log records the guest.
+- [Hairpin, step 4](?s=1&step=4#anim-1): the packet came up from inside, bends at the door and goes back down.
+
+## One rule: DNAT on Linux
+
+On Linux the `DNAT` target does this. It changes the packet's **destination address**, and every later packet of the connection gets the same treatment.
+
+```bash
+iptables -t nat -A PREROUTING -i wan -p tcp --dport 8080 -j DNAT --to-destination 192.168.0.20:80
+```
+
+On [the network built in the first lesson](/en/learn/network/private-addresses/), we compared before and after. The guest 192.0.2.77 connects.
+
+```bash
+$ ip netns exec s curl -sS -m 3 -o /dev/null --interface 192.0.2.77 http://198.51.100.40:8080/
+curl: (7) Failed to connect to 198.51.100.40 port 8080 after 0 ms: Couldn't connect to server
+$ ip netns exec r iptables -t nat -A PREROUTING -i wan -p tcp --dport 8080 -j DNAT --to-destination 192.168.0.20:80
+$ ip netns exec s curl -s -o /dev/null -w '%{http_code}\n' --interface 192.0.2.77 http://198.51.100.40:8080/
+200
+$ ip netns exec r conntrack -L -p tcp --dst-nat
+tcp      6 119 TIME_WAIT src=192.0.2.77 dst=198.51.100.40 sport=38300 dport=8080 src=192.168.0.20 dst=192.0.2.77 sport=80 dport=38300 [ASSURED] mark=0 use=1
+```
+
+`--dst-nat` picks only lines whose destination was changed. The second `src=` is 192.168.0.20, which means **the reply comes from B**. B's log shows the guest's address 192.0.2.77, not the router's.
+
+## What to answer when there is no rule
+
+RFC 5382 tells a NAT that receives an unrequested SYN **not to answer at once** (REQ-4).
+
+1. It does not respond for at least 6 seconds.
+2. If a SYN to the same peer goes out from inside in that time, it silently drops the SYN it received first.
+3. Otherwise it sends an ICMP Port Unreachable, or drops the SYN silently if its security policy says so.
+
+The wait is there for **simultaneous open**, where both sides send a SYN at the same moment. It lets this way of connecting work through a NAT too.
+
+The Linux router in our experiment behaved differently and refused with an RST right away. A SYN that matches no rule becomes a packet for the router itself, and nothing on the router listens on port 8080.
+
+## Publishing a Docker port is the same thing
+
+`docker run -p 8080:80` connects port 8080 of the host to port 80 of the container. Docker sets up the NAT with firewall rules.
+
+| How it is written | Who can come in |
+|---|---|
+| `-p 8080:80` | Any address of the host, **machines outside included** |
+| `-p 127.0.0.1:8080:80` | Only the host itself |
+
+A published port is open to the outside by default. That is easy to overlook when you start a database for development.
+
+## Filtering decides what gets in
+
+Suppose a port has sent something out once, and now a different peer sends a packet to it. Each NAT has its own standard for what to let in (RFC 4787 section 5).
+
+| Behavior | Packets let in |
+|---|---|
+| Endpoint-independent | From anyone |
+| Address-dependent | Only from addresses that were sent to before |
+| Address and port-dependent | Only if both address and port match |
+
+The first is recommended when applications should simply work, the second when stricter filtering matters more (REQ-8). What decides a NAT's security is not how it picks ports but this **filtering**.
+
+> Older names such as Full Cone and Symmetric mixed mapping and filtering together and caused confusion. RFC 4787 names the two separately.
+
+## A hairpin needs one more rule
+
+Opening your own server through its outside address from inside the house sometimes fails. The rule above has `-i wan`, so it looks **only at packets that came in on the outside interface**. In our experiment, too, A was refused.
+
+A NAT must support hairpinning, and the source B sees must be A's outside address (RFC 4787 REQ-9). So there are two rules.
+
+```bash
+iptables -t nat -A PREROUTING -d 198.51.100.40 -p tcp --dport 8080 -j DNAT --to-destination 192.168.0.20:80
+iptables -t nat -I POSTROUTING 1 -s 192.168.0.0/24 -d 192.168.0.20 -p tcp --dport 80 -j SNAT --to-source 198.51.100.40
+```
+
+1. The first matches on the destination address instead of the interface, so packets from inside match too.
+2. The second changes the source of packets going from inside back to B into the router's outside address.
+
+With both in place A connected, and B saw its peer as 198.51.100.40:57324.
+
+## Check yourself
+
+<Quiz questions={PORT_FORWARDING_QUIZ} />
+
+## Sources
+
+- [RFC 3022](https://www.rfc-editor.org/rfc/rfc3022) section 2.2. Only sessions started inside are allowed, and a port of the router can be statically tied to a machine inside.
+- [RFC 5382](https://www.rfc-editor.org/rfc/rfc5382) section 4.3 REQ-4: unrequested SYNs, 6 seconds, simultaneous open. Section 7.2 REQ-8: hairpinning.
+- [RFC 4787](https://www.rfc-editor.org/rfc/rfc4787) section 4.1: filtering decides security. Section 5: filtering behaviors and REQ-8. Section 6: hairpinning and REQ-9.
+- [iptables-extensions(8)](https://man7.org/linux/man-pages/man8/iptables-extensions.8.html): `DNAT`, `SNAT`. [conntrack(8)](https://manpages.debian.org/bookworm/conntrack/conntrack.8.en.html): `--dst-nat`.
+- Docker documentation, [Port publishing and mapping](https://docs.docker.com/engine/network/port-publishing/). `-p`, open to the outside by default, adding `127.0.0.1`.
+- Experiment: connections before and after the rule, the RST and the hairpin were run on a network built with Linux network namespaces.

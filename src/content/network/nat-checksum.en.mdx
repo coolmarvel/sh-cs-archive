@@ -1,0 +1,142 @@
+import { NatChecksumScene } from "@/animations/nat-checksum/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { NAT_CHECKSUM_QUIZ } from "./nat-checksum.quiz";
+
+Change one price on a receipt and the total at the bottom has to change too. Otherwise whoever receives it sends it back, because the numbers do not add up.
+
+A packet's **checksum** is that total. NAT rewrites an address, so it has to fix the checksums along with it. This lesson shows which ones change and why, and how to fix them without adding everything up again.
+
+## At a glance
+
+- Changing the address breaks **two** checksums: the IP header checksum and the TCP checksum.
+- The TCP checksum covers the addresses as well as the port. So it needs fixing even when the port stays the same.
+- Nothing is added up from scratch. Take out the old value and put in the new one.
+
+## Watch it work
+
+The four boxes stacked in the middle are fields of the packet, with a checksum on each side. A line means "this checksum covers that field". All values come from a packet we really captured.
+
+<NatChecksumScene />
+
+- [Step 2](?s=0&step=2#anim-1): the TCP checksum's lines reach both addresses as well. This is the heart of the lesson.
+- [Step 4](?s=0&step=4#anim-1): one field changed, but both checksums turn red, because both cover the source address.
+- [Second scene, step 3](?s=1&step=3#anim-1): the two pieces that left and the two that came in are enough for the new sum. No other field is read.
+
+## What changed in a real packet
+
+Here is the same SYN, captured on the inside and on the outside of the router.
+
+| Field | SYN sent by the PC | SYN sent out by the router |
+|---|---|---|
+| Source address | 192.168.0.10 | 198.51.100.40 |
+| Source port | 50000 | 50000 |
+| TTL | 64 | 63 |
+| IP header checksum | 0xbeda | 0x5631 |
+| TCP checksum | 0x1774 | 0xadca |
+| Destination, sequence number | 203.0.113.80:443, 3440414446 | Unchanged |
+
+Every router lowers the TTL, NAT or not (see the [IP header and TTL](/en/learn/network/ip-header/) lesson). What NAT changed is **the source address alone**, and the two checksums are the consequence.
+
+## Why the TCP checksum covers the addresses
+
+The TCP and UDP checksums do not add up only their own header and data. They put a **pseudo header** in front and add that in as well, and it holds the source and destination IP addresses. The aim is to notice segments that were delivered to the wrong place.
+
+The pseudo header is only imagined to be there for the calculation, so it never shows up in the packet. Still, the addresses are part of the sum, so when NAT changes one, the TCP checksum has to be fixed.
+
+| What changes | IP header checksum | TCP or UDP checksum |
+|---|---|---|
+| Only an address | Fix it | Fix it |
+| Only a port | Unchanged | Fix it |
+| Only the TTL | Fix it | Unchanged |
+
+There are two exceptions.
+
+- A UDP checksum of 0 means that the sender generated none. It should be left alone.
+- The checksum of an ICMP query does not cover the addresses. It is fixed only when NAPT changes the query ID.
+
+## The equation for the difference
+
+A checksum is the sum of all 16-bit words, flipped. Because it is a sum, it is enough to account for **the difference in the words that changed**. RFC 1624 gives the equation.
+
+```text
+HC' = ~(~HC + ~m + m')
+
+HC  old checksum        HC'  new checksum
+m   old 16-bit value    m'   new 16-bit value
++   one's complement addition (an overflow carry is added back at the bottom)
+~   bitwise NOT
+```
+
+One address is two 16-bit words. 192.168 and 0.10 are 0xC0A8 and 0x000A, and 198.51 and 100.40 are 0xC633 and 0x6428.
+
+| Checksum | Words that changed | Old value | New value |
+|---|---|---|---|
+| TCP | The two words of the address | 0x1774 | 0xadca |
+| IP header | The two words of the address, and the word holding the TTL (0x4006 becomes 0x3F06) | 0xbeda | 0x5631 |
+
+Both match the captured values in the table above.
+
+> RFC 1624 corrected the earlier equation of RFC 1141, which produced 0xFFFF where the answer should have been 0x0000.
+
+## Fixing it in Java
+
+This is the equation written out as it is. A Java `int` has 32 bits, so adding two 16-bit values cannot overflow it, and `>>> 16` takes the carry out.
+
+```java
+public class Checksum {
+    // 16-bit one's complement addition: add the overflow carry back at the bottom
+    static int add16(int a, int b) {
+        int s = a + b;
+        return (s & 0xFFFF) + (s >>> 16);
+    }
+
+    // RFC 1624 equation 3: HC' = ~(~HC + ~m + m')
+    static int adjust(int hc, int[] olds, int[] news) {
+        int c = ~hc & 0xFFFF;
+        for (int m : olds) c = add16(c, ~m & 0xFFFF);
+        for (int m : news) c = add16(c, m);
+        return ~c & 0xFFFF;
+    }
+
+    public static void main(String[] args) {
+        int[] inside = {0xC0A8, 0x000A};   // 192.168 and 0.10
+        int[] outside = {0xC633, 0x6428};  // 198.51 and 100.40
+        // A's TCP checksum: only the source address in the pseudo header changes
+        System.out.printf("%04x%n", adjust(0x1774, inside, outside)); // adca
+        // A's IP header checksum: the address plus TTL 64 -> 63 (TTL and protocol share a word)
+        System.out.printf("%04x%n", adjust(0xBEDA,
+            new int[] {0xC0A8, 0x000A, 0x4006},
+            new int[] {0xC633, 0x6428, 0x3F06}));                    // 5631
+        // B's TCP checksum: address and port 50000 -> 3732
+        System.out.printf("%04x%n", adjust(0x9C75,
+            new int[] {0xC0A8, 0x0014, 50000},
+            new int[] {0xC633, 0x6428, 3732}));                      // e792
+    }
+}
+```
+
+The third line is for B from [two PCs on the same port](/en/learn/network/napt-ports/). Its port changed too, so the port goes in as one more word. All three values match the capture.
+
+> Folding once in `add16` is enough. Both values are at most 0xFFFF, so the sum is at most 0x1FFFE, and one fold brings it to at most 0xFFFF.
+
+## Capturing it yourself
+
+On [the network built in the first lesson](/en/learn/network/private-addresses/), also install `tcpdump`, run it side by side on the PC and on the server, and connect.
+
+```bash
+ip netns exec a tcpdump -nvv -i eth0
+ip netns exec s tcpdump -nvv -i eth0
+```
+
+The values differ for every connection. Put the inside values into the Java code above, and the outside values should come out.
+
+## Check yourself
+
+<Quiz questions={NAT_CHECKSUM_QUIZ} />
+
+## Sources
+
+- [RFC 3022](https://www.rfc-editor.org/rfc/rfc3022) section 4.1: the fields NAT changes in IP, TCP, UDP and ICMP headers, the pseudo header, and the exception for UDP with checksum 0. Section 4.2: adjusting a checksum by the difference.
+- [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) section 3.1: the pseudo header in the TCP checksum. [RFC 768](https://www.rfc-editor.org/rfc/rfc768): what a UDP checksum of 0 means.
+- [RFC 1624](https://www.rfc-editor.org/rfc/rfc1624) Computation of the Internet Checksum via Incremental Update. Section 3: equation 3 and the problem with the equation of RFC 1141.
+- Experiment: the inside and the outside of a network built with Linux network namespaces were captured with `tcpdump -nvv -xx`. The Java code was run on OpenJDK 21 and gives the same values.

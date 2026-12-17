@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initPlayer, playerReducer, stepIntervalMs, type PlayerState } from "./player";
+import { STEP_MS, initPlayer, playerReducer, stepIntervalMs, type PlayerState } from "./player";
 
 const at = (index: number, total = 5, playing = false): PlayerState => ({
   ...initPlayer(total),
@@ -51,5 +51,16 @@ describe("playerReducer", () => {
 
   it("속도가 빠를수록 단계 간격이 짧다", () => {
     expect(stepIntervalMs(2)).toBeLessThan(stepIntervalMs(1));
+  });
+
+  it("설명이 길수록 오래 머물되 1배속에서 2.4초와 5.5초 사이다 (CASE-361)", () => {
+    expect(stepIntervalMs(1)).toBe(STEP_MS.min);
+    expect(stepIntervalMs(1, "짧은 글.")).toBe(2400);
+    // 40자 = 1400 + 45 x 40
+    expect(stepIntervalMs(1, "가".repeat(40))).toBe(3200);
+    // 영어는 글자 수가 두 배여도 같은 시간
+    expect(stepIntervalMs(1, "a".repeat(80))).toBe(3200);
+    expect(stepIntervalMs(1, "가".repeat(400))).toBe(STEP_MS.max);
+    expect(stepIntervalMs(2, "가".repeat(40))).toBe(1600);
   });
 });

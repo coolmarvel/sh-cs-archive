@@ -1,0 +1,111 @@
+import { NatTimeoutScene } from "@/animations/nat-timeout/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { NAT_TIMEOUT_QUIZ } from "./nat-timeout.quiz";
+
+도서관 자리에 가방만 두고 오래 비우면 자리를 치웁니다. 가끔 돌아와 앉으면 그대로 둡니다. 정말 간 사람인지 잠깐 나간 사람인지 알 수 없으니, 비운 시간으로 판단하는 것입니다.
+
+NAT 표의 줄도 그렇습니다. 공유기는 줄마다 **조용한 시간**을 재고, 너무 길면 지웁니다. 줄이 지워진 연결에는 무슨 일이 생기는지, 어떻게 지키는지 봅니다.
+
+## 한눈에 보기
+
+- 줄마다 타이머가 있다. 패킷이 지나가면 처음부터 다시 재고, 오래 조용하면 줄을 지운다.
+- 줄이 지워진 뒤에 바깥에서 온 데이터는 안으로 들어오지 못한다.
+- 확립된 TCP 연결은 **2시간 4분**보다 짧게 잡으면 안 된다(RFC 5382).
+- 오래 쉬는 연결은 **킵얼라이브**로 줄을 지킨다.
+
+## 애니메이션으로 보기
+
+위는 연결이 지나는 길이고, 가운데가 NAT 표의 한 줄입니다. 아래 막대는 이 줄의 남은 시간입니다. 첫 장면은 그냥 쉬는 연결, 둘째 장면은 킵얼라이브를 켠 연결입니다.
+
+<NatTimeoutScene />
+
+- [3단계](?s=0&step=3#anim-1): 두 시간을 쉬면 4분만 남는다. 여기서 누군가 패킷을 보내면 다시 가득 찬다.
+- [5단계](?s=0&step=5#anim-1): 서버는 잘못한 것이 없다. 가는 길이 사라졌을 뿐이다.
+- [킵얼라이브 3단계](?s=1&step=3#anim-1): 작은 확인 패킷 하나가 막대를 다시 채운다.
+
+## 왜 시간으로 지우나
+
+TCP 는 FIN 이나 RST 로 끝을 알립니다. 그런데 노트북을 덮거나 전원이 나가면 **끝을 알리지 않고** 사라집니다. UDP 에는 연결이 없어 끝이라는 것도 없습니다.
+
+그렇다고 줄을 영원히 둘 수도 없습니다. 바깥 포트를 계속 붙잡고 있게 됩니다. 그래서 NAT 는 패킷이 오가지 않은 시간을 잽니다.
+
+## 이보다 짧으면 안 되는 하한
+
+장비마다 쓰는 값은 크게 다릅니다. RFC 는 하한을 정해 둡니다.
+
+| 대상 | 하한 | 근거 |
+|---|---|---|
+| TCP, 확립된 연결 | **2시간 4분** | RFC 5382 REQ-5 |
+| TCP, 여는 중이거나 닫는 중 | 4분 | RFC 5382 REQ-5 |
+| UDP | 2분. 기본값은 5분 이상을 권장 | RFC 4787 REQ-5 |
+
+UDP 에는 덧붙은 규칙이 둘 있습니다.
+
+- 안에서 밖으로 나가는 패킷은 타이머를 반드시 새로 해야 한다. 밖에서 들어오는 패킷은 해도 되고 안 해도 된다.
+- 목적지가 0 ~ 1023번의 잘 알려진 포트면 그 응용에 맞춰 더 짧아도 된다.
+
+## 왜 하필 2시간 4분인가
+
+TCP **킵얼라이브**는 오래 쉰 연결에 작은 확인 패킷을 보내 상대가 살아 있는지 보는 기능입니다. 기본으로 꺼져 있고, 켜더라도 기본 2시간 이상 쉰 뒤에야 보냅니다(RFC 1122).
+
+NAT 가 2시간보다 조금만 더 기다리면 이 확인 패킷을 볼 수 있습니다. 덧붙인 **4분**은 오가는 중인 패킷이 NAT 를 지날 시간입니다.
+
+## 리눅스의 기본값과 남은 시간 읽기
+
+| conntrack 이 보는 흐름 | 기본값 |
+|---|---|
+| 확립된 TCP | 432000초(5일) |
+| 닫힌 뒤의 TCP(TIME_WAIT) | 120초 |
+| UDP | 30초 |
+| 오가는 것이 이어지는 UDP | 120초 |
+
+UDP 의 30초는 RFC 의 하한보다 짧습니다. 이 값들은 sysctl 로 바꿀 수 있습니다.
+
+`conntrack -L` 의 셋째 칸이 **남은 초**입니다. 접속한 직후와 닫은 직후의 줄을 견주면 이렇습니다.
+
+```text
+tcp      6 431999 ESTABLISHED src=192.168.0.10 dst=203.0.113.80 ...
+tcp      6 119 TIME_WAIT src=192.168.0.10 dst=203.0.113.80 ...
+```
+
+둘 다 기본값에서 1초 줄어든 값입니다. 연결을 닫자 5일짜리 타이머가 2분짜리로 바뀌었습니다.
+
+## 자바: 킵얼라이브를 짧게
+
+오래 쉬는 연결이 NAT 를 지난다면 응용 쪽에서 킵얼라이브를 켜고 **짧게** 잡습니다. 데이터베이스 커넥션 풀처럼 연결을 오래 붙잡아 두는 프로그램이 그렇습니다.
+
+`SO_KEEPALIVE` 를 켜고, 자바 11 부터는 `jdk.net.ExtendedSocketOptions` 로 시간을 연결마다 정합니다.
+
+```java
+import java.net.Socket;
+import java.net.StandardSocketOptions;
+import jdk.net.ExtendedSocketOptions;
+
+public class KeepAlive {
+    public static void main(String[] args) throws Exception {
+        try (Socket socket = new Socket()) {
+            socket.setOption(StandardSocketOptions.SO_KEEPALIVE, true);
+            // 10분 쉬면 첫 탐침, 답이 없으면 60초마다, 5번까지
+            socket.setOption(ExtendedSocketOptions.TCP_KEEPIDLE, 600);
+            socket.setOption(ExtendedSocketOptions.TCP_KEEPINTERVAL, 60);
+            socket.setOption(ExtendedSocketOptions.TCP_KEEPCOUNT, 5);
+            System.out.println(socket.getOption(ExtendedSocketOptions.TCP_KEEPIDLE)); // 600
+            // 이 뒤에 socket.connect(...)
+        }
+    }
+}
+```
+
+> 첫 탐침까지 쉬는 시간의 기본값은 시스템마다 다르지만 보통 2시간입니다. `SO_KEEPALIVE` 만 켜면 2시간보다 빨리 지우는 NAT 는 막지 못합니다.
+
+## 확인 퀴즈
+
+<Quiz questions={NAT_TIMEOUT_QUIZ} />
+
+## 출처
+
+- [RFC 5382](https://www.rfc-editor.org/rfc/rfc5382) 5절 REQ-5. 확립된 연결 2시간 4분, 그 밖 4분, 킵얼라이브 2시간에서 나온 값.
+- [RFC 4787](https://www.rfc-editor.org/rfc/rfc4787) 4.3절 REQ-5, REQ-6. UDP 2분과 5분 권장, 나가는 패킷이 갱신, 장비마다 값이 크게 다름.
+- [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122) 4.2.3.6절. 킵얼라이브는 기본으로 꺼져 있고, 켜면 쉬는 시간이 기본 2시간 이상.
+- 리눅스 커널 문서 [Netfilter Conntrack Sysfs variables](https://www.kernel.org/doc/html/v7.3/networking/nf_conntrack-sysctl.html). 타이머의 기본값.
+- 자바 21 문서 [ExtendedSocketOptions](https://docs.oracle.com/en/java/javase/21/docs/api/jdk.net/jdk/net/ExtendedSocketOptions.html), [StandardSocketOptions](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/StandardSocketOptions.html). 코드는 OpenJDK 21 에서 실행했습니다.

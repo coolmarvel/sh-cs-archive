@@ -7,6 +7,7 @@ import {
   adjacentLessons,
   allLessons,
   allSections,
+  findLegacySection,
   findLesson,
   findSection,
   sectionCrumbs,
@@ -148,6 +149,21 @@ describe("catalog", () => {
         .filter((r) => r.topic.id === topic.id)
         .map((r) => r.lesson.slug);
       expect(firstGroups.filter((id) => slugs.includes(id))).toEqual([]);
+    }
+  });
+
+  it("나누기 전 레슨의 slug 는 레슨, 첫 단계 묶음과 겹치지 않고 그 묶음을 가리킨다 (ADR-0016)", () => {
+    for (const topic of TOPICS) {
+      const legacy = allSections()
+        .filter((s) => s.topic.id === topic.id)
+        .flatMap((s) => s.groups.at(-1)?.legacy ?? []);
+      expect(new Set(legacy).size, topic.id).toBe(legacy.length);
+      for (const slug of legacy) {
+        expect(slug).toMatch(KEBAB);
+        expect(findLesson(topic.id, slug), slug).toBeUndefined();
+        expect(findSection(topic.id, [slug]), slug).toBeUndefined();
+        expect(findLegacySection(topic.id, slug)?.groups.at(-1)?.legacy).toBe(slug);
+      }
     }
   });
 });

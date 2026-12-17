@@ -1,0 +1,111 @@
+import { NatTimeoutScene } from "@/animations/nat-timeout/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { NAT_TIMEOUT_QUIZ } from "./nat-timeout.quiz";
+
+Leave only your bag on a library seat for long enough and the seat is cleared. Come back now and then, and it stays yours. Nobody can tell whether you left for good or just stepped out, so they go by how long the seat was empty.
+
+A line in the NAT table works the same way. The router measures **how long it has been quiet** and removes the line when that gets too long. This lesson shows what then happens to the connection, and how to keep the line.
+
+## At a glance
+
+- Every line has a timer. A passing packet starts it over, and a long silence removes the line.
+- Once the line is gone, data from outside can no longer get in.
+- For an established TCP connection the timer must not be shorter than **2 hours 4 minutes** (RFC 5382).
+- A connection that rests for long keeps its line with **keep-alive**.
+
+## Watch it work
+
+At the top is the path of the connection, with one line of the NAT table in the middle. The bar below is the time left on that line. The first scene is a connection that simply rests, the second one has keep-alive turned on.
+
+<NatTimeoutScene />
+
+- [Step 3](?s=0&step=3#anim-1): after two quiet hours only four minutes are left. One packet now would fill the bar again.
+- [Step 5](?s=0&step=5#anim-1): the server did nothing wrong. The way to the PC has simply disappeared.
+- [Keep-alive, step 3](?s=1&step=3#anim-1): one small probe fills the bar again.
+
+## Why go by time
+
+TCP announces the end with a FIN or an RST. But close a laptop or lose power, and the connection vanishes **without a word**. UDP has no connections, so it has no end either.
+
+Keeping lines forever is no answer, since each would hold on to its outside port. So a NAT measures how long no packets have passed.
+
+## Lower bounds
+
+The values used by different devices vary greatly. The RFCs set lower bounds.
+
+| What | Lower bound | Source |
+|---|---|---|
+| TCP, established connection | **2 hours 4 minutes** | RFC 5382 REQ-5 |
+| TCP, opening or closing | 4 minutes | RFC 5382 REQ-5 |
+| UDP | 2 minutes, with a default of 5 or more recommended | RFC 4787 REQ-5 |
+
+UDP comes with two more rules.
+
+- Packets going from inside to outside must refresh the timer. Packets coming in may or may not.
+- For well-known destination ports, 0 to 1023, the timer may be shorter to suit the application.
+
+## Why 2 hours 4 minutes of all things
+
+TCP **keep-alive** sends a small probe on a connection that has been idle for long, to see whether the other side is still there. It is off by default, and even when on, it waits at least 2 hours by default (RFC 1122).
+
+A NAT that waits just a little longer than 2 hours gets to see that probe. The extra **4 minutes** give packets in flight time to cross the NAT.
+
+## Linux defaults, and reading the time left
+
+| Flow seen by conntrack | Default |
+|---|---|
+| Established TCP | 432000 seconds (5 days) |
+| TCP after closing (TIME_WAIT) | 120 seconds |
+| UDP | 30 seconds |
+| UDP that keeps going back and forth | 120 seconds |
+
+The 30 seconds for UDP are shorter than the RFC's lower bound. All of these can be changed with sysctl.
+
+The third field of `conntrack -L` is **the seconds left**. Compare the line right after connecting with the one right after closing.
+
+```text
+tcp      6 431999 ESTABLISHED src=192.168.0.10 dst=203.0.113.80 ...
+tcp      6 119 TIME_WAIT src=192.168.0.10 dst=203.0.113.80 ...
+```
+
+Both are one second below the default. Closing the connection swapped the five-day timer for a two-minute one.
+
+## Java: shorter keep-alives
+
+If a long-idle connection crosses a NAT, turn on keep-alive in the application and make it **short**. Programs that hold on to connections for long, such as a database connection pool, are the typical case.
+
+Turn on `SO_KEEPALIVE`. Since Java 11, `jdk.net.ExtendedSocketOptions` sets the times per connection.
+
+```java
+import java.net.Socket;
+import java.net.StandardSocketOptions;
+import jdk.net.ExtendedSocketOptions;
+
+public class KeepAlive {
+    public static void main(String[] args) throws Exception {
+        try (Socket socket = new Socket()) {
+            socket.setOption(StandardSocketOptions.SO_KEEPALIVE, true);
+            // first probe after 10 idle minutes, then every 60 s, up to 5 times
+            socket.setOption(ExtendedSocketOptions.TCP_KEEPIDLE, 600);
+            socket.setOption(ExtendedSocketOptions.TCP_KEEPINTERVAL, 60);
+            socket.setOption(ExtendedSocketOptions.TCP_KEEPCOUNT, 5);
+            System.out.println(socket.getOption(ExtendedSocketOptions.TCP_KEEPIDLE)); // 600
+            // socket.connect(...) comes after this
+        }
+    }
+}
+```
+
+> The default idle time before the first probe depends on the system but is typically 2 hours. `SO_KEEPALIVE` alone does not help against a NAT that removes lines sooner than that.
+
+## Check yourself
+
+<Quiz questions={NAT_TIMEOUT_QUIZ} />
+
+## Sources
+
+- [RFC 5382](https://www.rfc-editor.org/rfc/rfc5382) section 5 REQ-5. 2 hours 4 minutes for established connections, 4 minutes otherwise, derived from the 2-hour keep-alive.
+- [RFC 4787](https://www.rfc-editor.org/rfc/rfc4787) section 4.3 REQ-5 and REQ-6. 2 minutes for UDP with 5 recommended, refreshed by outbound packets, values varying greatly between devices.
+- [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122) section 4.2.3.6. Keep-alive is off by default, and when on, the idle time defaults to at least 2 hours.
+- Linux kernel documentation, [Netfilter Conntrack Sysfs variables](https://www.kernel.org/doc/html/v7.3/networking/nf_conntrack-sysctl.html). The default timers.
+- Java 21 documentation, [ExtendedSocketOptions](https://docs.oracle.com/en/java/javase/21/docs/api/jdk.net/jdk/net/ExtendedSocketOptions.html) and [StandardSocketOptions](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/StandardSocketOptions.html). The code was run on OpenJDK 21.

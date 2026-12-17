@@ -1,0 +1,152 @@
+import { PrivateAddressesScene } from "@/animations/private-addresses/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { PRIVATE_ADDRESSES_QUIZ } from "./private-addresses.quiz";
+
+Every apartment block has a flat 101. Inside the block, saying 101 is enough. But write only 101 on a letter from another city, and nobody can tell which home is meant.
+
+The address 192.168.0.10 that a home PC uses is like that. This lesson shows why replies cannot come back to such an address, and which extra address each home needs.
+
+## At a glance
+
+- A **private address** is one that anybody may use inside without asking. So countless homes use the same one.
+- The Internet has no route to private addresses. A packet sent out unchanged never gets its reply.
+- A **public address** exists only once on the whole Internet. The router owns one and stands in for the PCs inside.
+
+## Watch it work
+
+The PCs in the two homes have exactly the same address. The card is a packet, and at first the reply gets lost. Watch what has to appear before there is only one way to go.
+
+<PrivateAddressesScene />
+
+- [Step 3](?step=3#anim-1): both homes turn red. The address alone does not say which one is meant, so the reply is dropped.
+- [Step 4](?step=4#anim-1): the PCs keep their address. What is new is the router's address, different in each home.
+- [Step 8](?step=8#anim-1): the destination is a public address, so there is only one route. The reply reaches our home.
+
+## Three blocks for everyone
+
+Private addresses are the three blocks set aside by RFC 1918 in 1996. Any organization or home may use them inside **without asking anyone**.
+
+| Block | Range |
+|---|---|
+| 10.0.0.0/8 | 10.0.0.0 to 10.255.255.255 |
+| 172.16.0.0/12 | 172.16.0.0 to 172.31.255.255 |
+| 192.168.0.0/16 | 192.168.0.0 to 192.168.255.255 |
+
+Among the rest, the addresses that actually work on the Internet are public addresses. The difference is **how far the address is unique**.
+
+| | Private address | Public address |
+|---|---|---|
+| Unique within | That organization, that home | The whole Internet |
+| How to get one | Just use it | From a registry or a provider |
+| Route from the Internet | None | Yes |
+
+> Block sizes and prefix arithmetic are covered in the [Subnets and the routing table](/en/learn/network/subnet-routing/) lesson.
+
+### Telling them apart in Java
+
+Java's `InetAddress` has a method that asks whether an address is private.
+
+```java
+import java.net.InetAddress;
+
+public class PrivateCheck {
+    public static void main(String[] args) throws Exception {
+        String[] ips = {"192.168.0.10", "172.31.0.1", "172.32.0.1", "198.51.100.40"};
+        for (String ip : ips) {
+            System.out.println(ip + " " + InetAddress.getByName(ip).isSiteLocalAddress());
+        }
+        // 192.168.0.10 true, 172.31.0.1 true, 172.32.0.1 false, 198.51.100.40 false
+    }
+}
+```
+
+172.32.0.1 is just past the second block, so it is a public address and the answer is `false`. It is an easy one to get wrong by eye.
+
+## Why the Internet has no route
+
+The missing route is no accident but an agreement. RFC 1918 section 3 says this.
+
+- Routing information about private networks shall not be propagated on links between organizations.
+- Packets with a private source or destination address should not be forwarded across such links.
+- Routers of Internet service providers are expected to filter out routes to private networks.
+
+So a PC with a private address cannot talk **directly** to a machine outside. Some device in between has to connect the two.
+
+## Experiment: sending it out unchanged
+
+We built a small network with a router that does not rewrite addresses, and tried to connect. The client gives up after 3 seconds.
+
+```bash
+$ ip netns exec a curl -sS -m 3 -o /dev/null http://203.0.113.80:443/
+curl: (28) Connection timed out after 3000 milliseconds
+```
+
+SYNs with the source 192.168.0.10 kept arriving at the server, but not one SYN-ACK went out. The server's routing table has no line for that address, so **the reply could not even leave**.
+
+> SYN and SYN-ACK are explained in the [TCP three-way handshake](/en/learn/network/tcp-handshake/) lesson.
+
+## The answer from 1994
+
+So the device at the border between the home and the Internet replaces the source of outgoing packets with **its own public address**. The first document to propose this was RFC 1631, from 1994.
+
+| What RFC 1631 saw | Content |
+|---|---|
+| The two most pressing problems of the Internet | Address depletion and routing table growth |
+| Proposal | A short-term fix: put a NAT at the border of a network, so inside addresses can be reused elsewhere |
+| Main advantage | It can be installed without changing hosts or routers |
+
+How the router remembers what it changed and undoes it is the next lesson, [NAT: rewriting addresses](/en/learn/network/nat-translation/).
+
+## Try it yourself: building a small network
+
+We build a network of one router, two inside PCs and one outside server with Linux network namespaces. The other lessons in this group keep using it.
+
+```bash
+$ docker run --rm -it --privileged debian:bookworm-slim bash
+$ apt-get update && apt-get install -y iproute2 iptables conntrack curl python3
+```
+
+> The container needs `--privileged` because it manages namespaces and iptables. Everything disappears when you leave it.
+
+a and b are the inside PCs, r is the router, and s is the outside. s gets both the server's address and an outside guest's address.
+
+```bash
+for n in a b r s; do ip netns add $n; done
+ip -n r link add br0 type bridge
+ip link add eth0 netns a type veth peer name ra netns r
+ip link add eth0 netns b type veth peer name rb netns r
+ip link add wan netns r type veth peer name eth0 netns s
+ip -n r link set ra master br0
+ip -n r link set rb master br0
+for i in br0 ra rb wan; do ip -n r link set $i up; done
+for n in a b s; do ip -n $n link set eth0 up; done
+ip -n a addr add 192.168.0.10/24 dev eth0
+ip -n b addr add 192.168.0.20/24 dev eth0
+ip -n r addr add 192.168.0.1/24 dev br0
+ip -n r addr add 198.51.100.40/24 dev wan
+ip -n s addr add 203.0.113.80/24 dev eth0
+ip -n s addr add 192.0.2.77/24 dev eth0
+# Start both servers and wait 2 seconds before adding routes. http.server looks up the name of its
+# own address at startup, and with a route already there that lookup goes to the fake Internet and waits.
+ip netns exec s python3 -m http.server 443 --bind 203.0.113.80 &
+ip netns exec b python3 -m http.server 80 --bind 192.168.0.20 &
+sleep 2
+ip -n a route add default via 192.168.0.1
+ip -n b route add default via 192.168.0.1
+ip -n r route add default dev wan
+ip -n s route add 198.51.100.0/24 dev eth0
+ip netns exec r sh -c 'echo 1 > /proc/sys/net/ipv4/ip_forward'
+```
+
+s deliberately has no route to 192.168.0.0/24, just as the Internet has no routes to private addresses. Run the `curl` from above at this point and you get the same result.
+
+## Check yourself
+
+<Quiz questions={PRIVATE_ADDRESSES_QUIZ} />
+
+## Sources
+
+- [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918) Address Allocation for Private Internets. Section 2: public addresses must be globally unambiguous. Section 3: the three private blocks, used without coordination and unique only within the enterprise, routes not propagated, filtering by providers.
+- [RFC 1631](https://www.rfc-editor.org/rfc/rfc1631) The IP Network Address Translator (NAT), May 1994. Address depletion and routing growth, a short-term solution, installable without changing hosts or routers.
+- Java 21 documentation, [InetAddress](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/InetAddress.html). `isSiteLocalAddress`. The output comes from running it on OpenJDK 21.
+- Experiment: the network from "Try it yourself" was built and run inside a Docker container (debian:bookworm-slim). All addresses are private or documentation addresses.

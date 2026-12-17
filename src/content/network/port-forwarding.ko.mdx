@@ -1,0 +1,112 @@
+import { PortForwardingScene } from "@/animations/port-forwarding/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { PORT_FORWARDING_QUIZ } from "./port-forwarding.quiz";
+
+모르는 사람이 회사 대표 번호로 전화해 "담당자 바꿔 주세요"라고만 하면, 교환원은 누구에게 돌려야 할지 알 수 없습니다. "주문 전화는 3번 자리로"라고 미리 정해 두었다면 바로 돌립니다.
+
+집에 둔 서버에 바깥에서 접속할 때도 같습니다. 공유기에 "이 포트로 온 것은 저 기계로"라고 정해 두는 일이 **포트 포워딩**입니다.
+
+## 한눈에 보기
+
+- 바깥에서 먼저 온 연결은 NAT 표에 줄이 없다. 공유기는 안쪽 누구에게 줄지 모른다.
+- **포트 포워딩**은 공유기의 포트 하나를 안쪽 기계의 포트 하나로 이어 두는 규칙이다.
+- 바꾸는 것은 도착지뿐이다. 그래서 안쪽 서버는 손님의 진짜 주소를 본다.
+- 안쪽 PC 가 바깥 주소로 안쪽 서버를 찾아가는 길을 **헤어핀**이라 한다.
+
+## 애니메이션으로 보기
+
+가운데의 벽이 공유기입니다. 위가 바깥, 아래가 안쪽이고, 8080번 문은 규칙이 있을 때만 열립니다.
+
+<PortForwardingScene />
+
+- [2단계](?s=0&step=2#anim-1): 문 앞까지 왔지만 안쪽에 길이 둘이다. 어느 쪽인지 정해 주는 것이 없다.
+- [7단계](?s=0&step=7#anim-1): 출발지는 손님의 주소 그대로다. B 의 접속 기록에 손님이 남는다.
+- [헤어핀 4단계](?s=1&step=4#anim-1): 안에서 올라온 패킷이 문에서 꺾여 다시 안으로 내려온다.
+
+## 규칙 한 줄: 리눅스의 DNAT
+
+리눅스에서는 `DNAT` 대상이 이 일을 합니다. 패킷의 **도착지 주소**를 바꾸고, 이 연결의 뒤따르는 패킷도 모두 같이 바꿉니다.
+
+```bash
+iptables -t nat -A PREROUTING -i wan -p tcp --dport 8080 -j DNAT --to-destination 192.168.0.20:80
+```
+
+[사설 주소와 공인 주소](/learn/network/private-addresses/) 레슨에서 만든 망으로 규칙을 넣기 전과 뒤를 견주었습니다. 손님 192.0.2.77 이 접속합니다.
+
+```bash
+$ ip netns exec s curl -sS -m 3 -o /dev/null --interface 192.0.2.77 http://198.51.100.40:8080/
+curl: (7) Failed to connect to 198.51.100.40 port 8080 after 0 ms: Couldn't connect to server
+$ ip netns exec r iptables -t nat -A PREROUTING -i wan -p tcp --dport 8080 -j DNAT --to-destination 192.168.0.20:80
+$ ip netns exec s curl -s -o /dev/null -w '%{http_code}\n' --interface 192.0.2.77 http://198.51.100.40:8080/
+200
+$ ip netns exec r conntrack -L -p tcp --dst-nat
+tcp      6 119 TIME_WAIT src=192.0.2.77 dst=198.51.100.40 sport=38300 dport=8080 src=192.168.0.20 dst=192.0.2.77 sport=80 dport=38300 [ASSURED] mark=0 use=1
+```
+
+`--dst-nat` 은 도착지를 바꾼 줄만 고릅니다. 둘째 `src=` 가 192.168.0.20 인 것은 **답장이 B 에게서 온다**는 뜻입니다. B 의 기록에는 공유기가 아니라 손님의 주소 192.0.2.77 이 남았습니다.
+
+## 규칙이 없으면 뭐라고 답하나
+
+RFC 5382 는 요청하지 않은 SYN 을 받은 NAT 에게 **바로 답하지 말라**고 합니다(REQ-4).
+
+1. 적어도 6초 동안 응답하지 않는다.
+2. 그사이 안쪽에서 같은 상대에게 SYN 이 나가면, 처음 받은 SYN 을 조용히 버린다.
+3. 아니면 ICMP 포트 도달 불가를 보낸다. 보안 정책에 어긋나면 조용히 버린다.
+
+기다리는 까닭은 **동시 열기** 때문입니다. 양쪽이 동시에 SYN 을 보내 연결하는 방법을 NAT 너머에서도 살리려는 것입니다.
+
+실험한 리눅스 공유기는 달랐습니다. 곧바로 RST 를 보내 거절했습니다. 규칙에 맞지 않은 SYN 은 공유기 자신에게 온 패킷이 되고, 공유기에는 8080번에서 기다리는 프로그램이 없기 때문입니다.
+
+## 도커의 포트 게시도 같은 일
+
+`docker run -p 8080:80` 은 호스트의 8080번 포트를 컨테이너의 80번 포트로 잇습니다. 도커가 방화벽 규칙으로 NAT 를 걸어 줍니다.
+
+| 적는 법 | 누가 들어올 수 있나 |
+|---|---|
+| `-p 8080:80` | 호스트의 모든 주소. **바깥 기계도** 들어온다 |
+| `-p 127.0.0.1:8080:80` | 호스트 자신만 |
+
+게시한 포트는 기본으로 바깥에 열립니다. 개발용 데이터베이스를 띄울 때 놓치기 쉬운 자리입니다.
+
+## 들여보낼지는 필터링이 정한다
+
+안에서 한 번 나간 포트로 다른 상대가 패킷을 보내면 어떻게 될까요. NAT 마다 들여보내는 기준이 다릅니다(RFC 4787 5절).
+
+| 방식 | 들여보내는 패킷 |
+|---|---|
+| 끝점 무관 | 누가 보낸 것이든 |
+| 주소 의존 | 먼저 보낸 적이 있는 주소에서 온 것만 |
+| 주소와 포트 의존 | 주소와 포트가 모두 같은 것만 |
+
+응용이 잘 되는 것이 중요하면 첫째를, 엄격한 것이 중요하면 둘째를 권합니다(REQ-8). NAT 의 보안을 정하는 것은 포트를 고르는 방식이 아니라 이 **필터링**입니다.
+
+> Full Cone, Symmetric 같은 옛 이름은 매핑과 필터링을 섞어 말해 혼란을 낳았습니다. RFC 4787 은 둘을 나눠 부릅니다.
+
+## 헤어핀에는 규칙이 하나 더
+
+집 안에서 바깥 주소로 내 서버를 열어 보면 안 될 때가 있습니다. 위의 규칙은 `-i wan` 이라 **바깥 인터페이스로 들어온 패킷만** 보기 때문입니다. 실험에서도 A 의 접속은 거절됐습니다.
+
+NAT 는 헤어핀을 지원해야 하고, 이때 B 가 보는 출발지는 A 의 바깥 주소여야 합니다(RFC 4787 REQ-9). 그래서 규칙을 둘 둡니다.
+
+```bash
+iptables -t nat -A PREROUTING -d 198.51.100.40 -p tcp --dport 8080 -j DNAT --to-destination 192.168.0.20:80
+iptables -t nat -I POSTROUTING 1 -s 192.168.0.0/24 -d 192.168.0.20 -p tcp --dport 80 -j SNAT --to-source 198.51.100.40
+```
+
+1. 첫째는 인터페이스 대신 도착지 주소로 고른다. 안에서 온 패킷도 맞는다.
+2. 둘째는 안에서 B 로 되돌아가는 패킷의 출발지를 공유기의 바깥 주소로 바꾼다.
+
+그러자 A 가 접속했고, B 는 상대를 198.51.100.40:57324 로 보았습니다.
+
+## 확인 퀴즈
+
+<Quiz questions={PORT_FORWARDING_QUIZ} />
+
+## 출처
+
+- [RFC 3022](https://www.rfc-editor.org/rfc/rfc3022) 2.2절. 안쪽에서 시작한 세션만 허용, 공유기의 포트를 안쪽 기계로 정적으로 잇기.
+- [RFC 5382](https://www.rfc-editor.org/rfc/rfc5382) 4.3절 REQ-4. 요청하지 않은 SYN, 6초, 동시 열기. 7.2절 REQ-8 헤어핀.
+- [RFC 4787](https://www.rfc-editor.org/rfc/rfc4787) 4.1절 보안은 필터링이 정함, 5절 필터링 방식과 REQ-8, 6절 헤어핀과 REQ-9.
+- [iptables-extensions(8)](https://man7.org/linux/man-pages/man8/iptables-extensions.8.html) `DNAT`, `SNAT`. [conntrack(8)](https://manpages.debian.org/bookworm/conntrack/conntrack.8.en.html) `--dst-nat`.
+- 도커 문서 [Port publishing and mapping](https://docs.docker.com/engine/network/port-publishing/). `-p`, 기본으로 바깥에 열림, `127.0.0.1` 을 붙이는 방법.
+- 실험: 리눅스 네트워크 이름 공간으로 만든 망에서 규칙 앞뒤의 접속, RST, 헤어핀을 돌려 보았습니다.

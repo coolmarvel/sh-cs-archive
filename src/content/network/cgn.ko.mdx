@@ -1,0 +1,115 @@
+import { CgnScene } from "@/animations/cgn/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { CGN_QUIZ } from "./cgn.quiz";
+
+큰 건물에서는 편지가 우편실을 두 번 거치기도 합니다. 회사마다 우편실이 있고, 1층에 건물 전체의 우편실이 또 있습니다.
+
+인터넷도 그렇습니다. 공인 주소가 모자라면 사업자가 집 공유기 바깥에 NAT 를 하나 더 둡니다. 그러면 공유기에 포트 포워딩을 걸었는데도 바깥에서 들어오지 못하는 일이 생깁니다.
+
+## 한눈에 보기
+
+- 사업자가 두는 큰 NAT 를 **CGN**, 풀어서 Carrier-Grade NAT 라 한다. 패킷의 주소가 두 번 바뀐다.
+- 공유기의 바깥 주소가 **100.64.0.0/10** 안에 있으면 그 바깥에 CGN 이 있다.
+- 들어오는 연결은 NAT 마다 길이 있어야 한다. 집 공유기의 규칙 하나로는 모자란다.
+- 윈도우의 WSL 2 도 NAT 하나를 더 거치는 구조다.
+
+## 애니메이션으로 보기
+
+망 셋이 나란히 있고 그 경계마다 NAT 가 하나씩 섭니다. 카드가 경계를 넘을 때마다 주소가 어떻게 바뀌는지 보세요. 좁은 화면에서는 아래가 집, 위가 인터넷입니다.
+
+<CgnScene />
+
+- [2단계](?s=0&step=2#anim-1): 한 번 바꿨는데도 아직 공인 주소가 아니다. 사업자 망 안에서만 쓰는 주소다.
+- [3단계](?s=0&step=3#anim-1): 두 번째 NAT 를 지나야 인터넷에서 통하는 주소가 된다.
+- [들어오는 연결 2단계](?s=1&step=2#anim-1): 집 공유기에는 길이 있다. 그런데 패킷이 거기까지 오지도 못한다.
+
+## 왜 NAT 를 하나 더 두나
+
+IPv4 주소는 거의 바닥났습니다. 그래도 사업자는 IPv6 가 다 퍼질 때까지 새 가입자를 계속 받아야 합니다. 그래서 여러 가입자가 공인 주소를 나눠 쓰도록 **CGN** 을 둡니다(RFC 6598).
+
+그러면 CGN 과 집 공유기 사이의 링크에도 주소가 필요합니다. 여기에 무엇을 쓸까요.
+
+| 후보 | 쓸 수 있나 |
+|---|---|
+| 공인 주소 | 모자란다. 그래서 CGN 을 두는 것이다 |
+| 사설 주소 | 가입자가 집 안에서 같은 블록을 쓰면 겹친다 |
+| **100.64.0.0/10** | 이 일에 쓰라고 따로 떼어 둔 공유 주소 공간이다 |
+
+> 공유 주소 공간도 인터넷에 경로가 없고 여러 곳에서 겹쳐 쓸 수 있습니다. 다만 사업자 망을 위한 주소라, 집 안에서 쓰는 사설 주소가 아닙니다.
+
+## 내 공유기는 CGN 뒤에 있을까
+
+공유기 설정 화면에서 바깥(WAN) 주소를 봅니다. 100.64.0.0 부터 100.127.255.255 사이라면 CGN 뒤에 있는 것입니다.
+
+자바의 `isSiteLocalAddress` 는 이 주소에 `false` 를 돌려줍니다. 사설 주소 세 블록에 들지 않기 때문입니다. 그렇다고 공인 주소인 것은 아니니 따로 가려야 합니다.
+
+```java
+import java.net.InetAddress;
+
+public class SharedSpace {
+    // 100.64.0.0/10: 첫 바이트가 100 이고, 둘째 바이트의 앞 두 비트가 01
+    static boolean isShared(InetAddress address) {
+        byte[] b = address.getAddress();
+        return b.length == 4 && b[0] == 100 && (b[1] & 0xC0) == 0x40;
+    }
+
+    public static void main(String[] args) throws Exception {
+        InetAddress wan = InetAddress.getByName("100.64.12.34");
+        System.out.println(wan.isSiteLocalAddress()); // false
+        System.out.println(isShared(wan));            // true
+    }
+}
+```
+
+## 포트 포워딩을 해도 안 될 때
+
+바깥에서 오는 연결은 CGN 의 공인 주소에 먼저 닿습니다. CGN 의 표에 줄이 없으면 거기서 끝입니다. 집 공유기에 건 [포트 포워딩](/learn/network/port-forwarding/) 규칙은 쓰일 기회가 없습니다.
+
+길을 열려면 CGN 에도 줄이 있어야 합니다. RFC 6888 은 CGN 이 가입자에게 이것을 부탁할 방법을 주어야 한다고 정합니다.
+
+| RFC 6888 의 요구 | 뜻 |
+|---|---|
+| REQ-9 | 가입자가 매핑을 직접 다룰 프로토콜을 준다. 되도록 PCP(Port Control Protocol) |
+| REQ-4 | 한 가입자가 쓸 수 있는 바깥 포트 수를 제한할 수 있어야 한다 |
+
+둘째 요구는 주소를 나눠 쓰기 때문에 나옵니다. 한 집이 포트를 다 차지해 다른 집을 막지 못하게 하려는 것입니다.
+
+## WSL 2 도 NAT 뒤에 있다
+
+윈도우의 WSL 2 는 **기본이 NAT 방식**입니다. 리눅스는 자기 IP 주소를 가진 가상 이더넷 어댑터를 쓰고, 윈도우를 거쳐 바깥에 나갑니다. 그래서 누가 누구를 부르느냐에 따라 쓰는 주소가 다릅니다.
+
+| 누가 누구에게 | 쓰는 주소 |
+|---|---|
+| 윈도우 앱이 WSL 안의 서버에 | localhost |
+| WSL 이 윈도우의 서버에 | 윈도우(호스트)의 IP 주소 |
+| 같은 랜의 다른 기계가 WSL 안의 서버에 | 기본으로는 안 된다 |
+
+WSL 안에서 호스트의 주소는 기본 경로의 다음 홉입니다.
+
+```bash
+$ ip route show | grep -i default | awk '{ print $3}'
+```
+
+랜에서 들어오게 하는 길은 둘입니다.
+
+- `netsh interface portproxy add v4tov4` 로 윈도우의 포트를 WSL 의 주소로 잇는다. 포트 포워딩과 같은 생각이다.
+- 윈도우 11 22H2 이상에서는 미러 모드를 권한다. `.wslconfig` 의 `[wsl2]` 아래 `networkingMode=mirrored` 를 적으면 윈도우의 네트워크 인터페이스를 리눅스에 그대로 비춘다.
+
+## IPv6 에서는
+
+IPv6 주소는 128비트라 NAT 가 나온 첫째 까닭인 **주소 고갈이 없습니다**. 주소를 나눠 쓸 필요가 없으니 NAT 도 필수가 아닙니다.
+
+그래도 리눅스는 커널 3.7 부터 IPv6 에서도 `SNAT`, `MASQUERADE`, `DNAT` 을 지원합니다. 도커 문서는 특히 IPv6 에서는 NAT 대신 컨테이너 주소로 바로 경로를 잡는 방법을 고려할 수 있다고 적습니다.
+
+## 확인 퀴즈
+
+<Quiz questions={CGN_QUIZ} />
+
+## 출처
+
+- [RFC 6598](https://www.rfc-editor.org/rfc/rfc6598) IANA-Reserved IPv4 Prefix for Shared Address Space. 1절 CGN 과 100.64.0.0/10, 3절 사설 주소를 쓸 수 없는 경우, 4절 쓰는 곳.
+- [RFC 6888](https://www.rfc-editor.org/rfc/rfc6888) Common Requirements for Carrier-Grade NATs. REQ-4, REQ-9.
+- 마이크로소프트 [Accessing network applications with WSL](https://learn.microsoft.com/en-us/windows/wsl/networking). 기본 NAT 방식, localhost, 호스트 IP, portproxy, 미러 모드.
+- [RFC 1631](https://www.rfc-editor.org/rfc/rfc1631) NAT 가 나온 까닭인 주소 고갈. [iptables-extensions(8)](https://man7.org/linux/man-pages/man8/iptables-extensions.8.html) IPv6 는 커널 3.7 부터.
+- 도커 문서 [Port publishing and mapping](https://docs.docker.com/engine/network/port-publishing/). IPv6 에서 바로 경로를 잡는 방법.
+- 자바 21 문서 [InetAddress](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/InetAddress.html). 코드는 OpenJDK 21 에서 실행했습니다.

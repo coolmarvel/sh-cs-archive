@@ -9,6 +9,8 @@ export default defineConfig({
   outputDir: "./test-results",
   reporter: [["list"]],
   fullyParallel: true,
+  // 같은 PC 에서 다른 일을 하는 사람을 위해 브라우저를 적게 띄운다 (사용자 요청 2026-12-17). 늘리려면 E2E_WORKERS=8
+  workers: Number(process.env.E2E_WORKERS ?? 3),
   retries: 0,
   use: {
     baseURL,

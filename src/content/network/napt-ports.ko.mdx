@@ -1,0 +1,151 @@
+import { NaptPortsScene } from "@/animations/napt-ports/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { NAPT_PORTS_QUIZ } from "./napt-ports.quiz";
+
+회사의 대표 번호는 하나인데 직원은 여럿입니다. 그래서 내선 번호를 두어 누구에게 온 전화인지 가립니다.
+
+공유기도 공인 주소 하나를 여러 PC 가 나눠 씁니다. 이때 내선 번호 노릇을 하는 것이 **포트**입니다. 그런데 두 PC 가 하필 같은 포트를 쓰면 어떻게 될까요.
+
+## 한눈에 보기
+
+- 집 공유기는 주소와 함께 **포트까지** 바꾼다. 이런 NAT 를 NAPT 라 부른다.
+- 포트는 될 수 있으면 그대로 둔다. 이미 쓰이고 있으면 다른 번호로 바꾼다.
+- 같은 바깥 포트를 두 PC 에게 함께 주면 답장의 주인을 가릴 수 없다. 그래서 금지한다.
+
+## 애니메이션으로 보기
+
+공유기 안의 두 줄이 표입니다. 왼쪽이 PC 가 쓴 안쪽 포트, 오른쪽이 공유기가 정한 바깥 포트입니다. 파란 것은 A, 보라색은 B 의 것입니다. 좁은 화면에서는 위가 안쪽, 아래가 바깥쪽입니다.
+
+<NaptPortsScene />
+
+- [5단계](?step=5#anim-1): B 에게도 50000 을 주려다 겹친다. 같은 번호가 둘이면 답장의 주인을 정할 수 없다.
+- [7단계](?step=7#anim-1): 서버가 보는 주소는 같다. 두 연결을 가르는 것은 포트뿐이다.
+- [10단계](?step=10#anim-1): 두 PC 는 끝까지 50000 만 안다. 바깥 포트는 공유기만 아는 번호다.
+
+## NAT 의 두 종류
+
+안쪽에서 시작한 연결을 내보내는 NAT 는 **둘로** 나뉩니다. 포트까지 바꾸느냐가 다릅니다.
+
+| 종류 | 나가는 패킷에서 바꾸는 칸 | 바깥 주소 |
+|---|---|---|
+| Basic NAT | 출발지 주소 | 떼어 둔 주소 묶음에서 하나씩 |
+| NAPT | 출발지 주소와 **포트** | 하나를 여러 PC 가 나눠 씀 |
+
+NAPT 는 사업자에게서 받은 주소 하나로 여러 기계가 나가야 하는 집과 작은 사무실에 맞는 방식입니다. 실제로 쓰이는 NAT 가운데 단연 흔한 것도 이것입니다(RFC 4787).
+
+## 바깥 포트를 고르는 규칙
+
+각 PC 의 운영체제는 자기 포트만 보고 고르므로, 두 PC 의 포트가 겹치는 일은 막을 수 없습니다. 공유기가 풀어야 합니다.
+
+| 이름 | 뜻 | 규칙 |
+|---|---|---|
+| port preservation | 안쪽 포트를 바깥에서도 그대로 쓴다 | 의무가 아니다 |
+| port overloading | 겹쳤는데도 같은 바깥 포트를 둘에게 준다 | **금지**(MUST NOT) |
+
+실험한 리눅스 공유기는 먼저 온 A 에게 50000 을 그대로, B 에게 3732 를 줬습니다. 될 수 있으면 포트를 바꾸지 않고, 1024 이상의 포트는 1024 이상으로만 바꿉니다.
+
+어떤 번호로 바꾸는지는 정해져 있지 않습니다. 같은 실험을 되풀이할 때마다 B 의 바깥 포트가 달랐습니다(20055, 51310, 3732, 32131).
+
+> 이름과 규칙은 RFC 4787 4.2.1절과 RFC 5382 의 것입니다. 응용은 바깥 포트가 안쪽과 같을 때와 다를 때를 모두 견뎌야 합니다.
+
+### 포트가 없는 ping 은
+
+ping 이 쓰는 ICMP 에는 포트가 없습니다. 대신 요청과 응답이 똑같이 들고 다니는 **질의 ID** 가 있습니다. NAPT 는 이 ID 를 포트처럼 바꿔 적어 여러 PC 의 ping 을 가립니다.
+
+## 리눅스로 두 줄 만들어 보기
+
+iptables 의 두 대상이 NAPT 를 합니다.
+
+| 대상 | 하는 일 | 언제 |
+|---|---|---|
+| `SNAT` | 출발지를 정해 둔 주소로 바꾼다 | 고정 주소일 때 |
+| `MASQUERADE` | 패킷이 나가는 인터페이스의 주소로 바꾼다 | 주소가 그때그때 바뀔 때만 |
+
+[사설 주소와 공인 주소](/learn/network/private-addresses/) 레슨에서 만든 망을 이어서 씁니다. 공유기에 `MASQUERADE` 를 켜고, A 와 B 가 같은 포트 50000 으로 접속한 뒤 표를 봅니다.
+
+```bash
+$ ip netns exec r iptables -t nat -A POSTROUTING -o wan -j MASQUERADE
+$ ip netns exec a curl -s -o /dev/null --local-port 50000 http://203.0.113.80:443/
+$ ip netns exec b curl -s -o /dev/null --local-port 50000 http://203.0.113.80:443/
+$ ip netns exec r conntrack -L -p tcp
+tcp      6 119 TIME_WAIT src=192.168.0.10 dst=203.0.113.80 sport=50000 dport=443 src=203.0.113.80 dst=198.51.100.40 sport=443 dport=50000 [ASSURED] mark=0 use=1
+tcp      6 119 TIME_WAIT src=192.168.0.20 dst=203.0.113.80 sport=50000 dport=443 src=203.0.113.80 dst=198.51.100.40 sport=443 dport=32131 [ASSURED] mark=0 use=1
+```
+
+줄마다 마지막 `dport=` 가 바깥 포트입니다. A 는 50000 을 그대로, B 는 32131 을 받았습니다. 서버의 기록에는 두 번 모두 198.51.100.40 이 남았습니다.
+
+> `MASQUERADE` 는 인터페이스가 내려가면 그 연결들을 잊습니다. 다시 올라올 때 주소가 달라질 수 있기 때문입니다.
+
+## 목적지가 바뀌면: 매핑 방식
+
+A 가 같은 포트 50000 으로 **다른 서버**에도 접속하면, 공유기는 바깥 끝점을 다시 198.51.100.40:50000 으로 줄까요. RFC 4787 은 세 가지 방식으로 나눕니다.
+
+| 방식 | 바깥 끝점을 다시 쓰는 경우 |
+|---|---|
+| Endpoint-Independent Mapping | 목적지가 어디든 늘 |
+| Address-Dependent Mapping | 목적지 주소가 같을 때만 |
+| Address and Port-Dependent Mapping | 목적지 주소와 포트가 모두 같을 때만 |
+
+RFC 는 **첫째 방식**을 요구합니다(REQ-1). STUN 처럼 바깥 서버에게 내 바깥 주소를 물어 상대에게 알려 주는 방법이 있기 때문입니다. 상대가 바뀌어도 바깥 끝점이 같아야 이 주소가 쓸모 있습니다.
+
+## 자바로 흉내 내기
+
+표를 `HashMap` 두 개로 만듭니다. 하나는 나갈 때, 하나는 답장이 올 때 찾습니다.
+
+```java
+import java.util.HashMap;
+import java.util.Map;
+
+public class NaptTable {
+    record Endpoint(String ip, int port) {}
+    record Flow(Endpoint src, Endpoint dst) {} // 흐름 하나의 열쇠
+
+    private final Map<Flow, Endpoint> outbound = new HashMap<>(); // 나간 흐름 -> 바깥 끝점
+    private final Map<Flow, Endpoint> inbound = new HashMap<>();  // 돌아올 흐름 -> 안쪽 끝점
+    private int nextPort = 1024;
+
+    Endpoint out(Endpoint src, Endpoint dst) {
+        return outbound.computeIfAbsent(new Flow(src, dst), flow -> {
+            Endpoint mapped = new Endpoint("198.51.100.40", src.port()); // 되면 포트 그대로
+            while (inbound.putIfAbsent(new Flow(dst, mapped), src) != null) {
+                mapped = new Endpoint("198.51.100.40", nextPort++);      // 겹치면 다른 포트
+            }
+            return mapped;
+        });
+    }
+
+    Endpoint in(Endpoint src, Endpoint dst) {
+        return inbound.get(new Flow(src, dst)); // 없으면 null: 누구의 것인지 모른다
+    }
+
+    public static void main(String[] args) {
+        NaptTable r = new NaptTable();
+        Endpoint server = new Endpoint("203.0.113.80", 443);
+        Endpoint a = new Endpoint("192.168.0.10", 50000);
+        Endpoint b = new Endpoint("192.168.0.20", 50000);
+        System.out.println(r.out(a, server).port());                 // 50000
+        System.out.println(r.out(b, server).port());                 // 1024
+        System.out.println(r.in(server, r.out(b, server)).ip());     // 192.168.0.20
+    }
+}
+```
+
+`putIfAbsent` 가 `null` 이 아니면 그 바깥 포트에 이미 주인이 있다는 뜻입니다. 이 코드는 1024 부터 차례로 고르므로 B 가 1024 를 받습니다.
+
+- 겹치는지는 상대 끝점까지 함께 본다. 상대가 다르면 같은 바깥 포트를 또 쓸 수 있다.
+- 대신 같은 안쪽 끝점이 목적지에 따라 다른 바깥 포트를 받을 수 있다. 위의 첫째 방식을 늘 지키지는 않는다.
+
+## 확인 퀴즈
+
+<Quiz questions={NAPT_PORTS_QUIZ} />
+
+## 출처
+
+- [RFC 2663](https://www.rfc-editor.org/rfc/rfc2663) 4.1절. Basic NAT 와 NAPT 가 바꾸는 칸.
+- [RFC 3022](https://www.rfc-editor.org/rfc/rfc3022) 2.2절. 주소 하나를 나눠 쓰는 집과 작은 사무실, ICMP 질의 ID 바꾸기.
+- [RFC 4787](https://www.rfc-editor.org/rfc/rfc4787) NAT Behavioral Requirements for Unicast UDP. 3절 NAPT 가 가장 흔함, 4.1절 매핑 방식과 REQ-1, 4.2.1절 port preservation 과 port overloading, REQ-3.
+- [RFC 5382](https://www.rfc-editor.org/rfc/rfc5382) NAT Behavioral Requirements for TCP. REQ-1, 7.1절 REQ-7(TCP 의 port overloading 금지).
+- [iptables-extensions(8)](https://man7.org/linux/man-pages/man8/iptables-extensions.8.html). `SNAT` 이 포트를 고르는 규칙, `MASQUERADE` 는 동적 주소에만.
+- [conntrack(8)](https://manpages.debian.org/bookworm/conntrack/conntrack.8.en.html). `-L`, `-p`.
+- 자바 21 문서 [Record](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Record.html). `equals` 와 `hashCode` 를 구성 요소로 만들어 열쇠로 쓸 수 있음. 코드는 OpenJDK 21 에서 실행했습니다.
+- 실험: 바깥 포트의 값과 표의 출력은 리눅스 네트워크 이름 공간으로 만든 망에서 얻었습니다(conntrack-tools 1.4.7).

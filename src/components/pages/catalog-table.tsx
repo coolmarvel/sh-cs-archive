@@ -46,7 +46,7 @@ export function CatalogTable({
             {group.map(({ ref, topicSpan, unitSpan, unit, rest }) => {
               const { topic, lesson } = ref;
               const published = lesson.status === "published";
-              const restText = rest.map((g) => g.title[locale]).join(" > ");
+              const restText = keepText(rest.map((g) => g.title[locale]).join(" > "));
               const unitHref = unit
                 ? sectionHref(locale, { topic, groups: ref.groups.slice(0, depth + 1) })
                 : "";

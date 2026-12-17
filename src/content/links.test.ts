@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { findLesson, findSection } from "./catalog";
+import { findLegacySection, findLesson, findSection } from "./catalog";
 
 const ROOT = join(process.cwd(), "src", "content");
 const LINK = /\]\((\/[^)\s]*)\)/g;
@@ -26,6 +26,7 @@ export function checkLink(href: string, english: boolean): string | null {
   if (first !== "learn" || !topic) return "레슨 주소 아님";
   const lesson = rest.length === 1 ? findLesson(topic, rest[0]) : undefined;
   if (lesson?.lesson.status === "published") return null;
+  if (rest.length === 1 && findLegacySection(topic, rest[0])) return null;
   return findSection(topic, rest) ? null : "없는 주소";
 }
 

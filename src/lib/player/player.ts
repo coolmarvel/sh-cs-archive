@@ -15,8 +15,18 @@ export interface Frame<S> {
 export const SPEEDS = [0.5, 1, 1.5, 2] as const;
 export type PlaybackSpeed = (typeof SPEEDS)[number];
 
-/** 1배속에서 한 단계를 보여 주는 시간 */
-export const BASE_STEP_MS = 1200;
+/**
+ * 1배속에서 한 단계를 보여 주는 시간. 움직임을 보고 설명까지 읽을 수 있게 설명이 길면 더 머문다
+ * (피드백 2026-12-17: 단계마다 1.2초는 너무 빠르다). 하한 2.4초, 상한 5.5초.
+ */
+export const STEP_MS = { base: 1400, perUnit: 45, min: 2400, max: 5500 } as const;
+
+/** 설명을 읽는 양. 한글 한 자가 1, 그 밖의 글자는 0.5 (영어는 낱말 단위로 빨리 읽는다) */
+export function readingUnits(text: string): number {
+  let units = 0;
+  for (const ch of text) units += ch.codePointAt(0)! >= 0x1100 ? 1 : 0.5;
+  return units;
+}
 
 export interface PlayerState {
   /** 현재 단계 위치. 0 은 시작 상태 */
@@ -48,8 +58,9 @@ export function lastIndex(state: PlayerState): number {
   return Math.max(0, state.total - 1);
 }
 
-export function stepIntervalMs(speed: PlaybackSpeed): number {
-  return BASE_STEP_MS / speed;
+export function stepIntervalMs(speed: PlaybackSpeed, caption = ""): number {
+  const ms = STEP_MS.base + STEP_MS.perUnit * readingUnits(caption);
+  return clamp(ms, STEP_MS.min, STEP_MS.max) / speed;
 }
 
 function clamp(value: number, min: number, max: number): number {

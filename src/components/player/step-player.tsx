@@ -13,7 +13,8 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
-import { MotionConfig } from "motion/react";
+import { MotionConfig, useReducedMotion } from "motion/react";
+import { CalmContext } from "@/components/stage/motion";
 import {
   SPEEDS,
   initPlayer,
@@ -81,7 +82,9 @@ function StillFigure<S>({
       <div className="anim__body anim__body--single">
         <div className="anim__stage">
           <div className="anim__scene">
-            <MotionConfig reducedMotion="always">{renderStage(frame)}</MotionConfig>
+            <CalmContext.Provider value={true}>
+              <MotionConfig reducedMotion="always">{renderStage(frame)}</MotionConfig>
+            </CalmContext.Provider>
           </div>
         </div>
       </div>
@@ -97,6 +100,8 @@ function LivePlayer<S>({ title, frames, renderStage, code, options }: StepPlayer
   const [player, dispatch] = useReducer(playerReducer, frames.length, initPlayer);
   const last = lastIndex(player);
   const frame = frames[Math.min(player.index, frames.length - 1)];
+  const calm = useReducedMotion() === true;
+  const dwellMs = stepIntervalMs(player.speed, frame?.caption);
   const figureRef = useRef<HTMLElement>(null);
   // 복사 단추를 누른 단계. 그 단계에 머무는 동안만 상태 줄에 결과를 보인다
   const [linkNote, setLinkNote] = useState<{ index: number; copied: boolean } | null>(null);
@@ -125,9 +130,9 @@ function LivePlayer<S>({ title, frames, renderStage, code, options }: StepPlayer
 
   useEffect(() => {
     if (!player.playing) return;
-    const timer = window.setTimeout(() => dispatch({ type: "tick" }), stepIntervalMs(player.speed));
+    const timer = window.setTimeout(() => dispatch({ type: "tick" }), dwellMs);
     return () => window.clearTimeout(timer);
-  }, [player.playing, player.index, player.speed]);
+  }, [player.playing, player.index, dwellMs]);
 
   if (!frame) return null;
 
@@ -233,7 +238,18 @@ function LivePlayer<S>({ title, frames, renderStage, code, options }: StepPlayer
         <div className="anim__stage" onPointerDown={onStagePointerDown}>
           {/* 장면 칸: 좁은 화면에서 그림이 너무 작아지지 않게 이 칸만 가로로 스크롤한다 */}
           <div className="anim__scene">
-            <MotionConfig reducedMotion="user">{renderStage(frame)}</MotionConfig>
+            <CalmContext.Provider value={calm}>
+              <MotionConfig reducedMotion="user">{renderStage(frame)}</MotionConfig>
+            </CalmContext.Provider>
+            {/* 재생 중에 이 단계가 얼마나 남았는지 보이는 가는 띠 */}
+            {player.playing ? (
+              <span
+                key={player.index}
+                className="anim__dwell"
+                style={{ animationDuration: `${dwellMs}ms` }}
+                aria-hidden="true"
+              />
+            ) : null}
           </div>
           <p className="anim__caption" aria-live="polite">
             {keepText(frame.caption)}

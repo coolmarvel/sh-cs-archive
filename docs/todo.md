@@ -14,6 +14,7 @@ domain: development
 
 M1 순서와 상세는 `plans/0001-mvp.md`.
 
+- [ ] 공개한 레슨을 모두 작은 레슨과 새 장면으로 나누기 - `plans/0005-small-lessons.md` (NAT 끝, 다음 OSI)
 - [ ] 재생기 직접 입력, 시나리오 프리셋 (전체 화면은 v0.41.0) - `src/components/player/step-player.tsx`
 
 ## P2 - 가까운 로드맵
@@ -26,6 +27,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 ## P3 - 품질
 
+- [ ] 퀴즈 글의 백틱이 글자 그대로 보인다: `src/content/network/{ports-sockets,subnet-routing,tcp-flow-control}.quiz.ts`. 이 레슨들을 나눌 때 백틱을 뺀다
 - [ ] HTTPS 레슨의 근거 RFC 8446 은 2026년 7월의 RFC 9846 으로 대체됐다. 절 번호 일부가 달라(4.1.1 은 4.2.1, 4.4.2 는 4.5.1, 부록 D.4 는 E.4 등) 번호만 바꾸면 틀린 절을 가리킨다. 0-RTT 의 전방 보안과 NewSessionTicket 을 보낼 수 있는 조건도 문장이 바뀌었다 - `src/content/network/https-tls.*`, `osi-layers.*`, domain-contract NET-002, NET-011
 - [ ] 한국어 레슨의 목록 말끝 맞추기: 새 레슨(v1.7.0 부터)은 장면 안내와 번호 목록을 평서형(`~다`)으로 쓰는데, 먼저 나온 레슨 40편의 목록 일부는 `~니다` 다. 뜻을 바꾸지 않고 한 번에 고친다 - `src/content/*/*.ko.mdx`
 - [ ] 교착 상태 레슨: 장면은 풀린 잠금을 첫 대기자가 곧바로 얻고 스레드 차례를 시나리오마다 정해 둔 순서로 돌린다(실제 JVM 은 깨우는 차례를 보장하지 않음, 본문에 적음). 깨우는 차례가 바뀌면 결과가 달라지는 시나리오(공정 잠금과 비공정 잠금)를 장면에 더할지 검토.
@@ -53,5 +55,4 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 - [ ] 푸시 때 시험 돌리기: Vercel 은 빌드만 하고 Vitest, Playwright 는 돌리지 않는다. 푸시 전 로컬 검증으로 충분한지, GitHub Actions 로 `npm run verify` 를 돌릴지 - `docs/adr/0013-vercel-deploy.md`
 - [ ] systemd 장면에 Type=notify 와 Type=exec 의 차이 시나리오(같은 유닛 뒤에 선 서비스가 언제 시작하나), RestartSteps= 로 늘어나는 간격. 실제 기계의 network-online.target 기다림과 reset-failed 뒤 NRestarts 값은 아직 관찰하지 않음 - `src/animations/systemd/frames.ts`
-- [ ] NAT 장면에 UDP 매핑과 타이머 만료 시나리오: 지금은 TCP 셋뿐이다. UDP 30초(conntrack 기본), 응답이 오면 120초로 늘고, 줄이 지워진 뒤 들어온 답은 막히는 순서를 더하면 RFC 4787 REQ-5 와 keep-alive 까닭이 보인다 - `src/animations/nat/frames.ts`
 - [ ] MVCC 장면에 셋째 트랜잭션 시나리오: 지금 세 시나리오는 T1 이 T2 보다 늦게 xid 를 받아 늘 스냅숏 xmax 이상이라, 진행 중 목록(xip)이 차는 판정(`xmin-in-xip`, `xmax-in-xip`)이 나오지 않는다. 먼저 xid 를 받은 T3 가 돌고 있는 동안 T2 가 스냅숏을 찍는 순서를 더하면 보인다 - `src/animations/mvcc/frames.ts`

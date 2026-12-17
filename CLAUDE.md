@@ -79,8 +79,8 @@ algomaster.io 의 단계 재생 방식만 참고하고 내용은 모두 직접 �
 | `docs/session-log.md` | 세션별 진행 이력. **"언제 무슨 일" SSOT** (최신이 위) |
 | `docs/todo.md` | 미해결·향후 작업만 (P1~P4). 완료분은 session-log 로 |
 | `docs/changelog.md` | 릴리스 단위 사람용 요약 |
-| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로, 0004 묶음 페이지, 0005 줄바꿈, 0006 역슬래시 글리프, 0007 쪽 목차, 0008 좁은 장면 배치, 0009 터치 크기, 0010 단계 주소, 0011 재생기 전체 화면, 0012 목차 기본 펼침, 0013 Vercel 배포, 0014 정지 장면 |
-| `docs/plans/*.md` | 앞으로 만들 것 - 0001 MVP(M1, v1.0, 로드맵), 0002 참고 사이트 관찰, 0003 콘텐츠 로드맵(자율 확장 순서), 0004 레슨 가독성과 다듬기 차례 |
+| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로, 0004 묶음 페이지, 0005 줄바꿈, 0006 역슬래시 글리프, 0007 쪽 목차, 0008 좁은 장면 배치, 0009 터치 크기, 0010 단계 주소, 0011 재생기 전체 화면, 0012 목차 기본 펼침, 0013 Vercel 배포, 0014 정지 장면, 0015 같은 크기의 무대와 장면 도구, 0016 큰 레슨 나누기 |
+| `docs/plans/*.md` | 앞으로 만들 것 - 0001 MVP(M1, v1.0, 로드맵), 0002 참고 사이트 관찰, 0003 콘텐츠 로드맵(자율 확장 순서), 0004 레슨 가독성과 다듬기 차례, 0005 큰 레슨 나누기와 새 장면(지금 하는 일) |
 | `docs/guides/*.md` | 현재 구현된 동작·코드 위치 (기능별) - deploy(Vercel 운영, 로컬 Docker) |
 | `docs/feedback-archive/` | 처리 완료한 사용자 피드백 보관소 |
 | `DESIGN.md` | 디자인 계약. 1~16절 sh-classic, 17절 프로젝트 규칙 |
@@ -91,6 +91,7 @@ algomaster.io 의 단계 재생 방식만 참고하고 내용은 모두 직접 �
 npm run dev            # 개발 서버 http://localhost:3000 (AGENTS.md 끝 Next.js 관리 블록을 다시 쓴다)
 npm run verify         # typecheck + lint + format:check + test + test:hooks + build (out/)
 npm run verify:full    # verify + docker:up + e2e. 화면·경로·레슨을 바꿨을 때
+scripts/light.sh <명령> # 무거운 명령은 이것으로 감싼다: 코어 3개, 메모리 3GB, 낮은 우선순위 (사용자가 같은 PC 에서 일한다)
 npm run docker:up      # 정적 빌드 이미지로 http://localhost:8084 갱신 (docker compose up -d --build)
 npm run docker:down    # 컨테이너 내리기
 npm run deploy:site    # 예비 경로: CLI 로 Vercel 운영 배포 (평소에는 main 푸시가 배포, ADR-0013)
@@ -115,9 +116,12 @@ src/
 │   ├── pages/                          # RootDocument(html 골격), HomePage, LearnPage(주소 해석: 레슨 또는 묶음), LessonPage(MDX 동적 import, 이전/다음), SectionPage(주제, 묶음 표), CatalogTable(레슨 표 공용), Crumbs(갈피)
 │   ├── player/                         # StepPlayer(조작 줄, 상태 줄, 키보드, 주소 복사, 전체 화면), step-link-dom(단계 주소 적용), step-still(글 옆 정지 장면, ADR-0014), CodePanel, 아이콘
 │   ├── shell/                          # AppShell(메뉴바, 상태 줄, 검색 색인 생성), SiteNav(검색칸 + 여러 단계 목차 트리, 주제만 펼치고 지금 길을 펼침, 좁은 화면 서랍), NavSplitter(목차 폭 끌기), LanguageSwitch
+│   ├── stage/                          # 장면 도구(ADR-0015): stage(캔버스 둘), actors(입체 상자, 선, 눈금), devices(장치 그림), boards(표), scene-player, tone(색의 뜻), motion(시간)
 │   ├── quiz/quiz.tsx                   # 확인 퀴즈 (데이터는 레슨 옆 <slug>.quiz.ts)
 │   └── mdx/                            # code-block(Shiki, 빌드 시 HTML), external-link(바깥 링크: 글자 + 사이트 칩 + 새 탭), lesson-table(표, "A -> B" 열 정렬), step-link(글 안의 단계 링크 [5단계](?s=1&step=5#anim-1), ADR-0010)
 ├── content/
+│   ├── catalog-model.ts                # 목록의 형과 group(), lesson(). group 의 5번째 인자 legacy 는 나누기 전 레슨의 slug(옛 주소가 묶음 쪽을 보여 준다, ADR-0016)
+│   ├── <topic>/<이름>.group.ts         # 큰 레슨을 나눈 묶음 하나. catalog.ts 가 가져온다
 │   ├── catalog.ts                      # 레슨 목록 SSOT. 주제 > 묶음(여러 단계) > 레슨 트리, 두 언어 제목·요약·검색 키워드, published/planned. 레슨 주소는 묶음과 무관하게 평평, 주제와 묶음 페이지는 /learn/<주제>/<묶음>/ (ADR-0004)
 │   ├── catalog.test.ts                 # 목록과 언어별 MDX 파일 1:1 검사
 │   ├── outline.ts                      # 빌드 때 MDX 에서 절 제목(##, ###) 추출 -> 검색 색인
@@ -134,8 +138,10 @@ src/
 │   ├── nav-width.ts                    # 목차 폭 범위 (상한 = 창 폭 - 본문 열 폭, 200~480)
 │   ├── nav-tree.ts                     # 목차 펼침 규칙 (주제만 펼침, 지금 길 펼침, 누른 상자 기억, ADR-0012)
 │   └── player/player.ts                # Frame<S>, 재생 상태 reducer (순수 함수, 자바의 상태 머신 클래스 역할). step-link.ts 는 단계 주소 해석과 조립 (ADR-0010)
-├── animations/<name>/                  # frames.ts(프레임 생성, locale 인자로 단계 설명) + frames.test.ts + <name>-demo.tsx(SVG 장면)
+├── animations/<slug>/                  # frames.ts(scenarios, describe) + frames.test.ts + scene.tsx(장면 도구). <name>-demo.tsx 는 옛 장면
+├── animations/scenes.test.ts           # 모든 새 장면의 공통 규칙(단계 수, 설명 길이, 두 언어)
 └── mdx-components.tsx                  # MDX 요소 대응: pre -> CodeBlock, table -> sh-table, h2/h3 -> 앵커 id
+e2e/stage.spec.ts                       # 모든 새 장면의 크기, 겹침, 넘침, 가운데 놓임을 재는 검사. e2e/test.ts 는 함께 쓰는 test
 e2e/smoke.spec.ts                       # Playwright 시나리오 (스크린샷 test-results/screens/)
 deploy/                                 # web.Dockerfile(node:24-slim 빌드 -> nginx), nginx.conf
 design-tokens/, sh-ds.json              # sh-design-system 산출물. 직접 고치지 않는다
@@ -147,16 +153,16 @@ scripts/hooks/                          # env-guard, git-add-guard, format, test
 
 1. `src/content/catalog.ts` 에 항목 추가 (slug 는 영어 kebab-case, 두 언어 제목·요약·키워드, 쓰는 동안 `planned`)
 2. 레슨 내용 규칙을 `docs/domain-contract.md` 에 출처와 함께 적고 원문 대조(checked). 쓴 에이전트가 아닌 다른 에이전트가 출처를 다시 받아 재대조하고, 짚은 곳을 고친 뒤 확인자 칸에 결과를 적고 confirmed
-3. `src/content/<topic>/<slug>.ko.mdx` 와 `.en.mdx` 작성 (글 짜임은 `docs/writing-guide.md` "레슨 글": 한눈에 보기, 용어 표, 짧은 문단, 정지 장면. 제목과 요약은 catalog 가 그린다. 본문은 h2 부터. 절 제목은 자동으로 검색에 잡힌다)
+3. `src/content/<topic>/<slug>.ko.mdx` 와 `.en.mdx` 작성 (글 짜임은 `docs/writing-guide.md` "레슨 글": 질문 하나, 한눈에 보기, 애니메이션 먼저, 짧은 개념 절. 제목과 요약은 catalog 가 그린다. 본문은 h2 부터. 절 제목은 자동으로 검색에 잡힌다)
 4. 애니메이션이 있으면 아래 순서, 퀴즈는 M1 퀴즈 부품 이후
 5. `published` 로 바꾸고 e2e 시나리오 1개 추가 -> `npm run verify:full` -> 챕터(레슨) 하나마다 커밋, 푸시
 
-**새 애니메이션 추가**
+**새 애니메이션 추가** (본보기 `src/animations/nat-translation/`, 규칙 `docs/writing-guide.md` "장면", `DESIGN.md` 17.4)
 
-1. `src/animations/<name>/frames.ts`: 상태 타입 + `xxxFrames(input, locale): Frame<State>[]`. 알고리즘을 실제로 돌리며 단계마다 push. 단계 설명은 locale 별 문구 표에서. 코드 패널을 쓰면 코드 줄 배열을 두고 `Frame.line` 은 1부터
-2. `frames.test.ts`: 단계 수, 단계별 값, 빈 입력 같은 경계 (domain-contract 의 사례 ID 와 맞춘다)
-3. `<name>-demo.tsx` ("use client"): SVG 장면 + `StepPlayer` 연결. `useLocale()` 로 언어를 받고, 시나리오 첫 값은 `useState(useStillChoice())` 로 둔다(정지 장면). 색과 글자는 `globals.css` 의 `stage-*` 클래스, 움직임은 무대 안에서만 Motion
-4. MDX 에서 import 해 배치
+1. `src/animations/<slug>/frames.ts`: 상태 타입 + `scenarios(locale): Scenario<State>[]` + `describe(state): string`. 알고리즘을 실제로 돌리며 단계마다 push. 단계 설명은 locale 별 문구로(한국어 60자, 영어 115자까지)
+2. `frames.test.ts`: 값과 경계. 단계 수, 설명 길이, 금지 글자는 `scenes.test.ts` 가 저절로 본다
+3. `scene.tsx` ("use client"): `<ScenePlayer title scenarios describe>{(state, view) => ...}</ScenePlayer>` 안에 장면 도구의 물건을 놓는다. 같은 물건은 같은 `key`. CSS, 색 값, 무대 크기를 새로 만들지 않는다
+4. MDX 에서 `@/animations/<slug>/scene` 을 import 해 배치. `e2e/stage.spec.ts` 가 이 import 로 장면을 찾아 잰다
 
 **어기면 재발하는 함정**
 
@@ -169,6 +175,7 @@ scripts/hooks/                          # env-guard, git-add-guard, format, test
 - `output: "export"`: cookies, headers, rewrites, redirects, Server Actions, ISR, 이미지 최적화를 쓸 수 없다. 새 동적 경로는 `generateStaticParams` + `dynamicParams = false`.
 - 레슨 글 CSS 는 class 없는 요소에만 걸린다. MDX 에 넣는 부품은 class 를 가진 요소로 만든다 (킥오프 때 코드 줄과 단계 설명에 글 여백이 샌 사고).
 - 단계 링크 `[n단계](?s=X&step=n#anim-k)`: `s` 는 시나리오 단추 차례로 0부터, `step` 은 진행 막대 값(0부터, "단계 n / N" 의 n), `#anim-k` 는 1부터. 포크의 프레임 기록은 1부터 번호를 매기기도 하니 진행 막대 값으로 대조한다(v0.44.0 사고). e2e 가 범위를, `links.test.ts` 가 두 언어의 차례를 검사한다.
+- 사용자가 같은 PC 에서 일한다(요청 2026-12-17). 빌드, 시험, 개발 서버는 `scripts/light.sh` 로 감싸 한 번에 하나만 돌리고, 브라우저는 3개까지(`E2E_WORKERS`), 개발 서버를 띄우는 에이전트는 한 번에 하나만.
 - `npm run verify:full` 이 도는 동안 다른 `npx playwright test` 를 돌리지 않는다. 새 실행이 `test-results/` 를 비워 돌던 실행의 추적 파일이 사라지고 엉뚱한 시험이 ENOENT 로 실패한다(v0.45.0). 한 시험만 보려면 전체 실행 전후에.
 - 굵게 금지: 400 넘는 font-weight 를 쓰지 않는다. e2e 가 페이지 전체를 검사한다.
 - 줄바꿈: sh-classic 의 `overflow-wrap: anywhere` 를 되살리지 않는다(표 칸에서 단어가 갈라진다). 글자를 그리는 새 부품은 `keepText`/`keepWords`(공백 없는 긴 코드 한 줄은 `keepCode`) 를 거친다. 영문, 코드 뒤 띄어 쓴 조사도 이 함수가 줄바꿈 없는 공백으로 붙인다(e2e CASE-028). e2e 가 모든 페이지에서 갈라진 조각을 찾는다(ADR-0005).
