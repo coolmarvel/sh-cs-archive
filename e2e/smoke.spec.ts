@@ -1000,67 +1000,6 @@ test("DNS lesson in English", async ({ page }) => {
   await expect(player.locator(".anim__caption")).toContainText("the smaller of the SOA's 3600");
 });
 
-test("서브넷과 라우팅 레슨: 가장 긴 접두사, /32 의 다른 비트, 기본 경로", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/network/subnet-routing/");
-  await expect(page.getByRole("heading", { level: 1, name: "서브넷과 라우팅 표" })).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "라우팅 표: 가장 긴 접두사로 다음 홉 고르기",
-  });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  // 같은 서브넷: 192.168.0.0/24 가 맞아 가장 긴 줄이 된다
-  await slider.fill("4");
-  await expect(
-    player.getByRole("img", {
-      name: "192.168.0.30 | 192.168.0.0/24 match | best 192.168.0.0/24",
-    }),
-  ).toBeVisible();
-  // 더 긴 접두사: /26 이 이겨 R2 로
-  await player.getByRole("radio", { name: "더 긴 접두사", exact: true }).click();
-  await slider.fill("3");
-  await expect(player.locator(".stage-route-band-label:visible")).toHaveText("/26");
-  await snap(page, "routing-player", testInfo.project.name);
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", {
-      name: "10.20.30.77 | 10.20.30.64/26 match | best 10.20.30.64/26 chosen | ARP 192.168.0.254",
-    }),
-  ).toBeVisible();
-  // 기본 경로: /32 줄은 다른 비트 네 칸
-  await player.getByRole("radio", { name: "기본 경로", exact: true }).click();
-  await slider.fill("5");
-  await expect(player.locator(".stage-route-diff:visible")).toHaveCount(8);
-  await expect(player.locator(".anim__caption")).toContainText("28번째 비트가 달라");
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: "192.168.5.255", exact: true }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("Subnet and routing lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/network/subnet-routing/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Subnets and the routing table" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "Routing table: picking the next hop by longest prefix",
-  });
-  await player.getByRole("radio", { name: "Default route", exact: true }).click();
-  const slider = player.getByRole("slider", { name: "Position" });
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", {
-      name: "203.0.113.20 | 0.0.0.0/0 match | best 0.0.0.0/0 chosen | ARP 192.168.0.1",
-    }),
-  ).toBeVisible();
-  await expect(player.locator(".anim__caption")).toContainText("stays 203.0.113.20");
-});
-
 test("격리 수준 레슨: 다시 읽기, 갱신 손실의 40001 과 다시 하기, 당직 두 명", async ({
   page,
 }, testInfo) => {
@@ -4155,7 +4094,6 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/os/windows-registry/",
     "/learn/network/tcp-handshake/",
     "/learn/db/isolation-levels/",
-    "/learn/network/subnet-routing/",
     "/learn/network/ip-header/",
     "/learn/network/dns-resolution/",
     "/learn/os/windows-services/",
@@ -4508,8 +4446,6 @@ const SCENE_PAGES = [
   "/en/learn/dsa/heap/",
   "/learn/db/isolation-levels/",
   "/en/learn/db/isolation-levels/",
-  "/learn/network/subnet-routing/",
-  "/en/learn/network/subnet-routing/",
   "/learn/network/dns-resolution/",
   "/en/learn/network/dns-resolution/",
   "/learn/db/btree-index/",
@@ -4647,7 +4583,7 @@ for (const path of SCENE_PAGES) {
                   }
                   // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                   for (const t of svg.querySelectorAll(
-                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-https-key-label, .stage-https-pending-label, .stage-https-chip-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday, .stage-dl-code, .stage-sem-value, .stage-ipf-cell, .stage-pg-cell, .stage-ht-key, .stage-pr-bit, .stage-bs-value",
+                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-https-key-label, .stage-https-pending-label, .stage-https-chip-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday, .stage-dl-code, .stage-sem-value, .stage-ipf-cell, .stage-pg-cell, .stage-ht-key, .stage-pr-bit, .stage-bs-value",
                   )) {
                     const rect = t.previousElementSibling;
                     if (!(rect instanceof SVGRectElement)) continue;

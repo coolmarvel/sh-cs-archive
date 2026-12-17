@@ -1,0 +1,129 @@
+import { LongestPrefixMatchScene } from "@/animations/longest-prefix-match/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { LONGEST_PREFIX_MATCH_QUIZ } from "./longest-prefix-match.quiz";
+
+Two notes hang over a mail sorting desk. "Seoul: cart 1" and "Jung-gu, Seoul: cart 2". A letter for Jung-gu fits both notes, yet everyone follows the more detailed one, cart 2.
+
+A routing table picks the same way. When several rows match, the one with **the longest prefix**, the most detailed one, wins. This is called longest prefix match.
+
+## At a glance
+
+- First keep **only the rows that match** the destination.
+- Among them, use the row with **the longest prefix**. The order of the rows does not matter.
+- If even the lengths are equal, use the row with the smaller metric.
+
+## Watch it work
+
+The length of a bar is the length of the prefix. On the right is where the packet goes if that row is chosen.
+
+<LongestPrefixMatchScene />
+
+Four places are worth a closer look.
+
+- [Several match, step 3](?s=0&step=3#anim-1): 10.20.30.77 matches three of the five rows.
+- [Several match, step 6](?s=0&step=6#anim-1): the shorter rows drop out first and the longest, /26, wins.
+- [One is left, step 2](?s=1&step=2#anim-1): the /32 is the longest, but bit 28 differs, so it does not match. Length counts only after a match.
+- [Equal lengths, step 3](?s=2&step=3#anim-1): the default routes over cable and Wi-Fi tie on length. The metric breaks the tie.
+
+## Solving a table by hand
+
+This is the table of host A, 192.168.0.10/24. In this example there is a second router R2 on the same LAN, and the company network is reached through the VPN tunnel `tun0`.
+
+| Destination | Next hop | Meaning |
+|---|---|---|
+| 0.0.0.0/0 | 192.168.0.1 (R) | Default route |
+| 10.20.0.0/16 | none (into tun0) | The whole company network |
+| 10.20.30.64/26 | 192.168.0.254 (R2) | Just the lab block inside it |
+| 192.168.0.0/24 | none (direct) | The subnet I am attached to |
+| 203.0.113.9/32 | 192.168.0.254 (R2) | One server only |
+
+For each destination, these rows match and this one wins.
+
+| Destination | Matching rows | Winner | Goes to |
+|---|---|---|---|
+| 192.168.0.30 | /0, /24 | /24 | Straight to the destination |
+| 10.20.30.77 | /0, /16, /26 | /26 | R2 |
+| 203.0.113.20 | /0 | /0 | R |
+
+## Why the longer one wins
+
+The longer the prefix, the fewer addresses it names. In other words it is **more specific advice**. Thanks to this rule you can write down one big block and carve out an exception inside it.
+
+The table above does just that. It sends the whole company /16 over the VPN and only the lab's /26 to R2. There is no need to cut the /16 into pieces and list them all.
+
+The default route is not a special rule either. It matches every destination, but with length 0 it **loses to every other matching row**, even when it is written at the top.
+
+## Five rules that remove candidates
+
+RFC 1812, the requirements for routers, starts with the whole table as candidates and **applies rules in order** to remove them.
+
+1. Keep only matching rows (Basic Match): the first bits, as many as the prefix length, agree with the destination.
+2. Keep only the rows with the longest prefix (Longest Match).
+3. Keep rows whose type of service (TOS) matches. This rule is optional.
+4. Among routes from the same routing domain, keep only the best metric (Best Metric).
+5. If several are still left, vendor policy decides.
+
+If no candidate is left, the packet is **discarded and an ICMP error** is sent back. That happens with a table that has no default route, and the error is covered in the [ICMP, ping and traceroute](/en/learn/network/icmp-ping/) lesson. If it is the sender's own table that has no match, Linux reports `Network is unreachable`.
+
+## Equal lengths: the metric
+
+The metric compares only the rows left **after the length has decided**. A laptop connected by both cable and Wi-Fi gets two default routes. Both have length 0, so the metric breaks the tie.
+
+| | Values | How it picks |
+|---|---|---|
+| `ip route` on Linux | A 32-bit number | Lower values are preferred |
+| `route` on Windows | 1 to 9999 | The lowest is chosen |
+
+The values are usually set by the system, and an administrator can change them. On a Linux system with NetworkManager they are picked by **the type of device**. Windows measures interface speed and gives **faster interfaces a smaller metric**. At equal speed, Wi-Fi gets the larger value. Windows then adds the metric of each route before comparing.
+
+## The same in Java
+
+This is one pass over the table that **remembers the longest** matching row. `mask` is the method from the [Prefix length and netmask](/en/learn/network/prefix-and-mask/) lesson.
+
+```java
+record Route(int dest, int len, String via) {}
+
+static Route lookup(List<Route> table, int dst) {
+    Route best = null;
+    for (Route r : table)
+        if ((dst & mask(r.len())) == r.dest()                 // 1. does it match?
+                && (best == null || r.len() > best.len()))    // 2. longer than the best so far?
+            best = r;
+    return best;   // null: no row matched (no default route either)
+}
+```
+
+Real kernels do not scan row by row. A single `HashMap`, which finds one equal key, will not do: they need the most specific of many keys that each stand for a range. Linux walks down a **trie** along the address bits and, when no leaf matches, backs up with a shorter length.
+
+## Try it yourself
+
+On Linux, `ip route get` with **`fibmatch`** shows the row that matched. Add a route for a moment and watch the winning row change.
+
+```bash
+$ ip route get fibmatch 198.51.100.77
+default via 192.168.0.1 dev eth0
+$ sudo ip route add 198.51.100.64/26 via 192.168.0.1 dev eth0
+$ ip route get fibmatch 198.51.100.77
+198.51.100.64/26 via 192.168.0.1 dev eth0
+$ sudo ip route del 198.51.100.64/26          # undo
+```
+
+For the same destination the matching row changes from `default` to the `/26`. Put the values from your own `default` line in place of `192.168.0.1` and `eth0`.
+
+> 198.51.100.x are documentation addresses. RFC 5737 says they should not appear on the public Internet. The output comes from a small network built inside a Linux network namespace.
+
+## Check yourself
+
+<Quiz questions={LONGEST_PREFIX_MATCH_QUIZ} />
+
+## Sources
+
+- [RFC 1812 section 5.2.4.3](https://www.rfc-editor.org/rfc/rfc1812). The rules from Basic Match to Vendor Policy; with no candidates left, discard and send ICMP unreachable.
+- [RFC 4632 section 5.1](https://www.rfc-editor.org/rfc/rfc4632). Forwarding in the Internet is done on a longest-match basis.
+- [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html). Lower `metric` values are preferred, `fibmatch` returns the matched route.
+- Linux kernel documentation, [LC-trie implementation notes](https://www.kernel.org/doc/html/v7.3/networking/fib_trie.html). Descending the trie to the longest matching prefix.
+- NetworkManager documentation, [nm-settings-nmcli](https://networkmanager.dev/docs/api/1.56/nm-settings-nmcli.html). Without an explicit `ipv4.route-metric`, the metric is chosen by device type.
+- Microsoft [route](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/route_ws2008). Metrics from 1 to 9999 and the automatic metric.
+- Microsoft [automatic metric for IPv4 routes](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/automatic-metric-for-ipv4-routes). The table of values by speed and medium, with a separate one for wireless.
+- Microsoft [Get-NetRoute](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-netroute). The route metric is added to the interface metric.
+- The results in the tables and the `fibmatch` output were checked by building the same table in a Linux network namespace. Addresses and metrics are example values.

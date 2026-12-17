@@ -18,6 +18,7 @@ import {
 import { ETHERNET_GROUP } from "./network/ethernet.group";
 import { NAT_GROUP } from "./network/nat.group";
 import { OSI_GROUP } from "./network/osi.group";
+import { SUBNET_GROUP } from "./network/subnet.group";
 
 export type { CatalogNode, GroupEntry, LessonEntry, LessonStatus, Topic } from "./catalog-model";
 
@@ -1607,60 +1608,7 @@ export const TOPICS: readonly Topic[] = [
             },
             status: "published",
           }),
-          lesson({
-            slug: "subnet-routing",
-            title: { ko: "서브넷과 라우팅 표", en: "Subnets and the routing table" },
-            summary: {
-              ko: "접두사 길이와 넷마스크, 네트워크와 브로드캐스트 주소 계산, 사설과 문서용 주소, 라우팅 표에서 가장 긴 접두사 고르기와 기본 경로",
-              en: "Prefix length and netmask, computing network and broadcast addresses, private and documentation ranges, longest prefix match in the routing table and the default route",
-            },
-            keywords: {
-              ko: [
-                "서브넷",
-                "서브넷 마스크",
-                "넷마스크",
-                "CIDR",
-                "접두사 길이",
-                "네트워크 주소",
-                "브로드캐스트 주소",
-                "사설 IP",
-                "RFC 1918",
-                "라우팅 표",
-                "라우팅 테이블",
-                "가장 긴 접두사 일치",
-                "기본 경로",
-                "기본 게이트웨이",
-                "다음 홉",
-                "메트릭",
-                "ip route",
-                "route print",
-                "Get-NetRoute",
-                "인터넷 계층",
-              ],
-              en: [
-                "subnet",
-                "subnet mask",
-                "netmask",
-                "CIDR",
-                "prefix length",
-                "network address",
-                "broadcast address",
-                "private IP",
-                "RFC 1918",
-                "routing table",
-                "longest prefix match",
-                "default route",
-                "default gateway",
-                "next hop",
-                "metric",
-                "ip route",
-                "route print",
-                "Get-NetRoute",
-                "internet layer",
-              ],
-            },
-            status: "published",
-          }),
+          SUBNET_GROUP,
           NAT_GROUP,
           lesson({
             slug: "icmp-ping",

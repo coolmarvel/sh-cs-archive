@@ -1,0 +1,116 @@
+import { SameSubnetScene } from "@/animations/same-subnet/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SAME_SUBNET_QUIZ } from "./same-subnet.quiz";
+
+When you send a parcel to someone in the same building, you carry it over yourself. If they live in another building, you hand it to the post office.
+
+A computer makes the same decision for every packet. The "same building" is the same subnet, and the "post office" is the router. But the decision is not about where the cable is plugged in. It is made **with the mask**.
+
+## At a glance
+
+- Mask your own address and the other address **with your own mask** and compare. Equal results mean the same subnet.
+- If equal, send straight to the other machine, otherwise to the router.
+- Each machine decides with its own mask, so two machines can disagree.
+
+## Watch it work
+
+A and B are plugged into the same switch. The only difference between the two scenarios is **A's mask**.
+
+<SameSubnetScene />
+
+Three places are worth a closer look.
+
+- [Both /24, step 1](?s=0&step=1#anim-1): both masked values are 192.0.2.0, so A sends straight to B.
+- [Only A is /26, step 1](?s=1&step=1#anim-1): the addresses are the same, but the values are now 192.0.2.0 and 192.0.2.64.
+- [Only A is /26, step 5](?s=1&step=5#anim-1): B decides with /24 and replies directly. The way there and the way back differ.
+
+## The rule in one line
+
+For every packet the sender decides like this.
+
+1. AND the other address and your own address with your own mask.
+2. If the two values are equal, it is a **connected network**. Send straight to the other machine.
+3. If not, send to a gateway, that is, a router.
+
+The rule comes from RFC 1122, the requirements for Internet hosts. The router has to be **on a network you reach directly**. If you could not send straight to the router either, there would be no way to hand the packet over.
+
+In Java it is a single comparison.
+
+```java
+static boolean sameSubnet(int mine, int peer, int prefix) {
+    int m = mask(prefix);
+    return (mine & m) == (peer & m);
+}
+
+int a = toInt(InetAddress.getByName("192.0.2.10").getAddress());
+int b = toInt(InetAddress.getByName("192.0.2.70").getAddress());
+System.out.println(sameSubnet(a, b, 24));   // true
+System.out.println(sameSubnet(a, b, 26));   // false
+```
+
+> `toInt` comes from the [An IP address is 32 bits](/en/learn/network/ipv4-32-bits/) lesson, `mask` from the [Prefix length and netmask](/en/learn/network/prefix-and-mask/) lesson.
+
+## Eyeballing goes wrong easily
+
+192.0.2.10/26 sends to 192.0.2.70. The first three bytes match, so it looks like the same network, but it is **a different subnet**.
+
+| Address | Its /26 block | Masked value |
+|---|---|---|
+| 192.0.2.10 | .0 to .63 | 192.0.2.0 |
+| 192.0.2.70 | .64 to .127 | 192.0.2.64 |
+
+Comparing bytes by eye works only for /8, /16 and /24, where the boundary sits at the end of a byte.
+
+## Each machine decides with its own mask
+
+The other machine's mask is not written anywhere in the packet, so a machine looks **only at its own**. With A at /26 and B at /24 this happens.
+
+| Who | Seen with its own mask | Way it sends |
+|---|---|---|
+| A (192.0.2.10/26) | B is in another subnet | Through the router |
+| B (192.0.2.70/24) | A is in the same subnet | Directly |
+
+Even if they can talk, one direction takes a detour. Machines on one network should all get **a mask of the same length**, and this is how a wrongly configured machine shows itself.
+
+> The router may also tell A to "send straight to B" with an **ICMP Redirect**. RFC 1122 says a host SHOULD discard one that names an address outside its own subnet. Linux may accept it with its default settings, and from then on A sends directly too.
+
+## Then comes ARP
+
+Once it is clear whom to send to, that machine's MAC address is needed. The decision shows up as **whose MAC is asked for**.
+
+| Decision | Address ARP asks for | Frame's destination | Packet's IP destination |
+|---|---|---|---|
+| Same subnet | The other machine's IP | The other machine's MAC | The other machine's IP |
+| Other subnet | The router's IP | The router's MAC | The other machine's IP |
+
+Either way the **IP destination in the packet does not change**. Only the frame's destination does. How ARP finds a MAC address is covered in the [Ethernet frames, MAC and ARP](/en/learn/network/ethernet-arp/) lesson.
+
+## Try it yourself
+
+On Linux you can ask the kernel which way it decides. This is an example for a PC at 192.168.0.10/24.
+
+```bash
+$ ip route get 192.168.0.30
+192.168.0.30 dev eth0 src 192.168.0.10 uid 1000
+    cache
+
+$ ip route get 203.0.113.20
+203.0.113.20 via 192.168.0.1 dev eth0 src 192.168.0.10 uid 1000
+    cache
+```
+
+The address in another network gets `via` and the router's address. The one in the same subnet does not. **No `via` means it is sent directly**.
+
+> The output has the same shape as a real one, with addresses and interface names replaced by example values.
+
+## Check yourself
+
+<Quiz questions={SAME_SUBNET_QUIZ} />
+
+## Sources
+
+- [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122). Section 3.3.1: directly on a connected network, otherwise to a gateway; section 3.3.1.1: the decision with the address mask (MUST); section 3.2.2.2: a Redirect pointing outside the subnet is discarded (SHOULD).
+- Linux kernel documentation, [IP Sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html). On a host, `accept_redirects` and `shared_media` are on by default.
+- [RFC 1812 section 5.2.4.3](https://www.rfc-editor.org/rfc/rfc1812). When directly reachable, the next hop is the destination address itself.
+- [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html). `ip route get` prints the route exactly as the kernel sees it, `via` is the next hop router.
+- The shape of the `ip route get` output was observed on Ubuntu 24.04 under WSL.

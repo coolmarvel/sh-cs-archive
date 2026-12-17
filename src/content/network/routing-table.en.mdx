@@ -1,0 +1,131 @@
+import { RoutingTableScene } from "@/animations/routing-table/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ROUTING_TABLE_QUIZ } from "./routing-table.quiz";
+
+A signpost at a crossroads does not describe the whole road to your destination. It only says "Busan, this way" and gives the next direction. After that, the next signpost takes over.
+
+A computer has such a signpost inside: **the routing table**. Line by line, it says which neighbour gets the packets for which addresses.
+
+## At a glance
+
+- One row of a routing table means "these addresses, **this way**".
+- The next hop is a neighbour you reach directly. Within the same subnet there is no next hop and the packet goes straight there.
+- When nothing else matches, **the default route** 0.0.0.0/0 is used.
+
+## Watch it work
+
+Host A at 192.168.0.10/24 sends three packets one after another. The orange box shows the destination. The company network is reached through `tun0`, a tunnel made by a VPN program.
+
+<RoutingTableScene />
+
+Three places are worth a closer look.
+
+- [Step 4](?step=4#anim-1): the destination is inside A's own subnet, so there is no next hop. It goes straight to the PC next door.
+- [Step 9](?step=9#anim-1): the first two rows do not match, so the default route takes the packet.
+- [Step 10](?step=10#anim-1): handed to router R, the box still says 203.0.113.20. The destination does not change.
+
+## What one row says
+
+| Field | Meaning |
+|---|---|
+| Destination prefix | Which addresses the row is for: a network address and a length |
+| Next hop | The address of the neighbouring router the packet is handed to |
+| Interface | Which network card to send it out of |
+| Metric | The cost when there are several roads to the same destination. Smaller is used first |
+
+The table does not hold the whole path to the destination. It holds only **the next step**. What comes after is decided by the next router with its own table.
+
+## The next hop is a neighbour you reach directly
+
+A next hop cannot be just any address. Microsoft's `route` documentation, too, says that the gateway is a **directly reachable** address of a neighbouring router. If the destination is on a connected subnet there is no next hop, and the packet goes straight to the destination.
+
+The exception is the **`onlink`** flag on Linux. In a row with this flag the next hop is taken to be a neighbour on the same link, even if its address is outside my subnet.
+
+Once the next hop is known, the order is this.
+
+1. Ask with ARP for the MAC of the next hop, or of the destination when sending directly.
+2. Send the IP packet in a frame addressed to that MAC.
+3. **The IP destination** inside the packet does not change.
+
+> The details are in the [Ethernet frames, MAC and ARP](/en/learn/network/ethernet-arp/) lesson.
+
+## The default route 0.0.0.0/0
+
+You cannot list every address on the Internet. So there is one row that says "everything else, this way". That is **the default route**, and its next hop is what is usually called the default gateway.
+
+0.0.0.0/0 has length 0. Its mask has all 32 bits zero, so **any destination** ANDed with it becomes 0.0.0.0, and it matches every destination.
+
+- RFC 4632 says all implementations MUST accept 0.0.0.0/0.
+- `ip route` on Linux prints this row as `default`.
+- The default route of IPv6 is `::/0`.
+
+When a destination matches both the default route and another row, the other row is used. The [The longest prefix wins](/en/learn/network/longest-prefix-match/) lesson explains why.
+
+## Try it yourself: Linux
+
+`ip route` prints the table. It works in WSL too.
+
+```bash
+$ ip route
+default via 192.168.0.1 dev eth0 proto kernel onlink
+192.168.0.0/24 dev eth0 proto kernel scope link src 192.168.0.10
+```
+
+| Word | Meaning |
+|---|---|
+| `default` | 0.0.0.0/0 |
+| after `via` | The next hop |
+| after `dev` | The interface |
+| `proto kernel` | A row the kernel put in during automatic configuration |
+| `onlink` | Take the next hop to be directly on this link |
+| `scope link` | A row reached directly, without a next hop |
+| after `src` | The address of mine to use as the source when sending by this row |
+
+> This is the shape seen on WSL, with addresses and names replaced by example values. On other Linux systems the word after `proto` and the `onlink` flag may differ. The rows for my own address and the broadcast addresses are kept apart, in `ip route show table local`.
+
+## Try it yourself: Windows
+
+In the Command Prompt it is `route print -4`. This is how it looked on a Korean-language Windows 11, without the other rows that start with 127.
+
+```text
+활성 경로:
+네트워크 대상      네트워크 마스크     게이트웨이      인터페이스    메트릭
+          0.0.0.0          0.0.0.0      192.168.0.1     192.168.0.10     35
+        127.0.0.0        255.0.0.0           연결됨         127.0.0.1    331
+      192.168.0.0    255.255.255.0           연결됨      192.168.0.10    291
+     192.168.0.10  255.255.255.255           연결됨      192.168.0.10    291
+    192.168.0.255  255.255.255.255           연결됨      192.168.0.10    291
+        224.0.0.0        240.0.0.0           연결됨      192.168.0.10    291
+  255.255.255.255  255.255.255.255           연결됨      192.168.0.10    291
+```
+
+The columns are network destination, netmask, gateway, interface and metric.
+
+- The first row is **the default route**. A netmask of 0.0.0.0 is length 0.
+- 연결됨, "connected", in the gateway column means the row is reached directly, without a next hop.
+- Besides the subnet row, my own address and the broadcast address appear as /32 rows.
+- The last two rows are multicast, 224.0.0.0/4, and the limited broadcast.
+
+In PowerShell, `Get-NetRoute` returns the same table **as objects**. This command takes out just the default gateway.
+
+```powershell
+PS> Get-NetRoute -DestinationPrefix "0.0.0.0/0" | Select-Object -ExpandProperty NextHop
+192.168.0.1
+```
+
+Here the `NextHop` of directly reached rows is shown as 0.0.0.0.
+
+> Adding `/p` to `route add` makes a persistent route that survives a restart. It is stored in the registry under `HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\PersistentRoutes`, below the Services key described in the [Windows services and processes](/en/learn/os/windows-services/) lesson.
+
+## Check yourself
+
+<Quiz questions={ROUTING_TABLE_QUIZ} />
+
+## Sources
+
+- [RFC 1812 section 5.2.4.3](https://www.rfc-editor.org/rfc/rfc1812). When directly reachable, the next hop is the destination address itself.
+- [RFC 4632 section 5.1](https://www.rfc-editor.org/rfc/rfc4632). 0.0.0.0/0 MUST be accepted by all implementations.
+- [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html). `default`, `via`, `dev`, `src`, `proto kernel`, `scope link`, the local table, and `::/0` for IPv6. `onlink` pretends that the next hop is directly attached, even if it does not match any interface prefix.
+- Microsoft [route](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/route_ws2008). The gateway is a directly reachable address of a neighbouring router, `/p` and the registry location.
+- Microsoft [Get-NetRoute](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-netroute). The NextHop of 0.0.0.0/0 is the default gateway, NextHop 0.0.0.0 means the local subnet.
+- The shapes of the outputs were observed on Ubuntu 24.04 under WSL and on a Korean-language Windows 11. Addresses, names and metrics are example values.

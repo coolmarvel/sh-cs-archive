@@ -27,7 +27,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 ## P3 - 품질
 
-- [ ] 퀴즈 글의 백틱이 글자 그대로 보인다: `src/content/network/{ports-sockets,subnet-routing,tcp-flow-control}.quiz.ts`. 이 레슨들을 나눌 때 백틱을 뺀다
+- [ ] 퀴즈 글의 백틱이 글자 그대로 보인다: `src/content/network/{ports-sockets,tcp-flow-control}.quiz.ts`. 이 레슨들을 나눌 때 백틱을 뺀다
 - [ ] HTTPS 레슨의 근거 RFC 8446 은 2026년 7월의 RFC 9846 으로 대체됐다. 절 번호 일부가 달라(4.1.1 은 4.2.1, 4.4.2 는 4.5.1, 부록 D.4 는 E.4 등) 번호만 바꾸면 틀린 절을 가리킨다. 0-RTT 의 전방 보안과 NewSessionTicket 을 보낼 수 있는 조건도 문장이 바뀌었다 - `src/content/network/https-tls.*`, `osi-layers.*`, domain-contract NET-002, NET-011
 - [ ] 한국어 레슨의 목록 말끝 맞추기: 새 레슨(v1.7.0 부터)은 장면 안내와 번호 목록을 평서형(`~다`)으로 쓰는데, 먼저 나온 레슨 40편의 목록 일부는 `~니다` 다. 뜻을 바꾸지 않고 한 번에 고친다 - `src/content/*/*.ko.mdx`
 - [ ] 교착 상태 레슨: 장면은 풀린 잠금을 첫 대기자가 곧바로 얻고 스레드 차례를 시나리오마다 정해 둔 순서로 돌린다(실제 JVM 은 깨우는 차례를 보장하지 않음, 본문에 적음). 깨우는 차례가 바뀌면 결과가 달라지는 시나리오(공정 잠금과 비공정 잠금)를 장면에 더할지 검토.
@@ -38,7 +38,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 - [ ] iOS Safari 는 글자 16px 미만 입력칸에 초점이 가면 화면을 확대한다(검색칸 13px). 실기기 확인 뒤 터치 화면에서만 입력 글자를 16px 로 할지 결정 - ADR-0009, `globals.css` `(pointer: coarse)`
 
-- [ ] 서브넷과 라우팅 레슨: `ip route add` 뒤 `fibmatch` 출력 줄과 영어판 윈도우의 열 이름("On-link")은 관찰하지 않았다(본문 출처 절에 적힘). 영어 윈도우가 있는 곳에서 확인 - `src/content/network/subnet-routing.*.mdx`
+- [ ] 라우팅 표 레슨: 영어판 윈도우의 `route print` 열 이름("On-link")은 관찰하지 않았다. 영어 쪽에는 한국어 출력을 그대로 보이고 풀어 적었다. 영어 윈도우가 있는 곳에서 확인 - `src/content/network/routing-table.en.mdx`
 - [ ] 윈도우 서비스 레슨: 영어 윈도우의 `sc.exe`, `tasklist` 출력 이름표는 관찰하지 못해 영어판은 번역한 이름표를 보인다(본문에 적힘). 실제 서비스를 시작, 멈춤, 비정상 종료시키지 않아 장면의 검사점, 대기 힌트, PID 는 예시 값. procrun, winsw 는 실행 못 함(자바 코드는 v0.27.1 에서 두 스레드로 대신 확인). `sc qc` 와 `sc query` 의 종류 값이 다른 까닭은 문서에서 찾지 못함 - `src/content/os/windows-services.*.mdx`
 - [ ] ICMP 레슨: 윈도우 `ping /i`, `ping /f /l`, `tracert` 는 실행하지 않고 마이크로소프트 문서로만 적었고, ICMPv6 절은 관찰 없이 RFC 만 근거다. `traceroute -T` 는 루트로만 돌렸다. 윈도우와 IPv6 가 되는 곳에서 확인 - `src/content/network/icmp-ping.ko.mdx`
 - [ ] 잠금 레슨: MySQL 오류 `3572` 의 문구와 "`tuple` 잠금은 그 행을 기다리는 줄의 맨 앞" 이라는 풀이는 관찰로만 확인했다(본문에 그렇게 적음). PostgreSQL 소스 `heapam.c` 의 튜플 잠금 주석과 MySQL 오류 참조의 `ER_LOCK_NOWAIT` 항목을 원문으로 대조하면 확인으로 바꿀 수 있다. 장면의 좁은 배치 오류 상자는 다섯 줄 자리를 늘 비워 두어 오류 없는 단계에서 아래가 비어 보인다
