@@ -292,7 +292,7 @@ test("목차 검색: 개념어, 절 제목, 결과 없음, Esc", async ({ page, 
   // 띄어쓰기 없이 넣어도 개념어로 레슨을 찾는다
   await box.fill("OSI7계층");
   const results = nav.getByRole("list", { name: "목차 검색" });
-  await expect(results).toContainText("OSI 7계층과 캡슐화");
+  await expect(results).toContainText("OSI 7계층이 하는 일");
   await snap(page, "search-osi", testInfo.project.name);
 
   // 절 제목 결과는 그 절의 앵커로 이동한다
@@ -459,53 +459,6 @@ test("Operating systems lesson in English", async ({ page }) => {
     .getByRole("radio", { name: "1", exact: true })
     .check();
   await expect(quiz.getByTestId("quiz-score")).toHaveText("1 correct, 1 / 4 answered");
-});
-
-test("네트워크 레슨: OSI 7계층 캡슐화 재생기와 퀴즈", async ({ page }, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/network/osi-layers/");
-  await expect(page.getByRole("heading", { level: 1, name: "OSI 7계층과 캡슐화" })).toBeVisible();
-  await expect(
-    page.getByRole("navigation", { name: "현재 위치" }).getByRole("listitem"),
-  ).toHaveText(["네트워크", "계층 모델", "OSI 7계층과 캡슐화"]);
-
-  const player = page.getByRole("figure", { name: "OSI 7계층 캡슐화와 역캡슐화" });
-  const counter = player.getByTestId("step-counter");
-  await player.scrollIntoViewIfNeeded();
-  await expect(counter).toHaveText("단계 0 / 14");
-  // 4번째 장면: 보내는 쪽 4계층이 TCP 헤더를 붙인다 (CASE-014)
-  await player.getByRole("slider", { name: "진행 위치" }).fill("3");
-  await expect(
-    player.getByText(/4계층\(전송\): TCP 헤더\(출발 포트 50000, 도착 포트 5000\)/),
-  ).toBeVisible();
-  await expect(player.getByRole("img", { name: /^보내는 쪽 4계층: TCP \| / })).toBeVisible();
-  // TCP/IP 4계층 묶음 틀과 이 계층이 보는 헤더 값 (말풍선)
-  await expect(
-    player.locator(".stage-group-label:visible", { hasText: "TCP/IP 인터넷 계층" }).first(),
-  ).toBeVisible();
-  await expect(player.locator(".stage-callout-label:visible")).toHaveText(
-    "TCP 헤더: 출발 포트 50000, 도착 포트 5000",
-  );
-  await snap(page, "osi-player", testInfo.project.name);
-  // 6계층: 글자 11개가 UTF-8 바이트 11개가 된다 (H = 48)
-  await player.getByRole("slider", { name: "진행 위치" }).fill("1");
-  const strip = player.locator(".stage-strip-label:visible");
-  await expect(strip.first()).toHaveText("H");
-  await expect(
-    player.getByRole("img", { name: /^보내는 쪽 6계층: 48 65 6C 6C 6F 20 / }),
-  ).toBeVisible();
-
-  await player.getByRole("radio", { name: "OSI 모델 그대로" }).click();
-  await expect(counter).toHaveText("단계 0 / 14");
-  await player.getByRole("button", { name: "다음 단계" }).click();
-  await expect(player.getByRole("img", { name: /^보내는 쪽 6계층: PH \| AH \| / })).toBeVisible();
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: "세그먼트" }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  await expect(quiz.getByTestId("quiz-score")).toHaveText("맞힌 문제 1개, 푼 문제 1 / 6");
-  expect(errors).toEqual([]);
 });
 
 test("운영체제 레슨: 리눅스 디렉터리, 마운트와 경로 해석 재생기, 퀴즈", async ({
@@ -1252,76 +1205,6 @@ test("B-tree index lesson in English", async ({ page }) => {
   await slider.fill(String(await slider.getAttribute("max")));
   await expect(player.getByRole("img", { name: "end | reads 4 | 18 21 25 30" })).toBeVisible();
   await expect(player.locator(".anim__caption")).toContainText("18, 21, 25, 30");
-});
-
-test("네트워크 레슨: 이더넷과 ARP 재생기의 ARP 요청과 응답, 스위치 배우기, 다른 네트워크로, 퀴즈 (CASE-056, CASE-057, CASE-058)", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/network/ethernet-arp/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "이더넷 프레임과 MAC, ARP" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "이더넷과 ARP: 스위치 하나에 붙은 랜에서 프레임이 가는 길 (예시 네트워크)",
-  });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  // ARP 요청은 브로드캐스트라 포트 2, 3, 4 로 넘친다
-  await slider.fill("3");
-  await expect(
-    player.getByRole("img", { name: "flood | ff<0a 0x0806 | wire 2u 3u 4u | sw 0a:1 | arp -" }),
-  ).toBeVisible();
-  await snap(page, "arp-player", testInfo.project.name);
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", { name: "end | 0b<0a 0x0800 | wire - | sw 0a:1 0b:2 | arp 20=0b" }),
-  ).toBeVisible();
-  // 표에 없는 목적지로 가는 유니캐스트도 넘친다
-  await player.getByRole("radio", { name: "스위치 배우기", exact: true }).click();
-  await slider.fill("2");
-  await expect(player.locator(".stage-arp-decision:visible").last()).toHaveText(
-    "모르는 목적지 0b: 1, 2, 4 에 보냄",
-  );
-  // 방금 배운 줄은 2px 테두리(공용 표 칸 규칙에 덮이지 않는다)
-  await expect(player.locator(".stage-arp-cell--new:visible").first()).toHaveCSS(
-    "stroke-width",
-    "2px",
-  );
-  await slider.fill("3");
-  await expect(
-    player.getByRole("img", { name: "flood | 0b<0c 0x0800 | wire 1u 2u 4u | sw 0c:3 | arp 20=0b" }),
-  ).toBeVisible();
-  // 다른 네트워크: 게이트웨이의 MAC 을 묻고, IP 목적지는 그대로
-  await player.getByRole("radio", { name: "다른 네트워크로", exact: true }).click();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", { name: "end | 01<0a 0x0800 | wire - | sw 0a:1 01:4 | arp 1=01" }),
-  ).toBeVisible();
-  await expect(player.locator(".anim__caption")).toContainText("203.0.113.20");
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: "ff:ff:ff:ff:ff:ff", exact: true }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("Ethernet and ARP lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/network/ethernet-arp/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Ethernet frames, MAC addresses and ARP" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "Ethernet and ARP: how frames travel on a LAN with one switch (example network)",
-  });
-  await player.getByRole("radio", { name: "Switch learning", exact: true }).click();
-  const slider = player.getByRole("slider", { name: "Position" });
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", { name: "end | 0b<0c 0x0800 | wire - | sw 0c:3 0b:2 | arp 20=0b" }),
-  ).toBeVisible();
-  await expect(player.locator(".anim__caption")).toContainText("aging");
 });
 
 test("리눅스 프로세스와 시그널 레슨: 좀비와 거두기, SIGTERM 무시 뒤 SIGKILL, 고아 입양", async ({
@@ -4259,21 +4142,6 @@ test("Linux lesson in English", async ({ page }) => {
   }).toPass();
 });
 
-test("Network lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/network/osi-layers/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "OSI 7 layers and encapsulation" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", { name: "OSI 7-layer encapsulation and decapsulation" });
-  // 리눅스 영어 테스트와 같은 까닭(React 가 붙기 전에 막대를 옮기면 장면이 그대로, 2026-12-15 전체 실행에서 한 번)으로 다시
-  await expect(async () => {
-    await player.getByRole("slider", { name: "Position" }).fill("14");
-    await expect(player.getByRole("img", { name: /^Receiver layer 7: / })).toBeVisible({
-      timeout: 1000,
-    });
-  }).toPass();
-});
-
 test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면의 넓은 배치는 넓은 화면 1.2배 이상)", async ({
   page,
   isMobile,
@@ -4283,7 +4151,6 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
   // 두 배치 장면(ADR-0008): 보이는 쪽만 잰다. 휴대폰은 좁은 배치(400)가 0.95배 이상, 가로 스크롤 없음
   for (const path of [
     "/learn/os/process-states/",
-    "/learn/network/ethernet-arp/",
     "/learn/os/linux-signals/",
     "/learn/os/windows-registry/",
     "/learn/network/tcp-handshake/",
@@ -4301,7 +4168,6 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/os/linux-directories/",
     "/learn/os/linux-permissions/",
     "/learn/os/race-mutex/",
-    "/learn/network/osi-layers/",
     "/learn/network/icmp-ping/",
     "/learn/db/locks-deadlock/",
     "/learn/network/https-tls/",
@@ -4346,15 +4212,15 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
       expect(m.scrolls, path).toBe(false);
     }
   }
-  // 688 장면(OSI)의 넓은 배치는 넓은 화면에서 1.2배 이상 (DESIGN.md 17.4)
+  // 688 장면(IP 헤더)의 넓은 배치는 넓은 화면에서 1.2배 이상 (DESIGN.md 17.4)
   if (!isMobile) {
-    await page.goto("/learn/network/osi-layers/");
+    await page.goto("/learn/network/ip-header/");
     const svg = page.locator("figure.anim .anim__body--single svg.stage-only-wide").first();
     await svg.scrollIntoViewIfNeeded();
     const scale = await svg.evaluate(
       (el) => el.getBoundingClientRect().width / (el as SVGSVGElement).viewBox.baseVal.width,
     );
-    expect(scale, "/learn/network/osi-layers/").toBeGreaterThanOrEqual(1.2);
+    expect(scale, "/learn/network/ip-header/").toBeGreaterThanOrEqual(1.2);
   }
   // 코드 패널 옆 장면도 1배 아래로 줄지 않는다 (BFS 가 240px 상한에 걸려 0.8배였던 일)
   await page.goto("/learn/dsa/bfs/");
@@ -4551,8 +4417,8 @@ test("재생기에 초점이 있는 동안만 상태 줄에 키 안내가 보이
   page,
   isMobile,
 }) => {
-  await page.goto("/learn/network/osi-layers/");
-  const player = page.getByRole("figure", { name: "OSI 7계층 캡슐화와 역캡슐화" });
+  await page.goto("/learn/network/encapsulation/");
+  const player = page.getByRole("figure", { name: "캡슐화: 내려가며 싸고 올라가며 푼다" });
   const keys = player.locator(".anim__keys");
   await player.scrollIntoViewIfNeeded();
   await expect(keys).toBeHidden();
@@ -4570,9 +4436,9 @@ test("재생기에 초점이 있는 동안만 상태 줄에 키 안내가 보이
 });
 
 test("스페이스바: 재생기에 초점이 있으면 재생/일시정지, 밖이면 페이지 스크롤", async ({ page }) => {
-  await page.goto("/learn/network/osi-layers/");
+  await page.goto("/learn/network/encapsulation/");
   const main = page.locator("#main");
-  const player = page.getByRole("figure", { name: "OSI 7계층 캡슐화와 역캡슐화" });
+  const player = page.getByRole("figure", { name: "캡슐화: 내려가며 싸고 올라가며 푼다" });
   const status = player.locator(".sh-statusbar .sh-pane--grow");
   await player.scrollIntoViewIfNeeded();
 
@@ -4613,10 +4479,8 @@ test("스페이스바: 재생기에 초점이 있으면 재생/일시정지, 밖
 // 두 언어 모두: 영어 문구가 더 길어 넘치는 일이 있었다. 경로마다 테스트 하나(레슨이 늘어 한 테스트로는 90초를 넘었다, v0.9.0)
 const SCENE_PAGES = [
   "/learn/os/process-states/",
-  "/learn/network/osi-layers/",
   "/learn/os/linux-directories/",
   "/en/learn/os/process-states/",
-  "/en/learn/network/osi-layers/",
   "/en/learn/os/linux-directories/",
   "/learn/os/windows-paths/",
   "/en/learn/os/windows-paths/",
@@ -4650,8 +4514,6 @@ const SCENE_PAGES = [
   "/en/learn/network/dns-resolution/",
   "/learn/db/btree-index/",
   "/en/learn/db/btree-index/",
-  "/learn/network/ethernet-arp/",
-  "/en/learn/network/ethernet-arp/",
   "/learn/os/linux-signals/",
   "/en/learn/os/linux-signals/",
   "/learn/os/systemd-units/",
@@ -4785,7 +4647,7 @@ for (const path of SCENE_PAGES) {
                   }
                   // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                   for (const t of svg.querySelectorAll(
-                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-arp-chip-label, .stage-arp-port-label, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-https-key-label, .stage-https-pending-label, .stage-https-chip-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday, .stage-dl-code, .stage-sem-value, .stage-ipf-cell, .stage-pg-cell, .stage-ht-key, .stage-pr-bit, .stage-bs-value",
+                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-route-chip-label, .stage-dns-cache-text, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-http-chip-label, .stage-http-eol-label, .stage-http-cell-text, .stage-http-phase-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-https-key-label, .stage-https-pending-label, .stage-https-chip-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday, .stage-dl-code, .stage-sem-value, .stage-ipf-cell, .stage-pg-cell, .stage-ht-key, .stage-pr-bit, .stage-bs-value",
                   )) {
                     const rect = t.previousElementSibling;
                     if (!(rect instanceof SVGRectElement)) continue;
@@ -5068,6 +4930,24 @@ test("표의 짧은 이름은 두 줄로 갈라지지 않고, 그래도 표가 �
       expect(found, `${width} ${path}`).toEqual([]);
     }
   }
+});
+
+test("작은 레슨 영어 쪽: 갈피, 재생기, 퀴즈 (CASE-014)", async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto("/en/learn/network/encapsulation/");
+  await expect(page.getByRole("navigation", { name: "You are here" })).toContainText("OSI");
+  const player = page.locator("figure.anim").first();
+  // React 가 붙기 전에 막대를 옮기면 장면이 그대로라 다시 해 본다
+  await expect(async () => {
+    await player.getByRole("slider", { name: "Position" }).fill("3");
+    await expect(player.getByTestId("step-counter")).toHaveText("Step 3 / 8", { timeout: 1000 });
+  }).toPass();
+  await expect(player.getByRole("img")).toHaveAccessibleName(/ETH IP TCP DATA FCS/);
+  const quiz = page.getByRole("region", { name: "Check quiz" });
+  const q1 = quiz.getByRole("group", { name: "Question 1 / 4" });
+  await q1.getByRole("radio").first().check();
+  await expect(q1.getByRole("status")).toBeVisible();
+  expect(errors).toEqual([]);
 });
 
 // 주제마다 시험 하나: 레슨이 늘어도 한 시험이 한없이 길어지지 않고 브라우저 여럿이 나눠 맡는다.

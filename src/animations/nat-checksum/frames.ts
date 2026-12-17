@@ -90,13 +90,13 @@ export function scenarios(locale: Locale): Scenario<ChecksumState>[] {
   };
   push(
     {},
-    "패킷 하나에 체크섬이 둘 있습니다. 저마다 덮는 칸이 다릅니다.",
-    "One packet carries two checksums, and each covers different fields.",
+    "체크섬은 칸의 값이 망가졌는지 검사하는 수입니다. 패킷 하나에 둘 있습니다.",
+    "A checksum is a number that reveals damaged fields. One packet carries two of them.",
   );
   push(
     { show: "ip" },
-    "IP 체크섬은 IP 헤더를 덮습니다. TTL 과 두 주소입니다.",
-    "The IP checksum covers the IP header: the TTL and both addresses.",
+    "IP 체크섬은 IP 헤더를 덮습니다. 여기서는 TTL 과 두 주소입니다.",
+    "The IP checksum covers the IP header: here, the TTL and both addresses.",
   );
   push(
     { show: "tcp" },
@@ -138,6 +138,12 @@ export function scenarios(locale: Locale): Scenario<ChecksumState>[] {
     "The port is unchanged, yet the TCP checksum needs fixing too: it covers the address.",
   );
 
+  push(
+    {},
+    "이제 서버가 검사해도 둘 다 맞습니다. 패킷이 버려지지 않습니다.",
+    "Now both pass when the server checks them, and the packet is not thrown away.",
+  );
+
   const math: Frame<ChecksumState>[] = [];
   let m: MathState = {
     view: "math",
@@ -153,31 +159,31 @@ export function scenarios(locale: Locale): Scenario<ChecksumState>[] {
   };
   step(
     {},
-    "옛 TCP 체크섬입니다. 많은 칸을 더해 얻은 값입니다.",
-    "This is the old TCP checksum, the result of adding up many fields.",
+    "옛 TCP 체크섬입니다. 많은 칸을 모두 더한 뒤 비트를 뒤집은 값입니다.",
+    "This is the old TCP checksum: many fields added up, then every bit flipped.",
   );
   let c = flip(OLD_SUM.tcp);
   step(
     { value: hex(c), kind: "sum" },
-    "비트를 뒤집으면 더하던 때의 합이 나옵니다.",
-    "Flip its bits and you get back the running sum.",
+    "그래서 한 번 더 뒤집으면 더하던 때의 합이 나옵니다.",
+    "So flip it once more and you get back the running sum.",
   );
   for (const w of [o1, o2]) c = add16(c, flip(w));
   step(
     { value: hex(c), taken: true },
-    "합에서 옛 주소의 두 조각을 뺍니다.",
-    "Take the two pieces of the old address out of the sum.",
+    "옛 주소 192.168.0.10 은 16진수로 c0a8 000a 입니다. 합에서 뺍니다.",
+    "The old address 192.168.0.10 is c0a8 000a in hex. Take both pieces out of the sum.",
   );
   for (const w of [n1, n2]) c = add16(c, w);
   step(
     { value: hex(c), added: true },
-    "그 자리에 새 주소의 두 조각을 더합니다.",
-    "Put the two pieces of the new address in their place.",
+    "새 주소 198.51.100.40, 곧 c633 6428 을 더합니다. 넘친 1 은 끝자리에 더합니다.",
+    "Add the new address 198.51.100.40, which is c633 6428. The 1 that overflows goes to the last digit.",
   );
   step(
     { value: hex(flip(c)), kind: "checksum" },
-    "다시 뒤집으면 새 체크섬입니다.",
-    "Flip it once more, and that is the new checksum.",
+    "합의 비트를 뒤집으면 새 체크섬입니다.",
+    "Flip the bits of the sum, and that is the new checksum.",
   );
   if (flip(c) !== tcp) throw new Error("두 길의 답이 다르다");
   step(

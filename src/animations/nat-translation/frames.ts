@@ -54,7 +54,11 @@ export function scenarios(locale: Locale): Scenario<NatState>[] {
     "PC 가 서버에 보낼 패킷을 만듭니다. 출발지는 사설 주소입니다.",
     "The PC makes a packet for the server. Its source is a private address.",
   );
-  push({ at: "router" }, "패킷이 공유기에 닿습니다.", "The packet reaches the router.");
+  push(
+    { at: "router" },
+    "패킷이 공유기에 닿습니다. 인터넷으로 나가는 길목입니다.",
+    "The packet reaches the router, the gate to the Internet.",
+  );
   table.set(ADDR.router, s.src);
   const row = { inside: table.get(ADDR.router)!, outside: ADDR.router };
   push(
@@ -64,8 +68,8 @@ export function scenarios(locale: Locale): Scenario<NatState>[] {
   );
   push(
     { src: ADDR.router, changed: "src" },
-    "출발지를 공유기의 공인 주소로 바꿔 적습니다.",
-    "It replaces the source with its own public address.",
+    "출발지를 공유기의 공인 주소로 바꿉니다. 포트와 도착지는 그대로 둡니다.",
+    "It replaces the source address with its own public one. The port and the destination stay.",
   );
   push(
     { at: "server" },
@@ -93,6 +97,11 @@ export function scenarios(locale: Locale): Scenario<NatState>[] {
     { at: "pc" },
     "답장이 PC 에 도착합니다. PC 는 주소가 바뀐 것을 모릅니다.",
     "The reply reaches the PC, which never notices the change.",
+  );
+  push(
+    { table: "find" },
+    "표의 줄은 남습니다. 같은 연결의 다음 패킷도 이 줄로 오갑니다.",
+    "The line stays in the table. The next packets of this connection use it too.",
   );
   return [{ label: say("NAT 한 왕복", "One round trip"), frames }];
 }

@@ -1,0 +1,105 @@
+import { ArpScene } from "@/animations/arp/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ARP_QUIZ } from "./arp.quiz";
+
+In an office you call out to everyone: "Where does Kim sit?" Only Kim raises a hand, and the others carry on working. Once you know, you walk straight there next time without asking.
+
+Sending a frame takes the other side's MAC address, but all you have is an IP address. The method for this moment is **ARP** (Address Resolution Protocol).
+
+## At a glance
+
+- ARP **finds a MAC address from an IP address**.
+- The question goes to **everyone** on the same network, the answer only to the one who asked.
+- The answer is written into the ARP cache and reused.
+- If the destination is on another network, you ask for **the router's MAC**, not the destination's.
+
+## Watch it work
+
+This is what A does before it can send a frame. Orange is the question, green the answer, blue the data A wanted to send.
+
+<ArpScene />
+
+Four places to look at:
+
+- [Step 2](?s=0&step=2#anim-1): nobody knows who the owner is, so the question has to go to everyone.
+- [Step 4](?s=0&step=4#anim-1): B writes down A's addresses **before** it answers, so B never has to ask about A.
+- [Step 5](?s=0&step=5#anim-1): the answer goes to A alone.
+- [Step 1](?s=1&step=1#anim-1): when the destination is on another network, the one to ask for becomes the router.
+
+## What the question and the answer say
+
+The question and the answer are **ARP messages** of the same shape. They travel in the data field of an Ethernet frame whose type is 0x0806.
+
+| Field | Question (request) | Answer (reply) |
+|---|---|---|
+| Opcode | 1 | 2 |
+| Sender MAC, IP | A's MAC and IP | B's MAC and IP |
+| Target IP | the IP being looked up (192.168.0.20) | A's IP |
+| Target MAC | no set value: this is what A wants to know | A's MAC |
+| Destination MAC of the frame | ff:ff:ff:ff:ff:ff (everyone) | A's MAC |
+
+With the fields for the kind and length of the two addresses, it comes to **28 bytes**.
+
+`tcpdump -e` shows ARP on the wire like this. The example is from the manual: `who-has` is the question and `is-at` the answer.
+
+```text
+RTSG Broadcast 0806 64: arp who-has csam tell rtsg
+CSAM RTSG 0806 64: arp reply csam is-at CSAM
+```
+
+## What the receiver does
+
+RFC 826 has the receiver handle a message in this order.
+
+1. If the sender IP is already in my table, update its MAC with the new value.
+2. If the target IP is not mine, stop here.
+3. If it is mine and step 1 updated nothing, add the sender to my table.
+4. **Only now** look at whether it is a question or an answer. If it is a question, send an answer.
+
+Writing comes first because communication is assumed to go both ways. If A was looking for B, B will soon have something to say to A.
+
+```java
+void receive(ArpPacket p) {                     // cache is a Map<IP, MAC>
+    boolean known = cache.containsKey(p.senderIp());
+    if (known) cache.put(p.senderIp(), p.senderMac());
+    if (!p.targetIp().equals(myIp)) return;     // not looking for me
+    if (!known) cache.put(p.senderIp(), p.senderMac());
+    if (p.op() == REQUEST) reply(p);            // a question gets an answer
+}
+```
+
+## Sending to another network
+
+ARP works **only within one link**. So before sending, A checks whether the destination is on its own network. It keeps just the front part of both addresses and compares them. With /24 that is the first 24 bits.
+
+```java
+int mask = 0xFFFFFF00;                   // /24
+int me   = 0xC0A8000A;                   // 192.168.0.10
+int dst  = 0xCB007114;                   // 203.0.113.20
+boolean local = (dst & mask) == (me & mask);   // false: another network
+```
+
+| Destination | IP asked for with ARP | Where the frame goes |
+|---|---|---|
+| 192.168.0.20 (same network) | 192.168.0.20 | B |
+| 203.0.113.20 (another network) | 192.168.0.1 (the gateway) | the router |
+
+What the router does next is in the lesson [Why there are two addresses](/en/learn/network/why-two-addresses/).
+
+## The packet that waits for the answer
+
+What happens to the packet while the MAC is being looked up? RFC 826, from 1982, said to throw it away, assuming that a higher layer would send it again.
+
+That loses the first packet of every conversation. So RFC 1122 changed the rule: keep at least **the latest one** and send it once the address is known (SHOULD).
+
+## Check yourself
+
+<Quiz questions={ARP_QUIZ} />
+
+## Sources
+
+- [RFC 826 (ARP)](https://www.rfc-editor.org/rfc/rfc826). The message fields, broadcasting the request and replying directly to the asker, the receiving order, the bidirectional assumption, throwing away the waiting packet.
+- [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122). Section 2.3.2.2 keeping at least one waiting packet (SHOULD), section 3.3.1.1 the mask-based check for the same network.
+- Linux manual [arp(7)](https://man7.org/linux/man-pages/man7/arp.7.html). ARP is used on directly connected networks.
+- [tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html). The output example.
+- [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737). The documentation address 203.0.113.20.

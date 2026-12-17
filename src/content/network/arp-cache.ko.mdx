@@ -1,0 +1,104 @@
+import { ArpCacheScene } from "@/animations/arp-cache/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ARP_CACHE_QUIZ } from "./arp-cache.quiz";
+
+한 번 알아낸 전화번호는 적어 두고 씁니다. 그런데 몇 년 된 번호라면 걸기 전에 조금 의심하게 됩니다. 상대가 번호를 바꿨을 수도 있으니까요.
+
+ARP 로 알아낸 MAC 주소도 그렇습니다. 매번 묻지 않으려고 **ARP 캐시**에 적어 두지만, 영원히 믿지는 않습니다.
+
+## 한눈에 보기
+
+- 답을 적어 두지 않으면 보낼 때마다 모두에게 물어야 한다.
+- 적어 둔 답은 틀린 값이 될 수 있다. 그래서 줄마다 **얼마나 믿을지**를 상태로 적는다.
+- 오래된 줄은 지우지 않고 의심만 하다가, 쓸 일이 생기면 확인한다.
+- 확인은 적어 둔 MAC 으로 **바로** 묻는다. 답이 없으면 실패로 적고, 다음에 보낼 때 모두에게 다시 묻는다.
+
+## 애니메이션으로 보기
+
+상자 하나가 A 의 캐시에 적힌 B 의 줄입니다. 시간이 흐르고 일이 생길 때마다 칸을 옮겨 갑니다.
+
+<ArpCacheScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- [2단계](?s=0&step=2#anim-1): 대화가 이어지는 동안은 다시 물을 필요가 없다.
+- [3단계](?s=0&step=3#anim-1): 시간이 지나도 줄을 **지우지 않는다**. 의심스럽다고 표시만 한다.
+- [5단계](?s=0&step=5#anim-1): 적어 둔 MAC 으로 B 에게만 묻는다.
+- [4단계](?s=1&step=4#anim-1): 실패한 줄은 처음으로 돌아간다. 보낼 것이 또 생기면 그때 모두에게 묻는다.
+
+## 왜 영원히 믿지 않나
+
+적어 둔 짝은 이럴 때 틀린 값이 됩니다.
+
+- 상대가 네트워크 카드를 바꿔 MAC 이 달라졌다.
+- 그 IP 를 이제 다른 장비가 쓴다.
+
+틀린 MAC 으로 보낸 프레임은 엉뚱한 곳으로 가거나 받을 곳이 없습니다. 그래서 RFC 1122 는 **오래된 줄을 없애는 방법**을 반드시 두라고 합니다(MUST).
+
+반대쪽 걱정도 있습니다. 답 없는 상대를 쉬지 않고 물으면 네트워크가 질문으로 가득 찹니다. 같은 문서는 이것을 막는 장치도 반드시 두라고 하고, 상대마다 1초에 한 번까지를 권합니다.
+
+## 상태 읽기
+
+리눅스는 ARP 캐시를 **이웃 표**라 부르고 `ip neigh` 로 보여 줍니다.
+
+```text
+192.168.0.1 dev eth0 lladdr 02:00:00:00:00:01 REACHABLE
+192.168.0.20 dev eth0 lladdr 02:00:00:00:00:0b STALE
+```
+
+`lladdr` 뒤가 MAC 이고, 줄 끝이 상태입니다.
+
+| 상태 | 뜻 |
+|---|---|
+| INCOMPLETE | 물었지만 아직 답이 없다 |
+| REACHABLE | 확인된 지 얼마 안 됐다. 그대로 쓴다 |
+| STALE | 쓸 수는 있지만 의심스럽다 |
+| DELAY | 확인하기 전에 소식을 잠깐 기다린다 |
+| PROBE | 확인하려고 묻는 중이다 |
+| FAILED | 끝내 답이 없었다 |
+| PERMANENT | 관리자가 넣은 고정 줄이다 |
+
+STALE 이 보여도 **고장이 아닙니다**. 한동안 말을 걸지 않은 상대라는 뜻일 뿐입니다. 다만 표의 크기에는 한도가 있어서, 줄이 많아지면 오래되고 덜 쓰는 줄부터 치웁니다.
+
+## 시간을 정하는 값
+
+`arp(7)` 매뉴얼의 기본값입니다.
+
+| 설정 | 기본값 | 뜻 |
+|---|---|---|
+| `base_reachable_time` | 30초 | 실제 유효 시간은 이 값의 절반 ~ 1.5배에서 무작위로 정한다. 15 ~ 45초 |
+| `delay_first_probe_time` | 5초 | 확인하기 전에 기다리는 시간 |
+| `ucast_solicit` | 3번 | 적어 둔 MAC 으로 바로 묻는 횟수 |
+| `mcast_solicit` | 3번 | 줄이 없거나 실패한 상대를 모두에게 묻는 횟수 |
+
+기다리는 5초 동안 TCP 의 ACK 가 오면 상대가 살아 있다는 증거입니다. 그러면 묻지 않고 REACHABLE 로 돌아갑니다.
+
+자바로 치면 만료 시간이 있는 `Map` 이지만, 만료된 값을 바로 버리지 않고 **다음에 쓸 때 확인한다**는 점이 다릅니다.
+
+## 직접 해 보기
+
+캐시를 비우고 게이트웨이에 `ping` 을 보내면 줄이 다시 생깁니다.
+
+```bash
+ip neigh                        # 지금의 표
+sudo ip neigh flush dev eth0    # 비우기
+ping -c 1 192.168.0.1           # 게이트웨이에게 말을 건다
+ip neigh                        # 줄이 다시 생겼다
+```
+
+윈도우에서는 `arp -a` 로 봅니다. IPv6 는 ARP 대신 **이웃 탐색**(Neighbor Discovery) 을 쓰는데, 리눅스에서는 같은 `ip neigh` 에 같은 상태 이름으로 나옵니다.
+
+## 확인 퀴즈
+
+<Quiz questions={ARP_CACHE_QUIZ} />
+
+## 출처
+
+- 리눅스 매뉴얼 [arp(7)](https://man7.org/linux/man-pages/man7/arp.7.html). 유효 시간과 STALE, 윗계층의 소식으로 연장, 5초 뒤 적어 둔 MAC 으로 세 번 묻기, 설정의 기본값.
+- 커널 문서 [IP Sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html). 확인에 실패한 뒤 이어서 모두에게 묻는 횟수 `mcast_resolicit` 의 기본값 0. `arp(7)` 은 곧바로 모두에게 묻는다고 적지만, 지금의 리눅스는 실패로 적고 끝냅니다.
+- 리눅스 매뉴얼 [ip-neighbour(8)](https://man7.org/linux/man-pages/man8/ip-neighbour.8.html). 상태의 뜻과 `flush`.
+- [RFC 1122 2.3.2.1절](https://www.rfc-editor.org/rfc/rfc1122). 오래된 줄을 없애는 방법(MUST), ARP 넘침 방지(MUST), 1초에 한 번.
+- [RFC 826](https://www.rfc-editor.org/rfc/rfc826). 적어 둔 MAC 으로 바로 물어보고 답이 없으면 지우는 생각.
+- [RFC 4861](https://www.rfc-editor.org/rfc/rfc4861). IPv6 의 이웃 탐색.
+- 마이크로소프트 문서 [arp](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/arp). `arp -a`.
+- `ip neigh` 의 출력 모양과 설정값은 우분투 24.04(WSL) 에서 확인했고, 주소는 예시 값으로 바꿨습니다. 둘째 줄은 설명을 위해 더한 예입니다.

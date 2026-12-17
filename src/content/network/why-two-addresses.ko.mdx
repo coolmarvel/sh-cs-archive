@@ -1,0 +1,98 @@
+import { WhyTwoAddressesScene } from "@/animations/why-two-addresses/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WHY_TWO_ADDRESSES_QUIZ } from "./why-two-addresses.quiz";
+
+택배 상자의 운송장에는 최종 주소가 적혀 있습니다. 그런데 이번 구간을 맡은 기사에게는 "다음 집하장은 어디"라는 쪽지가 더 필요합니다. 집하장을 지날 때마다 쪽지는 새로 붙고, 운송장은 그대로입니다.
+
+네트워크도 주소를 둘 씁니다. 운송장의 주소가 **IP 주소**, 쪽지가 **MAC 주소**, 집하장이 라우터입니다.
+
+## 한눈에 보기
+
+- IP 주소는 최종 목적지를, MAC 주소는 **바로 다음 장비**를 가리킨다.
+- 한 구간마다 패킷을 **프레임**에 담아 나른다. 프레임은 그 구간에서만 쓰고 버린다.
+- 라우터를 지날 때마다 프레임은 새것이 되고, 안에 든 IP 목적지는 그대로다.
+
+## 애니메이션으로 보기
+
+PC 가 다른 네트워크의 서버에게 패킷 하나를 보냅니다. 안쪽 상자가 패킷, 그것을 감싸는 바깥 상자가 프레임입니다.
+
+<WhyTwoAddressesScene />
+
+눈여겨볼 곳은 셋입니다.
+
+- [2단계](?step=2#anim-1): 패킷에는 서버의 IP 를, 프레임에는 **라우터의 MAC** 을 적는다. 두 주소가 서로 다른 장비를 가리킨다.
+- [4단계](?step=4#anim-1): 라우터가 프레임을 벗긴다. 패킷은 그대로 남는다.
+- [8단계](?step=8#anim-1): 구간이 둘이라 프레임도 둘을 썼다. 패킷의 IP 주소는 처음과 같다.
+
+## 두 주소는 쓰는 범위가 다르다
+
+| 구분 | IP 주소 | MAC 주소 |
+|---|---|---|
+| 가리키는 것 | 최종 목적지 | 이번 구간의 다음 장비 |
+| 쓰는 범위 | 출발지에서 목적지까지 | 한 구간 안 |
+| 길을 가며 | 목적지 주소는 그대로 | 라우터를 지날 때마다 새로 적는다 |
+| 길이 | 32비트(IPv4) | 48비트 |
+| 적는 모양 | 203.0.113.20 | 02:00:00:00:00:0a |
+| 누가 정하나 | 네트워크 설정 | 보통 네트워크 카드를 만든 회사 |
+
+한 구간이란 라우터를 거치지 않고 프레임이 바로 닿는 범위입니다. 집의 PC 와 공유기 사이가 한 구간이고, 공유기와 통신사 장비 사이가 또 한 구간입니다.
+
+[OSI 7계층](/learn/network/osi-seven-layers/) 으로 보면 IP 는 3계층, 프레임과 MAC 주소는 2계층의 일입니다.
+
+## 프레임에는 누구의 MAC 을 적나
+
+보내는 쪽은 먼저 목적지가 **같은 네트워크**에 있는지 봅니다(RFC 1122 3.3.1.1절).
+
+- 같으면 목적지에게 바로 보낸다. 프레임에는 목적지의 MAC 을 적는다.
+- 다르면 밖으로 나가는 문, 곧 **게이트웨이**에게 맡긴다. 프레임에는 게이트웨이의 MAC 을 적는다.
+
+게이트웨이는 다른 네트워크로 가는 패킷을 맡는 라우터입니다. 집에서는 공유기가 그 일을 합니다. 그림의 PC 가 처음 만든 프레임은 이렇습니다.
+
+| 어디 | 칸 | 값 |
+|---|---|---|
+| 프레임 | 목적지 MAC | 02:00:00:00:00:01 (라우터) |
+| 프레임 | 출발지 MAC | 02:00:00:00:00:0a (PC) |
+| 패킷 | 출발지 IP | 192.168.0.10 (PC) |
+| 패킷 | 목적지 IP | 203.0.113.20 (서버) |
+
+내 컴퓨터의 게이트웨이는 리눅스의 `ip route` 에서 `default via` 뒤에 나옵니다.
+
+```text
+default via 192.168.0.1 dev eth0 proto kernel onlink
+```
+
+## 라우터가 하는 일
+
+1. 프레임을 벗기고 안에 든 패킷의 IP 헤더를 읽는다.
+2. 패킷의 수명인 TTL 을 하나 줄이고 체크섬을 다시 계산한다. 자세한 내용은 [IP 헤더와 TTL](/learn/network/ip-header/) 레슨에 있다.
+3. 다음 장비의 MAC 을 적은 **새 프레임**에 패킷을 담아 내보낸다.
+
+자바로 줄여 쓰면 이렇습니다. 패킷 객체를 꺼내 새 상자에 옮겨 담는 일입니다.
+
+```java
+record Packet(String srcIp, String dstIp, int ttl, String data) {}
+record Frame(String dstMac, String srcMac, Packet packet) {}
+
+Frame forward(Frame in, String myMac, String nextMac) {
+    Packet p = in.packet();                                  // 1. 벗긴다
+    Packet aged = new Packet(p.srcIp(), p.dstIp(), p.ttl() - 1, p.data());
+    return new Frame(nextMac, myMac, aged);                  // 3. 새 프레임
+}
+```
+
+`dstIp` 는 손대지 않고 넘기고, MAC 두 칸은 통째로 새로 씁니다.
+
+> 집 공유기는 여기에 더해 출발지 IP 도 바꿉니다. 이것은 라우터의 기본 일이 아니라 [NAT](/learn/network/nat-translation/) 라는 다른 기능입니다.
+
+## 확인 퀴즈
+
+<Quiz questions={WHY_TWO_ADDRESSES_QUIZ} />
+
+## 출처
+
+- [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122). 3.3.1.1절 같은 네트워크인지 마스크로 판단하고, 아니면 게이트웨이로 보냄.
+- [RFC 1812 (IPv4 라우터 요구사항)](https://www.rfc-editor.org/rfc/rfc1812). 1절과 5.2.1절 라우터는 받은 링크 계층 헤더를 떼고, IP 헤더를 고치고, 다음 구간의 링크 계층 프레임에 담음.
+- [RFC 894 (이더넷 위의 IP)](https://www.rfc-editor.org/rfc/rfc894). IP 패킷을 이더넷 프레임의 데이터 칸에 담음.
+- [RFC 9542 (IANA 의 IEEE 802 관련 값)](https://www.rfc-editor.org/rfc/rfc9542). MAC 주소 48비트, 어떤 장비에서는 설정으로 바꿀 수 있음(6절).
+- [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737). 문서용 IPv4 블록. 서버 주소 203.0.113.20 을 여기서 골랐습니다.
+- `ip route` 의 출력은 우분투 24.04(WSL) 에서 확인한 모양이고, 주소는 예시 값으로 바꿨습니다.

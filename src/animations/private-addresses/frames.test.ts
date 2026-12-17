@@ -18,8 +18,9 @@ describe("사설 주소와 공인 주소 (NET-008)", () => {
     expect(seen.map((s) => s.packet?.home)).toEqual([PC_IP, PUBLIC_IP.ours]);
   });
 
-  it("공유기가 생긴 뒤의 답장은 우리 집 PC 에 닿는다", () => {
-    expect(states.at(-1)).toMatchObject({
+  it("공유기가 생긴 뒤의 답장은 우리 집 PC 에 닿고, 끝에 두 집을 함께 본다", () => {
+    expect(states.at(-1)).toMatchObject({ routers: true, packet: null });
+    expect(states.at(-2)).toMatchObject({
       routers: true,
       lost: false,
       packet: { kind: "reply", at: "pc", home: PC_IP },

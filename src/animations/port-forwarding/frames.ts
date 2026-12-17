@@ -9,6 +9,9 @@ export const ADDR = {
   router: "198.51.100.40",
   door: "198.51.100.40:8080",
   a: "192.168.0.10",
+  /** 헤어핀에서 A 가 쓰는 출발 끝점과, 공유기가 바꿔 적은 출발 끝점 */
+  aFrom: "192.168.0.10:50000",
+  hairpin: "198.51.100.40:50000",
   b: "192.168.0.20:80",
 } as const;
 
@@ -132,34 +135,34 @@ export function scenarios(locale: Locale): Scenario<PortForwardState>[] {
     "This time A, inside, reaches for B through the outside address.",
   );
   hairpin.push(
-    packet("request", "inside", ADDR.a, ADDR.door),
+    packet("request", "inside", ADDR.aFrom, ADDR.door),
     "도착지가 공유기의 주소라 패킷은 공유기로 올라갑니다.",
     "The destination is the router's address, so the packet goes up to the router.",
   );
   hairpin.push(
-    packet("request", "inside", ADDR.a, to, "dst"),
+    packet("request", "inside", ADDR.aFrom, to, "dst"),
     "규칙대로 도착지를 B 로 바꿉니다.",
     "Following the rule, the router changes the destination to B.",
   );
   hairpin.push(
-    packet("request", "inside", ADDR.router, to, "src"),
-    "출발지도 공유기의 바깥 주소로 바꿉니다.",
-    "It changes the source too, to its own outside address.",
+    packet("request", "inside", ADDR.hairpin, to, "src"),
+    "출발지도 공유기의 주소로 바꿉니다. 답장도 공유기를 거치게 하려는 것입니다.",
+    "It changes the source too, to its own address, so that the reply comes back this way.",
   );
   hairpin.push(
-    packet("request", "b", ADDR.router, to),
+    packet("request", "b", ADDR.hairpin, to),
     "머리핀처럼 꺾여 안쪽 B 에게 갑니다. B 는 공유기를 상대로 봅니다.",
     "Bent like a hairpin, it comes back in to B, which sees the router as its peer.",
   );
   hairpin.push(
-    packet("reply", "inside", ADDR.b, ADDR.router),
-    "B 의 답장도 공유기를 거칩니다.",
-    "B's reply passes through the router as well.",
+    packet("reply", "inside", ADDR.b, ADDR.hairpin),
+    "B 의 답장도 공유기로 옵니다. A 에게 바로 갔다면 A 가 못 알아봅니다.",
+    "B's reply goes to the router. Sent straight to A, it would come from an unknown address.",
   );
   hairpin.push(
-    packet("reply", "a", ADDR.door, ADDR.a, "src", "dst"),
-    "두 주소를 모두 되돌려 A 에게 전합니다.",
-    "The router undoes both changes and hands the reply to A.",
+    packet("reply", "a", ADDR.door, ADDR.aFrom, "src", "dst"),
+    "두 주소를 모두 되돌려 A 에게 전합니다. A 는 바깥 주소와 통한 줄 압니다.",
+    "The router undoes both changes. To A, the answer came from the outside address it asked.",
   );
   return [
     { label: say("바깥에서", "From outside"), frames: guest.frames },

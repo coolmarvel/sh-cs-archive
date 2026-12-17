@@ -27,9 +27,9 @@ describe("포트 포워딩 (NET-008)", () => {
 
   it("헤어핀에서는 B 가 보는 출발지가 공유기의 바깥 주소다", () => {
     expect(hairpin.find((s) => s.packet?.at === "b")?.packet).toMatchObject({
-      src: ADDR.router,
+      src: ADDR.hairpin,
       dst: ADDR.b,
     });
-    expect(hairpin.at(-1)?.packet).toMatchObject({ at: "a", src: ADDR.door, dst: ADDR.a });
+    expect(hairpin.at(-1)?.packet).toMatchObject({ at: "a", src: ADDR.door, dst: ADDR.aFrom });
   });
 });

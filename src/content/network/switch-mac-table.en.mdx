@@ -1,0 +1,89 @@
+import { SwitchMacTableScene } from "@/animations/switch-mac-table/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SWITCH_MAC_TABLE_QUIZ } from "./switch-mac-table.quiz";
+
+A new guard does not know who lives on which corridor. But when someone comes out of corridor 3, the guard notes "that person: corridor 3". A few days later the directory is full, although nobody explained anything.
+
+The **switch** that connects the computers in an office works like this. With no setup, it learns who is on which port just by watching frames go by.
+
+## At a glance
+
+- A switch keeps a table of **MAC address -> port**.
+- To learn it looks at the **source** of a frame, to choose where to send it looks at the **destination**.
+- If the destination is not in the table, the frame goes out of every port except the one it came in on.
+- A switch does not look at IP addresses and does not change the MACs in a frame.
+
+## Watch it work
+
+Three computers and a router are connected to a switch that was just turned on. The card is a frame, and only the last two characters of each MAC are shown.
+
+<SwitchMacTableScene />
+
+Four places to look at:
+
+- [Step 2](?step=2#anim-1): it sees the source 0c and writes "0c is on port 3".
+- [Step 4](?step=4#anim-1): the destination 0b is still unknown. The frame is meant for one place, yet it leaves by three ports.
+- [Step 8](?step=8#anim-1): B's answer is different. 0c is already noted, so the port is known at once.
+- [Step 11](?step=11#anim-1): the same frame sent again now goes to B alone.
+
+## Four rules
+
+| Rule | What it does |
+|---|---|
+| Learn | write the source MAC and the arrival port into the table |
+| Forward | if the destination MAC is in the table, send out of that port only |
+| Flood | if it is not in the table, or is broadcast, send out of every port except the arrival port |
+| Forget | remove a MAC that has not sent a frame for a while |
+
+The time before forgetting is 300 seconds by default in the Linux bridge. It keeps the table from staying out of date after a computer is plugged into another port.
+
+In Java it is one `Map` and a few lines.
+
+```java
+Map<String, Integer> table = new HashMap<>();          // MAC -> port
+
+void onFrame(EthFrame f, int inPort) {
+    table.put(f.src(), inPort);                        // learn
+    Integer out = table.get(f.dst());
+    if (f.isBroadcast() || out == null) {
+        for (int p : ports) if (p != inPort) send(p, f);   // flood
+    } else if (out != inPort) {
+        send(out, f);                                  // forward
+    }
+}
+```
+
+The last condition covers a destination that is **on the side the frame came from**. That frame has already reached it, so it is not sent out again.
+
+## Why it learns from the source
+
+A frame arriving on port 3 is proof that **its sender is on the side of port 3**. The destination offers no such proof, since the switch is still trying to find out where it is.
+
+So a device that has never sent a frame is not in the table. Frames for it keep being flooded, and from the moment it sends one answer they go to a single port.
+
+## Not the same table as the ARP cache
+
+The two are easy to confuse, but both the owner and the contents differ.
+
+| Table | Kept by | What -> what | Filled by |
+|---|---|---|---|
+| ARP cache | computers, routers | IP -> MAC | asking |
+| MAC table | switch | MAC -> port | watching frames go by |
+
+When A sends to B for the first time, the two are used in turn. A finds B's MAC with [ARP](/en/learn/network/arp/), and the switch finds the port for that MAC.
+
+## What a switch does not do
+
+- **It does not look at IP.** So an ARP question is nothing special. It is a frame with a broadcast destination, and it goes to everyone.
+- **It does not change MAC addresses.** A router builds a new frame, but a switch leaves the source and destination as they are.
+
+So computers do not know that there is a switch in between. As far as they can tell, they send straight to each other.
+
+## Check yourself
+
+<Quiz questions={SWITCH_MAC_TABLE_QUIZ} />
+
+## Sources
+
+- Linux kernel documentation [Ethernet Bridging](https://www.kernel.org/doc/html/v7.3/networking/bridge.html). Filtering and forwarding by destination MAC, learning from the source MAC, flooding unknown unicast and broadcast, forgetting after 300 seconds by default, normally not sending out of the arrival port.
+- [RFC 826](https://www.rfc-editor.org/rfc/rfc826). An ARP request is a broadcast frame.

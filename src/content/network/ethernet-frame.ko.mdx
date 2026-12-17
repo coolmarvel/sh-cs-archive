@@ -1,0 +1,114 @@
+import { EthernetFrameScene } from "@/animations/ethernet-frame/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ETHERNET_FRAME_QUIZ } from "./ethernet-frame.quiz";
+
+유선 랜에서 IP 패킷은 혼자 다니지 않습니다. 앞에는 받을 곳과 보낸 곳이, 뒤에는 망가졌는지 알아보는 값이 붙은 상자에 담겨 갑니다.
+
+이 상자가 **이더넷 프레임**입니다. 칸이 여섯뿐이라 한 번 조립해 보면 전부 읽을 수 있습니다.
+
+## 한눈에 보기
+
+- 헤더는 **14바이트**다. 목적지 MAC 6, 출발지 MAC 6, 타입 2 차례로 온다.
+- 타입 칸은 데이터를 한 층 위의 누구에게 넘길지 알려 준다.
+- 데이터가 46바이트보다 짧으면 0 으로 채워 프레임을 **64바이트 이상**으로 만든다.
+- 끝의 FCS 로 오는 길에 비트가 바뀌었는지 검사하고, 맞지 않으면 버린다.
+
+## 애니메이션으로 보기
+
+첫 장면은 안에서 바깥으로 프레임을 조립합니다. 둘째 장면은 받은 쪽이 오류를 찾는 방법입니다.
+
+<EthernetFrameScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- [1단계](?s=0&step=1#anim-1): 패킷이 45바이트라 1바이트가 모자란다. 그 자리를 0 으로 채운다.
+- [6단계](?s=0&step=6#anim-1): 목적지가 맨 앞에 있어서 처음 6바이트만 읽고도 내 것인지 안다.
+- [2단계](?s=1&step=2#anim-1): 받은 쪽이 다시 계산한 값과 적힌 값이 같으면 받아들인다.
+- [4단계](?s=1&step=4#anim-1): 비트 **하나**만 뒤집혔는데 계산 값은 통째로 달라진다.
+
+## 칸 여섯 개
+
+| 칸 | 크기 | 뜻 |
+|---|---|---|
+| 프리앰블 | 8바이트 | 프레임이 온다는 신호. 하드웨어가 걸러 낸다 |
+| 목적지 MAC | 6바이트 | 받을 인터페이스의 주소 |
+| 출발지 MAC | 6바이트 | 보낸 인터페이스의 주소 |
+| 타입 | 2바이트 | 데이터 칸에 든 것의 종류(EtherType) |
+| 데이터 | 46 ~ 1500바이트 | IP 패킷 같은 내용물 |
+| FCS | 4바이트 | 오류 검사 값(Frame Check Sequence) |
+
+IP 헤더는 출발지가 먼저 오지만 이더넷은 **목적지가 먼저**입니다.
+
+Wireshark 같은 프로그램에서는 보통 목적지 MAC 부터 데이터 끝까지만 보입니다. 프리앰블은 하드웨어가 걸러 내고, FCS 도 대부분의 카드가 프로그램에 넘기지 않기 때문입니다.
+
+## 가장 짧은 프레임과 가장 긴 프레임
+
+| 한도 | 계산 |
+|---|---|
+| 최소 64바이트 | 헤더 14 + 데이터 46 + FCS 4 |
+| 최대 1518바이트 | 헤더 14 + 데이터 1500 + FCS 4 |
+
+최대는 VLAN 태그도 점보 프레임도 쓰지 않을 때의 값입니다. 리눅스의 `ip link` 가 보여 주는 `mtu 1500` 이 바로 데이터 칸의 한도입니다.
+
+모자란 자리를 채우는 0 을 **패딩**이라 합니다. RFC 894 는 패딩이 "IP 패킷의 일부가 아니며 IP 헤더의 Total Length 에 들어가지 않는다"고 정합니다.
+
+그래서 받는 쪽 IP 는 패딩을 가려낼 수 있습니다. 그림의 패킷은 Total Length 가 45 이므로, 46바이트를 받아도 마지막 1바이트는 자기 것이 아닌 줄 압니다.
+
+## 타입 칸: 누구에게 넘길까
+
+| EtherType | 데이터 칸의 내용 |
+|---|---|
+| 0x0800 | IPv4 |
+| 0x0806 | ARP |
+| 0x86DD | IPv6 |
+| 0x8100 | VLAN 태그 |
+
+받는 쪽은 이 번호로 다음 담당을 고릅니다. 자바의 `switch` 와 똑같습니다.
+
+```java
+switch (etherType) {
+    case 0x0800 -> ipv4.receive(data);
+    case 0x0806 -> arp.receive(data);
+    case 0x86DD -> ipv6.receive(data);
+    default -> drop(data);
+}
+```
+
+> 이 칸의 값이 1500 이하이면 타입이 아니라 IEEE 802.3 의 **길이**로 읽습니다. EtherType 은 0x0600(1536) 이상이라 둘이 겹치지 않습니다.
+
+## FCS: 망가진 프레임 찾기
+
+보내는 쪽은 헤더와 데이터의 모든 바이트로 **CRC-32** 라는 4바이트 값을 계산해 끝에 적습니다. 받는 쪽도 같은 계산을 하고 두 값을 견줍니다. 다르면 프레임을 버립니다.
+
+자바의 `CRC32` 클래스가 같은 계산을 합니다. `HELLO` 의 마지막 글자에서 비트 하나만 바꾸면 이렇습니다.
+
+```java
+import java.util.zip.CRC32;
+
+static String crc(String text) {
+    CRC32 crc = new CRC32();
+    crc.update(text.getBytes());
+    return Long.toHexString(crc.getValue());
+}
+
+crc("HELLO");   // c1446436
+crc("HELLN");   // b64354a0  (O 와 N 은 마지막 비트만 다르다)
+```
+
+FCS 는 **실수로 생긴 오류**를 찾는 값입니다. 누구나 다시 계산해 적을 수 있으므로, 일부러 고친 프레임은 막지 못합니다.
+
+버려져서 빠진 데이터는 위쪽 계층의 [TCP](/learn/network/tcp-udp/) 가 알아채고 다시 보냅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={ETHERNET_FRAME_QUIZ} />
+
+## 출처
+
+- Wireshark 위키 [Ethernet](https://wiki.wireshark.org/Ethernet). 칸과 크기, 최소 64바이트와 패딩, 프리앰블과 FCS 가 보통 보이지 않는 이유, 1500 이하면 길이 칸, CRC 가 틀린 프레임은 받은 쪽이 버림.
+- [RFC 894 (이더넷 위의 IP)](https://www.rfc-editor.org/rfc/rfc894). 타입 0x0800, 데이터 칸 최소 46바이트와 0 패딩, 최대 1500바이트.
+- [RFC 9542 3절](https://www.rfc-editor.org/rfc/rfc9542). EtherType 은 0x0600 이상의 16비트 값.
+- [IANA IEEE 802 Numbers](https://www.iana.org/assignments/ieee-802-numbers/ieee-802-numbers.xhtml). EtherType 번호와 길이 칸의 범위.
+- 자바 21 문서 [CRC32](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/zip/CRC32.html).
+- 위키백과 [Cyclic redundancy check](https://en.wikipedia.org/wiki/Cyclic_redundancy_check). 이더넷과 gzip 이 같은 CRC-32 를 씀.
+- 그림의 FCS 값은 그림에 나온 프레임의 실제 바이트로 계산했습니다.

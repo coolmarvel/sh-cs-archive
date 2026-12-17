@@ -1,0 +1,104 @@
+import { ArpCacheScene } from "@/animations/arp-cache/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ARP_CACHE_QUIZ } from "./arp-cache.quiz";
+
+Once you have found a phone number, you write it down. But if the note is years old, you have some doubts before you call, because the other person may have changed numbers.
+
+MAC addresses found with ARP are the same. A computer writes them into its **ARP cache** to avoid asking every time, but it does not trust them forever.
+
+## At a glance
+
+- Without notes, every send would mean asking everyone again.
+- A note can become wrong. So each line has a state that says **how far to trust it**.
+- An old line is not deleted, only doubted, and checked when it is needed.
+- The check asks the noted MAC **directly**. With no answer the line is marked failed, and the next send asks everyone again.
+
+## Watch it work
+
+The box is B's line in A's cache. It moves from field to field as time passes and things happen.
+
+<ArpCacheScene />
+
+Four places to look at:
+
+- [Step 2](?s=0&step=2#anim-1): while the conversation goes on, there is no need to ask again.
+- [Step 3](?s=0&step=3#anim-1): when the time is up, the line is **not deleted**. It is only marked as doubtful.
+- [Step 5](?s=0&step=5#anim-1): the question goes to B alone, using the noted MAC.
+- [Step 4](?s=1&step=4#anim-1): a failed line starts over. The next time there is data to send, A asks everyone.
+
+## Why it is not trusted forever
+
+A noted pair becomes wrong in cases like these.
+
+- The other side changed its network card, so its MAC is different.
+- Another device now uses that IP.
+
+A frame sent to a wrong MAC ends up somewhere else or has no receiver at all. So RFC 1122 requires **a way to remove out-of-date lines** (MUST).
+
+There is an opposite worry too. Asking a silent neighbor without a break would fill the network with questions. The same document also requires a way to prevent that and recommends at most one question per second for each destination.
+
+## Reading the states
+
+Linux calls the ARP cache the **neighbour table** and shows it with `ip neigh`.
+
+```text
+192.168.0.1 dev eth0 lladdr 02:00:00:00:00:01 REACHABLE
+192.168.0.20 dev eth0 lladdr 02:00:00:00:00:0b STALE
+```
+
+The MAC follows `lladdr`, and the state is at the end of the line.
+
+| State | Meaning |
+|---|---|
+| INCOMPLETE | asked, but no answer yet |
+| REACHABLE | confirmed recently, use it as it is |
+| STALE | usable, but suspicious |
+| DELAY | waiting a moment for news before checking |
+| PROBE | asking, to check it |
+| FAILED | no answer in the end |
+| PERMANENT | a permanent line set by an administrator |
+
+Seeing STALE is **not a fault**. It only means you have not talked to that neighbor for a while. The table does have a limited size, though, so when it fills up, old and rarely used lines are cleared first.
+
+## The values that set the times
+
+These are the defaults in the `arp(7)` manual.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `base_reachable_time` | 30 seconds | the real validity is random between half and 1.5 times this value, 15 to 45 seconds |
+| `delay_first_probe_time` | 5 seconds | how long to wait before checking |
+| `ucast_solicit` | 3 times | how often to ask the noted MAC directly |
+| `mcast_solicit` | 3 times | how often to ask everyone, for a neighbor with no line or a failed one |
+
+If a TCP ACK arrives during the 5 seconds of waiting, that is proof the neighbor is alive, and the line returns to REACHABLE without a question.
+
+In Java terms this is a `Map` with expiry times, except that an expired value is not thrown away at once but **checked the next time it is used**.
+
+## Try it yourself
+
+Empty the cache, send a `ping` to the gateway, and the line comes back.
+
+```bash
+ip neigh                        # the table now
+sudo ip neigh flush dev eth0    # empty it
+ping -c 1 192.168.0.1           # talk to the gateway
+ip neigh                        # the line is back
+```
+
+On Windows, use `arp -a`. IPv6 uses **Neighbor Discovery** instead of ARP, but on Linux it shows up in the same `ip neigh` with the same state names.
+
+## Check yourself
+
+<Quiz questions={ARP_CACHE_QUIZ} />
+
+## Sources
+
+- Linux manual [arp(7)](https://man7.org/linux/man-pages/man7/arp.7.html). The validity time and STALE, extension through higher-layer feedback, three questions to the noted MAC after 5 seconds, the default settings.
+- Kernel documentation [IP Sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html). `mcast_resolicit`, the number of questions to everyone right after a failed check, is 0 by default. `arp(7)` says everyone is asked at once, but today's Linux marks the line as failed and stops.
+- Linux manual [ip-neighbour(8)](https://man7.org/linux/man-pages/man8/ip-neighbour.8.html). The meaning of the states, and `flush`.
+- [RFC 1122 section 2.3.2.1](https://www.rfc-editor.org/rfc/rfc1122). A way to flush out-of-date entries (MUST), preventing ARP flooding (MUST) and one per second.
+- [RFC 826](https://www.rfc-editor.org/rfc/rfc826). The idea of asking the noted MAC directly and deleting the line if no answer comes.
+- [RFC 4861](https://www.rfc-editor.org/rfc/rfc4861). Neighbor Discovery for IPv6.
+- Microsoft documentation [arp](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/arp). `arp -a`.
+- The shape of the `ip neigh` output and the settings were checked on Ubuntu 24.04 (WSL), with addresses replaced by example values. The second line was added as an illustration.

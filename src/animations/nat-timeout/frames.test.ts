@@ -5,8 +5,9 @@ const [quiet, alive] = scenarios("ko").map((s) => s.frames.map((f) => f.state));
 
 describe("NAT 표의 수명 (NET-008)", () => {
   it("쉬는 연결: 남은 시간이 줄고, 지나가면 차고, 124분을 쉬면 지워진다", () => {
-    expect(quiet.map((s) => s.left)).toEqual([124, 64, 124, 4, 0, 0]);
-    expect(quiet.at(-1)).toMatchObject({
+    expect(quiet.map((s) => s.left)).toEqual([124, 64, 124, 4, 0, 0, 0]);
+    expect(quiet.at(-1)).toMatchObject({ alive: false, packet: null });
+    expect(quiet.at(-2)).toMatchObject({
       alive: false,
       packet: { from: "server", delivered: false },
     });

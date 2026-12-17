@@ -1,0 +1,114 @@
+import { EthernetFrameScene } from "@/animations/ethernet-frame/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ETHERNET_FRAME_QUIZ } from "./ethernet-frame.quiz";
+
+On a wired LAN an IP packet does not travel alone. It rides in a box with the receiver and the sender written at the front, and a value at the back that shows whether anything was damaged.
+
+That box is the **Ethernet frame**. It has only six fields, so after building one you can read them all.
+
+## At a glance
+
+- The header is **14 bytes**: destination MAC 6, source MAC 6, then type 2.
+- The type field says who one layer up should get the data.
+- Data shorter than 46 bytes is filled with zeros, so that a frame is **at least 64 bytes**.
+- The FCS at the end shows whether bits changed on the way. If it does not match, the frame is dropped.
+
+## Watch it work
+
+The first scene builds a frame from the inside out. The second shows how the receiver finds an error.
+
+<EthernetFrameScene />
+
+Four places to look at:
+
+- [Step 1](?s=0&step=1#anim-1): the packet is 45 bytes, one short. That place is filled with a zero.
+- [Step 6](?s=0&step=6#anim-1): the destination is at the very front, so the first 6 bytes already tell a card whether the frame is its own.
+- [Step 2](?s=1&step=2#anim-1): the recomputed value equals the written one, so the frame is accepted.
+- [Step 4](?s=1&step=4#anim-1): only **one** bit flipped, yet the computed value is completely different.
+
+## The six fields
+
+| Field | Size | Meaning |
+|---|---|---|
+| Preamble | 8 bytes | A signal that a frame is coming. The hardware strips it |
+| Destination MAC | 6 bytes | The interface that should receive it |
+| Source MAC | 6 bytes | The interface that sent it |
+| Type | 2 bytes | What the data field holds (the EtherType) |
+| Data | 46 to 1500 bytes | The contents, such as an IP packet |
+| FCS | 4 bytes | The error check value (Frame Check Sequence) |
+
+In the IP header the source comes first, but in Ethernet **the destination comes first**.
+
+A program like Wireshark usually shows only the part from the destination MAC to the end of the data. The hardware strips the preamble, and most cards do not hand the FCS to programs either.
+
+## The shortest and the longest frame
+
+| Limit | Calculation |
+|---|---|
+| Minimum 64 bytes | header 14 + data 46 + FCS 4 |
+| Maximum 1518 bytes | header 14 + data 1500 + FCS 4 |
+
+The maximum holds without a VLAN tag or jumbo frames. The `mtu 1500` that Linux `ip link` prints is exactly the limit of the data field.
+
+The zeros that fill the gap are called **padding**. RFC 894 says that "this padding is not part of the IP packet and is not included in the total length field of the IP header."
+
+That is how the receiving IP can tell padding apart. The packet in the picture has a Total Length of 45, so even after receiving 46 bytes it knows that the last one is not its own.
+
+## The type field: who gets the data
+
+| EtherType | Data field holds |
+|---|---|
+| 0x0800 | IPv4 |
+| 0x0806 | ARP |
+| 0x86DD | IPv6 |
+| 0x8100 | VLAN tag |
+
+The receiver picks the next handler by this number, just like a Java `switch`.
+
+```java
+switch (etherType) {
+    case 0x0800 -> ipv4.receive(data);
+    case 0x0806 -> arp.receive(data);
+    case 0x86DD -> ipv6.receive(data);
+    default -> drop(data);
+}
+```
+
+> If this field holds 1500 or less, it is read as an IEEE 802.3 **length** instead of a type. EtherTypes are 0x0600 (1536) or larger, so the two never overlap.
+
+## The FCS: finding damaged frames
+
+The sender computes a 4-byte value called **CRC-32** over every byte of the header and the data and writes it at the end. The receiver does the same calculation and compares the two. If they differ, it drops the frame.
+
+Java's `CRC32` class does the same calculation. Change a single bit in the last letter of `HELLO` and this happens.
+
+```java
+import java.util.zip.CRC32;
+
+static String crc(String text) {
+    CRC32 crc = new CRC32();
+    crc.update(text.getBytes());
+    return Long.toHexString(crc.getValue());
+}
+
+crc("HELLO");   // c1446436
+crc("HELLN");   // b64354a0  (O and N differ in the last bit only)
+```
+
+The FCS finds errors that happen **by accident**. Anyone can recompute it, so it does not stop a frame that was changed on purpose.
+
+Data that went missing with a dropped frame is noticed and sent again by [TCP](/en/learn/network/tcp-udp/) in a higher layer.
+
+## Check yourself
+
+<Quiz questions={ETHERNET_FRAME_QUIZ} />
+
+## Sources
+
+- Wireshark wiki [Ethernet](https://wiki.wireshark.org/Ethernet). Fields and sizes, the 64-byte minimum and padding, why the preamble and FCS are usually not shown, 1500 or less meaning a length, and receivers throwing away a packet with a wrong CRC.
+- [RFC 894 (IP over Ethernet)](https://www.rfc-editor.org/rfc/rfc894). Type 0x0800, the 46-byte minimum with zero padding, the 1500-byte maximum.
+- [RFC 9542 section 3](https://www.rfc-editor.org/rfc/rfc9542). EtherTypes are 16-bit values of 0x0600 or larger.
+- [IANA IEEE 802 Numbers](https://www.iana.org/assignments/ieee-802-numbers/ieee-802-numbers.xhtml). EtherType numbers and the range of the length field.
+- Java 21 API [CRC32](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/zip/CRC32.html).
+- Wikipedia [Cyclic redundancy check](https://en.wikipedia.org/wiki/Cyclic_redundancy_check). Ethernet and gzip use the same CRC-32.
+- The FCS values in the picture were computed from the real bytes of the frame shown.

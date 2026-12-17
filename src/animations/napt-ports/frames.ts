@@ -96,8 +96,8 @@ export function scenarios(locale: Locale): Scenario<NaptState>[] {
   const b = table.assign("B", 50000);
   push(
     { ...move("B", "outer", b), rows: { ...s.rows, B: { inside: 50000, outside: b } } },
-    `그래서 B 에게는 다른 바깥 포트 ${b} 를 줍니다.`,
-    `So the router gives B another outside port, ${b}.`,
+    `그래서 B 에게는 비어 있는 다른 포트를 줍니다. 이번에는 ${b} 입니다.`,
+    `So the router picks another free port for B. This time it happens to be ${b}.`,
   );
   push(
     move("B", "server", b),

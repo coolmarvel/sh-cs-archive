@@ -59,8 +59,8 @@ export function scenarios(locale: Locale): Scenario<PrivateState>[] {
 
   push(
     {},
-    "우리 집 PC 와 옆집 PC 가 똑같은 주소를 씁니다.",
-    "The PC in our home and the PC next door use the very same address.",
+    "우리 집과 옆집 PC 가 같은 사설 주소를 씁니다. 집 안에서는 문제가 없습니다.",
+    "Our PC and the one next door use the same private address. Inside each home that is fine.",
   );
   push(
     card("request", "server", PC_IP),
@@ -109,6 +109,11 @@ export function scenarios(locale: Locale): Scenario<PrivateState>[] {
     card("reply", "pc", PC_IP, true),
     "공유기가 도착지를 되돌려 PC 에게 전해 줍니다.",
     "The router puts the PC's address back and hands the reply over.",
+  );
+  push(
+    { packet: null },
+    "옆집도 자기 공인 주소로 똑같이 합니다. 그래서 안쪽 주소는 겹쳐도 됩니다.",
+    "Next door does the same with its own public address, so inside addresses may repeat.",
   );
   return [{ label: say("답장의 길", "The way back"), frames }];
 }

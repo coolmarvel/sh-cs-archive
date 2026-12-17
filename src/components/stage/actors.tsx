@@ -46,6 +46,8 @@ export interface BlockProps {
   from?: Point;
   /** 글자를 왼쪽에 붙인다 */
   align?: "center" | "left";
+  /** 다른 물건을 담는 상자는 이름을 위쪽에 적는다(top). 담긴 물건은 이 상자 뒤에 그린다 */
+  labelAt?: "center" | "top";
   children?: ReactNode;
 }
 
@@ -67,6 +69,7 @@ export function Block({
   via,
   from,
   align = "center",
+  labelAt = "center",
   children,
 }: BlockProps) {
   const { paint } = useCanvas();
@@ -164,7 +167,7 @@ export function Block({
             key={label}
             className={`st-ink${mono ? " st-mono" : ""}`}
             x={tx}
-            y={sub ? -small * 0.42 : 0}
+            y={labelAt === "top" ? top + main * 1.1 : sub ? -small * 0.42 : 0}
             fontSize={main}
             textAnchor={anchor}
             dominantBaseline="central"

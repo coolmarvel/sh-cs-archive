@@ -14,6 +14,8 @@ export type DeviceKind =
   | "server"
   | "router"
   | "switch"
+  | "hub"
+  | "balancer"
   | "cloud"
   | "db"
   | "doc"
@@ -122,6 +124,31 @@ const DRAW: Record<DeviceKind, (paint: Paint) => ReactNode> = {
         </g>
       ))}
       <Led x={40} y={2} r={3.2} />
+    </>
+  ),
+  // 허브: 위로 번지는 신호 물결. 읽지 않고 되풀이하는 장비다
+  hub: (paint) => (
+    <>
+      <path
+        className="st-tone-line"
+        d="M-13 -24 a18 18 0 0 1 26 0 M-25 -35 a35 35 0 0 1 50 0"
+        transform="translate(5 0)"
+      />
+      <Slab x={-42} y={-10} w={84} h={30} d={12} r={5} paint={paint} />
+      {[-34, -15, 4, 23].map((x) => (
+        <rect key={x} className="st-port" x={x} y={-1} width={12} height={12} rx={2} />
+      ))}
+    </>
+  ),
+  // 부하 분산 장비: 앞면 화면에 한 줄이 세 갈래로 나뉜다
+  balancer: (paint) => (
+    <>
+      <Slab x={-46} y={-32} w={92} h={60} d={10} r={5} paint={paint} />
+      <rect className="st-port" x={-39} y={-25} width={78} height={46} rx={3} />
+      <path className="st-tone-line" d="M-30 -2 H-8 L18 -16 M-8 -2 H18 M-8 -2 L18 12" />
+      <Led x={26} y={-16} r={4} />
+      <Led x={26} y={-2} r={4} />
+      <Led x={26} y={12} r={4} />
     </>
   ),
   cloud: (paint) => (
@@ -292,7 +319,7 @@ export function Device({
   const { paint } = useCanvas();
   const t = useStageMotion();
   const k = size / 100;
-  const flat = kind === "router" || kind === "switch" || kind === "memory";
+  const flat = ["router", "switch", "memory", "hub", "balancer"].includes(kind);
   const foot = (flat ? 34 : kind === "cloud" ? 32 : 48) * k;
   return (
     <motion.g

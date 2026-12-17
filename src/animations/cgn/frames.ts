@@ -99,8 +99,8 @@ export function scenarios(locale: Locale): Scenario<CgnState>[] {
   const first = home.out(ADDR.pc);
   go.push(
     { ...packet("request", "isp", first, true), busy: "home" },
-    "집 공유기가 한 번 바꿉니다. 이것도 아직 공인 주소가 아닙니다.",
-    "The home router changes it once. This is still not a public address.",
+    "집 공유기가 한 번 바꿉니다. 100.64 는 사업자 망 안에서만 쓰는 주소입니다.",
+    "The home router changes it once. 100.64 addresses are used only inside the provider's network.",
   );
   const second = cgn.out(first);
   go.push(
@@ -122,6 +122,11 @@ export function scenarios(locale: Locale): Scenario<CgnState>[] {
     { ...packet("reply", "home", home.in(first)!, true), busy: "home" },
     "집 공유기가 자기 표를 보고 한 번 더 되돌립니다.",
     "The home router looks in its table and undoes the other one.",
+  );
+  go.push(
+    { packet: null },
+    "NAT 둘이 저마다 표를 들고, 나갈 때 한 번씩 바꾸고 올 때 한 번씩 되돌립니다.",
+    "Two NATs, two tables: each changes the packet once on the way out and back once on return.",
   );
 
   const home2 = new Nat(ADDR.home);
@@ -147,8 +152,8 @@ export function scenarios(locale: Locale): Scenario<CgnState>[] {
   cgn2.forward(port(ADDR.cgn), port(ADDR.home));
   come.push(
     { packet: null, cgnRule: true, busy: "cgn" },
-    "CGN 에도 8080번의 길을 내야 합니다.",
-    "The CGN needs a way in for 8080 as well.",
+    "CGN 은 사업자의 것입니다. 사업자가 여기에도 8080번의 길을 내 줬다고 합시다.",
+    "The CGN belongs to the provider. Suppose the provider opens 8080 there too.",
   );
   const isp = cgn2.in(port(ADDR.cgn))!;
   come.push(

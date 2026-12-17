@@ -77,8 +77,8 @@ export function scenarios(locale: Locale): Scenario<TimeoutState>[] {
 
   const quiet = story();
   quiet.show(
-    "연결이 지나는 길은 공유기의 표에 적힌 이 한 줄입니다.",
-    "The path of the connection is this one line in the router's table.",
+    "공유기 표의 이 한 줄이 연결의 길입니다. 124분, 곧 2시간 4분을 쉬면 지웁니다.",
+    "This line in the router's table is the path. After 124 idle minutes (2 h 4 min) it is removed.",
   );
   quiet.idle(
     60,
@@ -98,14 +98,18 @@ export function scenarios(locale: Locale): Scenario<TimeoutState>[] {
   );
   quiet.idle(
     4,
-    "4분이 더 지나자 공유기가 줄을 지웁니다.",
-    "Four more minutes, and the router removes the line.",
+    "4분이 더 지나자 줄을 지웁니다. 124분은 규격이 허락한 가장 짧은 시간입니다.",
+    "Four more minutes and the line is removed. 124 minutes is the shortest the standard allows.",
   );
   quiet.send(
     "data",
     "server",
     "서버가 뒤늦게 데이터를 보내지만, 줄이 없어 PC 에게 못 갑니다.",
     "The server finally sends data, but without the line it cannot reach the PC.",
+  );
+  quiet.show(
+    "공유기가 말없이 지우면 PC 와 서버는 아직 이어져 있다고 믿습니다.",
+    "If the router removes it silently, both ends still believe they are connected.",
   );
 
   const alive = story();
