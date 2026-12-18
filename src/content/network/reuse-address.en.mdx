@@ -1,0 +1,94 @@
+import { ReuseAddressScene } from "@/animations/reuse-address/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { REUSE_ADDRESS_QUIZ } from "./reuse-address.quiz";
+
+When guests leave a restaurant, nobody is seated at their table until it is cleared. But if both the old and the new guests say "never mind the clearing", the next ones can sit down at once.
+
+You stop a server, start it again right away and get `Address already in use`. Yet `ss -tlnp` shows **no one** listening. A finished connection is holding the seat, and the option that lets you step over it is **SO_REUSEADDR**.
+
+## At a glance
+
+- On the side that closes first, the connection stays for a while in **TIME-WAIT**. On Linux that is 60 seconds.
+- If the server closed first, this connection holds the server's port.
+- SO_REUSEADDR steps over it, but only if **both the old and the new socket** have it on.
+- If a server is still listening, the option does not help.
+
+## Watch it work
+
+On the left is the server being stopped, on the right the one being started. Below you see what is using port 8080.
+
+<ReuseAddressScene />
+
+- [Off, step 2](?s=0&step=2#anim-1): no listening socket, and it still fails.
+- [Both on, step 2](?s=1&step=2#anim-1): the new server gets in while TIME-WAIT is still there.
+- [When it fails, step 4](?s=2&step=4#anim-1): the option cannot push out a server that is listening.
+
+## Restarting with it on and off
+
+On Linux, a server was stopped and started again on the same port right away.
+
+| Old server | New server | Result |
+|---|---|---|
+| On | Off | `Address already in use` |
+| On | On | Works |
+| Off | On | `Address already in use` |
+| Off | Off | Works only after about 60 seconds |
+| On, still listening | On | `Address already in use` |
+
+If the guest closed first, there is no problem. TIME-WAIT stays with **the side that closes first**, so what is held is the guest's ephemeral port.
+
+> The connected sockets made by `accept()` inherit the setting of the listening socket. So the old server must have had it on **from the start**. Turning it on in the new server after the fact is too late.
+
+## In Java
+
+On Linux, a Java `ServerSocket` has it on from the start. That is why Java servers seldom meet this error when they restart. When you open sockets in C or Python, you have to **turn it on yourself**.
+
+| Java class | Default seen on Linux |
+|---|---|
+| `ServerSocket` | `true` |
+| `Socket` | `false` |
+| `DatagramSocket` | `false` |
+
+The Java documentation leaves the default open. If you depend on it, set it yourself **before** `bind`.
+
+```java
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+
+public class Restartable {
+    public static void main(String[] args) throws Exception {
+        try (ServerSocket server = new ServerSocket()) { // not bound yet
+            server.setReuseAddress(true);
+            server.bind(new InetSocketAddress(8080));
+            System.out.println(server.getReuseAddress()); // true
+        }
+    }
+}
+```
+
+## Same name, different meaning on Windows
+
+On Windows, SO_REUSEADDR forces a second bind **even to a port that is being listened on**. Microsoft warns that it is then undefined which socket gets the connections. Another program could use it to take over a port.
+
+So the JDK on Windows does not really set it even if you turn it on, and uses SO_EXCLUSIVEADDRUSE, which keeps a port to one socket, by default.
+
+| What you want | What to use |
+|---|---|
+| Stop and start again at once | SO_REUSEADDR on Linux |
+| Several sockets sharing one port | SO_REUSEPORT on Linux since 3.9, set on all of them |
+| A port for one socket only | SO_EXCLUSIVEADDRUSE on Windows |
+
+Why TIME-WAIT is needed at all belongs to [TIME-WAIT: who closes first](/en/learn/network/time-wait/).
+
+## Check yourself
+
+<Quiz questions={REUSE_ADDRESS_QUIZ} />
+
+## Sources
+
+- Linux manual [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html). SO_REUSEADDR fails when an active listening socket holds the port; SO_REUSEPORT (since 3.9) requires every sharing socket to set it.
+- Linux 6.12 source, `inet_bind_conflict` in [inet_connection_sock.c](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/inet_connection_sock.c). Both the previous and the new socket must have SO_REUSEADDR set to bind over TIME-WAIT.
+- Java 21 documentation, [ServerSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/ServerSocket.html). The initial setting is not defined.
+- OpenJDK 21 source, [NioSocketImpl.java](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/sun/nio/ch/NioSocketImpl.java) and [Net.java](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/sun/nio/ch/Net.java). What happens on Windows.
+- Microsoft, [Using SO_REUSEADDR and SO_EXCLUSIVEADDRUSE](https://learn.microsoft.com/en-us/windows/win32/winsock/using-so-reuseaddr-and-so-exclusiveaddruse).
+- The Linux results in both tables were seen with OpenJDK 21 in a network namespace cut off from the outside.

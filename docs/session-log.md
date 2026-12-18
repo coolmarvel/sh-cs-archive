@@ -12,6 +12,15 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-18 - 포트와 소켓을 작은 레슨으로 (v1.15.0, MINOR: 새 레슨)
+
+- **포트와 소켓 10편**: 묶음 `src/content/network/sockets.group.ts`(옛 slug `ports-sockets`). 포트 번호, 소켓과 파일 디스크립터, 듣는 소켓과 연결 소켓, 연결을 가르는 네 값, 임시 포트와 고갈, 0.0.0.0 과 127.0.0.1, Address already in use, SO_REUSEADDR: 다시 켜기, UDP 소켓, ss 와 netstat 읽기.
+- **독립 사실 재대조**: Linux v6.12(`inet_connection_sock.c`, `tcp_diag.c`, `inet_hashtables.c`), `socket(7)`, RFC 1122, Microsoft Winsock 문서, OpenJDK 21(`NioSocketImpl.java`, `Net.java`) 원문으로 대조. `reuse-address.{ko,en}.mdx` 출처에서 TIME-WAIT 위 `SO_REUSEADDR` 양쪽 설정 조건의 근거를 `socket(7)` 에서 `inet_connection_sock.c` 의 `inet_bind_conflict` 로 바로잡음.
+- **화면 확인과 다듬기**: 두 언어와 두 폭(1440x900, 390x800)의 모든 단계와 쪽을 확인. 좁은 화면 `reuse-address` 에서 아래 "손님" 과 좌우 `Zone` 이 가장자리에 닿던 것(`10,38 ~ 390,454`)을 안쪽으로 옮겨 `stage.spec.ts` 20/20 통과와 2차 스크린샷 확인.
+- **링크와 규칙**: `listening-socket`, `reuse-address`, `ephemeral-ports` 의 옛 `/learn/network/tcp-handshake/` 링크를 `listen-backlog`, `time-wait` 로, 이미 나눈 `layer-protocols`, `transport-layer` 의 옛 `/learn/network/ports-sockets/` 링크를 `port-numbers` 로 갱신. `domain-contract.md` 의 NET-013 에 재대조 기록과 새 장면 10개 수용 사례를 갱신하고, `todo.md` P3 퀴즈 백틱 목록에서 `ports-sockets` 를 뺌.
+- **검증**: `npm run verify` 통과(typecheck, lint, format:check, Vitest 161파일 2,189개, 훅 31건, 정적 빌드 319쪽). WSL 의 Docker Desktop 이 꺼져 있어 `npm run docker:up`(http://localhost:8084)은 실행하지 못했고, 빌드된 `out/` 을 정적 서버로 띄워 Playwright 전체 e2e 를 돌림: 558 통과, 8 건너뜀(기기 전용 시험), 실패 0 (37.4분). desktop, mobile 홈과 새 장면 10개 스크린샷 확인.
+- **다음**: TCP 흐름 제어(10편) 화면 확인, 검증, 공개 후 다음 에이전트용 인수인계 문서 정리.
+
 ## 2026-12-18 - TCP 연결을 작은 레슨으로 (v1.14.0, MINOR: 새 레슨)
 
 - **TCP 연결 10편**: 묶음 `src/content/network/tcp-connection.group.ts`(옛 slug `tcp-handshake`), 공용 상태 모델 `src/lib/tcp-endpoint.ts`. 연결은 양쪽의 기록, 3-way 핸드셰이크, ISN: 시작 번호 고르기, 연결이 안 될 때, accept 를 기다리는 줄, seq 와 ack 따라가기, FIN: 연결 끊기, TIME-WAIT: 먼저 닫은 쪽, CLOSE-WAIT 가 쌓일 때, TCP 상태 열한 가지.

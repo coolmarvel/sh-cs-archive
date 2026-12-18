@@ -1,0 +1,75 @@
+import { EphemeralPortsScene } from "@/animations/ephemeral-ports/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { EPHEMERAL_PORTS_QUIZ } from "./ephemeral-ports.quiz";
+
+At a swimming pool you get a locker key. You do not choose the number, and you give it back when you leave. On a crowded day the keys run out.
+
+The side that connects needs a port too. We choose the port of the server, but **our own port** is lent by the operating system. This lesson shows what happens when there is nothing left to lend.
+
+## At a glance
+
+- The operating system picks the port of the connecting side. This is an **ephemeral port**.
+- The default range on Linux is 32768 to 60999, 28,232 numbers in all.
+- Only connections to **the same port of the same server** compete for numbers. For another server, the same number can be used again.
+- The number of the side that closes first is held in TIME-WAIT for 60 seconds. Many short connections in a row use them all up.
+
+## Watch it work
+
+This was really run on Linux with only four numbers to lend. The plates on the shelf go up one by one, one for each connection.
+
+<EphemeralPortsScene />
+
+- [Step 4](?step=4#anim-1): the server is fine. What is missing is a number on our side.
+- [Step 5](?step=5#anim-1): another server still works, because the peer address, one of the four values of a connection, differs.
+- [Step 6](?step=6#anim-1): even the number of a finished connection does not come back for a while.
+
+## The range depends on the system
+
+It is not always the same as the dynamic ports of IANA.
+
+| System | Default range | Count | How to see it |
+|---|---|---|---|
+| Linux | 32768 to 60999 | 28,232 | `cat /proc/sys/net/ipv4/ip_local_port_range` |
+| Windows since Vista and Server 2008 | 49152 to 65535 | 16,384 | `netsh int ipv4 show dynamicport tcp` |
+| Windows before that | 1025 to 5000 | 3,976 | - |
+
+The numbers are not handed out in order but **shuffled**. If the next one were easy to guess, an attacker from outside could break into a connection more easily (RFC 6056).
+
+## The errors when they run out
+
+| What you were doing | The error in Java |
+|---|---|
+| `new Socket(server, 8080)` | `BindException: Cannot assign requested address` |
+| `new ServerSocket(0)` | `BindException: Address already in use` |
+
+A `BindException` while connecting is confusing. On Linux, it is how the error of `connect` shows up when no ephemeral port is left. **The server is not down.**
+
+## Keeping them from running out
+
+- **Reuse connections.** This is what HTTP keep-alive and database connection pools do. Try this first.
+- Spread over several server addresses or ports. With another peer, the numbers can be used again.
+- Widen `ip_local_port_range`. This buys time in an emergency.
+
+Forcing TIME-WAIT away is not the answer. It is there to keep late segments of an old connection out of a new one. [TIME-WAIT: who closes first](/en/learn/network/time-wait/) explains why it exists.
+
+## Keep server ports out of this range
+
+Suppose you decide to run a server on port 40000. If another program happens to have borrowed 40000 as its ephemeral port, the server does not start. It fails **only now and then**, so the cause is hard to find.
+
+- Pick server ports outside the ephemeral range.
+- If you must use one, list it in `net.ipv4.ip_local_reserved_ports`. It is then never lent automatically.
+
+> You can also borrow a free number on purpose. `new ServerSocket(0)` opens on a free ephemeral port, and `getLocalPort()` tells you which. Tests do this a lot.
+
+## Check yourself
+
+<Quiz questions={EPHEMERAL_PORTS_QUIZ} />
+
+## Sources
+
+- Linux kernel documentation, [IP Sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html). The defaults of `ip_local_port_range`, and `ip_local_reserved_ports`.
+- Linux manual [connect(2)](https://man7.org/linux/man-pages/man2/connect.2.html) and [ip(7)](https://man7.org/linux/man-pages/man7/ip.7.html). The errors when no ephemeral port is left.
+- Linux 6.12 source, [inet_hashtables.c](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/inet_hashtables.c). `__inet_hash_connect` tries even numbers first. The 60 seconds of TIME-WAIT are `TCP_TIMEWAIT_LEN` in [tcp.h](https://github.com/torvalds/linux/blob/v6.12/include/net/tcp.h).
+- [RFC 6056](https://www.rfc-editor.org/rfc/rfc6056) sections 1 and 3. Why numbers should be hard to predict.
+- Microsoft, [The default dynamic port range for TCP/IP has changed](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/default-dynamic-port-range-tcpip-chang). The ranges on Windows.
+- The order and the errors were seen with OpenJDK 21 in a network namespace cut off from the outside, with the range narrowed to four numbers.

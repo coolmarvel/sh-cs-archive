@@ -2501,94 +2501,6 @@ test("Paging lesson in English", async ({ page }) => {
   ]);
 });
 
-test("네트워크 레슨: 포트와 소켓 재생기의 한 포트 연결 셋, 이미 쓰는 포트, TIME-WAIT, UDP, 퀴즈 (CASE-140, CASE-141, CASE-142, CASE-143)", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/network/ports-sockets/");
-  await expect(page.getByRole("heading", { level: 1, name: "포트와 소켓" })).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "포트와 소켓: 한 포트의 여러 연결, 이미 쓰는 포트, TIME-WAIT, UDP",
-  });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  const chips = player.locator(".stage-iso-chip-label:visible");
-  // accept 가 큐의 연결에 fd 4 를 준다
-  await expect(async () => {
-    await slider.fill("5");
-    await expect(
-      player.getByRole("img", {
-        name: "198.51.100.20[100/3 tcp LISTEN 0.0.0.0:8080 *:* r, 100/4 tcp ESTAB 198.51.100.20:8080 192.0.2.10:50000 r] 192.0.2.10[300/3 tcp ESTAB 192.0.2.10:50000 198.51.100.20:8080]; 100: accept(3) = 4",
-      }),
-    ).toBeVisible({ timeout: 1000 });
-  }).toPass();
-  await expect(chips).toHaveText(["LISTEN", "ESTAB", "ESTAB"]);
-  // 같은 로컬 포트 8080 의 연결 셋: 데이터 조각은 네 값이 맞는 fd 5 로
-  await slider.fill("9");
-  await expect(chips).toHaveText(["LISTEN", "ESTAB", "ESTAB", "ESTAB", "ESTAB", "ESTAB", "ESTAB"]);
-  await expect(player.locator(".stage-ps-mono:visible", { hasText: /->\s100\/5$/ })).toHaveCount(1);
-  await expect(player.locator(".stage-dl-pc:visible")).toHaveCount(1);
-  await snap(page, "ports-player", testInfo.project.name);
-
-  // 이미 쓰는 포트: 두 번째 서버의 bind 가 EADDRINUSE, 자바는 BindException
-  await player.getByRole("radio", { name: "이미 쓰는 포트" }).click();
-  await slider.fill("2");
-  await expect(chips).toHaveText(["LISTEN", "new", "EADDRINUSE"]);
-  await expect(
-    player.locator(".stage-dl-small:visible", { hasText: "BindException: Address already in use" }),
-  ).toHaveCount(1);
-
-  // TIME-WAIT 뒤 다시 켜기: SO_REUSEADDR 를 끈 새 소켓은 실패, 켠 소켓은 성공
-  await player.getByRole("radio", { name: "TIME-WAIT 뒤 다시 켜기" }).click();
-  await slider.fill("5");
-  await expect(chips).toHaveText(["TIME-WAIT", "new", "EADDRINUSE"]);
-  await expect(player.locator(".stage-ps-mono:visible", { hasText: /^57s$/ })).toHaveCount(1);
-  await slider.fill("7");
-  await expect(
-    player.getByRole("img", {
-      name: "198.51.100.20[- tcp TIME-WAIT 198.51.100.20:8080 192.0.2.10:50000 r tw56, 101/3 tcp - 0.0.0.0:8080 *:* r]; 101: bind(3, 0.0.0.0:8080) = 0",
-    }),
-  ).toBeVisible();
-
-  // UDP: connect 한 B 의 소켓은 다른 상대의 데이터그램을 받지 않는다
-  await player.getByRole("radio", { name: "UDP 소켓" }).click();
-  await slider.fill("7");
-  await expect(player.locator(".stage-chip-pkt--drop:visible")).toHaveCount(1);
-  await expect(
-    player.locator(".stage-ps-mono:visible", { hasText: /->\s받는\s소켓\s없음$/ }),
-  ).toHaveCount(1);
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1
-    .getByRole("radio", {
-      name: /^LISTEN\s소켓\s하나와\saccept\s가\s만든\s연결\s소켓\s둘이\s모두\s로컬\s포트\s18080\s이고,\s연결은\s상대\s포트로\s갈린다$/,
-    })
-    .check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("Ports and sockets lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/network/ports-sockets/");
-  await expect(page.getByRole("heading", { level: 1, name: "Ports and sockets" })).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "Ports and sockets: many connections on one port, a port in use, TIME-WAIT, UDP",
-  });
-  await player.getByRole("radio", { name: "A port already in use" }).click();
-  await player.getByRole("slider", { name: "Position" }).fill("2");
-  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
-    "LISTEN",
-    "new",
-    "EADDRINUSE",
-  ]);
-  await player.getByRole("radio", { name: "UDP sockets" }).click();
-  await player.getByRole("slider", { name: "Position" }).fill("7");
-  await expect(
-    player.locator(".stage-ps-mono:visible", { hasText: /->\sno\ssocket$/ }),
-  ).toHaveCount(1);
-});
-
 test("자료구조 레슨: 해시 테이블 재생기의 넣기와 사슬, 16칸에서 32칸으로, 충돌과 트리, 퀴즈 (CASE-150, CASE-151, CASE-152)", async ({
   page,
 }, testInfo) => {
@@ -3949,7 +3861,6 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/network/ip-fragmentation-mtu/",
     "/learn/db/wal-crash-recovery/",
     "/learn/os/paging-address-translation/",
-    "/learn/network/ports-sockets/",
     "/learn/dsa/hash-table/",
     "/learn/os/page-replacement/",
     "/learn/os/mmap/",
@@ -4314,8 +4225,6 @@ const SCENE_PAGES = [
   "/en/learn/db/wal-crash-recovery/",
   "/learn/os/paging-address-translation/",
   "/en/learn/os/paging-address-translation/",
-  "/learn/network/ports-sockets/",
-  "/en/learn/network/ports-sockets/",
   "/learn/dsa/hash-table/",
   "/en/learn/dsa/hash-table/",
   "/learn/os/page-replacement/",

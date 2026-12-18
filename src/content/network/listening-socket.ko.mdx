@@ -1,0 +1,81 @@
+import { ListeningSocketScene } from "@/animations/listening-socket/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { LISTENING_SOCKET_QUIZ } from "./listening-socket.quiz";
+
+은행에 들어가면 접수 창구는 하나인데 상담 창구는 여럿입니다. 접수 창구는 손님을 상담 창구에 앉히고 바로 다음 손님을 맞습니다. 상담은 하지 않습니다.
+
+서버도 이렇게 일합니다. 손님을 **맞는 소켓**과 손님을 **맡는 소켓**이 따로입니다. 포트는 하나뿐인데 어떻게 여러 손님을 함께 받는지 봅니다.
+
+## 한눈에 보기
+
+- **듣는 소켓**은 연결 요청을 맞기만 한다. 서버에 하나다.
+- `accept()` 를 부를 때마다 **연결 소켓**이 하나 새로 생긴다. 데이터는 이 소켓으로 오간다.
+- 연결 소켓의 포트도 서버의 포트와 같다. 새 포트로 옮겨 가지 않는다.
+- 연결 하나를 닫아도 듣는 소켓과 다른 연결은 그대로다.
+
+## 애니메이션으로 보기
+
+왼쪽 아래가 듣는 소켓, 오른쪽 세 칸이 연결 소켓의 자리입니다. 손님 셋이 차례로 연결합니다.
+
+<ListeningSocketScene />
+
+- [2단계](?step=2#anim-1): 듣는 소켓이 변하는 것이 아니라 소켓이 하나 더 생긴다.
+- [6단계](?step=6#anim-1): 연결된 뒤의 데이터는 듣는 소켓에 들르지 않는다.
+- [7단계](?step=7#anim-1): 네 소켓이 모두 8080번이다. 무엇으로 구별하는지는 [다음 레슨](/learn/network/connection-tuple/)에서 본다.
+
+## 서버가 부르는 네 가지
+
+| 차례 | 호출 | 하는 일 | 자바 |
+|---|---|---|---|
+| 1 | `socket` | 소켓을 만든다 | `new ServerSocket(8080)` 이 셋을 한 번에 |
+| 2 | `bind` | 주소와 포트를 붙인다 | 위와 함께 |
+| 3 | `listen` | 듣는 소켓으로 바꾼다 | 위와 함께 |
+| 4 | `accept` | 연결 하나를 꺼내 새 소켓을 만든다 | `accept()` 가 돌려주는 `Socket` |
+
+손님 쪽은 더 짧습니다. `socket` 으로 만들고 `connect` 로 연결합니다. 자바에서는 `new Socket("서버", 8080)` 한 줄입니다.
+
+## 손님마다 일꾼 하나
+
+연결 소켓이 따로 있으니 손님마다 **스레드를 나눠** 맡길 수 있습니다. 듣는 쪽은 바로 다음 `accept()` 로 돌아갑니다.
+
+```java
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.util.concurrent.Executors;
+
+public class EchoServer {
+    public static void main(String[] args) throws Exception {
+        try (ServerSocket listener = new ServerSocket(8080);
+             var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            while (true) {
+                Socket guest = listener.accept();      // 올 때까지 기다린다
+                workers.submit(() -> {
+                    try (guest) {                      // 이 손님의 소켓만 닫는다
+                        guest.getInputStream().transferTo(guest.getOutputStream());
+                    }
+                    return null;
+                });
+            }
+        }
+    }
+}
+```
+
+`accept()` 는 손님이 없으면 **멈춰서 기다립니다**. 한 손님을 다 맡은 뒤에 다음 `accept()` 를 부르면, 그동안 다른 손님은 줄을 서야 합니다.
+
+## accept 는 연결을 만들지 않는다
+
+연결을 맺는 악수는 **운영체제가** 합니다. `accept()` 는 이미 맺어진 연결을 꺼낼 뿐입니다. 그래서 서버가 바빠서 `accept()` 를 못 불러도 손님 쪽에서는 연결이 된 것으로 보입니다.
+
+꺼내지 않은 연결은 듣는 소켓 앞에 줄을 섭니다. 이 줄의 길이가 `backlog` 이고 자바의 기본값은 50 입니다. 줄이 차면 어떻게 되는지는 [accept 를 기다리는 줄](/learn/network/listen-backlog/)에서 다룹니다.
+
+## 확인 퀴즈
+
+<Quiz questions={LISTENING_SOCKET_QUIZ} />
+
+## 출처
+
+- 리눅스 매뉴얼 [accept(2)](https://man7.org/linux/man-pages/man2/accept.2.html). 새 연결 소켓을 만들고 원래 소켓은 영향을 받지 않는다.
+- 리눅스 매뉴얼 [listen(2)](https://man7.org/linux/man-pages/man2/listen.2.html). 듣는 소켓과 backlog 의 뜻.
+- Java 21 문서 [ServerSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/ServerSocket.html). 생성자가 곧바로 bind 한다는 것과 기본 줄 길이 50.
+- 세 연결의 로컬 포트가 모두 8080 인 것은 바깥과 끊은 네트워크 이름공간에서 OpenJDK 21 로 확인했습니다. 첫 소켓이 fd 3 인 것은 C 나 파이썬 프로그램의 번호이고, 자바에서는 앞 번호를 JDK 가 먼저 써서 더 큽니다.

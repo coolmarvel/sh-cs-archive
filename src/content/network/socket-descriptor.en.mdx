@@ -1,0 +1,82 @@
+import { SocketDescriptorScene } from "@/animations/socket-descriptor/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SOCKET_DESCRIPTOR_QUIZ } from "./socket-descriptor.quiz";
+
+Leave your coat at a cloakroom and you get a ticket with a number. The coat hangs in the back, and all you hold is the number. Show the number, and you get your coat.
+
+A **socket** is kept in the back as well. It is an endpoint for network communication, and it belongs to the kernel. What the program receives is a number called a **file descriptor**.
+
+## At a glance
+
+- A socket lives in the kernel. The program refers to it by a small integer, the file descriptor (fd).
+- A new number is always **the lowest one that is free** in that program.
+- Files and sockets share one table, so `read`, `write` and `close` work on both.
+- Every program has its own table. Number 3 in one program has nothing to do with number 3 in another.
+
+## Watch it work
+
+On the left is the program's table of numbers, on the right the kernel. Each number is tied to one thing.
+
+<SocketDescriptorScene />
+
+- [Step 3](?step=3#anim-1): all that the program holds is the integer 3.
+- [Step 7](?step=7#anim-1): a closed number soon belongs to something else. Use the old number after closing and you touch the wrong socket.
+- [Step 8](?step=8#anim-1): the tables are separate, so program B uses number 3 as well.
+
+## What one number lets you do
+
+| Call | What it does |
+|---|---|
+| `socket()` | Makes a socket and returns its number |
+| `write(3)` | Sends data through socket 3 |
+| `read(3)` | Reads data that arrived at socket 3 |
+| `close(3)` | Frees number 3. If no other number points to the socket, the connection is closed too |
+
+The last three are **the same calls used for files**. Even standard output is just number 1, so a program need not know whether it writes to a screen or to a network. The lesson [Linux file descriptors and pipes](/en/learn/os/linux-fd-pipes/) has more on this.
+
+## Seeing the numbers of a Java program
+
+Java's `Socket` is an object wrapped around this number. It does not show the number, but on Linux you can see it in `/proc/<process id>/fd`.
+
+Here is what happened when a program opened a `ServerSocket`, opened a file, closed the socket and opened a `DatagramSocket`.
+
+| Action | Number |
+|---|---|
+| Java has just started | 0, 1, 2, plus 3 and 4 opened by the JDK itself |
+| `new ServerSocket(8080)` | 5 |
+| Open a file | 6 |
+| Close the `ServerSocket` | 5 becomes free |
+| `new DatagramSocket()` | 5 again |
+
+There is a simple reason why our first socket is 5 and not 3. Number 3 is the module file of the JDK and number 4 is a socket the JDK uses internally, so both were taken.
+
+## Numbers leak if you do not close
+
+Numbers are not endless. Each process has a limit on how many it may have open. When unclosed sockets pile up, neither a new socket nor a new file can be opened. The error is then `Too many open files`.
+
+```java
+import java.net.Socket;
+
+public class Hello {
+    public static void main(String[] args) throws Exception {
+        // leaving the block calls close(), even after an exception
+        try (Socket socket = new Socket("127.0.0.1", 8080)) {
+            socket.getOutputStream().write("HELLO".getBytes());
+        }
+    }
+}
+```
+
+> The JDK does close a socket you dropped without closing, after garbage collection. But nobody knows when that will be. Closing it right away with **try-with-resources** is the way to go.
+
+## Check yourself
+
+<Quiz questions={SOCKET_DESCRIPTOR_QUIZ} />
+
+## Sources
+
+- Linux manual [socket(2)](https://man7.org/linux/man-pages/man2/socket.2.html). A socket is an endpoint for communication, and the call returns the lowest number not currently open.
+- Linux manual [proc_pid_fd(5)](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html). Looking at the open numbers of a process.
+- Linux manual [getrlimit(2)](https://man7.org/linux/man-pages/man2/getrlimit.2.html). RLIMIT_NOFILE, the limit on open numbers.
+- OpenJDK 21 source, [NioSocketImpl.java](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/sun/nio/ch/NioSocketImpl.java). The Cleaner that closes dropped sockets.
+- The numbers were seen with OpenJDK 21 in a network namespace cut off from the outside.

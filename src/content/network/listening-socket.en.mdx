@@ -1,0 +1,81 @@
+import { ListeningSocketScene } from "@/animations/listening-socket/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { LISTENING_SOCKET_QUIZ } from "./listening-socket.quiz";
+
+A bank has one reception desk and several service counters. The reception desk sends each guest to a counter and greets the next one right away. It does not serve anyone itself.
+
+A server works the same way. The socket that **greets** guests and the socket that **serves** a guest are different ones. This lesson shows how one port can take care of many guests at once.
+
+## At a glance
+
+- A **listening socket** only receives connection requests. The server has one.
+- Each call to `accept()` creates a new **connected socket**. Data flows through that one.
+- A connected socket has the same port as the server. It is not moved to a new one.
+- Closing one connection leaves the listening socket and the other connections alone.
+
+## Watch it work
+
+At the bottom left is the listening socket, with room for three connected sockets next to it. Three guests connect one after another.
+
+<ListeningSocketScene />
+
+- [Step 2](?step=2#anim-1): the listening socket does not change into something else. A second socket appears.
+- [Step 6](?step=6#anim-1): once connected, data no longer stops at the listening socket.
+- [Step 7](?step=7#anim-1): all four sockets are on port 8080. The [next lesson](/en/learn/network/connection-tuple/) shows what tells them apart.
+
+## The four calls a server makes
+
+| Order | Call | What it does | Java |
+|---|---|---|---|
+| 1 | `socket` | Makes a socket | `new ServerSocket(8080)` does all three |
+| 2 | `bind` | Gives it an address and a port | as above |
+| 3 | `listen` | Turns it into a listening socket | as above |
+| 4 | `accept` | Takes out one connection as a new socket | the `Socket` returned by `accept()` |
+
+The guest has less to do: `socket` to make one and `connect` to connect. In Java that is a single line, `new Socket("server", 8080)`.
+
+## One worker per guest
+
+Since every guest has a socket of its own, each can be handed to **its own thread**. The listening side goes straight back to the next `accept()`.
+
+```java
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.util.concurrent.Executors;
+
+public class EchoServer {
+    public static void main(String[] args) throws Exception {
+        try (ServerSocket listener = new ServerSocket(8080);
+             var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            while (true) {
+                Socket guest = listener.accept();      // waits until someone comes
+                workers.submit(() -> {
+                    try (guest) {                      // closes only this guest's socket
+                        guest.getInputStream().transferTo(guest.getOutputStream());
+                    }
+                    return null;
+                });
+            }
+        }
+    }
+}
+```
+
+With no guest around, `accept()` **stops and waits**. If you serve one guest to the end before calling `accept()` again, the others have to wait in line.
+
+## accept does not make the connection
+
+The handshake is done by **the operating system**. `accept()` only takes out a connection that already exists. So even if a busy server cannot call `accept()` for a while, the guest sees a connection that worked.
+
+Connections not yet taken out wait in line at the listening socket. The length of that line is the `backlog`, 50 by default in Java. What happens when it is full belongs to [the line waiting for accept](/en/learn/network/listen-backlog/).
+
+## Check yourself
+
+<Quiz questions={LISTENING_SOCKET_QUIZ} />
+
+## Sources
+
+- Linux manual [accept(2)](https://man7.org/linux/man-pages/man2/accept.2.html). It creates a new connected socket, and the original socket is unaffected.
+- Linux manual [listen(2)](https://man7.org/linux/man-pages/man2/listen.2.html). Listening sockets and the meaning of backlog.
+- Java 21 documentation, [ServerSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/ServerSocket.html). The constructor binds right away, and the default line length is 50.
+- That all three connections have local port 8080 was checked with OpenJDK 21 in a network namespace cut off from the outside. A first socket with fd 3 is what a C or Python program gets. In Java the JDK uses some numbers first, so it is higher.

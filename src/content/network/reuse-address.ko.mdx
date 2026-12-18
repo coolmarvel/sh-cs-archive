@@ -1,0 +1,94 @@
+import { ReuseAddressScene } from "@/animations/reuse-address/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { REUSE_ADDRESS_QUIZ } from "./reuse-address.quiz";
+
+식당 손님이 나가도 상을 치울 때까지는 다음 손님을 앉히지 않습니다. 그런데 두 손님이 모두 "치우는 중이어도 괜찮다"고 하면 바로 앉힐 수 있습니다.
+
+서버를 껐다 바로 켰는데 `Address already in use` 가 납니다. `ss -tlnp` 에는 듣는 프로그램이 **아무도 없습니다**. 자리를 잡고 있는 것은 끝난 연결이고, 이것을 넘어가게 하는 설정이 **SO_REUSEADDR** 입니다.
+
+## 한눈에 보기
+
+- 먼저 닫은 쪽의 연결은 **TIME-WAIT** 로 한동안 남는다. 리눅스에서는 60초다.
+- 서버가 먼저 닫았으면 이 연결이 서버의 포트를 잡고 있다.
+- SO_REUSEADDR 를 켜면 건너뛴다. 단, **옛 소켓과 새 소켓이 모두** 켜야 한다.
+- 아직 듣고 있는 서버가 있으면 켜도 소용없다.
+
+## 애니메이션으로 보기
+
+왼쪽이 끄는 서버, 오른쪽이 다시 켜는 서버입니다. 아래에는 8080번 포트를 쓰고 있는 것들이 보입니다.
+
+<ReuseAddressScene />
+
+- [끈 채로 2단계](?s=0&step=2#anim-1): 듣는 소켓은 없는데도 실패한다.
+- [둘 다 켬 2단계](?s=1&step=2#anim-1): TIME-WAIT 가 남아 있는 채로 새 서버가 들어간다.
+- [안 되는 경우 4단계](?s=2&step=4#anim-1): 설정은 듣는 중인 서버를 밀어내지 못한다.
+
+## 켜고 끄며 다시 켜 본 결과
+
+리눅스에서 서버를 끄고 곧바로 같은 포트로 다시 켰습니다.
+
+| 옛 서버 | 새 서버 | 결과 |
+|---|---|---|
+| 켬 | 끔 | `Address already in use` |
+| 켬 | 켬 | 성공 |
+| 끔 | 켬 | `Address already in use` |
+| 끔 | 끔 | 60초쯤 지나야 성공 |
+| 켬, 아직 듣는 중 | 켬 | `Address already in use` |
+
+손님이 먼저 닫았다면 이 문제는 없습니다. TIME-WAIT 는 **먼저 닫은 쪽**에 남으니, 잡혀 있는 것은 손님의 임시 포트입니다.
+
+> `accept()` 가 만든 연결 소켓은 듣는 소켓의 설정을 물려받습니다. 그래서 옛 서버가 **처음 열 때부터** 켜 두어야 합니다. 사고가 난 뒤에 새 서버만 켜면 늦습니다.
+
+## 자바에서는
+
+리눅스의 자바 `ServerSocket` 은 처음부터 켜져 있습니다. 그래서 자바 서버는 다시 켤 때 이 오류를 잘 만나지 않습니다. C 나 파이썬으로 소켓을 직접 열면 **직접 켜야** 합니다.
+
+| 자바 클래스 | 리눅스에서 본 기본값 |
+|---|---|
+| `ServerSocket` | `true` |
+| `Socket` | `false` |
+| `DatagramSocket` | `false` |
+
+자바 문서는 기본값을 정해 두지 않았습니다. 꼭 필요하면 `bind` **앞에** 직접 부릅니다.
+
+```java
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+
+public class Restartable {
+    public static void main(String[] args) throws Exception {
+        try (ServerSocket server = new ServerSocket()) { // 아직 묶지 않는다
+            server.setReuseAddress(true);
+            server.bind(new InetSocketAddress(8080));
+            System.out.println(server.getReuseAddress()); // true
+        }
+    }
+}
+```
+
+## 이름은 같지만 윈도우에서는 다르다
+
+윈도우의 SO_REUSEADDR 는 **듣는 중인 포트까지** 억지로 함께 묶게 합니다. 마이크로소프트는 이때 어느 쪽이 연결을 받을지 정해지지 않는다고 경고합니다. 다른 프로그램이 포트를 가로채는 데 쓰일 수 있습니다.
+
+그래서 윈도우의 JDK 는 이 설정을 켜도 실제로는 걸지 않고, 포트를 혼자 쓰는 SO_EXCLUSIVEADDRUSE 를 기본으로 씁니다.
+
+| 하고 싶은 일 | 쓰는 것 |
+|---|---|
+| 껐다 바로 켜기 | 리눅스의 SO_REUSEADDR |
+| 여러 소켓이 한 포트를 나눠 듣기 | 리눅스 3.9 부터의 SO_REUSEPORT. 모두가 켜야 한다 |
+| 포트를 혼자만 쓰기 | 윈도우의 SO_EXCLUSIVEADDRUSE |
+
+TIME-WAIT 가 왜 필요한지는 [TIME-WAIT: 먼저 닫은 쪽](/learn/network/time-wait/)에서 다룹니다.
+
+## 확인 퀴즈
+
+<Quiz questions={REUSE_ADDRESS_QUIZ} />
+
+## 출처
+
+- 리눅스 매뉴얼 [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html). SO_REUSEADDR 은 듣는 소켓이 있으면 안 된다. SO_REUSEPORT 는 3.9 부터이며 나누어 쓸 소켓이 모두 켜야 한다.
+- 리눅스 6.12 소스 [inet_connection_sock.c](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/inet_connection_sock.c) 의 `inet_bind_conflict`. TIME-WAIT 위의 SO_REUSEADDR 은 앞 프로그램과 새 프로그램이 모두 켜야 통과한다.
+- Java 21 문서 [ServerSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/ServerSocket.html). 초기값은 정해져 있지 않다.
+- OpenJDK 21 소스 [NioSocketImpl.java](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/sun/nio/ch/NioSocketImpl.java) 와 [Net.java](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/sun/nio/ch/Net.java). 윈도우에서의 처리.
+- 마이크로소프트, [Using SO_REUSEADDR and SO_EXCLUSIVEADDRUSE](https://learn.microsoft.com/en-us/windows/win32/winsock/using-so-reuseaddr-and-so-exclusiveaddruse).
+- 두 표의 리눅스 결과는 바깥과 끊은 네트워크 이름공간에서 OpenJDK 21 로 본 것입니다.

@@ -1,0 +1,97 @@
+import { UdpSocketsScene } from "@/animations/udp-sockets/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { UDP_SOCKETS_QUIZ } from "./udp-sockets.quiz";
+
+A phone call needs a line for each person you talk to. A mailbox is enough for everyone. Letters pile up in the same box, and the envelope tells you who sent them.
+
+Where a TCP server makes a socket for each guest, a UDP server gets by with **one mailbox**. With no connections, sockets are used differently too.
+
+## At a glance
+
+- UDP does not split sockets into listening and connected ones. There is no `listen()` and no `accept()`.
+- **One socket** receives the datagrams of everyone.
+- The address on each datagram tells you who sent it, and that is where the reply goes.
+- Call `connect()` on a UDP socket, and it keeps one peer and filters out the rest.
+
+## Watch it work
+
+The large box in the middle is the UDP socket. The plate at its top says whose letters it takes, and letters pile up from the bottom.
+
+<UdpSocketsScene />
+
+- [Step 2](?s=0&step=2#anim-1): letters from three PCs in one socket. With TCP there would be four sockets.
+- [Step 4](?s=0&step=4#anim-1): the address for the reply comes from the letter itself.
+- [With a fixed peer, step 3](?s=1&step=3#anim-1): it is the kernel that filters, not the program.
+
+## Next to TCP sockets
+
+| Compare | TCP | UDP |
+|---|---|---|
+| Sockets of a server | One listening socket and one per guest | One |
+| When you learn the peer | When connecting | With every datagram |
+| One read gives you | Part of a stream of bytes | One datagram |
+| State in `ss` | LISTEN, ESTAB | UNCONN |
+| Java | `ServerSocket`, `Socket` | `DatagramSocket` |
+
+## A server with one socket
+
+This server sends whatever it receives back to the sender. However many guests there are, it needs one socket and one loop.
+
+```java
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+
+public class UdpEcho {
+    public static void main(String[] args) throws Exception {
+        try (DatagramSocket box = new DatagramSocket(9000)) {
+            byte[] buffer = new byte[1500];
+            while (true) {
+                DatagramPacket letter = new DatagramPacket(buffer, buffer.length);
+                box.receive(letter);                        // one letter, with its sender's address
+                System.out.println(letter.getSocketAddress());
+                box.send(new DatagramPacket(
+                        letter.getData(), letter.getLength(), letter.getSocketAddress()));
+            }
+        }
+    }
+}
+```
+
+The sending side only needs `new DatagramSocket()`. Without a port, the operating system picks an [ephemeral port](/en/learn/network/ephemeral-ports/).
+
+## connect is a note, not a connection
+
+`connect` in TCP shakes hands with the other side. `connect` in UDP **sends nothing at all**. The kernel merely writes down the address. Three things change.
+
+1. You can leave out the address when sending.
+2. Only datagrams from that address are received. No one else can slip one in.
+3. If the port on the other side is closed, you learn about it as an error.
+
+The third was tried out: send to a port where nobody is, and wait for an answer.
+
+| Socket | What happened in Java |
+|---|---|
+| With `connect` | `PortUnreachableException` |
+| Without it | No error, only a `SocketTimeoutException` after waiting |
+
+The Java documentation gives **no guarantee** that the exception is thrown. The notice may get lost on the way.
+
+> `ss` shows a connected UDP socket as `ESTAB`. This does not mean there is a connection, only that the peer is fixed.
+
+## A trap for servers with several addresses
+
+Say a server is bound to 0.0.0.0 and has two addresses. The guest asks 198.51.100.20, but the reply may leave from **another address**. In our test the reply came from 192.0.2.1.
+
+If the guest has called `connect`, that reply is filtered out. RFC 1122 recommends answering from the very address the request was sent to. Binding a separate socket to each address avoids the problem.
+
+## Check yourself
+
+<Quiz questions={UDP_SOCKETS_QUIZ} />
+
+## Sources
+
+- Linux manual [udp(7)](https://man7.org/linux/man-pages/man7/udp.7.html). Connectionless datagrams and automatically chosen ports.
+- Linux manual [connect(2)](https://man7.org/linux/man-pages/man2/connect.2.html). For datagram sockets, the default address to send to and the only one to receive from.
+- [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122) section 4.1.3.5. Answering from the address the request was sent to.
+- Java 21 documentation, [DatagramSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/DatagramSocket.html) and [PortUnreachableException](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/PortUnreachableException.html).
+- The errors, the address of the reply and the zero packets sent by `connect` were checked in network namespaces cut off from the outside.
