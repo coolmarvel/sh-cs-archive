@@ -1,0 +1,85 @@
+import { JavaDnsCacheScene } from "@/animations/java-dns-cache/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { JAVA_DNS_CACHE_QUIZ } from "./java-dns-cache.quiz";
+
+자바 서버를 운영할 때 DNS 레코드의 TTL 을 5초로 짧게 내려 두었는데도, 서버를 새 IP 로 바꾼 뒤 30초 가까이 옛 IP 로 붙으려다 실패하는 일을 자주 만납니다.
+
+까닭은 **JVM 이 운영체제와 별도로 자기만의 이름 캐시**를 두고 있으며, 이 캐시가 DNS 레코드의 TTL 이 아니라 **JVM 의 보안 속성**을 따르기 때문입니다.
+
+## 한눈에 보기
+
+- 자바는 `InetAddress.getByName` 과 `getAllByName` 으로 이름을 푼다(글자 IP 는 형식만 검사하고 DNS 에 묻지 않음).
+- JVM 캐시는 DNS 레코드의 TTL 을 보지 않고 **`networkaddress.cache.ttl`**(OpenJDK 기본 **30초**)을 따른다.
+- 조회 실패(`UnknownHostException`)도 **`networkaddress.cache.negative.ttl`**(기본 **10초**)만큼 캐시한다.
+- 이 값들은 **보안 속성**이라 `-D` 가 먹지 않으며, `java.security` 파일이나 첫 조회 전 **`Security.setProperty`** 로 정한다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 DNS 레코드의 TTL 은 5초이고 10초 만에 IP 가 바뀌었는데도 OpenJDK 21 JVM 이 30초 동안 옛 주소를 돌려주는 모습입니다. 둘째 시나리오는 실패 캐시 10초와 `-D` vs `Security.setProperty` 차이를 보입니다.
+
+<JavaDnsCacheScene />
+
+눈여겨볼 곳은 셋입니다.
+
+- [옛 값 반환 2단계](?s=0&step=2#anim-1): 20초 시점에 DNS 는 이미 `.99` 이지만 JVM 캐시가 10초 남아 있어 옛 값 `.80` 을 그대로 돌려준다.
+- [실패 캐시 1단계](?s=1&step=1#anim-1): 4초 뒤 DNS 가 복구됐지만 실패 캐시가 6초 남아 JVM 이 계속 `UnknownHostException` 을 던진다.
+- [보안 속성 3단계](?s=1&step=3#anim-1): `-D` 시스템 속성은 적용되지 않고, 첫 조회 전 `Security.setProperty` 나 `java.security` 파일이 적용된다.
+
+## InetAddress 와 JVM 캐시 정책
+
+자바는 `InetAddress.getByName` 과 `getAllByName` 으로 이름을 풉니다.
+
+- 기본 구현은 **내 컴퓨터의 설정과 DNS 같은 이름 서비스를 함께** 쓴다. 리눅스라면 앞 레슨의 `nsswitch.conf` 와 `/etc/hosts` 도 거친다.
+- 글자로 쓴 IP 주소를 주면 형식만 검사하고 DNS 에 묻지 않는다.
+- 주소를 찾지 못하면 `UnknownHostException` 이 난다.
+
+JVM 은 운영체제와 별도로 **자기 캐시**를 두고 아래 세 보안 속성을 따릅니다.
+
+| 속성 | 뜻 | 기본값 |
+|---|---|---|
+| `networkaddress.cache.ttl` | 찾은 결과를 캐시하는 초. 음수는 영원히, 0 은 캐시 안 함 | 보안 관리자가 있으면 영원히, 없으면 구현이 정함(OpenJDK 는 30초) |
+| `networkaddress.cache.negative.ttl` | 못 찾은 결과를 캐시하는 초 | 10 |
+| `networkaddress.cache.stale.ttl` | TTL 이 지났고 다시 찾기에 실패했을 때 옛 결과를 계속 쓰는 초 | 구현이 정함(OpenJDK 는 0, 쓰지 않음) |
+
+그러니 권한 서버가 TTL 을 `300` 으로 주든 `5` 로 주든, 기본 설정의 OpenJDK 21 JVM 은 **30초 동안 같은 주소**를 씁니다.
+
+> 30초, 10초, 0초는 OpenJDK 21 의 `java.security` 파일 주석과 `InetAddressCachePolicy.java` 에 적힌, 보안 관리자가 없을 때의 기본값입니다.
+
+## 캐시 시간을 바꾸는 법과 예제
+
+이 세 값은 시스템 속성이 아니라 **보안 속성(security property)** 입니다. 명령줄의 `-Dnetworkaddress.cache.ttl=5` 로는 바꿀 수 없고, `java.security` 파일이나 코드의 `Security.setProperty` 로 정해야 합니다. 캐시 정책은 클래스가 처음 쓰일 때 **한 번만** 읽히므로, 코드로 바꾸려면 첫 이름 풀이보다 먼저 호출해야 합니다.
+
+```java
+import java.net.InetAddress;
+import java.net.UnknownHostException;
+import java.security.Security;
+
+public class Lookup {
+    public static void main(String[] args) throws Exception {
+        // 첫 이름 풀이보다 먼저: 캐시 정책은 처음 한 번만 읽는다
+        Security.setProperty("networkaddress.cache.ttl", "60");
+        Security.setProperty("networkaddress.cache.negative.ttl", "5");
+
+        for (InetAddress a : InetAddress.getAllByName("www.example.com")) {
+            System.out.println(a.getHostAddress());    // A 와 AAAA 의 주소들
+        }
+        try {
+            InetAddress.getByName("wwww.example.com"); // 오타: 없는 이름
+        } catch (UnknownHostException e) {
+            System.out.println("없는 이름: " + e.getMessage());
+        }
+    }
+}
+```
+
+> OpenJDK 소스의 `InetAddressCachePolicy.java` 를 보면 보안 속성이 비어 있을 때 한해 `sun.net.inetaddr.ttl` 같은 대체 시스템 속성을 읽도록 되어 있습니다. 다만 공식 문서가 권하는 정식 경로는 보안 속성(`java.security` 또는 `Security.setProperty`)입니다.
+
+## 확인 퀴즈
+
+<Quiz questions={JAVA_DNS_CACHE_QUIZ} />
+
+## 출처
+
+- 자바 21 문서 [InetAddress](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/InetAddress.html)(이름 풀이, 캐시와 세 보안 속성, 글자 주소는 형식만 검사), [Networking Properties](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/doc-files/net-properties.html)(보안 속성이라 `-D` 로 정하지 않음), [UnknownHostException](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/UnknownHostException.html).
+- OpenJDK 21 [java.security](https://github.com/openjdk/jdk21u/blob/125d88950606beb4fedae0721a422ec5a352c1e4/src/java.base/share/conf/security/java.security)(보안 관리자가 없을 때 30초), [InetAddressCachePolicy.java](https://github.com/openjdk/jdk21u/blob/125d88950606beb4fedae0721a422ec5a352c1e4/src/java.base/share/classes/sun/net/InetAddressCachePolicy.java)(처음 한 번 읽음, `sun.net.inetaddr.ttl` 대체 속성).
+- 위 `Lookup.java` 예제와 기본값 30, 10, 0 은 OpenJDK 21.0.13.1(Eclipse Temurin) 컨테이너에서 직접 돌려 주소 목록과 `UnknownHostException` 을 확인했다(컨테이너에 IPv6 가 없어 IPv4 주소만 출력됨).

@@ -1,0 +1,115 @@
+import { RecursiveAndIterativeScene } from "@/animations/recursive-and-iterative/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { RECURSIVE_AND_ITERATIVE_QUIZ } from "./recursive-and-iterative.quiz";
+
+Picture handing a book title to a librarian instead of searching every floor yourself. The librarian follows the signs from floor to floor and brings back the book.
+
+DNS works the same way. Your computer does not query the root servers on its own; it asks a **recursive resolver** once, and that resolver asks around until it has the answer.
+
+## At a glance
+
+- Three roles take part: the **stub resolver**, the **recursive resolver**, and **authoritative servers**.
+- The stub sets `RD=1` to hand off the job; the recursive resolver clears `RD=0` when asking authoritative servers.
+- When an authoritative server does not own the lower zone, it returns a **referral** (`AA=0`) instead of an answer.
+- Only the final authoritative server holding the zone's original data sets `AA=1`.
+
+## Watch it work
+
+Your PC (stub) is on the left, the recursive resolver in the middle, and three authoritative servers on the right. Blue blocks are queries, amber blocks are referrals, and green blocks are final answers.
+
+<RecursiveAndIterativeScene />
+
+Three steps to watch closely:
+
+- [Step 1](?step=1#anim-1): Your PC sets `RD=1` and asks the recursive resolver only once.
+- [Step 3](?step=3#anim-1): The root sends a referral (`AA=0`) to the `com` server; step 5 does the same for `example.com`.
+- [Steps 7 and 8](?step=7#anim-1): Only `example.com`'s server sets `AA=1`; the resolver returns the IP to the PC with `RD=1 RA=1 AA=0`.
+
+## Three roles and two ways to answer
+
+**Three roles** cooperate to resolve a name.
+
+| Role | What it does | Examples |
+|---|---|---|
+| Stub resolver | Hands the whole lookup to a recursive resolver | glibc on Linux, Windows DNS Client service |
+| Recursive resolver | Asks around, returns only an answer or error, and caches answers | ISP, company, or public resolvers |
+| Authoritative server | Answers from its own zone and refers below it | root, `com`, `example.com` servers |
+
+In Java terms, the stub is the caller of a service method, and the recursive resolver is a `@Cacheable` facade. A referral from an authoritative server works like an HTTP 3xx redirect that the facade follows on its own.
+
+| | Not in recursive mode | In recursive mode |
+|---|---|---|
+| Answers from | Only what it has | What it found by asking around |
+| Returns | Error, answer, or a referral to closer servers | Only an answer or an error, never a referral |
+| Required | Every server must support it | Optional |
+
+## RD, RA, AA bits and referrals
+
+**Header bits** negotiate recursion and mark authoritative answers (RFC 1034 section 4.3.1).
+
+| Bit | Set by | Meaning |
+|---|---|---|
+| RD (Recursion Desired) | Asker, in the query | "Resolve it all the way for me"; copied into the response |
+| RA (Recursion Available) | Responder, in every response | Recursion is available, not that it was used this time |
+| AA (Authoritative Answer) | Authoritative responder | This server holds the original zone data for the name |
+
+A query was handled recursively only when **both** `RD` and `RA` are set in the response. A pure **referral** (RFC 9499) has an empty Answer section, `AA` clear, the next zone's `NS` records in Authority, and their addresses in Additional.
+
+## The four steps of a recursive resolver
+
+A recursive resolver follows the four-step loop of RFC 1034 section 5.3.3:
+
+1. If the answer is in the cache, return it.
+2. Walk up from the target name to its parent and grandparent until a zone has cached `NS` records; otherwise start at the root hints.
+3. Query those servers until one responds.
+4. Act on the response as below:
+
+| Response | Action |
+|---|---|
+| Answer or "no such name" | Cache it and return it |
+| A better delegation | Cache the delegation and go to step 2 |
+| A CNAME that is not the requested type | Cache the CNAME, switch the target name, and go to step 1 |
+| Server failure | Drop that server and go to step 3 |
+
+> Like RFC 1034, the scene sends the full name to the root and `com`. Many modern resolvers use **QNAME minimisation** (RFC 9156) and send upper servers only the labels they need.
+
+## Try it yourself: asking the root directly
+
+Using `dig` or PowerShell `Resolve-DnsName` with recursion disabled against `198.41.0.4` shows a live referral.
+
+```bash
+dig +norecurse @198.41.0.4 www.example.com A   # ANSWER 0, com NS records in AUTHORITY
+dig +trace www.example.com A                   # step through root -> com -> authority
+```
+
+```powershell
+Resolve-DnsName www.example.com -Type A -Server 198.41.0.4 -NoRecursion -DnsOnly
+```
+
+The start of the PowerShell output observed on Windows 11 looked like this:
+
+```text
+Name Type    TTL   Section NameHost
+---- ----    ---   ------- --------
+com    NS 172800 Authority l.gtld-servers.net
+com    NS 172800 Authority j.gtld-servers.net
+com    NS 172800 Authority h.gtld-servers.net
+```
+
+Counted by `Section`, there were 13 Authority lines (the 13 `com` servers) and 26 Additional lines (one A and one AAAA record per server).
+
+What sits inside the 12-byte header, the four sections, and record types such as `CNAME`, `SOA`, and `PTR` is next in [DNS messages and records](/en/learn/network/dns-records-and-message/).
+
+## Check yourself
+
+<Quiz questions={RECURSIVE_AND_ITERATIVE_QUIZ} />
+
+## Sources
+
+- [RFC 1034 (DNS concepts)](https://www.rfc-editor.org/rfc/rfc1034). Section 2.3 recursive and iterative modes, 4.3.1 RD and RA, 5.3.1 stub resolvers, 5.3.3 the four resolver steps and closest NS.
+- [RFC 1035 (DNS implementation and specification)](https://www.rfc-editor.org/rfc/rfc1035). Section 4.1.1 header bits AA, RD and RA.
+- [RFC 1123](https://www.rfc-editor.org/rfc/rfc1123) section 6.1.3.1. A stub resolver relies on a nearby recursive server and shares its cache.
+- [RFC 9156 (QNAME minimisation)](https://www.rfc-editor.org/rfc/rfc9156). Section 2 sending only needed labels to upper servers.
+- [RFC 9499 (DNS terminology)](https://www.rfc-editor.org/rfc/rfc9499). Referral, stub resolver, recursive mode, iterative mode, recursive resolver.
+- BIND 9 [dig manual](https://bind9.readthedocs.io/en/v9.20.31/manpages.html) (`+norecurse`, `+trace`); Microsoft [Resolve-DnsName](https://learn.microsoft.com/en-us/powershell/module/dnsclient/resolve-dnsname) (`-Server`, `-NoRecursion`, `-DnsOnly`).
+- The root (`198.41.0.4`) and `com` (`192.5.6.30`) addresses in the scene are real; `ns1.example.com` and `203.0.113.80` come from documentation blocks ([RFC 5737](https://www.rfc-editor.org/rfc/rfc5737)). The `Resolve-DnsName` output was observed on Windows 11.

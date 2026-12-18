@@ -1,0 +1,85 @@
+import { JavaDnsCacheScene } from "@/animations/java-dns-cache/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { JAVA_DNS_CACHE_QUIZ } from "./java-dns-cache.quiz";
+
+Even if you lower a DNS record's TTL to 5 seconds before switching a server to a new IP, a running Java service can still try to connect to the old IP for up to 30 seconds.
+
+The reason is that **the JVM keeps its own name cache** separate from the operating system, and that cache follows **JVM security properties** instead of the DNS record's TTL.
+
+## At a glance
+
+- Java resolves names with `InetAddress.getByName` and `getAllByName` (literal IPs only check format and do not query DNS).
+- The JVM cache ignores DNS record TTLs and follows **`networkaddress.cache.ttl`** (**30 seconds** by default in OpenJDK).
+- Failed lookups (`UnknownHostException`) are also cached for **`networkaddress.cache.negative.ttl`** (**10 seconds** by default).
+- These are **security properties**, so `-D` does not set them: use `java.security` or call **`Security.setProperty`** before the first lookup.
+
+## Follow the animation
+
+The first scenario has a 5-second DNS TTL that changes at `t = 10s`, yet OpenJDK 21 keeps returning the old IP until its 30-second cache expires. The second shows the 10-second negative cache and `-D` vs. `Security.setProperty`.
+
+<JavaDnsCacheScene />
+
+Three steps to watch closely:
+
+- [Stale hit, step 2](?s=0&step=2#anim-1): At `t = 20s`, DNS is already `.99`, yet the JVM cache still has 10s left and returns `.80`.
+- [Negative cache, step 1](?s=1&step=1#anim-1): At `t = 4s`, DNS has recovered, yet the JVM still throws `UnknownHostException` for 6s more.
+- [Security properties, step 3](?s=1&step=3#anim-1): `-D` is ignored for security properties; use `Security.setProperty` before the first lookup or `java.security`.
+
+## InetAddress and JVM cache policy
+
+Java resolves host names through `InetAddress.getByName` and `getAllByName`.
+
+- The built-in implementation combines **local machine configuration with naming services such as DNS** (on Linux, that includes `nsswitch.conf` and `/etc/hosts`).
+- Given an IP address written as text, it only checks the format and sends no DNS query.
+- If no address is found, it throws `UnknownHostException`.
+
+The JVM keeps **its own cache**, governed by three security properties rather than DNS record TTLs.
+
+| Property | Meaning | Default |
+|---|---|---|
+| `networkaddress.cache.ttl` | Seconds to cache successful lookups. Negative means forever, 0 means no caching | forever with a security manager, otherwise implementation specific (30 seconds in OpenJDK) |
+| `networkaddress.cache.negative.ttl` | Seconds to cache failed lookups | 10 |
+| `networkaddress.cache.stale.ttl` | Seconds to keep using an old result after expiry if a new lookup fails | implementation specific (0 in OpenJDK, not used) |
+
+So whether the authoritative server sends a TTL of `300` or `5`, default OpenJDK 21 keeps using **the same address for 30 seconds**.
+
+> The defaults 30, 10, and 0 come from OpenJDK 21's `java.security` file and `InetAddressCachePolicy.java` when no security manager is active.
+
+## Changing the cache time
+
+Because these three values are **security properties**, passing `-Dnetworkaddress.cache.ttl=5` on the command line does not set them. Set them in the `java.security` file or call `Security.setProperty` in code **before the first lookup**, because the policy is read only once when the class initializes.
+
+```java
+import java.net.InetAddress;
+import java.net.UnknownHostException;
+import java.security.Security;
+
+public class Lookup {
+    public static void main(String[] args) throws Exception {
+        // Before the first lookup: the cache policy is read only once
+        Security.setProperty("networkaddress.cache.ttl", "60");
+        Security.setProperty("networkaddress.cache.negative.ttl", "5");
+
+        for (InetAddress a : InetAddress.getAllByName("www.example.com")) {
+            System.out.println(a.getHostAddress());    // addresses from A and AAAA
+        }
+        try {
+            InetAddress.getByName("wwww.example.com"); // typo: no such name
+        } catch (UnknownHostException e) {
+            System.out.println("no such name: " + e.getMessage());
+        }
+    }
+}
+```
+
+> OpenJDK's `InetAddressCachePolicy.java` falls back to system properties such as `sun.net.inetaddr.ttl` only when the security properties are unset. The documented way is the security properties (`java.security` or `Security.setProperty`).
+
+## Quiz
+
+<Quiz questions={JAVA_DNS_CACHE_QUIZ} />
+
+## Sources
+
+- Java 21 documentation [InetAddress](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/InetAddress.html) (name resolution, cache and three security properties, literal IP format check only), [Networking Properties](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/doc-files/net-properties.html) (security properties not set with `-D`), [UnknownHostException](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/UnknownHostException.html).
+- OpenJDK 21 [java.security](https://github.com/openjdk/jdk21u/blob/125d88950606beb4fedae0721a422ec5a352c1e4/src/java.base/share/conf/security/java.security) (30 seconds without a security manager) and [InetAddressCachePolicy.java](https://github.com/openjdk/jdk21u/blob/125d88950606beb4fedae0721a422ec5a352c1e4/src/java.base/share/classes/sun/net/InetAddressCachePolicy.java) (read once, `sun.net.inetaddr.ttl` fallback).
+- The `Lookup.java` example and the defaults 30, 10, and 0 were checked directly in an OpenJDK 21.0.13.1 (Eclipse Temurin) container (only IPv4 addresses appeared because the container had no IPv6).

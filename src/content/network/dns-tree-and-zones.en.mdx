@@ -1,0 +1,109 @@
+import { DnsTreeAndZonesScene } from "@/animations/dns-tree-and-zones/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DNS_TREE_AND_ZONES_QUIZ } from "./dns-tree-and-zones.quiz";
+
+Tap a name in a contacts app and the phone looks up the number before dialing; the Internet turns names into addresses the same way. Packets cannot be sent to a name like `www.example.com`; it first has to be **turned into an IP address** like `203.0.113.80`. That is DNS (Domain Name System) name resolution.
+
+Java's `new Socket("example.com", 80)` also resolves the name before [The 3-way handshake](/en/learn/network/three-way-handshake/). To send the first SYN, it needs an IP address for the destination field of the IP header. Because no single server can hold every name in the world, DNS arranges names in a **tree** and splits it into zones.
+
+## At a glance
+
+- Domain names form a **tree** rooted on the right; the trailing dot (`.`) is the empty root label.
+- Cutting the tree produces **zones**, each served by **authoritative servers** holding the original data.
+- At each cut, the parent zone lists the child's `NS` records to **delegate** the subtree.
+- When a child server's name sits inside the delegated zone, the parent adds **glue** (its IP) to break the loop.
+
+## Watch it work
+
+The first scenario grows the tree from root (`.`) to leaf (`www`) and cuts it into three zones. The second shows the circular lookup without `glue` and how `glue` breaks it.
+
+<DnsTreeAndZonesScene />
+
+Three steps to watch closely:
+
+- [Step 3](?s=0&step=3#anim-1): Reading from the leaf up to the root with dots gives the absolute name `www.example.com.`.
+- [Step 5](?s=0&step=5#anim-1): At the cut, the parent `com` zone holds an `NS` record pointing to the child's server.
+- [Glue steps 2 and 3](?s=1&step=2#anim-1): Learning the IP of `ns1.example.com` would mean asking itself; the parent's `glue` address breaks that circle.
+
+## Names are a tree: labels and dots
+
+The DNS name space is a **tree**. Every node has one label, and a name lists the labels met from a node up to the root, separated by dots (RFC 1034 section 3.1).
+
+When written for people, the label farthest from the root sits on the left and the root sits **on the right**.
+
+| Depth | Label | Name | Usual term |
+|---|---|---|---|
+| 0 | empty label | `.` | root |
+| 1 | `com` | `com.` | top-level domain (TLD) |
+| 2 | `example` | `example.com.` | domain |
+| 3 | `www` | `www.example.com.` | host name |
+
+- Each label is 0 to 63 bytes, and the zero-length label is reserved for the root at the top.
+- A whole name, length bytes included, is at most **255 bytes** (RFC 1035 section 2.3.4).
+- A name ending in a dot is **complete (absolute)**; without a trailing dot it is **relative** and local software may append a suffix.
+- Comparisons ignore letter case, while received case should be preserved.
+
+Inside a DNS message there are no dots. Each label starts with a **one-byte length**, and a zero length byte ends the name.
+
+```text
+www.example.com.  ->  03 w w w  07 e x a m p l e  03 c o m  00
+                      length 3  length 7          length 3  root (length 0)
+```
+
+1 + 3 + 1 + 7 + 1 + 3 + 1 adds up to **17 bytes**. Java package names reverse this order label by label (JLS section 6.1): in `com.oracle` the root sits on the left, while in a DNS name it sits on the right.
+
+## Zones, delegation, and glue
+
+The tree is cut between nodes so different organizations can look after each piece. Each connected piece is a **zone**, and a server answering from its original data is an **authoritative server** (RFC 1034 section 4.2).
+
+The top node of a zone always carries two record types:
+
+- One **SOA**: the management parameters for the zone
+- **NS** records: the authoritative servers for the zone
+
+The parent zone copies the child's `NS` records at the cut. This is **delegation**: not authoritative data of the parent, only directions saying "ask those servers for anything below here".
+
+```text
+; lines in the com zone (parent): delegation and glue
+example.com.        172800  IN  NS     ns1.example.com.
+ns1.example.com.    172800  IN  A      198.51.100.53
+
+; lines in the example.com zone (child)
+example.com.        3600    IN  SOA    ns1.example.com. hostmaster.example.com. 2026121501 7200 3600 1209600 900
+example.com.        172800  IN  NS     ns1.example.com.
+ns1.example.com.    172800  IN  A      198.51.100.53
+www.example.com.    300     IN  A      203.0.113.80
+shop.example.com.   300     IN  CNAME  www.example.com.
+```
+
+> The zone file above is an example written for this lesson using documentation addresses (RFC 5737). The real `example.com` uses other servers and addresses.
+
+The second line in the parent is **glue**. Because `ns1.example.com` lives inside `example.com`, you need its IP to ask it, yet **you have to ask it to learn its IP**. So when a name server sits below the cut, the parent holds its address record and attaches it only when handing out the delegation (RFC 1034 section 4.2.1).
+
+In Java terms, every zone holds **its own** `Map<String, List<Record>>`. The root map has no `www.example.com` key, only a `com` key saying "ask these servers".
+
+## Root servers: 13 names, hundreds of servers
+
+Walking down the tree starts at the **root zone servers**. They have **13 names**, `a.root-servers.net` through `m.root-servers.net`, backed by hundreds of servers run by twelve organizations (`a` and `j` share an operator).
+
+A recursive resolver starts out with these names and addresses in a **"root hints" file**. The first lines published by InterNIC look like this:
+
+```text
+.                        3600000      NS    A.ROOT-SERVERS.NET.
+A.ROOT-SERVERS.NET.      3600000      A     198.41.0.4
+A.ROOT-SERVERS.NET.      3600000      AAAA  2001:503:ba3e::2:30
+```
+
+Who actually queries these servers on your behalf is the subject of [Who asks whom](/en/learn/network/recursive-and-iterative/).
+
+## Check yourself
+
+<Quiz questions={DNS_TREE_AND_ZONES_QUIZ} />
+
+## Sources
+
+- [RFC 1034 (DNS concepts)](https://www.rfc-editor.org/rfc/rfc1034). Section 3.1 the tree, 0 to 63 byte labels, empty root label, case insensitivity, absolute and relative names, 4.2 zones and cuts, 4.2.1 SOA and NS at the apex, delegation NS records are not authoritative, glue.
+- [RFC 1035 (DNS implementation and specification)](https://www.rfc-editor.org/rfc/rfc1035). Section 2.3.4 size limits (63-byte labels, 255-byte names), 3.1 name representation in messages.
+- [RFC 2606](https://www.rfc-editor.org/rfc/rfc2606), [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737). The example name `example.com` and documentation IPv4 blocks.
+- IANA [Root Servers](https://www.iana.org/domains/root/servers): 13 names, 12 operators, hundreds of servers. InterNIC [named.root](https://www.internic.net/domain/named.root) (November 12, 2026 edition, address of `A.ROOT-SERVERS.NET`).
+- JLS 21 [section 6.1](https://docs.oracle.com/javase/specs/jls/se21/html/jls-6.html#jls-6.1). Java package names from reversed domain names.

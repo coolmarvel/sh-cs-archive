@@ -1,0 +1,72 @@
+import { DnsTtlAndCacheScene } from "@/animations/dns-ttl-and-cache/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DNS_TTL_AND_CACHE_QUIZ } from "./dns-ttl-and-cache.quiz";
+
+Walking all the way from the root server for every single lookup would overwhelm the Internet. So every DNS record carries a **TTL (Time To Live)**: how many seconds a cache may keep it.
+
+Caching answers repeated names with zero outside queries, and cached delegations let new names skip the root. The trade-off is that record changes do not show up everywhere until older caches expire.
+
+## At a glance
+
+- **TTL** is how many seconds a record may stay cached before being discarded (range `0` to `2147483647`).
+- A **TTL of 0** means use the record for the query in progress only and **do not cache it**.
+- Inside a cache, TTL ticks down every second, and the resolver returns the **remaining time**.
+- After a record changes, resolvers that already fetched it keep serving **the old value up to its remaining TTL**.
+
+## Follow the animation
+
+The first scenario tracks `www.example.com` as its TTL ticks from 300 down to 180 and then expires, while the cached `NS` skips the root for sibling names. The second shows why two resolvers can return different IPs right after an update.
+
+<DnsTtlAndCacheScene />
+
+Three steps to watch closely:
+
+- [Cache hit, step 1](?s=0&step=1#anim-1): 120 seconds later, the resolver answers from cache with `TTL 180` and zero outside queries.
+- [Skip root, step 2](?s=0&step=2#anim-1): `shop.example.com` is not cached, yet the cached `example.com NS` sends the query straight to `ns1`.
+- [Update lag, step 2](?s=1&step=2#anim-1): Resolver B fetches the new IP `.99`, while Resolver A keeps serving stale `.80` for its remaining 180 seconds.
+
+## TTL rules and range
+
+Every resource record has a 32-bit **TTL** field specifying how many seconds it may be cached before being discarded (RFC 1034 section 3.6).
+
+- **TTL 0**: use only for the transaction in progress and do not cache (RFC 1035 section 3.2.1).
+- **Valid range**: `0` to `2147483647`, that is `2^31 - 1` seconds (RFC 2181 section 8).
+
+While a record sits in cache, its TTL counts down every second. When a recursive resolver answers from cache, it writes the **remaining time** into the TTL field.
+
+> When this lesson was written, asking the authoritative server for `example.com` directly gave its A record a TTL of `300`, while asking through an everyday resolver at the same time gave `171`: that resolver returned an answer it had fetched 129 seconds earlier.
+
+## Cached delegations skip the root
+
+Resolvers cache not only host `A` records, but also the **NS and glue** records from referrals. Slowly changing delegations get long TTLs: when the root referred to `com` and `com` referred to `example.com`, both NS records carried a TTL of `172800` seconds (two days).
+
+A recursive resolver climbs from the queried name toward the root and picks the **closest zone** with cached NS records (RFC 1034 section 5.3.3). With `example.com`'s NS and glue cached, a brand-new lookup for `shop.example.com` skips the root and `com` and goes straight to `ns1.example.com`.
+
+## Why changes do not appear everywhere at once
+
+Authoritative servers do not push record updates to recursive resolvers around the world. Any resolver that already fetched the old record keeps returning it until its **remaining TTL hits zero**.
+
+That is why, before moving a server to a new IP, operators lower the record's TTL ahead of time (for instance to 60 seconds), wait for the old TTL window to pass, and only then switch the address.
+
+## Try it yourself
+
+Querying through your usual resolver in PowerShell shows a TTL lower than the authoritative value, ticking down if you run it again a few seconds later.
+
+```powershell
+Resolve-DnsName example.com -Type A -DnsOnly                 # a TTL below 300 means the answer came from the resolver's cache
+Get-DnsClientCache | Select-Object -First 5                  # the cache on this PC
+```
+
+What happens when a name or record type does not exist at all? That is next in [Caching negative answers](/en/learn/network/dns-negative-caching/).
+
+## Quiz
+
+<Quiz questions={DNS_TTL_AND_CACHE_QUIZ} />
+
+## Sources
+
+- [RFC 1034 (DNS concepts)](https://www.rfc-editor.org/rfc/rfc1034). Section 3.6 TTL definition, 5.3.3 picking the closest cached NS.
+- [RFC 1035 (DNS implementation and specification)](https://www.rfc-editor.org/rfc/rfc1035) section 3.2.1. A TTL of 0 is used only for the current query and not cached.
+- [RFC 2181](https://www.rfc-editor.org/rfc/rfc2181) section 8. TTL range `0` to `2147483647` (`2^31 - 1`).
+- Microsoft documentation [Resolve-DnsName](https://learn.microsoft.com/en-us/powershell/module/dnsclient/resolve-dnsname), [Get-DnsClientCache](https://learn.microsoft.com/en-us/powershell/module/dnsclient/get-dnsclientcache).
+- The authoritative TTL of 300 vs. resolver TTL of 171 for `example.com`, and the 172800-second delegation NS TTLs from the root and `com`, were checked directly when this lesson was written.

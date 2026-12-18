@@ -1,0 +1,109 @@
+import { DnsTreeAndZonesScene } from "@/animations/dns-tree-and-zones/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DNS_TREE_AND_ZONES_QUIZ } from "./dns-tree-and-zones.quiz";
+
+연락처 앱에서 이름을 누르면 전화기가 번호를 찾아 걸어 주듯, 인터넷에도 이름을 주소로 바꾸는 일이 있습니다. `www.example.com` 같은 이름으로는 패킷을 보낼 수 없고, 먼저 `203.0.113.80` 같은 **IP 주소로 바꿔야** 합니다. 이것이 DNS(Domain Name System) 이름 풀이입니다.
+
+자바의 `new Socket("example.com", 80)` 도 [3-way 핸드셰이크](/learn/network/three-way-handshake/) 보다 먼저 이름부터 풉니다. 첫 SYN 을 보내려면 IP 헤더의 목적지 칸에 넣을 주소가 있어야 하기 때문입니다. 전 세계 수억 개의 이름을 서버 한 대가 들고 있을 수 없어, DNS 는 이름을 **나무**로 만들고 영역마다 나눠 맡습니다.
+
+## 한눈에 보기
+
+- 도메인 이름은 오른쪽이 뿌리인 **나무**다. 끝의 점(`.`)이 루트의 빈 라벨이다.
+- 나무를 잘라 만든 덩어리가 **영역(zone)**이고, 영역의 원본 자료를 든 서버가 **권한 서버**다.
+- 부모 영역은 자른 자리에 자식의 `NS` 를 적어 **위임**한다.
+- 자식 서버의 이름이 위임한 영역 안에 있으면 부모가 주소(**glue**)를 함께 줘 순환을 끊는다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 루트(`.`)에서 잎(`www`)까지 나무가 자라고 세 영역으로 나뉘는 모습입니다. 둘째 시나리오는 `glue` 가 없을 때 생기는 순환과 해결을 보입니다.
+
+<DnsTreeAndZonesScene />
+
+눈여겨볼 곳은 셋입니다.
+
+- [3단계](?s=0&step=3#anim-1): 잎에서 루트까지 거꾸로 점으로 이으면 완전한 이름 `www.example.com.` 이 된다.
+- [5단계](?s=0&step=5#anim-1): 부모 `com` 영역은 자른 자리에 자식 서버를 가리키는 `NS` 를 적는다.
+- [glue 2 ~ 3단계](?s=1&step=2#anim-1): `ns1.example.com` 의 주소를 알려면 자기 자신에게 물어야 하는 순환이 생기고, 부모가 붙인 `glue` 주소가 이를 끊는다.
+
+## 이름은 나무다: 라벨과 점
+
+DNS 의 이름 공간은 **나무**입니다. 나무의 마디마다 라벨이 하나 붙고, 이름은 어떤 마디에서 루트까지 올라가며 만나는 라벨을 점으로 늘어놓은 것입니다(RFC 1034 3.1절).
+
+사람이 읽을 때는 루트에서 가장 먼 라벨을 왼쪽에, 루트에 가까운 라벨을 **오른쪽**에 씁니다.
+
+| 깊이 | 라벨 | 이름 | 흔히 부르는 말 |
+|---|---|---|---|
+| 0 | 빈 라벨 | `.` | 루트 |
+| 1 | `com` | `com.` | 최상위 도메인(TLD) |
+| 2 | `example` | `example.com.` | 도메인 |
+| 3 | `www` | `www.example.com.` | 호스트 이름 |
+
+- 라벨은 0 ~ 63바이트이고, 길이 0 인 빈 라벨은 맨 위 루트 하나만 쓴다.
+- 이름 전체는 길이 바이트까지 합쳐 **255바이트**를 넘을 수 없다(RFC 1035 2.3.4절).
+- 끝의 점이 있으면 **완전한 이름(absolute)**, 없으면 내 쪽 소프트웨어가 뒤를 채울 수 있는 **상대 이름(relative)**이다.
+- 비교할 때는 대소문자를 가리지 않지만, 받은 이름의 대소문자는 그대로 둔다.
+
+메시지 안에는 점이 들어가지 않습니다. 라벨마다 **길이 1바이트**를 앞에 붙이고, 길이 0 바이트로 끝냅니다.
+
+```text
+www.example.com.  ->  03 w w w  07 e x a m p l e  03 c o m  00
+                      길이 3    길이 7            길이 3    루트(길이 0)
+```
+
+1 + 3 + 1 + 7 + 1 + 3 + 1, 모두 **17바이트**입니다. 자바의 패키지 이름은 이 도메인 이름을 라벨 단위로 뒤집은 것입니다(JLS 6.1절). `com.oracle` 처럼 패키지 이름은 왼쪽이, DNS 이름은 오른쪽이 나무의 뿌리 쪽입니다.
+
+## 영역과 위임, 그리고 glue
+
+나무의 가지 사이를 잘라(cut) 덩어리마다 따로 맡깁니다. 이 덩어리가 **영역(zone)**이고, 영역의 원본 자료로 답하는 서버가 **권한 서버**입니다(RFC 1034 4.2절).
+
+한 영역의 꼭대기 마디에는 두 가지 레코드가 꼭 있습니다.
+
+- **SOA** 하나: 영역을 관리하는 값
+- **NS** 여럿: 이 영역을 맡은 권한 서버 목록
+
+부모 영역은 잘린 자리에 자식의 `NS` 를 똑같이 적어 둡니다. 이것이 **위임(delegation)**이며, 부모의 권한 자료가 아니라 "이 아래는 저 서버에게 물어라"는 안내입니다.
+
+```text
+; com 영역(부모)에 있는 줄: 위임과 glue
+example.com.        172800  IN  NS     ns1.example.com.
+ns1.example.com.    172800  IN  A      198.51.100.53
+
+; example.com 영역(자식)에 있는 줄
+example.com.        3600    IN  SOA    ns1.example.com. hostmaster.example.com. 2026121501 7200 3600 1209600 900
+example.com.        172800  IN  NS     ns1.example.com.
+ns1.example.com.    172800  IN  A      198.51.100.53
+www.example.com.    300     IN  A      203.0.113.80
+shop.example.com.   300     IN  CNAME  www.example.com.
+```
+
+> 위 영역 파일은 설명을 위해 지은 예시입니다(주소는 문서용 블록 RFC 5737). 실제 `example.com` 은 다른 권한 서버와 주소를 씁니다.
+
+부모 쪽 둘째 줄이 **glue** 입니다. `ns1.example.com` 의 주소는 `example.com` 영역 안에 있어서, 주소를 알아야 물을 수 있는데 **물어야 주소를 아는** 순환이 생깁니다. 그래서 서버 이름이 잘린 자리 아래에 있을 때만 부모가 주소 레코드를 함께 들고 있다가 위임 안내에 덧붙입니다(RFC 1034 4.2.1절).
+
+자바로 치면 영역마다 `Map<String, List<Record>>` 를 **하나씩** 들고 있는 셈입니다. 루트의 지도에는 `www.example.com` 열쇠가 없고, `com` 열쇠에 "이 서버들에게 물어라"는 안내만 있습니다.
+
+## 루트 서버: 이름 13개, 서버 수백 대
+
+나무를 내려가려면 출발점인 **루트 영역의 서버**를 알아야 합니다. 루트 서버의 이름은 `a.root-servers.net` 부터 `m.root-servers.net` 까지 **13개**이지만, 뒤에는 열두 기관이 여러 나라에 둔 수백 대가 있습니다(`a` 와 `j` 가 같은 기관).
+
+재귀 리졸버는 이 이름과 주소를 **"루트 힌트" 파일**로 미리 들고 시작합니다. InterNIC 이 배포하는 파일의 첫 줄은 이렇습니다.
+
+```text
+.                        3600000      NS    A.ROOT-SERVERS.NET.
+A.ROOT-SERVERS.NET.      3600000      A     198.41.0.4
+A.ROOT-SERVERS.NET.      3600000      AAAA  2001:503:ba3e::2:30
+```
+
+이 출발점에서 실제로 누가 누구에게 물으며 내려가는지는 다음 [누가 누구에게 묻나](/learn/network/recursive-and-iterative/) 레슨에서 따라갑니다.
+
+## 확인 퀴즈
+
+<Quiz questions={DNS_TREE_AND_ZONES_QUIZ} />
+
+## 출처
+
+- [RFC 1034 (DNS 개념)](https://www.rfc-editor.org/rfc/rfc1034). 3.1절 나무, 라벨 0 ~ 63바이트, 빈 루트 라벨, 대소문자 무시, 완전한 이름과 상대 이름, 4.2절 영역과 자르기, 4.2.1절 SOA 와 NS, 위임의 NS 는 권한 자료가 아님, glue.
+- [RFC 1035 (DNS 구현과 명세)](https://www.rfc-editor.org/rfc/rfc1035). 2.3.4절 크기 한도(라벨 63, 이름 255바이트), 3.1절 메시지 안 이름 표현.
+- [RFC 2606](https://www.rfc-editor.org/rfc/rfc2606), [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737). 예시용 이름 `example.com` 과 문서용 IPv4 블록.
+- IANA [Root Servers](https://www.iana.org/domains/root/servers): 13개 이름, 12개 운영 기관, 수백 대의 서버. InterNIC [named.root](https://www.internic.net/domain/named.root)(2026년 11월 12일판, `A.ROOT-SERVERS.NET` 주소).
+- JLS 21 [6.1절](https://docs.oracle.com/javase/specs/jls/se21/html/jls-6.html#jls-6.1). 도메인 이름을 뒤집어 만드는 자바 패키지 이름.

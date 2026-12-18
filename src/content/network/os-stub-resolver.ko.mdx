@@ -1,0 +1,150 @@
+import { OsStubResolverScene } from "@/animations/os-stub-resolver/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { OS_STUB_RESOLVER_QUIZ } from "./os-stub-resolver.quiz";
+
+애플리케이션이 이름을 풀 때 바로 바깥 DNS 서버로 패킷을 쏘지는 않습니다. 먼저 내 운영체제의 **스텁 리졸버**가 `/etc/hosts` 파일, 설정 파일, 로컬 캐시를 차례로 확인한 뒤 필요할 때만 재귀 리졸버에 묻습니다.
+
+이 중간 단계를 알면 `/etc/hosts` 에 적은 이름이 `getent` 에서는 보이는데 `dig` 에서는 안 보이는 이유나, 윈도우 `ipconfig /displaydns` 와 `nslookup` 출력이 한눈에 읽힙니다.
+
+## 한눈에 보기
+
+- 리눅스 프로그램은 대개 glibc `getaddrinfo` 로 `/etc/nsswitch.conf` 의 **`hosts:` 순서**대로 `/etc/hosts` 와 DNS 를 본다.
+- `/etc/resolv.conf` 에는 재귀 리졸버(`nameserver` 최대 3개)와 `search`, `ndots:1` 같은 규칙이 들어 있다.
+- **`getent`** 는 NSS(`hosts` 포함)를 거치고, **`dig`** 는 DNS 서버에만 직접 묻는다(`127.0.0.53` 예외).
+- 윈도우는 **DNS Client 서비스(`Dnscache`)** 가 hosts 항목과 최근 DNS 답을 함께 캐시한다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 `/etc/hosts` 에만 적은 `test.example.com` 을 두고 `getent` 와 `dig` 가 서로 다른 답을 내는 경로 차이를 보입니다. 둘째 시나리오는 `/etc/resolv.conf` 의 `search` 와 `options ndots:1` 이 짧은 이름과 점 있는 이름을 어떻게 다루는지 보입니다.
+
+<OsStubResolverScene />
+
+눈여겨볼 곳은 셋입니다.
+
+- [getent 적중 2단계](?s=0&step=2#anim-1): `nsswitch.conf` 의 `files` 가 먼저 맞아 `/etc/hosts` 에서 끝나고 DNS 에는 묻지 않는다.
+- [dig 질의 3 ~ 4단계](?s=0&step=3#anim-1): `dig` 는 `/etc/hosts` 를 보지 않고 바깥 DNS 에 직접 물어 `NXDOMAIN` 을 받는다.
+- [ndots 규칙 1 ~ 3단계](?s=1&step=1#anim-1): 점 0개인 `db` 는 `db.corp.example.` 부터, 점 2개인 `www.example.com` 과 끝점 있는 `db.` 는 그대로 먼저 묻는다.
+
+## 리눅스의 스텁 리졸버
+
+리눅스 프로그램은 대개 glibc 의 `getaddrinfo` 로 이름을 풉니다. glibc 는 `/etc/nsswitch.conf` 의 **`hosts:` 줄에 적힌 순서**대로 자료원을 찾습니다. `hosts: files dns` 라면 먼저 `/etc/hosts` 를 보고, 없으면 DNS 에 묻습니다.
+
+> 이 글을 쓸 때 본 우분투 24.04(WSL) 의 줄이 `hosts: files dns` 였습니다.
+
+### /etc/hosts
+
+한 줄에 주소 하나와 그 정식 이름, 그 뒤에 별명을 적습니다.
+
+```text
+127.0.0.1      localhost
+198.51.100.7   test.example.com   test
+```
+
+### /etc/resolv.conf
+
+DNS 에 물을 때 쓸 **서버와 규칙**이 들어 있습니다(`resolv.conf(5)`).
+
+| 줄 | 뜻 |
+|---|---|
+| `nameserver` | 물어볼 재귀 리졸버의 주소. 최대 3개, 적힌 순서대로 물어보고 시간이 지나면 다음 서버로 |
+| `search` | 상대 이름 뒤에 차례로 붙여 볼 도메인 목록 |
+| `options ndots:n` | 점이 n 개 이상이면 먼저 이름 그대로 물어본다. 기본 1 |
+| `options timeout:n` | 한 서버의 답을 기다리는 초. 기본 5 |
+| `options attempts:n` | 포기하기 전까지 서버들에게 보내는 횟수. 기본 2 |
+| `options edns0`, `use-vc` | EDNS 를 쓴다, TCP 로만 묻는다 |
+
+### systemd-resolved 와 WSL
+
+`systemd-resolved` 를 쓰는 배포판에서는 이 서비스가 **캐시를 가진 스텁 리졸버** 노릇을 하며 루프백 주소 `127.0.0.53` 에서 DNS 를 받습니다. 이때 `/etc/resolv.conf` 는 `127.0.0.53` 하나만 적힌 `/run/systemd/resolve/stub-resolv.conf` 를 가리킵니다.
+
+> WSL 은 사정이 다릅니다. 이 글을 쓸 때 본 WSL 의 `/etc/resolv.conf` 는 WSL 이 자동으로 만든 파일이었고, 첫머리에 `/etc/wsl.conf` 의 `generateResolvConf = false` 로 자동 생성을 끌 수 있다는 주석이 있었습니다.
+
+### getent 와 dig 의 답이 다른 까닭
+
+| | `getent hosts 이름` | `dig` |
+|---|---|---|
+| 거치는 길 | `nsswitch.conf` 의 순서 | DNS 만. `/etc/resolv.conf` 의 서버에 직접 묻는다 |
+| `/etc/hosts` 에 적은 이름 | 찾는다 | 보지 않는다 |
+| 덧붙임 | 못 찾으면 종료 코드 2 | 물어볼 서버를 따로 줄 수 있다 |
+
+`/etc/hosts` 에 적은 이름이 `getent` 로는 보이는데 `dig` 로는 안 보이는 것은 고장이 아니라 **경로 차이** 때문입니다. 다만 `/etc/resolv.conf` 가 `systemd-resolved` 의 `127.0.0.53` 을 가리키면, 그 서비스가 `/etc/hosts` 를 읽어 답하므로 `dig` 에도 보입니다([systemd-resolved(8)](https://man7.org/linux/man-pages/man8/systemd-resolved.service.8.html)).
+
+## 윈도우의 스텁 리졸버: DNS Client 서비스
+
+윈도우에서는 **DNS Client 서비스(`Dnscache`)** 가 이름을 캐시합니다. 캐시에는 `C:\Windows\System32\drivers\etc\hosts` 에서 미리 읽어 둔 항목과 최근에 받은 DNS 답이 함께 들어 있습니다.
+
+> 마이크로소프트 문서에 따르면 이 서비스를 멈춰도 이름 풀이는 되지만 결과를 캐시하지 않습니다. 이 글을 쓸 때 본 윈도우 11 에서 `Get-Service Dnscache` 는 `Running` 이었습니다.
+
+| 명령 | 하는 일 |
+|---|---|
+| `ipconfig /displaydns` | 캐시 내용 보기 |
+| `ipconfig /flushdns` | 캐시 비우기(없다는 답의 캐시도 함께) |
+| `Get-DnsClientCache` | 캐시 내용을 PowerShell 객체로 |
+| `Clear-DnsClientCache` | `ipconfig /flushdns` 와 같다 |
+| `Resolve-DnsName 이름` | 이름 풀기. 기본 종류는 `A_AAAA`(A 와 AAAA 둘 다) |
+
+`Resolve-DnsName` 에서 자주 쓰는 선택지입니다.
+
+| 선택지 | 뜻 |
+|---|---|
+| `-Type` | 레코드 종류 |
+| `-Server` | 물어볼 서버. 없으면 인터페이스에 설정된 DNS 서버 |
+| `-DnsOnly` | DNS 만 쓴다. LLMNR 과 NetBIOS 로 묻지 않는다 |
+| `-NoHostsFile` | hosts 파일을 건너뛴다 |
+| `-CacheOnly` | 내 PC 의 캐시만 본다 |
+| `-NoRecursion` | 서버에게 재귀하지 말라고 한다(RD 를 끈다) |
+| `-TcpOnly` | TCP 로만 묻는다 |
+
+### displaydns 한 항목과 nslookup 읽기
+
+한국어 윈도우에서 `ipconfig /displaydns` 한 항목은 이런 모양입니다(이름과 값은 예시로 바꿨습니다).
+
+```text
+    www.example.com
+    ----------------------------------------
+    데이터 이름 . . . . . : www.example.com
+    데이터 유형 . . . . . : 1
+    TTL(Time To Live) . : 180
+    데이터 길이 . . . . . : 4
+    섹션 . . . . . . . : 응답
+    A (호스트) 레코드 . . . : 203.0.113.80
+```
+
+| 칸 이름 | 뜻 | 예시 값 |
+|---|---|---|
+| `데이터 이름` | 레코드의 이름 | `www.example.com` |
+| `데이터 유형` | 종류 번호 | `1` (A) |
+| `TTL(Time To Live)` | 남은 시간 | `180` |
+| `데이터 길이` | 자료의 길이 | `4` |
+| `섹션` | 구역 | `응답` |
+| `A (호스트) 레코드` | 레코드의 자료 | `203.0.113.80` |
+
+오래된 도구 `nslookup` 에서 한국어 윈도우에 찍히는 두 줄의 뜻은 이렇습니다.
+
+| 찍히는 말 | 뜻 |
+|---|---|
+| `권한 없는 응답:` | 권한 서버가 아니라 리졸버가 준 답, 곧 AA 가 꺼진 답이다 |
+| `서버: UnKnown` | 서버 주소의 PTR 이 없다. `nslookup` 은 시작할 때 서버 주소의 이름부터 PTR 로 묻는다 |
+
+## 직접 해 보기
+
+리눅스(WSL 포함)에서는 `getent` 로 NSS 결과를 바로 확인할 수 있습니다.
+
+```bash
+getent hosts localhost                   # hosts 파일에서: "::1  localhost" 같은 한 줄
+getent ahosts example.com                # getaddrinfo 그대로: 주소마다 STREAM, DGRAM, RAW 세 줄
+getent hosts wwww.example.com; echo $?   # 없는 이름은 아무것도 찍지 않고 종료 코드 2
+```
+
+운영체제 위에 올라가는 자바 JVM 이 레코드 TTL 과 따로 자기 캐시를 쓰는 이야기는 다음 [자바와 JVM DNS 캐시](/learn/network/java-dns-cache/) 레슨에서 이어집니다.
+
+## 확인 퀴즈
+
+<Quiz questions={OS_STUB_RESOLVER_QUIZ} />
+
+## 출처
+
+- 리눅스 매뉴얼 [resolv.conf(5)](https://man7.org/linux/man-pages/man5/resolv.conf.5.html)(`nameserver` 최대 3개, `search`, `ndots` 기본 1, `timeout` 기본 5, `attempts` 기본 2, `edns0`, `use-vc`), [nsswitch.conf(5)](https://man7.org/linux/man-pages/man5/nsswitch.conf.5.html), [hosts(5)](https://man7.org/linux/man-pages/man5/hosts.5.html), [getent(1)](https://man7.org/linux/man-pages/man1/getent.1.html)(`ahosts`, 종료 코드 2), [systemd-resolved.service(8)](https://man7.org/linux/man-pages/man8/systemd-resolved.service.8.html)(`127.0.0.53`, `stub-resolv.conf`).
+- BIND 9 [dig 매뉴얼](https://bind9.readthedocs.io/en/v9.20.31/manpages.html)(`/etc/resolv.conf` 서버 직접 질의).
+- 마이크로소프트 문서 [ipconfig](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/ipconfig)(`/displaydns`, `/flushdns`), [Resolve-DnsName](https://learn.microsoft.com/en-us/powershell/module/dnsclient/resolve-dnsname), [Get-DnsClientCache](https://learn.microsoft.com/en-us/powershell/module/dnsclient/get-dnsclientcache), [Clear-DnsClientCache](https://learn.microsoft.com/en-us/powershell/module/dnsclient/clear-dnsclientcache), [nslookup](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/nslookup), [시스템 서비스 안내](https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server)(`Dnscache`), [WSL 설정](https://learn.microsoft.com/en-us/windows/wsl/wsl-config)(`generateResolvConf`).
+- `hosts: files dns`, WSL `resolv.conf`, `getent` 출력과 종료 코드는 WSL 우분투 24.04 에서, `ipconfig /displaydns` 칸 이름, `nslookup` 문구, `Get-Service Dnscache` 와 hosts 파일 위치는 한국어 윈도우 11 에서 직접 확인했다.

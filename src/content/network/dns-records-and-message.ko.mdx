@@ -1,0 +1,117 @@
+import { DnsRecordsAndMessageScene } from "@/animations/dns-records-and-message/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DNS_RECORDS_AND_MESSAGE_QUIZ } from "./dns-records-and-message.quiz";
+
+DNS 에서 오가는 질의와 응답은 **모두 같은 모양**의 메시지에 담깁니다. 12바이트 헤더 뒤에 질문, 답, 권한, 덧붙임 네 구역이 이어지고, 응답의 뜻에 따라 어느 구역이 채워지는지가 달라집니다.
+
+메시지 안에 담기는 데이터 한 줄이 **레코드(Resource Record)**입니다. IPv4 주소 `A` 부터 별명 `CNAME`, 영역 관리 값 `SOA`, 역조회 `PTR` 까지 자주 보는 레코드와 규칙을 함께 봅니다.
+
+## 한눈에 보기
+
+- 질의와 응답은 **12바이트 헤더 + 네 구역**(Question, Answer, Authority, Additional) 구조가 같다.
+- 자주 보는 헤더 칸은 **ID, QR, AA, TC, RD, RA, RCODE** 와 네 구역의 개수 칸이다.
+- 레코드는 이름, 종류 `TYPE`, 클래스, `TTL`, 자료 길이, 자료 `RDATA` 여섯 칸으로 이루어진다.
+- 별명 **CNAME** 을 만나면 서버는 CNAME 을 답에 넣고 정식 이름에서 다시 찾아 **두 줄을 함께** 돌려준다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 같은 메시지 틀 안에서 질의, 위임 안내, 원본 답, CNAME 응답, NXDOMAIN 이 헤더와 네 구역을 어떻게 채우는지 비교합니다. 둘째 시나리오는 `shop.example.com` 별명이 `www.example.com` 의 A 레코드로 이어지는 흐름을 보입니다.
+
+<DnsRecordsAndMessageScene />
+
+눈여겨볼 곳은 셋입니다.
+
+- [위임 안내 1단계](?s=0&step=1#anim-1): `Answer` 는 비고 `Authority` 와 `Additional` 이 채워지며 `AA=0` 이다.
+- [NXDOMAIN 4단계](?s=0&step=4#anim-1): `RCODE` 가 3 이고 `Answer` 가 비며 `Authority` 에 영역의 `SOA` 가 담긴다.
+- [CNAME 2 ~ 3단계](?s=1&step=2#anim-1): 서버가 `CNAME` 을 만나면 정식 이름에서 다시 찾아 `CNAME` 과 `A` 두 줄을 함께 `Answer` 에 담아 보낸다.
+
+## 12바이트 헤더와 네 구역
+
+질의와 응답은 같은 구조로 된 메시지에 담깁니다(RFC 1035 4.1절).
+
+| 구역 | 담는 것 |
+|---|---|
+| 질문(Question) | 찾는 이름(QNAME), 레코드 종류(QTYPE), 클래스(QCLASS, 인터넷은 `IN`) |
+| 답(Answer) | 질문에 답하는 레코드 |
+| 권한(Authority) | 권한 서버 쪽을 가리키는 레코드(위임의 NS, 없는 이름의 SOA) |
+| 덧붙임(Additional) | 답은 아니지만 관련된 레코드(위임한 서버의 주소 glue, EDNS 의 OPT) |
+
+헤더에서 가장 자주 보는 칸은 **AA, TC, RD, RA, RCODE** 입니다.
+
+| 칸 | 비트 | 뜻 |
+|---|---|---|
+| ID | 16 | 질의를 만든 쪽이 고른 번호. 응답에 그대로 복사되어 어느 질의의 답인지 맞춘다 |
+| QR | 1 | 0 이면 질의, 1 이면 응답 |
+| Opcode | 4 | 질의의 종류. 일반 질의는 0 |
+| AA | 1 | 응답한 서버가 질문의 이름에 대해 권한 서버이면 켠다 |
+| TC | 1 | 전송 경로의 한도를 넘어 메시지를 잘랐으면 켠다 |
+| RD | 1 | 재귀를 원한다. 질의에서 응답으로 복사된다 |
+| RA | 1 | 재귀를 해 줄 수 있다 |
+| Z | 3 | 나중을 위해 남긴 칸. 0 |
+| RCODE | 4 | 응답 코드 |
+| QDCOUNT, ANCOUNT, NSCOUNT, ARCOUNT | 16씩 | 네 구역의 레코드 수 |
+
+RFC 1035 가 정한 기본 **RCODE** 는 0 ~ 5 입니다.
+
+| RCODE | 이름 | 뜻 |
+|---|---|---|
+| 0 | NOERROR | 오류 없음 |
+| 1 | FORMERR | 질의를 해석하지 못함 |
+| 2 | SERVFAIL | 서버 쪽 문제로 처리하지 못함 |
+| 3 | NXDOMAIN | 그런 이름이 없음(권한 서버의 응답에서만 뜻이 있다) |
+| 4 | NOTIMP | 그런 종류의 질의를 지원하지 않음 |
+| 5 | REFUSED | 정책 때문에 거절 |
+
+## 레코드 여섯 칸과 자주 보는 종류
+
+메시지 안의 레코드 한 줄은 **이름, 종류(TYPE), 클래스, TTL(32비트, 초), 자료 길이, 자료(RDATA)** 의 여섯 칸으로 들어갑니다. 영역 파일에서는 `www.example.com. 300 IN A 203.0.113.80` 처럼 이름, TTL, 클래스, 종류, 자료 순서로 적습니다.
+
+| 종류 | 번호 | 자료 | 예 |
+|---|---|---|---|
+| A | 1 | IPv4 주소 32비트 | `www.example.com. 300 IN A 203.0.113.80` |
+| AAAA | 28 | IPv6 주소 128비트(RFC 3596) | `www.example.com. 300 IN AAAA 2001:db8::80` |
+| CNAME | 5 | 정식 이름 | `shop.example.com. 300 IN CNAME www.example.com.` |
+| NS | 2 | 영역을 맡은 서버의 이름 | `example.com. 172800 IN NS ns1.example.com.` |
+| SOA | 6 | 영역 관리 값 일곱 개 | `example.com. 3600 IN SOA ns1.example.com. hostmaster.example.com. 2026121501 7200 3600 1209600 900` |
+| MX | 15 | 메일 서버 이름과 우선순위(작을수록 먼저) | `example.com. 3600 IN MX 10 mail.example.com.` |
+| TXT | 16 | 글자열 | `example.com. 3600 IN TXT "example text"` |
+| PTR | 12 | 다른 이름을 가리킴(주소에서 이름 찾기) | `80.113.0.203.in-addr.arpa. 3600 IN PTR www.example.com.` |
+
+## CNAME, SOA, PTR
+
+### CNAME: 별명과 단독 규칙
+
+**CNAME** 은 별명입니다. 서버가 찾는 종류의 레코드 대신 CNAME 을 만나면, CNAME 을 답 구역에 넣고 정식 이름에서 질의를 다시 시작합니다(RFC 1034 3.6.2절). 그래서 `shop.example.com` 의 A 를 물으면 `Answer` 에 **CNAME 한 줄과 `www.example.com` 의 A 한 줄**이 함께 돌아옵니다.
+
+CNAME 이 있는 마디에는 **다른 종류의 레코드를 함께 둘 수 없습니다**(RFC 1034 3.6.2절, RFC 2181 10.1절. DNSSEC 서명과 키 레코드만 예외). 별명과 정식 이름의 자료가 서로 어긋나지 않게 하려는 규칙입니다. 영역 꼭대기(`example.com.`)에는 `SOA` 와 `NS` 가 반드시 있어야 하므로, 꼭대기에는 CNAME 을 둘 수 없습니다. CNAME 이 이어지면 따라가고, 고리가 되면 오류로 알립니다.
+
+### SOA: 영역 관리 값 일곱 개
+
+| 순서 | 이름 | 뜻 |
+|---|---|---|
+| 1 | MNAME | 원본 서버 이름 |
+| 2 | RNAME | 관리자 메일 주소를 이름으로 쓴 것. 첫 점이 `@` 자리다 |
+| 3 | SERIAL | 일련번호 |
+| 4 | REFRESH | 보조 서버가 다시 확인하는 간격 |
+| 5 | RETRY | 실패했을 때 다시 해 볼 간격 |
+| 6 | EXPIRE | 보조 서버가 원본과 연락이 끊겨도 버티는 한도 |
+| 7 | MINIMUM | 지금은 **없다는 답을 캐시해도 되는 시간**이라는 뜻만 남았다(RFC 2308 4절) |
+
+### PTR: 주소로 이름 찾기
+
+IPv4 주소의 네 바이트를 **거꾸로** 적고 `in-addr.arpa` 를 붙인 이름을 찾습니다. `203.0.113.80` 은 `80.113.0.203.in-addr.arpa` 입니다(RFC 1035 3.5절). 거꾸로 적는 덕분에 이름의 오른쪽, 곧 주소의 앞쪽 바이트부터 네트워크 블록 단위로 영역을 나눠 맡길 수 있습니다. IPv6 는 같은 방식으로 `ip6.arpa` 를 씁니다(RFC 3596).
+
+레코드마다 붙은 **TTL** 이 캐시 안에서 어떻게 줄어드는지는 다음 [TTL 과 캐시](/learn/network/dns-ttl-and-cache/) 레슨에서 이어서 봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={DNS_RECORDS_AND_MESSAGE_QUIZ} />
+
+## 출처
+
+- [RFC 1034 (DNS 개념)](https://www.rfc-editor.org/rfc/rfc1034). 3.6절 레코드의 칸, 3.6.2절 CNAME 처리와 단독 규칙.
+- [RFC 1035 (DNS 구현과 명세)](https://www.rfc-editor.org/rfc/rfc1035). 3.2.2절 레코드 종류 번호, 3.3.13절 SOA 의 일곱 칸, 3.5절 `in-addr.arpa`, 4.1절 메시지의 다섯 부분, 4.1.1절 헤더의 칸과 RCODE 0 ~ 5.
+- [RFC 2181](https://www.rfc-editor.org/rfc/rfc2181) 10.1절. CNAME 과 다른 레코드의 공존 금지(DNSSEC 예외).
+- [RFC 2308](https://www.rfc-editor.org/rfc/rfc2308) 4절. SOA `MINIMUM` 칸의 부정 캐시 시간 의미.
+- [RFC 3596](https://www.rfc-editor.org/rfc/rfc3596). AAAA 종류 28(128비트)과 `ip6.arpa`.
+- [RFC 4034](https://www.rfc-editor.org/rfc/rfc4034). DNSSEC 레코드(RRSIG, NSEC 등)의 공존 예외.

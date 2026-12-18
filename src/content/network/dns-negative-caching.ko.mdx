@@ -1,0 +1,87 @@
+import { DnsNegativeCachingScene } from "@/animations/dns-negative-caching/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DNS_NEGATIVE_CACHING_QUIZ } from "./dns-negative-caching.quiz";
+
+오타가 난 도메인을 물을 때마다 루트부터 권한 서버까지 매번 다시 물으면 큰 낭비입니다. 그래서 DNS 는 **"없다"는 답에도 TTL 을 주어 캐시**합니다(RFC 2308).
+
+다만 "없다"는 답은 **NXDOMAIN** 과 **NODATA** 두 가지이고, 둘 다 답 구역이 비어 있어 위임 안내와 헷갈리기 쉽습니다. 세 가지를 어떻게 가르고 몇 초 동안 캐시하는지 봅니다.
+
+## 한눈에 보기
+
+- **부정 캐시(negative caching)** 는 "이름 없음(NXDOMAIN)"과 "그 종류 없음(NODATA)"을 캐시한다.
+- 부정 응답의 캐시 시간은 권한 구역에 담긴 **SOA 의 TTL 과 MINIMUM 가운데 작은 값**이다.
+- `SOA` 가 들어 있지 않은 부정 응답은 캐시하지 않는다.
+- 캐시 열쇠는 `NXDOMAIN` 이 **(이름, 클래스)**, `NODATA` 가 **(이름, 종류, 클래스)** 다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 오타 `wwww.example.com` 을 두 번 물었을 때 `min(3600, 900) = 900` 초로 부정 캐시가 만들어지고 30초 뒤 `SOA TTL 870` 으로 바로 답하는 흐름입니다. 둘째 시나리오는 `Answer` 가 빈 세 응답(NXDOMAIN, NODATA, 위임 안내)을 가르는 기준을 비교합니다.
+
+<DnsNegativeCachingScene />
+
+눈여겨볼 곳은 셋입니다.
+
+- [NXDOMAIN 응답 1단계](?s=0&step=1#anim-1): 권한 서버가 `RCODE 3` 과 함께 권한 구역의 `SOA` 에 `min(3600, 900) = 900` 을 적어 보낸다.
+- [부정 캐시 적중 4단계](?s=0&step=4#anim-1): 30초 뒤 같은 오타를 다시 물으면 바깥에 묻지 않고 `SOA TTL` 을 `870` 으로 줄여 답한다.
+- [빈 답 구역 비교](?s=1&step=1#anim-1): `Answer` 가 비었더라도 `RCODE` 와 `Authority` 에 `SOA` 인지 `NS` 뿐인지를 보면 셋이 갈린다.
+
+## NXDOMAIN, NODATA, 위임 안내 가르기
+
+"없다"는 답 두 가지와 위임 안내는 모두 `Answer` 구역이 비어 있습니다.
+
+| 응답 | RCODE | 답 구역 | 권한 구역 | 뜻 |
+|---|---|---|---|---|
+| NXDOMAIN | 3 | 비어 있음(별명을 거쳤으면 CNAME 만) | 영역의 SOA | 그 이름이 아예 없다(어떤 종류로 물어도) |
+| NODATA | 0 | 비어 있음(별명을 거쳤으면 CNAME 만) | 영역의 SOA | 이름은 있지만 그 종류의 레코드가 없다 |
+| 위임 안내 | 0 | 비어 있음 | 다음 영역의 NS | 이 서버는 모르고, 저 서버에게 물어라 |
+
+**NODATA** 는 RCODE 값이 따로 없습니다. `RCODE 0 (NOERROR)` 이고 답이 비었을 때 **권한 구역(Authority)** 을 보고 위임 안내와 가릅니다(RFC 2308 2절).
+
+| 권한 구역 | 뜻 |
+|---|---|
+| SOA 만 있다 | NODATA |
+| NS 만 있다 | 위임 안내 |
+| SOA 와 NS 가 함께 있다 | NODATA |
+| 둘 다 없다 | NODATA |
+
+> RFC 2308 2.2.1절은 SOA 와 NS 가 함께 온 NODATA 를 위임 안내로 잘못 읽는 리졸버가 있다고 적습니다.
+
+## 얼마나, 어떤 열쇠로 캐시하나
+
+권한 서버는 없다고 답할 때 영역의 `SOA` 레코드를 권한 구역에 반드시 넣습니다. 그 TTL 이 부정 응답을 캐시해도 되는 시간이고, 다음 두 값 가운데 **작은 쪽**입니다(RFC 2308 3절).
+
+- **SOA 레코드 자신의 TTL**: 예시 영역에서는 `3600`
+- **SOA 의 MINIMUM 값**: 예시 영역에서는 `900`
+
+그래서 예시 영역의 부정 캐시 시간은 **900초**입니다. 권한 구역에 `SOA` 가 없는 부정 응답은 캐시하지 않는 것이 맞습니다.
+
+| 응답 | 캐시의 열쇠 |
+|---|---|
+| NXDOMAIN | `(이름, 클래스)` |
+| NODATA | `(이름, 종류, 클래스)` |
+
+`NXDOMAIN` 은 이름 자체가 없으므로 `A` 를 물었든 `AAAA` 를 물었든 같은 열쇠로 막습니다. 반면 `NODATA` 는 종류까지 열쇠에 들어가므로, `AAAA` 가 없어도 `A` 질의는 정상적으로 조회합니다. 캐시에서 없다고 답할 때도 `SOA` 를 함께 넣고, TTL 은 캐시에 **머문 시간만큼 줄여서** 보냅니다(RFC 2308 5, 6절).
+
+> 이 글을 쓸 때 윈도우에서 `example.com` 아래의 없는 이름을 물으니 권한 구역의 SOA 한 줄이 TTL `1791` 로 왔습니다. 그 영역의 부정 응답 TTL `1800` 에서 9초가 줄어든 값입니다.
+
+## 직접 해 보기
+
+PowerShell 에서 없는 이름을 물으면 권한 구역의 `SOA` 한 줄과 줄어든 TTL 을 확인할 수 있습니다.
+
+```powershell
+Resolve-DnsName wwww.example.com -Type A -DnsOnly            # Section 이 Authority 인 SOA 한 줄, TTL 이 줄어 있다
+```
+
+> 이 글을 쓸 때 본 윈도우 11 에서는 없는 이름을 물어도 오류가 나지 않고 SOA 한 줄만 나왔습니다(TTL `1791`). 오류로 받고 싶다면 응답에 원하는 레코드가 있는지를 따로 확인해야 합니다.
+
+DNS 메시지가 커져서 UDP 512바이트를 넘길 때 일어나는 일은 다음 [UDP 53, EDNS, TCP](/learn/network/dns-udp-and-tcp/) 레슨에서 봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={DNS_NEGATIVE_CACHING_QUIZ} />
+
+## 출처
+
+- [RFC 2308 (부정 캐시)](https://www.rfc-editor.org/rfc/rfc2308). 1절 NXDOMAIN 과 NODATA 정의, 2절 위임 안내와 구별하기(2.2.1절 SOA+NS 주의), 3절 SOA 포함 의무와 `min(SOA TTL, MINIMUM)`, 4절 MINIMUM 의 의미, 5절 캐시 열쇠와 SOA 없는 부정 응답, 6절 캐시 응답의 줄어든 TTL.
+- 마이크로소프트 문서 [Resolve-DnsName](https://learn.microsoft.com/en-us/powershell/module/dnsclient/resolve-dnsname).
+- 윈도우 11 에서 `example.com` 아래 없는 이름을 물어 확인한 Authority 구역 SOA(TTL `1791`)는 이 글을 쓸 때 직접 확인했다.

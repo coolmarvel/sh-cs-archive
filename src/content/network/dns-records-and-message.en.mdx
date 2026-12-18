@@ -1,0 +1,117 @@
+import { DnsRecordsAndMessageScene } from "@/animations/dns-records-and-message/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DNS_RECORDS_AND_MESSAGE_QUIZ } from "./dns-records-and-message.quiz";
+
+Every DNS query and every DNS reply travels in **the same message format**. A 12-byte header is followed by four sections (Question, Answer, Authority, Additional), and which sections are filled depends on what the message is saying.
+
+Each line of data inside those sections is a **Resource Record**. Here we inspect the header fields, RCODEs, and common record types from `A` and `CNAME` to `SOA` and `PTR`.
+
+## At a glance
+
+- Queries and replies share one **12-byte header + four sections** layout (Question, Answer, Authority, Additional).
+- The header fields you check most often are **ID, QR, AA, TC, RD, RA, RCODE**, and the four section counts.
+- A wire record has six fields: name, `TYPE`, class, `TTL`, data length, and `RDATA`.
+- When a server meets a **CNAME** alias, it adds the CNAME to Answer and restarts the lookup at the canonical name, returning **both lines together**.
+
+## Follow the animation
+
+The first scenario compares how a query, a referral, an authoritative answer, a CNAME reply, and an NXDOMAIN fill the same header and four sections. The second follows the alias `shop.example.com` through `CNAME` to `www.example.com`.
+
+<DnsRecordsAndMessageScene />
+
+Three steps to watch closely:
+
+- [Referral, step 1](?s=0&step=1#anim-1): `Answer` stays empty while `Authority` and `Additional` are filled, with `AA=0`.
+- [NXDOMAIN, step 4](?s=0&step=4#anim-1): `RCODE` is 3, `Answer` is empty, and `Authority` holds the zone's `SOA`.
+- [CNAME, steps 2 to 3](?s=1&step=2#anim-1): Meeting a `CNAME`, the server restarts at the canonical name and packs both `CNAME` and `A` into `Answer`.
+
+## The 12-byte header and four sections
+
+Queries and responses share the same five-part layout (RFC 1035 section 4.1).
+
+| Section | What it holds |
+|---|---|
+| Question | the name looked up (QNAME), the record type (QTYPE), the class (QCLASS, `IN` for the Internet) |
+| Answer | records that answer the question |
+| Authority | records pointing toward authoritative servers (the NS of a delegation, the SOA of a missing name) |
+| Additional | related records that are not answers (glue addresses of delegated servers, the OPT record of EDNS) |
+
+The header fields you will inspect most often are **AA, TC, RD, RA and RCODE**.
+
+| Field | Bits | Meaning |
+|---|---|---|
+| ID | 16 | Number chosen by the sender of the query. Copied into the response so replies can be matched to queries |
+| QR | 1 | 0 for a query, 1 for a response |
+| Opcode | 4 | Kind of query. 0 for a standard query |
+| AA | 1 | Set when the responding server is authoritative for the name in the question |
+| TC | 1 | Set when the message was truncated because it exceeded the limit of the transport |
+| RD | 1 | Recursion desired. Copied from query to response |
+| RA | 1 | Recursion available |
+| Z | 3 | Reserved for future use. Zero |
+| RCODE | 4 | Response code |
+| QDCOUNT, ANCOUNT, NSCOUNT, ARCOUNT | 16 each | Number of records in the four sections |
+
+RFC 1035 defines **RCODE** values 0 to 5.
+
+| RCODE | Name | Meaning |
+|---|---|---|
+| 0 | NOERROR | No error |
+| 1 | FORMERR | The query could not be interpreted |
+| 2 | SERVFAIL | A problem on the server side prevented processing |
+| 3 | NXDOMAIN | The name does not exist (meaningful only from an authoritative server) |
+| 4 | NOTIMP | That kind of query is not supported |
+| 5 | REFUSED | Refused for policy reasons |
+
+## Six record fields and common types
+
+On the wire, one resource record carries **six fields**: name, `TYPE`, class, `TTL` (32 bits, seconds), data length, and `RDATA`. A zone file writes lines such as `www.example.com. 300 IN A 203.0.113.80` in the order name, TTL, class, type, data.
+
+| Type | Number | Data | Example |
+|---|---|---|---|
+| A | 1 | 32-bit IPv4 address | `www.example.com. 300 IN A 203.0.113.80` |
+| AAAA | 28 | 128-bit IPv6 address (RFC 3596) | `www.example.com. 300 IN AAAA 2001:db8::80` |
+| CNAME | 5 | the canonical name | `shop.example.com. 300 IN CNAME www.example.com.` |
+| NS | 2 | name of a server for the zone | `example.com. 172800 IN NS ns1.example.com.` |
+| SOA | 6 | seven zone management values | `example.com. 3600 IN SOA ns1.example.com. hostmaster.example.com. 2026121501 7200 3600 1209600 900` |
+| MX | 15 | mail server name with a preference (lower first) | `example.com. 3600 IN MX 10 mail.example.com.` |
+| TXT | 16 | text strings | `example.com. 3600 IN TXT "example text"` |
+| PTR | 12 | points to another name (address to name) | `80.113.0.203.in-addr.arpa. 3600 IN PTR www.example.com.` |
+
+## CNAME, SOA, and PTR
+
+### CNAME: aliases and the exclusivity rule
+
+A **CNAME** is an alias. When a server finds a CNAME instead of the requested type, it puts the CNAME into `Answer` and restarts the query at the canonical name (RFC 1034 section 3.6.2). So asking for the A record of `shop.example.com` returns **two lines in Answer**: the CNAME and the A record of `www.example.com`.
+
+A node with a CNAME **cannot hold other record types** (RFC 1034 section 3.6.2, RFC 2181 section 10.1; DNSSEC records are the exception), so an alias and its canonical name can never disagree. Because a zone apex (`example.com.`) must hold `SOA` and `NS`, an apex cannot have a CNAME. Chains of CNAMEs are followed, and loops are reported as errors.
+
+### SOA: seven zone management values
+
+| Order | Name | Meaning |
+|---|---|---|
+| 1 | MNAME | Name of the primary server |
+| 2 | RNAME | The administrator's mailbox written as a name. The first dot stands for `@` |
+| 3 | SERIAL | Serial number |
+| 4 | REFRESH | How often secondaries check again |
+| 5 | RETRY | How long to wait before retrying a failed check |
+| 6 | EXPIRE | How long a secondary keeps serving without reaching the primary |
+| 7 | MINIMUM | Today it only means **how long a negative answer may be cached** (RFC 2308 section 4) |
+
+### PTR: from an address to a name
+
+Reverse lookup writes the four IPv4 bytes **backwards** and appends `in-addr.arpa`: `203.0.113.80` becomes `80.113.0.203.in-addr.arpa` (RFC 1035 section 3.5). Writing it backwards lets zones be delegated from the right end of the name, which is the leading prefix of the address. IPv6 does the same under `ip6.arpa` (RFC 3596).
+
+How each record's **TTL** counts down inside a cache is next in [TTL and caching](/en/learn/network/dns-ttl-and-cache/).
+
+## Quiz
+
+<Quiz questions={DNS_RECORDS_AND_MESSAGE_QUIZ} />
+
+## Sources
+
+- [RFC 1034 (DNS concepts)](https://www.rfc-editor.org/rfc/rfc1034). Section 3.6 record fields, 3.6.2 CNAME handling and exclusivity.
+- [RFC 1035 (DNS implementation and specification)](https://www.rfc-editor.org/rfc/rfc1035). Section 3.2.2 record type numbers, 3.3.13 the seven SOA fields, 3.5 `in-addr.arpa`, 4.1 five parts of a message, 4.1.1 header fields and RCODE 0 to 5.
+- [RFC 2181](https://www.rfc-editor.org/rfc/rfc2181) section 10.1. CNAME exclusivity (DNSSEC exceptions).
+- [RFC 2308](https://www.rfc-editor.org/rfc/rfc2308) section 4. Negative caching meaning of SOA `MINIMUM`.
+- [RFC 3596](https://www.rfc-editor.org/rfc/rfc3596). AAAA type 28 (128-bit) and `ip6.arpa`.
+- [RFC 4034](https://www.rfc-editor.org/rfc/rfc4034). DNSSEC records (RRSIG, NSEC, etc.) allowed alongside CNAME.

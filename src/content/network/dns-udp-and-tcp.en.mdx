@@ -1,0 +1,83 @@
+import { DnsUdpAndTcpScene } from "@/animations/dns-udp-and-tcp/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DNS_UDP_AND_TCP_QUIZ } from "./dns-udp-and-tcp.quiz";
+
+DNS sends ordinary queries over [UDP](/en/learn/network/udp-delivery/) **port 53**. One round trip keeps it fast, but the original specification caps a UDP DNS message at **512 bytes** (RFC 1035 section 4.2).
+
+When a root server returns the names plus IPv4 and IPv6 addresses of all 13 `com` servers, the reply easily exceeds 512 bytes. Two mechanisms solve this limit: **TCP retry** and **EDNS(0)**.
+
+## At a glance
+
+- DNS uses **port 53** for both UDP and TCP; classic UDP messages are capped at **512 bytes** (excluding IP and UDP headers).
+- Replies over 512 bytes are truncated with the **TC (Truncated)** bit set, and the receiver normally **retries over TCP**.
+- Over TCP, every message starts with a **two-byte length prefix** because a byte stream has no message boundaries.
+- **EDNS(0)** adds an `OPT` (type 41) pseudo-record in Additional to advertise a larger UDP payload size.
+
+## Follow the animation
+
+The first scenario queries the root server (`198.41.0.4`) without EDNS, watching an 840-byte reply get clipped to 493 bytes with `TC=1` and retried over TCP 53. The second advertises `OPT 1232B` so the full reply fits in one UDP datagram.
+
+<DnsUdpAndTcpScene />
+
+Three steps to watch closely:
+
+- [Truncation, step 2](?s=0&step=2#anim-1): An 840-byte reply overflows 512 bytes, shrinks Additional, and arrives as `493B · TC=1`.
+- [TCP retry, steps 3 to 4](?s=0&step=3#anim-1): Retrying over TCP 53 delivers a `2B len` prefix followed by the intact `840B` reply.
+- [EDNS, steps 1 to 2](?s=1&step=1#anim-1): `OPT 1232B` widens the UDP vessel so all `840B` arrive in one UDP packet with `TC=0`.
+
+## The 512-byte cap and TCP retry
+
+In the original DNS specification, a UDP message is limited to **512 bytes** not counting the IP and UDP headers (RFC 1035 section 4.2.1). If a reply is longer, the server truncates it and sets the **TC bit** in the header.
+
+A receiver that sees TC set normally retries the same query over **TCP port 53** (RFC 7766).
+
+- Stub resolvers, recursive resolvers, and authoritative servers **must all support TCP**.
+- A client may also choose TCP from the start.
+- A server replies over whichever transport the query arrived on.
+- Over TCP, every message is prefixed with a **two-byte length** (RFC 1035 section 4.2.2) because, as seen in [Byte streams and message boundaries](/en/learn/network/byte-stream-and-messages/), TCP has no built-in message boundaries.
+
+## EDNS(0): raising the UDP payload limit
+
+512 bytes is tight once IPv6 (`AAAA`) addresses or DNSSEC signatures appear. **EDNS version 0** lets a query announce how large a UDP reply the sender can accept (RFC 6891).
+
+- The query adds a type-**41** pseudo-record named **OPT** to the **Additional** section.
+- OPT's **class field** carries the UDP payload size; values below 512 are treated as 512.
+- A server receiving OPT includes OPT in its reply. Because OPT is a transport option, it is **never cached**.
+
+## Experiment: asking the root in two ways
+
+When this lesson was written, two queries for the A record of `www.example.com` were sent **straight to** root server `198.41.0.4`.
+
+| Query | Response size | TC | Authority section | Additional section |
+|---|---|---|---|---|
+| EDNS, announcing 1232 bytes | 840 bytes | clear | 13 NS lines for `com` | 26 server addresses (A and AAAA) + OPT |
+| no EDNS | 493 bytes | set | 13 NS lines for `com` | 11 server addresses |
+
+Without EDNS, the server trimmed Additional from 26 lines down to 11 to stay under 512 bytes and set `TC`. The 13 `NS` lines needed for the referral still survived, yet getting the complete answer requires either EDNS or a TCP retry.
+
+## Try it yourself
+
+`dig` retries over TCP by default when it sees TC. Passing `+ignore` stops at the truncated UDP reply, and `+noedns` disables EDNS. In PowerShell, `-TcpOnly` sends the query over TCP right away.
+
+```bash
+dig +norecurse +noedns +ignore @198.41.0.4 www.example.com A   # see the TC flag and truncated reply
+dig +norecurse +tcp @198.41.0.4 www.example.com A              # query over TCP 53 from the start
+```
+
+```powershell
+Resolve-DnsName www.example.com -Type A -Server 198.41.0.4 -NoRecursion -DnsOnly -TcpOnly
+```
+
+How your own OS (Linux or Windows) starts and caches these lookups is next in [OS stub resolvers](/en/learn/network/os-stub-resolver/).
+
+## Quiz
+
+<Quiz questions={DNS_UDP_AND_TCP_QUIZ} />
+
+## Sources
+
+- [RFC 1035 (DNS implementation and specification)](https://www.rfc-editor.org/rfc/rfc1035). Section 2.3.4 512-byte UDP cap, 4.2.1 UDP port 53 and TC, 4.2.2 two-byte length over TCP.
+- [RFC 6891 (EDNS(0))](https://www.rfc-editor.org/rfc/rfc6891). OPT type 41 in Additional, UDP size in class field, below-512 rule, never cached.
+- [RFC 7766 (DNS over TCP)](https://www.rfc-editor.org/rfc/rfc7766). Section 4 TCP retry after TC, 5 mandatory TCP support, reply on same transport.
+- BIND 9 [dig manual](https://bind9.readthedocs.io/en/v9.20.31/manpages.html) (`+tcp`, `+ignore`, `+bufsize`), Microsoft documentation [Resolve-DnsName](https://learn.microsoft.com/en-us/powershell/module/dnsclient/resolve-dnsname) (`-TcpOnly`).
+- The root server `198.41.0.4` comparison (840 bytes with TC=0 vs. 493 bytes with TC=1) was checked directly when this lesson was written.

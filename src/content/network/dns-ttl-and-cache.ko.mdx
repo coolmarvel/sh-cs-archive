@@ -1,0 +1,72 @@
+import { DnsTtlAndCacheScene } from "@/animations/dns-ttl-and-cache/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DNS_TTL_AND_CACHE_QUIZ } from "./dns-ttl-and-cache.quiz";
+
+이름을 물을 때마다 매번 루트 서버까지 다녀오면 인터넷 전체가 금세 막힙니다. 그래서 DNS 는 레코드마다 **캐시에 두어도 되는 초**, 곧 **TTL(Time To Live)** 을 붙여 둡니다.
+
+캐시 덕분에 같은 이름은 바깥에 묻지 않고 바로 답하고, 위임 NS 가 캐시에 있으면 다른 이름도 루트를 건너뜁니다. 대신 레코드를 바꿔도 이미 받아 둔 곳의 TTL 이 끝날 때까지는 옛 값이 남습니다.
+
+## 한눈에 보기
+
+- **TTL** 은 레코드를 캐시에 두었다가 버려야 할 때까지의 초다(범위 `0 ~ 2147483647`).
+- `TTL = 0` 은 지금 처리 중인 질의에만 쓰고 **캐시하지 않는다**.
+- 캐시에 든 레코드의 TTL 은 초마다 줄어들고, 리졸버는 **남은 시간**을 적어 답한다.
+- 권한 서버가 값을 바꿔도 이미 받아 간 리졸버에는 **남은 TTL 만큼 옛 값**이 남는다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 `www.example.com` 의 TTL 300 이 120초 뒤 180 으로 줄어 캐시에서 답하는 과정과, 캐시된 `NS` 덕분에 루트를 건너뛰는 흐름을 보입니다. 둘째 시나리오는 권한 서버의 IP 를 바꿨을 때 두 리졸버가 서로 다른 값을 돌려주는 이유를 보입니다.
+
+<DnsTtlAndCacheScene />
+
+눈여겨볼 곳은 셋입니다.
+
+- [캐시 적중 1단계](?s=0&step=1#anim-1): 120초 뒤 같은 이름을 묻자 바깥 질의 없이 남은 `TTL 180` 으로 바로 답한다.
+- [루트 생략 2단계](?s=0&step=2#anim-1): `shop.example.com` 은 캐시에 없지만 `example.com NS` 가 살아 있어 곧장 `ns1` 으로 간다.
+- [전파 지연 2단계](?s=1&step=2#anim-1): 리졸버 B 는 새 IP `.99` 를 받아 오지만, 리졸버 A 는 남은 180초 동안 옛 IP `.80` 을 돌려준다.
+
+## TTL 의 규칙과 범위
+
+모든 레코드에는 32비트 **TTL** 칸이 있습니다. 레코드를 캐시에 두었다가 버려야 할 때까지의 초를 뜻합니다(RFC 1034 3.6절).
+
+- **TTL 0**: 지금 처리 중인 질의에만 쓰고 캐시하지 않는다(RFC 1035 3.2.1절).
+- **허용 범위**: `0 ~ 2147483647`, 곧 `2^31 - 1` 초까지다(RFC 2181 8절).
+
+캐시에 든 레코드의 TTL 은 시간이 지나면서 초마다 줄어듭니다. 재귀 리졸버는 캐시에서 답할 때 처음 받은 값이 아니라 **남은 시간**을 TTL 칸에 적어 보냅니다.
+
+> 이 글을 쓸 때 `example.com` 의 권한 서버에 직접 물으니 A 레코드의 TTL 이 `300` 이었고, 같은 때 평소 쓰는 리졸버를 거쳐 물으니 `171` 이었습니다. 그 리졸버가 129초 전에 받아 둔 답을 돌려준 것입니다.
+
+## 위임 캐시가 루트를 건너뛰게 한다
+
+호스트의 `A` 레코드뿐 아니라 위임에 쓰인 **NS 와 glue** 도 캐시에 들어갑니다. 루트가 `com` 을 안내할 때나 `com` 이 `example.com` 을 안내할 때처럼 거의 바뀌지 않는 위임 자료는 TTL 이 `172800` 초(이틀)처럼 깁니다.
+
+재귀 리졸버는 찾는 이름에서 부모로 올라가며 캐시에 NS 가 있는 **가장 가까운 영역**을 먼저 고릅니다(RFC 1034 5.3.3절). 그래서 `example.com` 의 NS 와 glue 가 캐시에 남아 있으면, `shop.example.com` 처럼 처음 묻는 이름도 루트와 `com` 을 건너뛰고 곧장 `ns1.example.com` 에 묻습니다.
+
+## 바꿔도 바로 퍼지지 않는 까닭
+
+권한 서버의 레코드를 새 IP 로 바꿔도 권한 서버가 전 세계 리졸버에 바뀐 값을 먼저 밀어 보내지 않습니다. 이미 옛 값을 받아 둔 리졸버는 그 레코드의 **남은 TTL 이 0 이 될 때까지** 옛 값을 돌려줍니다.
+
+그래서 서버 이전을 앞두고 있다면, 바꾸기 전에 미리 TTL 을 짧게(예: 60초) 낮춰 두고 이전 TTL 이 다 지나기를 기다렸다가 주소를 바꿉니다.
+
+## 직접 해 보기
+
+PowerShell 에서 평소 리졸버를 거쳐 물으면 TTL 이 원본보다 줄어든 값이 찍힙니다. 몇 초 뒤에 한 번 더 치면 TTL 이 그대로 줄어 있는 것을 볼 수 있습니다.
+
+```powershell
+Resolve-DnsName example.com -Type A -DnsOnly                 # TTL 이 300 보다 작으면 리졸버의 캐시에서 온 답
+Get-DnsClientCache | Select-Object -First 5                  # 내 PC 의 캐시
+```
+
+존재하지 않는 이름이나 없는 레코드 종류도 캐시되는지 궁금하다면 다음 [없다는 답도 캐시한다](/learn/network/dns-negative-caching/) 레슨으로 이어집니다.
+
+## 확인 퀴즈
+
+<Quiz questions={DNS_TTL_AND_CACHE_QUIZ} />
+
+## 출처
+
+- [RFC 1034 (DNS 개념)](https://www.rfc-editor.org/rfc/rfc1034). 3.6절 TTL 정의, 5.3.3절 캐시된 가장 가까운 NS 찾기.
+- [RFC 1035 (DNS 구현과 명세)](https://www.rfc-editor.org/rfc/rfc1035) 3.2.1절. TTL 0 은 지금 질의에만 쓰고 캐시하지 않음.
+- [RFC 2181](https://www.rfc-editor.org/rfc/rfc2181) 8절. TTL 허용 범위 `0 ~ 2147483647` (`2^31 - 1`).
+- 마이크로소프트 문서 [Resolve-DnsName](https://learn.microsoft.com/en-us/powershell/module/dnsclient/resolve-dnsname), [Get-DnsClientCache](https://learn.microsoft.com/en-us/powershell/module/dnsclient/get-dnsclientcache).
+- `example.com` 권한 서버의 TTL 300 과 평소 리졸버의 TTL 171, 루트와 `com` 위임 NS 의 TTL 172800 은 이 글을 쓸 때 직접 질의해 확인했다.

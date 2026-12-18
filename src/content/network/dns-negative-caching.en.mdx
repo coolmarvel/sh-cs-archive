@@ -1,0 +1,87 @@
+import { DnsNegativeCachingScene } from "@/animations/dns-negative-caching/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DNS_NEGATIVE_CACHING_QUIZ } from "./dns-negative-caching.quiz";
+
+Walking all the way from the root every time a mistyped domain is queried would waste huge effort. So DNS gives **"no" answers a TTL as well** and caches them (RFC 2308).
+
+There are two kinds of "no" (**NXDOMAIN** and **NODATA**), and both arrive with an empty Answer section just like a referral. Here we see how to tell them apart and how long they stay cached.
+
+## At a glance
+
+- **Negative caching** stores both "no such name" (`NXDOMAIN`) and "no record of that type" (`NODATA`).
+- The negative cache TTL is the **smaller of the SOA record's own TTL and its MINIMUM field**.
+- A negative response that carries no `SOA` should not be cached.
+- Cache keys differ: `(name, class)` for `NXDOMAIN`, and `(name, type, class)` for `NODATA`.
+
+## Follow the animation
+
+The first scenario queries the typo `wwww.example.com` twice, caching `NXDOMAIN` for `min(3600, 900) = 900` seconds and returning `SOA TTL 870` 30 seconds later. The second compares the three responses that share an empty `Answer` section.
+
+<DnsNegativeCachingScene />
+
+Three steps to watch closely:
+
+- [NXDOMAIN reply, step 1](?s=0&step=1#anim-1): The authoritative server sets `RCODE 3` and puts the zone's `SOA` in Authority with `min(3600, 900) = 900`.
+- [Negative cache hit, step 4](?s=0&step=4#anim-1): 30 seconds later, the resolver answers from cache with zero outside queries and `SOA TTL 870`.
+- [Empty-Answer comparison](?s=1&step=1#anim-1): Checking `RCODE` and whether `Authority` holds `SOA` or only `NS` separates all three cases.
+
+## Telling NXDOMAIN, NODATA, and referrals apart
+
+Both negative answers and referrals arrive with an empty `Answer` section.
+
+| Response | RCODE | Answer section | Authority section | Meaning |
+|---|---|---|---|---|
+| NXDOMAIN | 3 | empty (only the CNAME if an alias was followed) | the zone's SOA | the name does not exist at all (for any type) |
+| NODATA | 0 | empty (only the CNAME if an alias was followed) | the zone's SOA | the name exists but has no record of that type |
+| Referral | 0 | empty | NS of the next zone | this server does not know; ask those servers |
+
+**NODATA** has no RCODE of its own. With `RCODE 0 (NOERROR)` and an empty Answer, inspect the **Authority section** to distinguish it from a referral (RFC 2308 section 2).
+
+| Authority section | Meaning |
+|---|---|
+| SOA only | NODATA |
+| NS only | Referral |
+| SOA and NS together | NODATA |
+| Neither | NODATA |
+
+> RFC 2308 section 2.2.1 notes that some resolvers mistakenly treat a NODATA response carrying both SOA and NS as a referral.
+
+## How long and under what key it is cached
+
+An authoritative server reporting a negative answer must put the zone's `SOA` record in the Authority section. Its TTL sets how long the negative answer may be cached, using **the smaller** of two values (RFC 2308 section 3).
+
+- **The SOA record's own TTL**: `3600` in our example zone
+- **The SOA's MINIMUM field**: `900` in our example zone
+
+So the example zone caches negative answers for **900 seconds**. A negative response without an `SOA` should not be cached.
+
+| Response | Cache key |
+|---|---|
+| NXDOMAIN | `(name, class)` |
+| NODATA | `(name, type, class)` |
+
+`NXDOMAIN` applies to any query type for that name, while `NODATA` includes the record type so a missing `AAAA` never blocks an `A` query. When answering "no" from cache, the resolver still includes the `SOA` with its TTL **reduced by the time spent in cache** (RFC 2308 sections 5 and 6).
+
+> When this lesson was written, asking on Windows for a missing name under `example.com` returned a single SOA line in the Authority section with a TTL of `1791`, which is that zone's negative TTL of `1800` minus 9 seconds.
+
+## Try it yourself
+
+In PowerShell, querying a missing name shows the Authority `SOA` line with a shrinking TTL.
+
+```powershell
+Resolve-DnsName wwww.example.com -Type A -DnsOnly            # one SOA line with Section Authority and a reduced TTL
+```
+
+> On the Windows 11 used for this lesson, asking for a missing name raised no error and printed only the SOA line (TTL `1791`). To treat it as an error, check separately whether the expected record is present.
+
+What happens when a DNS answer grows past the 512-byte UDP limit? That is next in [UDP 53, EDNS and TCP](/en/learn/network/dns-udp-and-tcp/).
+
+## Quiz
+
+<Quiz questions={DNS_NEGATIVE_CACHING_QUIZ} />
+
+## Sources
+
+- [RFC 2308 (negative caching)](https://www.rfc-editor.org/rfc/rfc2308). Section 1 definitions of NXDOMAIN and NODATA, 2 telling them apart from referrals (2.2.1 SOA+NS pitfall), 3 mandatory SOA and `min(SOA TTL, MINIMUM)`, 4 meaning of MINIMUM, 5 cache keys and negative responses without SOA, 6 reduced TTL when serving from cache.
+- Microsoft documentation [Resolve-DnsName](https://learn.microsoft.com/en-us/powershell/module/dnsclient/resolve-dnsname).
+- The Authority `SOA` line (TTL `1791`) for a missing name under `example.com` on Windows 11 was checked directly when this lesson was written.

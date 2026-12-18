@@ -1,0 +1,115 @@
+import { RecursiveAndIterativeScene } from "@/animations/recursive-and-iterative/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { RECURSIVE_AND_ITERATIVE_QUIZ } from "./recursive-and-iterative.quiz";
+
+도서관에서 책을 찾을 때 서가를 직접 다 뒤지지 않고 사서에게 제목만 말해 두는 장면을 떠올려 봅니다. 사서가 층별 안내판을 따라가 책을 찾아와 건네줍니다.
+
+DNS 도 같습니다. 내 컴퓨터는 루트 서버부터 일일이 물어보지 않고 **재귀 리졸버**에게 한 번만 부탁합니다. 대신 끝까지 묻고 다니며 답을 받아 오는 쪽이 재귀 리졸버입니다.
+
+## 한눈에 보기
+
+- 이름 풀이에는 **스텁 리졸버**, **재귀 리졸버**, **권한 서버** 세 역할이 나온다.
+- 스텁은 `RD=1` 로 재귀 리졸버에게 통째로 맡기고, 재귀 리졸버는 `RD=0` 으로 권한 서버들에게 차례로 묻는다.
+- 권한 서버가 모르는 아래쪽 영역을 만나면 답 대신 **위임 안내(referral)**를 돌려준다(`AA=0`).
+- 원본 자료를 가진 마지막 권한 서버만 `AA=1` 을 켜고 답한다.
+
+## 애니메이션으로 보기
+
+왼쪽이 내 PC(스텁), 가운데가 재귀 리졸버, 오른쪽 셋이 권한 서버입니다. 파란 상자가 질의, 주황 상자가 위임 안내, 초록 상자가 최종 답입니다.
+
+<RecursiveAndIterativeScene />
+
+눈여겨볼 곳은 셋입니다.
+
+- [1단계](?step=1#anim-1): 내 PC 는 `RD=1` 을 켜고 재귀 리졸버에게 딱 한 번만 묻는다.
+- [3단계](?step=3#anim-1): 루트는 답 대신 `com` 서버 주소를 안내(`AA=0`)한다. 5단계의 `com` 서버도 같다.
+- [7 ~ 8단계](?step=7#anim-1): `example.com` 권한 서버만 `AA=1` 로 답하고, 리졸버는 `RD=1 RA=1 AA=0` 으로 PC 에 돌려준다.
+
+## 세 역할과 두 가지 답 방식
+
+이름 하나를 푸는 데는 **세 역할**이 함께 움직입니다.
+
+| 역할 | 하는 일 | 예 |
+|---|---|---|
+| 스텁 리졸버 | 스스로 풀지 않고 재귀 리졸버에게 통째로 맡긴다 | 리눅스 glibc, 윈도우 DNS Client 서비스 |
+| 재귀 리졸버 | 대신 끝까지 물어 답이나 오류만 돌려주고, 답을 캐시한다 | 통신사, 회사, 공용 리졸버 |
+| 권한 서버 | 자기 영역의 자료로 답하고, 아래쪽은 맡은 서버를 안내한다 | 루트, `com`, `example.com` 서버 |
+
+자바로 치면 스텁은 서비스 메서드를 부르는 쪽, 재귀 리졸버는 `@Cacheable` 이 붙은 파사드입니다. 권한 서버의 위임 안내는 HTTP 3xx 리다이렉트와 비슷하고, 리다이렉트를 따라가는 일은 파사드가 혼자 처리합니다.
+
+| | 재귀 모드가 아닌 서버 | 재귀 모드의 서버 |
+|---|---|---|
+| 답의 바탕 | 자기가 가진 자료로만 | 대신 묻고 다닌 결과 |
+| 돌려주는 것 | 오류, 답, 또는 더 가까운 서버로의 안내(referral) | 답이나 오류만. 안내는 돌려주지 않는다 |
+| 의무 여부 | 모든 서버가 할 줄 알아야 한다 | 선택 |
+
+## RD, RA, AA 비트와 위임 안내
+
+재귀로 처리할지는 헤더의 **두 비트**로 맞춥니다(RFC 1034 4.3.1절).
+
+| 비트 | 켜는 쪽 | 뜻 |
+|---|---|---|
+| RD(Recursion Desired) | 묻는 쪽이 질의에 | "끝까지 대신 물어 달라". 응답에 그대로 복사된다 |
+| RA(Recursion Available) | 답하는 쪽이 모든 응답에 | 재귀를 해 줄 수 있다. 이번에 했는지가 아니다 |
+| AA(Authoritative Answer) | 답하는 권한 서버가 | 이 서버가 질문 이름의 원본 자료를 가졌다 |
+
+응답에 `RD` 와 `RA` 가 **함께** 켜져 있어야 재귀로 처리된 것입니다. 안내만 담긴 응답(**referral**, RFC 9499)은 답 구역이 비어 있고 `AA` 가 꺼져 있으며, 권한 구역에 다음 영역의 `NS`, 덧붙임 구역에 그 서버 주소가 들어갑니다.
+
+## 재귀 리졸버의 네 단계
+
+재귀 리졸버가 따르는 큰 줄기는 RFC 1034 5.3.3절의 네 단계입니다.
+
+1. 캐시에 답이 있으면 바로 돌려준다.
+2. 찾는 이름에서 부모, 조부모 순으로 올라가며 캐시에 `NS` 가 있는 **가장 가까운 서버**를 고른다. 없으면 루트 힌트에서 시작한다.
+3. 그 서버들에게 응답이 올 때까지 질의를 보낸다.
+4. 응답을 보고 아래 표대로 움직인다.
+
+| 응답 | 하는 일 |
+|---|---|
+| 답이나 "이름 없음" | 캐시에 넣고 돌려준다 |
+| 더 나은 위임 안내 | 위임을 캐시에 넣고 2번으로 간다 |
+| CNAME 이고 물은 답 자체는 아님 | CNAME 을 캐시에 넣고 찾는 이름을 바꿔 1번으로 간다 |
+| 서버 오류 | 그 서버를 빼고 3번으로 간다 |
+
+> 장면은 RFC 1034 처럼 루트와 `com` 에도 이름 전체를 보냅니다. 요즘 많은 재귀 리졸버는 RFC 9156 의 **QNAME 최소화**로 위쪽 서버에는 필요한 만큼의 라벨만 보냅니다.
+
+## 직접 해 보기: 루트에게 직접 묻기
+
+`dig` 나 PowerShell 의 `Resolve-DnsName` 으로 루트 서버(`198.41.0.4`)에 `RD` 를 끄고 물으면 위임 안내를 그대로 볼 수 있습니다.
+
+```bash
+dig +norecurse @198.41.0.4 www.example.com A   # ANSWER 0, AUTHORITY 에 com 의 NS
+dig +trace www.example.com A                   # 루트 -> com -> 권한 서버 차례로 보기
+```
+
+```powershell
+Resolve-DnsName www.example.com -Type A -Server 198.41.0.4 -NoRecursion -DnsOnly
+```
+
+윈도우 11 에서 위 PowerShell 명령을 실행했을 때 출력의 앞부분은 이랬습니다.
+
+```text
+Name Type    TTL   Section NameHost
+---- ----    ---   ------- --------
+com    NS 172800 Authority l.gtld-servers.net
+com    NS 172800 Authority j.gtld-servers.net
+com    NS 172800 Authority h.gtld-servers.net
+```
+
+`Section` 별로 세어 보면 Authority 13줄(`com` 서버 13대), Additional 26줄(서버마다 A 와 AAAA 주소)이었습니다.
+
+주고받는 메시지 한 통의 헤더와 네 구역, 그리고 `CNAME`, `SOA`, `PTR` 같은 레코드 모양은 다음 [DNS 메시지와 레코드](/learn/network/dns-records-and-message/) 레슨에서 봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={RECURSIVE_AND_ITERATIVE_QUIZ} />
+
+## 출처
+
+- [RFC 1034 (DNS 개념)](https://www.rfc-editor.org/rfc/rfc1034). 2.3절 재귀와 반복 방식, 4.3.1절 재귀 모드와 RD 와 RA, 5.3.1절 스텁 리졸버, 5.3.3절 리졸버의 네 단계와 가까운 NS 찾기.
+- [RFC 1035 (DNS 구현과 명세)](https://www.rfc-editor.org/rfc/rfc1035). 4.1.1절 헤더의 AA, RD, RA 비트.
+- [RFC 1123](https://www.rfc-editor.org/rfc/rfc1123) 6.1.3.1절. 스텁 리졸버는 가까운 재귀 서버에 맡기고 캐시를 함께 쓴다.
+- [RFC 9156 (QNAME 최소화)](https://www.rfc-editor.org/rfc/rfc9156). 2절 위쪽 서버에는 필요한 만큼의 라벨만.
+- [RFC 9499 (DNS 용어)](https://www.rfc-editor.org/rfc/rfc9499). referral, 스텁 리졸버, 재귀 모드, 반복 모드, 재귀 리졸버.
+- BIND 9 [dig 매뉴얼](https://bind9.readthedocs.io/en/v9.20.31/manpages.html)(`+norecurse`, `+trace`), 마이크로소프트 [Resolve-DnsName](https://learn.microsoft.com/en-us/powershell/module/dnsclient/resolve-dnsname)(`-Server`, `-NoRecursion`, `-DnsOnly`).
+- 장면의 루트(`198.41.0.4`)와 `com`(`192.5.6.30`) 주소는 실제 값이며, `ns1.example.com` 과 `203.0.113.80` 은 설명용 문서 블록 주소([RFC 5737](https://www.rfc-editor.org/rfc/rfc5737))다. `Resolve-DnsName` 출력은 윈도우 11 에서 직접 확인했다.

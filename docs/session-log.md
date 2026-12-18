@@ -12,6 +12,15 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-18 - DNS 이름 풀이를 작은 레슨으로 (v1.17.0, MINOR: 새 레슨)
+
+- **DNS 이름 풀이 8편**: 묶음 `src/content/network/dns.group.ts`(옛 slug `dns-resolution`). 이름 나무와 위임, 누가 누구에게 묻나, DNS 메시지와 레코드, TTL 과 캐시, 없다는 답도 캐시한다, UDP 53·EDNS·TCP, 운영체제의 이름 풀이, 자바와 JVM DNS 캐시. 공개 레슨 54편 중 **10/54 완료**(네트워크 10묶음, 작은 레슨 80편), 현재 공개 레슨 총 **125개**.
+- **독립 사실 재대조**: IANA 루트 서버(13개 이름, 12개 운영 기관, a/j Verisign), RFC 2181 10.1절(CNAME 단독 규칙과 DNSSEC 예외, 영역 꼭대기 제한), RFC 2308(3절 `min(SOA TTL, MINIMUM)`, 5절 NXDOMAIN `(이름, 클래스)` 와 NODATA `(이름, 종류, 클래스)` 캐시 열쇠), RFC 6891(OPT 종류 41, Additional 구역, 클래스 칸 UDP 크기, 512 미만은 512, 캐시 금지), `resolv.conf(5)`(`nameserver` 최대 3개, `search`, `ndots:1`), OpenJDK 21 `InetAddressCachePolicy.java`(30/10/0초, 보안 속성) 원문으로 독립 재대조해 일치 확인.
+- **화면 확인과 다듬기**: 두 언어·두 폭(1440x900, 390x800)의 모든 단계(`stage.spec.ts` 16/16)와 16개 쪽 렌더(가로 넘침 0)를 확인. 1차·2차 스크린샷 검수로 `dns-tree-and-zones`(영역 경계선과 제목 겹침, 좁은 배치 가운데 맞춤), `recursive-and-iterative`(좁은 배치 화살표 끝 여백), `dns-ttl-and-cache`(장치 이름표 겹침, 좁은 배치 부제), `dns-negative-caching`(장치 이름표 겹침, `SOA MIN` 간격), `os-stub-resolver`(좁은 배치 부제 넘침, Zone 상단 여백), `java-dns-cache`(좁은 배치 Zone 상단 여백) 6건을 수정하고 재촬영으로 확인.
+- **옛 자산·CSS·시험 정리**: `src/animations/dns/` 와 `src/content/network/dns-resolution.*` 삭제. `src/app/globals.css` 에서 DNS 전용 `.stage-dns-*` 7개 규칙만 제거하고 DHCP 가 함께 쓰는 규칙은 유지해 `e2e/smoke.spec.ts` DHCP 시험 8/8 통과로 회귀 없음 확인. `e2e/smoke.spec.ts` 의 옛 DNS 시험을 제거하고 688장면 크기 시험을 `windows-env-path`(660장면)로 옮김. `domain-contract.md`(NET-007 재대조 기록, 수용 사례 CASE-081 ~ 083, CASE-421 ~ 425), `DESIGN.md`, `plans/0005-small-lessons.md`, `todo.md` 갱신.
+- **검증**: `npm run verify` 통과(typecheck, lint, format:check, Vitest 176파일 2,140개, 훅 31건, 정적 빌드 359쪽). WSL 의 Docker Desktop 이 꺼져 있어 `npm run docker:up`(http://localhost:8084)은 실행하지 못했고, 빌드된 `out/` 을 정적 서버로 띄워 Playwright 전체 e2e 를 돌림: 1차 실행 575 통과, 8 건너뜀, 3 실패(단일 시나리오 `recursive-and-iterative` 의 `?s=0` 단계 링크 1건과 본문·요약 가운뎃점 `·` 줄바꿈 2건) -> 모두 수정 후 `npm run verify` 재통과, 실패 3건과 홈 화면 2건 재실행 모두 통과(합계 578 통과, 8 건너뜀, 실패 0). desktop, mobile 홈(`레슨 125개`)과 새 장면 8개 스크린샷 확인.
+- **다음**: 2차 네트워크 나머지 5편(**DHCP** `dhcp-lease` -> ICMP 와 ping -> IP 조각화와 MTU -> HTTP 메시지 -> HTTPS 와 TLS + RFC 9846) 이어서 진행.
+
 ## 2026-12-18 - TCP 흐름 제어를 작은 레슨으로, 5묶음 마무리와 인수인계 (v1.16.0, MINOR: 새 레슨)
 
 - **TCP 흐름 제어 10편**: 묶음 `src/content/network/tcp-flow.group.ts`(옛 slug `tcp-flow-control`). 받는 창과 혼잡 창, 받는 창과 슬라이딩 윈도우, 64 KiB 를 넘는 창, 창 0 과 창 탐색, 네이글과 지연 ACK, 느린 시작과 혼잡 회피, 빠른 재전송과 빠른 회복, 시간 초과와 혼잡 창, CUBIC 과 BBR, ss 로 병목 찾기.
