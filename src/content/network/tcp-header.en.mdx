@@ -1,0 +1,122 @@
+import { TcpHeaderScene } from "@/animations/tcp-header/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TCP_HEADER_QUIZ } from "./tcp-header.quiz";
+
+The form for registered mail has more boxes than a postcard: a registration number, a stamp of acceptance, a line for the receiver to sign. Because of those boxes, a lost item can be traced.
+
+The TCP header is like that form. A UDP header has 8 bytes; a TCP header has **at least 20**. What was added, and what do those fields do?
+
+## At a glance
+
+- Both ports and the checksum are the same as in UDP. Only UDP's length field is missing.
+- The heart of what was added is the **sequence number** and the **acknowledgment number**. They find losses and restore the order.
+- **Flags** open and close the connection, and the **window** tells how much room the receiver has.
+- Without options it is 20 bytes. With options it gets longer.
+
+## Watch it work
+
+The stack is the header, 4 bytes per row. It starts as UDP's four fields, then TCP's fields come in one by one. The box beside it, or below it on a narrow screen, shows what each field does.
+
+<TcpHeaderScene />
+
+Three places to look at.
+
+- [Step 1](?step=1#anim-1): only the checksum moves down; the two ports stay where they are. The dashed places are the fields of TCP.
+- [Step 3](?step=3#anim-1): having received 1, 2 and 3, the receiver writes 4. Not the number it got, but **the next one**.
+- [Step 8](?step=8#anim-1): violet marks the new fields. 8 bytes have become 20.
+
+## What each field does
+
+| Field | Size | Meaning |
+|---|---|---|
+| Source, Destination Port | 2 + 2 bytes | Ports of the sending and the receiving program |
+| Sequence Number | 4 bytes | Number of the first data byte in here |
+| Acknowledgment Number | 4 bytes | The next number expected. Meaningful only with the ACK flag set |
+| Data Offset, Reserved | 4 + 4 bits | Header length in units of 4 bytes, and a reserved part |
+| Flags | 1 byte | CWR, ECE, URG, ACK, PSH, RST, SYN, FIN |
+| Window | 2 bytes | How many more bytes, from the acknowledgment number, can be accepted |
+| Checksum | 2 bytes | Error check over a pseudo header, the TCP header and the data |
+| Urgent Pointer | 2 bytes | Where urgent data ends. Read only with the URG flag set |
+
+That adds up to 160 bits, that is, **20 bytes**.
+
+- In a segment with the SYN flag, the sequence number is the initial sequence number (ISN), and the first data byte is ISN + 1.
+- On a connection that uses the window scale option, the Window value is shifted and read as a larger one.
+- Unlike in UDP, the TCP checksum **can never be left out**. The sender must generate it and the receiver must check it.
+
+## What the new fields buy
+
+The new fields take 14 bytes and UDP's 2-byte length is gone, so the header grew by 12 bytes. They buy two things.
+
+- **Reliable delivery**: made by the sequence and acknowledgment numbers, together with checksums and retransmission.
+- **Flow control**: the window keeps the sender within what the receiver can take.
+
+The first is the subject of [Sequence numbers and ACKs](/en/learn/network/sequence-and-ack/), the second of [TCP flow control and congestion control](/en/learn/network/tcp-flow-control/).
+
+## The name segment
+
+A TCP header plus the data behind it is called a **segment**.
+
+| Document | Definition |
+|---|---|
+| RFC 1122 | "the unit of end-to-end transmission in the TCP protocol", "a TCP header followed by application data" |
+| RFC 9293 | "the unit of data transferred between a pair of TCP modules" |
+
+A segment has no field for its total length. It states only the header length; the data length is what remains of the total length given by the IP header.
+
+## The real bytes
+
+This is the segment that carried `HELLO` over TCP on the same small network as in the UDP lesson.
+
+```text
+c350 2328 e208 1adc
+72e1 06f9 5018 003f
+826c 0000   48 45 4c 4c 4f
+```
+
+| Bytes (hex) | Value | Field |
+|---|---|---|
+| `c350` `2328` | 50000, 9000 | Both ports |
+| `e2081adc` | 3792181980 | Sequence number |
+| `72e106f9` | 1927350009 | Acknowledgment number |
+| `5` | 5 x 4 = 20 bytes | Header length |
+| `18` | PSH, ACK | Flags that are set |
+| `003f` | 63 | Window, before scaling |
+| `826c` `0000` | 0x826c, 0 | Checksum, urgent pointer |
+
+The sequence number is a large number rather than 1, because every connection picks a new starting number.
+
+The window of 63 is not the real room. With these settings, Linux announces a window scale of 10 when the connection opens. Multiplied by 2 to the power of 10, the real room is 64512 bytes.
+
+### Often it is more than 20
+
+These bytes were captured with the timestamp option turned off. With the Linux defaults, the same place starts with `8`: 8 x 4, a header of **32 bytes**. To find where the data begins, never assume 20; **read the Data Offset**.
+
+## Reading the header in Java
+
+```java
+ByteBuffer h = ByteBuffer.wrap(HexFormat.of().parseHex(
+        "c3502328e2081adc72e106f95018003f826c0000"));
+
+long seq = Integer.toUnsignedLong(h.getInt(4));      // 3792181980
+long ack = Integer.toUnsignedLong(h.getInt(8));      // 1927350009
+int headerBytes = (h.get(12) >> 4 & 0xF) * 4;        // 20
+boolean isAck = (h.get(13) & 0x10) != 0;             // true
+boolean isSyn = (h.get(13) & 0x02) != 0;             // false
+int window = Short.toUnsignedInt(h.getShort(14));    // 63
+```
+
+Do not drop the `& 0xF`. A Java `byte` is signed, so for a segment with a 32-byte header `h.get(12) >> 4` is not 8 but -8.
+
+## Check yourself
+
+<Quiz questions={TCP_HEADER_QUIZ} />
+
+## Sources
+
+- [RFC 9293 (TCP), section 3.1](https://www.rfc-editor.org/rfc/rfc9293#section-3.1). Size and meaning of the fields, the checksum that is never optional. Section 2.2 on what makes delivery reliable; "segment" in the glossary.
+- [RFC 7323, section 2](https://www.rfc-editor.org/rfc/rfc7323#section-2). The window scale option and how to read the window.
+- [RFC 1122 section 1.3.3](https://www.rfc-editor.org/rfc/rfc1122). The definition of a segment.
+- [RFC 768 (UDP)](https://www.rfc-editor.org/rfc/rfc768). The four UDP fields used for comparison.
+- Java 21 documentation: [ByteBuffer](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/ByteBuffer.html). Reading at a fixed position.
+- The bytes were captured on a small network made of two joined Linux network namespaces, and the Java code was run on OpenJDK 21.

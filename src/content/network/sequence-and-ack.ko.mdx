@@ -1,0 +1,111 @@
+import { SequenceAndAckScene } from "@/animations/sequence-and-ack/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SEQUENCE_AND_ACK_QUIZ } from "./sequence-and-ack.quiz";
+
+친구가 긴 편지를 여러 장으로 나눠 보냈습니다. 장마다 쪽 번호가 있으면 순서대로 맞추는 것은 쉽습니다. 3쪽이 안 왔다면 "3쪽부터 주세요"라고 답장하면 됩니다.
+
+TCP 가 바로 이렇게 합니다. 보내는 쪽은 바이트마다 **순서 번호**를 붙이고, 받는 쪽은 다음에 받을 번호를 **확인 응답**, 곧 ACK 로 돌려보냅니다.
+
+## 한눈에 보기
+
+- 번호는 묶음이 아니라 **바이트마다** 붙는다.
+- ACK 는 "여기까지 다 받았고, 다음은 이 번호"라는 뜻이다. ACK 6 이면 5까지 모두 받았다.
+- 하나가 비면 그 뒤를 아무리 받아도 ACK 는 **빈 번호에 멈춘다**.
+- 앞질러 온 바이트는 버리지 않고 두었다가, 빈자리가 차면 한꺼번에 앱에 넘긴다.
+
+## 애니메이션으로 보기
+
+받는 쪽의 자리 여섯입니다. 1번부터 5번까지는 HELLO 가 들어올 자리이고, 6번은 그다음 바이트의 자리라 끝까지 비어 있습니다. 초록은 앱이 읽은 바이트, 보라색은 앞 번호를 기다리며 보관 중인 바이트이고, 화살표 "다음"이 지금 기다리는 번호입니다.
+
+<SequenceAndAckScene />
+
+눈여겨볼 곳은 셋입니다.
+
+- [4단계](?step=4#anim-1): 5번이 먼저 왔다. 제자리에 두지만 화살표는 3에서 움직이지 않는다.
+- [5단계](?step=5#anim-1): 4번까지 왔는데도 ACK 는 또 3이다. 앱이 읽은 글자도 아직 HE 다.
+- [6단계](?step=6#anim-1): 3번 하나가 들어오자 ACK 가 6으로 뛰고, 앱은 나머지를 한꺼번에 읽는다.
+
+## 번호는 바이트마다 붙는다
+
+RFC 9293 은 "TCP 연결로 보내는 모든 데이터 바이트에는 순서 번호가 있다"고 적습니다. 헤더의 순서 번호 칸에는 그 세그먼트에 든 **첫 바이트의 번호**만 적고, 나머지는 차례로 셉니다.
+
+| 보낸 세그먼트 | 순서 번호 칸 | 든 바이트 | 다 받으면 돌아오는 ACK |
+|---|---|---|---|
+| `HE` | 1 | 1, 2 | 3 |
+| `LLO` | 3 | 3, 4, 5 | 6 |
+
+- 연결을 여는 SYN 과 닫는 FIN 도 번호를 하나씩 차지한다.
+- 실제 번호는 1이 아니라 연결마다 새로 정한 초기 순서 번호(ISN) 다음부터다. 그림에서는 읽기 쉽게 1부터 셌다. ISN 을 주고받는 과정은 [TCP 3-way 핸드셰이크와 연결 종료](/learn/network/tcp-handshake/) 레슨에 있다.
+
+## 확인은 누적이다
+
+ACK 번호 하나가 그 앞의 **모든 바이트**를 확인합니다. 그래서 ACK 하나가 길에서 사라져도 큰일이 나지 않습니다. 뒤에 온 더 큰 ACK 가 앞의 것까지 함께 확인해 주기 때문입니다.
+
+대신 구멍이 있으면 그 뒤에 무엇이 와 있는지는 ACK 번호만으로 알릴 수 없습니다. 그림의 4단계와 5단계에서 ACK 가 3을 되풀이한 까닭입니다. 이 되풀이가 보낸 쪽에는 **무언가 빠졌다는 신호**가 됩니다.
+
+## 앞질러 온 바이트는 보관한다
+
+기다리던 번호보다 뒤의 것이 먼저 와도 받는 쪽은 버리지 않습니다. RFC 9293 은 시작 순서 번호가 더 큰 세그먼트를 나중에 처리하도록 **보관하라고 권합니다**(SHOULD). 다시 보낼 양이 빠진 것 하나로 줄어듭니다.
+
+이미 받은 번호가 또 오면 버립니다. 번호가 있으니 **같은 것이 두 번 온 것**도 알아볼 수 있습니다. UDP 가 하지 못하는 일입니다.
+
+## 무엇으로 찾고 무엇으로 고치나
+
+RFC 9293 은 TCP 를 응용 프로그램에 "믿을 수 있고, 순서가 지켜지는, 바이트 흐름 서비스"를 주는 프로토콜이라고 소개합니다. 그 약속은 이렇게 지킵니다.
+
+| 문제 | 찾는 방법 | 고치는 방법 |
+|---|---|---|
+| 손실 | 순서 번호의 구멍 | 다시 보내기 |
+| 오류 | 세그먼트마다 든 체크섬 | 버리고 다시 받기 |
+| 순서 바뀜 | 순서 번호 | 보관했다가 차례대로 넘기기 |
+| 중복 | 이미 받은 순서 번호 | 버리기 |
+
+다시 보내는 때를 정하는 방법은 [잃은 조각 다시 보내기](/learn/network/retransmission/) 레슨에서 이어집니다.
+
+## 자바로 받는 쪽 만들기
+
+필요한 것은 다음에 기다리는 번호 하나와, 앞질러 온 것을 둘 `TreeMap` 하나입니다.
+
+```java
+import java.util.TreeMap;
+
+public class Receiver {
+    private int next = 1; // 다음에 기다리는 번호
+    private final TreeMap<Integer, Character> held = new TreeMap<>(); // 앞질러 온 바이트
+    private final StringBuilder app = new StringBuilder(); // 앱이 읽은 글자
+
+    int receive(int seq, char letter) {
+        if (seq >= next) held.put(seq, letter);
+        while (held.containsKey(next)) app.append(held.remove(next++));
+        return next; // 이 값이 ACK 번호다
+    }
+
+    public static void main(String[] args) {
+        Receiver r = new Receiver();
+        for (int seq : new int[] {1, 2, 5, 4, 3}) {
+            int ack = r.receive(seq, "HELLO".charAt(seq - 1));
+            System.out.println(seq + " 도착, ACK " + ack + ", 앱: " + r.app);
+        }
+    }
+}
+```
+
+```text
+1 도착, ACK 2, 앱: H
+2 도착, ACK 3, 앱: HE
+5 도착, ACK 3, 앱: HE
+4 도착, ACK 3, 앱: HE
+3 도착, ACK 6, 앱: HELLO
+```
+
+애니메이션과 같은 순서로 넣었습니다. ACK 는 따로 계산하는 값이 아니라 `next` 필드를 **그대로 보내는 것**입니다.
+
+## 확인 퀴즈
+
+<Quiz questions={SEQUENCE_AND_ACK_QUIZ} />
+
+## 출처
+
+- [RFC 9293 (TCP) 3.4절](https://www.rfc-editor.org/rfc/rfc9293#section-3.4). 바이트마다 붙는 순서 번호, 누적 확인, 중복 알아보기, SYN 과 FIN 이 차지하는 번호.
+- [RFC 9293 3.10.7.4절](https://www.rfc-editor.org/rfc/rfc9293#section-3.10.7.4). 순서가 어긋난 세그먼트의 보관. 2.2절 믿을 수 있는 바이트 흐름 서비스.
+- 자바 코드는 OpenJDK 21 에서 돌려 확인했습니다.

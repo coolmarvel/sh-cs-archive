@@ -1,0 +1,105 @@
+import { UdpHeaderScene } from "@/animations/udp-header/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { UDP_HEADER_QUIZ } from "./udp-header.quiz";
+
+The front of a postcard asks for very little: who it is from, who it is for, and a place for the stamp. There is no registration number and no line for the receiver to sign.
+
+The UDP header is the front of that postcard. It has **just four fields, 8 bytes in all**. Let us see what is written there, and what is left out.
+
+## At a glance
+
+- The UDP header has **four fields**: source port, destination port, length and checksum, 2 bytes each.
+- The length covers header **and** data. For `HELLO` it is 13.
+- The checksum tests whether anything was damaged on the way.
+- There is no sequence number and no acknowledgment number. That makes it small, and blind to loss.
+
+## Watch it work
+
+The blue boxes are the data the app handed over, `HELLO`. The violet ones are the header UDP puts in front. Orange marks the field that was just added, teal the values borrowed only to compute the checksum. The checksum 4977 is hexadecimal; every other number is decimal.
+
+<UdpHeaderScene />
+
+Three places to look at.
+
+- [Step 3](?step=3#anim-1): the length is not the 5 of the data but 13, with the 8 of the header included.
+- [Step 5](?step=5#anim-1): the checksum also covers values that are not in the UDP header: two addresses and the protocol number 17.
+- [Step 7](?step=7#anim-1): the dashed boxes are fields UDP does not have. What that leads to is the next lesson.
+
+## What the four fields mean
+
+| Field | Size | Meaning |
+|---|---|---|
+| Source Port | 2 bytes | Port of the sending program, where a reply should go. Zero if unused |
+| Destination Port | 2 bytes | Port of the receiving program |
+| Length | 2 bytes | Length of header plus data. The header alone is 8, so the minimum is 8 |
+| Checksum | 2 bytes | Error check. Over IPv4, all zeros means the sender computed none |
+
+To compute the checksum, four things are placed in front for a moment: the source address, the destination address, UDP's protocol number **17** and the UDP length. They are never actually sent, so they are called a **pseudo header**.
+
+Add up the pseudo header, the header and the data two bytes at a time, add any overflow back in at the bottom, and flip the bits: that is the checksum. Because the addresses are part of the sum, a datagram delivered to the wrong computer can be caught too.
+
+> If the computed value happens to be zero, it is sent as all ones. Over IPv4, zero is already taken: it means "not computed". Over IPv6 the checksum cannot be left out, and a zero one is discarded, except where it was specially allowed, as for tunnels.
+
+## The real bytes
+
+On a small test network, `HELLO` was sent from port 50000 of 192.0.2.10 to port 9000 of 198.51.100.20, and the bytes were captured.
+
+```text
+c350 2328 000d 4977   48 45 4c 4c 4f
+```
+
+| Bytes (hex) | Value | Field |
+|---|---|---|
+| `c350` | 50000 | Source port |
+| `2328` | 9000 | Destination port |
+| `000d` | 13 | Length |
+| `4977` | 0x4977 | Checksum |
+| `48 45 4c 4c 4f` | `HELLO` | Data |
+
+These are the numbers in the animation. Only the checksum is left in hexadecimal.
+
+## Reading the header in Java
+
+A `ByteBuffer` starts out big-endian, most significant byte first, so it can read bytes from the network as they are.
+
+```java
+import java.nio.ByteBuffer;
+import java.util.HexFormat;
+
+public class UdpHeader {
+    public static void main(String[] args) {
+        byte[] bytes = HexFormat.of().parseHex("c3502328000d4977");
+        ByteBuffer header = ByteBuffer.wrap(bytes);
+        System.out.println(Short.toUnsignedInt(header.getShort())); // 50000
+        System.out.println(Short.toUnsignedInt(header.getShort())); // 9000
+        System.out.println(Short.toUnsignedInt(header.getShort())); // 13
+    }
+}
+```
+
+Leave out `Short.toUnsignedInt` and the first line prints -15536. A Java `short` is signed, so any port above 32767 comes out negative.
+
+## The name datagram
+
+One unit that UDP sends is called a **datagram**. RFC 768 calls header plus data a user datagram, which is the U and the D in UDP.
+
+But IP, at layer 3, calls its units datagrams too. Both send each unit **on its own** without setting up a connection. If it gets confusing, put the name in front: "UDP datagram", "IP datagram".
+
+## What being small buys
+
+- Only 8 bytes go in front. A TCP header is [at least 20](/en/learn/network/tcp-header/).
+- There is no round trip to set up a connection. The very first datagram **already carries** data.
+
+It is not free, of course. What happens because of the missing fields continues in [UDP: send it and forget it](/en/learn/network/udp-delivery/).
+
+## Check yourself
+
+<Quiz questions={UDP_HEADER_QUIZ} />
+
+## Sources
+
+- [RFC 768 (UDP)](https://www.rfc-editor.org/rfc/rfc768). The four fields, the minimum length of 8, the pseudo header, the meaning of an all-zero checksum, the name user datagram.
+- [RFC 8200 (IPv6), section 8.1](https://www.rfc-editor.org/rfc/rfc8200#section-8.1). The UDP checksum that is not optional over IPv6, and the exception.
+- [RFC 1122 section 1.3.3](https://www.rfc-editor.org/rfc/rfc1122). The definition of an IP datagram.
+- Java 21 documentation: [ByteBuffer](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/ByteBuffer.html), [Short.toUnsignedInt](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Short.html). The initial order is always big-endian; unsigned conversion.
+- The bytes were captured on a small network made of two joined Linux network namespaces, and the Java code was run on OpenJDK 21. The addresses are documentation addresses.

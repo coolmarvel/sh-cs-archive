@@ -581,54 +581,6 @@ test("Windows lesson in English", async ({ page }) => {
   ).toBeVisible();
 });
 
-test("네트워크 레슨: TCP 와 UDP 가 같은 손실과 순서 바뀜을 겪는 재생기, 퀴즈 (CASE-027)", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/network/tcp-udp/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "TCP 와 UDP: 세그먼트와 데이터그램" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", { name: "같은 손실, 같은 순서 바뀜: TCP 와 UDP" });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  // TCP: 중복 ACK 2개로는 빠른 재전송이 없고 t=19 에 타이머가 끝나 3번을 다시 보낸다
-  await slider.fill("8");
-  await expect(player.getByRole("img", { name: "TCP t=19: HE" })).toBeVisible();
-  await expect(player.getByText("재전송 타이머 만료(t=19)")).toBeVisible();
-  await snap(page, "tcp-udp-player", testInfo.project.name);
-  // 끝: 앱은 HELLO 를 순서대로 읽는다
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "TCP t=27: HELLO" })).toBeVisible();
-  // UDP: 하나는 사라지고 순서가 바뀐 채 H, E, O, L
-  await player.getByRole("radio", { name: "UDP" }).click();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "UDP t=9: HEOL" })).toBeVisible();
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: "3", exact: true }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("TCP and UDP lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/network/tcp-udp/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "TCP and UDP: segments and datagrams" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", { name: "Same loss, same reordering: TCP and UDP" });
-  await player.getByRole("radio", { name: "UDP" }).click();
-  const slider = player.getByRole("slider", { name: "Position" });
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "UDP t=9: HEOL" })).toBeVisible();
-  // 장면 위 자바 한 줄은 좁은 화면에서도 공백에서 줄을 바꿔 잘리지 않는다(sh-toolbar 의 nowrap 을 되돌림)
-  const overflow = await player
-    .locator(".anim__input")
-    .evaluate((el) => el.scrollWidth - el.clientWidth);
-  expect(overflow).toBeLessThanOrEqual(1);
-});
-
 test("네트워크 레슨: IP 헤더의 TTL 과 체크섬이 라우터마다 바뀌는 재생기, 퀴즈 (CASE-029)", async ({
   page,
 }, testInfo) => {
@@ -4097,7 +4049,6 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/network/ip-header/",
     "/learn/network/dns-resolution/",
     "/learn/os/windows-services/",
-    "/learn/network/tcp-udp/",
     "/learn/db/mvcc-snapshots/",
     "/learn/os/windows-paths/",
     "/learn/os/windows-env-path/",
@@ -4422,8 +4373,6 @@ const SCENE_PAGES = [
   "/en/learn/os/linux-directories/",
   "/learn/os/windows-paths/",
   "/en/learn/os/windows-paths/",
-  "/learn/network/tcp-udp/",
-  "/en/learn/network/tcp-udp/",
   "/learn/network/ip-header/",
   "/en/learn/network/ip-header/",
   "/learn/os/linux-permissions/",
@@ -4654,7 +4603,7 @@ test("목차 트리: 주제만 펼쳐 두고 지금 페이지까지 가는 길�
     "aria-current",
     "page",
   );
-  await expect(tree.getByText("TCP 와 UDP: 세그먼트와 데이터그램")).toBeVisible();
+  await expect(tree.getByText("TCP 3-way 핸드셰이크와 연결 종료")).toBeVisible();
   await expect(tree.getByRole("button", { name: "리눅스 펼치기" })).toBeVisible();
 });
 

@@ -1,0 +1,108 @@
+import { UdpDeliveryScene } from "@/animations/udp-delivery/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { UDP_DELIVERY_QUIZ } from "./udp-delivery.quiz";
+
+엽서 다섯 장에 글자를 하나씩 적어 차례로 부쳤다고 해 봅니다. 한 장은 어딘가에서 사라지고, 나중에 부친 것이 먼저 도착하기도 합니다. 엽서에 번호를 적지 않았다면 받은 사람은 온 순서대로 읽을 수밖에 없습니다.
+
+UDP 로 보낸 데이터그램이 이렇습니다. 길에서 사라지거나 차례가 바뀌면 **누가, 어떻게** 알아차릴까요?
+
+## 한눈에 보기
+
+- UDP 는 데이터그램을 **보내면 그것으로 끝**이다. 닿았는지 확인하지 않는다.
+- 사라져도, 순서가 바뀌어도 UDP 는 알려 주지 않는다. 받은 앱은 온 대로 읽는다.
+- 믿을 수 있는 전달이 필요하면 **앱이 직접** 챙긴다. DNS 가 그렇게 한다.
+
+## 애니메이션으로 보기
+
+왼쪽 PC 의 앱이 오른쪽 서버의 앱에게 보냅니다. 가운데 구름이 인터넷이고, 빨간 X 는 길에서 사라졌다는 표시입니다.
+
+<UdpDeliveryScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- [그냥 보내기 2단계](?s=0&step=2#anim-1): L 이 사라졌는데 양쪽 모두 아무 일도 하지 않는다.
+- [그냥 보내기 5단계](?s=0&step=5#anim-1): 보낸 것은 HELLO, 읽은 것은 **HEOL** 이다. 하나가 빠지고 둘의 차례가 바뀌었다.
+- [앱이 챙기기 2단계](?s=1&step=2#anim-1): 시계를 보는 것은 UDP 가 아니라 앱이다.
+- [앱이 챙기기 3단계](?s=1&step=3#anim-1): 같은 질의를 한 번 더 보낸다.
+
+## 보장하지 않는다는 말
+
+RFC 768 은 첫머리에서 "전달과 중복 방지는 보장하지 않는다"고 적습니다. 순서 번호도 확인 응답도 없으니 UDP 가 손쓸 방법이 없습니다.
+
+자바 문서도 같은 말을 합니다.
+
+| 클래스 | 문서가 적은 것 |
+|---|---|
+| `DatagramPacket` | "패킷 전달은 보장되지 않는다" |
+| `DatagramSocket` | "하나하나 따로 주소가 붙고 따로 경로가 정해진다", "서로 다른 길로 가서 어떤 순서로든 도착할 수 있다" |
+
+순서가 바뀌는 까닭이 둘째 줄에 있습니다. 데이터그램마다 **따로 길을 가기** 때문에, 늦게 떠난 것이 먼저 닿을 수 있습니다.
+
+## 받는 쪽이 없어도 보내진다
+
+연결이 없다는 것은 실험으로 바로 드러납니다. 9000번에서 아무도 기다리지 않을 때 `nc` 로 보내 봅니다. `-v` 는 실패한 까닭을 보여 달라는 뜻입니다.
+
+```bash
+$ echo HELLO | nc -v -N 127.0.0.1 9000
+nc: connect to 127.0.0.1 port 9000 (tcp) failed: Connection refused
+$ echo HELLO | nc -u -w 1 127.0.0.1 9000; echo "exit $?"
+exit 0
+```
+
+- TCP 는 데이터를 보내기 전에 연결부터 맺는다. 그래서 바로 **실패를 안다**.
+- UDP 는 그냥 보낸다. 성공을 뜻하는 0으로 끝나지만 `HELLO` 를 읽은 프로그램은 없다.
+
+받는 쪽까지 켜 보려면 터미널 하나에서 `nc -l 9000` 을, UDP 라면 `nc -u -l 9000` 을 먼저 띄웁니다.
+
+## 앱이 챙기는 법: 시간을 재고 다시 보낸다
+
+DNS 는 일반 질의에 UDP 를 씁니다. RFC 1035 는 그러면서 두 가지를 함께 적습니다.
+
+- "UDP 로 보낸 질의는 사라질 수 있으므로 **재전송 전략이 필요하다**"
+- "질의나 응답의 순서가 바뀔 수 있다"
+
+자바로 쓰면 기다릴 시간을 정하고, 시간이 지나면 다시 보내는 반복문이 됩니다.
+
+```java
+InetAddress server = InetAddress.getByName("127.0.0.1");
+byte[] query = "HELLO".getBytes(StandardCharsets.UTF_8);
+try (DatagramSocket socket = new DatagramSocket()) {
+    socket.setSoTimeout(1000); // 답을 1초까지만 기다린다
+    for (int attempt = 1; attempt <= 3; attempt++) {
+        socket.send(new DatagramPacket(query, query.length, server, 9000));
+        try {
+            socket.receive(new DatagramPacket(new byte[512], 512));
+            System.out.println(attempt + "번째 질의에 답이 왔다");
+            return;
+        } catch (SocketTimeoutException e) {
+            System.out.println(attempt + "번째 질의는 1초 동안 답이 없다");
+        }
+    }
+}
+```
+
+첫 질의를 못 들은 척하는 서버를 세워 두고 돌리면 이렇게 나옵니다.
+
+```text
+1번째 질의는 1초 동안 답이 없다
+2번째 질의에 답이 왔다
+```
+
+`setSoTimeout` 을 빼면 `receive` 는 답이 올 때까지 **끝없이** 기다립니다. UDP 로 무엇을 물을 때 가장 먼저 챙길 줄입니다.
+
+## 그래도 UDP 를 고르는 때
+
+같은 사고를 TCP 가 겪으면 시간이 더 걸리는 대신 `HELLO` 를 온전히 받습니다. UDP 는 바로바로 받는 대신 빠지고 뒤섞입니다. 무엇이 나은지는 **쓰임새에 따라** 다릅니다.
+
+질문 하나에 답 하나면 끝나는 DNS 는 연결을 맺는 것보다 한 번 더 묻는 편이 가볍습니다. 반대로 파일처럼 한 바이트도 빠지면 안 되는 데이터라면 그 일을 이미 다 해 주는 TCP 가 편합니다. 그 방법은 [순서 번호와 확인 응답](/learn/network/sequence-and-ack/) 레슨에서 시작합니다.
+
+## 확인 퀴즈
+
+<Quiz questions={UDP_DELIVERY_QUIZ} />
+
+## 출처
+
+- [RFC 768 (UDP)](https://www.rfc-editor.org/rfc/rfc768). 전달과 중복 방지를 보장하지 않음.
+- [RFC 1035 4.2.1절](https://www.rfc-editor.org/rfc/rfc1035#section-4.2.1). UDP 로 보낸 DNS 질의는 사라지거나 순서가 바뀔 수 있고, 재전송 전략이 필요함.
+- 자바 21 문서 [DatagramSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/DatagramSocket.html), [DatagramPacket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/DatagramPacket.html). 데이터그램마다 따로 가는 길, 보장하지 않는 전달, `setSoTimeout`.
+- `nc` 의 결과는 우분투 24.04 (WSL 2) 에서, 자바 코드의 출력은 OpenJDK 21 에서 얻었습니다.

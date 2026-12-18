@@ -1,0 +1,110 @@
+import { ByteStreamAndMessagesScene } from "@/animations/byte-stream-and-messages/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { BYTE_STREAM_AND_MESSAGES_QUIZ } from "./byte-stream-and-messages.quiz";
+
+Pour one cup of water into a pipe and then another, and at the far end they come out as one flow. Nobody can tell where the first cup ended. Post two letters, and two letters arrive.
+
+TCP is the pipe and UDP is the mail. So what was sent over TCP in two writes may be read all at once. **Why is that, and what can be done about it?**
+
+## At a glance
+
+- TCP is a **byte stream**. How many writes it took leaves no trace.
+- Two `write` calls do not mean two `read` results. They may be merged, or cut somewhere else.
+- In UDP one datagram is **one unit**. It comes out just as it was sent.
+- To separate messages over TCP, mark the boundaries yourself, for example by **putting a length in front**.
+
+## Watch it work
+
+The first scenario sends the same letters, HEL and LO, over TCP and UDP side by side. In TCP the letters join up inside the pipe; in UDP whole envelopes move. The second scenario brings the boundaries back by adding a length to TCP.
+
+<ByteStreamAndMessagesScene />
+
+Four places to look at.
+
+- [TCP and UDP, step 2](?s=0&step=2#anim-1): inside the pipe the gap between HEL and LO is gone. The gap between the envelopes stays.
+- [TCP and UDP, step 5](?s=0&step=5#anim-1): the same five bytes may also be read as HE and LLO. The cut has nothing to do with the writes.
+- [Add a length, step 3](?s=1&step=3#anim-1): the length 3 was read first, so three empty places wait to be filled.
+- [Add a length, step 6](?s=1&step=6#anim-1): the stream was a single line, yet two messages came out. The lengths added by the app kept the borders.
+
+## Two writes are not two reads
+
+This Java code sends in two parts.
+
+```java
+// TCP: write bytes to a stream (host and port are examples)
+try (Socket socket = new Socket("example.com", 9000)) {
+    OutputStream out = socket.getOutputStream();
+    out.write("HEL".getBytes(StandardCharsets.UTF_8));
+    out.write("LO".getBytes(StandardCharsets.UTF_8));
+}
+
+// UDP: send one datagram at a time
+try (DatagramSocket socket = new DatagramSocket()) {
+    InetAddress to = InetAddress.getByName("example.com");
+    for (String text : List.of("HEL", "LO")) {
+        byte[] data = text.getBytes(StandardCharsets.UTF_8);
+        socket.send(new DatagramPacket(data, data.length, to, 9000));
+    }
+}
+```
+
+Run within one computer (127.0.0.1), the receiving side read this.
+
+| Receiver | What it read |
+|---|---|
+| TCP, 100-byte buffer | `HELLO` in one read |
+| TCP, 2-byte buffer | `HE` first, the rest later |
+| UDP | `HEL`, then `LO` |
+
+This does not mean TCP always merges them. They may be merged or split, so **do not rely on either**. The documentation of `InputStream.read` also says it tries to fill the buffer, "but a **smaller number may be read**". The order, however, never changes.
+
+> This is where one kind of bug can come from: JSON that arrives whole on your own machine and gets cut off only in production. The code took one `read` for one message.
+
+## Protocols mark the boundaries themselves
+
+A protocol on top of TCP decides for itself where a message ends. DNS is a good example.
+
+- Over TCP: a **two-byte length** goes in front of each message.
+- Over UDP: no length is needed, because one datagram is one message.
+
+RFC 1035 explains that "this length field allows the low-level processing to assemble a complete message before beginning to parse it". The same thing in Java looks like this.
+
+```java
+static void writeMessage(DataOutputStream out, String text) throws IOException {
+    byte[] body = text.getBytes(StandardCharsets.UTF_8);
+    out.writeShort(body.length); // two bytes of length
+    out.write(body);
+}
+
+static String readMessage(DataInputStream in) throws IOException {
+    byte[] body = new byte[in.readUnsignedShort()]; // read the length first
+    in.readFully(body); // keep reading until all of it is here
+    return new String(body, StandardCharsets.UTF_8);
+}
+```
+
+Sent this way, `HEL` and `LO` always come out separately. The key is `readFully`: unlike `read`, it does not return until the array is **completely filled**.
+
+Count the length in **bytes**, not in characters. A Korean syllable is one character but 3 bytes in UTF-8. Also remember that two bytes of length can describe at most 65535 bytes.
+
+## The same two tools in Java
+
+| | TCP | UDP |
+|---|---|---|
+| In Java terms | `InputStream` | `BlockingQueue<byte[]>` |
+| What you take out | The front part of one long line of bytes | One array, as it was put in |
+| Boundaries | Unknown | One per array |
+| Missing or swapped | No | Possible |
+
+The `Socket` documentation says that `getInputStream()` returns a stream "for **reading bytes** from this socket". Nowhere does it speak of reading messages. The last row is where UDP differs from a queue; why items go missing or swap is in [UDP: send it and forget it](/en/learn/network/udp-delivery/).
+
+## Check yourself
+
+<Quiz questions={BYTE_STREAM_AND_MESSAGES_QUIZ} />
+
+## Sources
+
+- [RFC 9293 (TCP), section 2.2](https://www.rfc-editor.org/rfc/rfc9293#section-2.2). TCP gives applications a byte-stream service.
+- [RFC 1035 section 4.2.2](https://www.rfc-editor.org/rfc/rfc1035#section-4.2.2). The two-byte length in front of DNS messages over TCP, and the reason for it.
+- Java 21 documentation: [Socket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Socket.html), [InputStream](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/InputStream.html), [DataInputStream](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/DataInputStream.html), [DataOutputStream](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/DataOutputStream.html). A `read` that may return less, a `readFully` that waits for all of it, a `writeShort` of two bytes.
+- The results in the table and the code with the length were checked on OpenJDK 21, sending to 127.0.0.1 instead of the example host.

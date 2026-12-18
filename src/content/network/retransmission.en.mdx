@@ -1,0 +1,126 @@
+import { RetransmissionScene } from "@/animations/retransmission/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { RETRANSMISSION_QUIZ } from "./retransmission.quiz";
+
+When you mail important papers, you keep a copy. If days pass with no word that they arrived, you send the copy. And if the other side keeps telling you "page 2 is missing", there is no need to wait out those days.
+
+TCP brings back a lost piece in the same two ways: **when the time is up**, and **when the same ACK keeps coming**.
+
+## At a glance
+
+- The sender holds a **copy** of every piece that has not been confirmed.
+- The first signal is the **retransmission timer** (RTO). If it runs out with no acknowledgment, the earliest piece is sent again.
+- The second signal is three **duplicate ACKs**. The standard recommends resending without waiting for the timer. This is called fast retransmit.
+- Either way, only the missing piece is sent again.
+
+## Watch it work
+
+On the left are the copies the sender keeps, on the right the receiver's places. The two signals are at the top: a timer that fills up and three lamps for duplicate ACKs. The two stories differ only in **which piece is lost**.
+
+<RetransmissionScene />
+
+Four places to look at.
+
+- [Timer, step 4](?s=0&step=4#anim-1): only two pieces came after number 3. Two lamps are lit, so there is no fast retransmit.
+- [Timer, step 5](?s=0&step=5#anim-1): number 3 goes out again only once the timer is full.
+- [3 duplicate ACKs, step 4](?s=1&step=4#anim-1): three pieces came after number 2. It is resent while the timer is only about half full.
+- [3 duplicate ACKs, step 6](?s=1&step=6#anim-1): a single ACK 6 clears all the copies.
+
+## How long copies are kept
+
+A piece stays in the **retransmission queue** until it is confirmed. When an ACK comes, every copy before that number is removed. If something has to be sent again, it is the front of the queue: the earliest piece not yet confirmed.
+
+The later pieces that the receiver is holding need not come again. Why filling one gap makes the ACK jump is in [Sequence numbers and ACKs](/en/learn/network/sequence-and-ack/).
+
+## Signal one: the retransmission timer
+
+There is not one timer per piece but **a single one**. These are the rules RFC 6298 recommends.
+
+| What happened | The timer |
+|---|---|
+| Data was sent and the timer is off | Start it |
+| An ACK confirmed new data | Start over from the beginning |
+| Everything sent has been confirmed | Turn it off |
+| The time is up | Resend the earliest piece, **double** the RTO and start again |
+
+The RTO is doubled because a loss may mean that the path is crowded. Resending at the same pace would crowd it more. At the end of the timer story the bar turns violet: that is the doubled RTO.
+
+> The RTO is computed from measured round-trip times. With nothing measured yet it SHOULD be 1 second, and a computed value below 1 second SHOULD be rounded up to 1 second. The formula and the values Linux really uses are in [TCP flow control and congestion control](/en/learn/network/tcp-flow-control/).
+
+## Signal two: three duplicate ACKs
+
+Each time a piece arrives out of order, RFC 5681 recommends that the receiver send the **same ACK** again right away. An ACK that confirms nothing new and only repeats the number is a duplicate ACK.
+
+### Why three and not one
+
+A duplicate ACK does not always mean a loss. A piece that merely **overtakes another** causes one too. Resending after a single one would often repeat a piece that is about to arrive.
+
+So the sender waits for three. If three later pieces have arrived and this one has not, it is taken to be lost rather than late.
+
+## The two signals side by side
+
+| | Retransmission timer | Fast retransmit |
+|---|---|---|
+| Signal | No acknowledgment for one RTO | Three duplicate ACKs |
+| Resends | After the timer runs out | Right away |
+| Needs | Nothing. It always works | At least three pieces behind the lost one |
+| Source | RFC 6298 | RFC 5681 section 3.2 |
+
+If the very last piece is lost, nothing follows it, so there are no duplicate ACKs. That makes the timer the **last safety net**.
+
+A loss may also mean that the path is crowded, so the sender slows down when it resends. That part belongs to the lesson on flow control and congestion control.
+
+## Building the sender in Java
+
+Keep the copies in an `ArrayDeque` and remove them from the front as ACKs arrive.
+
+```java
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.List;
+
+public class Sender {
+    private final Deque<Integer> copies = new ArrayDeque<>(List.of(1, 2, 3, 4, 5));
+    private int last = 1;       // the largest ACK so far
+    private int duplicates = 0; // how often that ACK was repeated
+
+    void onAck(int ack) {
+        if (ack > last) { // something new was confirmed
+            last = ack;
+            duplicates = 0;
+            while (!copies.isEmpty() && copies.peekFirst() < ack) copies.removeFirst();
+        } else if (++duplicates == 3) {
+            System.out.println("third duplicate, resend " + copies.peekFirst());
+            return;
+        }
+        System.out.println("ACK " + ack + ", copies left " + copies);
+    }
+
+    public static void main(String[] args) {
+        Sender s = new Sender();
+        for (int ack : new int[] {2, 2, 2, 2, 6}) s.onAck(ack);
+    }
+}
+```
+
+```text
+ACK 2, copies left [2, 3, 4, 5]
+ACK 2, copies left [2, 3, 4, 5]
+ACK 2, copies left [2, 3, 4, 5]
+third duplicate, resend 2
+ACK 6, copies left []
+```
+
+The first ACK 2 confirmed piece 1, so it is not a duplicate. Only the **repetitions** after it count.
+
+## Check yourself
+
+<Quiz questions={RETRANSMISSION_QUIZ} />
+
+## Sources
+
+- [RFC 6298](https://www.rfc-editor.org/rfc/rfc6298). Section 5 on starting, restarting and stopping the timer and on doubling; sections 2.1 and 2.4 on the initial and minimum 1 second.
+- [RFC 5681 section 3.2](https://www.rfc-editor.org/rfc/rfc5681#section-3.2). An immediate duplicate ACK recommended (SHOULD) for each out-of-order piece, the definition of a duplicate ACK (section 2), reordering as another cause, fast retransmit at three.
+- [RFC 9293 (TCP), section 3.8.2](https://www.rfc-editor.org/rfc/rfc9293#section-3.8.2). Backing off the RTO is one of the ways to keep congestion in check.
+- [RFC 9293 (TCP), section 3.10.8](https://www.rfc-editor.org/rfc/rfc9293#section-3.10.8). When the timer expires, the front of the retransmission queue is sent again.
+- The Java code was run on OpenJDK 21. The times in the animation were chosen for the explanation.

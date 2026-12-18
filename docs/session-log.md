@@ -1,7 +1,7 @@
 ---
 title: 세션 로그
 created: 2026-12-15
-updated: 2026-12-15
+updated: 2026-12-18
 domain: development
 ---
 
@@ -11,6 +11,14 @@ domain: development
 (커밋은 성긴 단위라 git history 를 이력 SSOT 로 삼지 않는다.)
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
+
+## 2026-12-18 - TCP 와 UDP 를 작은 레슨으로 (v1.12.0, MINOR: 새 레슨)
+
+- **TCP 와 UDP 7편**: 묶음 `src/content/network/tcp-udp.group.ts`(옛 slug `tcp-udp`). 전송 계층이 하는 일, UDP 헤더: 8바이트, UDP: 보내면 그것으로 끝, TCP 헤더: 20바이트, 순서 번호와 확인 응답, 잃은 조각 다시 보내기, 바이트 흐름과 메시지.
+- **화면 확인과 다듬기**: 두 언어와 두 폭(1440x900, 390x800)의 모든 단계를 눈으로 보고 고침. `Block` 의 두 줄 글자 세로 간격(`-small * 0.56`, `main * 0.66`)을 조정해 좁은 화면의 `tcp-header` 와 `udp-header` 7단계 겹침을 없앰. `udp-header` 가짜 헤더 넷의 간격을 넓히고 좁은 화면은 2x2 배치로, `udp-delivery` 3단계 구름 안 두 블록 간격을 넓힘, `retransmission` 의 도착 -> ACK -> 재전송 움직임 차례를 맞춤, 좁은 `byte-stream-and-messages` 의 "읽기" 이름표를 위로 띄움.
+- **링크와 규칙**: 이미 나눈 두 레슨(`ethernet-frame`, `layer-protocols`)의 옛 주소 링크를 새 레슨으로. `domain-contract.md` 의 NET-003 에 재대조 기록을 더하고 새 장면 7개의 수용 사례를 갱신.
+- **검증**: `npm run verify` 통과(typecheck, lint, format:check, Vitest 137파일 2,049개, 훅 31건, 정적 빌드 259쪽). WSL 의 Docker Desktop 이 꺼져 있어 `npm run docker:up`(http://localhost:8084)은 실행하지 못했고, 빌드된 `out/` 을 정적 서버로 띄워 Playwright 전체 e2e 를 돌림: 528 통과, 8 건너뜀(기기 전용 시험), 실패 0 (32.0분). desktop, mobile 홈과 새 장면 스크린샷 확인.
+- **다음**: IP 헤더(7편), TCP 연결(10편), 포트와 소켓(10편), TCP 흐름 제어(10편) 차례로 화면 확인, 검증, 공개.
 
 ## 2026-12-17 - 서브넷과 라우팅을 작은 레슨으로 (v1.11.0, MINOR: 새 레슨)
 

@@ -1,0 +1,108 @@
+import { UdpDeliveryScene } from "@/animations/udp-delivery/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { UDP_DELIVERY_QUIZ } from "./udp-delivery.quiz";
+
+Suppose you write one letter on each of five postcards and post them in order. One vanishes somewhere, and one posted later arrives first. If you did not number the cards, the receiver can only read them as they come.
+
+That is how datagrams sent over UDP behave. When one is lost or the order changes, **who notices, and how**?
+
+## At a glance
+
+- UDP sends a datagram and **is done**. It does not check whether it arrived.
+- A loss or a changed order goes unreported. The receiving app reads what comes, as it comes.
+- If delivery has to be reliable, **the app itself** takes care of it. DNS does.
+
+## Watch it work
+
+The app on the PC at the left sends to the app on the server at the right. The cloud in between is the Internet, and a red cross means something was lost on the way.
+
+<UdpDeliveryScene />
+
+Four places to look at.
+
+- [Just send, step 2](?s=0&step=2#anim-1): the L is gone, and neither side does anything about it.
+- [Just send, step 5](?s=0&step=5#anim-1): HELLO was sent, **HEOL** was read. One letter is missing and two have swapped.
+- [App takes care, step 2](?s=1&step=2#anim-1): it is the app that watches the clock, not UDP.
+- [App takes care, step 3](?s=1&step=3#anim-1): the same query goes out once more.
+
+## What "not guaranteed" means
+
+RFC 768 says right at the start that "delivery and duplicate protection are not guaranteed". Without sequence numbers or acknowledgments, there is nothing UDP could do about it.
+
+The Java documentation says the same.
+
+| Class | What the documentation says |
+|---|---|
+| `DatagramPacket` | "Packet delivery is not guaranteed" |
+| `DatagramSocket` | "individually addressed and routed", "may be routed differently, and may arrive in any order" |
+
+The second row explains the changed order. Each datagram **finds its own way**, so one that left later can arrive first.
+
+## It is sent even if nobody listens
+
+An experiment shows at once what having no connection means. With nobody waiting on port 9000, send something with `nc`. The `-v` asks it to say why it failed.
+
+```bash
+$ echo HELLO | nc -v -N 127.0.0.1 9000
+nc: connect to 127.0.0.1 port 9000 (tcp) failed: Connection refused
+$ echo HELLO | nc -u -w 1 127.0.0.1 9000; echo "exit $?"
+exit 0
+```
+
+- TCP sets up a connection before it sends any data, so it **knows right away** that it failed.
+- UDP just sends. It ends with 0, which means success, yet no program has read `HELLO`.
+
+To try it with a receiver, start `nc -l 9000` in another terminal first, or `nc -u -l 9000` for UDP.
+
+## How an app takes care: watch the time, send again
+
+DNS uses UDP for ordinary queries. RFC 1035 adds two notes to that.
+
+- "Queries sent using UDP may be lost, and hence **a retransmission strategy is required**"
+- "Queries or their responses may be reordered"
+
+In Java that becomes a loop: set how long to wait, and send again when the time is up.
+
+```java
+InetAddress server = InetAddress.getByName("127.0.0.1");
+byte[] query = "HELLO".getBytes(StandardCharsets.UTF_8);
+try (DatagramSocket socket = new DatagramSocket()) {
+    socket.setSoTimeout(1000); // wait at most 1 second for an answer
+    for (int attempt = 1; attempt <= 3; attempt++) {
+        socket.send(new DatagramPacket(query, query.length, server, 9000));
+        try {
+            socket.receive(new DatagramPacket(new byte[512], 512));
+            System.out.println("query " + attempt + " was answered");
+            return;
+        } catch (SocketTimeoutException e) {
+            System.out.println("query " + attempt + ": no answer for 1 second");
+        }
+    }
+}
+```
+
+Run it against a server that ignores the first query, and it prints this.
+
+```text
+query 1: no answer for 1 second
+query 2 was answered
+```
+
+Without `setSoTimeout`, `receive` waits **forever** for an answer. When you ask anything over UDP, this is the first line to write.
+
+## When UDP is still the right choice
+
+After the same accident, TCP takes longer but gets `HELLO` whole. UDP gets each piece right away, with some missing or swapped. Which is better **depends on the use**.
+
+For DNS, one question and one answer, asking again is lighter than setting up a connection. For a file, where not one byte may be missing, TCP already does all that work for you. How it does so starts in [Sequence numbers and ACKs](/en/learn/network/sequence-and-ack/).
+
+## Check yourself
+
+<Quiz questions={UDP_DELIVERY_QUIZ} />
+
+## Sources
+
+- [RFC 768 (UDP)](https://www.rfc-editor.org/rfc/rfc768). Delivery and duplicate protection are not guaranteed.
+- [RFC 1035 section 4.2.1](https://www.rfc-editor.org/rfc/rfc1035#section-4.2.1). DNS queries over UDP may be lost or reordered, so a retransmission strategy is required.
+- Java 21 documentation: [DatagramSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/DatagramSocket.html), [DatagramPacket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/DatagramPacket.html). Each datagram is routed separately, delivery is not guaranteed, `setSoTimeout`.
+- The `nc` results come from Ubuntu 24.04 (WSL 2), the output of the Java code from OpenJDK 21.

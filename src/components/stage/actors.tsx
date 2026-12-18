@@ -167,7 +167,7 @@ export function Block({
             key={label}
             className={`st-ink${mono ? " st-mono" : ""}`}
             x={tx}
-            y={labelAt === "top" ? top + main * 1.1 : sub ? -small * 0.42 : 0}
+            y={labelAt === "top" ? top + main * 1.1 : sub ? -small * 0.56 : 0}
             fontSize={main}
             textAnchor={anchor}
             dominantBaseline="central"
@@ -182,7 +182,7 @@ export function Block({
           <text
             className={`st-ink st-ink--sub${mono ? " st-mono" : ""}`}
             x={tx}
-            y={label ? main * 0.62 : 0}
+            y={label ? main * 0.66 : 0}
             fontSize={small}
             textAnchor={anchor}
             dominantBaseline="central"

@@ -1,0 +1,110 @@
+import { ByteStreamAndMessagesScene } from "@/animations/byte-stream-and-messages/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { BYTE_STREAM_AND_MESSAGES_QUIZ } from "./byte-stream-and-messages.quiz";
+
+수도관에 물 한 컵을 붓고 또 한 컵을 부으면, 반대쪽에서는 두 컵이 이어진 물줄기로 나옵니다. 어디까지가 첫 컵이었는지 알 수 없습니다. 편지 두 통을 부치면 두 통이 따로 도착합니다.
+
+TCP 는 수도관이고 UDP 는 편지입니다. 그래서 TCP 로 두 번 보낸 것이 한 번에 읽히는 일이 생깁니다. **왜 그렇고, 어떻게 막을까요?**
+
+## 한눈에 보기
+
+- TCP 는 **바이트 흐름**이다. 몇 번에 나눠 썼는지는 남지 않는다.
+- `write` 를 두 번 했다고 `read` 가 두 번으로 나뉘지 않는다. 합쳐질 수도, 다른 데서 끊길 수도 있다.
+- UDP 는 데이터그램 하나가 **한 단위**다. 보낸 묶음 그대로 나온다.
+- TCP 위에서 메시지를 나누려면 **길이를 앞에 붙이는** 것처럼 경계를 직접 표시한다.
+
+## 애니메이션으로 보기
+
+첫 시나리오는 같은 글자 HEL 과 LO 를 TCP 와 UDP 로 나란히 보냅니다. TCP 의 글자는 관 안에서 맞붙고, UDP 는 봉투째 움직입니다. 둘째 시나리오는 TCP 에 길이를 붙여 경계를 되살립니다.
+
+<ByteStreamAndMessagesScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- [TCP 와 UDP 2단계](?s=0&step=2#anim-1): 관 안에서 HEL 과 LO 사이의 틈이 사라진다. 봉투 사이의 틈은 그대로다.
+- [TCP 와 UDP 5단계](?s=0&step=5#anim-1): 같은 다섯 바이트가 HE 와 LLO 로 끊겨 읽힐 수도 있다. 쓸 때의 경계와 상관이 없다.
+- [길이 붙이기 3단계](?s=1&step=3#anim-1): 길이 3을 먼저 읽었으니 빈자리 셋을 놓고 기다린다.
+- [길이 붙이기 6단계](?s=1&step=6#anim-1): 흐름은 한 줄이었지만 메시지는 둘로 나왔다. 경계를 지킨 것은 앱이 붙인 길이다.
+
+## write 두 번이 read 두 번은 아니다
+
+자바로 두 번에 나눠 보내는 코드입니다.
+
+```java
+// TCP: 스트림에 바이트를 쓴다 (호스트와 포트는 예시)
+try (Socket socket = new Socket("example.com", 9000)) {
+    OutputStream out = socket.getOutputStream();
+    out.write("HEL".getBytes(StandardCharsets.UTF_8));
+    out.write("LO".getBytes(StandardCharsets.UTF_8));
+}
+
+// UDP: 데이터그램을 하나씩 보낸다
+try (DatagramSocket socket = new DatagramSocket()) {
+    InetAddress to = InetAddress.getByName("example.com");
+    for (String text : List.of("HEL", "LO")) {
+        byte[] data = text.getBytes(StandardCharsets.UTF_8);
+        socket.send(new DatagramPacket(data, data.length, to, 9000));
+    }
+}
+```
+
+같은 컴퓨터 안에서 127.0.0.1 로 돌렸을 때, 받는 쪽이 읽은 것은 이렇습니다.
+
+| 받는 쪽 | 읽은 것 |
+|---|---|
+| TCP, 버퍼 100바이트 | 한 번에 `HELLO` |
+| TCP, 버퍼 2바이트 | 첫 번에 `HE`, 나머지는 다음에 |
+| UDP | `HEL`, 그리고 `LO` |
+
+늘 합쳐진다는 뜻은 아닙니다. 합쳐질 수도 나뉠 수도 있으니 **기대지 말라**는 뜻입니다. `InputStream.read` 의 문서도 "버퍼 길이만큼 읽으려 하지만 **더 적게 읽을 수 있다**"고 적습니다. 다만 순서는 절대 바뀌지 않습니다.
+
+> 내 컴퓨터에서는 잘 되다가 운영 서버에서만 JSON 이 잘리는 버그가 여기서 나올 수 있습니다. `read` 한 번을 메시지 하나로 여긴 코드입니다.
+
+## 경계는 프로토콜이 직접 표시한다
+
+TCP 위의 프로토콜은 어디까지가 메시지인지 스스로 정합니다. DNS 가 좋은 예입니다.
+
+- TCP 로 보낼 때: 메시지 앞에 **2바이트 길이**를 붙인다.
+- UDP 로 보낼 때: 데이터그램 하나가 메시지 하나라 길이가 필요 없다.
+
+RFC 1035 는 "이 길이 덕분에 메시지 전체를 모은 뒤에 해석할 수 있다"고 설명합니다. 같은 일을 자바로 하면 이렇습니다.
+
+```java
+static void writeMessage(DataOutputStream out, String text) throws IOException {
+    byte[] body = text.getBytes(StandardCharsets.UTF_8);
+    out.writeShort(body.length); // 길이 2바이트
+    out.write(body);
+}
+
+static String readMessage(DataInputStream in) throws IOException {
+    byte[] body = new byte[in.readUnsignedShort()]; // 먼저 길이를 읽는다
+    in.readFully(body); // 그만큼 다 모일 때까지 읽는다
+    return new String(body, StandardCharsets.UTF_8);
+}
+```
+
+이렇게 주고받으면 `HEL` 과 `LO` 가 언제나 따로 나옵니다. 핵심은 `readFully` 입니다. `read` 와 달리 배열이 **다 찰 때까지** 돌아오지 않습니다.
+
+길이는 글자 수가 아니라 **바이트 수**로 셉니다. UTF-8 에서 "가"는 한 글자이지만 3바이트입니다. 2바이트 길이로는 65535바이트까지만 적을 수 있다는 것도 기억해 둡니다.
+
+## 자바의 두 도구로 비유하기
+
+| | TCP | UDP |
+|---|---|---|
+| 자바로 치면 | `InputStream` | `BlockingQueue<byte[]>` |
+| 꺼내면 나오는 것 | 이어진 바이트의 앞부분 | 넣은 배열 하나 |
+| 경계 | 모른다 | 배열마다 있다 |
+| 빠지거나 뒤바뀜 | 없다 | 있을 수 있다 |
+
+`Socket` 문서는 `getInputStream()` 이 "이 소켓에서 **바이트를 읽는** 스트림"을 돌려준다고 적습니다. 메시지를 읽는다는 말은 어디에도 없습니다. 마지막 줄은 큐와 UDP 가 다른 점입니다. 왜 빠지고 뒤바뀌는지는 [UDP: 보내면 그것으로 끝](/learn/network/udp-delivery/) 레슨에 있습니다.
+
+## 확인 퀴즈
+
+<Quiz questions={BYTE_STREAM_AND_MESSAGES_QUIZ} />
+
+## 출처
+
+- [RFC 9293 (TCP) 2.2절](https://www.rfc-editor.org/rfc/rfc9293#section-2.2). 응용 프로그램에 바이트 흐름 서비스를 줌.
+- [RFC 1035 4.2.2절](https://www.rfc-editor.org/rfc/rfc1035#section-4.2.2). TCP 로 보내는 DNS 메시지 앞의 2바이트 길이와 그 까닭.
+- 자바 21 문서 [Socket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Socket.html), [InputStream](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/InputStream.html), [DataInputStream](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/DataInputStream.html), [DataOutputStream](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/DataOutputStream.html). 더 적게 읽을 수 있는 `read`, 다 찰 때까지 읽는 `readFully`, 2바이트로 쓰는 `writeShort`.
+- 표의 결과와 길이를 붙인 코드는 OpenJDK 21 에서 돌려 확인했습니다. 예시 호스트 대신 127.0.0.1 로 보냈습니다.

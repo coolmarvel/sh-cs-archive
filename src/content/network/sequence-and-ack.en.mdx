@@ -1,0 +1,111 @@
+import { SequenceAndAckScene } from "@/animations/sequence-and-ack/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SEQUENCE_AND_ACK_QUIZ } from "./sequence-and-ack.quiz";
+
+A friend sends you a long letter in several envelopes. If every sheet has a page number, putting them in order is easy. If page 3 has not come, you write back "page 3 next, please".
+
+TCP does exactly this. The sender gives every byte a **sequence number**, and the receiver sends back the number it wants next, as an **acknowledgment** (ACK).
+
+## At a glance
+
+- Numbers go on **every byte**, not on every segment.
+- An ACK means "I have everything up to here; this number next". ACK 6 says that all bytes up to 5 have arrived.
+- With one byte missing, the ACK **stays at the gap** no matter how much arrives behind it.
+- Bytes that jump ahead are kept, and once the gap is filled they all go to the app together.
+
+## Watch it work
+
+These are six places at the receiver. Places 1 to 5 are for HELLO; place 6 is for the byte after it, so it stays empty to the end. Green bytes have been read by the app, violet ones are held until the number before them arrives, and the arrow "next" marks the number being waited for.
+
+<SequenceAndAckScene />
+
+Three places to look at.
+
+- [Step 4](?step=4#anim-1): byte 5 came first. It is put in its place, but the arrow does not move from 3.
+- [Step 5](?step=5#anim-1): byte 4 is here too, and the ACK is 3 once more. The app has still read only HE.
+- [Step 6](?step=6#anim-1): byte 3 alone makes the ACK jump to 6, and the app reads all the rest at once.
+
+## Every byte has a number
+
+RFC 9293 says "every octet of data sent over a TCP connection has a sequence number". The header carries only the **number of the first byte** in the segment; the rest are counted from there.
+
+| Segment sent | Sequence number field | Bytes inside | ACK once it has all arrived |
+|---|---|---|---|
+| `HE` | 1 | 1, 2 | 3 |
+| `LLO` | 3 | 3, 4, 5 | 6 |
+
+- The SYN that opens a connection and the FIN that closes it take one number each.
+- Real numbers start not at 1 but right after an initial sequence number (ISN) chosen for each connection. The picture counts from 1 to stay readable. How the ISNs are exchanged is in the [TCP three-way handshake and connection close](/en/learn/network/tcp-handshake/) lesson.
+
+## Acknowledgments are cumulative
+
+One ACK number confirms **every byte** before it. So losing a single ACK on the way does little harm: a later, larger ACK confirms the earlier bytes as well.
+
+On the other hand, the ACK number alone cannot say what has arrived behind a gap. That is why the ACK repeats 3 in steps 4 and 5. To the sender, this repetition is a **sign that something is missing**.
+
+## Bytes that jump ahead are kept
+
+When something arrives ahead of the number the receiver is waiting for, it is not thrown away. RFC 9293 says "segments with higher beginning sequence numbers **SHOULD be held** for later processing". Only the missing piece then has to be sent again.
+
+A number that has already arrived is dropped. Because there are numbers, the receiver can tell that **the same thing came twice**, which UDP cannot do.
+
+## What finds a problem, and what fixes it
+
+RFC 9293 introduces TCP as providing "a reliable, in-order, byte-stream service to applications". This is how the promise is kept.
+
+| Problem | Found with | Fixed by |
+|---|---|---|
+| Loss | A gap in the sequence numbers | Sending again |
+| Error | A checksum on every segment | Dropping it and receiving it again |
+| Changed order | Sequence numbers | Holding, then passing on in order |
+| Duplicate | A sequence number already received | Dropping it |
+
+How the sender decides when to send again continues in [Resending what was lost](/en/learn/network/retransmission/).
+
+## Building the receiver in Java
+
+It takes one number, the next one expected, and one `TreeMap` for whatever jumped ahead.
+
+```java
+import java.util.TreeMap;
+
+public class Receiver {
+    private int next = 1; // the number expected next
+    private final TreeMap<Integer, Character> held = new TreeMap<>(); // bytes that jumped ahead
+    private final StringBuilder app = new StringBuilder(); // what the app has read
+
+    int receive(int seq, char letter) {
+        if (seq >= next) held.put(seq, letter);
+        while (held.containsKey(next)) app.append(held.remove(next++));
+        return next; // this value is the ACK number
+    }
+
+    public static void main(String[] args) {
+        Receiver r = new Receiver();
+        for (int seq : new int[] {1, 2, 5, 4, 3}) {
+            int ack = r.receive(seq, "HELLO".charAt(seq - 1));
+            System.out.println(seq + " arrives, ACK " + ack + ", app: " + r.app);
+        }
+    }
+}
+```
+
+```text
+1 arrives, ACK 2, app: H
+2 arrives, ACK 3, app: HE
+5 arrives, ACK 3, app: HE
+4 arrives, ACK 3, app: HE
+3 arrives, ACK 6, app: HELLO
+```
+
+The bytes go in in the same order as in the animation. The ACK is not computed separately: it **simply sends** the field `next`.
+
+## Check yourself
+
+<Quiz questions={SEQUENCE_AND_ACK_QUIZ} />
+
+## Sources
+
+- [RFC 9293 (TCP), section 3.4](https://www.rfc-editor.org/rfc/rfc9293#section-3.4). A sequence number per byte, cumulative acknowledgment, detecting duplicates, the numbers SYN and FIN take.
+- [RFC 9293 section 3.10.7.4](https://www.rfc-editor.org/rfc/rfc9293#section-3.10.7.4). Holding out-of-order segments. Section 2.2 on the reliable byte-stream service.
+- The Java code was run on OpenJDK 21.
