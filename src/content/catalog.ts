@@ -20,6 +20,7 @@ import { NAT_GROUP } from "./network/nat.group";
 import { OSI_GROUP } from "./network/osi.group";
 import { SUBNET_GROUP } from "./network/subnet.group";
 import { TCP_UDP_GROUP } from "./network/tcp-udp.group";
+import { IP_GROUP } from "./network/ip.group";
 
 export type { CatalogNode, GroupEntry, LessonEntry, LessonStatus, Topic } from "./catalog-model";
 
@@ -1562,53 +1563,7 @@ export const TOPICS: readonly Topic[] = [
           en: "Crossing networks by IP address: the header, routing, NAT and ICMP",
         },
         [
-          lesson({
-            slug: "ip-header",
-            title: { ko: "IP 헤더와 TTL", en: "The IP header and TTL" },
-            summary: {
-              ko: "IPv4 헤더 20바이트, 라우터마다 줄어드는 TTL 과 다시 계산하는 체크섬, TTL 0 과 ICMP Time Exceeded",
-              en: "The 20-byte IPv4 header, TTL decremented and checksum recomputed at each router, TTL 0 and ICMP Time Exceeded",
-            },
-            keywords: {
-              ko: [
-                "IP",
-                "IPv4",
-                "IPv6",
-                "IP 헤더",
-                "TTL",
-                "Hop Limit",
-                "체크섬",
-                "ICMP",
-                "Time Exceeded",
-                "tracert",
-                "traceroute",
-                "ping",
-                "라우터",
-                "프로토콜 번호",
-                "인터넷 계층",
-                "패킷",
-              ],
-              en: [
-                "IP",
-                "IPv4",
-                "IPv6",
-                "IP header",
-                "TTL",
-                "Hop Limit",
-                "checksum",
-                "ICMP",
-                "Time Exceeded",
-                "tracert",
-                "traceroute",
-                "ping",
-                "router",
-                "protocol number",
-                "internet layer",
-                "packet",
-              ],
-            },
-            status: "published",
-          }),
+          IP_GROUP,
           SUBNET_GROUP,
           NAT_GROUP,
           lesson({

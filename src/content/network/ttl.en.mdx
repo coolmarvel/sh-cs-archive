@@ -1,0 +1,100 @@
+import { TtlScene } from "@/animations/ttl/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TTL_QUIZ } from "./ttl.quiz";
+
+Imagine a ticket good for a fixed number of rides. Every change takes off 1, and at 0 you must get off where you are. Even if you take a wrong turn and go round in circles, it ends sooner or later.
+
+A packet carries such a number too: its **TTL**, short for Time to Live. We see who lowers it, what happens at 0, and why it is needed.
+
+## At a glance
+
+- The TTL is a packet's **remaining life**. The sender picks the starting value.
+- A router takes off at least 1 before passing a packet on. At 0 it drops the packet instead.
+- The router that dropped it tells the sender with an ICMP **Time Exceeded**.
+- Thanks to this, even a packet caught in a loop disappears sooner or later.
+
+## Watch it work
+
+The big number is the TTL written in the packet, and the bar below is the life left. There are three scenes: a safe arrival, a life that is too short, and a path with a loop.
+
+<TtlScene />
+
+- [Step 3](?s=0&step=3#anim-1): after three routers, 64 has become 61.
+- [Second scene, step 2](?s=1&step=2#anim-1): it reaches 0 at R2. The packet is dropped even though B is still further on.
+- [Second scene, step 4](?s=1&step=4#anim-1): the report goes to A, who sent the packet. B never learns that it existed.
+- [Third scene, step 4](?s=2&step=4#anim-1): from 64 down to 1 takes 63 hops. You have seen four of them, so this step runs the other 59.
+- [Third scene, step 5](?s=2&step=5#anim-1): R2 and R3 keep passing it to each other, and the TTL puts an end to it.
+
+## Rules for routers, rules for hosts
+
+Before forwarding a packet, a router works in this order.
+
+1. Reduce the TTL by at least 1.
+2. If the result is zero or less, **discard** the packet. The router **must send** an ICMP Time Exceeded message to the source.
+3. Otherwise recompute the checksum of the changed header and pass the packet to the next router (see [The IP header checksum](/en/learn/network/ip-checksum/)).
+
+> The duty to report in step 2 does not apply when the destination is a multicast address (RFC 1812, Section 5.3.1).
+
+Only **a router on the way** drops a packet whose life ran out. The destination does not. Hosts have rules of their own, in RFC 1122.
+
+| When | The rule for a host |
+|---|---|
+| Receiving | It must not discard a datagram just because it came with a TTL below 2 |
+| Sending | It must not send a datagram with a TTL of 0 |
+| Forwarding | A host that forwards packets follows the rules for routers |
+
+## Written as seconds, counted in hops
+
+The name says time, yet in practice it behaves like a count of **the routers passed**. The reason is in the standards.
+
+1. RFC 791 defines the TTL as "the maximum time the datagram is allowed to remain in the internet system" and gives its unit as seconds.
+2. Right after that it says every module must decrease it by at least one "even if it process the datagram in less than a second".
+3. Passing a router rarely takes a whole second. So each router ends up taking off 1.
+
+RFC 1812 says the same: "the TTL is effectively a hop count limit on how far a datagram can propagate through the Internet". IPv6 even renamed it Hop Limit; see [The IPv6 header compared](/en/learn/network/ipv6-header/).
+
+## Without a TTL
+
+Suppose routers are misconfigured. R2 believes "to reach B, go to R3" and R3 believes "to reach B, go to R2".
+
+- **Without a TTL**: the packet bounces between the two forever, occupying the link. Pile up enough of these and the whole network slows down.
+- **Leaving with TTL 64**: it disappears by its 64th hop at the latest, however it loops.
+
+RFC 1812 calls this function "critical to ensuring that routing problems can't melt down the network by causing packets to loop infinitely in the network".
+
+> In Java terms, the TTL is a `depth` argument passed to a recursive function. Decrease it on every call, as in `visit(node, depth - 1)`, and stop at 0, and the walk ends without a `StackOverflowError` even if the graph has a cycle. A router cannot know in advance whether there is a loop, so every packet carries this safety guard.
+
+## What a Time Exceeded carries
+
+An ICMP Time Exceeded has type 11, and code 0 means "time to live exceeded in transit". It carries **the IP header plus the first 64 bits of the data** of the discarded datagram.
+
+Why include the start of the data? TCP and UDP headers both start with the source port and destination port in their first 4 bytes. So this much is enough to find which socket sent the packet.
+
+> RFC 1812 says 64 bits are no longer adequate because of tunneling, and that routers should include as much as fits in 576 bytes (Section 4.3.2.3).
+
+## The starting value, and the ttl in a reply
+
+Where does 64 come from? The operating system of the sender picks the starting value. RFC 1700, the list of assigned numbers, gives 64 as the recommended value, and the Linux default follows it.
+
+To see the value on your own computer, run this. On Ubuntu 24.04 it was **64**.
+
+```bash
+sysctl net.ipv4.ip_default_ttl
+```
+
+A reply line of `ping` ends with something like `icmp_seq=1 ttl=49`. This `ttl` is not the value you sent but what is left of the TTL in **the reply packet** the other side sent.
+
+This number alone does not tell the exact distance. According to the `ping` manual, the other side may start at 255 or at some other value, and you do not know that starting value.
+
+## Check yourself
+
+<Quiz questions={TTL_QUIZ} />
+
+## Sources
+
+- [RFC 791 (IPv4)](https://www.rfc-editor.org/rfc/rfc791), Section 3.1. The definition and unit of the TTL; lowered by at least 1 wherever it is processed and discarded at 0.
+- [RFC 1812 (Requirements for IPv4 routers)](https://www.rfc-editor.org/rfc/rfc1812). Section 5.3.1: lowering the TTL and discarding, effectively a hop count limit, preventing infinite loops. Section 5.2.7.3: generating Time Exceeded. Section 4.3.2.3: how much it carries.
+- [RFC 792 (ICMP)](https://www.rfc-editor.org/rfc/rfc792). Time Exceeded with type 11 and code 0, the original header plus the first 64 bits of data.
+- [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122), Section 3.2.1.7. The TTL rules for hosts. [RFC 1700](https://www.rfc-editor.org/rfc/rfc1700), IP TIME TO LIVE PARAMETER: the recommended starting value 64.
+- Linux kernel documentation, [IP Sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html), `ip_default_ttl`: the default is 64, as RFC 1700 recommends.
+- The `ttl` in a `ping` reply was checked in the TTL DETAILS section of the iputils `ping(8)` manual on Ubuntu 24.04. The starting value 64 was read on the same system (WSL).

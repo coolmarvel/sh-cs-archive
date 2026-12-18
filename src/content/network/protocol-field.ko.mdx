@@ -1,0 +1,105 @@
+import { ProtocolFieldScene } from "@/animations/protocol-field/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { PROTOCOL_FIELD_QUIZ } from "./protocol-field.quiz";
+
+회사 건물에 우편물이 오면 우편실이 먼저 받습니다. 겉에 적힌 부서 번호를 보고 올려 보낼 뿐, 봉투를 뜯지는 않습니다.
+
+컴퓨터에 도착한 패킷도 IP 가 먼저 받습니다. 안에 든 것이 TCP 의 것인지 UDP 의 것인지, IP 는 **Protocol** 칸의 숫자 하나로 정합니다.
+
+## 한눈에 보기
+
+- Protocol 은 IP 헤더에 있는 8비트 칸이다. 안에 든 것을 **다음에 누구에게 넘길지** 번호로 적는다.
+- 1 은 ICMP, 6 은 TCP, 17 은 UDP 다.
+- 번호는 IANA 가 관리하는 목록 하나를 모두가 함께 쓴다.
+- `ping` 이 쓰는 ICMP 도 IP 에 실려 간다. 그때의 번호가 1 이다.
+
+## 애니메이션으로 보기
+
+위에서 온 패킷 셋을 가운데의 IP 가 하나씩 읽어 아래의 셋 가운데 하나에게 넘깁니다. 셋은 모두 이 컴퓨터 안에서 일하는 모듈입니다.
+
+<ProtocolFieldScene />
+
+- [0단계](?step=0#anim-1): 겉모습은 똑같다. 물음표는 IP 가 아직 속을 모른다는 뜻이다.
+- [2단계](?step=2#anim-1): 6 을 읽는 순간 갈 곳이 정해진다.
+- [5단계](?step=5#anim-1): UDP 데이터그램이 UDP 에게 갔다. 그 안의 포트 번호는 UDP 가 읽는다.
+- [6단계](?step=6#anim-1): ICMP 도 TCP, UDP 와 나란히 번호로 갈린다.
+
+## 번호의 목록
+
+RFC 791 은 Protocol 칸을 "인터넷 데이터그램의 데이터 칸에 쓰인 **다음 계층 프로토콜**"을 알리는 자리라고 설명합니다. 자주 만나는 번호는 넷입니다.
+
+| 번호 | 프로토콜 |
+|---|---|
+| 1 | ICMP |
+| 6 | TCP |
+| 17 | UDP |
+| 58 | IPv6-ICMP (IPv6 에서 쓰는 ICMP) |
+
+리눅스에는 이 목록이 파일로 들어 있습니다. 우분투 24.04 에서 네 줄만 골라 봤습니다.
+
+```bash
+grep -wE '^(icmp|tcp|udp|ipv6-icmp)' /etc/protocols
+```
+
+```text
+icmp	1	ICMP		# internet control message protocol
+tcp	6	TCP		# transmission control protocol
+udp	17	UDP		# user datagram protocol
+ipv6-icmp 58	IPv6-ICMP	# ICMP for IPv6
+```
+
+## 자바로 치면
+
+받는 쪽 IP 가 하는 일은 `switch` 하나입니다. 헤더를 떼고 나서 번호를 보고 데이터를 넘깁니다.
+
+```java
+switch (protocol) {
+    case 1 -> icmp.receive(payload);
+    case 6 -> tcp.receive(payload);
+    case 17 -> udp.receive(payload);
+    default -> drop(payload);
+}
+```
+
+JSON 을 객체로 바꿀 때 쓰는 타입 표시 필드와 같은 구실입니다. `"type": "tcp"` 를 보고 어떤 클래스로 읽을지 정하듯, IP 는 6 을 보고 TCP 에게 넘깁니다.
+
+모르는 번호가 오면 어떻게 할까요? RFC 1122 는 그 프로토콜을 지원하지 않는 호스트가 보낸 곳에 ICMP **Protocol Unreachable** 을 돌려주라고 권합니다. "그 번호의 프로토콜을 지원하지 않는다"는 뜻입니다.
+
+## ICMP 도 IP 에 실린다
+
+ICMP 는 IP 의 짝꿍이라 IP 와 나란히 있을 것 같지만, 실제로는 IP 데이터그램의 **데이터 칸**에 들어갑니다. 라우터가 패킷을 버리고 알림을 보낼 때도 새 데이터그램을 만들어 싣습니다.
+
+주소가 198.51.100.2 인 라우터가 192.0.2.10 이 보낸 패킷을 버리고 알린다면, 새 헤더는 이렇게 채워집니다.
+
+| 칸 | 값 | 정하는 법 |
+|---|---|---|
+| Protocol | 1 | ICMP 의 번호 |
+| 도착 주소 | 192.0.2.10 | 원래 패킷을 보낸 곳(RFC 792) |
+| 출발 주소 | 198.51.100.2 | 메시지를 내보내는 라우터 인터페이스의 주소(RFC 1812) |
+
+ICMP 메시지의 종류와 속은 [ICMP 와 ping, traceroute](/learn/network/icmp-ping/) 레슨에서 봅니다.
+
+## 층마다 있는 "다음은 누구"
+
+같은 물음에 답하는 칸이 층마다 하나씩 있습니다. 봉투를 하나 벗길 때마다 다음 사람을 알려 주는 셈입니다.
+
+| 헤더 | 칸 | 예 |
+|---|---|---|
+| 이더넷 | 종류(EtherType) | `0x0800` 이면 IPv4 에게 |
+| IPv4 | Protocol | 6 이면 TCP 에게 |
+| TCP, UDP | 도착 포트 | 80 을 듣고 있는 프로그램에게 |
+
+세 칸을 따라 봉투를 벗기는 모습은 [캡슐화: 싸고 풀기](/learn/network/encapsulation/) 레슨에 있습니다. IPv6 에서는 이 칸의 이름이 **Next Header** 이고, 번호는 같은 목록을 씁니다([IPv6 헤더와 비교](/learn/network/ipv6-header/) 레슨).
+
+## 확인 퀴즈
+
+<Quiz questions={PROTOCOL_FIELD_QUIZ} />
+
+## 출처
+
+- [RFC 791 (IPv4)](https://www.rfc-editor.org/rfc/rfc791) 3.1절 Protocol 칸의 뜻.
+- [IANA 프로토콜 번호](https://www.iana.org/assignments/protocol-numbers/protocol-numbers.xhtml). 1 ICMP, 6 TCP, 17 UDP, 58 IPv6-ICMP.
+- [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122) 3.2.2.1절 지원하지 않는 프로토콜이면 Destination Unreachable 코드 2(Protocol Unreachable).
+- [RFC 792 (ICMP)](https://www.rfc-editor.org/rfc/rfc792) 메시지의 도착 주소. [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812) 4.3.2.4절 메시지의 출발 주소.
+- [IANA EtherType](https://www.iana.org/assignments/ieee-802-numbers/). 0x0800 은 IPv4.
+- `/etc/protocols` 의 네 줄은 이 글을 쓸 때 WSL 의 우분투 24.04 에서 직접 확인했습니다. 번호로 나누는 자바 코드는 OpenJDK 21 에서 실행해 확인했습니다.

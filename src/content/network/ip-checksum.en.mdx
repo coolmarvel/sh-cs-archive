@@ -1,0 +1,108 @@
+import { IpChecksumScene } from "@/animations/ip-checksum/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { IP_CHECKSUM_QUIZ } from "./ip-checksum.quiz";
+
+The last digit of the barcode on a book is a check digit, computed from the digits before it. Misread one digit and the sum no longer works out.
+
+The IP header has a field like that: the **header checksum**. We see how it is made and checked, and why every router has to compute it again.
+
+## At a glance
+
+- The checksum is the sum of the header in 16-bit pieces, **with every bit flipped**.
+- The receiver adds everything up with the checksum included. If every bit of the sum is 1, the header passes.
+- It covers **the header only**. TCP and UDP check the data themselves.
+- A router lowers the TTL, which changes the sum. So the checksum is recomputed at every hop.
+
+## Watch it work
+
+At the top are the 20 bytes read in the [IPv4 header](/en/learn/network/ipv4-header/) lesson, taken in pairs: ten pieces. Below is the sum of those ten, with each bit drawn as a lamp. A lit lamp is a 1.
+
+<IpChecksumScene />
+
+- [Step 2](?s=0&step=2#anim-1): the checksum lights exactly the places where the sum is dark. Lay one over the other and no place is empty.
+- [Step 4](?s=0&step=4#anim-1): that is why adding the checksum lights every lamp.
+- [Step 5](?s=0&step=5#anim-1): change a single bit and a lamp goes dark somewhere.
+- [Second scene, step 1](?s=1&step=1#anim-1): in the piece `4006`, the `40` is the TTL and the `06` the Protocol. The router only lowered the TTL, and still a lamp goes dark.
+- [Second scene, step 5](?s=1&step=5#anim-1): each of the three routers changed the TTL and the checksum together, so the header passes at B too.
+
+## How it is computed
+
+RFC 791 calls this field "a checksum on the header only" and gives three rules.
+
+1. Take the checksum field itself as 0.
+2. Split the header into 16-bit words and add them all with **one's complement addition**.
+3. Flip every bit of that sum. The result is the checksum.
+
+One's complement addition does not throw away a carry out of the 16 bits; it **adds the carry back into the lowest bit**. RFC 1071 calls this an end around carry. With the header in the animation it goes like this.
+
+```text
+4500 + 002D + 0001 + 4000 + 4006 + 0000 + C000 + 020A + CB00 + 7114 = 2C352
+add the carry 2 back at the low end    C352 + 2 = C354
+flip every bit                         ~C354    = 3CAB
+```
+
+## What happens when it is wrong
+
+The receiver does the same addition with the checksum field included and looks whether every bit of the result is 1. If any bit is 0, it discards the packet.
+
+| Who checks | If the checksum is wrong | Source |
+|---|---|---|
+| Host | Must silently discard the datagram | RFC 1122 |
+| Router | Must discard it. It must verify every packet it receives and must not offer a way to turn the check off | RFC 1812 |
+
+"Silently" means that nobody tells the sender. If the header is damaged, the source address written in it cannot be trusted either.
+
+This check covers **the header only**. RFC 791 says "the data may contain errors". Whether the data is intact is for TCP and UDP to check with their own checksums.
+
+## Why it is recomputed at every hop
+
+One field in the header changes along the way: the [TTL](/en/learn/network/ttl/), lowered by every router. So RFC 791 says the checksum "is recomputed and verified at each point that the internet header is processed".
+
+Pass the packet on with the old checksum and the next router discards it as damaged. In the animation the TTL drops by 1 and the checksum goes from `3CAB` to `3DAB`, up by exactly **0x0100**.
+
+1. The TTL and the Protocol together form one 16-bit word, with the TTL as the upper byte.
+2. When the TTL drops by 1, that word drops by 0x0100, and so does the sum.
+3. The checksum is the flipped sum, so it goes up by 0x0100 instead.
+
+Changing it by just that difference is fine too. RFC 1812 allows this **incremental update** when the TTL is the only thing that changed. NAT, which changes addresses as well, uses the same method in [The checksums NAT fixes](/en/learn/network/nat-checksum/).
+
+## Computing it in Java
+
+Paste this into `jshell` and you get the very values of the animation.
+
+```java
+int checksum(byte[] h) {
+    int sum = 0;
+    for (int i = 0; i < h.length; i += 2) {
+        sum += ((h[i] & 0xFF) << 8) | (h[i + 1] & 0xFF);   // one 16-bit word
+    }
+    while ((sum >> 16) != 0) {
+        sum = (sum & 0xFFFF) + (sum >> 16);   // add the carry back into the low bits
+    }
+    return ~sum & 0xFFFF;                     // one's complement
+}
+
+byte[] h = {
+    0x45, 0x00, 0x00, 0x2d,           // Version 4, IHL 5 | ToS 0 | Total Length 45
+    0x00, 0x01, 0x40, 0x00,           // Identification 1 | DF, Fragment Offset 0
+    0x40, 0x06, 0x00, 0x00,           // TTL 64 | Protocol 6 | checksum field left 0
+    (byte) 0xc0, 0x00, 0x02, 0x0a,    // source 192.0.2.10
+    (byte) 0xcb, 0x00, 0x71, 0x14     // destination 203.0.113.20
+};
+System.out.printf("%04x%n", checksum(h));   // 3cab
+h[8] = 0x3f;                                // after one router, TTL 63
+System.out.printf("%04x%n", checksum(h));   // 3dab
+```
+
+Fill the result into the checksum field and call it again, and you get **0**. It is the "every bit is 1" check seen through the flip.
+
+## Check yourself
+
+<Quiz questions={IP_CHECKSUM_QUIZ} />
+
+## Sources
+
+- [RFC 791 (IPv4)](https://www.rfc-editor.org/rfc/rfc791). Section 3.1: a checksum on the header only and its algorithm, recomputed and verified wherever the header is processed. Section 1.4: the data may contain errors.
+- [RFC 1071](https://www.rfc-editor.org/rfc/rfc1071). End around carry in one's complement addition; the check passes when the sum including the checksum field is all 1 bits.
+- [RFC 1812 (Requirements for IPv4 routers)](https://www.rfc-editor.org/rfc/rfc1812), Section 4.2.2.5: routers must verify, and incremental updates. [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122), Section 3.2.1.2: the check by hosts.
+- The Java code was run on OpenJDK 21 and gave `3cab`, `3dab`, and `0000` once the checksum was filled in.

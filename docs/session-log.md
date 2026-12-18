@@ -12,6 +12,14 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-18 - IP 헤더와 TTL 을 작은 레슨으로 (v1.13.0, MINOR: 새 레슨)
+
+- **IP 헤더 7편**: 묶음 `src/content/network/ip.group.ts`(옛 slug `ip-header`). IP 가 하는 일, IPv4 헤더 읽기, Protocol: 다음에 넘길 곳, TTL: 패킷의 남은 수명, TTL 로 길 찾기, IP 헤더 체크섬, IPv6 헤더와 비교.
+- **화면 확인**: 두 언어와 두 폭(1440x900, 390x800)의 모든 단계와 쪽(가로 넘침, 표, 코드, 퀴즈)을 확인. 겹침이나 잘림 없음. 옛 장면 CSS(`.stage-ruler` .. `.stage-hex--changed`)를 지우고 `e2e/smoke.spec.ts` 의 688장면 크기 시험 대상을 `dns-resolution` 으로 옮김.
+- **링크와 규칙**: 이미 나눈 두 레슨(`nat-checksum`, `why-two-addresses`)의 옛 주소 링크를 새 `ttl` 레슨으로. `domain-contract.md` 의 NET-004 에 재대조 기록을 더하고 새 장면 7개의 수용 사례를 갱신.
+- **검증**: `npm run verify` 통과(typecheck, lint, format:check, Vitest 143파일 2,094개, 훅 31건, 정적 빌드 275쪽). WSL 의 Docker Desktop 이 꺼져 있어 `npm run docker:up`(http://localhost:8084)은 실행하지 못했고, 빌드된 `out/` 을 정적 서버로 띄워 Playwright 전체 e2e 를 돌림: 534 통과, 8 건너뜀(기기 전용 시험), 실패 0 (31.1분). desktop, mobile 홈과 새 장면 7개 스크린샷 확인.
+- **다음**: TCP 연결(10편), 포트와 소켓(10편), TCP 흐름 제어(10편) 차례로 화면 확인, 검증, 공개.
+
 ## 2026-12-18 - TCP 와 UDP 를 작은 레슨으로 (v1.12.0, MINOR: 새 레슨)
 
 - **TCP 와 UDP 7편**: 묶음 `src/content/network/tcp-udp.group.ts`(옛 slug `tcp-udp`). 전송 계층이 하는 일, UDP 헤더: 8바이트, UDP: 보내면 그것으로 끝, TCP 헤더: 20바이트, 순서 번호와 확인 응답, 잃은 조각 다시 보내기, 바이트 흐름과 메시지.

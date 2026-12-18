@@ -581,53 +581,6 @@ test("Windows lesson in English", async ({ page }) => {
   ).toBeVisible();
 });
 
-test("네트워크 레슨: IP 헤더의 TTL 과 체크섬이 라우터마다 바뀌는 재생기, 퀴즈 (CASE-029)", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/network/ip-header/");
-  await expect(page.getByRole("heading", { level: 1, name: "IP 헤더와 TTL" })).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "라우터를 지날 때마다 바뀌는 IPv4 헤더 (주소는 문서용 예시)",
-  });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  // R1 이 TTL 을 줄이고 체크섬을 다시 계산한다: 0x3CAB -> 0x3DAB
-  await slider.fill("2");
-  await expect(player.getByRole("img", { name: "R1: IP TTL 63" })).toBeVisible();
-  await expect(
-    player.locator(".stage-field-value:visible", { hasText: "0x3CAB -> 0x3DAB" }),
-  ).toHaveCount(1);
-  await snap(page, "ip-ttl-player", testInfo.project.name);
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "B: IP TTL 61" })).toBeVisible();
-  // TTL 2: R2 에서 0 이 되어 버리고, ICMP Time Exceeded 가 A 로 돌아온다
-  await player.getByRole("radio", { name: "TTL 2 로 출발" }).click();
-  await slider.fill("4");
-  await expect(player.getByRole("img", { name: "R2: IP TTL 0 X" })).toBeVisible();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "A: ICMP TTL 63" })).toBeVisible();
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: "20바이트" }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("IP header lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/network/ip-header/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "The IP header and TTL" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "How the IPv4 header changes at each router (documentation addresses)",
-  });
-  await player.getByRole("radio", { name: "Start with TTL 2" }).click();
-  await player.getByRole("slider", { name: "Position" }).fill("5");
-  await expect(player.getByRole("img", { name: "R2: ICMP TTL 64" })).toBeVisible();
-});
-
 test("리눅스 레슨: 권한 검사가 칸마다 한 부류만 보는 재생기, umask 비트 계산, 퀴즈 (CASE-030, CASE-031)", async ({
   page,
 }, testInfo) => {
@@ -4046,7 +3999,6 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/os/windows-registry/",
     "/learn/network/tcp-handshake/",
     "/learn/db/isolation-levels/",
-    "/learn/network/ip-header/",
     "/learn/network/dns-resolution/",
     "/learn/os/windows-services/",
     "/learn/db/mvcc-snapshots/",
@@ -4101,15 +4053,15 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
       expect(m.scrolls, path).toBe(false);
     }
   }
-  // 688 장면(IP 헤더)의 넓은 배치는 넓은 화면에서 1.2배 이상 (DESIGN.md 17.4)
+  // 688 장면(DNS)의 넓은 배치는 넓은 화면에서 1.2배 이상 (DESIGN.md 17.4)
   if (!isMobile) {
-    await page.goto("/learn/network/ip-header/");
+    await page.goto("/learn/network/dns-resolution/");
     const svg = page.locator("figure.anim .anim__body--single svg.stage-only-wide").first();
     await svg.scrollIntoViewIfNeeded();
     const scale = await svg.evaluate(
       (el) => el.getBoundingClientRect().width / (el as SVGSVGElement).viewBox.baseVal.width,
     );
-    expect(scale, "/learn/network/ip-header/").toBeGreaterThanOrEqual(1.2);
+    expect(scale, "/learn/network/dns-resolution/").toBeGreaterThanOrEqual(1.2);
   }
   // 코드 패널 옆 장면도 1배 아래로 줄지 않는다 (BFS 가 240px 상한에 걸려 0.8배였던 일)
   await page.goto("/learn/dsa/bfs/");
@@ -4373,8 +4325,6 @@ const SCENE_PAGES = [
   "/en/learn/os/linux-directories/",
   "/learn/os/windows-paths/",
   "/en/learn/os/windows-paths/",
-  "/learn/network/ip-header/",
-  "/en/learn/network/ip-header/",
   "/learn/os/linux-permissions/",
   "/en/learn/os/linux-permissions/",
   "/learn/dsa/bfs/",
