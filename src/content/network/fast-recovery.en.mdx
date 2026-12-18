@@ -1,0 +1,135 @@
+import { FastRecoveryScene } from "@/animations/fast-recovery/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { FAST_RECOVERY_QUIZ } from "./fast-recovery.quiz";
+
+Eight boxes travel along a conveyor belt and one falls off. Do you stop the belt, clear it, and start all over? If the others are arriving well, it is enough to run at half speed and put the fallen box back on.
+
+That is what TCP does after repeated ACKs. **Later segments are arriving**, and that is good news as well: the road still works.
+
+## At a glance
+
+- When the same ACK repeats **three** times, the lost segment is sent again without waiting for a timer. This is **fast retransmit**.
+- The congestion window then drops to **half**, not to 1, and sending goes on. This is **fast recovery**.
+- During the repair, every further duplicate ACK **inflates** the window by 1, which lets a new segment out. The road does not run empty.
+- Once the hole is filled, the extra part is taken off again and the window is back at half.
+
+## Watch it work
+
+Data travels along the upper road, ACKs along the lower one. The row at the bottom is the ledger of the congestion window. Teal is the real window, orange the part added for a while because of duplicate ACKs.
+
+<FastRecoveryScene />
+
+- [Step 2](?step=2#anim-1): the resent number 1 follows behind 5 to 8. No timer has gone off.
+- [Step 4](?step=4#anim-1): three are added because three have left the road. It is no gift, it balances the books.
+- [Step 6](?step=6#anim-1): while number 1 is being repaired, 9, 10 and 11 are already on their way.
+- [Step 8](?step=8#anim-1): four segments on the road and a window of 4. The books agree.
+
+## The signal itself is next door
+
+Why duplicate ACKs appear, and why exactly three, belongs to [Resending lost pieces](/en/learn/network/retransmission/). Here we look only at what happens to **the amount being sent** after the signal.
+
+## Fast recovery in six steps
+
+This is the order given by RFC 5681. On the right are the numbers from the animation.
+
+| Step | What to do | Example |
+|---|---|---|
+| 1 | On the first and second duplicate ACK, one new segment each may be sent. The window stays | left out |
+| 2 | On the third, set ssthresh to half of what is out | 8 -> 4 |
+| 3 | Resend the lost segment, set the window to ssthresh + 3 | 7 |
+| 4 | Window + 1 for each further duplicate ACK | 8, 9, 10, 11 |
+| 5 | If the window allows, send new segments | 9, 10, 11 |
+| 6 | When an ACK confirms new data, set the window to ssthresh | 4 |
+
+The first step is called **limited transmit**. With only a few segments on the road, there may never be three duplicate ACKs. Letting new segments out brings in more of them.
+
+## Why inflate at all
+
+The window limits what is unacknowledged. But as long as number 1 is missing, the ACK number does not move, even though 2 to 8 arrive. In the books it looks as if all eight were still on the road.
+
+Each duplicate ACK proves that one segment has left. Add that much to the window, and the amount **really on the road** settles at half, 4. Once the hole is filled, the books are right again, and the extra part goes.
+
+## Keeping the ledger in Java
+
+```java
+public class Reno {
+    int cwnd = 8, flight = 8, ssthresh = Integer.MAX_VALUE, duplicates = 0;
+
+    void onDuplicateAck() {
+        duplicates++;
+        if (duplicates == 3) {                  // the third: resend and cut the window
+            ssthresh = Math.max(flight / 2, 2);
+            cwnd = ssthresh + 3;
+        } else if (duplicates > 3) {
+            cwnd++;                             // one has left the road, so add one
+        }
+        System.out.println("duplicate " + duplicates + ": cwnd " + cwnd);
+    }
+
+    void onNewAck() {
+        if (duplicates >= 3) cwnd = ssthresh;   // take the extra part off
+        duplicates = 0;
+        System.out.println("new ACK: cwnd " + cwnd);
+    }
+
+    public static void main(String[] args) {
+        Reno tcp = new Reno();
+        for (int i = 0; i < 7; i++) tcp.onDuplicateAck();
+        tcp.onNewAck();
+    }
+}
+```
+
+```text
+duplicate 1: cwnd 8
+duplicate 2: cwnd 8
+duplicate 3: cwnd 7
+duplicate 4: cwnd 8
+duplicate 5: cwnd 9
+duplicate 6: cwnd 10
+duplicate 7: cwnd 11
+new ACK: cwnd 4
+```
+
+## Several losses in one window
+
+The six steps fit well when **one** segment is lost. With two, filling the first hole moves the ACK only a little, and it stops again at the next hole. Such a half-way ACK is called a **partial ACK**.
+
+| Method | When several are lost |
+|---|---|
+| NewReno (RFC 6582) | Reads a partial ACK as the sign of the next hole and stays in recovery. Fills one hole per round trip |
+| SACK (RFC 2018) | The receiver says which ranges have arrived. Several holes can be filled at once |
+
+## What Linux does today
+
+Linux does not inflate and deflate like this. SACK tells it what has arrived, so it counts what is on the road **directly**.
+
+- It also judges losses by **time**. If a segment sent later has arrived and enough time has passed, the earlier one is taken for lost (RACK, RFC 8985).
+- It does not cut the window in one go. It lowers it **gradually** to half, in step with what arrives (PRR, RFC 9937).
+
+These values were read while sending with Reno over a 100 ms round trip. Within 0.1 s the window walks down the stairs from 78 to 39.
+
+| Time | Congestion window | ssthresh |
+|---|---|---|
+| 1.85 s | 78 | 66 |
+| 1.87 s | 78 | 39 |
+| 1.93 s | 71 | 39 |
+| 1.95 s | 55 | 39 |
+| 1.97 s | 39 | 39 |
+
+The method differs, the goal is the same: never empty the road, and start again from half.
+
+## Check yourself
+
+<Quiz questions={FAST_RECOVERY_QUIZ} />
+
+## Sources
+
+- [RFC 5681, section 3.2](https://www.rfc-editor.org/rfc/rfc5681#section-3.2). The six steps of fast retransmit and fast recovery, inflating and deflating.
+- [RFC 3042](https://www.rfc-editor.org/rfc/rfc3042). Limited transmit.
+- [RFC 6582](https://www.rfc-editor.org/rfc/rfc6582). NewReno and partial ACKs.
+- [RFC 2018](https://www.rfc-editor.org/rfc/rfc2018). The SACK option.
+- [RFC 8985](https://www.rfc-editor.org/rfc/rfc8985). RACK-TLP.
+- [RFC 9937](https://www.rfc-editor.org/rfc/rfc9937). PRR. The comment in Linux v6.12 points to its predecessor, RFC 6937.
+- Linux kernel v6.12, [net/ipv4/tcp_input.c](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/tcp_input.c). The window during recovery follows PRR. In the documentation, [IP Sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html), `tcp_recovery` uses RACK for SACK connections.
+- The Java code ran on OpenJDK 21. The congestion window was read in a network namespace cut off from the outside, on kernel 6.18.

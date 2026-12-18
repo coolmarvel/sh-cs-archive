@@ -1,0 +1,109 @@
+import { ReceiveWindowScene } from "@/animations/receive-window/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { RECEIVE_WINDOW_QUIZ } from "./receive-window.quiz";
+
+A restaurant kitchen says: we have room for four plates. So whoever carries the plates brings four and no more. When the kitchen clears some, it says: two more, please.
+
+A TCP receiver speaks in the same way. Bytes that arrive stay in the **receive buffer** until the app reads them, and the room left there is the **receive window**. This lesson shows how that number moves along the byte numbers.
+
+## At a glance
+
+- The receive window is the **number of free bytes** in the receive buffer. It travels with the ACK, in the Window field of the TCP header.
+- The bytes that may be sent now start at the ACK number and reach as far as the window. You can draw them as a **frame** on the byte numbers.
+- An arriving segment moves the left edge of the frame, and the app's read moves the right edge. Hence the name **sliding window**.
+- If the app does not read, the frame closes. A slow app makes its peer slow.
+
+## Watch it work
+
+The upper row holds the bytes to send, in blocks of 1000, and the orange frame is the receive window. The lower row is the receive buffer and the app that reads from it. The number on a block is its first byte.
+
+<ReceiveWindowScene />
+
+- [Step 2](?step=2#anim-1): segments arrive and only the left edge moves. Less room, so the frame is narrower.
+- [Step 3](?step=3#anim-1): nothing new came in, yet the frame is wider. The app has read.
+- [Step 4](?step=4#anim-1): the two edges meet and the frame is closed. That is window 0.
+
+## Two numbers in the header
+
+A window means nothing on its own. It belongs to the **ACK number** in the same header. RFC 9293 defines the Window field as the number of bytes, beginning with the one the ACK number points to, that the receiver is willing to accept.
+
+| ACK number | Window | Bytes that may go |
+|---|---|---|
+| 1 | 4000 | 1 to 4000 |
+| 2001 | 2000 | 2001 to 4000 |
+| 2001 | 3000 | 2001 to 5000 |
+| 5001 | 0 | None |
+
+In the second row, segments have arrived, yet the last byte that may go is still 4000. The app has not read them, so no room was gained.
+
+## Three zones for the sender
+
+The sender divides the bytes into three.
+
+| Zone | Meaning | What to do |
+|---|---|---|
+| Left of the frame | Acknowledged bytes | Delete the copies |
+| In the frame, already sent | Bytes waiting for an ACK | Keep the copies and wait |
+| In the frame, not sent yet | Bytes that may go now | Send them |
+
+Bytes to the right of the frame must not be sent. If more arrives than the receiver can take, it throws the rest away. Those segments have to be sent again, so the trip was for nothing.
+
+## The right edge never goes back
+
+Saying "up to 4000 is fine" and then "only up to 3000" causes trouble, because some of those bytes may have left already.
+
+So the standard advises a receiver **not to move the right edge to the left** (SHOULD NOT). When the window goes from 4000 to 2000, the ACK has moved on by 2000 as well, so the right edge has stayed where it was.
+
+## Java: no reading stops the other side
+
+Let us build an app that does not read. One program connects a sending socket to a receiving socket, and the receiver does nothing for a second.
+
+```java
+import java.io.OutputStream;
+import java.net.*;
+import java.util.concurrent.atomic.AtomicLong;
+
+public class SlowReader {
+    public static void main(String[] args) throws Exception {
+        InetAddress local = InetAddress.getLoopbackAddress();
+        try (ServerSocket server = new ServerSocket(0, 50, local);
+             Socket sender = new Socket(local, server.getLocalPort());
+             Socket reader = server.accept()) {
+            AtomicLong written = new AtomicLong();
+            Thread.ofPlatform().daemon().start(() -> {
+                try (OutputStream out = sender.getOutputStream()) {
+                    byte[] chunk = new byte[8192];
+                    while (true) {
+                        out.write(chunk); // stops here once both buffers are full
+                        written.addAndGet(chunk.length);
+                    }
+                } catch (Exception closed) { }
+            });
+            Thread.sleep(1000); // the receiving app does not read
+            long first = written.get();
+            Thread.sleep(1000);
+            System.out.println(first > 0 && first == written.get()); // true: no change for a second
+            reader.getInputStream().readNBytes((int) first); // now it reads
+            Thread.sleep(200);
+            System.out.println(written.get() > first); // true: write() goes on
+        }
+    }
+}
+```
+
+`write()` throws no exception. It **just stops**, like `put()` on a full `BlockingQueue`. The reader's pace reaches all the way back to the writer, and this is called **backpressure**.
+
+> When the receiving thread waits for a database and does not read its socket, the peer's `write()` stops. The network looks slow, but the cause is the receiving app.
+
+What happens once the window is 0 is the subject of [zero window and probes](/en/learn/network/zero-window/).
+
+## Check yourself
+
+<Quiz questions={RECEIVE_WINDOW_QUIZ} />
+
+## Sources
+
+- [RFC 9293, section 3.1](https://www.rfc-editor.org/rfc/rfc9293#section-3.1). The meaning of the Window field. With window scaling the value is read shifted.
+- [RFC 9293, section 3.8.6](https://www.rfc-editor.org/rfc/rfc9293#section-3.8.6). What the window is for, data beyond it being discarded, not moving the right edge to the left (SHLD-14), the receive buffer and the bytes the app has not read yet.
+- [RFC 9293, section 3.3.1](https://www.rfc-editor.org/rfc/rfc9293#section-3.3.1). The zones of sequence numbers on the sending side.
+- The Java code was run on OpenJDK 21. The byte counts of the animation are numbers chosen for the explanation.

@@ -1,0 +1,105 @@
+import { ZeroWindowScene } from "@/animations/zero-window/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ZERO_WINDOW_QUIZ } from "./zero-window.quiz";
+
+A restaurant says: we are full, please wait, we will call you. What if you miss that call? You wait for the call, and the restaurant waits for you. Only asking now and then yourself gets things moving again.
+
+In TCP, **window 0** means "we are full", and a **window probe** is you asking. Let us first look at the order in which the buffers fill up.
+
+## At a glance
+
+- When the receiving app does not read, the receive buffer fills and the receiver announces **window 0**.
+- Soon the send buffer is full as well, and the sending app's `write()` stops.
+- Whoever hears window 0 starts the **persist timer** and sends a **window probe** when it runs out. The interval doubles each time.
+- Without probes, losing a single "window is open" message would freeze the connection forever.
+
+## Watch it work
+
+On the left is the send buffer, on the right the receive buffer. Below them, side by side, are the **window the sender has heard** and the room that is **really free**. Watch for the moment when the two disagree.
+
+<ZeroWindowScene />
+
+- [Window 0, step 2](?s=0&step=2#anim-1): the jam spreads backwards: reading app, receive buffer, send buffer, writing app.
+- [Window 0, step 5](?s=0&step=5#anim-1): another 0 is no reason to give up. The sender just asks less often.
+- [Lost update, step 3](?s=1&step=3#anim-1): the window heard is 0, the room really free is 4 KB. Each side waits for the other.
+- [Lost update, step 5](?s=1&step=5#anim-1): the answer to the probe brings the two numbers back together.
+
+## Why the message is not sent again
+
+TCP resends only **segments that carry data**. An ACK without data is never acknowledged itself, so nobody notices when it gets lost.
+
+The message that the window has opened is just such an ACK. That is why **the one who waits does the asking**, and not the receiver. RFC 9293 requires every TCP to support window probes (MUST).
+
+## How often to ask
+
+This is what the standard advises.
+
+| What | Rule |
+|---|---|
+| First probe | When window 0 has lasted for one retransmission timeout (RTO) |
+| After that | Longer and longer, exponentially |
+| End | Never close the connection as long as the peer answers (MUST) |
+
+Here is a measurement on Linux, with the receiving app asleep and a round trip of 40 ms.
+
+| Time | What happened | Since the one before |
+|---|---|---|
+| 0.12 s | Window 0 arrived | |
+| 0.39 s | Probe, answered with window 0 | 0.27 s |
+| 0.95 s | Probe, answered with window 0 | 0.56 s |
+| 2.00 s | Probe, answered with window 0 | 1.05 s |
+| 4.05 s | Probe | 2.05 s |
+
+The interval nearly doubles every time. At 4.08 s the app began to read, the receiver announced a new window at once, and data flowed again.
+
+### What a probe carries
+
+The standard says that a probe carries **at least one** new byte. Linux does it differently: it sends an **empty segment** with an old number that was acknowledged long ago. A receiver that gets an odd number has to repeat its current ACK number and window, so the question is answered all the same.
+
+## Seeing it with ss
+
+This is how a connection stuck at window 0 looks in `ss -tio`. Only fields we know are kept.
+
+```text
+timer:(persist,916ms,0)
+cubic wscale:0,10 rto:248 backoff:2 ... rwnd_limited:1004ms(100.0%) ... notsent:2117632
+```
+
+| Field | Meaning |
+|---|---|
+| `persist` | The probe timer is running and fires in 916 ms |
+| `backoff:2` | The interval was doubled twice, so it is four times 248 ms |
+| `rwnd_limited` | Time spent blocked by the receive window, and its share |
+| `notsent` | Bytes written but not sent |
+
+## A window that opens bit by bit
+
+What if the receiving app reads one byte at a time? Announcing "one place free" each time would make the sender send one-byte segments. A 40-byte header carrying one byte: this is known as the **silly window syndrome**.
+
+Both sides have a rule against it, and both rules are duties (MUST).
+
+- The receiver does not open the window until **one segment** or **half the buffer** is free, whichever is smaller.
+- The sender sends when it can fill a whole segment, when it can send all that is left, or when it can send half of the largest window it has seen.
+
+This is why a window jumps from 0 straight to a large value.
+
+## Java: write has no time limit
+
+Java's `setSoTimeout` applies **only to reading**. When `write()` stops because the peer does not read, that limit does nothing. And TCP will not close the connection either, as long as the peer answers the probes.
+
+- In a server with one thread per request, a client that does not read keeps a thread busy.
+- Hand the write to another thread and wait with `Future.get(5, SECONDS)`. If that runs out, **close the socket**. The stuck `write()` is then released with a `SocketException`.
+
+## Check yourself
+
+<Quiz questions={ZERO_WINDOW_QUIZ} />
+
+## Sources
+
+- [RFC 9293, section 3.8.6.1](https://www.rfc-editor.org/rfc/rfc9293#section-3.8.6.1). Probing must be supported (MUST-36), at least one new byte in a probe, the first one after the RTO (SHLD-29), exponential intervals (SHLD-30), keeping the connection open as long as answers come (MUST-37).
+- [RFC 9293, section 3.8.4](https://www.rfc-editor.org/rfc/rfc9293#section-3.8.4). ACKs without data are not delivered reliably.
+- [RFC 9293, section 3.8.6.2](https://www.rfc-editor.org/rfc/rfc9293#section-3.8.6.2). The silly window syndrome and the rules for both sides (MUST-38, MUST-39).
+- Linux kernel v6.12, [net/ipv4/tcp_output.c](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/tcp_output.c). Probes are empty segments with an old number. Probe intervals are in [include/net/tcp.h](https://github.com/torvalds/linux/blob/v6.12/include/net/tcp.h).
+- Linux manual, [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html). The persist timer and backoff.
+- Java 21 documentation, [Socket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Socket.html). `setSoTimeout` applies to reads, and `close()` throws a SocketException in threads blocked on the socket.
+- The times were measured with tcpdump in a network namespace cut off from the outside, on kernel 6.18.

@@ -1,0 +1,129 @@
+import { CubicBbrScene } from "@/animations/cubic-bbr/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { CUBIC_BBR_QUIZ } from "./cubic-bbr.quiz";
+
+There is more than one way to find out how wide a road is. You can run fast until you hit the wall, and remember the spot. Or you can find out by **measuring**, before you hit anything.
+
+The congestion control of today's computers falls into these two camps. The first is **CUBIC**, the second is **BBR**. Let us begin with why Reno, the older method, was not enough.
+
+## At a glance
+
+- **Reno** adds one segment per round trip. On a wide and long road it needs tens of seconds to recover from a single loss.
+- **CUBIC** remembers where the loss happened and returns along a cubic curve over **time**. It is the default on Linux, Windows and Apple systems.
+- **BBR** does not wait for a loss. It measures the highest speed and the shortest round trip, and works out how much fits on the road.
+- With a long queue in a router, CUBIC fills that queue and round trips grow. BBR keeps the queue short.
+
+## Watch it work
+
+In the first story, the vertical axis is the congestion window and the horizontal axis is time. The dashed line is 1000, where it overflowed last time. The second story has a road that holds four segments, and four places in the **router's queue** in front of it.
+
+<CubicBbrScene />
+
+- [Reno and CUBIC, step 3](?s=0&step=3#anim-1): the curve lies flat where the last loss was. It stays there for long and looks around.
+- [Reno and CUBIC, step 5](?s=0&step=5#anim-1): the same 1000, after 9.1 s and after 50 s.
+- [BBR, step 2](?s=1&step=2#anim-1): twice as much was sent. The speed stayed, only the round trip doubled.
+- [BBR, step 5](?s=1&step=5#anim-1): four were enough. The other four only formed a queue.
+
+## Why Reno was not enough
+
+Lose half of a window of 1000, and 500 have to be won back. At one per round trip that is **500 round trips**, and the longer a round trip, the longer it takes. Even on a shared road, the connection with the shorter round trip grows faster and takes more of the space.
+
+When roads were narrow, windows had about ten segments and this was no problem. With 1460-byte segments and a 100 ms round trip, a window of 1000 is about 117 Mbit/s, an ordinary speed today.
+
+## CUBIC: a curve over time
+
+CUBIC looks only at `t`, the time since the loss. It does not count round trips.
+
+```text
+W(t) = C × (t - K)³ + W_max      C = 0.4
+K    = cube root of ((W_max - window after the loss) / C)
+```
+
+`W_max` is the window at the loss, and `K` is the time in seconds until it gets back there. For 1000 the window after the loss is 700, and `K` is 9.1.
+
+| Part of the curve | What it does |
+|---|---|
+| The beginning | Steep. The safe part is won back quickly |
+| Near `K` | Almost flat. It examines the place of the last overflow |
+| After `K` | Steep again. It sets out to see whether the road has grown |
+
+The cut is different too. Reno keeps 0.5 of the window, CUBIC keeps **0.7**.
+
+## With a short round trip it copies Reno
+
+On a road with a very short round trip, Reno is in fact the faster one. One per round trip adds up quickly with 100 round trips per second. So that CUBIC does not fall behind, it also computes a straight line that grows like Reno, and uses **the larger of the two**.
+
+```java
+public class Cubic {
+    static final double C = 0.4, BETA = 0.7, TOP = 1000; // TOP: the window at the loss
+
+    static double curve(double t) {                       // the cubic curve looks only at time
+        double k = Math.cbrt(TOP * (1 - BETA) / C);
+        return C * Math.pow(t - k, 3) + TOP;
+    }
+
+    static double likeReno(double t, double rtt) {        // a line with the average speed of Reno
+        double step = 3 * (1 - BETA) / (1 + BETA);
+        return TOP * BETA + step * t / rtt;
+    }
+
+    public static void main(String[] args) {
+        for (double rtt : new double[] {0.01, 0.1, 0.2}) {
+            double t = 0;
+            while (Math.max(curve(t), likeReno(t, rtt)) < TOP) t += 0.1;
+            System.out.printf("RTT %3.0f ms: CUBIC %.1f s, Reno %.0f s%n", rtt * 1000, t, TOP / 2 * rtt);
+        }
+    }
+}
+```
+
+```text
+RTT  10 ms: CUBIC 5.7 s, Reno 5 s
+RTT 100 ms: CUBIC 9.1 s, Reno 50 s
+RTT 200 ms: CUBIC 9.1 s, Reno 100 s
+```
+
+When the round trip grows from 100 to 200 ms, CUBIC still needs the same 9.1 s, because it looks only at time.
+
+## The trouble with filling queues
+
+Reno and CUBIC stop only when they **lose** something. If a router has a long queue, they send until that queue is full. The speed is the same, but every packet has to wait in line. This is called **bufferbloat**. A video call that stutters while a large file is being uploaded is an example.
+
+On a road that loses segments without being crowded, such as a wireless one, they slow down for nothing. They read a loss and a crowd as **the same thing**.
+
+## BBR: knowing by measuring
+
+BBR measures two things from the pace at which ACKs return. Their product is the amount that fits on the road, the **bandwidth-delay product**.
+
+| Measured | How | Why |
+|---|---|---|
+| Highest delivery rate | The maximum over the last 10 round trips | A queue does not make it any faster |
+| Shortest round trip | The minimum over the last 10 s | This is the length with an empty queue |
+
+The heart of it is to send at the rate that was measured. The amount on the road has a separate limit of **twice** the product. The animation shows only the case that fits exactly.
+
+Roads change, so BBR does not sit still. Now and then it sends at **1.25 times** the rate to see whether more gets through, and right after that at **0.75 times** to drain the queue it made. If no shorter round trip has turned up for 10 s, it nearly stops for about 0.2 s and measures again.
+
+> These numbers belong to the first version (v1), the one in Linux v6.12. It does not react directly to losses. The third version, being worked out at the IETF, also looks at **the loss rate**. "BBR ignores losses" is a statement about the first version.
+
+## Looking and choosing on Linux
+
+```bash
+sysctl net.ipv4.tcp_congestion_control            # used by new connections
+sysctl net.ipv4.tcp_available_congestion_control  # what you can choose right now
+ss -ti                                            # per connection, first word of the line
+```
+
+There is also a `TCP_CONGESTION` option for a single socket, but Java's standard sockets do not offer it. A Java server normally follows the system setting. Congestion control is the job of **the sender**, so the speed of a download depends on what the server uses.
+
+## Check yourself
+
+<Quiz questions={CUBIC_BBR_QUIZ} />
+
+## Sources
+
+- [RFC 9438](https://www.rfc-editor.org/rfc/rfc9438). Section 1 for the default on Linux, Windows and Apple systems, 4.2 for the curve and `K`, 4.3 for the region that copies Reno, 4.6 for the factor 0.7, 5 for `C` 0.4.
+- Linux kernel v6.12, [net/ipv4/tcp_bbr.c](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/tcp_bbr.c). BBR v1: the two measurements and their periods, the factors 1.25 and 0.75, the limit of twice the product, no direct reaction to losses.
+- [draft-ietf-ccwg-bbr-06](https://www.ietf.org/archive/id/draft-ietf-ccwg-bbr-06.txt) (July 2026). The third version of BBR, with the loss rate in its model, and an explanation of bufferbloat. It is still a draft.
+- Linux kernel documentation, [IP Sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html). `tcp_congestion_control` and the list of choices.
+- The Java code ran on OpenJDK 21. The curves in the animation follow the formula above. The sizes of the road and the queue were chosen for the explanation.

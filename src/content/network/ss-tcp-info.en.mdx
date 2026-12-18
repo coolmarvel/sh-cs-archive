@@ -1,0 +1,128 @@
+import { SsTcpInfoScene } from "@/animations/ss-tcp-info/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SS_TCP_INFO_QUIZ } from "./ss-tcp-info.quiz";
+
+When water only trickles out, there are three possible causes. Too little is poured in, the pipe is narrow, or the tank at the end is full. You need not open the pipe: reading the **meters** is enough to tell which one it is.
+
+A slow TCP connection also has three places where it can be held back: **the writing app**, **the road** and **the reading app**. `ss -ti` on Linux is the meter. The windows and timers you have seen so far appear in it as numbers.
+
+## At a glance
+
+- If there is **no** `notsent`, bytes written but not sent, the writing app is slow.
+- If there is, look at `rwnd_limited`. A high share means **the reading app** is slow.
+- A low share means the congestion window is the limit. `retrans` and `ssthresh` tell whether **the road** is losing segments.
+- Look on the sending machine. These numbers belong to **the side that sends**.
+
+## Watch it work
+
+On the left are lines picked from `ss -ti`, on the right the three suspects. With each line read, the ones that are cleared fade. The numbers were really read, on a test connection with a 40 ms round trip.
+
+<SsTcpInfoScene />
+
+- [Reader, step 2](?s=0&step=2#anim-1): two lines leave just one suspect. The other two only confirm it.
+- [Road, step 3](?s=1&step=3#anim-1): before the slash is what is resent and under way now, after it the total so far.
+- [Writer, step 2](?s=2&step=2#anim-1): ten may be out and only one is. The road is not to blame.
+
+## How to read it
+
+```bash
+ss -tino dst 10.0.0.7    # t: TCP, i: internals, n: no name lookup, o: timers
+```
+
+Each connection gives two lines. This is the second one for a connection on a road that was made to lose segments, with only the important fields kept.
+
+```text
+cubic wscale:10,10 rto:244 rtt:40.117/0.041 mss:1436 cwnd:20 ssthresh:13
+busy:6004ms rwnd_limited:40ms(0.7%) unacked:20 retrans:0/27 notsent:556712 snd_wnd:406528
+```
+
+| Field | Meaning | Lesson |
+|---|---|---|
+| `cubic` | Name of the congestion control | [CUBIC and BBR](/en/learn/network/cubic-bbr/) |
+| `wscale` | Window scales, the peer's and its own | [Windows beyond 64 KiB](/en/learn/network/window-scaling/) |
+| `rto`, `rtt` | Retransmission timeout, average round trip and its variation (ms) | [What a timeout costs](/en/learn/network/timeout-cwnd/) |
+| `cwnd`, `unacked` | Congestion window, segments waiting for an ACK | [Slow start](/en/learn/network/slow-start/) |
+| `ssthresh` | The threshold. Not shown while it has its first, high value | Same lesson |
+| `snd_wnd` | Receive window announced by the peer (bytes) | [The receive window](/en/learn/network/receive-window/) |
+| `retrans` | Resent and under way now / total so far | [Fast retransmit and recovery](/en/learn/network/fast-recovery/) |
+| `busy` | Time with data to send | |
+| `rwnd_limited` | The part of it blocked by the receive window | [Zero window and probes](/en/learn/network/zero-window/) |
+| `notsent` | Bytes written but not sent yet | |
+| `app_limited` | The app gave too little to fill the window | |
+
+## Checking the numbers against each other
+
+You can work out whether the values make sense. One congestion window leaves per round trip, so the speed is this.
+
+```text
+cwnd × mss ÷ rtt = 20 × 1436 ÷ 0.040 s = 718000 bytes per second
+```
+
+In reality 660,000 bytes per second arrived. The congestion window moved between 13 and 20, so that is close. To speed this connection up, you have to remove **the cause of the losses**, not change the app or the buffers.
+
+## Recv-Q and Send-Q
+
+The meaning of these two columns in the first line depends on the kind of socket.
+
+| | Connection | Listening socket (LISTEN) |
+|---|---|---|
+| `Recv-Q` | Bytes that arrived but were **not read** by the app | Connections that are set up but not accepted |
+| `Send-Q` | Bytes that were written but **not acknowledged** | The limit of that queue |
+
+A large `Send-Q` is not always bad, because it includes what is on the road right now. To see only what could not leave yet, look at `notsent`.
+
+## The same in Java
+
+The reasoning of all three scenes is two conditions.
+
+```java
+public class Diagnose {
+    static String read(String line) {
+        if (!line.contains("notsent:")) return "writing app (nothing is waiting)";
+        if (number(line, "rwnd_limited:[^(]*\\(") > 50) return "reading app (blocked by the receive window)";
+        return "road (blocked by the congestion window)";
+    }
+
+    static double number(String line, String before) {
+        var found = java.util.regex.Pattern.compile(before + "([0-9.]+)").matcher(line);
+        return found.find() ? Double.parseDouble(found.group(1)) : 0;
+    }
+
+    public static void main(String[] args) {
+        System.out.println(read("cwnd:10 rwnd_limited:1004ms(100.0%) notsent:2117632"));
+        System.out.println(read("cwnd:20 ssthresh:13 rwnd_limited:40ms(0.7%) retrans:0/27 notsent:556712"));
+        System.out.println(read("cwnd:10 app_limited unacked:1"));
+    }
+}
+```
+
+```text
+reading app (blocked by the receive window)
+road (blocked by the congestion window)
+writing app (nothing is waiting)
+```
+
+> In practice, do not look just once. Look several times, a few seconds apart. `busy` and `rwnd_limited` have been **adding up** since the connection began, so old events are mixed in. If `sndbuf_limited` appears, the send buffer is too small, and that deserves a look as well.
+
+## Before you touch the buffers
+
+When the receive window is the limit, enlarging the buffer first is usually wasted effort. If the app does not read, a large buffer fills up too. Besides, Linux enlarges its buffers **by itself**.
+
+| Setting | First value | Grows automatically up to |
+|---|---|---|
+| `net.ipv4.tcp_rmem` | 131072 bytes | 128 KiB to 6 MB, depending on the machine's memory |
+| `net.ipv4.tcp_wmem` | 16 KiB | 64 KiB to 4 MB |
+
+Calling `setReceiveBufferSize` or `setSendBufferSize` in Java **switches off** this automatic tuning for that socket. Change it only when the road is so wide and long that the limit is too low, and do the sum first.
+
+## Check yourself
+
+<Quiz questions={SS_TCP_INFO_QUIZ} />
+
+## Sources
+
+- Linux manual, [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html). Options, names of the timers, `rto`, `cwnd`, `ssthresh`.
+- iproute2 v6.1.0, [misc/ss.c](https://github.com/iproute2/iproute2/blob/v6.1.0/misc/ss.c). Where `retrans`, `busy`, the share of `rwnd_limited`, `notsent` and `app_limited` are printed.
+- Linux kernel v6.12, [include/uapi/linux/tcp.h](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/tcp.h). The meaning of the blocked times. [net/ipv4/tcp_diag.c](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/tcp_diag.c). `Recv-Q` and `Send-Q`.
+- Linux kernel documentation, [IP Sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html). `tcp_rmem`, `tcp_wmem` and automatic tuning.
+- The `ss` values were read in a network namespace cut off from the outside, with `tc netem` stretching the round trip to 40 ms, on kernel 6.18 with iproute2 6.1.0. The Java code ran on OpenJDK 21.

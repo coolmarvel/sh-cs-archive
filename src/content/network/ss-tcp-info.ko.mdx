@@ -1,0 +1,128 @@
+import { SsTcpInfoScene } from "@/animations/ss-tcp-info/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SS_TCP_INFO_QUIZ } from "./ss-tcp-info.quiz";
+
+물이 약하게 나올 때 원인은 셋 가운데 하나입니다. 물을 적게 붓거나, 관이 좁거나, 받는 통이 꽉 찼거나입니다. 관을 뜯지 않고 **계량기**만 읽어도 어디인지 알 수 있습니다.
+
+느린 TCP 연결도 막는 곳은 셋입니다. **보내는 앱**, **길**, **받는 앱**입니다. 리눅스의 `ss -ti` 가 계량기입니다. 지금까지 본 창과 타이머가 여기에 숫자로 나옵니다.
+
+## 한눈에 보기
+
+- 쓰기는 했지만 못 보낸 바이트(`notsent`)가 **없으면** 보내는 앱이 느린 것이다.
+- 있다면 `rwnd_limited` 를 본다. 비율이 높으면 **받는 앱**이 느린 것이다.
+- 낮으면 혼잡 창에 막힌 것이다. `retrans` 와 `ssthresh` 로 **길**에서 잃고 있는지 확인한다.
+- 보내는 기계에서 봐야 한다. 이 숫자들은 자료를 **보내는 쪽**의 것이다.
+
+## 애니메이션으로 보기
+
+왼쪽은 `ss -ti` 에서 뽑은 줄이고 오른쪽은 용의자 셋입니다. 줄을 하나 읽을 때마다 혐의가 풀린 쪽이 흐려집니다. 숫자는 왕복 40 ms 인 시험용 연결에서 실제로 읽었습니다.
+
+<SsTcpInfoScene />
+
+- [받는 앱 2단계](?s=0&step=2#anim-1): 줄 둘이면 벌써 하나가 남는다. 나머지 둘은 확인이다.
+- [길 3단계](?s=1&step=3#anim-1): 빗금 앞은 지금 다시 보내 놓은 것, 뒤는 지금까지 모두다.
+- [보내는 앱 2단계](?s=2&step=2#anim-1): 열을 보내도 되는데 하나뿐이다. 길 탓이 아니다.
+
+## 읽는 법
+
+```bash
+ss -tino dst 10.0.0.7    # t: TCP, i: 속 이야기, n: 이름 풀이 없이, o: 타이머
+```
+
+연결마다 줄이 둘 나옵니다. 길을 일부러 잃게 만든 연결의 둘째 줄에서 중요한 것만 남기면 이렇습니다.
+
+```text
+cubic wscale:10,10 rto:244 rtt:40.117/0.041 mss:1436 cwnd:20 ssthresh:13
+busy:6004ms rwnd_limited:40ms(0.7%) unacked:20 retrans:0/27 notsent:556712 snd_wnd:406528
+```
+
+| 칸 | 뜻 | 배운 곳 |
+|---|---|---|
+| `cubic` | 혼잡 제어 이름 | [CUBIC 과 BBR](/learn/network/cubic-bbr/) |
+| `wscale` | 창 배율. 상대 것, 내 것 | [64 KiB 를 넘는 창](/learn/network/window-scaling/) |
+| `rto`, `rtt` | 재전송 시간, 왕복의 평균과 들쭉날쭉한 정도 (ms) | [시간 초과와 혼잡 창](/learn/network/timeout-cwnd/) |
+| `cwnd`, `unacked` | 혼잡 창, 확인을 기다리는 조각 수 | [느린 시작과 혼잡 회피](/learn/network/slow-start/) |
+| `ssthresh` | 문턱. 처음의 큰 값이면 안 나온다 | 같은 레슨 |
+| `snd_wnd` | 상대가 알린 받는 창 (바이트) | [받는 창과 슬라이딩 윈도우](/learn/network/receive-window/) |
+| `retrans` | 지금 다시 보낸 수 / 지금까지의 합 | [빠른 재전송과 빠른 회복](/learn/network/fast-recovery/) |
+| `busy` | 보낼 자료가 있던 시간 | |
+| `rwnd_limited` | 그 가운데 받는 창에 막힌 시간 | [창 0 과 창 탐색](/learn/network/zero-window/) |
+| `notsent` | 썼지만 아직 안 보낸 바이트 | |
+| `app_limited` | 앱이 적게 주어 창을 못 채웠다 | |
+
+## 숫자끼리 맞춰 보기
+
+읽은 값이 맞는지 셈해 볼 수 있습니다. 왕복마다 혼잡 창만큼 나가니 속도는 이렇습니다.
+
+```text
+cwnd × mss ÷ rtt = 20 × 1436 ÷ 0.040 s = 초당 718000바이트
+```
+
+실제로 받은 양은 초당 66만 바이트였습니다. 혼잡 창이 13 과 20 사이를 오갔으니 거의 맞습니다. 이 연결을 빠르게 하려면 앱이나 버퍼가 아니라 **잃는 원인**을 없애야 합니다.
+
+## Recv-Q 와 Send-Q
+
+첫째 줄의 두 칸은 연결의 어느 쪽에서 보느냐에 따라 뜻이 다릅니다.
+
+| | 맺은 연결 | 듣는 소켓(LISTEN) |
+|---|---|---|
+| `Recv-Q` | 도착했지만 앱이 **읽지 않은** 바이트 | 맺어졌지만 `accept` 되지 않은 연결 수 |
+| `Send-Q` | 썼지만 **확인받지 못한** 바이트 | 그 줄의 길이 한도 |
+
+`Send-Q` 가 크다고 꼭 나쁜 것은 아닙니다. 길에 나가 있는 것도 들어 있기 때문입니다. 아직 못 나간 몫만 보려면 `notsent` 를 봅니다.
+
+## 자바로 옮기면
+
+세 장면의 판단은 조건문 둘입니다.
+
+```java
+public class Diagnose {
+    static String read(String line) {
+        if (!line.contains("notsent:")) return "보내는 앱 (밀린 바이트가 없다)";
+        if (number(line, "rwnd_limited:[^(]*\\(") > 50) return "받는 앱 (받는 창에 막혔다)";
+        return "길 (혼잡 창에 막혔다)";
+    }
+
+    static double number(String line, String before) {
+        var found = java.util.regex.Pattern.compile(before + "([0-9.]+)").matcher(line);
+        return found.find() ? Double.parseDouble(found.group(1)) : 0;
+    }
+
+    public static void main(String[] args) {
+        System.out.println(read("cwnd:10 rwnd_limited:1004ms(100.0%) notsent:2117632"));
+        System.out.println(read("cwnd:20 ssthresh:13 rwnd_limited:40ms(0.7%) retrans:0/27 notsent:556712"));
+        System.out.println(read("cwnd:10 app_limited unacked:1"));
+    }
+}
+```
+
+```text
+받는 앱 (받는 창에 막혔다)
+길 (혼잡 창에 막혔다)
+보내는 앱 (밀린 바이트가 없다)
+```
+
+> 실제 진단에서는 한 번만 보지 말고 몇 초 간격으로 여러 번 봅니다. `busy` 와 `rwnd_limited` 는 연결이 생긴 뒤로 **쌓인** 값이라 옛일이 섞여 있기 때문입니다. `sndbuf_limited` 가 나오면 보내는 버퍼가 작은 것이니 이것도 살핍니다.
+
+## 버퍼를 손대기 전에
+
+받는 창에 막혔다고 버퍼부터 키우는 것은 대개 헛일입니다. 앱이 읽지 않으면 큰 버퍼도 곧 찹니다. 게다가 리눅스는 버퍼를 **스스로** 키웁니다.
+
+| 설정 | 처음 값 | 자동으로 커지는 한도 |
+|---|---|---|
+| `net.ipv4.tcp_rmem` | 131072바이트 | 기계의 메모리에 따라 128 KiB ~ 6 MB |
+| `net.ipv4.tcp_wmem` | 16 KiB | 64 KiB ~ 4 MB |
+
+자바에서 `setReceiveBufferSize` 나 `setSendBufferSize` 를 부르면 그 소켓의 **자동 조절이 꺼집니다**. 넓고 먼 길이라 한도가 모자랄 때만, 셈해 보고 바꿉니다.
+
+## 확인 퀴즈
+
+<Quiz questions={SS_TCP_INFO_QUIZ} />
+
+## 출처
+
+- 리눅스 매뉴얼 [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html). 옵션과 타이머 이름, `rto`, `cwnd`, `ssthresh`.
+- iproute2 v6.1.0 [misc/ss.c](https://github.com/iproute2/iproute2/blob/v6.1.0/misc/ss.c). `retrans`, `busy`, `rwnd_limited` 의 비율, `notsent`, `app_limited` 를 찍는 곳.
+- 리눅스 커널 v6.12 [include/uapi/linux/tcp.h](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/tcp.h). 막힌 시간들의 뜻. [net/ipv4/tcp_diag.c](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/tcp_diag.c). `Recv-Q` 와 `Send-Q`.
+- 리눅스 커널 문서 [IP Sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html). `tcp_rmem`, `tcp_wmem` 과 자동 조절.
+- `ss` 의 값은 바깥과 끊긴 네트워크 이름 공간에서 `tc netem` 으로 왕복을 40 ms 로 늘리고 읽었습니다. 커널은 6.18, iproute2 는 6.1.0 입니다. 자바 코드는 OpenJDK 21 에서 돌렸습니다.

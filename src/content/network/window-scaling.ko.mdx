@@ -1,0 +1,124 @@
+import { WindowScalingScene } from "@/animations/window-scaling/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WINDOW_SCALING_QUIZ } from "./window-scaling.quiz";
+
+서류의 금액 칸이 다섯 자리뿐이라면 큰돈을 적을 수 없습니다. 그런데 서류 맨 위에 "단위: 천 원"이라고 한 줄 적어 두면 같은 칸으로 천 배를 적습니다.
+
+TCP 의 창 칸도 좁습니다. 그래서 연결을 열 때 **단위**를 미리 정해 둡니다. 이 단위를 놓치면 빠른 회선에서도 속도가 나지 않습니다.
+
+## 한눈에 보기
+
+- 헤더의 Window 칸은 16비트라 가장 큰 값이 **65535 바이트**다.
+- 창이 작으면 한 왕복에 그만큼만 보낸다. 멀고 빠른 길에서는 회선이 거의 논다.
+- **창 크기 조절**(Window Scale)은 창 값을 왼쪽으로 몇 칸 밀어 읽을지 정하는 TCP 옵션이다. 최대 14칸이다.
+- 미는 칸 수는 **SYN 에서 한 번** 정하고 바꾸지 못한다. 그래서 큰 받는 버퍼는 연결하기 전에 잡는다.
+
+## 애니메이션으로 보기
+
+맨 위는 창 칸의 비트 열여섯 개, 가운데는 그 값, 아래 막대는 한 왕복 동안 길에 실린 양입니다. 1 Gbit/s 에 왕복 0.1초인 길을 예로 들었습니다.
+
+<WindowScalingScene />
+
+- [2단계](?step=2#anim-1): 65535 바이트는 이 길의 0.5% 다. 나머지 시간은 ACK 를 기다린다.
+- [5단계](?step=5#anim-1): 왼쪽으로 8칸 밀면 오른쪽에 0 이 여덟 개 붙는다. 2를 여덟 번 곱한 256배다.
+- [6단계](?step=6#anim-1): 창이 12.5 MB 를 넘자 이제 창이 아니라 길이 속도를 정한다.
+
+## 길에 실리는 양
+
+회선의 속도에 왕복 시간을 곱하면, ACK 를 기다리는 동안 길 위에 떠 있을 수 있는 양이 나옵니다. **대역폭 지연 곱**(bandwidth-delay product)이라 합니다. 창이 이보다 작으면 회선이 놉니다.
+
+| 길 | 왕복 | 길에 실리는 양 | 64 KiB 창으로 나오는 속도 |
+|---|---|---|---|
+| 1 Gbit/s, 같은 건물 | 0.5 ms | 62.5 KB | 1 Gbit/s, 다 나온다 |
+| 1 Gbit/s, 이웃 나라 | 30 ms | 3.75 MB | 17 Mbit/s |
+| 1 Gbit/s, 바다 건너 | 100 ms | 12.5 MB | 5 Mbit/s |
+
+가까운 곳에서는 문제가 없다가 멀어지면 느려집니다. 시험 환경에서는 멀쩡하다가 해외 서버에 붙였을 때 드러나는 까닭입니다.
+
+## 미는 칸 수
+
+| 배율 | 곱하는 수 | 가장 큰 창 |
+|---|---|---|
+| 0 | 1 | 65,535 바이트 |
+| 7 | 128 | 약 8 MiB |
+| 10 | 1024 | 약 64 MiB |
+| 14 (상한) | 16384 | 약 1 GiB |
+
+규칙은 셋입니다.
+
+- 양쪽이 **모두** SYN 에 적어야 켜진다. 한쪽이라도 빠뜨리면 둘 다 쓰지 않는다.
+- 방향마다 따로 정한다. 내가 알린 배율은 내가 보내는 창에 쓰인다.
+- SYN 에 적힌 창 값 자체는 밀지 않는다.
+
+## 패킷에서 찾아보기
+
+따로 떼어 둔 네트워크에서 잡은 tcpdump 두 줄입니다. 같은 쪽이 보낸 SYN 과 바로 다음 패킷에서 창과 옵션만 남겼습니다.
+
+```text
+Flags [S], win 65495, options [mss 65495,sackOK,...,wscale 10]
+Flags [.], ack 1, win 64
+```
+
+창이 65495 에서 64 로 줄어든 것이 아닙니다. 둘째 줄은 배율 10 을 써서 읽어야 하니 64 × 1024, 곧 **65536 바이트**입니다.
+
+> 연결 도중부터 패킷을 잡으면 SYN 이 없어 배율을 알 수 없습니다. 창이 이상하게 작아 보이면 이것부터 의심합니다.
+
+## 실험: 버퍼를 언제 정하나
+
+왕복을 100 ms 로 늘린 길에서 3초 동안 받아 보았습니다. 받는 쪽의 버퍼만 다르게 정했습니다.
+
+| 받는 버퍼를 정한 때 | 배율 | 가장 큰 창 | 속도 |
+|---|---|---|---|
+| 손대지 않음 | 10 | 약 19 MB | 32.8 MB/s |
+| `listen` 전에 4 MiB | 7 | 약 8 MB | 37.6 MB/s |
+| `listen` 전에 8 KiB, 연결된 뒤 4 MiB | **0** | 65,535 바이트 | **0.59 MB/s** |
+
+셋째 줄은 버퍼를 4 MiB 로 키웠는데도 느립니다. SYN 을 주고받을 때 버퍼가 작아 배율이 0 으로 정해졌고, 나중에는 되돌릴 수 없었습니다.
+
+## 자바: 연결하기 전에
+
+자바에서는 `setReceiveBufferSize` 를 부르는 **순서**가 중요합니다. 서버는 포트에 묶기(bind) 전에, 클라이언트는 연결하기 전에 부릅니다.
+
+```java
+import java.net.*;
+
+public class BufferOrder {
+    public static void main(String[] args) throws Exception {
+        InetAddress local = InetAddress.getLoopbackAddress();
+        try (ServerSocket server = new ServerSocket()) {   // 아직 포트가 없다
+            server.setReceiveBufferSize(1 << 17);          // 먼저 버퍼
+            server.bind(new InetSocketAddress(local, 0));  // 그다음 bind
+            try (Socket client = new Socket()) {           // 클라이언트도 같은 순서
+                client.setReceiveBufferSize(1 << 17);
+                client.connect(server.getLocalSocketAddress());
+                try (Socket accepted = server.accept()) {
+                    System.out.println(accepted.getReceiveBufferSize()); // 131072
+                }
+            }
+        }
+    }
+}
+```
+
+`new ServerSocket(8080)` 은 만들면서 바로 bind 까지 합니다. 자바 문서는 이 뒤에 큰 값을 주면 **오류도 없이** 창이 64K 에 머문다고 알립니다.
+
+리눅스는 처음 배율을 자동 조절의 한도에 맞춰 넉넉히 잡아서 덜 걸립니다. 그래도 실험의 셋째 줄처럼 작은 버퍼로 시작하면 그대로 걸립니다.
+
+### 먼저, 건드리지 않기
+
+리눅스는 받는 버퍼를 연결마다 **자동으로** 키웁니다. 한도는 `net.ipv4.tcp_rmem` 의 셋째 값입니다. `SO_RCVBUF` 를 직접 정하면 그 소켓의 자동 조절이 꺼지고, 한도도 `net.core.rmem_max` 로 바뀝니다.
+
+그래서 대개는 손대지 않는 편이 낫습니다. 위 실험에서도 손대지 않은 연결이 충분히 큰 창을 얻었습니다.
+
+## 확인 퀴즈
+
+<Quiz questions={WINDOW_SCALING_QUIZ} />
+
+## 출처
+
+- [RFC 7323](https://www.rfc-editor.org/rfc/rfc7323) 1.1절과 2절. 16비트 창의 64 KiB 한계, 창을 미는 옵션, 최대 14칸과 1 GiB, 양쪽이 SYN 에 모두 적어야 켜짐, SYN 의 창은 밀지 않음, 연결을 열 때 고정됨.
+- [RFC 9293 3.1절](https://www.rfc-editor.org/rfc/rfc9293#section-3.1). 16비트 Window 칸.
+- 리눅스 커널 문서 [IP Sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html). `tcp_rmem` 의 세 값, `tcp_moderate_rcvbuf` 의 자동 조절, SO_RCVBUF 가 자동 조절을 끔, `tcp_window_scaling`.
+- 리눅스 매뉴얼 [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html). SO_RCVBUF 와 `rmem_max`.
+- 자바 21 문서 [ServerSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/ServerSocket.html), [Socket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Socket.html). `setReceiveBufferSize` 를 부르는 때.
+- 실험은 바깥과 끊긴 네트워크 이름 공간에서 `tc netem` 으로 왕복을 100 ms 로 늘려 쟀습니다. 커널은 6.18, 자바는 OpenJDK 21 입니다. 속도는 컴퓨터마다 다릅니다.

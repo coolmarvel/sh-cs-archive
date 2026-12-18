@@ -1,0 +1,94 @@
+import { SlowStartScene } from "@/animations/slow-start/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SLOW_START_QUIZ } from "./slow-start.quiz";
+
+On a road you have never driven at night, you do not know how fast you may go. You start slowly and double your speed while all is well. Near the spot where you skidded last time, you speed up only a little.
+
+TCP does not know the road of a new connection either, and no router tells it. So it starts with a small **congestion window** and lets it grow with every ACK. There are two ways of growing.
+
+## At a glance
+
+- **Slow start**: the congestion window **doubles** every round trip. This stage finds the width of the road quickly.
+- **Congestion avoidance**: it grows by just **one segment** per round trip. This stage approaches the edge with care.
+- The threshold between the two is **ssthresh**: half of the window at which the road overflowed.
+- Linux starts with **10** segments. That is why a small reply is done in one or two round trips.
+
+## Watch it work
+
+Each tower is the congestion window after one more round trip, and one block is one segment. Only the blocks that were added have another color. The label above shows how many ACKs came in this round trip and how many segments were added.
+
+<SlowStartScene />
+
+- [Step 1](?step=1#anim-1): two ACKs add two. That is why the window doubles.
+- [Step 3](?step=3#anim-1): the dashed line is the threshold. Once the window touches it, the method changes.
+- [Step 4](?step=4#anim-1): eight ACKs came in, and only one block was added.
+
+## Why it doubles
+
+The rule of slow start: **every ACK for new data** adds about one segment. With a window of 4, four segments go out, four ACKs come back, and the window is 8. Send eight, and it is 16.
+
+One ACK may also confirm two segments. Linux counts **the segments confirmed**, not the ACKs, so the window doubles in that case too.
+
+> It is called slow start, yet it doubles. Older TCPs poured out **the whole window** announced by the receiver in the first round trip. Compared with that, this is a slow start.
+
+## How large is the first window
+
+| Source | First window |
+|---|---|
+| RFC 5681 (2009) | 2 to 4 segments. With 1460-byte segments, 3 |
+| RFC 6928 (2013, experimental) | Up to 10, or 14600 bytes |
+| Linux | 10 |
+
+With segments of 1460 bytes, the first round trip carries 14.6 KB. If nothing is lost, it adds up like this.
+
+| Round trip | Sent this time | So far |
+|---|---|---|
+| 1 | 10 | 14.6 KB |
+| 2 | 20 | 43.8 KB |
+| 3 | 40 | 102.2 KB |
+
+A reply of 100 KB takes three round trips, however fast the line is. For a distant server with a 200 ms round trip, that alone is 0.6 s.
+
+## Where ssthresh comes from
+
+A new connection does not know the road, so it has no threshold either. The standard advises starting with a **very high** value. So the first slow start goes on until a segment is lost or the receive window is reached.
+
+When a segment is lost, half of what was on the road at that moment is written into ssthresh. The window had just doubled before it overflowed, so the one of the round trip before was fine. Half is that value.
+
+## The congestion window on Linux
+
+Data was sent without a pause over a road narrowed to 20 Mbit/s with a 100 ms round trip, while reading `ss -ti`. The algorithm is Reno, which uses exactly the rules of this lesson.
+
+| Time | Congestion window | ssthresh | What happened |
+|---|---|---|---|
+| 0 s | 10 | none | Start |
+| 0.1 s | 20 | none | Doubles every round trip |
+| 0.2 s | 40 | none | |
+| 0.3 s | 80 | none | |
+| 0.5 s | 132 -> 66 | **66** | The road overflowed. Cut in half |
+| 0.7 s | 67 | 66 | One per round trip |
+| 0.8 s | 68 | 66 | |
+| 0.9 s | 69 | 66 | |
+
+`ss` does not show ssthresh at all while it still has its first, very high value. If you can see the field, the connection has **already finished** its first slow start.
+
+## Java: why connections are worth keeping
+
+Open a new socket for each request, and each one starts again at 10. Keep the connection, and you keep the **window that has grown**. Sharing one `HttpClient` or using a connection pool saves not only the time for connecting but this as well.
+
+There is a trap for idle connections. When one rests for longer than the RTO, Linux reduces its congestion window, because the road may have changed in the meantime. `net.ipv4.tcp_slow_start_after_idle` controls this, and it is on by default.
+
+How the window is handled after a loss is the subject of [fast recovery](/en/learn/network/fast-recovery/) and [timeouts](/en/learn/network/timeout-cwnd/).
+
+## Check yourself
+
+<Quiz questions={SLOW_START_QUIZ} />
+
+## Sources
+
+- [RFC 5681, section 3.1](https://www.rfc-editor.org/rfc/rfc5681#section-3.1). The rules of slow start and congestion avoidance, the first window, a very high first ssthresh, ssthresh after a loss. Section 4.1 is about the window after an idle period.
+- [RFC 6928](https://www.rfc-editor.org/rfc/rfc6928). The experimental document on a first window of 10.
+- [RFC 2001](https://www.rfc-editor.org/rfc/rfc2001), section 1. Older TCPs sending the whole receive window at once.
+- Linux kernel v6.12, [include/net/tcp.h](https://github.com/torvalds/linux/blob/v6.12/include/net/tcp.h). The first window of 10 and the first ssthresh. [net/ipv4/tcp_cong.c](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/tcp_cong.c). Slow start by the number of segments confirmed.
+- Linux kernel documentation, [IP Sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html). `tcp_slow_start_after_idle`.
+- The congestion window was read in a network namespace cut off from the outside, with `tc netem` narrowing the road, on kernel 6.18.

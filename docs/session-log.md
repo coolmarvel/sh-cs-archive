@@ -12,6 +12,16 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-18 - TCP 흐름 제어를 작은 레슨으로, 5묶음 마무리와 인수인계 (v1.16.0, MINOR: 새 레슨)
+
+- **TCP 흐름 제어 10편**: 묶음 `src/content/network/tcp-flow.group.ts`(옛 slug `tcp-flow-control`). 받는 창과 혼잡 창, 받는 창과 슬라이딩 윈도우, 64 KiB 를 넘는 창, 창 0 과 창 탐색, 네이글과 지연 ACK, 느린 시작과 혼잡 회피, 빠른 재전송과 빠른 회복, 시간 초과와 혼잡 창, CUBIC 과 BBR, ss 로 병목 찾기.
+- **독립 사실 재대조**: RFC 9293, 9438, 9937, `draft-ietf-ccwg-bbr-06`, Linux v6.12(`tcp_output.c`, `tcp_bbr.c`, `ip-sysctl`), OpenJDK 21 원문으로 대조. 중심 주장에 틀림 없음을 확인하고 `fast-recovery`, `timeout-cwnd` 의 옛 `/learn/network/tcp-udp/` 링크를 `retransmission` 으로 갱신.
+- **화면 확인과 정리**: 두 언어와 두 폭(1440x900, 390x800)의 모든 단계와 쪽을 확인(`stage.spec.ts` 20/20 통과, 가로 넘침 0). Prettier 로 포맷을 맞추고, 안 쓰는 `.stage-tf-*` 와 남은 `.stage-tcp-lane`, `.stage-tcp-dot`, `.stage-tcp-dot--now` CSS 규칙을 모두 제거. 이미 나눈 네 레슨(`retransmission`, `tcp-header`, `three-way-handshake`, `seq-and-ack-flow`)의 옛 `/learn/network/tcp-flow-control/` 링크를 각 새 레슨으로 갱신. `domain-contract.md` 의 NET-014 에 재대조 기록과 새 장면 10개 수용 사례를 갱신(옛 사례 15건 정리)하고, `todo.md` P3 퀴즈 백틱 항목을 완료 처리해 제거.
+- **오늘 세션 전체 요약 (v1.12.0 ~ v1.16.0)**: Claude 가 넘겨 둔 대기 초안 5묶음(TCP 와 UDP 7편, IP 헤더와 TTL 7편, TCP 연결 10편, 포트와 소켓 10편, TCP 흐름 제어 10편 = 총 44편)의 사실 재대조, 두 언어·두 폭 화면 검수 및 결함 수정(`Block` 두 줄 간격, `udp-header`, `udp-delivery`, `retransmission`, `byte-stream-and-messages`, `reuse-address`), 전체 검증, 커밋·푸시까지 모두 완료. 공개 레슨 54편 중 **9편(네트워크 9묶음, 작은 레슨 72편)** 완료, 현재 공개 레슨 총 **118개**.
+- **사용자 지시와 다음 에이전트 인수인계**: 2026-12-18 사용자 지시에 따라 남은 순서를 **2차 네트워크 나머지(6편: DNS, DHCP, ICMP 와 ping, IP 조각화와 MTU, HTTP 메시지, HTTPS 와 TLS) -> 3차 운영체제(20편) -> 4차 자료구조와 알고리즘(10편) -> 5차 데이터베이스(9편) -> 마무리(옛 방식 초안 3편 전환 + 옛 코드 정리) -> `plans/0003-content-roadmap.md` 새 주제**로 확정해 `plans/0005-small-lessons.md` 와 `current-state.md` 에 반영하고, 묶음 분할 7단계 절차를 `plans/0005-small-lessons.md` 하단에 문서화.
+- **검증**: `npm run verify` 통과(typecheck, lint, format:check, Vitest 169파일 2,095개, 훅 31건, 정적 빌드 341쪽). WSL 의 Docker Desktop 이 꺼져 있어 `npm run docker:up`(http://localhost:8084)은 실행하지 못했고, 빌드된 `out/` 을 정적 서버로 띄워 Playwright 전체 e2e 를 돌림: 570 통과, 8 건너뜀(기기 전용 시험), 실패 0 (36.6분). desktop, mobile 홈과 새 장면 10개 스크린샷 확인.
+- **다음**: 다음 에이전트가 **DNS**(`src/content/network/dns-resolution.*`)부터 `plans/0005-small-lessons.md` 의 차례와 인수인계 절차를 따라 한 묶음씩 나누고 검증·공개.
+
 ## 2026-12-18 - 포트와 소켓을 작은 레슨으로 (v1.15.0, MINOR: 새 레슨)
 
 - **포트와 소켓 10편**: 묶음 `src/content/network/sockets.group.ts`(옛 slug `ports-sockets`). 포트 번호, 소켓과 파일 디스크립터, 듣는 소켓과 연결 소켓, 연결을 가르는 네 값, 임시 포트와 고갈, 0.0.0.0 과 127.0.0.1, Address already in use, SO_REUSEADDR: 다시 켜기, UDP 소켓, ss 와 netstat 읽기.

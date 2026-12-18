@@ -1,0 +1,131 @@
+import { TimeoutCwndScene } from "@/animations/timeout-cwnd/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TIMEOUT_CWND_QUIZ } from "./timeout-cwnd.quiz";
+
+You sent several letters. If replies keep saying "number 3 is missing", the road is fine. But what if **no reply comes at all**? Perhaps a bridge is down. Then it is wiser to send a single letter first and see whether the road works.
+
+In TCP a timeout is the second case. It counts as much worse news than duplicate ACKs, and the congestion window drops all the way to **1**. How the timer itself runs is covered by [Resending lost pieces](/en/learn/network/retransmission/). Here we look at what it does to the window and the speed.
+
+## At a glance
+
+- When the retransmission timer (**RTO**) runs out, half goes into ssthresh and the congestion window drops to **1**.
+- Once the road is back, slow start runs again: doubling up to ssthresh, then one by one.
+- If the same segment times out again, only the wait **doubles**. ssthresh stays.
+- The most expensive part is often not the window but **the time in which nothing is sent**.
+
+## Watch it work
+
+The horizontal axis is time, and each tower of blocks is the congestion window at that moment. The orange bands between the towers are the times when the road is silent.
+
+<TimeoutCwndScene />
+
+- [Step 1](?step=1#anim-1): three round trips go by with nothing happening.
+- [Step 3](?step=3#anim-1): the second wait is twice as long. It is far longer than a round trip now.
+- [Step 7](?step=7#anim-1): the dashed line is the window after repair by duplicate ACKs. Both the height and the moment of the new start differ.
+
+## What the two signals cost
+
+Eight segments were on the road when the loss was noticed. The round trip is 100 ms.
+
+| | Three duplicate ACKs | Timeout |
+|---|---|---|
+| What it means | Later segments are arriving | No news at all |
+| Time to notice | About one round trip | 300 ms or more |
+| ssthresh | 4 | 4 |
+| Congestion window | 4 | **1** |
+| Back at 8 after | 4 round trips | 6 round trips |
+
+Both signals set ssthresh to half. The difference is **where sending starts again**. With no news, TCP cannot even know what is left on the road, so it sends one segment to see whether the road works.
+
+## How long to wait
+
+The RTO comes from measured round trips. With the average alone, a small delay would already be too late. So **how much the times vary** is added as a margin.
+
+- `SRTT`: a smoothed average of the round trip. A new sample counts for 1/8.
+- `RTTVAR`: how far samples stray from the average. A new one counts for 1/4.
+- RTO = `SRTT` + 4 × `RTTVAR`
+
+| | RFC 6298 | Linux |
+|---|---|---|
+| Before any sample | 1 s | 1 s |
+| At least | The whole RTO is raised to 1 s (SHOULD) | The margin is raised to 200 ms, so SRTT + 200 ms |
+| At most | If there is a limit, 60 s or more | 120 s |
+
+On Linux the lower limit applies to **the margin**, not to the RTO. A steady connection with a 100 ms round trip therefore has an RTO of about 300 ms, not 200. Even inside a data center with a 1 ms round trip, it is above 200 ms. That is a pause of 200 round trips.
+
+> ACKs for resent segments are not used as samples, because nobody can tell whether they answer the first copy or the second. This is **Karn's algorithm**. With the timestamp option the two can be told apart, and sampling is fine.
+
+## Computing the RTO in Java
+
+The round trip is a steady 100 ms and then jumps to 300 ms once.
+
+```java
+public class Rto {
+    double srtt = -1, rttvar;
+
+    void sample(double ms) {
+        if (srtt < 0) {                 // the first sample
+            srtt = ms;
+            rttvar = ms / 2;
+        } else {                        // mix in only a little of the new one
+            rttvar = 0.75 * rttvar + 0.25 * Math.abs(srtt - ms);
+            srtt = 0.875 * srtt + 0.125 * ms;
+        }
+        double margin = 4 * rttvar;
+        System.out.printf("RTT %3.0f -> SRTT %.0f, margin %3.0f, standard %.0f, Linux %.0f%n",
+                ms, srtt, margin, Math.max(srtt + margin, 1000), srtt + Math.max(margin, 200));
+    }
+
+    public static void main(String[] args) {
+        Rto rto = new Rto();
+        for (double ms : new double[] {100, 100, 100, 100, 100, 300}) rto.sample(ms);
+    }
+}
+```
+
+```text
+RTT 100 -> SRTT 100, margin 200, standard 1000, Linux 300
+RTT 100 -> SRTT 100, margin 150, standard 1000, Linux 300
+RTT 100 -> SRTT 100, margin 113, standard 1000, Linux 300
+RTT 100 -> SRTT 100, margin  84, standard 1000, Linux 300
+RTT 100 -> SRTT 100, margin  63, standard 1000, Linux 300
+RTT 300 -> SRTT 125, margin 247, standard 1000, Linux 372
+```
+
+One jump, and the margin goes from 63 to 247, while the average moves by only 25. When the road gets unsteady, **the margin** widens first. The real Linux code adds a few small corrections to this.
+
+## Cutting the road and measuring
+
+Data was flowing over a 100 ms round trip when the road was cut. These are the values from `ss -ti`.
+
+| Time | Congestion window | ssthresh | Next RTO |
+|---|---|---|---|
+| 0.43 s (before the cut) | 124 | none | 312 ms |
+| 0.98 s | **1** | 62 | 624 ms |
+| 1.62 s | 1 | 62 | 1248 ms |
+| 2.90 s | 1 | 62 | 2496 ms |
+
+Through three timeouts ssthresh stays at the first half, 62, and only the wait doubles.
+
+With waits this long, `write()` in Java does not fail right after the road is cut. With `tcp_retries2` at 15, Linux keeps resending for more than **15 minutes** before it gives up the connection. That is why whoever waits for a reply should set `setSoTimeout`.
+
+## Devices that avoid a timeout
+
+Timeouts are expensive, so Linux has two more devices around them. Both are on by default.
+
+- **TLP** (RFC 8985): when the last segment is lost, there are no duplicate ACKs. Instead of waiting for the whole RTO, one segment is sent after about **two** round trips to provoke some news. When the ACK comes, fast recovery can do the repair.
+- **F-RTO** (RFC 5682): notices a timeout where nothing was lost and things were only **late**. It helps on roads with unsteady round trips, such as wireless ones.
+
+## Check yourself
+
+<Quiz questions={TIMEOUT_CWND_QUIZ} />
+
+## Sources
+
+- [RFC 5681, section 3.1](https://www.rfc-editor.org/rfc/rfc5681#section-3.1). ssthresh after a timeout, a window of at most 1 segment, ssthresh held constant when it repeats.
+- [RFC 6298](https://www.rfc-editor.org/rfc/rfc6298). Section 2 for SRTT, RTTVAR, the RTO and the minimum of 1 s, section 3 for Karn's algorithm, rule 5.5 for doubling.
+- [RFC 8985, section 7](https://www.rfc-editor.org/rfc/rfc8985#section-7). The tail loss probe (TLP) and its two round trips.
+- [RFC 5682](https://www.rfc-editor.org/rfc/rfc5682). F-RTO.
+- Linux kernel v6.12, [include/net/tcp.h](https://github.com/torvalds/linux/blob/v6.12/include/net/tcp.h). 200 ms, 1 s, 120 s, and the sum of SRTT and the margin. The lower limit of the margin is in [net/ipv4/tcp_input.c](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/tcp_input.c).
+- Linux kernel documentation, [IP Sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html). The 924.6 s of `tcp_retries2`, `tcp_early_retrans` (TLP) and `tcp_frto`.
+- The Java code ran on OpenJDK 21. The road was cut in a network namespace separated from the outside, on kernel 6.18.

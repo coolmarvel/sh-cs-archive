@@ -1,0 +1,124 @@
+import { WindowScalingScene } from "@/animations/window-scaling/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WINDOW_SCALING_QUIZ } from "./window-scaling.quiz";
+
+A form whose amount box has only five digits cannot hold a large sum. But one line at the top, "amounts in thousands", and the same box holds a thousand times as much.
+
+The window field of TCP is just as small. So the two sides agree on a **unit** when they open the connection. Miss that moment, and even a fast line stays slow.
+
+## At a glance
+
+- The Window field of the header has 16 bits, so the largest value is **65535 bytes**.
+- A small window means only that much per round trip. On a long, fast road the line is idle nearly all the time.
+- **Window scaling** is a TCP option that says by how many places to shift the window to the left. At most 14.
+- The shift is set **once, in the SYN**, and cannot be changed. So a large receive buffer has to be chosen before connecting.
+
+## Watch it work
+
+At the top are the sixteen bits of the window field, in the middle their value, and the bar below shows how much is on the road during one round trip. The road in the example carries 1 Gbit/s with a round trip of 0.1 s.
+
+<WindowScalingScene />
+
+- [Step 2](?step=2#anim-1): 65535 bytes are 0.5% of this road. The rest of the time is spent waiting for the ACK.
+- [Step 5](?step=5#anim-1): shifting by 8 places adds eight zeros on the right. That is eight doublings, 256 times as much.
+- [Step 6](?step=6#anim-1): the window is beyond 12.5 MB now, so the road sets the speed and no longer the window.
+
+## How much a road holds
+
+Multiply the speed of the line by the round-trip time, and you get the amount that can be in the air while waiting for an ACK. It is called the **bandwidth-delay product**. A window smaller than that leaves the line idle.
+
+| Road | Round trip | It holds | Speed with a 64 KiB window |
+|---|---|---|---|
+| 1 Gbit/s, same building | 0.5 ms | 62.5 KB | 1 Gbit/s, all of it |
+| 1 Gbit/s, neighbouring country | 30 ms | 3.75 MB | 17 Mbit/s |
+| 1 Gbit/s, across the ocean | 100 ms | 12.5 MB | 5 Mbit/s |
+
+All is well nearby, and it gets slow with distance. That is why the problem hides in a test environment and shows up on a server overseas.
+
+## The shift
+
+| Scale | Multiply by | Largest window |
+|---|---|---|
+| 0 | 1 | 65,535 bytes |
+| 7 | 128 | about 8 MiB |
+| 10 | 1024 | about 64 MiB |
+| 14 (the limit) | 16384 | about 1 GiB |
+
+There are three rules.
+
+- It is on only if **both** sides put it in their SYN. If one leaves it out, neither uses it.
+- Each direction has its own. The scale I announce applies to the windows I send.
+- The window written in the SYN itself is not shifted.
+
+## Finding it in packets
+
+Here are two lines of tcpdump from an isolated network: a SYN and the next packet from the same side. Only the window and the options are kept.
+
+```text
+Flags [S], win 65495, options [mss 65495,sackOK,...,wscale 10]
+Flags [.], ack 1, win 64
+```
+
+The window did not fall from 65495 to 64. The second line has to be read with scale 10, so it means 64 × 1024, that is **65536 bytes**.
+
+> A capture that starts in the middle of a connection has no SYN, so the scale is unknown. If windows look strangely small, suspect this first.
+
+## Experiment: when the buffer is set
+
+On a road stretched to a 100 ms round trip, data was received for 3 seconds. Only the receiver's buffer setting differed.
+
+| When the receive buffer was set | Scale | Largest window | Speed |
+|---|---|---|---|
+| Not touched | 10 | about 19 MB | 32.8 MB/s |
+| 4 MiB before `listen` | 7 | about 8 MB | 37.6 MB/s |
+| 8 KiB before `listen`, 4 MiB once connected | **0** | 65,535 bytes | **0.59 MB/s** |
+
+The third one is slow even though its buffer was raised to 4 MiB. The buffer was small when the SYNs were exchanged, so the scale became 0, and that could not be undone later.
+
+## Java: before connecting
+
+In Java it matters **when** you call `setReceiveBufferSize`. A server calls it before binding to a port, a client before connecting.
+
+```java
+import java.net.*;
+
+public class BufferOrder {
+    public static void main(String[] args) throws Exception {
+        InetAddress local = InetAddress.getLoopbackAddress();
+        try (ServerSocket server = new ServerSocket()) {   // no port yet
+            server.setReceiveBufferSize(1 << 17);          // first the buffer
+            server.bind(new InetSocketAddress(local, 0));  // then bind
+            try (Socket client = new Socket()) {           // the client does the same
+                client.setReceiveBufferSize(1 << 17);
+                client.connect(server.getLocalSocketAddress());
+                try (Socket accepted = server.accept()) {
+                    System.out.println(accepted.getReceiveBufferSize()); // 131072
+                }
+            }
+        }
+    }
+}
+```
+
+`new ServerSocket(8080)` binds at once. The Java documentation says that a large value set after that leaves the window at 64K, **without any error**.
+
+Linux is more forgiving, because it picks the first scale from the limit of its automatic tuning. But start with a small buffer, as in the third line of the experiment, and you are caught all the same.
+
+### First of all, leave it alone
+
+Linux grows the receive buffer of each connection **by itself**. The limit is the third value of `net.ipv4.tcp_rmem`. Setting `SO_RCVBUF` switches this tuning off for the socket, and the limit becomes `net.core.rmem_max`.
+
+So it is usually better not to touch it. In the experiment too, the untouched connection got a window that was large enough.
+
+## Check yourself
+
+<Quiz questions={WINDOW_SCALING_QUIZ} />
+
+## Sources
+
+- [RFC 7323](https://www.rfc-editor.org/rfc/rfc7323), sections 1.1 and 2. The 64 KiB limit of a 16-bit window, the option that shifts it, at most 14 places and 1 GiB, both sides having to send it in their SYN, the window of a SYN not being shifted, the scale being fixed when the connection opens.
+- [RFC 9293, section 3.1](https://www.rfc-editor.org/rfc/rfc9293#section-3.1). The 16-bit Window field.
+- Linux kernel documentation, [IP Sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html). The three values of `tcp_rmem`, automatic tuning with `tcp_moderate_rcvbuf`, SO_RCVBUF switching it off, `tcp_window_scaling`.
+- Linux manual, [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html). SO_RCVBUF and `rmem_max`.
+- Java 21 documentation, [ServerSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/ServerSocket.html) and [Socket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Socket.html). When to call `setReceiveBufferSize`.
+- The experiment ran in a network namespace cut off from the outside, with `tc netem` stretching the round trip to 100 ms, on kernel 6.18 and OpenJDK 21. Speeds differ from machine to machine.
