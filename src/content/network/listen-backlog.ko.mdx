@@ -1,0 +1,102 @@
+import { ListenBacklogScene } from "@/animations/listen-backlog/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { LISTEN_BACKLOG_QUIZ } from "./listen-backlog.quiz";
+
+붐비는 식당 입구에는 명단이 있습니다. 직원이 이름을 적고, 준비된 손님을 줄 세워 둡니다. 주방장은 자리가 나면 줄의 맨 앞 손님을 부를 뿐입니다.
+
+서버도 그렇습니다. 손님을 맞아 연결을 맺는 것은 **운영체제**이고, 내 앱은 `accept()` 로 다 맺어진 연결을 꺼냅니다. 그 사이에 줄이 둘 있습니다.
+
+## 한눈에 보기
+
+- 연결은 앱이 `accept()` 를 부르지 않아도 **맺어진다**.
+- 줄은 둘이다. 반쯤 맺어진 요청의 줄과, 맺어져서 accept 를 기다리는 줄이다.
+- 두 줄의 길이를 정하는 값이 **backlog** 다. `new ServerSocket(port, backlog)` 의 두 번째 값이다.
+- 첫째 줄을 가짜 요청으로 채우는 공격이 **SYN 플러드**다. SYN 쿠키로 막는다.
+
+## 애니메이션으로 보기
+
+가운데 상자가 운영체제의 TCP 이고, 그 안에 줄이 둘 있습니다. 첫 장면은 앱이 바쁠 때, 둘째 장면은 공격을 받을 때입니다.
+
+<ListenBacklogScene />
+
+- [3단계](?s=0&step=3#anim-1): 앱은 아직 아무 일도 안 했는데 손님 둘의 연결이 끝나 있다.
+- [4단계](?s=0&step=4#anim-1): accept 는 연결을 만드는 일이 아니라 꺼내는 일이다.
+- [SYN 플러드 2단계](?s=1&step=2#anim-1): 진짜 손님은 잘못한 것이 없는데 들어갈 칸이 없다.
+- [SYN 플러드 5단계](?s=1&step=5#anim-1): 쿠키를 쓰면 꽉 찬 줄을 거치지 않는다.
+
+## accept 전에 이미 연결돼 있다
+
+자바의 `jshell` 에서 확인해 봅니다. `accept()` 를 부르기 전에 두 번 접속합니다.
+
+```java
+import java.net.*;
+
+ServerSocket server = new ServerSocket(9002, 8);  // backlog 8
+Socket a = new Socket("127.0.0.1", 9002);         // 바로 돌아온다
+Socket b = new Socket("127.0.0.1", 9002);         // 이것도 바로 돌아온다
+// 여기서 다른 터미널에 ss -tan 'sport = :9002'
+Socket first = server.accept();                   // 줄에서 하나를 꺼낸다
+```
+
+```text
+State  Recv-Q Send-Q      Local Address:Port        Peer Address:Port
+LISTEN 2      8                       *:9002                   *:*
+ESTAB  0      0      [::ffff:127.0.0.1]:9002  [::ffff:127.0.0.1]:37530
+ESTAB  0      0      [::ffff:127.0.0.1]:9002  [::ffff:127.0.0.1]:37516
+```
+
+LISTEN 줄의 두 칸은 다른 줄과 뜻이 다릅니다.
+
+| 칸 | 값 | LISTEN 줄에서의 뜻 |
+|---|---|---|
+| Recv-Q | 2 | accept 를 기다리는 연결 수. 한 번 꺼내면 1 이 된다 |
+| Send-Q | 8 | backlog |
+
+> `::ffff:127.0.0.1` 은 IPv4 주소를 IPv6 모양으로 적은 것입니다. 자바는 기본으로 IPv6 소켓을 열어 두 가지 손님을 모두 받습니다. `-Djava.net.preferIPv4Stack=true` 로 띄우면 `127.0.0.1` 로 보입니다.
+
+## 두 줄의 길이
+
+| 줄 | 길이를 정하는 값 |
+|---|---|
+| 반쯤 맺어진 요청 | 이것도 backlog. 넘치면 쿠키로 답한다. `tcp_max_syn_backlog` 는 쿠키를 껐을 때만 본다 |
+| accept 를 기다리는 연결 | backlog. 단, `somaxconn` 을 넘지 못한다(기본 4096) |
+
+backlog 2 로 열고 한 번도 accept 하지 않은 서버에 차례로 접속해 봤습니다.
+
+| 접속 | 결과 |
+|---|---|
+| 1, 2, 3번째 | 바로 연결됨 |
+| 4, 5번째 | 제한 시간 1.5초를 넘겨 `SocketTimeoutException` |
+| accept 를 한 번 부른 뒤 | 다시 하나가 연결됨 |
+
+줄이 꽉 찼을 때 리눅스는 거절하지 않고 요청을 **못 본 척**합니다. 손님이 나중에 다시 보낼 테니 그때 자리가 나 있으면 되기 때문입니다. 그래서 손님 쪽에는 느린 서버처럼 보입니다.
+
+> backlog 2 인데 셋이 들어간 것은 리눅스가 꽉 찼는지를 "2보다 큰가"로 보기 때문입니다.
+
+## SYN 플러드와 SYN 쿠키
+
+서버는 SYN 을 받을 때마다 요청을 적어 둡니다. 답할 생각 없는 SYN 을 쏟아부어 이 줄을 채우는 공격이 **SYN 플러드**입니다(RFC 4987). 데이터 한 바이트 없이 서버의 문을 막습니다.
+
+**SYN 쿠키**는 적어 두지 않는 방법입니다. 연결 정보를 서버의 시작 번호에 담아 SYN+ACK 로 보냅니다. 진짜 손님이라면 ACK 에 그 번호에 1 을 더한 값이 돌아오고, 서버는 거기서 정보를 되찾습니다.
+
+자바로 치면 세션을 서버 메모리에 두지 않고 서명한 토큰으로 손님에게 들려 보내는 것과 비슷합니다.
+
+| `tcp_syncookies` | 뜻 |
+|---|---|
+| 0 | 끈다 |
+| 1 (기본) | 줄이 넘칠 때만 쿠키를 보낸다 |
+| 2 | 늘 쿠키를 보낸다. 시험할 때 쓴다 |
+
+> 번호 하나에 담을 수 있는 정보는 적습니다. 그래서 일부 옵션을 잃을 수 있고, 매뉴얼도 최후의 수단이라고 적습니다.
+
+## 확인 퀴즈
+
+<Quiz questions={LISTEN_BACKLOG_QUIZ} />
+
+## 출처
+
+- 리눅스 매뉴얼 [listen(2)](https://man7.org/linux/man-pages/man2/listen.2.html)(두 줄과 backlog, `somaxconn`, 꽉 찬 줄에서는 요청을 무시할 수 있음), [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html)(`tcp_max_syn_backlog`, `tcp_syncookies` 는 최후의 수단), 커널 문서 [IP Sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html)(`tcp_syncookies` 2).
+- [RFC 4987](https://www.rfc-editor.org/rfc/rfc4987). SYN 플러드와 SYN 쿠키.
+- 리눅스 커널 소스 [include/net/sock.h](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/include/net/sock.h). accept 를 기다리는 줄이 꽉 찼는지 보는 `sk_acceptq_is_full`. [inet_connection_sock.h](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/include/net/inet_connection_sock.h)(`inet_csk_reqsk_queue_is_full`), [tcp_input.c](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/net/ipv4/tcp_input.c)(`tcp_conn_request`): 반쯤 맺어진 줄도 backlog 와 견준다.
+- 자바 21 문서 [ServerSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/ServerSocket.html)(backlog, `accept`), [Networking Properties](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/doc-files/net-properties.html)(`java.net.preferIPv4Stack`). [RFC 4291](https://www.rfc-editor.org/rfc/rfc4291) 2.5.5.2절 IPv4 대응 IPv6 주소.
+- `jshell` 코드와 backlog 2 시험은 OpenJDK 21 컨테이너(커널 6.18)에서 돌려 확인했습니다.

@@ -1,0 +1,104 @@
+import { ThreeWayHandshakeScene } from "@/animations/three-way-handshake/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { THREE_WAY_HANDSHAKE_QUIZ } from "./three-way-handshake.quiz";
+
+On a phone call you first ask, "Hello, can you hear me?" The other side answers, "Yes, can you hear me?" Only after your final "Yes" do you get to the point.
+
+TCP also exchanges three segments before it sends any data. This is the **3-way handshake**. We will also see why it takes three and not two.
+
+## At a glance
+
+- Each side must announce its **starting number** and hear a **confirmation** that the other got it.
+- That makes four jobs, but the server puts its answer and its announcement in one segment, so **three segments** are enough.
+- The segments are called SYN, SYN+ACK and ACK.
+- The third one keeps an **old SYN** that wandered the network from fooling anyone.
+
+## Watch it work
+
+The slots on each side are the two starting numbers that side must know. Segments cross the middle one at a time. The first scene is an ordinary connection; in the second, an old SYN arrives first.
+
+<ThreeWayHandshakeScene />
+
+- [Step 4](?s=0&step=4#anim-1): one envelope says both "I got your number" and "mine is 5000".
+- [Step 5](?s=0&step=5#anim-1): the client is connected first. The server follows half a round trip later.
+- [An old SYN, step 3](?s=1&step=3#anim-1): the server was fooled, but the client that receives the answer notices.
+- [An old SYN, step 8](?s=1&step=8#anim-1): asking back and waiting for a confirmation is what stopped it.
+
+## Four jobs, three segments
+
+TCP counts numbers separately in each direction. So both sides must announce a starting number and have it confirmed. RFC 9293 lists four jobs.
+
+1. Client: my numbers start at 1000
+2. Server: I got your number, 1000
+3. Server: my numbers start at 5000
+4. Client: I got your number, 5000
+
+Jobs 2 and 3 travel in the same direction. So one segment goes out with the SYN flag and the ACK flag **both set**.
+
+| Segment | Direction | seq | ack | Sender's state |
+|---|---|---|---|---|
+| SYN | client -> server | 1000 | none | SYN-SENT |
+| SYN+ACK | server -> client | 5000 | 1001 | SYN-RECEIVED |
+| ACK | client -> server | 1001 | 5001 | ESTABLISHED |
+
+ack is not the last number received but the **next one expected**. A SYN uses one number even though it carries no data. So after 1000 comes 1001.
+
+## Why two are not enough
+
+The main reason is an **old connection request** that was delayed on the way. From a SYN alone, the server cannot tell whether it is new or old. It has to check with whoever sent it.
+
+If two segments were enough, the server would open a connection the moment an old SYN arrived. It would be left holding a connection nobody wanted.
+
+The client is the judge. If the ack it receives does not confirm its own SYN, it sends an RST whose seq is that ack.
+
+```java
+// SYN+ACK received in SYN-SENT (RFC 9293 section 3.10.7.3, shortened)
+if (seg.ackNo() <= iss || seg.ackNo() > sndNxt) { // does not confirm my SYN
+    send(Segment.rst(seg.ackNo()));               // refuse, quoting the 701
+    return;
+}
+rcvNxt = seg.seqNo() + 1;   // 5001: the peer's SYN used one number
+sndUna = seg.ackNo();       // 1001: my SYN is confirmed
+state = State.ESTABLISHED;
+send(Segment.ack(sndNxt, rcvNxt));
+```
+
+> Real numbers have 32 bits and wrap around to 0. Comparisons take that into account, but the code above leaves it out.
+
+## A real capture
+
+These are the three lines `tcpdump -n -S` printed on Linux while connecting to port 80. The window and options fields are cut.
+
+```text
+192.0.2.10.50000 > 198.51.100.20.80: Flags [S], seq 3850175952, length 0
+198.51.100.20.80 > 192.0.2.10.50000: Flags [S.], seq 4261075684, ack 3850175953, length 0
+192.0.2.10.50000 > 198.51.100.20.80: Flags [.], ack 4261075685, length 0
+```
+
+- `S` is SYN and the dot is the ACK flag. `[S.]` is the segment with both set.
+- The ack on line 2 is the seq on line 1 plus 1. Line 3 works the same way.
+- The numbers start not at 1000 but at something huge. [Picking the first number](/en/learn/network/initial-sequence-number/) explains why.
+
+## Agreements that ride on the SYN
+
+The SYN is also where both sides agree on how to use the connection. The SYN in the capture carried four options.
+
+| Option | What it announces | Rule |
+|---|---|---|
+| `mss 1460` | the most data I accept in one segment | sent only with a SYN. Without it, IPv4 assumes 536 |
+| `wscale 10` | multiply the window by 2^10 | used only if both sides send it |
+| `sackOK` | you may report separate blocks that arrived | permission given in the SYN |
+| `TS` | whether segments carry a timestamp | if both sides send it, every later segment has one |
+
+1460 is Ethernet's 1500 bytes minus 20 for the IP header and 20 for the TCP header. [IP fragmentation and MTU](/en/learn/network/ip-fragmentation-mtu/) shows how it changes from path to path, and [TCP flow control](/en/learn/network/tcp-flow-control/) covers the window.
+
+## Check yourself
+
+<Quiz questions={THREE_WAY_HANDSHAKE_QUIZ} />
+
+## Sources
+
+- [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) section 3.4.1 on the four jobs and the name 3-way, 3.4 on the SYN using a number, 3.5 on old SYNs and recovery, 3.10.7.3 on checking the ack in SYN-SENT, 3.2 and 3.7.1 on MSS being sent only with a SYN and the default of 536.
+- [RFC 7323](https://www.rfc-editor.org/rfc/rfc7323) section 2.2 on window scaling needing both sides, 3.2 on timestamps. [RFC 2018](https://www.rfc-editor.org/rfc/rfc2018) on permitting SACK.
+- [tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html). Flag letters and `-S`.
+- The capture was taken with tcpdump 4.99.4 between two network namespaces on Ubuntu 24.04 (WSL, kernel 6.18).

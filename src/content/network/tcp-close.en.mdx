@@ -1,0 +1,99 @@
+import { TcpCloseScene } from "@/animations/tcp-close/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TCP_CLOSE_QUIZ } from "./tcp-close.quiz";
+
+At the end of a phone call, you cannot just say "That's all from me" and hang up. The other person may have more to say. Only when they also say "That's all from me too" is it really over.
+
+A TCP connection has two roads, one each way. So each one is **closed separately**, and the segment that does it is the FIN.
+
+## At a glance
+
+- A **FIN** means "I have nothing more to send". It does not mean "I will stop receiving".
+- After one side sends its FIN, data can still arrive from the other direction.
+- Closing both roads takes **four segments**, or three when the middle two are merged.
+- TCP does not send the server's FIN by itself. It goes out only when the **app closes**.
+
+## Watch it work
+
+The two boxes are the roads, one each way. A FIN that reaches the end of its road becomes a plug, and when the ACK comes back, that road is closed.
+
+<TcpCloseScene />
+
+- [Step 3](?s=0&step=3#anim-1): only the top road is closed. This shape is a half-close.
+- [Step 4](?s=0&step=4#anim-1): the client closed only its sending road, so it still receives the rest of the response.
+- [In three, step 2](?s=1&step=2#anim-1): the ACK and the FIN share one segment.
+- [Both at once, step 2](?s=2&step=2#anim-1): each has the other's FIN, but not yet the ACK of its own.
+
+> Real FIN segments always have the ACK flag set as well. The scene writes `FIN+ACK` only when something new is being acknowledged.
+
+## What the four segments do
+
+| Segment | Meaning | Sender | Receiver |
+|---|---|---|---|
+| FIN | I have sent everything | client | server goes to CLOSE-WAIT |
+| ACK | got it | server | client goes to FIN-WAIT-2 |
+| FIN | I have sent everything too | server | client goes to TIME-WAIT |
+| ACK | got it | client | server goes to CLOSED |
+
+The first ACK is sent at once by the server's **TCP**. There is no need to ask the app.
+
+The server's FIN is different. It does not go out until the server **app** calls `close()` (RFC 9293). The app learns that the other side is done when `read()` returns -1.
+
+## Half-closing in Java
+
+`shutdownOutput()` closes only the sending road. A FIN goes out, and the receiving road stays as it was.
+
+```java
+try (Socket socket = new Socket()) {
+    socket.connect(new InetSocketAddress("198.51.100.20", 80), 3_000);
+    socket.getOutputStream().write(request);
+    socket.shutdownOutput();                                  // FIN: the request is complete
+    byte[] response = socket.getInputStream().readAllBytes(); // still read the whole response
+}
+```
+
+`readAllBytes()` ends when the server's FIN arrives. These are the segments captured while doing just that, with a server that takes 0.5 seconds to build its response.
+
+```text
+client > server: Flags [F.], seq 101, ack 1         # I have sent everything
+server > client: Flags [.],  ack 102                # got it
+server > client: Flags [P.], seq 1:301, ack 102     # 0.5 s later: the response
+client > server: Flags [.],  ack 301
+server > client: Flags [F.], seq 301, ack 102       # I have sent everything too
+client > server: Flags [.],  ack 302                # got it
+```
+
+| Call | Sending road | Receiving road |
+|---|---|---|
+| `shutdownOutput()` | sends a FIN and closes | stays open |
+| `close()` | sends a FIN and closes; RST if data is unread | the app can no longer read |
+
+Data that arrives after `close()` is answered with RST as well. If you are waiting for a response, call `shutdownOutput()`, not `close()`.
+
+## Why it can end in three
+
+If the server app closes as soon as it gets the FIN, the ACK and the server's FIN are due at almost the same time. So they go in one segment.
+
+```text
+client > server: Flags [F.], seq 101, ack 301
+server > client: Flags [F.], seq 301, ack 102
+client > server: Flags [.],  ack 302
+```
+
+This is common for short requests and responses. So if you learned that "closing takes four" and then see three in a capture, nothing is wrong.
+
+## Who closes first
+
+There is no fixed side. The server may close first. When we sent a request to Python's `http.server` with `curl`, the server closed first after sending its response.
+
+It matters who does. The side that **closes first** ends up in [TIME-WAIT](/en/learn/network/time-wait/), and if the side that closes second forgets to, [CLOSE-WAIT](/en/learn/network/close-wait/) piles up.
+
+## Check yourself
+
+<Quiz questions={TCP_CLOSE_QUIZ} />
+
+## Sources
+
+- [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) section 3.6 on what a FIN means, normal and simultaneous closing, and the FIN waiting for the app to close; 3.6.1 on half-closed connections and the RST for unread data.
+- Java 21 documentation, [Socket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Socket.html). `shutdownOutput`, `close`.
+- Both captures and the closing order of `http.server` were checked on Ubuntu 24.04 (WSL, kernel 6.18). Addresses were replaced by client and server, and the length field was cut.

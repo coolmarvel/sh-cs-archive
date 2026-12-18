@@ -1,0 +1,97 @@
+import { InitialSequenceNumberScene } from "@/animations/initial-sequence-number/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { INITIAL_SEQUENCE_NUMBER_QUIZ } from "./initial-sequence-number.quiz";
+
+Suppose a bank's queue tickets start again from 1 every morning. A customer who finds yesterday's ticket 5 in a pocket can still walk up to counter 5 today. Nothing on the ticket says it is a day old.
+
+TCP segments carry numbers too, and this is exactly why each connection picks a new **starting number**. It is called the ISN, the initial sequence number.
+
+## At a glance
+
+- An ISN is picked **anew for each connection** from the 32-bit numbers. It does not start at 0 or 1.
+- If it were always the same, late segments of an old connection would blend in as new data. So a **clock** is used.
+- With only a clock, outsiders can guess the next number. So a **secret** is added.
+
+## Watch it work
+
+The long bar at the bottom is the number line, and the arrow is the starting number. The box is the range of numbers that connection accepts right now. Watch whether late and forged pieces land inside it.
+
+<InitialSequenceNumberScene />
+
+- [Step 4](?s=0&step=4#anim-1): the number fits, so the new connection has no reason to doubt it. Old data slips in quietly.
+- [By the clock, step 3](?s=1&step=3#anim-1): in 60 seconds the starting number has moved 15 million further along.
+- [Guessing, step 3](?s=2&step=3#anim-1): an attacker can break in without ever seeing the traffic.
+- [Guessing, step 6](?s=2&step=6#anim-1): the clock and the secret each stop a different problem.
+
+> The box is drawn larger than life. A common window of 65,535, drawn to the scale of this line, would be a dot.
+
+## Reason one: late segments
+
+Segments can be delayed on the way. If a new connection opens between the same addresses and ports in the meantime, an old segment's number may fall inside the new range.
+
+RFC 9293 ties the starting number to a clock that ticks about every 4 microseconds. That is 250,000 a second and 15 million a minute. A new connection starts far from the numbers the old one was using.
+
+With 32 bits, the numbers come full circle at some point. At 250,000 a second that takes about 4.77 hours; RFC 9293 writes about 4.55. By then the old segments are long gone.
+
+## Reason two: someone who guesses
+
+An attacker who cannot see the traffic can still slip in a forged segment by guessing the number. A clock runs the same for everyone, so it is easy to guess: connect once yourself and look at the number.
+
+So a **secret that differs per connection** is added to the clock.
+
+```text
+ISN = M + F(local address, local port, remote address, remote port, secret key)
+```
+
+| Symbol | Meaning | What it stops |
+|---|---|---|
+| M | the clock | late segments of an old connection |
+| F | a value made from the four values and a secret key | an attacker who guesses numbers |
+
+RFC 9293 recommends this formula (SHOULD) and requires that F cannot be computed from outside (MUST). The same four values always give the same F, so reopening the same connection moves the number ahead by just the clock.
+
+## Seeing it on Linux
+
+We connected to one server from three ports, and again in the same way 1.5 seconds later. These are the SYN numbers `tcpdump -S` showed.
+
+| Client port | First | 1.5 s later | Increase |
+|---|---|---|---|
+| 50000 | 793280851 | 816733493 | 23452642 |
+| 50001 | 1710275545 | 1733728436 | 23452891 |
+| 50002 | 20877518 | 44328299 | 23450781 |
+
+- Read across, and the increases are nearly equal. They all use the same **clock**.
+- Read down, and even neighboring ports have wildly different numbers. Their **secret** parts differ.
+
+The increase comes to about 15.6 million a second. Linux's clock is faster than the RFC's and ticks every 64 nanoseconds. It comes full circle in 274 seconds.
+
+```c
+/* net/core/secure_seq.c */
+return seq + (ktime_get_real_ns() >> 6);   /* 2^6 = 64 nanoseconds */
+```
+
+In Java terms, it is `hash(fourValues, secretKey) + (System.nanoTime() >> 6)` cut down to an `int`.
+
+## Why captures show ack 1
+
+Capture a connection with tcpdump or Wireshark and the first acknowledgment shows up as something small like `ack 1`. Both tools treat the starting number as 0 and show **relative numbers**.
+
+```text
+Flags [S],  seq 3850175952
+Flags [S.], seq 4261075684, ack 3850175953
+Flags [.],  ack 1
+```
+
+The first two lines show the real numbers, and from the third line on they are relative. To keep seeing the real ones, give tcpdump `-S`.
+
+## Check yourself
+
+<Quiz questions={INITIAL_SEQUENCE_NUMBER_QUIZ} />
+
+## Sources
+
+- [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) section 3.4.1. Why a starting number is chosen, the 4-microsecond clock and about 4.55 hours, the ISN formula and the condition on F.
+- [RFC 6528](https://www.rfc-editor.org/rfc/rfc6528). The guessing attack and the background of the formula. RFC 9293 now replaces it.
+- Linux kernel source, [net/core/secure_seq.c](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/net/core/secure_seq.c). The 64-nanosecond clock and 274 seconds.
+- [tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html) (`-S`), and the Wireshark wiki on [TCP Relative Sequence Numbers](https://wiki.wireshark.org/TCP_Relative_Sequence_Numbers).
+- The ISN table and the capture come from network namespaces on Ubuntu 24.04 (WSL, kernel 6.18).

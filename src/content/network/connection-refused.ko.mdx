@@ -1,0 +1,102 @@
+import { ConnectionRefusedScene } from "@/animations/connection-refused/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { CONNECTION_REFUSED_QUIZ } from "./connection-refused.quiz";
+
+문을 두드렸더니 안에서 "그런 사람 없어요" 합니다. 바로 돌아서면 됩니다. 아무 소리도 없는 집은 다릅니다. 못 들었나 싶어 몇 번을 더 두드리며 한참을 서 있게 됩니다.
+
+TCP 연결도 두 가지로 실패합니다. 바로 **거절**당하거나, 아무 **답이 없거나**입니다. 어느 쪽인지 알면 어디가 문제인지도 보입니다.
+
+## 한눈에 보기
+
+- 그 포트를 연 앱이 없으면 서버가 **RST** 로 바로 거절한다. 오류는 `Connection refused` 다.
+- 방화벽이 SYN 을 버리면 **아무 답이 없다**. 오류는 `Connection timed out` 이다.
+- 답이 없으면 SYN 을 다시 보내며 기다린다. 리눅스의 기본값으로 **2분이 넘는다**.
+- 그래서 코드에서 제한 시간을 직접 정한다.
+
+## 애니메이션으로 보기
+
+위는 SYN 이 가는 길이고, 아래 줄은 기다린 시간입니다. 벽돌의 길이가 초에 비례합니다.
+
+<ConnectionRefusedScene />
+
+- [2단계](?s=0&step=2#anim-1): 거절하는 것은 앱이 아니라 운영체제의 TCP 다. 앱이 없으니 답할 앱도 없다.
+- [답 없음 3단계](?s=1&step=3#anim-1): 여기서부터 기다리는 시간이 두 배씩 길어진다.
+- [답 없음 6단계](?s=1&step=6#anim-1): 전체 131초의 절반이 마지막 기다림 하나다.
+
+## 거절: RST 가 바로 온다
+
+연결이 없는 곳에 조각이 오면 TCP 는 **RST** 로 답합니다(RFC 9293). 듣는 앱이 없는 포트도 그런 곳입니다. 81번 포트로 보낸 SYN 과 그 답을 잡은 모습입니다.
+
+```text
+192.0.2.10.50000 > 198.51.100.20.81: Flags [S], seq 843771852
+198.51.100.20.81 > 192.0.2.10.50000: Flags [R.], seq 0, ack 843771853
+```
+
+두 줄의 사이는 0.1밀리초도 되지 않았습니다. 터미널에서는 `nc` 로 바로 볼 수 있습니다.
+
+```bash
+nc -z -v 127.0.0.1 1
+```
+
+```text
+nc: connect to 127.0.0.1 port 1 (tcp) failed: Connection refused
+```
+
+자바에서는 `ConnectException` 입니다. 자바 문서는 대개 그 주소와 포트에서 기다리는 프로세스가 없을 때 생긴다고 설명합니다.
+
+## 침묵: 다시 보내며 기다린다
+
+방화벽이 SYN 을 조용히 버리면 RST 도 오지 않습니다. 클라이언트는 길에서 잃었을지 모른다고 보고 다시 보냅니다.
+
+리눅스는 처음에는 1초 간격으로, 그다음에는 2, 4, 8초로 두 배씩 늘려 보냅니다. 끝나는 때는 적힌 곳마다 조금씩 다릅니다.
+
+| 어디서 | 마지막으로 보낸 때 | 포기한 때 |
+|---|---|---|
+| 커널 문서의 계산 | 67초 | 131초 |
+| 매뉴얼 tcp(7), 예전 계산 | | 약 127초 |
+| 직접 해 본 것 | 약 71초 | 약 138초 |
+
+커널 문서의 계산은 기본값 둘을 쓴 것입니다. `tcp_syn_retries` 6 과, 처음 몇 번을 같은 간격으로 보내는 `tcp_syn_linear_timeouts` 4 입니다. 장면도 이 계산을 따랐습니다.
+
+1초 간격의 다섯 번은 커널 **6.5 부터**입니다. 그 전에는 처음부터 두 배씩 늘려 127초쯤에 끝났고, 매뉴얼의 숫자가 이것입니다.
+
+직접 해 본 것은 답이 없는 문서용 주소 192.0.2.1 로 접속한 기록입니다. 다시 보낸 횟수는 10번으로 계산과 같았고, 때는 몇 초 늦었습니다.
+
+## 자바에서는 제한 시간을 정한다
+
+2분은 사용자가 기다릴 만한 시간이 아닙니다. `connect` 에 제한 시간을 줍니다.
+
+```java
+try (Socket socket = new Socket()) {
+    socket.connect(new InetSocketAddress("192.0.2.1", 80), 3_000); // 3초
+} catch (SocketTimeoutException e) {
+    // 답이 없다: 방화벽, 잘못된 주소
+} catch (ConnectException e) {
+    // 거절: 서버는 살아 있고 포트를 연 앱이 없다
+}
+```
+
+제한 시간 0 은 끝없이 기다린다는 뜻입니다. `new Socket(주소, 포트)` 도 제한 시간이 없어 운영체제가 포기할 때까지 기다립니다. 이때는 시간 초과도 `ConnectException` 으로 오고, 메시지가 `Connection timed out` 입니다.
+
+## 오류를 보고 찾아갈 곳
+
+| 오류 | 뜻 | 먼저 볼 곳 |
+|---|---|---|
+| Connection refused | 컴퓨터까지는 갔다 | 앱이 떠 있나, 포트 번호가 맞나 |
+| Connection timed out | 답이 돌아오지 않았다 | 방화벽 규칙, 주소 |
+| No route to host | 그 컴퓨터까지 가지 못했다 | 컴퓨터가 켜져 있나, 주소가 맞나 |
+
+꺼진 컴퓨터가 **같은 망**에 있으면 침묵이 아니라 셋째 줄이 됩니다. [ARP](/learn/network/ethernet-arp/) 로 세 번 물어도 MAC 주소를 알 수 없어, 시험에서는 3초 만에 실패했습니다. 자바에서는 `NoRouteToHostException` 입니다.
+
+> 방화벽이 버리지 않고 RST 로 거절하게 해 둔 곳도 있습니다. 그래서 거절이 늘 "앱이 없다"는 뜻은 아닙니다.
+
+## 확인 퀴즈
+
+<Quiz questions={CONNECTION_REFUSED_QUIZ} />
+
+## 출처
+
+- [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) 3.5.2절. 연결이 없는 곳에 온 조각에는 RST 로 답함.
+- 리눅스 커널 문서 [IP Sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html)(`tcp_syn_retries`, `tcp_syn_linear_timeouts`, 67초와 131초, ARP 질문 세 번 `mcast_solicit`), 매뉴얼 [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html)(약 127초).
+- 자바 21 문서 [Socket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Socket.html)(`connect` 의 제한 시간, 0 은 무한), [ConnectException](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/ConnectException.html). JDK 21 소스 [Net.c](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/unix/native/libnio/ch/Net.c)(오류마다 어느 예외인지).
+- 캡처, `nc`, 192.0.2.1 로 접속한 시간, 같은 망의 없는 주소로 접속한 시간은 우분투 24.04(WSL, 커널 6.18)에서, `ConnectException` 과 `SocketTimeoutException` 은 OpenJDK 21 에서 확인했습니다.

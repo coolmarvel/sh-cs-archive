@@ -1,0 +1,112 @@
+import { TcpStatesScene } from "@/animations/tcp-states/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TCP_STATES_QUIZ } from "./tcp-states.quiz";
+
+A washing machine has a light at wash, rinse or spin. One look tells you what it is doing now and what comes next.
+
+A TCP connection has such lights too. They are the names you see in `ss` or `netstat`, like ESTAB and TIME-WAIT. There are **eleven of them**. The other lessons met them one at a time; here we string them together.
+
+## At a glance
+
+- A state names what **one end** of a connection is waiting for right now. The two ends can be in different states.
+- Three things change a state: a call from the app, a segment from the peer, and time passing.
+- There are three main paths: closing first, closing second, and closing at the same time.
+
+## Watch it work
+
+The squares are states, and the piece is one end of the connection. The box in the middle is the event that moved it.
+
+<TcpStatesScene />
+
+- [Step 2](?s=0&step=2#anim-1): most connections spend nearly all their life in ESTABLISHED.
+- [Step 6](?s=0&step=6#anim-1): TIME-WAIT is the only square here that time moves you off.
+- [Closing second, step 4](?s=1&step=4#anim-1): nothing but the app's close gets you out of CLOSE-WAIT.
+- [Both at once, step 2](?s=2&step=2#anim-1): a rare path, but the only one with CLOSING.
+
+## The eleven states
+
+| State | What it waits for | Who |
+|---|---|---|
+| LISTEN | someone's connection request | server |
+| SYN-SENT | the answer to my SYN | client |
+| SYN-RECEIVED | the last ACK | server |
+| ESTABLISHED | nothing; data is flowing | both |
+| FIN-WAIT-1 | the ACK of my FIN | closes first |
+| FIN-WAIT-2 | the peer's FIN | closes first |
+| TIME-WAIT | 2 MSL to pass | closes first |
+| CLOSE-WAIT | my app's close | closes second |
+| LAST-ACK | the ACK of my FIN | closes second |
+| CLOSING | the ACK of my FIN | both, closing at once |
+| CLOSED | nothing; there is no record | start and end |
+
+CLOSED is a **fictional state**. RFC 9293 says the name stands for having no record at all.
+
+LISTEN is a little different as well. It is the state not of one connection but of the socket that opened the door. When a client arrives, a new record is made for that client and LISTEN stays as it is.
+
+## In Java terms, a state machine
+
+```java
+enum State { CLOSED, LISTEN, SYN_SENT, SYN_RECEIVED, ESTABLISHED,
+             FIN_WAIT_1, FIN_WAIT_2, CLOSING, TIME_WAIT, CLOSE_WAIT, LAST_ACK }
+
+State onFin(State now) {            // when the peer's FIN arrives
+    return switch (now) {
+        case ESTABLISHED -> State.CLOSE_WAIT;   // the peer closed first
+        // TIME_WAIT, not CLOSING, if it also ACKs my FIN
+        case FIN_WAIT_1  -> State.CLOSING;      // both closed at once
+        case FIN_WAIT_2  -> State.TIME_WAIT;    // I had already closed
+        default          -> now;
+    };
+}
+```
+
+The same FIN leads to different places depending on the current state. TCP consults a table like this for every segment that arrives.
+
+## Looking with ss
+
+```bash
+ss -tan                          # all TCP sockets
+ss -tan state established        # filter by state
+ss -tano state time-wait         # with timers
+```
+
+| Option | Meaning |
+|---|---|
+| `-t` | TCP only |
+| `-a` | everything, LISTEN included |
+| `-n` | numbers instead of names |
+| `-o` | timers |
+| `-p` | which process |
+
+The names used for filtering are lowercase, and a few are shortened: SYN-RECEIVED is `syn-recv` and LISTEN is `listening`. The rest are as in the table.
+
+`-o` prints `timer:(name,time left,times resent)`.
+
+| Name | What it times |
+|---|---|
+| `on` | resending |
+| `keepalive` | keep-alives |
+| `timewait` | TIME-WAIT, and FIN-WAIT-2 after the app has let go |
+| `persist` | probing while the peer's window is 0 |
+| `delack` | a delayed ACK; only in newer versions, older ones print `unknown` |
+
+## Spelled differently in each tool
+
+| Where | Names shown |
+|---|---|
+| Linux `ss` | ESTAB, TIME-WAIT, CLOSE-WAIT |
+| Windows `netstat -an` | ESTABLISHED, TIME_WAIT, CLOSE_WAIT, LISTENING |
+| Windows PowerShell | `Get-NetTCPConnection -State TimeWait` |
+
+What counts is knowing what to do when you see a name. Many SYN-SENT: look for [a peer that does not answer](/en/learn/network/connection-refused/). Many CLOSE-WAIT: look for [code that does not close](/en/learn/network/close-wait/). TIME-WAIT is usually [normal](/en/learn/network/time-wait/).
+
+## Check yourself
+
+<Quiz questions={TCP_STATES_QUIZ} />
+
+## Sources
+
+- [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) section 3.3.2. The eleven states, the state diagram and the fictional CLOSED. Section 3.6 on closing at the same time.
+- Linux manual page [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html). State filters and timer names.
+- Microsoft documentation, [netstat](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netstat) and [Get-NetTCPConnection](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-nettcpconnection).
+- The `ss` lines were checked on Ubuntu 24.04 (WSL, kernel 6.18), the spelling in `netstat -an` on Windows 11.

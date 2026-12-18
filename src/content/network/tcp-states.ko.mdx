@@ -1,0 +1,112 @@
+import { TcpStatesScene } from "@/animations/tcp-states/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TCP_STATES_QUIZ } from "./tcp-states.quiz";
+
+세탁기의 표시등은 세탁, 헹굼, 탈수 가운데 하나에 켜져 있습니다. 어디에 켜졌는지만 보면 지금 무엇을 하고 다음에 무엇이 올지 압니다.
+
+TCP 연결에도 표시등이 있습니다. `ss` 나 `netstat` 에 보이는 ESTAB, TIME-WAIT 같은 이름입니다. **모두 열한 가지**이고, 앞 레슨들에서 하나씩 만난 것을 여기서 한 줄로 꿰어 봅니다.
+
+## 한눈에 보기
+
+- 상태는 연결의 **한쪽 끝**이 지금 무엇을 기다리는지를 적은 이름이다. 양쪽의 상태는 다를 수 있다.
+- 상태를 바꾸는 것은 셋이다. 앱이 부름, 상대에게서 온 조각, 지나간 시간.
+- 길은 크게 셋이다. 먼저 닫는 쪽, 나중에 닫는 쪽, 동시에 닫는 쪽.
+
+## 애니메이션으로 보기
+
+칸이 상태이고, 말이 한쪽 끝입니다. 가운데에 뜨는 상자가 말을 옮긴 사건입니다.
+
+<TcpStatesScene />
+
+- [2단계](?s=0&step=2#anim-1): 대부분의 연결은 일생의 거의 모두를 ESTABLISHED 에서 보낸다.
+- [6단계](?s=0&step=6#anim-1): 이 길에서 시간이 옮겨 주는 칸은 TIME-WAIT 뿐이다.
+- [나중에 닫는 쪽 4단계](?s=1&step=4#anim-1): CLOSE-WAIT 를 벗어나게 하는 것은 앱의 close 뿐이다.
+- [동시에 닫기 2단계](?s=2&step=2#anim-1): 드문 길이지만 CLOSING 은 여기에만 나온다.
+
+## 열한 가지 상태
+
+| 상태 | 무엇을 기다리나 | 누구에게 |
+|---|---|---|
+| LISTEN | 누군가의 연결 요청 | 서버 |
+| SYN-SENT | 내 SYN 에 대한 답 | 클라이언트 |
+| SYN-RECEIVED | 마지막 ACK | 서버 |
+| ESTABLISHED | 없음. 데이터를 주고받는다 | 양쪽 |
+| FIN-WAIT-1 | 내 FIN 의 확인 | 먼저 닫는 쪽 |
+| FIN-WAIT-2 | 상대의 FIN | 먼저 닫는 쪽 |
+| TIME-WAIT | 2 MSL 이 지나기 | 먼저 닫는 쪽 |
+| CLOSE-WAIT | 내 앱의 close | 나중에 닫는 쪽 |
+| LAST-ACK | 내 FIN 의 확인 | 나중에 닫는 쪽 |
+| CLOSING | 내 FIN 의 확인 | 동시에 닫는 양쪽 |
+| CLOSED | 없음. 기록이 없다 | 시작과 끝 |
+
+CLOSED 는 이름만 있는 **가상의 상태**입니다. RFC 9293 은 기록이 아예 없다는 것을 나타내려고 둔 이름이라고 적습니다.
+
+LISTEN 도 조금 다릅니다. 연결 하나의 상태가 아니라 문을 연 소켓의 상태입니다. 손님이 오면 그 손님의 기록이 새로 생기고, LISTEN 은 그대로 남습니다.
+
+## 자바로 치면 상태 머신
+
+```java
+enum State { CLOSED, LISTEN, SYN_SENT, SYN_RECEIVED, ESTABLISHED,
+             FIN_WAIT_1, FIN_WAIT_2, CLOSING, TIME_WAIT, CLOSE_WAIT, LAST_ACK }
+
+State onFin(State now) {            // 상대의 FIN 이 왔을 때
+    return switch (now) {
+        case ESTABLISHED -> State.CLOSE_WAIT;   // 상대가 먼저 닫았다
+        // 내 FIN 의 확인이 함께 왔다면 CLOSING 이 아니라 TIME_WAIT
+        case FIN_WAIT_1  -> State.CLOSING;      // 동시에 닫았다
+        case FIN_WAIT_2  -> State.TIME_WAIT;    // 나는 이미 닫았다
+        default          -> now;
+    };
+}
+```
+
+같은 FIN 이 와도 지금 상태에 따라 갈 곳이 다릅니다. TCP 는 조각이 올 때마다 이런 표를 봅니다.
+
+## ss 로 보기
+
+```bash
+ss -tan                          # 모든 TCP 소켓
+ss -tan state established        # 상태로 거르기
+ss -tano state time-wait         # 타이머까지
+```
+
+| 옵션 | 뜻 |
+|---|---|
+| `-t` | TCP 만 |
+| `-a` | LISTEN 까지 모두 |
+| `-n` | 이름 대신 숫자로 |
+| `-o` | 타이머 |
+| `-p` | 어느 프로세스인지 |
+
+거를 때 쓰는 이름은 소문자이고 몇 개는 줄여 씁니다. SYN-RECEIVED 는 `syn-recv`, LISTEN 은 `listening` 입니다. 나머지는 표의 이름 그대로입니다.
+
+`-o` 는 `timer:(이름,남은 시간,다시 보낸 횟수)` 꼴로 찍습니다.
+
+| 이름 | 무엇을 재나 |
+|---|---|
+| `on` | 다시 보내기 |
+| `keepalive` | 킵얼라이브 |
+| `timewait` | TIME-WAIT, 앱이 손을 뗀 FIN-WAIT-2 |
+| `persist` | 상대의 창이 0 일 때의 확인 |
+| `delack` | 늦춘 ACK. 새 버전에만 있고, 옛 버전은 `unknown` 으로 찍는다 |
+
+## 도구마다 다른 철자
+
+| 어디서 | 보이는 이름 |
+|---|---|
+| 리눅스 `ss` | ESTAB, TIME-WAIT, CLOSE-WAIT |
+| 윈도우 `netstat -an` | ESTABLISHED, TIME_WAIT, CLOSE_WAIT, LISTENING |
+| 윈도우 PowerShell | `Get-NetTCPConnection -State TimeWait` |
+
+이름을 보고 할 일을 떠올릴 수 있으면 됩니다. SYN-SENT 가 많으면 답 없는 상대를 찾고([연결이 안 될 때](/learn/network/connection-refused/)), CLOSE-WAIT 가 많으면 닫지 않는 코드를 찾습니다([CLOSE-WAIT 가 쌓일 때](/learn/network/close-wait/)). TIME-WAIT 은 대개 정상입니다([TIME-WAIT: 먼저 닫은 쪽](/learn/network/time-wait/)).
+
+## 확인 퀴즈
+
+<Quiz questions={TCP_STATES_QUIZ} />
+
+## 출처
+
+- [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) 3.3.2절. 열한 상태의 정의, 상태 그림, 가상의 CLOSED. 3.6절 동시 종료.
+- 리눅스 매뉴얼 [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html). 상태 거르개와 타이머 이름.
+- 마이크로소프트 문서 [netstat](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netstat), [Get-NetTCPConnection](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-nettcpconnection).
+- `ss` 의 줄은 우분투 24.04(WSL, 커널 6.18)에서, `netstat -an` 의 철자는 윈도우 11 에서 확인했습니다.

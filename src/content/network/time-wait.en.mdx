@@ -1,0 +1,89 @@
+import { TimeWaitScene } from "@/animations/time-wait/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TIME_WAIT_QUIZ } from "./time-wait.quiz";
+
+Say you receive a parcel, text "Got it, thanks" and switch your phone off at once. If that text never arrives, the sender asks again. But now there is nobody to answer.
+
+In TCP, the side that closes first keeps its phone on for a while after the last acknowledgment. That state is **TIME-WAIT**.
+
+## At a glance
+
+- TIME-WAIT appears on the **side that closed first**.
+- It waits so that it can answer again if the last ACK was lost.
+- It also keeps late segments of the old connection out of a new one.
+- On Linux it goes away by itself after **60 seconds**. Nothing is wrong.
+
+## Watch it work
+
+The bar at the top is how much longer the client keeps its record. The first scene waits; the second forgets right away.
+
+<TimeWaitScene />
+
+- [Step 4](?s=0&step=4#anim-1): it answers again and restarts the timer, because this answer may get lost too.
+- [Without it, step 2](?s=1&step=2#anim-1): with no record, the client has never seen this segment before.
+- [Without it, step 4](?s=1&step=4#anim-1): all the data had arrived, but the server ended with a reset instead of its ACK.
+
+## Two reasons
+
+**First, the last ACK may be lost.** A side that gets no ACK sends its FIN again. Only with the record still there can it be answered. RFC 9293 also says to acknowledge it and start the timer over.
+
+**Second, late segments may still be around.** If a new connection opens right away with the same addresses and ports, segments of the old one could get mixed in. During the wait, they die out on the road. It is the same problem that picking a new [starting number](/en/learn/network/initial-sequence-number/) solves from the other end.
+
+## How long it waits
+
+The wait is **2 MSL**. MSL (Maximum Segment Lifetime) is the longest a single segment can stay in the network.
+
+| | MSL | Wait |
+|---|---|---|
+| RFC 9293 | 2 minutes | 4 minutes |
+| Linux | not used as such | fixed at 60 seconds |
+
+Why twice? The last ACK may take up to one MSL to reach the other side, and if it is lost, the resent FIN may take up to one more MSL to come back.
+
+> The RFC calls 2 minutes an engineering choice that may be changed with experience. Linux's 60 seconds is a constant in the kernel source and cannot be changed by a setting.
+
+## Make one yourself
+
+Make a short connection with `nc` and look at once. `-N` tells it to close first when its input ends.
+
+```bash
+nc -l 127.0.0.1 9000 < /dev/null > /dev/null &
+printf 'hello\n' | nc -N 127.0.0.1 9000
+ss -tano state time-wait '( sport = :9000 or dport = :9000 )'
+```
+
+```text
+Recv-Q Send-Q Local Address:Port   Peer Address:Port Process
+0      0          127.0.0.1:57364     127.0.0.1:9000 timer:(timewait,59sec,0)
+```
+
+The address on the left is the side in TIME-WAIT. It is 57364, the port of the **client**, which closed first, with 59 seconds left. Make the server close first instead, and it appears on the server's port.
+
+## Is a pile of them a problem?
+
+A server that handles many short connections and closes first may show thousands of TIME-WAIT sockets. Usually there is nothing to worry about. They go away after 60 seconds, and Linux also caps their number with `tcp_max_tw_buckets`.
+
+If you want fewer, the answer is to **reuse connections**: the persistent connections in [HTTP requests and responses](/en/learn/network/http-messages/), or a connection pool.
+
+> `tcp_fin_timeout` is often misunderstood because of its name. It is how long a connection the app has let go of waits for the peer's FIN (FIN-WAIT-2). It does not change the length of TIME-WAIT.
+
+## When a restarted server cannot open its port
+
+Restarting a server sometimes fails with `Address already in use`. A TIME-WAIT of an old connection is still on that port. Turn on `SO_REUSEADDR` before opening it. Its initial value is not defined, so set it yourself.
+
+```java
+ServerSocket server = new ServerSocket();   // no port opened yet
+server.setReuseAddress(true);
+server.bind(new InetSocketAddress(9000));   // set the option before this line
+```
+
+## Check yourself
+
+<Quiz questions={TIME_WAIT_QUIZ} />
+
+## Sources
+
+- [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) section 3.3.2 on what TIME-WAIT is, 3.4.2 on the 2-minute MSL, 3.6.1 on 2 MSL, 3.10.7.4 on handling a FIN that comes again.
+- Linux kernel source, [include/net/tcp.h](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/include/net/tcp.h) (`TCP_TIMEWAIT_LEN`, 60 seconds); manual pages [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html) (`tcp_fin_timeout`, `tcp_max_tw_buckets`) and [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html).
+- Java 21 documentation, [ServerSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/ServerSocket.html). `setReuseAddress` and TIME_WAIT.
+- The `nc` and `ss` output was checked on Ubuntu 24.04 (WSL, kernel 6.18).

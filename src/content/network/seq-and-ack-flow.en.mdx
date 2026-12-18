@@ -1,0 +1,97 @@
+import { SeqAndAckFlowScene } from "@/animations/seq-and-ack-flow/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SEQ_AND_ACK_FLOW_QUIZ } from "./seq-and-ack-flow.quiz";
+
+Two people mail each other a book, a few pages at a time. On each envelope they write, "This starts at page 1 of my book," and next to it, "Your book has arrived up to page 30, so send from page 31."
+
+The **seq** and **ack** of a TCP segment are those two lines. Once the connection is open and a request and a response travel, we follow segment by segment how the two numbers keep up with each other.
+
+## At a glance
+
+- **seq** is the number of the first byte in this segment. It is my number.
+- **ack** is the next number I expect. It is the other side's number.
+- Data uses one number per byte; SYN and FIN use one each. A segment with only an ACK uses none.
+- When the response goes out right away, the acknowledgment **rides along on it**.
+
+## Watch it work
+
+The top tape is the numbers the client has used, the bottom tape the server's. Envelopes cross between them, and numbers the other side has acknowledged turn green.
+
+<SeqAndAckFlowScene />
+
+- [Step 2](?s=0&step=2#anim-1): even the request has an ack. Once connected, every segment carries one.
+- [Step 4](?s=0&step=4#anim-1): the server has everything up to 1100, so ack is not 1100 but **1101**.
+- [Step 6](?s=0&step=6#anim-1): a FIN is an empty segment, yet it takes a place on the tape.
+- [Sent apart, step 4](?s=1&step=4#anim-1): the same job took one more envelope.
+
+## Following it in a table
+
+The client started at 1000 and the server at 5000. The SYNs used one each, so the first data is at 1001 and 5001.
+
+| Segment | seq | ack | Data | Next seq |
+|---|---|---|---|---|
+| Request | 1001 | 5001 | 100 bytes | 1101 |
+| Response | 5001 | 1101 | 300 bytes | 5301 |
+| ACK only | 1101 | 5301 | none | 1101 |
+| Client's FIN | 1101 | 5301 | none | 1102 |
+| Server's FIN | 5301 | 1102 | none | 5302 |
+| Last ACK | 1102 | 5302 | none | 1102 |
+
+Read only the rows from the same side. "Next seq" in one row is the seq in that side's next row. Row 3 uses no number, so the seq in row 4 is still 1101.
+
+## How many numbers each segment uses
+
+| Segment | Numbers used |
+|---|---|
+| SYN | 1 |
+| 100 bytes of data | 100 |
+| FIN | 1 |
+| ACK only | 0 |
+
+SYN and FIN are empty and still use a number **so that they can be acknowledged**. All an ack can say is "I have everything up to here". Without a number, there would be no way to say the FIN arrived.
+
+A segment with only an ACK is the opposite. Acknowledging an acknowledgment would never end. So it uses no number, and if it is lost it is not sent again.
+
+## Letting the ACK ride along
+
+If the server has its response ready, there is no need for a separate acknowledgment. It goes in the ack field of the response. This is called **piggybacking**.
+
+The receiver may even hold an ACK back a little in the hope of that. This is a delayed ACK, and RFC 9293 has three rules for it.
+
+- Using delayed ACKs is recommended.
+- The delay must be under **0.5 seconds**.
+- When full-sized segments keep coming, acknowledging at least every second one is recommended.
+
+[TCP flow control](/en/learn/network/tcp-flow-control/) shows why a held-back ACK sometimes makes things slow.
+
+## Checking with a capture
+
+This is a client talking to a server that returns whatever 100 bytes it gets. The first and the second round trip look different. tcpdump treats the starting numbers as 0.
+
+```text
+# first round trip: the ACK goes separately
+client > server: Flags [P.], seq 1:101, ack 1, length 100
+server > client: Flags [.],  ack 101, length 0
+server > client: Flags [P.], seq 1:101, ack 101, length 100
+client > server: Flags [.],  ack 101, length 0
+
+# second round trip: the ACK rides along
+client > server: Flags [P.], seq 101:201, ack 101, length 100
+server > client: Flags [P.], seq 101:201, ack 201, length 100
+```
+
+- `seq 1:101` means from 1 up to **but not including** 101. That is why it pairs with ack 101.
+- On this connection only the first round trip had separate ACKs; from then on they rode along to the end. Both cases from the scene appear in one connection.
+- `P` is the PSH flag. It says to hand the data to the app instead of holding it, and has nothing to do with the numbers.
+
+> What ack does when segments are lost or out of order is covered in [TCP and UDP](/en/learn/network/tcp-udp/).
+
+## Check yourself
+
+<Quiz questions={SEQ_AND_ACK_FLOW_QUIZ} />
+
+## Sources
+
+- [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) section 3.4 on what seq and ack mean and on SYN and FIN using numbers, 3.8.6.3 on the three delayed ACK rules, 3.9.1 on PSH.
+- [tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html). Flags, the `seq first:last` form and relative numbers.
+- The capture was taken between two network namespaces on Ubuntu 24.04 (WSL, kernel 6.18), with the addresses replaced by client and server.

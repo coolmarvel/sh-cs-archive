@@ -1,0 +1,100 @@
+import { TcpConnectionStateScene } from "@/animations/tcp-connection-state/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TCP_CONNECTION_STATE_QUIZ } from "./tcp-connection-state.quiz";
+
+Imagine playing chess by letter with a friend far away. No wire joins the two of you. Each keeps a board of their own and moves the pieces whenever a letter arrives.
+
+A TCP **connection** works the same way. There is no real line like a phone line. The computers on both sides each hold one record, and while the two records agree, they are connected.
+
+## At a glance
+
+- A connection is a **record that each side keeps for itself**. It is called a TCB.
+- The record holds both ends' addresses and ports, the next number to send, the next number to receive and the current state.
+- That is why the connection survives when a cable is unplugged for a moment.
+- If one side loses its record, the other finds out only when it **tries to send data**.
+
+## Watch it work
+
+At the top are two computers and a cable; below is the record each one holds. The first scene reads the records and then unplugs the cable. The second shows a server that goes down without warning.
+
+<TcpConnectionStateScene />
+
+- [Step 5](?s=0&step=5#anim-1): my number to receive equals the peer's number to send when nothing is in flight. That is what it means for the records to agree.
+- [Step 7](?s=0&step=7#anim-1): the cable is out, yet not one character of the records has changed.
+- [One side forgets, step 2](?s=1&step=2#anim-1): the client sees only its own record, so it still believes it is connected.
+- [One side forgets, step 4](?s=1&step=4#anim-1): only the RST, meaning "I do not know this connection", tells it the truth.
+
+> 192.0.2.10 and 198.51.100.20 are example addresses reserved for documentation. The starting numbers 1000 and 5000 were also picked to be easy to read.
+
+## What the record holds
+
+The record's name is the **TCB** (Transmission Control Block). It holds the addresses and ports, the send and receive buffers, the queue of data that may need resending and the variables that count numbers (RFC 9293).
+
+| Variable | Meaning | In the scene |
+|---|---|---|
+| ISS | the starting number I chose | 1000 |
+| IRS | the starting number the peer chose | 5000 |
+| SND.NXT | the next number to send | Send |
+| SND.UNA | the first number sent but not yet acknowledged | not shown |
+| RCV.NXT | the next number to receive | Recv |
+
+In Java terms, each side has its own `Connection` object. The two objects share no memory, so the only way to learn the other's values is to exchange segments.
+
+By the time `new Socket("example.com", 80)` returns in Java, the two records already agree. How they get there is the subject of [The 3-way handshake](/en/learn/network/three-way-handshake/).
+
+## Four values name a connection
+
+A thousand clients can connect to port 80 of one server without their connections getting mixed up. A connection is named not by one port but by **four values**.
+
+| Value | As the client sees it | As the server sees it |
+|---|---|---|
+| My address and port | 192.0.2.10:50000 | 198.51.100.20:80 |
+| Peer's address and port | 198.51.100.20:80 | 192.0.2.10:50000 |
+
+Every client differs in address or port, so no two sets of four values are the same. The server simply keeps a thousand separate records.
+
+The operating system picks the client's port from the free ones. On Linux the range it picks from is in this file.
+
+```bash
+cat /proc/sys/net/ipv4/ip_local_port_range
+```
+
+```text
+32768   60999
+```
+
+## Unplugging the cable
+
+Does a record alone really keep a connection going? We joined two virtual computers on Linux with a cable and tried it.
+
+| What we did | What we saw |
+|---|---|
+| Connected, then unplugged the cable for 3 seconds | `ss` showed ESTAB (connected) on both sides |
+| Plugged it back in and sent data | the answer came back as usual |
+
+Had data been sent while the cable was out, TCP would have sent it again later. If there is no answer for too long, though, it gives up and drops the record.
+
+## A connection only one side remembers
+
+Next we removed the server while the cable was out and started a fresh one. It went down with no chance to say goodbye. The client's `ss` still showed ESTAB, while the server had no line at all.
+
+When the client sent data, the server answered at once with RST. The program got this error.
+
+```text
+Connection reset by peer
+```
+
+RFC 9293 calls a connection that only one side remembers **half-open**. It resets by itself as soon as either side sends data.
+
+The trouble is when nobody sends. A side that only listens may never find out. That is what keep-alives are for: an occasional packet just to check. [How long a NAT line lives](/en/learn/network/nat-timeout/) covers them, Java code included.
+
+## Check yourself
+
+<Quiz questions={TCP_CONNECTION_STATE_QUIZ} />
+
+## Sources
+
+- [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) section 3.3.1 on the TCB and its variables, 3.5.1 on half-open connections and how they reset, 3.8.3 on closing after too long without an answer, 3.8.4 on keep-alives.
+- [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737). Addresses for documentation.
+- Linux kernel documentation, [IP Sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html). `ip_local_port_range`.
+- The cable test and the restarted-server test were run between two network namespaces on Ubuntu 24.04 (WSL, kernel 6.18) with `ip link set down`, `ss -tan` and `tcpdump`.

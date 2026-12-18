@@ -26,7 +26,7 @@ domain: content
 - [x] IP 헤더와 TTL(v1.13.0): IP 가 하는 일 / IPv4 헤더 / Protocol / TTL / TTL 로 길 찾기 / IP 헤더 체크섬 / IPv6 헤더와 비교
 - [x] 이더넷과 ARP(v1.10.0): 주소가 둘인 이유 / 프레임 / MAC 주소 읽기 / ARP / ARP 캐시의 수명 / 스위치의 MAC 표 / ARP 를 믿을 수 있을까
 - [x] 서브넷과 라우팅(v1.11.0): 32비트 수 / 접두사와 마스크 / 첫 주소와 끝 주소 / 나누기 / 같은 서브넷인가 / 라우팅 표 / 가장 긴 접두사
-- [ ] TCP 연결: 3-way 핸드셰이크 / 순서 번호 / 연결 끊기 / TIME-WAIT / CLOSE-WAIT / RST 와 SYN 재전송
+- [x] TCP 연결(v1.14.0): 연결은 양쪽의 기록 / 3-way 핸드셰이크 / ISN / 연결이 안 될 때 / accept 를 기다리는 줄 / seq 와 ack 따라가기 / FIN: 연결 끊기 / TIME-WAIT / CLOSE-WAIT / TCP 상태 열한 가지
 - [ ] TCP 흐름 제어: 받는 창 / 창 0 / 네이글과 지연 ACK / 느린 시작 / 빠른 재전송 / 타임아웃 / CUBIC 과 BBR
 - [ ] 포트와 소켓: 포트 번호 / 연결을 가르는 네 값 / 듣는 소켓과 연결 소켓 / Address already in use / 0.0.0.0 과 127.0.0.1 / UDP 소켓
 - [ ] DNS: 이름 나무와 위임 / 누가 누구에게 묻나 / 레코드 / TTL 과 캐시 / UDP 와 TCP / 운영체제와 자바의 캐시

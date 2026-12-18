@@ -1,0 +1,102 @@
+import { ListenBacklogScene } from "@/animations/listen-backlog/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { LISTEN_BACKLOG_QUIZ } from "./listen-backlog.quiz";
+
+A busy restaurant keeps a list at the door. A host writes down names and lines up the guests who are ready. When a table frees up, the kitchen simply calls the first one in line.
+
+A server works this way too. It is the **operating system** that greets clients and makes the connections; my app takes finished ones with `accept()`. Between the two there are two lines.
+
+## At a glance
+
+- A connection is made **even if the app never calls** `accept()`.
+- There are two lines: half-open requests, and finished connections waiting for accept.
+- The length of both lines is set by the **backlog**, the second value in `new ServerSocket(port, backlog)`.
+- Filling the first line with fake requests is a **SYN flood**. SYN cookies defend against it.
+
+## Watch it work
+
+The box in the middle is the operating system's TCP, with the two lines inside. The first scene has a busy app; in the second, the server is under attack.
+
+<ListenBacklogScene />
+
+- [Step 3](?s=0&step=3#anim-1): the app has done nothing yet, and two clients are already connected.
+- [Step 4](?s=0&step=4#anim-1): accept does not make a connection; it takes one off the line.
+- [SYN flood, step 2](?s=1&step=2#anim-1): the real client did nothing wrong, yet there is no slot for it.
+- [SYN flood, step 5](?s=1&step=5#anim-1): with cookies, it never has to go through the full line.
+
+## Connected before accept
+
+Try it in Java's `jshell`. Connect twice before calling `accept()`.
+
+```java
+import java.net.*;
+
+ServerSocket server = new ServerSocket(9002, 8);  // backlog 8
+Socket a = new Socket("127.0.0.1", 9002);         // returns at once
+Socket b = new Socket("127.0.0.1", 9002);         // so does this
+// now, in another terminal: ss -tan 'sport = :9002'
+Socket first = server.accept();                   // takes one off the line
+```
+
+```text
+State  Recv-Q Send-Q      Local Address:Port        Peer Address:Port
+LISTEN 2      8                       *:9002                   *:*
+ESTAB  0      0      [::ffff:127.0.0.1]:9002  [::ffff:127.0.0.1]:37530
+ESTAB  0      0      [::ffff:127.0.0.1]:9002  [::ffff:127.0.0.1]:37516
+```
+
+On the LISTEN line, two columns mean something different from the other lines.
+
+| Column | Value | Meaning on a LISTEN line |
+|---|---|---|
+| Recv-Q | 2 | connections waiting for accept. Take one and it becomes 1 |
+| Send-Q | 8 | the backlog |
+
+> `::ffff:127.0.0.1` is an IPv4 address written in IPv6 form. Java opens an IPv6 socket by default and takes both kinds of client. Start it with `-Djava.net.preferIPv4Stack=true` and you see `127.0.0.1`.
+
+## How long the two lines are
+
+| Line | What sets its length |
+|---|---|
+| Half-open requests | also the backlog; overflow gets cookies. `tcp_max_syn_backlog` counts only with cookies off |
+| Connections waiting for accept | the backlog, but no more than `somaxconn` (4096 by default) |
+
+We opened a server with backlog 2, never called accept, and connected one client after another.
+
+| Attempt | Result |
+|---|---|
+| 1st, 2nd, 3rd | connected at once |
+| 4th, 5th | `SocketTimeoutException` past the 1.5-second limit |
+| after calling accept once | one more connected |
+
+When the line is full, Linux does not refuse: it **acts as if it never saw** the request. The client will try again, and by then there may be room. So from the client's side it looks like a slow server.
+
+> Three fit into a backlog of 2 because Linux calls the line full only when it holds more than 2.
+
+## SYN floods and SYN cookies
+
+A server writes down a request for every SYN it receives. A **SYN flood** fills that line with SYNs whose sender never means to answer (RFC 4987). It blocks the server's door without one byte of data.
+
+**SYN cookies** avoid writing anything down. The server packs the connection details into its own starting number and sends that in the SYN+ACK. A real client's ACK brings back that number plus 1, and the server reads the details out of it.
+
+In Java terms, it is like handing the client a signed token instead of keeping a session in server memory.
+
+| `tcp_syncookies` | Meaning |
+|---|---|
+| 0 | off |
+| 1 (default) | send cookies only when the line overflows |
+| 2 | always send cookies, for testing |
+
+> One number can hold only so much. Some options may be lost, and the manual too calls cookies a last resort.
+
+## Check yourself
+
+<Quiz questions={LISTEN_BACKLOG_QUIZ} />
+
+## Sources
+
+- Linux manual pages [listen(2)](https://man7.org/linux/man-pages/man2/listen.2.html) (the two lines and the backlog, `somaxconn`, a full line may ignore requests) and [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html) (`tcp_max_syn_backlog`, `tcp_syncookies` as a last resort); kernel documentation, [IP Sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html) (`tcp_syncookies` 2).
+- [RFC 4987](https://www.rfc-editor.org/rfc/rfc4987). SYN floods and SYN cookies.
+- Linux kernel source, [include/net/sock.h](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/include/net/sock.h). `sk_acceptq_is_full`, which decides whether the line waiting for accept is full. `inet_csk_reqsk_queue_is_full` in [inet_connection_sock.h](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/include/net/inet_connection_sock.h) and `tcp_conn_request` in [tcp_input.c](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/net/ipv4/tcp_input.c): the half-open line is compared with the backlog too.
+- Java 21 documentation, [ServerSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/ServerSocket.html) (the backlog, `accept`) and [Networking Properties](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/doc-files/net-properties.html) (`java.net.preferIPv4Stack`). [RFC 4291](https://www.rfc-editor.org/rfc/rfc4291) section 2.5.5.2 on IPv4-mapped IPv6 addresses.
+- The `jshell` code and the backlog 2 test were run in an OpenJDK 21 container (kernel 6.18).

@@ -12,6 +12,14 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-18 - TCP 연결을 작은 레슨으로 (v1.14.0, MINOR: 새 레슨)
+
+- **TCP 연결 10편**: 묶음 `src/content/network/tcp-connection.group.ts`(옛 slug `tcp-handshake`), 공용 상태 모델 `src/lib/tcp-endpoint.ts`. 연결은 양쪽의 기록, 3-way 핸드셰이크, ISN: 시작 번호 고르기, 연결이 안 될 때, accept 를 기다리는 줄, seq 와 ack 따라가기, FIN: 연결 끊기, TIME-WAIT: 먼저 닫은 쪽, CLOSE-WAIT 가 쌓일 때, TCP 상태 열한 가지.
+- **화면 확인과 정리**: 두 언어와 두 폭(1440x900, 390x800)의 모든 단계와 쪽(가로 넘침, 표, 코드, 퀴즈)을 확인. 겹침이나 잘림 없음. 옛 TCP 연결 CSS 를 지우고 `tcp-flow-control` 이 쓰는 `.stage-tcp-lane`, `.stage-tcp-dot`, `.stage-tcp-dot--now` 셋을 남긴 뒤 `tcp-flow-control` 화면과 e2e(4/4)로 회귀 없음을 확인.
+- **링크와 규칙**: 이미 나눈 두 레슨(`private-addresses`, `sequence-and-ack`)의 옛 주소 링크를 `three-way-handshake` 로 갱신. `domain-contract.md` 의 NET-001 에 재대조 기록을 더하고 새 장면 10개의 수용 사례를 갱신. `e2e/smoke.spec.ts` 목차 트리 시험의 옛 제목(`TCP 3-way 핸드셰이크와 연결 종료`)을 묶음 제목(`TCP 연결`)으로 고침.
+- **검증**: `npm run verify` 통과(typecheck, lint, format:check, Vitest 153파일 2,160개, 훅 31건, 정적 빌드 297쪽). WSL 의 Docker Desktop 이 꺼져 있어 `npm run docker:up`(http://localhost:8084)은 실행하지 못했고, 빌드된 `out/` 을 정적 서버로 띄워 Playwright 전체 e2e 를 돌림: 첫 실행 544 통과, 8 건너뜀, 2 실패(목차 트리 시험의 옛 제목) -> 시험 제목을 고친 뒤 `typecheck`, `lint`, `format:check` 와 `목차 트리` 시험 2 통과 확인(합계 546 통과, 8 건너뜀, 실패 0). desktop, mobile 홈과 새 장면 10개 스크린샷 확인.
+- **다음**: 포트와 소켓(10편), TCP 흐름 제어(10편) 차례로 화면 확인, 검증, 공개.
+
 ## 2026-12-18 - IP 헤더와 TTL 을 작은 레슨으로 (v1.13.0, MINOR: 새 레슨)
 
 - **IP 헤더 7편**: 묶음 `src/content/network/ip.group.ts`(옛 slug `ip-header`). IP 가 하는 일, IPv4 헤더 읽기, Protocol: 다음에 넘길 곳, TTL: 패킷의 남은 수명, TTL 로 길 찾기, IP 헤더 체크섬, IPv6 헤더와 비교.

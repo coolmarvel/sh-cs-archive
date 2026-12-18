@@ -1,0 +1,102 @@
+import { ConnectionRefusedScene } from "@/animations/connection-refused/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { CONNECTION_REFUSED_QUIZ } from "./connection-refused.quiz";
+
+You knock on a door and a voice says, "Nobody by that name here." You can leave right away. A house that stays silent is different. Maybe they did not hear, so you knock a few more times and stand there for a good while.
+
+TCP connections fail in the same two ways: they are **refused** at once, or there is **no answer**. Knowing which one you got points to where the problem is.
+
+## At a glance
+
+- If no app has opened the port, the server refuses at once with **RST**. The error is `Connection refused`.
+- If a firewall drops the SYN, there is **no answer**. The error is `Connection timed out`.
+- With no answer, the client keeps resending its SYN. With Linux's defaults that takes **more than 2 minutes**.
+- So set a time limit yourself in code.
+
+## Watch it work
+
+At the top is the road the SYN takes, and the bar below is the time waited. The length of each brick is proportional to its seconds.
+
+<ConnectionRefusedScene />
+
+- [Step 2](?s=0&step=2#anim-1): it is not an app that refuses but the operating system's TCP. With no app there, no app could answer.
+- [No answer, step 3](?s=1&step=3#anim-1): from here each wait is twice as long as the last.
+- [No answer, step 6](?s=1&step=6#anim-1): half of the 131 seconds is the last wait alone.
+
+## Refused: an RST comes right back
+
+When a segment arrives where there is no connection, TCP answers with **RST** (RFC 9293). A port with no listening app is such a place. Here is a SYN to port 81 and its answer, as captured.
+
+```text
+192.0.2.10.50000 > 198.51.100.20.81: Flags [S], seq 843771852
+198.51.100.20.81 > 192.0.2.10.50000: Flags [R.], seq 0, ack 843771853
+```
+
+Less than 0.1 milliseconds passed between the two lines. In a terminal, `nc` shows it right away.
+
+```bash
+nc -z -v 127.0.0.1 1
+```
+
+```text
+nc: connect to 127.0.0.1 port 1 (tcp) failed: Connection refused
+```
+
+In Java it is a `ConnectException`. The Java documentation says it typically happens when no process is listening on that address and port.
+
+## Silence: resend and wait
+
+If a firewall quietly drops the SYN, not even an RST comes back. The client assumes the SYN may have been lost and sends it again.
+
+Linux first resends 1 second apart, then doubles the wait to 2, 4, 8 seconds and so on. When it ends differs a little depending on where you look.
+
+| Where | Last SYN sent | Gives up |
+|---|---|---|
+| Calculation in the kernel documentation | 67 s | 131 s |
+| The tcp(7) manual, an older calculation | | about 127 s |
+| Our own test | about 71 s | about 138 s |
+
+The kernel documentation's figure uses two defaults: `tcp_syn_retries` 6, and `tcp_syn_linear_timeouts` 4, which sends the first few at equal intervals. The scene follows this calculation.
+
+The five tries a second apart exist only from **kernel 6.5** on. Before that the wait doubled from the start and ended at about 127 seconds, which is the number in the manual.
+
+Our own test connected to 192.0.2.1, a documentation address that never answers. It resent 10 times, as calculated, and ran a few seconds late.
+
+## Set a time limit in Java
+
+No user should have to wait 2 minutes. Give `connect` a limit.
+
+```java
+try (Socket socket = new Socket()) {
+    socket.connect(new InetSocketAddress("192.0.2.1", 80), 3_000); // 3 seconds
+} catch (SocketTimeoutException e) {
+    // no answer: a firewall, a wrong address
+} catch (ConnectException e) {
+    // refused: the server is up, but no app has opened the port
+}
+```
+
+A limit of 0 means wait forever. `new Socket(address, port)` has no limit either, so it waits until the operating system gives up. The timeout then also arrives as a `ConnectException`, with the message `Connection timed out`.
+
+## From the error to the cause
+
+| Error | Meaning | Look here first |
+|---|---|---|
+| Connection refused | we reached the machine | is the app running, is the port right |
+| Connection timed out | no answer came back | firewall rules, the address |
+| No route to host | could not reach the machine | is the machine on, is the address right |
+
+A machine that is off on the **same network** gives the third line, not silence. [ARP](/en/learn/network/ethernet-arp/) asks three times and never learns its MAC address; in our test it failed after 3 seconds. In Java it is a `NoRouteToHostException`.
+
+> Some firewalls are set to refuse with RST instead of dropping. So a refusal does not always mean "there is no app".
+
+## Check yourself
+
+<Quiz questions={CONNECTION_REFUSED_QUIZ} />
+
+## Sources
+
+- [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) section 3.5.2. A segment that belongs to no connection is answered with RST.
+- Linux kernel documentation, [IP Sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html) (`tcp_syn_retries`, `tcp_syn_linear_timeouts`, 67 and 131 seconds, the three ARP questions as `mcast_solicit`), and the [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html) manual (about 127 seconds).
+- Java 21 documentation, [Socket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Socket.html) (the time limit of `connect`, 0 is infinite) and [ConnectException](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/ConnectException.html). JDK 21 source, [Net.c](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/unix/native/libnio/ch/Net.c) (which error becomes which exception).
+- The capture, `nc`, the time to 192.0.2.1 and the time to an absent address on the same network were checked on Ubuntu 24.04 (WSL, kernel 6.18); `ConnectException` and `SocketTimeoutException` on OpenJDK 21.

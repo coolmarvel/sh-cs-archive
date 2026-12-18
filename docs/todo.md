@@ -14,7 +14,7 @@ domain: development
 
 M1 순서와 상세는 `plans/0001-mvp.md`.
 
-- [ ] 공개한 레슨을 모두 작은 레슨과 새 장면으로 나누기 - `plans/0005-small-lessons.md` (NAT, OSI, 이더넷, 서브넷, TCP 와 UDP, IP 헤더 끝, 다음 TCP 연결)
+- [ ] 공개한 레슨을 모두 작은 레슨과 새 장면으로 나누기 - `plans/0005-small-lessons.md` (NAT, OSI, 이더넷, 서브넷, TCP 와 UDP, IP 헤더, TCP 연결 끝, 다음 포트와 소켓)
 - [ ] 재생기 직접 입력, 시나리오 프리셋 (전체 화면은 v0.41.0) - `src/components/player/step-player.tsx`
 
 ## P2 - 가까운 로드맵

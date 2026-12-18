@@ -1,0 +1,98 @@
+import { CloseWaitScene } from "@/animations/close-wait/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { CLOSE_WAIT_QUIZ } from "./close-wait.quiz";
+
+If you book a meeting room and never press "Done", the room stays marked as in use after everyone has left. Let such rooms add up, and one day there is no free room.
+
+**CLOSE-WAIT** is that kind of room. The peer has left and TCP has done its part, but my app has not called `close()`.
+
+## At a glance
+
+- When the **peer closes first**, my side of the connection goes to CLOSE-WAIT.
+- It ends only when my app calls `close()`. **It does not go away with time**.
+- If the number keeps growing, usually some code is not closing its sockets.
+- The similarly named TIME-WAIT is a normal state that goes away by itself.
+
+## Watch it work
+
+On the left are connections I closed first, on the right connections the peer closed first. Watch how the two piles come to differ as time passes.
+
+<CloseWaitScene />
+
+- [Step 3](?step=3#anim-1): nobody touched the left pile, and it is gone.
+- [Step 4](?step=4#anim-1): the operating system cannot tell whether the app is done with these sockets, so it leaves them alone.
+- [Step 6](?step=6#anim-1): the height on the right is the number of connections the app forgot.
+
+## The two states compared
+
+| | TIME-WAIT | CLOSE-WAIT |
+|---|---|---|
+| Who gets it | the side that closed first | the side whose peer closed first |
+| What it waits for | time to pass | my app to call `close()` |
+| How it ends | by itself after 60 seconds (Linux) | only when the app closes |
+| If you see many | there are many short connections | usually a missing `close()` in the code |
+
+## A server that does not close for 3 seconds
+
+We made a server that waits 3 seconds after a FIN before closing, and looked with `ss -tano` in between. The server's port is 18080.
+
+```text
+State      Recv-Q Send-Q Local Address:Port  Peer Address:Port Process
+CLOSE-WAIT 0      0          127.0.0.1:18080    127.0.0.1:50001
+FIN-WAIT-2 0      0          127.0.0.1:50001    127.0.0.1:18080 timer:(timewait,59sec,0)
+```
+
+- Line 1 is the server's side. It has **no timer**, which means waiting will not change it.
+- Line 2 is the client's side. It waits for the server's FIN, but because its app has let go, only for up to 60 seconds.
+
+> The timer on line 2 is called timewait because Linux handles both waits with one timer. The state really is FIN-WAIT-2.
+
+## What happens when they pile up
+
+Each socket holds one file descriptor, and a process may open only so many. We lowered that limit to 64 for a Java server and kept connecting and disconnecting. The server never closed its sockets.
+
+| What we did | What we saw |
+|---|---|
+| Connected and disconnected 51 times | `java.io.IOException: Too many open files` |
+| CLOSE-WAIT at that moment | 50 |
+| The server closed all the sockets | 0, and new connections worked again |
+
+So this bug goes off **days later**. All is well right after a release, and then, the moment the limit is reached, not one new connection gets in. [Linux file descriptors and pipes](/en/learn/os/linux-fd-pipes/) covers the limit and how to check it.
+
+## How to fix it
+
+Do not leave closing to human memory. In Java, use try-with-resources.
+
+```java
+while (true) {
+    Socket client = server.accept();
+    pool.submit(() -> {
+        try (client) {                                    // closed even on an exception
+            InputStream in = client.getInputStream();
+            int b;
+            while ((b = in.read()) != -1) handle(b);      // -1: the peer sent a FIN
+        }
+        return null;
+    });
+}
+```
+
+It happens without handling sockets directly, too. The response body of an HTTP client and a connection borrowed from a pool must also be closed to go back.
+
+To track it down, first find which process and which peer.
+
+```bash
+ss -tanp state close-wait
+```
+
+If one peer address dominates, suspect the code that calls that peer first.
+
+## Check yourself
+
+<Quiz questions={CLOSE_WAIT_QUIZ} />
+
+## Sources
+
+- [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) section 3.3.2 on what CLOSE-WAIT is, 3.6 on the FIN going out only when the app closes.
+- Linux manual pages [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html) (`tcp_fin_timeout`), [accept(2)](https://man7.org/linux/man-pages/man2/accept.2.html) (`EMFILE`, the process's descriptor limit) and [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html). Kernel source, [include/net/tcp.h](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/include/net/tcp.h) (the constants of both waits).
+- The `ss` output was checked on Ubuntu 24.04 (WSL, kernel 6.18), the descriptor limit in an OpenJDK 21 container.
