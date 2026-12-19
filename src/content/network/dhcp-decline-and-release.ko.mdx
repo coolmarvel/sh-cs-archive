@@ -1,0 +1,99 @@
+import { DhcpDeclineAndReleaseScene } from "@/animations/dhcp-decline-and-release/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DHCP_DECLINE_AND_RELEASE_QUIZ } from "./dhcp-decline-and-release.quiz";
+
+DHCP 서버가 `ACK` 를 주었다고 끝이 아닙니다. 누군가 같은 주소를 손으로 적어 쓰고 있을 수도 있고, 심지어 같은 망에 가짜 공유기가 꽂혀 엉뚱한 게이트웨이를 뿌릴 수도 있습니다.
+
+주소 충돌을 막는 **ARP Probe 와 DECLINE**, 주소를 돌려주는 **RELEASE**, 같은 기기에 늘 같은 주소를 주는 **예약**, 그리고 **가짜 서버** 방어까지 한 번에 살펴봅니다.
+
+## 한눈에 보기
+
+- PC 는 `ACK` 뒤 보낸 IP 를 `0.0.0.0` 으로 비운 **ARP Probe** 로 충돌을 검사하고, 응답이 오면 `DECLINE` 을 브로드캐스트한 뒤 10초 이상 기다려 다시 시작한다.
+- **`RELEASE`** 는 서버에게 유니캐스트로 보내는 반납 알림(답장 없음)이며, 안 보내도 임대가 끝나면 주소는 돌아온다.
+- 고정 주소 대신 서버에 MAC 을 등록하는 **예약**을 쓰면 마스크와 DNS 변경을 서버 한 곳에서 관리할 수 있다.
+- RFC 2131 DHCP 에는 서버 인증이 없어 스위치의 **DHCP snooping** 등으로 가짜 서버의 응답을 막아야 한다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 `ACK` 로 `.100` 을 받은 PC 가 `ARP Probe` 로 고정 IP 기기와의 충돌을 발견하고, `DECLINE` 뒤 새 주소 `.101` 을 받는 흐름입니다. 둘째 시나리오는 스위치의 `DHCP snooping` 이 비신뢰 포트에서 온 가짜 공유기의 `OFFER` 를 차단하는 모습입니다.
+
+<DhcpDeclineAndReleaseScene />
+
+눈여겨볼 곳은 셋입니다.
+
+- [ARP Probe 와 충돌 1 ~ 2단계](?s=0&step=1#anim-1): 이웃의 ARP 캐시를 더럽히지 않으려 보낸 IP 를 `0.0.0.0` 으로 비워 묻고, 고정 기기가 응답하면 충돌이 확인된다.
+- [DECLINE 3 ~ 4단계](?s=0&step=3#anim-1): PC 가 `DECLINE` 을 브로드캐스트하면 서버는 `.100` 을 사용 불가로 빼 두고, PC 는 10초 이상 기다린 뒤 `.101` 을 받는다.
+- [DHCP snooping 2 ~ 3단계](?s=1&step=2#anim-1): 비신뢰 포트에서 나온 가짜 `OFFER` 는 스위치에서 버려지고, 신뢰 포트의 진짜 서버 `OFFER` 만 PC 에 닿는다.
+
+## 충돌 검사: ARP Probe 와 DECLINE
+
+누군가 서버 기록에 없는 주소를 손으로 적어 쓰고 있을 수 있습니다. 그래서 PC 는 `ACK` 뒤 그 주소로 [ARP](/learn/network/arp/) 요청을 보냅니다. 보낸 IP 를 `0.0.0.0` 으로 비운 요청을 **ARP Probe** 라고 합니다(RFC 5227). 자기 주소로 적으면 이웃의 ARP 캐시가 더러워지기 때문입니다.
+
+| ARP Probe 의 결과 | PC 가 하는 일 |
+|---|---|
+| 조용하다 | 주소를 걸고 쓴다 |
+| 누가 답한다 | DECLINE 을 브로드캐스트하고 10초 이상 기다렸다가 처음부터 다시 시작한다 |
+
+다른 호스트가 `192.0.2.100` 을 쓰게 해 두고 `udhcpc -a` 로 잡은 순서입니다.
+
+```text
+0.101 ACK      yiaddr=192.0.2.100
+0.131 ARP      who-has 192.0.2.100 tell 0.0.0.0
+0.131 ARP      192.0.2.100 is-at 02:00:00:00:00:0b
+0.182 DECLINE  모두에게, 50=192.0.2.100 54=192.0.2.2
+20.33 DISCOVER
+20.40 ACK      yiaddr=192.0.2.101
+```
+
+서버는 `DECLINE` 을 받은 주소를 쓸 수 없는 것으로 표시하고 다음 주소를 줍니다. `udhcpc` 는 `-a` 를 주어야 이 검사를 하며, `systemd-networkd` 의 `SendDecline=` 도 기본값이 꺼짐입니다.
+
+### RELEASE: 반납은 예의일 뿐
+
+PC 가 주소를 더 쓰지 않으면 `RELEASE` 를 서버에게 유니캐스트로 보내며 답장은 없습니다. 주소를 기억해 두는 PC 는 정상 종료 때도 보통 보내지 않고, 전원이 갑자기 나가면 아예 못 보냅니다.
+
+그래도 괜찮습니다. **임대에는 끝이 있어** 서버가 기다리면 저절로 돌아옵니다. 자바의 `try-with-resources` 와 달리, 닫지 않아도 시간이 닫아 주는 자원입니다.
+
+## 같은 기기에 늘 같은 주소: 예약과 함정
+
+프린터나 서버처럼 주소가 바뀌면 곤란한 기기는 기기마다 손으로 적는 대신, 서버에 "이 MAC 에는 이 주소" 라고 적어 두는 **예약(reservation)** 을 씁니다.
+
+```bash
+dnsmasq --dhcp-range=192.0.2.100,192.0.2.120,2m \
+        --dhcp-host=02:00:00:00:00:0a,192.0.2.50,printer
+```
+
+이 설정에서 MAC 이 맞는 PC 는 `192.0.2.50` 을, 다른 PC 는 풀에서 `192.0.2.113` 을 받았습니다. 네 메시지는 똑같이 오가며 마스크와 DNS 서버도 계속 서버 한 곳에서 관리합니다.
+
+| 방법 | 적는 곳 | 망 설정이 바뀌면 |
+|---|---|---|
+| 고정 주소 | 기기마다 | 기기를 하나씩 고친다 |
+| 예약 | DHCP 서버 | 다음 갱신 때 기기가 따라온다 |
+
+무선 랜에서 기기가 MAC 을 무작위로 바꾸면 예약이 안 맞을 수 있어 옵션 61(클라이언트 식별자)로 예약하는 서버도 있습니다. 고정 주소를 꼭 써야 한다면 **DHCP 풀 밖에서 고릅니다**. 풀 안에서 고르면 그 기기가 꺼져 있을 때 서버의 핑 확인도 통과해 남에게 같은 주소가 나갈 수 있습니다.
+
+## 가짜 서버와 방어
+
+RFC 2131 7절은 DHCP 가 "지금 모양으로는 꽤 안전하지 않다" 고 스스로 적습니다. 서버가 진짜인지 확인하는 절차가 없어, 누가 DHCP 서버가 켜진 공유기를 꽂기만 해도 `OFFER` 를 보낼 수 있습니다.
+
+먼저 온 제안이 뽑히면 PC 는 엉뚱한 게이트웨이와 DNS 서버를 받습니다. 인터넷이 끊기면 다행이고, 악의가 있다면 **망 밖으로 나가는 트래픽**이 그 기계를 거칠 수 있습니다.
+
+| 막는 곳 | 방법 |
+|---|---|
+| 스위치 | DHCP snooping: 서버가 있는 포트만 믿고, 다른 포트에서 온 OFFER, ACK, NAK 를 버린다 |
+| Hyper-V | `DhcpGuard`: 서버인 척하는 가상 머신의 DHCP 메시지를 버린다 |
+| Active Directory | 권한을 받지 않은 윈도우 DHCP 서버는 주소를 빌려주지 않는다 |
+
+서브넷마다 서버를 두지 않고 라우터 너머의 서버와 대화하는 **릴레이 에이전트**는 다음 [다른 서브넷의 서버: 릴레이](/learn/network/dhcp-relay-agent/) 레슨에서 이어집니다.
+
+## 확인 퀴즈
+
+<Quiz questions={DHCP_DECLINE_AND_RELEASE_QUIZ} />
+
+## 출처
+
+- [RFC 2131](https://www.rfc-editor.org/rfc/rfc2131.txt) 3.1절(DECLINE 과 10초 대기, RELEASE), 7절(보안과 가짜 서버).
+- [RFC 5227](https://www.rfc-editor.org/rfc/rfc5227.txt) IPv4 Address Conflict Detection: ARP Probe.
+- [dnsmasq(8)](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html)(`--dhcp-host`), [busybox udhcpc](https://manpages.debian.org/bookworm/udhcpc/udhcpc.8.en.html)(`-a`), [systemd.network(5)](https://www.man7.org/linux/man-pages/man5/systemd.network.5.html)(`SendDecline=`).
+- Cisco [DHCP Snooping](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst6500/ios/15-4SY/config_guide/sup6T/15_3_sy_swcg_6T/dhcp_snooping.html) (Catalyst 6500, IOS 15.4SY).
+- Microsoft Learn: [DHCP 서버 설치와 권한 부여](https://learn.microsoft.com/en-us/windows-server/networking/technologies/dhcp/quickstart-install-configure-dhcp-server), [DhcpGuard](https://learn.microsoft.com/en-us/powershell/module/hyper-v/set-vmnetworkadapter).
+- ARP 충돌과 예약 실험은 리눅스 6.18 컨테이너에서 `dnsmasq 2.90`, `udhcpc 1.35.0` 으로 2026-12-16 에 확인.

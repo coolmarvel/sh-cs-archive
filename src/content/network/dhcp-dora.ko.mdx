@@ -1,0 +1,132 @@
+import { DhcpDoraScene } from "@/animations/dhcp-dora/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DHCP_DORA_QUIZ } from "./dhcp-dora.quiz";
+
+도서관에서 책을 빌리듯, 컴퓨터는 네트워크에 들어올 때 IP 주소를 빌립니다. 빌려주는 창구가 **DHCP**(Dynamic Host Configuration Protocol) 서버이고, 책처럼 돌려줄 기한이 있습니다.
+
+그런데 막 켠 PC 에는 아직 자기 IP 주소가 없고 서버 주소도 모릅니다. 주소 없는 PC 가 어떻게 망 전체에 말을 걸어 **네 메시지(DORA)** 로 주소를 받아 오는지 따라갑니다.
+
+## 한눈에 보기
+
+- 주소가 없는 PC 는 보낸 IP `0.0.0.0`, 받는 IP `255.255.255.255` 로 망 전체에 대고 묻는다.
+- [UDP](/learn/network/udp-delivery/) 로 클라이언트는 **포트 68**, 서버는 **포트 67** 을 쓴다.
+- 처음 주소를 받을 때는 **DISCOVER, OFFER, REQUEST, ACK** 네 메시지가 같은 `xid` 로 오간다.
+- `OFFER` 는 제안일 뿐이며, PC 가 주소를 실제로 걸고 쓰는 때는 **ACK 를 받은 뒤**다.
+
+## 애니메이션으로 보기
+
+막 켠 PC 가 브로드캐스트로 `DISCOVER` 를 보내고, 서버가 `OFFER` 를 주며, PC 가 다시 브로드캐스트 `REQUEST` 로 고른 뒤 `ACK` 를 받아 `BOUND` 상태가 되는 흐름입니다.
+
+<DhcpDoraScene />
+
+눈여겨볼 곳은 셋입니다.
+
+- [DISCOVER 1단계](?step=1#anim-1): PC 는 `0.0.0.0:68` 에서 `255.255.255.255:67` 로 브로드캐스트해 서버뿐 아니라 같은 망의 다른 PC 까지 받는다.
+- [REQUEST 3단계](?step=3#anim-1): 서버 주소를 알게 된 뒤에도 옵션 50 과 54 를 담아 망 전체로 브로드캐스트한다.
+- [ACK 와 BOUND 4 ~ 5단계](?step=4#anim-1): 서버 기록이 `빌려줌(leased)` 으로 바뀌고, PC 는 ACK 를 받은 뒤에야 `192.0.2.100/24` 와 게이트웨이, DNS 를 적용한다.
+
+## 주소가 없는데 어떻게 말할까
+
+이름표 없는 사람이 방에 들어와 "누구 이름표 나눠 주는 분 계세요?" 하고 외치는 셈입니다. 누구인지 모르니 **모두에게** 외치고 자기 이름은 비워 둡니다.
+
+| 칸 | 값 | 뜻 |
+|---|---|---|
+| 보낸 IP | `0.0.0.0` | 이 망의 나. 아직 주소를 모를 때만 쓴다 |
+| 받는 IP | `255.255.255.255` | 이 망의 모두. 라우터가 다른 망으로 넘기지 않는다 |
+| 받는 MAC | `ff:ff:ff:ff:ff:ff` | 이더넷의 모두 |
+| 보낸 MAC | 내 랜카드 주소 | 같은 주소를 메시지의 `chaddr` 에도 적고, 서버는 그 칸을 보고 답한다 |
+
+IP 주소가 없어도 MAC 주소는 랜카드에 이미 있어 서버가 [이더넷 프레임](/learn/network/ethernet-frame/) 으로 이 PC 를 짚어 답할 수 있습니다. RFC 1122 3.2.1.3절은 `0.0.0.0` 을 "자기 주소를 알아내는 초기화 절차" 의 보낸 주소로만 허락합니다.
+
+### 포트가 둘인 까닭: 67 과 68
+
+TCP 는 연결할 상대의 주소가 필요하므로 DHCP 는 UDP 를 씁니다. 보통 클라이언트는 [임시 포트](/learn/network/ephemeral-ports/) 를 쓰지만 DHCP 는 **68 로 고정**되어 있습니다.
+
+| 방향 | 보낸 포트 | 받는 포트 |
+|---|---|---|
+| PC -> 서버 | 68 | 67 |
+| 서버 -> PC | 67 | 68 |
+
+서버의 답이 브로드캐스트일 수 있어 아무 포트로나 뿌리면 마침 그 포트를 듣던 다른 프로그램이 헷갈립니다. 포트 둘은 앞선 규약인 BOOTP(RFC 951) 에서 물려받았으며, 하나만 썼다면 답을 뿌릴 때마다 망의 다른 서버들까지 깨어났을 것입니다.
+
+### 실제 클라이언트는 패킷 소켓으로 듣는다
+
+운영체제는 내 주소도, 브로드캐스트도, 멀티캐스트도 아닌 IP 패킷을 일반 소켓에 넘기지 않습니다. 그런데 `OFFER` 의 받는 IP 주소는 아직 내 것이 아닙니다. 그래서 실험한 `dhclient`, `udhcpc`, `dhcpcd`, `systemd-networkd` 는 모두 **패킷 소켓(`packet(7)`)** 으로 프레임을 직접 받았습니다.
+
+자바의 `DatagramSocket` 을 68번 포트에 묶어 비교하니 차이가 그대로 보였습니다.
+
+| 조건 | 결과 |
+|---|---|
+| 경로가 하나도 없음 | 보내기부터 실패: `Network is unreachable` |
+| `255.255.255.255` 경로를 더함 | DISCOVER 는 나가고 OFFER 도 왔지만 프로그램은 못 받음 |
+| 거기에 `rp_filter` 를 끔 | 여전히 못 받음 |
+| 거기에 브로드캐스트 플래그를 켬 | OFFER 를 받음 |
+
+`rp_filter` 는 보낸 주소로 돌아갈 길을 따져 패킷을 버리는 리눅스의 검사입니다(값 2 는 길이 없을 때, 값 1 은 들어온 쪽이 가장 좋은 길이 아닐 때도 버림. 커널 문서 기본 0, 실험 WSL2 는 2).
+
+## 네 메시지: DISCOVER, OFFER, REQUEST, ACK
+
+1. **DISCOVER** (PC -> 모두): 서버를 찾는다.
+2. **OFFER** (서버 -> PC): 빌려줄 주소와 조건을 제안한다. 서버가 여럿이면 여러 통이 온다.
+3. **REQUEST** (PC -> 모두): 제안 하나를 골라 달라고 한다.
+4. **ACK** (서버 -> PC): 임대를 기록하고 확정한다.
+
+PC 가 `OFFER` 를 받아 서버 주소를 아는데도 `REQUEST` 를 모두에게 보내는 까닭은 **고르지 않은 서버들**도 결과를 들어야 하기 때문입니다. `REQUEST` 의 옵션 54 에 고른 서버 주소가 적혀 있어 다른 서버는 자기 제안이 뽑히지 않았음을 알고 그 주소를 다른 손님에게 내줄 수 있습니다.
+
+### 실제로 잡은 네 메시지
+
+컨테이너 안의 떨어진 망에서 `dnsmasq 2.90` 서버와 `udhcpc 1.35` 클라이언트를 돌리고 `tcpdump` 로 잡은 결과입니다(첫 칸은 초).
+
+```text
+0.000 0.000.0.0.68  > 255.255.255.255.67  DISCOVER xid 0xab863f5c
+0.002 192.0.2.2.67  > 192.0.2.112.68      OFFER    xid 0xab863f5c yiaddr=192.0.2.112 51=120 58=60 59=105
+0.052 0.0.0.0.68    > 255.255.255.255.67  REQUEST  xid 0xab863f5c 50=192.0.2.112 54=192.0.2.2
+0.067 192.0.2.2.67  > 192.0.2.112.68      ACK      xid 0xab863f5c yiaddr=192.0.2.112 51=120 58=60 59=105
+```
+
+네 통의 **xid** 가 같아 같은 망의 다른 PC 가 동시에 물어도 서로의 답을 구별합니다. `OFFER` 의 받는 주소가 `192.0.2.112` 인데 PC 는 아직 이 주소를 걸지 않았지만 프레임이 PC 의 MAC 으로 갔습니다.
+
+> 위 결과는 서버가 주소를 먼저 확인하지 않도록 `--no-ping` 을 준 것입니다. 빼면 `dnsmasq` 가 그 주소가 쓰이는지 확인하느라 OFFER 가 약 3초 늦었고, PC 는 그사이 DISCOVER 를 한 번 더 보냈습니다.
+
+## 직접 해 보기
+
+> 사무실이나 집의 망에서 DHCP 서버를 켜지 마세요. 아래는 컨테이너 안 두 이름공간끼리만 이어진 망이라 밖으로 나가지 않습니다.
+
+```bash
+docker run --rm -it --cap-add NET_ADMIN --cap-add SYS_ADMIN debian:bookworm-slim bash
+```
+
+```bash
+apt-get update -qq && apt-get install -y -qq iproute2 dnsmasq-base udhcpc tcpdump >/dev/null 2>&1
+
+ip netns add srv; ip netns add cli
+ip link add s0 netns srv type veth peer name c0 netns cli
+ip -n srv addr add 192.0.2.2/24 dev s0
+ip -n srv link set s0 up; ip -n cli link set c0 up
+
+ip netns exec srv dnsmasq --no-ping --port=0 --interface=s0 \
+  --dhcp-range=192.0.2.100,192.0.2.120,2m --dhcp-option=3,192.0.2.1 \
+  --dhcp-leasefile=/tmp/leases
+ip netns exec cli tcpdump -l -i c0 -nn -v 'port 67 or port 68' > /tmp/cap.txt 2>/dev/null &
+sleep 1
+ip netns exec cli udhcpc -i c0 -n -q
+sleep 1
+
+grep -E '\.6[78] >|DHCP-Message|Requested|Server-ID|Lease-Time' /tmp/cap.txt
+ip -n cli addr show c0
+cat /tmp/leases
+```
+
+이 네 메시지 안에 어떤 고정 칸과 옵션이 들어 있는지는 다음 [DHCP 메시지와 옵션](/learn/network/dhcp-message-and-options/) 레슨에서 열어 봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={DHCP_DORA_QUIZ} />
+
+## 출처
+
+- [RFC 2131](https://www.rfc-editor.org/rfc/rfc2131.txt) Dynamic Host Configuration Protocol: 네 메시지, 포트 67 과 68, `xid`, 클라이언트와 서버의 동작.
+- [RFC 951](https://www.rfc-editor.org/rfc/rfc951.txt) Bootstrap Protocol: 서버와 클라이언트 포트가 둘인 까닭.
+- [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122.txt) 3.2.1.3절: `0.0.0.0` 과 `255.255.255.255`.
+- 리눅스 [packet(7)](https://www.man7.org/linux/man-pages/man7/packet.7.html), 커널 [ip-sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html) 의 `rp_filter`, [dnsmasq(8)](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html), [busybox udhcpc](https://manpages.debian.org/bookworm/udhcpc/udhcpc.8.en.html).
+- 실험: 리눅스 6.18 컨테이너의 격리된 이름공간에서 `dnsmasq 2.90`, `udhcpc 1.35.0`, OpenJDK 21 `DatagramSocket` 으로 2026-12-16 에 확인.

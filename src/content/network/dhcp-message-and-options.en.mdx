@@ -1,0 +1,124 @@
+import { DhcpMessageAndOptionsScene } from "@/animations/dhcp-message-and-options/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DHCP_MESSAGE_AND_OPTIONS_QUIZ } from "./dhcp-message-and-options.quiz";
+
+Every DHCP request and reply shares **one message layout**. Only the first field (`op`) differs: 1 for a request, 2 for a reply. In Java terms, both sides pass around one fixed-field DTO.
+
+After 236 fixed bytes come a 4-byte magic cookie and a variable **options (TLV)** area. That option list is why DHCP delivers your subnet mask, default gateway, and DNS server in the same message as your IP.
+
+## At a glance
+
+- Every DHCP message is **236 fixed bytes + 4-byte magic cookie (`99, 130, 83, 99`) + options (TLV)**.
+- **`ciaddr`** is the IP the client already uses; **`yiaddr`** is the new IP the server hands out.
+- When `giaddr` and `ciaddr` are 0, bit 0 of `flags` (`0x8000`) asks the server to broadcast replies.
+- Even the message type (DISCOVER, OFFER, etc.) is **option 53**, and options end with **255**.
+
+## Follow the animation
+
+The first scenario shows how the 236 fixed bytes, magic cookie, and options change across `DISCOVER`, `OFFER`, `ACK`, and a renewing `REQUEST`. The second compares unicast vs. broadcast replies under the `flags` bit.
+
+<DhcpMessageAndOptionsScene />
+
+Three steps to watch closely:
+
+- [OFFER and ACK, steps 2 to 3](?s=0&step=2#anim-1): The server writes the new IP into `yiaddr` and packs mask (1), router (3), and DNS (6) into options.
+- [Renewing REQUEST, step 4](?s=0&step=4#anim-1): A client already holding an IP fills **`ciaddr`**, leaves `yiaddr` at zero, and omits options 50 and 54.
+- [Broadcast flag, steps 1 to 2](?s=1&step=1#anim-1): `flags=0x0000` unicasts to the PC's MAC; `flags=0x8000` broadcasts to everyone on the link.
+
+## 236 fixed bytes and the broadcast flag
+
+| Field | Bytes | Content |
+|---|---|---|
+| `xid` | 4 | Random number chosen by the PC; copied into the reply |
+| `flags` | 2 | Top bit is the broadcast flag (`0x8000`) |
+| `ciaddr` | 4 | The address the PC **already uses**, or 0 if none |
+| `yiaddr` | 4 | The address the server gives ("your IP address") |
+| `giaddr` | 4 | Relay agent's address, or 0 if none was crossed |
+| `chaddr` | 16 | PC's hardware address (Ethernet uses the first 6 bytes) |
+
+Fixed fields also include `htype`, `hlen`, `hops`, `secs`, `siaddr`, `sname`, and `file`, followed by the 4-byte magic cookie `99, 130, 83, 99` (`0x63825363`) and the options (RFC 2131 section 2).
+
+When `giaddr` and `ciaddr` are both 0, the PC chooses how replies return using the top bit of `flags`:
+
+| Flag | Server's OFFER and ACK | Which PC uses it |
+|---|---|---|
+| 0 (`0x0000`) | unicast to PC's MAC and `yiaddr` | A PC that can receive unicast before configuring an IP |
+| 1 (`0x8000`) | broadcast to `255.255.255.255` | A PC that cannot receive unicast before configuring an IP |
+
+Passing `-B` to `udhcpc` sets the flag, and OFFER and ACK went to `ff:ff:ff:ff:ff:ff` in capture. When `giaddr` is non-zero the reply goes to the relay; when `ciaddr` is non-zero it goes to that IP.
+
+## Key DHCP options (RFC 2132)
+
+Options are appended as **code, length, value** triples, ending with code `255`. Even the message type is option 53.
+
+| Code | Name | Value and use |
+|---|---|---|
+| 53 | message type | 1 DISCOVER, 2 OFFER, 3 REQUEST, 4 DECLINE, 5 ACK, 6 NAK, 7 RELEASE, 8 INFORM (settings only) |
+| 50 | requested IP | The address the PC asks for |
+| 54 | server identifier | IP of the chosen or responding server |
+| 51 | lease time | Seconds; all ones means an infinite lease |
+| 58, 59 | T1, T2 | Seconds; if absent, defaults to 0.5 and 0.875 of the lease |
+| 1 | subnet mask | Used to decide [what is on the same subnet](/en/learn/network/same-subnet/) |
+| 3 | router | Becomes the default gateway |
+| 6 | DNS server | The server that handles [name resolution](/en/learn/network/recursive-and-iterative/) |
+| 61 | client identifier | Label identifying this PC to the server; falls back to `chaddr` |
+
+## Building a message in Java
+
+Because every header field sits at a fixed offset, `ByteBuffer` can assemble a DISCOVER and parse its options directly.
+
+```java
+import java.nio.ByteBuffer;
+import java.util.HexFormat;
+
+public class DhcpMessage {
+    static ByteBuffer discover(byte[] mac, int xid, boolean broadcast) {
+        ByteBuffer m = ByteBuffer.allocate(300);                           // big-endian by default
+        m.put((byte) 1).put((byte) 1).put((byte) 6).put((byte) 0);         // op, htype, hlen, hops
+        m.putInt(xid);
+        m.putShort((short) 0).putShort((short) (broadcast ? 0x8000 : 0));  // secs, flags
+        m.position(28).put(mac);                                           // chaddr
+        m.position(236).putInt(0x63825363);                                // magic cookie
+        m.put(new byte[] {53, 1, 1});                                      // option 53: DISCOVER
+        m.put(new byte[] {55, 3, 1, 3, 6});                                // option 55: options we want
+        m.put((byte) 255);                                                 // end
+        return m;
+    }
+
+    static void printOptions(ByteBuffer m) {
+        m.position(240);                                                   // 236 fixed + 4 cookie
+        for (int code; (code = m.get() & 255) != 255; ) {
+            if (code == 0) continue;                                       // padding
+            byte[] value = new byte[m.get() & 255];
+            m.get(value);
+            System.out.println("option " + code + ": " + HexFormat.ofDelimiter(" ").formatHex(value));
+        }
+    }
+
+    public static void main(String[] args) {
+        byte[] mac = HexFormat.of().parseHex("02000000000a");
+        ByteBuffer m = discover(mac, 0x3d1e0a01, true);
+        System.out.printf("bytes=%d xid=%08x flags=%04x%n", m.capacity(), m.getInt(4), m.getShort(10));
+        printOptions(m);
+    }
+}
+```
+
+```text
+bytes=300 xid=3d1e0a01 flags=8000
+option 53: 01
+option 55: 01 03 06
+```
+
+Leave out `& 255` and byte 255 is read as `-1`, so the loop never stops at the end marker. How the lease timers from options 51, 58, and 59 run is next in [Leases and timers: T1 and T2](/en/learn/network/dhcp-lease-and-timers/).
+
+## Quiz
+
+<Quiz questions={DHCP_MESSAGE_AND_OPTIONS_QUIZ} />
+
+## Sources
+
+- [RFC 2131](https://www.rfc-editor.org/rfc/rfc2131.txt) Dynamic Host Configuration Protocol: section 2 message format, 4.1 broadcast flag and reply routing.
+- [RFC 2132](https://www.rfc-editor.org/rfc/rfc2132.txt) DHCP Options and BOOTP Vendor Extensions: magic cookie and option codes (1, 3, 6, 50, 51, 53, 54, 55, 58, 59, 61, 255).
+- [busybox udhcpc](https://manpages.debian.org/bookworm/udhcpc/udhcpc.8.en.html) (`-B` broadcast flag).
+- `udhcpc -B` broadcast replies and `DhcpMessage.java` execution were checked in Linux 6.18 containers with OpenJDK 21 (2026-12-16).

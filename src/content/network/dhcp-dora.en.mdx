@@ -1,0 +1,132 @@
+import { DhcpDoraScene } from "@/animations/dhcp-dora/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DHCP_DORA_QUIZ } from "./dhcp-dora.quiz";
+
+Much like borrowing a book from a library, a computer borrows an IP address when it joins a network. The lending desk is a **DHCP** (Dynamic Host Configuration Protocol) server, and the address comes with a due date.
+
+Yet a PC that just started has no IP address of its own and does not know where the server is. Here we follow how it speaks to the whole network and gets an address in **four messages (DORA)**.
+
+## At a glance
+
+- A PC with no address asks from source `0.0.0.0` to destination `255.255.255.255`, reaching the whole network.
+- Over [UDP](/en/learn/network/udp-delivery/), clients use **port 68** and servers use **port 67**.
+- Getting a first lease takes four messages with the same `xid`: **DISCOVER, OFFER, REQUEST, ACK**.
+- An `OFFER` is only a proposal; the PC applies the address only **after receiving ACK**.
+
+## Follow the animation
+
+Watch a freshly booted PC broadcast `DISCOVER`, receive `OFFER`, broadcast `REQUEST` with its choice, and enter `BOUND` once `ACK` arrives.
+
+<DhcpDoraScene />
+
+Three steps to watch closely:
+
+- [DISCOVER, step 1](?step=1#anim-1): The PC broadcasts from `0.0.0.0:68` to `255.255.255.255:67`, reaching both the server and other PCs on the LAN.
+- [REQUEST, step 3](?step=3#anim-1): Even after learning the server's IP, the PC still broadcasts REQUEST with options 50 and 54 so all servers hear it.
+- [ACK and BOUND, steps 4 to 5](?step=4#anim-1): The server marks the lease `leased`, and only after ACK does the PC configure `192.0.2.100/24`, gateway, and DNS.
+
+## How can it talk without an address?
+
+It is like someone without a name tag walking into a room and calling out "who hands out the name tags?" Not knowing who runs the desk, they call to **everyone** and leave their own name blank.
+
+| Field | Value | Meaning |
+|---|---|---|
+| Source IP | `0.0.0.0` | Me, on this network. Used only while the address is unknown |
+| Destination IP | `255.255.255.255` | Everyone on this network. Routers do not forward it |
+| Destination MAC | `ff:ff:ff:ff:ff:ff` | Everyone on the Ethernet |
+| Source MAC | my network card's address | Repeated in `chaddr` so the server can answer this host |
+
+Even without an IP address, the network card already has a MAC address, so the server can aim an [Ethernet frame](/en/learn/network/ethernet-frame/) right back at this PC. RFC 1122 section 3.2.1.3 allows `0.0.0.0` only as the source address during this initialization procedure.
+
+### Why two ports: 67 and 68
+
+TCP needs a peer address to connect, so DHCP uses UDP. Unlike ordinary clients that pick an [ephemeral port](/en/learn/network/ephemeral-ports/), DHCP **fixes port 68**.
+
+| Direction | Source port | Destination port |
+|---|---|---|
+| PC -> server | 68 | 67 |
+| server -> PC | 67 | 68 |
+
+Because the server's reply may be broadcast, sending to a random port could confuse another program listening there. DHCP inherited the two ports from BOOTP (RFC 951); with only one port, every broadcast reply would also wake up other servers on the network.
+
+### Real clients listen with packet sockets
+
+The OS hands an IP packet to a normal socket only if its destination is our own address, a broadcast, or a multicast. Because the OFFER's destination IP is not ours yet, `dhclient`, `udhcpc`, `dhcpcd`, and `systemd-networkd` all read frames directly through a **packet socket (`packet(7)`)**.
+
+Binding a Java `DatagramSocket` to port 68 exposes the difference:
+
+| Condition | Result |
+|---|---|
+| No route at all | Sending already fails: `Network is unreachable` |
+| Add a route for `255.255.255.255` | DISCOVER leaves and OFFER arrives, but the program never gets it |
+| Also turn off `rp_filter` | Still not received |
+| Also set the broadcast flag | The OFFER is received |
+
+`rp_filter` is Linux's reverse-path check (2 drops when no route back exists; 1 also drops when the incoming interface is not the best route back; kernel doc default is 0, WSL2 tested was 2).
+
+## The four messages: DISCOVER, OFFER, REQUEST, ACK
+
+1. **DISCOVER** (PC -> everyone): look for a server.
+2. **OFFER** (server -> PC): propose an address and settings. Multiple servers may send offers.
+3. **REQUEST** (PC -> everyone): accept one offer and ask for it.
+4. **ACK** (server -> PC): record the lease and confirm it.
+
+Even though the PC knows the server's IP after `OFFER`, it still broadcasts `REQUEST` so that **unselected servers** hear the outcome. Option 54 names the chosen server, telling the others their offers were declined so they can hand those addresses to other clients.
+
+### The four messages, captured
+
+Captured with `tcpdump` between `dnsmasq 2.90` and `udhcpc 1.35` in an isolated container network (first column is seconds):
+
+```text
+0.000 0.0.0.0.68    > 255.255.255.255.67  DISCOVER xid 0xab863f5c
+0.002 192.0.2.2.67  > 192.0.2.112.68      OFFER    xid 0xab863f5c yiaddr=192.0.2.112 51=120 58=60 59=105
+0.052 0.0.0.0.68    > 255.255.255.255.67  REQUEST  xid 0xab863f5c 50=192.0.2.112 54=192.0.2.2
+0.067 192.0.2.2.67  > 192.0.2.112.68      ACK      xid 0xab863f5c yiaddr=192.0.2.112 51=120 58=60 59=105
+```
+
+All four share one **xid**, letting simultaneous clients tell their replies apart. Notice `OFFER` is addressed to `192.0.2.112` even before the PC configures it, delivered via the PC's MAC address.
+
+> `--no-ping` skipped the server's pre-offer probe. Without it, `dnsmasq` checked whether the IP was in use, delaying OFFER by about 3 seconds while the PC sent another DISCOVER.
+
+## Try it yourself
+
+> Never start a DHCP server on an office or home network. The setup below runs strictly inside two isolated container namespaces.
+
+```bash
+docker run --rm -it --cap-add NET_ADMIN --cap-add SYS_ADMIN debian:bookworm-slim bash
+```
+
+```bash
+apt-get update -qq && apt-get install -y -qq iproute2 dnsmasq-base udhcpc tcpdump >/dev/null 2>&1
+
+ip netns add srv; ip netns add cli
+ip link add s0 netns srv type veth peer name c0 netns cli
+ip -n srv addr add 192.0.2.2/24 dev s0
+ip -n srv link set s0 up; ip -n cli link set c0 up
+
+ip netns exec srv dnsmasq --no-ping --port=0 --interface=s0 \
+  --dhcp-range=192.0.2.100,192.0.2.120,2m --dhcp-option=3,192.0.2.1 \
+  --dhcp-leasefile=/tmp/leases
+ip netns exec cli tcpdump -l -i c0 -nn -v 'port 67 or port 68' > /tmp/cap.txt 2>/dev/null &
+sleep 1
+ip netns exec cli udhcpc -i c0 -n -q
+sleep 1
+
+grep -E '\.6[78] >|DHCP-Message|Requested|Server-ID|Lease-Time' /tmp/cap.txt
+ip -n cli addr show c0
+cat /tmp/leases
+```
+
+What fixed fields and options sit inside each message is next in [DHCP messages and options](/en/learn/network/dhcp-message-and-options/).
+
+## Quiz
+
+<Quiz questions={DHCP_DORA_QUIZ} />
+
+## Sources
+
+- [RFC 2131](https://www.rfc-editor.org/rfc/rfc2131.txt) Dynamic Host Configuration Protocol: the four messages, ports 67 and 68, `xid`, client and server rules.
+- [RFC 951](https://www.rfc-editor.org/rfc/rfc951.txt) Bootstrap Protocol: why server and client use two separate ports.
+- [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122.txt) section 3.2.1.3: `0.0.0.0` and `255.255.255.255`.
+- Linux [packet(7)](https://www.man7.org/linux/man-pages/man7/packet.7.html), kernel [ip-sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html) (`rp_filter`), [dnsmasq(8)](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html), [busybox udhcpc](https://manpages.debian.org/bookworm/udhcpc/udhcpc.8.en.html).
+- Experiments: isolated namespaces in containers on Linux 6.18 with `dnsmasq 2.90`, `udhcpc 1.35.0`, and OpenJDK 21 `DatagramSocket` (2026-12-16).

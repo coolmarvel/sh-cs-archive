@@ -1,0 +1,79 @@
+import { DhcpTwoServersAndNakScene } from "@/animations/dhcp-two-servers-and-nak/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DHCP_TWO_SERVERS_AND_NAK_QUIZ } from "./dhcp-two-servers-and-nak.quiz";
+
+A network does not always have just one DHCP server. Operators often run two servers with non-overlapping pools for redundancy, and laptops frequently move from a cafe LAN straight into an office LAN.
+
+This lesson shows how **option 54** settles competing `OFFER` messages, and why a server answers an **INIT-REBOOT** request with a broadcast **NAK** or with **silence**.
+
+## At a glance
+
+- When two servers with disjoint pools both send `OFFER`, the PC picks one and broadcasts `REQUEST` with **option 54** naming the winner.
+- The server that was not chosen drops its offer and records nothing (an `OFFER` is not a lease record).
+- A restarting PC that remembers its old IP skips `DISCOVER` and sends an `INIT-REBOOT` `REQUEST` (`ciaddr=0`, option 50 set, option 54 omitted).
+- A server replies with a broadcast `NAK` when the address belongs to the wrong network, but stays **silent** when the subnet matches and it has no record of that PC.
+
+## Watch it happen
+
+The first scenario shows servers A and B offering `.100` and `.150`, then server B clearing its offer upon hearing `REQUEST` with option 54 set to server A. The second shows a laptop remembering `198.51.100.23` receiving a broadcast `NAK` on `192.0.2.0/24` and restarting from `DISCOVER`.
+
+<DhcpTwoServersAndNakScene />
+
+Three things to notice:
+
+- [Two servers steps 2 to 3](?s=0&step=2#anim-1): broadcasting `REQUEST` with option 54 lets server B know it lost so it clears its offer immediately.
+- [INIT-REBOOT step 1](?s=1&step=1#anim-1): `ciaddr=0`, option 50 present, and **option 54 omitted** tell servers the client is checking an old address rather than picking an offer.
+- [Broadcast NAK step 2](?s=1&step=2#anim-1): `NAK` sets `yiaddr=0.0.0.0`, puts `wrong network` in option 56, and broadcasts so the laptop discards the stale IP.
+
+## When there are two servers
+
+One network may run two servers safely if their pools do not overlap, so new PCs still get addresses if one server goes down. Here is a capture with servers `192.0.2.2` and `192.0.2.3` running.
+
+```text
+0.000 DISCOVER  to everyone
+0.008 OFFER     192.0.2.2 offers 192.0.2.112
+0.010 OFFER     192.0.2.3 offers 192.0.2.162
+0.010 REQUEST   to everyone, 50=192.0.2.112 54=192.0.2.2
+0.062 ACK       192.0.2.2
+```
+
+The losing server's lease file stayed **empty** because an offer is not a lease record. Whether to hold an offered address briefly is up to the server, and `dnsmasq 2.90` did not hold it. The RFC does not dictate which offer the client must choose; `dhclient` in this experiment chose the first one to arrive.
+
+## Reusing an old address: INIT-REBOOT, NAK, and silence
+
+A client can save its address to disk. On restart, it skips `DISCOVER` and starts with `REQUEST` to verify the saved IP, finishing in two messages if valid.
+
+| What the server knows | Answer |
+|---|---|
+| Requested address is not from this network | NAK |
+| Right network, no record of this PC | Silence |
+| Right network, record has a different address | NAK |
+| Network and address match the record | ACK |
+
+With no record on the right network, the server stays **silent** because the PC may be another server's customer; rejecting someone else's client would break a healthy lease.
+
+When `giaddr` is 0, a `NAK` is **always broadcast**, because the PC may hold an invalid IP or subnet mask and might not answer ARP. Upon receiving `NAK`, the PC discards the old IP and restarts with `DISCOVER`.
+
+### Experiment: bringing a cafe address to the office
+
+On `192.0.2.0/24`, `dhclient` started while remembering `198.51.100.23`.
+
+| Server setting | Result |
+|---|---|
+| `dnsmasq` default, no record of this PC | Silence. Three REQUESTs, then DISCOVER only after 13 seconds |
+| `--dhcp-authoritative` | Immediate NAK with option 56 `wrong network`. New IP 30 ms later |
+
+If reconnecting after moving a laptop feels weirdly slow, this difference can explain it. RFC 2131 says a server SHOULD send `NAK` when the network is wrong; by default `dnsmasq 2.90` stayed silent toward unknown PCs while sending `NAK` to clients already in its lease table.
+
+Next, learn how clients detect address conflicts with `DECLINE`, return addresses with `RELEASE`, use reservations, and block rogue servers in [Conflicts, releases, reservations and rogues](/en/learn/network/dhcp-decline-and-release/).
+
+## Quiz
+
+<Quiz questions={DHCP_TWO_SERVERS_AND_NAK_QUIZ} />
+
+## Sources
+
+- [RFC 2131](https://www.rfc-editor.org/rfc/rfc2131.txt) sections 3.1 to 3.2 (multiple servers and INIT-REBOOT), 4.1 (broadcast NAK), and 4.3.2 (server REQUEST handling and silence).
+- [RFC 2132](https://www.rfc-editor.org/rfc/rfc2132.txt) sections 9.6 to 9.9 (options 50, 54, and 56).
+- [dnsmasq(8)](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html) (`--dhcp-authoritative`).
+- Two-server and cafe-to-office captures run on 2026-12-16 in Linux 6.18 containers with `dnsmasq 2.90` and `dhclient 4.4.3`.

@@ -1,0 +1,60 @@
+import { DhcpRelayAgentScene } from "@/animations/dhcp-relay-agent/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DHCP_RELAY_AGENT_QUIZ } from "./dhcp-relay-agent.quiz";
+
+`DISCOVER` and `REQUEST` go out to `255.255.255.255`, and broadcasts **do not cross routers**. Nobody wants to maintain a separate DHCP server in every office subnet or floor.
+
+A router solves this by acting as a **relay agent**: it catches the local broadcast, fills in `giaddr`, and forwards the request by unicast to a central DHCP server in another subnet.
+
+## At a glance
+
+- Broadcasts stop at routers, so the router works as a **relay agent** that unicasts requests to a central DHCP server.
+- The relay writes the IP of the receiving interface into **`giaddr`** and increments **`hops`**.
+- The server reads **`giaddr`** to pick the matching subnet pool and sends its reply back to `giaddr`.
+- A relay does not rely on ordinary IP forwarding; it receives the packet and **builds a new message**.
+
+## Watch it happen
+
+Follow a PC on subnet B (`198.51.100.0/24`) broadcasting `DISCOVER`, the relay (`198.51.100.1`) setting `giaddr` and `hops` to unicast to the central server (`192.0.2.2`) on subnet A, and the reply coming back with `198.51.100.53`.
+
+<DhcpRelayAgentScene />
+
+Three things to notice:
+
+- [Relay unicast step 1](?step=1#anim-1): the relay puts its subnet-B interface address `198.51.100.1` into `giaddr`, raises `hops` from 0 to 1, and unicasts to port 67 on the server.
+- [Pool selection and reply steps 2 to 3](?step=2#anim-1): the central server uses `giaddr` to pick `198.51.100.53` and sends the reply to `giaddr`, while keeping its own IP `192.0.2.2` in option 54.
+- [Delivery to PC step 4](?step=4#anim-1): the packet arrives from the relay, yet option 54 still names `192.0.2.2`, allowing direct unicast T1 renewals later.
+
+## Four steps of a relay agent
+
+RFC 1542 defines how a relay connects clients and servers across routers:
+
+1. The PC broadcasts `DISCOVER` on its own subnet (`198.51.100.0/24`).
+2. The relay writes its local interface IP into **`giaddr`**, raises **`hops`**, and unicasts the message to the server (`192.0.2.2:67`).
+3. The server checks `giaddr` to pick **which subnet's pool to lend from** and sends the answer to `giaddr`.
+4. The relay delivers that answer to the PC on subnet B.
+
+In the container experiment with the server at `192.0.2.2` and `dhcrelay 4.4.3` at `198.51.100.1`, the PC received `198.51.100.53`. Even though the packets came from the relay, option 54 was still the server `192.0.2.2`.
+
+### Different from IP forwarding, plus option 82
+
+A relay is not ordinary kernel IP routing: the relay process receives the request and **constructs a new message** to send onward. In the experiment, setting `ip_forward` to `0` on the relay still let the PC receive its address normally.
+
+| Rule | Behavior |
+|---|---|
+| `giaddr` already non-zero | Subsequent relays leave the first relay's `giaddr` untouched |
+| `hops` | Incremented at each relay to stop forwarding loops |
+| Option 82 (RFC 3046) | Relay Agent Information Option adds switch port or circuit metadata for server policies |
+
+What happens if neither a local server nor a relay ever answers? The final lesson covers self-assigned **`169.254.x.x` link-local addresses and DHCPv6** in [No server: 169.254 and DHCPv6](/en/learn/network/dhcp-link-local-and-v6/).
+
+## Quiz
+
+<Quiz questions={DHCP_RELAY_AGENT_QUIZ} />
+
+## Sources
+
+- [RFC 1542](https://www.rfc-editor.org/rfc/rfc1542.txt) Clarifications and Extensions for the Bootstrap Protocol: relay agents, `giaddr`, and `hops`.
+- [RFC 2131](https://www.rfc-editor.org/rfc/rfc2131.txt) section 4.1 (server subnet selection and reply routing via `giaddr`).
+- [RFC 3046](https://www.rfc-editor.org/rfc/rfc3046.txt) DHCP Relay Agent Information Option (option 82).
+- `dhcrelay 4.4.3` and `ip_forward=0` experiments run on 2026-12-16 in Linux 6.18 containers alongside `dnsmasq 2.90`.

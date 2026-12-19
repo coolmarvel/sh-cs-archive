@@ -1,0 +1,119 @@
+import { DhcpLeaseAndTimersScene } from "@/animations/dhcp-lease-and-timers/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DHCP_LEASE_AND_TIMERS_QUIZ } from "./dhcp-lease-and-timers.quiz";
+
+An IP address from DHCP is not owned but **leased** for a set time. Just as you renew a library book before its due date, a PC starts renewing long before its lease runs out.
+
+This lesson tracks what happens at **T1 (50%)** and **T2 (87.5%)**, what occurs when the lending server disappears, and how to inspect leases on Windows and Linux.
+
+## At a glance
+
+- By default, at **T1 (0.5)** the PC unicasts a renewal REQUEST only to the server that lent the address.
+- If no answer arrives by **T2 (0.875)**, the PC broadcasts REQUEST to any server on the network.
+- If the lease reaches its end (100%) without an ACK, the PC drops the IP at once and restarts with `DISCOVER`.
+- The same `REQUEST` fills `ciaddr` and options 50 and 54 differently across `SELECTING`, `INIT-REBOOT`, `RENEWING`, and `REBINDING`.
+
+## Watch it happen
+
+The first scenario shows a normal 3600-second lease: at T1 (1800 s), the PC unicasts `REQUEST` to server A and extends the lease with `ACK`. The second scenario turns server A off, showing T1 retries failing, a T2 (3150 s) broadcast answered by server B, and what happens if the lease expires.
+
+<DhcpLeaseAndTimersScene />
+
+Three things to notice:
+
+- [T1 renewal steps 1 to 3](?s=0&step=1#anim-1): unicast `REQUEST` (`ciaddr=.100`, options 50 and 54 omitted) goes only to server A, and receiving `ACK` resets the timers before T2 arrives.
+- [Server down and T2 steps 2 to 3](?s=1&step=2#anim-1): at T2 (87.5%) the PC enters `REBINDING` and broadcasts, letting failover server B extend the same IP with `ACK`.
+- [Expiration step 4](?s=1&step=4#anim-1): if nobody replies by 3600 s, the PC drops to `INIT`, clears the address, and starts over with `DISCOVER`.
+
+> The scene is simplified. Real T1 and T2 values get a small random fuzz so clients do not line up (RFC 2131 SHOULD). In the second scenario, servers A and B share lease records.
+
+## T1, T2, expiry, and the four shapes of REQUEST
+
+These are the default timers for a 3600-second lease. Time is measured from when `REQUEST` was **sent**, so if both clocks run evenly, the PC drops the address slightly before the server hands it to someone else.
+
+| When | Time passed | Client state | Where the REQUEST goes |
+|---|---|---|---|
+| T1 | 1800 s (0.5) | RENEWING | Only to the lending server, unicast |
+| T2 | 3150 s (0.875) | REBINDING | To everyone, broadcast |
+| End | 3600 s | INIT | Drops the address at once and starts over with DISCOVER |
+
+Servers tell why a client sent `REQUEST` by reading four fields together (RFC 2131 Table 4).
+
+| Situation | How it is sent | `ciaddr` | Option 50 | Option 54 |
+|---|---|---|---|---|
+| Picking an offer (SELECTING) | broadcast | 0 | yes | yes |
+| Asking about an old IP after restart (INIT-REBOOT) | broadcast | 0 | yes | no |
+| T1, renewing (RENEWING) | unicast | my address | no | no |
+| T2, rebinding (REBINDING) | broadcast | my address | no | no |
+
+### How often does it retry without an answer?
+
+After T1, the client waits **half** of the time left until T2 before sending again, then half of what remains, never waiting less than 60 seconds. After T2, it follows the same rule against the time left until expiry.
+
+The initial `DISCOVER` is different. RFC 2131's example doubles the wait from 4, 8, 16 seconds up to 64 seconds, shifting each wait randomly by up to 1 second either way, though real clients pick their own schedules.
+
+## Experiment: when the lending server disappears
+
+With a 120-second lease (the shortest `dnsmasq` accepts), `dhclient 4.4.3` renewed once, then server A was turned off and server B was started without A's lease records.
+
+| Time passed | Server B with `--dhcp-authoritative` | Server B with defaults |
+|---|---|---|
+| Around T1 | Renewed (58 s) | Renewed (51 s) |
+| After that | Six unicast REQUESTs, no answer | Also six, no answer |
+| After T2 | Broadcast at 169 s, B sends ACK | Broadcast at 155 s and 164 s, B stays silent |
+| Result | Same address, no break | Lease ends, IP removed, DISCOVER at 172 s |
+
+`--dhcp-authoritative` declares that this server is the sole authority on the network. RFC 2131 bars a server without administrative authority from extending unknown leases, so real redundancy uses **failover** to share lease records. Note that `dhclient` retried every 3 to 15 seconds, shorter than the RFC's 60-second floor.
+
+## Inspecting leases on your own computer
+
+### Windows: ipconfig and PowerShell
+
+| Command | What it does |
+|---|---|
+| `ipconfig /all` | Shows all TCP/IP settings per adapter, including whether DHCP is enabled |
+| `ipconfig /release` | Sends RELEASE and drops the address, cutting the connection meanwhile |
+| `ipconfig /renew` | Renews the lease or requests a new one |
+
+```powershell
+Get-CimInstance Win32_NetworkAdapterConfiguration -Filter 'DHCPEnabled=TRUE' |
+  Select-Object Description, DHCPServer, DHCPLeaseObtained, DHCPLeaseExpires
+```
+
+Running `/release` on a computer you access remotely **cuts your own session too**, leaving you unable to type `/renew`.
+
+### Linux: ip addr and network managers
+
+```text
+$ ip addr show eth0
+    inet 192.0.2.112/24 metric 1024 brd 192.0.2.255 scope global dynamic eth0
+       valid_lft 113sec preferred_lft 113sec
+$ ip route show default
+default via 192.0.2.1 dev eth0 proto dhcp src 192.0.2.112 metric 1024
+```
+
+`dynamic` and the shrinking `valid_lft` mark a leased address; when `valid_lft` reaches 0, **the kernel** deletes the address. `proto dhcp` marks a route installed by a DHCP client (default gateway from option 3). Clients like `udhcpc` that omit the lifetime show `forever`.
+
+| Manager | Where it is turned on | Commands to inspect and renew |
+|---|---|---|
+| systemd-networkd | `DHCP=yes` in a `.network` file (default `no`) | `networkctl status eth0`, `networkctl renew eth0` |
+| NetworkManager | `ipv4.method auto` | `nmcli -f DHCP4 connection show NAME`, `nmcli connection up NAME` |
+
+## Common lease pitfalls
+
+- **Seeing renewals work and assuming the server is fine**: with a 24-hour lease, existing PCs keep running for at least 12 hours after a server crash; **newly joined devices** fail first.
+- **A small pool with long leases**: in a cafe with 500 daily guests, a pool of 200, and 1-day leases, departing guests rarely send `RELEASE`, tying up addresses so guest 201 gets none. Use short leases where turnover is high.
+- **Expecting server changes immediately**: changing the DNS server on the DHCP server only reaches clients at their next renewal. With an 8-day lease, T1 can be four days away, so shorten leases ahead of big changes.
+
+Next, see how option 54 resolves competing servers and how servers handle old addresses in [Two servers, old leases and NAK](/en/learn/network/dhcp-two-servers-and-nak/).
+
+## Quiz
+
+<Quiz questions={DHCP_LEASE_AND_TIMERS_QUIZ} />
+
+## Sources
+
+- [RFC 2131](https://www.rfc-editor.org/rfc/rfc2131.txt) sections 4.1 (retransmission), 4.3.6 Table 4 (four shapes of REQUEST), and 4.4.5 (T1, T2, rebinding, expiry).
+- Linux: [ip-address(8)](https://www.man7.org/linux/man-pages/man8/ip-address.8.html), [systemd.network(5)](https://www.man7.org/linux/man-pages/man5/systemd.network.5.html), [networkctl(1)](https://www.man7.org/linux/man-pages/man1/networkctl.1.html), [dnsmasq(8)](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html), [nmcli](https://networkmanager.dev/docs/api/latest/nmcli.html), [nm-settings-nmcli](https://networkmanager.dev/docs/api/latest/nm-settings-nmcli.html).
+- Microsoft Learn: [ipconfig](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/ipconfig), [Win32_NetworkAdapterConfiguration](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-networkadapterconfiguration), [DHCP failover](https://learn.microsoft.com/en-us/windows-server/networking/technologies/dhcp/dhcp-failover).
+- Server-down and `ip addr` experiments captured on 2026-12-16 in isolated Linux 6.18 containers with `dhclient 4.4.3`, `dnsmasq 2.90`, and `systemd-networkd 252`.

@@ -1,0 +1,69 @@
+import { DhcpLinkLocalAndV6Scene } from "@/animations/dhcp-link-local-and-v6/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DHCP_LINK_LOCAL_AND_V6_QUIZ } from "./dhcp-link-local-and-v6.quiz";
+
+케이블은 꽂혀 있고 상태 표시도 "연결됨" 인데 인터넷이 열리지 않습니다. IP 주소를 확인해 보니 `169.254.78.126` 같은 낯선 주소가 적혀 있습니다.
+
+DHCP 서버가 끝내 답하지 않을 때 호스트가 스스로 고르는 **링크 로컬 주소(`169.254.0.0/16`)** 의 원리와 진단법, 그리고 IPv6 시대의 **DHCPv6 와 SLAAC** 를 정리합니다.
+
+## 한눈에 보기
+
+- DHCP 답이 없을 때 일부 OS 와 클라이언트는 `169.254.1.0` ~ `169.254.254.255` 에서 주소를 스스로 골라 **ARP Probe** 뒤 적용한다(RFC 3927, 윈도우는 APIPA).
+- 링크 로컬 주소는 라우터가 넘기지 않아 같은 링크 안에서만 통한다. "연결됨" 인데 인터넷이 안 되고 `169.254` 가 보이면 **DHCP 부터 의심**한다.
+- 모든 리눅스 클라이언트가 169.254 를 고르는 것은 아니다(`dhcpcd` 는 고르지만 `udhcpc`, `dhclient`, 기본 `networkd` 는 주소 없이 남는다).
+- **DHCPv6(RFC 9915)** 는 멀티캐스트, UDP 546 과 547, Solicit, Advertise, Request, Reply 를 쓰며 **SLAAC** 와 선택 또는 병행한다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 DHCP 무응답 뒤 `169.254.78.126` 을 ARP Probe 로 검증해 적용하고, 같은 링크 이웃과만 통하면서 계속 `DISCOVER` 를 보내는 과정입니다. 둘째 시나리오는 `DHCPv4` 와 `DHCPv6` 의 전송 방식, 포트, 메시지 이름, `SLAAC` 차이를 나란히 견줍니다.
+
+<DhcpLinkLocalAndV6Scene />
+
+눈여겨볼 곳은 셋입니다.
+
+- [169.254 할당 1 ~ 2단계](?s=0&step=1#anim-1): 서버가 답하지 않으면 앞뒤 256개를 뺀 범위에서 후보를 골라 ARP Probe 세 번으로 충돌을 확인한 뒤 적용한다.
+- [라우터 차단 3단계](?s=0&step=3#anim-1): 링크 로컬 주소는 같은 링크 이웃과는 통하지만 라우터가 밖으로 넘기지 않아 인터넷이 막힌다.
+- [DHCPv4 vs v6 1 ~ 3단계](?s=1&step=1#anim-1): DHCPv6 는 멀티캐스트, UDP 546 과 547, Solicit, Advertise, Request, Reply 를 쓰며 IPv6 에는 SLAAC 선택지도 있다.
+
+## 서버가 없을 때: 169.254.x.x (RFC 3927)
+
+아무도 답하지 않을 때 `169.254.0.0/16` 에서 주소를 스스로 고르는 PC 가 있습니다. RFC 3927 의 **링크 로컬 주소**이고, 윈도우는 **APIPA** 라고 부릅니다.
+
+고르는 범위는 **`169.254.1.0` ~ `169.254.254.255`** 입니다. 앞 256개(`169.254.0.0/24`)와 뒤 256개(`169.254.255.0/24`)는 예약되어 비워 두며, 이 대역을 DHCP 서버나 수동으로 나눠 주지 말아야 합니다.
+
+모든 클라이언트가 그렇게 동작하는 것은 아닙니다. 실험에서 `dhcpcd` 는 골랐지만 `udhcpc`, `dhclient`, 기본 설정의 `systemd-networkd` 는 주소 없이 남았습니다.
+
+| 때 | dhcpcd 9.4.1 이 한 일 |
+|---|---|
+| 0초 | DISCOVER. 답이 없어 계속 다시 보낸다 |
+| 5.0초 | `169.254.78.126` 을 골라 ARP Probe 세 번 |
+| 9.8초 | 아무도 안 쓰니 주소를 걸고 ARP 로 두 번 알린다 |
+| 13.2초 | 링크 로컬 주소를 쓰면서도 DISCOVER 를 계속 보낸다 |
+
+이 주소로는 같은 링크의 이웃하고만 통합니다. 라우터가 전달하지 않으므로 인터넷은 안 됩니다. "연결됨" 인데 인터넷이 안 되고 주소가 `169.254` 로 시작하면 **DHCP 답을 못 받은 것**입니다.
+
+## DHCPv6 와 SLAAC
+
+IPv6 에도 DHCP 가 있지만 별도의 규약입니다(**RFC 9915**, 2026년 1월에 RFC 8415 를 대체한 STD 102). IPv6 에는 브로드캐스트가 없으므로 멀티캐스트로 서버를 찾고, 포트와 메시지 이름도 다릅니다.
+
+| 항목 | DHCPv4 (RFC 2131) | DHCPv6 (RFC 9915) |
+|---|---|---|
+| 전송 방식 | 브로드캐스트 (`255.255.255.255`) | 멀티캐스트 |
+| UDP 포트 | 클라이언트 68, 서버 67 | 클라이언트 546, 서버 547 |
+| 네 메시지 | DISCOVER, OFFER, REQUEST, ACK | Solicit, Advertise, Request, Reply |
+
+IPv6 호스트는 DHCP 서버 없이도 라우터의 광고(Router Advertisement)만 보고 주소를 스스로 만들 수 있습니다(**SLAAC**). 운영 환경에서는 SLAAC 만 쓰거나, 주소는 SLAAC 로 만들고 DNS 같은 설정만 DHCPv6 로 받는 등 DHCPv6 를 대신하거나 함께 씁니다.
+
+DHCP 전체 흐름을 처음부터 되짚으려면 첫 레슨 [네 메시지: 주소 받기](/learn/network/dhcp-dora/) 로 돌아가 복습할 수 있습니다.
+
+## 확인 퀴즈
+
+<Quiz questions={DHCP_LINK_LOCAL_AND_V6_QUIZ} />
+
+## 출처
+
+- [RFC 3927](https://www.rfc-editor.org/rfc/rfc3927.txt) Dynamic Configuration of IPv4 Link-Local Addresses(`169.254.0.0/16`, 예약 범위, ARP Probe, 비라우팅).
+- [RFC 9915](https://www.rfc-editor.org/rfc/rfc9915.txt) Dynamic Host Configuration Protocol for IPv6 (DHCPv6): 2026년 1월에 RFC 8415 를 대체(STD 102).
+- [dhcpcd(8)](https://manpages.debian.org/bookworm/dhcpcd-base/dhcpcd.8.en.html).
+- Microsoft Learn: [APIPA](https://learn.microsoft.com/en-us/windows-server/troubleshoot/how-to-use-automatic-tcpip-addressing-without-a-dh).
+- `dhcpcd 9.4.1`, `udhcpc`, `dhclient`, `systemd-networkd` 비교 실험은 리눅스 6.18 컨테이너에서 2026-12-16 에 확인.

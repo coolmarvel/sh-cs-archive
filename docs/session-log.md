@@ -1,7 +1,7 @@
 ---
 title: 세션 로그
 created: 2026-12-15
-updated: 2026-12-18
+updated: 2026-12-19
 domain: development
 ---
 
@@ -11,6 +11,15 @@ domain: development
 (커밋은 성긴 단위라 git history 를 이력 SSOT 로 삼지 않는다.)
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
+
+## 2026-12-19 - DHCP 로 주소 받기를 작은 레슨으로 (v1.18.0, MINOR: 새 레슨)
+
+- **DHCP 로 주소 받기 7편**: 묶음 `src/content/network/dhcp.group.ts`(옛 slug `dhcp-lease`). 네 메시지: 주소 받기, DHCP 메시지와 옵션, 임대와 타이머: T1, T2, 두 서버, 옛 주소, NAK, 충돌, 반납, 예약과 가짜 서버, 다른 서브넷의 서버: 릴레이, 서버가 없을 때: 169.254 와 DHCPv6. 공개 레슨 54편 중 **11/54 완료**(네트워크 11묶음, 작은 레슨 87편), 현재 공개 레슨 총 **131개**.
+- **독립 사실 재대조**: RFC 2131 표 4(4.3.6절 SELECTING, INIT-REBOOT, RENEWING, REBINDING 별 `ciaddr` 와 옵션 50, 54 규칙, T1 0.5 와 T2 0.875, DECLINE 뒤 10초 이상 대기), RFC 1542 4.1절(`giaddr` 비0 불변과 `hops` 최대 16/기본 4), RFC 5227 2.1.1절(ARP Probe 보낸 IP `0.0.0.0` 으로 이웃 캐시 오염 방지), RFC 3927(`169.254.0.0/16` 앞뒤 256개 예약, 선택 범위 `169.254.1.0` ~ `169.254.254.255`, 비라우팅), RFC 9915(STD 102, 2026년 1월 RFC 8415 대체, DHCPv6 멀티캐스트, UDP 546/547, Solicit/Advertise/Request/Reply) 원문으로 독립 웹 재대조해 일치 확인.
+- **화면 확인과 다듬기**: 7개 장면(두 언어·두 폭 1440x900, 390x800)의 모든 단계(`stage.spec.ts` 14/14)와 16개 쪽 렌더(7편 + 옛 `dhcp-lease` 묶음 쪽, 가로 넘침 0)를 확인. 1차·2차 스크린샷 검수로 `dhcp-message-and-options`(고정 칸 부제 넘침), `dhcp-link-local-and-v6`(좁은 배치 패킷 가장자리, 영문 알약 폭, DHCPv6 메시지 줄 폭), `dhcp-relay-agent`(좁은 배치 패킷 가장자리, 전송 줄 길이, 출처 이름표), `dhcp-lease-and-timers`(카드 이름표 간격, 만료 DISCOVER 가운데 정렬), `dhcp-two-servers-and-nak`(DISCOVER 가운데 정렬), `dhcp-decline-and-release`(신뢰/비신뢰 이름표 간격)를 수정하고 재촬영으로 확인.
+- **옛 자산·CSS·시험 정리**: `src/animations/dhcp/` 와 `src/content/network/dhcp-lease.*` 삭제. `src/app/globals.css` 에서 옛 DNS 와 DHCP 가 함께 쓰던 `.stage-dns-*` CSS 규칙 59줄을 완전히 제거(`grep` 으로 잔여 사용 0건 확인). `e2e/smoke.spec.ts` 의 옛 `dhcp-lease` 전용 시험과 목록 항목 제거. `domain-contract.md`(NET-015 재대조 기록, 수용 사례 CASE-260 ~ 266 갱신), `DESIGN.md`, `plans/0005-small-lessons.md`, `todo.md` 갱신.
+- **검증**: `npm run verify` 통과(typecheck, lint, format:check, Vitest 181파일 2,157개, 훅 31건, 정적 빌드 375쪽). WSL 의 Docker Desktop 이 꺼져 있어 `npm run docker:up`(http://localhost:8084)은 실행하지 못했고, 빌드된 `out/` 을 정적 서버로 띄워 Playwright 전체 e2e 를 돌림: **584 통과, 8 건너뜀(기기 전용 시험), 실패 0** (39.5분). desktop, mobile 홈(`레슨 131개`), `dhcp-dora`, 옛 `dhcp-lease` 묶음 쪽과 새 장면 7개 스크린샷 확인.
+- **다음**: 2차 네트워크 나머지 4편(**ICMP 와 ping** `icmp-ping` -> IP 조각화와 MTU -> HTTP 메시지 -> HTTPS 와 TLS + RFC 9846) 이어서 진행.
 
 ## 2026-12-18 - DNS 이름 풀이를 작은 레슨으로 (v1.17.0, MINOR: 새 레슨)
 

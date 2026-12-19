@@ -1,0 +1,99 @@
+import { DhcpDeclineAndReleaseScene } from "@/animations/dhcp-decline-and-release/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DHCP_DECLINE_AND_RELEASE_QUIZ } from "./dhcp-decline-and-release.quiz";
+
+Receiving an `ACK` from a DHCP server is not the end of the story. Another device might already be using the same address statically, or someone might plug in a rogue router that hands out a malicious gateway.
+
+This lesson covers **ARP Probe and DECLINE** for conflict detection, **RELEASE** for returning leases, **reservations** for fixed devices, and **DHCP snooping** against rogue servers.
+
+## At a glance
+
+- After `ACK`, a PC checks for conflicts with an **ARP Probe** (sender IP `0.0.0.0`); if someone answers, it broadcasts `DECLINE`, waits at least 10 seconds, and restarts.
+- **`RELEASE`** is a unicast notice to return an IP (no reply), and even if omitted, leases return automatically when time expires.
+- **Reservations** bind a MAC address to a fixed IP on the server, keeping mask and DNS updates centralized.
+- RFC 2131 DHCP has no server authentication, so switches use **DHCP snooping** to drop replies from untrusted ports.
+
+## Watch it happen
+
+The first scenario shows a PC catching a static-IP conflict on `.100` with an `ARP Probe`, sending `DECLINE`, and receiving `.101`. The second shows `DHCP snooping` on a switch blocking a rogue router's `OFFER` from an untrusted port while letting the real server through.
+
+<DhcpDeclineAndReleaseScene />
+
+Three things to notice:
+
+- [ARP Probe and conflict steps 1 to 2](?s=0&step=1#anim-1): leaving the sender IP at `0.0.0.0` avoids polluting neighbor ARP caches, and the static host's reply reveals the clash.
+- [DECLINE steps 3 to 4](?s=0&step=3#anim-1): broadcasting `DECLINE` marks `.100` unavailable on the server, and the PC waits at least 10 seconds before obtaining `.101`.
+- [DHCP snooping steps 2 to 3](?s=1&step=2#anim-1): the switch discards the fake `OFFER` arriving on the untrusted port and delivers only the real server's `OFFER`.
+
+## Checking for conflicts: ARP Probe and DECLINE
+
+Someone may have typed the same IP onto another host by hand, leaving no record on the DHCP server. Before putting the address on, the PC sends an [ARP](/en/learn/network/arp/) request with sender IP `0.0.0.0`, called an **ARP Probe** (RFC 5227), so neighbor ARP caches are not polluted.
+
+| ARP Probe result | What the PC does |
+|---|---|
+| Quiet | Applies the address |
+| Someone replies | Broadcasts DECLINE, waits at least 10 seconds, and starts over |
+
+With another host already holding `192.0.2.100`, `udhcpc -a` produced this sequence.
+
+```text
+0.101 ACK      yiaddr=192.0.2.100
+0.131 ARP      who-has 192.0.2.100 tell 0.0.0.0
+0.131 ARP      192.0.2.100 is-at 02:00:00:00:00:0b
+0.182 DECLINE  to everyone, 50=192.0.2.100 54=192.0.2.2
+20.33 DISCOVER
+20.40 ACK      yiaddr=192.0.2.101
+```
+
+The server marks a declined IP unavailable and offers the next one. Note that `udhcpc` requires `-a` for this check, and `SendDecline=` in `systemd-networkd` is off by default.
+
+### RELEASE: returning is only good manners
+
+When a PC finishes with an address, it can unicast `RELEASE` to the server (with no reply). Clients that save leases rarely send `RELEASE` on normal shutdown, and power loss makes it impossible.
+
+That is fine because **leases expire** and return to the pool on their own. Unlike Java's `try-with-resources`, time closes this resource even if nobody does.
+
+## Always the same IP for one device: reservations
+
+For printers or servers whose address should stay fixed, write "this MAC gets this IP" on the server as a **reservation** instead of configuring static IPs by hand.
+
+```bash
+dnsmasq --dhcp-range=192.0.2.100,192.0.2.120,2m \
+        --dhcp-host=02:00:00:00:00:0a,192.0.2.50,printer
+```
+
+With this rule, the matching MAC received `192.0.2.50` while another PC received `192.0.2.113` from the pool. The same four messages pass, and mask, gateway, and DNS remain centrally managed.
+
+| Method | Where it is written | When network settings change |
+|---|---|---|
+| Static address | On each device | Update devices one by one |
+| Reservation | On the DHCP server | Devices pick up changes on next renewal |
+
+Wi-Fi MAC randomization can break MAC reservations, so some servers also match option 61 (client identifier). If you must assign a static IP, always pick one **outside the DHCP pool**, because a server's ping check misses powered-off static devices.
+
+## Rogue DHCP servers and defenses
+
+Section 7 of RFC 2131 admits bluntly: "DHCP in its current form is quite insecure." Because there is no server authentication, anyone plugging in a router with DHCP enabled can start sending `OFFER`s.
+
+If the fake offer arrives first, PCs receive a wrong gateway and DNS server. Losing Internet access is the lucky outcome; with bad intent, **outbound traffic** can be intercepted through that router.
+
+| Where it is stopped | How |
+|---|---|
+| Switch | DHCP snooping: trust only server ports and drop OFFER, ACK, and NAK from other ports |
+| Hyper-V | `DhcpGuard`: drop DHCP server replies from virtual machines |
+| Active Directory | Unauthorized Windows DHCP servers refuse to hand out leases |
+
+Next, see how a **relay agent** carries DHCP requests across routers to a central server in [Servers across subnets: relays](/en/learn/network/dhcp-relay-agent/).
+
+## Quiz
+
+<Quiz questions={DHCP_DECLINE_AND_RELEASE_QUIZ} />
+
+## Sources
+
+- [RFC 2131](https://www.rfc-editor.org/rfc/rfc2131.txt) sections 3.1 (DECLINE, 10-second wait, RELEASE) and 7 (security and rogue servers).
+- [RFC 5227](https://www.rfc-editor.org/rfc/rfc5227.txt) IPv4 Address Conflict Detection: ARP Probe.
+- [dnsmasq(8)](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html) (`--dhcp-host`), [busybox udhcpc](https://manpages.debian.org/bookworm/udhcpc/udhcpc.8.en.html) (`-a`), [systemd.network(5)](https://www.man7.org/linux/man-pages/man5/systemd.network.5.html) (`SendDecline=`).
+- Cisco [DHCP Snooping](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst6500/ios/15-4SY/config_guide/sup6T/15_3_sy_swcg_6T/dhcp_snooping.html) (Catalyst 6500, IOS 15.4SY).
+- Microsoft Learn: [installing and authorizing a DHCP server](https://learn.microsoft.com/en-us/windows-server/networking/technologies/dhcp/quickstart-install-configure-dhcp-server), [DhcpGuard](https://learn.microsoft.com/en-us/powershell/module/hyper-v/set-vmnetworkadapter).
+- Conflict and reservation captures run on 2026-12-16 in Linux 6.18 containers with `dnsmasq 2.90` and `udhcpc 1.35.0`.

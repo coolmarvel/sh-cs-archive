@@ -1,0 +1,69 @@
+import { DhcpLinkLocalAndV6Scene } from "@/animations/dhcp-link-local-and-v6/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DHCP_LINK_LOCAL_AND_V6_QUIZ } from "./dhcp-link-local-and-v6.quiz";
+
+The cable is plugged in and the OS says "Connected", yet nothing on the Internet loads. You check your IP address and find an unfamiliar `169.254.78.126`.
+
+This lesson explains self-assigned **link-local addresses (`169.254.0.0/16`)** when no DHCP server answers, how to diagnose them, and how **DHCPv6 and SLAAC** work in IPv6.
+
+## At a glance
+
+- When no DHCP server replies, some OSes and clients pick an address in `169.254.1.0` to `169.254.254.255` and check it with **ARP Probes** (RFC 3927; Windows calls it APIPA).
+- Routers never forward link-local packets, so only same-link neighbors are reachable. "Connected" + `169.254` + no Internet means **suspect DHCP first**.
+- Not every Linux client falls back to `169.254` (`dhcpcd` does, while `udhcpc`, `dhclient`, and default `systemd-networkd` stay unaddressed).
+- **DHCPv6 (RFC 9915)** uses multicast, UDP ports 546 and 547, and Solicit, Advertise, Request, and Reply, either instead of or alongside **SLAAC**.
+
+## Watch it happen
+
+The first scenario follows a client after DHCP times out: probing `169.254.78.126`, reaching a local neighbor while getting blocked at the router, and continuing to poll for DHCP. The second compares `DHCPv4` and `DHCPv6` side by side on transport, ports, messages, and `SLAAC`.
+
+<DhcpLinkLocalAndV6Scene />
+
+Three things to notice:
+
+- [169.254 fallback steps 1 to 2](?s=0&step=1#anim-1): with no DHCP answer, the client picks from the unreserved range, sends three ARP Probes, and applies the IP if quiet.
+- [Router block step 3](?s=0&step=3#anim-1): communication works with a same-link peer, but the router drops link-local traffic headed for the Internet.
+- [DHCPv4 vs v6 steps 1 to 3](?s=1&step=1#anim-1): DHCPv6 switches to multicast, UDP ports 546 and 547, and Solicit, Advertise, Request, and Reply, alongside IPv6 SLAAC.
+
+## When there is no server: 169.254.x.x (RFC 3927)
+
+When nobody answers DHCP, some PCs self-assign an address from `169.254.0.0/16`. RFC 3927 calls this an IPv4 **link-local address**, and Windows calls it **APIPA**.
+
+Clients pick from **`169.254.1.0` to `169.254.254.255`**. The first 256 (`169.254.0.0/24`) and last 256 (`169.254.255.0/24`) addresses are reserved, and this block should never be configured manually or handed out by a DHCP server.
+
+Behavior varies by client: in container tests, `dhcpcd` assigned a link-local address while `udhcpc`, `dhclient`, and default `systemd-networkd` stayed without an IP.
+
+| When | What dhcpcd 9.4.1 did |
+|---|---|
+| 0 s | DISCOVER. No answer, so it keeps sending |
+| 5.0 s | Picks `169.254.78.126` and sends three ARP Probes |
+| 9.8 s | Quiet, so it applies the address and announces it twice via ARP |
+| 13.2 s | Continues sending DISCOVER while using the link-local IP |
+
+A link-local address only reaches neighbors on the same link; routers never forward it. Seeing "Connected", no Internet, and an IP starting with `169.254` points straight at **missing DHCP replies**.
+
+## DHCPv6 and SLAAC
+
+IPv6 has DHCP too, defined by a separate specification (**RFC 9915**, STD 102, which replaced RFC 8415 in January 2026). Because IPv6 has no broadcast, DHCPv6 uses multicast with different ports and message names.
+
+| Item | DHCPv4 (RFC 2131) | DHCPv6 (RFC 9915) |
+|---|---|---|
+| Delivery | Broadcast (`255.255.255.255`) | Multicast |
+| UDP ports | Client 68, server 67 | Client 546, server 547 |
+| Four messages | DISCOVER, OFFER, REQUEST, ACK | Solicit, Advertise, Request, Reply |
+
+An IPv6 host can also configure its own address from Router Advertisements alone (**SLAAC**). Networks use DHCPv6 either instead of SLAAC or alongside it (for example, SLAAC for addresses and stateless DHCPv6 for DNS settings).
+
+To review the full DHCP flow from the beginning, revisit [Four messages: getting an address](/en/learn/network/dhcp-dora/).
+
+## Quiz
+
+<Quiz questions={DHCP_LINK_LOCAL_AND_V6_QUIZ} />
+
+## Sources
+
+- [RFC 3927](https://www.rfc-editor.org/rfc/rfc3927.txt) Dynamic Configuration of IPv4 Link-Local Addresses (`169.254.0.0/16`, reserved edges, ARP Probe, non-routable).
+- [RFC 9915](https://www.rfc-editor.org/rfc/rfc9915.txt) Dynamic Host Configuration Protocol for IPv6 (DHCPv6): obsoleted RFC 8415 in January 2026 (STD 102).
+- [dhcpcd(8)](https://manpages.debian.org/bookworm/dhcpcd-base/dhcpcd.8.en.html).
+- Microsoft Learn: [APIPA](https://learn.microsoft.com/en-us/windows-server/troubleshoot/how-to-use-automatic-tcpip-addressing-without-a-dh).
+- `dhcpcd 9.4.1`, `udhcpc`, `dhclient`, and `systemd-networkd` comparison run on 2026-12-16 in Linux 6.18 containers.
