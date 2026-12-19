@@ -1,0 +1,97 @@
+import { IcmpMessagesScene } from "@/animations/icmp-messages/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ICMP_MESSAGES_QUIZ } from "./icmp-messages.quiz";
+
+없는 주소로 보낸 편지에는 반송 쪽지가 붙어 돌아옵니다. 인터넷 패킷에도 그런 쪽지가 있고, 그것을 실어 나르는 것이 **ICMP**(Internet Control Message Protocol)입니다.
+
+IP 헤더의 Protocol 칸은 1 이지만 ICMP 는 IP 위의 별도 프로토콜이 아니라 **IP 에 딸린 일부**입니다(RFC 792). ICMP 메시지의 구조, 유형과 코드, 오류 안에 원래 패킷을 담는 규칙, 그리고 오류를 보내면 안 되는 다섯 경우를 정리합니다.
+
+## 한눈에 보기
+
+- ICMP 는 패킷 처리 중 생긴 문제를 알릴 뿐이며, 전달도 회신도 보장하지 않는다(믿을 만한 전달은 [TCP](/learn/network/retransmission/) 몫).
+- 앞 4바이트는 언제나 **유형(1B), 코드(1B), 체크섬(2B)** 이고, 체크섬은 ICMP 메시지 전체를 덮는다.
+- 오류 메시지는 받은 원래 패킷의 **IP 헤더 + 데이터 앞 8바이트 이상**(라우터는 576B 까지 최대한)을 그대로 담는다.
+- 무한 순환과 브로드캐스트 폭풍을 막기 위해 ICMP 오류, 브로드캐스트, 멀티캐스트, 둘째 이후 조각 등 다섯 경우엔 오류를 보내지 않는다(MUST NOT).
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 TTL 2 패킷이 R2 에서 버려져 `Time Exceeded (11, 0)` 로 돌아올 때 바깥 헤더(새 TTL 64, ToS `0xc0`)와 안쪽 인용 헤더(`TTL 1`)가 어떻게 구성되는지 보입니다. 둘째 시나리오는 질의(Echo)에는 오류를 돌려주되 ICMP 오류, 브로드캐스트, 조각에는 회신을 막는 규칙을 견줍니다.
+
+<IcmpMessagesScene />
+
+눈여겨볼 곳은 셋입니다.
+
+- [인용 구조 2단계](?s=0&step=2#anim-1): R2 가 새 TTL 64 를 넣고, 버린 원래 패킷(84B, **담긴 TTL 1**)을 그대로 담아 112B 오류를 만든다.
+- [소켓 매칭 3단계](?s=0&step=3#anim-1): A 는 돌아온 오류 속 원래 IP 헤더와 데이터 앞 8B(TCP, UDP 포트 자리)로 어느 프로세스의 요청인지 가린다.
+- [오류 금지 1 ~ 3단계](?s=1&step=1#anim-1): Echo 는 질의라 오류를 받을 수 있지만, ICMP 오류 자체나 브로드캐스트, 둘째 이후 조각에는 반드시 침묵한다.
+
+## 메시지 모양과 유형, 코드
+
+모든 ICMP 메시지는 앞 4바이트(유형 1B, 코드 1B, 체크섬 2B)가 같고, 체크섬은 IP 헤더 체크섬과 같은 16비트 1의 보수 계산을 **ICMP 메시지 전체**에 적용합니다. 유형은 오류와 질의 두 갈래이며 모르는 유형은 조용히 버려야 합니다(RFC 1122 3.2.2절, MUST).
+
+| 유형 | 이름 | 갈래 |
+|---|---|---|
+| 0, 8 | Echo Reply, Echo | 질의 (`ping`) |
+| 3 | Destination Unreachable | 오류 (코드로 세부 이유 구분) |
+| 5 | Redirect | 오류 |
+| 11 | Time Exceeded | 오류 (`traceroute` 중간 줄) |
+| 12 | Parameter Problem | 오류 |
+| 13, 14 | Timestamp, Timestamp Reply | 질의 |
+
+> RFC 792 의 유형 4 Source Quench 는 RFC 6633 이, 유형 15 와 16 Information Request/Reply 는 RFC 6918 이 폐기했습니다.
+
+### 유형 3 Destination Unreachable 의 주요 코드
+
+| 코드 | 뜻 | 주로 보내는 곳 |
+|---|---|---|
+| 0 | 망에 갈 수 없음 (Net Unreachable) | 라우터 (라우팅 표에 맞는 줄 없음) |
+| 1 | 호스트에 갈 수 없음 (Host Unreachable) | 라우터 (붙은 망 호스트가 ARP 무응답) |
+| 2 | 프로토콜 없음 (Protocol Unreachable) | 목적지 호스트 |
+| 3 | 포트 없음 (Port Unreachable) | 목적지 호스트 (`traceroute` 마지막 줄) |
+| 4 | 쪼개야 하는데 DF 켜짐 (Frag Needed) | 라우터 (경로 MTU 발견) |
+| 13 | 관리 정책으로 막음 (RFC 1812) | 라우터 |
+
+실험 망에서 기본 경로를 지운 첫 라우터는 `10.0.9.1` 에 대해 **코드 0** 을, 붙은 망에 없는 `10.0.3.99` 로는 마지막 라우터가 ARP 를 약 3초 기다린 뒤 **코드 1** 을 돌려보냈습니다. 코드 0, 1, 5 는 경로가 잠깐 흔들려서 올 수 있으므로 **힌트로만** 다뤄야 합니다(RFC 1122, MUST).
+
+## 오류 메시지에 담기는 원래 패킷
+
+오류 메시지 뒤에는 **원래 IP 헤더와 데이터 앞 8바이트 이상**(RFC 792, RFC 1122)을 받은 그대로(MUST) 담습니다. TCP 와 UDP 첫 4바이트가 출발, 도착 포트이므로 호스트가 알맞은 프로세스에 연결할 수 있습니다. 라우터는 터널을 고려해 전체 ICMP 데이터그램이 **576바이트**를 넘지 않는 한 되도록 많이 담습니다(RFC 1812 4.3.2.3절, SHOULD).
+
+TTL 2 로 보낸 84바이트 `ping` 을 R2 가 버리고 돌려보낸 실제 패킷(112B = IP 20 + ICMP 8 + 원본 84)입니다.
+
+```text
+IP (tos 0xc0, ttl 63, id 12455, offset 0, flags [none], proto ICMP (1), length 112)
+    10.0.2.2 > 10.0.1.10: ICMP time exceeded in-transit, length 92
+	IP (tos 0x0, ttl 1, id 11386, offset 0, flags [DF], proto ICMP (1), length 84)
+    10.0.1.10 > 10.0.3.10: ICMP echo request, id 28204, seq 1, length 64
+	0x0000:  45c0 0070 30a7 0000 3f01 331b 0a00 0202
+	0x0010:  0a00 010a 0b00 f4ff 0000 0000 4500 0054
+```
+
+- **담긴 원래 헤더의 TTL 은 1** 이다(전달하며 바꾼 TTL 은 되돌리지 않아도 됨. 단 Parameter Problem 이 그 바꾼 칸을 가리킬 때만 예외, RFC 1812 4.3.3.5절).
+- 오류 자신의 TTL 은 R2 가 새로 정한 64 에서 R1 을 지나 63 으로 왔다(원인 패킷의 TTL 사용 금지, RFC 1812 4.3.2.2절).
+- 출발 주소 `10.0.2.2` 는 R2 가 A 쪽으로 내보내는 인터페이스 주소이며, `ToS 0xc0` 은 우선순위 6 이다(RFC 1812 4.3.2.4, 4.3.2.5절 SHOULD).
+
+## 오류에 대해서는 오류를 보내지 않는다
+
+RFC 1122 3.2.2절은 다음 다섯 경우에 ICMP **오류 메시지**를 보내지 말라고(MUST NOT) 정합니다. 브로드캐스트 UDP 하나로 망의 모든 기계가 오류를 돌려보내면 이더넷이 1초 넘게 마비될 수 있기 때문입니다.
+
+- ICMP 오류 메시지 (단 Echo 같은 **질의**에는 오류를 보낼 수 있다)
+- 도착 주소가 IP 브로드캐스트나 멀티캐스트인 데이터그램
+- 링크 계층 브로드캐스트로 온 데이터그램
+- 첫 조각이 아닌 조각 (포트 번호가 들어 있지 않다)
+- 출발 주소가 호스트 하나를 가리키지 않는 데이터그램 (`0.0.0.0`, 루프백, 브로드캐스트, 멀티캐스트 등)
+
+질의 메시지의 대표 주자인 **`ping` 과 리눅스 핑 소켓**은 다음 [ping: Echo 와 핑 소켓](/learn/network/icmp-echo-and-ping/) 레슨에서 이어서 열어 봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={ICMP_MESSAGES_QUIZ} />
+
+## 출처
+
+- [RFC 792](https://www.rfc-editor.org/rfc/rfc792) (ICMP): IP 의 일부, Protocol 1, 유형과 코드, 체크섬, 원래 IP 헤더와 데이터 앞 64비트.
+- [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122) 3.2.2절(오류와 질의, 모르는 유형 버림, 코드 0, 1, 5 힌트, 오류 금지 5원칙과 브로드캐스트 폭풍).
+- [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812) 4.3.2.2 ~ 4.3.2.5, 4.3.3.5, 5.2.7.1절(새 TTL, 576B 인용, 출발 주소, 우선순위 6/7, 코드 0/1/13).
+- [RFC 6633](https://www.rfc-editor.org/rfc/rfc6633) (Source Quench 폐기), [RFC 6918](https://www.rfc-editor.org/rfc/rfc6918) (유형 15, 16 폐기).
+- Time Exceeded(112B)와 코드 0, 1 관찰은 Docker 브리지 3개 위의 Alpine 3.24.4 컨테이너(리눅스 6.18)에서 확인.

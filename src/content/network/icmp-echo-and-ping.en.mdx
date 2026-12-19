@@ -1,0 +1,116 @@
+import { IcmpEchoAndPingScene } from "@/animations/icmp-echo-and-ping/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ICMP_ECHO_AND_PING_QUIZ } from "./icmp-echo-and-ping.quiz";
+
+`ping` asks "are you there?" and waits for an answer. The question is **Type 8 Echo** and the answer is **Type 0 Echo Reply**, both with Code 0.
+
+This lesson inspects captured bytes to see why the reply checksum grows by exactly `0x0800`, and opens Linux **ping sockets** to see how unprivileged `ping` gets its Echo identifier from the kernel.
+
+## At a glance
+
+- Echo and Echo Reply put a **2-byte Identifier, 2-byte Sequence Number, and Data** after the first 4 bytes; the reply swaps addresses, sets Type 0, and echoes the data unchanged.
+- Every host and router must implement an Echo server (RFC 1122 section 3.2.2.6, RFC 1812 section 4.3.3.6 MUST; router ignore options default to answering).
+- Because ICMP has no ports, the **16-bit identifier** separates concurrent `ping` processes and [NAPT](/en/learn/network/napt-ports/) sessions.
+- Since Linux 3.0, when `ping_group_range` permits it, `ping` uses a **ping socket** whose identifier is a **kernel-chosen port** rather than the process PID.
+
+## Watch it happen
+
+The first scenario tracks an 84-byte Echo Request across R1 and R2 to B and back, highlighting TTL (`64 -> 62`), DF, and checksum (`0x60e5 -> 0x68e5`). The second shows two unprivileged `ping` processes receiving kernel-assigned IDs `28201` and `28202` via ping sockets.
+
+<IcmpEchoAndPingScene />
+
+Three things to notice:
+
+- [Echo Reply creation step 2](?s=0&step=2#anim-1): B swaps IPs and changes Type from 8 to 0, raising the checksum by `0x0800`, with a fresh TTL 64 and DF off.
+- [Round trip complete step 4](?s=0&step=4#anim-1): the reply crosses two routers to arrive with `ttl=62`, and the echoed 16-byte send timestamp lets `ping` print the RTT.
+- [Ping socket IDs steps 1 to 3](?s=1&step=1#anim-1): `net/ipv4/ping.c` allocates ports `28201` and `28202`, writes them into the Echo ID field, and demultiplexes replies back to each process.
+
+## Captured bytes: request versus reply
+
+Bytes captured on B (`10.0.3.10`) when A (`10.0.1.10`) ran `ping -c 1` across two routers (84 B = IP 20 + ICMP 8 + data 56):
+
+```text
+IP 10.0.1.10 > 10.0.3.10: ICMP echo request, id 28200, seq 1, length 64
+	0x0000:  4500 0054 1d32 4000 3e01 0764 0a00 010a
+	0x0010:  0a00 030a 0800 60e5 6e28 0001 6652 216b
+	0x0020:  0000 0000 e060 0200 0000 0000 1011 1213
+IP 10.0.3.10 > 10.0.1.10: ICMP echo reply, id 28200, seq 1, length 64
+	0x0000:  4500 0054 1c42 0000 4001 4654 0a00 030a
+	0x0010:  0a00 010a 0000 68e5 6e28 0001 6652 216b
+	0x0020:  0000 0000 e060 0200 0000 0000 1011 1213
+```
+
+| Field | Request | Reply |
+|---|---|---|
+| Total length, Protocol | `0054` (84 B), `01` | Same |
+| Flags (DF) | `4000` (DF on) | `0000` (DF off) |
+| TTL | `3e` (62 after two routers) | `40` (fresh 64 from B) |
+| Type, code | `08 00` | `00 00` |
+| Checksum | `60e5` | `68e5` (exactly `+0x0800`) |
+| ID, sequence, data | `6e28` (28200), `0001`, 56 B | Same (first 16 B hold send time) |
+
+Inside ICMP, only the Type byte changed from 8 to 0, lowering the 16-bit sum by `0x0800` so the one's complement checksum rises from `60e5` to `68e5`. Hosts must return all received data, truncating only if fragmentation is needed and not implemented (RFC 1122 section 3.2.2.6).
+
+## Identifiers and Linux ping sockets
+
+Because ICMP lacks ports, the 16-bit **identifier** tells concurrent `ping` processes apart. The ID COLLISIONS section of `ping(8)` mentions using the process PID (colliding when `pid_max > 65535`), which applies to **raw sockets**.
+
+Since kernel 3.0, Linux also offers unprivileged ICMP datagram sockets (**ping sockets**), controlled by `net.ipv4.ping_group_range` (kernel doc default `1 0` = disabled; lab containers `0 2147483647`). Both root and uid 1000 used ping sockets in the lab:
+
+| Where | What it showed |
+|---|---|
+| `/proc/net/icmp` | Local socket ports `0x6E29` and `0x6E2A` matching Echo IDs 28201 and 28202 |
+| `/proc/net/raw` | Empty |
+| Consecutive `ping` runs | Sequential IDs 28200, 28201, 28202 |
+
+In `net/ipv4/ping.c`, the kernel picks a local port like UDP, overwrites the outgoing Echo ID with it, and routes incoming replies by that ID. Across NAT, NAPT rewrites `(inside IP, ICMP query ID)` to keep hosts separate (RFC 3022 section 2.2).
+
+### No ping reply does not mean down
+
+A failing `ping` does not prove a server is offline. Firewalls frequently drop Echo, and Linux can silence it via `net.ipv4.icmp_echo_ignore_all` or `icmp_echo_ignore_broadcasts` while TCP services keep working normally.
+
+## Try it yourself (building the lab network)
+
+The experiments in this group run on three Docker bridges (middle link MTU 1400) with four Alpine containers (`icmp-lab`, with `iputils traceroute tcpdump iproute2`):
+
+```bash
+for n in 1 2 3; do
+  opt=""; [ $n = 2 ] && opt="--opt com.docker.network.driver.mtu=1400"
+  docker network create --subnet 10.0.$n.0/24 --gateway 10.0.$n.254 \
+    --opt com.docker.network.bridge.enable_ip_masquerade=false $opt icmplab-n$n
+done
+C="--cap-add NET_ADMIN --cap-add NET_RAW -d"
+docker run $C --name a  --network icmplab-n1 --ip 10.0.1.10 icmp-lab sleep infinity
+docker run $C --name r1 --sysctl net.ipv4.ip_forward=1 --network icmplab-n1 --ip 10.0.1.1 icmp-lab sleep infinity
+docker network connect --ip 10.0.2.1 icmplab-n2 r1
+docker run $C --name r2 --sysctl net.ipv4.ip_forward=1 --network icmplab-n2 --ip 10.0.2.2 icmp-lab sleep infinity
+docker network connect --ip 10.0.3.1 icmplab-n3 r2
+docker run $C --name b  --network icmplab-n3 --ip 10.0.3.10 icmp-lab sleep infinity
+docker exec a  ip route replace default via 10.0.1.1
+docker exec r1 sh -c 'ip route del default; ip route replace 10.0.3.0/24 via 10.0.2.2'
+docker exec r2 sh -c 'ip route del default; ip route replace 10.0.1.0/24 via 10.0.2.1'
+docker exec b  ip route replace default via 10.0.3.1
+```
+
+> Avoid `--internal` here: Docker's internal-network isolation rules drop packets whose IP lies outside the bridge subnet, stopping routed pings.
+
+```bash
+docker exec a ping -c 1 10.0.3.10                      # ttl=62
+docker exec a ping -c 1 -t 2 10.0.3.10                 # Time to live exceeded
+docker exec b tcpdump -n -v -X -i eth0 icmp            # inspect bytes and checksum
+```
+
+On Windows, use `ping /i 2 target` (TTL), `ping /f /l 1472 target` (DF and size), and `tracert target`. Clean up with `docker rm -f a r1 r2 b` and `docker network rm icmplab-n1 icmplab-n2 icmplab-n3`.
+
+Next, see how raising TTL from 1 reveals every router along a path in [traceroute and Port Unreachable](/en/learn/network/icmp-traceroute/).
+
+## Quiz
+
+<Quiz questions={ICMP_ECHO_AND_PING_QUIZ} />
+
+## Sources
+
+- [RFC 792](https://www.rfc-editor.org/rfc/rfc792) (Echo and Echo Reply), [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122) section 3.2.2.6, [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812) section 4.3.3.6, [RFC 3022](https://www.rfc-editor.org/rfc/rfc3022) section 2.2 (NAPT ICMP query identifiers).
+- Linux: [ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html), [icmp(7)](https://man7.org/linux/man-pages/man7/icmp.7.html), kernel [ip-sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html) (`ping_group_range`, `icmp_echo_ignore_all`, `icmp_echo_ignore_broadcasts`), kernel source [net/ipv4/ping.c](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/net/ipv4/ping.c).
+- Microsoft Learn: [ping](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/ping).
+- Request/reply bytes and `/proc/net/icmp` observed on Alpine 3.24.4 containers (`iputils 20250605`, Linux 6.18) over Docker bridges.

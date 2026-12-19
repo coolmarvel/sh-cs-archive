@@ -1,0 +1,71 @@
+import { JavaIcmpReachableScene } from "@/animations/java-icmp-reachable/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { JAVA_ICMP_REACHABLE_QUIZ } from "./java-icmp-reachable.quiz";
+
+Java's closest counterpart to `ping` is `InetAddress.isReachable(int timeout)`. Yet running the exact same code against the exact same host can return opposite answers (`false` versus `true`) depending on **who runs the process**.
+
+This lesson inspects OpenJDK 21's `Inet4AddressImpl.c` branching, the root vs non-root experiment, and why `Socket.connect` is the right tool for checking a live service.
+
+## At a glance
+
+- On Linux, OpenJDK 21's `isReachable` tries a **raw ICMP socket first**: if created, it sends Echo and returns that result directly with **no TCP fallback**.
+- If raw socket creation fails (unprivileged user), `tcp_ping4` connects to **TCP port 7 (Echo)** and treats either success or **`ECONNREFUSED` (RST)** as proof the host is alive (`true`).
+- Against a host ignoring Echo (`icmp_echo_ignore_all = 1`), root gets `false` while an ordinary user gets `true`.
+- To test whether an actual service is up, use **`Socket.connect(endpoint, timeout)`** against that service's port (avoid `timeout = 0`, which waits forever).
+
+## Watch it happen
+
+The first scenario runs `isReachable(2000)` against host BI (`icmp_echo_ignore_all = 1`): root times out on raw Echo with `false (2001 ms)`, while uid 1000 gets a port-7 RST and returns `true (0 ms)`. The second compares `isReachable` with `Socket.connect`.
+
+<JavaIcmpReachableScene />
+
+Three things to notice:
+
+- [Root path steps 1 to 2](?s=0&step=1#anim-1): root opens a raw socket, sends ICMP Echo only, and returns `false` after 2001 ms without trying TCP.
+- [Unprivileged path steps 3 to 4](?s=0&step=3#anim-1): uid 1000 falls back to `tcp_ping4` on TCP port 7, and BI's RST (`ECONNREFUSED`) proves the host is up, returning `true` in 0 ms.
+- [Service check steps 1 to 3](?s=1&step=1#anim-1): `isReachable` knows nothing about port 8080, whereas `Socket.connect(host:8080, 2000)` tests the target service directly.
+
+## Experiment code and results by privilege
+
+```java
+import java.net.InetAddress;
+
+public class Reach {
+    public static void main(String[] args) throws Exception {
+        System.out.println("java.runtime.version=" + System.getProperty("java.runtime.version")
+                + " user=" + System.getProperty("user.name"));
+        for (String host : args) {
+            long start = System.nanoTime();
+            boolean ok = InetAddress.getByName(host).isReachable(2000);
+            long ms = (System.nanoTime() - start) / 1_000_000;
+            System.out.printf("%s isReachable(2000) = %b (%d ms)%n", host, ok, ms);
+        }
+    }
+}
+```
+
+Running in an Eclipse Temurin OpenJDK 21.0.13.1 container as root and as uid 1000 against B, BI (`10.0.3.12`, `icmp_echo_ignore_all = 1`), and an absent host produced:
+
+| Target | root (raw socket allowed) | uid 1000 (no raw socket) |
+|---|---|---|
+| B `10.0.3.10` | `true` (Echo Request -> Echo Reply) | `true` (SYN to port 7 -> RST) |
+| BI `10.0.3.12` | **`false` (2001 ms)**, two Echo Requests ignored | **`true` (0 ms)**, SYN to port 7 -> RST |
+| Missing `10.0.3.99` | `false` | `false` |
+
+Same code, same target, opposite outcome for BI. The Java 21 documentation also warns that firewalls and server rules can make a host look unreachable even when service ports are open.
+
+### Checking whether a service is actually up
+
+Calling `Socket.connect(SocketAddress endpoint, int timeout)` on the service's real port **answers the exact question you care about**. Remember that a `timeout` of `0` waits forever (Java 21 docs), so always pass a positive millisecond limit.
+
+To review ICMP types, codes, and error rules from the start, return to [ICMP messages and error rules](/en/learn/network/icmp-messages/).
+
+## Quiz
+
+<Quiz questions={JAVA_ICMP_REACHABLE_QUIZ} />
+
+## Sources
+
+- Java 21 API docs: [InetAddress](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/InetAddress.html) (`isReachable`), [Socket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Socket.html) (`connect` timeout).
+- OpenJDK 21 source: [Inet4AddressImpl.c](https://github.com/openjdk/jdk21u/blob/125d88950606beb4fedae0721a422ec5a352c1e4/src/java.base/unix/native/libnet/Inet4AddressImpl.c) (`isReachable0`, `tcp_ping4`).
+- `Reach.java` root vs uid 1000 runs captured in an Eclipse Temurin OpenJDK 21.0.13.1 container.

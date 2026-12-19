@@ -1,0 +1,83 @@
+import { IcmpPmtudScene } from "@/animations/icmp-pmtud/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ICMP_PMTUD_QUIZ } from "./icmp-pmtud.quiz";
+
+Sending a truck down a road with an unknown height limit, getting a slip where it stops saying "max height here", and lowering the load is how **Path MTU Discovery (PMTUD)** works.
+
+This lesson shows how Linux sets DF (Don't Fragment) by default, uses **Frag Needed (Type 3, Code 4)** to cache the path MTU for 600 seconds, rejects oversized packets locally before sending, and behaves when DF is turned off.
+
+## At a glance
+
+- A host assumes the first-hop MTU, sets **DF**, and lowers its estimate when a router drops an oversized packet and sends **Frag Needed (3, 4)** with the **Next-Hop MTU** in the low 16 bits (MUST, RFC 1191).
+- Hosts must never drop below 68 bytes and must wait at least 5 minutes (10 minutes recommended; Linux `mtu_expires = 600` s) before probing larger sizes.
+- Linux leaves `ip_no_pmtu_disc` off (0) so ordinary packets carry DF; once `mtu 1400` is cached, repeating a 1500-byte DF send fails locally before leaving the host.
+- Turning DF off (`-M dont`) lets routers fragment and the destination reassemble (routers must never reassemble before forwarding, RFC 1812 section 5.2.6).
+
+## Watch it happen
+
+Across a middle `R1-R2` link with MTU 1400, A sends a 1500-byte DF packet, gets `Frag Needed (mtu=1400)`, caches it, sees the next 1500-byte attempt refused locally, and then succeeds with 1400 bytes.
+
+<IcmpPmtudScene />
+
+Three things to notice:
+
+- [Frag Needed creation step 1](?step=1#anim-1): R1 caps the error at 576 bytes (quoting 548 bytes) with Next-Hop MTU `1400` (`0x0578`). Linux `ip_forward` checks MTU before lowering TTL, so quoted TTL stays 64.
+- [Local kernel refusal step 3](?step=3#anim-1): with `mtu 1400` in the route cache, repeating `ping -M do -s 1472` fails right inside A's kernel with `Message too large`.
+- [1400-byte round trip steps 4 to 5](?step=4#anim-1): shrinking to `-s 1372` (1400 B total) crosses the bottleneck link and returns `ttl=62` from B.
+
+## Experiment: 1500 bytes into a 1400 link
+
+```text
+$ ip route get 10.0.3.10
+10.0.3.10 via 10.0.1.1 dev eth0 src 10.0.1.10 uid 0
+    cache
+$ ping -c 1 -M do -s 1472 10.0.3.10
+PING 10.0.3.10 (10.0.3.10) 1472(1500) bytes of data.
+From 10.0.1.1 icmp_seq=1 Frag needed and DF set (mtu = 1400)
+$ ip route get 10.0.3.10
+10.0.3.10 via 10.0.1.1 dev eth0 src 10.0.1.10 uid 0
+    cache expires 599sec mtu 1400
+$ ping -c 1 -M do -s 1472 10.0.3.10
+PING 10.0.3.10 (10.0.3.10) 1472(1500) bytes of data.
+ping: sendmsg: Message too large
+$ ping -c 1 -M do -s 1372 10.0.3.10
+PING 10.0.3.10 (10.0.3.10) 1372(1400) bytes of data.
+1380 bytes from 10.0.3.10: icmp_seq=1 ttl=62
+```
+
+Typing the exact same command twice yielded two different outcomes: **R1** dropped the first packet, while **A's kernel** rejected the second before it ever hit the wire. For TCP, the kernel uses the cached `mtu 1400` to shrink segments and retransmit automatically.
+
+### Bytes of the Frag Needed message
+
+```text
+IP (tos 0xc0, ttl 64, id 18314, offset 0, flags [none], proto ICMP (1), length 576)
+    10.0.1.1 > 10.0.1.10: ICMP 10.0.3.10 unreachable - need to frag (mtu 1400), length 556
+	IP (tos 0x0, ttl 64, id 0, offset 0, flags [DF], proto ICMP (1), length 1500)
+	0x0000:  45c0 0240 478a 0000 4001 1a69 0a00 0101
+	0x0010:  0a00 010a 0304 f056 0000 0578 4500 05dc
+```
+
+| Bytes | Meaning |
+|---|---|
+| `03 04` | Type 3, Code 4 (Frag Needed) |
+| `0000` | Unused upper 16 bits |
+| `0578` | 1400, Next-Hop MTU (includes IP header, excludes link header, min 68) |
+| `0240` | 576 total bytes, quoting only the first 548 of the 1500-byte packet |
+
+### Turning DF off and Windows flags
+
+Sending 1500 bytes without DF (`-M dont`) from a host with no cached PMTU caused R1 to emit **two fragments** (1396 B plus 124 B at offset 1376), which B reassembled. On Windows, `ping /f /l 1472 target` sets DF (`/f`, IPv4 only) and payload size (`/l`, default 32).
+
+What happens if a firewall drops `Frag Needed`? Next, see how blocking ICMP creates a **PMTUD black hole** and how **ICMPv6** handles MTU and neighbor discovery in [PMTUD black holes and ICMPv6](/en/learn/network/icmp-blackhole-and-v6/).
+
+## Quiz
+
+<Quiz questions={ICMP_PMTUD_QUIZ} />
+
+## Sources
+
+- [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191) Path MTU Discovery (section 2 method, section 3 68-byte floor and 5/10-minute timers, section 4 Next-Hop MTU).
+- [RFC 792](https://www.rfc-editor.org/rfc/rfc792), [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812) section 5.2.6 (routers must not reassemble).
+- Linux: [ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html) (`-M`, `-s`), kernel [ip-sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html) (`ip_no_pmtu_disc`, `mtu_expires`), kernel source [net/ipv4/ip_forward.c](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/net/ipv4/ip_forward.c), [net/ipv4/route.c](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/net/ipv4/route.c) (`DEFAULT_MTU_EXPIRES`).
+- Microsoft Learn: [ping](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/ping) (`/f`, `/l`).
+- `Frag Needed` (576 B, `0x0578`), route cache, and `-M dont` 1396+124 fragments captured on Alpine 3.24.4 containers (Linux 6.18) over a 1400-MTU Docker bridge.

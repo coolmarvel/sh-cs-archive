@@ -1,0 +1,78 @@
+import { IcmpTracerouteScene } from "@/animations/icmp-traceroute/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ICMP_TRACEROUTE_QUIZ } from "./icmp-traceroute.quiz";
+
+`traceroute` 는 일부러 중간에 죽는 패킷을 보냅니다. TTL 을 1, 2, 3 으로 하나씩 늘려 보내면 첫째, 둘째, 셋째 라우터가 차례로 패킷을 버리며 **Time Exceeded** 로 자기 주소를 알려 줍니다.
+
+[TTL 로 길 찾기](/learn/network/tracert-with-ttl/) 에서 본 윈도우 `tracert` 와 달리 리눅스 `traceroute` 는 **UDP 탐침과 Port Unreachable** 로 끝을 알아냅니다. 실제 캡처와 인터페이스 주소, 다른 탐침 옵션, 별표(`*`)가 찍히는 까닭까지 정리합니다.
+
+## 한눈에 보기
+
+- 리눅스 `traceroute` 기본 방식은 DF 를 끈 60B **UDP 탐침**을 닫혀 있을 포트(`33434` 부터 +1)로 보내고, 목적지의 **Port Unreachable(3, 3)** 로 도착을 확인한다.
+- 돌아온 88B 오류(20 + 8 + 60) 안에 담긴 원래 UDP 포트로 어느 탐침의 응답인지 맞춘다.
+- 라우터가 보여 주는 주소는 기본(`icmp_errors_use_inbound_ifaddr = 0`)으로 오류를 **내보내는 인터페이스** 주소다.
+- 별표(`*`)는 무응답 라우터, 방화벽 외에 기본 동시 탐침 16개(`-N`)가 **ICMP 속도 제한**에 걸려 생기기도 한다(`-N 1` 권장).
+
+## 애니메이션으로 보기
+
+TTL 마다 탐침 1개(`-q 1`)로 줄인 흐름입니다. TTL 1 은 R1 에서, TTL 2 는 R2 에서 `Time Exceeded` 를 받고, TTL 3 이 목적지 B 에 닿아 `Port Unreachable` 을 받으면 3홉 추적이 끝납니다.
+
+<IcmpTracerouteScene />
+
+눈여겨볼 곳은 셋입니다.
+
+- [1홉 Time Exceeded 1단계](?step=1#anim-1): R1 이 TTL 1 탐침(`:33434`)을 버리고 `10.0.1.1` 로 88B 오류(담긴 TTL 1)를 돌려준다.
+- [2홉 Time Exceeded 3단계](?step=3#anim-1): R2 가 R1 쪽 인터페이스 `10.0.2.2` 로 오류를 보내 2번 줄이 채워진다.
+- [3홉 Port Unreachable 5단계](?step=5#anim-1): TTL 3 탐침(`:33436`)이 B 에 닿고 듣는 소켓이 없어 `Port Unreachable(3, 3)` 이 돌아오면 멈춘다.
+
+## 윈도우 tracert vs 리눅스 traceroute
+
+| 항목 | 윈도우 `tracert` | 리눅스 `traceroute` 기본 |
+|---|---|---|
+| 탐침 | ICMP Echo | UDP 데이터그램 (60B, DF 꺼짐) |
+| TTL | 1 부터 하나씩 증가 | 같음 (기본 홉당 3개 `-q`, 최대 30 `-m`) |
+| 도착 포트 | 없음 | 첫 탐침 33434, 탐침마다 1 씩 증가 |
+| 목적지 도착 표시 | Echo Reply (0, 0) | Port Unreachable (3, 3) |
+
+### 실험: 세 줄이 나오기까지
+
+```text
+$ traceroute -n 10.0.3.10
+traceroute to 10.0.3.10 (10.0.3.10), 30 hops max, 60 byte packets
+ 1  10.0.1.1  2.007 ms  1.821 ms  1.225 ms
+ 2  10.0.2.2  1.069 ms  0.951 ms  0.922 ms
+ 3  10.0.3.10  0.585 ms  0.458 ms  0.416 ms
+```
+
+| 탐침 TTL | 도착 포트 | 돌아온 메시지 (모두 88B) | 보낸 곳 |
+|---|---|---|---|
+| 1 | 33434, 33435, 33436 | Time Exceeded (11, 0) | R1 `10.0.1.1` |
+| 2 | 33437, 33438, 33439 | Time Exceeded (11, 0) | R2 `10.0.2.2` |
+| 3 | 33440, 33441, 33442 | Port Unreachable (3, 3) | B `10.0.3.10` |
+
+2번 줄의 `10.0.2.2` 는 R2 가 A 쪽으로 오류를 내보낸 인터페이스 주소입니다. 리눅스 `icmp_errors_use_inbound_ifaddr` 가 꺼짐(기본)이면 나가는 인터페이스의 주 주소, 켜짐이면 패킷이 들어온 인터페이스 주소를 씁니다(가고 오는 길이 같으면 둘이 일치). 마이크로소프트 `tracert` 문서도 출발지에 가까운 인터페이스를 보인다고 설명합니다.
+
+## 다른 탐침, 느낌표 표시, 별표(*)
+
+방화벽이 높은 UDP 포트나 Echo 를 거르면 `-I`(ICMP Echo, 끝은 Echo Reply)나 `-T -p 80`(TCP SYN, 실험에서 B 포트 80 의 RST 로 종료)을 씁니다. 시간 뒤 느낌표는 Destination Unreachable 표시입니다.
+
+| 표시 | 뜻 |
+|---|---|
+| `!H`, `!N`, `!P` | 호스트, 망, 프로토콜 도달 불가 |
+| `!F` | 쪼개야 함 (Frag Needed) |
+| `!X` | 관리 정책으로 막음 |
+
+응답이 시간 안에 오지 않으면 `*` 가 찍힙니다. 라우터가 Time Exceeded 를 안 보내거나 방화벽이 막는 경우 외에, 기본으로 탐침 **16개를 한꺼번에** 내보내는(`-N`) 탓에 응답 쪽 속도 제한에 걸리는 일이 잦습니다.
+
+실제 실험에서도 TTL 3 응답이 오기 전에 TTL 4, 5 탐침까지 B 에 닿아 B 가 총 10개를 받았지만 Port Unreachable 은 **6개만** 보냈고 `nstat` 에 `IcmpOutRateLimitHost 4` 가 남았습니다. 왜 하필 6개만 나갔는지는 다음 [ICMP 오류 속도 제한](/learn/network/icmp-rate-limit/) 레슨에서 확인합니다.
+
+## 확인 퀴즈
+
+<Quiz questions={ICMP_TRACEROUTE_QUIZ} />
+
+## 출처
+
+- [RFC 792](https://www.rfc-editor.org/rfc/rfc792), [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812) 4.3.2.4절(오류 출발 주소).
+- 리눅스 [traceroute(8)](https://man7.org/linux/man-pages/man8/traceroute.8.html)(기본 UDP 33434, `-q`, `-m`, `-N`, `-I`, `-T`, `!` 표시, NOTES), [icmp(7)](https://man7.org/linux/man-pages/man7/icmp.7.html)(`icmp_errors_use_inbound_ifaddr`).
+- Microsoft Learn: [tracert](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/tracert).
+- `traceroute 2.1.6` 과 `IcmpOutRateLimitHost 4` 관찰은 Docker 브리지 위 Alpine 3.24.4 컨테이너(리눅스 6.18)에서 확인.

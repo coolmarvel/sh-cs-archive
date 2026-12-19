@@ -9,6 +9,11 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v1.19.0 (2026-12-19)
+
+- "ICMP 와 ping, traceroute" 를 작은 레슨 일곱 편으로 나눔: ICMP 메시지와 오류 규칙, ping: Echo 와 핑 소켓, traceroute 와 Port Unreachable, ICMP 오류 속도 제한, 경로 MTU 와 Frag Needed, PMTUD 블랙홀과 ICMPv6, 자바 InetAddress.isReachable. 옛 주소는 묶음의 쪽을 보여 준다
+- `globals.css` 에서 옛 ICMP 장면의 `.stage-icmp-*` 와 더 이상 쓰지 않는 `.stage-route`, `.stage-node*`, `.stage-chip-pkt*` 규칙 143줄을 정리
+
 ## v1.18.0 (2026-12-19)
 
 - "DHCP 로 주소 받기" 를 작은 레슨 일곱 편으로 나눔: 네 메시지: 주소 받기, DHCP 메시지와 옵션, 임대와 타이머: T1, T2, 두 서버, 옛 주소, NAK, 충돌, 반납, 예약과 가짜 서버, 다른 서브넷의 서버: 릴레이, 서버가 없을 때: 169.254 와 DHCPv6. 옛 주소는 묶음의 쪽을 보여 준다

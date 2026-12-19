@@ -26,6 +26,7 @@ import { SOCKETS_GROUP } from "./network/sockets.group";
 import { TCP_FLOW_GROUP } from "./network/tcp-flow.group";
 import { DNS_GROUP } from "./network/dns.group";
 import { DHCP_GROUP } from "./network/dhcp.group";
+import { ICMP_GROUP } from "./network/icmp.group";
 
 export type { CatalogNode, GroupEntry, LessonEntry, LessonStatus, Topic } from "./catalog-model";
 
@@ -1571,68 +1572,7 @@ export const TOPICS: readonly Topic[] = [
           IP_GROUP,
           SUBNET_GROUP,
           NAT_GROUP,
-          lesson({
-            slug: "icmp-ping",
-            title: { ko: "ICMP 와 ping, traceroute", en: "ICMP, ping and traceroute" },
-            summary: {
-              ko: "ICMP 메시지의 유형과 코드, 오류에 담기는 원래 헤더, ping 의 Echo 바이트와 식별자, UDP 탐침과 Port Unreachable 로 끝나는 traceroute, 속도 제한, Frag Needed 로 찾는 경로 MTU 와 블랙홀, ICMPv6, 자바 isReachable",
-              en: "ICMP types and codes, the original header quoted in errors, ping's Echo bytes and identifier, traceroute's UDP probes ending in Port Unreachable, rate limiting, path MTU discovery with Frag Needed and its black hole, ICMPv6, and Java's isReachable",
-            },
-            keywords: {
-              ko: [
-                "ICMP",
-                "ping",
-                "핑",
-                "traceroute",
-                "tracert",
-                "경로 추적",
-                "Echo",
-                "Echo Reply",
-                "Time Exceeded",
-                "Destination Unreachable",
-                "Port Unreachable",
-                "Frag Needed",
-                "경로 MTU",
-                "PMTUD",
-                "MTU",
-                "DF",
-                "블랙홀",
-                "속도 제한",
-                "icmp_ratelimit",
-                "핑 소켓",
-                "ICMPv6",
-                "Packet Too Big",
-                "isReachable",
-                "인터넷 계층",
-              ],
-              en: [
-                "ICMP",
-                "ping",
-                "traceroute",
-                "tracert",
-                "path tracing",
-                "Echo",
-                "Echo Reply",
-                "Time Exceeded",
-                "Destination Unreachable",
-                "Port Unreachable",
-                "Frag Needed",
-                "path MTU",
-                "PMTUD",
-                "MTU",
-                "DF",
-                "black hole",
-                "rate limiting",
-                "icmp_ratelimit",
-                "ping socket",
-                "ICMPv6",
-                "Packet Too Big",
-                "isReachable",
-                "internet layer",
-              ],
-            },
-            status: "published",
-          }),
+          ICMP_GROUP,
           lesson({
             slug: "ip-fragmentation-mtu",
             title: { ko: "IP 조각화와 MTU", en: "IP fragmentation and MTU" },

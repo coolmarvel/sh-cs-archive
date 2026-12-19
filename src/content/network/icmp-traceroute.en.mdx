@@ -1,0 +1,78 @@
+import { IcmpTracerouteScene } from "@/animations/icmp-traceroute/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ICMP_TRACEROUTE_QUIZ } from "./icmp-traceroute.quiz";
+
+`traceroute` sends packets meant to die along the path. Raising TTL from 1, 2, 3 forces the first, second, and third routers to drop them in turn and reveal themselves with **Time Exceeded**.
+
+Unlike Windows `tracert` from [Tracing paths with TTL](/en/learn/network/tracert-with-ttl/), Linux `traceroute` defaults to **UDP probes and Port Unreachable**. Here we examine real captures, router interface addresses, alternate probe modes, and why asterisks (`*`) appear.
+
+## At a glance
+
+- Linux `traceroute` defaults to 60-byte **UDP probes** (DF off) to unlikely ports (`33434` upward) and stops when the destination returns **Port Unreachable (3, 3)**.
+- Every returning 88-byte error (20 + 8 + 60) quotes the UDP header so `traceroute` matches each reply to its probe by port.
+- By default (`icmp_errors_use_inbound_ifaddr = 0`), a router sets the error source IP to its **exiting interface** toward the sender.
+- Asterisks (`*`) can come from silent routers, firewalls, or the default 16 concurrent probes (`-N`) triggering **ICMP rate limiting** (try `-N 1`).
+
+## Watch it happen
+
+This trace simplifies to one probe per TTL (`-q 1`): TTL 1 gets `Time Exceeded` from R1, TTL 2 from R2, and TTL 3 reaches B and ends on `Port Unreachable`.
+
+<IcmpTracerouteScene />
+
+Three things to notice:
+
+- [Hop 1 Time Exceeded step 1](?step=1#anim-1): R1 drops the TTL 1 probe (`:33434`) and returns an 88-byte error from `10.0.1.1` with quoted TTL 1.
+- [Hop 2 Time Exceeded step 3](?step=3#anim-1): R2 replies from its R1-facing interface `10.0.2.2`, filling line 2.
+- [Hop 3 Port Unreachable step 5](?step=5#anim-1): TTL 3 (`:33436`) reaches B, where no socket listens, so `Port Unreachable (3, 3)` ends the trace.
+
+## Windows tracert versus Linux traceroute
+
+| Feature | Windows `tracert` | Linux `traceroute` default |
+|---|---|---|
+| Probe | ICMP Echo | UDP datagram (60 B, DF off) |
+| TTL | Starts at 1, +1 per hop | Same (3 probes/hop `-q`, max 30 `-m`) |
+| Destination port | None | 33434 first, then +1 per probe |
+| Arrival signal | Echo Reply (0, 0) | Port Unreachable (3, 3) |
+
+### Experiment: how the three lines appear
+
+```text
+$ traceroute -n 10.0.3.10
+traceroute to 10.0.3.10 (10.0.3.10), 30 hops max, 60 byte packets
+ 1  10.0.1.1  2.007 ms  1.821 ms  1.225 ms
+ 2  10.0.2.2  1.069 ms  0.951 ms  0.922 ms
+ 3  10.0.3.10  0.585 ms  0.458 ms  0.416 ms
+```
+
+| Probe TTL | Destination ports | Returning message (all 88 B) | From |
+|---|---|---|---|
+| 1 | 33434, 33435, 33436 | Time Exceeded (11, 0) | R1 `10.0.1.1` |
+| 2 | 33437, 33438, 33439 | Time Exceeded (11, 0) | R2 `10.0.2.2` |
+| 3 | 33440, 33441, 33442 | Port Unreachable (3, 3) | B `10.0.3.10` |
+
+Line 2 shows `10.0.2.2`, the interface R2 used to send the error back toward A. On Linux, `icmp_errors_use_inbound_ifaddr` defaults to disabled (primary IP of exiting interface) and switches to the inbound interface when enabled; when paths are symmetric, both match. Microsoft's `tracert` docs likewise note the near-side interface is shown.
+
+## Alternate probes, exclamation marks, and asterisks
+
+When firewalls filter high UDP ports or Echo, `-I` uses ICMP Echo (ending on Echo Reply) and `-T -p 80` uses TCP SYN (ending on a RST from port 80 in the lab). Exclamation marks after a time indicate Destination Unreachable codes:
+
+| Marker | Meaning |
+|---|---|
+| `!H`, `!N`, `!P` | Host, network, or protocol unreachable |
+| `!F` | Fragmentation needed |
+| `!X` | Administratively prohibited |
+
+A timed-out probe prints `*` when routers suppress Time Exceeded, firewalls filter replies, or `traceroute`'s default of **16 concurrent probes (`-N`)** trips reply rate limiting.
+
+In the lab, TTL 4 and 5 probes reached B before the TTL 3 replies came back: B received 10 probes yet sent **only 6** Port Unreachables, logging `IcmpOutRateLimitHost 4` in `nstat`. Why exactly 6 went out is the topic of [ICMP error rate limiting](/en/learn/network/icmp-rate-limit/).
+
+## Quiz
+
+<Quiz questions={ICMP_TRACEROUTE_QUIZ} />
+
+## Sources
+
+- [RFC 792](https://www.rfc-editor.org/rfc/rfc792), [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812) section 4.3.2.4 (error source address).
+- Linux: [traceroute(8)](https://man7.org/linux/man-pages/man8/traceroute.8.html) (default UDP 33434, `-q`, `-m`, `-N`, `-I`, `-T`, `!` markers, NOTES), [icmp(7)](https://man7.org/linux/man-pages/man7/icmp.7.html) (`icmp_errors_use_inbound_ifaddr`).
+- Microsoft Learn: [tracert](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/tracert).
+- `traceroute 2.1.6` and `IcmpOutRateLimitHost 4` captured on Alpine 3.24.4 containers (Linux 6.18) over Docker bridges.

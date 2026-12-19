@@ -1,0 +1,97 @@
+import { IcmpMessagesScene } from "@/animations/icmp-messages/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ICMP_MESSAGES_QUIZ } from "./icmp-messages.quiz";
+
+A letter sent to a nonexistent address comes back with a returned-mail slip. Internet packets carry such slips too via **ICMP** (Internet Control Message Protocol).
+
+Even though ICMP rides inside IP with Protocol 1, it is an **integral part of IP** that every IP module must implement (RFC 792). This lesson unpacks its format, types and codes, error quoting, and the five rules that prevent error storms.
+
+## At a glance
+
+- ICMP only reports problems; it guarantees neither packet delivery nor that an error returns (reliability belongs to [TCP](/en/learn/network/retransmission/)).
+- The first 4 bytes are always **Type (1 B), Code (1 B), and Checksum (2 B)** covering the entire ICMP message.
+- Error messages quote the received **IP header plus at least 8 data bytes** unchanged (routers include up to 576 bytes total when possible).
+- To prevent loops and broadcast storms, hosts and routers MUST NOT send ICMP errors in five cases, including ICMP errors, broadcasts, multicasts, and non-initial fragments.
+
+## Watch it happen
+
+The first scenario follows a TTL 2 packet dropped by R2 to show how `Time Exceeded (11, 0)` combines a fresh outer header (TTL 64, ToS `0xc0`) with the quoted original packet (`TTL 1`). The second contrasts an allowed query error against the forbidden storm triggers.
+
+<IcmpMessagesScene />
+
+Three things to notice:
+
+- [Error quoting step 2](?s=0&step=2#anim-1): R2 sets a fresh outer TTL 64 and embeds the original 84-byte packet with its received **quoted TTL 1**.
+- [Socket matching step 3](?s=0&step=3#anim-1): A reads the quoted header and the first 8 payload bytes (TCP or UDP ports) to match the error to the right process.
+- [Suppression rules steps 1 to 3](?s=1&step=1#anim-1): Echo is a query and may get an error, whereas ICMP errors, broadcasts, and non-initial fragments are dropped silently.
+
+## Format, types, and codes
+
+Every ICMP message starts with Type (1 B), Code (1 B), and a 16-bit one's complement Checksum covering the whole ICMP message. Types split into errors and queries, and unknown types MUST be silently discarded (RFC 1122 section 3.2.2).
+
+| Type | Name | Class |
+|---|---|---|
+| 0, 8 | Echo Reply, Echo | Query (`ping`) |
+| 3 | Destination Unreachable | Error (reason given by code) |
+| 5 | Redirect | Error |
+| 11 | Time Exceeded | Error (`traceroute` intermediate hops) |
+| 12 | Parameter Problem | Error |
+| 13, 14 | Timestamp, Timestamp Reply | Query |
+
+> Type 4 (Source Quench) from RFC 792 was deprecated by RFC 6633, and Types 15 and 16 (Information Request/Reply) by RFC 6918.
+
+### Key codes of Type 3 Destination Unreachable
+
+| Code | Meaning | Usually sent by |
+|---|---|---|
+| 0 | Net unreachable | Router (no matching route in table) |
+| 1 | Host unreachable | Router (attached host does not answer ARP) |
+| 2 | Protocol unreachable | Destination host |
+| 3 | Port unreachable | Destination host (`traceroute` final hop) |
+| 4 | Fragmentation needed and DF set | Router (Path MTU Discovery) |
+| 13 | Administratively prohibited (RFC 1812) | Router |
+
+In the lab, removing the default route on the first router made `10.0.9.1` return **code 0**, while an absent host `10.0.3.99` on an attached subnet triggered **code 1** after about 3 seconds of ARP retries. Codes 0, 1, and 5 MUST be treated only as hints because of transient routing glitches (RFC 1122).
+
+## What an error message quotes
+
+An error includes the **original IP header plus at least 8 bytes of data** unchanged from the received packet (RFC 792, RFC 1122 MUST) so the sender can read the TCP or UDP ports. Routers SHOULD include as much of the original packet as fits in **576 bytes** total (RFC 1812 section 4.3.2.3) to handle tunneling.
+
+Here is a real 112-byte `Time Exceeded` (IP 20 + ICMP 8 + original 84) from R2 after dropping an 84-byte `ping` sent with TTL 2:
+
+```text
+IP (tos 0xc0, ttl 63, id 12455, offset 0, flags [none], proto ICMP (1), length 112)
+    10.0.2.2 > 10.0.1.10: ICMP time exceeded in-transit, length 92
+	IP (tos 0x0, ttl 1, id 11386, offset 0, flags [DF], proto ICMP (1), length 84)
+    10.0.1.10 > 10.0.3.10: ICMP echo request, id 28204, seq 1, length 64
+	0x0000:  45c0 0070 30a7 0000 3f01 331b 0a00 0202
+	0x0010:  0a00 010a 0b00 f4ff 0000 0000 4500 0054
+```
+
+- **Quoted TTL is 1**, not 0 (routers need not undo forwarding edits unless Parameter Problem points to that edited field, RFC 1812 section 4.3.3.5).
+- The error's own TTL is a fresh 64 set by R2, arriving as 63 at A (never copy the triggering packet's TTL, RFC 1812 section 4.3.2.2).
+- Source `10.0.2.2` is R2's outgoing interface toward A, and `ToS 0xc0` sets IP precedence 6 (RFC 1812 sections 4.3.2.4 and 4.3.2.5 SHOULD).
+
+## Five cases where errors MUST NOT be sent
+
+RFC 1122 section 3.2.2 forbids sending an ICMP **error message** in five situations, because one broadcast UDP datagram to a closed port could otherwise trigger a LAN-halting broadcast storm:
+
+- Another ICMP error message (queries like Echo may still trigger errors)
+- A datagram destined to an IP broadcast or multicast address
+- A datagram received as a link-layer broadcast
+- A non-initial IP fragment (which carries no transport port numbers)
+- A datagram whose source address is not a single host (`0.0.0.0`, loopback, broadcast, multicast)
+
+Next, inspect the most famous query pair in [ping: Echo and ping sockets](/en/learn/network/icmp-echo-and-ping/).
+
+## Quiz
+
+<Quiz questions={ICMP_MESSAGES_QUIZ} />
+
+## Sources
+
+- [RFC 792](https://www.rfc-editor.org/rfc/rfc792) (ICMP): integral part of IP, Protocol 1, types and codes, checksum, quoting IP header plus 64 bits of data.
+- [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122) section 3.2.2 (error vs query classes, silent drop of unknown types, hint codes 0/1/5, five MUST NOT rules and broadcast storms).
+- [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812) sections 4.3.2.2 to 4.3.2.5, 4.3.3.5, and 5.2.7.1 (fresh TTL, 576-byte quoting, source IP, precedence 6/7, codes 0/1/13).
+- [RFC 6633](https://www.rfc-editor.org/rfc/rfc6633) (Source Quench deprecated), [RFC 6918](https://www.rfc-editor.org/rfc/rfc6918) (types 15 and 16 deprecated).
+- Time Exceeded (112 B) and codes 0/1 captured on Alpine 3.24.4 containers over three Docker bridges (Linux 6.18).

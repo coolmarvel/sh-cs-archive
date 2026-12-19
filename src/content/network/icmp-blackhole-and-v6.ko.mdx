@@ -1,0 +1,71 @@
+import { IcmpBlackholeAndV6Scene } from "@/animations/icmp-blackhole-and-v6/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ICMP_BLACKHOLE_AND_V6_QUIZ } from "./icmp-blackhole-and-v6.quiz";
+
+"ICMP 는 위험하니 방화벽에서 다 막자" 는 설정은 의외의 장애를 부릅니다. `ping` 과 짧은 대화형 연결은 멀쩡한데, 큰 파일을 받거나 페이지가 길어지는 순간 **연결이 딱 멈춰 시간 초과**로 끝납니다.
+
+이 **PMTUD 블랙홀**의 원인과 해결책 두 가지, 그리고 IPv6 에서 훨씬 더 핵심적인 역할을 맡는 **ICMPv6** 를 정리합니다.
+
+## 한눈에 보기
+
+- 방화벽이 `Frag Needed` 를 버리면 송신 측은 크기를 줄여야 함을 끝내 모른 채 큰 패킷만 재전송하다 멈춘다(**PMTUD 블랙홀**, RFC 2923 2.1절).
+- 해결책은 둘이다: 1) `Frag Needed` / `Packet Too Big` 같은 필수 오류를 허용(RFC 4890), 2) TCP 가 직접 경로를 재는 **PLPMTUD**(RFC 4821, `net.ipv4.tcp_mtu_probing`).
+- **ICMPv6(RFC 4443)** 는 Next Header 58 을 쓰고 유형 맨 위 비트로 오류(0 ~ 127)와 정보(128 ~ 255)를 나눈다.
+- IPv6 라우터는 조각내기를 하지 않아 **Packet Too Big(유형 2)** 이 필수이고, **이웃 찾기(유형 133 ~ 137)** 가 [ARP](/learn/network/arp/) 를 대신하므로 ICMPv6 를 다 막으면 같은 망 통신조차 끊긴다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 200,000B HTTP 내려받기에서 `Frag Needed` 하나만 막았을 때 작은 200 OK 헤더는 오지만 본문은 0B 로 멈추는 실험입니다. 둘째 시나리오는 `ICMPv4` 와 `ICMPv6` 의 번호, 조각내기, 이웃 찾기 차이를 견줍니다.
+
+<IcmpBlackholeAndV6Scene />
+
+눈여겨볼 곳은 셋입니다.
+
+- [PMTUD 블랙홀 2 ~ 3단계](?s=0&step=2#anim-1): R2 가 1500B 본문 세그먼트를 버리고 만든 `Frag Needed` 를 방화벽이 막으면, B 는 같은 1500B 만 되풀이해 보내다 `curl` 종료 값 28 로 멈춘다.
+- [해결 4단계](?s=0&step=4#anim-1): `Frag Needed` 를 허용하거나 `tcp_mtu_probing` 을 켜면 B 가 세그먼트를 1400 에 맞춰 200KB 가 4ms 만에 끝난다.
+- [ICMPv6 비교 2 ~ 3단계](?s=1&step=2#anim-1): IPv6 는 최소 MTU 1280, 출발지만 조각내기라 `Packet Too Big` 이 필수이며, 이웃 찾기(133 ~ 137) 때문에 ICMPv6 전면 차단은 치명적이다.
+
+## 실험: Frag Needed 하나만 막아 보기
+
+B(링크 1500)에서 200,000B 파일을 HTTP 로 내주고, A 쪽 클라이언트가 R2(가운데 링크 1400)를 지나 받게 했습니다.
+
+| R2 의 설정 | 결과 |
+|---|---|
+| 그대로 | `200 200000 bytes 0.004047s`. 끝난 뒤 B 의 `ip route get` 에 `mtu 1400` |
+| `iptables -A OUTPUT -p icmp --icmp-type fragmentation-needed -j DROP` | `200 0 bytes 10.026130s`, `curl` 종료 값 28(시간 초과). R2 가 576B Frag Needed 8개를 버림 |
+
+다른 모든 ICMP 는 그대로 두고 **Frag Needed 하나만** 막았는데도 작은 HTTP 응답 헤더 뒤 본문은 한 바이트도 오지 않았습니다.
+
+### 고치는 길 둘
+
+1. **필수 ICMP 오류를 막지 않는다**: RFC 4890 4.3.1절은 방화벽이 버리면 안 되는 ICMPv6 오류로 **Destination Unreachable 전부, Packet Too Big, Time Exceeded 코드 0, Parameter Problem 코드 1 과 2** 넷을 꼽습니다.
+2. **ICMP 에 기대지 않는다(PLPMTUD, RFC 4821)**: TCP 같은 윗계층이 점점 큰 패킷으로 직접 경로를 재는 방식입니다. 리눅스 `net.ipv4.tcp_mtu_probing` 으로 켭니다(`0` 기본 끔, `1` ICMP 블랙홀 감지 시만, `2` 항상).
+
+## IPv6 의 ICMPv6 (RFC 4443)
+
+| 항목 | ICMP (IPv4) | ICMPv6 (IPv6) |
+|---|---|---|
+| 앞 헤더 번호 | Protocol 1 | Next Header 58 |
+| 갈래 | 오류와 질의 | 오류(0 ~ 127)와 정보(128 ~ 255), 맨 위 비트로 구분 |
+| 갈 수 없음 | 3 | 1 Destination Unreachable |
+| 너무 큼 | 3 의 코드 4 | 2 Packet Too Big |
+| TTL 다함 | 11 | 3 Time Exceeded |
+| 헤더 문제 | 12 | 4 Parameter Problem |
+| Echo 와 응답 | 8, 0 | 128 Echo Request, 129 Echo Reply |
+
+IPv6 에서 조각내기는 **출발지 노드만** 하며 모든 링크의 MTU 는 **1280 이상**이어야 합니다(RFC 8200). 그래서 `Packet Too Big` 은 라우터가 반드시 보내야 하며(RFC 4443 3.2절 MUST), 멀티캐스트 목적지 패킷에도 보내는 예외가 있습니다.
+
+또한 RFC 4861 의 **Neighbor Discovery** 가 유형 133 ~ 137 로 IPv4 의 ARP, Router Discovery, Redirect 를 대신합니다. 그래서 ICMPv6 를 통째로 막으면 같은 망의 이웃 주소조차 찾지 못합니다.
+
+자바 코드에서 호스트가 살아 있는지 물을 때 권한에 따라 결과가 뒤집히는 **`InetAddress.isReachable`** 의 동작은 마지막 [자바 InetAddress.isReachable](/learn/network/java-icmp-reachable/) 레슨에서 확인합니다.
+
+## 확인 퀴즈
+
+<Quiz questions={ICMP_BLACKHOLE_AND_V6_QUIZ} />
+
+## 출처
+
+- [RFC 2923](https://www.rfc-editor.org/rfc/rfc2923) 2.1절(PMTUD 블랙홀), [RFC 4821](https://www.rfc-editor.org/rfc/rfc4821) (PLPMTUD), [RFC 4890](https://www.rfc-editor.org/rfc/rfc4890) 4.3.1절(차단 금지 ICMPv6).
+- [RFC 4443](https://www.rfc-editor.org/rfc/rfc4443) (ICMPv6 2.1, 3.2절), [RFC 8200](https://www.rfc-editor.org/rfc/rfc8200) (4.5, 5절 최소 MTU 1280), [RFC 8201](https://www.rfc-editor.org/rfc/rfc8201), [RFC 4861](https://www.rfc-editor.org/rfc/rfc4861) (Neighbor Discovery 유형 133 ~ 137).
+- 커널 [ip-sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html)(`tcp_mtu_probing`).
+- 200KB HTTP 내려받기 블랙홀 실험은 Docker 브리지(MTU 1400) 위 Alpine 3.24.4 컨테이너(`iptables 1.8.13`, `curl 8.23.0`)에서 확인.

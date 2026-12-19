@@ -12,6 +12,15 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-19 - ICMP 와 ping, traceroute 를 작은 레슨으로 (v1.19.0, MINOR: 새 레슨)
+
+- **ICMP 와 ping, traceroute 7편**: 묶음 `src/content/network/icmp.group.ts`(옛 slug `icmp-ping`, 자식 slug 충돌 방지를 위해 ping 편은 `icmp-echo-and-ping` 으로 명명). ICMP 메시지와 오류 규칙, ping: Echo 와 핑 소켓, traceroute 와 Port Unreachable, ICMP 오류 속도 제한, 경로 MTU 와 Frag Needed, PMTUD 블랙홀과 ICMPv6, 자바 InetAddress.isReachable. 공개 레슨 54편 중 **12/54 완료**(네트워크 12묶음, 작은 레슨 94편), 현재 공개 레슨 총 **137개**.
+- **독립 사실 재대조**: RFC 1122 3.2.2절(오류 회신 금지 5원칙: ICMP 오류, IP 브로드캐스트/멀티캐스트, 링크 브로드캐스트, 둘째 이후 조각, 비단일 출발지 및 브로드캐스트 폭풍 방지), RFC 1191 3~4절(다음 홉 MTU 하위 16비트, 68바이트 하한, 5분 이후/10분 권장 증가), 리눅스 커널 소스(`icmp_ratemask` 6168 = `0x1818` 으로 유형 3, 4, 11, 12 제한 및 Echo Reply 제외, `XRLIM_BURST_FACTOR` 6, `inet_peer_xrlim_allow`, `icmpv4_mask_allow` 의 Frag Needed 예외), RFC 4443/4890/4861(ICMPv6 Next Header 58, Type 2 Packet Too Big MUST, NDP 133~137), OpenJDK 21 `Inet4AddressImpl.c`(`isReachable0` 의 원시 소켓 우선·TCP 미폴백, `tcp_ping4` 포트 7 의 `0` 또는 `ECONNREFUSED` true 반환) 원문으로 독립 웹 재대조해 일치 확인.
+- **화면 확인과 다듬기**: 7개 장면(두 언어·두 폭 1440x900, 390x800)의 모든 단계(`stage.spec.ts` 14/14)와 16개 쪽 렌더(7편 + 옛 `icmp-ping` 묶음 쪽, 가로 넘침 0, 사이드바 제목 잘림 없음)를 확인. 1차·2차 스크린샷 검수로 `icmp-pmtud`(좁은 배치 영어 카드 줄 길이), `java-icmp-reachable`(좁은 배치 한국어 카드 줄 길이, 2번 시나리오 2단계 알약 문구 보정), `icmp-messages`(좁은 배치 `바깥 IP` 여백), `icmp-echo-and-ping`(좁은 배치 `ICMP` 와 `유지` 줄 여백), `icmp-rate-limit`(좁은 배치 `3, 11` 과 `3 / 4` 줄 여백 및 영어 좁은 배치 제목)를 수정하고 재촬영으로 확인.
+- **옛 자산·CSS·링크·시험 정리**: `src/animations/icmp/` 와 `src/content/network/icmp-ping.*` 삭제. `src/app/globals.css` 에서 옛 ICMP 장면의 `.stage-icmp-*` 와 더 이상 쓰지 않는 `.stage-route`, `.stage-node*`, `.stage-chip-pkt*` 규칙 143줄을 완전히 제거(`grep` 으로 잔여 사용 0건 확인). 이미 나눈 레슨(`longest-prefix-match`, `protocol-field`, `tracert-with-ttl`)의 옛 `icmp-ping` 링크를 각각 `icmp-messages`, `icmp-traceroute` 로 갱신. `e2e/smoke.spec.ts` 의 옛 `icmp-ping` 전용 시험과 목록 항목 제거. `domain-contract.md`(NET-010 재대조 기록, 수용 사례 CASE-102 ~ 104, CASE-426 ~ 429 갱신), `DESIGN.md`, `plans/0005-small-lessons.md`, `todo.md` 갱신.
+- **검증**: `npm run verify` 통과(typecheck, lint, format:check, Vitest 186파일 2,171개, 훅 31건, 정적 빌드 391쪽). WSL 의 Docker Desktop 이 꺼져 있어 `npm run docker:up`(http://localhost:8084)은 실행하지 못했고, 빌드된 `out/` 을 정적 서버로 띄워 Playwright 전체 e2e 를 돌림: **590 통과, 8 건너뜀(기기 전용 시험), 실패 0** (41.0분). desktop, mobile 홈(`레슨 137개`), `icmp-messages`, `java-icmp-reachable`, 옛 `icmp-ping` 묶음 쪽과 새 장면 7개 스크린샷 확인.
+- **다음**: 2차 네트워크 나머지 3편(**IP 조각화와 MTU** `ip-fragmentation-mtu` -> HTTP 메시지 -> HTTPS 와 TLS + RFC 9846) 이어서 진행.
+
 ## 2026-12-19 - DHCP 로 주소 받기를 작은 레슨으로 (v1.18.0, MINOR: 새 레슨)
 
 - **DHCP 로 주소 받기 7편**: 묶음 `src/content/network/dhcp.group.ts`(옛 slug `dhcp-lease`). 네 메시지: 주소 받기, DHCP 메시지와 옵션, 임대와 타이머: T1, T2, 두 서버, 옛 주소, NAK, 충돌, 반납, 예약과 가짜 서버, 다른 서브넷의 서버: 릴레이, 서버가 없을 때: 169.254 와 DHCPv6. 공개 레슨 54편 중 **11/54 완료**(네트워크 11묶음, 작은 레슨 87편), 현재 공개 레슨 총 **131개**.

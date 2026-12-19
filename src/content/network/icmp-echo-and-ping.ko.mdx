@@ -1,0 +1,116 @@
+import { IcmpEchoAndPingScene } from "@/animations/icmp-echo-and-ping/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ICMP_ECHO_AND_PING_QUIZ } from "./icmp-echo-and-ping.quiz";
+
+`ping` 은 "거기 있나요?" 하고 묻고 답을 기다리는 도구입니다. 묻는 쪽이 **유형 8 Echo**, 답하는 쪽이 **유형 0 Echo Reply** 이며 둘 다 코드가 0 입니다.
+
+실제로 잡은 요청과 응답 바이트에서 무엇이 바뀌고 왜 체크섬이 정확히 `0x0800` 커지는지, 그리고 리눅스가 특권 없이 `ping` 을 돌리는 **핑 소켓**과 식별자 처리까지 열어 봅니다.
+
+## 한눈에 보기
+
+- Echo 와 Echo Reply 는 앞 4바이트 뒤에 **식별자(2B), 순번(2B), 데이터**가 이어지며, 응답은 주소를 맞바꾸고 유형을 0 으로 바꿔 데이터를 그대로 돌려준다.
+- 모든 호스트와 라우터는 Echo 서버를 구현해야 한다(RFC 1122 3.2.2.6, RFC 1812 4.3.3.6 MUST, 라우터 무시 설정의 기본은 응답).
+- ICMP 에는 포트가 없어 **16비트 식별자**가 여러 `ping` 과 [NAPT](/learn/network/napt-ports/) 세션을 가린다.
+- 리눅스 커널 3.0 부터는 `ping_group_range` 가 허용되면 원시 소켓 대신 **핑 소켓**을 쓰며, 이때 식별자는 PID 가 아니라 **커널이 고른 포트**다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 A 에서 R1, R2 를 거쳐 B 까지 84B Echo 요청이 왕복하며 TTL(`64 -> 62`), DF 플래그, 체크섬(`0x60e5 -> 0x68e5`)이 바뀌는 흐름입니다. 둘째 시나리오는 일반 사용자 `ping` 두 개가 핑 소켓을 통해 커널이 배정한 식별자 `28201`, `28202` 로 응답을 가리는 모습입니다.
+
+<IcmpEchoAndPingScene />
+
+눈여겨볼 곳은 셋입니다.
+
+- [Echo Reply 생성 2단계](?s=0&step=2#anim-1): B 가 출발과 도착 IP 를 맞바꾸고 유형만 8 에서 0 으로 바꾸면서 체크섬이 `0x0800` 커지고 새 TTL 64, DF 꺼짐으로 보낸다.
+- [왕복 완료 4단계](?s=0&step=4#anim-1): 응답도 라우터 둘을 지나 `ttl=62` 로 돌아오며, 데이터 앞 16B 에 담아 둔 보낸 시각이 그대로 돌아와 RTT 를 계산한다.
+- [핑 소켓 식별자 1 ~ 3단계](?s=1&step=1#anim-1): 커널 `net/ipv4/ping.c` 가 포트 `28201`, `28202` 를 골라 식별자 칸에 적고, 돌아온 응답을 각 `ping` 에 분리 전달한다.
+
+## 실제 바이트: 요청과 응답 비교
+
+A(`10.0.1.10`)가 라우터 둘 너머의 B(`10.0.3.10`)에 `ping -c 1` 을 보냈을 때 B 에서 잡은 84B(IP 20 + ICMP 8 + 데이터 56) 패킷입니다.
+
+```text
+IP 10.0.1.10 > 10.0.3.10: ICMP echo request, id 28200, seq 1, length 64
+	0x0000:  4500 0054 1d32 4000 3e01 0764 0a00 010a
+	0x0010:  0a00 030a 0800 60e5 6e28 0001 6652 216b
+	0x0020:  0000 0000 e060 0200 0000 0000 1011 1213
+IP 10.0.3.10 > 10.0.1.10: ICMP echo reply, id 28200, seq 1, length 64
+	0x0000:  4500 0054 1c42 0000 4001 4654 0a00 030a
+	0x0010:  0a00 010a 0000 68e5 6e28 0001 6652 216b
+	0x0020:  0000 0000 e060 0200 0000 0000 1011 1213
+```
+
+| 칸 | 요청 | 응답 |
+|---|---|---|
+| 전체 길이, Protocol | `0054` (84B), `01` | 같음 |
+| 깃발 (DF) | `4000` (DF 켜짐) | `0000` (DF 꺼짐) |
+| TTL | `3e` (62: 64 에서 라우터 둘 통과) | `40` (64: B 가 새로 설정) |
+| 유형, 코드 | `08 00` | `00 00` |
+| 체크섬 | `60e5` | `68e5` (정확히 `+0x0800`) |
+| 식별자, 순번, 데이터 | `6e28`(28200), `0001`, 56B | 같음 (앞 16B 는 보낸 시각) |
+
+ICMP 안에서는 유형 바이트 8 하나만 0 으로 바뀌었으므로 합이 `0x0800` 줄고, 1의 보수 체크섬이 정확히 `0x0800` 늘어나 `60e5` 가 `68e5` 가 됩니다. 응답은 받은 데이터를 전부 돌려줘야 하며, 조각내기를 구현하지 않아 못 보낼 때만 잘라 냅니다(RFC 1122 3.2.2.6절).
+
+## 식별자와 리눅스 핑 소켓
+
+같은 기계에서 `ping` 둘이 돌 때 응답을 가르는 칸이 16비트 **식별자**입니다. `ping(8)` 매뉴얼의 ID COLLISIONS 절은 `ping` 이 PID 를 쓰며 `pid_max > 65535` 에서 충돌이 생긴다고 적지만, 그것은 **원시 소켓** 기준입니다.
+
+리눅스 커널 3.0 부터는 특권 없이 쓸 수 있는 ICMP 데이터그램 소켓(**핑 소켓**)이 있습니다. 관리자가 `net.ipv4.ping_group_range`(커널 기본 `1 0` 불가, 실험 컨테이너 `0 2147483647`)로 허용하면 루트든 uid 1000 이든 핑 소켓을 씁니다.
+
+| 본 곳 | 보인 것 |
+|---|---|
+| `/proc/net/icmp` | 소켓 로컬 포트 `0x6E29`, `0x6E2A` (Echo 식별자 28201, 28202 와 일치) |
+| `/proc/net/raw` | 비어 있음 |
+| 연달아 친 `ping` 의 식별자 | 28200, 28201, 28202 처럼 하나씩 증가 |
+
+커널 소스 `net/ipv4/ping.c` 는 UDP 포트를 고르듯 소켓 번호를 배정해 보낼 때 Echo 식별자 칸에 덮어쓰고, 돌아온 응답을 식별자로 찾아 넘깁니다. 기계 바깥에서는 NAPT 가 `(안쪽 IP, ICMP 질의 식별자)` 짝을 바꿔 적어 여러 기기의 `ping` 을 구별합니다(RFC 3022 2.2절).
+
+### ping 이 안 된다고 꺼진 것은 아니다
+
+`ping` 이 실패해도 웹 서버는 멀쩡할 수 있습니다. 방화벽이 Echo 를 막거나, 리눅스 커널의 `net.ipv4.icmp_echo_ignore_all`(모든 Echo 무시) 또는 `icmp_echo_ignore_broadcasts`(브로드캐스트, 멀티캐스트 Echo 무시)가 켜져 있을 수 있기 때문입니다.
+
+## 직접 해 보기 (실험 망 만들기)
+
+이 묶음의 실험들은 도커 브리지 셋(가운데 링크만 MTU 1400)과 Alpine 컨테이너 넷(`iputils traceroute tcpdump iproute2` 설치, 이미지명 `icmp-lab`)으로 만들었습니다.
+
+```bash
+for n in 1 2 3; do
+  opt=""; [ $n = 2 ] && opt="--opt com.docker.network.driver.mtu=1400"
+  docker network create --subnet 10.0.$n.0/24 --gateway 10.0.$n.254 \
+    --opt com.docker.network.bridge.enable_ip_masquerade=false $opt icmplab-n$n
+done
+C="--cap-add NET_ADMIN --cap-add NET_RAW -d"
+docker run $C --name a  --network icmplab-n1 --ip 10.0.1.10 icmp-lab sleep infinity
+docker run $C --name r1 --sysctl net.ipv4.ip_forward=1 --network icmplab-n1 --ip 10.0.1.1 icmp-lab sleep infinity
+docker network connect --ip 10.0.2.1 icmplab-n2 r1
+docker run $C --name r2 --sysctl net.ipv4.ip_forward=1 --network icmplab-n2 --ip 10.0.2.2 icmp-lab sleep infinity
+docker network connect --ip 10.0.3.1 icmplab-n3 r2
+docker run $C --name b  --network icmplab-n3 --ip 10.0.3.10 icmp-lab sleep infinity
+docker exec a  ip route replace default via 10.0.1.1
+docker exec r1 sh -c 'ip route del default; ip route replace 10.0.3.0/24 via 10.0.2.2'
+docker exec r2 sh -c 'ip route del default; ip route replace 10.0.1.0/24 via 10.0.2.1'
+docker exec b  ip route replace default via 10.0.3.1
+```
+
+> 도커 `--internal` 네트워크는 서브넷 밖 주소 패킷을 격리 규칙으로 버려 라우팅 `ping` 이 돌아오지 않습니다. 일반 브리지에서 masquerade 와 라우터 기본 경로를 끄는 편이 안전합니다.
+
+```bash
+docker exec a ping -c 1 10.0.3.10                      # ttl=62
+docker exec a ping -c 1 -t 2 10.0.3.10                 # Time to live exceeded
+docker exec b tcpdump -n -v -X -i eth0 icmp            # 바이트와 체크섬 보기
+```
+
+윈도우에서는 `ping /i 2 대상`(TTL 지정), `ping /f /l 1472 대상`(DF 와 크기), `tracert 대상` 을 씁니다. 끝난 뒤 `docker rm -f a r1 r2 b` 와 `docker network rm icmplab-n1 icmplab-n2 icmplab-n3` 으로 지웁니다.
+
+TTL 을 1 부터 늘려 가며 라우터마다 오류를 모으는 **`traceroute`** 는 다음 [traceroute 와 Port Unreachable](/learn/network/icmp-traceroute/) 레슨에서 살펴봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={ICMP_ECHO_AND_PING_QUIZ} />
+
+## 출처
+
+- [RFC 792](https://www.rfc-editor.org/rfc/rfc792) (Echo 와 Echo Reply), [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122) 3.2.2.6절, [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812) 4.3.3.6절, [RFC 3022](https://www.rfc-editor.org/rfc/rfc3022) 2.2절(NAPT 와 ICMP 질의 식별자).
+- 리눅스 [ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html), [icmp(7)](https://man7.org/linux/man-pages/man7/icmp.7.html), 커널 [ip-sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html)(`ping_group_range`, `icmp_echo_ignore_all`, `icmp_echo_ignore_broadcasts`), 커널 소스 [net/ipv4/ping.c](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/net/ipv4/ping.c).
+- Microsoft Learn: [ping](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/ping).
+- 요청과 응답 바이트 및 `/proc/net/icmp` 관찰은 Docker 브리지 위 Alpine 3.24.4 컨테이너(`iputils 20250605`, 리눅스 6.18)에서 확인.

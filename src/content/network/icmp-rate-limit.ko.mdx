@@ -1,0 +1,63 @@
+import { IcmpRateLimitScene } from "@/animations/icmp-rate-limit/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ICMP_RATE_LIMIT_QUIZ } from "./icmp-rate-limit.quiz";
+
+오류 메시지도 돌아가는 길의 대역폭과 라우터의 CPU, 메모리를 씁니다. 그래서 라우터와 호스트는 오류를 끝없이 보내지 않고 **속도를 제한**합니다.
+
+앞 레슨에서 `traceroute` 탐침 10개에 B 가 왜 하필 **6개만** Port Unreachable 로 답했는지, 리눅스의 `icmp_ratelimit`, `icmp_ratemask 6168`, 그리고 상대별 **토큰 버킷** 구조를 열어 봅니다.
+
+## 한눈에 보기
+
+- IPv4 라우터는 오류 속도 제한을 권고(SHOULD, RFC 1812 4.3.2.8절: 개수, 시간, 대역폭 방법), IPv6 는 필수(MUST, RFC 4443 2.4절, 토큰 버킷 권장)로 정한다.
+- 리눅스 기본값은 `icmp_ratelimit = 1000`(ms), `icmp_ratemask = 6168`(`0x1818`, 유형 3, 4, 11, 12)이다.
+- 커널은 상대마다 간격의 **6배(`XRLIM_BURST_FACTOR 6`)** 토큰 버킷을 가득 채워 시작하므로 처음 6개는 한꺼번에 나가고 뒤이어 1초에 1개씩 찬다.
+- **Echo Reply(유형 0)** 는 마스크 밖이고, **Frag Needed(3, 4)** 는 경로 MTU 발견 보호를 위해 예외 처리된다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 닫힌 UDP 포트 20개 실험에서 6개 토큰 버킷이 비워져 14개가 억제(`IcmpOutRateLimitHost 14`)되고, 잠시 뒤 다시 차거나 `icmp_ratelimit = 0` 으로 20개 모두 나가는 흐름입니다. 둘째 시나리오는 마스크 `6168` 과 예외 규칙을 견줍니다.
+
+<IcmpRateLimitScene />
+
+눈여겨볼 곳은 셋입니다.
+
+- [처음 6개 1 ~ 2단계](?s=0&step=1#anim-1): 새 상대는 버킷이 가득 찬 채 시작해 포트 `40000 ~ 40005` 6개만 즉시 답하고 남은 14개는 막힌다.
+- [재충전과 끄기 3 ~ 4단계](?s=0&step=3#anim-1): 1초당 1개씩 토큰이 다시 차며, `icmp_ratelimit = 0` 이면 제한 없이 20개 모두 나간다.
+- [예외 2 ~ 3단계](?s=1&step=2#anim-1): `Echo Reply` 는 마스크 밖이라 `traceroute -I` 끝이 안 막히고, `Frag Needed` 는 커널이 따로 빼 두어 PMTUD 가 깨지지 않는다.
+
+## 리눅스의 두 설정과 6개 토큰 버킷
+
+리눅스 커널은 `net.ipv4.icmp_ratelimit`(같은 상대에게 보내는 최소 간격, 기본 1000ms, 0 은 제한 없음)과 `net.ipv4.icmp_ratemask`(제한 유형 비트마스크, 기본 `6168` = `0x1818`)로 오류를 조절합니다.
+
+`0x1818` 에서 켜진 비트는 Destination Unreachable(3), Source Quench(4), Time Exceeded(11), Parameter Problem(12) 넷뿐이고 **Echo Reply(0)는 없습니다**.
+
+커널 소스 `net/ipv4/inetpeer.c` 의 `inet_peer_xrlim_allow` 는 상대마다 동전 통 같은 **토큰 버킷**을 둡니다.
+
+- 통 크기는 간격의 6배(`XRLIM_BURST_FACTOR 6`)라 기본값에서 최대 6개가 한꺼번에 나간다.
+- 그 뒤 1초에 토큰 1개씩 찬다.
+- 처음 보는 상대는 토큰 0 으로 만들되 마지막 계산 시각을 60초 전으로 적어 두어(`inet_getpeer`) 첫 계산에서 버킷이 가득 찬다.
+- `net/ipv4/icmp.c` 는 **Frag Needed(3, 4)** 만은 이 제한에서 뺀다("Don't limit PMTU discovery").
+
+## 실험: 닫힌 포트 20개
+
+A 가 B 의 닫힌 UDP 포트 20개(`40000 ~ 40019`)로 데이터그램을 연달아 보낸 결과입니다.
+
+| B 의 설정 | A 가 받은 Port Unreachable | B 의 카운터 |
+|---|---|---|
+| `icmp_ratelimit = 1000` (기본) | 6개 (포트 40000 ~ 40005) | `IcmpOutRateLimitHost 14` |
+| 같은 설정, 약 3.5초 뒤 다시 20개 | 5개 | 쉬는 동안 토큰이 다시 참 |
+| `icmp_ratelimit = 0` | 20개 | 제한 없음 |
+
+Echo Reply 는 기본 마스크에 없어 `traceroute -I` 의 마지막 홉 응답은 이 제한을 받지 않았습니다.
+
+커널이 속도 제한에서까지 예외로 지켜 주는 **Frag Needed 와 경로 MTU 발견(PMTUD)** 은 다음 [경로 MTU 와 Frag Needed](/learn/network/icmp-pmtud/) 레슨에서 따라갑니다.
+
+## 확인 퀴즈
+
+<Quiz questions={ICMP_RATE_LIMIT_QUIZ} />
+
+## 출처
+
+- [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812) 4.3.2.8절(오류 속도 제한 권고와 개수, 시간, 대역폭 방법), [RFC 4443](https://www.rfc-editor.org/rfc/rfc4443) 2.4절(ICMPv6 오류 속도 제한 필수와 토큰 버킷 권장).
+- 리눅스 [icmp(7)](https://man7.org/linux/man-pages/man7/icmp.7.html)(`icmp_ratelimit`, `icmp_ratemask`), 커널 소스 [net/ipv4/icmp.c](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/net/ipv4/icmp.c)(`icmpv4_mask_allow`), [net/ipv4/inetpeer.c](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/net/ipv4/inetpeer.c)(`inet_peer_xrlim_allow`, `XRLIM_BURST_FACTOR`, `inet_getpeer`).
+- 닫힌 UDP 포트 20개와 `IcmpOutRateLimitHost` 실험은 Docker 브리지 위 Alpine 3.24.4 컨테이너(리눅스 6.18)에서 확인.

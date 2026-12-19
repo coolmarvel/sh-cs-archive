@@ -1,0 +1,69 @@
+import { IcmpBlackholeAndV6Scene } from "@/animations/icmp-blackhole-and-v6/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ICMP_BLACKHOLE_AND_V6_QUIZ } from "./icmp-blackhole-and-v6.quiz";
+
+Blocking all ICMP on a firewall creates one of networking's trickiest bugs: `ping` and short requests work fine, yet bulk downloads **stall at the first large packet and time out**.
+
+This lesson demonstrates a **PMTUD black hole**, its two fixes, and why **ICMPv6** plays an even more essential role in IPv6 networks.
+
+## At a glance
+
+- Dropping `Frag Needed` leaves the sender blind to a smaller link MTU so it keeps resending oversized packets until timeout (**PMTUD black hole**, RFC 2923 section 2.1).
+- Two fixes exist: 1) permit essential ICMP errors (RFC 4890), or 2) let TCP probe sizes directly via **PLPMTUD** (RFC 4821, `net.ipv4.tcp_mtu_probing`).
+- **ICMPv6 (RFC 4443)** uses Next Header 58 and splits error (0 to 127) and informational (128 to 255) types by the high-order bit.
+- IPv6 routers never fragment (making **Packet Too Big** a MUST), and **Neighbor Discovery (types 133 to 137)** replaces [ARP](/en/learn/network/arp/), so blocking all ICMPv6 breaks even same-link traffic.
+
+## Watch it happen
+
+The first scenario replays a 200,000-byte HTTP download where blocking only `Frag Needed` lets the small 200 OK header arrive while stalling the body at 0 bytes. The second compares `ICMPv4` and `ICMPv6` side by side.
+
+<IcmpBlackholeAndV6Scene />
+
+Three things to notice:
+
+- [PMTUD black hole steps 2 to 3](?s=0&step=2#anim-1): R2 drops the 1500-byte body segment and its `Frag Needed` is blocked by the firewall, leaving B retransmitting until `curl` exits 28.
+- [Fix step 4](?s=0&step=4#anim-1): permitting `Frag Needed` or turning on `tcp_mtu_probing` shrinks B's segments to 1400 so 200 KB finishes in 4 ms.
+- [ICMPv6 comparison steps 2 to 3](?s=1&step=2#anim-1): IPv6 forbids router fragmentation (min MTU 1280) and relies on Neighbor Discovery (133 to 137), making blanket ICMPv6 blocking fatal.
+
+## Experiment: blocking only Frag Needed
+
+Server B (1500-byte link) served a 200,000-byte HTTP file to A across R2 (1400-byte middle link):
+
+| R2's setting | Result |
+|---|---|
+| Unchanged | `200 200000 bytes 0.004047s`; B's `ip route get` afterward showed `mtu 1400` |
+| `iptables -A OUTPUT -p icmp --icmp-type fragmentation-needed -j DROP` | `200 0 bytes 10.026130s`, `curl` exit 28 (timeout); R2 dropped eight 576-byte Frag Needed messages |
+
+Every other ICMP message passed untouched, yet blocking **only Frag Needed** stalled the entire HTTP body right after the small response header arrived.
+
+### Two ways out
+
+1. **Allow essential ICMP errors**: RFC 4890 section 4.3.1 lists four ICMPv6 error classes firewalls must never drop: **all Destination Unreachable codes, Packet Too Big, Time Exceeded code 0, and Parameter Problem codes 1 and 2**.
+2. **Stop relying on ICMP (PLPMTUD, RFC 4821)**: upper layers such as TCP probe the path with progressively larger packets. Enable it on Linux with `net.ipv4.tcp_mtu_probing` (`0` default off, `1` on black-hole detection, `2` always).
+
+## ICMPv6 in IPv6 (RFC 4443)
+
+| Item | ICMP (IPv4) | ICMPv6 (IPv6) |
+|---|---|---|
+| Preceding header number | Protocol 1 | Next Header 58 |
+| Classes | Error and query | Error (0 to 127) and info (128 to 255) via high bit |
+| Unreachable | 3 | 1 Destination Unreachable |
+| Too big | Code 4 of type 3 | 2 Packet Too Big |
+| TTL expired | 11 | 3 Time Exceeded |
+| Header problem | 12 | 4 Parameter Problem |
+| Echo and reply | 8, 0 | 128 Echo Request, 129 Echo Reply |
+
+In IPv6, only **source nodes** fragment and every link must carry at least **1280 bytes** (RFC 8200). Routers MUST return `Packet Too Big` for oversized packets, even those addressed to multicast (RFC 4443 section 3.2). Neighbor Discovery (RFC 4861, types 133 to 137) also replaces ARP, Router Discovery, and Redirect.
+
+Finally, see why calling **`InetAddress.isReachable`** in Java can return opposite answers depending on user privileges in [Java InetAddress.isReachable](/en/learn/network/java-icmp-reachable/).
+
+## Quiz
+
+<Quiz questions={ICMP_BLACKHOLE_AND_V6_QUIZ} />
+
+## Sources
+
+- [RFC 2923](https://www.rfc-editor.org/rfc/rfc2923) section 2.1 (PMTUD black hole), [RFC 4821](https://www.rfc-editor.org/rfc/rfc4821) (PLPMTUD), [RFC 4890](https://www.rfc-editor.org/rfc/rfc4890) section 4.3.1 (essential ICMPv6 errors).
+- [RFC 4443](https://www.rfc-editor.org/rfc/rfc4443) (ICMPv6 sections 2.1 and 3.2), [RFC 8200](https://www.rfc-editor.org/rfc/rfc8200) (sections 4.5 and 5, min MTU 1280), [RFC 8201](https://www.rfc-editor.org/rfc/rfc8201), [RFC 4861](https://www.rfc-editor.org/rfc/rfc4861) (Neighbor Discovery types 133 to 137).
+- Kernel [ip-sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html) (`tcp_mtu_probing`).
+- 200 KB HTTP black-hole lab captured on Alpine 3.24.4 containers (`iptables 1.8.13`, `curl 8.23.0`) over a 1400-MTU Docker bridge.

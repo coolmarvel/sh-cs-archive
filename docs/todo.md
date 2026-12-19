@@ -14,7 +14,7 @@ domain: development
 
 M1 순서와 상세는 `plans/0001-mvp.md`.
 
-- [ ] 공개한 레슨을 모두 작은 레슨과 새 장면으로 나누기 - `plans/0005-small-lessons.md` (11/54 완료: NAT, OSI, 이더넷, 서브넷, TCP 와 UDP, IP 헤더, TCP 연결, 포트와 소켓, TCP 흐름 제어, DNS, DHCP 끝. 다음 ICMP 와 ping -> IP 조각화와 MTU -> HTTP 메시지 -> HTTPS 와 TLS -> 운영체제 -> 자료구조와 알고리즘 -> 데이터베이스)
+- [ ] 공개한 레슨을 모두 작은 레슨과 새 장면으로 나누기 - `plans/0005-small-lessons.md` (12/54 완료: NAT, OSI, 이더넷, 서브넷, TCP 와 UDP, IP 헤더, TCP 연결, 포트와 소켓, TCP 흐름 제어, DNS, DHCP, ICMP 끝. 다음 IP 조각화와 MTU -> HTTP 메시지 -> HTTPS 와 TLS -> 운영체제 -> 자료구조와 알고리즘 -> 데이터베이스)
 - [ ] 재생기 직접 입력, 시나리오 프리셋 (전체 화면은 v0.41.0) - `src/components/player/step-player.tsx`
 
 ## P2 - 가까운 로드맵
@@ -39,7 +39,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 - [ ] 라우팅 표 레슨: 영어판 윈도우의 `route print` 열 이름("On-link")은 관찰하지 않았다. 영어 쪽에는 한국어 출력을 그대로 보이고 풀어 적었다. 영어 윈도우가 있는 곳에서 확인 - `src/content/network/routing-table.en.mdx`
 - [ ] 윈도우 서비스 레슨: 영어 윈도우의 `sc.exe`, `tasklist` 출력 이름표는 관찰하지 못해 영어판은 번역한 이름표를 보인다(본문에 적힘). 실제 서비스를 시작, 멈춤, 비정상 종료시키지 않아 장면의 검사점, 대기 힌트, PID 는 예시 값. procrun, winsw 는 실행 못 함(자바 코드는 v0.27.1 에서 두 스레드로 대신 확인). `sc qc` 와 `sc query` 의 종류 값이 다른 까닭은 문서에서 찾지 못함 - `src/content/os/windows-services.*.mdx`
-- [ ] ICMP 레슨: 윈도우 `ping /i`, `ping /f /l`, `tracert` 는 실행하지 않고 마이크로소프트 문서로만 적었고, ICMPv6 절은 관찰 없이 RFC 만 근거다. `traceroute -T` 는 루트로만 돌렸다. 윈도우와 IPv6 가 되는 곳에서 확인 - `src/content/network/icmp-ping.ko.mdx`
+- [ ] ICMP 레슨: 윈도우 `ping /i`, `ping /f /l`, `tracert` 는 실행하지 않고 마이크로소프트 문서로만 적었고, ICMPv6 절은 관찰 없이 RFC 만 근거다. `traceroute -T` 는 루트로만 돌렸다. 윈도우와 IPv6 가 되는 곳에서 확인 - `src/content/network/icmp-echo-and-ping.ko.mdx`, `icmp-traceroute.ko.mdx`, `icmp-pmtud.ko.mdx`, `icmp-blackhole-and-v6.ko.mdx`
 - [ ] 잠금 레슨: MySQL 오류 `3572` 의 문구와 "`tuple` 잠금은 그 행을 기다리는 줄의 맨 앞" 이라는 풀이는 관찰로만 확인했다(본문에 그렇게 적음). PostgreSQL 소스 `heapam.c` 의 튜플 잠금 주석과 MySQL 오류 참조의 `ER_LOCK_NOWAIT` 항목을 원문으로 대조하면 확인으로 바꿀 수 있다. 장면의 좁은 배치 오류 상자는 다섯 줄 자리를 늘 비워 두어 오류 없는 단계에서 아래가 비어 보인다
 - [ ] DNS 레슨: 이 기기에 `dig` 가 없어 본문의 dig 명령은 출력 없이 실었고, `nslookup`, `ipconfig /displaydns` 의 영어판 이름표는 관찰하지 못했다(본문에 적힘). 장면의 com 서버 a.gtld-servers.net 192.5.6.30 은 실제 값(`dig +trace` 와 맞춰 보라고)이라 바뀌면 고칠 것 - `src/content/network/recursive-and-iterative.*.mdx`, `src/content/network/os-stub-resolver.*.mdx`, `src/animations/recursive-and-iterative/scene.tsx`
 - [ ] 격리 수준 장면은 기록 줄 최대 11 칸을 늘 비워 둬 짧은 시나리오(6 줄)에서 아래가 비어 보인다. 시나리오 사이 높이가 바뀌지 않게 하려는 선택인데, 비는 자리가 거슬리면 시나리오 묶음별 높이 검토 - `src/animations/isolation/layout.ts`

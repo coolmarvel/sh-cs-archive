@@ -1,0 +1,83 @@
+import { IcmpPmtudScene } from "@/animations/icmp-pmtud/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ICMP_PMTUD_QUIZ } from "./icmp-pmtud.quiz";
+
+높이 제한을 모르는 길에 트럭을 보내고, 막힌 곳에서 "여기는 몇 미터까지" 라는 쪽지를 받아 짐을 낮추는 셈입니다. 네트워크에서 이 방법이 **경로 MTU 발견(PMTUD, Path MTU Discovery)** 입니다.
+
+리눅스가 평소에도 DF(Don't Fragment)를 켜고 **Frag Needed(유형 3, 코드 4)** 로 경로에 맞는 크기를 찾는 과정과, 경로 캐시 600초, 그리고 DF 를 껐을 때의 차이를 살펴봅니다.
+
+## 한눈에 보기
+
+- 호스트는 첫 링크의 MTU 를 가정해 **DF 깃발**을 켜서 보내고, 라우터가 다음 링크보다 큰 패킷을 버리면 **Frag Needed(3, 4)** 에 **다음 홉 MTU**(아래 16비트, MUST, RFC 1191)를 적어 돌려준다.
+- 호스트는 추정치를 68바이트 미만으로 내리면 안 되며, 다시 키워 보는 시도는 5분 미만 금지, **10분 권장**(리눅스 `mtu_expires = 600`초)이다.
+- 리눅스는 `ip_no_pmtu_disc` 가 기본 꺼짐(0)이라 보통 패킷에도 DF 를 켜며, 경로 캐시에 `mtu 1400` 이 적히면 같은 1500B DF 요청을 **보내기 전에 거절**한다.
+- DF 를 끄면(`-M dont`) 라우터가 쪼개고 목적지가 다시 맞춘다(라우터는 전달 전 재조립 금지, RFC 1812 5.2.6절).
+
+## 애니메이션으로 보기
+
+R1 과 R2 사이 링크만 MTU 1400 인 망에서 A 가 DF 를 켠 1500B 요청을 보내 `Frag Needed(mtu=1400)` 를 받고, 경로 캐시에 기록한 뒤, 같은 1500B 요청은 커널이 바로 거절하고 1400B 로 줄인 요청이 왕복하는 흐름입니다.
+
+<IcmpPmtudScene />
+
+눈여겨볼 곳은 셋입니다.
+
+- [Frag Needed 생성 1단계](?step=1#anim-1): R1 이 1500B 중 앞 548B 만 담아 576B 상한에 맞추고 다음 홉 MTU `1400`(`0x0578`)을 적는다. 리눅스 `ip_forward` 는 TTL 감소 전에 MTU 를 검사해 담긴 TTL 이 64 그대로다.
+- [커널 로컬 거절 3단계](?step=3#anim-1): 경로 캐시에 `mtu 1400` 이 기록된 뒤 같은 1500B `-M do` 요청을 치면 R1 까지 가지도 않고 A 의 커널이 `Message too large` 로 거절한다.
+- [1400B 왕복 4 ~ 5단계](?step=4#anim-1): `-s 1372`(1372 + 8 + 20 = 1400B)로 줄이면 가운데 1400 링크를 통과해 B 의 응답이 `ttl=62` 로 돌아온다.
+
+## 실험: 1400 링크에 1500바이트 보내기
+
+```text
+$ ip route get 10.0.3.10
+10.0.3.10 via 10.0.1.1 dev eth0 src 10.0.1.10 uid 0
+    cache
+$ ping -c 1 -M do -s 1472 10.0.3.10
+PING 10.0.3.10 (10.0.3.10) 1472(1500) bytes of data.
+From 10.0.1.1 icmp_seq=1 Frag needed and DF set (mtu = 1400)
+$ ip route get 10.0.3.10
+10.0.3.10 via 10.0.1.1 dev eth0 src 10.0.1.10 uid 0
+    cache expires 599sec mtu 1400
+$ ping -c 1 -M do -s 1472 10.0.3.10
+PING 10.0.3.10 (10.0.3.10) 1472(1500) bytes of data.
+ping: sendmsg: Message too large
+$ ping -c 1 -M do -s 1372 10.0.3.10
+PING 10.0.3.10 (10.0.3.10) 1372(1400) bytes of data.
+1380 bytes from 10.0.3.10: icmp_seq=1 ttl=62
+```
+
+같은 명령을 두 번 쳤는데 첫 번째는 **R1 이** 버렸고, 두 번째는 **A 의 커널이** 보내기 전에 거절했습니다. TCP 연결이라면 커널이 이 `mtu 1400` 값을 보고 세그먼트를 작게 잘라 다시 보냅니다.
+
+### 돌아온 Frag Needed 의 바이트
+
+```text
+IP (tos 0xc0, ttl 64, id 18314, offset 0, flags [none], proto ICMP (1), length 576)
+    10.0.1.1 > 10.0.1.10: ICMP 10.0.3.10 unreachable - need to frag (mtu 1400), length 556
+	IP (tos 0x0, ttl 64, id 0, offset 0, flags [DF], proto ICMP (1), length 1500)
+	0x0000:  45c0 0240 478a 0000 4001 1a69 0a00 0101
+	0x0010:  0a00 010a 0304 f056 0000 0578 4500 05dc
+```
+
+| 바이트 | 뜻 |
+|---|---|
+| `03 04` | 유형 3, 코드 4 (Frag Needed) |
+| `0000` | 쓰지 않는 앞 2바이트 |
+| `0578` | 1400. 다음 홉 MTU (IP 헤더 포함, 링크 헤더 제외, 최소 68) |
+| `0240` | 576. 전체 길이 상한에 맞춰 원래 1500B 중 앞 548B 만 인용 |
+
+### DF 를 껐을 때와 윈도우 명령
+
+기억한 값이 없는 호스트에서 DF 없이(`-M dont`) 1500B 를 보내면 R1 이 1396B 조각과 오프셋 1376 의 124B **조각 둘**로 쪼개고 B 가 다시 맞춥니다. 윈도우에서는 `ping /f /l 1472 대상` 으로 DF(`/f`, IPv4 전용)와 데이터 크기(`/l`, 기본 32)를 지정합니다.
+
+만약 방화벽이 이 `Frag Needed` 쪽지를 버려 버리면 어떻게 될까요? 작은 패킷은 되는데 큰 전송만 멈추는 **PMTUD 블랙홀과 ICMPv6** 는 다음 [PMTUD 블랙홀과 ICMPv6](/learn/network/icmp-blackhole-and-v6/) 레슨에서 이어집니다.
+
+## 확인 퀴즈
+
+<Quiz questions={ICMP_PMTUD_QUIZ} />
+
+## 출처
+
+- [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191) Path MTU Discovery (2절 방법, 3절 68 최소값과 5분/10분, 4절 다음 홉 MTU).
+- [RFC 792](https://www.rfc-editor.org/rfc/rfc792), [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812) 5.2.6절(라우터 재조립 금지).
+- 리눅스 [ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html)(`-M`, `-s`), 커널 [ip-sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html)(`ip_no_pmtu_disc`, `mtu_expires`), 커널 소스 [net/ipv4/ip_forward.c](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/net/ipv4/ip_forward.c), [net/ipv4/route.c](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/net/ipv4/route.c)(`DEFAULT_MTU_EXPIRES`).
+- Microsoft Learn: [ping](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/ping)(`/f`, `/l`).
+- `Frag Needed`(576B, `0x0578`), 경로 캐시, `-M dont` 1396+124 조각은 Docker 브리지(MTU 1400) 위 Alpine 3.24.4 컨테이너(리눅스 6.18)에서 확인.

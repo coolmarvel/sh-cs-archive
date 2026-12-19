@@ -1,0 +1,63 @@
+import { IcmpRateLimitScene } from "@/animations/icmp-rate-limit/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ICMP_RATE_LIMIT_QUIZ } from "./icmp-rate-limit.quiz";
+
+ICMP error messages consume return-path bandwidth as well as router CPU and memory. Hosts and routers therefore **rate-limit** how fast they emit errors.
+
+This lesson explains why host B answered only **6 out of 10** `traceroute` probes earlier, opening Linux's `icmp_ratelimit`, `icmp_ratemask 6168`, and per-peer **token buckets**.
+
+## At a glance
+
+- IPv4 routers SHOULD rate-limit errors (RFC 1812 section 4.3.2.8: count, time, or bandwidth), while IPv6 nodes MUST limit ICMPv6 errors (RFC 4443 section 2.4, recommending a token bucket).
+- Linux defaults to `icmp_ratelimit = 1000` ms and `icmp_ratemask = 6168` (`0x1818`: types 3, 4, 11, and 12).
+- Each peer gets a token bucket sized to **6x the interval (`XRLIM_BURST_FACTOR 6`)** that starts full, allowing a burst of 6 followed by 1 token per second.
+- **Echo Reply (Type 0)** is outside the mask, and **Frag Needed (3, 4)** is explicitly exempted to protect Path MTU Discovery.
+
+## Watch it happen
+
+The first scenario replays the 20 closed UDP ports test: 6 replies drain the bucket, 14 are suppressed (`IcmpOutRateLimitHost 14`), tokens refill after a pause, and `icmp_ratelimit = 0` sends all 20. The second compares the bitmask and exemptions.
+
+<IcmpRateLimitScene />
+
+Three things to notice:
+
+- [First 6 replies steps 1 to 2](?s=0&step=1#anim-1): a new peer starts with a full 6-token bucket, answering ports `40000` to `40005` immediately and suppressing the remaining 14.
+- [Refill and bypass steps 3 to 4](?s=0&step=3#anim-1): tokens refill at 1 per second during pauses, while `icmp_ratelimit = 0` allows all 20 replies.
+- [Exemptions steps 2 to 3](?s=1&step=2#anim-1): `Echo Reply` is not in the bitmask (so `traceroute -I` is unaffected), and `Frag Needed` is explicitly exempted in `icmp.c`.
+
+## Linux's two knobs and the 6-token bucket
+
+Linux controls error pacing with `net.ipv4.icmp_ratelimit` (minimum spacing per target in ms, default `1000`, `0` disables) and `net.ipv4.icmp_ratemask` (bitmask of limited types, default `6168` = `0x1818`).
+
+The bits set in `0x1818` are Destination Unreachable (3), Source Quench (4), Time Exceeded (11), and Parameter Problem (12). **Echo Reply (0) is absent.**
+
+In `net/ipv4/inetpeer.c`, `inet_peer_xrlim_allow` maintains a per-target **token bucket**:
+
+- Bucket capacity is 6 times the interval (`XRLIM_BURST_FACTOR 6`), allowing an immediate burst of 6 with defaults.
+- Tokens refill at one per second afterward.
+- A brand-new peer starts with 0 tokens but its timestamp is backdated 60 seconds (`inet_getpeer`), filling the bucket on first use.
+- `net/ipv4/icmp.c` explicitly exempts **Frag Needed (3, 4)** ("Don't limit PMTU discovery").
+
+## Experiment: 20 closed ports
+
+A sent datagrams back to back to 20 closed UDP ports (`40000` to `40019`) on B:
+
+| B's setting | Port Unreachables received by A | B's counter |
+|---|---|---|
+| `icmp_ratelimit = 1000` (default) | 6 (ports 40000 to 40005) | `IcmpOutRateLimitHost 14` |
+| Same, 20 more ~3.5 s later | 5 | Tokens refilled during the pause |
+| `icmp_ratelimit = 0` | 20 | No limiting |
+
+Because Echo Reply is not in the default mask, the final hop of `traceroute -I` was never throttled.
+
+Next, see why Linux protects **Frag Needed** even from rate limiting in [Path MTU and Frag Needed](/en/learn/network/icmp-pmtud/).
+
+## Quiz
+
+<Quiz questions={ICMP_RATE_LIMIT_QUIZ} />
+
+## Sources
+
+- [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812) section 4.3.2.8 (rate limiting SHOULD and three mechanisms), [RFC 4443](https://www.rfc-editor.org/rfc/rfc4443) section 2.4 (ICMPv6 MUST limit and token bucket).
+- Linux: [icmp(7)](https://man7.org/linux/man-pages/man7/icmp.7.html) (`icmp_ratelimit`, `icmp_ratemask`), kernel source [net/ipv4/icmp.c](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/net/ipv4/icmp.c) (`icmpv4_mask_allow`), [net/ipv4/inetpeer.c](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/net/ipv4/inetpeer.c) (`inet_peer_xrlim_allow`, `XRLIM_BURST_FACTOR`, `inet_getpeer`).
+- 20 closed UDP ports and `IcmpOutRateLimitHost` captured on Alpine 3.24.4 containers (Linux 6.18) over Docker bridges.
