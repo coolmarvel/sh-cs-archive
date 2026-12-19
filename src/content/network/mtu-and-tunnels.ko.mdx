@@ -1,0 +1,81 @@
+import { MtuAndTunnelsScene } from "@/animations/mtu-and-tunnels/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { MTU_AND_TUNNELS_QUIZ } from "./mtu-and-tunnels.quiz";
+
+큰 책장이 문턱을 넘지 못하면 판마다 번호를 붙여 나눠 옮깁니다. 네트워크에서도 링크마다 한 번에 나를 수 있는 최대 크기 **MTU** 가 있고, 터널로 한 번 더 감싸면 안쪽에 실을 자리는 그만큼 줄어듭니다.
+
+## 한눈에 보기
+
+- **MTU** 는 한 링크가 한 번에 나를 수 있는 IP 데이터그램의 최대 크기이며, IP 헤더는 포함하고 링크 계층 헤더는 뺀다.
+- 터널(PPPoE, GRE, VXLAN, WireGuard)은 바깥 헤더를 덧씌우므로 안쪽 MTU 가 1500 에서 그만큼 줄어든다.
+- RFC 791 의 바닥은 둘이다. 모든 모듈은 **68바이트**(최대 헤더 60 + 최소 조각 8)를 넘겨야 하고, 모든 목적지는 **576바이트**를 받을 수 있어야 한다.
+- **경로 MTU** 는 출발지부터 목적지까지 지나는 링크 MTU 중 가장 작은 값이며, 이를 넘길 때 쪼갤지 버릴지는 **DF** 비트가 가른다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 이더넷 1500 위에서 PPPoE, GRE, VXLAN 이 바깥 헤더만큼 안쪽 MTU 를 줄이는 계산을 보입니다. 둘째 시나리오는 가운데 576 링크가 경로 MTU 를 정하는 과정과 68, 576 바닥, DF 갈림길을 정리합니다.
+
+<MtuAndTunnelsScene />
+
+- [터널 차감 1 ~ 3단계](?s=0&step=1#anim-1): PPPoE(-8B -> 1492), GRE(-24B -> 1476), VXLAN(-50B -> 1450) 순으로 안쪽 IP 몫이 줄어든다.
+- [경로 MTU 1단계](?s=1&step=1#anim-1): 양 끝이 1500 이어도 가운데 R1-R2 링크가 576 이므로 길 전체의 경로 MTU 는 576 이 된다.
+- [바닥과 DF 갈림길 2 ~ 3단계](?s=1&step=2#anim-1): RFC 791 의 68B, 576B 바닥과, 576 을 넘겼을 때 DF 끔(쪼개기) 대 DF 켬(Frag Needed) 분기를 견준다.
+
+## MTU 가 세는 것과 장치별 기본값
+
+MTU(Maximum Transmission Unit)는 한 링크가 한 번에 실어 나를 수 있는 **가장 큰 IP 데이터그램 크기**입니다. [이더넷 프레임](/learn/network/ethernet-frame/)에서 본 `mtu 1500` 이 이더넷의 값이며, 리눅스에서는 `ip link` 로 보고 `ip link set 장치 mtu 숫자` 로 바꿉니다.
+
+실험 커널(리눅스 6.18)에서 MTU 1500 링크 위에 장치를 막 만들었을 때의 기본 MTU 는 다음과 같았습니다.
+
+| 장치 | MTU | 1500 에서 빠진 만큼 |
+|---|---|---|
+| 루프백 `lo` | 65536 | 실제 물리 선이 없어 크게 잡음 |
+| `veth`, `dummy` | 1500 | 이더넷과 같음 |
+| `ipip`, `sit` | 1480 | 바깥 IPv4 헤더 20 |
+| `gre` | 1476 | 바깥 IPv4 20 + GRE 기본 헤더 4 |
+| `gretap` | 1462 | 위에 안쪽 이더넷 헤더 14 를 더함 |
+| `vxlan` | 1450 | 바깥 IPv4 20 + UDP 8 + VXLAN 8 + 안쪽 이더넷 14 |
+| `wireguard` | 1420 | 커널이 정한 기본값 |
+
+터널은 상자를 더 큰 상자에 넣는 것과 같습니다. 바깥에 붙이는 헤더만큼 안쪽 데이터그램 자리가 줄어듭니다. GRE 기본 헤더는 체크섬이 없으면 4바이트(RFC 2784), VXLAN 헤더는 8바이트(RFC 7348)입니다.
+
+가정의 PPPoE 회선이 1492 인 것도 같은 까닭입니다. 이더넷 최대 페이로드 1500 에서 PPPoE 헤더 6바이트와 PPP 프로토콜 번호 2바이트를 뺀 값이며, RFC 2516 은 PPP 의 MTU 가 1492 를 넘으면 안 된다고 정합니다.
+
+## 바닥 크기 68 과 576
+
+MTU 를 끝없이 줄일 수는 없습니다. RFC 791 은 IPv4 의 바닥 크기 둘을 못 박았습니다.
+
+| 크기 | 대상 | 반드시 할 수 있어야 하는 일 |
+|---|---|---|
+| 68바이트 | 모든 인터넷 모듈 | 더 쪼개지 않고 그대로 넘기기 |
+| 576바이트 | 모든 목적지 | 한 번에든 조각으로든 받기 |
+
+68 은 옵션까지 꽉 채운 IPv4 최대 헤더 60바이트에 가장 작은 조각 크기 8바이트를 더한 값입니다. 실험에서 `veth` 에 `mtu 67` 을 주자 `Error: mtu less than device minimum.` 으로 거절했고, `68` 은 받아들였습니다.
+
+576바이트는 모든 목적지가 받을 수 있어야 하는 바닥 크기이며, 이어지는 조각화 실험 망의 가장 좁은 링크 크기로도 576 을 씁니다.
+
+## 경로 MTU 와 DF 갈림길
+
+트럭의 높이는 길 위의 가장 낮은 터널이 정합니다. 네트워크에서도 출발지부터 목적지까지 지나는 링크 MTU 가운데 **가장 작은 값**이 **경로 MTU**(Path MTU, RFC 8201)입니다.
+
+데이터그램이 어느 링크의 MTU 보다 클 때 링크 앞 노드가 무엇을 할지는 **DF(Don't Fragment)** 깃발이 가릅니다.
+
+| 구분 | DF 끔 | DF 켬 |
+|---|---|---|
+| 링크 앞 노드 | 조각으로 쪼개서 넘긴다 | 버리고 Frag Needed 를 돌려보낸다 |
+| 목적지 | 조각을 모아 다시 맞춘다 | 맞출 것이 없다 |
+| 걱정거리 | 조각 손실, 뒤 조각 방화벽 차단 | ICMP 가 막히면 블랙홀 |
+| 다루는 곳 | [조각 나누기](/learn/network/ip-fragmentation-fields/) ~ | [경로 MTU 와 Frag Needed](/learn/network/icmp-pmtud/) |
+
+다음 편에서는 DF 가 꺼진 1500바이트 데이터그램이 MTU 576 링크를 만났을 때 어떤 계산과 헤더 필드로 쪼개지는지 따라갑니다.
+
+## 확인 퀴즈
+
+<Quiz questions={MTU_AND_TUNNELS_QUIZ} />
+
+## 출처
+
+- [RFC 791 (IP)](https://www.rfc-editor.org/rfc/rfc791) 3.2절: 68바이트 전달 바닥(최대 헤더 60 + 8)과 576바이트 목적지 수신 바닥.
+- [RFC 2516 (PPPoE)](https://www.rfc-editor.org/rfc/rfc2516) 7절: 1492 MTU 계산. [RFC 2784 (GRE)](https://www.rfc-editor.org/rfc/rfc2784) 2.1절: 4바이트 기본 헤더. [RFC 7348 (VXLAN)](https://www.rfc-editor.org/rfc/rfc7348) 5절: 8바이트 VXLAN 헤더.
+- [RFC 8201 (IPv6 PMTUD)](https://www.rfc-editor.org/rfc/rfc8201) 1절: 경로 MTU 정의.
+- 리눅스 매뉴얼 [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html) (`mtu`).

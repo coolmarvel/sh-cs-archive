@@ -9,6 +9,11 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v1.20.0 (2026-12-19)
+
+- "IP 조각화와 MTU" 를 작은 레슨 일곱 편으로 나눔: MTU 와 터널 오버헤드, 조각 나누기와 8바이트 오프셋, 재조립, 구멍, 조각 손실, 16비트 ID 고갈과 조각화의 약점, TCP MSS, 경로 MTU, MSS 고정, IPv6 조각화: 출발지만 쪼갠다, 자바 DatagramSocket 과 큰 UDP. 옛 주소는 묶음의 쪽을 보여 준다
+- `globals.css` 에서 옛 IP 조각화 장면의 `.stage-ipf-*` 규칙 41줄을 정리
+
 ## v1.19.0 (2026-12-19)
 
 - "ICMP 와 ping, traceroute" 를 작은 레슨 일곱 편으로 나눔: ICMP 메시지와 오류 규칙, ping: Echo 와 핑 소켓, traceroute 와 Port Unreachable, ICMP 오류 속도 제한, 경로 MTU 와 Frag Needed, PMTUD 블랙홀과 ICMPv6, 자바 InetAddress.isReachable. 옛 주소는 묶음의 쪽을 보여 준다

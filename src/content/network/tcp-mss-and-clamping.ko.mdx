@@ -1,0 +1,93 @@
+import { TcpMssAndClampingScene } from "@/animations/tcp-mss-and-clamping/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TCP_MSS_CLAMPING_QUIZ } from "./tcp-mss-and-clamping.quiz";
+
+TCP 세그먼트는 실제 인터넷에서 거의 IP 조각화되지 않습니다. TCP 가 처음부터 링크에 맞게 **MSS** 크기로 자르고, 경로가 더 좁으면 DF 와 Frag Needed 로 줄이거나 라우터가 SYN 의 MSS 를 직접 고쳐 쓰기 때문입니다.
+
+## 한눈에 보기
+
+- TCP 는 [3-way 핸드셰이크](/learn/network/three-way-handshake/)의 SYN 에서 받을 수 있는 최대 데이터 크기 **MSS** 를 알린다(이더넷 `1500 - 40 = 1460`, 옵션 없으면 IPv4 기본 **536**, RFC 9293 MUST-15).
+- SYN 은 양 끝 링크만 알므로 가운데가 576 이면 DF 세그먼트가 R1 에서 버려지고 Frag Needed 를 받아 MSS 를 낮춘다.
+- 라우터에 `iptables TCPMSS --clamp-mss-to-pmtu` 를 걸면 SYN 과 SYN-ACK 의 MSS 를 **연결 시점에 536 으로 고쳐 써** Frag Needed 없이도 블랙홀을 피한다.
+- 리눅스 `tracepath` 는 특권 없이 경로 MTU 를 찾으며, 기본 소켓 모드 `IP_PMTUDISC_WANT` 는 크기에 따라 DF 를 결정한다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 양 끝이 MSS 1460 으로 시작한 뒤 R1(MTU 576)의 Frag Needed 를 받아 MSS 536 으로 낮춰 조각화 없이 세 세그먼트를 보내는 흐름입니다. 둘째 시나리오는 R1 의 `TCPMSS --clamp-mss-to-pmtu` 로 처음부터 Frag Needed 0개로 맞추는 대비를 보입니다.
+
+<TcpMssAndClampingScene />
+
+- [Frag Needed 뒤 MSS 축소 2 ~ 4단계](?s=0&step=2#anim-1): 1500B DF 세그먼트가 R1 에서 막히면 A 가 경로 MTU 576, MSS 536 으로 줄여 576, 576, 428B 세 세그먼트(모두 오프셋 0, MF 0)로 보낸다.
+- [라우터 TCPMSS 고정 1 ~ 2단계](?s=1&step=1#anim-1): R1 이 지나가는 SYN 과 SYN-ACK 의 MSS 1460 을 `576 - 40 = 536` 으로 덮어쓴다.
+- [Frag Needed 0개 전송 3단계](?s=1&step=3#anim-1): 양 끝이 연결 시점에 작은 MSS 에 합의해 ICMP 차단 망에서도 블랙홀이 생기지 않는다.
+
+## 조각과 세그먼트, 그리고 1500 의 네 가지 뜻
+
+IP 의 조각(fragment)과 TCP 의 세그먼트(segment)는 완전히 다른 개념입니다.
+
+| 구분 | IP 조각(fragment) | TCP 세그먼트(segment) |
+|---|---|---|
+| 자르는 대상 | IP 데이터그램 하나를 링크에 맞춰 자름 | 바이트 흐름을 자름 |
+| 순서 표시 | 데이터그램 안의 Fragment Offset | 세그먼트마다 고유한 TCP 순서 번호 |
+| 하나를 잃으면 | 데이터그램 전체가 사라짐 | 잃은 세그먼트 하나만 재전송 |
+
+같은 1500 이더넷 위에서도 숫자가 세는 범위가 다릅니다.
+
+| 숫자 | 세는 범위 |
+|---|---|
+| MTU 1500 | IP 헤더를 포함한 IP 데이터그램 최대 크기 |
+| MSS 1460 | MTU 1500 에서 IP 20 과 TCP 20 을 뺀 TCP 데이터 |
+| `ping -s 1472` | ICMP 머리 8B 까지 뺀 데이터(`1472(1500)` 출력) |
+| 자바 `DatagramPacket` 1472 | UDP 데이터(`1472 + 8 + 20 = 1500`) |
+
+## 실험: MSS 축소 대 라우터 TCPMSS 고정
+
+실험 망(A 1500 - R1 - 576 - R2 - B 1500)에서 A 가 B 로 20,000바이트를 TCP 로 보냈습니다. SYN 은 양 끝 링크만 보므로 처음에는 둘 다 MSS 1460 을 알립니다.
+
+| R1 설정 | B 가 본 SYN MSS | A 가 본 SYN-ACK MSS | A 의 `TCP_MAXSEG` 처음, 끝 | 받은 Frag Needed |
+|---|---|---|---|---|
+| 없음 | 1460 | 1460 | 1448, 524 | 2개 |
+| `TCPMSS --clamp-mss-to-pmtu` | 536 | 536 | 524, 524 | 0개 |
+
+`TCP_MAXSEG` 가 MSS 보다 12바이트 작은 까닭은 TCP 타임스탬프 옵션 12바이트를 뺀 실제 데이터 크기이기 때문입니다(`1460 - 12 = 1448`, `536 - 12 = 524`).
+
+R1 에 아래 규칙을 걸면 지나가는 SYN 과 SYN-ACK 의 MSS 가 경로 MTU 에서 IPv4 는 40, IPv6 는 60 을 뺀 값으로 고정됩니다.
+
+```bash
+iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN \
+  -j TCPMSS --clamp-mss-to-pmtu
+```
+
+PPPoE(MTU 1492) 라우터라면 `1492 - 40 = 1452` 로 고정됩니다. `iptables-extensions(8)` 매뉴얼도 이 옵션이 ICMP Fragmentation Needed 를 막는 망을 우회하는 데 쓰인다고 명시합니다.
+
+## tracepath 와 리눅스 소켓의 DF 기본값
+
+리눅스 `tracepath` 는 루트 특권 없이 경로 MTU 를 찾습니다(`min_pmtu` 기본값 552 아래로는 캐시하지 않음).
+
+```text
+$ tracepath -n 10.0.3.10
+ 1?: [LOCALHOST]                      pmtu 1500
+ 1:  10.0.1.1                                              0.099ms
+ 2:  10.0.1.1                                              0.004ms pmtu 576
+ 2:  10.0.2.2                                              1.293ms
+ 3:  10.0.3.10                                             0.021ms reached
+     Resume: pmtu 576 hops 3 back 3
+```
+
+리눅스 소켓의 기본 설정은 `ip_no_pmtu_disc` 가 0 일 때 `IP_PMTUDISC_WANT`(`ping -M want`)이며, 크기에 따라 DF 가 갈립니다.
+
+| `-M` 옵션 | 커널 모드 | 동작 |
+|---|---|---|
+| `do` | `IP_PMTUDISC_DO` | 항상 DF 를 켜고 경로 MTU 를 넘기면 거절 |
+| `want` | `IP_PMTUDISC_WANT` (기본) | 경로 MTU 안이면 DF 켬, 처음부터 크면 출발지가 직접 쪼개 DF 없이 전송 |
+| `dont` | `IP_PMTUDISC_DONT` | DF 를 켜지 않음 |
+
+## 확인 퀴즈
+
+<Quiz questions={TCP_MSS_CLAMPING_QUIZ} />
+
+## 출처
+
+- [RFC 9293 (TCP)](https://www.rfc-editor.org/rfc/rfc9293) 3.7.1절(MSS 옵션과 기본값 536 MUST-15), [RFC 879](https://www.rfc-editor.org/rfc/rfc879).
+- 리눅스 매뉴얼 [tracepath(8)](https://man7.org/linux/man-pages/man8/tracepath.8.html), [ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html), [IP_MTU_DISCOVER(2const)](https://man7.org/linux/man-pages/man2/IP_MTU_DISCOVER.2const.html), [iptables-extensions(8)](https://man7.org/linux/man-pages/man8/iptables-extensions.8.html) (`TCPMSS`).
+- 커널 문서 [ip-sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html) (`ip_no_pmtu_disc`, `min_pmtu`).

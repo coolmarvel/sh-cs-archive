@@ -1,0 +1,86 @@
+import { IpIdAndFragilityScene } from "@/animations/ip-id-and-fragility/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { IP_ID_FRAGILITY_QUIZ } from "./ip-id-and-fragility.quiz";
+
+Losing a whole datagram from one missing fragment is only the start. On gigabit links IPv4's 16-bit Identification wraps in under a second, and later fragments carry no port numbers at all, breaking firewalls and load balancers.
+
+## At a glance
+
+- A 16-bit **Identification** has only 65,536 values: with 1500 B packets and a 30 s lifetime, uniqueness breaks around **26 Mbps**, and 1 Gbps wraps in under 1 s (RFC 4963).
+- When IDs wrap within the reassembly timeout, old trailing pieces can stitch onto a new datagram's first fragment, and 16-bit TCP or UDP checksums miss corruption.
+- RFC 6864 defines **atomic datagrams** (DF=1, MF=0, offset 0) whose ID has no meaning and may be set to `0`.
+- TCP and UDP ports live **only in fragment zero**, causing stateless firewall drops and ECMP flow splits on later fragments (RFC 8900).
+
+## Watch the animation
+
+The first scenario shows a stale trailing piece (id 4201) mis-assembling with a new datagram after 16-bit wraparound, alongside the RFC 6864 atomic datagram fix. The second shows why missing ports break stateless firewalls and ECMP hashing.
+
+<IpIdAndFragilityScene />
+
+- [ID wraparound and mis-assembly steps 1 to 2](?s=0&step=1#anim-1): at 1 Gbps all 65,536 IDs wrap in under 1 s, letting a new id 4201 join stale pieces left in RAM.
+- [Atomic datagram step 3](?s=0&step=3#anim-1): packets with DF=1, MF=0 and offset 0 can never split, so writing ID 0 is safe (RFC 6864).
+- [Missing ports, firewalls and ECMP steps 1 to 3](?s=1&step=1#anim-1): subsequent fragments lack ports, breaking stateless port rules and switching ECMP from a 5-tuple to a 3-tuple hash.
+
+## 16-bit Identification exhaustion and mis-assembly
+
+RFC 791 asks senders to keep **Identification** unique per source, destination and protocol for as long as a datagram can live in the internet. Sixteen bits give only 65,536 values.
+
+RFC 4963 calculates how quickly that space runs dry.
+
+- With 1500-byte packets and a 30-second lifetime, uniqueness caps out around **26 Mbps**.
+- Filling a 1 Gbps link with 1500-byte packets exhausts all 65,536 IDs in **under one second**.
+
+Once IDs wrap inside the timeout window, corruption can repeat every 65,536 datagrams.
+
+1. Trailing fragments of a packet that lost fragment zero remain in the receiver's buffer.
+2. IDs wrap around and a new datagram reuses the same Identification.
+3. The new datagram's first fragment stitches onto the stale pieces and goes up to the application.
+
+At high data rates, 16-bit TCP and UDP checksums cannot catch all such corrupted datagrams. IPv6 widens Identification to 32 bits, pushing the same rate 65,536 times higher.
+
+## Atomic datagrams and Linux ID selection
+
+RFC 6864 therefore updated the IPv4 ID specification around **atomic datagrams**: packets with DF=1, MF=0 and offset 0 that are not fragmented and cannot be fragmented.
+
+- The Identification of an atomic datagram has no meaning; the sender MAY set it to any value.
+- The Identification MUST NOT be used for purposes outside fragmentation and reassembly.
+
+In the lab, DF-set packets carried different IDs depending on socket type.
+
+| Sent | Identification |
+|---|---|
+| Unconnected UDP socket with DF | `0` |
+| Segments of a TCP connection with DF | Incrementing counter |
+
+Linux chooses this in `ip_select_ident_segs`. The tested 6.18 kernel applied the per-socket counter first for connected sockets and wrote 0 for unconnected DF datagrams; newer master source swaps the order to write 0 first for DF with an RFC 6864 comment.
+
+## RFC 8900: ports exist only in fragment zero
+
+RFC 8900 (2020) is titled "IP Fragmentation Considered Fragile". Transport headers (TCP and UDP ports) sit at the very start of the original payload, so **only fragment zero** contains them.
+
+From fragment two onward, payload follows the IP header directly. That is why `tcpdump` printed `ip-proto-1` on later fragments in the lab: they carry no ICMP header.
+
+- **Stateless firewalls (section 3.4)**: port-based rules cannot inspect later fragments, forcing operators to either allow all subsequent fragments or drop them all.
+- **ECMP load balancing (section 3.5)**: routers hash a 5-tuple (addresses plus ports) on fragment zero, but fall back to a 3-tuple (addresses plus protocol) on later fragments, splitting one flow across different paths.
+
+| Packet | ECMP hash inputs |
+|---|---|
+| First fragment (has transport header) | Source IP, dest IP, protocol, source port, dest port (5-tuple) |
+| Later fragments (no ports) | Source IP, dest IP, protocol (3-tuple) |
+
+## Why applications avoid fragmentation
+
+Turning DF off sidesteps [PMTUD black holes](/en/learn/network/icmp-blackhole-and-v6/), at the price of fragment loss, blocked trailing pieces and 16-bit ID collisions. When large UDP replies vanish only on certain networks, check `IpReasmFails` and `IpReasmTimeout` in `nstat`.
+
+RFC 8900 section 6.1 therefore advises developers **not to rely on IP fragmentation** (SHOULD NOT), favoring small MTUs, disabling fragmentation or adapting segment sizes in the transport layer. Next we see how TCP achieves that with MSS.
+
+## Quiz
+
+<Quiz questions={IP_ID_FRAGILITY_QUIZ} />
+
+## Sources
+
+- [RFC 4963](https://www.rfc-editor.org/rfc/rfc4963) sections 1 and 2: IPv4 reassembly errors at high data rates, 26 Mbps calculation, IPv6 32-bit comparison.
+- [RFC 6864](https://www.rfc-editor.org/rfc/rfc6864) sections 2 and 4: atomic datagram definition and updated IPv4 ID rules.
+- [RFC 8900](https://www.rfc-editor.org/rfc/rfc8900) sections 3.4 (stateless firewalls), 3.5 (ECMP hashing) and 6.1 (developer guidance).
+- Linux kernel source `include/net/ip.h` (`ip_select_ident_segs`, v6.18 and master).

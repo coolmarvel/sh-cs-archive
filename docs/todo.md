@@ -14,7 +14,7 @@ domain: development
 
 M1 순서와 상세는 `plans/0001-mvp.md`.
 
-- [ ] 공개한 레슨을 모두 작은 레슨과 새 장면으로 나누기 - `plans/0005-small-lessons.md` (12/54 완료: NAT, OSI, 이더넷, 서브넷, TCP 와 UDP, IP 헤더, TCP 연결, 포트와 소켓, TCP 흐름 제어, DNS, DHCP, ICMP 끝. 다음 IP 조각화와 MTU -> HTTP 메시지 -> HTTPS 와 TLS -> 운영체제 -> 자료구조와 알고리즘 -> 데이터베이스)
+- [ ] 공개한 레슨을 모두 작은 레슨과 새 장면으로 나누기 - `plans/0005-small-lessons.md` (13/54 완료: NAT, OSI, 이더넷, 서브넷, TCP 와 UDP, IP 헤더, TCP 연결, 포트와 소켓, TCP 흐름 제어, DNS, DHCP, ICMP, IP 조각화 끝. 다음 HTTP 메시지 -> HTTPS 와 TLS -> 운영체제 -> 자료구조와 알고리즘 -> 데이터베이스)
 - [ ] 재생기 직접 입력, 시나리오 프리셋 (전체 화면은 v0.41.0) - `src/components/player/step-player.tsx`
 
 ## P2 - 가까운 로드맵

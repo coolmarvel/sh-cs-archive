@@ -208,7 +208,6 @@ export function IcmpMessagesScene() {
         const isQuery = s.step === "query";
         const isErr = s.step === "err-on-err";
         const isBcast = s.step === "bcast";
-        const isFrag = s.step === "frag";
 
         const rows: readonly CardRow[] = [
           {

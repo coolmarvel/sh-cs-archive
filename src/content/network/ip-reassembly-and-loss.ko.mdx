@@ -1,0 +1,85 @@
+import { IpReassemblyAndLossScene } from "@/animations/ip-reassembly-and-loss/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { IP_REASM_LOSS_QUIZ } from "./ip-reassembly-and-loss.quiz";
+
+라우터가 나눈 조각은 길 중간에서 합쳐지지 않고 목적지 호스트까지 따로 날아갑니다. 그런데 IP 에는 재전송이 없어서 조각 하나만 잃어도 나머지 조각까지 시한을 기다리다 통째로 버려집니다.
+
+## 한눈에 보기
+
+- 조각은 **목적지 호스트에서만** 다시 맞춘다. 라우터는 전달 전에 재조립하면 안 된다(RFC 1812 5.2.6절).
+- 목적지는 출발 주소, 도착 주소, Protocol, Identification **네 필드**로 조각을 묶고, 오프셋과 구멍(hole) 목록으로 순서와 무관하게 채운다.
+- MF 가 꺼진 마지막 조각이 와야 전체 길이가 확정되며, 구멍이 하나도 없을 때만 윗계층으로 올라간다.
+- 하나라도 잃으면 시한(리눅스 `ipfrag_time` 30초) 뒤 전부 버린다. **첫 조각이 있을 때만** ICMP Time Exceeded 코드 1 을 보낸다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 라우터가 조각을 그대로 넘긴 뒤, 목적지 B 가 순서가 어긋난 조각(`frag 1` -> `frag 3` -> `frag 2`)을 구멍 목록으로 채워 1480B 를 완성하는 과정입니다. 둘째 시나리오는 가운데 조각이 사라졌을 때와 첫 조각이 사라졌을 때의 차이를 견줍니다.
+
+<IpReassemblyAndLossScene />
+
+- [어긋난 도착과 구멍 1 ~ 3단계](?s=0&step=1#anim-1): `frag 1` 뒤 `frag 3`(MF=0)이 먼저 오면 전체 길이 1480 이 확정되고 `552..1103` 구멍이 생기며, `frag 2` 가 도착하면 구멍이 닫힌다.
+- [가운데 조각 손실과 30초 만료 0 ~ 3단계](?s=1&step=0#anim-1): `frag 2` 가 사라져 30초가 지나면 B 는 받은 두 조각까지 버리고 첫 조각을 인용한 576B `Time Exceeded (11, 1)` 을 보낸다.
+- [첫 조각 손실 시 침묵 4단계](?s=1&step=4#anim-1): `frag 1`(오프셋 0)이 빠지면 커널 `ip_expire` 의 `INET_FRAG_FIRST_IN` 이 꺼져 있어 ICMP 없이 조용히 폐기한다.
+
+## 라우터가 맞추지 않는 이유와 구멍 목록
+
+라우터가 전달 전에 조각을 다시 맞추면 안 되는 까닭은 둘입니다(RFC 1812 5.2.6절).
+
+- 조각들이 서로 다른 라우팅 경로로 흩어져 갈 수 있다.
+- 합쳐 놓아도 어차피 다음 링크가 더 좁아 다시 쪼개야 할 수도 있다.
+
+목적지 호스트는 출발 주소, 도착 주소, Protocol, Identification **네 필드가 모두 같은** 조각을 모아 RFC 815 의 구멍(hole) 목록 알고리즘으로 맞춥니다.
+
+1. 도착 순서는 믿지 않고, 먼저 온 조각부터 오프셋이 가리키는 자리에 복사한다.
+2. 아직 오지 않은 빈 구간은 시작과 끝 바이트를 적은 구멍으로 관리한다.
+3. MF 가 0 인 마지막 조각이 오면 `오프셋 x 8 + 데이터 길이`(예: `138 x 8 + 376 = 1480`)로 전체 길이를 확정한다.
+4. 전체 길이를 알고 구멍이 0 이 되어야 비로소 데이터그램 하나를 윗계층으로 올린다.
+
+자바 코드로 비유하면 목적지는 `Map<FragKey, Buffer>` 를 쥐고 있는 셈입니다. 키는 네 필드의 레코드, 값은 바이트 배열과 구멍 목록과 타이머이며, `computeIfAbsent` 로 채우다 완성되면 `remove` 해 위로 넘깁니다.
+
+## 조각 손실 시한과 실험 결과
+
+IP 는 재전송을 하지 않으므로 조각 하나가 사라지면 구멍이 영영 남습니다. 받는 쪽은 시한을 두고 기다리다 전부 폐기합니다.
+
+| 출처 | 재조립 시한 |
+|---|---|
+| RFC 791 | 처음 값 15초 권장(조각 TTL 이 더 크면 늘림) |
+| RFC 1122 3.3.2절 | 고정값(SHOULD), 60 ~ 120초 권장 |
+| 리눅스 `net.ipv4.ipfrag_time` | 30초 (실험 컨테이너 기본값) |
+| RFC 8200 4.5절 / 리눅스 `ip6frag_time` | IPv6 첫 조각 수신 후 60초 |
+
+실험 망에서 B 입구의 `tc` 필터(`u32 match u16 0x0045 0x1fff at 6`)로 가운데 조각(오프셋 69)만 버렸습니다.
+
+```text
+18:46:22.723648 IP (... id 43425, offset 0, flags [+], proto ICMP (1), length 572)
+18:46:22.723658 IP (... id 43425, offset 1104, flags [none], proto ICMP (1), length 396)
+18:46:54.672811 IP (tos 0xc0, ttl 64, id 43912, length 576)
+    10.0.3.10 > 10.0.1.10: ICMP ip reassembly time exceeded, length 556
+```
+
+- 30초 시한 뒤 약 32초 시점에(`ipfrag_time=5` 로 줄이면 5.05초 뒤) B 가 첫 조각 앞부분 548B 를 담은 576B **Time Exceeded 코드 1** 을 A 로 보냈다.
+- B 의 카운터는 `IpReasmReqds +2`, `IpReasmTimeout +1`, `IpReasmFails +1` 이 올랐고, A 의 `ping` 은 `100% packet loss` 였다.
+- 반대로 오프셋 0 인 **첫 조각만** 버리자 B 는 `IpReasmTimeout` 과 `IpReasmFails` 만 올리고 **ICMP 를 하나도 보내지 않았다**.
+
+리눅스 소스 `net/ipv4/ip_fragment.c` 의 `ip_expire` 는 `INET_FRAG_FIRST_IN` 깃발이 없으면 ICMP 생성을 건너뜁니다. 인용할 첫 조각(전송 포트 포함)이 없으면 보낸 쪽이 어느 요청인지 알 수 없기 때문입니다(RFC 792, RFC 1122 3.3.2절).
+
+## 손실 비용과 메모리 보호
+
+데이터그램 하나가 `n` 조각으로 나뉘면 잃을 기회도 `n` 번으로 커지고, 하나만 잃어도 나머지 `n - 1` 조각이 시한까지 메모리를 붙잡다 버려집니다. TCP 였다면 세그먼트 전체를 다시 보내야 합니다.
+
+리눅스는 재조립 메모리 고갈을 막기 위해 두 설정을 둡니다.
+
+| 설정 | 역할 | 값 |
+|---|---|---|
+| `net.ipv4.ipfrag_high_thresh` | IP 조각 재조립에 쓰는 최대 메모리 | 4,194,304 (4 MiB) |
+| `net.ipv4.ipfrag_max_dist` | 같은 출발지에서 조각 큐 사이에 이만큼 이상 다른 조각이 오면 손실로 보고 폐기 | 기본 64 |
+
+## 확인 퀴즈
+
+<Quiz questions={IP_REASM_LOSS_QUIZ} />
+
+## 출처
+
+- [RFC 791](https://www.rfc-editor.org/rfc/rfc791) 3.2절, [RFC 792](https://www.rfc-editor.org/rfc/rfc792) Time Exceeded 코드 1, [RFC 815](https://www.rfc-editor.org/rfc/rfc815) 구멍 목록 재조립 알고리즘.
+- [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122) 3.3.2절(60 ~ 120초 시한, 폐기 MUST, 첫 조각 유무), [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812) 5.2.6절(라우터 재조립 금지).
+- 리눅스 커널 문서 [ip-sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html) (`ipfrag_time`, `ipfrag_high_thresh`, `ipfrag_max_dist`), 커널 소스 `net/ipv4/ip_fragment.c` (`ip_expire`, `INET_FRAG_FIRST_IN`).

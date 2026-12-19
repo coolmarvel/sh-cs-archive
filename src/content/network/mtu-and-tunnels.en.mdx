@@ -1,0 +1,81 @@
+import { MtuAndTunnelsScene } from "@/animations/mtu-and-tunnels/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { MTU_AND_TUNNELS_QUIZ } from "./mtu-and-tunnels.quiz";
+
+When a bookcase will not fit through a doorway, you take it apart and number the boards. Every network link likewise has a maximum datagram size called the **MTU**, and every tunnel header wrapped around a packet shrinks the room left inside.
+
+## At a glance
+
+- **MTU** is the largest IP datagram a link can carry in one piece; it counts the IP header and leaves out the link-layer header.
+- Tunnels (PPPoE, GRE, VXLAN, WireGuard) add outer headers, subtracting that overhead from the 1500-byte Ethernet budget.
+- RFC 791 sets two IPv4 floors: every module must forward **68 bytes** (60-byte max header + 8-byte min fragment), and every destination must be able to receive **576 bytes**.
+- **Path MTU** is the smallest link MTU along the route; when a packet exceeds it, the **DF** flag chooses between splitting and dropping.
+
+## Watch the animation
+
+The first scenario shows how PPPoE, GRE and VXLAN carve outer headers out of an Ethernet 1500 link. The second shows a middle 576-byte link setting the Path MTU, the 68 and 576 floors, and the DF fork.
+
+<MtuAndTunnelsScene />
+
+- [Tunnel subtraction steps 1 to 3](?s=0&step=1#anim-1): PPPoE (-8 B -> 1492), GRE (-24 B -> 1476) and VXLAN (-50 B -> 1450) shrink the inner IP budget.
+- [Path MTU step 1](?s=1&step=1#anim-1): even with 1500-byte links at both ends, the middle R1-R2 link fixes the Path MTU at 576 bytes.
+- [Floors and DF fork steps 2 to 3](?s=1&step=2#anim-1): compares RFC 791's 68 B and 576 B floors and the choice between DF off (fragment) and DF on (Frag Needed).
+
+## What MTU counts and default Linux values
+
+MTU (Maximum Transmission Unit) is the **largest IP datagram one link carries at once**. The `mtu 1500` seen in [Ethernet frames](/en/learn/network/ethernet-frame/) is Ethernet's value; Linux shows it with `ip link` and changes it with `ip link set DEVICE mtu NUMBER`.
+
+On the lab kernel (Linux 6.18), freshly created devices stacked on an MTU 1500 link started with these defaults.
+
+| Device | MTU | Subtracted from 1500 |
+|---|---|---|
+| loopback `lo` | 65536 | no physical wire, so set large |
+| `veth`, `dummy` | 1500 | same as Ethernet |
+| `ipip`, `sit` | 1480 | outer IPv4 header 20 |
+| `gre` | 1476 | outer IPv4 20 + GRE base header 4 |
+| `gretap` | 1462 | adds inner Ethernet header 14 |
+| `vxlan` | 1450 | outer IPv4 20 + UDP 8 + VXLAN 8 + inner Ethernet 14 |
+| `wireguard` | 1420 | kernel default |
+
+Tunneling is putting a box inside a bigger box: every outer header eats into the payload room. The GRE base header is 4 bytes without a checksum (RFC 2784), and the VXLAN header is 8 bytes (RFC 7348).
+
+Home PPPoE lines sit at 1492 for the same reason: Ethernet's 1500-byte payload minus the 6-byte PPPoE header and 2-byte PPP Protocol ID. RFC 2516 states that the PPP MTU must not exceed 1492.
+
+## The floors: 68 and 576 bytes
+
+MTU cannot shrink without limit. RFC 791 defines two IPv4 floors.
+
+| Size | Who | What it must do |
+|---|---|---|
+| 68 bytes | Every internet module | Forward it without further fragmentation |
+| 576 bytes | Every destination | Receive it, in one piece or in fragments |
+
+68 bytes is the maximum 60-byte IPv4 header (including options) plus the smallest 8-byte fragment. In the lab, setting `mtu 67` on a `veth` failed with `Error: mtu less than device minimum.`, while `68` succeeded.
+
+576 bytes is the baseline every destination must accept, and it is also the bottleneck link MTU used in the next fragmentation experiments.
+
+## Path MTU and the DF fork
+
+Just as the lowest tunnel caps a truck's height, the **smallest link MTU** along a route defines the **Path MTU** (RFC 8201).
+
+When a datagram exceeds the next link's MTU, the **DF (Don't Fragment)** flag decides what the node in front of that link does.
+
+| Aspect | DF off | DF on |
+|---|---|---|
+| Node before the link | Fragments and forwards | Drops and returns Frag Needed |
+| Destination | Reassembles fragments | Nothing to reassemble |
+| Risk | Lost fragments, blocked later pieces | Black hole if ICMP is blocked |
+| Where covered | [Splitting datagrams](/en/learn/network/ip-fragmentation-fields/) onward | [Path MTU and Frag Needed](/en/learn/network/icmp-pmtud/) |
+
+Next we trace the exact arithmetic and header fields a router uses when a 1500-byte DF-off datagram hits an MTU 576 link.
+
+## Quiz
+
+<Quiz questions={MTU_AND_TUNNELS_QUIZ} />
+
+## Sources
+
+- [RFC 791 (IP)](https://www.rfc-editor.org/rfc/rfc791) section 3.2: 68-octet forwarding floor (60-octet max header + 8) and 576-octet destination floor.
+- [RFC 2516 (PPPoE)](https://www.rfc-editor.org/rfc/rfc2516) section 7: 1492 MTU arithmetic. [RFC 2784 (GRE)](https://www.rfc-editor.org/rfc/rfc2784) section 2.1: 4-byte base header. [RFC 7348 (VXLAN)](https://www.rfc-editor.org/rfc/rfc7348) section 5: 8-byte VXLAN header.
+- [RFC 8201 (IPv6 PMTUD)](https://www.rfc-editor.org/rfc/rfc8201) section 1: Path MTU definition.
+- Linux manual [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html) (`mtu`).

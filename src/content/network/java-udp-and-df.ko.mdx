@@ -1,0 +1,107 @@
+import { JavaUdpAndDfScene } from "@/animations/java-udp-and-df/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { JAVA_UDP_DF_QUIZ } from "./java-udp-and-df.quiz";
+
+TCP 와 달리 UDP 에는 MSS 가 없습니다. 자바 `DatagramSocket.send` 는 앱이 넘긴 바이트 배열을 그대로 IP 계층에 건네므로, 크기 제한과 `IP_DONTFRAGMENT` 의 첫 전송 침묵 함정을 개발자가 직접 다뤄야 합니다.
+
+## 한눈에 보기
+
+- IPv4 UDP 페이로드의 절대 상한은 `65,535 - 20(IP) - 8(UDP) = 65,507바이트` 이며, **65,508바이트**는 운영체제 `EMSGSIZE` 로 `SocketException: Message too long` 이 난다.
+- DF 없이 65,507B 를 MTU 576 경로로 보내면 **133조각**으로 나뉘며, 133개 중 하나만 잃어도 65,507B 전부가 사라진다.
+- `ExtendedSocketOptions.IP_DONTFRAGMENT` 를 켜면 로컬 MTU 보다 큰 패킷은 즉시 예외가 나지만, **첫 링크에는 들고 경로에는 안 드는 첫 전송은 예외 없이 조용히 사라진다**.
+- UDP 프로토콜은 [DNS EDNS](/learn/network/dns-udp-and-tcp/)의 `1232바이트`(`1280 - 40 - 8`)처럼 앱 스스로 작은 크기를 지키는 편이 안전하다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 DF 없이 OpenJDK 21 `DatagramSocket` 으로 4000B, 65,507B, 65,508B 를 보낸 결과를 보입니다. 둘째 시나리오는 `IP_DONTFRAGMENT` 를 켰을 때 첫 1472B 전송이 예외 없이 R1 에서 사라지고 두 번째부터 예외가 나는 함정을 따라갑니다.
+
+<JavaUdpAndDfScene />
+
+- [65,507B 133조각과 65,508B 예외 1 ~ 2단계](?s=0&step=1#anim-1): 65,507B 는 A 에서 45조각, R1 을 지나 133조각으로 쪼개지고, 65,508B 는 운영체제가 `EMSGSIZE` 로 거절한다.
+- [IP_DONTFRAGMENT 첫 전송 침묵 1 ~ 2단계](?s=1&step=1#anim-1): 첫 1472B(전체 1500B)는 `send()` 가 성공하지만 R1 에서 버려지고, 돌아온 Frag Needed 로 A 가 576 을 캐시한다.
+- [재시도 예외와 548B 통과 3 ~ 4단계](?s=1&step=3#anim-1): 두 번째 1472B 부터 `SocketException` 이 나고, `548 + 8 + 20 = 576B` 로 줄여야 ID 0 원자 패킷으로 B 에 닿는다.
+
+## OpenJDK 21 실험 코드
+
+실험 망(A 1500 - R1 - 576 - R2 - B 1500)에서 Eclipse Temurin OpenJDK 21.0.13.1 로 B 의 UDP 포트 9999 에 여러 크기를 보냈습니다.
+
+```java
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import jdk.net.ExtendedSocketOptions;
+
+public class UdpBig {
+    public static void main(String[] args) throws Exception {
+        InetAddress b = InetAddress.getByName("10.0.3.10");
+        try (DatagramSocket s = new DatagramSocket()) {
+            s.send(new DatagramPacket(new byte[4000], 4000, b, 9999));
+            s.send(new DatagramPacket(new byte[65507], 65507, b, 9999));
+            s.send(new DatagramPacket(new byte[65508], 65508, b, 9999)); // 예외
+            s.setOption(ExtendedSocketOptions.IP_DONTFRAGMENT, true);
+            s.send(new DatagramPacket(new byte[1472], 1472, b, 9999));
+        }
+    }
+}
+```
+
+## DF 없이 보낸 결과
+
+| 보낸 크기 | A 링크 (MTU 1500) | B 링크 (R1 재분할, 576) | 결과 |
+|---|---|---|---|
+| 4000B | 3조각 (1500, 1500, 1068) | 8조각 | B 가 4000B 하나 수신 |
+| 65,507B | 45조각 (끝 415B) | **133조각** | B 가 65,507B 하나 수신 |
+| 65,508B | 나가지 않음 | 없음 | `SocketException: Message too long` |
+
+65,507B 하나가 B 에 닿으려면 **133조각이 하나도 빠짐없이** 도착해야 했습니다. `send` 문서는 입출력 오류 시 `IOException` 을 던진다고만 적으며, 크기 상한과 `EMSGSIZE` 거절은 자바가 아니라 운영체제에서 옵니다.
+
+## IP_DONTFRAGMENT 를 켠 결과
+
+`jdk.net.ExtendedSocketOptions.IP_DONTFRAGMENT` 를 참으로 두면 나가는 IPv4 패킷에 DF 를 켜고 IPv6 도 쪼개지 않습니다. 차례로 보낸 결과는 다음과 같았습니다.
+
+| 차례 | 보낸 크기 | 결과 |
+|---|---|---|
+| 1 | 4000B | `SocketException: Message too long` (첫 링크 1500 초과) |
+| 2 | 1472B (1차) | **`send()` 성공**, 그러나 R1 이 버리고 Frag Needed(576) 회신. **B 미수신** |
+| 3 | 1472B (2차) | `SocketException: Message too long` (A 가 경로 MTU 576 기억) |
+| 4 | 548B | 성공 (`548 + 8 + 20 = 576`), ID 0 원자 패킷으로 B 수신 |
+
+2번 줄이 실무에서 가장 위험한 함정입니다. 자바 21 공식 문서도 이 옵션을 켜면 보내는 크기를 로컬 MTU 안으로 맞춰야 하며, 큰 패킷은 구현과 인터페이스에 따라 **예외 없이 조용히 버려지거나** 예외가 날 수 있다고 경고합니다.
+
+## UDP 프로토콜 설계 원칙
+
+UDP 데이터그램을 경로 MTU 안으로 지키는 일은 **애플리케이션의 몫**입니다. [DNS EDNS](/learn/network/dns-udp-and-tcp/)가 IPv6 최소 MTU 1280 에서 IPv6(40)과 UDP(8)를 뺀 **1232바이트**를 권하는 까닭이 여기에 있습니다.
+
+큰 데이터를 보내야 한다면 IP 조각화에 맡기지 말고 애플리케이션이 직접 작게 나누어 번호를 붙이고 잃은 조각만 다시 보내거나, 처음부터 그 일을 해 주는 TCP 를 쓰는 편이 안전합니다.
+
+## 직접 해 보기
+
+컨테이너 하나 안에서 `--network none` 과 네트워크 네임스페이스(`r1`, `r2`, `b`)로 A - R1 - R2 - B(가운데 MTU 576) 망을 만들어 이 묶음의 모든 실험을 재현할 수 있습니다.
+
+```bash
+docker run -d --name frag --network none --cap-add NET_ADMIN --cap-add SYS_ADMIN --cap-add NET_RAW frag-lab sleep infinity
+docker exec -it frag sh
+mount -o remount,rw /proc/sys
+for n in r1 r2 b; do ip netns add $n; done
+ip link add a0 type veth peer name r1a netns r1
+ip -n r1 link add r1b type veth peer name r2a netns r2
+ip -n r2 link add r2b type veth peer name b0 netns b
+ip -n r1 link set r1b mtu 576; ip -n r2 link set r2a mtu 576
+```
+
+주소와 라우팅, `ip_forward=1` 을 켠 뒤 아래 명령으로 쪼개기, 손실, 경로 MTU 를 차례로 관찰할 수 있습니다.
+
+- `ping -c 1 -M dont -s 1472 10.0.3.10`: 572, 572, 396 세 조각 확인
+- `ping -c 1 -M dont -s 3972 10.0.3.10`: 8조각 재분할 확인
+- `tracepath -n 10.0.3.10`: `pmtu 576` 확인
+- `ip netns exec b tc qdisc add dev b0 ingress` 뒤 `u32 match u16 0x0045 0x1fff at 6 action drop`: 가운데 조각 손실과 `ipfrag_time` 만료 확인
+
+## 확인 퀴즈
+
+<Quiz questions={JAVA_UDP_DF_QUIZ} />
+
+## 출처
+
+- 자바 21 공식 문서 [DatagramSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/DatagramSocket.html), [ExtendedSocketOptions.IP_DONTFRAGMENT](https://docs.oracle.com/en/java/javase/21/docs/api/jdk.net/jdk/net/ExtendedSocketOptions.html#IP_DONTFRAGMENT).
+- [RFC 8900](https://www.rfc-editor.org/rfc/rfc8900) 6.1절: 새 프로토콜과 애플리케이션이 IP 조각화에 기대지 말 것(SHOULD NOT).
+- [RFC 6864](https://www.rfc-editor.org/rfc/rfc6864): DF 켠 원자 데이터그램의 Identification 0.

@@ -2025,105 +2025,6 @@ test("Semaphore lesson in English", async ({ page }) => {
   ]);
 });
 
-test("네트워크 레슨: IP 조각화 재생기의 조각 나누기, 잃은 조각, DF 와 경로 MTU, 퀴즈 (CASE-120, CASE-121, CASE-122)", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/network/ip-fragmentation-mtu/");
-  await expect(page.getByRole("heading", { level: 1, name: "IP 조각화와 MTU" })).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "IP 조각화: MTU 576 링크를 지나는 1500바이트, 잃은 조각, DF 와 경로 MTU (예시 시각)",
-  });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  // 라우터가 쪼갬: 1500바이트가 R 에서 572, 572, 396 세 조각이 되고 오프셋 칸은 0, 69, 138
-  await expect(async () => {
-    await slider.fill("2");
-    await expect(
-      player.getByRole("img", {
-        name: "t 1ms; frag1@R len 572 id 33661 off 0 MF, frag2@R len 572 id 33661 off 69 MF, frag3@R len 396 id 33661 off 138; reasm -; A pmtu 1500",
-      }),
-    ).toBeVisible({ timeout: 1000 });
-  }).toPass();
-  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
-    "frag1",
-    "frag2",
-    "frag3",
-    "pmtu 1500",
-  ]);
-  await expect(player.locator(".stage-ipf-cell:visible", { hasText: "(552)" })).toHaveText(
-    "69 (552)",
-  );
-  await slider.fill("6");
-  await expect(
-    player.getByRole("img", {
-      name: "t 2ms; no packets; reasm id 33661 done 1480; A pmtu 1500; B got ICMP Echo 1480",
-    }),
-  ).toBeVisible();
-  // 조각 잃음: 가운데 조각이 사라져 구멍이 남고, 30초 뒤 버리면서 Time Exceeded 코드 1
-  await player.getByRole("radio", { name: "조각 잃음" }).click();
-  await slider.fill("5");
-  await expect(
-    player.getByRole("img", {
-      name: "t 2ms; frag1@B len 572 id 33661 off 0 MF, frag2@lost len 572 id 33661 off 69 MF, frag3@B len 396 id 33661 off 138; reasm id 33661 have 0-551,1104-1479 of 1480 until 30002ms; A pmtu 1500",
-    }),
-  ).toBeVisible();
-  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
-    "frag1",
-    "frag2 잃음",
-    "frag3",
-    "pmtu 1500",
-  ]);
-  await expect(player.locator(".stage-ipf-hole:visible")).toHaveText(["552-1103"]);
-  await snap(page, "ipfrag-player", testInfo.project.name);
-  await slider.fill("6");
-  await expect(
-    player.getByRole("img", {
-      name: "t 30002ms; icmp@B len 576 id 43912 off 0 icmp 11/1; reasm id 33661 expired; A pmtu 1500",
-    }),
-  ).toBeVisible();
-  await expect(player.locator(".stage-ipf-hole:visible")).toHaveCount(0);
-  // DF 와 경로 MTU: Frag Needed 를 받은 A 가 경로 MTU 576, MSS 536 으로 다시 보낸다
-  await player.getByRole("radio", { name: "DF 와 경로 MTU" }).click();
-  await slider.fill("6");
-  await expect(
-    player.getByRole("img", {
-      name: "t 2ms; seg1@A len 576 id 25351 off 0 DF, seg2@A len 576 id 25352 off 0 DF, seg3@A len 428 id 25353 off 0 DF; reasm -; A pmtu 576 mss 536",
-    }),
-  ).toBeVisible();
-  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
-    "seg1",
-    "seg2",
-    "seg3",
-    "pmtu 576",
-    "mss 536",
-  ]);
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: /^572, 572, 396\s이고 칸 값은 0, 69, 138$/ }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("IP fragmentation lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/network/ip-fragmentation-mtu/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "IP fragmentation and MTU" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "IP fragmentation: 1500 bytes over an MTU 576 link, a lost fragment, DF and path MTU (example times)",
-  });
-  await player.getByRole("radio", { name: "Fragment lost" }).click();
-  await player.getByRole("slider", { name: "Position" }).fill("5");
-  await expect(player.locator(".stage-iso-chip-label:visible")).toContainText(["frag2 lost"]);
-  await expect(player.locator(".stage-ipf-hole:visible")).toHaveText(["552-1103"]);
-  await expect(player.locator(".stage-dl-small:visible")).toContainText([
-    "Reassembly at B",
-    "waits until 30002ms",
-  ]);
-});
-
 test("데이터베이스 레슨: WAL 재생기의 커밋과 체크포인트, 장애 뒤 다시 하기, 기다리지 않는 커밋, 퀴즈 (CASE-123, CASE-124, CASE-125)", async ({
   page,
 }, testInfo) => {
@@ -3598,7 +3499,6 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/os/cron-timers/",
     "/learn/os/deadlock-lock-order/",
     "/learn/os/semaphore-producer-consumer/",
-    "/learn/network/ip-fragmentation-mtu/",
     "/learn/db/wal-crash-recovery/",
     "/learn/os/paging-address-translation/",
     "/learn/dsa/hash-table/",
@@ -3745,39 +3645,37 @@ test("레슨 글의 바로 가기 링크는 같은 쪽 재생기를 그 단계�
   page,
 }) => {
   const errors = trackErrors(page);
-  const lost5 =
-    "t 2ms; frag1@B len 572 id 33661 off 0 MF, frag2@lost len 572 id 33661 off 69 MF, frag3@B len 396 id 33661 off 138; reasm id 33661 have 0-551,1104-1479 of 1480 until 30002ms; A pmtu 1500";
-  const pmtud6 =
-    "t 2ms; seg1@A len 576 id 25351 off 0 DF, seg2@A len 576 id 25352 off 0 DF, seg3@A len 428 id 25353 off 0 DF; reasm -; A pmtu 576 mss 536";
-  await page.goto("/learn/network/ip-fragmentation-mtu/");
+  const firstLost = "반면 첫 조각(오프셋 0)이 빠지면 INET_FRAG_FIRST_IN 거짓으로 ICMP 없이 폐기";
+  const holeStep1 = "B 가 4개 필드로 버퍼 생성: frag1(0..551) 채움, 끝 길이는 아직 모름";
+  await page.goto("/learn/network/ip-reassembly-and-loss/");
   const player = page.getByRole("figure", {
-    name: "IP 조각화: MTU 576 링크를 지나는 1500바이트, 잃은 조각, DF 와 경로 MTU (예시 시각)",
+    name: "목적지 재조립 버퍼와 조각 손실 시한",
   });
   const slider = player.getByRole("slider", { name: "진행 위치" });
-  const toLost5 = page.locator('a[data-step-link][href="?s=1&step=5#anim-1"]');
-  await expect(toLost5).toHaveText("5단계");
+  const toFirstLost = page.locator('a[data-step-link][href="?s=1&step=4#anim-1"]');
+  await expect(toFirstLost).toHaveText("첫 조각 손실 시 침묵 4단계");
   await expect(async () => {
-    await toLost5.click();
-    await expect(player.getByRole("img", { name: lost5 })).toBeVisible({ timeout: 1000 });
+    await toFirstLost.click();
+    await expect(player.getByRole("img", { name: firstLost })).toBeVisible({ timeout: 1000 });
   }).toPass();
-  await expect(page).toHaveURL(/\/learn\/network\/ip-fragmentation-mtu\/\?s=1&step=5#anim-1$/);
-  await expect(player.getByRole("radio", { name: "조각 잃음" })).toHaveAttribute(
+  await expect(page).toHaveURL(/\/learn\/network\/ip-reassembly-and-loss\/\?s=1&step=4#anim-1$/);
+  await expect(player.getByRole("radio", { name: "가운데 vs 첫 조각 손실" })).toHaveAttribute(
     "aria-checked",
     "true",
   );
   await expect(player).toBeInViewport();
   // 단계를 옮긴 뒤 같은 링크를 다시 누르면 그 단계로 돌아간다
   await slider.fill("0");
-  await toLost5.click();
-  await expect(slider).toHaveValue("5");
+  await toFirstLost.click();
+  await expect(slider).toHaveValue("4");
   // 다른 시나리오를 가리키는 링크
-  await page.locator('a[data-step-link][href="?s=2&step=6#anim-1"]').click();
-  await expect(player.getByRole("img", { name: pmtud6 })).toBeVisible();
-  await expect(page).toHaveURL(/\?s=2&step=6#anim-1$/);
+  await page.locator('a[data-step-link][href="?s=0&step=1#anim-1"]').click();
+  await expect(player.getByRole("img", { name: holeStep1 })).toBeVisible();
+  await expect(page).toHaveURL(/\?s=0&step=1#anim-1$/);
   // 뒤로 가기: 앞의 주소로 돌아가 그 시나리오와 단계를 다시 맞춘다
   await page.goBack();
-  await expect(page).toHaveURL(/\?s=1&step=5#anim-1$/);
-  await expect(player.getByRole("img", { name: lost5 })).toBeVisible();
+  await expect(page).toHaveURL(/\?s=1&step=4#anim-1$/);
+  await expect(player.getByRole("img", { name: firstLost })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -3953,8 +3851,6 @@ const SCENE_PAGES = [
   "/en/learn/os/deadlock-lock-order/",
   "/learn/os/semaphore-producer-consumer/",
   "/en/learn/os/semaphore-producer-consumer/",
-  "/learn/network/ip-fragmentation-mtu/",
-  "/en/learn/network/ip-fragmentation-mtu/",
   "/learn/db/wal-crash-recovery/",
   "/en/learn/db/wal-crash-recovery/",
   "/learn/os/paging-address-translation/",
@@ -4114,10 +4010,11 @@ test("목차 트리: 주제만 펼쳐 두고 지금 페이지까지 가는 길�
   // 길 밖에서 펼친 묶음(전송 계층)은 다른 레슨으로 가도 펼쳐져 있고, 새 레슨의 길(인터넷 계층)도 펼쳐진다
   await tree.getByRole("button", { name: "전송 계층 펼치기" }).click();
   await tree.getByRole("button", { name: "인터넷 계층 펼치기" }).click();
-  await tree.getByRole("link", { name: "IP 조각화와 MTU" }).click();
-  await expect(page).toHaveURL(/\/learn\/network\/ip-fragmentation-mtu\/$/);
+  await tree.getByRole("button", { name: "IP 조각화와 MTU 펼치기" }).click();
+  await tree.getByRole("link", { name: "MTU 와 터널 오버헤드" }).click();
+  await expect(page).toHaveURL(/\/learn\/network\/mtu-and-tunnels\/$/);
   await openNav();
-  await expect(tree.getByRole("link", { name: "IP 조각화와 MTU" })).toHaveAttribute(
+  await expect(tree.getByRole("link", { name: "MTU 와 터널 오버헤드" })).toHaveAttribute(
     "aria-current",
     "page",
   );

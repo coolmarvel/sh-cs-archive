@@ -1,0 +1,107 @@
+import { JavaUdpAndDfScene } from "@/animations/java-udp-and-df/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { JAVA_UDP_DF_QUIZ } from "./java-udp-and-df.quiz";
+
+Unlike TCP, UDP has no MSS. Java's `DatagramSocket.send` hands your byte array straight to IP, leaving payload limits and the silent-drop trap of `IP_DONTFRAGMENT` squarely in application code.
+
+## At a glance
+
+- The hard IPv4 UDP payload ceiling is `65,535 - 20 (IP) - 8 (UDP) = 65,507 bytes`; **65,508 bytes** triggers OS `EMSGSIZE` -> `SocketException: Message too long`.
+- Sending 65,507 B without DF across an MTU 576 path produces **133 fragments**; losing any single one loses all 65,507 bytes.
+- With `ExtendedSocketOptions.IP_DONTFRAGMENT` enabled, payloads larger than the local MTU throw immediately, but a first packet that fits link 1 and fails mid-path **vanishes silently without throwing**.
+- UDP protocols should cap payload sizes themselves, just as [DNS EDNS](/en/learn/network/dns-udp-and-tcp/) favors `1232 bytes` (`1280 - 40 - 8`).
+
+## Watch the animation
+
+The first scenario sends 4000 B, 65,507 B and 65,508 B from OpenJDK 21 `DatagramSocket` with DF off. The second enables `IP_DONTFRAGMENT` and highlights how the first 1472 B send succeeds silently while R1 drops it, throwing only on the retry.
+
+<JavaUdpAndDfScene />
+
+- [133 fragments at 65,507 B and exception at 65,508 B steps 1 to 2](?s=0&step=1#anim-1): 65,507 B splits into 45 pieces on A and 133 pieces after R1, while 65,508 B fails with `EMSGSIZE`.
+- [IP_DONTFRAGMENT silent first drop steps 1 to 2](?s=1&step=1#anim-1): the first 1472 B (1500 B total) returns normally from `send()`, is dropped by R1, and caches Path MTU 576 on A.
+- [Retry exception and 548 B success steps 3 to 4](?s=1&step=3#anim-1): the second 1472 B throws `SocketException`, whereas `548 + 8 + 20 = 576 B` arrives intact with ID 0.
+
+## OpenJDK 21 lab code
+
+In the lab network (A 1500 - R1 - 576 - R2 - B 1500), Eclipse Temurin OpenJDK 21.0.13.1 sent several sizes to UDP port 9999 on B.
+
+```java
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import jdk.net.ExtendedSocketOptions;
+
+public class UdpBig {
+    public static void main(String[] args) throws Exception {
+        InetAddress b = InetAddress.getByName("10.0.3.10");
+        try (DatagramSocket s = new DatagramSocket()) {
+            s.send(new DatagramPacket(new byte[4000], 4000, b, 9999));
+            s.send(new DatagramPacket(new byte[65507], 65507, b, 9999));
+            s.send(new DatagramPacket(new byte[65508], 65508, b, 9999)); // throws
+            s.setOption(ExtendedSocketOptions.IP_DONTFRAGMENT, true);
+            s.send(new DatagramPacket(new byte[1472], 1472, b, 9999));
+        }
+    }
+}
+```
+
+## Results with DF off
+
+| Payload sent | A's link (MTU 1500) | B's link (R1 re-split, 576) | Result |
+|---|---|---|---|
+| 4000 B | 3 fragments (1500, 1500, 1068) | 8 fragments | B received one 4000 B datagram |
+| 65,507 B | 45 fragments (last 415 B) | **133 fragments** | B received one 65,507 B datagram |
+| 65,508 B | Never leaves | None | `SocketException: Message too long` |
+
+All **133 fragments** had to arrive for B to see 65,507 bytes. The Javadoc for `send` mentions only `IOException`; the 65,507-byte ceiling and `EMSGSIZE` refusal come from the operating system, not Java.
+
+## Results with IP_DONTFRAGMENT on
+
+Setting `jdk.net.ExtendedSocketOptions.IP_DONTFRAGMENT` to `true` sets DF on outgoing IPv4 packets and disables IPv6 source fragmentation. Sending in sequence gave these outcomes.
+
+| Order | Payload sent | Result |
+|---|---|---|
+| 1 | 4000 B | `SocketException: Message too long` (exceeds local MTU 1500) |
+| 2 | 1472 B (1st) | **`send()` succeeds**, R1 drops and returns Frag Needed (576), **B gets nothing** |
+| 3 | 1472 B (2nd) | `SocketException: Message too long` (A now remembers Path MTU 576) |
+| 4 | 548 B | Succeeds (`548 + 8 + 20 = 576`), arrives at B as an ID 0 atomic datagram |
+
+Row 2 is the nastiest production trap. Java 21's API docs warn that with this option set, outgoing sizes must stay within the local MTU and oversized packets may be **dropped silently** or throw an exception depending on the stack and interface.
+
+## Designing UDP protocols safely
+
+Keeping datagrams inside Path MTU is **the application's job**. That is why [DNS EDNS](/en/learn/network/dns-udp-and-tcp/) favors **1232 bytes** (IPv6 minimum MTU 1280 minus 40 B IPv6 and 8 B UDP headers).
+
+For larger messages, split and number chunks at the application layer so you resend only what was lost, or use TCP which already handles segmentation and retransmission for you.
+
+## Try it yourself
+
+You can reproduce every experiment in this group inside a single container using `--network none` and Linux network namespaces (`r1`, `r2`, `b`) with an MTU 576 middle link.
+
+```bash
+docker run -d --name frag --network none --cap-add NET_ADMIN --cap-add SYS_ADMIN --cap-add NET_RAW frag-lab sleep infinity
+docker exec -it frag sh
+mount -o remount,rw /proc/sys
+for n in r1 r2 b; do ip netns add $n; done
+ip link add a0 type veth peer name r1a netns r1
+ip -n r1 link add r1b type veth peer name r2a netns r2
+ip -n r2 link add r2b type veth peer name b0 netns b
+ip -n r1 link set r1b mtu 576; ip -n r2 link set r2a mtu 576
+```
+
+After assigning addresses, routes and `ip_forward=1`, test splitting, loss and Path MTU in order.
+
+- `ping -c 1 -M dont -s 1472 10.0.3.10`: watch 572, 572 and 396-byte fragments
+- `ping -c 1 -M dont -s 3972 10.0.3.10`: watch 8 re-split fragments
+- `tracepath -n 10.0.3.10`: observe `pmtu 576`
+- `ip netns exec b tc qdisc add dev b0 ingress` with `u32 match u16 0x0045 0x1fff at 6 action drop`: observe middle-fragment loss and `ipfrag_time` expiry
+
+## Quiz
+
+<Quiz questions={JAVA_UDP_DF_QUIZ} />
+
+## Sources
+
+- Java 21 API docs [DatagramSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/DatagramSocket.html) and [ExtendedSocketOptions.IP_DONTFRAGMENT](https://docs.oracle.com/en/java/javase/21/docs/api/jdk.net/jdk/net/ExtendedSocketOptions.html#IP_DONTFRAGMENT).
+- [RFC 8900](https://www.rfc-editor.org/rfc/rfc8900) section 6.1: new protocols and applications SHOULD NOT rely on IP fragmentation.
+- [RFC 6864](https://www.rfc-editor.org/rfc/rfc6864): Identification 0 on DF atomic datagrams.

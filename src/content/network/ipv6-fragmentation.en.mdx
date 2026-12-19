@@ -1,0 +1,74 @@
+import { Ipv6FragmentationScene } from "@/animations/ipv6-fragmentation/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { IPV6_FRAG_QUIZ } from "./ipv6-fragmentation.quiz";
+
+IPv4 let routers split packets along the way, paying for it with overhead and 16-bit ID wraparound. IPv6 eliminates in-network router fragmentation altogether so that **only the source node** ever fragments a packet.
+
+## At a glance
+
+- In IPv6 fragmentation is performed **only by source nodes**; routers along the path never fragment (RFC 8200 section 4.5).
+- In exchange every IPv6 link must support an MTU of at least **1280 bytes** (section 5), and nodes without PMTUD must cap packets at 1280 bytes (RFC 8201).
+- Fragmentation fields move out of the 40-byte base header into an **8-byte Fragment extension header** identified by Next Header **44**.
+- Identification doubles to **32 bits**, the DF flag disappears, and reassembly times out **60 seconds** after the first fragment arrives.
+
+## Watch the animation
+
+The first scenario shows that even with `-M dont`, IPv6 router R1 drops a 1500 B packet and returns `Packet Too Big (mtu=1280)`, after which A inserts a Fragment extension header (Next Header 44) and splits the payload into `1232 + 228 B`. The second compares IPv4 and IPv6 side by side.
+
+<Ipv6FragmentationScene />
+
+- [Router drop and Packet Too Big steps 0 to 2](?s=0&step=0#anim-1): even with `-M dont`, R1 refuses to split, returns `mtu=1280`, and A caches `mtu 1280` on the route.
+- [Source-side splitting steps 3 to 4](?s=0&step=3#anim-1): A splits into `1280 - 40 - 8 = 1232 B` (`frag 0xad935ec6:0|1232` and `1232|228`), and B's reply discovers 1280 independently via R2.
+- [IPv4 vs IPv6 comparison steps 0 to 3](?s=1&step=0#anim-1): compares who splits, minimum link MTU (1280), extension header (Next Header 44) and 32-bit Identification without DF.
+
+## No router fragmentation and the 1280 floor
+
+RFC 8200 sections 4.5 and 5 pair two strict rules.
+
+- Intermediate IPv6 routers never fragment packets.
+- Every link carrying IPv6 must support an MTU of at least **1280 bytes**; narrower links must fragment and reassemble below IPv6.
+
+In the lab, Linux even refused to assign an IPv6 address to the middle link while its MTU was 576 (`RTNETLINK answers: Invalid argument`), so the IPv6 experiments raised that link to 1280.
+
+## The Fragment extension header (Next Header 44)
+
+As shown in [Comparing with the IPv6 header](/en/learn/network/ipv6-header/), the 40-byte base header has no fragmentation fields. Only when a source fragments does it place **44** in the preceding Next Header and append the 8-byte Fragment extension header.
+
+| Field | IPv4 (20 B base header) | IPv6 (8 B ext header, NH 44) |
+|---|---|---|
+| Offset | 13 bits, 8-byte units | 13 bits, 8-byte units |
+| More pieces | MF flag | M flag (1 means more) |
+| Identification | 16 bits | **32 bits** |
+| Do not fragment | DF flag | None (every packet is effectively DF) |
+
+## Lab: Packet Too Big then source splitting
+
+With the middle link at 1280, A (`fd00:1::10`) sent a 1500-byte IPv6 ping to B (`fd00:3::10`).
+
+```text
+$ ping -6 -c 1 -M do -s 1452 fd00:3::10
+From fd00:1::1 icmp_seq=1 Packet too big: mtu=1280
+$ ip -6 route get fd00:3::10
+fd00:3::10 from :: via fd00:1::1 dev a0 src fd00:1::10 metric 1024 expires 599sec mtu 1280 pref medium
+```
+
+Flushing the cache and sending with `-M dont` produced the exact same `packet too big, mtu 1280` from R1, because an IPv6 router has no option to split.
+
+Once A cached 1280, `-M dont` made **A itself** fragment the packet. `tcpdump` showed `next-header Fragment (44)` with `frag (0xad935ec6:0|1232)` and `frag (0xad935ec6:1232|228)`.
+
+- Max payload per piece is `1280 - 40 (IPv6 base) - 8 (Fragment header) = 1232 bytes`.
+- The `1452 + 8 = 1460`-byte ICMPv6 message split into `1232 + 228`.
+- The very first fragmented request got no reply because B tried to send a single 1500 B Echo Reply, prompting R2 to send `Packet Too Big` back to B.
+- One second later B answered with two fragments of its own (`0x0f14f6e2`, `1232 + 228`). Path MTU discovery runs **separately per direction**.
+
+Like IPv4, IPv6 discards incomplete packets on timeout (60 seconds after the first fragment, Linux `ip6frag_time=60`) and sends ICMPv6 Time Exceeded only if fragment zero arrived.
+
+## Quiz
+
+<Quiz questions={IPV6_FRAG_QUIZ} />
+
+## Sources
+
+- [RFC 8200 (IPv6)](https://www.rfc-editor.org/rfc/rfc8200) section 4.5 (Fragment extension header, Next Header 44, 32-bit ID, source-only, 60 s timeout) and section 5 (minimum link MTU 1280).
+- [RFC 8201 (IPv6 PMTUD)](https://www.rfc-editor.org/rfc/rfc8201) section 1: Path MTU definition and 1280 cap for nodes without PMTUD.
+- Linux kernel docs [ip-sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html) (`ip6frag_time`).

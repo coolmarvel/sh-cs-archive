@@ -1,0 +1,93 @@
+import { TcpMssAndClampingScene } from "@/animations/tcp-mss-and-clamping/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TCP_MSS_CLAMPING_QUIZ } from "./tcp-mss-and-clamping.quiz";
+
+TCP segments are rarely fragmented on the internet. TCP slices its byte stream from the start using the **MSS**, shrinks it via DF and Frag Needed when the path is narrower, or lets a gateway router clamp the MSS right inside the SYN.
+
+## At a glance
+
+- During the [three-way handshake](/en/learn/network/three-way-handshake/), each side advertises its **MSS** (`1500 - 40 = 1460` on Ethernet; default IPv4 **536** if omitted, RFC 9293 MUST-15).
+- Because SYN only reflects endpoint links, a narrower 576-byte link in the middle triggers Frag Needed so TCP lowers its MSS.
+- Enabling `iptables TCPMSS --clamp-mss-to-pmtu` on the gateway rewrites SYN and SYN-ACK MSS values to **536 at connection setup**, avoiding black holes with zero Frag Needed messages.
+- Linux `tracepath` discovers Path MTU without root privileges, and the default `IP_PMTUDISC_WANT` mode decides DF by datagram size.
+
+## Watch the animation
+
+The first scenario starts at MSS 1460, hits R1's MTU 576 link, receives Frag Needed and lowers MSS to 536 so three complete segments pass unfragmented. The second shows R1 clamping MSS on the handshake itself for 0 Frag Needed messages.
+
+<TcpMssAndClampingScene />
+
+- [Lowering MSS after Frag Needed steps 2 to 4](?s=0&step=2#anim-1): R1 drops the 1500 B DF segment and returns `mtu=576`; A lowers MSS to 536 and sends 576, 576 and 428 B segments (all offset 0, MF 0).
+- [Router TCPMSS clamping steps 1 to 2](?s=1&step=1#anim-1): R1 rewrites MSS 1460 to `576 - 40 = 536` inside both SYN and SYN-ACK.
+- [Zero Frag Needed flow step 3](?s=1&step=3#anim-1): both endpoints agree on 536 during the handshake, working even across networks that drop ICMP.
+
+## Fragments vs segments and four meanings of 1500
+
+An IP fragment and a TCP segment are completely different units.
+
+| Aspect | IP fragment | TCP segment |
+|---|---|---|
+| What is cut | One IP datagram cut to fit a link | The byte stream |
+| Numbering | Fragment Offset inside one datagram | Its own TCP sequence number |
+| If one is lost | Entire datagram is discarded | Only that segment is resent |
+
+Over the same 1500-byte Ethernet link, common numbers count different slices.
+
+| Number | What it counts |
+|---|---|
+| MTU 1500 | Largest IP datagram, IP header included |
+| MSS 1460 | TCP payload after subtracting 20 B IP and 20 B TCP headers |
+| `ping -s 1472` | ICMP payload after subtracting 8 B ICMP header (`1472(1500)`) |
+| Java `DatagramPacket` 1472 | UDP payload (`1472 + 8 + 20 = 1500`) |
+
+## Lab: dynamic MSS drop vs router TCPMSS clamping
+
+Sending 20,000 bytes from A to B across the lab network (A 1500 - R1 - 576 - R2 - B 1500) compared default PMTUD against MSS clamping.
+
+| R1 setting | SYN MSS seen by B | SYN-ACK MSS seen by A | A's `TCP_MAXSEG` start, end | Frag Needed received |
+|---|---|---|---|---|
+| None | 1460 | 1460 | 1448, 524 | 2 |
+| `TCPMSS --clamp-mss-to-pmtu` | 536 | 536 | 524, 524 | 0 |
+
+`TCP_MAXSEG` is 12 bytes smaller than MSS because TCP timestamps occupy 12 bytes of options (`1460 - 12 = 1448`, `536 - 12 = 524`).
+
+Installing the `iptables` rule on R1 rewrites passing SYN and SYN-ACK MSS options to Path MTU minus 40 for IPv4 (minus 60 for IPv6).
+
+```bash
+iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN \
+  -j TCPMSS --clamp-mss-to-pmtu
+```
+
+Over a PPPoE link (MTU 1492), that clamps MSS to `1492 - 40 = 1452`. The `iptables-extensions(8)` manual explicitly notes this target overcomes ISPs or servers that block ICMP Fragmentation Needed.
+
+## tracepath and Linux's default DF policy
+
+Linux `tracepath` discovers Path MTU without superuser privileges (Linux never caches a Path MTU below `min_pmtu`, default 552).
+
+```text
+$ tracepath -n 10.0.3.10
+ 1?: [LOCALHOST]                      pmtu 1500
+ 1:  10.0.1.1                                              0.099ms
+ 2:  10.0.1.1                                              0.004ms pmtu 576
+ 2:  10.0.2.2                                              1.293ms
+ 3:  10.0.3.10                                             0.021ms reached
+     Resume: pmtu 576 hops 3 back 3
+```
+
+When `ip_no_pmtu_disc` is 0, Linux sockets default to `IP_PMTUDISC_WANT` (`ping -M want`), choosing DF by packet size.
+
+| `-M` option | Kernel mode | Behavior |
+|---|---|---|
+| `do` | `IP_PMTUDISC_DO` | Always set DF and refuse packets above Path MTU |
+| `want` | `IP_PMTUDISC_WANT` (default) | Set DF if within Path MTU; locally fragment without DF if already too big |
+| `dont` | `IP_PMTUDISC_DONT` | Do not set DF |
+
+## Quiz
+
+<Quiz questions={TCP_MSS_CLAMPING_QUIZ} />
+
+## Sources
+
+- [RFC 9293 (TCP)](https://www.rfc-editor.org/rfc/rfc9293) section 3.7.1 (MSS option and 536 default MUST-15), [RFC 879](https://www.rfc-editor.org/rfc/rfc879).
+- Linux manuals [tracepath(8)](https://man7.org/linux/man-pages/man8/tracepath.8.html), [ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html), [IP_MTU_DISCOVER(2const)](https://man7.org/linux/man-pages/man2/IP_MTU_DISCOVER.2const.html) and [iptables-extensions(8)](https://man7.org/linux/man-pages/man8/iptables-extensions.8.html) (`TCPMSS`).
+- Kernel docs [ip-sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html) (`ip_no_pmtu_disc`, `min_pmtu`).

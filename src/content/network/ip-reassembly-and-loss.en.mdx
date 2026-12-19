@@ -1,0 +1,85 @@
+import { IpReassemblyAndLossScene } from "@/animations/ip-reassembly-and-loss/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { IP_REASM_LOSS_QUIZ } from "./ip-reassembly-and-loss.quiz";
+
+Fragments cut by a router are never stitched back together along the way; they fly separately to the destination host. Because IP has no retransmission, losing just one piece wastes every other piece once the reassembly timer runs out.
+
+## At a glance
+
+- Fragments are reassembled **only at the destination host**; routers must not reassemble before forwarding (RFC 1812 section 5.2.6).
+- The destination groups pieces by **four fields** (source IP, destination IP, Protocol, Identification) and fills bytes regardless of arrival order using a hole list (RFC 815).
+- Total length is fixed only when the final fragment (MF=0) arrives, and delivery happens only when zero holes remain.
+- If a piece is lost, the receiver discards everything after a timeout (Linux `ipfrag_time` 30 s) and sends ICMP Time Exceeded code 1 **only if fragment zero arrived**.
+
+## Watch the animation
+
+The first scenario shows router R forwarding pieces untouched and host B filling out-of-order arrivals (`frag 1` -> `frag 3` -> `frag 2`) to complete 1480 B. The second contrasts dropping the middle fragment against dropping fragment zero.
+
+<IpReassemblyAndLossScene />
+
+- [Out-of-order arrival and holes steps 1 to 3](?s=0&step=1#anim-1): after `frag 1`, `frag 3` (MF=0) arrives early to fix total 1480 B and open hole `552..1103`, which `frag 2` closes.
+- [Middle loss and 30 s expiry steps 0 to 3](?s=1&step=0#anim-1): when `frag 2` vanishes and 30 s elapse, B discards both remaining pieces and sends a 576 B `Time Exceeded (11, 1)` quoting fragment zero.
+- [Silent drop when fragment zero is lost step 4](?s=1&step=4#anim-1): without `frag 1` (offset 0), Linux `ip_expire` sees `INET_FRAG_FIRST_IN` clear and drops silently with no ICMP.
+
+## Why routers do not reassemble and how holes work
+
+RFC 1812 section 5.2.6 forbids routers from reassembling before forwarding for two reasons.
+
+- Fragments of one datagram may traverse different routes.
+- Even if reassembled, a narrower downstream link might have to split them again.
+
+The destination gathers fragments sharing all **four fields** (source IP, destination IP, Protocol, Identification) and runs the RFC 815 hole-list algorithm.
+
+1. Place each arriving fragment at its offset regardless of arrival order.
+2. Track every missing gap as a hole with start and end byte offsets.
+3. When the final fragment (MF=0) arrives, fix total length as `offset * 8 + data length` (here `138 * 8 + 376 = 1480`).
+4. Deliver the complete datagram upward only once the total is known and no hole remains.
+
+In Java terms, the receiver maintains a `Map<FragKey, Buffer>`: a four-field key record mapped to a byte buffer, hole list and timer, populated via `computeIfAbsent` and handed up with `remove` once full.
+
+## Reassembly timeouts and lab results
+
+Because IP does not retransmit, a missing piece leaves a permanent hole until the receiver times out and discards everything.
+
+| Source | Reassembly timeout |
+|---|---|
+| RFC 791 | 15 s initial recommendation (raised if fragment TTL is larger) |
+| RFC 1122 section 3.3.2 | Fixed value (SHOULD), recommended 60 to 120 s |
+| Linux `net.ipv4.ipfrag_time` | 30 s (default in the lab container) |
+| RFC 8200 4.5 / Linux `ip6frag_time` | 60 s after the first IPv6 fragment arrives |
+
+In the lab, a `tc` ingress filter on B (`u32 match u16 0x0045 0x1fff at 6`) dropped only the middle fragment (offset 69).
+
+```text
+18:46:22.723648 IP (... id 43425, offset 0, flags [+], proto ICMP (1), length 572)
+18:46:22.723658 IP (... id 43425, offset 1104, flags [none], proto ICMP (1), length 396)
+18:46:54.672811 IP (tos 0xc0, ttl 64, id 43912, length 576)
+    10.0.3.10 > 10.0.1.10: ICMP ip reassembly time exceeded, length 556
+```
+
+- About 32 s later (or 5.05 s with `ipfrag_time=5`), B returned a 576-byte **Time Exceeded code 1** quoting the first 548 B of fragment zero.
+- B's counters bumped `IpReasmReqds +2`, `IpReasmTimeout +1` and `IpReasmFails +1`, while A's `ping` printed `100% packet loss`.
+- Dropping only **fragment zero** (offset 0) instead bumped `IpReasmTimeout` and `IpReasmFails`, and B sent **no ICMP at all**.
+
+In Linux `net/ipv4/ip_fragment.c`, `ip_expire` returns without generating ICMP unless `INET_FRAG_FIRST_IN` is set. Without fragment zero to quote, the sender could not identify which datagram failed (RFC 792, RFC 1122 section 3.3.2).
+
+## Loss amplification and memory guards
+
+Splitting one datagram into `n` fragments multiplies the chance of losing a piece by `n`, while the surviving `n - 1` pieces occupy receiver RAM until expiry. Over TCP, the entire segment must be retransmitted.
+
+Linux protects reassembly memory with two sysctls.
+
+| Setting | Purpose | Value |
+|---|---|---|
+| `net.ipv4.ipfrag_high_thresh` | Maximum RAM allocated to IPv4 fragment reassembly | 4,194,304 (4 MiB) |
+| `net.ipv4.ipfrag_max_dist` | Max gap in other fragments from the same source before assuming loss and dropping the queue | 64 (default) |
+
+## Quiz
+
+<Quiz questions={IP_REASM_LOSS_QUIZ} />
+
+## Sources
+
+- [RFC 791](https://www.rfc-editor.org/rfc/rfc791) section 3.2, [RFC 792](https://www.rfc-editor.org/rfc/rfc792) Time Exceeded code 1, [RFC 815](https://www.rfc-editor.org/rfc/rfc815) hole-list reassembly algorithm.
+- [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122) section 3.3.2 (60 to 120 s timeout, MUST discard, fragment zero rule), [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812) section 5.2.6 (no router reassembly).
+- Linux kernel docs [ip-sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html) (`ipfrag_time`, `ipfrag_high_thresh`, `ipfrag_max_dist`), kernel source `net/ipv4/ip_fragment.c` (`ip_expire`, `INET_FRAG_FIRST_IN`).

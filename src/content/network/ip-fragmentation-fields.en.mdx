@@ -1,0 +1,101 @@
+import { IpFragmentationFieldsScene } from "@/animations/ip-fragmentation-fields/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { IP_FRAG_FIELDS_QUIZ } from "./ip-fragmentation-fields.quiz";
+
+When a 1500-byte datagram with DF off hits an MTU 576 link, the router splits it into fragments. Each fragment is a complete IP datagram of its own, carrying three header fields that let the receiver stitch the pieces back together.
+
+## At a glance
+
+- Three fields govern splitting: **Identification** (16 bits), **Fragment Offset** (13 bits, in 8-byte units) and **MF** (1 bit).
+- Because the offset has only 13 bits, it counts in **8-byte units**, so every non-final fragment's data length must be a **multiple of 8**.
+- For MTU 576, `(576 - 20) = 556` rounds down to **552 data bytes**; a 1500-byte packet becomes **572, 572 and 396 bytes** (offset fields 0, 69, 138).
+- Fragments can be split again at narrower links: every sub-fragment of a fragment with MF set keeps **MF set**, and offsets continue from the original fragment's offset.
+
+## Watch the animation
+
+The first scenario follows a 1500-byte DF-off datagram crossing R1's MTU 576 link into 572, 572 and 396-byte fragments with their raw hex words. The second shows R1 re-splitting A's second fragment (offset 185, MF=1) from a 4000-byte ping.
+
+<IpFragmentationFieldsScene />
+
+- [552 B arithmetic and three pieces steps 1 to 2](?s=0&step=1#anim-1): `floor((576 - 20) / 8) * 8 = 552` splits 1480 B into 552, 552 and 376, producing 572, 572 and 396 B fragments.
+- [Raw hex versus tcpdump step 3](?s=0&step=3#anim-1): the 16-bit flags-and-offset words are `2000`, `2045` and `008a` (fields 0, 69, 138), whereas `tcpdump` prints bytes (0, 552, 1104).
+- [Re-splitting and keeping MF steps 1 to 2](?s=1&step=1#anim-1): splitting fragment 2 (offset 185, MF=1) yields offsets 185, 254 and 323, and the third 396 B piece keeps MF=1.
+
+## Three fields and why 8-byte units exist
+
+The second row of [The 20-byte IPv4 header](/en/learn/network/ipv4-header/) carries the three fragmentation fields.
+
+| Question | Field | Width | How it is filled |
+|---|---|---|---|
+| Which datagram does it belong to? | Identification | 16 bits | Copied unchanged onto every fragment |
+| Where does its data sit? | Fragment Offset | 13 bits | Start position in original data in 8-byte units (0 for first) |
+| Do more pieces follow? | MF (More Fragments) | 1 bit | Clear (0) only on the last fragment; set (1) on all earlier pieces |
+
+Because the offset has only **13 bits** (0 to 8191), multiplying by 8 is required to span up to the 65,535-byte Total Length ceiling. In exchange, every non-last fragment must carry a **multiple of 8 bytes** of data so the next piece starts cleanly on the grid.
+
+## Two-step arithmetic and the 1500 B lab
+
+Two steps compute the maximum data per fragment.
+
+1. Subtract the 20-byte IP header from the next link's MTU.
+2. Round down to a multiple of 8.
+
+On the MTU 1400 link in [Path MTU and Frag Needed](/en/learn/network/icmp-pmtud/), `1400 - 20 = 1380` rounds down to 1376, splitting 1480 B into 1376 + 104: total lengths **1396 and 124**, offset fields **0 and 172** (`tcpdump` prints `offset 1376`).
+
+In this lesson's lab (A `10.0.1.10` - R1 - R2 - B `10.0.3.10`, middle R1-R2 link at MTU 576), A sent a 1500-byte ping with DF off.
+
+```text
+$ ping -c 1 -M dont -s 1472 10.0.3.10
+1480 bytes from 10.0.3.10: icmp_seq=1 ttl=62 time=1.12 ms
+```
+
+A's link saw one 1500-byte packet (`id 33661`), while B's link received three fragments sharing that Identification.
+
+```text
+IP (tos 0x0, ttl 62, id 33661, offset 0, flags [+], proto ICMP (1), length 572)
+IP (tos 0x0, ttl 62, id 33661, offset 552, flags [+], proto ICMP (1), length 572)
+IP (tos 0x0, ttl 62, id 33661, offset 1104, flags [none], proto ICMP (1), length 396)
+```
+
+A second capture printed the first 8 header bytes of each fragment (Identification `33671` = `0x8387`).
+
+```text
+4500 023c 8387 2000
+4500 023c 8387 2045
+4500 018c 8387 008a
+```
+
+| Fragment | Total Length | Identification | Flags + offset (16-bit) | MF | Offset (8 B units) | Data range |
+|---|---|---|---|---|---|---|
+| 1 | `023c` = 572 | `8387` | `2000` | 1 | 0 | 0 to 551 |
+| 2 | `023c` = 572 | `8387` | `2045` | 1 | `045` = 69 | 552 to 1103 |
+| 3 | `018c` = 396 | `8387` | `008a` | 0 | `08a` = 138 | 1104 to 1479 |
+
+- `2000` has only the MF bit set, `2045` combines MF with offset 69 (`0x45`), and `008a` carries offset 138 (`0x8a`) with MF clear.
+- Because each fragment has a different header, each gets its own recomputed header checksum (`bf26`, `bee1`, `df4c`).
+- Kernel counters rose by `IpFragOKs 1, IpFragCreates 3` on R1 and `IpReasmReqds 3, IpReasmOKs 1` on B.
+- B's returning 1500-byte Echo Reply was split into 572, 572 and 396 by R2. Fragmentation happens independently in each direction.
+
+## Splitting fragments again
+
+Because a fragment is still an IP datagram, a narrower link splits it again. Sending a 4000-byte ping (`-s 3972`) makes A split first for MTU 1500 into 3 pieces (data 1480, 1480, 1020), and R1 splits those into 8 pieces for MTU 576.
+
+| Link | Fragments (byte offset, MF, total length) |
+|---|---|
+| A's link (A splits) | 0 MF 1500, 1480 MF 1500, 2960 1040 |
+| B's link (R1 splits again) | 0 MF 572, 552 MF 572, 1104 MF 396, 1480 MF 572, 2032 MF 572, 2584 MF 396, 2960 MF 572, 3512 488 |
+
+When R1 cut A's first or second fragment into three, even the third 396-byte piece kept **MF set**, because more data followed the original fragment. Offsets also continued from the original offset, so B reassembled 4000 bytes without ever knowing how many times it was cut.
+
+## Common pitfall: tcpdump prints bytes
+
+The IP header stores Fragment Offset in **8-byte units**, whereas `tcpdump` multiplies by 8 and prints **bytes**. An `offset 552` line in `tcpdump` corresponds to field value `69` (`0x45`) on the wire. Mixing the two units makes valid fragments look misaligned.
+
+## Quiz
+
+<Quiz questions={IP_FRAG_FIELDS_QUIZ} />
+
+## Sources
+
+- [RFC 791 (IP)](https://www.rfc-editor.org/rfc/rfc791) sections 2.3 and 3.1: Identification, Flags (DF, MF), 8-octet Fragment Offset and re-fragmentation rules.
+- Linux manuals [ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html) (`-M dont`, `-s`) and [tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html).

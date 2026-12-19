@@ -12,6 +12,15 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-19 - IP 조각화와 MTU 를 작은 레슨으로 (v1.20.0, MINOR: 새 레슨)
+
+- **IP 조각화와 MTU 7편**: 묶음 `src/content/network/ip-frag.group.ts`(옛 slug `ip-fragmentation-mtu`). MTU 와 터널 오버헤드, 조각 나누기와 8바이트 오프셋, 재조립, 구멍, 조각 손실, 16비트 ID 고갈과 조각화의 약점, TCP MSS, 경로 MTU, MSS 고정, IPv6 조각화: 출발지만 쪼갠다, 자바 DatagramSocket 과 큰 UDP. 이로써 네트워크의 **인터넷 계층 5묶음 전체**가 작은 레슨으로 완료됐으며, 공개 레슨 54편 중 **13/54 완료**(네트워크 13묶음, 작은 레슨 101편), 현재 공개 레슨 총 **143개**.
+- **독립 사실 재대조**: RFC 791(68B=60+8 전달 바닥, 576B 수신 바닥, 8바이트 오프셋 단위), RFC 1122 3.3.2절(60 ~ 120초 시한, 만료 폐기 MUST, 첫 조각 유무), RFC 2516(PPPoE 1492), RFC 2784(GRE 4B), RFC 7348(VXLAN 8B), RFC 4963(16비트 ID 26 Mbps 한계와 오결합), RFC 6864(원자 데이터그램 ID 규칙), RFC 8900(3.4 상태 없는 방화벽, 3.5 ECMP 해시, 6.1 개발자 권고), RFC 9293(MSS 기본 536 MUST-15) 및 `iptables-extensions(8)` TCPMSS(-40/-60), RFC 8200 4.5/5절 및 RFC 8201(IPv6 출발지 전용, Next Header 44, 최소 MTU 1280, 60초 시한), 리눅스 커널 `ipfrag_time`(30), `ipfrag_max_dist`(64), `min_pmtu`(552), `INET_FRAG_FIRST_IN`, 자바 21 `ExtendedSocketOptions.IP_DONTFRAGMENT`(침묵 손실 경고) 원문으로 독립 웹 재대조해 일치 확인.
+- **화면 확인과 다듬기**: 7개 장면(두 언어·두 폭 1440x900, 390x800)의 모든 단계(`stage.spec.ts` 14/14)와 16개 쪽 렌더(7편 + 옛 `ip-fragmentation-mtu` 묶음 쪽, 가로 넘침 0, 사이드바 제목 잘림 없음)를 확인. 1차·2차 스크린샷 검수로 최소 글꼴 크기(넓은 배치 15px, 좁은 배치 12px)와 4개 장면의 좁은 화면 세로 가운데 정렬, `ip-id-and-fragility` 및 `ipv6-fragmentation` 영문 문구 넘침, `tcp-mss-and-clamping` 시나리오 라디오 버튼 1줄 맞춤, `java-udp-and-df` 카드 마지막 행 이름표 단계별 일치를 수정하고 재촬영으로 확인. `icmp-messages/scene.tsx` 의 미사용 변수 경고 1건도 함께 정리해 lint 경고 0건 달성.
+- **옛 자산·CSS·링크·시험 정리**: `src/animations/ipfrag/` 와 `src/content/network/ip-fragmentation-mtu.*` 삭제. `src/app/globals.css` 에서 옛 IP 조각화 장면의 `.stage-ipf-*` 규칙 41줄을 완전히 제거(`grep` 으로 잔여 사용 0건 확인). 이미 나눈 레슨 4편(`what-ip-does`, `ipv4-header`, `ipv6-header`, `three-way-handshake`)의 옛 `ip-fragmentation-mtu` 링크를 각 새 작은 레슨으로 갱신. `e2e/smoke.spec.ts` 의 옛 전용 시험과 목록 항목을 정리하고 공용 단계 링크(ADR-0010)와 목차 트리 시험을 새 작은 레슨(`ip-reassembly-and-loss`, `mtu-and-tunnels`)으로 이관. `domain-contract.md`(NET-012 재대조 기록, 수용 사례 CASE-120 ~ 122, CASE-430 ~ 433 갱신), `DESIGN.md`, `plans/0005-small-lessons.md`, `todo.md` 갱신.
+- **검증**: `npm run verify` 통과(typecheck, lint 경고 0건, format:check, Vitest 191파일 2,179개, 훅 31건, 정적 빌드 407쪽). WSL 의 Docker Desktop 이 꺼져 있어 `npm run docker:up`(http://localhost:8084)은 실행하지 못했고, 빌드된 `out/` 을 정적 서버로 띄워 Playwright 전체 e2e 를 돌림: **596 통과, 8 건너뜀(기기 전용 시험), 실패 0** (44.1분). desktop, mobile 홈(`레슨 143개`), `mtu-and-tunnels`, `java-udp-and-df`, 옛 `ip-fragmentation-mtu` 묶음 쪽과 새 장면 7개 스크린샷 확인.
+- **다음**: 2차 네트워크 마지막 2편(**HTTP 메시지** `http-messages` -> HTTPS 와 TLS `https-tls` + RFC 9846) 이어서 진행 후 3차 운영체제(20편)로 진입.
+
 ## 2026-12-19 - ICMP 와 ping, traceroute 를 작은 레슨으로 (v1.19.0, MINOR: 새 레슨)
 
 - **ICMP 와 ping, traceroute 7편**: 묶음 `src/content/network/icmp.group.ts`(옛 slug `icmp-ping`, 자식 slug 충돌 방지를 위해 ping 편은 `icmp-echo-and-ping` 으로 명명). ICMP 메시지와 오류 규칙, ping: Echo 와 핑 소켓, traceroute 와 Port Unreachable, ICMP 오류 속도 제한, 경로 MTU 와 Frag Needed, PMTUD 블랙홀과 ICMPv6, 자바 InetAddress.isReachable. 공개 레슨 54편 중 **12/54 완료**(네트워크 12묶음, 작은 레슨 94편), 현재 공개 레슨 총 **137개**.
