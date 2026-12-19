@@ -1,0 +1,79 @@
+import { HttpRedirectsScene } from "@/animations/http-redirects/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { HTTP_REDIRECTS_QUIZ } from "./http-redirects.quiz";
+
+A redirect tells the client that the target lives at another address given in the `Location` header. Codes `301`, `302`, `307` and `308` all redirect, yet they differ on **whether a `POST` method must stay `POST`**.
+
+## At a glance
+
+- Due to early browser habits, `301` and `302` allow switching `POST` to `GET`, whereas **`307` and `308` forbid changing the method** (MUST NOT).
+- `Location` may be a relative URI (`/docs/`); when following, clients update `Host` and consider stripping sensitive headers such as `Authorization` and `Cookie`.
+- Inside Docker (`-p 8080:80`), nginx's default `absolute_redirect on` can drop port `8080` from `Location`; setting `absolute_redirect off;` fixes it.
+- Java `HttpClient` defaults to `NEVER` (returns 301), the exact opposite of legacy `HttpURLConnection` (follows by default).
+
+## Follow the animation
+
+The first scenario contrasts `301`/`302` against `307`/`308` for `POST /form` and summarizes header adjustments. The second shows the Docker port-loss trap, `absolute_redirect off`, and Java's `Redirect.NEVER` default.
+
+<HttpRedirectsScene />
+
+- [301/302 vs 307/308, steps 0 to 3](?s=0&step=0#anim-1): `301` and `302` permit changing `POST` to `GET`, while `307` and `308` keep `POST` and its body intact.
+- [Lost port and relative redirect, steps 0 to 2](?s=1&step=0#anim-1): requesting `http://localhost:8080/docs` gets `http://localhost/docs/` by default, losing `8080`, while `absolute_redirect off` returns `/docs/` and preserves `8080`.
+- [Java Redirect default, step 3](?s=1&step=3#anim-1): `HttpClient` defaults to `NEVER` and returns the 301 directly; switch to `Redirect.NORMAL` to follow redirects.
+
+## May the method change: 301, 302, 303, 307, 308
+
+Codes `301`, `302`, `307` and `308` point to a new URI in `Location` (RFC 9110 section 15.4):
+
+| Code | Move | Method on resend |
+|---|---|---|
+| 301 Moved Permanently | Permanent | `POST` may change to `GET` |
+| 302 Found | Temporary | `POST` may change to `GET` |
+| 303 See Other | Points to another resource | Fetch with `GET` or `HEAD` |
+| 307 Temporary Redirect | Temporary | MUST NOT change |
+| 308 Permanent Redirect | Permanent | MUST NOT change |
+
+HTTP/1.0 originally intended `301` and `302` to preserve the method, but early browsers switched `POST` to `GET` and the habit stuck. `307` and `308` were introduced later to state unambiguously that **the method must stay unchanged**. `curl -L` follows the same convention, turning `POST` into `GET` only on `301`, `302` and `303`.
+
+When following a redirect automatically, clients handle three adjustments (section 15.4):
+
+1. Resolve `Location` against the original target URI; relative references are allowed (section 10.2.2).
+2. Replace client-generated headers such as `Host` for the new target.
+3. Consider removing sensitive caller-supplied headers like `Authorization` and `Cookie` when crossing origins.
+
+## Experiment: the port vanished from Location
+
+Publish an nginx container listening on port 80 as host port 8080, then request a directory without a trailing slash (`http://localhost:8080/docs`):
+
+| nginx configuration | Answer |
+|---|---|
+| Default (`absolute_redirect on`) | `301` with `Location: http://localhost/docs/` (8080 missing) |
+| `absolute_redirect off;` | `301` with `Location: /docs/` |
+
+Port **8080 vanished** because nginx inside the container only knows it listens on port 80. Setting `absolute_redirect off;` emits a relative reference `/docs/`, which curl resolves to `http://localhost:8080/docs/` and receives 200. This site's own `deploy/nginx.conf` uses `absolute_redirect off;`.
+
+```bash
+curl -si http://localhost:8080/docs
+```
+
+## Java's two APIs have opposite defaults
+
+| | Default | To change it |
+|---|---|---|
+| `HttpClient` | Does not follow (`NEVER`); returns 301 as is | `followRedirects(Redirect.NORMAL)` |
+| Legacy `HttpURLConnection` | Follows (`true`) | `setFollowRedirects(false)` |
+
+To follow redirects, build the client with `HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL)`. `NORMAL` follows redirects except downgrades from HTTPS to HTTP, while `ALWAYS` follows all of them. Intermediate redirect replies are inspected via `response.previousResponse()`.
+
+Finally, we see how HTTP/2 and HTTP/3 carry the same semantics in binary frames and walk through a complete Java 21 `HttpClient` program including its `Upgrade: h2c` default.
+
+## Quiz
+
+<Quiz questions={HTTP_REDIRECTS_QUIZ} />
+
+## Sources
+
+- [RFC 9110 (HTTP semantics)](https://www.rfc-editor.org/rfc/rfc9110): sections 10.2.2 relative `Location`, 15.4 redirect history and header changes, 15.4.2 through 15.4.9.
+- Java 21 [HttpClient](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.html), [HttpClient.Redirect](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.Redirect.html), [HttpResponse](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpResponse.html) (`previousResponse()`), [HttpURLConnection](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/HttpURLConnection.html).
+- nginx [ngx_http_core_module](https://nginx.org/en/docs/http/ngx_http_core_module.html) (`absolute_redirect`, `port_in_redirect`), [curl manual](https://curl.se/docs/manpage.html) (`-L`).
+- Observed on nginx 1.29.8 in Docker (`-p 8080:80`) for port loss and `absolute_redirect off;`, and OpenJDK 21.0.13.1 `HttpClient` returning 301.

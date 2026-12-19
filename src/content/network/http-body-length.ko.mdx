@@ -1,0 +1,97 @@
+import { HttpBodyLengthScene } from "@/animations/http-body-length/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { HTTP_BODY_LENGTH_QUIZ } from "./http-body-length.quiz";
+
+[바이트 흐름과 메시지](/learn/network/byte-stream-and-messages/)에서 본 것처럼 TCP 는 경계가 없는 바이트 흐름입니다. 같은 연결로 HTTP 메시지를 여러 통 주고받으려면 본문이 어디서 끝나는지 **메시지 안에** 적어야 합니다.
+
+## 한눈에 보기
+
+- HTTP/1.1 본문 길이는 RFC 9112 6.3절의 **여덟 규칙**을 위에서부터 확인해 처음 맞는 규칙으로 정한다.
+- 크기를 미리 알면 십진수 `Content-Length`(규칙 6), 압축이나 스트리밍처럼 모르면 16진수 크기 줄을 쓰는 `Transfer-Encoding: chunked`(규칙 4)를 쓴다.
+- **규칙 1 이 최우선**이다. HEAD 응답, 1xx, 204, 304 는 헤더에 `Content-Length: 12` 가 있어도 본문이 0바이트이며 빈 줄에서 끝난다.
+- `Transfer-Encoding` 과 `Content-Length` 를 함께 보내면 안 되며(MUST NOT), 앞단과 뒷단의 해석 차이는 **요청 밀반입(request smuggling)** 공격이 된다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 `Content-Length: 12`, `chunked`(`c`=12, `d`=13, gzip `20c`=524), `TE + CL` 요청 밀반입을 따라갑니다. 둘째 시나리오는 같은 연결의 `HEAD` 뒤에 온 `304` 에서 규칙 1 을 놓쳤을 때 생기는 함정을 보여 줍니다.
+
+<HttpBodyLengthScene />
+
+- [Content-Length 와 chunked 1 ~ 3단계](?s=0&step=1#anim-1): 십진수 `Content-Length: 12`(규칙 6)와 16진수 크기 줄을 쓰는 `chunked`(규칙 4, `0` 으로 종료)를 비교한다.
+- [요청 밀반입 4단계](?s=0&step=4#anim-1): 프록시와 백엔드가 `TE` 와 `CL` 을 서로 다르게 적용하면 메시지 경계가 어긋난다.
+- [규칙 1 함정 1 ~ 4단계](?s=1&step=1#anim-1): HEAD 응답의 `Content-Length: 12` 를 믿고 읽으면 둘째 응답 `HTTP/1.1 304` 를 삼켜 파싱이 깨지지만, 규칙 1 덕분에 빈 줄에서 정확히 멈춘다.
+
+## 본문 길이를 정하는 여덟 규칙
+
+RFC 9112 6.3절은 우선순위대로 여덟 규칙을 정합니다. 위에서부터 보고 **처음 맞는 규칙** 하나를 적용합니다.
+
+| 순서 | 경우 | 본문 길이 |
+|---|---|---|
+| 1 | HEAD 에 대한 응답, 1xx, 204, 304 응답 | 0. 헤더에 무엇이 있든 빈 줄에서 끝난다 |
+| 2 | CONNECT 에 대한 2xx 응답 | 빈 줄 뒤로 연결이 터널이 된다 |
+| 3 | `Transfer-Encoding` 과 `Content-Length` 가 함께 옴 | `Transfer-Encoding` 이 이긴다. 공격일 수 있어 오류로 다루는 것이 좋으며, 전달할 중계자는 `Content-Length` 를 반드시 제거한다 |
+| 4 | `Transfer-Encoding` 의 마지막이 `chunked` | 덩어리를 읽어 끝 표시까지 |
+| 5 | `Content-Length` 가 잘못됨 | 복구할 수 없는 오류. 요청이면 서버가 400 을 보내고 연결을 닫는다 |
+| 6 | 올바른 `Content-Length` | 그 십진수만큼의 바이트 |
+| 7 | 위에 해당하지 않는 요청 | 0 |
+| 8 | 위에 해당하지 않는 응답 | 서버가 연결을 닫을 때까지 |
+
+규칙 8 은 응답에만 있으며, 연결이 닫혀 끝난 응답은 정상 종료인지 중간 끊김인지 구별할 수 없고 연결을 다시 쓸 수도 없습니다. 그래서 서버는 될 수 있으면 `Content-Length` 나 `chunked` 로 끝을 적어야 합니다(SHOULD).
+
+## Content-Length 와 chunked
+
+`Content-Length` 는 본문 바이트 수를 **십진수**로 적으므로 보내기 전에 전체 크기를 알아야 합니다. 반대로 압축하거나 동적으로 만들면서 보낼 때는 크기를 미리 모르므로 **chunked 전송 코딩**(7.1절)을 씁니다.
+
+```text
+chunked-body   = *chunk
+                 last-chunk
+                 trailer-section
+                 CRLF
+
+chunk          = chunk-size [ chunk-ext ] CRLF
+                 chunk-data CRLF
+```
+
+1. 덩어리 크기를 **16진수**로 적은 줄과 CRLF 가 온다.
+2. 그 크기만큼의 데이터 바이트와 CRLF 가 이어진다.
+3. 남은 덩어리마다 되풀이한 뒤, 크기 `0` 인 마지막 덩어리와 빈 줄로 끝난다.
+
+실제로 nginx 에 gzip 을 켜고 1092바이트 글자 파일을 `Accept-Encoding: gzip` 으로 받으면 `Content-Length` 대신 `Transfer-Encoding: chunked` 와 `Content-Encoding: gzip` 이 옵니다. `curl --raw` 로 본 본문은 `20c` CRLF, gzip 524바이트, CRLF, `0` CRLF, CRLF 였습니다(**16진수 `20c` = 524**).
+
+| 헤더 | 무엇을 말하나 | 누가 푸나 |
+|---|---|---|
+| `Content-Encoding: gzip` | 표현 자체의 성질 | 받는 쪽이 풀어야 원래 파일이 된다 |
+| `Transfer-Encoding: chunked` | 이 메시지를 실어 나르는 방식 | 중간의 프록시가 풀거나 바꿀 수 있다(6.1절) |
+
+## 규칙 1 의 함정과 요청 밀반입
+
+HEAD 응답에는 GET 이었다면 보냈을 헤더가 들어 있으므로(SHOULD, RFC 9110 9.3.2절) `Content-Length: 12` 가 보이지만 실제 본문은 **0바이트**입니다. `curl -I` 로 확인한 nginx 의 HEAD 응답도 같습니다.
+
+파서가 이 숫자를 믿고 12바이트를 더 읽으면 같은 연결의 다음 응답 앞부분(`HTTP/1.1 304`)을 본문으로 삼켜 버립니다. 그래서 클라이언트는 각 응답이 **어느 요청에 대한 답인지** 기억해야 합니다.
+
+보내는 쪽은 `Transfer-Encoding` 이 있는 메시지에 `Content-Length` 를 넣으면 안 됩니다(MUST NOT, 6.2절). 앞단 프록시와 뒷단 서버가 규칙 3 과 규칙 6 을 서로 다르게 적용하면 프록시가 한 요청으로 본 바이트 안에 숨긴 두 번째 요청이 뒷단에서 따로 실행되는 **요청 밀반입(request smuggling)** 이 발생합니다(11.2절).
+
+## 직접 해 보기
+
+nginx 에서 `HEAD` 응답의 `Content-Length` 와 gzip 압축 시 나오는 `chunked` 크기 줄 `20c` 를 직접 확인할 수 있습니다.
+
+```bash
+curl -I http://localhost:8080/hello.txt
+docker exec web sh -c 'echo "gzip on; gzip_types text/plain;" > /etc/nginx/conf.d/gzip.conf && nginx -s reload'
+docker exec web sh -c 'seq 1 300 > /usr/share/nginx/html/big.txt'
+curl -s -D - -o /dev/null -H 'Accept-Encoding: gzip' http://localhost:8080/big.txt
+curl -s --raw -H 'Accept-Encoding: gzip' http://localhost:8080/big.txt | od -c | head -2
+```
+
+다음 편에서는 잘라 낸 본문 바이트를 어떤 형식과 문자표로 해석할지 알려 주는 `Content-Type` 과 `charset`, MIME 스니핑을 살펴봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={HTTP_BODY_LENGTH_QUIZ} />
+
+## 출처
+
+- [RFC 9112 (HTTP/1.1)](https://www.rfc-editor.org/rfc/rfc9112): 6.1절 `Transfer-Encoding`, 6.2절 `Content-Length` 금지, 6.3절 본문 길이 여덟 규칙, 7.1절 chunked, 11.2절 요청 밀반입.
+- [RFC 9110 (HTTP 의미)](https://www.rfc-editor.org/rfc/rfc9110): 9.3.2절 HEAD 응답의 헤더.
+- [curl 매뉴얼](https://curl.se/docs/manpage.html)(`-I`, `--raw`).
+- 관찰: nginx 1.29.8 에서 `curl -I` 의 `Content-Length: 12` 와 본문 0바이트, gzip 1092바이트 응답의 `Transfer-Encoding: chunked` 와 `20c`(524바이트) 크기 줄.

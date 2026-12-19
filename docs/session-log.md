@@ -12,6 +12,15 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-19 - HTTP 요청과 응답을 작은 레슨으로 (v1.21.0, MINOR: 새 레슨)
+
+- **HTTP 요청과 응답 10편**: 묶음 `src/content/network/http.group.ts`(옛 slug `http-messages`). 메시지 한 통: 시작 줄과 헤더, Host 헤더와 가상 호스트, 메서드: 안전함과 멱등성, 상태 코드와 자바의 404, Content-Length 와 chunked, Content-Type, charset, MIME, 지속 연결, 파이프라이닝, 쿠키, 캐시와 조건부 요청: ETag, 304, 리다이렉트: 301, 302, 307, 308, HTTP/2, HTTP/3 과 HttpClient. 공개 레슨 54편 중 **14/54 완료**(네트워크 14묶음, 작은 레슨 111편), 현재 공개 레슨 총 **152개**.
+- **독립 사실 재대조**: RFC 9112(2.1~2.2절 바이트 파싱과 CRLF, 3.2절 Host 필수와 400, 5.1절 콜론 앞 공백 400, 6.3절 본문 길이 8규칙과 규칙 3 중계자 CL 제거, 7.1절 chunked, 9.3절 지속 연결과 파이프라이닝 순서), RFC 9110(5.3절 Set-Cookie 예외, 8.8.3.2/13.1.2절 If-None-Match 약한 비교와 304/412, 15.4.5절 304 필수 헤더 6종, 15.4절 리다이렉트 301/302/303/307/308, 15절 471 -> 400), RFC 9111(4.2.1~4.2.2절 신선 기간 우선순위와 10% 짐작, 5.2.2.4~5.2.2.5절 no-cache 대 no-store), RFC 9113(3.1절 h2c 폐기, 8.2.1~8.2.2절 소문자와 연결 헤더 금지), RFC 9114(4.3절 이유 문구 없음), RFC 8259(8.1/11절 JSON UTF-8 필수와 charset 없음), nginx `absolute_redirect`/`charset` 기본값, 자바 21 `HttpClient` 제한 헤더 5종과 `Redirect.NORMAL`, `BodyHandlers.ofString` UTF-8 기본값, `HttpURLConnection.getErrorStream` 원문으로 독립 웹 재대조해 일치 확인.
+- **화면 확인과 다듬기**: 10개 장면(두 언어, 두 폭 1440x900, 390x800)의 모든 단계(`stage.spec.ts` 20/20)와 22개 쪽 렌더(10편 + 옛 `http-messages` 묶음 쪽, 가로 넘침 0)를 확인. 1차 스크린샷 검수로 모바일 카드/상자 좁은 폭 문구 정리, 모바일 제목과 시나리오 라디오 버튼 1줄 맞춤, `http-body-length` 0단계 알약 구분, `http-redirects` 중복 부제 정리, 데스크톱 사이드바 제목 잘림(`Content-Length 와 chunked` 등 3편) 수정을 적용하고 재촬영으로 확인.
+- **옛 자산, CSS, 링크, 시험 정리**: `src/animations/http/` 와 `src/content/network/http-messages.*` 삭제. `src/app/globals.css` 에서 옛 HTTP 장면의 `.stage-http-*` 규칙 89줄을 완전히 제거(`grep` 으로 잔여 사용 0건 확인). 이미 나눈 레슨 3편(`bytes-on-the-wire`, `time-wait`, `layer-protocols`)의 옛 `http-messages` 링크를 각 새 작은 레슨으로 갱신(`https-tls` 는 전체 묶음 안내로 `http-messages` 유지). `e2e/smoke.spec.ts` 의 옛 전용 시험과 목록 항목 제거. `domain-contract.md`(NET-009 재대조 기록, 수용 사례 CASE-093 ~ 095, CASE-434 ~ 440 갱신), `DESIGN.md`, `plans/0005-small-lessons.md`, `todo.md` 갱신.
+- **검증**: `npm run verify` 통과(typecheck, lint 오류/경고 0건, format:check, Vitest 199파일 2,210개, 훅 31건, 정적 빌드 429쪽). WSL 의 Docker Desktop 이 꺼져 있어 `npm run docker:up`(http://localhost:8084)은 실행하지 못했고, 빌드된 `out/` 을 정적 서버로 띄워 Playwright 전체 e2e 를 돌림: 첫 실행 607 통과, 8 건너뜀, `CASE-360` 1건 실패(`/en/learn/network/http-redirects/` 표의 67자 인라인 코드 가로 넘침) -> `http-redirects.{ko,en}.mdx` 표 셀을 축약해 `npm run verify` 재통과 후 `CASE-360`(전체 페이지, 1/1 통과), `http-redirects` 장면(2/2), 홈 화면(2/2) 재통과 및 desktop, mobile 홈(`레슨 152개`) 스크린샷 확인.
+- **다음**: 2차 네트워크 마지막 1편(**HTTPS 와 TLS** `https-tls`, `todo.md` P3 의 **RFC 9846 개정** 함께 반영) 진행 후 3차 운영체제(20편)로 진입.
+
 ## 2026-12-19 - IP 조각화와 MTU 를 작은 레슨으로 (v1.20.0, MINOR: 새 레슨)
 
 - **IP 조각화와 MTU 7편**: 묶음 `src/content/network/ip-frag.group.ts`(옛 slug `ip-fragmentation-mtu`). MTU 와 터널 오버헤드, 조각 나누기와 8바이트 오프셋, 재조립, 구멍, 조각 손실, 16비트 ID 고갈과 조각화의 약점, TCP MSS, 경로 MTU, MSS 고정, IPv6 조각화: 출발지만 쪼갠다, 자바 DatagramSocket 과 큰 UDP. 이로써 네트워크의 **인터넷 계층 5묶음 전체**가 작은 레슨으로 완료됐으며, 공개 레슨 54편 중 **13/54 완료**(네트워크 13묶음, 작은 레슨 101편), 현재 공개 레슨 총 **143개**.

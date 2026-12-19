@@ -1,0 +1,118 @@
+import { HttpMessageFormatScene } from "@/animations/http-message-format/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { HTTP_MESSAGE_FORMAT_QUIZ } from "./http-message-format.quiz";
+
+Think of an application form. One line at the top says what you want, names and values fill the lines below, and after a blank line the content is attached. An HTTP/1.1 message looks just like that.
+
+## At a glance
+
+- An HTTP/1.1 message has four parts in fixed order: **start line, header lines, empty line, body**, with every line ending in **CRLF** (bytes 13 and 10).
+- Requests and responses share the same frame, differing only in start-line shape and the default body rule when no length is given.
+- Recipients must parse line ends on **raw bytes** rather than Unicode strings, and clients should ignore the status reason phrase (`OK`).
+- Header names are case-insensitive, **whitespace before the colon requires 400** (MUST), and `Set-Cookie` is the exception that must not be comma-joined.
+
+## Follow the animation
+
+The first scenario compares an 86-byte request with a 236-byte header plus 12-byte body response, then follows byte-level CRLF parsing. The second covers case-insensitivity, 400 on space before the colon, `Set-Cookie`, and waiting for the full header table.
+
+<HttpMessageFormatScene />
+
+- [Request and response, steps 0 to 1](?s=0&step=0#anim-1): a request with no length header has a 0-byte body; a response reads exactly the 12 bytes announced by `Content-Length: 12`.
+- [Byte parsing and summary, steps 2 to 3](?s=0&step=2#anim-1): find CRLF (13, 10) in raw bytes, decide body framing at the empty line, and ignore the reason phrase.
+- [Space before colon and Set-Cookie, steps 1 to 2](?s=1&step=1#anim-1): `Host : localhost` returns 400, while repeated `Set-Cookie` headers stay separate rather than comma-joined.
+
+## Four parts in fixed order
+
+Once [DNS name resolution](/en/learn/network/dns-resolution/) yields an address and the [TCP three-way handshake](/en/learn/network/three-way-handshake/) opens a connection, browsers and Java `HttpClient` send HTTP messages over it. RFC 9112 section 2.1 writes the grammar as:
+
+```text
+HTTP-message   = start-line CRLF
+                 *( field-line CRLF )
+                 CRLF
+                 [ message-body ]
+```
+
+Requests and responses differ in only two places.
+
+| | Request | Response |
+|---|---|---|
+| Start line | Method, request target, version | Version, status code, reason phrase |
+| Example | `GET /hello.txt HTTP/1.1` | `HTTP/1.1 200 OK` |
+| With no length given | Body is 0 bytes | Body lasts until the server closes the connection |
+
+Here is a real request sent to nginx 1.29.8 with `curl -v`. Each byte count includes the 2-byte CRLF line ending, totaling 86 bytes with no body.
+
+| Line | Bytes | What it is |
+|---|---|---|
+| `GET /hello.txt HTTP/1.1` | 25 | Request line: method, target and version separated by single spaces |
+| `Host: localhost:8080` | 22 | Header line: which site the request is for |
+| `User-Agent: curl/8.5.0` | 24 | Header line: the sending program |
+| `Accept: */*` | 13 | Header line: acceptable formats |
+| empty line | 2 | End of the header section |
+
+The server replied with 236 bytes from the status line through the empty line, followed by a 12-byte body (`hello, http` plus one LF).
+
+```text
+HTTP/1.1 200 OK
+Server: nginx/1.29.8
+Date: Tue, 15 Dec 2026 12:50:47 GMT
+Content-Type: text/plain
+Content-Length: 12
+Last-Modified: Tue, 15 Dec 2026 12:44:29 GMT
+Connection: keep-alive
+ETag: "6b21362d-c"
+Accept-Ranges: bytes
+
+hello, http
+```
+
+## Parsing as bytes and tolerance rules
+
+A recipient must parse the message **as bytes** in an encoding that is a superset of US-ASCII, not as Unicode text (RFC 9112 section 2.2). In Java terms, search for line endings in an `InputStream`, not in a `Reader`.
+
+Decoding to a string first lets libraries treat invalid multibyte sequences differently, which can shift the position of an LF and open framing security holes.
+
+- Lines end in CRLF, though a recipient MAY accept a lone LF as a line end. nginx answered 200 when tested with LF-only line endings.
+- The reason phrase (`OK`) is for humans, and clients SHOULD ignore it (RFC 9112 section 4). It may vanish across HTTP versions, so programs read only the numeric status code.
+
+## Header line rules and exceptions
+
+A header line consists of a name, a colon and a value (RFC 9112 section 5). Field names are **case-insensitive**, and optional whitespace (OWS) around the value is trimmed.
+
+```text
+field-line = field-name ":" OWS field-value OWS
+```
+
+- **No space before the colon**: whitespace between the name and colon MUST be rejected by servers with 400 (section 5.1). Sending `Host : localhost` to nginx returned `400 Bad Request`.
+- **No obs-fold**: folding a value onto the next line with leading whitespace must no longer be generated, except inside `message/http` packaging (section 5.2).
+- **Repeated field names**: lines of comma-list fields may be joined in order with commas. `Set-Cookie` is the exception and must be handled separately (RFC 9110 section 5.3).
+- **Wait for the empty line**: a server must not act on a request before receiving the complete header section, because later lines may carry credentials, conditions or duplicates.
+
+Java `HttpHeaders` behaves like a `TreeMap<String, List<String>>(String.CASE_INSENSITIVE_ORDER)`: names match ignoring case, each name maps to a list of values, and comma-separated values are neither split nor joined automatically.
+
+## Try it yourself
+
+Start nginx in Docker and write raw request bytes over bash `/dev/tcp` to see CRLF and the empty line directly.
+
+```bash
+docker run -d --rm --name web -p 8080:80 nginx:1.29-alpine
+docker exec web sh -c 'printf "hello, http\n" > /usr/share/nginx/html/hello.txt'
+curl -v http://localhost:8080/hello.txt
+
+exec 3<>/dev/tcp/localhost/8080
+printf 'GET /hello.txt HTTP/1.1\r\nHost: localhost:8080\r\nConnection: close\r\n\r\n' >&3
+cat <&3
+```
+
+Next, we look at why the request line leaves out the domain name and why every HTTP/1.1 request must carry a `Host` header.
+
+## Quiz
+
+<Quiz questions={HTTP_MESSAGE_FORMAT_QUIZ} />
+
+## Sources
+
+- [RFC 9112 (HTTP/1.1)](https://www.rfc-editor.org/rfc/rfc9112): sections 2.1 message syntax, 2.2 byte parsing and lone LF, 4 status line and reason phrase, 5 and 5.1 header lines and space before colon, 5.2 obs-fold.
+- [RFC 9110 (HTTP semantics)](https://www.rfc-editor.org/rfc/rfc9110): section 5.3 duplicate header lines, `Set-Cookie` exception, and waiting for complete headers.
+- Java 21 [HttpHeaders](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpHeaders.html), [curl manual](https://curl.se/docs/manpage.html), [bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html).
+- Observed on `nginx:1.29-alpine` (nginx 1.29.8) using `curl -v` and bash `/dev/tcp`: request/response byte counts, 400 on `Host : localhost`, and 200 on LF-only line endings.

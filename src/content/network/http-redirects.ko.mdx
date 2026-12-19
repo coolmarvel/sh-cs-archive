@@ -1,0 +1,79 @@
+import { HttpRedirectsScene } from "@/animations/http-redirects/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { HTTP_REDIRECTS_QUIZ } from "./http-redirects.quiz";
+
+서버가 "찾는 주소가 저쪽으로 옮겨 갔습니다" 하고 안내하는 응답이 리다이렉트입니다. 301, 302, 307, 308 네 코드는 모두 `Location` 헤더를 주지만, **POST 요청을 따라갈 때 메서드를 지켜야 하는지**가 다릅니다.
+
+## 한눈에 보기
+
+- 301, 302 는 초기 브라우저 관례 때문에 따라갈 때 **POST 를 GET 으로 바꿔도 되지만**, **307 과 308 은 메서드를 바꾸면 안 된다**(MUST NOT).
+- `Location` 은 상대 참조(`/docs/`)여도 되며, 따라갈 때 `Host` 는 새 대상으로 갱신하고 `Authorization` 과 `Cookie` 는 보안상 제거를 검토한다.
+- 도커 안에서 80번으로 도는 nginx 는 기본 `absolute_redirect on` 때문에 `Location` 에서 호스트 포트(`8080`)가 빠질 수 있으며 `absolute_redirect off;` 로 해결한다.
+- 자바 `HttpClient` 기본값은 따라가지 않음(`NEVER`)이고, 옛 `HttpURLConnection` 은 따라감(`true`)으로 서로 반대다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 `POST /form` 에 대한 301/302 대 307/308 의 메서드 차이와 헤더 조정을 보입니다. 둘째 시나리오는 도커 nginx 에서 포트 8080 이 사라지는 함정과 `absolute_redirect off`, 자바 `HttpClient` 의 `NEVER` 기본값을 따라갑니다.
+
+<HttpRedirectsScene />
+
+- [301/302 대 307/308 0 ~ 3단계](?s=0&step=0#anim-1): 301 과 302 는 POST 를 GET 으로 바꿔도 되지만 307 과 308 은 같은 본문을 담은 POST 를 유지해야 한다.
+- [포트 실종과 상대 경로 0 ~ 2단계](?s=1&step=0#anim-1): `http://localhost:8080/docs` 요청에 기본 nginx 는 `http://localhost/docs/` 를 보내 8080 이 사라지고, `absolute_redirect off` 면 `/docs/` 로 8080 을 지킨다.
+- [자바 Redirect 기본값 3단계](?s=1&step=3#anim-1): `HttpClient` 기본값은 `NEVER` 라 301 을 그대로 반환하며, 따라가려면 `Redirect.NORMAL` 을 설정한다.
+
+## 메서드를 바꿔도 되나: 301, 302, 303, 307, 308
+
+301, 302, 307, 308 은 대상이 다른 URI 로 옮겼음을 알리고, 새 주소는 `Location` 헤더에 옵니다(RFC 9110 15.4절).
+
+| 코드 | 옮김 | 다시 보낼 때 메서드 |
+|---|---|---|
+| 301 Moved Permanently | 영구 | POST 를 GET 으로 바꿔도 된다 |
+| 302 Found | 임시 | POST 를 GET 으로 바꿔도 된다 |
+| 303 See Other | 다른 자원을 가리킴 | GET 이나 HEAD 로 가져온다 |
+| 307 Temporary Redirect | 임시 | 바꾸면 안 된다 (MUST NOT) |
+| 308 Permanent Redirect | 영구 | 바꾸면 안 된다 (MUST NOT) |
+
+원래 HTTP/1.0 에서는 301 과 302 도 메서드를 지키도록 정의되었지만, 초기 브라우저들이 POST 를 GET 으로 바꿔 따라간 관례가 굳어졌습니다. 그래서 **메서드를 반드시 지키라는 뜻**을 분명히 하려고 307 과 308 이 나중에 추가되었습니다. `curl -L` 도 301, 302, 303 에서만 POST 를 GET 으로 바꿉니다.
+
+저절로 따라갈 때 클라이언트는 세 가지를 처리합니다(15.4절).
+
+1. `Location` 을 원래 대상 URI 에 대해 풀어 새 대상으로 삼는다. `Location` 은 상대 참조여도 된다(10.2.2절).
+2. `Host` 처럼 구현이 스스로 만든 헤더는 새 대상에 맞게 고친다.
+3. `Authorization`, `Cookie` 처럼 호출자가 붙인 민감 헤더는 다른 출처로 넘어갈 때 빼는 것을 고려한다.
+
+## 실험: Location 에서 포트가 사라졌다
+
+컨테이너 안에서 80번 포트로 도는 nginx 를 호스트 8080번으로 내보낸 뒤, 끝에 `/` 가 없는 디렉터리 주소 `http://localhost:8080/docs` 를 요청하면 nginx 가 301 리다이렉트를 보냅니다.
+
+| nginx 설정 | 돌아온 답 |
+|---|---|
+| 기본 (`absolute_redirect on`) | `301` 과 `Location: http://localhost/docs/` (8080 누락) |
+| `absolute_redirect off;` | `301` 과 `Location: /docs/` |
+
+기본 설정에서 **8080 이 빠진 까닭**은 컨테이너 안의 nginx 가 자신이 80번에서 듣는다고 알기 때문입니다. `absolute_redirect off;` 를 넣으면 상대 참조가 오고, 클라이언트가 이를 `http://localhost:8080/docs/` 로 풀어 200 을 받습니다. 이 사이트의 `deploy/nginx.conf` 도 이 설정을 씁니다.
+
+```bash
+curl -si http://localhost:8080/docs
+```
+
+## 자바의 두 API 는 기본값이 반대다
+
+| | 기본값 | 바꾸려면 |
+|---|---|---|
+| `HttpClient` | 따라가지 않는다(`NEVER`). 301 을 그대로 돌려준다 | `followRedirects(Redirect.NORMAL)` |
+| 옛 `HttpURLConnection` | 따라간다 (`true`) | `setFollowRedirects(false)` |
+
+따라가게 하려면 `HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL)` 로 만듭니다. `NORMAL` 은 HTTPS 에서 HTTP 로 내려가는 경우만 빼고 따라가고, `ALWAYS` 는 모두 따라갑니다. 리다이렉트를 따라간 뒤 중간 응답을 확인하려면 `response.previousResponse()` 를 부릅니다.
+
+마지막 편에서는 같은 HTTP 의미를 이진 프레임과 QUIC 으로 싣는 HTTP/2 와 HTTP/3, 그리고 자바 `HttpClient` 전체 예제와 `Upgrade: h2c` 기본 동작을 정리합니다.
+
+## 확인 퀴즈
+
+<Quiz questions={HTTP_REDIRECTS_QUIZ} />
+
+## 출처
+
+- [RFC 9110 (HTTP 의미)](https://www.rfc-editor.org/rfc/rfc9110): 10.2.2절 상대 `Location`, 15.4절 리다이렉트 역사와 헤더 조정, 15.4.2 ~ 15.4.9절 301, 302, 303, 307, 308 정의.
+- 자바 21 문서 [HttpClient](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.html), [HttpClient.Redirect](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.Redirect.html), [HttpResponse](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpResponse.html)(`previousResponse()`), [HttpURLConnection](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/HttpURLConnection.html).
+- nginx 문서 [ngx_http_core_module](https://nginx.org/en/docs/http/ngx_http_core_module.html)(`absolute_redirect`, `port_in_redirect`), [curl 매뉴얼](https://curl.se/docs/manpage.html)(`-L`).
+- 관찰: nginx 1.29.8 도커(`-p 8080:80`)의 `/docs` 포트 실종과 `absolute_redirect off;`, OpenJDK 21.0.13.1 `HttpClient` 의 301 반환.

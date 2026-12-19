@@ -9,6 +9,11 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v1.21.0 (2026-12-19)
+
+- "HTTP 요청과 응답" 을 작은 레슨 열 편으로 나눔: 메시지 한 통: 시작 줄과 헤더, Host 헤더와 가상 호스트, 메서드: 안전함과 멱등성, 상태 코드와 자바의 404, Content-Length 와 chunked, Content-Type, charset, MIME, 지속 연결, 파이프라이닝, 쿠키, 캐시와 조건부 요청: ETag, 304, 리다이렉트: 301, 302, 307, 308, HTTP/2, HTTP/3 과 HttpClient. 옛 주소는 묶음의 쪽을 보여 준다
+- `globals.css` 에서 옛 HTTP 장면의 `.stage-http-*` 규칙 89줄을 정리
+
 ## v1.20.0 (2026-12-19)
 
 - "IP 조각화와 MTU" 를 작은 레슨 일곱 편으로 나눔: MTU 와 터널 오버헤드, 조각 나누기와 8바이트 오프셋, 재조립, 구멍, 조각 손실, 16비트 ID 고갈과 조각화의 약점, TCP MSS, 경로 MTU, MSS 고정, IPv6 조각화: 출발지만 쪼갠다, 자바 DatagramSocket 과 큰 UDP. 옛 주소는 묶음의 쪽을 보여 준다

@@ -1,0 +1,66 @@
+import { HttpPersistentConnectionsScene } from "@/animations/http-persistent-connections/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { HTTP_PERSISTENT_CONNECTIONS_QUIZ } from "./http-persistent-connections.quiz";
+
+[TIME-WAIT](/learn/network/time-wait/)에서 보았듯 요청마다 TCP 연결을 새로 열고 닫으면 핸드셰이크 왕복과 `TIME-WAIT` 소켓이 계속 쌓입니다. HTTP/1.1 은 연결 하나를 열어 두고 여러 요청을 이어 보내는 **지속 연결**을 기본으로 삼습니다.
+
+## 한눈에 보기
+
+- HTTP/1.1 연결은 기본이 **지속 연결(persistent)**이며, `Connection: close` 가 있을 때만 닫는다. HTTP/1.0 은 `keep-alive` 가 있을 때만 이어 간다.
+- 연결을 다시 쓰려면 모든 메시지의 끝이 연결 종료 없이 결정되어야 하고(규칙 8 불가), 양쪽 모두 본문을 끝까지 읽어야 한다.
+- 파이프라이닝은 응답을 **요청 받은 순서대로** 보내야 해(MUST) 앞 요청이 늦으면 뒤도 막힌다.
+- HTTP 는 **상태 없는** 프로토콜이라 로그인 같은 상태는 `Set-Cookie` 와 `Cookie` 로 옮기며, 자바 `HttpClient` 는 **하나만 만들어 공유**해야 연결 풀이 동작한다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 지속 연결 유지 조건(`close`, HTTP/1.0), 본문 끝까지 읽기, 파이프라이닝의 순서 대기를 따라갑니다. 둘째 시나리오는 상태 없음 원칙, 쿠키, 그리고 자바 `HttpClient` 를 매번 만들 때와 공유할 때의 차이를 비교합니다.
+
+<HttpPersistentConnectionsScene />
+
+- [지속 연결과 close 0 ~ 1단계](?s=0&step=0#anim-1): 첫 요청 뒤 TCP 를 열어 두어 핸드셰이크를 생략하고, 둘째 요청에 `Connection: close` 가 오면 그 응답 뒤에 닫는다.
+- [본문 읽기와 파이프라이닝 2 ~ 3단계](?s=0&step=2#anim-1): 남은 바이트를 끝까지 읽어야 다음 경계가 맞고, 파이프라이닝은 순서 강제 때문에 앞 응답이 뒤를 막는다.
+- [상태 없음, 쿠키, 자바 풀 0 ~ 3단계](?s=1&step=0#anim-1): 연결과 사용자를 동일시하지 않고 쿠키로 상태를 보내며, 불변 `HttpClient` 하나를 공유해 연결 풀을 살린다.
+
+## 응답이 끝나도 닫지 않는다
+
+받는 쪽은 가장 최근 메시지의 버전과 `Connection` 헤더를 보고 연결을 이어 갈지 정합니다(RFC 9112 9.3절).
+
+| 가장 최근 메시지 | 연결 |
+|---|---|
+| `Connection: close` 가 있다 | 이번 응답 뒤에 닫는다 |
+| 아니고 HTTP/1.1 이상이다 | 이어 간다 |
+| HTTP/1.0 이다 | `keep-alive` 가 있을 때만 이어 가고, 없으면 닫는다 |
+
+실제로 nginx 로 연 TCP 연결 하나에 요청 둘을 한꺼번에 쓰고 둘째 요청에만 `Connection: close` 를 넣으면, 첫 응답 `200 OK` 는 `Connection: keep-alive` 로 유지되고 둘째 응답 `301` 에 `Connection: close` 가 온 뒤 연결이 닫혔습니다. 버전만 `HTTP/1.0` 으로 바꾼 요청에는 `Connection: close` 가 왔습니다.
+
+연결을 이어 쓰려면 앞 편에서 본 규칙 8(연결이 닫힐 때까지가 본문)로 끝나는 응답이 없어야 하고, 남은 바이트가 다음 메시지로 잘못 읽히지 않도록 양쪽 모두 지킬 것이 있습니다.
+
+- 서버는 요청 본문을 다 읽거나 응답 뒤에 연결을 닫아야 한다.
+- 클라이언트는 응답 본문을 끝까지 읽어야 그 연결로 다음 요청을 보낼 수 있다.
+
+## 파이프라이닝과 순서의 벽
+
+클라이언트는 응답을 기다리지 않고 요청을 잇달아 보내도 되며 이를 **파이프라이닝**이라 합니다. 하지만 서버는 응답을 **요청을 받은 순서대로** 보내야 합니다(MUST, RFC 9112 9.3.2절).
+
+그래서 앞선 요청의 처리가 느리면 뒤의 응답도 모두 기다려야 합니다(Head-of-Line blocking). 이 한계는 뒤 편에서 볼 HTTP/2 가 연결 하나에 여러 스트림을 섞어 보내며 해결합니다.
+
+## 상태 없는 프로토콜, 쿠키, 자바 연결 풀
+
+HTTP 는 **상태 없는(stateless)** 프로토콜입니다(RFC 9110 3.3절). 각 요청의 뜻은 그 요청만 보고 이해할 수 있어야 하며, 보안 처리되어 특정 클라이언트 전용인 연결이 아니면 같은 TCP 연결의 두 요청을 같은 사용자로 가정해서는 안 됩니다.
+
+로그인 같은 상태는 요청마다 실어 보냅니다. 가장 흔한 방법이 쿠키로, 서버가 응답에 `Set-Cookie` 를 넣으면 브라우저는 다음 요청부터 `Cookie` 헤더로 그 값을 돌려보냅니다(RFC 6265 3절).
+
+자바 21 의 `HttpClient` 는 클라이언트 인스턴스마다 연결 풀을 두고 지속 연결을 재사용합니다. JDK 문서는 작업마다 새 `HttpClient` 를 만들면 보통 연결을 다시 쓰지 못하게 된다고 명시합니다. 한 번 만든 `HttpClient` 는 불변이고 여러 요청을 안전하게 처리하므로 **하나 만들어 두고 공유**하는 것이 정답입니다.
+
+다음 편에서는 같은 요청을 서버에 다시 보내지 않거나 본문 전송을 아끼는 캐시, `ETag`, `304 Not Modified` 를 살펴봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={HTTP_PERSISTENT_CONNECTIONS_QUIZ} />
+
+## 출처
+
+- [RFC 9112 (HTTP/1.1)](https://www.rfc-editor.org/rfc/rfc9112): 9.3절 지속 연결과 본문 소진, 9.3.2절 파이프라이닝 순서.
+- [RFC 9110 (HTTP 의미)](https://www.rfc-editor.org/rfc/rfc9110): 3.3절 상태 없음과 같은 연결의 두 요청. [RFC 6265 (쿠키)](https://www.rfc-editor.org/rfc/rfc6265) 3절.
+- 자바 21 문서 [HttpClient](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.html)(인스턴스별 연결 풀과 불변 공유 권장).
+- 관찰: nginx 1.29.8 에서 한 TCP 연결의 요청 둘(`keep-alive` 뒤 `close`), HTTP/1.0 요청의 `Connection: close`.

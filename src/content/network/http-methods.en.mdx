@@ -1,0 +1,81 @@
+import { HttpMethodsScene } from "@/animations/http-methods/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { HTTP_METHODS_QUIZ } from "./http-methods.quiz";
+
+The first word of the request line is the method. It looks like a simple verb, but each method carries promises about **safety** and **idempotency** that govern web crawlers and automatic retries.
+
+## At a glance
+
+- Unlike header names, methods are **case-sensitive** (`get` returns 400), and general-purpose servers MUST support `GET` and `HEAD`.
+- **Safe** means the client does not request a state change on the server (`GET`, `HEAD`, `OPTIONS`, `TRACE`).
+- **Idempotent** means sending the request multiple times has the same intended server effect as sending it once (all safe methods plus `PUT` and `DELETE`).
+- If TCP drops before any response arrives, **idempotent requests may be retried automatically**, while non-idempotent ones (`POST`, `PATCH`) SHOULD NOT be resent automatically.
+
+## Follow the animation
+
+The first scenario compares the three property groups along with case sensitivity and 501/405 errors. The second contrasts auto-retrying `PUT` versus stopping `POST` when TCP drops before a reply.
+
+<HttpMethodsScene />
+
+- [Method properties, steps 0 to 2](?s=0&step=0#anim-1): compare safe reads (`GET`, `HEAD`), idempotent writes (`PUT`, `DELETE`, like `map.put`), and non-idempotent writes (`POST`, `PATCH`, like `list.add`).
+- [Case sensitivity and 405, step 3](?s=0&step=3#anim-1): lowercase `get` gets 400, unknown methods get 501, and disallowed methods get 405 with a mandatory `Allow` header.
+- [Retry on drop, steps 0 to 3](?s=1&step=0#anim-1): after a mid-flight disconnect, `PUT` may retry on a new connection safely, while auto-retrying `POST` risks duplicate orders.
+
+## Seven common methods
+
+Method tokens are **case-sensitive** (RFC 9110 section 9.1). Sending lowercase `get /hello.txt HTTP/1.1` to nginx returned `400 Bad Request`.
+
+| Method | Meaning (RFC 9110 section 9.3) | Safe | Idempotent |
+|---|---|---|---|
+| GET | Return the current representation of the target | yes | yes |
+| HEAD | Same as GET, but send no response body | yes | yes |
+| POST | Process the enclosed body as defined by the target | no | no |
+| PUT | Create or replace the target's state with the enclosed representation | no | yes |
+| DELETE | Remove the target | no | yes |
+| OPTIONS | Describe communication options for the target | yes | yes |
+| PATCH | Apply partial modifications to the target (RFC 5789) | no | no |
+
+Outside the table, `CONNECT` opens a tunnel through a proxy and `TRACE` loops the request back for diagnostics.
+
+General-purpose servers MUST support `GET` and `HEAD`; for unsupported methods they respond as follows:
+
+| In the server's view | Response |
+|---|---|
+| Unrecognized method | 501 Not Implemented (SHOULD, section 9.1) |
+| Recognized but forbidden on this target | 405 Method Not Allowed (SHOULD, section 9.1). MUST send `Allow` with permitted methods (sections 10.2.1 and 15.5.6) |
+
+## Safe: not asking for a change
+
+**Safe** means the client neither requests nor expects a state change on the server (section 9.2.1). Normal side effects such as access logging are still allowed.
+
+Safety is a contract that search crawlers and prefetchers can follow links freely. Wiring deletion to a `GET` URL like `page?do=delete` lets a crawler wipe data merely by following links, so RFC 9110 states the owner MUST disable destructive actions on safe methods.
+
+## Idempotent: many times equals once
+
+**Idempotent** means sending the same request multiple times has the same intended effect on server state as sending it once (section 9.2.2). Java collections illustrate this cleanly:
+
+| Java | Called twice | Similar methods |
+|---|---|---|
+| `map.put("A", 150)` | Map ends in the same state | PUT, DELETE |
+| `list.add(150)` | List now holds two entries | POST |
+
+Responses do not need to match. A second identical `DELETE` may return 404 instead of 200, yet the resulting server state is identical.
+
+## Retrying when the connection drops
+
+This distinction matters most **when TCP drops before any response arrives**:
+
+- Idempotent requests (`GET`, `PUT`, `DELETE`) can safely be resent on a fresh connection whether or not the first request ran.
+- Non-idempotent requests (`POST`, `PATCH`) SHOULD NOT be resent automatically, because an order `POST` could be processed twice.
+
+Next, we look at the five status code classes and why Java's `HttpClient` does not throw an exception on 404.
+
+## Quiz
+
+<Quiz questions={HTTP_METHODS_QUIZ} />
+
+## Sources
+
+- [RFC 9110 (HTTP semantics)](https://www.rfc-editor.org/rfc/rfc9110): sections 9.1 case sensitivity, required GET/HEAD, 501 and 405, 9.2.1 safe, 9.2.2 idempotent and retries, 9.3 method definitions, 10.2.1 and 15.5.6 `Allow`.
+- [RFC 5789 (PATCH)](https://www.rfc-editor.org/rfc/rfc5789) section 2: PATCH is neither safe nor idempotent.
+- Observed on nginx 1.29.8: `400 Bad Request` on lowercase `get /hello.txt HTTP/1.1`.

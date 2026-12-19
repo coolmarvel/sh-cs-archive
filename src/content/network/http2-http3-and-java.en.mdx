@@ -1,0 +1,114 @@
+import { Http2Http3AndJavaScene } from "@/animations/http2-http3-and-java/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { HTTP2_HTTP3_AND_JAVA_QUIZ } from "./http2-http3-and-java.quiz";
+
+All the methods, status codes and header **semantics** in the previous nine lessons belong to RFC 9110 and stay identical across versions. HTTP/2 and HTTP/3 carry that same meaning in **binary frames** and multiplexed streams, while Java 21's `HttpClient` lets us inspect everything from code.
+
+## At a glance
+
+- RFC 9110 defines version-independent HTTP semantics; HTTP/1.1 (RFC 9112) uses text lines, HTTP/2 (RFC 9113) uses binary frames over TCP, and HTTP/3 (RFC 9114) uses binary frames over **QUIC on UDP**.
+- HTTP/2 and HTTP/3 replace the request line and `Host` with `:method`, `:scheme`, `:authority`, `:path` and `:status` pseudo-headers and drop reason phrases.
+- HTTP/2 forbids uppercase header names and connection-specific headers (`Connection`, `Keep-Alive`, `Transfer-Encoding`, `Upgrade`).
+- RFC 9113 deprecated cleartext `Upgrade: h2c`, yet Java 21's default `HttpClient` prefers HTTP/2 and still tries `h2c` on `http://` unless built with `.version(HTTP_1_1)`.
+
+## Follow the animation
+
+The first scenario compares transport, framing, pseudo-headers and forbidden headers across HTTP/1.1, HTTP/2 and HTTP/3. The second examines Java 21 `HttpClient`'s `Upgrade: h2c` attempt, `.version(HTTP_1_1)`, and automatic `Content-Length` on POST.
+
+<Http2Http3AndJavaScene />
+
+- [HTTP/1.1, 2 and 3, steps 0 to 3](?s=0&step=0#anim-1): shared RFC 9110 semantics carried by text lines, binary TCP frames (HTTP/2), or QUIC streams (HTTP/3), plus HTTP/2's header bans.
+- [Java h2c attempt, steps 0 to 2](?s=1&step=0#anim-1): see why Java 21 still sends deprecated `Upgrade: h2c` on `http://` and how `.version(HTTP_1_1)` removes it.
+- [Automatic POST headers, step 3](?s=1&step=3#anim-1): `BodyPublishers.ofString` adds `Content-Length` automatically while caller code sets `Content-Type`.
+
+## Same meaning, different bytes
+
+| Aspect | HTTP/1.1 (RFC 9112) | HTTP/2 (RFC 9113) | HTTP/3 (RFC 9114) |
+|---|---|---|---|
+| Transport below | TCP | TCP | QUIC (over UDP) |
+| Message shape | Text lines and CRLF | Binary frames | Binary frames |
+| Request line and Host | Request line and `Host` header | `:method`, `:scheme`, `:authority`, `:path` pseudo-headers | Same pseudo-headers as HTTP/2 |
+| Status | Status line and reason phrase | Single `:status` | Single `:status`, no reason phrase |
+| Concurrency | One at a time (pipelining stays ordered) | Multiple streams per connection | Multiple streams per connection |
+
+In HTTP/2, binary frames take over connection management and body boundaries. Consequently, connection-specific headers (`Connection`, `Keep-Alive`, `Proxy-Connection`, `Transfer-Encoding`, `Upgrade`; only `TE: trailers` is allowed) make a message malformed (section 8.2.2), as do uppercase characters in field names (section 8.2.1). Over HTTPS, `h2` is negotiated via TLS ALPN (section 3.2).
+
+## Java 21 still tries cleartext h2c
+
+Upgrading plain HTTP to HTTP/2 with `Upgrade: h2c` saw little real-world adoption, so RFC 9113 section 3.1 **deprecated** it. Still, Java 21's default `HttpClient` prefers HTTP/2 and attempts `h2c` on every `http://` request. Here are the exact bytes captured from OpenJDK 21.0.13.1:
+
+```text
+GET /x HTTP/1.1
+Connection: Upgrade, HTTP2-Settings
+Host: localhost:8080
+HTTP2-Settings: AAEAAEAAAAIAAAAAAAMAAAAAAAQBAAAAAAUAAEAAAAYABgAA
+Upgrade: h2c
+User-Agent: Java-http-client/21.0.13.1
+```
+
+Servers like nginx ignore the upgrade offer and answer HTTP/1.1, so `res.version()` is `HTTP_1_1`. Building the client with `HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()` omits those `Upgrade` lines. Notice also that unlike curl, Java sends no `Accept` header.
+
+## Checking everything in Java HttpClient
+
+With the nginx container running on `localhost:8080`, run `java FetchHello.java` to verify every rule covered across this group:
+
+```java
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpResponse.BodyHandlers;
+
+public class FetchHello {
+    public static void main(String[] args) throws Exception {
+        HttpClient client = HttpClient.newHttpClient();
+        URI uri = URI.create("http://localhost:8080/hello.txt");
+
+        // 1. Defaults to GET; headers match case-insensitively
+        HttpRequest get = HttpRequest.newBuilder(uri).build();
+        HttpResponse<String> res = client.send(get, BodyHandlers.ofString());
+        HttpHeaders h = res.headers();
+        String etag = h.firstValue("etag").orElseThrow();
+        System.out.println(res.version() + " " + res.statusCode() + " " + etag);
+        System.out.println(res.body().length() + " " + h.firstValue("Content-Type").orElse("-"));
+
+        // 2. HEAD (since Java 18): Content-Length 12, empty body
+        HttpRequest head = HttpRequest.newBuilder(uri).HEAD().build();
+        HttpResponse<String> r2 = client.send(head, BodyHandlers.ofString());
+        System.out.println(r2.statusCode() + " " + r2.headers().firstValue("Content-Length").orElse("-") + " [" + r2.body() + "]");
+
+        // 3. Conditional GET: 304 and empty body
+        HttpRequest cond = HttpRequest.newBuilder(uri).header("If-None-Match", etag).build();
+        HttpResponse<String> r3 = client.send(cond, BodyHandlers.ofString());
+        System.out.println(r3.statusCode() + " [" + r3.body() + "]");
+
+        // 4. Default NEVER policy returns 301 as is
+        HttpRequest moved = HttpRequest.newBuilder(URI.create("http://localhost:8080/docs")).build();
+        HttpResponse<Void> r4 = client.send(moved, BodyHandlers.discarding());
+        System.out.println(r4.statusCode() + " " + r4.headers().firstValue("Location").orElse("-"));
+    }
+}
+```
+
+Output observed on OpenJDK 21.0.13.1:
+
+```text
+HTTP_1_1 200 "6b21362d-c"
+12 text/plain
+200 12 []
+304 []
+301 http://localhost/docs/
+```
+
+For POST payloads, attach `POST(BodyPublishers.ofString(json))`. Sending 7 bytes of JSON causes `HttpClient` to add `Content-Length: 7` automatically, while `Content-Type` is added manually with `.header("Content-Type", "application/json")`. When done, stop the container with `docker stop web`.
+
+## Quiz
+
+<Quiz questions={HTTP2_HTTP3_AND_JAVA_QUIZ} />
+
+## Sources
+
+- [RFC 9110 (HTTP semantics)](https://www.rfc-editor.org/rfc/rfc9110). [RFC 9113 (HTTP/2)](https://www.rfc-editor.org/rfc/rfc9113): sections 3.1 `h2c` deprecation, 3.2 ALPN `h2`, 8.2.1 lowercase names, 8.2.2 forbidden hop headers, 8.3.1 and 8.3.2 pseudo-headers. [RFC 9114 (HTTP/3)](https://www.rfc-editor.org/rfc/rfc9114): section 4.3 pseudo-headers and no reason phrase.
+- Java 21 [HttpClient](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.html), [HttpClient.Builder](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.Builder.html), [HttpRequest.Builder](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpRequest.Builder.html) (`HEAD()` since Java 18).
+- Observed on OpenJDK 21.0.13.1 (Eclipse Temurin): output of `FetchHello.java`, captured `Upgrade: h2c` wire bytes, and automatic `Content-Length: 7` on POST.

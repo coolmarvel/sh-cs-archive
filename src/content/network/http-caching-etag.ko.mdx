@@ -1,0 +1,84 @@
+import { HttpCachingEtagScene } from "@/animations/http-caching-etag/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { HTTP_CACHING_ETAG_QUIZ } from "./http-caching-etag.quiz";
+
+냉장고의 우유처럼 HTTP 캐시에 저장된 응답에도 **신선 기간**이 있습니다. 다만 상한 우유는 버리지만, 상한 HTTP 응답은 버리지 않고 "내 사본이 아직 맞나요" 하고 서버에 물어 본문 전송을 아낍니다.
+
+## 한눈에 보기
+
+- 응답 나이가 신선 기간 안이면 **신선함(fresh)**이라 서버에 묻지 않고 쓰고, 넘으면 **상함(stale)**이라 `If-None-Match` 등으로 재확인한다.
+- 신선 기간 우선순위는 공유 캐시 `s-maxage` -> `max-age` -> `Expires - Date` -> `Last-Modified` 기반 짐작(흔히 10%) 순이다(RFC 9111 4.2.1절).
+- 바뀌지 않았으면 서버는 본문 없는 **304 Not Modified** 를 보내고, 캐시는 헤더를 갱신한 뒤 저장 본문을 쓴다. 자바 `HttpClient` 는 자동 캐시가 없어 304 와 빈 본문을 돌려준다.
+- `If-None-Match` 는 **약한 비교**(`W/` 무시)를 쓰며, `no-cache` 는 저장 후 매번 확인, **`no-store` 가 저장 금지**다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 200 저장 -> 신선 적중 -> 상한 뒤 조건부 GET -> 304 재사용과 자바 `HttpClient` 의 빈 본문을 따라갑니다. 둘째 시나리오는 강한/약한 ETag 비교(`304` 대 `412`)와 `no-cache` 대 `no-store` 차이를 보여 줍니다.
+
+<HttpCachingEtagScene />
+
+- [신선 기간과 304 재검증 0 ~ 3단계](?s=0&step=0#anim-1): 20초에는 캐시를 바로 쓰고, 65초에는 `If-None-Match` 로 물어 304 를 받아 헤더를 고치고 저장 본문 12바이트를 재사용한다.
+- [자바 HttpClient 4단계](?s=0&step=4#anim-1): `HttpClient` 는 자동 캐시를 두지 않으므로 304 의 본문은 빈 글자열이며 캐시 저장은 애플리케이션 코드가 맡는다.
+- [약한 비교와 no-cache 대 no-store 0 ~ 3단계](?s=1&step=0#anim-1): `W/"v1"` 과 `"v1"` 은 약한 비교에서 같고, 저장 자체를 금지하는 지시어는 `no-store` 다.
+
+## 신선 기간과 조건부 요청
+
+캐시의 응답 상태는 둘입니다(RFC 9111 4.2절).
+
+| 응답의 나이 | 상태 | 쓰는 법 |
+|---|---|---|
+| 신선 기간을 넘지 않음 | 신선함(fresh) | 서버에 묻지 않고 바로 쓴다 |
+| 신선 기간을 넘음 | 상함(stale) | 버리지 않고 검증자를 붙여 서버에 확인한다 |
+
+신선 기간은 아래에서 처음 맞는 규칙으로 정합니다(4.2.1절).
+
+1. 공유 캐시이고 `s-maxage` 가 있으면 그 값
+2. `Cache-Control: max-age=초` 가 있으면 그 값
+3. `Expires` 가 있으면 `Expires` 에서 `Date` 를 뺀 값
+4. 셋 다 없으면 캐시가 짐작한다. `Last-Modified` 가 있으면 그때부터 지난 시간의 일부를 쓰라고 권하며 RFC 는 흔한 값으로 **10%** 를 든다(4.2.2절)
+
+상한 응답은 저장된 검증자(`ETag` -> `If-None-Match`, `Last-Modified` -> `If-Modified-Since`)를 요청 헤더에 실어 서버에 확인합니다.
+
+표현이 그대로라면 서버는 본문 없이 `304 Not Modified` 를 보내고, 캐시는 새 헤더(`ETag`, `Date`, `Cache-Control`, `Expires`, `Content-Location`, `Vary`, RFC 9110 15.4.5절)로 저장 항목을 갱신한 뒤 저장된 본문을 씁니다(RFC 9111 4.3.4절).
+
+## ETag, 강한 검증자와 약한 검증자
+
+`ETag` 는 표현을 가리는 불투명한 따옴표 글자열입니다(RFC 9110 8.8.3절). 예를 들어 nginx 정적 파일은 `"%xT-%xO"` 형식으로 수정 시각과 파일 크기를 16진수로 적습니다(`"6b21362d-c"` 에서 `c` 는 12바이트).
+
+앞에 `W/` 가 붙으면 **약한 검증자**입니다(8.8.1절). 강한 검증자는 200 본문 바이트가 달라지면 반드시 바뀌어야 하지만, 약한 검증자는 압축본과 비압축본처럼 서버가 동등하다고 보는 표현끼리 공유할 수 있습니다. 실제로 nginx 는 gzip 압축 응답의 ETag 를 `W/"6b21397a-444"` 처럼 약하게 바꿉니다.
+
+| 태그 1 | 태그 2 | 강한 비교 | 약한 비교 |
+|---|---|---|---|
+| `W/"1"` | `W/"1"` | 다름 | 같음 |
+| `W/"1"` | `W/"2"` | 다름 | 다름 |
+| `W/"1"` | `"1"` | 다름 | 같음 |
+| `"1"` | `"1"` | 같음 | 같음 |
+
+`If-None-Match` 는 **약한 비교**를 씁니다(13.1.2절). 태그가 맞아 조건이 거짓이 되면 `GET` 과 `HEAD` 에는 `304`, 나머지 메서드에는 `412 Precondition Failed` 로 답합니다. 그래서 `PUT` 에 `If-None-Match: *` 를 붙이면 대상이 이미 있을 때 덮어쓰지 않아 갱신 분실을 막을 수 있습니다.
+
+## no-cache 와 no-store, 그리고 자바
+
+이름 때문에 가장 자주 헷갈리는 두 `Cache-Control` 지시어입니다. 저장 자체를 막는 쪽은 **`no-store`** 입니다.
+
+| `Cache-Control` | 저장 | 다시 쓸 때 |
+|---|---|---|
+| `Cache-Control: no-cache` | 해도 된다 | 매번 먼저 서버에 확인해야 한다(RFC 9111 5.2.2.4절) |
+| `Cache-Control: no-store` | 요청도 응답도 하면 안 된다 | 다시 쓸 사본이 없다(5.2.2.5절) |
+
+RFC 는 `no-store` 역시 따르지 않는 캐시나 도청까지 막아 주는 완벽한 개인정보 보호 수단은 아니라고 덧붙입니다. 또한 자바 `HttpClient` 는 조건부 GET 에 `304` 와 빈 본문을 그대로 돌려주므로, ETag 와 본문을 들고 있다가 304 일 때 재사용하는 일은 우리 코드의 몫입니다.
+
+```bash
+curl -si -H 'If-None-Match: "6b21362d-c"' http://localhost:8080/hello.txt
+```
+
+다음 편에서는 `Location` 헤더를 따라 주소를 옮겨 가는 리다이렉트(`301, 302, 307, 308`)와 도커 nginx 의 포트 실종 함정을 살펴봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={HTTP_CACHING_ETAG_QUIZ} />
+
+## 출처
+
+- [RFC 9111 (HTTP 캐시)](https://www.rfc-editor.org/rfc/rfc9111): 4.2절 ~ 4.2.2절 신선 기간과 10% 짐작, 4.3.4절 304 갱신, 5.2.2.4절 `no-cache`, 5.2.2.5절 `no-store`.
+- [RFC 9110 (HTTP 의미)](https://www.rfc-editor.org/rfc/rfc9110): 8.8.1절, 8.8.3절, 8.8.3.2절 강한/약한 검증자와 비교, 13.1.2절 `If-None-Match` 와 304, 412, 15.4.5절 304 필수 헤더.
+- nginx 소스 `ngx_http_set_etag`([ngx_http_core_module.c](https://github.com/nginx/nginx/blob/8e0218bdefd627c6fee59a17ae58d1cc27ebf1b5/src/http/ngx_http_core_module.c)) 및 관찰(nginx 1.29.8 의 `"6b21362d-c"`, gzip `W/` ETag, 304 헤더).

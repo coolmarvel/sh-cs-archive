@@ -1,0 +1,97 @@
+import { HttpBodyLengthScene } from "@/animations/http-body-length/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { HTTP_BODY_LENGTH_QUIZ } from "./http-body-length.quiz";
+
+As shown in [Byte streams and messages](/en/learn/network/byte-stream-and-messages/), TCP has no message boundaries. To send multiple HTTP messages over one connection, each message must declare where its body ends **inside the message itself**.
+
+## At a glance
+
+- HTTP/1.1 body length follows **eight ordered rules** in RFC 9112 section 6.3; the first matching rule wins.
+- Decimal `Content-Length` (rule 6) frames known sizes, while hexadecimal `Transfer-Encoding: chunked` (rule 4) frames streamed or compressed bodies.
+- **Rule 1 comes first**: responses to `HEAD`, as well as 1xx, 204 and 304 replies, always have a 0-byte body even when `Content-Length: 12` appears in the headers.
+- Senders MUST NOT include both `Transfer-Encoding` and `Content-Length`; boundary disagreement between proxy and backend causes **HTTP request smuggling**.
+
+## Follow the animation
+
+The first scenario compares `Content-Length: 12`, `chunked` (`c`=12, `d`=13, gzip `20c`=524), and `TE + CL` smuggling. The second illustrates the rule 1 trap when `HEAD` is followed by a `304` on one connection.
+
+<HttpBodyLengthScene />
+
+- [Content-Length and chunked, steps 1 to 3](?s=0&step=1#anim-1): decimal `Content-Length: 12` (rule 6) versus hexadecimal `chunked` framing ending with `0` and an empty line (rule 4).
+- [Request smuggling, step 4](?s=0&step=4#anim-1): when a proxy uses `Transfer-Encoding` and a backend uses `Content-Length`, message boundaries desynchronize.
+- [Rule 1 trap, steps 1 to 4](?s=1&step=1#anim-1): trusting `Content-Length: 12` on a `HEAD` reply swallows `HTTP/1.1 304`; rule 1 stops cleanly at the empty line.
+
+## Eight rules for body length
+
+RFC 9112 section 6.3 lists eight precedence rules. Read from the top; **the first rule that matches** determines the body length.
+
+| Order | Case | Body length |
+|---|---|---|
+| 1 | Response to HEAD, or any 1xx, 204 or 304 response | 0. Always ends at the empty line regardless of headers |
+| 2 | 2xx response to CONNECT | Connection becomes a tunnel immediately after the empty line |
+| 3 | Both `Transfer-Encoding` and `Content-Length` present | `Transfer-Encoding` wins; ought to be treated as an error, and any forwarding intermediary MUST strip `Content-Length` |
+| 4 | `Transfer-Encoding` ending in `chunked` | Read chunks until the terminating 0-size chunk |
+| 5 | Invalid `Content-Length` | Unrecoverable error; for requests, reply 400 and close |
+| 6 | Valid `Content-Length` | That decimal number of bytes |
+| 7 | Any other request | 0 |
+| 8 | Any other response | Until the server closes the connection |
+
+Rule 8 applies only to responses, cannot distinguish clean completion from a premature drop, and prevents reusing the connection. Servers SHOULD therefore frame responses with `Content-Length` or `chunked`.
+
+## Content-Length versus chunked
+
+`Content-Length` writes the byte count in **decimal**, requiring the sender to know the total size beforehand. When compressing or generating output on the fly, HTTP/1.1 uses **chunked transfer coding** (section 7.1):
+
+```text
+chunked-body   = *chunk
+                 last-chunk
+                 trailer-section
+                 CRLF
+
+chunk          = chunk-size [ chunk-ext ] CRLF
+                 chunk-data CRLF
+```
+
+1. A line carries the chunk size in **hexadecimal**, followed by CRLF.
+2. That exact number of data bytes and a CRLF follow.
+3. Steps 1 and 2 repeat until a final `0` chunk and an empty line close the body.
+
+Fetching a 1092-byte text file from nginx with gzip enabled and `Accept-Encoding: gzip` omits `Content-Length` and sends `Transfer-Encoding: chunked` plus `Content-Encoding: gzip`. Viewed with `curl --raw`, the payload starts with `20c` CRLF, 524 gzip bytes, CRLF, `0` CRLF, CRLF (**hex `20c` equals 524**).
+
+| Header | What it describes | Who decodes it |
+|---|---|---|
+| `Content-Encoding: gzip` | Property of the representation itself | The receiver decodes it to restore the original file |
+| `Transfer-Encoding: chunked` | How this message is framed on the wire | An intermediary may decode or change it (section 6.1) |
+
+## The rule 1 trap and request smuggling
+
+A `HEAD` reply SHOULD carry the headers a `GET` would have sent (RFC 9110 section 9.3.2), so `Content-Length: 12` appears even though **the body is 0 bytes**. `curl -I` against nginx demonstrates this immediately.
+
+If a parser trusted `12` and read ahead, it would swallow `HTTP/1.1 304` from the next response on that TCP connection. Clients must therefore remember which request each response answers.
+
+Senders MUST NOT put `Content-Length` in a message that has `Transfer-Encoding` (section 6.2). When a front proxy and backend apply rules 3 and 6 inconsistently, a second request smuggled inside the first gets executed separately, an attack known as **request smuggling** (section 11.2).
+
+## Try it yourself
+
+Inspect `HEAD`'s zero-byte body and nginx's gzipped `chunked` size line `20c` directly:
+
+```bash
+curl -I http://localhost:8080/hello.txt
+docker exec web sh -c 'echo "gzip on; gzip_types text/plain;" > /etc/nginx/conf.d/gzip.conf && nginx -s reload'
+docker exec web sh -c 'seq 1 300 > /usr/share/nginx/html/big.txt'
+curl -s -D - -o /dev/null -H 'Accept-Encoding: gzip' http://localhost:8080/big.txt
+curl -s --raw -H 'Accept-Encoding: gzip' http://localhost:8080/big.txt | od -c | head -2
+```
+
+Next, we see how `Content-Type` and `charset` tell the receiver how to decode the body bytes, and why missing them causes garbled text or MIME sniffing risks.
+
+## Quiz
+
+<Quiz questions={HTTP_BODY_LENGTH_QUIZ} />
+
+## Sources
+
+- [RFC 9112 (HTTP/1.1)](https://www.rfc-editor.org/rfc/rfc9112): sections 6.1 `Transfer-Encoding`, 6.2 forbidding `Content-Length` with TE, 6.3 eight body-length rules, 7.1 chunked, 11.2 request smuggling.
+- [RFC 9110 (HTTP semantics)](https://www.rfc-editor.org/rfc/rfc9110): section 9.3.2 `HEAD` response headers.
+- [curl manual](https://curl.se/docs/manpage.html) (`-I`, `--raw`).
+- Observed on nginx 1.29.8: `HEAD` returning `Content-Length: 12` with 0 body bytes, and gzipped 1092-byte response framed as chunked with hex `20c` (524 bytes).

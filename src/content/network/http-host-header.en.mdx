@@ -1,0 +1,74 @@
+import { HttpHostHeaderScene } from "@/animations/http-host-header/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { HTTP_HOST_HEADER_QUIZ } from "./http-host-header.quiz";
+
+When several companies share one office building, the street address alone does not deliver a letter. The envelope also needs the company name. In HTTP/1.1, the `Host` header plays that role.
+
+## At a glance
+
+- Most request lines use **origin-form** (`GET /items?p=1 HTTP/1.1`), carrying only the path and query without the domain name.
+- When one IP address and port serve multiple websites, the server inspects **`Host`** to route to the right virtual host.
+- Every HTTP/1.1 request MUST include exactly one valid `Host` header; missing, duplicated or malformed `Host` MUST receive **400**.
+- Java `HttpClient` builds `Host` from the URI automatically and throws `IllegalArgumentException` if user code tries to set any of five restricted headers.
+
+## Follow the animation
+
+The first scenario shows one server at `203.0.113.10:80` separating `shop.example` and `blog.example` using `Host`. The second shows 400 rejections for missing or duplicate `Host` lines and Java's five restricted headers.
+
+<HttpHostHeaderScene />
+
+- [Virtual hosting, steps 0 to 2](?s=0&step=0#anim-1): the origin-form request line omits the domain, so the server uses `Host` to pick the matching virtual host.
+- [Missing or duplicate Host, steps 0 to 1](?s=1&step=0#anim-1): zero or two `Host` lines trigger `400 Bad Request` under RFC 9112 section 3.2.
+- [Java restricted headers, steps 2 to 3](?s=1&step=2#anim-1): `HttpClient` generates `Host` from the URI and blocks manual overrides of five protocol-managed headers.
+
+## Why the domain is not in the request line
+
+To fetch `http://www.example.org/where?q=now`, a client connects to port 80 of `www.example.org` and sends `GET /where?q=now HTTP/1.1`.
+
+RFC 9112 section 3.2.1 calls this shape **origin-form**. Because the request line carries no site name, a server hosting several sites on one IP and port checks the `Host` header to decide which site should answer (RFC 9110 section 7.2).
+
+## Missing or duplicated Host means 400
+
+To keep virtual hosting unambiguous and prevent proxy mismatches, RFC 9112 section 3.2 enforces strict `Host` rules.
+
+| Who | Rule |
+|---|---|
+| Client | MUST send `Host` in every HTTP/1.1 request, carrying the target URI's host and port |
+| Server | MUST reply 400 if an HTTP/1.1 request has no `Host`, more than one `Host` line, or an invalid value |
+
+Tested against nginx 1.29.8, both a request without `Host` and a request with two `Host` lines received `400 Bad Request`.
+
+```bash
+exec 3<>/dev/tcp/localhost/8080
+printf 'GET /hello.txt HTTP/1.1\r\n\r\n' >&3
+head -1 <&3    # HTTP/1.1 400 Bad Request
+```
+
+## Java HttpClient builds Host itself
+
+Java's `HttpClient` constructs `Host: localhost:8080` directly from `URI.create("http://localhost:8080/hello.txt")`.
+
+Calling `.header("Host", "other.example")` throws `IllegalArgumentException: restricted header name: "Host"`.
+
+Per the `java.net.http` module documentation, the JDK restricts five request headers from user code by default:
+
+- `connection`
+- `content-length`
+- `expect`
+- `host`
+- `upgrade`
+
+For testing, the system property `jdk.httpclient.allowRestrictedHeaders` can lift specific restrictions, but production code should let the client manage these protocol-framing headers.
+
+Next, we inspect request methods and why distinguishing safe from idempotent matters when a connection drops.
+
+## Quiz
+
+<Quiz questions={HTTP_HOST_HEADER_QUIZ} />
+
+## Sources
+
+- [RFC 9110 (HTTP semantics)](https://www.rfc-editor.org/rfc/rfc9110) section 7.2: `Host` header and target URI.
+- [RFC 9112 (HTTP/1.1)](https://www.rfc-editor.org/rfc/rfc9112) sections 3.2 and 3.2.1: origin-form, mandatory `Host`, and 400 on missing or duplicate lines.
+- Java 21 [java.net.http module summary](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/module-summary.html) (`jdk.httpclient.allowRestrictedHeaders`).
+- Observed on nginx 1.29.8 (400 for missing and duplicated `Host`) and OpenJDK 21.0.13.1 `HttpClient` (automatic `Host` generation and restricted header exception).

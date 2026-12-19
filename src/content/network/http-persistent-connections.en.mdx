@@ -1,0 +1,66 @@
+import { HttpPersistentConnectionsScene } from "@/animations/http-persistent-connections/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { HTTP_PERSISTENT_CONNECTIONS_QUIZ } from "./http-persistent-connections.quiz";
+
+As shown in [TIME-WAIT](/en/learn/network/time-wait/), opening and closing a fresh TCP socket for every request wastes handshake round trips and piles up `TIME-WAIT` sockets. HTTP/1.1 defaults to **persistent connections** that reuse one TCP connection for multiple requests.
+
+## At a glance
+
+- HTTP/1.1 connections stay open by default unless `Connection: close` is sent; HTTP/1.0 stays open only if `keep-alive` is explicitly present.
+- Connection reuse requires explicit message lengths (never rule 8 close) and requires both sides to consume each full body.
+- Pipelined responses MUST arrive in request order, so a slow first response stalls later ones behind it.
+- HTTP is **stateless**, so login state travels in `Set-Cookie` and `Cookie`; in Java, build **one shared `HttpClient`** so its connection pool actually reuses sockets.
+
+## Follow the animation
+
+The first scenario tracks persistence rules (`close`, HTTP/1.0), draining bodies, and pipelining order stalls. The second covers statelessness, cookies, and creating a new Java `HttpClient` per call versus sharing one instance.
+
+<HttpPersistentConnectionsScene />
+
+- [Persistence and close, steps 0 to 1](?s=0&step=0#anim-1): keep the TCP socket open after request 1 to skip handshakes, then close after request 2 sends `Connection: close`.
+- [Body draining and pipelining, steps 2 to 3](?s=0&step=2#anim-1): drain all body bytes so the next boundary stays aligned, and see how strict pipelining order causes head-of-line stalls.
+- [Statelessness, cookies and Java pool, steps 0 to 3](?s=1&step=0#anim-1): never tie user identity to a socket, carry state via cookies, and share a single immutable `HttpClient`.
+
+## Staying open after a response
+
+Recipients decide persistence from the version and `Connection` header of the most recent message (RFC 9112 section 9.3):
+
+| Most recent message | Connection |
+|---|---|
+| Contains `Connection: close` | Closes after this response |
+| Otherwise, HTTP/1.1 or later | Stays open |
+| HTTP/1.0 | Stays open only if `keep-alive` is present; otherwise closes |
+
+Sending two requests over one TCP socket to nginx with `Connection: close` only on the second produced `200 OK` with `Connection: keep-alive` followed by `301` with `Connection: close` and socket teardown. Changing only the version to `HTTP/1.0` returned `Connection: close`.
+
+To reuse a socket safely, no response may rely on rule 8 (closing to mark the end), and both endpoints must keep boundaries clean:
+
+- A server must read the full request body or close the connection after replying.
+- A client must read the full response body before sending the next request on that socket.
+
+## Pipelining and the ordering wall
+
+A client may send multiple requests without waiting for earlier replies, a technique called **pipelining**. However, the server MUST send responses **in the exact order requests arrived** (RFC 9112 section 9.3.2).
+
+If the first response is slow, every response behind it waits (head-of-line blocking). HTTP/2 addresses this by multiplexing independent streams over one connection.
+
+## Statelessness, cookies and Java's connection pool
+
+HTTP is **stateless** (RFC 9110 section 3.3). Every request must be understandable on its own, and unless a connection is secured specifically for one client, a server must not assume two requests on the same socket belong to the same user.
+
+Application state such as a login travels on every request. Commonly, the server sets `Set-Cookie` in a response and the browser returns that value in `Cookie` on subsequent requests (RFC 6265 section 3).
+
+Java 21's `HttpClient` maintains an internal connection pool per client instance. Its documentation notes that constructing a new client per operation usually prevents connection reuse. Because a built `HttpClient` is immutable and thread-safe, **create one and share it**.
+
+Next, we study HTTP caching, freshness lifetimes, weak versus strong `ETag`s, `304 Not Modified`, and `no-cache` versus `no-store`.
+
+## Quiz
+
+<Quiz questions={HTTP_PERSISTENT_CONNECTIONS_QUIZ} />
+
+## Sources
+
+- [RFC 9112 (HTTP/1.1)](https://www.rfc-editor.org/rfc/rfc9112): sections 9.3 persistence and draining bodies, 9.3.2 pipelining order.
+- [RFC 9110 (HTTP semantics)](https://www.rfc-editor.org/rfc/rfc9110): section 3.3 statelessness. [RFC 6265 (Cookies)](https://www.rfc-editor.org/rfc/rfc6265) section 3.
+- Java 21 [HttpClient](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.html) (per-client connection pool and sharing guidance).
+- Observed on nginx 1.29.8: two requests on one TCP connection (`keep-alive` then `close`) and `Connection: close` on HTTP/1.0.
