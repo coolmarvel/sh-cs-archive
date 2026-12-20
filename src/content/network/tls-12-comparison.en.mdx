@@ -1,0 +1,67 @@
+import { Tls12ComparisonScene } from "@/animations/tls-12-comparison/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TLS_12_COMPARISON_QUIZ } from "./tls-12-comparison.quiz";
+
+Servers still keep TLS 1.2 enabled for older clients. Connecting to the same nginx server with `s_client -tls1_2` immediately reveals why TLS 1.3 cut one round trip and encrypted the handshake after `ServerHello`.
+
+## At a glance
+
+- TLS 1.2 does not send a key share in `ClientHello`, so `ServerKeyExchange` and `ClientKeyExchange` take **2 RTT** before HTTP leaves.
+- Without keys in flight 1, **`Certificate` (986 bytes) and chosen ALPN travel in plaintext**, exposing server names to passive observers.
+- TLS 1.2 AES-GCM prepends an **8-byte explicit nonce** plus a 16-byte tag, making the same 66-byte request **90 bytes** (RFC 5288 section 3).
+- TLS 1.0 and 1.1 are deprecated (RFC 8996), and nginx defaults to `ssl_protocols TLSv1.2 TLSv1.3`.
+
+## Follow the animation
+
+The first scenario walks through the TLS 1.2 2-RTT exchange, plaintext 986-byte `Certificate` and 90-byte HTTP request. The second compares TLS 1.3 and TLS 1.2 side by side across round trips, encryption, suite naming and record overhead.
+
+<Tls12ComparisonScene />
+
+- [TLS 1.2 flow, steps 0 to 5](?s=0&step=0#anim-1): plaintext `Certificate` (986 B) leaks in RTT 1, and HTTP GET (90 B) waits until both `Finished` messages complete RTT 2.
+- [1.3 vs 1.2, steps 0 to 3](?s=1&step=0#anim-1): side-by-side view of 1-RTT vs 2-RTT, encrypted vs plain certs, cipher suite structure and 83 B vs 90 B records.
+
+## Full TLS 1.2 handshake: two round trips
+
+Observed records and lengths when connecting to `shop.example` with `s_client -tls1_2`:
+
+| Flight | Client -> Server | Server -> Client |
+|---|---|---|
+| RTT 1 | ClientHello 219 | ServerHello 84, Certificate 986, ServerKeyExchange 114, ServerHelloDone 4 |
+| RTT 2 | ClientKeyExchange 37, ChangeCipherSpec 1, Finished 40 | NewSessionTicket 218, ChangeCipherSpec 1, Finished 40 |
+| After | HTTP request 90 | HTTP response 266 |
+
+Because `ClientHello` sends no key share upfront, the server sends its signed x25519 key in `ServerKeyExchange` during RTT 1, and the client sends `ClientKeyExchange` and `Finished` in RTT 2. HTTP waits until the server's `Finished` completes the second round trip.
+
+## Plaintext certificates on the wire
+
+No traffic keys exist during flight 1 of TLS 1.2, so the 986-byte `Certificate` record crosses the wire in **plaintext** with outer type `handshake` (22).
+
+Any passive observer can read `shop.example` and `Example Lab Issuing CA` straight from the packet, along with the chosen ALPN (`http/1.1`) in `ServerHello`.
+
+## Cipher suites and record overhead
+
+TLS 1.2 cipher suites bundle key exchange, authentication, encryption and hash into one name. Our connection picked `TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384` (OpenSSL prints `ECDHE-ECDSA-AES256-GCM-SHA384`).
+
+| Aspect | TLS 1.3 | TLS 1.2 |
+|---|---|---|
+| Cipher suite name | AEAD and hash only (`TLS_AES_256_GCM_SHA384`) | Bundles key exchange, auth, cipher and hash |
+| Key exchange and signing | Separate (`key_share`, `signature_algorithms`) | Coupled inside the suite name |
+| 66-byte request record | 83 bytes (`+ 1 + 16`) | 90 bytes (`+ 8 nonce + 16`, RFC 5288 sec 3) |
+| Encrypted Finished outer type | `application_data` (23) | Still `handshake` (22, 40 bytes) |
+| Handshake read / written | 1391 bytes read, 409 written | 1482 bytes read, 317 written |
+
+RFC 8996 formally deprecated TLS 1.0 and 1.1. nginx defaults to `ssl_protocols TLSv1.2 TLSv1.3`.
+
+Next, [Session tickets, 0-RTT and PQC](/en/learn/network/tls-session-tickets-0rtt/) explores resumption tickets, 0-RTT trade-offs and hybrid post-quantum key exchange.
+
+## Check yourself
+
+<Quiz questions={TLS_12_COMPARISON_QUIZ} />
+
+## Sources
+
+- [RFC 9846 (TLS 1.3, July 2026)](https://www.rfc-editor.org/rfc/rfc9846) section 1.2 major differences from TLS 1.2.
+- [RFC 5288 (TLS 1.2 AES-GCM)](https://www.rfc-editor.org/rfc/rfc5288) section 3 8-byte explicit nonce per record.
+- [RFC 8996](https://www.rfc-editor.org/rfc/rfc8996) deprecating TLS 1.0 and 1.1.
+- nginx [ngx_http_ssl_module](https://nginx.org/en/docs/http/ngx_http_ssl_module.html) (`ssl_protocols` default `TLSv1.2 TLSv1.3`).
+- Observation: OpenSSL 3.0.13 `s_client -tls1_2` and `tcpdump` record headers.

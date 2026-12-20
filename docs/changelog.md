@@ -1,13 +1,19 @@
 ---
 title: 체인지로그
 created: 2026-12-15
-updated: 2026-12-19
+updated: 2026-12-20
 domain: development
 ---
 
 # 체인지로그 (릴리스 단위)
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
+
+## v1.22.0 (2026-12-20)
+
+- "HTTPS 와 TLS" 를 작은 레슨 일곱 편으로 나누고 RFC 8446 근거를 2026년 7월 RFC 9846 으로 개정(네트워크 15묶음 전체 완료): HTTPS 와 TLS 레코드, TLS 1.3 핸드셰이크와 1-RTT, 인증서 검사: 이름, 기간, 사슬, SNI, ALPN 과 줄 위 평문, TLS 1.2 비교: 2-RTT 와 평문, 세션 티켓, 0-RTT, 양자 내성, 자바 PKIX 오류와 신뢰 저장소. 옛 주소는 묶음의 쪽을 보여 준다
+- `layer-protocols` 의 RFC 8446 출처와 `layer-protocols`, `arp-spoofing` 의 옛 `https-tls` 링크를 갱신
+- `globals.css` 에서 옛 HTTPS 장면의 `.stage-https-*` 규칙 181줄을 정리
 
 ## v1.21.0 (2026-12-19)
 

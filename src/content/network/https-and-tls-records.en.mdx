@@ -1,0 +1,89 @@
+import { HttpsAndTlsRecordsScene } from "@/animations/https-and-tls-records/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { HTTPS_AND_TLS_RECORDS_QUIZ } from "./https-and-tls-records.quiz";
+
+[An HTTP/1.1 message](/en/learn/network/http-message-format/) travels over TCP as plain text. Anyone capturing packets on the same wireless network or an intermediate router can read paths, cookies and bodies. HTTPS inserts TLS between TCP and HTTP to protect the connection.
+
+## At a glance
+
+- `https` is HTTP over a TCP connection secured with TLS, defaulting to port **443** (RFC 9110 section 4.2.2).
+- TLS provides **server authentication, confidentiality and integrity**, but explicitly **does not hide data lengths** (RFC 9846 section 1).
+- Every TLS message travels inside a **record** with a **5-byte header** (type 1, version 2, length 2) (RFC 9846 section 5.1).
+- Every encrypted TLS 1.3 record fixes its outer type to **23 (`application_data`)**, placing the 1-byte real inner type and 16-byte AEAD tag inside the ciphertext (RFC 9846 section 5.2).
+
+## Follow the animation
+
+The first scenario wraps a 66-byte plain HTTP request into an 83-byte encrypted record by appending the 1-byte inner type and 16-byte tag. The second wraps a 52-byte `Finished` handshake message and shows how its outer header still reads 23.
+
+<HttpsAndTlsRecordsScene />
+
+- [Wrap HTTP, steps 0 to 3](?s=0&step=0#anim-1): 66 bytes of HTTP plus inner type 23 (1 byte) and a 16-byte AEAD tag become an 83-byte record with a 5-byte outer header.
+- [Wrap handshake, steps 0 to 3](?s=1&step=0#anim-1): `Finished` keeps real inner type 22 inside the ciphertext while its outer header shows 23 (`application_data`).
+
+## The three properties HTTPS adds
+
+RFC 9110 section 4.2.2 defines `https` as HTTP over a TLS-secured TCP connection. Securing the connection means authenticating that the server represents the target origin and ensuring confidentiality and integrity acceptable to both sides.
+
+RFC 9846 section 1 lists the three properties of the secure channel TLS builds.
+
+| Property | What RFC 9846 states | With plain HTTP |
+|---|---|---|
+| Authentication | The server is always authenticated (client auth is optional) | Cannot distinguish a spoofed server with the same name |
+| Confidentiality | Data sent after establishment is visible only to the endpoints (lengths are not hidden) | Paths, headers and cookies are readable on the path |
+| Integrity | Any tampering in transit is detected by the receiver | Silent edits to headers or bodies go unnoticed |
+
+> All observed record sizes and command outputs across this TLS group come from connecting OpenSSL 3.0.13 `s_client`, curl 8.17.0 and Temurin OpenJDK 21.0.13.1 to `nginx:1.29-alpine` (nginx 1.29.8, OpenSSL 3.5.6) using lab certificates and inspecting record headers in `tcpdump`.
+
+## Records: the box TLS uses for bytes
+
+Handshake messages, alerts and HTTP traffic all ride inside **TLS records**. Every record begins with a 5-byte header (RFC 9846 section 5.1).
+
+| Field | Size | Value |
+|---|---|---|
+| Content type | 1 byte | handshake 22, change_cipher_spec 20, alert 21, application_data 23 |
+| Version (`legacy_record_version`) | 2 bytes | TLS 1.2 value `0x0303` |
+| Length | 2 bytes | Byte count following the 5-byte header |
+
+The record version field stays at `0x0303` in TLS 1.3. Only the initial `ClientHello` record may use `0x0301` for compatibility with older equipment, which also matched our captured `ClientHello`.
+
+## Once encrypted, the outer type is always 23
+
+After encryption keys are active, TLS 1.3 writes **`application_data` (23)** in the outer type field of every encrypted record. The real content type sits as the final byte inside the decrypted plaintext (RFC 9846 section 5.2).
+
+Without extra padding, an encrypted TLS 1.3 record length equals **payload + 1-byte inner type + 16-byte AEAD tag**. Our 66-byte `GET /hello.txt HTTP/1.1` request became `66 + 1 + 16 = 83` bytes, and the 52-byte `Finished` message became `52 + 1 + 16 = 69` bytes.
+
+> RFC 9846 section 5.2 notes that fixing the outer type to 23 keeps encrypted traffic compatible with middleboxes built for earlier TLS versions.
+
+## Every record sent during one request
+
+These are all TLS 1.3 records captured on the wire while fetching `https://shop.example/hello.txt` once. Lengths exclude the 5-byte record header.
+
+| Direction | Outer type | Length | Inside |
+|---|---|---|---|
+| Client -> Server | handshake (22) | 324 | ClientHello (plaintext) |
+| Server -> Client | handshake (22) | 122 | ServerHello (plaintext) |
+| Server -> Client | change_cipher_spec (20) | 1 | Dummy compatibility byte |
+| Server -> Client | application_data (23) | 64 | EncryptedExtensions |
+| Server -> Client | application_data (23) | 1008 | Certificate |
+| Server -> Client | application_data (23) | 97 | CertificateVerify |
+| Server -> Client | application_data (23) | 69 | Finished |
+| Client -> Server | change_cipher_spec (20) | 1 | Dummy compatibility byte |
+| Client -> Server | application_data (23) | 69 | Finished |
+| Client -> Server | application_data (23) | 83 | HTTP request (66 + 1 + 16) |
+| Server -> Client | application_data (23) | 298, 298 | Two NewSessionTicket records |
+| Server -> Client | application_data (23) | 259 | HTTP response |
+| Both | application_data (23) | 19 | `close_notify` alert (2 + 1 + 16) |
+
+The six records from `ServerHello` through `Finished` arrived together in a single TCP segment of **1391 bytes**, matching the `s_client` summary of 1391 bytes read and 409 bytes written during the handshake.
+
+Next, [TLS 1.3 handshake and 1-RTT](/en/learn/network/tls-13-handshake/) traces how these messages agree on keys in one round trip.
+
+## Check yourself
+
+<Quiz questions={HTTPS_AND_TLS_RECORDS_QUIZ} />
+
+## Sources
+
+- [RFC 9846 (TLS 1.3, July 2026, obsoletes RFC 8446)](https://www.rfc-editor.org/rfc/rfc9846). Section 1 authentication, confidentiality, integrity and lengths not hidden, 5.1 `legacy_record_version`, 5.2 outer type 23 and inner content type.
+- [RFC 9110 (HTTP Semantics)](https://www.rfc-editor.org/rfc/rfc9110) section 4.2.2 `https` URI scheme and default port 443.
+- Observation: OpenSSL 3.0.13 `s_client` connecting to `nginx:1.29-alpine` (nginx 1.29.8, OpenSSL 3.5.6) verified against `tcpdump` record headers and `-trace`.

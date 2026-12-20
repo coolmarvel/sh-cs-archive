@@ -1,0 +1,67 @@
+import { Tls12ComparisonScene } from "@/animations/tls-12-comparison/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TLS_12_COMPARISON_QUIZ } from "./tls-12-comparison.quiz";
+
+오래된 클라이언트나 사내 장비를 지원하려고 서버는 여전히 TLS 1.2 를 함께 열어 둡니다. 같은 서버에 `s_client -tls1_2` 로 접속해 보면, TLS 1.3 이 왜 **왕복 한 번을 줄이고 인증서를 감추게 바뀌었는지** 한눈에 드러납니다.
+
+## 한눈에 보기
+
+- TLS 1.2 는 `ClientHello` 에 키 교환 값을 미리 보내지 않아 `ServerKeyExchange` 와 `ClientKeyExchange` 를 주고받는 **2-RTT** 뒤에야 HTTP 요청이 나간다.
+- 첫 왕복에 키가 없으므로 서버의 **`Certificate`(986바이트)와 고른 ALPN 이 평문**으로 지나가 엿보는 쪽이 그대로 읽는다.
+- TLS 1.2 AES-GCM 레코드는 **8바이트 명시적 nonce** 와 16바이트 태그를 붙여 같은 66바이트 요청이 **90바이트**가 된다(RFC 5288 3절).
+- TLS 1.0 과 1.1 은 공식 폐기되었고(RFC 8996), nginx 의 `ssl_protocols` 기본값은 `TLSv1.2 TLSv1.3` 이다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 TLS 1.2 의 2-RTT 흐름과 평문 인증서(986바이트), 90바이트 HTTP 요청을 단계별로 따라갑니다. 둘째 시나리오는 왕복 수, 인증서 암호화, 암호 모음 이름, 레코드 오버헤드를 TLS 1.3 과 나란히 대조합니다.
+
+<Tls12ComparisonScene />
+
+- [TLS 1.2 흐름 0 ~ 5단계](?s=0&step=0#anim-1): 첫 왕복에 평문 `Certificate` 986바이트가 노출되고, 둘째 왕복의 양쪽 `Finished` 뒤에야 90바이트 HTTP 요청이 나간다.
+- [1.3 vs 1.2 대조 0 ~ 3단계](?s=1&step=0#anim-1): 1-RTT 대 2-RTT, 암호화 대 평문 인증서, 암호 모음 구조, 83바이트 대 90바이트 차이를 정리한다.
+
+## TLS 1.2 전체 핸드셰이크: 왕복 둘
+
+실험에서 같은 `shop.example` 서버에 `s_client -tls1_2` 로 접속했을 때 오간 레코드와 길이입니다.
+
+| 차례 | 클라이언트 -> 서버 | 서버 -> 클라이언트 |
+|---|---|---|
+| 첫 왕복 | ClientHello 219 | ServerHello 84, Certificate 986, ServerKeyExchange 114, ServerHelloDone 4 |
+| 둘째 왕복 | ClientKeyExchange 37, ChangeCipherSpec 1, Finished 40 | NewSessionTicket 218, ChangeCipherSpec 1, Finished 40 |
+| 그 뒤 | HTTP 요청 90 | HTTP 응답 266 |
+
+TLS 1.2 가 왕복을 한 번 더 쓰는 까닭은 **클라이언트가 키 교환 값을 미리 보내지 않기 때문**입니다. 첫 왕복에 서버가 `ServerKeyExchange` 로 서명된 x25519 공개 키를 보내고, 둘째 왕복에 클라이언트가 `ClientKeyExchange` 와 `Finished` 를 보내 서버의 `Finished` 까지 받은 뒤에야 HTTP 요청이 나갑니다.
+
+## 인증서가 평문으로 노출된다
+
+첫 왕복 시점에는 아직 세션 키가 만들어지지 않았습니다. 그래서 TLS 1.2 의 `Certificate` 레코드 986바이트는 바깥 형식이 `handshake`(22)인 **평문**으로 전송됩니다.
+
+중간에서 패킷을 엿보는 사람도 `shop.example` 과 `Example Lab Issuing CA` 인증서 이름, 그리고 `ServerHello` 에 담긴 고른 ALPN(`http/1.1`)을 그대로 읽습니다.
+
+## 암호 모음 이름과 레코드 크기 차이
+
+TLS 1.2 의 암호 모음 이름에는 키 교환과 서명 방식까지 한꺼번에 묶여 있습니다. 실험에서 고른 모음은 IANA 이름 `TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384`(OpenSSL 표기 `ECDHE-ECDSA-AES256-GCM-SHA384`)였습니다.
+
+| 비교 항목 | TLS 1.3 | TLS 1.2 |
+|---|---|---|
+| 암호 모음 이름 | AEAD 와 해시만 (`TLS_AES_256_GCM_SHA384`) | 키 교환, 서명, 암호, 해시 모두 묶임 |
+| 키 교환과 서명 | `key_share` 와 `signature_algorithms` 로 분리 | 암호 모음 안에 함께 고정 |
+| 66바이트 요청 레코드 | 83바이트 (`+ 1 + 16`) | 90바이트 (`+ 8 nonce + 16`, RFC 5288 3절) |
+| 암호화 Finished 바깥 형식 | `application_data` (23) | 여전히 `handshake` (22, 40바이트) |
+| 핸드셰이크 읽고 쓴 양 | 읽기 1391바이트, 쓰기 409바이트 | 읽기 1482바이트, 쓰기 317바이트 |
+
+TLS 1.0 과 1.1 은 RFC 8996 이 공식으로 폐기했습니다. 현재 nginx 의 `ssl_protocols` 기본값은 `TLSv1.2 TLSv1.3` 입니다.
+
+연결을 다시 열 때 인증서 전송을 줄이는 세션 티켓, 0-RTT, 그리고 양자 내성 키 교환은 다음 레슨 [세션 티켓, 0-RTT, 양자 내성](/learn/network/tls-session-tickets-0rtt/)에서 이어 갑니다.
+
+## 확인 퀴즈
+
+<Quiz questions={TLS_12_COMPARISON_QUIZ} />
+
+## 출처
+
+- [RFC 9846 (TLS 1.3, 2026년 7월)](https://www.rfc-editor.org/rfc/rfc9846) 1.2절 TLS 1.2 와의 주요 차이.
+- [RFC 5288 (TLS 1.2 AES-GCM)](https://www.rfc-editor.org/rfc/rfc5288) 3절 레코드마다 싣는 8바이트 명시적 nonce.
+- [RFC 8996](https://www.rfc-editor.org/rfc/rfc8996) TLS 1.0 과 1.1 공식 폐기.
+- nginx 문서 [ngx_http_ssl_module](https://nginx.org/en/docs/http/ngx_http_ssl_module.html)(`ssl_protocols` 기본값 `TLSv1.2 TLSv1.3`).
+- 관찰: OpenSSL 3.0.13 `s_client -tls1_2` 와 `tcpdump` 레코드 머리 측정.

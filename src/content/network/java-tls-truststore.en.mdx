@@ -1,0 +1,193 @@
+import { JavaTlsTruststoreScene } from "@/animations/java-tls-truststore/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { JAVA_TLS_TRUSTSTORE_QUIZ } from "./java-tls-truststore.quiz";
+
+An internal HTTPS service often works in a browser after installing the company root into the OS, yet Java code still throws `PKIX path building failed`. Java (JSSE) checks its **own JDK trust store** instead of the OS root store.
+
+## At a glance
+
+- `PKIX path building failed` means the received certificate chain did not reach a trusted root in Java's trust store (PKIX refers to RFC 5280 path validation).
+- JSSE looks up trust stores in order: **`javax.net.ssl.trustStore` -> `jssecacerts` -> `cacerts`**, and uses **only that file** when `trustStore` is set.
+- Always **copy `cacerts` first and import internal roots with `keytool -importcert`** so public HTTPS sites keep working (default `cacerts` password: `changeit`).
+- Never disable verification with a no-op `TrustManager`; trace handshakes using `-Djavax.net.debug=ssl:handshake`.
+
+## Follow the animation
+
+The first scenario shows Java 21 `HttpClient` failing with a PKIX error on default `cacerts`, then succeeding after importing the lab root via `keytool`. The second exposes the trap of pointing `trustStore` at a single-root file.
+
+<JavaTlsTruststoreScene />
+
+- [Fix PKIX, steps 0 to 4](?s=0&step=0#anim-1): JSSE checks the lookup order, throws `PKIX` when the root is missing, and succeeds once imported via `keytool`.
+- [Store trap, steps 0 to 3](?s=1&step=0#anim-1): `trustStore` replaces `cacerts`, breaking public sites unless you start from a copy of `cacerts`.
+
+## Java 21 HttpClient example
+
+`Tls.java` fetches one HTTPS URL and prints either the negotiated protocol and cipher suite or the thrown exception.
+
+```java
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import javax.net.ssl.SSLSession;
+
+public class Tls {
+    public static void main(String[] args) throws Exception {
+        HttpClient client = HttpClient.newHttpClient();
+        HttpRequest req = HttpRequest.newBuilder(URI.create(args[0])).build();
+        try {
+            HttpResponse<String> res = client.send(req, HttpResponse.BodyHandlers.ofString());
+            System.out.println(res.version() + " " + res.statusCode() + " " + res.body().strip());
+            SSLSession s = res.sslSession().orElseThrow();
+            System.out.println(s.getProtocol() + " " + s.getCipherSuite());
+            System.out.println("peer: " + s.getPeerPrincipal());
+        } catch (Exception e) {
+            System.out.println(e);
+        }
+    }
+}
+```
+
+## PKIX path building failed and wire behavior
+
+Running with default `cacerts` (117 public roots in Temurin OpenJDK 21.0.13.1) against our lab-signed `shop.example`:
+
+```text
+$ java Tls.java https://shop.example/hello.txt
+javax.net.ssl.SSLHandshakeException: (certificate_unknown) PKIX path building failed: sun.security.provider.certpath.SunCertPathBuilderException: unable to find valid certification path to requested target
+```
+
+Following the cause chain reveals `ValidatorException` and `SunCertPathBuilderException`, with JSSE attaching the TLS alert name `certificate_unknown`.
+
+> Packet capture revealed a subtle difference: OpenSSL 3.0.13 put a 2-byte plaintext `unknown_ca` alert on the wire, whereas Temurin 21 sent only the 1-byte ChangeCipherSpec and **closed TCP with FIN without sending an alert record**. Server logs may therefore show no alert name.
+
+## Trust store lookup order and keytool
+
+When creating an `X509TrustManager`, JSSE checks trust stores in this order:
+
+1. If `-Djavax.net.ssl.trustStore` is set, use **only that file**.
+2. Otherwise `<java-home>/lib/security/jssecacerts`.
+3. Otherwise `<java-home>/lib/security/cacerts` (default initial password `changeit`).
+
+Importing the lab root with `keytool` and running again:
+
+```bash
+keytool -importcert -alias example-lab-root -file root.crt \
+  -keystore lab-trust.p12 -storetype PKCS12 -storepass changeit -noprompt
+java -Djavax.net.ssl.trustStore=lab-trust.p12 -Djavax.net.ssl.trustStorePassword=changeit \
+  Tls.java https://shop.example/hello.txt
+```
+
+```text
+HTTP_1_1 200 hello, tls
+TLSv1.3 TLS_AES_256_GCM_SHA384
+peer: CN=shop.example
+```
+
+Because `lab-trust.p12` holds only the lab root, this JVM cannot open public HTTPS sites. In production, always **copy `cacerts` first and import internal roots into that copy**.
+
+## Hostname mismatch, never disabling checks, debug flags
+
+Opening `https://api.shop.example/hello.txt` with the same trust store fails SAN hostname validation:
+
+```text
+javax.net.ssl.SSLHandshakeException: (certificate_unknown) No subject alternative DNS name matching api.shop.example found.
+```
+
+Never silence TLS errors with an accept-all `TrustManager`, which lets spoofed servers pass. Fix chain errors in the trust store and name errors in the certificate SAN or target hostname.
+
+Two JVM properties help diagnose TLS issues:
+
+| JVM option | Effect |
+|---|---|
+| `-Djdk.tls.client.protocols=TLSv1.2` | Restricts client TLS versions (for legacy server checks) |
+| `-Djavax.net.debug=ssl:handshake` | Prints each handshake message produced and consumed |
+
+```text
+javax.net.ssl|DEBUG|...|Produced ClientHello handshake message (
+javax.net.ssl|DEBUG|...|Consuming ServerHello handshake message (
+javax.net.ssl|DEBUG|...|Negotiated protocol version: TLSv1.3
+javax.net.ssl|DEBUG|...|Consuming EncryptedExtensions handshake message (
+javax.net.ssl|DEBUG|...|Consuming server Certificate handshake message (
+javax.net.ssl|DEBUG|...|Found trusted certificate (
+javax.net.ssl|DEBUG|...|Consuming CertificateVerify handshake message (
+javax.net.ssl|DEBUG|...|Consuming server Finished handshake message (
+javax.net.ssl|DEBUG|...|Produced client Finished handshake message (
+javax.net.ssl|DEBUG|...|Consuming NewSessionTicket message (
+```
+
+> Java's `ClientHello` was 456 bytes (larger than OpenSSL's 324 bytes) because it offered both `x25519` and `secp256r1` key shares plus ALPN `[h2, http/1.1]`.
+
+## Try it yourself (Docker + OpenSSL + Java)
+
+With Docker and OpenSSL on Linux or WSL, you can reproduce every experiment in this TLS group.
+
+### 1. Generate three lab certificates
+
+```bash
+mkdir -p tlslab/pki && cd tlslab/pki
+openssl ecparam -name prime256v1 -genkey -noout -out root.key
+openssl req -x509 -new -key root.key -sha256 -days 3650 -subj "/O=Example Lab/CN=Example Lab Root CA" \
+  -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" -out root.crt
+openssl ecparam -name prime256v1 -genkey -noout -out inter.key
+openssl req -new -key inter.key -subj "/O=Example Lab/CN=Example Lab Issuing CA" -out inter.csr
+printf 'basicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid\n' > inter.ext
+openssl x509 -req -in inter.csr -CA root.crt -CAkey root.key -CAcreateserial -sha256 -days 1825 -extfile inter.ext -out inter.crt
+openssl ecparam -name prime256v1 -genkey -noout -out shop.key
+openssl req -new -key shop.key -subj "/CN=shop.example" -out shop.csr
+printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:shop.example,DNS:www.shop.example\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid\n' > shop.ext
+openssl x509 -req -in shop.csr -CA inter.crt -CAkey inter.key -CAcreateserial -sha256 -days 90 -extfile shop.ext -out shop.crt
+cat shop.crt inter.crt > shop-fullchain.crt
+cd ..
+```
+
+### 2. Start nginx
+
+```bash
+cat > tls.conf <<'EOF'
+server {
+    listen 443 ssl default_server;
+    server_name shop.example;
+    ssl_certificate     /pki/shop-fullchain.crt;
+    ssl_certificate_key /pki/shop.key;
+    root /usr/share/nginx/html;
+}
+EOF
+docker network create tlslab
+docker run -d --rm --name tls-web --network tlslab --network-alias shop.example --network-alias api.shop.example \
+  -p 127.0.0.1:8443:443 -v "$PWD/pki:/pki:ro" -v "$PWD/tls.conf:/etc/nginx/conf.d/tls.conf:ro" nginx:1.29-alpine
+docker exec tls-web sh -c 'printf "hello, tls\n" > /usr/share/nginx/html/hello.txt'
+```
+
+### 3. Test with OpenSSL, curl and Java, then clean up
+
+```bash
+openssl s_client -connect 127.0.0.1:8443 -servername shop.example -CAfile pki/root.crt \
+  -verify_hostname shop.example -verify_return_error -trace < /dev/null | less
+openssl s_client -connect 127.0.0.1:8443 -servername shop.example -tls1_2 -CAfile pki/root.crt < /dev/null
+openssl s_client -connect 127.0.0.1:8443 -servername shop.example -verify_return_error < /dev/null
+curl -v --cacert pki/root.crt --resolve shop.example:8443:127.0.0.1 https://shop.example:8443/hello.txt
+curl --cacert pki/root.crt --resolve api.shop.example:8443:127.0.0.1 https://api.shop.example:8443/hello.txt
+```
+
+Place `Tls.java` in the same folder and run inside the Temurin container (`--user` keeps file ownership):
+
+```bash
+docker run --rm --network tlslab --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/w" -w /w \
+  eclipse-temurin:21-jdk java Tls.java https://shop.example/hello.txt
+docker run --rm --network tlslab --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/w" -w /w eclipse-temurin:21-jdk sh -c \
+  'keytool -importcert -alias example-lab-root -file pki/root.crt -keystore lab-trust.p12 -storetype PKCS12 -storepass changeit -noprompt &&
+   java -Djavax.net.ssl.trustStore=lab-trust.p12 -Djavax.net.ssl.trustStorePassword=changeit -Djavax.net.debug=ssl:handshake Tls.java https://shop.example/hello.txt'
+```
+
+Clean up with `docker stop tls-web` and `docker network rm tlslab`.
+
+## Check yourself
+
+<Quiz questions={JAVA_TLS_TRUSTSTORE_QUIZ} />
+
+## Sources
+
+- Java 21 [JSSE Reference Guide](https://docs.oracle.com/en/java/javase/21/security/java-secure-socket-extension-jsse-reference-guide.html) (`Creating an X509TrustManager` lookup order, `javax.net.debug=ssl:handshake`, `jdk.tls.client.protocols`).
+- Java 21 [keytool](https://docs.oracle.com/en/java/javase/21/docs/specs/man/keytool.html) (`cacerts` and initial password `changeit`), [HttpClient](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.html).
+- Observation: Eclipse Temurin OpenJDK 21.0.13.1 against `nginx:1.29-alpine` for exception text, debug logs and `tcpdump` capture.

@@ -1,0 +1,70 @@
+import { TlsSessionTickets0rttScene } from "@/animations/tls-session-tickets-0rtt/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TLS_SESSION_TICKETS_0RTT_QUIZ } from "./tls-session-tickets-0rtt.quiz";
+
+같은 서버에 다시 접속할 때마다 큰 인증서 사슬과 서명을 매번 다시 검증하면 바이트와 계산이 낭비됩니다. TLS 1.3 은 **세션 티켓**으로 이 비용을 줄이고, 한 발 더 나간 **0-RTT** 와 양자 컴퓨터에 대비한 **하이브리드 키 교환**까지 지원합니다.
+
+## 한눈에 보기
+
+- 클라이언트의 `ClientHello` 에 알맞은 `psk_key_exchange_modes` 확장이 있었다면, 서버는 클라이언트 `Finished` 를 받은 뒤 언제든 `NewSessionTicket` 을 보낼 수 있다(RFC 9846 4.7.1절).
+- 티켓(`pre_shared_key`)으로 다시 붙으면 `Certificate` 와 `CertificateVerify` 를 빼 서버 핸드셰이크가 1391바이트에서 **267바이트**로 줄고, `psk_dhe_ke` 모드로 전방 보안도 지킨다.
+- **0-RTT** 는 재접속 `ClientHello` 에 첫 요청까지 붙이지만 PSK 키에만 의존해 전방 보안 성질이 약하고 연결 간 **되풀이(replay) 차단 보장이 없다**(RFC 9846 2.3절).
+- OpenSSL 3.5 는 기본 키 교환에 **`X25519MLKEM768`(IANA 4588)** 을 먼저 내놓아 `ClientHello` 가 1558바이트로 커지지만 1-RTT 순서는 같다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 첫 연결에서 받은 298바이트 티켓으로 다시 붙어 서버 응답을 267바이트로 줄이면서 `psk_dhe_ke` 로 전방 보안을 유지하는 과정입니다. 둘째 시나리오는 0-RTT 의 되풀이 위험과 OpenSSL 3.5 하이브리드 키 교환을 차례로 보여 줍니다.
+
+<TlsSessionTickets0rttScene />
+
+- [티켓 재접속 0 ~ 4단계](?s=0&step=0#anim-1): `pre_shared_key`(299 B)로 `ClientHello` 는 612 B 가 되지만 서버는 인증서와 서명을 빼고 267 B 만 보낸다.
+- [0-RTT 와 PQC 0 ~ 4단계](?s=1&step=0#anim-1): 0-RTT 는 되풀이 위험으로 nginx 기본값이 `off` 이고, `X25519MLKEM768`(4588)은 `ClientHello` 가 1558 B 로 커져도 1-RTT 를 유지한다.
+
+## NewSessionTicket 과 티켓 재접속
+
+첫 핸드셰이크가 끝나고 서버가 클라이언트 `Finished` 를 받은 뒤, 클라이언트의 `ClientHello` 에 알맞은 `psk_key_exchange_modes` 확장이 있었다면 서버는 언제든 `NewSessionTicket` 메시지를 보낼 수 있습니다(RFC 9846 4.7.1절).
+
+실험의 nginx 는 기본 설정(`ssl_session_tickets on`, `ssl_session_timeout 5m`)에 따라 유효 시간 힌트 300초짜리 298바이트 티켓 두 개를 내려 보냈습니다.
+
+받은 티켓을 `s_client -sess_out` 으로 저장했다가 `-sess_in` 으로 다시 접속하면 `Reused, TLSv1.3` 이 찍히며 인증서와 서명 교환이 빠집니다.
+
+| 항목 | 첫 연결 | 티켓 재접속 |
+|---|---|---|
+| `ClientHello` | 324바이트 | 612바이트(`pre_shared_key` 확장 299바이트 포함) |
+| `Certificate`, `CertificateVerify` | 보낸다 | 보내지 않는다 |
+| 서버 핸드셰이크 합계 | 1391바이트 | 267바이트 |
+
+이때도 `psk_key_exchange_modes` 가 **`psk_dhe_ke`** 로 협상되므로 x25519 임시 키 교환을 함께 수행합니다. 따라서 새 연결의 키는 티켓 값 하나로만 결정되지 않고 전방 보안이 그대로 유지됩니다.
+
+## 0-RTT: 첫 요청까지 미리 보내는 대가
+
+**0-RTT** 는 티켓으로 다시 붙을 때 `ClientHello` 와 같은 비행에 **첫 HTTP 요청(`early_data`)까지** 실어 보내는 방식입니다. 왕복을 0으로 줄이는 대신 RFC 9846 2.3절이 짚는 두 가지 보안 한계가 따릅니다.
+
+- **약한 전방 보안**: 0-RTT 데이터는 `ServerHello` 의 새 키 교환 없이 제공한 PSK 에서 유도한 키로만 암호화된다. 서버가 티켓을 일회용으로 즉시 지운다는 대역 밖 보장이 없는 한 클라이언트는 전방 보안을 가정할 수 없다.
+- **되풀이 공격(replay) 위험**: 연결 사이 되풀이를 막는 프로토콜 보장이 없다. 공격자가 0-RTT 패킷을 잡았다가 서버로 다시 보내면 같은 요청이 두 번 실행될 수 있다.
+
+그래서 결제나 주문처럼 **상태를 바꾸는 요청**에는 0-RTT 를 쓰지 않는 것이 안전합니다. nginx 의 `ssl_early_data` 기본값도 꺼짐(`off`)이며, 실험 요약에도 `Early data was not sent` 가 찍혔습니다.
+
+## 양자 내성 하이브리드: X25519MLKEM768
+
+최신 OpenSSL 3.5 는 키 교환 기본 목록의 맨 앞에 **`X25519MLKEM768`**(IANA TLS Supported Groups 4588번)을 둡니다. 고전 타원곡선 x25519 와 NIST 표준 양자 내성 키 캡슐화 ML-KEM-768 을 함께 쓰는 하이브리드 방식이라 둘 중 하나만 안전해도 세션 키가 지켜집니다.
+
+| 클라이언트 | 협상한 키 교환 그룹 | `ClientHello` 크기 |
+|---|---|---|
+| OpenSSL 3.0.13 `s_client` | `x25519` 단독 | 324바이트 |
+| OpenSSL 3.5.6 `curl 8.17.0` | `X25519MLKEM768` (4588) | 1558바이트 |
+
+실험의 컨테이너 `curl 8.17.0` 도 `TLSv1.3 / TLS_AES_256_GCM_SHA384 / X25519MLKEM768` 로 연결되었습니다. 공개 키 공유 값이 커져 `ClientHello` 가 1558바이트로 늘었지만 핸드셰이크 메시지 순서와 **1-RTT 왕복 수는 변하지 않습니다**.
+
+이제 마지막 레슨 [자바 PKIX 오류와 신뢰 저장소](/learn/network/java-tls-truststore/)에서 자바 `HttpClient` 와 `keytool`, 그리고 직접 돌려 볼 수 있는 도커 실습을 마무리합니다.
+
+## 확인 퀴즈
+
+<Quiz questions={TLS_SESSION_TICKETS_0RTT_QUIZ} />
+
+## 출처
+
+- [RFC 9846 (TLS 1.3, 2026년 7월)](https://www.rfc-editor.org/rfc/rfc9846). 2.3절 0-RTT 의 약한 전방 보안과 연결 간 되풀이 위험, 4.7.1절 `psk_key_exchange_modes` 조건과 `NewSessionTicket`.
+- [IANA TLS Supported Groups](https://www.iana.org/assignments/tls-parameters/tls-parameters.xhtml#tls-parameters-8) 4588번 `X25519MLKEM768`.
+- [OpenSSL 3.5 변경 기록](https://openssl-library.org/news/openssl-3.5-notes/)(기본 key share `X25519MLKEM768` 과 `X25519`).
+- nginx 문서 [ngx_http_ssl_module](https://nginx.org/en/docs/http/ngx_http_ssl_module.html)(`ssl_session_tickets`, `ssl_session_timeout`, `ssl_early_data` 기본값).

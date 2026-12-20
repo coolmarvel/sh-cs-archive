@@ -1,0 +1,89 @@
+import { HttpsAndTlsRecordsScene } from "@/animations/https-and-tls-records/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { HTTPS_AND_TLS_RECORDS_QUIZ } from "./https-and-tls-records.quiz";
+
+[HTTP 메시지 한 통](/learn/network/http-message-format/)은 TCP 위에 평문 글자로 오갑니다. 같은 무선 망이나 중간 라우터에서 패킷을 잡으면 요청 경로, 쿠키, 본문이 그대로 보입니다. HTTPS 는 그 사이에 TLS 계층을 한 장 끼워 넣어 이 문제를 막습니다.
+
+## 한눈에 보기
+
+- `https` 는 TCP 연결 위에서 TLS 로 보호한 HTTP 이며 기본 포트는 **443**이다(RFC 9110 4.2.2절).
+- TLS 가 만드는 안전한 통로는 **서버 인증, 기밀성, 무결성** 세 성질을 주지만 전송하는 데이터의 **길이는 감추지 않는다**(RFC 9846 1절).
+- TLS 는 모든 바이트를 **5바이트 머리(형식 1, 판 2, 길이 2)** 를 붙인 레코드에 담아 보낸다(RFC 9846 5.1절).
+- TLS 1.3 에서 암호화한 레코드는 바깥 형식을 **언제나 23(`application_data`)** 으로 적고, 진짜 형식 1바이트와 AEAD 태그 16바이트를 안쪽에 붙인다(RFC 9846 5.2절).
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 평문 HTTP 요청 66바이트가 안쪽 형식 1바이트와 태그 16바이트를 더해 83바이트 레코드로 포장되는 과정을 보여 줍니다. 둘째 시나리오는 핸드셰이크 메시지 `Finished`(52바이트)도 암호화 뒤에는 바깥 형식이 23으로 바뀌는 모습을 비교합니다.
+
+<HttpsAndTlsRecordsScene />
+
+- [HTTP 요청 포장 0 ~ 3단계](?s=0&step=0#anim-1): 66바이트 요청에 안쪽 형식 23(1바이트)과 태그 16바이트가 더해져 길이 83바이트 레코드가 된다.
+- [핸드셰이크 포장 0 ~ 3단계](?s=1&step=0#anim-1): 진짜 형식은 handshake(22)지만 암호화 뒤 바깥 머리에는 application_data(23)가 적힌다.
+
+## HTTPS 가 더하는 세 가지 성질
+
+RFC 9110 4.2.2절은 `https` 를 TLS 로 보호한 TCP 연결 위의 HTTP 로 정의합니다. 서버가 주소의 이름을 대신한다는 인증과 양쪽이 받아들일 기밀성, 무결성을 갖추는 것이 보호의 뜻입니다.
+
+TLS 가 만드는 통로의 세 성질은 RFC 9846 1절에 적혀 있습니다.
+
+| 성질 | RFC 9846 의 설명 | 평문 HTTP 였다면 |
+|---|---|---|
+| 인증 | 서버는 언제나 인증한다(클라이언트 인증은 선택) | 같은 이름의 가짜 서버를 가릴 수 없다 |
+| 기밀성 | 연결 뒤 주고받는 데이터는 양쪽만 읽는다(길이는 감추지 않음) | 중간 라우터와 같은 무선 망에서 요청과 쿠키가 그대로 보인다 |
+| 무결성 | 중간에서 한 바이트라도 바꾸면 받는 쪽이 알아챈다 | 응답 본문이나 헤더를 몰래 고쳐도 알 수 없다 |
+
+> 이 묶음의 모든 레코드 길이와 명령 출력은 OpenSSL 3.0.13 으로 만든 실험용 인증서를 `nginx:1.29-alpine`(nginx 1.29.8, OpenSSL 3.5.6)에 얹고 OpenSSL 3.0.13 `s_client`, curl 8.17.0, Temurin OpenJDK 21.0.13.1 로 접속해 `tcpdump` 로 관찰한 값입니다.
+
+## 레코드: TLS 가 바이트를 싣는 상자
+
+TLS 는 핸드셰이크 메시지도, 경고도, HTTP 데이터도 모두 **레코드**라는 상자에 담습니다. 레코드 머리는 언제나 5바이트입니다(RFC 9846 5.1절).
+
+| 칸 | 크기 | 값 |
+|---|---|---|
+| 내용 형식 | 1바이트 | 핸드셰이크 22, ChangeCipherSpec 20, 경고 21, 응용 데이터 23 |
+| 판 (`legacy_record_version`) | 2바이트 | TLS 1.2 의 번호 `0x0303` |
+| 길이 | 2바이트 | 머리 5바이트 뒤에 오는 바이트 수 |
+
+판 칸은 TLS 1.3 에서도 `0x0303` 으로 고정합니다. 다만 맨 처음 보내는 `ClientHello` 레코드만 오래된 장비 호환을 위해 `0x0301` 일 수 있고, 실험에서 잡은 첫 `ClientHello` 레코드도 `0x0301` 이었습니다.
+
+## 암호화하면 바깥 형식은 모두 23 이다
+
+TLS 1.3 은 암호화 키가 생긴 뒤 보내는 레코드의 바깥 형식을 **언제나 `application_data`(23)** 으로 적습니다. 진짜 형식은 복호화한 뒤 안쪽 맨 끝 1바이트에서 읽습니다(RFC 9846 5.2절).
+
+그래서 패딩이 없을 때 TLS 1.3 암호화 레코드의 길이는 **내용 + 안쪽 형식 1바이트 + AEAD 인증 태그 16바이트**입니다. 실험의 HTTP 요청 `GET /hello.txt HTTP/1.1` 66바이트는 `66 + 1 + 16 = 83` 바이트 레코드가 되었고, 52바이트 `Finished` 는 `52 + 1 + 16 = 69` 바이트가 되었습니다.
+
+> RFC 9846 5.2절은 바깥 형식을 23 으로 통일하는 까닭을 이전 TLS 판을 읽던 중간 장비(방화벽, 프록시)와 어울리기 위해서라고 적습니다.
+
+## 한 번 접속에 줄 위로 나간 레코드
+
+실험에서 `https://shop.example/hello.txt` 를 한 번 받는 동안 줄 위에 찍힌 TLS 1.3 레코드 전체 목록입니다. 길이는 레코드 머리 5바이트를 뺀 값입니다.
+
+| 방향 | 바깥 형식 | 길이 | 안에 든 것 |
+|---|---|---|---|
+| 클라이언트 -> 서버 | handshake (22) | 324 | ClientHello (평문) |
+| 서버 -> 클라이언트 | handshake (22) | 122 | ServerHello (평문) |
+| 서버 -> 클라이언트 | change_cipher_spec (20) | 1 | 호환용 더미 바이트 |
+| 서버 -> 클라이언트 | application_data (23) | 64 | EncryptedExtensions |
+| 서버 -> 클라이언트 | application_data (23) | 1008 | Certificate |
+| 서버 -> 클라이언트 | application_data (23) | 97 | CertificateVerify |
+| 서버 -> 클라이언트 | application_data (23) | 69 | Finished |
+| 클라이언트 -> 서버 | change_cipher_spec (20) | 1 | 호환용 더미 바이트 |
+| 클라이언트 -> 서버 | application_data (23) | 69 | Finished |
+| 클라이언트 -> 서버 | application_data (23) | 83 | HTTP 요청 (66 + 1 + 16) |
+| 서버 -> 클라이언트 | application_data (23) | 298, 298 | NewSessionTicket 두 개 |
+| 서버 -> 클라이언트 | application_data (23) | 259 | HTTP 응답 |
+| 양쪽 | application_data (23) | 19 | 닫기 경고 `close_notify` (2 + 1 + 16) |
+
+서버가 `ServerHello` 부터 `Finished` 까지 보낸 여섯 레코드는 TCP 조각 하나, **1391바이트**로 한 번에 도착했습니다. `s_client` 요약에서도 핸드셰이크 동안 1391바이트를 읽고 409바이트를 썼다고 기록되었습니다.
+
+이 레코드들이 어떤 차례로 왕복하며 키를 만드는지는 다음 레슨 [TLS 1.3 핸드셰이크와 1-RTT](/learn/network/tls-13-handshake/)에서 이어 갑니다.
+
+## 확인 퀴즈
+
+<Quiz questions={HTTPS_AND_TLS_RECORDS_QUIZ} />
+
+## 출처
+
+- [RFC 9846 (TLS 1.3, 2026년 7월, RFC 8446 대체)](https://www.rfc-editor.org/rfc/rfc9846). 1절 인증, 기밀성, 무결성과 길이를 감추지 않음, 5.1절 `legacy_record_version`, 5.2절 암호화 레코드의 바깥 형식 23 과 안쪽 형식 1바이트.
+- [RFC 9110 (HTTP 의미)](https://www.rfc-editor.org/rfc/rfc9110) 4.2.2절 `https` URI 와 기본 포트 443.
+- 관찰: `nginx:1.29-alpine`(nginx 1.29.8, OpenSSL 3.5.6)에 OpenSSL 3.0.13 `s_client` 로 접속하고 `tcpdump` 로 잡은 레코드 머리와 `-trace` 출력 대조.

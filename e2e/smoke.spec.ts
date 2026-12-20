@@ -1583,95 +1583,6 @@ test("Locks and deadlocks lesson in English", async ({ page }) => {
   ]);
 });
 
-test("네트워크 레슨: HTTPS 재생기의 TLS 1.3 한 바퀴, 믿을 수 없는 인증서, TLS 1.2, 퀴즈 (CASE-108, CASE-109, CASE-110)", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/network/https-tls/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "HTTPS 와 TLS 핸드셰이크" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "HTTPS: TLS 1.3 핸드셰이크, 믿을 수 없는 인증서, TLS 1.2 (실험 망의 shop.example)",
-  });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  // TLS 1.3: 클라이언트가 Finished 를 보내면 양쪽 모두 응용 데이터 키, 왕복 1
-  await expect(async () => {
-    await slider.fill("8");
-    await expect(
-      player.getByRole("img", {
-        name: "last C:ChangeCipherSpec/ccs1,C:Finished/app69; client application/application; server application/application; rtt 1; name=pass period=pass chain=pass; alert -; http -",
-      }),
-    ).toBeVisible({ timeout: 1000 });
-  }).toPass();
-  await expect(player.locator(".stage-https-rtt:visible")).toHaveText("왕복 1");
-  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
-    "통과",
-    "통과",
-    "통과",
-  ]);
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: /http HTTP\/1\.1 200 OK$/ })).toBeVisible();
-  await expect(player.locator(".stage-https-name:visible")).toContainText([
-    "HTTP GET /hello.txt",
-    "HTTP 200 OK",
-  ]);
-  // 엿보는 쪽은 Hello 두 개의 평문 값 7개만 읽는다: 경로도 Host 도 없다
-  const chips = player.locator(".stage-https-chip-label:visible");
-  await expect(chips).toHaveCount(7);
-  await expect(chips.first()).toHaveText("SNI shop.example");
-  await snap(page, "https-player", testInfo.project.name);
-  // 믿을 수 없는 인증서: 사슬 검사 실패, 뒤따른 두 레코드는 읽지 않고 평문 경고 unknown_ca(48)
-  await player.getByRole("radio", { name: "믿을 수 없는 인증서" }).click();
-  await slider.fill("6");
-  await expect(
-    player.getByRole("img", {
-      name: /^last C:Alert\/alert2;.*chain=fail; alert unknown_ca; http -$/,
-    }),
-  ).toBeVisible();
-  await expect(player.locator(".stage-iso-chip-label:visible")).toContainText([
-    "Alert unknown_ca(48)",
-    "실패",
-    "Example Lab Root CA",
-  ]);
-  await expect(player.locator(".stage-https-name--unread:visible")).toHaveText([
-    "CertificateVerify",
-    "Finished",
-  ]);
-  // TLS 1.2: 인증서가 평문이라 엿보는 쪽이 이름을 읽고, 요청은 왕복 둘 뒤에 나간다
-  await player.getByRole("radio", { name: "TLS 1.2" }).click();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: /rtt 2;.*http HTTP\/1\.1 200 OK$/ })).toBeVisible();
-  await expect(player.locator(".stage-https-chip-label:visible")).toContainText([
-    "cert shop.example",
-    "cert Example Lab Issuing CA",
-  ]);
-  await expect(player.locator(".stage-https-legend:visible")).toContainText(["세션 키"]);
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: /SNI 에 든 이름 shop\.example/ }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("HTTPS lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/network/https-tls/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "HTTPS and the TLS handshake" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "HTTPS: the TLS 1.3 handshake, an untrusted certificate and TLS 1.2 (shop.example on a lab network)",
-  });
-  await player.getByRole("radio", { name: "Untrusted certificate" }).click();
-  const slider = player.getByRole("slider", { name: "Position" });
-  await slider.fill("6");
-  await expect(player.getByRole("img", { name: /alert unknown_ca; http -$/ })).toBeVisible();
-  await expect(player.locator(".stage-iso-chip-label:visible")).toContainText(["pass", "fail"]);
-  await expect(player.locator(".stage-https-len:visible")).toContainText(["not read", "not read"]);
-});
-
 test("운영체제 레슨: cron 재생기의 다음 실행 찾기, 날짜 두 칸, 꺼진 동안, 퀴즈 (CASE-111, CASE-112, CASE-113)", async ({
   page,
 }, testInfo) => {
@@ -3428,7 +3339,6 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/os/linux-permissions/",
     "/learn/os/race-mutex/",
     "/learn/db/locks-deadlock/",
-    "/learn/network/https-tls/",
     "/learn/os/cron-timers/",
     "/learn/os/deadlock-lock-order/",
     "/learn/os/semaphore-producer-consumer/",
@@ -3774,8 +3684,6 @@ const SCENE_PAGES = [
   "/en/learn/dsa/merge-quick-sort/",
   "/learn/db/mvcc-snapshots/",
   "/en/learn/db/mvcc-snapshots/",
-  "/learn/network/https-tls/",
-  "/en/learn/network/https-tls/",
   "/learn/os/cron-timers/",
   "/en/learn/os/cron-timers/",
   "/learn/os/deadlock-lock-order/",
@@ -3877,7 +3785,7 @@ for (const path of SCENE_PAGES) {
                   }
                   // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                   for (const t of svg.querySelectorAll(
-                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-https-key-label, .stage-https-pending-label, .stage-https-chip-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday, .stage-dl-code, .stage-sem-value, .stage-ipf-cell, .stage-pg-cell, .stage-ht-key, .stage-pr-bit, .stage-bs-value",
+                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday, .stage-dl-code, .stage-sem-value, .stage-ipf-cell, .stage-pg-cell, .stage-ht-key, .stage-pr-bit, .stage-bs-value",
                   )) {
                     const rect = t.previousElementSibling;
                     if (!(rect instanceof SVGRectElement)) continue;

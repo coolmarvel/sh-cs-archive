@@ -1,7 +1,7 @@
 ---
 title: 세션 로그
 created: 2026-12-15
-updated: 2026-12-19
+updated: 2026-12-20
 domain: development
 ---
 
@@ -11,6 +11,15 @@ domain: development
 (커밋은 성긴 단위라 git history 를 이력 SSOT 로 삼지 않는다.)
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
+
+## 2026-12-20 - HTTPS 와 TLS 를 작은 레슨으로, RFC 9846 개정 (v1.22.0, MINOR: 새 레슨)
+
+- **HTTPS 와 TLS 7편 (2차 네트워크 15묶음 전체 완료)**: 묶음 `src/content/network/tls.group.ts`(옛 slug `https-tls`). HTTPS 와 TLS 레코드, TLS 1.3 핸드셰이크와 1-RTT, 인증서 검사: 이름, 기간, 사슬, SNI, ALPN 과 줄 위 평문, TLS 1.2 비교: 2-RTT 와 평문, 세션 티켓, 0-RTT, 양자 내성, 자바 PKIX 오류와 신뢰 저장소. 이로써 **네트워크 15묶음 전체**가 작은 레슨으로 완료됐으며, 공개 레슨 54편 중 **15/54 완료**(작은 레슨 118편), 현재 공개 레슨 총 **158개**.
+- **독립 사실 재대조 및 RFC 9846 개정(`todo.md` P3 해소)**: RFC 8446 을 대체한 **RFC 9846**(2026년 7월) 원문과 대조해 바뀐 절 번호(4.1 Transcript Hash 이동에 따른 4.2.1~4.2.4, 4.4.1, 4.5.1~4.5.3, 4.7.1, 부록 E.4), 4.7.1절 `NewSessionTicket` 발급 조건(`psk_key_exchange_modes` 확장 필수 추가), 2.3절 0-RTT 전방 보안 문구(클라이언트가 서버의 일회용 티켓 폐기를 대역 밖에서 알지 않는 한 전방 보안을 가정할 수 없음과 되풀이 위험)를 정확히 반영. RFC 9525(2절 CN 금지, 6.3절 단일 레이블 와일드카드), OpenSSL 3.5 `X25519MLKEM768`(IANA 4588), JDK 21 JSSE `trustStore -> jssecacerts -> cacerts`(`changeit`) 탐색 순서도 독립 웹 대조로 일치 확인.
+- **화면 확인과 다듬기**: 7개 장면(두 언어, 두 폭 1440x900, 390x800)의 모든 단계(`stage.spec.ts` 14/14)와 16개 쪽 렌더(7편 + 옛 `https-tls` 묶음 쪽, 가로 넘침 0, 사이드바 제목 잘림 없음)를 확인. 1차 검수에서 3개 장면의 모바일 영문 카드 문자열 넘침을 줄여 14/14 통과했고, 2차 시각 검수로 `tls-sni-alpn-wire` 불일치 단계 라벨, `java-tls-truststore` 좁은 화면 하단 알약과 결과 여백, `tls-12-comparison` 과 `tls-session-tickets-0rtt` 한국어 카드 문구 통일을 보정해 재촬영으로 확인.
+- **옛 자산, CSS, 링크, 시험 정리**: `src/animations/https/` 와 `src/content/network/https-tls.*` 삭제. `src/app/globals.css` 에서 옛 HTTPS 장면의 `.stage-https-*` 규칙 181줄을 완전히 제거(`grep` 으로 잔여 사용 0건 확인). `layer-protocols.{ko,en}.mdx`(RFC 8446 -> RFC 9846 및 링크 갱신)와 `arp-spoofing.{ko,en}.mdx` 의 옛 `https-tls` 링크를 `/learn/network/https-and-tls-records/` 로 갱신. `e2e/smoke.spec.ts` 의 옛 전용 시험, 목록 항목, `.stage-https-*` 선택자 제거. `domain-contract.md`(NET-002 와 NET-011 RFC 9846 개정 및 재대조 기록, 수용 사례 CASE-108 ~ 110, CASE-441 ~ 444 갱신), `DESIGN.md`, `plans/0005-small-lessons.md`, `todo.md`(P3 RFC 9846 과 옛 HTTPS 장면 항목 완료 제거) 갱신.
+- **검증**: `npm run verify` 통과(typecheck, lint 오류/경고 0건, format:check, Vitest 204파일 2,194개, 훅 31건, 정적 빌드 445쪽). WSL 의 Docker Desktop 이 꺼져 있어 `npm run docker:up`(http://localhost:8084)은 실행하지 못했고, 빌드된 `out/` 을 정적 서버로 띄워 Playwright 전체 e2e 를 돌림: **614 통과, 8 건너뜀(기기 전용 시험), 실패 0** (43.0분). desktop, mobile 홈(`레슨 158개`), 새 7편과 옛 `https-tls` 묶음 쪽 스크린샷 확인.
+- **다음**: **3차 운영체제(20편)** 첫 묶음 **프로세스 상태 전이**(`process-states` -> `v1.23.0`)로 진입.
 
 ## 2026-12-19 - HTTP 요청과 응답을 작은 레슨으로 (v1.21.0, MINOR: 새 레슨)
 

@@ -1,0 +1,76 @@
+import { TlsSniAlpnWireScene } from "@/animations/tls-sni-alpn-wire/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TLS_SNI_ALPN_WIRE_QUIZ } from "./tls-sni-alpn-wire.quiz";
+
+[Host 헤더와 가상 호스트](/learn/network/http-host-header/)에서 IP 주소 하나로 여러 사이트를 구분했습니다. 그런데 HTTPS 에서는 `Host` 헤더를 받기 **전에** 서버가 인증서부터 보내야 합니다. 이 순서를 푸는 장치가 **SNI** 이고, 프로토콜을 미리 고르는 장치가 **ALPN** 입니다.
+
+## 한눈에 보기
+
+- **SNI**(`server_name`)는 `ClientHello` 에 열려는 DNS 이름을 평문으로 실어 서버가 알맞은 인증서를 고르게 한다(RFC 6066 3절, IP 주소 금지).
+- SNI 가 없거나 맞는 `server_name` 이 없으면 nginx 는 **기본 서버의 인증서**를 내려 보내고, 이름이 어긋나면 `bad_certificate(42)` 로 실패한다.
+- **ALPN** 은 `ClientHello` 목록 가운데 서버가 하나를 골라 추가 왕복 없이 `h2` 나 `http/1.1` 을 정한다(RFC 7301 1절, 3.2절).
+- TLS 1.3 은 인증서, 고른 ALPN, HTTP 경로와 `Host` 를 감추지만 **SNI, 클라이언트 ALPN 목록, 레코드 길이와 시각**은 줄에서 그대로 보인다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 `ClientHello` 의 평문 SNI 와 ALPN 목록이 엿보는 쪽에 읽힌 뒤, TLS 1.3 암호화 구간에서 인증서와 HTTP 내용이 감춰지고 길이만 남는 모습을 보여 줍니다. 둘째 시나리오는 SNI 가 어긋날 때 기본 서버 인증서가 내려와 `bad_certificate(42)` 로 실패하는 흐름입니다.
+
+<TlsSniAlpnWireScene />
+
+- [SNI 와 엿보기 0 ~ 4단계](?s=0&step=0#anim-1): SNI 와 클라이언트 ALPN 목록, 레코드 길이(83 B, 259 B)는 보이지만 인증서와 HTTP 경로, `Host` 는 감춰진다.
+- [SNI 불일치 0 ~ 3단계](?s=1&step=0#anim-1): 맞는 사이트가 없으면 nginx 가 기본 서버 인증서를 보내고, SAN 불일치로 `bad_certificate(42)` 경고가 난다.
+
+## SNI: 한 주소에서 여러 인증서 고르기
+
+서버 인증서는 HTTP 요청보다 먼저 핸드셰이크에서 전송됩니다. 한 IP 에 `shop.example` 과 `blog.example` 이 함께 떠 있다면, 서버는 HTTP `Host` 헤더를 읽기 전에 어느 인증서를 보낼지 알아야 합니다.
+
+클라이언트가 `ClientHello` 의 **`server_name` 확장(SNI)** 에 열려는 DNS 이름을 적으면, 서버는 맞는 인증서를 골라 보내고 빈 `server_name` 확장으로 답합니다(RFC 6066 3절).
+
+| `ClientHello` 의 SNI | 실험에서 받은 인증서 |
+|---|---|
+| `shop.example` | `CN = shop.example` |
+| `blog.example` | `CN = blog.example` |
+| 없음 (`-noservername`) | `CN = shop.example` (기본 서버) |
+| `api.shop.example` | `CN = shop.example` (맞는 사이트 없음 -> 기본 서버, 이름 검사 실패) |
+
+RFC 6066 3절은 SNI `HostName` 에 **IP 주소를 넣지 못하게** 정하므로, IP 주소로 바로 접속할 때는 보통 SNI 를 보내지 않습니다. nginx 문서도 SNI 가 없거나 일치하지 않으면 기본 서버(`default_server`)의 인증서를 줄 수밖에 없다고 적습니다.
+
+## ALPN: 왕복 없이 프로토콜 고르기
+
+**ALPN**(RFC 7301)은 TLS 연결 위에서 쓸 응용 프로토콜을 핸드셰이크 안에서 정합니다.
+
+1. 클라이언트가 `ClientHello` 에 지원하는 프로토콜 목록(예: `h2`, `http/1.1`)을 담는다.
+2. 서버는 자기도 지원하는 것 가운데 하나를 골라 돌려준다(RFC 7301 3.2절). 겹치는 것이 없으면 `no_application_protocol` 경고로 거절한다.
+
+핸드셰이크에 얹혀 가므로 **추가 왕복이 0**입니다(RFC 7301 1절). 실험에서 자바 21 `HttpClient` 는 `[h2, http/1.1]` 을 보냈고, http2 를 켜지 않은 nginx 는 `http/1.1` 을 골라 돌려주었습니다.
+
+> 클라이언트가 보내는 ALPN 목록은 TLS 1.3 과 TLS 1.2 모두 평문입니다. 반면 서버가 고른 ALPN 은 TLS 1.3 에서 암호화된 `EncryptedExtensions` 에, TLS 1.2 에서는 평문 `ServerHello` 에 담깁니다.
+
+## 줄에서 보이는 것과 감춰지는 것
+
+패킷을 수동으로 엿보는 사람이 실험 트래픽에서 읽을 수 있던 항목을 정리했습니다. **접속할 이름과 크기는 보이고, 주고받는 내용은 감춰집니다.**
+
+| 항목 | TLS 1.3 | TLS 1.2 |
+|---|---|---|
+| 열려는 이름 (SNI) | 보인다 | 보인다 |
+| 클라이언트의 ALPN 목록, 판, 암호 모음 목록 | 보인다 | 보인다 |
+| 서버가 고른 판과 암호 모음 | 보인다 (`ServerHello`) | 보인다 |
+| 서버가 고른 ALPN | 감춰진다 | 보인다 |
+| 서버 인증서 | 감춰진다 | 보인다 |
+| 요청 경로, `Host`, 쿠키, 본문 | 감춰진다 | 감춰진다 |
+| 레코드 길이와 오간 시각 | 보인다 | 보인다 |
+
+잡은 패킷의 모든 레코드를 훑어도 `Host:` 라는 글자는 어디에도 없었습니다. 다만 RFC 9846 1절대로 길이는 감추지 않으므로, 실험의 HTTP 응답 레코드 길이 **259바이트**처럼 응답 크기가 페이지 종류를 추정하는 단서가 될 수 있습니다.
+
+TLS 1.2 에서는 왜 인증서와 고른 ALPN 까지 평문으로 보이고 왕복도 한 번 더 드는지 다음 레슨 [TLS 1.2 비교: 2-RTT 와 평문](/learn/network/tls-12-comparison/)에서 비교합니다.
+
+## 확인 퀴즈
+
+<Quiz questions={TLS_SNI_ALPN_WIRE_QUIZ} />
+
+## 출처
+
+- [RFC 6066 (TLS 확장)](https://www.rfc-editor.org/rfc/rfc6066) 3절 SNI(`server_name`)와 IP 주소 금지.
+- [RFC 7301 (ALPN)](https://www.rfc-editor.org/rfc/rfc7301) 1절 추가 왕복 없음, 3.2절 서버 선택과 `no_application_protocol`.
+- [RFC 9846 (TLS 1.3, 2026년 7월)](https://www.rfc-editor.org/rfc/rfc9846) 1절 길이를 감추지 않음, 4.4.1절 EncryptedExtensions.
+- nginx 문서 [Configuring HTTPS servers](https://nginx.org/en/docs/http/configuring_https_servers.html)(SNI 없을 때 기본 서버 인증서).

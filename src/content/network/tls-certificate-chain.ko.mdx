@@ -1,0 +1,108 @@
+import { TlsCertificateChainScene } from "@/animations/tls-certificate-chain/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TLS_CERTIFICATE_CHAIN_QUIZ } from "./tls-certificate-chain.quiz";
+
+암호화만으로는 충분하지 않습니다. 공격자와 암호화된 연결을 맺으면 비밀 번호를 공격자에게 안전하게 보내는 꼴이 됩니다. 그래서 클라이언트는 서버 인증서의 **이름, 기간, 사슬** 세 가지를 반드시 검사합니다(RFC 9110 4.3.4절).
+
+## 한눈에 보기
+
+- 호스트 이름은 주체 이름 CN 이 아니라 **SAN 의 DNS 목록**으로 비교하며, 와일드카드는 맨 왼쪽 한 레이블에만 맞는다(RFC 9525 2절, 6.3절).
+- 유효 기간과 서명은 서버 인증서뿐 아니라 **사슬의 모든 인증서**를 따라가며 확인한다(RFC 5280 6.1.3절).
+- 루트 인증서는 줄로 보내지 않고 **클라이언트 신뢰 저장소**에서 찾으며, 중간 인증서는 `cA:TRUE` 여야 한다(RFC 5280 6.1.4절, RFC 9846 4.5.1절).
+- 검증에 실패하면 클라이언트는 `unknown_ca(48)`, `bad_certificate(42)`, `certificate_expired(45)` 같은 치명적 경고를 보내고 HTTP 요청 없이 끊는다(RFC 9846 6.2절).
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 `shop.example` 과 `Issuing CA` 두 장을 받아 이름, 기간, 사슬을 차례로 통과하고 신뢰 저장소의 `Root CA` 에 닿는 과정입니다. 둘째 시나리오는 실험 루트가 없는 신뢰 저장소에서 사슬 검사가 실패해 `unknown_ca(48)` 경고를 보내고 끊는 모습입니다.
+
+<TlsCertificateChainScene />
+
+- [검증 통과 0 ~ 4단계](?s=0&step=0#anim-1): 루트는 줄에 오지 않고 로컬 신뢰 저장소에서 확인되며, 세 검사 통과 뒤 `CertificateVerify` 로 이어진다.
+- [루트 없음 0 ~ 4단계](?s=1&step=0#anim-1): 이름과 기간은 통과하지만 사슬이 끊겨 `Alert unknown_ca(48)` 를 보내고 HTTP 요청은 나가지 않는다.
+
+## 세 가지 검사 기준
+
+| 검사 | 기준 | `shop.example` 실험 인증서 |
+|---|---|---|
+| 이름 | 주소 호스트가 SAN 의 `dNSName` 가운데 하나와 맞는가 | `shop.example`, `www.shop.example` 포함 |
+| 기간 | 지금 시각이 `notBefore` 와 `notAfter` 사이인가(모든 인증서) | 2026-12-15 부터 90일 |
+| 사슬 | 발급자를 따라가며 서명이 맞고 신뢰 저장소 루트에 닿는가 | shop.example -> Issuing CA -> Root CA |
+
+## 이름은 CN 이 아니라 SAN 으로 본다
+
+클라이언트는 인증서 주체 이름(CN)을 서비스 신원 확인에 쓰면 안 됩니다(RFC 9525 2절, RFC 9110 4.3.4절). CN 은 형식이 정해지지 않은 자유 글자라 해석이 모호하기 때문입니다.
+
+반드시 **SAN(Subject Alternative Name)** 의 DNS 이름 목록을 레이블마다 대소문자 없이 비교합니다. 와일드카드 `*` 는 맨 왼쪽 레이블 전체로 쓰였을 때 정확히 한 레이블에만 맞습니다(RFC 9525 6.3절).
+
+| 접속 주소 | `*.shop.example` 과 일치 여부 |
+|---|---|
+| `api.shop.example` | 맞는다 |
+| `shop.example` | 맞지 않는다 |
+| `a.b.shop.example` | 맞지 않는다 |
+
+## 사슬 검증과 중간 인증서 누락
+
+서버가 보낸 `Certificate` 메시지의 첫 칸은 서버 자신의 인증서이고, 다음 칸은 앞 칸의 발급자여야 합니다. 신뢰 앵커(루트 CA)는 클라이언트가 따로 갖고 있으므로 빼도 됩니다(RFC 9846 4.5.1절).
+
+RFC 5280 6.1절 경로 검증은 사슬을 따라 올라가며 인증서마다 서명, 유효 기간, 폐지 여부, 발급자 이름 연결(6.1.3절)을 확인합니다. 중간 인증서는 `basicConstraints` 의 `cA` 가 `TRUE` 여야 인증서를 발급할 자격이 인정됩니다(6.1.4절). 이 실험에는 CRL 이나 OCSP 서버를 두지 않아 폐지 확인은 다루지 않습니다.
+
+같은 인증서를 `openssl verify` 로 조건만 바꿔 검사한 결과입니다.
+
+```text
+$ openssl verify -CAfile root.crt -untrusted inter.crt shop.crt
+shop.crt: OK
+
+$ openssl verify -CAfile root.crt shop.crt
+CN = shop.example
+error 20 at 0 depth lookup: unable to get local issuer certificate
+
+$ openssl verify -verify_hostname api.shop.example -CAfile root.crt -untrusted inter.crt shop.crt
+CN = shop.example
+error 62 at 0 depth lookup: hostname mismatch
+
+$ openssl verify -attime 1806000000 -CAfile root.crt -untrusted inter.crt shop.crt
+CN = shop.example
+error 10 at 0 depth lookup: certificate has expired
+```
+
+둘째 줄은 루트 인증서가 있는데도 서버가 **중간 인증서를 빠뜨렸을 때** 생기는 대표적인 실수입니다. `shop.example` 과 루트 사이의 고리가 없어 `error 20` 으로 실패합니다.
+
+## 실패 경고와 시험 도구의 함정
+
+핸드셰이크 도중 인증서 검사에 실패하면 클라이언트는 치명적 경고를 보내고 연결을 끊습니다(RFC 9846 6.2절). 같은 TCP 조각으로 뒤따라온 `CertificateVerify` 와 `Finished` 도 읽지 않고 HTTP 요청을 보내지 않습니다.
+
+| 실패 까닭 | TLS 경고 (RFC 9846 6.2절) | curl 종료 코드 |
+|---|---|---|
+| 신뢰 저장소에 루트가 없거나 사슬 끊김 | `unknown_ca` (48) | 60 |
+| 호스트 이름이 SAN 과 틀림 | `bad_certificate` (42) | 60 |
+| 유효 기간이 지남 | `certificate_expired` (45) | 60 |
+
+```text
+curl: (60) SSL certificate OpenSSL verify result: unable to get local issuer certificate (20)
+curl: (60) SSL: no alternative certificate subject name matches target hostname 'api.shop.example'
+```
+
+> 위 문구는 서버 컨테이너의 curl 8.17.0 출력이며, curl 8.5.0 처럼 판에 따라 `target host name` 같이 띄어쓰기가 조금 다를 수 있습니다.
+
+시험 도구로 서버를 점검할 때는 **검증이 실제로 켜져 있는지**부터 확인해야 합니다.
+
+| 도구 | 조심할 점 |
+|---|---|
+| `openssl s_client` | `-verify_return_error` 를 주지 않으면 검증이 실패해도 연결을 이어 간다. 끝 줄의 `Verify return code: 0 (ok)` 를 반드시 확인한다 |
+| `curl -k` | 인증서 검사를 통째로 건너뛴다. 실험에서도 이름이 틀린 `api.shop.example` 로 `hello, tls` 를 그대로 받아 왔다 |
+
+서버의 신원 확인을 끄면 연결이 능동 중간자 공격에 그대로 열립니다(RFC 9110 4.3.4절).
+
+서버가 한 IP 주소에서 어떤 사이트 인증서를 골라 내려 보내는지는 다음 레슨 [SNI, ALPN 과 줄 위 평문](/learn/network/tls-sni-alpn-wire/)에서 살펴봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={TLS_CERTIFICATE_CHAIN_QUIZ} />
+
+## 출처
+
+- [RFC 9846 (TLS 1.3, 2026년 7월)](https://www.rfc-editor.org/rfc/rfc9846). 4.5.1절 인증서 순서와 신뢰 앵커 생략, 6.2절 경고 `bad_certificate`(42), `certificate_expired`(45), `unknown_ca`(48).
+- [RFC 5280 (X.509 경로 검증)](https://www.rfc-editor.org/rfc/rfc5280) 6.1.3절 서명, 기간, 폐지, 발급자 이름, 6.1.4절 `basicConstraints` `cA`.
+- [RFC 9525 (서비스 신원)](https://www.rfc-editor.org/rfc/rfc9525) 2절 CN 금지, 6.3절 SAN 레이블 비교와 와일드카드.
+- [RFC 9110 (HTTP 의미)](https://www.rfc-editor.org/rfc/rfc9110) 4.3.4절 인증서 검증과 능동 공격 위험.
+- OpenSSL 3.0 문서 [openssl-s_client](https://docs.openssl.org/3.0/man1/openssl-s_client/), [openssl-verification-options](https://docs.openssl.org/3.0/man1/openssl-verification-options/), [curl 매뉴얼](https://curl.se/docs/manpage.html).

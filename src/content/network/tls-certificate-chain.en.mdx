@@ -1,0 +1,108 @@
+import { TlsCertificateChainScene } from "@/animations/tls-certificate-chain/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TLS_CERTIFICATE_CHAIN_QUIZ } from "./tls-certificate-chain.quiz";
+
+Encryption alone is not enough. An encrypted tunnel to an attacker merely delivers your secrets safely to the wrong party. Clients must verify **name, validity period and chain** on the server's certificate (RFC 9110 section 4.3.4).
+
+## At a glance
+
+- Hostnames match **SAN `dNSName`** entries, never Common Name (CN); wildcards match exactly one leftmost label (RFC 9525 sections 2 and 6.3).
+- Signatures and validity windows are checked across **every certificate in the chain** (RFC 5280 section 6.1.3).
+- Root anchors stay in the **client trust store** rather than on the wire, and intermediates must carry `cA:TRUE` (RFC 5280 section 6.1.4, RFC 9846 section 4.5.1).
+- Failures abort the handshake with fatal alerts such as `unknown_ca(48)`, `bad_certificate(42)` or `certificate_expired(45)` before any HTTP request is sent (RFC 9846 section 6.2).
+
+## Follow the animation
+
+The first scenario validates `shop.example` and `Issuing CA` through name, period and chain up to `Root CA` in the trust store. The second runs without the lab root, failing the chain check and sending `unknown_ca(48)`.
+
+<TlsCertificateChainScene />
+
+- [Valid chain, steps 0 to 4](?s=0&step=0#anim-1): the root stays out of the wire flight and is matched locally before checking `CertificateVerify`.
+- [Missing root, steps 0 to 4](?s=1&step=0#anim-1): name and period pass, chain fails, and the client sends fatal `unknown_ca(48)` without sending HTTP.
+
+## Three verification checks
+
+| Check | Rule | `shop.example` lab cert |
+|---|---|---|
+| Name | Target host matches a SAN `dNSName` | Lists `shop.example`, `www.shop.example` |
+| Period | Current time lies between `notBefore` and `notAfter` (every cert) | 90 days from 2026-12-15 |
+| Chain | Each issuer links and signs cleanly up to a trusted root | shop.example -> Issuing CA -> Root CA |
+
+## Names come from SAN, never CN
+
+RFC 9525 section 2 and RFC 9110 section 4.3.4 prohibit using Subject Common Name (CN) to identify a TLS service because CN is unstructured text with ambiguous rules.
+
+Clients compare the target host case-insensitively label by label against **SAN (Subject Alternative Name)** DNS entries. A wildcard `*` is valid only as the entire leftmost label and matches exactly one label (RFC 9525 section 6.3).
+
+| Target hostname | Matches `*.shop.example`? |
+|---|---|
+| `api.shop.example` | Yes |
+| `shop.example` | No |
+| `a.b.shop.example` | No |
+
+## Chain validation and missing intermediates
+
+In the `Certificate` message, the first entry is the server leaf and each following entry certifies the previous one. The root trust anchor may be omitted because the client must already hold it locally (RFC 9846 section 4.5.1).
+
+RFC 5280 section 6.1 path validation checks signature, validity period, revocation status and issuer chaining on each certificate (6.1.3), plus `basicConstraints` `cA:TRUE` on intermediates (6.1.4). Revocation (CRL/OCSP) is outside this lab's scope.
+
+Testing the same certificate under different conditions with `openssl verify`:
+
+```text
+$ openssl verify -CAfile root.crt -untrusted inter.crt shop.crt
+shop.crt: OK
+
+$ openssl verify -CAfile root.crt shop.crt
+CN = shop.example
+error 20 at 0 depth lookup: unable to get local issuer certificate
+
+$ openssl verify -verify_hostname api.shop.example -CAfile root.crt -untrusted inter.crt shop.crt
+CN = shop.example
+error 62 at 0 depth lookup: hostname mismatch
+
+$ openssl verify -attime 1806000000 -CAfile root.crt -untrusted inter.crt shop.crt
+CN = shop.example
+error 10 at 0 depth lookup: certificate has expired
+```
+
+The second command reproduces a common server mistake: **omitting the intermediate certificate**. Even when the client trusts the root, the missing link triggers `error 20`.
+
+## Alerts and diagnostic tool pitfalls
+
+When verification fails during the handshake, the client emits a fatal alert and closes the connection without reading trailing `CertificateVerify` or `Finished` records or sending HTTP (RFC 9846 section 6.2).
+
+| Failure reason | TLS alert (RFC 9846 sec 6.2) | curl exit code |
+|---|---|---|
+| Root missing or broken chain | `unknown_ca` (48) | 60 |
+| Hostname does not match SAN | `bad_certificate` (42) | 60 |
+| Certificate expired | `certificate_expired` (45) | 60 |
+
+```text
+curl: (60) SSL certificate OpenSSL verify result: unable to get local issuer certificate (20)
+curl: (60) SSL: no alternative certificate subject name matches target hostname 'api.shop.example'
+```
+
+> Exact wording varies slightly across curl versions (above is curl 8.17.0; curl 8.5.0 writes `target host name`).
+
+Before trusting diagnostic command output, verify that certificate checks were actually enforced.
+
+| Tool | Pitfall |
+|---|---|
+| `openssl s_client` | Continues the handshake after verification failures unless `-verify_return_error` is passed; always check `Verify return code: 0 (ok)` |
+| `curl -k` | Disables certificate validation completely; even wrong-host `api.shop.example` returned `hello, tls` in our lab |
+
+Ignoring server identity leaves the connection open to active attacks (RFC 9110 section 4.3.4).
+
+Next, [SNI, ALPN and wire plaintext](/en/learn/network/tls-sni-alpn-wire/) shows how a server picks the right certificate before HTTP arrives and what stays visible on the wire.
+
+## Check yourself
+
+<Quiz questions={TLS_CERTIFICATE_CHAIN_QUIZ} />
+
+## Sources
+
+- [RFC 9846 (TLS 1.3, July 2026)](https://www.rfc-editor.org/rfc/rfc9846). Section 4.5.1 certificate order and omitting trust anchors, 6.2 alerts `bad_certificate` (42), `certificate_expired` (45), `unknown_ca` (48).
+- [RFC 5280 (X.509 Path Validation)](https://www.rfc-editor.org/rfc/rfc5280) section 6.1.3 signatures, dates, revocation, issuer chaining, 6.1.4 `basicConstraints` `cA`.
+- [RFC 9525 (Service Identity)](https://www.rfc-editor.org/rfc/rfc9525) section 2 banning CN, 6.3 label matching and wildcards.
+- [RFC 9110 (HTTP Semantics)](https://www.rfc-editor.org/rfc/rfc9110) section 4.3.4 server identity checks and active attack risk.
+- OpenSSL 3.0 [openssl-s_client](https://docs.openssl.org/3.0/man1/openssl-s_client/), [openssl-verification-options](https://docs.openssl.org/3.0/man1/openssl-verification-options/), [curl manual](https://curl.se/docs/manpage.html).
