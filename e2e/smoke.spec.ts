@@ -3787,6 +3787,23 @@ test("갈피와 목차의 주제, 단원 이름을 눌러 그 아래 레슨 표�
   expect(errors).toEqual([]);
 });
 
+test("옛 레슨 주소: 나누기 전 레슨과 뺀 레슨의 주소는 그 묶음 쪽을 보여 준다 (ADR-0016, plans/0006)", async ({
+  page,
+}) => {
+  const errors = trackErrors(page);
+  // 나누기 전의 큰 레슨
+  await page.goto("/learn/network/dns-resolution/");
+  await expect(page.getByRole("heading", { level: 1, name: "DNS 이름 풀이" })).toBeVisible();
+  // 사용자 지시(2026-12-21)로 뺀 자바 레슨: 묶음 쪽을 보여 주고 원본 주소는 묶음 주소
+  await page.goto("/learn/network/java-dns-cache/");
+  await expect(page.getByRole("heading", { level: 1, name: "DNS 이름 풀이" })).toBeVisible();
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/dns\/$/);
+  await expect(page.locator(".home-table")).not.toContainText("자바");
+  await page.goto("/en/learn/os/java-processbuilder/");
+  await expect(page.getByRole("heading", { level: 1, name: "fork, exec, wait" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("목차 폭은 분할 막대로 조절하고 본문 열 폭은 그대로다", async ({
   page,
   isMobile,

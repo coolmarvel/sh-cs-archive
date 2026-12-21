@@ -12,6 +12,17 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-21 - 자바 전용 레슨 일곱 편 빼기 (v1.25.1, PATCH: 공개한 레슨 수정)
+
+- **요청**: 사용자 피드백(2026-12-21) "레슨 중간중간 자바가 끼어 있다. 언어와 프레임워크는 나중에 따로 넣을 테니 빼고 개념으로 설명해 달라". `plans/0006-no-language-lessons.md` 2절.
+- **뺀 레슨 7편**: 네트워크 `java-dns-cache`(DNS), `java-icmp-reachable`(ICMP), `java-udp-and-df`(IP 조각화), `http2-http3-and-java`(HTTP), `java-tls-truststore`(TLS), 운영체제 `java-thread-states`(프로세스 상태 전이), `java-processbuilder`(fork, exec, wait). 글, 퀴즈, 장면을 지우고 사본은 나중의 언어 주제를 위해 저장소 밖 `drafts/java/` 에 둠. 공개 레슨 180 -> 173.
+- **옛 주소**: 묶음의 `legacy` 가 slug 여럿을 받게 고침(`catalog-model.ts`, `catalog.ts` 의 `findLegacySection`, `learn-page.tsx` 의 정적 경로). 뺀 레슨의 주소는 그 레슨이 있던 묶음 쪽을 보여 주고 원본 주소(canonical)는 묶음 주소라 걸어 둔 링크가 깨지지 않는다(ADR-0016 보충). 시험: `catalog.test.ts` 에 뺀 일곱 주소가 묶음을 가리키는지, e2e 에 "옛 레슨 주소" 시나리오 하나.
+- **이웃 레슨**: 뺀 레슨으로 이끌던 안내 문단을 두 언어에서 지움(`os-stub-resolver`, `icmp-blackhole-and-v6`, `http-redirects`, `tls-session-tickets-0rtt`, `pcb-and-context-switch`). `http-persistent-connections` 의 "뒤 편에서 볼 HTTP/2" 는 RFC 9113 1, 2절(요청과 응답마다 스트림 하나, 한 연결에서 섞어 보냄, TCP 의 머리 막힘은 그대로)로 고쳐 쓰고 출처를 더함. 묶음 요약 일곱에서 자바 항목을 뺌.
+- **규칙**: `domain-contract.md` 의 OS-001, OS-019(10편 -> 9편), NET-007, NET-009, NET-010, NET-011, NET-012 에서 뺀 레슨의 규칙을 지우고 확인 기록에 남김. 장면 사례 CASE-239, 425, 429, 433, 440, 444, 446 삭제.
+- **함께 고침**: `verify:full` 도중 레슨 파일을 지우면 `e2e/stage.spec.ts` 의 시험 목록이 어긋난다는 함정을 CLAUDE.md 에 적음(v1.25.0 첫 실행에서 겪음).
+- **검증**: `E2E_WORKERS=3 scripts/light.sh npm run verify:full` 통과: typecheck, lint, format:check, Vitest 221파일 2186건, 훅 31건, build(501쪽), Docker 갱신, Playwright desktop + mobile 632건 통과(8건 건너뜀, 실패 0, 58.9분). desktop, mobile 홈의 `레슨 173개` 와 프로세스 상태 전이 묶음이 세 편으로 준 것을 스크린샷으로 확인.
+- **다음**: 이미 나눈 작은 레슨 94편의 자바 절 고치기(v1.25.2). 포크 에이전트 여섯이 저장소 밖 작업본에서 묶음별로 고쳤고, 따로 띄운 확인 에이전트가 출처를 다시 대조한 뒤 리드가 합친다.
+
 ## 2026-12-21 - CPU 스케줄링을 작은 레슨으로 (v1.25.0, MINOR: 새 레슨)
 
 - **요청**: 묶음마다 검증, 커밋, 푸시하고 멈추지 않고 다음 묶음으로(사용자 2026-12-21). 사용자가 지금 하는 일이 같은 작은 레슨 작업인지 물어 그렇다고 답함. 나누기를 마치면 로드맵의 아직 만들지 않은 항목도 같은 방식으로 만든다(사용자 2026-12-21, plans/0005, todo P2 에 기록).

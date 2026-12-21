@@ -21,17 +21,16 @@ export interface LearnParams {
   path: string[];
 }
 
-/** 정적 내보내기: 공개 레슨과 모든 묶음, 그리고 묶음으로 나뉜 옛 레슨의 주소 */
+/** 정적 내보내기: 공개 레슨과 모든 묶음, 그리고 묶음으로 나뉘거나 묶음에서 빠진 옛 레슨의 주소 */
 export function learnStaticParams(): LearnParams[] {
   return [
     ...publishedLessons().map(({ topic, lesson }) => ({ topic: topic.id, path: [lesson.slug] })),
     ...allSections()
       .filter((s) => s.groups.length > 0)
       .map((s) => ({ topic: s.topic.id, path: s.groups.map((g) => g.id) })),
-    ...allSections().flatMap((s) => {
-      const legacy = s.groups.at(-1)?.legacy;
-      return legacy ? [{ topic: s.topic.id, path: [legacy] }] : [];
-    }),
+    ...allSections().flatMap((s) =>
+      (s.groups.at(-1)?.legacy ?? []).map((slug) => ({ topic: s.topic.id, path: [slug] })),
+    ),
   ];
 }
 

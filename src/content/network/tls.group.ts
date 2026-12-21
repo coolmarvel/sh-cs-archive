@@ -5,8 +5,8 @@ export const TLS_GROUP = group(
   "tls",
   { ko: "HTTPS 와 TLS", en: "HTTPS and TLS" },
   {
-    ko: "HTTPS 의 세 성질과 TLS 레코드, TLS 1.3 1-RTT 핸드셰이크, 인증서 이름/기간/사슬 검사, SNI 와 ALPN, TLS 1.2 비교, 세션 티켓과 0-RTT, 자바 PKIX 신뢰 저장소",
-    en: "HTTPS properties and TLS records, TLS 1.3 1-RTT handshake, certificate name/period/chain checks, SNI and ALPN, TLS 1.2 comparison, session tickets and 0-RTT, and Java PKIX trust stores",
+    ko: "HTTPS 의 세 성질과 TLS 레코드, TLS 1.3 1-RTT 핸드셰이크, 인증서 이름/기간/사슬 검사, SNI 와 ALPN, TLS 1.2 비교, 세션 티켓과 0-RTT",
+    en: "HTTPS properties and TLS records, TLS 1.3 1-RTT handshake, certificate name/period/chain checks, SNI and ALPN, TLS 1.2 comparison, and session tickets and 0-RTT",
   },
   [
     lesson({
@@ -263,46 +263,6 @@ export const TLS_GROUP = group(
       },
       status: "published",
     }),
-    lesson({
-      slug: "java-tls-truststore",
-      title: {
-        ko: "자바 PKIX 오류와 신뢰 저장소",
-        en: "Java PKIX errors and trust stores",
-      },
-      summary: {
-        ko: "자바 21 HttpClient 의 PKIX path building failed 원인, JSSE trustStore -> jssecacerts -> cacerts 탐색 순서와 keytool 등록, TrustManager 무력화 금지, 디버그 로그와 도커 실습",
-        en: "Why Java 21 HttpClient throws PKIX path building failed, JSSE trustStore -> jssecacerts -> cacerts lookup order and keytool import, never disabling TrustManager, debug logs, and Docker lab",
-      },
-      keywords: {
-        ko: [
-          "PKIX",
-          "PKIX path building failed",
-          "cacerts",
-          "jssecacerts",
-          "trustStore",
-          "keytool",
-          "JSSE",
-          "TrustManager",
-          "javax.net.debug",
-          "jdk.tls.client.protocols",
-          "HttpClient",
-        ],
-        en: [
-          "PKIX",
-          "PKIX path building failed",
-          "cacerts",
-          "jssecacerts",
-          "trustStore",
-          "keytool",
-          "JSSE",
-          "TrustManager",
-          "javax.net.debug",
-          "jdk.tls.client.protocols",
-          "HttpClient",
-        ],
-      },
-      status: "published",
-    }),
   ],
-  "https-tls",
+  ["https-tls", "java-tls-truststore"],
 );

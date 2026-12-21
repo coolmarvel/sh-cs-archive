@@ -2766,7 +2766,9 @@ export function findSection(topicId: string, groupIds: readonly string[]): Secti
 
 /** 나누기 전 레슨의 slug 로 그 묶음을 찾는다 (ADR-0016) */
 export function findLegacySection(topicId: string, slug: string): SectionRef | undefined {
-  return allSections().find((s) => s.topic.id === topicId && s.groups.at(-1)?.legacy === slug);
+  return allSections().find(
+    (s) => s.topic.id === topicId && (s.groups.at(-1)?.legacy ?? []).includes(slug),
+  );
 }
 
 /** 이 주제(또는 묶음) 아래의 모든 레슨 (목차 순서) */

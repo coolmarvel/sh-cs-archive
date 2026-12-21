@@ -5,8 +5,8 @@ export const HTTP_GROUP = group(
   "http",
   { ko: "HTTP 요청과 응답", en: "HTTP requests and responses" },
   {
-    ko: "시작 줄과 헤더 줄, Host 가상 호스트, 메서드 안전과 멱등, 상태 코드, 본문 길이 규칙, Content-Type, 지속 연결과 쿠키, ETag 와 304, 리다이렉트, HTTP/2 와 HTTP/3",
-    en: "Start lines and headers, Host virtual hosting, safe and idempotent methods, status codes, body length rules, Content-Type, persistent connections and cookies, ETag and 304, redirects, and HTTP/2 and HTTP/3",
+    ko: "시작 줄과 헤더 줄, Host 가상 호스트, 메서드 안전과 멱등, 상태 코드, 본문 길이 규칙, Content-Type, 지속 연결과 쿠키, ETag 와 304, 리다이렉트",
+    en: "Start lines and headers, Host virtual hosting, safe and idempotent methods, status codes, body length rules, Content-Type, persistent connections and cookies, ETag and 304, and redirects",
   },
   [
     lesson({
@@ -383,45 +383,6 @@ export const HTTP_GROUP = group(
       },
       status: "published",
     }),
-    lesson({
-      slug: "http2-http3-and-java",
-      title: { ko: "HTTP/2, HTTP/3 과 HttpClient", en: "HTTP/2, HTTP/3 and HttpClient" },
-      summary: {
-        ko: "공통 의미(RFC 9110)와 HTTP/2 이진 프레임, HTTP/3 QUIC, 가짜 헤더와 금지 헤더, 자바 21 의 평문 Upgrade: h2c 시도와 FetchHello 전체 예제",
-        en: "Shared RFC 9110 semantics across HTTP/2 binary frames and HTTP/3 over QUIC, pseudo-headers and bans, Java 21's cleartext Upgrade: h2c attempt, and the full FetchHello example",
-      },
-      keywords: {
-        ko: [
-          "HTTP/2",
-          "HTTP/3",
-          "QUIC",
-          "가짜 헤더",
-          "ALPN",
-          "h2",
-          "h2c",
-          "HTTP2-Settings",
-          "HttpClient",
-          "BodyPublishers",
-          "RFC 9113",
-          "RFC 9114",
-        ],
-        en: [
-          "HTTP/2",
-          "HTTP/3",
-          "QUIC",
-          "pseudo-headers",
-          "ALPN",
-          "h2",
-          "h2c",
-          "HTTP2-Settings",
-          "HttpClient",
-          "BodyPublishers",
-          "RFC 9113",
-          "RFC 9114",
-        ],
-      },
-      status: "published",
-    }),
   ],
-  "http-messages",
+  ["http-messages", "http2-http3-and-java"],
 );

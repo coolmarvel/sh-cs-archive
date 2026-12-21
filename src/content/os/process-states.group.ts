@@ -5,8 +5,8 @@ export const PROCESS_STATES_GROUP = group(
   "states",
   { ko: "프로세스 상태 전이", en: "Process state transitions" },
   {
-    ko: "다섯 상태와 여섯 전이, 입출력 완료 뒤 Ready 를 거치는 까닭, PCB 와 2단계 문맥 교환, 자바 Thread.State 와 OS 상태 비교",
-    en: "Five process states and six transitions, why I/O wakes into Ready, PCB and two-part context switches, and Java Thread.State vs OS states",
+    ko: "다섯 상태와 여섯 전이, 입출력 완료 뒤 Ready 를 거치는 까닭, PCB 와 2단계 문맥 교환",
+    en: "Five process states and six transitions, why I/O wakes into Ready, and PCB and two-part context switches",
   },
   [
     lesson({
@@ -124,44 +124,6 @@ export const PROCESS_STATES_GROUP = group(
       },
       status: "published",
     }),
-    lesson({
-      slug: "java-thread-states",
-      title: {
-        ko: "자바 Thread.State 와 OS 상태",
-        en: "Java Thread.State vs OS states",
-      },
-      summary: {
-        ko: "Java SE 21 Thread.State 6가지(NEW, RUNNABLE, BLOCKED, WAITING, TIMED_WAITING, TERMINATED)와 OS 상태 대응, 소켓 I/O 대기 중에도 RUNNABLE 로 보이는 이유",
-        en: "The six Java SE 21 Thread.State values mapped to OS states, and why a thread blocked in OS socket I/O still reports RUNNABLE",
-      },
-      keywords: {
-        ko: [
-          "Thread.State",
-          "자바 스레드 상태",
-          "RUNNABLE",
-          "BLOCKED",
-          "WAITING",
-          "TIMED_WAITING",
-          "jstack",
-          "모니터 락",
-          "소켓 I/O",
-          "JVM",
-        ],
-        en: [
-          "Thread.State",
-          "Java thread state",
-          "RUNNABLE",
-          "BLOCKED",
-          "WAITING",
-          "TIMED_WAITING",
-          "jstack",
-          "monitor lock",
-          "socket I/O",
-          "JVM",
-        ],
-      },
-      status: "published",
-    }),
   ],
-  "process-states",
+  ["process-states", "java-thread-states"],
 );

@@ -141,7 +141,6 @@ describe("catalog", () => {
       "shell-runs-a-command",
       "fork-in-threaded-programs",
       "vfork-posix-spawn-clone",
-      "java-processbuilder",
       "systemd-units",
       "cron-timers",
     ]);
@@ -163,7 +162,7 @@ describe("catalog", () => {
     }
   });
 
-  it("나누기 전 레슨의 slug 는 레슨, 첫 단계 묶음과 겹치지 않고 그 묶음을 가리킨다 (ADR-0016)", () => {
+  it("나누기 전 레슨과 뺀 레슨의 slug 는 레슨, 첫 단계 묶음과 겹치지 않고 그 묶음을 가리킨다 (ADR-0016)", () => {
     for (const topic of TOPICS) {
       const legacy = allSections()
         .filter((s) => s.topic.id === topic.id)
@@ -173,8 +172,24 @@ describe("catalog", () => {
         expect(slug).toMatch(KEBAB);
         expect(findLesson(topic.id, slug), slug).toBeUndefined();
         expect(findSection(topic.id, [slug]), slug).toBeUndefined();
-        expect(findLegacySection(topic.id, slug)?.groups.at(-1)?.legacy).toBe(slug);
+        expect(findLegacySection(topic.id, slug)?.groups.at(-1)?.legacy).toContain(slug);
       }
+    }
+  });
+
+  it("사용자 지시로 뺀 자바 레슨의 옛 주소는 그 레슨이 있던 묶음을 가리킨다 (plans/0006)", () => {
+    const retired: [topic: string, slug: string, group: string][] = [
+      ["network", "java-dns-cache", "dns"],
+      ["network", "java-icmp-reachable", "icmp"],
+      ["network", "java-udp-and-df", "ip-fragmentation"],
+      ["network", "http2-http3-and-java", "http"],
+      ["network", "java-tls-truststore", "tls"],
+      ["os", "java-thread-states", "states"],
+      ["os", "java-processbuilder", "fork"],
+    ];
+    for (const [topic, slug, group] of retired) {
+      expect(findLesson(topic, slug), slug).toBeUndefined();
+      expect(findLegacySection(topic, slug)?.groups.at(-1)?.id, slug).toBe(group);
     }
   });
 });

@@ -5,8 +5,8 @@ export const IP_FRAG_GROUP = group(
   "ip-fragmentation",
   { ko: "IP 조각화와 MTU", en: "IP fragmentation and MTU" },
   {
-    ko: "링크 MTU 와 터널 오버헤드, 8바이트 오프셋과 조각 계산, 목적지 재조립과 손실 시한, 16비트 ID 고갈과 RFC 8900, TCP MSS 고정, IPv6 출발지 조각화, 자바 큰 UDP",
-    en: "Link MTU and tunnel overhead, 8-byte offset arithmetic, destination reassembly and loss timeouts, 16-bit ID wrap and RFC 8900 fragility, TCP MSS clamping, IPv6 source fragmentation, and Java large UDP",
+    ko: "링크 MTU 와 터널 오버헤드, 8바이트 오프셋과 조각 계산, 목적지 재조립과 손실 시한, 16비트 ID 고갈과 RFC 8900, TCP MSS 고정, IPv6 출발지 조각화",
+    en: "Link MTU and tunnel overhead, 8-byte offset arithmetic, destination reassembly and loss timeouts, 16-bit ID wrap and RFC 8900 fragility, TCP MSS clamping, and IPv6 source fragmentation",
   },
   [
     lesson({
@@ -250,43 +250,6 @@ export const IP_FRAG_GROUP = group(
       },
       status: "published",
     }),
-    lesson({
-      slug: "java-udp-and-df",
-      title: { ko: "자바 DatagramSocket 과 큰 UDP", en: "Java DatagramSocket and large UDP" },
-      summary: {
-        ko: "UDP 최대 페이로드 65,507바이트와 133조각 위험, 65,508바이트의 EMSGSIZE 예외, IP_DONTFRAGMENT 켠 첫 전송이 예외 없이 사라지는 함정과 앱 수준 분할",
-        en: "The 65,507-byte IPv4 UDP ceiling and its 133-fragment risk, EMSGSIZE on 65,508 bytes, the silent first drop with IP_DONTFRAGMENT, and application-level sizing",
-      },
-      keywords: {
-        ko: [
-          "DatagramSocket",
-          "DatagramPacket",
-          "65507",
-          "65508",
-          "EMSGSIZE",
-          "Message too long",
-          "IP_DONTFRAGMENT",
-          "ExtendedSocketOptions",
-          "UDP 크기",
-          "EDNS 1232",
-          "자바",
-        ],
-        en: [
-          "DatagramSocket",
-          "DatagramPacket",
-          "65507",
-          "65508",
-          "EMSGSIZE",
-          "Message too long",
-          "IP_DONTFRAGMENT",
-          "ExtendedSocketOptions",
-          "UDP size",
-          "EDNS 1232",
-          "Java",
-        ],
-      },
-      status: "published",
-    }),
   ],
-  "ip-fragmentation-mtu",
+  ["ip-fragmentation-mtu", "java-udp-and-df"],
 );

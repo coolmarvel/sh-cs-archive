@@ -34,9 +34,9 @@ status: active
 - [x] FCFS, SJF 의 자바 실행기 절과 다음 버스트의 자바 코드를 개념 절과 의사 코드로 바꾼다.
 - [x] 나머지 레슨의 자바 문장, 출처, 실험 환경의 이미지 이름을 지운다.
 
-### 2. 자바 전용 레슨 일곱 편 빼기 (v1.25.1)
+### 2. 자바 전용 레슨 일곱 편 빼기 (v1.25.1, 끝)
 
-- [ ] 아래 일곱 편을 목록과 파일에서 뺀다. 옛 주소는 그 레슨이 있던 묶음 쪽을 보여 주어 링크가 깨지지 않게 한다. 그러려면 `GroupEntry.legacy` 가 여러 slug 를 받게 고쳐야 한다(ADR-0016 보충).
+- [x] 아래 일곱 편을 목록과 파일에서 뺀다. 옛 주소는 그 레슨이 있던 묶음 쪽을 보여 주어 링크가 깨지지 않게 한다. 그러려면 `GroupEntry.legacy` 가 여러 slug 를 받게 고쳐야 한다(ADR-0016 보충).
   - `network/java-dns-cache` (DNS)
   - `network/java-icmp-reachable` (ICMP)
   - `network/java-udp-and-df` (IP 조각화)
@@ -44,7 +44,7 @@ status: active
   - `network/java-tls-truststore` (TLS)
   - `os/java-thread-states` (프로세스 상태)
   - `os/java-processbuilder` (fork)
-- [ ] 이 레슨들을 가리키는 다른 레슨의 링크, e2e 시험, 사례(CASE), 규칙 줄을 고친다. 지운 레슨의 글은 git 이력과 `drafts/java/` 에 남긴다.
+- [x] 이 레슨들을 가리키는 다른 레슨의 링크, e2e 시험, 사례(CASE), 규칙 줄을 고친다. 지운 레슨의 글은 git 이력과 `drafts/java/` 에 남긴다.
 - [ ] 다음은 개념으로 다시 쓸 만한 주제다. 로드맵에 새 레슨 후보로 적는다.
   - HTTP/2 와 HTTP/3 의 이진 프레임과 고르는 법(ALPN, Alt-Svc)
   - 운영체제의 신뢰 저장소와 인증서 사슬 오류

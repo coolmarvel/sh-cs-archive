@@ -23,10 +23,11 @@ export interface GroupEntry {
   summary: Localized;
   children: CatalogNode[];
   /**
-   * 큰 레슨 하나를 이 묶음으로 나누었을 때 그 레슨의 옛 slug (ADR-0016).
-   * 옛 주소 /learn/<주제>/<slug>/ 가 이 묶음 페이지를 보여 주어 걸어 둔 링크가 깨지지 않는다.
+   * 이 묶음 페이지를 보여 줄 옛 slug 들. 큰 레슨 하나를 이 묶음으로 나누었을 때 그 레슨의 slug(ADR-0016)와,
+   * 이 묶음에서 뺀 레슨의 slug(plans/0006, 자바 레슨). 옛 주소 /learn/<주제>/<slug>/ 가 이 묶음 페이지를
+   * 보여 주어 걸어 둔 링크가 깨지지 않는다. 자바로 치면 옛 이름을 새 클래스로 넘겨주는 @Deprecated 위임이다.
    */
-  legacy?: string;
+  legacy?: readonly string[];
 }
 
 export type CatalogNode = LessonEntry | GroupEntry;
@@ -43,14 +44,14 @@ export const group = (
   title: Localized,
   summary: Localized,
   children: CatalogNode[],
-  legacy?: string,
+  legacy?: string | readonly string[],
 ): GroupEntry => ({
   kind: "group",
   id,
   title,
   summary,
   children,
-  ...(legacy ? { legacy } : {}),
+  ...(legacy ? { legacy: typeof legacy === "string" ? [legacy] : legacy } : {}),
 });
 
 export const lesson = (entry: Omit<LessonEntry, "kind">): LessonEntry => ({

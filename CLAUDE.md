@@ -120,7 +120,7 @@ src/
 │   ├── quiz/quiz.tsx                   # 확인 퀴즈 (데이터는 레슨 옆 <slug>.quiz.ts)
 │   └── mdx/                            # code-block(Shiki, 빌드 시 HTML), external-link(바깥 링크: 글자 + 사이트 칩 + 새 탭), lesson-table(표, "A -> B" 열 정렬), step-link(글 안의 단계 링크 [5단계](?s=1&step=5#anim-1), ADR-0010)
 ├── content/
-│   ├── catalog-model.ts                # 목록의 형과 group(), lesson(). group 의 5번째 인자 legacy 는 나누기 전 레슨의 slug(옛 주소가 묶음 쪽을 보여 준다, ADR-0016)
+│   ├── catalog-model.ts                # 목록의 형과 group(), lesson(). group 의 5번째 인자 legacy 는 나누기 전 레슨과 묶음에서 뺀 레슨의 slug(하나 또는 여럿, 옛 주소가 묶음 쪽을 보여 준다, ADR-0016)
 │   ├── <topic>/<이름>.group.ts         # 큰 레슨을 나눈 묶음 하나. catalog.ts 가 가져온다
 │   ├── catalog.ts                      # 레슨 목록 SSOT. 주제 > 묶음(여러 단계) > 레슨 트리, 두 언어 제목·요약·검색 키워드, published/planned. 레슨 주소는 묶음과 무관하게 평평, 주제와 묶음 페이지는 /learn/<주제>/<묶음>/ (ADR-0004)
 │   ├── catalog.test.ts                 # 목록과 언어별 MDX 파일 1:1 검사

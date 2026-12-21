@@ -5,8 +5,8 @@ export const DNS_GROUP = group(
   "dns",
   { ko: "DNS 이름 풀이", en: "DNS name resolution" },
   {
-    ko: "도메인 이름을 IP 주소로 바꾸는 나무 구조, 위임, 재귀 리졸버, 레코드, 캐시, UDP 와 TCP, 운영체제와 자바의 이름 풀이",
-    en: "The name tree, delegation, recursive resolvers, records, caching, UDP and TCP, and OS and Java name lookup behind turning names into IP addresses",
+    ko: "도메인 이름을 IP 주소로 바꾸는 나무 구조, 위임, 재귀 리졸버, 레코드, 캐시, UDP 와 TCP, 운영체제의 이름 풀이",
+    en: "The name tree, delegation, recursive resolvers, records, caching, UDP and TCP, and OS name lookup behind turning names into IP addresses",
   },
   [
     lesson({
@@ -286,43 +286,6 @@ export const DNS_GROUP = group(
       },
       status: "published",
     }),
-    lesson({
-      slug: "java-dns-cache",
-      title: { ko: "자바와 JVM DNS 캐시", en: "Java and the JVM DNS cache" },
-      summary: {
-        ko: "InetAddress 가 DNS 레코드의 TTL 대신 자기 캐시 30초와 실패 10초를 쓰는 까닭과 Security.setProperty 로 바꾸는 법",
-        en: "Why InetAddress uses its own 30-second positive and 10-second negative cache instead of DNS TTLs, and how to change it with Security.setProperty",
-      },
-      keywords: {
-        ko: [
-          "InetAddress",
-          "getByName",
-          "getAllByName",
-          "UnknownHostException",
-          "JVM 캐시",
-          "networkaddress.cache.ttl",
-          "networkaddress.cache.negative.ttl",
-          "networkaddress.cache.stale.ttl",
-          "Security.setProperty",
-          "java.security",
-          "sun.net.inetaddr.ttl",
-        ],
-        en: [
-          "InetAddress",
-          "getByName",
-          "getAllByName",
-          "UnknownHostException",
-          "JVM cache",
-          "networkaddress.cache.ttl",
-          "networkaddress.cache.negative.ttl",
-          "networkaddress.cache.stale.ttl",
-          "Security.setProperty",
-          "java.security",
-          "sun.net.inetaddr.ttl",
-        ],
-      },
-      status: "published",
-    }),
   ],
-  "dns-resolution",
+  ["dns-resolution", "java-dns-cache"],
 );

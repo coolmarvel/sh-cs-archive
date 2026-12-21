@@ -5,8 +5,8 @@ export const ICMP_GROUP = group(
   "icmp",
   { ko: "ICMP 와 ping, traceroute", en: "ICMP, ping and traceroute" },
   {
-    ko: "IP 의 오류 쪽지 ICMP 의 유형과 코드, ping 과 핑 소켓, traceroute, 오류 속도 제한, 경로 MTU 발견과 블랙홀, ICMPv6, 자바 isReachable",
-    en: "ICMP error types and codes, ping and ping sockets, traceroute, error rate limiting, Path MTU Discovery and black holes, ICMPv6, and Java isReachable",
+    ko: "IP 의 오류 쪽지 ICMP 의 유형과 코드, ping 과 핑 소켓, traceroute, 오류 속도 제한, 경로 MTU 발견과 블랙홀, ICMPv6",
+    en: "ICMP error types and codes, ping and ping sockets, traceroute, error rate limiting, Path MTU Discovery and black holes, and ICMPv6",
   },
   [
     lesson({
@@ -223,37 +223,6 @@ export const ICMP_GROUP = group(
       },
       status: "published",
     }),
-    lesson({
-      slug: "java-icmp-reachable",
-      title: { ko: "자바 InetAddress.isReachable", en: "Java InetAddress.isReachable" },
-      summary: {
-        ko: "OpenJDK 21 의 원시 소켓 Echo 대 TCP 포트 7 분기, 루트와 일반 사용자의 결과가 갈리는 실험, 서비스 확인에는 Socket.connect",
-        en: "OpenJDK 21 branching between raw ICMP Echo and TCP port 7, why root and ordinary users get opposite results, and using Socket.connect for services",
-      },
-      keywords: {
-        ko: [
-          "isReachable",
-          "InetAddress",
-          "Inet4AddressImpl",
-          "tcp_ping4",
-          "포트 7",
-          "ECONNREFUSED",
-          "Socket.connect",
-          "자바",
-        ],
-        en: [
-          "isReachable",
-          "InetAddress",
-          "Inet4AddressImpl",
-          "tcp_ping4",
-          "port 7",
-          "ECONNREFUSED",
-          "Socket.connect",
-          "Java",
-        ],
-      },
-      status: "published",
-    }),
   ],
-  "icmp-ping",
+  ["icmp-ping", "java-icmp-reachable"],
 );
