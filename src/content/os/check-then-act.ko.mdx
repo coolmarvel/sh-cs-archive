@@ -1,0 +1,121 @@
+import { CheckThenActScene } from "@/animations/check-then-act/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { CHECK_THEN_ACT_QUIZ } from "./check-then-act.quiz";
+
+주차장에서 빈자리를 보고 핸들을 돌리는 사이, 맞은편 차가 먼저 그 자리에 들어갑니다. 자리가 비었다는 확인은 맞았지만, 들어가려는 순간에는 이미 낡은 정보였습니다.
+
+프로그램도 "파일이 없으면 만든다", "값이 비었으면 채운다" 처럼 먼저 확인하고 그 결과에 기대어 행동합니다. 두 걸음 사이에 다른 프로세스나 스레드가 끼어들면 어떻게 될까요? 그리고 두 걸음을 어떻게 하나로 묶을 수 있을까요?
+
+## 한눈에 보기
+
+- 확인하고 행동하기(check-then-act)는 상태를 확인한 뒤 그 결과에 기대어 행동하는 두 걸음이다. 두 걸음 사이에 남이 상태를 바꾸면 확인 결과는 이미 낡았다.
+- POSIX 는 `access` 가 돌려준 정보로 행동하는 것이 늘 확인 시각과 사용 시각 사이의 경쟁(time-of-check-to-time-of-use race condition)으로 이어진다고 적고, 확인 대신 행동을 직접 시도하라고 권한다. CWE 는 이것을 TOCTOU 라고 부른다.
+- 파일이라면 `open` 에 `O_CREAT` 와 `O_EXCL` 을 함께 주면 있는지 확인하기와 만들기가 한 호출 안에서 원자적으로 일어나고, 이미 있으면 `EEXIST` 로 실패한다. `mkdir` 도 이미 있으면 `EEXIST` 지만, 이 글이 읽은 설명서에는 원자적이라는 문장이 없다.
+- 같은 프로세스의 스레드끼리라면 두 걸음을 같은 잠금으로 감싸거나, 한 번만 할 초기화에 `pthread_once` 를 쓴다.
+
+## 애니메이션으로 보기
+
+양쪽 카드는 같은 자물쇠 파일 `app.lock` 을 만들려는 두 프로세스이고, pid 101 과 102 는 예로 든 값입니다. 카드의 호출 줄은 방금 부른 호출, 결과 줄은 그 결과입니다. `ENOENT` 는 그런 파일이 없다는 뜻, `fd 3` 은 열기에 성공해 파일 기술자 3 을 받았다는 뜻, `EEXIST` 는 이미 있어서 실패했다는 뜻, `0` 은 성공입니다.
+
+`open` 은 그 프로세스에서 열려 있지 않은 가장 낮은 번호를 주므로, 0, 1, 2 만 열려 있으면 3 입니다. 이번 단계에 호출한 프로세스의 카드는 떠오르고, 호출 줄과 결과 줄이 주황이 됩니다. 실패한 `EEXIST` 는 빨강입니다.
+
+믿음 줄은 그 프로세스가 지금 믿는 것입니다. 없다(파일이 없으니 만들어도 된다), 내가 만듦(자물쇠가 내 것), 남이 쥠, 내놓음(지워서 돌려줌) 가운데 하나입니다. 카드 색은 자물쇠가 제 것이라고 믿으면 초록, 그렇지 않은데 이번 단계에 호출했으면 파랑입니다. 둘 다 제 것이라고 믿으면 두 카드가 함께 빨개집니다.
+
+가운데는 자물쇠 파일입니다. 없으면 점선 자리, 있으면 종이 그림과 그 안에 쓴 pid 를 보여 줍니다. 종이는 주인이 하나면 초록, 둘이 믿으면 빨강입니다. 주황 화살표는 이번 호출이고, 빨간 화살표는 `EEXIST` 로 실패한 호출입니다.
+
+아래 목록은 두 프로세스가 부르는 호출이고, 이번 단계에 부른 줄이 파랗게 떠오릅니다. 맨 아래 알약은 자물쇠를 쥐었다고 믿는 프로세스 수이며, 둘이 되면 빨개지고 그렇지 않게 끝나면 끝 단계에서 초록이 됩니다.
+
+<CheckThenActScene />
+
+- [2단계](?s=0&step=2#anim-1): 둘 다 `ENOENT` 를 보았다. 이 순간 둘 다 만들어도 된다고 믿는다.
+- [4단계](?s=0&step=4#anim-1): P2 의 `open` 도 성공해 P1 의 파일을 비우고 102 를 쓴다. 둘 다 자기가 만들었다고 믿는다.
+- 둘째 시나리오 [2단계](?s=1&step=2#anim-1): P2 의 `open` 이 `EEXIST` 로 실패한다. 주인은 P1 하나다.
+- 둘째 시나리오 [4단계](?s=1&step=4#anim-1): P1 이 파일을 지운 뒤에야 P2 가 만든다.
+
+## 두 걸음 사이의 틈
+
+첫 시나리오의 프로그램을 의사 코드로 적으면 이렇습니다.
+
+```text
+if access(app.lock, F_OK) 가 ENOENT 로 실패:         확인: 아직 없다
+    fd = open(app.lock, O_CREAT|O_WRONLY|O_TRUNC)    행동: 만든다
+    write(fd, 내 pid)
+```
+
+`O_CREAT` 는 파일이 없으면 보통 파일로 만들고, 있으면 있는 파일을 그대로 엽니다. `O_TRUNC` 는 이미 있는 보통 파일을 쓰기로 열 때 길이 0 으로 비웁니다. 그래서 두 프로세스가 모두 확인을 통과하면 둘 다 `open` 에 성공하고, 장면처럼 두 pid 의 자릿수가 같으면 늦게 쓴 쪽의 pid 만 남습니다. 먼저 쓴 쪽은 그 사실을 모른 채 자물쇠가 제 것이라고 믿습니다.
+
+POSIX 의 `access` 설명은 이 함수를 쓰지 말라고 권합니다. 돌려준 정보로 행동할 때쯤이면 그 정보는 이미 낡았고, 그 정보로 행동하는 것은 늘 확인 시각과 사용 시각 사이의 경쟁으로 이어진다는 까닭입니다. 리눅스 설명서 access(2) 도 사용자에게 파일을 열 권한이 있는지 `access` 로 확인한 뒤 `open` 하는 방식은, 그 짧은 틈에 사용자가 파일을 바꿀 수 있어 보안 구멍이 된다고 경고합니다.
+
+같은 모양은 메모리 안에서도 나옵니다. 처음 쓸 때 설정을 읽어 두는 늦은 초기화가 그 예입니다. 두 스레드가 동시에 "비었다" 를 보면 둘 다 설정을 읽고, 하나가 다른 하나의 결과를 덮어씁니다.
+
+```text
+if 설정 == 없음:            확인
+    설정 = 파일에서 읽기()     행동
+```
+
+## 실험: 네 프로세스가 같은 자물쇠 파일을 만들 때
+
+한 판마다 부모가 `app.lock` 을 지운 뒤 자식 넷을 만듭니다. 자식들은 모두 같은 파이프를 읽으며 기다리다가, 부모가 파이프의 쓰는 쪽을 닫는 순간 함께 풀려나 저마다 자물쇠 파일을 만들려 합니다. 자기가 만들었다고 믿는 자식은 1 로 끝납니다. 방법마다 1,000 판을 한 번으로 쳐서 다섯 번씩, CPU 넷과 CPU 하나에서 돌렸습니다. CPU 는 [앞 실험](/learn/os/lost-update-experiment/)처럼 논리 CPU 이고, CPU 넷은 물리 코어 둘의 논리 CPU 넷입니다.
+
+| 방법 | CPU 넷: 둘 이상이 믿은 판 | CPU 넷: 넷 모두 믿은 판 | CPU 하나: 둘 이상이 믿은 판 |
+|---|---|---|---|
+| `access` 로 확인 뒤 `open` | 987 ~ 999 | 552 ~ 811 | 0 ~ 2 |
+| `O_CREAT` 와 `O_EXCL` 을 준 `open` | 0 | 0 | 0 |
+| `mkdir` | 0 | 0 | 0 |
+
+수는 1,000 판 가운데 그런 판의 수이고, 다섯 번 돌린 범위입니다. 확인하고 만드는 방법은 CPU 넷에서 거의 모든 판에 주인이 둘 이상이었고, 넷 모두 제가 주인이라고 믿은 판도 절반이 넘었습니다. `O_EXCL` 과 `mkdir` 는 모든 판에서 주인이 꼭 하나였습니다.
+
+CPU 하나에서는 확인하고 만드는 방법도 드물게만 틀렸습니다(다섯 번 가운데 네 번, 한 번에 1 ~ 2 판). 틀리려면 한 프로세스가 바로 확인과 만들기 사이에서 밀려나고, 그사이 다른 프로세스가 확인을 마쳐야 하기 때문입니다. 드물어도 0 은 아니었습니다.
+
+## 확인과 만들기를 한 호출로
+
+POSIX 는 `open` 에 `O_CREAT` 와 `O_EXCL` 을 함께 주면 파일이 이미 있을 때 실패해야 하고, 있는지 확인하기와 없을 때 만들기가 같은 디렉터리의 같은 이름을 같은 플래그로 여는 다른 스레드들에 대해 원자적이어야 한다고 정합니다. 확인과 행동 사이의 틈이 호출 안으로 들어가 사라지는 셈입니다.
+
+```text
+fd = open(app.lock, O_CREAT|O_EXCL|O_WRONLY)
+if 실패하고 errno 가 EEXIST:     이미 누가 쥐고 있다. 물러서거나 나중에 다시
+    ...
+else:
+    write(fd, 내 pid)            내가 주인
+    ...일...
+    unlink(app.lock)             자물쇠 내놓기
+```
+
+`O_EXCL` 과 `O_CREAT` 를 함께 주면 그 이름이 심볼릭 링크일 때도 따라가지 않고 `EEXIST` 로 실패합니다. 누군가 미리 심어 둔 링크를 따라 엉뚱한 파일을 만들지 않게 해 줍니다. `unlink` 는 파일 시스템에서 그 이름을 지웁니다.
+
+`mkdir` 도 같은 이름이 이미 있으면 `EEXIST` 로 실패합니다. 리눅스 설명서는 이미 있는 것이 디렉터리가 아니어도 그렇다고 적습니다. 실험에서 `mkdir` 로 겨룬 판도 주인은 늘 하나였습니다. 다만 이 글이 읽은 POSIX 와 리눅스 설명서의 `mkdir` 쪽에는 `O_EXCL` 처럼 확인과 만들기가 원자적이라는 문장이 따로 없어서, 이 레슨은 `O_EXCL` 을 기본 방법으로 듭니다.
+
+두 가지를 조심해야 합니다. 첫째, 주인이 `unlink` 하기 전에 죽으면 파일이 남아 다른 프로세스는 누가 지울 때까지 계속 `EEXIST` 를 받습니다. 뮤텍스를 쥔 채 사라지는 경우는 [잠금을 쥔 채 사라지면](/learn/os/lock-owner-death/)에서 다룹니다. 둘째, 리눅스 설명서 open(2) 은 NFS 에서는 NFSv3 이상과 커널 2.6 이상에서만 `O_EXCL` 이 지원되고, 그렇지 않은 환경에서 이것으로 잠그는 프로그램에는 경쟁 상태가 생긴다고 적습니다.
+
+## 스레드끼리라면
+
+메모리 안의 변수에는 `O_EXCL` 같은 플래그가 없습니다. 가장 쉬운 길은 확인과 행동을 같은 잠금 하나로 감싸, 둘 사이에 다른 스레드가 들어오지 못하게 하는 것입니다.
+
+```text
+lock(m)
+if 설정 == 없음:
+    설정 = 파일에서 읽기()
+unlock(m)
+```
+
+한 번만 하면 되는 초기화라면 POSIX 의 `pthread_once` 가 바로 그 일을 합니다. 같은 제어 변수로 처음 부른 스레드만 초기화 함수를 부르고, 뒤에 부른 스레드는 부르지 않습니다. 그리고 `pthread_once` 에서 돌아왔을 때는 초기화 함수가 이미 끝나 있습니다. POSIX 는 초기화 깃발을 뮤텍스로 지킬 수도 있지만, 바로 이 일을 하라고 만든 `pthread_once` 가 더 나은 해법이라고 적습니다.
+
+```text
+once = PTHREAD_ONCE_INIT
+pthread_once(once, 설정_읽기)     처음 부른 스레드만 설정_읽기 를 실행하고,
+                                  다른 스레드는 그 일이 끝난 뒤에 돌아온다
+```
+
+기대한 값일 때만 바꾸는 원자적 명령으로 확인과 바꾸기를 한 번에 하는 길도 있습니다. [CAS: 잠그지 않고 바꾸기](/learn/os/compare-and-swap/)에서 다룹니다. 이 레슨은 경쟁 상태와 뮤텍스 묶음의 마지막이고, 다음 레슨 [교착 상태와 잠금 순서](/learn/os/deadlock-lock-order/)에서는 잠금이 둘 이상일 때 생기는 문제를 봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={CHECK_THEN_ACT_QUIZ} />
+
+## 출처
+
+- POSIX.1-2024 [access](https://pubs.opengroup.org/onlinepubs/9799919799/functions/access.html): APPLICATION USAGE 의 "by the time the returned information is acted upon, it is out-of-date" 와 time-of-check-to-time-of-use race condition(`access` 와 `faccessat` 가 돌려준 정보를 두고 한 말), 행동을 직접 시도하라는 권고
+- POSIX.1-2024 [open](https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html): `O_CREAT` 와 `O_EXCL` 을 함께 주면 이미 있을 때 실패, 확인과 만들기의 원자성, 심볼릭 링크면 `EEXIST`, 링크 때문에 다른 곳에 파일이 생기지 않게 하려는 RATIONALE. [mkdir](https://pubs.opengroup.org/onlinepubs/9799919799/functions/mkdir.html): `EEXIST`. [pthread_once](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_once.html): 처음 부른 스레드만 초기화 함수를 부르고, 돌아올 때는 끝나 있음, 깃발과 뮤텍스보다 나은 해법이라는 RATIONALE
+- 리눅스 설명서(man-pages 6.20) [access(2)](https://man7.org/linux/man-pages/man2/access.2.html): 사용자의 권한을 확인한 뒤 `open` 하면 보안 구멍이라는 경고. [open(2)](https://man7.org/linux/man-pages/man2/open.2.html): `O_CREAT`, `O_EXCL` 과 `EEXIST`, `O_TRUNC`, 가장 낮은 빈 파일 기술자, NFS 에서의 `O_EXCL`. [mkdir(2)](https://man7.org/linux/man-pages/man2/mkdir.2.html): 디렉터리가 아니어도 `EEXIST`. [unlink(2)](https://man7.org/linux/man-pages/man2/unlink.2.html): 이름 지우기
+- MITRE [CWE-367: Time-of-check Time-of-use (TOCTOU) Race Condition](https://cwe.mitre.org/data/definitions/367.html) (CWE 5.1): TOCTOU 라는 줄임말과, 확인한 뒤 쓰기 전에 자원의 상태가 바뀔 수 있다는 설명
+- 실험은 이 글을 쓸 때 C 로 짠 시험 프로그램(gcc 14, glibc)으로 돌렸습니다. x86-64 리눅스 6.18 WSL2 위에서 네트워크를 끈 `gcc:14` 컨테이너(Debian 13, glibc 2.41, gcc 14.4)에 CPU 넷은 `--cpus 4 --cpuset-cpus 0-3`(물리 코어 둘의 논리 CPU 넷), CPU 하나는 `--cpus 1 --cpuset-cpus 0` 을 주었고, 자물쇠 파일은 컨테이너 안 `/tmp`(overlay 파일 시스템)에 두었습니다.

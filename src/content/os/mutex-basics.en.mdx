@@ -1,0 +1,130 @@
+import { MutexBasicsScene } from "@/animations/mutex-basics/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { MUTEX_BASICS_QUIZ } from "./mutex-basics.quiz";
+
+Picture a room with only one key. You need the key to get in, and the next person can enter only after the one holding it comes out and hands it back. People in line wait at the door and cannot touch anything inside.
+
+The problem from [Race conditions and critical sections](/en/learn/os/race-condition/), two threads changing the same number until one change disappears, is most often prevented with exactly this key: a **mutex**. So what does a thread waiting for the key do, and who gets the key first?
+
+## At a glance
+
+- A mutex is one lock. `lock(m)` acquires it and `unlock(m)` releases it. The thread that acquired it is the **owner**, and there is only one owner at a time.
+- If another thread owns it, `lock(m)` does not return until it is released. With glibc's default mutex the waiting thread sleeps and uses no CPU.
+- When several threads are waiting at unlock time, the scheduling policy decides who gets it. Arrival order is not guaranteed.
+- A lock is judged by three criteria: mutual exclusion, fairness and performance. One big lock versus many small ones trades concurrency against the cost of more locking.
+- The longer the critical section, the more the waits in line add up. Do only what is necessary inside.
+
+## Watch it
+
+The pill at the top shows the owner of mutex `m`. Violet means someone holds it; grey means it is free. Below are three areas, from the left (from the top on a narrow screen): **Outside**, **Line** and **Room**. The room is the critical section, and the thread in the room is the owner of `m`.
+
+Blue thread boxes are the owner in the room, red ones sleep in the line inside `lock(m)`, green ones have finished and left, and grey ones have not started. The line area is tinted red while someone sleeps in it, and the room is tinted blue while it has an owner.
+
+In the first scenario the teal box on the right of the room is the shared number `count`; it lifts when read and turns orange when written. The small text on a thread box is the value `r` that thread has read.
+
+In the second and third scenarios all three threads try to lock at time 0. The top row adds the time and the total wait (in the order T1, T2, T3), the gauge on the right of the room shows how much work the owner has done inside, and the small text on a thread box is how long that thread has waited so far. The total wait pill is red while someone waits in the line, grey while nobody does, and orange in the last step. The times and the stays of 1 and 3 are example numbers.
+
+<MutexBasicsScene />
+
+- [Step 3](?s=0&step=3#anim-1): T2 calls `lock(m)`, but T1 owns it, so T2 sleeps in the line. T2's `r` is still empty.
+- [Step 6](?s=0&step=6#anim-1): T1 unlocks and leaves, and T2 wakes up from the line and becomes the owner.
+- [Step 7](?s=0&step=7#anim-1): the `count` T2 reads is the 1 that T1 wrote, so the final value is 2.
+- Second scenario, [step 1](?s=1&step=1#anim-1): when three try to lock together, one enters the room and two sleep in the line.
+- Second scenario, [step 5](?s=1&step=5#anim-1): with a stay of 1 each, the waits add up to 0 + 1 + 2 = 3.
+- Third scenario, [step 11](?s=2&step=11#anim-1): with a stay of 3 each, the total is 9, three times as much.
+
+## Lock, unlock and the owner
+
+Code protected by a mutex always has the same shape: the lines that touch the shared value go between `lock(m)` and `unlock(m)`. The single line `count = count + 1` is really three steps, read, add and write ([One increment is three steps](/en/learn/os/read-modify-write/)), so all three go inside.
+
+```text
+lock(m)
+r = count
+r = r + 1
+count = r
+unlock(m)
+```
+
+POSIX says that when `pthread_mutex_lock` returns successfully, the mutex is locked and the calling thread is its **owner**. If another thread already holds it, the caller blocks until the mutex becomes available. OSTEP also calls the thread that acquired a lock its owner, and explains that another thread's `lock()` will not return while the lock is held.
+
+The name mutex comes from mutual exclusion. Only one thread can be in the room at a time, so no other thread can read or write `count` between the three steps. In the first scenario T2 tried to cut in after T1 had read, but it stopped at the door, and the result is 2.
+
+A mutex does more than guard a value. POSIX says the functions that acquire and release a mutex **synchronize memory**. That is why the `count` T2 reads after getting `m` shows the 1 that T1 wrote before unlocking. Why this promise is needed is the subject of [Write order and visibility order](/en/learn/os/memory-ordering/).
+
+> The protection is only an agreement. A mutex knows nothing about the value `count`, and if some thread touches `count` without `lock(m)`, the mutex cannot stop it. Every piece of code that touches the same value must use the same mutex.
+
+## Waiting threads sleep
+
+With glibc's default mutex, a blocked thread goes to the waiting state, not to the ready queue ([The five process states](/en/learn/os/five-process-states/)). It gives up the CPU, sleeps, and is woken when the owner unlocks. How the waking works is covered in [futex: the kernel only on contention](/en/learn/os/futex/).
+
+Not every lock goes to sleep at once. Some spin briefly, trying again, before they sleep; the two-phase lock at the end of the futex lesson has that shape. The experiment below used glibc's default mutex.
+
+I measured whether a waiting thread really uses no CPU. The main thread held `m` for 1 second while T2 waited in `pthread_mutex_lock`, and around 0.5 seconds I read T2's state letter from `/proc`. For comparison, the same wait was done by calling `pthread_mutex_trylock` over and over without pause. The container had one CPU.
+
+```text
+pthread_mutex_lock: T2 waited 1000.2 ms, used 0.006 ms of CPU, state while waiting: S
+trylock loop: T2 waited 1002.7 ms, used 1000.425 ms of CPU, state while waiting: R
+```
+
+In all five runs the sleeping thread waited 1000.2 to 1000.8 ms, used only 0.006 to 0.011 ms of CPU, and its state letter was S (sleeping). The polling thread was in state R (running) and used about as much CPU as it waited: 995 to 1015 ms of CPU over waits of 1001.8 to 1007.2 ms. With one CPU, that is time the owner could have used. Waiting by spinning is covered separately in [Spinlocks: locks that spin while waiting](/en/learn/os/spinlock/).
+
+## Who becomes the next owner
+
+The scene hands the lock to the front of the line, but in reality there is no such promise. POSIX only says that if threads are blocked at unlock time, **the scheduling policy decides which one acquires the mutex**. It says nothing about first come, first served.
+
+I measured it on four CPUs. T1 runs 1000 rounds of locking `m`, working 100 µs and unlocking, while T2 calls `lock(m)` once after it sees that T1 has locked `m` in its first round. Eight runs recorded how many rounds T1 had finished when T2 got the lock.
+
+```text
+T2 asked during T1's round 1 and got the lock after T1's round 828 of 1000
+T2 asked during T1's round 1 and got the lock after T1's round 10 of 1000
+```
+
+The `asked during T1's round 1` at the start of each line is fixed text in the program, not a measured value; the program did not record during which of T1's rounds T2 made its call. The measured part is the number at the end, and the eight results were 828, 33, 10, 19, 41, 16, 371 and 115. Before T2 got the lock, T1 had finished at least 10 and as many as 828 rounds.
+
+glibc's unlock does not hand over ownership: it empties the lock and wakes one waiting thread, so T1, which keeps running, often locks again before the woken T2 does.
+
+## Three criteria for a lock
+
+OSTEP asks three questions about any lock.
+
+| Criterion | The question |
+|---|---|
+| Mutual exclusion | Does it stop two or more threads from entering the critical section at once? |
+| Fairness | Does each waiting thread get a fair shot at it once it is free, or does some thread starve? |
+| Performance | What does it cost with no contention, with contention on one CPU, and with contention on several CPUs? |
+
+T2 in the experiment above saw mutual exclusion kept but weak fairness. Meeting one criterion does not meet the others, so locks are compared on each of the three separately.
+
+## One big lock or many small ones
+
+Guarding every critical section with a single mutex is what OSTEP calls a **coarse-grained** strategy; giving different data different mutexes, so that more threads can be in locked code at once, is the **fine-grained** approach. A hash table, for example, can have one lock per bucket instead of one for the whole table, and threads changing different buckets do not wait for each other's lock.
+
+Finer locks mean more mutexes and more acquires and releases, which is a cost of its own. OSTEP notes that more concurrency is not necessarily faster, and advises starting with one big lock to get correctness, then refining only where a performance problem shows up. Deadlocks that come from holding several mutexes are covered in [Deadlock and lock ordering](/en/learn/os/deadlock-lock-order/).
+
+## Keep critical sections short
+
+The second and third scenarios show the same three threads staying 1 and 3 inside. Tripling the time inside tripled the waits in line, from 0 + 1 + 2 = 3 to 0 + 3 + 6 = 9. While the owner is inside, everyone else sleeps in the line, so the stay is multiplied by the number of waiters.
+
+On four CPUs, four threads ran 1000 rounds each, adding 1 to `count`, and each round did 50 µs of preparation work either inside or outside the lock, five runs each. In the lines below, `time spent waiting in lock` is the total time the four threads spent in `lock(m)`.
+
+```text
+50 us inside the lock: 4 threads x 1000 rounds took 217.3 ms, time spent waiting in lock: 115.8 + 72.3 + 101.4 + 77.3 = 366.8 ms, counter = 4000
+50 us outside the lock: 4 threads x 1000 rounds took 129.9 ms, time spent waiting in lock: 0.1 + 0.1 + 0.1 + 0.4 = 0.7 ms, counter = 4000
+```
+
+With the preparation inside, the total wait was 323.3 to 432.8 ms in all five runs; with it outside, 0.3 to 4.3 ms. The whole run also dropped from 213.7 to 227.5 ms to 129.9 to 150.5 ms. The work placed inside, 4 x 1000 x 50 µs = 200 ms, can only be done one thread at a time, so the whole run cannot go below 200 ms. In both cases `count` was 4000: shortening the critical section kept the value right.
+
+The next lesson, [Locking twice from the same thread: mutex types](/en/learn/os/recursive-mutex/), shows what happens when the owner locks the same mutex again.
+
+## Quiz
+
+<Quiz questions={MUTEX_BASICS_QUIZ} />
+
+## Sources
+
+- OSTEP v1.10 [chapter 28, Locks](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-locks.pdf): 28.1 the thread that acquires a lock is its owner and another thread's `lock()` does not return, 28.2 why POSIX calls a lock a mutex, coarse-grained and fine-grained locking, 28.4 the three criteria of mutual exclusion, fairness and performance, 28.16 the two-phase lock that spins briefly before sleeping
+- OSTEP v1.10 [chapter 29, Lock-based Concurrent Data Structures](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-locks-usage.pdf): a hash table with one lock per bucket, "More concurrency isn't necessarily faster", and the advice to start with a single big lock
+- POSIX.1-2024 [pthread_mutex_lock](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_lock.html): the owner, blocking until the mutex is available, and the scheduling policy choosing the next owner at unlock. [XBD 4.15.2 Memory Synchronization](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap04.html): the functions that acquire and release a mutex synchronize memory
+- glibc 2.41 [sysdeps/nptl/lowlevellock.h](https://sourceware.org/git/?p=glibc.git;a=blob;f=sysdeps/nptl/lowlevellock.h;hb=glibc-2.41): unlock sets the word to 0 and wakes one thread if there may be waiters
+- Linux man-pages 6.20 [proc_pid_stat(5)](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html): the state letters R (Running) and S (Sleeping in an interruptible wait). [clock_gettime(2)](https://man7.org/linux/man-pages/man2/clock_gettime.2.html): `CLOCK_THREAD_CPUTIME_ID`, which measures the CPU time a thread has used
+- The experiments ran while writing this lesson on x86-64 Linux 6.18 under WSL2, in a `gcc:14` container with networking off (Debian 13, glibc 2.41, gcc 14.4). The test programs were written in C. The sleeping wait was measured with `--cpus 1 --cpuset-cpus 0` (one CPU), and the next owner and critical section length with `--cpus 4 --cpuset-cpus 0-3` (four CPUs). A CPU here means a logical processor: CPUs 0 to 3 of this machine (an Intel Core i5-14400) are two physical cores with two hyperthreads each, 0 and 1 on one core and 2 and 3 on the other.

@@ -33,6 +33,7 @@ import { TLS_GROUP } from "./network/tls.group";
 import { PROCESS_STATES_GROUP } from "./os/process-states.group";
 import { FORK_GROUP } from "./os/fork.group";
 import { SCHED_GROUP } from "./os/sched.group";
+import { RACE_GROUP } from "./os/race.group";
 
 export type { CatalogNode, GroupEntry, LessonEntry, LessonStatus, Topic } from "./catalog-model";
 
@@ -82,68 +83,7 @@ export const TOPICS: readonly Topic[] = [
           en: "What goes wrong when threads share data and locks, and how to prevent it",
         },
         [
-          lesson({
-            slug: "race-mutex",
-            title: { ko: "경쟁 상태와 뮤텍스", en: "Race conditions and mutexes" },
-            summary: {
-              ko: "공유 메모리와 임계 구역, 읽기 더하기 쓰기로 나뉘는 count++ 와 잃어버린 갱신, 뮤텍스의 주인과 기다리는 스레드, synchronized 와 모니터, ReentrantLock 과 finally, happens-before, volatile 이 잠금이 아닌 이유, CAS 와 AtomicInteger, pthread 뮤텍스와 futex",
-              en: "Shared memory and critical sections, count++ splitting into read, add and write and the lost update, mutex owners and waiting threads, synchronized and monitors, ReentrantLock and finally, happens-before, why volatile is not a lock, CAS and AtomicInteger, pthread mutexes and futex",
-            },
-            keywords: {
-              ko: [
-                "경쟁 상태",
-                "레이스 컨디션",
-                "데이터 경쟁",
-                "임계 구역",
-                "상호 배제",
-                "뮤텍스",
-                "잠금",
-                "락",
-                "잃어버린 갱신",
-                "원자적",
-                "synchronized",
-                "모니터",
-                "ReentrantLock",
-                "재진입",
-                "volatile",
-                "happens-before",
-                "CAS",
-                "compareAndSet",
-                "AtomicInteger",
-                "ConcurrentHashMap",
-                "pthread_mutex_lock",
-                "futex",
-                "스레드",
-                "동기화",
-              ],
-              en: [
-                "race condition",
-                "data race",
-                "critical section",
-                "mutual exclusion",
-                "mutex",
-                "lock",
-                "lost update",
-                "atomic",
-                "synchronized",
-                "monitor",
-                "ReentrantLock",
-                "reentrant",
-                "volatile",
-                "happens-before",
-                "CAS",
-                "compare-and-set",
-                "compareAndSet",
-                "AtomicInteger",
-                "ConcurrentHashMap",
-                "pthread_mutex_lock",
-                "futex",
-                "thread",
-                "synchronization",
-              ],
-            },
-            status: "published",
-          }),
+          RACE_GROUP,
           lesson({
             slug: "deadlock-lock-order",
             title: { ko: "교착 상태와 잠금 순서", en: "Deadlock and lock ordering" },

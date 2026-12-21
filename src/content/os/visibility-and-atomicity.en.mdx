@@ -1,0 +1,122 @@
+import { VisibilityAndAtomicityScene } from "@/animations/visibility-and-atomicity/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { VISIBILITY_AND_ATOMICITY_QUIZ } from "./visibility-and-atomicity.quiz";
+
+One thread set the stop flag `stop` to 1, yet another thread, looping while `stop` was 0, was still running a second later. In another test every load and every store was atomic, and still between a quarter and almost half of what two threads added disappeared. **What is the difference between seeing another thread's write and nobody being able to get in between?**
+
+The two cases ask about different properties: the first is visibility, the second is atomicity. Having one does not give you the other, so the first thing to settle is which one you need.
+
+## At a glance
+
+- **Visibility** is about when, and in what order, other threads see a write. **Atomicity** is about whether an operation can be split so that someone gets in between.
+- If one thread writes a plain variable and another reads or writes it without synchronization, that is a data race. The compiler in the experiment moved the load out of the loop, and that loop was still running 1 s after `stop = 1`.
+- With an atomic load and an atomic store of `stop`, the loop read memory on every pass. POSIX sets no time limit for when the write must become visible, but in the experiment the loop stopped within 0.13 ms. For a flag that one thread writes and the others only read, that is enough.
+- A separate atomic load and atomic store are each whole, but someone can still get in between them. `count = count + 1` loses nothing only as an atomic add, one operation that reads, modifies and writes.
+
+## Watch it
+
+The violet pill at the top says what this scenario changed. Below it, the blue card is T1 running on CPU 0 and the teal card is T2 running on CPU 1; the numbered rows are instructions and the `r` row is the register that holds the value read. The row just executed is orange and finished rows are green; while T1 sleeps, its sleep row is grey and its card title says `asleep`, and a finished thread's card title says `done`.
+
+The dark card at the bottom is memory. The line between a card and memory carries an orange arrow from memory to the card on a load, and an arrow in the thread's color from the card to memory on a store. A memory row read or changed in this step is orange.
+
+In the flag scenarios the middle pill counts how many times T2 loaded `stop` from memory. It is blue, and when T2 ends up spinning in place, its row and that pill turn red. The count is for the picture; in the experiment the atomic flag loop loaded `stop` more than 500 million times. The pill in the last step is the result: red when the loop never stops or a value is lost, green when it stops. The 100 ms and 0.13 ms are the value used and the value measured in the experiment below.
+
+<VisibilityAndAtomicityScene />
+
+- [Step 2](?s=0&step=2#anim-1): line 2 goes back to line 2. The load sits before the loop, so memory is never looked at again.
+- [Step 4](?s=0&step=4#anim-1): `stop` in memory is 1, but T2's `r` is 0 and its load count stays at 1.
+- Second scenario, [step 3](?s=1&step=3#anim-1): every pass loads again, and the count of loads becomes 2.
+- Second scenario, [step 5](?s=1&step=5#anim-1): the load after `stop = 1` sees 1.
+- Third scenario, [step 2](?s=2&step=2#anim-1): both threads load 0 from `count`. Both loads got the latest value at the time.
+- Third scenario, [step 4](?s=2&step=4#anim-1): T2's store overwrites the 1 that T1 wrote with another 1.
+
+## Two properties: visibility and atomicity
+
+Visibility is the question from [Write order and visibility order](/en/learn/os/memory-ordering/). While a write sits in a store buffer or a register, other threads see the old value. For a plain variable, only an ordering created by synchronization guarantees the new value is seen; an atomic load can see another thread's atomic store even without synchronization. Atomicity, in OSTEP's words, means "as a unit": all of it happens or none of it does.
+
+| | Visibility | Atomicity |
+|---|---|---|
+| Question | When do I see what someone else wrote? | Can someone get in between my steps? |
+| When missing | You see an old value, or never see the new one | One of two threads' updates disappears |
+| In the scene | First and second scenarios | Third scenario |
+
+## A flag that never stops the loop
+
+The first experiment looks like this. The main thread sleeps 100 ms and writes `stop = 1`; a worker thread loops, counting, while `stop` is 0. T1 in the scene is the main thread and T2 the worker. `stop` is a plain global variable, and the program was compiled with optimization on (`-O2`).
+
+```text
+stop = 0
+T1:  sleep 100 ms, then stop = 1
+T2:  repeat n = n + 1 while stop is 0
+```
+
+The worker's machine code loads `stop` once and, if it is 0, repeats a jump to itself forever. The count `n` vanished too. In five runs, all five were still running 1 s after `stop = 1`.
+
+```text
+mov    eax,DWORD PTR [stop]     load stop once
+test   eax,eax
+jne    (out of the loop)
+jmp    (to this jmp itself)     memory is never read again
+```
+
+POSIX says that when two accesses from different threads touch the same memory, at least one is a write, at least one is not atomic, and neither happens before the other, it is a data race, and the program's behavior is undefined. The compiler produced code that does not account for another thread changing `stop`, and such code is no violation of the standard in a program with a data race.
+
+## Atomic load and store: read on every pass
+
+In the same loop, `stop` was then read with the most relaxed kind of atomic load, and `stop = 1` was written with the most relaxed kind of atomic store. This time the load stayed inside the loop, and in all five runs the loop stopped 0.065 to 0.127 ms after `stop = 1`. During those 100 ms the loop ran more than 500 million times.
+
+```text
+loop:  add    rax,0x1                  n = n + 1
+       mov    edx,DWORD PTR [stop]     load stop on every pass
+       test   edx,edx
+       je     loop
+```
+
+On x86 a 4-byte read aligned on a 4-byte boundary is atomic anyway (manual section 11.1.1), so the machine code is a single plain `mov`. What changed is that the load stayed inside the loop. POSIX says even the most relaxed atomic operations cannot contribute to data races; both accesses are atomic, so this program's behavior is defined.
+
+For a value like a flag, **written by one thread and only read by the others**, this is enough. With one writer there is no update to lose; all that is needed is for the written value to become visible to the readers. POSIX sets no time limit for when the write must become visible; in the experiment it was seen within 0.13 ms.
+
+Relaxed atomic operations are not synchronization operations, though, so they do not order any other data. If readers also read other data after seeing the flag, that needs synchronization that lines up memory, such as a lock.
+
+## Adding with an atomic load plus an atomic store
+
+Next, two threads each ran `count = count + 1` a million times, with the read done as an atomic load and the write as an atomic store. The two threads were pinned to CPU 0 and CPU 1 and released together, five times. CPU means a logical CPU; in this virtual machine CPUs 0 and 1 are the two hyperthreads of one core.
+
+```text
+r = count          atomic load
+count = r + 1      atomic store
+```
+
+`count`, which should have been 2,000,000, came out between 1.04 and 1.45 million; over the five runs, 547,780 to 956,279 increments were lost. The machine code is three instructions, `mov`, `add`, `mov`. Getting in between those three steps is the subject of [One increment is three steps](/en/learn/os/read-modify-write/).
+
+```text
+loadstore: count=1043721 (expected 2000000, lost 956279) 2.4 ms
+fetchadd: count=2000000 (expected 2000000, lost 0) 18.2 ms
+```
+
+POSIX says even the most relaxed atomic access is indivisible, but that is about one access at a time. It does nothing about another thread's store landing between the load and the store. The third scenario of the scene shows this: both loads got the latest value at the time, and one increment still disappears.
+
+Switching to an atomic add, which reads, modifies and writes as one operation, gave 2,000,000 in all five runs. The machine code was a single `lock add`, and POSIX says such an atomic read-modify-write always reads the last value stored before its own write. The price here was time: 15.6 to 21.6 ms instead of 1.7 to 3.4 ms.
+
+When the two threads were first run without pinning, all five runs lost nothing. Pinned and released together, they lost as shown above. A run that happens to come out right is no proof of correctness. The experiment that measures the losses directly is [A million each from two threads: how much is lost](/en/learn/os/lost-update-experiment/).
+
+## What to use
+
+| What you are doing | What it needs | What to use |
+|---|---|---|
+| A flag one thread writes and others only read | Visibility | Atomic load and atomic store |
+| Several threads changing one value (`count = count + 1`) | Visibility and atomicity | Atomic add (`lock add`, `lock xadd`), CAS, a mutex |
+| Keeping two or more values consistent together | Several steps as one unit | A mutex |
+
+What about an update that has no single instruction like an atomic add? There is an instruction that, after you compute a new value from what you read, changes it only if the value is still the one you read. The next lesson, [Compare-and-swap: changing without a lock](/en/learn/os/compare-and-swap/), covers it.
+
+## Quiz
+
+<Quiz questions={VISIBILITY_AND_ATOMICITY_QUIZ} />
+
+## Sources
+
+- [OSTEP](https://pages.cs.wisc.edu/~remzi/OSTEP/) version 1.10, chapter 26 [Concurrency: An Introduction](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-intro.pdf): "Atomically, in this context, means 'as a unit', which sometimes we take as 'all or none.'"
+- POSIX.1-2024 XBD [4.15 Memory Ordering and Synchronization](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap04.html#tag_04_15): conflicting accesses, a data race is undefined behavior, the notes that relaxed atomic operations cannot contribute to data races and that each atomic access is indivisible, an atomic read-modify-write always reads the last value
+- Intel, Intel 64 and IA-32 Architectures Software Developer's Manual, [Volume 3A](https://cdrdv2.intel.com/v1/dl/getContent/671190) (document 253668-093US, September 2026): 11.1.1 atomicity of aligned reads and writes, 11.1.2.2 the instructions that take a `lock` prefix and "Locked operations are atomic with respect to all other memory operations"
+- The experiments were run while writing this, on an Intel Core i5-14400 under x86-64 Linux 6.18 on WSL2, in `gcc:14` containers with networking off (Debian 13, glibc 2.41, gcc 14.4) and `--cpus 2 --cpuset-cpus 0-1`. The test programs were written in C, compiled with `-O2`, and disassembled with `objdump`. A flag run was ended if the loop had not stopped after waiting 1 s, and the addition test pinned each thread to its own CPU.

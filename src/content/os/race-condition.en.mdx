@@ -1,0 +1,117 @@
+import { RaceConditionScene } from "@/animations/race-condition/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { RACE_CONDITION_QUIZ } from "./race-condition.quiz";
+
+One process has two threads, and both use the global variable `count`. `count` is 1. Thread T1 doubles `count`, and T2 adds 1 to it. If you run this program many times, do you always get the same answer?
+
+The answer is sometimes 3, sometimes 4 and sometimes 2. The code stays the same, but the result changes with the order in which the two threads ran. This lesson starts from what threads share and then looks at the names for this situation: race conditions and critical sections.
+
+## At a glance
+
+- The threads of one process share an address space. There is one copy of the code, the global variables and the heap, while each thread has its own stack (local variables) and registers.
+- When several threads change shared data and the result depends on the order in which they run, that is a **race condition**. Each run may give a different answer.
+- The piece of code that touches the shared data is a **critical section**, and the property that only one thread at a time can be inside it is **mutual exclusion**.
+- A **data race** in POSIX is a narrower term: one thread writes while another reads or writes the same memory without synchronization, and at least one of the two accesses is not atomic. Removing every data race can still leave a race condition.
+
+## Watch it step by step
+
+The first scenario draws one address space as four areas. The top two are the code and the global data that both threads share, and the bottom two are the stacks that T1 and T2 each own. The two lines in the code area are the lines T1 and T2 will run, and the line running now lifts up in blue.
+
+The teal box in the global data area is the shared `count`, and `r` in a stack area is the local variable where that thread keeps the value it read from `count`. A dashed `r` means the thread has not read yet. A value read or changed in this step turns orange, and the orange arrow shows the direction of a read (from `count` into `r`) or a write (from `r` into `count`).
+
+The stack area of the thread that moved glows with a blue border. In the last step the code area and its two lines turn orange: they are the two lines that touch `count`, the critical section described below.
+
+The second and third scenarios put `count` at the top, the two threads on either side, the `r` each thread read below them, and a table of the results so far at the bottom. The blue thread box is the thread that moved in this step, and the orange arrow is that thread's read (from `count` to the thread) or write (from the thread to `count`). A step that runs a whole line is drawn as the write. The row that turns orange in the last step is the result that scenario added.
+
+<RaceConditionScene />
+
+- [Step 2](?s=0&step=2#anim-1): T1 and T2 each put `r = 1` on their own stack. Same name, two different slots.
+- [Step 4](?s=0&step=4#anim-1): the 2 that T1 writes goes into the shared `count`, but T2's `r` is still 1.
+- Second scenario, [step 2](?s=1&step=2#anim-1): if T1 runs its whole line first, the result is 3.
+- Second scenario, [step 5](?s=1&step=5#anim-1): if T2 goes first, the result is 4.
+- Third scenario, [step 4](?s=2&step=4#anim-1): both read 1 before either wrote, so T2 overwrites T1's write and the result is 2.
+
+## What threads share and what they keep apart
+
+Chapter 26 of OSTEP describes threads as processes that share one address space. Each thread has its own address of the next instruction (the program counter) and its own registers for computing, and when the operating system switches threads it saves the registers of the old thread and restores those of the next one. The address space stays the same, so the page table is not switched. The place where the state is saved and the steps are the same shape as in [PCB and context switches](/en/learn/os/pcb-and-context-switch/).
+
+| What | Between threads |
+|---|---|
+| Program code | Shared |
+| Global variables, data made on the heap | Shared |
+| Open file descriptors, current directory, process ID | Shared |
+| The stack and the local variables in it | One per thread |
+| Registers and the program counter | One per thread |
+| Thread ID, signal mask, errno | One per thread |
+
+The Linux manual page pthreads(7) says that the threads of one process share the same global memory (data and heap segments) while each thread has its own stack (automatic variables). So two threads using a local variable with the same name `r` have two slots, while the global `count` exists only once.
+
+In Figure 26.1 of OSTEP the two stacks are also spread through the same address space. "Its own" means that each thread uses its own stack. That is why, in the first scenario, T2's `r` stays 1 after T1 changes its own `r` to 2.
+
+## Race conditions: when the result depends on the order
+
+Splitting the two lines of the scene into read, compute and write gives the listing below. `r` is a local variable on each thread's own stack. The second and third scenarios fold the middle compute step into the write.
+
+```text
+count = 1                      global, shared by both threads
+
+T1:  r = count                 T2:  r = count
+     r = r * 2                      r = r + 1
+     count = r                      count = r
+```
+
+The scheduler decides in which order the two threads get the CPU. Only the reads and writes touch the shared `count`, and inside one thread the read comes before the write. So there are six ways to interleave the two reads and two writes, and following all six gives three different results.
+
+| Order | Result |
+|---|---|
+| T1 read, T1 write, T2 read, T2 write | 3 |
+| T2 read, T2 write, T1 read, T1 write | 4 |
+| Both reads before both writes (four orders) | 2 |
+
+OSTEP calls this, where the results depend on the timing of the code's execution, a race condition, and calls a result that may differ from run to run indeterminate. Which order shows up depends on the context switches of the moment and the number of CPUs, so the same program is right once and wrong the next time. How often it goes wrong in practice is measured in [A million each from two threads: how much is lost](/en/learn/os/lost-update-experiment/).
+
+## Critical sections and mutual exclusion
+
+OSTEP defines a **critical section** as a piece of code that accesses a shared variable (or more generally a shared resource) and must not be executed by more than one thread at the same time. Above, T1's three lines are T1's critical section, and T2's three lines that touch the same `count` are a critical section too.
+
+The property we want is **mutual exclusion**: if one thread is inside the critical section, the others are kept out. OSTEP notes that virtually all of these terms were coined by Dijkstra and points to his 1968 paper Cooperating Sequential Processes.
+
+A common tool that gives mutual exclusion is a lock. In pseudo-code, one lock `m` wraps the critical section, and T2 wraps its own three lines with the same `m`.
+
+```text
+lock(m)
+r = count
+r = r * 2
+count = r
+unlock(m)
+```
+
+With POSIX `pthread_mutex_lock`, a thread that tries to lock a mutex already locked by another thread is blocked until the mutex becomes available. The three lines of the two threads can no longer interleave, and the result 2 disappears. How a mutex makes threads wait is the topic of [Mutexes: one key to the room](/en/learn/os/mutex-basics/).
+
+## A data race is not the same as a race condition
+
+POSIX.1-2024 defines data races separately. Two actions **conflict** if one of them modifies a memory location and the other reads or modifies the same location. An application has a data race if two conflicting actions in different threads exist, at least one of them is not atomic, and neither happens before the other. The behavior of a program with a data race is undefined.
+
+Section 4.15.2 of the same standard allows several threads to read one memory location at the same time, and says that the functions that acquire and release a mutex synchronize memory. So when both threads wrap their three lines in the same mutex, the actions on `count` gain a before and after, and the data race is gone.
+
+The race condition is still there. Even when the three lines run as a whole, T1 first gives 3 and T2 first gives 4, as in the second scenario. The result still depends on the order, so by the wording of OSTEP section 26.4 (the result depends on the timing of execution) it is a race condition. Wrapping the three lines in one lock only prevents the broken result 2; it does not decide which thread goes first.
+
+> OSTEP introduces data race as the more specific term ("or, more specifically, a data race") but otherwise uses the two almost as synonyms. The chapter's box of key concurrency terms describes a race condition as what happens when several threads enter the critical section at roughly the same time, and by that definition the locked program has no race.
+>
+> This site separates them: a race condition is the wider problem of a result that depends on the order, and a data race is the unsynchronized conflict that POSIX defines.
+
+A program that needs a fixed order needs more than a lock: it needs a way for one thread to wait for another thread's work. Chapter 26 of OSTEP lists this as a separate problem, waiting for another, and this site covers it in [Semaphores and producer-consumer](/en/learn/os/semaphore-producer-consumer/).
+
+The next lesson, [One increment is three steps](/en/learn/os/read-modify-write/), shows which steps the single line `count = count + 1` actually becomes on the CPU.
+
+## Check yourself
+
+<Quiz questions={RACE_CONDITION_QUIZ} />
+
+## Sources
+
+- [OSTEP](https://pages.cs.wisc.edu/~remzi/OSTEP/) version 1.10, chapter 26 [Concurrency: An Introduction](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-intro.pdf): threads sharing an address space, per-thread registers and the context switch, TCBs, the two stacks of Figure 26.1, race condition and indeterminate in section 26.4, the box Key Concurrency Terms, the definitions of critical section and mutual exclusion, Dijkstra's 1968 paper, waiting for another (section 26.6)
+- Linux manual page [pthreads(7)](https://man7.org/linux/man-pages/man7/pthreads.7.html) (man-pages 6.20): shared global memory (data and heap) and per-thread stacks, process-wide attributes (open file descriptors, current directory, process ID) and per-thread attributes (thread ID, signal mask, errno)
+- POSIX.1-2024 [4.15.1.1 Data Races](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap04.html#tag_04_15_01_01): conflicting actions, the definition of a data race, undefined behavior. [4.15.2 Memory Synchronization](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap04.html#tag_04_15_02): functions that synchronize memory, simultaneous reads are allowed
+- POSIX.1-2024 [pthread_mutex_lock](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_lock.html): locking a mutex held by another thread blocks until it becomes available
+- The six orders and their results (3, 4, 2) were computed by running every order through the scene's model, and the scene's unit tests check the same results.

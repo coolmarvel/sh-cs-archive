@@ -1,0 +1,157 @@
+import { LockOwnerDeathScene } from "@/animations/lock-owner-death/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { LOCK_OWNER_DEATH_QUIZ } from "./lock-owner-death.quiz";
+
+열쇠가 하나뿐인 방에서, 열쇠를 가진 사람이 방을 쓰다가 열쇠를 주머니에 넣은 채 건물을 떠나 버렸다고 해 봅시다. 문 앞에 선 사람들은 열쇠가 돌아오기를 기다리지만 열쇠는 다시 오지 않습니다. 게다가 방 안의 물건은 쓰다 만 모습 그대로입니다.
+
+[뮤텍스](/learn/os/mutex-basics/)를 쥔 스레드가 풀지 않고 끝나 버리거나 풀기를 잊으면, 기다리던 스레드는 어떻게 될까요? 그런 일을 어떻게 막고, 막지 못했다면 어떻게 알아챌까요?
+
+## 한눈에 보기
+
+- 튼튼하지 않은 뮤텍스(기본값 `STALLED`)는 주인이 풀지 않고 끝나면 잠긴 채로 남는다. 그 뒤로 `lock(m)` 을 부르는 스레드는 끝없이 기다린다.
+- 첫째 대책은 모든 출구에서 푸는 것이다. 오류로 나가는 길도 같은 출구를 지나게 짠다.
+- `trylock` 은 잠겨 있으면 `EBUSY` 로 바로 돌아오고, `timedlock` 은 한도가 차면 `ETIMEDOUT` 으로 돌아온다. 기다림에 끝이 생길 뿐 잠금이 풀리지는 않는다.
+- 튼튼한(robust) 뮤텍스는 주인이 쥔 채 끝나면 다음 잠그기에 `EOWNERDEAD` 를 돌려준다(표준이 반드시 요구하는 것은 주인의 프로세스가 끝났을 때다). 주인이 살아 있는 채 풀기를 잊었을 때는 알려 주지 않는다. 받은 쪽이 자료를 고치고 `pthread_mutex_consistent` 를 불러야 다시 쓸 수 있다.
+- 튼튼한 뮤텍스는 원래 여러 프로세스가 함께 쓰는 뮤텍스를 위한 것이다.
+
+## 애니메이션으로 보기
+
+첫째와 셋째 시나리오에서 위 가운데 카드는 뮤텍스 `m` 의 튼튼함 속성(기본값 `STALLED` 또는 `ROBUST`), 주인, 상태입니다. 잠겨 있으면 보라색, 비어 있으면 어두운 색이고, 상태 칸은 주인이 죽었으면 빨강, 고칠 차례면 주황입니다. 가운데 상자는 `m` 이 지키는 자료로, 청록은 그대로, 빨강은 반쯤 바뀜, 초록은 고친 상태이고, 고치는 단계에서 떠오릅니다.
+
+셋째 시나리오에서 T1 이 끝나면 카드가 어두운 색이 됩니다. 튼튼한 뮤텍스는 주인이 죽으면 커널이 낱말의 주인 번호를 지우므로 카드에 주인이 없고, 상태 칸만 빨간 주인 죽음으로 남습니다. 다음 잠그기는 바로 `EOWNERDEAD` 와 함께 얻습니다. 이 시나리오는 실험처럼 한 프로세스 안의 두 스레드이고, POSIX 는 이때 알림을 요구하지 않지만(may) glibc 2.41 은 알렸습니다.
+
+양옆은 T1 과 T2 입니다. 파랑은 주인, 빨강은 기다리는 중, 회색은 주인이 아닌 스레드, 점선 빈 자리는 끝나서 사라진 스레드이고, 이번 단계에 움직이는 스레드는 떠오릅니다. 첫째 시나리오의 T2 아래 눈금은 1 초 한도가 차오르는 모습으로, 기다리는 동안 파랗다가 한도가 차면 빨갛게 바뀝니다. 장면의 한도 있는 기다림은 실험처럼 `CLOCK_MONOTONIC` 으로 재는 `clocklock` 입니다.
+
+스레드 아래 글자는 마지막 부름이고, 그 밑 알약은 돌려받은 값입니다. 초록 `0` 은 성공, 주황 `EOWNERDEAD` 는 얻었지만 고쳐야 한다는 뜻, 빨강은 오류이거나 아직 기다리는 중입니다.
+
+둘째 시나리오는 왼쪽에 다섯 줄 의사 코드를 놓습니다. 파랗게 떠오른 줄이 T1 이 지금 있는 줄이고 알약 `T1` 이 그 줄을 가리키며, T1 이 돌려주고 끝나면 알약이 초록이 됩니다. 주황 화살표는 오류 길의 건너뛰기, 점선으로 흐려진 줄은 건너뛴 줄입니다.
+
+같은 카드 `m` 과 T2 는 오른쪽(좁은 화면에서는 아래)에 있습니다. 넓은 화면에서는 마지막 줄 옆의 빨간 알약이 T1 이 돌려준 오류입니다.
+
+<LockOwnerDeathScene />
+
+- [2단계](?s=0&step=2#anim-1): T1 이 자료를 반쯤 바꾼 채 풀지 않고 끝난다. 주인 칸에는 끝난 T1 이 남고 `m` 은 잠긴 채다.
+- [5단계](?s=0&step=5#anim-1): T2 가 `clocklock` 에 준 1 초 한도가 차서 `ETIMEDOUT` 이 돌아온다. `m` 은 여전히 잠겨 있다.
+- 둘째 시나리오 [3단계](?s=1&step=3#anim-1): 값이 틀려 `rv` 에 오류를 담고 `out` 으로 건너뛴다.
+- 둘째 시나리오 [4단계](?s=1&step=4#anim-1): 오류 길도 `out: unlock(m)` 을 지나 `m` 이 풀리고 T2 가 주인이 된다.
+- 셋째 시나리오 [3단계](?s=2&step=3#anim-1): T2 의 `lock(m)` 이 `EOWNERDEAD` 와 함께 `m` 을 얻는다. 상태는 고칠 차례다.
+- 셋째 시나리오 [5단계](?s=2&step=5#anim-1): 자료를 고치고 `consistent(m)` 을 부르자 상태가 다시 정상이 된다.
+
+## 풀리지 않은 채 남는 뮤텍스
+
+뮤텍스가 풀리지 않은 채 남는 길은 여럿입니다. 함수 중간에서 돌아오며 풀기를 잊으면 주인은 살아 있지만 다시 풀러 오지 않고, 스레드가 끝나거나 프로세스가 신호를 받고 죽으면 주인 자체가 없어집니다. POSIX 는 주인이 쥔 채 끝나도 아무것도 하지 않는 동작을 기본값 `PTHREAD_MUTEX_STALLED` 로 두고, 아무도 풀 수 없으면 교착에 이를 수 있다고 적습니다. 이 레슨은 이 기본값의 뮤텍스를 튼튼하지 않은 뮤텍스라 부릅니다.
+
+실험에서 한 스레드가 `m` 을 잠근 채 끝나게 하고, 남은 스레드가 `trylock` 과, 1 초 한도를 둔 `clocklock`(아래 기다림에 끝을 두기 절)을 불렀습니다. 프로세스 사이에서도 같은지 보려고, 함께 쓰는 메모리에 둔 뮤텍스를 자식 프로세스가 잠근 채 `SIGKILL` 로 죽게 했습니다.
+
+```text
+stalled-thread: owner thread 15 ended holding the lock, word = 0x1
+  trylock = EBUSY
+  clocklock(CLOCK_MONOTONIC, +1 s) = ETIMEDOUT after 1000 ms
+stalled-process: child 24 holds the lock, word = 0x1
+  child killed with SIGKILL, word = 0x1
+  clocklock(CLOCK_MONOTONIC, +1 s) = ETIMEDOUT after 1000 ms
+```
+
+`word` 는 glibc 가 뮤텍스 안에 두는 잠금 값으로, 1 은 잠김입니다([futex](/learn/os/futex/) 레슨). 주인이 끝나도 1 그대로였고, 다섯 번 모두 `EBUSY` 와 1000 ms 의 `ETIMEDOUT` 이 나왔습니다. 자료도 문제입니다. 주인이 일을 하다 중간에 끝났다면 지키던 자료는 반쯤 바뀐 채일 수 있습니다.
+
+## 모든 출구에서 풀기
+
+가장 흔한 길은 오류로 일찍 돌아오며 풀기를 빠뜨리는 것입니다.
+
+```text
+lock(m)
+값이 틀리면 return 오류        (m 을 쥔 채 나간다)
+자료 바꾸기
+unlock(m)
+return 0
+```
+
+OSTEP 은 이렇게 드물게 지나는 예외 길이 실수를 낳기 쉽다고 적고, 버그의 큰 몫이 그런 길에서 나왔다는 리눅스 커널 패치 연구를 소개합니다. 그래서 잠그기와 풀기가 꼭 필요한 부분만 감싸게 하고, 출구를 하나로 모읍니다. 장면의 둘째 시나리오가 그 꼴입니다.
+
+```text
+lock(m)
+값이 틀리면 rv = 오류, out 으로
+자료 바꾸기, rv = 0
+out: unlock(m)
+return rv
+```
+
+오류든 성공이든 `out` 을 지나므로 풀기를 잊을 길이 없습니다. 잠그고 푸는 곳이 줄어 실수할 기회도 줄어듭니다. 스레드가 `pthread_exit` 로 끝나거나 취소될 때는 `pthread_cleanup_push` 로 미리 걸어 둔 정리 함수가 불리므로, 거기서 풀 수도 있습니다.
+
+## 기다림에 끝을 두기
+
+그래도 잠긴 채 남은 뮤텍스를 만나면 `lock(m)` 은 영원히 돌아오지 않습니다. POSIX 는 기다림에 끝을 두는 함수를 둡니다. `pthread_mutex_trylock` 은 잠겨 있으면 `EBUSY` 로 바로 돌아오고, `pthread_mutex_timedlock` 은 정한 시각까지 얻지 못하면 `ETIMEDOUT` 으로 돌아옵니다. 바로 얻을 수 있으면 한도와 상관없이 얻습니다.
+
+`timedlock` 의 한도는 벽시계(`CLOCK_REALTIME`)의 **시각**입니다. 그 시각이 지나야 끝나므로, 기다리는 사이 벽시계가 앞으로 건너뛰면 일찍 끝나고, 뒤로 가면 짧은 한도도 한없이 길어질 수 있습니다(POSIX 해설 B.2.8.5).
+
+벽시계는 시스템 시각이 바뀌면 건너뜁니다. 그래서 POSIX 는 시계를 고르는 `pthread_mutex_clocklock` 을 두고, 바꿀 수 없고 거꾸로 가지 않는 `CLOCK_MONOTONIC` 도 구현이 반드시 받게 합니다.
+
+이 글을 쓴 WSL2 에서 두 시계의 차이를 10 ms 마다 재며 20 초씩 여섯 번 지켜봤습니다. 네 번은 벽시계가 0.2 초가 안 되는 사이에 두 번씩 앞으로 건너뛰었고(한 번에 +843.1 ~ +1351.8 ms), 두 번은 건너뛰지 않았습니다. 아래는 첫 관찰의 줄입니다.
+
+```text
+at 2719 ms: realtime moved +843.1 ms against monotonic
+at 2900 ms: realtime moved +1184.7 ms against monotonic
+```
+
+같은 컨테이너에서 벽시계 한도로 `timedlock` 의 1 초 기다림을 25 번씩 다섯 번 이어 돌렸습니다. 125 번 중 117 번은 1000 ~ 1001 ms 에 `ETIMEDOUT` 으로 끝났지만, 8 번은 184 ~ 814 ms 만에 끝났습니다.
+
+다섯 번 중 네 번에서 이어진 두 기다림이 일찍 끝났는데, 벽시계가 0.2 초 사이에 두 번 건너뛴 모습과 같은 꼴입니다. 그래서 이 글의 다른 기다림은 모두 `CLOCK_MONOTONIC` 으로 쟀습니다.
+
+OSTEP 은 두 함수를 대체로 피하라고 하면서도, 잠금을 얻다 끝없이 붙잡히지 않는 것이 쓸모 있는 경우가 있다고 적습니다. 한도는 알아챌 기회를 줄 뿐 잠긴 뮤텍스를 풀어 주지 않습니다. 알아챈 뒤에는 기록을 남기고 그 일을 포기하는 식으로 다룹니다.
+
+## 튼튼한 뮤텍스: 주인 죽음을 알려 준다
+
+뮤텍스 속성에 `pthread_mutexattr_setrobust` 로 `PTHREAD_MUTEX_ROBUST` 를 주면 튼튼한 뮤텍스가 됩니다. 주인이 쥔 채 끝나면 다음에 잠그는 스레드가 `EOWNERDEAD` 를 받습니다(언제 반드시 받는지는 아래 여러 프로세스 절에서 봅니다). 주인이 살아 있는 채 풀기를 잊은 경우에는 튼튼한 뮤텍스도 알려 주지 않습니다.
+
+`EOWNERDEAD` 를 받은 스레드는 뮤텍스를 얻은 것이지만, 뮤텍스는 일관되지 않은(inconsistent) 상태로 표시되고 지키던 자료를 맞게 되돌리는 일은 새 주인의 몫입니다. 자료를 고치고 `pthread_mutex_consistent` 를 부르면 상태가 정상으로 돌아오고, 그 뒤 풀면 다른 스레드도 전처럼 씁니다.
+
+고치지 못해 `consistent` 없이 풀면 뮤텍스는 영원히 못 쓰게 되어, 그 뒤 잠그기는 모두 `ENOTRECOVERABLE` 입니다. `EOWNERDEAD` 를 받은 스레드마저 `pthread_mutex_consistent` 나 `unlock` 을 부르기 전에 끝나면, 다음 스레드가 다시 `EOWNERDEAD` 를 받습니다.
+
+```text
+robust-thread: owner thread 18 ended holding the lock, word = 0x40000000
+  lock = EOWNERDEAD, word = 0x11 (my tid 17)
+  consistent = 0
+  unlock = 0
+  lock again = 0
+robust-giveup: owner thread 21 ended holding the lock, word = 0x40000000
+  lock = EOWNERDEAD, word = 0x14 (my tid 20)
+  unlock without consistent = 0
+  lock again = ENOTRECOVERABLE
+```
+
+다섯 번 모두 스레드 번호만 다르고 같은 차례로 나왔습니다. 튼튼한 뮤텍스에서는 `word` 의 아래쪽 30 비트에 주인의 스레드 번호가 들어갑니다(17 은 0x11). 그래서 `EOWNERDEAD` 를 받은 뒤의 `word` 는 새 주인의 번호입니다.
+
+주인이 죽었다는 표시는 커널이 남깁니다. glibc 는 스레드마다 그 스레드가 쥔 튼튼한 잠금의 목록을 사용자 메모리에 두고, 목록의 머리 위치를 `set_robust_list` 로 커널에 알려 둡니다. 스레드가 끝날 때 커널은 목록을 훑어, 그 스레드가 쥔 잠금마다 번호를 지우고 주인 죽음 비트(0x40000000)를 켠 뒤, 기다리는 스레드가 있으면 하나를 깨웁니다. 실험의 0x40000000 이 그 모습입니다.
+
+## 여러 프로세스가 함께 쓰는 뮤텍스
+
+뮤텍스는 기본으로 한 프로세스 안에서만 씁니다(`PTHREAD_PROCESS_PRIVATE`). 속성에 `PTHREAD_PROCESS_SHARED` 를 주고 여러 프로세스가 함께 보는 메모리([mmap](/learn/os/mmap/) 의 `MAP_SHARED`)에 두면, 그 메모리를 보는 모든 프로세스의 스레드가 같은 뮤텍스를 씁니다. 이때 한 프로세스가 신호로 죽으면 그 안의 스레드는 정리할 기회가 없습니다.
+
+POSIX 해설은 튼튼한 뮤텍스가 바로 이 경우를 위한 것이라고 적습니다. 그래서 표준은 주인이 든 **프로세스**가 끝났을 때는 `EOWNERDEAD` 를 반드시 알리라고 하고, 프로세스는 남고 스레드만 끝났을 때는 알려도 되는(may) 것으로 둡니다. 이 글의 실험(glibc 2.41)에서는 스레드만 끝나도 알렸지만, POSIX 해설은 거기에 기대지 말고 한 프로세스 안의 정리는 정리 함수로 하라고 합니다.
+
+실험에서는 부모 프로세스가 `MAP_SHARED` 메모리에 튼튼한 프로세스 공유 뮤텍스를 만들고, 자식이 그것을 잠근 채 멈춰 있게 했습니다. 부모가 `lock(m)` 을 불러 기다리는 동안, 300 ms 뒤에 자식을 `SIGKILL` 로 죽였습니다.
+
+```text
+robust-process: child 27 holds the lock, word = 0x1b
+  lock (called before the kill) = EOWNERDEAD after 300 ms, word = 0x8000001a
+  consistent = 0, unlock = 0, lock again = 0
+```
+
+자식이 쥐었을 때의 `word` 0x1b 는 자식의 번호 27 입니다. 자식이 죽자 부모가 300 ms 에 `EOWNERDEAD` 와 함께 깨어났고, 다섯 번 모두 같았습니다. 그때 `word` 의 0x1a 는 새 주인인 부모의 번호 26 입니다. 맨 위 비트(0x80000000)는 부모가 잠들기 전에 켠 기다림 비트로, 다른 스레드도 기다릴 수 있으니 glibc 는 주인이 된 뒤에도 끄지 않습니다.
+
+커널 문서는 이런 장치가 없을 때, 여러 프로세스가 함께 쓰던 futex 잠금을 쥔 프로세스가 죽으면 그 잠금을 풀려고 시스템을 다시 켜야 했다고 적습니다. `word` 가 어떻게 바뀌며 잠금과 기다림이 이뤄지는지는 [다툴 때만 커널로: futex](/learn/os/futex/) 레슨에서 봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={LOCK_OWNER_DEATH_QUIZ} />
+
+## 출처
+
+- POSIX.1-2024 [pthread_mutexattr_setrobust](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutexattr_setrobust.html): 기본값 `PTHREAD_MUTEX_STALLED` 와 교착 가능성, 프로세스가 끝나면 반드시(shall), 스레드만 끝나면 알려도 되는(may) `EOWNERDEAD`, `consistent` 없이 풀면 `ENOTRECOVERABLE`. [pthread_mutex_consistent](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_consistent.html): `consistent` 나 `unlock` 을 부르기 전에 끝나면 다음 스레드가 다시 `EOWNERDEAD`
+- POSIX.1-2024 [pthread_mutex_lock](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_lock.html): `trylock` 의 `EBUSY`, `EOWNERDEAD` 로도 잠금을 얻음. [pthread_mutex_timedlock](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_timedlock.html): 한도는 `CLOCK_REALTIME` 의 시각, `clocklock` 과 `CLOCK_MONOTONIC`, 바로 얻을 수 있으면 한도로 실패하지 않음. 해설 [B.2.8.5 Clocks and Timers](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xsh_chap01.html): 벽시계가 앞으로 가면 `timedlock` 이 일찍 `ETIMEDOUT` 으로 끝나고, 뒤로 가면 짧은 한도도 한없이 길어질 수 있어 `clocklock` 을 더함
+- POSIX.1-2024 [pthread_mutexattr_setpshared](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutexattr_setpshared.html): 기본값 `PTHREAD_PROCESS_PRIVATE`, 함께 쓰는 메모리의 뮤텍스. [pthread_cleanup_push](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_cleanup_push.html): 스레드가 끝나거나 취소될 때 정리 함수를 부름. 해설 [B.2.9 Threads, Robust Mutexes](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xsh_chap01.html): 프로세스 사이에 함께 쓰는 자료를 위한 것, 스레드만 끝났을 때의 알림에 기대지 말 것
+- OSTEP v1.10 [29 장 Lock-based Concurrent Data Structures](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-locks-usage.pdf): 드문 예외 길이 실수를 낳기 쉬움, 잠그기와 풀기의 범위를 줄이고 출구를 하나로. [27 장 Interlude: Thread API](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-api.pdf): `trylock` 과 `timedlock` 은 대체로 피하되 끝없이 붙잡히지 않는 것이 쓸모 있는 경우가 있음
+- 리눅스 커널 문서 7.3 [Robust futexes](https://www.kernel.org/doc/html/v7.3/locking/robust-futexes.html): glibc 가 관리하는 스레드별 목록, 스레드가 끝날 때 주인 죽음 비트를 켜고 하나를 깨움, 이 장치가 없을 때의 문제. [Robust futex ABI](https://www.kernel.org/doc/html/v7.3/locking/robust-futex-ABI.html): 기다림 비트(31), 주인 죽음 비트(30), 아래 30 비트의 스레드 번호
+- 리눅스 6.18 [kernel/futex/core.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/futex/core.c?h=v6.18): 주인이 죽으면 기다림 비트만 남기고 주인 죽음 비트를 켬. glibc 2.41 [nptl/pthread_mutex_lock.c](https://sourceware.org/git/?p=glibc.git;a=blob;f=nptl/pthread_mutex_lock.c;hb=glibc-2.41): 잠들기 전에 기다림 비트를 켜고, 주인이 죽은 잠금을 얻을 때도 그 비트를 남김
+- 리눅스 설명서 6.20 [clock_gettime(2)](https://man7.org/linux/man-pages/man2/clock_gettime.2.html): `CLOCK_REALTIME` 은 시스템 시각이 바뀌면 건너뜀, `CLOCK_MONOTONIC` 은 바꿀 수 없음. [get_robust_list(2)](https://man7.org/linux/man-pages/man2/get_robust_list.2.html): 목록은 사용자 공간에 있고 커널은 머리 위치만 앎, 주인 죽음 비트와 깨우기 하나. [pthread_mutexattr_setrobust(3)](https://man7.org/linux/man-pages/man3/pthread_mutexattr_setrobust.3.html): `STALLED` 뮤텍스는 주인이 풀지 않고 죽으면 그 뒤의 `lock` 이 끝없이 막힘. [pthread_mutexattr_getpshared(3)](https://man7.org/linux/man-pages/man3/pthread_mutexattr_getpshared.3.html): `PTHREAD_PROCESS_PRIVATE` 뮤텍스는 만든 프로세스의 스레드끼리만 씀
+- 실험은 이 글을 쓸 때 x86-64 리눅스 6.18 WSL2 위에서, 네트워크를 끈 `gcc:14` 컨테이너(Debian 13, glibc 2.41, gcc 14.4)에서 CPU 시간을 논리 프로세서 하나 분량으로 묶고(`--cpus 1`) C 로 짠 시험 프로그램을 다섯 번 돌렸습니다. 벽시계가 건너뛰는 모습은 같은 컨테이너에서 두 시계의 차이를 10 ms 마다 재며 20 초씩 여섯 번 지켜봐 찾았습니다.

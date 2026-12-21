@@ -1,0 +1,134 @@
+import { MemoryOrderingScene } from "@/animations/memory-ordering/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { MEMORY_ORDERING_QUIZ } from "./memory-ordering.quiz";
+
+Two threads run at the same time on two CPUs. T1 writes `x = 1` and then reads `y`; T2 writes `y = 1` and then reads `x`. Both `x` and `y` start at 0. **Can both threads read 0?**
+
+Whatever order you mix the four steps in, somebody's write comes before the other thread's read, so both reading 0 looks impossible. Yet a million rounds on two x86 CPUs produced exactly that result in more than 46,000 rounds, in each of five runs. The order in which a CPU writes is not the order in which other CPUs see the writes.
+
+## At a glance
+
+- A CPU first puts a write into its own **store buffer** and moves on to the next instruction without waiting for the write to reach memory.
+- So on x86 a later read may overtake an earlier write to a different location. That is why the store-buffering test can end with `r1 = 0, r2 = 0`.
+- `mfence` and locked instructions (instructions with a `lock` prefix, and `xchg` on memory) drain the buffer before going on. Mutex lock and unlock are built from such instructions.
+- What a thread wrote before releasing a lock is visible to the thread that takes the lock next. This ordering created by synchronization is called **happens-before**.
+
+## Watch it
+
+At the top, the blue card is T1 running on CPU 0 and the teal card is T2 running on CPU 1. The numbered rows are the instructions to run in order, and the last row, `r1`, `r2` or `r`, is the register that holds the value read; it shows `?` until something has been read. The row just executed is orange, finished rows are green, and a row waiting for a lock is red.
+
+The rounded area under each card is that CPU's store buffer, holding as a box in the CPU's color any write that has not reached memory yet. An empty buffer shows a grey empty box. The dark card at the bottom is the memory both CPUs share.
+
+In the step where a buffer drains, that buffer area turns orange, the line from the buffer to memory lights up in the CPU's color, and the changed memory row turns orange too.
+
+A read shows as the register row and the memory row lighting up orange together; on a wide screen an orange line also runs from memory to the card. In the third scenario `m` is the memory word that stands for one lock, `free` or `locked`, and the violet line is the ordering that runs from T1's unlock to T2's lock.
+
+The pill in the last step is the result of the order the scene draws. It is red when no in-order mixing of the steps could give it, and green otherwise.
+
+<MemoryOrderingScene />
+
+- [Step 3](?s=0&step=3#anim-1): T1 reads `y`. T2's `y = 1` is still in CPU 1's buffer, so `y` in memory is 0.
+- [Step 5](?s=0&step=5#anim-1): only after both reads are done do the buffers drain and memory become `x = 1, y = 1`.
+- Second scenario, [step 3](?s=1&step=3#anim-1): `mfence` finishes only once the `x = 1` in the buffer has reached memory.
+- Third scenario, [step 4](?s=2&step=4#anim-1): the `xchg` in `unlock(m)` sends `data = 42` to memory first.
+- Third scenario, [step 7](?s=2&step=7#anim-1): T2, now holding the lock, reads 42 from `data`.
+
+## A write goes into the store buffer first
+
+Intel's manual says an x86 CPU keeps each write in a store buffer for a while, so it can go on with the next instructions instead of waiting until the write reaches memory or the cache. A write sitting in the buffer can feed reads on the same CPU, but it is invisible to reads on other CPUs.
+
+That is why the manual's memory-ordering rules contain the line "Reads may be reordered with older writes to different locations but not with older writes to the same location." The other pairs keep their order, and the writes of one CPU are seen in the same order by all CPUs.
+
+| Earlier instruction | Later instruction | Can x86 reorder them? |
+|---|---|---|
+| Read | Read | No |
+| Read | Write | No |
+| Write | Write | No (except special write instructions) |
+| Write | Read of a different location | Yes |
+| Write | Read of the same location | No (the read gets the buffered value) |
+
+The manual calls this model "write ordered with store-buffer forwarding." A CPU here means one logical processor, so a core running two hardware threads counts as two CPUs.
+
+## How both reads can get 0
+
+Pretend there is no buffer and mix the four instructions into one line. T1's two steps and T2's two steps each keep their own order, so there are six ways to mix them, and they give only three results for `(r1, r2)`: `(0, 1)`, `(1, 0)` and `(1, 1)`. Whichever thread writes first, the other one reads that value later.
+
+With store buffers you get the first scenario of the scene. While both writes sit in their buffers, both reads take the old 0 from memory, and the writes reach memory only afterwards. The manual prints this very two-line example and says "r1 = 0 and r2 = 0 is allowed."
+
+OSTEP likewise notes that old lock algorithms built without hardware help do not work on modern hardware with relaxed memory consistency models.
+
+## Experiment: 46,000 to 53,000 rounds in a million
+
+In a container with two CPUs, the two threads were pinned to CPU 0 and CPU 1. CPU means a logical CPU; in this virtual machine CPUs 0 and 1 are the two hyperthreads of one core. Each round reset `x` and `y` to 0, released both threads together, ran the two lines above, and counted `(r1, r2)`. A million rounds, five times.
+
+```text
+each round:  x = 0, y = 0, release both threads together
+  T1:  x = 1  then  r1 = y
+  T2:  y = 1  then  r2 = x
+```
+
+The compiled machine code was checked too. T1's side is one write instruction and one read instruction with nothing in between. Addresses are written as `x` and `y`.
+
+```text
+mov    DWORD PTR [x],0x1
+mov    eax,DWORD PTR [y]
+```
+
+Here is the output of one of the five runs. In all five, `r1=0,r2=0` came out in 46,476 to 53,163 rounds (4.6 to 5.3 %).
+
+```text
+plain rounds=1000000  r1=0,r2=0: 47328  r1=0,r2=1: 476710  r1=1,r2=0: 475961  r1=1,r2=1: 1
+```
+
+Running the same program five times on a single CPU (`--cpus 1 --cpuset-cpus 0`), 100,000 rounds each, never gave `0, 0`; it was always `r1 = 1, r2 = 0`. That means T2 finished both of its lines before T1 ran its first, in every round, so in this test the threads did not even interleave within a round. Even if they had, by the manual a buffered write on one CPU is visible to that CPU's own reads, so `0, 0` cannot occur.
+
+## The fix: instructions that drain the buffer
+
+`mfence` makes every earlier read and write globally visible before any later read or write happens. With an `mfence` between the write and the read, the same experiment, a million rounds five times, gave `0, 0` in zero rounds every time. The common results were `0, 1` and `1, 0`, each in 487,519 to 496,177 rounds; the `1, 1` drawn in the scene came out in 11,877 to 22,520 rounds.
+
+Instructions with a `lock` prefix do the same job. The manual says a locked instruction typically waits for earlier memory accesses to complete and for buffered writes to drain to memory, and that reads and writes are not reordered with locked instructions. Its section on the store buffer also lists a LOCK operation as a moment when the buffer is always drained to memory. An `xchg` that changes memory is a locked instruction even without the `lock` prefix.
+
+| Instruction | Buffered writes | Used for |
+|---|---|---|
+| Plain `mov` write | Stay in the buffer while the CPU moves on | Ordinary writes |
+| `mfence` | Later reads and writes wait until the buffer has drained | When only a fence is needed |
+| `lock cmpxchg`, `lock xadd`, `xchg` | Drain first, then read and change memory in one go | Locks, atomic additions |
+
+## What lock and unlock line up for you
+
+You rarely write these instructions yourself. POSIX says that, unless the access is lock-free, no thread may read or modify memory while another thread might be modifying it, and that such access can be restricted with functions that synchronize both thread execution and memory.
+
+`pthread_mutex_lock` must synchronize memory whenever it acquires the mutex, and `pthread_mutex_unlock` whenever it releases it. A write made before releasing a lock must be visible to the thread that takes that lock later.
+
+Disassembling the glibc 2.41 used in the experiment showed that, with more than one thread, the fast path of `pthread_mutex_lock` changes the lock word from 0 to 1 with `lock cmpxchg`, and `pthread_mutex_unlock` stores 0 with `xchg`. On x86 writes are not reordered with each other, and a locked instruction drains the buffer first, so everything written before the unlock reaches memory before the lock word does.
+
+The third scenario of the scene shows exactly this. `data = 42` goes into the buffer, but the `xchg` of `unlock(m)` drains the buffer before marking `m` free. When T2 sees `m` free, it also sees `data = 42`, which got there earlier. Different CPUs use different instructions, but POSIX requires these functions to synchronize memory on every system.
+
+## Happens-before: the ordering that synchronization creates
+
+In a 1978 paper Lamport defined the relation "happened before" between events in a distributed system: an earlier event in the same process happened before a later one, sending a message happened before receiving it, and the relation chains. Two events where neither happened before the other are called concurrent.
+
+POSIX's memory rules use the same words. Order within a thread and synchronization between threads create the ordering, and acquiring a mutex reads the value written by the release just before it. So the third scenario of the scene has this path:
+
+```text
+T1:  data = 42  ->  unlock(m)
+                        |  (same mutex: released, then acquired)
+T2:                 lock(m)  ->  r = data      r is 42
+```
+
+Without such a path, what a thread sees is not defined. When two threads touch the same memory, at least one access writes, at least one is not atomic, and neither happens before the other, POSIX calls it a **data race**, and the program's behavior is undefined. Do the same without the lock and nothing promises that T2 sees 42.
+
+Data races and critical sections are covered in [Race conditions and critical sections](/en/learn/os/race-condition/), and using a lock in [Mutexes: one key to the room](/en/learn/os/mutex-basics/). Why being visible is still not enough continues in the next lesson, [Visible is not indivisible](/en/learn/os/visibility-and-atomicity/).
+
+## Quiz
+
+<Quiz questions={MEMORY_ORDERING_QUIZ} />
+
+## Sources
+
+- Intel, Intel 64 and IA-32 Architectures Software Developer's Manual, [Volume 3A](https://cdrdv2.intel.com/v1/dl/getContent/671190) (document 253668-093US, September 2026): 11.2.2 "Reads may be reordered with older writes to different locations but not with older writes to the same location", "Writes by a single processor are observed in the same order by all processors", "write ordered with store-buffer forwarding". 11.2.3.4 Example 11-3, "r1 = 0 and r2 = 0 is allowed". 11.2.3.5 a buffered write can satisfy only its own processor's reads. 11.2.5 locked instructions typically wait for buffered writes to drain to memory. 14.10 the store buffer and the moments it is always drained (including a LOCK operation and MFENCE)
+- The same manual, [Volume 2](https://cdrdv2.intel.com/v1/dl/getContent/671110) (document 325383-093US, September 2026): MFENCE, XCHG (locks automatically when it references memory), LOCK
+- POSIX.1-2024 XBD [4.15 Memory Ordering and Synchronization](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap04.html#tag_04_15): happens before, each mutex acquisition reads the value written by the last release, a data race is undefined behavior, the list of functions that synchronize memory
+- Leslie Lamport, [Time, Clocks, and the Ordering of Events in a Distributed System](https://lamport.azurewebsites.net/pubs/time-clocks.pdf), Communications of the ACM 21(7), July 1978, pp. 558 to 565: the three conditions of "happened before", concurrent events
+- [OSTEP](https://pages.cs.wisc.edu/~remzi/OSTEP/) version 1.10, chapter 28 [Locks](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-locks.pdf): the aside saying older mutual-exclusion algorithms without hardware help do not work on modern hardware with relaxed memory consistency models
+- The experiments were run while writing this, on an Intel Core i5-14400 under x86-64 Linux 6.18 on WSL2, in `gcc:14` containers with networking off (Debian 13, glibc 2.41, gcc 14.4). The test programs were written in C and compiled with `-O2`; two CPUs means `--cpus 2 --cpuset-cpus 0-1` and one CPU means `--cpus 1 --cpuset-cpus 0`. Machine code was read with `objdump`.

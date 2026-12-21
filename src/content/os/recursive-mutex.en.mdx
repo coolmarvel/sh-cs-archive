@@ -1,0 +1,162 @@
+import { RecursiveMutexScene } from "@/animations/recursive-mutex/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { RECURSIVE_MUTEX_QUIZ } from "./recursive-mutex.quiz";
+
+If a [mutex](/en/learn/os/mutex-basics/) is a room with only one key, picture this person: standing at the door with the key in hand, waiting for whoever holds the key to come out. That person is themselves, so the door never opens no matter how long they wait.
+
+What happens when the owner locks a mutex it already holds? It may hang, it may get an error, or it may pass without trouble. The answer depends on the **type** chosen when the mutex was created.
+
+## At a glance
+
+- Locking a mutex the same thread already holds is called relocking. The mutex type decides the result.
+- A normal (NORMAL) mutex waits for itself and hangs forever.
+- An error-checking (ERRORCHECK) mutex returns `EDEADLK`. An unlock by a thread that is not the owner gets `EPERM`.
+- A recursive (RECURSIVE) mutex counts its locks. It must be unlocked as many times as it was locked before another thread can get it.
+- POSIX does not define a relock of the default (DEFAULT) type. glibc makes the default the same as normal.
+
+## Watch it
+
+The card at the top center is mutex `m`. Its three rows are the type, the owner and the lock count; only the recursive type keeps a lock count, so the other types show `-` there. The card is violet while someone holds it and dark while it is free, and a row that changed in this step is painted orange.
+
+The two threads stand below on either side. A blue box is the owner of `m`, a red box is a thread stuck in a call that does not return, and grey means not the owner. The text under a thread is the last function it called, and the pill below that is the value it got back. A green `0` means success; a red pill is an error number or means the call did not return. A line flows from the thread that called in this step to `m`: blue for success, red for an error or a call that does not return.
+
+Every result in the three scenarios is a value the experiment below produced the same way in five runs. The experiment locked the recursive mutex three times; the scene shortens that to two.
+
+<RecursiveMutexScene />
+
+- [Step 2](?s=0&step=2#anim-1): with a recursive mutex, T1 locking again does not block; only the count goes up to 2.
+- [Step 5](?s=0&step=5#anim-1): one unlock brings the count to 1, but T1 is still the owner, so T2's `trylock(m)` gets `EBUSY`.
+- [Step 7](?s=0&step=7#anim-1): only after the count reaches 0 does T2 get it.
+- Second scenario, [step 2](?s=1&step=2#anim-1): an error-checking mutex answers a relock with `EDEADLK` instead of hanging.
+- Second scenario, [step 3](?s=1&step=3#anim-1): when T2, not the owner, tries to unlock, it gets `EPERM`.
+- Third scenario, [step 3](?s=2&step=3#anim-1): a normal mutex still has not returned after 1 second.
+
+## Why the same mutex gets locked again
+
+Nobody locks twice on purpose. It usually happens when a function that locks a mutex calls another function that locks the same mutex.
+
+```text
+add(x):
+    lock(m)
+    total = total + x
+    unlock(m)
+
+add_two(x, y):
+    lock(m)
+    add(x)
+    add(y)
+    unlock(m)
+```
+
+`add_two` holds `m` so that no other thread sees a half-updated `total` between the two additions. But `add`, called inside, also takes `m`, so the same thread relocks the `m` it already holds. Once there are three or four such functions calling each other along long paths, this overlap is hard to spot.
+
+## The four types and the POSIX table
+
+POSIX defines, per type, what happens on a relock and when a thread that is not the owner unlocks, or a thread unlocks a mutex that is not locked. Below are the rows for non-robust mutexes. Robust mutexes come in [the next lesson](/en/learn/os/lock-owner-death/).
+
+| Type | Owner locks again | Non-owner unlocks |
+|---|---|---|
+| `PTHREAD_MUTEX_NORMAL` | Deadlock: never returns | Undefined |
+| `PTHREAD_MUTEX_ERRORCHECK` | Error `EDEADLK` | Error `EPERM` |
+| `PTHREAD_MUTEX_RECURSIVE` | Count goes up by 1, success | Error `EPERM` |
+| `PTHREAD_MUTEX_DEFAULT` | Undefined | Undefined |
+
+Undefined behavior means that whatever happens, the standard has not been broken. It may hang, or it may unlock without an error, so never rely on it. The type is set on the mutex attributes with `pthread_mutexattr_settype`, and if you set nothing it is `PTHREAD_MUTEX_DEFAULT`.
+
+The experiment created a fresh mutex of each type, made the calls and printed the values returned. Error-checking and normal followed the same order as the scene; the recursive run made a few more calls, as its section shows. The same program ran five times and printed the same lines all five times.
+
+## The normal mutex waits for itself
+
+A normal mutex does not care who the owner is; it only checks whether it is locked. So when the owner locks again, it waits to be unlocked exactly as if another thread held it. The thread that would unlock it is the waiting thread itself, so the wait never ends. It is a deadlock made by a single thread.
+
+```text
+NORMAL: second lock still blocked after 1 s, other thread's trylock = EBUSY
+NORMAL: second lock with a 1 s clocklock(CLOCK_MONOTONIC) returned ETIMEDOUT after 1000 ms
+```
+
+The first line comes from watching the relocking thread for 1 second, while another thread's `trylock` got `EBUSY`; the second from giving the relock a 1 second limit. Without a limit it simply hangs, and with one it returns only when the limit runs out. The POSIX rationale notes that normal mutexes do not detect deadlock but are usually the fastest type.
+
+## The error-checking mutex turns mistakes into error numbers
+
+An error-checking mutex remembers its owner and answers wrong calls with errors. These are the experiment's results, in the same order as the second scenario.
+
+```text
+ERRORCHECK: lock=0 relock=EDEADLK other-unlock=EPERM unlock=0 unlock-again=EPERM
+```
+
+The relock returns `EDEADLK` at once instead of hanging, and both an unlock by a non-owner and a second unlock of an already free mutex get `EPERM`. In the experiment the calls that returned an error did not change the mutex: one unlock by the owner freed it, and the next unlock got `EPERM`.
+
+The POSIX rationale says this type is useful mainly as a debugging aid and, because of the extra checks, almost always much slower than a normal mutex.
+
+> An error number only helps if you check it. If `lock(m)` returns `EDEADLK` and you carry on without checking, you will think you newly acquired the lock and unlock it one time too many later. OSTEP also advises always checking the return values of thread functions.
+
+## The recursive mutex counts its locks
+
+A recursive mutex keeps a **lock count** along with its owner. POSIX's rules: the first acquisition sets the count to 1, each relock by the owner adds 1, each unlock subtracts 1, and only at 0 can another thread acquire it. A `trylock` by the owner also adds 1 and succeeds at once.
+
+```text
+RECURSIVE: lock=0 lock=0 lock=0 other-trylock=EBUSY other-unlock=EPERM
+RECURSIVE: unlock=0 other-trylock=EBUSY unlock=0 other-trylock=EBUSY unlock=0 other-trylock=0 unlock-again=EPERM
+```
+
+The experiment locked three times. The other thread's `trylock` got `EBUSY` until the third unlock and only then got `0`. The scene shortens the same story to two locks. The count has a limit: going past the maximum returns `EAGAIN`.
+
+## When to use a recursive mutex, and condition variables
+
+The POSIX rationale says recursive mutexes are useful for converting old code where it is hard to draw clear boundaries of synchronization. This lesson draws the converse: if you can draw the boundary, draw it. In the example above you can separate a function called with `m` already held from a function that takes `m`.
+
+```text
+add_locked(x):        only called by a thread that already holds m
+    total = total + x
+
+add(x):
+    lock(m)
+    add_locked(x)
+    unlock(m)
+
+add_two(x, y):
+    lock(m)
+    add_locked(x)
+    add_locked(y)
+    unlock(m)
+```
+
+There are also places to avoid a recursive mutex. A condition variable wait (`pthread_cond_wait`) releases the mutex and goes to sleep in one step, and returns with the mutex locked again. But if a recursive mutex was locked twice before waiting, one release does not bring the count to 0.
+
+```text
+RECURSIVE held 1 time(s), cond_clockwait 1 s: other thread's trylock at 300 ms = 0, wait returned ETIMEDOUT at 1000 ms
+RECURSIVE held 2 time(s), cond_clockwait 1 s: other thread's trylock at 300 ms = EBUSY, wait returned ETIMEDOUT at 1000 ms
+```
+
+When the waiter had locked once, another thread got `m` at 300 ms; when it had locked twice, that thread got `EBUSY`. The thread that should change the condition cannot get `m`, so the condition can never become true and the waiter waits until its limit. That is why POSIX advises against using recursive mutexes with condition variables.
+
+The experiment has no signalling thread, so both waits ended with `ETIMEDOUT` at 1000 ms. The difference between the two lines is whether another thread could get `m` during the wait.
+
+## If you choose nothing
+
+POSIX lets an implementation map the default type to one of the other three; if it does not, the cases the table marks undefined for the default type stay undefined. The POSIX rationale adds that the default may even be an implementation-defined type of its own.
+
+glibc 2.41 defines `PTHREAD_MUTEX_DEFAULT` with the same value as `PTHREAD_MUTEX_NORMAL`. In the experiment, too, the default attribute's type value was 0, the same as normal, and relocking a mutex made with default attributes had not returned after 1 second.
+
+```text
+default type attribute = 0 (NORMAL=0 ERRORCHECK=2 RECURSIVE=1 DEFAULT=0)
+default attributes: second lock still blocked after 1 s, other thread's trylock = EBUSY
+```
+
+Still, do not count on a default mutex always hanging on a relock. Another implementation may behave differently without breaking the standard. If you want relocks caught, choose the error-checking type; if you need relocks, choose the recursive type explicitly.
+
+The next lesson, [When the owner disappears holding the lock](/en/learn/os/lock-owner-death/), looks at a mutex whose owner ended without unlocking.
+
+## Quiz
+
+<Quiz questions={RECURSIVE_MUTEX_QUIZ} />
+
+## Sources
+
+- POSIX.1-2024 [pthread_mutex_lock](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_lock.html): the table of relock and non-owner unlock per type and robustness, with the note that the cases marked undefined stay undefined if the default type does not correspond to one of the other three, the lock count rules, the owner's `trylock` raising the count, `EAGAIN`, `EDEADLK`, `EBUSY`, `EPERM`
+- POSIX.1-2024 [pthread_mutexattr_settype](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutexattr_settype.html): the default type attribute `PTHREAD_MUTEX_DEFAULT`, the default may be mapped to another type, and the advice not to use recursive mutexes with condition variables
+- POSIX.1-2024 rationale [B.2.9 Threads, Extended Mutex Attributes](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xsh_chap01.html): the default type may be mapped to another type or be an implementation-defined type, normal mutexes do not detect deadlock and are usually the fastest, recursive mutexes help convert old code with unclear synchronization boundaries, error-checking mutexes are mainly a debugging aid and much slower
+- POSIX.1-2024 [pthread_cond_wait](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_cond_wait.html): atomically releases the mutex and blocks, and returns with the mutex locked
+- glibc 2.41 [sysdeps/nptl/pthread.h](https://sourceware.org/git/?p=glibc.git;a=blob;f=sysdeps/nptl/pthread.h;hb=glibc-2.41): `PTHREAD_MUTEX_DEFAULT = PTHREAD_MUTEX_NORMAL`. [nptl/pthread_mutex_lock.c](https://sourceware.org/git/?p=glibc.git;a=blob;f=nptl/pthread_mutex_lock.c;hb=glibc-2.41): the owner check and count of the recursive type, and `EDEADLK` for the error-checking type
+- OSTEP v1.10 [chapter 27, Interlude: Thread API](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-api.pdf): the advice to always check return values
+- The experiments ran while writing this lesson on x86-64 Linux 6.18 under WSL2, in a `gcc:14` container with networking off (Debian 13, glibc 2.41, gcc 14.4) limited to one logical processor's worth of CPU time (`--cpus 1`); the test program, written in C, ran five times. Limited waits were measured with `CLOCK_MONOTONIC`, not the wall clock.

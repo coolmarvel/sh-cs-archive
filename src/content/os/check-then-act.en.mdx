@@ -1,0 +1,121 @@
+import { CheckThenActScene } from "@/animations/check-then-act/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { CHECK_THEN_ACT_QUIZ } from "./check-then-act.quiz";
+
+In a parking lot you spot an empty space, and while you turn the wheel, a car from the other side pulls into it first. Your check that the space was free was correct, but by the time you moved in, the information was already stale.
+
+Programs also check first and then act on the result: "create the file if it does not exist", "fill in the value if it is empty". What happens when another process or thread gets in between the two steps? And how can the two steps be joined into one?
+
+## At a glance
+
+- Check-then-act is two steps: check a state, then act on the result. If someone else changes the state between the steps, the result of the check is already stale.
+- POSIX says that acting on the information returned by `access` always leads to a time-of-check-to-time-of-use race condition, and recommends attempting the action itself instead. CWE calls this TOCTOU.
+- For files, giving `open` both `O_CREAT` and `O_EXCL` makes the existence check and the creation happen atomically inside one call, and the call fails with `EEXIST` if the file already exists. `mkdir` also fails with `EEXIST` if the name exists, but the pages this lesson read do not say that it is atomic.
+- Between threads of one process, wrap both steps in the same lock, or use `pthread_once` for initialization that must happen once.
+
+## Watch it step by step
+
+The cards on both sides are two processes trying to create the same lock file `app.lock`; the pids 101 and 102 are example values. The call row of a card is the call just made, and the result row is its result. `ENOENT` means there is no such file, `fd 3` means the open succeeded and returned file descriptor 3, `EEXIST` means it failed because the file already exists, and `0` means success.
+
+`open` returns the lowest number not open in that process, so if only 0, 1 and 2 are open, it is 3. The card of the process that made a call in this step lifts, and its call and result rows turn orange; a failed `EEXIST` is red.
+
+The thinks row is what that process now believes: missing (no file, so it may create one), I made it (the lock is mine), taken (someone else holds it), or released (removed and given back). A card is green when its process believes the lock is its own, and blue when it made a call in this step without believing that. When both believe the lock is theirs, both cards turn red.
+
+In the middle is the lock file: a dashed slot when it does not exist, and a sheet of paper with the pid written in it when it does; the paper is green with one owner and red when two believe they own it. An orange arrow is the call of this step, and a red arrow is a call that failed with `EEXIST`.
+
+The list below holds the calls the processes make, and the line called in this step lifts up in blue. The pill at the bottom counts the processes that believe they hold the lock; it turns red when there are two, and green at the last step otherwise.
+
+<CheckThenActScene />
+
+- [Step 2](?s=0&step=2#anim-1): both saw `ENOENT`. At this moment both believe they may create the file.
+- [Step 4](?s=0&step=4#anim-1): P2's `open` also succeeds, empties P1's file and writes 102. Both believe they created it.
+- Second scenario, [step 2](?s=1&step=2#anim-1): P2's `open` fails with `EEXIST`. P1 is the only owner.
+- Second scenario, [step 4](?s=1&step=4#anim-1): P2 creates the file only after P1 has removed it.
+
+## The gap between two steps
+
+Here is the program of the first scenario in pseudo-code.
+
+```text
+if access(app.lock, F_OK) fails with ENOENT:         check: not there yet
+    fd = open(app.lock, O_CREAT|O_WRONLY|O_TRUNC)    act: create it
+    write(fd, my pid)
+```
+
+`O_CREAT` creates the file as a regular file if it does not exist, and otherwise opens the existing file. `O_TRUNC` empties an existing regular file to length 0 when it is opened for writing. So when both processes pass the check, both opens succeed, and when the two pids have the same number of digits, as in the scene, only the pid written last remains. The process that wrote first does not know this and believes the lock is its own.
+
+The POSIX description of `access` discourages using it: by the time the returned information is acted upon, it is out of date, and acting on it always leads to a time-of-check-to-time-of-use race condition. The Linux manual page access(2) also warns that checking with `access` whether the user may open a file and then calling `open` creates a security hole, because the user can manipulate the file in that short interval.
+
+The same shape appears inside memory. Lazy initialization, where settings are read the first time they are needed, is an example. If two threads see "empty" at the same time, both read the settings and one overwrites the other's result.
+
+```text
+if settings == none:          check
+    settings = read_file()     act
+```
+
+## Experiment: four processes creating the same lock file
+
+In each round, the parent removes `app.lock` and creates four children. The children all wait reading the same pipe, and the moment the parent closes the write end of the pipe they are released together and each tries to create the lock file. A child that believes it created the file exits with 1. Each method ran five times, with 1,000 rounds per run, on four CPUs and on one CPU. As in [the previous experiment](/en/learn/os/lost-update-experiment/), a CPU is a logical CPU, and the four CPUs were four logical CPUs on two physical cores.
+
+| Method | Four CPUs: rounds with two or more believers | Four CPUs: rounds where all four believed | One CPU: rounds with two or more believers |
+|---|---|---|---|
+| `open` after checking with `access` | 987 ~ 999 | 552 ~ 811 | 0 ~ 2 |
+| `open` with `O_CREAT` and `O_EXCL` | 0 | 0 | 0 |
+| `mkdir` | 0 | 0 | 0 |
+
+The numbers count such rounds out of 1,000, as the range over five runs. With check-then-create on four CPUs almost every round had two or more owners, and in more than half of the rounds all four believed they owned the lock. `O_EXCL` and `mkdir` had exactly one owner in every round.
+
+On one CPU even check-then-create went wrong only rarely (in four of five runs, 1 or 2 rounds each). To go wrong, one process must be switched out exactly between its check and its create while another process finishes its check. Rare is still not zero.
+
+## The check and the create in one call
+
+POSIX requires that `open` with both `O_CREAT` and `O_EXCL` fails if the file exists, and that the existence check and the creation (when the file does not exist) are atomic with respect to other threads opening the same name in the same directory with the same flags. The gap between check and act moves inside the call and disappears.
+
+```text
+fd = open(app.lock, O_CREAT|O_EXCL|O_WRONLY)
+if it failed and errno is EEXIST:  someone already holds it; back off or retry later
+    ...
+else:
+    write(fd, my pid)              I am the owner
+    ...work...
+    unlink(app.lock)               release the lock
+```
+
+With `O_EXCL` and `O_CREAT` together, a name that is a symbolic link is not followed either; the call fails with `EEXIST`. That keeps a link planted in advance from leading the program to create some other file. `unlink` removes the name from the file system.
+
+`mkdir` also fails with `EEXIST` when the name already exists. The Linux manual page notes that this holds even if the existing thing is not a directory. In the experiment the rounds raced with `mkdir` also always had exactly one owner. The POSIX and Linux pages on `mkdir` read for this lesson, however, have no sentence like the one for `O_EXCL` saying the check and the creation are atomic, so this lesson presents `O_EXCL` as the main method.
+
+Two cautions. First, if the owner dies before calling `unlink`, the file stays and other processes keep getting `EEXIST` until someone removes it; the mutex version of this problem is covered in [When the owner disappears holding the lock](/en/learn/os/lock-owner-death/). Second, the Linux manual page open(2) says that on NFS, `O_EXCL` is supported only with NFSv3 or later on kernel 2.6 or later, and that programs relying on it for locking in other NFS environments contain a race condition.
+
+## Between threads
+
+A variable in memory has no flag like `O_EXCL`. The simplest way is to wrap the check and the act in one lock so no other thread can get between them.
+
+```text
+lock(m)
+if settings == none:
+    settings = read_file()
+unlock(m)
+```
+
+For initialization that must happen only once, POSIX `pthread_once` does exactly that. With a given control variable, only the first thread to call it calls the init routine, and later calls do not. When `pthread_once` returns, the init routine has completed. POSIX notes that the initialization flag could be protected with a mutex, but that `pthread_once`, designed for exactly this purpose, is the better solution.
+
+```text
+once = PTHREAD_ONCE_INIT
+pthread_once(once, read_settings)    only the first caller runs read_settings;
+                                     the others return after it has finished
+```
+
+Another way is an atomic instruction that changes a value only if it is the expected one, doing the check and the change in one step; see [Compare-and-swap: changing without a lock](/en/learn/os/compare-and-swap/). This lesson closes the group on race conditions and mutexes, and the next lesson, [Deadlock and lock ordering](/en/learn/os/deadlock-lock-order/), looks at the problems that come with two or more locks.
+
+## Check yourself
+
+<Quiz questions={CHECK_THEN_ACT_QUIZ} />
+
+## Sources
+
+- POSIX.1-2024 [access](https://pubs.opengroup.org/onlinepubs/9799919799/functions/access.html): APPLICATION USAGE, "by the time the returned information is acted upon, it is out-of-date", the time-of-check-to-time-of-use race condition (said of the information that `access` and `faccessat` return), and the advice to attempt the action itself
+- POSIX.1-2024 [open](https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html): with `O_CREAT` and `O_EXCL` the call fails if the file exists, the check and the creation are atomic, a symbolic link gives `EEXIST`, and the RATIONALE that a link must not cause the file to be created in a different location. [mkdir](https://pubs.opengroup.org/onlinepubs/9799919799/functions/mkdir.html): `EEXIST`. [pthread_once](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_once.html): only the first call runs the init routine, it has completed on return, and the RATIONALE calling it better than a flag with a mutex
+- Linux manual pages (man-pages 6.20) [access(2)](https://man7.org/linux/man-pages/man2/access.2.html): the warning that checking the user's permission and then calling `open` is a security hole. [open(2)](https://man7.org/linux/man-pages/man2/open.2.html): `O_CREAT`, `O_EXCL` and `EEXIST`, `O_TRUNC`, the lowest-numbered free file descriptor, `O_EXCL` on NFS. [mkdir(2)](https://man7.org/linux/man-pages/man2/mkdir.2.html): `EEXIST` even when the name is not a directory. [unlink(2)](https://man7.org/linux/man-pages/man2/unlink.2.html): removing a name
+- MITRE [CWE-367: Time-of-check Time-of-use (TOCTOU) Race Condition](https://cwe.mitre.org/data/definitions/367.html) (CWE 5.1): the abbreviation TOCTOU, and the description that a resource's state can change between the check and the use
+- The experiment was run while writing this lesson with a test program written in C (gcc 14, glibc), on x86-64 Linux 6.18 under WSL2, in a `gcc:14` container with networking off (Debian 13, glibc 2.41, gcc 14.4), with `--cpus 4 --cpuset-cpus 0-3` for four CPUs (four logical CPUs on two physical cores) and `--cpus 1 --cpuset-cpus 0` for one CPU; the lock file was in `/tmp` inside the container (an overlay file system).

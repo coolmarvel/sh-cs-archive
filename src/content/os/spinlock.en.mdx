@@ -1,0 +1,136 @@
+import { SpinlockScene } from "@/animations/spinlock/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SPINLOCK_QUIZ } from "./spinlock.quiz";
+
+When a lock is taken, you have to wait. The simplest way to wait is to keep checking, in a loop, whether it has been released. But what if there is only one CPU and the thread holding the lock has been preempted because its time slice ended? **While the spinning thread has the CPU, what exactly is it waiting for?**
+
+Only the holder can release the lock, and the holder is standing in the ready queue without a CPU. It gets back only after the spinning thread has used up its time slice, and only then releases the lock. All the time spent spinning is thrown away.
+
+## At a glance
+
+- A **spinlock** sets the lock word to 1 with one atomic exchange (test-and-set), and if the old value was 1, tries again in a loop. It provides mutual exclusion but does not respect the order in which threads waited.
+- On one CPU, all the spinning done while the holder is preempted is wasted. In the experiment, with two threads on one CPU, the spinlock took 109 to 120 ms and the mutex 71 to 77 ms.
+- **Yielding** (`sched_yield`) gives up the CPU instead of spinning. Less time is wasted, but with many threads the context switches add up, and starvation is still possible.
+- **Sleeping**: put waiting threads to sleep and wake one on release. Linux helps with `futex`. There are also **two-phase locks** that spin briefly before sleeping.
+
+## Watch it
+
+The top row is the time of one CPU. One cell is one unit of time chosen for the picture, and the label in a cell is the thread that used the CPU during that unit. Blue is a cell of critical-section work done holding the lock, red a cell spent spinning on the lock, and orange a cell that only checked once and then yielded or went to sleep.
+
+`-` is a cell not used. All three scenarios share one 15-cell row, so the shorter ones end with `-` cells left over. To keep the picture simple, taking a free lock costs no cell, and checking a taken lock costs one.
+
+The numbers under the row mark the boundaries of turns on the CPU: 0 is the start, and each other number is the moment a turn ended (the next turn can go to the same thread). The latest one is orange, and the final summary step has no orange mark. The time slice is 3 cells: a thread that has used 3 cells is preempted by the timer and goes to the end of the ready queue. T1 has 7 cells of critical-section work and T2 has 2, and both need the same lock.
+
+The pills in the middle are the cells wasted so far and the number of context switches, times the CPU moved to a different thread. The wasted-cells pill turns red once any cell is wasted, the context-switch pill turns orange in the final summary step, and both are grey until then.
+
+The areas at the bottom are, from the left, the CPU, the ready queue, asleep and done. The CPU area is blue while a thread runs, the asleep area is red while someone sleeps, and the done area is always green. A thread box is blue and lifted while running, grey in the ready queue, red asleep and green when done. The violet `lock` pill sits under the thread that holds the lock.
+
+<SpinlockScene />
+
+- [Step 2](?s=0&step=2#anim-1): T2 spins for all 3 cells. The violet pill is attached to T1, waiting in the ready queue; the one thread that could release the lock is not on the CPU.
+- [Step 7](?s=0&step=7#anim-1): 6 of the 15 cells were burned spinning.
+- Second scenario, [step 2](?s=1&step=2#anim-1): T2 checks for one cell and yields.
+- Second scenario, [step 7](?s=1&step=7#anim-1): 11 cells with only 2 wasted, but still 5 context switches, the same as with spinning.
+- Third scenario, [step 3](?s=2&step=3#anim-1): while T2 sleeps the ready queue is empty, so T1 keeps running.
+- Third scenario, [step 4](?s=2&step=4#anim-1): T1 releases the lock and wakes T2, which moves to the ready queue.
+
+## A spinlock built from test-and-set
+
+OSTEP builds a spinlock from one test-and-set instruction, which stores a new value into a memory word and returns the old value, both atomically. On x86 that is `xchg` on memory, a locked instruction even without a `lock` prefix.
+
+```text
+lock(m):
+  repeat:
+    old = put 1 into m and get the old value     one atomic exchange
+    if old was 0, done                           the lock is ours
+unlock(m):
+  m = 0
+```
+
+The machine code of the experiment program had this shape: `xchg` stores 1 to lock, and a single plain write releases. On x86 a write is not reordered with earlier reads or writes, so all of the critical section's reads and writes take effect before the releasing write. The program marked this write so that the compiler cannot move the critical section's work after it. The address of the lock word is written as `flag`.
+
+```text
+mov    eax,0x1
+xchg   DWORD PTR [flag],eax       set flag to 1, old value into eax
+mov    DWORD PTR [flag],0x0       release
+```
+
+POSIX has spinlocks too. `pthread_spin_lock` takes the lock if no other thread holds it; otherwise it spins and does not return until the lock is available. What a lock protects is covered in [Mutexes: one key to the room](/en/learn/os/mutex-basics/), and atomic instructions in [Compare-and-swap: changing without a lock](/en/learn/os/compare-and-swap/).
+
+## Evaluation: correct, unfair, and painful on one CPU
+
+OSTEP judges locks by three criteria. Mutual exclusion: yes, only one thread enters the critical section at a time. Fairness: not guaranteed; under contention a thread may spin forever. Intel's manual also says the hardware provides no fairness guarantee and leaves fairness of locks to software.
+
+Performance depends on the number of CPUs. On one CPU, when the holder is preempted inside its critical section, the other waiting threads each get the CPU in turn and spin away a time slice apiece; with N threads, N - 1 slices may be wasted. That is the first scenario of the scene, and time slices are covered in [Round robin and the quantum size](/en/learn/os/round-robin-and-quantum/).
+
+On one CPU the scheduler must preempt. Without preemption a spinning thread never gives up the CPU, so the holder never comes back. With several CPUs and about as many threads as CPUs, the holder finishes a short critical section on another CPU and releases soon, so the spinning is short and works reasonably well, OSTEP explains.
+
+## Experiment: time taken on one CPU and on four
+
+Each thread locked, added 200 times to a shared variable, and unlocked, 100,000 times. There were three ways to lock: the spinlock above, a yielding spinlock that calls `sched_yield` after a failed try, and the mutex of `pthread_mutex_lock`.
+
+With several CPUs each thread was pinned to a different CPU, and the table shows the wall-clock time of five runs per case. CPU means a logical CPU; in this virtual machine CPUs 0 and 1, and 2 and 3, are each the two hyperthreads of one core.
+
+| CPUs, threads | Spinlock | Yielding spinlock | Mutex |
+|---|---|---|---|
+| 1 CPU, 2 threads | 109 to 120 ms | 73 to 80 ms | 71 to 77 ms |
+| 1 CPU, 4 threads | 351 to 376 ms | 145 to 157 ms | 138 to 161 ms |
+| 2 CPUs, 2 threads | 84 to 116 ms | 70 to 75 ms | 95 to 122 ms |
+| 4 CPUs, 4 threads | 244 to 341 ms | 146 to 173 ms | 179 to 234 ms |
+
+With two threads on one CPU the spinlock made 5.28 to 6.21 million failed exchanges and the yielding spinlock 12 to 16. While the holder was preempted, the spinlock kept exchanging for the whole time slice, and the yielding one checked once and gave up the CPU. With four threads, the spinlock's failures exceeded 30 million.
+
+With two threads on two CPUs, the spinlock and the mutex were about even. On four CPUs with four threads, though, the spinlock was the slowest, with more than 18 million failed exchanges. In this test the threads do nothing outside the lock and contend for it nonstop.
+
+Intel's manual recommends putting `pause` in spin loops and the "test, test-and-set" technique: check with a plain read that the lock looks free, and only then exchange. The test program was changed to try the exchange first and, after a failure, wait with `pause` and a plain read until the lock looks free before exchanging again.
+
+Run on four CPUs, alternating with the plain spinlock five times each, it cut failed exchanges from the 20-million range to 12,017 to 16,432. It took 248 to 290 ms, a little less than the plain spinlock's 270 to 322 ms in four of the five paired runs.
+
+> On four CPUs the yielding spinlock beat the mutex. The yielding side called `sched_yield` after every failed try, 295,679 to 568,685 times per run, yet it had only 600 to 1,039 involuntary context switches. In the Linux 6.18 source, `sched_yield` returns without a switch when no other thread is ready to run on that CPU, and a switch caused by a yield is counted as involuntary. So at most 0.3 % of the yields can have given up the CPU.
+>
+> The mutex had 17,343 to 29,360 voluntary context switches, where a thread gave up the CPU itself. How much of the time difference this made was not measured.
+
+## Yielding: give up the CPU instead of spinning
+
+OSTEP's first fix is to yield when the lock is taken. The yielding thread moves from running to ready; in the words of the Linux manual, it goes to the end of the queue for its static priority and another thread runs. In the second scenario T2 uses one cell and steps aside.
+
+With two threads this works, but if 100 threads contend for one lock, every time the holder is preempted the other 99 each come back, check, and yield. The cost of those context switches adds up, and a thread can starve, yielding forever. In the scene, too, fewer cells were wasted but the context switches stayed at 5, the same as with spinning. What a context switch does is covered in [PCB and context switches](/en/learn/os/pcb-and-context-switch/).
+
+The Linux manual warns that `sched_yield` is intended for real-time scheduling policies (`SCHED_FIFO`, `SCHED_RR`), and that using it under the normal policy (`SCHED_OTHER`) is unspecified and very likely means the design is broken.
+
+## Sleeping: queue the waiters and wake them
+
+The better way is to put waiting threads to sleep. A thread that cannot get the lock joins a wait queue and sleeps, and the thread that releases the lock wakes one from the queue. A sleeping thread gets no CPU until it is woken, so no time is wasted spinning while it sleeps. In the third scenario only 1 cell was wasted and the context switches dropped to 3.
+
+Linux helps with `futex`. As OSTEP describes it, one call puts the caller to sleep if the value at an address equals an expected value, and another wakes one thread waiting on that address. Without contention, one atomic instruction locks and one unlocks, and neither call is made. The details are in [futex: the kernel only on contention](/en/learn/os/futex/).
+
+## Two-phase locks
+
+Spinning is not always bad. OSTEP notes that spinning can be useful, particularly if the lock is about to be released. A **two-phase lock** spins for a while in a first phase, hoping to get the lock, and if it does not, sleeps in a second phase. OSTEP traces the idea back at least to the Dahm locks of the early 1960s.
+
+OSTEP adds that whether a two-phase lock actually does better depends strongly on the hardware, the number of threads and the workload. The experiment above did not include a two-phase lock, but the ranking of its three locks also changed with the number of CPUs and threads.
+
+## When to use a spinlock
+
+The Linux manual says most programs should use mutexes instead of spinlocks, and that spinlocks are mainly useful with real-time scheduling policies. If the holder is scheduled off the CPU, the others waste time spinning, and user-space spinlocks are by definition prone to priority inversion and unbounded spin times.
+
+| | Spinlock | Yielding spinlock | Sleeping lock (mutex) |
+|---|---|---|---|
+| While waiting | Spins, using the CPU | Checks, then gives up the CPU | Sleeps, using no CPU |
+| Good fit | About as many CPUs as threads, and a very short critical section | Few threads under a real-time policy | Most cases |
+| Weak spots | One CPU, holder preempted, fairness | Many context switches, starvation | Cost of sleeping and waking |
+
+An aside in OSTEP gives one more reason to avoid spinlocks. If, on one CPU, the scheduler always runs the high-priority thread first, and that thread spins on a spinlock held by a low-priority thread, the low-priority thread never gets the CPU to release it, and the system hangs. That problem is covered in [Priority inversion and priority inheritance](/en/learn/os/priority-inversion/).
+
+## Quiz
+
+<Quiz questions={SPINLOCK_QUIZ} />
+
+## Sources
+
+- [OSTEP](https://pages.cs.wisc.edu/~remzi/OSTEP/) version 1.10, chapter 28 [Locks](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-locks.pdf): 28.7 the test-and-set spinlock (on x86 the locked atomic exchange `xchg`), 28.8 evaluation ("spin locks don't provide any fairness guarantees", painful on one CPU with N - 1 wasted time slices, reasonable on several CPUs), 28.13 yielding, the aside "More Reason To Avoid Spinning: Priority Inversion", 28.14 queues and sleeping, 28.15 the Linux futex, 28.16 two-phase locks
+- POSIX.1-2024 [pthread_spin_lock](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_spin_lock.html): takes the lock if no other thread holds it, otherwise spins until it is available. [sched_yield](https://pubs.opengroup.org/onlinepubs/9799919799/functions/sched_yield.html): relinquishes the processor until the thread is again at the head of its list
+- Linux man-pages 6.20 [sched_yield(2)](https://man7.org/linux/man-pages/man2/sched_yield.2.html): moved to the end of the queue for its static priority, intended for real-time policies, unspecified under the normal policy. [pthread_spin_init(3)](https://man7.org/linux/man-pages/man3/pthread_spin_init.3.html): "Most programs should use mutexes instead of spin locks", priority inversion and unbounded spin times. [futex(2)](https://man7.org/linux/man-pages/man2/futex.2.html): a method for waiting until a condition becomes true, typically a blocking construct for shared-memory synchronization
+- Linux 6.18 source: `do_sched_yield` in [kernel/sched/syscalls.c](https://github.com/torvalds/linux/blob/v6.18/kernel/sched/syscalls.c) and "If there are no other threads running on this CPU then this function will return", `yield_task_fair` in [kernel/sched/fair.c](https://github.com/torvalds/linux/blob/v6.18/kernel/sched/fair.c) (returns at once when it is the only task), `__schedule` in [kernel/sched/core.c](https://github.com/torvalds/linux/blob/v6.18/kernel/sched/core.c) (a switch made while going to sleep counts in `nvcsw`, any other switch in `nivcsw`), and the getrusage sums in [kernel/sys.c](https://github.com/torvalds/linux/blob/v6.18/kernel/sys.c)
+- Intel, Intel 64 and IA-32 Architectures Software Developer's Manual, [Volume 3A](https://cdrdv2.intel.com/v1/dl/getContent/671190) (document 253668-093US, September 2026): the note in 11.1 that hardware provides no fairness guarantee, 11.1.2.1 automatic locking of `xchg`, 11.2.2 a write is not reordered with earlier reads or writes ("Writes are not reordered with older reads"), 11.10.6.1 `pause` in spin-wait loops and "test, test-and-set". [Volume 2](https://cdrdv2.intel.com/v1/dl/getContent/671110) (325383-093US): PAUSE, XCHG
+- The experiments were run while writing this, on an Intel Core i5-14400 under x86-64 Linux 6.18 on WSL2, in `gcc:14` containers with networking off (Debian 13, glibc 2.41, gcc 14.4). The test programs were written in C and compiled with `-O2`; one CPU means `--cpus 1 --cpuset-cpus 0`, two `--cpus 2 --cpuset-cpus 0-1`, four `--cpus 4 --cpuset-cpus 0-3`, and thread i was pinned to CPU (i modulo the number of CPUs). Time is wall-clock time, and voluntary and involuntary context switches are `ru_nvcsw` and `ru_nivcsw` from [getrusage(2)](https://man7.org/linux/man-pages/man2/getrusage.2.html) (man-pages 6.20), both summed over all threads of the process.

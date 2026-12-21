@@ -1,0 +1,159 @@
+import { LockOwnerDeathScene } from "@/animations/lock-owner-death/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { LOCK_OWNER_DEATH_QUIZ } from "./lock-owner-death.quiz";
+
+In a room with only one key, suppose the person holding the key leaves the building in the middle of using the room, key still in their pocket. The people at the door wait for the key to come back, but it never does. On top of that, the things in the room are left half used.
+
+If a thread holding a [mutex](/en/learn/os/mutex-basics/) ends without unlocking it, or forgets to unlock, what happens to the threads waiting for it? How do we prevent that, and if we could not, how do we notice?
+
+## At a glance
+
+- A non-robust mutex (the default, `STALLED`) stays locked if its owner ends without unlocking. From then on, every thread that calls `lock(m)` waits forever.
+- The first defense is to unlock on every exit. Write the code so that the error path leaves through the same exit.
+- `trylock` returns `EBUSY` at once if the mutex is locked, and `timedlock` returns `ETIMEDOUT` when its limit runs out. They put an end to the wait, but the lock is not released.
+- A robust mutex returns `EOWNERDEAD` to the next locker after its owner terminates while holding it (the standard requires this only when the owner's process ends). It reports nothing if the owner is alive and merely forgot to unlock. The thread that gets `EOWNERDEAD` must repair the data and call `pthread_mutex_consistent` before the mutex can be used again.
+- Robust mutexes are meant for mutexes shared by several processes.
+
+## Watch it
+
+In the first and third scenarios, the card at the top center shows the robustness (the default `STALLED` or `ROBUST`), owner and state of mutex `m`. It is violet while locked and dark while free, and the state row turns red when the owner died and orange when a repair is due. The box in the middle is the data `m` protects: teal is intact, red is half changed, green is repaired, and it lifts in the step where it is repaired.
+
+In the third scenario the card turns dark when T1 ends. When a robust mutex's owner dies, the kernel clears the owner ID in the word, so the card shows no owner and only the red owner died state remains; the next lock acquires the mutex at once with `EOWNERDEAD`. Like the experiment, this scenario has two threads in one process; POSIX does not require the notice there (may), and glibc 2.41 gave it.
+
+T1 and T2 stand on either side. Blue is the owner, red is waiting, grey is a thread that is not the owner, and a dashed empty slot is a thread that ended and is gone; the thread acting in a step lifts. In the first scenario the gauge under T2 fills up toward its 1 second limit: blue while waiting, red once the limit is reached. The limited wait in the scene is `clocklock` on `CLOCK_MONOTONIC`, as in the experiment.
+
+The text under a thread is its last call, and the pill below it is the value returned. A green `0` is success, an orange `EOWNERDEAD` means the lock was acquired but needs repair, and red is an error or a call still waiting.
+
+The second scenario puts five lines of pseudo-code on the left. The blue, lifted line is where T1 is now, and the pill `T1` points at it; when T1 returns and ends, the pill turns green. The orange arrow is the jump on the error path, and the dashed, faded line is the one skipped.
+
+The same card `m` and T2 are on the right (below on a narrow screen). On a wide screen the red pill next to the last line is the error T1 returned.
+
+<LockOwnerDeathScene />
+
+- [Step 2](?s=0&step=2#anim-1): T1 ends with the data half changed and never unlocks. The owner row still shows the gone T1, and `m` stays locked.
+- [Step 5](?s=0&step=5#anim-1): the 1 second limit T2 gave `clocklock` runs out and `ETIMEDOUT` comes back. `m` is still locked.
+- Second scenario, [step 3](?s=1&step=3#anim-1): the value is bad, so T1 puts an error in `rv` and jumps to `out`.
+- Second scenario, [step 4](?s=1&step=4#anim-1): the error path also passes `out: unlock(m)`, so `m` is released and T2 becomes the owner.
+- Third scenario, [step 3](?s=2&step=3#anim-1): T2's `lock(m)` acquires `m` together with `EOWNERDEAD`. The state says a repair is due.
+- Third scenario, [step 5](?s=2&step=5#anim-1): after repairing the data, T2 calls `consistent(m)` and the state is normal again.
+
+## A mutex left locked
+
+There are several ways a mutex can be left locked. If the owner returns from the middle of a function and forgets to unlock, it is still alive but never comes back to unlock; if the thread ends or the process dies from a signal, the owner itself is gone.
+
+In POSIX, doing nothing when the owner terminates while holding the mutex is the behavior of the default value `PTHREAD_MUTEX_STALLED`, and POSIX notes that it can lead to deadlock if no other thread can unlock the mutex. This lesson calls a mutex with this default a non-robust mutex.
+
+The experiment let one thread end while holding `m`, and the remaining thread called `trylock` and `clocklock` with a 1 second limit (see the section on putting an end to the wait). To check the same between processes, a child process locked a mutex placed in shared memory and was then killed with `SIGKILL`.
+
+```text
+stalled-thread: owner thread 15 ended holding the lock, word = 0x1
+  trylock = EBUSY
+  clocklock(CLOCK_MONOTONIC, +1 s) = ETIMEDOUT after 1000 ms
+stalled-process: child 24 holds the lock, word = 0x1
+  child killed with SIGKILL, word = 0x1
+  clocklock(CLOCK_MONOTONIC, +1 s) = ETIMEDOUT after 1000 ms
+```
+
+`word` is the lock value glibc keeps inside the mutex, and 1 means locked (see the [futex](/en/learn/os/futex/) lesson). It stayed 1 after the owner ended, and all five runs gave `EBUSY` and `ETIMEDOUT` at 1000 ms. The data is a problem too. If the owner ended halfway through its work, the data it protected may be left half changed.
+
+## Unlock on every exit
+
+The most common way in is an early return on an error that skips the unlock.
+
+```text
+lock(m)
+if bad: return error          (leaves holding m)
+change data
+unlock(m)
+return 0
+```
+
+OSTEP notes that rarely taken exceptional paths like this are quite error prone, and mentions a study of Linux kernel patches that found a huge fraction of bugs on such paths. So keep the lock and unlock around only what needs it, and gather the exits into one. The second scenario has that shape.
+
+```text
+lock(m)
+if bad: rv = error, go to out
+change data, rv = 0
+out: unlock(m)
+return rv
+```
+
+Error or success, every path passes `out`, so there is no way to forget the unlock. With fewer places that lock and unlock, there are fewer chances to slip. When a thread ends with `pthread_exit` or is canceled, the cleanup handlers registered earlier with `pthread_cleanup_push` are called, so you can also unlock there.
+
+## Putting an end to the wait
+
+Still, if you meet a mutex left locked, `lock(m)` never returns. POSIX provides functions that put an end to the wait. `pthread_mutex_trylock` returns `EBUSY` at once if the mutex is locked, and `pthread_mutex_timedlock` returns `ETIMEDOUT` if it cannot acquire the mutex by a given time. If the mutex can be locked immediately, it is acquired whatever the limit.
+
+The limit of `timedlock` is a **point in time** on the wall clock (`CLOCK_REALTIME`). The wait ends only when that time passes, so if the wall clock jumps forward during the wait it ends early, and if it goes back even a short limit can become arbitrarily long (POSIX rationale B.2.8.5).
+
+The wall clock jumps when the system time is changed. That is why POSIX provides `pthread_mutex_clocklock`, which lets you choose the clock, and requires implementations to accept `CLOCK_MONOTONIC`, a clock that cannot be set and never goes back.
+
+On the WSL2 machine this lesson was written on, the difference between the two clocks was measured every 10 ms over six 20 second watches. In four of them the wall clock jumped forward twice within less than 0.2 seconds (+843.1 to +1351.8 ms per jump); in two it did not jump. These are the lines from the first watch.
+
+```text
+at 2719 ms: realtime moved +843.1 ms against monotonic
+at 2900 ms: realtime moved +1184.7 ms against monotonic
+```
+
+In the same container, 1 second `timedlock` waits with a wall clock limit were run 25 times in a row, five times over. Of the 125 waits, 117 ended with `ETIMEDOUT` at 1000 to 1001 ms, but 8 ended after only 184 to 814 ms.
+
+In four of the five runs two back-to-back waits ended early, the same pattern as the wall clock jumping twice within 0.2 seconds. That is why every other wait in this lesson was measured with `CLOCK_MONOTONIC`.
+
+OSTEP says both functions should generally be avoided, while noting a few cases where not getting stuck indefinitely in a lock acquisition is useful. A limit only gives you the chance to notice; it does not unlock the stuck mutex. Once you notice, you handle it by, for example, logging it and giving up that piece of work.
+
+## Robust mutexes report the owner's death
+
+Setting `PTHREAD_MUTEX_ROBUST` on the mutex attributes with `pthread_mutexattr_setrobust` makes a robust mutex. If its owner terminates while holding it, the next thread to lock it gets `EOWNERDEAD` (when this is required is covered in the section on processes below). If the owner is alive and merely forgot to unlock, a robust mutex reports nothing either.
+
+The thread that gets `EOWNERDEAD` has acquired the mutex, but the mutex is marked inconsistent, and making the protected state consistent again is up to the new owner. If it repairs the data and calls `pthread_mutex_consistent`, the state is back to normal, and after it unlocks, other threads use the mutex as usual.
+
+If it cannot repair and unlocks without `consistent`, the mutex becomes permanently unusable and every later lock returns `ENOTRECOVERABLE`. If the thread that got `EOWNERDEAD` also terminates before calling `pthread_mutex_consistent` or `unlock`, the next thread gets `EOWNERDEAD` again.
+
+```text
+robust-thread: owner thread 18 ended holding the lock, word = 0x40000000
+  lock = EOWNERDEAD, word = 0x11 (my tid 17)
+  consistent = 0
+  unlock = 0
+  lock again = 0
+robust-giveup: owner thread 21 ended holding the lock, word = 0x40000000
+  lock = EOWNERDEAD, word = 0x14 (my tid 20)
+  unlock without consistent = 0
+  lock again = ENOTRECOVERABLE
+```
+
+All five runs went in the same order; only the thread numbers differed. In a robust mutex, the low 30 bits of `word` hold the owner's thread ID (17 is 0x11). So after `EOWNERDEAD`, `word` is the new owner's ID.
+
+The mark that the owner died is left by the kernel. glibc keeps, for each thread, a list of the robust locks that thread holds in user memory and tells the kernel where the head of that list is with `set_robust_list`. When the thread ends, the kernel walks the list, and for each lock the thread holds it clears the ID, sets the owner died bit (0x40000000) and wakes one waiter if there is any. The 0x40000000 in the experiment is exactly that.
+
+## Mutexes shared by several processes
+
+By default a mutex is used within one process (`PTHREAD_PROCESS_PRIVATE`). Give the attributes `PTHREAD_PROCESS_SHARED` and place the mutex in memory several processes see (`MAP_SHARED` with [mmap](/en/learn/os/mmap/)), and threads in every process that sees that memory use the same mutex. If one of those processes dies from a signal, its threads get no chance to clean up.
+
+The POSIX rationale says this is exactly the case robust mutexes are for. So the standard requires `EOWNERDEAD` to be reported when the **process** containing the owner terminates, and only allows it (may) when the thread ends while the process keeps running. In this lesson's experiment (glibc 2.41) it was reported even when only the thread ended, but the POSIX rationale says not to rely on that and to do cleanup within one process with cleanup handlers.
+
+In the experiment, a parent process created a robust, process-shared mutex in `MAP_SHARED` memory, and a child locked it and then just paused. While the parent was waiting in `lock(m)`, the child was killed with `SIGKILL` 300 ms later.
+
+```text
+robust-process: child 27 holds the lock, word = 0x1b
+  lock (called before the kill) = EOWNERDEAD after 300 ms, word = 0x8000001a
+  consistent = 0, unlock = 0, lock again = 0
+```
+
+While the child held it, `word` was 0x1b, the child's ID 27. When the child died, the parent woke at 300 ms with `EOWNERDEAD`, the same in all five runs. The 0x1a in `word` then is the new owner's ID, the parent's 26. The top bit (0x80000000) is the waiters bit the parent set before going to sleep; since other threads might also be waiting, glibc does not clear it even after becoming the owner.
+
+The kernel documentation says that without this mechanism, when a process holding a futex lock shared with other processes died, releasing that lock needed a system reboot. How `word` changes as threads lock and wait is the subject of [futex: the kernel only on contention](/en/learn/os/futex/).
+
+## Quiz
+
+<Quiz questions={LOCK_OWNER_DEATH_QUIZ} />
+
+## Sources
+
+- POSIX.1-2024 [pthread_mutexattr_setrobust](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutexattr_setrobust.html): the default `PTHREAD_MUTEX_STALLED` and possible deadlock, `EOWNERDEAD` required (shall) when the process terminates and allowed (may) when only the thread does, `ENOTRECOVERABLE` after an unlock without `consistent`. [pthread_mutex_consistent](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_consistent.html): if the thread terminates before calling `consistent` or `unlock`, the next thread gets `EOWNERDEAD` again
+- POSIX.1-2024 [pthread_mutex_lock](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_lock.html): `EBUSY` from `trylock`, and the lock is acquired even with `EOWNERDEAD`. [pthread_mutex_timedlock](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_timedlock.html): the limit is a time on `CLOCK_REALTIME`, `clocklock` and `CLOCK_MONOTONIC`, no timeout failure if the mutex can be locked immediately. Rationale [B.2.8.5 Clocks and Timers](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xsh_chap01.html): a forward warp of the wall clock can end `timedlock` early with `ETIMEDOUT`, and a backward warp can make a short limit arbitrarily long, which is why `clocklock` was added
+- POSIX.1-2024 [pthread_mutexattr_setpshared](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutexattr_setpshared.html): the default `PTHREAD_PROCESS_PRIVATE`, and mutexes in shared memory. [pthread_cleanup_push](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_cleanup_push.html): cleanup handlers run when a thread exits or is canceled. Rationale [B.2.9 Threads, Robust Mutexes](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xsh_chap01.html): meant for data shared between processes, do not rely on notification when only a thread ends
+- OSTEP v1.10 [chapter 29, Lock-based Concurrent Data Structures](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-locks-usage.pdf): rare exceptional paths are error prone, keep the locked region small and use one exit. [Chapter 27, Interlude: Thread API](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-api.pdf): `trylock` and `timedlock` should generally be avoided, though not getting stuck indefinitely is sometimes useful
+- Linux kernel documentation 7.3 [Robust futexes](https://www.kernel.org/doc/html/v7.3/locking/robust-futexes.html): the per-thread list kept by glibc, setting the owner died bit and waking one waiter when a thread ends, and the problem before this mechanism. [Robust futex ABI](https://www.kernel.org/doc/html/v7.3/locking/robust-futex-ABI.html): the waiters bit (31), the owner died bit (30) and the thread ID in the low 30 bits
+- Linux 6.18 [kernel/futex/core.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/futex/core.c?h=v6.18): when the owner dies, only the waiters bit is kept and the owner died bit is set. glibc 2.41 [nptl/pthread_mutex_lock.c](https://sourceware.org/git/?p=glibc.git;a=blob;f=nptl/pthread_mutex_lock.c;hb=glibc-2.41): the waiters bit is set before sleeping and kept when taking a lock whose owner died
+- Linux man-pages 6.20 [clock_gettime(2)](https://man7.org/linux/man-pages/man2/clock_gettime.2.html): `CLOCK_REALTIME` jumps when the system time changes, `CLOCK_MONOTONIC` cannot be set. [get_robust_list(2)](https://man7.org/linux/man-pages/man2/get_robust_list.2.html): the list lives in user space and the kernel knows only its head, the owner died bit and one wake-up. [pthread_mutexattr_setrobust(3)](https://man7.org/linux/man-pages/man3/pthread_mutexattr_setrobust.3.html): with `STALLED`, if the owner dies without unlocking, later `lock` calls block indefinitely. [pthread_mutexattr_getpshared(3)](https://man7.org/linux/man-pages/man3/pthread_mutexattr_getpshared.3.html): a `PTHREAD_PROCESS_PRIVATE` mutex is shared only among threads of the process that initialized it
+- The experiments ran while writing this lesson on x86-64 Linux 6.18 under WSL2, in a `gcc:14` container with networking off (Debian 13, glibc 2.41, gcc 14.4) limited to one logical processor's worth of CPU time (`--cpus 1`); the test program, written in C, ran five times. The wall clock jumps were found in the same container by measuring the difference between the two clocks every 10 ms over six 20 second watches.

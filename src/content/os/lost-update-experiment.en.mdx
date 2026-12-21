@@ -1,0 +1,130 @@
+import { LostUpdateExperimentScene } from "@/animations/lost-update-experiment/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { LOST_UPDATE_EXPERIMENT_QUIZ } from "./lost-update-experiment.quiz";
+
+If two threads each add 1 to the same `count` a million times, the end result should be 2,000,000. What do you actually get when you run it? And do increments get lost the same way on one CPU and on four?
+
+[The previous lesson](/en/learn/os/read-modify-write/) showed that one increment is three steps (read, add, write) and that an interruption in between loses an increment. This lesson records how often and how badly that really happens, measured with five methods.
+
+## At a glance
+
+- The method that does the read, the add and the write as three instructions was wrong in 4 of 25 runs on one CPU and in 17 of 25 runs on four CPUs.
+- On one CPU every wrong run was a run where a thread had been switched out, and three of the 4 wrong runs in the table lost exactly 1,000,000, a whole thread's share. When a thread that was switched out before its write comes back and stores its old value, everything the other thread added meanwhile disappears at once.
+- On four CPUs the two threads could truly run at the same time on different CPUs, and they lost hundreds of thousands even in runs where neither thread was ever switched out. Even a single instruction that adds straight to memory was wrong in all five runs on four CPUs.
+- The mutex and the adds with `lock` gave 2,000,000 in every run, at the price of taking several times longer.
+- Many correct runs prove nothing. The same adding code was almost always right in one batch and almost always wrong in another.
+
+## Watch it step by step
+
+The numbers in the scene are small numbers for explanation; the experiment's numbers are in the table below. The box at the top is the shared `count`; it turns orange when it changes in this step and red when an old value overwrites it and increments are lost. The text below it says how many CPUs there are.
+
+The middle is a time line with one row per thread. The violet row is T1, the teal row is T2, and time runs to the right. The chip on the left is the thread's name, and when the thread has read a value but not written it yet, the value it holds in a register is shown below the name, like `eax 4`. Pieces in the same vertical column ran at the same time.
+
+A piece labeled `+3` means that thread finished three full read, add and write rounds without interruption. One time slice is sometimes drawn as two pieces (`+3` then `read`, or `+3` then `+1`). An orange `read` piece means it read that value and holds the value plus 1 but has not stored it, and a `stored` piece means it stored the value it held. Pieces added in this step lift up, and the thread chip lifts while it holds a value.
+
+Red pieces are the store of an old value and the piece it wiped out (`erased`). When two stores sit in the same column, as in the two-CPU scenario, there is no telling which one overwrote the other, so no piece is painted; only the `count` box and the pill turn red.
+
+The pill at the bottom shows the increments done, `count`, and the number lost. It is red when something was lost, and green at the last step when nothing was.
+
+<LostUpdateExperimentScene />
+
+- [Step 2](?s=0&step=2#anim-1): T1 reads 3 and holds 4, and its time slice ends before the store.
+- [Step 4](?s=0&step=4#anim-1): T1 comes back and stores 4, wiping out all four of T2's increments.
+- Second scenario, [step 2](?s=1&step=2#anim-1): the slice ends after the store, so nothing is held. This scenario loses nothing.
+- Third scenario, [step 2](?s=2&step=2#anim-1): on two CPUs, both threads read 0 at the same moment and both store 1, losing one.
+
+## The experiment: five methods
+
+Two threads were created and released together, and each added 1 to the shared `count` a million times. The right answer is 2,000,000. There were five ways to add, and the three-instruction method had its three instructions written in directly so the compiler could not fold them into one.
+
+```text
+three instructions  mov count,%eax  /  add $1,%eax  /  mov %eax,count
+one instruction     addl $1,count                     no lock
+locked instruction  lock addl $1,count
+lock xadd           lock xadd %eax,count              receives the old value
+mutex               pthread_mutex_lock(m)  /  three instructions  /  pthread_mutex_unlock(m)
+```
+
+The same program ran in a container limited to one logical CPU and in one limited to four logical CPUs. In this lesson a CPU means a logical CPU, and the four CPUs were two physical cores with two hyperthreads each (0 and 1 on one core, 2 and 3 on the other). Each method ran five times, and the three-instruction method ran twenty more times.
+
+For every run and thread the program also recorded when it started and finished adding, the CPU number it was on at its start and end (`sched_getcpu`), and how many times it was switched out involuntarily. That count is the involuntary context switch count from `getrusage`: context switches caused by a higher-priority process becoming runnable or by the time slice running out.
+
+## Results
+
+The time runs from the start of the first thread to the end of the last one.
+
+| Method | One CPU: correct runs | One CPU: time | Four CPUs: correct runs | Four CPUs: time |
+|---|---|---|---|---|
+| Three instructions | 21 / 25 | 3.5 ~ 9.9 ms | 8 / 25 | 3.6 ~ 8.3 ms |
+| One instruction | 5 / 5 | 3.6 ~ 6.4 ms | 0 / 5 | 4.4 ~ 6.9 ms |
+| Locked instruction | 5 / 5 | 10.2 ~ 14.7 ms | 5 / 5 | 18.7 ~ 29.5 ms |
+| lock xadd | 5 / 5 | 10.2 ~ 14.1 ms | 5 / 5 | 19.5 ~ 26.1 ms |
+| Mutex | 5 / 5 | 26.4 ~ 30.5 ms | 5 / 5 | 53.6 ~ 70.5 ms |
+
+The losses were as follows. Of the 4 wrong runs of the three-instruction method on one CPU, three lost exactly 1,000,000 and one lost 987,198. On four CPUs, the 17 wrong runs of the three-instruction method lost between 242,003 and 1,000,000, and the 5 wrong runs of the one-instruction method lost between 229,899 and 714,085.
+
+Here are a few lines the program printed. `preempt` is how many times each of the two threads was switched out, `cpu` is the CPU each thread was on at its start and end, and some fields are left out.
+
+```text
+one CPU, three instructions
+count=2000000 lost=0        ms=3.6  preempt=0,0  cpu=0-0,0-0
+count=1000000 lost=1000000  ms=3.6  preempt=0,1  cpu=0-0,0-0
+
+four CPUs, three instructions
+count=1567424 lost=432576   ms=4.0  preempt=0,0  cpu=3-3,0-0
+count=2000000 lost=0        ms=3.6  preempt=0,0  cpu=3-3,3-3
+```
+
+## Why increments are lost on one CPU
+
+With one CPU only one thread runs at a time, so an increment can only be lost if a thread is switched out between its read and its write. As in the scene's first scenario, the moment the switched-out thread returns and stores its old value, everything the other thread added meanwhile is gone. If the switch comes after the store, as in the second scenario, nothing is lost.
+
+In the wrong line above, T2 was switched out once (`preempt=0,1`) and the final `count` is exactly 1,000,000. One way to read it: while T2 was switched out between its read and its write, T1 did all of its million increments, and when T2 came back and stored its old value, T1's million vanished in one go.
+
+All 4 wrong runs were runs with at least one switch. Among the correct runs there were runs with no switch at all and runs that were switched out yet lost nothing. A switch that does not fall between a read and its write loses nothing.
+
+With 100 million increments per thread, each thread is switched out tens to hundreds of times per run. Then the three-instruction method lost in all five runs, between 54,061,958 and 67,310,003. Under the same conditions the one-instruction method gave 200,000,000 in all five runs. Interrupts are taken only on instruction boundaries, so one logical CPU does not split a single `addl` (a string instruction with a repeat prefix is the exception, as [the previous lesson](/en/learn/os/read-modify-write/) showed).
+
+Chapter 26 of OSTEP also shows a program where two threads add 10 million times each and, even on a single processor, sometimes gets 19,345,221 or 19,221,041 instead of the right 20,000,000. Time slices and context switches are covered in [Round robin and the quantum size](/en/learn/os/round-robin-and-quantum/).
+
+## Why increments are lost on four CPUs
+
+With several CPUs, the two threads can run on different CPUs truly at the same time. When they do, their reads and writes overlap all the time, so even without being switched out they lose a little at every overlap, as in the scene's third scenario. In the 17 wrong runs of the three-instruction method the threads were switched out only 0 to 6 times, and in 7 of them neither thread was ever switched out, yet they lost between 251,903 and 879,677.
+
+The CPU numbers back this up. All 8 correct runs of the three-instruction method on four CPUs had both threads start and end on the same CPU 3, so they ran in turn on one CPU; in 7 of the 8 runs one thread finished adding before the other started. Of the 17 wrong runs, 16 had the threads on different CPUs; the remaining one had both on CPU 3 and lost exactly 1,000,000, the same pattern as on one CPU.
+
+The single instruction that adds straight to memory also lost on four CPUs. As the previous lesson showed, the read and the write still happen separately inside one instruction, and without `lock` another CPU can get in between.
+
+## One correct run proves nothing
+
+The same adding code ran in several batches on the same day. The three-instruction method on one CPU was wrong in four of its first five runs (losing between 182,249 and 1,000,000), and right in eighteen of the next twenty. The one-instruction method on four CPUs was wrong in all five runs of the table above, but right in all twenty runs of an earlier batch. That batch did not record CPU numbers, so the reason could not be checked.
+
+A program with a race condition is wrong only when a bad order happens. A few correct runs only mean that no bad order happened in that batch. For code that changes shared data, what matters is not how many runs were right but whether there is a gap to get into.
+
+## Two fixes and their price
+
+The instructions with `lock` and the mutex gave 2,000,000 in every run. An instruction with `lock` makes the single add atomic, while the mutex wraps all three instructions in a critical section that only one thread at a time may enter. If another thread holds the mutex, `pthread_mutex_lock` makes the caller wait until it is released.
+
+There is a price. In the table, the locked instructions took several times longer than the unsynchronized ones, and the mutex took longer still. This PC was running other work at the same time, so compare the times only by their size. The experiment does nothing but add, which makes the cost of synchronization show far more than it would in a real program.
+
+On four CPUs the two instructions with `lock` and the mutex all took roughly twice as long as on one CPU. The Intel SDM explains that the cache coherency mechanism prevents two or more CPUs from modifying the same memory location at the same time.
+
+The unsynchronized methods, however, also modified the same `count` from two CPUs and barely slowed down, so this alone does not explain the difference, and this experiment alone cannot tell the cause. The mutex time also includes time spent waiting for the other thread to release the mutex.
+
+Chapter 29 of OSTEP also measured a lock-protected counter on a machine with four CPUs. One thread did a million updates in roughly 0.03 seconds, while two threads doing a million each concurrently took over 5 seconds.
+
+Chapter 29 of OSTEP presents the approximate counter as a way to reduce this contention. Each CPU keeps a local counter, so CPUs add without contending with each other, and when a local value reaches a threshold S it is transferred to the global counter and the local value is reset to 0. A bigger S scales better, but the global value can drift further from the actual count.
+
+The next lesson, [Mutexes: one key to the room](/en/learn/os/mutex-basics/), shows how a mutex lets only one thread in at a time. Changing a value atomically without a lock is covered in [Compare-and-swap: changing without a lock](/en/learn/os/compare-and-swap/).
+
+## Check yourself
+
+<Quiz questions={LOST_UPDATE_EXPERIMENT_QUIZ} />
+
+## Sources
+
+- [OSTEP](https://pages.cs.wisc.edu/~remzi/OSTEP/) version 1.10, chapter 26 [Concurrency: An Introduction](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-intro.pdf): two threads adding 10 million times each give wrong answers (19,345,221 and 19,221,041) even on a single processor, timer interrupts and saved registers. Chapter 29 [Lock-based Concurrent Data Structures](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-locks-usage.pdf): the measurement of a lock-protected counter slowing down with two threads (roughly 0.03 seconds against over 5 seconds), the approximate counter, per-CPU local counters and the threshold S
+- POSIX.1-2024 [pthread_mutex_lock](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_lock.html): a mutex locked by another thread is waited for until it becomes available
+- Intel [Intel 64 and IA-32 Architectures Software Developer's Manual](https://cdrdv2-public.intel.com/929349/325462-093-sdm-vol-1-2abcd-3abcd-4.pdf) (order number 325462-093US, September 2026): Volume 3A section 11.1.4 (the cache coherency mechanism prevents simultaneous modification of the same location), 7.6 (interrupts are taken on instruction boundaries, and a repeat-prefixed instruction takes them between iterations), 11.5 (with Hyper-Threading one core provides two logical processors). Volume 2A `LOCK`, Volume 2D `XADD`
+- Linux manual pages (man-pages 6.20) [getrusage(2)](https://man7.org/linux/man-pages/man2/getrusage.2.html): `RUSAGE_THREAD` and the involuntary context switch count `ru_nivcsw` (a higher priority process became runnable or the time slice was used up). [sched_getcpu(3)](https://man7.org/linux/man-pages/man3/sched_getcpu.3.html): the CPU the calling thread is currently running on
+- The experiment was run while writing this lesson, with a test program written in C (gcc 14, glibc), on an Intel Core i5-14400 under x86-64 Linux 6.18 in WSL2, in a `gcc:14` container with networking off (Debian 13, glibc 2.41, gcc 14.4, `-O2`), with `--cpus 1 --cpuset-cpus 0` for one CPU and `--cpus 4 --cpuset-cpus 0-3` for four CPUs (four logical CPUs on two physical cores, checked in the Linux `/sys/devices/system/cpu` topology). The two threads start together from a barrier (`pthread_barrier_wait`), and time is measured with `CLOCK_MONOTONIC`. CPU numbers were taken only once at the start and once at the end, so a move to another CPU in between cannot be seen.

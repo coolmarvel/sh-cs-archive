@@ -1,0 +1,112 @@
+import { ReadModifyWriteScene } from "@/animations/read-modify-write/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { READ_MODIFY_WRITE_QUIZ } from "./read-modify-write.quiz";
+
+`count = count + 1` is one line of code. Does the CPU also finish it in one step? If two threads each run this line once and `count` grows by only one, what happened in between?
+
+Picture two bank tellers handling the same account. Each one reads the balance of 50 from the ledger onto a notepad, adds 1 on the notepad, then erases the balance in the ledger and writes 51. Two deposits were made, but the ledger says 51. A CPU's increment can be the same three steps: read the ledger, compute on the notepad, write back.
+
+## At a glance
+
+- `count = count + 1` can become three machine steps: a read (from memory into a register), an add (inside the register) and a write (from the register back to memory). Translating it with optimization off produced exactly these three instructions.
+- Each thread has its own registers. On a context switch the operating system saves them and later restores them, so an old value a thread had read comes back unchanged.
+- If another thread writes the same variable between the read and the write, the returning thread overwrites it with the old value plus 1, and one increment is lost.
+- Atomic means that everything happens or nothing does, with no in-between state visible. On x86 even a single instruction that adds straight to memory is not atomic when there are several CPUs; it needs the `lock` prefix.
+
+## Watch it step by step
+
+The teal box at the top is `count` in memory; it turns orange and lifts when it is read or written in this step, and also in the step where CPU 0 holds `count` after `lock` is added. The cards on both sides are threads T1 and T2.
+
+The `eax` row of a card is that thread's register; in the two-CPU scenario the row is renamed `value read` and shows the value read inside the instruction. The state row says whether the thread is running on a CPU (CPU), stopped with its registers saved (saved), has not had the CPU yet (ready), waiting, or done. A row that changed in this step is orange, and waiting is red.
+
+The area with a blue border around a card is the CPU. In the scenarios with one CPU this area moves to whichever thread is running; in the scenario with two CPUs each card sits inside its own CPU 0 or CPU 1. An orange arrow is a read or write between memory and a register.
+
+A card is blue while its thread runs on a CPU, green when the thread is done, red while it waits, and gray when it is stopped with its registers saved or has not started yet. The chips beside the list take the same color as their thread's card.
+
+The list below is the instructions both threads run, and the line executed in this step lifts up in blue. The `T1` chip on the left of the list and the `T2` chip on the right point at the line that thread runs next; a chip below the list means that thread is done. The pill at the bottom counts finished increments and lost increments, and turns red once an increment is lost; if nothing is lost, it turns green at the last step.
+
+<ReadModifyWriteScene />
+
+- [Step 4](?s=0&step=4#anim-1): T1 has finished all three instructions, so T2 reads 51. The end result is 52.
+- Second scenario, [step 3](?s=1&step=3#anim-1): a timer interrupt arrives, and the OS saves T1's `eax` of 51 and puts T2 on the CPU. `count` in memory is still 50.
+- Second scenario, [step 8](?s=1&step=8#anim-1): T1 comes back and stores the 51 it had saved, overwriting the 51 that T2 stored.
+- Third scenario, [step 2](?s=2&step=2#anim-1): two CPUs run the single instruction without `lock` at the same time, and both write 51.
+- Third scenario, [step 4](?s=2&step=4#anim-1): with `lock`, CPU 1 reads only after CPU 0 has finished reading, adding and writing.
+
+## One line becomes three instructions
+
+A function containing only the line `count = count + 1` was translated with a compiler and its machine instructions were viewed with the disassembler objdump. The address operand is written as `count` to make it easier to read. In the AT&T notation that objdump prints (`%` before a register, `$` before a constant), the operand before the comma is the source and the one after it is the destination that receives the result.
+
+```text
+optimization off
+  mov    count,%eax        read count from memory into register eax
+  add    $0x1,%eax         add 1 to eax
+  mov    %eax,count        write eax to count in memory
+
+optimization on
+  addl   $0x1,count        add 1 to count in memory directly
+```
+
+The version with optimization off is the same three instructions that chapter 26 of OSTEP shows. The first `mov` fetches the value from memory into register `eax`, `add` adds 1 to `eax`, and the last `mov` stores `eax` back to the same address. There are two gaps between the read and the write.
+
+The optimized version is one instruction, but inside, that instruction still reads memory, adds and writes it back. The last section below and the scene's third scenario show that becoming one instruction does not solve everything.
+
+## Each thread has its own registers
+
+OSTEP explains that each thread has its own private registers for computing, and that on one CPU, switching from T1 to T2 saves T1's registers and restores T2's. They are saved in a per-thread TCB (thread control block), which plays the role a PCB plays for a process; the details are in [PCB and context switches](/en/learn/os/pcb-and-context-switch/).
+
+The scene's second scenario follows the order and values of Figure 26.7 in OSTEP. `count` starts at 50.
+
+| Step | T1 | T2 | count in memory |
+|---|---|---|---|
+| 1, 2 | reads 50, makes `eax` 51 | | 50 |
+| 3 | timer interrupt, `eax` of 51 saved in the TCB | gets the CPU | 50 |
+| 4 ~ 6 | | reads 50, makes 51 and stores it | 51 |
+| 7 | its saved `eax` of 51 is restored | done | 51 |
+| 8 | stores 51 | | 51 |
+
+Figure 26.7 also saves T2's state at step 7, but the scene's T2 has finished its single increment, so it is drawn as done.
+
+Two increments ran, yet `count` is 51. The 51 in T1's register was computed from `count` as it was before T2 wrote, so when T1 stores it, T2's increment is erased. The operating system restored the registers exactly and did nothing wrong. The problem is that something can get between the read and the write.
+
+## Atomic: all or nothing
+
+OSTEP describes making a group of actions atomic as "all or nothing": it should look as if all the grouped actions happened or none of them did, with no in-between state visible. If the three instructions could run as one unit like that, there would be no gap to get into.
+
+The Intel SDM guarantees that a single read or a single write of an aligned 4-byte value is always atomic. It also says that read-modify-write operations often need to be handled atomically but are not automatically handled this way. Each of the two `mov` instructions above is atomic on its own, yet something can get in between them.
+
+With only one logical CPU, a single instruction such as `addl` cannot be split by an interruption. The SDM guarantees that all interrupts are taken on an instruction boundary, and a thread switch at the end of a time slice starts with a timer interrupt. The same section says that a string instruction with a repeat prefix takes interrupts between iterations, so this is about instructions like `addl` that finish in one go.
+
+A logical CPU (logical processor) is a unit that runs its own thread and takes its own interrupts. The SDM says that with Hyper-Threading one core provides two logical processors that share execution resources and run two code streams concurrently. So a single core with two logical CPUs already counts as several CPUs in the next section.
+
+Indeed, in [the million-increment experiment](/en/learn/os/lost-update-experiment/) the single `addl` instruction never lost an increment on one logical CPU, while the three-instruction version did.
+
+## One instruction is not enough with several CPUs
+
+With several CPUs the story changes. Two CPUs can really work on the same memory at the same time, so another CPU's read and write can land between the read and the write inside one instruction. In one batch of the experiment with four CPUs (four logical CPUs on two physical cores), the single `addl` instruction lost increments in all five runs (full results in the next lesson). The scene's third scenario shows this.
+
+The x86 answer is the `lock` prefix. The SDM says that `lock` turns the instruction into an atomic instruction and, while it runs, gives that CPU exclusive use of the shared memory. Since the P6 family, when that memory is cached, processors usually do not lock the bus but lock only in the cache, and the cache coherency mechanism prevents two or more CPUs from modifying the same location at the same time.
+
+The instructions that take `lock` are read-modify-write instructions such as `add`, `inc`, `xadd` and `cmpxchg` (only in forms whose destination is memory). Asking the compiler for an atomic add while writing this lesson produced `lock addl $0x1,count` when the old value is not used, and `lock xadd %eax,count` when it is. `xadd` exchanges the two values and then stores their sum, so the value from before the add is left in the register.
+
+```text
+atomic add, result not used
+  lock addl $0x1,count
+
+atomic add, old value needed
+  mov    $0x1,%eax
+  lock xadd %eax,count     add 1 to count, old value goes to eax
+```
+
+`cmpxchg`, which changes a value only if it is what you expected, is covered in [Compare-and-swap: changing without a lock](/en/learn/os/compare-and-swap/). The next lesson, [A million each from two threads: how much is lost](/en/learn/os/lost-update-experiment/), measures how much these methods lose and how much time it costs to prevent the loss.
+
+## Check yourself
+
+<Quiz questions={READ_MODIFY_WRITE_QUIZ} />
+
+## Sources
+
+- [OSTEP](https://pages.cs.wisc.edu/~remzi/OSTEP/) version 1.10, chapter 26 [Concurrency: An Introduction](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-intro.pdf): the three instructions `mov`, `add`, `mov` and what they do, per-thread registers and TCBs, the trace of Figure 26.7 starting at 50, "all or nothing" and "as a unit", the imagined memory-add instruction that interrupts cannot split (section 26.5)
+- Intel [Intel 64 and IA-32 Architectures Software Developer's Manual](https://cdrdv2-public.intel.com/929349/325462-093-sdm-vol-1-2abcd-3abcd-4.pdf) (order number 325462-093US, September 2026): Volume 3A section 11.1 (read-modify-write operations are not automatically atomic), 11.1.1 (guaranteed atomic reads and writes), 11.1.2 (since the P6 family, cached memory is usually locked only in the cache instead of on the bus), 11.1.2.2 (instructions that take `lock`, locked operations are atomic with respect to all other memory operations), 11.1.4 (cache locking and cache coherency), 7.6 (all interrupts are taken on an instruction boundary, and a repeat-prefixed instruction takes them between iterations), 11.5 (the two logical processors of Hyper-Threading). Volume 1 section 2.2.8 (each logical processor runs its own thread and is interrupted on its own). Volume 2A `LOCK` (atomic instruction, exclusive use of shared memory, only forms whose destination is memory), Volume 2D `XADD` (exchange, then store the sum; atomic with `lock`)
+- GNU as manual 2.44 [AT&T Syntax versus Intel Syntax](https://sourceware.org/binutils/docs-2.44/as/i386_002dVariations.html): the source, destination order of AT&T notation and its `%` and `$` marks
+- The translations were made while writing this lesson from a one-line function written in C, compiled with `-O0` and `-O2` in a `gcc:14` container with networking off (Debian 13, gcc 14.4, GNU Binutils 2.44) on x86-64 Linux 6.18 under WSL2, and viewed with `objdump -d`. The atomic add was requested through the compiler's built-in atomic operation.

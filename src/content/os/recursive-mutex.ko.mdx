@@ -1,0 +1,162 @@
+import { RecursiveMutexScene } from "@/animations/recursive-mutex/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { RECURSIVE_MUTEX_QUIZ } from "./recursive-mutex.quiz";
+
+[뮤텍스](/learn/os/mutex-basics/)를 열쇠가 하나뿐인 방에 빗대면 이런 사람이 있을 수 있습니다. 열쇠를 손에 쥔 채 문 앞에 서서, 열쇠를 가진 사람이 나와 주기를 기다립니다. 그런데 그 사람은 바로 자기 자신이라 아무리 기다려도 문은 열리지 않습니다.
+
+주인이 이미 쥔 뮤텍스를 한 번 더 잠그면 어떻게 될까요? 멈출 수도, 오류를 받을 수도, 아무 일 없이 지나갈 수도 있습니다. 답은 뮤텍스를 만들 때 고른 **종류**에 달려 있습니다.
+
+## 한눈에 보기
+
+- 같은 스레드가 이미 쥔 뮤텍스를 또 잠그는 것을 다시 잠그기(relock)라 한다. 결과는 뮤텍스 종류가 정한다.
+- 보통(NORMAL) 뮤텍스는 자기 자신을 기다려 영원히 멈춘다.
+- 오류 검사(ERRORCHECK) 뮤텍스는 `EDEADLK` 를 돌려준다. 주인이 아닌 스레드가 풀면 `EPERM` 이다.
+- 재귀(RECURSIVE) 뮤텍스는 잠근 횟수를 센다. 잠근 만큼 풀어야 다른 스레드가 얻는다.
+- 기본(DEFAULT) 종류의 다시 잠그기는 POSIX 가 정하지 않는다. glibc 는 기본을 보통과 같게 둔다.
+
+## 애니메이션으로 보기
+
+위 가운데 카드가 뮤텍스 `m` 입니다. 세 줄은 종류, 주인, 잠근 횟수이고, 잠근 횟수는 재귀 종류만 세므로 다른 종류에서는 `-` 로 둡니다. 누군가 쥐고 있으면 카드가 보라색, 비어 있으면 어두운 색이고, 이번 단계에 바뀐 줄은 주황색으로 칠해집니다.
+
+아래 양옆은 두 스레드입니다. 파란 상자는 `m` 의 주인, 빨간 상자는 돌아오지 않는 부름에 멈춘 스레드, 회색은 주인이 아닌 스레드입니다. 스레드 아래 글자는 마지막으로 부른 함수이고, 그 밑 알약은 돌려받은 값입니다. 초록 `0` 은 성공, 빨간 알약은 오류 번호이거나 돌아오지 않았다는 뜻입니다. 이번 단계에 부른 스레드에서 `m` 으로 선이 흐르고, 성공이면 파랗게, 오류이거나 돌아오지 않으면 빨갛게 흐릅니다.
+
+세 시나리오의 결과 글자는 모두 아래 실험에서 다섯 번 같게 나온 값입니다. 재귀 뮤텍스는 실험에서 세 번 잠갔고, 장면은 두 번으로 줄였습니다.
+
+<RecursiveMutexScene />
+
+- [2단계](?s=0&step=2#anim-1): 재귀 뮤텍스는 T1 이 다시 잠가도 멈추지 않고 횟수만 2 가 된다.
+- [5단계](?s=0&step=5#anim-1): 한 번 풀어 횟수가 1 이 되어도 주인은 T1 이라 T2 의 `trylock(m)` 은 `EBUSY` 다.
+- [7단계](?s=0&step=7#anim-1): 횟수가 0 이 된 뒤에야 T2 가 얻는다.
+- 둘째 시나리오 [2단계](?s=1&step=2#anim-1): 오류 검사 뮤텍스는 다시 잠그기에 멈추지 않고 `EDEADLK` 를 돌려준다.
+- 둘째 시나리오 [3단계](?s=1&step=3#anim-1): 주인이 아닌 T2 가 풀려고 하면 `EPERM` 이다.
+- 셋째 시나리오 [3단계](?s=2&step=3#anim-1): 보통 뮤텍스는 1 초가 지나도 돌아오지 않는다.
+
+## 왜 같은 뮤텍스를 또 잠그게 되나
+
+일부러 두 번 잠그는 사람은 없습니다. 대개 뮤텍스를 잠그는 함수가, 같은 뮤텍스를 잠그는 다른 함수를 부를 때 생깁니다.
+
+```text
+add(x):
+    lock(m)
+    total = total + x
+    unlock(m)
+
+add_two(x, y):
+    lock(m)
+    add(x)
+    add(y)
+    unlock(m)
+```
+
+`add_two` 는 두 번의 더하기 사이에 다른 스레드가 반쯤 바뀐 `total` 을 보지 않게 하려고 `m` 을 잡습니다. 그런데 안에서 부르는 `add` 도 `m` 을 잡으니, 같은 스레드가 쥔 `m` 을 다시 잠그게 됩니다. 함수가 셋, 넷으로 늘고 서로 부르는 길이 길어지면 이런 겹침은 눈에 잘 띄지 않습니다.
+
+## 네 가지 종류와 POSIX 의 표
+
+POSIX 는 다시 잠그기와, 주인이 아닌 스레드가 풀거나 잠기지 않은 뮤텍스를 푸는 경우를 종류마다 표로 정합니다. 아래는 튼튼하지 않은 뮤텍스의 줄입니다. 튼튼한(robust) 뮤텍스는 [다음 레슨](/learn/os/lock-owner-death/)에서 봅니다.
+
+| 종류 | 주인이 다시 잠그면 | 주인이 아닌 스레드가 풀면 |
+|---|---|---|
+| `PTHREAD_MUTEX_NORMAL` | 교착: 돌아오지 않는다 | 정하지 않음 |
+| `PTHREAD_MUTEX_ERRORCHECK` | 오류 `EDEADLK` | 오류 `EPERM` |
+| `PTHREAD_MUTEX_RECURSIVE` | 횟수를 1 올리고 성공 | 오류 `EPERM` |
+| `PTHREAD_MUTEX_DEFAULT` | 정하지 않음 | 정하지 않음 |
+
+정하지 않음(undefined behavior)은 무슨 일이 생겨도 표준을 어긴 것이 아니라는 뜻입니다. 멈출 수도, 오류 없이 풀릴 수도 있으니 그런 동작에 기대면 안 됩니다. 종류는 뮤텍스 속성에 `pthread_mutexattr_settype` 으로 정하고, 정하지 않으면 `PTHREAD_MUTEX_DEFAULT` 입니다.
+
+실험은 종류마다 새 뮤텍스를 만들어 부르고 돌려받은 값을 찍었습니다. 오류 검사와 보통은 장면과 같은 차례로 불렀고, 재귀는 아래 절처럼 조금 더 불렀습니다. 같은 프로그램을 다섯 번 돌려 다섯 번 모두 같은 줄이 나왔습니다.
+
+## 보통 뮤텍스: 자기 자신을 기다린다
+
+보통 뮤텍스는 누가 주인인지 따지지 않고 잠겼는지만 봅니다. 그래서 주인이 다시 잠그면 다른 스레드가 쥔 경우와 똑같이 풀리기를 기다립니다. 풀어 줄 스레드가 바로 기다리는 스레드이니 그 기다림은 끝나지 않습니다. 교착 상태가 스레드 하나만으로 생긴 셈입니다.
+
+```text
+NORMAL: second lock still blocked after 1 s, other thread's trylock = EBUSY
+NORMAL: second lock with a 1 s clocklock(CLOCK_MONOTONIC) returned ETIMEDOUT after 1000 ms
+```
+
+첫 줄은 다시 잠그는 스레드를 1 초 지켜본 결과로, 그때 다른 스레드의 `trylock` 은 `EBUSY` 였습니다. 둘째 줄은 다시 잠그기에 1 초 한도를 준 결과입니다. 한도가 없으면 그대로 멈추고, 한도를 주면 한도가 다 차서야 돌아옵니다. POSIX 해설은 보통 뮤텍스가 교착을 찾지 않는 대신 대개 가장 빠른 종류라고 적습니다.
+
+## 오류 검사 뮤텍스: 실수를 오류 번호로
+
+오류 검사 뮤텍스는 주인을 기억해 두고 잘못된 부름을 오류로 돌려줍니다. 장면의 둘째 시나리오와 같은 차례의 실험 줄입니다.
+
+```text
+ERRORCHECK: lock=0 relock=EDEADLK other-unlock=EPERM unlock=0 unlock-again=EPERM
+```
+
+다시 잠그기는 멈추지 않고 `EDEADLK` 로 바로 돌아오고, 주인이 아닌 스레드의 풀기와 이미 푼 뮤텍스를 또 푸는 것은 `EPERM` 입니다. 실험에서 오류를 돌려받은 부름은 뮤텍스를 바꾸지 않았습니다. 주인이 한 번 풀자 뮤텍스가 비었고, 그다음 풀기가 `EPERM` 이었습니다.
+
+POSIX 해설은 이 종류가 주로 잘못을 찾는 데 쓸모 있고, 검사가 더해져 보통 뮤텍스보다 거의 언제나 훨씬 느리다고 적습니다.
+
+> 오류 번호는 확인해야 쓸모가 있습니다. `lock(m)` 이 `EDEADLK` 를 돌려줬는데 확인하지 않고 지나가면, 잠금을 새로 얻은 줄 알고 나중에 한 번 더 풀게 됩니다. OSTEP 도 스레드 함수의 돌려받은 값을 늘 확인하라고 권합니다.
+
+## 재귀 뮤텍스: 잠근 횟수를 센다
+
+재귀 뮤텍스는 주인과 함께 **잠근 횟수**를 둡니다. POSIX 의 규칙은 이렇습니다. 처음 얻으면 횟수가 1 이고, 주인이 다시 잠글 때마다 1 이 늘고, 풀 때마다 1 이 줄며, 0 이 되어야 다른 스레드가 얻을 수 있습니다. 주인이 `trylock` 을 불러도 횟수가 1 늘고 바로 성공합니다.
+
+```text
+RECURSIVE: lock=0 lock=0 lock=0 other-trylock=EBUSY other-unlock=EPERM
+RECURSIVE: unlock=0 other-trylock=EBUSY unlock=0 other-trylock=EBUSY unlock=0 other-trylock=0 unlock-again=EPERM
+```
+
+실험에서는 세 번 잠갔습니다. 다른 스레드의 `trylock` 은 세 번째로 풀 때까지 `EBUSY` 였고, 그 뒤에야 `0` 을 받았습니다. 장면은 같은 일을 두 번 잠근 경우로 줄였습니다. 횟수에는 끝이 있어, 최대 횟수를 넘기면 `EAGAIN` 이 돌아옵니다.
+
+## 재귀 뮤텍스를 쓸 때와 조건 변수
+
+POSIX 해설은 재귀 뮤텍스가 동기화의 경계를 분명히 긋기 어려운 옛 코드를 옮길 때 쓸모 있다고 적습니다. 이 레슨은 거꾸로, 경계를 그을 수 있다면 긋기를 권합니다. 위의 예라면 `m` 을 쥔 채로 부르는 함수와 `m` 을 잡는 함수를 나눌 수 있습니다.
+
+```text
+add_locked(x):        m 을 이미 쥔 스레드만 부른다
+    total = total + x
+
+add(x):
+    lock(m)
+    add_locked(x)
+    unlock(m)
+
+add_two(x, y):
+    lock(m)
+    add_locked(x)
+    add_locked(y)
+    unlock(m)
+```
+
+재귀 뮤텍스를 피해야 하는 자리도 있습니다. 조건 변수의 기다림(`pthread_cond_wait`)은 뮤텍스를 풀고 잠드는 일을 한 번에 하고, 깨어나 돌아올 때 다시 잠근 상태로 돌려줍니다. 그런데 재귀 뮤텍스를 두 번 잠근 채 기다리면 한 번 푸는 것으로는 횟수가 0 이 되지 않습니다.
+
+```text
+RECURSIVE held 1 time(s), cond_clockwait 1 s: other thread's trylock at 300 ms = 0, wait returned ETIMEDOUT at 1000 ms
+RECURSIVE held 2 time(s), cond_clockwait 1 s: other thread's trylock at 300 ms = EBUSY, wait returned ETIMEDOUT at 1000 ms
+```
+
+한 번 잠그고 기다릴 때는 다른 스레드가 300 ms 에 `m` 을 얻었지만, 두 번 잠그고 기다릴 때는 `EBUSY` 였습니다. 조건을 바꿀 스레드가 `m` 을 얻지 못하니 조건이 참이 될 수 없고, 기다리는 스레드는 한도가 찰 때까지 기다리게 됩니다. POSIX 는 그래서 재귀 뮤텍스를 조건 변수와 함께 쓰지 말라고 권합니다.
+
+이 실험에는 알려 주는 스레드가 없어 두 경우 모두 1000 ms 에 `ETIMEDOUT` 으로 끝났습니다. 두 줄의 차이는 기다리는 동안 다른 스레드가 `m` 을 얻을 수 있었는지입니다.
+
+## 아무것도 고르지 않으면
+
+POSIX 는 구현이 기본 종류를 다른 세 종류 가운데 하나에 대응시켜도 된다고 하고, 대응시키지 않으면 표에서 기본 종류의 정하지 않음 칸은 그대로 정의되지 않는다고 정합니다. POSIX 해설은 기본 종류가 구현이 정한 전혀 다른 종류여도 된다고 적습니다.
+
+glibc 2.41 은 `PTHREAD_MUTEX_DEFAULT` 를 `PTHREAD_MUTEX_NORMAL` 과 같은 값으로 정의합니다. 실험에서도 기본 속성의 종류 값은 보통과 같은 0 이었고, 기본 속성으로 만든 뮤텍스를 다시 잠그자 1 초가 지나도 돌아오지 않았습니다.
+
+```text
+default type attribute = 0 (NORMAL=0 ERRORCHECK=2 RECURSIVE=1 DEFAULT=0)
+default attributes: second lock still blocked after 1 s, other thread's trylock = EBUSY
+```
+
+그렇다고 기본 뮤텍스의 다시 잠그기가 늘 멈춘다고 믿으면 안 됩니다. 다른 구현에서는 다르게 움직여도 표준을 어긴 것이 아닙니다. 다시 잠그기를 잡아내고 싶으면 오류 검사 종류를, 다시 잠그기가 필요하면 재귀 종류를 직접 고릅니다.
+
+다음 레슨 [잠금을 쥔 채 사라지면](/learn/os/lock-owner-death/)에서는 주인이 풀지 않고 끝난 뮤텍스를 봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={RECURSIVE_MUTEX_QUIZ} />
+
+## 출처
+
+- POSIX.1-2024 [pthread_mutex_lock](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_lock.html): 종류와 튼튼함마다 다시 잠그기와 주인이 아닌 풀기를 정한 표와, 기본 종류가 다른 세 종류 가운데 하나에 대응하지 않으면 표의 정하지 않음 칸은 정의되지 않는다는 각주, 잠근 횟수의 규칙, 주인의 `trylock` 이 횟수를 올림, `EAGAIN`, `EDEADLK`, `EBUSY`, `EPERM`
+- POSIX.1-2024 [pthread_mutexattr_settype](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutexattr_settype.html): 종류 속성의 기본값 `PTHREAD_MUTEX_DEFAULT`, 기본을 다른 종류에 대응시킬 수 있음, 재귀 뮤텍스와 조건 변수를 함께 쓰지 말라는 권고
+- POSIX.1-2024 해설 [B.2.9 Threads, Extended Mutex Attributes](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xsh_chap01.html): 기본 종류는 다른 종류에 대응시키거나 구현이 정한 종류로 둘 수 있음, 보통 뮤텍스는 교착을 찾지 않고 대개 가장 빠름, 재귀 뮤텍스는 경계를 긋기 어려운 옛 코드를 옮길 때 쓸모 있음, 오류 검사 뮤텍스는 주로 잘못을 찾는 데 쓰이고 훨씬 느림
+- POSIX.1-2024 [pthread_cond_wait](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_cond_wait.html): 뮤텍스를 한 번에 풀고 잠들며, 돌아올 때 다시 잠근 상태
+- glibc 2.41 [sysdeps/nptl/pthread.h](https://sourceware.org/git/?p=glibc.git;a=blob;f=sysdeps/nptl/pthread.h;hb=glibc-2.41): `PTHREAD_MUTEX_DEFAULT = PTHREAD_MUTEX_NORMAL`. [nptl/pthread_mutex_lock.c](https://sourceware.org/git/?p=glibc.git;a=blob;f=nptl/pthread_mutex_lock.c;hb=glibc-2.41): 재귀 종류의 주인 확인과 횟수, 오류 검사 종류의 `EDEADLK`
+- OSTEP v1.10 [27 장 Interlude: Thread API](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-api.pdf): 돌려받은 값을 늘 확인하라는 권고
+- 실험은 이 글을 쓸 때 x86-64 리눅스 6.18 WSL2 위에서, 네트워크를 끈 `gcc:14` 컨테이너(Debian 13, glibc 2.41, gcc 14.4)에서 CPU 시간을 논리 프로세서 하나 분량으로 묶고(`--cpus 1`) C 로 짠 시험 프로그램을 다섯 번 돌렸습니다. 한도가 있는 기다림은 벽시계가 아닌 `CLOCK_MONOTONIC` 으로 쟀습니다.

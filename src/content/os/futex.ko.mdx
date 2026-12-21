@@ -1,0 +1,147 @@
+import { FutexScene } from "@/animations/futex/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { FUTEX_QUIZ } from "./futex.quiz";
+
+[뮤텍스](/learn/os/mutex-basics/) 레슨에서 `lock(m)` 에 막힌 스레드는 잠들어 CPU 를 쓰지 않았습니다. 스레드를 재우고 깨우는 일은 커널만 할 수 있습니다. 그렇다면 `lock(m)` 과 `unlock(m)` 은 부를 때마다 커널에 들어갈까요?
+
+커널에 들어갔다 나오는 데는 시간이 듭니다. 아무도 다투지 않는 잠금까지 그 값을 치러야 할까요? 리눅스의 답이 futex 입니다.
+
+## 한눈에 보기
+
+- futex 는 사용자 메모리의 32 비트 낱말 하나와, 그 낱말을 기다리는 스레드를 커널이 재워 두는 기다림 줄로 이루어진다.
+- 잠그기와 풀기는 먼저 사용자 공간에서 원자적 명령 하나로 낱말을 바꾼다. 다툼이 없으면 커널에 들어가지 않는다.
+- 다툼이 있을 때만 `futex` 시스템 호출의 `FUTEX_WAIT` 로 잠들고, 푸는 쪽이 `FUTEX_WAKE` 로 깨운다.
+- glibc 의 보통 뮤텍스는 낱말을 0(비어 있음), 1(잠김, 기다림 없음), 2(잠김, 기다림이 있을 수도)로 쓴다.
+- `FUTEX_WAIT` 는 낱말이 기대한 값일 때만 잠든다. 그래서 먼저 온 깨우기를 놓치지 않는다.
+
+## 애니메이션으로 보기
+
+위 구역은 사용자 공간, 아래 구역은 커널입니다. 가운데 상자가 futex 낱말이고, 그 위 글자가 지금 값의 뜻입니다. 낱말은 0 이면 회색, 1 이면 보라, 2 면 주황입니다. 양옆 상자는 T1 과 T2 로, 파랑이 주인, 회색이 주인이 아닌 스레드, 빨강이 커널에서 잠든 스레드입니다.
+
+스레드 아래 글자는 방금 쓴 명령이나 호출이고, 그 밑 알약은 결과입니다. `cmpxchg 0 -> 1` 은 낱말이 0 일 때만 1 로 바꾸는 명령, `xchg n` 은 n 을 쓰면서 옛 값을 받는 명령입니다. 알약은 초록이 바라던 결과, 빨강이 실패나 잠듦, 주황이 할 일이 더 남았거나 헛걸음인 결과입니다. 잠들었다 깨어난 스레드의 알약은 주황 `깨어남` 으로 바뀝니다.
+
+아래 커널 구역의 빈 자리 둘이 기다림 줄입니다. 잠든 스레드는 상자째 그리로 내려가고 제자리에는 점선 빈 자리가 남습니다. 시스템 호출을 부른 단계에는 커널 구역이 물들고(줄에 잠든 스레드가 있으면 빨강, 없으면 회색), 낱말에서 줄로 선이 흐릅니다(잠들기는 빨강, 깨우기는 파랑).
+
+오른쪽 두 알약은 지금까지 부른 `FUTEX_WAIT` 와 `FUTEX_WAKE` 의 횟수로, 늘어난 단계와 마지막 단계에서 주황입니다.
+
+<FutexScene />
+
+- [1단계](?s=0&step=1#anim-1): T1 이 `cmpxchg` 하나로 0 을 1 로 바꿔 잠근다. 커널은 이 일을 모른다.
+- [5단계](?s=0&step=5#anim-1): 두 스레드가 차례로 잠그고 풀었지만 호출 수는 둘 다 0 이다.
+- 둘째 시나리오 [4단계](?s=1&step=4#anim-1): T2 가 낱말을 2 로 바꾼 뒤 `FUTEX_WAIT` 로 커널 줄에서 잠든다.
+- 둘째 시나리오 [6단계](?s=1&step=6#anim-1): 옛 값 2 를 본 T1 이 `FUTEX_WAKE` 로 T2 를 깨운다. 돌려받은 1 은 깨운 스레드 수다.
+- 둘째 시나리오 [9단계](?s=1&step=9#anim-1): 기다리는 스레드가 없는데도 T2 가 `FUTEX_WAKE` 를 부르고 0 을 받는다.
+- 셋째 시나리오 [4단계](?s=2&step=4#anim-1): T1 의 깨우기가 T2 가 잠들기 전에 와서 0 을 돌려준다.
+- 셋째 시나리오 [5단계](?s=2&step=5#anim-1): 낱말이 2 가 아니므로 T2 의 `FUTEX_WAIT` 는 잠들지 않고 `EAGAIN` 으로 돌아온다.
+
+## futex: 낱말 하나와 커널의 기다림 줄
+
+리눅스 설명서는 `futex` 를 어떤 조건이 참이 될 때까지 기다리는 방법을 주는 시스템 호출이라고 소개합니다. futex 는 32 비트 값(futex 낱말)이고, 호출에는 그 낱말의 주소를 넘깁니다. 커널은 futex 마다 잠든 스레드를 모아 두는 줄을 둡니다.
+
+낱말은 커널이 아니라 사용자 메모리에 있습니다. 한 프로세스의 스레드끼리라면 모두 보는 전역 변수면 되고, 프로세스끼리라면 `mmap` 같은 함께 쓰는 메모리에 둡니다. 한 프로세스 안에서만 쓰는 futex 에는 `FUTEX_PRIVATE_FLAG` 를 붙여 커널이 더 빠르게 다루게 할 수 있습니다.
+
+설명서는 동기화의 대부분을 사용자 공간에서 하고, 오래 막힐 것 같을 때만 `futex` 를 부른다고 적습니다. futex(7) 도 다툼이 없으면 모든 일이 사용자 공간에서 끝나고, 커널은 다툼을 가를 때만 끼어든다고 적습니다.
+
+## glibc 뮤텍스의 세 값
+
+glibc 2.41 의 보통 뮤텍스는 낱말 하나에 세 상태를 둡니다. 0 은 비어 있음, 1 은 잠겼고 기다리는 스레드가 없음, 1 보다 큰 값은 잠겼고 기다리는 스레드가 있을 수 있음입니다. Drepper 의 글 "Futexes Are Tricky" 도 같은 0, 1, 2 약속으로 뮤텍스를 만듭니다.
+
+```text
+lock(w):
+    cmpxchg(w, 0 -> 1) 가 성공하면 끝
+    w 가 이미 2 면 바로 잠들러 간다
+    xchg(w, 2) 의 옛 값이 0 이 될 때까지:
+        futex_wait(w, 2)
+
+unlock(w):
+    old = xchg(w, 0)
+    old 가 1 보다 크면 futex_wake(w, 1)
+```
+
+잠그는 쪽은 먼저 0 을 1 로 바꿔 봅니다. 성공하면 그것으로 끝이고 커널은 모릅니다. 실패하면 2 를 써서 기다리는 스레드가 있을 수 있다고 표시하고, 옛 값이 0 이었다면(그 사이 풀렸다면) 얻은 것이고, 아니면 잠듭니다. 푸는 쪽은 0 을 쓰고 옛 값이 2 였을 때만 깨웁니다.
+
+깨어난 스레드도 바로 주인이 되지 않고 `xchg` 로 다시 다툽니다. 그 사이 다른 스레드가 먼저 잠갔다면 또 잠듭니다. 푸는 쪽이 주인 자리를 넘겨주지 않으니, [뮤텍스](/learn/os/mutex-basics/) 레슨의 실험처럼 막 푼 스레드가 다시 먼저 잠글 수 있습니다.
+
+깨어난 스레드는 다른 스레드도 기다릴지 몰라 2 를 쓰며 얻습니다. 그래서 풀 때 깨울 스레드가 없어도 `FUTEX_WAKE` 를 한 번 부릅니다. Drepper 는 확실히 모를 때 2 쪽으로 기울어야 교착을 피하고, 그 대가가 불필요할 수 있는 깨우기라고 적습니다. 장면 둘째 시나리오의 마지막 `= 0` 이 그것입니다.
+
+두 스레드를 한 번만 다투게 한 실험도 이 차례대로였습니다. T1 이 쥔 동안 T2 가 잠그게 하고 단계마다 낱말을 찍자, 다섯 번 모두 처음 0, T1 이 잠근 뒤 1, T2 가 기다릴 때 2, T2 가 얻은 뒤 2, T2 가 푼 뒤 0 이었습니다. `strace` 로 보니 뮤텍스 낱말(0x404100)에 대한 호출도 다섯 번 모두 아래 셋뿐이었고, 장면 둘째 시나리오가 이 차례를 그립니다.
+
+```text
+futex(0x404100, FUTEX_WAIT_PRIVATE, 2, NULL <unfinished ...>
+futex(0x404100, FUTEX_WAKE_PRIVATE, 1) = 1
+futex(0x404100, FUTEX_WAKE_PRIVATE, 1) = 0
+```
+
+## 명령 두 개: cmpxchg 와 xchg
+
+glibc 의 기계어에서도 이 모양이 보입니다. 컨테이너 안의 `libc.so.6` 을 objdump 로 풀어, `pthread_mutex_lock` 의 잠그기, `pthread_mutex_unlock` 이 뛰어 들어가는 풀기, 기다리는 함수 `__lll_lock_wait_private` 에서 고른 줄입니다.
+
+```text
+lock     lock cmpxchg %edx,(%rdi)
+unlock   xchg   %eax,(%rdi)
+         cmp    $0x1,%eax
+         jle    (끝)
+         call   (깨우기)
+wait     xchg   %eax,(%rdi)
+         mov    $0xca,%eax
+         syscall
+```
+
+잠그기는 `lock cmpxchg`([CAS](/learn/os/compare-and-swap/)) 하나, 풀기는 `xchg` 하나로 옛 값을 받아 1 과 견줍니다. 이 빠른 길에는 `syscall` 이 없습니다. `syscall` 은 기다리는 함수와, 풀기가 옛 값이 1 보다 클 때 부르는 깨우는 함수(`call` 의 대상)에 있고, 0xca 는 202 로 컨테이너의 헤더가 정한 `futex` 의 호출 번호입니다.
+
+프로그램이 스레드를 만든 적이 없어 glibc 가 스레드가 하나뿐임을 알고 뮤텍스를 다른 프로세스와 함께 쓰지 않으면, glibc 는 비어 있는 뮤텍스를 잠글 때 원자적 명령도 쓰지 않고 그냥 1 을 씁니다. 다툴 상대가 없기 때문입니다.
+
+## 다툼이 없으면 커널은 모른다
+
+스레드 하나가 `lock(m)`, 짧은 일, `unlock(m)` 을 백만 번 되풀이하게 하고 `strace` 로 `futex` 호출을 셌습니다. 이 스레드를 만들고 기다리는 처음 스레드가 있어 프로그램의 스레드는 둘이므로, 뮤텍스는 원자적 명령을 쓰는 길로 갑니다.
+
+```text
+[pid    12] futex(0x794abdaf9990, FUTEX_WAIT_BITSET|FUTEX_CLOCK_REALTIME, 13, NULL, FUTEX_BITSET_MATCH_ANY <unfinished ...>
+```
+
+열 번(CPU 하나와 넷에서 다섯 번씩) 모두 `futex` 호출은 한 번뿐이었고, 호출을 하나하나 적어 본 다섯 번에서 그 한 번은 위 줄이었습니다. 이것은 뮤텍스가 아니라 처음 스레드가 `pthread_join` 으로 새 스레드(번호 13)의 끝을 기다린 호출입니다. glibc 는 스레드 번호가 든 낱말에서 기다리고, 스레드가 끝나면 커널이 그 낱말을 0 으로 바꾸고 깨웁니다.
+
+호출 하나의 값도 쟀습니다. CPU 하나에서 다섯 번 재자, 다툼 없는 잠그기와 풀기 한 쌍은 13.7 ~ 15.0 ns, 기다리는 스레드가 없는 낱말에 `FUTEX_WAKE_PRIVATE` 만 부르는 호출 하나는 107.7 ~ 135.8 ns 였습니다. 같은 번끼리 견주면 아무도 깨우지 않는 호출 하나가 잠그고 푸는 한 쌍의 7.4 ~ 9.2 배입니다.
+
+## 다툴 때 생기는 호출
+
+스레드 둘이 같은 뮤텍스로 백만 번씩 잠그고 풀게 하자 호출이 생겼습니다. 아래는 `strace -f` 로 호출을 하나하나 적어 다섯 번씩 센 결과입니다. 괄호 안은 그중 `EAGAIN` 으로 돌아온 잠들기와, 아무도 깨우지 못한(0 을 돌려받은) 깨우기입니다.
+
+| CPU | `FUTEX_WAIT` (그중 `EAGAIN`) | `FUTEX_WAKE` (그중 0) |
+|---|---|---|
+| 하나 | 39 ~ 44 (0) | 78 ~ 88 (39 ~ 44) |
+| 넷 | 58 ~ 713 (4 ~ 39) | 100 ~ 991 (47 ~ 335) |
+
+CPU 하나에서는 다섯 번 모두 깨우기가 잠들기의 꼭 두 배였고, 헛걸음 깨우기는 잠들기와 같은 수였습니다. 다툼 한 번에 잠들기 하나, 깨우기 둘이라는 장면 둘째 시나리오와 같은 꼴입니다. CPU 넷에서는 정말 동시에 다투므로 수가 크게 흔들렸고, 잠들기 직전에 낱말이 바뀌어 `EAGAIN` 으로 돌아온 호출도 있었습니다.
+
+`strace` 는 호출마다 프로그램을 멈추므로 수 자체는 `strace` 없이 돌릴 때와 다를 수 있습니다. `strace` 없이 돌리고 스스로 CPU 를 내놓은 횟수(`getrusage` 의 자발적 문맥 교환)를 보면, 스레드 하나는 1 ~ 2 번, 스레드 둘은 CPU 하나에서 41 ~ 45 번, 넷에서 40 ~ 2285 번이었습니다. 함께 더한 값은 매번 정확했습니다.
+
+## 깨우기를 잃지 않는 비교
+
+셋째 시나리오는 잠들기로 마음먹은 T2 와 푸는 T1 이 엇갈리는 경우입니다. T2 가 2 를 쓰고 잠들러 가는 사이 T1 이 0 을 쓰고 깨우기를 부르면, 깨울 스레드가 아직 줄에 없습니다. 이대로 T2 가 잠들면 아무도 깨워 주지 않습니다. 이것을 잃어버린 깨우기라 합니다.
+
+그래서 `FUTEX_WAIT` 는 기대한 값을 함께 받습니다. 커널은 낱말을 읽고, 기대한 값과 견주고, 잠드는 일을 한 덩어리로 합니다. 값이 다르면 잠들지 않고 바로 `EAGAIN` 을 돌려줍니다. 설명서는 이 비교의 목적이 잃어버린 깨우기를 막는 것이라 적고, 이런 막힘을 원자적 비교 후 막힘(compare-and-block)이라 부릅니다.
+
+`FUTEX_WAKE` 는 많아야 주어진 수만큼 깨우고 깨운 수를 돌려줍니다. 누구를 깨울지는 보장하지 않아, 우선순위가 높은 스레드가 먼저 깨어난다는 보장도 없습니다. glibc 의 뮤텍스는 하나만 깨웁니다. Drepper 는 여럿을 깨워도 하나를 뺀 나머지는 아마 다시 잠들어야 한다고 적습니다.
+
+## 낱말의 뜻은 라이브러리가 정한다
+
+커널은 `FUTEX_WAIT` 에서 낱말을 기대한 값과 견줄 뿐, 그 값이 무슨 뜻인지는 모릅니다. Drepper 는 낱말이 온전히 프로그램의 것이고 어떤 값에도 정해진 뜻이 없다고 적습니다(스레드가 끝날 때 커널이 0 을 쓰는 낱말은 예외로 둡니다). OSTEP 28 장이 glibc 2.9 에서 가져와 보여 주는 코드는 맨 위 비트를 잠김으로, 나머지 비트를 기다리는 수로 썼습니다.
+
+같은 futex 위에 다른 약속을 얹은 것입니다. [튼튼한 뮤텍스](/learn/os/lock-owner-death/)는 커널과 함께 정한 또 다른 뜻(주인 스레드 번호와 두 비트)을 씁니다.
+
+두 단계 잠금(two-phase lock)은 첫 단계에서 잠깐 돌며 얻어 보고, 못 얻으면 둘째 단계에서 잠듭니다. OSTEP 은 28 장에 실은 리눅스 잠금(glibc 2.9)을 이것의 한 꼴로 보고, 한 번만 돈다고 적습니다. 위 glibc 2.41 의 잠금도 도는 반복 없이 `cmpxchg` 와 `xchg` 로 시도한 뒤 잠들지만, 정해진 시간 동안 돌다가 잠들게 넓힐 수 있습니다. 도는 잠금은 [스핀락](/learn/os/spinlock/) 레슨에서 봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={FUTEX_QUIZ} />
+
+## 출처
+
+- 리눅스 설명서 6.20 [futex(2)](https://man7.org/linux/man-pages/man2/futex.2.html): 32 비트 futex 낱말, 동기화의 대부분은 사용자 공간, 낱말이 기대한 값일 때만 막힘(원자적 비교 후 막힘), `FUTEX_PRIVATE_FLAG`. [futex(7)](https://man7.org/linux/man-pages/man7/futex.7.html): 다툼이 없으면 사용자 공간에서 끝나고 커널은 다툼만 가름
+- 리눅스 설명서 6.20 [FUTEX_WAIT(2const)](https://man7.org/linux/man-pages/man2/FUTEX_WAIT.2const.html): 비교의 목적은 잃어버린 깨우기를 막는 것, 값이 다르면 `EAGAIN`. [FUTEX_WAKE(2const)](https://man7.org/linux/man-pages/man2/FUTEX_WAKE.2const.html): 많아야 주어진 수만큼, 누구를 깨울지 보장 없음, 깨운 수를 돌려줌
+- 리눅스 설명서 6.20 [getrusage(2)](https://man7.org/linux/man-pages/man2/getrusage.2.html): `ru_nvcsw` 는 자원을 기다리느라 스스로 CPU 를 내놓은 횟수, `RUSAGE_SELF` 는 모든 스레드의 합. [set_tid_address(2)](https://man7.org/linux/man-pages/man2/set_tid_address.2.html): 스레드가 끝나면 0 을 쓰고 `FUTEX_WAKE`
+- Ulrich Drepper, [Futexes Are Tricky](https://www.akkadia.org/drepper/futex.pdf), 1.6 판(2011-11-05): 0, 1, 2 약속, 불필요할 수 있는 깨우기, 하나만 깨움, 낱말의 값에는 정해진 뜻이 없음(스레드 끝을 알리는 futex 는 예외)
+- glibc 2.41 [sysdeps/nptl/lowlevellock.h](https://sourceware.org/git/?p=glibc.git;a=blob;f=sysdeps/nptl/lowlevellock.h;hb=glibc-2.41): 세 상태와 풀기의 깨우기. [include/atomic.h](https://sourceware.org/git/?p=glibc.git;a=blob;f=include/atomic.h;hb=glibc-2.41): 값이 기대와 같을 때만 새 값을 쓰는 비교 후 교환, 새 값을 쓰고 옛 값을 돌려주는 교환. [nptl/lowlevellock.c](https://sourceware.org/git/?p=glibc.git;a=blob;f=nptl/lowlevellock.c;hb=glibc-2.41): `xchg` 로 2 를 쓰고 잠듦, 깨우는 함수의 `FUTEX_WAKE`. [nptl/pthread_mutex_lock.c](https://sourceware.org/git/?p=glibc.git;a=blob;f=nptl/pthread_mutex_lock.c;hb=glibc-2.41): glibc 가 스레드가 하나뿐임을 알 때의 길. [nptl/pthread_create.c](https://sourceware.org/git/?p=glibc.git;a=blob;f=nptl/pthread_create.c;hb=glibc-2.41): 처음 스레드를 만들 때 하나뿐이라는 표시(`__libc_single_threaded`)를 끔. [nptl/pthread_join_common.c](https://sourceware.org/git/?p=glibc.git;a=blob;f=nptl/pthread_join_common.c;hb=glibc-2.41): 스레드 번호 낱말에서 기다림
+- OSTEP v1.10 [28 장 Locks](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-locks.pdf): 28.15 futex 마다 있는 커널 안의 줄, glibc 2.9 코드의 맨 위 비트 약속. 28.16 두 단계 잠금, 28 장의 리눅스 잠금은 한 번만 돎
+- 실험은 이 글을 쓸 때 x86-64 리눅스 6.18 WSL2 위에서, 네트워크를 끈 `gcc:14` 컨테이너(Debian 13, glibc 2.41, gcc 14.4)에서 C 로 짠 시험 프로그램으로 했습니다. CPU 하나와 CPU 넷에서 다섯 번씩 돌렸습니다. CPU 하나는 반복과 비용 실험에서 `--cpus 1 --cpuset-cpus 0` 으로 CPU 0 에 묶었고, 낱말 값을 찍은 실험은 CPU 시간만 하나 분량으로 묶었습니다(`--cpus 1`). CPU 넷은 `--cpus 4 --cpuset-cpus 0-3` 입니다. 여기서 CPU 는 논리 프로세서를 말합니다. 이 기계(Intel Core i5-14400)의 CPU 0 ~ 3 은 물리 코어 둘에 하이퍼스레드가 둘씩 있는 것으로, 0 과 1 이 한 코어, 2 와 3 이 다른 코어입니다. `strace` 6.13 은 같은 이미지에 더해 `--cap-add SYS_PTRACE` 로, 기계어는 objdump 2.44 로 봤습니다.

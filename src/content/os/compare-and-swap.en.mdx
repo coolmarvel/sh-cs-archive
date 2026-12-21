@@ -1,0 +1,140 @@
+import { CompareAndSwapScene } from "@/animations/compare-and-swap/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { COMPARE_AND_SWAP_QUIZ } from "./compare-and-swap.quiz";
+
+You want to change one value that several threads share, without taking a lock. If another thread changes the value after you read it but before you write your result, how can you notice, and throw your computation away? **Can you say "change it if it is still the value I read, otherwise leave it alone" in one go?**
+
+Some CPUs have an instruction that does exactly that. Just before changing the value, it compares the current value with the one you expected and changes it only if they are equal. It is called CAS (compare-and-swap).
+
+## At a glance
+
+- **CAS** writes a new value only if memory still holds the expected value; otherwise it leaves the value unchanged and reports failure. Comparing and swapping are one atomic operation.
+- **The CAS loop**: read, compute the new value, CAS. On failure, take the current value and try again. No lock is taken, so no deadlock can arise.
+- On x86, `lock cmpxchg` is CAS, and `lock xadd` is fetch-and-add, which adds and returns the old value. An update that has its own instruction, like adding, never fails and never retries.
+- Contention brings failures: with four threads on four CPUs, 23 to 34 % of CAS attempts failed in the experiment. And if a value goes from A to B and back to A, CAS cannot tell (ABA).
+
+## Watch it
+
+The violet pill at the top is the way this scenario adds. Below it, the dark card is `count` in memory, which turns orange in a step that changes it. The cards at the bottom are threads; their colors only tell them apart. The card of a thread that does something in this step is lifted.
+
+On a thread card, `old` is the value read, or the current value handed back by a failed CAS. `new` is the value to write, and `result` is the outcome of the last CAS or `lock xadd`: green for success, red for failure. A row that received a value in this step is orange, and a row not known yet, or thrown away by a failure, shows `?`.
+
+The line between memory and a thread carries an orange arrow from memory to the thread on a read, and an arrow from the thread to memory on a CAS or `lock xadd`, green on success and red on failure. The pill at the bottom counts the failures so far: red once there is one, green if the scenario ends with none, and grey until then.
+
+<CompareAndSwapScene />
+
+- [Step 4](?s=0&step=4#anim-1): T2's CAS fails because `count` is 1, not 0. `count` is unchanged, and T2's `old` gets 1.
+- [Step 6](?s=0&step=6#anim-1): the retried CAS changes 1 to 2. Both increments survive, with no lock.
+- Second scenario, [step 3](?s=1&step=3#anim-1): T1 wins, so T2 and T3, which read the same 0, both fail.
+- Second scenario, [step 9](?s=1&step=9#anim-1): three additions took six CAS attempts, and three of them failed.
+- Third scenario, [step 2](?s=2&step=2#anim-1): the `lock xadd` instructions happen one after another, and T2 gets back 1. No failures.
+
+## What one CAS does
+
+CAS takes an address, an expected value and a new value. All of the following is one atomic operation, so nobody can get in between the comparison and the write.
+
+```text
+CAS(address, expected, new):
+  if the value at address equals expected   write new, success
+  otherwise                                 leave it unchanged, failure
+```
+
+OSTEP introduces it as the instruction called compare-and-swap on SPARC and compare-and-exchange on x86. The x86 `cmpxchg` compares the value in register `rax` with memory; if they are equal it puts the new value into memory, and if not it loads the current memory value into `rax`. So even a failure hands back the current value, and no separate read is needed. It runs atomically with a `lock` prefix.
+
+When they differ the memory value stays the same; the manual says the original value is written back unchanged.
+
+## Adding with a CAS loop
+
+To do `count = count + 1` with CAS, repeat until it succeeds. That is what T2 does in the scene.
+
+```text
+old = count
+repeat:
+  new = old + 1
+  if CAS(count, old, new) succeeds, done
+  otherwise take the current value into old and try again
+```
+
+The machine code of the experiment program shows this loop directly. The instructions that count failures are left out, and the register holding the address of `count` and the jump addresses are written as `count`, `retry` and `done`.
+
+```text
+       mov    rax,QWORD PTR [count]          old = count
+       lea    rdx,[rax+0x1]                  new = old + 1
+       lock cmpxchg QWORD PTR [count],rdx    if count equals rax, write new
+       jne    retry                          if not, rax now holds the current value
+       ...
+retry: lea    rcx,[rax+0x1]                  new = value handed back + 1
+       lock cmpxchg QWORD PTR [count],rcx
+       je     done
+       jmp    retry
+```
+
+No lock is taken, so nobody waits on a thread that stopped while holding a lock, and there is no deadlock. OSTEP adds, though, that livelock, where everyone keeps running but nobody makes progress, is still possible, so a robust solution gets more complex.
+
+In this increment loop, though, a failed CAS means another thread's CAS succeeded in the meantime, so the threads as a whole always move forward. As in the second scenario, one thread wins at a time, the others throw their work away and retry, and an unlucky thread can keep losing.
+
+## Fetch-and-add: adding without failures
+
+An update as common as adding has an instruction of its own. Fetch-and-add returns the old value and writes the sum in its place. On x86 that is `lock xadd`; there is no comparison, so it cannot fail. In the third scenario the three threads get back 0, 1 and 2, one each.
+
+```text
+mov    eax,0x1
+lock xadd QWORD PTR [count],rax     rax gets the old value, count gets old value + 1
+```
+
+Locked instructions happen in a single order that all CPUs agree on (Intel's manual: locked instructions have a total order), so even simultaneous calls never get the same old value back. OSTEP builds the ticket lock on this: tickets are drawn with fetch-and-add, so every thread eventually gets in, in the order it drew.
+
+## Experiment: more contention, more failures
+
+Each thread did `count = count + 1` a million times, in two ways: a CAS loop that counts failed CASes, and fetch-and-add as one `lock xadd`. With several CPUs each thread was pinned to a different CPU, all threads were released together, and every case ran five times. CPU means a logical CPU; in this virtual machine CPUs 0 and 1, and 2 and 3, are each the two hyperthreads of one core.
+
+| CPUs, threads | Failed CAS (of attempts) | CAS loop time | Fetch-and-add time |
+|---|---|---|---|
+| 1 CPU, 2 threads | 0 to 2 | 18.0 to 24.2 ms | 13.0 to 18.9 ms |
+| 2 CPUs, 2 threads | 20,964 to 168,867 (1.0 to 7.8 %) | 38.2 to 45.3 ms | 18.2 to 30.7 ms |
+| 4 CPUs, 4 threads | 1,221,614 to 2,075,154 (23.4 to 34.2 %) | 81.1 to 103.6 ms | 41.0 to 51.2 ms |
+
+The last row has four threads, so it did 4,000,000 additions in all. `count` was always exact, and fetch-and-add never failed. On one CPU the two threads never run at the same time, so a CAS fails only when the thread loses the CPU between the read and the CAS (usually at the end of a time slice), which almost never happened.
+
+With more CPUs contending at truly the same time, failures rose sharply. The runs got longer too, but fetch-and-add, which never fails, slowed down as well, so the extra time cannot be put down to the discarded work alone.
+
+## Lock-free methods and mutexes
+
+Herlihy's lock-free approach uses such powerful hardware instructions to build data structures without locks. Michael and Scott explain that with blocking algorithms a slow or delayed process can keep faster ones from finishing indefinitely, while non-blocking algorithms guarantee that some operation completes within a finite number of steps. Preemption, page faults and cache misses are examples of such delays.
+
+But a CAS lines up one word at a time. x86 has `cmpxchg16b`, which compares two adjacent 8-byte words (16 bytes aligned on a 16-byte boundary) together, but keeping two scattered values consistent, or making several steps one unit, is beyond a single CAS.
+
+Lock-free data structures that do it exist, Michael and Scott's queue among them, but OSTEP, after showing inserting at the head of a list with CAS, notes that a list where insert, delete and lookup are all lock-free is non-trivial.
+
+| | CAS loop | `lock xadd` | Mutex |
+|---|---|---|---|
+| What it lines up | One word | An add to one word | A whole critical section |
+| Under contention | Fails and recomputes | Never fails | Waits |
+| If a thread stops midway | It holds nothing | It holds nothing | Every thread that needs the mutex waits |
+
+## ABA: when the same value comes back
+
+CAS compares only values. Michael and Scott call the consequence the ABA problem: if one thread reads A and computes a new value while other threads change A to B and back to A, the CAS may succeed when it should not. If the new value depends only on the value read, that is harmless, but if the value is an address pointing at something, it is another story.
+
+```text
+the list starts with A, followed by B
+T1:  old = A, remembers that B comes next, then pauses
+T2:  removes A, removes B, puts A back         the head is A again
+T1:  CAS(head, A, B) succeeds                  B, already removed, becomes the head
+```
+
+The usual fix is to attach a count of changes to the value and compare both. Every success increments the count, so even when A comes back, the count differs and the CAS fails. Michael and Scott say this does not rule ABA out but makes it extremely unlikely, and that it needs a double-word CAS, or array indices small enough to share one word with the count.
+
+Locks are built from these atomic instructions too. One instruction that sets the lock word to 1 and returns the old value is enough for the simplest lock, covered in the next lesson, [Spinlocks: locks that spin while waiting](/en/learn/os/spinlock/). The atomic add that lost no updates in the previous lesson, [Visible is not indivisible](/en/learn/os/visibility-and-atomicity/), was `lock add`, an instruction of the same locked kind.
+
+## Quiz
+
+<Quiz questions={COMPARE_AND_SWAP_QUIZ} />
+
+## Sources
+
+- [OSTEP](https://pages.cs.wisc.edu/~remzi/OSTEP/) version 1.10, chapter 28 [Locks](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-locks.pdf): 28.9 compare-and-swap (compare-and-swap on SPARC, compare-and-exchange on x86), 28.11 fetch-and-add and the ticket lock
+- OSTEP version 1.20, chapter 32 [Common Concurrency Problems](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-bugs.pdf): Herlihy's lock-free approach, adding with CAS, "no lock is acquired, and no deadlock can arise (though livelock is still a possibility...)", inserting at the head of a list
+- Intel, Intel 64 and IA-32 Architectures Software Developer's Manual, [Volume 2](https://cdrdv2.intel.com/v1/dl/getContent/671110) (document 325383-093US, September 2026): CMPXCHG (writes the new value if equal, otherwise loads the current value into `rax` and writes the original value back), CMPXCHG16B, XADD, LOCK. [Volume 3A](https://cdrdv2.intel.com/v1/dl/getContent/671190) (253668-093US): 11.2.2 "Locked instructions have a total order"
+- Maged M. Michael, Michael L. Scott, [Simple, Fast, and Practical Non-Blocking and Blocking Concurrent Queue Algorithms](https://www.cs.rochester.edu/u/scott/papers/1996_PODC_queues.pdf), 15th ACM Symposium on Principles of Distributed Computing (May 1996): blocking versus non-blocking algorithms, a non-blocking queue, the ABA problem and modification counters, double-word CAS
+- The experiments were run while writing this, on an Intel Core i5-14400 under x86-64 Linux 6.18 on WSL2, in `gcc:14` containers with networking off (Debian 13, glibc 2.41, gcc 14.4). The test programs were written in C, compiled with `-O2`, and disassembled with `objdump`. One CPU means `--cpus 1 --cpuset-cpus 0`, two `--cpus 2 --cpuset-cpus 0-1`, four `--cpus 4 --cpuset-cpus 0-3`; thread i was pinned to CPU (i modulo the number of CPUs).

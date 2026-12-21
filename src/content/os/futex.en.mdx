@@ -1,0 +1,147 @@
+import { FutexScene } from "@/animations/futex/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { FUTEX_QUIZ } from "./futex.quiz";
+
+In the [mutex](/en/learn/os/mutex-basics/) lesson, a thread blocked in `lock(m)` went to sleep and used no CPU. Only the kernel can put a thread to sleep and wake it up. So do `lock(m)` and `unlock(m)` enter the kernel every time they are called?
+
+Entering and leaving the kernel takes time. Should a lock that nobody competes for pay that price too? Linux's answer is the futex.
+
+## At a glance
+
+- A futex is one 32-bit word in user memory plus a wait queue in which the kernel keeps the threads sleeping on that word.
+- Locking and unlocking first change the word in user space with a single atomic instruction. Without contention, they never enter the kernel.
+- Only under contention does a thread sleep with `FUTEX_WAIT` of the `futex` system call, and the unlocking thread wakes it with `FUTEX_WAKE`.
+- glibc's normal mutex uses the word as 0 (free), 1 (locked, no waiters) and 2 (locked, maybe waiters).
+- `FUTEX_WAIT` sleeps only if the word still has the expected value. That is why a wake-up that arrives early is not lost.
+
+## Watch it
+
+The upper area is user space and the lower area is the kernel. The box in the middle is the futex word, and the text above it is the meaning of its current value. The word is grey at 0, violet at 1 and orange at 2. The boxes on either side are T1 and T2: blue is the owner, grey is a thread that is not the owner, and red is a thread asleep in the kernel.
+
+The text under a thread is the instruction or call it just made, and the pill below is the result. `cmpxchg 0 -> 1` is an instruction that changes the word to 1 only if it is 0, and `xchg n` writes n and returns the old value. A green pill is the hoped-for result, red is a failure or going to sleep, and orange is a result that leaves more to do or was a wasted trip. A thread that slept and was woken gets an orange `woken` pill.
+
+The two empty slots in the kernel area are the wait queue. A sleeping thread moves down into it, box and all, leaving a dashed empty slot at home. In a step that makes a system call, the kernel area is tinted (red while a thread sleeps in the queue, grey otherwise) and a line runs from the word to the queue (red for sleeping, blue for waking).
+
+The two pills on the right count the `FUTEX_WAIT` and `FUTEX_WAKE` calls so far; they turn orange in the step where they grow and in the last step.
+
+<FutexScene />
+
+- [Step 1](?s=0&step=1#anim-1): T1 locks by turning 0 into 1 with a single `cmpxchg`. The kernel knows nothing about it.
+- [Step 5](?s=0&step=5#anim-1): both threads locked and unlocked in turn, yet both call counts are 0.
+- Second scenario, [step 4](?s=1&step=4#anim-1): T2 changes the word to 2 and then sleeps in the kernel queue with `FUTEX_WAIT`.
+- Second scenario, [step 6](?s=1&step=6#anim-1): having seen the old value 2, T1 wakes T2 with `FUTEX_WAKE`. The 1 it gets back is the number of threads woken.
+- Second scenario, [step 9](?s=1&step=9#anim-1): no thread is waiting, yet T2 calls `FUTEX_WAKE` and gets 0.
+- Third scenario, [step 4](?s=2&step=4#anim-1): T1's wake-up arrives before T2 is asleep and returns 0.
+- Third scenario, [step 5](?s=2&step=5#anim-1): the word is not 2, so T2's `FUTEX_WAIT` does not sleep and returns `EAGAIN`.
+
+## The futex: one word and a kernel wait queue
+
+The Linux manual introduces `futex` as a system call that provides a method for waiting until a certain condition becomes true. A futex is a 32-bit value (the futex word), and the call is given the address of that word. The kernel keeps a queue per futex in which sleeping threads gather.
+
+The word lives in user memory, not in the kernel. For threads of one process a global variable they all see is enough; between processes it goes in shared memory, such as a region from `mmap`. A futex used only within one process can carry `FUTEX_PRIVATE_FLAG`, which lets the kernel handle it faster.
+
+The manual says most of the synchronization happens in user space and a program calls `futex` only when it is likely to block for a longer time. futex(7) likewise says that without contention everything happens in user space, and the kernel is involved only to arbitrate contention.
+
+## Three values in a glibc mutex
+
+The normal mutex in glibc 2.41 keeps three states in one word: 0 is free, 1 is locked with no waiters, and any value above 1 is locked with possible waiters. Drepper's paper "Futexes Are Tricky" builds a mutex on the same 0, 1, 2 convention.
+
+```text
+lock(w):
+    if cmpxchg(w, 0 -> 1) succeeds: done
+    if w is already 2: go straight to sleep
+    until the old value of xchg(w, 2) is 0:
+        futex_wait(w, 2)
+
+unlock(w):
+    old = xchg(w, 0)
+    if old is greater than 1: futex_wake(w, 1)
+```
+
+The locking side first tries to turn 0 into 1. If that works, it is done, and the kernel never knows. If it fails, it writes 2 to mark that there may be waiters; if the old value was 0 (the lock was released in between), it has the lock, otherwise it sleeps. The unlocking side writes 0 and wakes only if the old value was 2.
+
+A woken thread does not become the owner directly either; it competes again with `xchg`. If another thread locked first in the meantime, it sleeps again. Since unlocking does not hand over ownership, the thread that just unlocked can lock again first, as in the experiment in the [mutex](/en/learn/os/mutex-basics/) lesson.
+
+A woken thread takes the lock by writing 2, because other threads might be waiting too. So when it unlocks, it calls `FUTEX_WAKE` once even if there is no one to wake. Drepper explains that when in doubt you must lean toward 2 to avoid deadlock, and the price is a possibly unnecessary wake-up. The final `= 0` in the scene's second scenario is exactly that.
+
+An experiment in which two threads contend just once followed the same order. With T2 locking while T1 held the mutex and the word printed at each stage, all five runs showed 0 at the start, 1 after T1 locked, 2 while T2 waited, 2 after T2 acquired it, and 0 after T2 unlocked. Under `strace`, the calls on the mutex word (0x404100) were only these three in all five runs, and the scene's second scenario draws this order.
+
+```text
+futex(0x404100, FUTEX_WAIT_PRIVATE, 2, NULL <unfinished ...>
+futex(0x404100, FUTEX_WAKE_PRIVATE, 1) = 1
+futex(0x404100, FUTEX_WAKE_PRIVATE, 1) = 0
+```
+
+## Two instructions: cmpxchg and xchg
+
+The same shape shows up in glibc's machine code. These lines were picked from `libc.so.6` in the container with objdump: the lock in `pthread_mutex_lock`, the unlock that `pthread_mutex_unlock` jumps into, and the waiting function `__lll_lock_wait_private`.
+
+```text
+lock     lock cmpxchg %edx,(%rdi)
+unlock   xchg   %eax,(%rdi)
+         cmp    $0x1,%eax
+         jle    (done)
+         call   (wake)
+wait     xchg   %eax,(%rdi)
+         mov    $0xca,%eax
+         syscall
+```
+
+Locking is one `lock cmpxchg` (a [CAS](/en/learn/os/compare-and-swap/)), and unlocking is one `xchg` that returns the old value to compare with 1. These fast paths have no `syscall`. The `syscall` is in the waiting function and in the wake function that unlock calls when the old value is above 1 (the target of `call`); 0xca is 202, the call number the container's header gives `futex`.
+
+If glibc knows the process is single-threaded (it has not created a thread) and the mutex is not shared with another process, glibc locks a free mutex without even the atomic instruction and just writes 1, because there is no one to compete with.
+
+## Without contention the kernel never knows
+
+One thread repeated `lock(m)`, a short piece of work and `unlock(m)` a million times, and `strace` counted the `futex` calls. The first thread, which created this thread and waits for it, makes two threads in the program, so the mutex takes the path that uses atomic instructions.
+
+```text
+[pid    12] futex(0x794abdaf9990, FUTEX_WAIT_BITSET|FUTEX_CLOCK_REALTIME, 13, NULL, FUTEX_BITSET_MATCH_ANY <unfinished ...>
+```
+
+In all ten runs (five each on one and four CPUs) there was exactly one `futex` call, and in the five runs that logged every call it was the line above. It is not the mutex: it is the first thread waiting in `pthread_join` for the new thread (ID 13) to finish. glibc waits on a word holding the thread ID, and when the thread ends the kernel sets that word to 0 and wakes the waiter.
+
+The price of one call was measured too. Five runs on one CPU gave 13.7 to 15.0 ns for an uncontended lock and unlock pair, and 107.7 to 135.8 ns for one call that only does `FUTEX_WAKE_PRIVATE` on a word nobody waits on. Comparing within each run, a single call that wakes nobody costs 7.4 to 9.2 times a whole lock and unlock pair.
+
+## Calls that appear under contention
+
+When two threads locked and unlocked the same mutex a million times each, calls appeared. Below are the counts from logging every call with `strace -f`, five runs each. In parentheses are the waits that returned `EAGAIN` and the wakes that woke nobody (returned 0).
+
+| CPUs | `FUTEX_WAIT` (`EAGAIN`) | `FUTEX_WAKE` (returned 0) |
+|---|---|---|
+| One | 39 to 44 (0) | 78 to 88 (39 to 44) |
+| Four | 58 to 713 (4 to 39) | 100 to 991 (47 to 335) |
+
+On one CPU, in all five runs the wakes were exactly twice the waits, and the wasted wakes equaled the waits. That is the shape of the scene's second scenario: one sleep and two wakes per contention. On four CPUs the threads really compete at the same time, so the counts swing widely, and some waits returned `EAGAIN` because the word changed just before they could sleep.
+
+`strace` stops the program at every call, so the counts themselves may differ from runs without it. Without `strace`, the number of times the process gave up the CPU on its own (voluntary context switches from `getrusage`) was 1 to 2 with one thread, and with two threads 41 to 45 on one CPU and 40 to 2285 on four. The shared sum was exact every time.
+
+## The comparison that keeps wake-ups from getting lost
+
+The third scenario is the case where T2, having decided to sleep, crosses paths with T1 unlocking. If T1 writes 0 and calls wake while T2 is on its way to sleep after writing 2, there is no thread in the queue to wake yet. If T2 then goes to sleep, nobody will ever wake it. This is called a lost wake-up.
+
+That is why `FUTEX_WAIT` takes an expected value. The kernel reads the word, compares it with the expected value and goes to sleep as one indivisible step. If the value differs, it does not sleep and returns `EAGAIN` at once. The manual says the purpose of this comparison is to prevent lost wake-ups, and calls this kind of blocking an atomic compare-and-block.
+
+`FUTEX_WAKE` wakes at most the given number of waiters and returns how many it woke. It does not guarantee which ones, so there is no guarantee that a higher-priority thread wakes first. glibc's mutex wakes just one. Drepper notes that if you wake several, all but one would probably have to go back to sleep.
+
+## The library decides what the word means
+
+In `FUTEX_WAIT` the kernel only compares the word with the expected value; it does not know what the value means. Drepper writes that the word is fully under the program's control and no value has a specific meaning (with the exception of the word the kernel sets to 0 when a thread ends). The glibc 2.9 code that OSTEP chapter 28 shows used the top bit for locked and the remaining bits for the number of waiters.
+
+That is a different convention on top of the same futex. The [robust mutex](/en/learn/os/lock-owner-death/) uses yet another meaning agreed with the kernel (the owner's thread ID and two bits).
+
+A two-phase lock first spins briefly, trying to get the lock, and sleeps in the second phase if it fails. OSTEP calls the Linux lock in its chapter 28 (glibc 2.9) a form of two-phase lock that spins only once. The glibc 2.41 lock above also has no spin loop: it tries `cmpxchg` and `xchg`, then sleeps, but it could be extended to spin for a fixed time before sleeping. Spinning locks are covered in the [spinlock](/en/learn/os/spinlock/) lesson.
+
+## Quiz
+
+<Quiz questions={FUTEX_QUIZ} />
+
+## Sources
+
+- Linux man-pages 6.20 [futex(2)](https://man7.org/linux/man-pages/man2/futex.2.html): the 32-bit futex word, most synchronization in user space, blocking only if the word has the expected value (atomic compare-and-block), `FUTEX_PRIVATE_FLAG`. [futex(7)](https://man7.org/linux/man-pages/man7/futex.7.html): without contention everything happens in user space and the kernel only arbitrates contention
+- Linux man-pages 6.20 [FUTEX_WAIT(2const)](https://man7.org/linux/man-pages/man2/FUTEX_WAIT.2const.html): the comparison exists to prevent lost wake-ups, `EAGAIN` if the value differs. [FUTEX_WAKE(2const)](https://man7.org/linux/man-pages/man2/FUTEX_WAKE.2const.html): at most the given number, no guarantee which waiters, returns the number woken
+- Linux man-pages 6.20 [getrusage(2)](https://man7.org/linux/man-pages/man2/getrusage.2.html): `ru_nvcsw` counts voluntary context switches, usually to wait for a resource, and `RUSAGE_SELF` sums all threads. [set_tid_address(2)](https://man7.org/linux/man-pages/man2/set_tid_address.2.html): when a thread ends, 0 is written and `FUTEX_WAKE` is performed
+- Ulrich Drepper, [Futexes Are Tricky](https://www.akkadia.org/drepper/futex.pdf), version 1.6 (2011-11-05): the 0, 1, 2 convention, the possibly unnecessary wake-up, waking only one, and no value of the word having a specific meaning (except the futex that reports thread termination)
+- glibc 2.41 [sysdeps/nptl/lowlevellock.h](https://sourceware.org/git/?p=glibc.git;a=blob;f=sysdeps/nptl/lowlevellock.h;hb=glibc-2.41): the three states and the wake in unlock. [include/atomic.h](https://sourceware.org/git/?p=glibc.git;a=blob;f=include/atomic.h;hb=glibc-2.41): compare-and-exchange stores the new value only if the old one matches, and exchange stores a new value and returns the old one. [nptl/lowlevellock.c](https://sourceware.org/git/?p=glibc.git;a=blob;f=nptl/lowlevellock.c;hb=glibc-2.41): writing 2 with `xchg` and sleeping, and the `FUTEX_WAKE` in the wake function. [nptl/pthread_mutex_lock.c](https://sourceware.org/git/?p=glibc.git;a=blob;f=nptl/pthread_mutex_lock.c;hb=glibc-2.41): the path taken when glibc knows there is one thread. [nptl/pthread_create.c](https://sourceware.org/git/?p=glibc.git;a=blob;f=nptl/pthread_create.c;hb=glibc-2.41): the first thread creation clears the single-thread flag (`__libc_single_threaded`). [nptl/pthread_join_common.c](https://sourceware.org/git/?p=glibc.git;a=blob;f=nptl/pthread_join_common.c;hb=glibc-2.41): waiting on the thread ID word
+- OSTEP v1.10 [chapter 28, Locks](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-locks.pdf): 28.15 the per-futex in-kernel queue and the top-bit convention of the glibc 2.9 code, 28.16 two-phase locks, and the chapter's Linux lock spinning only once
+- The experiments ran while writing this lesson on x86-64 Linux 6.18 under WSL2, in a `gcc:14` container with networking off (Debian 13, glibc 2.41, gcc 14.4), using a test program written in C. They ran five times each on one CPU and on four CPUs. For one CPU, the loop and cost runs were pinned to CPU 0 with `--cpus 1 --cpuset-cpus 0`, and the run that printed the word values was only limited to one CPU's worth of time (`--cpus 1`). Four CPUs means `--cpus 4 --cpuset-cpus 0-3`. A CPU here means a logical processor: CPUs 0 to 3 of this machine (an Intel Core i5-14400) are two physical cores with two hyperthreads each, 0 and 1 on one core and 2 and 3 on the other. `strace` 6.13 was added to the same image and run with `--cap-add SYS_PTRACE`, and the machine code was read with objdump 2.44.
