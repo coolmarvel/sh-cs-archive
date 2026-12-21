@@ -1,7 +1,7 @@
-// 프로세스 상태 전이 레슨의 확인 퀴즈. 두 언어 MDX 가 함께 쓴다.
+// 다섯 상태와 여섯 전이 확인 퀴즈 (기존 CASE-013 호환 4문항).
 import type { QuizQuestion } from "@/lib/quiz";
 
-export const PROCESS_STATES_QUIZ: readonly QuizQuestion[] = [
+export const FIVE_PROCESS_STATES_QUIZ: readonly QuizQuestion[] = [
   {
     prompt: {
       ko: "실행 중인 프로세스가 디스크 읽기(입출력)를 요청했다. 이 프로세스는 어느 상태로 가나?",

@@ -1,0 +1,63 @@
+import { PcbAndContextSwitchScene } from "@/animations/pcb-and-context-switch/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { PCB_AND_CONTEXT_SWITCH_QUIZ } from "./pcb-and-context-switch.quiz";
+
+When a process leaves Running and later gets the CPU back, how does it resume at the exact next instruction as if nothing happened? The OS records its execution context in a **PCB** and restores it during a **context switch**.
+
+## At a glance
+
+- The OS keeps one **PCB (Process Control Block)** per process (such as `struct proc` in xv6) holding PID, state, register context, memory mappings and open files.
+- A **context switch** saves the outgoing process's context (P1) and loads the incoming process's context (P2) inside the kernel after a trap or interrupt.
+- Per OSTEP chapter 6, register saving happens in **two parts**: hardware implicitly pushes user registers onto **P1's kernel stack**, then OS `switch()` explicitly saves kernel registers into **PCB1** and swaps to **P2's kernel stack**.
+- Beyond the **direct cost** of trapping and copying registers, **indirect costs** from cold L1/L2 caches and **TLB refills** often dominate.
+
+## Follow the animation
+
+The first scenario traces all five steps from P1 running to timer trap, PCB1 save, PCB2 load and returning to P2 in user mode. The second contrasts direct register overhead against cold CPU caches and TLB refills.
+
+<PcbAndContextSwitchScene />
+
+- [Context switch, steps 0 to 4](?s=0&step=0#anim-1): hardware saves user registers on kernel stack, OS `switch()` swaps PCB context and kernel stack, and `return-from-trap` resumes P2.
+- [Switch overhead, steps 0 to 3](?s=1&step=0#anim-1): compare raw trap and register cost against cold L1/L2 cache misses and TLB refills after switching address spaces.
+
+## Where state lives: the PCB
+
+The kernel allocates a **PCB (Process Control Block)** structure for every process. In xv6 (used throughout OSTEP chapter 4), this structure is `struct proc`.
+
+| PCB field | Role |
+|---|---|
+| PID and parent pointer | Unique process identifier and parent link |
+| Process state | Current value among New, Ready, Running, Waiting, Terminated |
+| Register context (`struct context`) | Saved program counter (PC), stack pointer and registers |
+| Kernel stack and memory | Per-process kernel stack location and page-table pointer |
+| Open file table | File descriptors and current working directory |
+
+In Java terms, think of the PCB as one kernel object per process whose `state` field updates at every transition.
+
+## Two-part context switch mechanism
+
+OSTEP chapter 6 (Limited Direct Execution) breaks a timer-driven context switch from P1 to P2 into two distinct save/restore layers:
+
+1. **Hardware trap (implicit save)**: the timer interrupt switches the CPU from user mode to kernel mode and automatically pushes P1's user registers (PC, SP, flags) onto **P1's kernel stack**.
+2. **Scheduler decision**: the interrupt handler chooses P2 and calls the low-level assembly routine (`switch` / `swtch`).
+3. **OS switch (explicit save and stack swap)**: `switch()` saves P1's kernel registers into **PCB1**, loads P2's kernel registers from **PCB2**, and points the stack pointer to **P2's kernel stack**.
+4. **Return to user mode (`return-from-trap`)**: hardware pops P2's previously saved user registers from P2's kernel stack, drops back to user mode and jumps to P2's PC.
+
+## Direct cost vs cache and TLB indirect cost
+
+During a context switch the CPU executes zero user instructions. Mode switching and saving/restoring registers form the **direct cost**.
+
+Often larger is the **indirect cost**. CPU L1 and L2 caches are warm with P1's instructions and data, so P2 starts with a burst of cache misses. Switching to another process's address space also requires refilling **TLB** address-translation entries (explored in [Paging and address translation](/en/learn/os/paging-address-translation/)).
+
+Schedulers therefore balance time slices: too short wastes CPU on switch overhead; too long harms interactive responsiveness.
+
+Next, [Java Thread.State vs OS states](/en/learn/os/java-thread-states/) shows how Java's six thread states map onto this OS model and where they intentionally diverge.
+
+## Check quiz
+
+<Quiz questions={PCB_AND_CONTEXT_SWITCH_QUIZ} />
+
+## Sources
+
+- [Operating Systems: Three Easy Pieces, chapter 4 "The Abstraction: The Process"](https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-intro.pdf) (Remzi H. Arpaci-Dusseau, Andrea C. Arpaci-Dusseau). PCB and xv6 `struct proc`.
+- [Operating Systems: Three Easy Pieces, chapter 6 "Mechanism: Limited Direct Execution"](https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-mechanism.pdf). Timer interrupt, implicit kernel-stack save, explicit `switch()` PCB save and stack swap.

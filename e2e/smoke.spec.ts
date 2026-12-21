@@ -410,23 +410,24 @@ test("넓은 화면: 트리 상자는 패널 벽에서 띄우고 본문은 가�
   expect(left).toBeLessThan(article!.width / 3);
 });
 
-test("운영체제 레슨: 프로세스 상태 재생기와 퀴즈", async ({ page }, testInfo) => {
+test("운영체제 레슨: 다섯 상태 재생기와 퀴즈 (CASE-013)", async ({ page }, testInfo) => {
   const errors = trackErrors(page);
-  await page.goto("/learn/os/process-states/");
-  await expect(page.getByRole("heading", { level: 1, name: "프로세스 상태 전이" })).toBeVisible();
+  await page.goto("/learn/os/five-process-states/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "다섯 상태와 여섯 전이" }),
+  ).toBeVisible();
 
-  const player = page.getByRole("figure", { name: "프로세스 상태 전이 (CPU 1개)" });
+  const player = page.getByRole("figure", { name: "프로세스 다섯 상태와 여섯 전이" });
   const counter = player.getByTestId("step-counter");
   await player.scrollIntoViewIfNeeded();
-  await expect(counter).toHaveText("단계 0 / 9");
-  await player.getByRole("slider", { name: "진행 위치" }).fill("6");
-  await expect(player.getByText(/t=5 {2}P1 입출력 완료: Waiting -> Ready/)).toBeVisible();
+  await expect(counter).toHaveText("단계 0 / 5");
+  await player.getByRole("slider", { name: "진행 위치" }).fill("4");
+  await expect(counter).toHaveText("단계 4 / 5");
+  await expect(player.getByText(/입출력이 끝나면 Running\s+이 아니라 Ready/)).toBeVisible();
   await snap(page, "os-player", testInfo.project.name);
 
   await player.getByRole("radio", { name: "시간 할당 만료" }).click();
-  await expect(counter).toHaveText("단계 0 / 12");
-  await player.getByRole("radio", { name: "섞어서" }).click();
-  await expect(counter).toHaveText("단계 0 / 11");
+  await expect(counter).toHaveText("단계 0 / 4");
 
   const quiz = page.getByRole("region", { name: "확인 퀴즈" });
   const score = quiz.getByTestId("quiz-score");
@@ -449,10 +450,10 @@ test("운영체제 레슨: 프로세스 상태 재생기와 퀴즈", async ({ pa
 });
 
 test("Operating systems lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/os/process-states/");
-  const player = page.getByRole("figure", { name: "Process state transitions (one CPU)" });
+  await page.goto("/en/learn/os/five-process-states/");
+  const player = page.getByRole("figure", { name: "Five process states and six transitions" });
   await player.getByRole("button", { name: "Next step" }).click();
-  await expect(player.getByText("t=0  P1 admitted: New -> Ready. Ready queue [P1]")).toBeVisible();
+  await expect(player.getByText(/The OS admits P1/)).toBeVisible();
   const quiz = page.getByRole("region", { name: "Check quiz" });
   await quiz
     .getByRole("group", { name: "Question 3 / 4" })
@@ -3326,7 +3327,6 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
   test.setTimeout(120_000);
   // 두 배치 장면(ADR-0008): 보이는 쪽만 잰다. 휴대폰은 좁은 배치(400)가 0.95배 이상, 가로 스크롤 없음
   for (const path of [
-    "/learn/os/process-states/",
     "/learn/os/linux-signals/",
     "/learn/os/windows-registry/",
     "/learn/db/isolation-levels/",
@@ -3640,9 +3640,7 @@ test("스페이스바: 재생기에 초점이 있으면 재생/일시정지, 밖
 
 // 두 언어 모두: 영어 문구가 더 길어 넘치는 일이 있었다. 경로마다 테스트 하나(레슨이 늘어 한 테스트로는 90초를 넘었다, v0.9.0)
 const SCENE_PAGES = [
-  "/learn/os/process-states/",
   "/learn/os/linux-directories/",
-  "/en/learn/os/process-states/",
   "/en/learn/os/linux-directories/",
   "/learn/os/windows-paths/",
   "/en/learn/os/windows-paths/",
@@ -3785,7 +3783,7 @@ for (const path of SCENE_PAGES) {
                   }
                   // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                   for (const t of svg.querySelectorAll(
-                    ".stage-pdu-label, .stage-token-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday, .stage-dl-code, .stage-sem-value, .stage-ipf-cell, .stage-pg-cell, .stage-ht-key, .stage-pr-bit, .stage-bs-value",
+                    ".stage-pdu-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday, .stage-dl-code, .stage-sem-value, .stage-ipf-cell, .stage-pg-cell, .stage-ht-key, .stage-pr-bit, .stage-bs-value",
                   )) {
                     const rect = t.previousElementSibling;
                     if (!(rect instanceof SVGRectElement)) continue;
@@ -3862,7 +3860,7 @@ test("목차 트리: 주제만 펼쳐 두고 지금 페이지까지 가는 길�
 });
 
 test("레슨 출처의 바깥 링크는 글자 링크 + 사이트 이름 + 새 탭", async ({ page }, testInfo) => {
-  await page.goto("/learn/os/process-states/");
+  await page.goto("/learn/os/five-process-states/");
   const link = page.getByRole("link", { name: /Operating Systems: Three Easy Pieces/ });
   await expect(link).toHaveAttribute("target", "_blank");
   await expect(link).toHaveAttribute("rel", "noopener noreferrer");
@@ -3876,6 +3874,7 @@ test("레슨 출처의 바깥 링크는 글자 링크 + 사이트 이름 + 새 �
     "운영체제",
     "프로세스",
     "프로세스 상태 전이",
+    "다섯 상태와 여섯 전이",
   ]);
 });
 
@@ -3941,7 +3940,7 @@ test("목차 폭은 분할 막대로 조절하고 본문 열 폭은 그대로다
   isMobile,
 }, testInfo) => {
   const splitter = page.getByRole("separator", { name: "목차 너비 조절" });
-  await page.goto("/learn/os/process-states/");
+  await page.goto("/learn/os/five-process-states/");
   if (isMobile) {
     await expect(splitter).toBeHidden();
     return;
@@ -4182,7 +4181,7 @@ test("영문, 숫자, 코드 뒤 띄어 쓴 조사는 앞 낱말과 같은 줄�
 });
 
 test("표의 A -> B 열은 화살표가 세로 한 줄에 선다 (CASE-026)", async ({ page }) => {
-  await page.goto("/learn/os/process-states/");
+  await page.goto("/learn/os/five-process-states/");
   const arrows = page.locator("td.flow__arrow");
   await expect(arrows).toHaveCount(6);
   const xs = await arrows.evaluateAll((cells) =>

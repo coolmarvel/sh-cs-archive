@@ -1,0 +1,71 @@
+import { JavaThreadStatesScene } from "@/animations/java-thread-states/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { JAVA_THREAD_STATES_QUIZ } from "./java-thread-states.quiz";
+
+When diagnosing a Java server with a `jstack` thread dump, you see labels like `RUNNABLE`, `BLOCKED` and `WAITING`. They look similar to the five OS process states, yet reading them as a **1:1 OS mapping leads straight into a classic trap**.
+
+## At a glance
+
+- Java SE 21 `Thread.State` defines six values: **`NEW`, `RUNNABLE`, `BLOCKED`, `WAITING`, `TIMED_WAITING`, `TERMINATED`**.
+- **`RUNNABLE`** merges OS **Ready and Running** into one state without telling you whether a CPU core is currently running the thread.
+- **`BLOCKED`** means waiting for a `synchronized` monitor lock, **`WAITING`** means indefinite `wait()`/`join()`/`park()`, and **`TIMED_WAITING`** means `sleep()` or a timed wait.
+- The Javadoc explicitly warns these are **virtual machine states that do not reflect OS thread states**, so a thread blocked in an OS socket read still shows as **`RUNNABLE`**.
+
+## Follow the animation
+
+The first scenario maps Java's six `Thread.State` values onto the closest OS states. The second exposes why a thread sleeping inside the OS kernel on `socket.read()` still reports `RUNNABLE` in Java.
+
+<JavaThreadStatesScene />
+
+- [Java 6 states, steps 0 to 4](?s=0&step=0#anim-1): `RUNNABLE` covers both Ready and Running, while `BLOCKED`, `WAITING` and `TIMED_WAITING` separate distinct JVM waiting mechanisms.
+- [Socket I/O trap, steps 0 to 3](?s=1&step=0#anim-1): even while the OS kernel parks the thread in Waiting for network bytes, `getState()` and `jstack` report `RUNNABLE`.
+
+## The six Java SE 21 Thread.State values
+
+| Java `Thread.State` | Trigger (Java SE 21 Javadoc) | Closest OS state |
+|---|---|---|
+| `NEW` | Thread has not yet called `start()` | New |
+| `RUNNABLE` | Executing in the JVM (may wait for OS CPU) | Ready + Running |
+| `BLOCKED` | Waiting to enter or re-enter a `synchronized` monitor lock | Waiting |
+| `WAITING` | Indefinite `Object.wait()`, `Thread.join()`, `LockSupport.park()` | Waiting |
+| `TIMED_WAITING` | `Thread.sleep()`, timed `wait()`, `join()`, `parkNanos()`, `parkUntil()` | Waiting |
+| `TERMINATED` | `run()` has exited | Terminated |
+
+`BLOCKED` and `WAITING` are easy to mix up. Waiting to acquire a `synchronized` monitor lock reports `BLOCKED`, whereas waiting on a `ReentrantLock` (built on `LockSupport.park()`) reports `WAITING` (see [Deadlocks and lock ordering](/en/learn/os/deadlock-lock-order/) and [Semaphores and producer-consumer](/en/learn/os/semaphore-producer-consumer/)).
+
+## Why socket I/O wait still shows RUNNABLE
+
+The Java SE 21 `Thread.State` documentation states directly:
+
+> These states are virtual machine states which do not reflect any operating system thread states.
+
+Its `RUNNABLE` entry adds that the thread is executing in the JVM "but it may be waiting for other resources from the operating system such as processor." When a thread calls `socket.getInputStream().read()`, the OS kernel puts that OS thread into Waiting/Sleeping until bytes arrive, yet the JVM is not parked on a monitor or `park()` call, so Java still reports `RUNNABLE`.
+
+In a `jstack` dump, seeing many `RUNNABLE` threads therefore does not automatically mean high CPU usage; inspect the top stack frame to check whether it is sitting in blocking I/O or active computation.
+
+```java
+public class ThreadStates {
+    public static void main(String[] args) throws Exception {
+        Thread worker = new Thread(() -> {
+            try {
+                Thread.sleep(200);
+            } catch (InterruptedException ignored) {}
+        });
+        System.out.println("before start: " + worker.getState()); // NEW
+        worker.start();
+        Thread.sleep(50);
+        System.out.println("while sleeping: " + worker.getState()); // TIMED_WAITING
+        worker.join();
+        System.out.println("after join: " + worker.getState()); // TERMINATED
+    }
+}
+```
+
+## Check quiz
+
+<Quiz questions={JAVA_THREAD_STATES_QUIZ} />
+
+## Sources
+
+- [Java SE 21 `Thread.State` API documentation](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Thread.State.html). All six states and the virtual-machine-state caveat.
+- [Operating Systems: Three Easy Pieces, chapter 4 "The Abstraction: The Process"](https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-intro.pdf). OS process states for comparison.

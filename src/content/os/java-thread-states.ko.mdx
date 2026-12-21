@@ -1,0 +1,73 @@
+import { JavaThreadStatesScene } from "@/animations/java-thread-states/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { JAVA_THREAD_STATES_QUIZ } from "./java-thread-states.quiz";
+
+자바 서버 장애를 분석하며 `jstack` 스레드 덤프를 열면 스레드마다 `RUNNABLE`, `BLOCKED`, `WAITING` 같은 상태가 찍혀 있습니다. 운영체제의 다섯 상태와 비슷해 보이지만 **그대로 1:1 로 읽으면 자주 속는 지점**이 있습니다.
+
+## 한눈에 보기
+
+- Java SE 21 `Thread.State` 는 **`NEW`, `RUNNABLE`, `BLOCKED`, `WAITING`, `TIMED_WAITING`, `TERMINATED`** 여섯 가지다.
+- **`RUNNABLE`** 은 운영체제의 **Ready 와 Running 을 하나로 합친 상태**로, 지금 CPU 를 잡고 있는지 준비 큐에서 기다리는지 구분하지 않는다.
+- **`BLOCKED`** 는 `synchronized` 모니터 잠금 대기, **`WAITING`** 은 시한 없는 `wait()`/`join()`/`park()`, **`TIMED_WAITING`** 은 `sleep()` 이나 시한 있는 대기다.
+- 자바 공식 문서는 이 값들이 **가상 머신 상태일 뿐 운영체제 스레드 상태를 나타내지 않는다**고 못 박으며, OS 소켓 읽기에서 막힌 스레드도 자바에서는 **`RUNNABLE`** 로 보인다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 자바 `Thread.State` 여섯 가지가 운영체제의 5상태 모델과 어떻게 대응하는지 보여 줍니다. 둘째 시나리오는 소켓 `read()` 로 OS 커널에서 잠든 스레드가 자바에서는 여전히 `RUNNABLE` 로 찍히는 함정을 짚습니다.
+
+<JavaThreadStatesScene />
+
+- [자바 6상태 대응 0 ~ 4단계](?s=0&step=0#anim-1): `RUNNABLE` 이 OS 의 Ready + Running 을 합치고, `BLOCKED`/`WAITING`/`TIMED_WAITING` 이 각각 다른 JVM 대기 원인에 대응한다.
+- [소켓 I/O 함정 0 ~ 3단계](?s=1&step=0#anim-1): `socket.read()` 로 OS 커널이 스레드를 Waiting 으로 재워도 `getState()` 와 `jstack` 은 `RUNNABLE` 을 돌려준다.
+
+## Java SE 21 Thread.State 여섯 가지
+
+Java SE 21 공식 `Thread.State` 문서가 정하는 여섯 상태와 운영체제 모델의 가까운 짝입니다.
+
+| 자바 `Thread.State` | 진입 계기 (Java SE 21 문서) | 가까운 OS 상태 |
+|---|---|---|
+| `NEW` | `start()` 를 아직 부르지 않음 | New |
+| `RUNNABLE` | JVM 안에서 실행 중(OS CPU 대기 포함) | Ready + Running |
+| `BLOCKED` | `synchronized` 모니터 잠금 진입 또는 재진입 대기 | Waiting |
+| `WAITING` | 시한 없는 `Object.wait()`, `Thread.join()`, `LockSupport.park()` | Waiting |
+| `TIMED_WAITING` | `Thread.sleep()`, 시한 있는 `wait()`, `join()`, `parkNanos()`, `parkUntil()` | Waiting |
+| `TERMINATED` | `run()` 실행 완료 | Terminated |
+
+`BLOCKED` 와 `WAITING` 은 자주 헷갈립니다. `synchronized` 모니터 잠금을 얻으려 문 앞에서 기다리면 `BLOCKED` 이고, `ReentrantLock.lock()` 처럼 `LockSupport.park()` 기반 잠금을 기다리면 `WAITING` 으로 찍힙니다(상세는 [교착 상태와 잠금 순서](/learn/os/deadlock-lock-order/)와 [세마포어와 생산자 소비자](/learn/os/semaphore-producer-consumer/)에서 다룹니다).
+
+## 왜 소켓 I/O 대기 스레드가 RUNNABLE 인가
+
+Java SE 21 `Thread.State` 문서 첫머리는 분명히 경고합니다.
+
+> 이 상태들은 가상 머신 상태이며, 운영체제 스레드 상태를 전혀 반영하지 않는다(These states are virtual machine states which do not reflect any operating system thread states).
+
+`RUNNABLE` 설명에도 "JVM 안에서는 실행 중이지만 프로세서 같은 운영체제 자원을 기다리고 있을 수 있다"고 적혀 있습니다. 스레드가 `socket.getInputStream().read()` 를 호출해 패킷을 기다릴 때, OS 커널은 해당 OS 스레드를 `Waiting(Sleeping)` 으로 재우지만 JVM 은 모니터나 `park()` 에서 멈춘 것이 아니므로 여전히 `RUNNABLE` 로 보고합니다.
+
+따라서 `jstack` 에서 `RUNNABLE` 스레드가 많다고 해서 곧바로 "CPU 를 100% 태우고 있다"고 단정하면 안 되고, 스택 맨 위 메서드가 `socketRead0` 같은 블로킹 I/O 인지 실제 연산 코드인지 함께 봐야 합니다.
+
+```java
+public class ThreadStates {
+    public static void main(String[] args) throws Exception {
+        Thread worker = new Thread(() -> {
+            try {
+                Thread.sleep(200);
+            } catch (InterruptedException ignored) {}
+        });
+        System.out.println("before start: " + worker.getState()); // NEW
+        worker.start();
+        Thread.sleep(50);
+        System.out.println("while sleeping: " + worker.getState()); // TIMED_WAITING
+        worker.join();
+        System.out.println("after join: " + worker.getState()); // TERMINATED
+    }
+}
+```
+
+## 확인 퀴즈
+
+<Quiz questions={JAVA_THREAD_STATES_QUIZ} />
+
+## 출처
+
+- [Java SE 21 `Thread.State` API 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Thread.State.html). 여섯 상태 정의(`NEW`, `RUNNABLE`, `BLOCKED`, `WAITING`, `TIMED_WAITING`, `TERMINATED`)와 가상 머신 상태 경고.
+- [Operating Systems: Three Easy Pieces, 4장 "The Abstraction: The Process"](https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-intro.pdf). OS 프로세스 상태와 비교 기준.

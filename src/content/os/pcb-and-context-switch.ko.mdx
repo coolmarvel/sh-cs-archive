@@ -1,0 +1,63 @@
+import { PcbAndContextSwitchScene } from "@/animations/pcb-and-context-switch/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { PCB_AND_CONTEXT_SWITCH_QUIZ } from "./pcb-and-context-switch.quiz";
+
+프로세스가 Running 에서 내려갔다가 나중에 다시 CPU 를 받았을 때, 어떻게 아까 실행하던 바로 다음 줄부터 아무 일 없던 듯 이어서 실행할까요? 운영체제가 프로세스마다 **PCB** 에 실행 문맥을 기록해 두고 **문맥 교환**으로 꺼내 복원하기 때문입니다.
+
+## 한눈에 보기
+
+- 운영체제는 프로세스마다 **PCB(Process Control Block)** 자료 구조(예: xv6 의 `struct proc`)를 두어 PID, 상태, 레지스터 문맥, 메모리 매핑, 열린 파일 목록을 저장한다.
+- **문맥 교환(context switch)** 은 타이머 인터럽트 같은 트랩으로 커널에 들어온 뒤, 현재 프로세스(P1)의 문맥을 저장하고 다음 프로세스(P2)의 문맥을 CPU 에 올리는 절차다.
+- OSTEP 6장 기준으로 레지스터 저장은 **하드웨어가 P1 커널 스택에 사용자 레지스터 저장 -> OS `switch()` 가 PCB1 에 커널 레지스터 저장 후 P2 커널 스택 전환**의 두 겹으로 일어난다.
+- 전환 비용에는 레지스터 복사 같은 **직접 비용**뿐 아니라 식은 L1/L2 캐시와 **TLB 미스** 같은 **간접 비용**이 크게 작용한다.
+
+## 애니메이션으로 보기
+
+첫째 시나리오는 P1 이 실행되다 타이머 인터럽트가 걸려 PCB1 저장과 PCB2 복원을 거쳐 P2 가 사용자 모드로 이어 가는 5단계입니다. 둘째 시나리오는 직접 비용과 캐시, TLB 간접 비용을 비교합니다.
+
+<PcbAndContextSwitchScene />
+
+- [문맥 교환 절차 0 ~ 4단계](?s=0&step=0#anim-1): 하드웨어 커널 스택 저장 -> OS `switch()` 의 PCB 저장과 스택 전환 -> `return-from-trap` 으로 P2 복귀 차례를 따른다.
+- [직접과 간접 비용 0 ~ 3단계](?s=1&step=0#anim-1): 레지스터 복사 뒤 P2 가 맞닥뜨리는 L1/L2 캐시 미스와 TLB 재채움 비용을 확인한다.
+
+## 상태는 어디에 기록되나: PCB
+
+운영체제는 프로세스마다 **PCB(Process Control Block)** 라는 구조체를 커널 메모리에 하나씩 둡니다. OSTEP 4장이 예로 드는 교육용 커널 xv6 에서는 `struct proc` 가 이 역할을 맡습니다.
+
+| PCB 항목 | 하는 일 |
+|---|---|
+| PID 와 부모 포인터 | 프로세스 고유 번호와 부모 프로세스 연결 |
+| 프로세스 상태 | New, Ready, Running, Waiting, Terminated 가운데 현재 값 |
+| 문맥 (`struct context`) | 중단 시점의 프로그램 카운터(PC), 스택 포인터, 레지스터 값 |
+| 커널 스택과 메모리 정보 | 프로세스 전용 커널 스택 위치, 주소 공간(페이지 표) 포인터 |
+| 열린 파일 목록 | 파일 서술자(fd) 표와 현재 작업 디렉터리 |
+
+자바에 비유하면 프로세스마다 하나씩 있는 객체이고, 그 안의 `state` 필드가 상태 전이마다 바뀌는 셈입니다.
+
+## 두 겹으로 일어나는 문맥 교환
+
+OSTEP 6장(Limited Direct Execution)은 타이머 인터럽트가 걸려 P1 에서 P2 로 넘어가는 문맥 교환을 두 겹의 저장과 복원으로 설명합니다.
+
+1. **하드웨어 트랩(암묵적 저장)**: 타이머 인터럽트가 발생하면 CPU 가 사용자 모드에서 커널 모드로 바뀌며 P1 의 사용자 레지스터(PC, SP 등)를 **P1 의 커널 스택**에 자동으로 저장한다.
+2. **커널 스케줄러 판단**: 인터럽트 처리기가 다음 실행 대상으로 P2 를 고르고 저수준 어셈블리 루틴(`switch` / `swtch`)을 부른다.
+3. **OS 문맥 전환(명시적 저장과 복원)**: `switch()` 가 P1 의 커널 레지스터를 **PCB1** 에 저장하고 **PCB2** 에서 P2 의 커널 레지스터를 불러온 뒤, 스택 포인터를 **P2 의 커널 스택**으로 바꾼다.
+4. **사용자 모드 복귀(`return-from-trap`)**: CPU 가 P2 의 커널 스택에서 P2 의 사용자 레지스터를 꺼내며 사용자 모드로 돌아가 P2 가 멈췄던 PC 주소부터 실행을 이어 간다.
+
+## 직접 비용과 캐시, TLB 간접 비용
+
+문맥 교환이 일어나면 CPU 는 그동안 사용자 프로그램 일을 한 줄도 못 합니다. 레지스터 저장과 모드 전환 자체를 **직접 비용**이라고 합니다.
+
+실제 성능에서 더 큰 몫을 차지하는 것은 **간접 비용**입니다. CPU 의 L1, L2 캐시에는 방금 돌던 P1 의 명령과 데이터가 차 있으므로, P2 가 돌기 시작하면 초기 메모리 접근마다 캐시 미스가 잇따릅니다. 주소 공간(페이지 표)까지 바뀌면 가상 주소 번역 캐시인 **TLB** 항목도 다시 채워야 합니다(자세한 과정은 [페이징과 주소 변환](/learn/os/paging-address-translation/)에서 봅니다).
+
+그래서 스케줄러는 시간 할당을 너무 짧게 잡아 전환 비용에 CPU 를 낭비하지도, 너무 길게 잡아 응답 속도를 망치지도 않게 균형을 맞춥니다.
+
+다음 레슨 [자바 Thread.State 와 OS 상태](/learn/os/java-thread-states/)에서는 운영체제의 5상태 모델이 자바 JVM 에서는 어떻게 보이고 어디서 어긋나는지 확인합니다.
+
+## 확인 퀴즈
+
+<Quiz questions={PCB_AND_CONTEXT_SWITCH_QUIZ} />
+
+## 출처
+
+- [Operating Systems: Three Easy Pieces, 4장 "The Abstraction: The Process"](https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-intro.pdf) (Remzi H. Arpaci-Dusseau, Andrea C. Arpaci-Dusseau). PCB 와 xv6 `struct proc` 필드.
+- [Operating Systems: Three Easy Pieces, 6장 "Mechanism: Limited Direct Execution"](https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-mechanism.pdf). 타이머 인터럽트, 커널 스택의 암묵적 저장, `switch()` 의 명시적 PCB 저장과 스택 전환.

@@ -1,13 +1,18 @@
 ---
 title: 체인지로그
 created: 2026-12-15
-updated: 2026-12-20
+updated: 2026-12-21
 domain: development
 ---
 
 # 체인지로그 (릴리스 단위)
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
+
+## v1.23.0 (2026-12-21)
+
+- 3차 운영체제 첫 묶음: "프로세스 상태 전이" 를 작은 레슨 네 편으로 나눔: 다섯 상태와 여섯 전이, 입출력 완료 뒤 왜 Ready 인가, PCB 와 문맥 교환, 자바 Thread.State 와 OS 상태. 옛 주소는 묶음의 쪽을 보여 준다
+- `globals.css` 에서 옛 프로세스 상태 장면 전용 규칙(`.stage-state-name`, `.stage-edge-label*`, `.stage-token*`) 28줄을 정리(`array-linked-list` 와 공유하는 `.stage-arrowhead*` 는 유지)
 
 ## v1.22.0 (2026-12-20)
 

@@ -1,7 +1,7 @@
 ---
 title: 세션 로그
 created: 2026-12-15
-updated: 2026-12-20
+updated: 2026-12-21
 domain: development
 ---
 
@@ -11,6 +11,15 @@ domain: development
 (커밋은 성긴 단위라 git history 를 이력 SSOT 로 삼지 않는다.)
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
+
+## 2026-12-21 - 프로세스 상태 전이를 작은 레슨으로 (v1.23.0, MINOR: 새 레슨)
+
+- **프로세스 상태 전이 4편 (3차 운영체제 첫 묶음)**: 묶음 `src/content/os/process-states.group.ts`(id `states`, 옛 slug `process-states`). 다섯 상태와 여섯 전이(`five-process-states`), 입출력 완료 뒤 왜 Ready 인가(`waiting-to-ready`), PCB 와 문맥 교환(`pcb-and-context-switch`), 자바 Thread.State 와 OS 상태(`java-thread-states`). 공개 레슨 54편 중 **16/54 완료**(네트워크 15묶음 + 운영체제 1묶음, 작은 레슨 122편), 현재 공개 레슨 총 **161개**.
+- **독립 사실 재대조**: OSTEP 4장(`struct proc`, Running/Ready/Blocked), OSTEP 6장(Limited Direct Execution: 타이머 인터럽트의 커널 스택 암묵 저장, `switch()` 의 PCB 명시 저장과 커널 스택 교체, `return-from-trap` 2단계 문맥 교환), Silberschatz 3장(5상태 6전이 표기), Java SE 21 `Thread.State` API 문서(6가지 열거형, `RUNNABLE` 이 OS Ready 와 Running 을 합친 JVM 상태이며 블로킹 소켓 입출력 대기 중에도 `RUNNABLE` 로 보이는 함정)를 원문과 독립 대조해 일치 확인(`docs/domain-contract.md` OS-001 기록 갱신).
+- **화면 확인과 다듬기**: 4개 장면(두 언어, 두 폭 1440x900, 390x800)의 모든 단계(`stage.spec.ts` 8/8)와 10개 쪽 렌더(4편 + 옛 `process-states` 묶음 쪽, 가로 넘침 0, 사이드바 제목 잘림 없음)를 확인. 1차 검수에서 `five-process-states`, `pcb-and-context-switch`, `java-thread-states` 의 좁은 배치 여백과 문구를 다듬고 재촬영(`stage.spec.ts` 4/4)으로 확인.
+- **옛 자산, CSS, 시험, 문서 정리**: `src/animations/process-states/` 와 `src/content/os/process-states.*` 삭제. `src/app/globals.css` 에서 `grep` 으로 잔여 사용 0건인 `.stage-state-name`, `.stage-edge-label*`, `.stage-token*` 28줄만 제거(`.stage-arrowhead*` 와 `.stage-edge*` 는 `array-linked-list` 장면이 사용 중이라 유지). `src/content/catalog.test.ts` 의 고정 운영체제 개수 20을 동적 계산으로 전환. `e2e/smoke.spec.ts` 의 `CASE-013`, 영어 운영체제, 외부 출처 링크, 목차 분할선, `CASE-026` 화살표 정렬 시험을 `/learn/os/five-process-states/` 로 이관하고 옛 목록 항목 및 `.stage-token-label` 제거. `domain-contract.md`(CASE-009, 012, 013, 445, 446 갱신), `DESIGN.md`, `plans/0005-small-lessons.md`, `todo.md`, `changelog.md` 갱신.
+- **검증**: `npm run verify` 통과(typecheck, lint 오류/경고 0건, format:check, Vitest 207파일 2,203개, 훅 31건, 정적 빌드 455쪽). WSL 의 Docker Desktop 이 꺼져 있어 `npm run docker:up`(http://localhost:8084)은 실행하지 못했고, 빌드된 `out/` 을 정적 서버로 띄워 Playwright 전체 e2e 를 돌림: 첫 실행 616 통과, 8 건너뜀, `CASE-013` 2건(desktop, mobile) 실패(`keepText` 가 `Running` 뒤 조사 앞 공백을 `U+00A0` 로 바꾸어 정규식 일반 공백이 불일치) -> `e2e/smoke.spec.ts` 를 `Running\s+이` 와 단계 카운터 확인으로 수정하고 `npm run verify` 재통과 및 해당 시험과 홈 화면 시험(4/4, 8.8초) 재통과, desktop/mobile 홈(`레슨 161개`)과 `os-player` 스크린샷 확인.
+- **다음**: 3차 운영체제 두 번째 묶음 **fork, exec, wait**(`fork-exec-wait` -> `v1.24.0`) 진행.
 
 ## 2026-12-20 - HTTPS 와 TLS 를 작은 레슨으로, RFC 9846 개정 (v1.22.0, MINOR: 새 레슨)
 

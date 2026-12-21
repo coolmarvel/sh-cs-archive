@@ -1,7 +1,7 @@
 ---
 title: TODO
 created: 2026-12-15
-updated: 2026-12-20
+updated: 2026-12-21
 domain: development
 ---
 
@@ -14,7 +14,7 @@ domain: development
 
 M1 순서와 상세는 `plans/0001-mvp.md`.
 
-- [ ] 공개한 레슨을 모두 작은 레슨과 새 장면으로 나누기 - `plans/0005-small-lessons.md` (15/54 완료: 네트워크 15묶음 전체 끝. 다음 3차 운영체제 프로세스 상태 전이 -> 운영체제 나머지 19편 -> 자료구조와 알고리즘 10편 -> 데이터베이스 9편)
+- [ ] 공개한 레슨을 모두 작은 레슨과 새 장면으로 나누기 - `plans/0005-small-lessons.md` (16/54 완료: 네트워크 15묶음 + 운영체제 프로세스 상태 전이 끝. 다음 3차 운영체제 fork, exec, wait -> 운영체제 나머지 18편 -> 자료구조와 알고리즘 10편 -> 데이터베이스 9편)
 - [ ] 재생기 직접 입력, 시나리오 프리셋 (전체 화면은 v0.41.0) - `src/components/player/step-player.tsx`
 
 ## P2 - 가까운 로드맵

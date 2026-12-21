@@ -30,6 +30,7 @@ import { ICMP_GROUP } from "./network/icmp.group";
 import { IP_FRAG_GROUP } from "./network/ip-frag.group";
 import { HTTP_GROUP } from "./network/http.group";
 import { TLS_GROUP } from "./network/tls.group";
+import { PROCESS_STATES_GROUP } from "./os/process-states.group";
 
 export type { CatalogNode, GroupEntry, LessonEntry, LessonStatus, Topic } from "./catalog-model";
 
@@ -70,49 +71,7 @@ export const TOPICS: readonly Topic[] = [
           en: "Process states, the events that move a process between them, and how the CPU is shared out",
         },
         [
-          lesson({
-            slug: "process-states",
-            title: { ko: "프로세스 상태 전이", en: "Process state transitions" },
-            summary: {
-              ko: "New, Ready, Running, Waiting, Terminated 사이를 오가는 이유",
-              en: "Why a process moves between New, Ready, Running, Waiting and Terminated",
-            },
-            keywords: {
-              ko: [
-                "프로세스",
-                "프로세스 상태",
-                "상태 전이",
-                "디스패치",
-                "인터럽트",
-                "시간 할당 만료",
-                "입출력 대기",
-                "Blocked",
-                "스케줄러",
-                "라운드 로빈",
-                "문맥 교환",
-                "PCB",
-                "CPU",
-                "Thread.State",
-              ],
-              en: [
-                "process",
-                "process state",
-                "state transition",
-                "dispatch",
-                "interrupt",
-                "time slice",
-                "I/O wait",
-                "blocked",
-                "scheduler",
-                "round robin",
-                "context switch",
-                "PCB",
-                "CPU",
-                "Thread.State",
-              ],
-            },
-            status: "published",
-          }),
+          PROCESS_STATES_GROUP,
           lesson({
             slug: "cpu-scheduling",
             title: { ko: "CPU 스케줄링 비교", en: "Comparing CPU scheduling" },
