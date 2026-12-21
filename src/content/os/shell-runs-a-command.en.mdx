@@ -1,0 +1,106 @@
+import { ShellRunsACommandScene } from "@/animations/shell-runs-a-command/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SHELL_RUNS_A_COMMAND_QUIZ } from "./shell-runs-a-command.quiz";
+
+Type `uname > out.txt` into a shell and the result lands in a file instead of on the screen, and the next prompt appears right away. It is a brief moment, but in it the shell uses almost every call from the earlier lessons.
+
+Let's follow how [fork](/en/learn/os/fork-returns-twice/), [exec](/en/learn/os/exec-replaces-program/), [wait](/en/learn/os/wait-and-exit-status/) and [process groups](/en/learn/os/double-fork-and-process-tree/) fit together **in what order, within one line**.
+
+## At a glance
+
+- For an outside command the shell normally makes a child with `fork`, and the child, once prepared, becomes that program with `exec` (the `bash -c` section shows when bash skips the fork).
+- The redirection `>` is the child switching descriptor 1 with `open` and `dup2` before it calls `exec`.
+- A job-control shell puts the child in a new process group and makes it the terminal's foreground group. Ctrl+C goes only to that group.
+- The shell reaps the child with `waitpid`, sets `$?`, takes the terminal back and prints the next prompt.
+
+## Watch it
+
+The line from the terminal at the top points at the foreground group, the one that would receive Ctrl+C. When descriptor 1 on the child's card becomes out.txt, a line runs from the child to the file.
+
+<ShellRunsACommandScene />
+
+- [Step 2](?step=2#anim-1): both the shell and the child call `setpgid`, putting the child in a new group.
+- [Step 3](?step=3#anim-1): the terminal's foreground group becomes the child's group.
+- [Step 5](?step=5#anim-1): with `dup2`, descriptor 1 points at out.txt.
+- [Step 7](?step=7#anim-1): uname only wrote to descriptor 1, yet the text goes to the file.
+
+## Builtins do not fork
+
+The shell first splits the line into words and looks at the first one. If it is a **builtin** such as `cd`, `export` or `exit`, the shell runs it itself, without a child.
+
+```text
+$ type cd uname
+cd is a shell builtin
+uname is /usr/bin/uname
+```
+
+There is a reason `cd` is a builtin. Each process has its own working directory, so if a child changed directory **only the child's would change** and the shell's would stay. The shell has to call `chdir` itself.
+
+## Redirection is done before exec
+
+`> out.txt` is handled not by uname but by **the child, before it calls exec**. Here is the child's side, shortened.
+
+```c
+pid_t pid = fork();
+if (pid == 0) {
+    int fd = open("out.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);   // descriptor 3
+    dup2(fd, 1);                // descriptor 1 now points at out.txt too
+    close(fd);                  // 3 is no longer needed
+    execvp("uname", (char *[]){"uname", NULL});
+    _exit(127);
+}
+```
+
+Descriptors survive `exec`, so uname writes to descriptor 1 without knowing about any redirection. The shell's own descriptor 1 was never touched, so the next command prints to the screen again.
+
+Java's `new ProcessBuilder("uname").redirectOutput(new File("out.txt")).start()` likewise starts the new process with its descriptor 1 switched to the file.
+
+## Groups and the terminal: why Ctrl+C does not kill the shell
+
+Ctrl+C typed at a terminal becomes SIGINT and goes to **the terminal's foreground process group**. A job-control shell makes a new group for every command and moves that group to the foreground, so the SIGINT from Ctrl+C reaches only the command. An interactive bash also catches SIGINT itself, so it would survive even in the same group.
+
+This is `bash -c 'set -m; /bin/echo hi > /tmp/o1; echo done'`, with job control on, seen through `strace`. 32 is the shell and 33 the child; a few lines and arguments are trimmed.
+
+```text
+[pid 32] clone(child_stack=NULL, flags=...|SIGCHLD, ...) = 33
+[pid 32] setpgid(33, 33)           = 0
+[pid 32] wait4(-1 <unfinished ...>
+[pid 33] setpgid(33, 33)           = 0
+[pid 33] ioctl(2, TIOCSPGRP, [33]) = 0
+[pid 33] openat(AT_FDCWD, "/tmp/o1", O_WRONLY|O_CREAT|O_TRUNC, 0666) = 3
+[pid 33] dup2(3, 1)                = 1
+[pid 33] execve("/bin/echo", ["/bin/echo", "hi"], ...) = 0
+[pid 32] <... wait4 resumed>, [{WIFEXITED(s) && WEXITSTATUS(s) == 0}], WSTOPPED|WCONTINUED, NULL) = 33
+[pid 32] ioctl(2, TIOCSPGRP, [31]) = 0
+```
+
+`ioctl(..., TIOCSPGRP, ...)` is what `tcsetpgrp` really looks like, and the last line is the shell handing the terminal back to group 31, where it was. Thanks to `WSTOPPED` in `wait4`, the shell also notices a child stopped with Ctrl+Z.
+
+**Both sides call** `setpgid` because nobody knows which runs first after `fork`. If the child has already exec'd, the shell's `setpgid` fails with EACCES, but by then the child has set the group itself.
+
+## bash -c sometimes skips fork
+
+When there is nothing left to do after the command, bash may skip the child and **exec itself**. The parent of `ps` tells you which happened.
+
+| Command | What `ps` showed | Child made? |
+|---|---|---|
+| `bash -c 'ps'` | only `ps`, parent 1 | no, bash became ps |
+| `bash -c 'ps > /tmp/x'` | `ps` under `bash` | yes, there is a redirection |
+| `bash -c 'ps; true'` | `ps` under `bash` | yes, a command remains after it |
+| `bash -c 'true; ps'` | only `ps`, parent 1 | no, it is the last command |
+| `dash -c 'ps'` | `ps` under `dash` | yes |
+
+This shortcut is an optimization whose conditions are written in the bash source, and it differs between shells and even between builds of one shell. Debian's dash in the same container made a child even for a single simple command, because Debian turns off, with a patch, a similar shortcut that upstream dash has.
+
+## Quiz
+
+<Quiz questions={SHELL_RUNS_A_COMMAND_QUIZ} />
+
+## Sources
+
+- glibc manual [Launching Jobs](https://sourceware.org/glibc/manual/2.41/html_node/Launching-Jobs.html): why both the shell and the child call `setpgid` and `tcsetpgrp`. [setpgid(2)](https://man7.org/linux/man-pages/man2/setpgid.2.html): EACCES after the child has exec'd. [tcgetpgrp(3)](https://man7.org/linux/man-pages/man3/tcgetpgrp.3.html): the terminal's foreground group
+- [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html): signals generated from the terminal go to the foreground group. [dup2(2)](https://man7.org/linux/man-pages/man2/dup.2.html), [open(2)](https://man7.org/linux/man-pages/man2/open.2.html), [chdir(2)](https://man7.org/linux/man-pages/man2/chdir.2.html): changes only the calling process's working directory
+- [Bash manual, Shell Builtin Commands](https://www.gnu.org/software/bash/manual/html_node/Shell-Builtin-Commands.html): builtins for what is impossible or inconvenient to do with separate programs. bash 5.3 source [evalstring.c](https://cgit.git.savannah.gnu.org/cgit/bash.git/tree/builtins/evalstring.c?h=bash-5.3): the conditions for skipping `fork`. [Bash manual, Signals](https://www.gnu.org/software/bash/manual/html_node/Signals.html): an interactive bash catches and handles SIGINT
+- dash 0.5.12 source [main.c](https://git.kernel.org/pub/scm/utils/dash/dash.git/tree/src/main.c?h=v0.5.12): `sh -c` runs its string with `EV_EXIT`. Debian patch [0004](https://sources.debian.org/src/dash/0.5.12-12/debian/patches/0004-SHELL-Disable-sh-c-command-sh-c-exec-command-optimiza.diff/): turns that shortcut off
+- Java API [ProcessBuilder](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/ProcessBuilder.html): `redirectOutput`
+- The `type`, `uname` and `bash -c` results were taken while writing this, on x86-64 Linux 6.18 under WSL2, in a `gcc:14` container with networking off (Debian 13, bash 5.2.37, dash 0.5.12); the first two `bash -c` rows were the same in an `eclipse-temurin:21-jdk` container (Ubuntu 26.04, bash 5.3.9). The `strace` output came earlier from a container based on that `eclipse-temurin:21-jdk` image.

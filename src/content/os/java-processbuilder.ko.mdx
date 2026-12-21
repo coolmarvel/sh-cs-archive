@@ -1,0 +1,130 @@
+import { JavaProcessBuilderScene } from "@/animations/java-processbuilder/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { JAVA_PROCESSBUILDER_QUIZ } from "./java-processbuilder.quiz";
+
+[자바에는 fork 가 없습니다](/learn/os/fork-in-threaded-programs/). 대신 `ProcessBuilder` 로 새 프로그램을 띄웁니다. 그 한 줄 아래에서 JVM 은 이 묶음에서 본 호출들을 그대로 씁니다.
+
+리눅스의 JDK 21 이 자식을 띄우고, 거두고, 끝내는 길을 `strace` 와 실험으로 따라갑니다.
+
+## 한눈에 보기
+
+- `start()` 는 [posix_spawn](/learn/os/vfork-posix-spawn-clone/) 으로 **jspawnhelper** 라는 도우미를 띄우고, 도우미가 준비를 마친 뒤 진짜 프로그램을 exec 합니다. exec 가 두 번입니다.
+- 끝난 자식은 **process reaper** 스레드가 `waitpid` 로 거둡니다. `waitFor()` 를 부르지 않아도 좀비가 남지 않습니다.
+- 시그널로 끝난 자식의 종료 값은 셸처럼 **128 + 시그널 번호**입니다. SIGTERM 이면 143 입니다.
+- `destroy()` 는 그 PID 하나에만 시그널을 보냅니다. 손자는 살아남아 1번이 입양합니다.
+
+## 애니메이션으로 보기
+
+왼쪽이 JVM 으로, main 스레드와 process reaper 스레드가 하는 일을 적었습니다. 오른쪽이 자식입니다.
+
+<JavaProcessBuilderScene />
+
+- [1단계](?s=0&step=1#anim-1): posix_spawn 으로 jspawnhelper 가 뜬다. 첫 번째 exec.
+- [3단계](?s=0&step=3#anim-1): 도우미가 uname 을 exec 한다. PID 는 그대로다.
+- [5단계](?s=0&step=5#anim-1): process reaper 가 거두어 좀비가 남지 않는다.
+- [2단계](?s=1&step=2#anim-1): destroy 는 sh 하나에만 SIGTERM 을 보낸다.
+- [3단계](?s=1&step=3#anim-1): reaper 가 sh 를 거두고, 종료 값은 128 + 15 = 143.
+- [4단계](?s=1&step=4#anim-1): 1번이 입양한 손자 sleep 은 sh 의 자손 목록에서 사라진다.
+
+## start() 안에서: 두 번의 exec
+
+다음 자바 코드를 `strace -f` 로 따라갔습니다. 작업 디렉터리는 /tmp, 1번은 out.txt 로 보냅니다.
+
+```java
+Process p = new ProcessBuilder("uname")
+        .directory(new File("/tmp"))
+        .redirectOutput(new File("/tmp/out.txt"))
+        .start();
+System.out.println("pid " + p.pid() + " exit " + p.waitFor());
+```
+
+```text
+23  clone3({flags=CLONE_VM|CLONE_VFORK|CLONE_CLEAR_SIGHAND, exit_signal=SIGCHLD, ...}, 88 <unfinished ...>
+35  execve("/opt/java/openjdk/lib/jspawnhelper", [".../jspawnhelper", "21.0.13.1+2-LTS", "9:10:12"], ...) <unfinished ...>
+23  <... clone3 resumed>)   = 35
+35  dup2(5, 0)              = 0
+35  dup2(4, 1)              = 1
+35  dup2(8, 2)              = 2
+35  dup2(12, 3)             = 3
+35  chdir("/tmp")           = 0
+35  execve("/opt/java/openjdk/bin/uname", ["uname"], ...) = -1 ENOENT (No such file or directory)
+35  execve("/usr/local/sbin/uname", ["uname"], ...) = -1 ENOENT (No such file or directory)
+35  execve("/usr/local/bin/uname", ["uname"], ...) = -1 ENOENT (No such file or directory)
+35  execve("/usr/sbin/uname", ["uname"], ...) = -1 ENOENT (No such file or directory)
+35  execve("/usr/bin/uname", ["uname"], ...) = 0
+36  wait4(35, [{WIFEXITED(s) && WEXITSTATUS(s) == 0}], 0, NULL) = 35
+```
+
+맨 앞 숫자는 스레드나 프로세스 번호이고, 주소와 긴 경로는 줄였습니다. 23 은 `start()` 를 부른 main 스레드이고, `CLONE_VM|CLONE_VFORK` 는 [glibc 의 posix_spawn](/learn/os/vfork-posix-spawn-clone/) 이 쓰는 그 플래그입니다. 35 가 자식입니다.
+
+자식은 먼저 **jspawnhelper** 를 exec 합니다. 인자의 `9:10:12` 는 서술자 번호입니다. 9 와 10 은 설정을 실어 오는 파이프의 두 끝이고(도우미는 9 로 읽고 10 은 바로 닫습니다), 12 는 실패를 알릴 파이프의 쓰는 끝입니다. 도우미는 첫 파이프로 작업 디렉터리와 서술자 같은 설정을 받습니다.
+
+도우미는 `dup2` 로 0, 1, 2번을 맞춥니다. 1번이 out.txt 가 되는 순간입니다. 실패를 알릴 파이프도 12번에서 3번으로 옮깁니다. 그다음 `chdir` 하고 PATH 의 디렉터리를 **차례로 exec 해 보며** uname 을 찾습니다. 이 컨테이너의 PATH 가 JDK 의 bin 부터 시작해서 실패가 네 번 보입니다.
+
+## 실패는 3번 파이프로 알린다
+
+exec 가 성공하면 3번은 close-on-exec 표시 때문에 저절로 닫히고, JVM 은 파이프의 끝(EOF)을 읽어 성공을 압니다. 실패하면 도우미가 errno 를 3번에 써 보내고, `start()` 는 예외를 던집니다.
+
+```text
+IOException: Cannot run program "nope": Exec failed, error: 2 (No such file or directory)
+```
+
+기본인 POSIX_SPAWN 방식에서는 도우미가 이 파이프로 먼저 "살아 있음" 코드(65535)를 보냅니다. posix_spawn 가운데에는 도우미 자신의 exec 실패를 알려 주지 않는 구현이 있기 때문입니다. 그 뒤로 성공은 "닫히고 더 오는 것이 없음", 실패는 "errno 숫자가 옴" 으로 구별하는 셈입니다. [앞 레슨](/learn/os/fork-in-threaded-programs/)에서 서술자가 새지 않게 막던 close-on-exec 표시가 여기서는 성공의 신호로 쓰입니다.
+
+## process reaper 가 거둔다
+
+위 출력의 마지막 줄 `wait4(35, ...)` 는 main 이 아니라 36번 스레드가 불렀습니다. JDK 는 자식마다 **process reaper** 라는 데몬 스레드가 `waitpid` 로 기다리게 합니다. 실험에서 스레드 이름은 `process reaper (pid 35)` 처럼 기다리는 PID 를 달고 있었습니다.
+
+그래서 `waitFor()` 를 부르지 않아도 [좀비](/learn/os/zombies-and-orphans/)가 남지 않습니다. `sleep 0.3` 을 띄우고 0.8초 뒤 /proc 을 보니 자식은 이미 없었고, `exitValue()` 는 0 이었습니다.
+
+`waitFor()` 는 reaper 가 적어 둔 값을 기다려 읽을 뿐입니다. 자바로 치면 reaper 가 `CompletableFuture` 를 완료하는 쪽이고, `onExit()` 는 그 완료에 이어지는 future 를 돌려줍니다.
+
+## 시그널로 끝나면 128 + N
+
+`sleep 30` 을 띄우고 `destroy()` 를 부르면 종료 값은 143, `destroyForcibly()` 를 부르면 137 이었습니다. 143 = 128 + 15(SIGTERM), 137 = 128 + 9(SIGKILL) 입니다.
+
+[wait 레슨](/learn/os/wait-and-exit-status/)에서 본 대로, 커널이 주는 상태 값에는 종료 코드와 시그널 번호가 따로 들어 있습니다. JDK 소스는 시그널로 끝나면 **0x80 + 시그널 번호**를 돌려준다며, 모든 유닉스 셸이 그렇게 하기 때문이라고 적어 두었습니다.
+
+## destroy 는 손자를 남긴다
+
+`sh -c 'sleep 30 & wait'` 를 띄우면 sh 아래에 손자 sleep 이 생깁니다. 실험의 순서와 출력입니다.
+
+```java
+Process sh = new ProcessBuilder("sh", "-c", "sleep 30 & wait").start();
+List<ProcessHandle> kids = sh.descendants().toList();   // 지금 이 순간의 자손
+sh.destroy();
+```
+
+```text
+descendants before destroy = [39 .../sleep]
+sh exit = 143
+grandchild 39 alive=true parent=1 (me 22)
+sh.descendants() now = 0
+after destroying the list: alive=false
+```
+
+sleep 의 경로는 줄였습니다. `destroy()` 는 sh 에만 SIGTERM 을 보냈고, sleep 은 살아서 1번(이 컨테이너에서는 `sh`)에게 입양되었습니다. sh 가 사라졌으니 `sh.descendants()` 로는 더 찾을 수 없고, **미리 받아 둔 목록**으로 destroy 해야 끝났습니다.
+
+그래서 자손을 먼저 끝내고 부모를 끝내는 순서가 안전합니다. `sh -c 'exec sleep 30'` 처럼 셸의 마지막 명령을 `exec` 로 띄우면 sh 가 sleep 으로 바뀌어 손자가 생기지 않습니다. 실험에서 자손 수는 0, `destroy()` 의 종료 값은 143 이었습니다.
+
+## 띄우는 방식 고르기
+
+리눅스의 JDK 21 은 기본으로 POSIX_SPAWN 을 쓰고, `-Djdk.lang.Process.launchMechanism=FORK` 로 바꿀 수 있습니다. FORK 로 같은 코드를 돌리니 `CLONE_VM` 없는 `clone` 뒤에 jspawnhelper 없이 곧장 uname 을 찾았습니다.
+
+```text
+46  clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, ...) = 58
+58  execve("/opt/java/openjdk/bin/uname", ["uname"], ...) = -1 ENOENT (No such file or directory)
+58  execve("/usr/bin/uname", ["uname"], ...) = 0
+```
+
+중간 줄 셋은 뺐습니다. FORK 는 [페이지 표를 복사하는 fork](/learn/os/vfork-posix-spawn-clone/) 라서, JVM 이 실제로 쓰는 메모리가 클수록 자식을 띄울 때마다 그만큼 더 기다립니다.
+
+## 확인 퀴즈
+
+<Quiz questions={JAVA_PROCESSBUILDER_QUIZ} />
+
+## 출처
+
+- 자바 API [ProcessBuilder](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/ProcessBuilder.html), [Process](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Process.html): `destroy`, `destroyForcibly`, `onExit`. [ProcessHandle](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/ProcessHandle.html): `descendants` 는 그 순간의 목록
+- OpenJDK 21 소스 [ProcessImpl_md.c](https://github.com/openjdk/jdk21u/blob/jdk-21.0.13.1%2B2/src/java.base/unix/native/libjava/ProcessImpl_md.c): 띄우는 방식과 jspawnhelper. [childproc.c](https://github.com/openjdk/jdk21u/blob/jdk-21.0.13.1%2B2/src/java.base/unix/native/libjava/childproc.c): 서술자 맞추기, PATH 찾기(환경을 바꾸지 않았으면 glibc 의 execvp, 바꿨으면 JDK 가 부모의 PATH 를 직접 돎), 3번 파이프로 실패 알리기. [ProcessHandleImpl_unix.c](https://github.com/openjdk/jdk21u/blob/jdk-21.0.13.1%2B2/src/java.base/unix/native/libjava/ProcessHandleImpl_unix.c): 0x80 + 시그널 번호. [ProcessHandleImpl.java](https://github.com/openjdk/jdk21u/blob/jdk-21.0.13.1%2B2/src/java.base/share/classes/java/lang/ProcessHandleImpl.java): process reaper 스레드
+- `strace` 와 출력은 이 글을 쓸 때 x86-64 리눅스 6.18 WSL2 위에서 네트워크를 끈 `eclipse-temurin:21-jdk` 컨테이너(Ubuntu 26.04, OpenJDK 21.0.13.1, strace 를 더함)로 얻었습니다. 기본 방식의 `strace` 는 seccomp 를 끄고 돌렸습니다. 예외 글은 JDK 판에 따라 다릅니다.

@@ -1,0 +1,107 @@
+import { ForkAndStdioBuffersScene } from "@/animations/fork-and-stdio-buffers/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { FORK_AND_STDIO_BUFFERS_QUIZ } from "./fork-and-stdio-buffers.quiz";
+
+Imagine walking into a copier with an unsent letter in your bag. Two people come out, each holding the same letter, and each drops it in a mailbox. The recipient gets the same letter twice.
+
+Text written with C's `printf` is that letter. `printf` does not hand text to the kernel right away; it collects it in the process's own memory. And since [fork](/en/learn/os/fork-returns-twice/) copies memory, **it copies the text that has not been sent yet**.
+
+## At a glance
+
+- `printf` output first collects in the **stdio buffer**, inside the process's memory.
+- On a terminal standard output is flushed per line; to a file or pipe it is flushed when the buffer fills or the program ends.
+- Fork while text is still in the buffer, and each process flushes its copy at the end, so the same text goes out several times.
+- Calling `fflush` before `fork`, or ending the child with `_exit`, prevents it.
+
+## Watch it
+
+The program calls `printf("x\n")` once and then `fork` on two lines. The "buffer" row of each card is the unsent text, and the box on the right (at the bottom on a narrow screen) is where text actually lands. The PIDs are examples.
+
+<ForkAndStdioBuffersScene />
+
+- [Step 1](?s=0&step=1#anim-1): writing to a file, x stays in the buffer even after the newline.
+- [Step 3](?s=0&step=3#anim-1): all four processes hold an x in their buffer.
+- [Step 6](?s=0&step=6#anim-1): `printf` ran once, yet the file has four x lines.
+- Second scenario, [step 2](?s=1&step=2#anim-1): on a terminal it was flushed before `fork`, so there is one line.
+
+## The stdio buffer: printf does not write at once
+
+`write`, which hands text to the kernel, is a system call and costs something every time. So the C library **collects text in a buffer and passes it on in one go**. It is the same idea as Java's `BufferedWriter`.
+
+When it flushes depends on where standard output is connected.
+
+| Standard output | Buffering | Flushed when |
+|---|---|---|
+| terminal | line buffered | a newline is written, the buffer is full, the program ends |
+| file, pipe | fully buffered | the buffer is full, `fflush` is called, the program ends |
+| standard error | unbuffered | immediately |
+
+"The program ends" here means calling `exit` or returning from `main`. **`_exit` ends at once without flushing.**
+
+## Text left before fork goes out twice
+
+This program prints `step 1`, makes a child, and then the parent prints `step 2`.
+
+```c
+printf("step 1\n");
+if (fork() == 0) return 0;       // ending flushes the copied buffer too
+wait(NULL);
+printf("step 2\n");
+```
+
+| Standard output and fix | Times `step 1` appeared |
+|---|---|
+| terminal | 1 |
+| file or pipe | 2 |
+| pipe, `fflush(stdout)` before `fork` | 1 |
+| pipe, child uses `_exit(0)` instead of `return` | 1 |
+
+That is why a program that looks fine on a terminal prints two lines once redirected to a log file. On a terminal the text was flushed before `fork`; to a file **the buffer was copied whole and each process flushed it once at the end**.
+
+## Two forks make four
+
+Two `fork` lines in a row give four processes, not three, because both processes from the first `fork` **run the second line too**.
+
+```c
+printf("x\n");
+pid_t a = fork();
+pid_t b = fork();
+```
+
+| Process | `a` | `b` | Parent |
+|---|---|---|---|
+| original process | first child's PID | second child's PID | the shell |
+| first child | 0 | grandchild's PID | original process |
+| second child | first child's PID | 0 | original process |
+| grandchild | 0 | 0 | first child |
+
+With the animation's PIDs, the original process is 100, the first child 200, the second child 300 and the grandchild 400. n lines of `fork` give 2 to the power n processes.
+
+```text
+$ ./twobuf            # terminal
+x
+$ ./twobuf | cat      # pipe
+x
+x
+x
+x
+```
+
+## How to fix it
+
+1. Call `fflush(NULL)` before `fork` to flush every output stream, or `fflush(stdout)` for standard output only.
+2. End the child with `_exit` instead of `exit` when it is done, so it never flushes the buffer it copied from the parent.
+3. For logs that must go out line by line, switch to line buffering with `setvbuf(stdout, NULL, _IOLBF, 0)` before anything is written to standard output.
+
+> [exec](/en/learn/os/exec-replaces-program/) does the opposite and throws the buffer away, because it overwrites memory with the new program. In a program writing to a pipe, an `exec` right after `printf` lost that line completely; with `fflush(stdout)` in between, it came out.
+
+## Quiz
+
+<Quiz questions={FORK_AND_STDIO_BUFFERS_QUIZ} />
+
+## Sources
+
+- Linux manual [setbuf(3)](https://man7.org/linux/man-pages/man3/setbuf.3.html): block, line and no buffering, and line buffering on a terminal. [stdio(3)](https://man7.org/linux/man-pages/man3/stdio.3.html): the standard streams. [fflush(3)](https://man7.org/linux/man-pages/man3/fflush.3.html)
+- [exit(3)](https://man7.org/linux/man-pages/man3/exit.3.html): flushes and closes open streams. [_exit(2)](https://man7.org/linux/man-pages/man2/_exit.2.html): does not flush them
+- [fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html): memory is copied. [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): memory is overwritten by the new program
+- The output was taken while writing this, on x86-64 Linux 6.18 under WSL2, in a `gcc:14` container with networking off (Debian 13, glibc 2.41). The terminal is a pseudo-terminal made by `script`.

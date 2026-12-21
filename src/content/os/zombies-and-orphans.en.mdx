@@ -1,0 +1,100 @@
+import { ZombiesAndOrphansScene } from "@/animations/zombies-and-orphans/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ZOMBIES_AND_ORPHANS_QUIZ } from "./zombies-and-orphans.quiz";
+
+A kitchen finishes a dish and puts it on the pickup counter with a number tag. Until the customer takes it, that spot stays occupied. If the customer just leaves, the manager clears it instead.
+
+These are the two things that happen when the reaping from [wait and the status](/en/learn/os/wait-and-exit-status/) does not take place. A process that ended but was never reaped is a **zombie**; a process whose parent ended first is an **orphan**.
+
+## At a glance
+
+- A process that ended but has not been reaped by its parent is a zombie. Its memory is freed; only its PID, status and resource usage remain.
+- A zombie has already ended, so even `kill -9` cannot remove it. It goes away when the parent reaps it, or, after the parent ends, when its new parent (PID 1 or a subreaper) reaps it.
+- An orphan, whose parent ended first, is handed by the kernel to the nearest subreaper ancestor or to PID 1.
+- The new parent reaps the orphan, which is why the first process in a container must call `wait` too.
+
+## Watch it
+
+The first scenario shows zombies piling up under a parent that never reaps; the second and third compare where 502 goes after losing its parent. Dashed boxes are zombies.
+
+<ZombiesAndOrphansScene />
+
+- [Step 1](?s=0&step=1#anim-1): three ended children stay as zombies.
+- [Step 2](?s=0&step=2#anim-1): the zombie is unchanged even after `kill -9`.
+- Second scenario, [step 2](?s=1&step=2#anim-1): the parent of orphan 502 becomes PID 1.
+- Third scenario, [step 2](?s=2&step=2#anim-1): 500, a subreaper, adopts it instead.
+
+## Zombies: ended but not reaped
+
+When a process ends, the kernel frees its memory and closes its files. It keeps only the **PID, termination status and resource usage**, so the parent can ask later with `wait`. That state is a zombie, shown as `Z` in the STAT column of `ps`.
+
+A program started three children and never reaped them; `ps` showed this.
+
+```text
+    PID    PPID STAT COMMAND
+     24      23 Z    zpile
+     25      23 Z    zpile
+     26      23 Z    zpile
+```
+
+After `kill -9 24` nothing changed, and once the parent looped on `waitpid(-1, NULL, WNOHANG)` all three were gone.
+
+One zombie is small, but **each holds a PID**. Let them pile up and the PIDs run out, so [fork fails](/en/learn/os/fork-returns-twice/).
+
+## Three ways to leave no zombies
+
+1. The code that started the child reaps it with `waitpid`. A long-running program checks now and then with `WNOHANG`.
+2. A `SIGCHLD` handler reaps until no zombies are left.
+3. If the exit status is not needed, set `SIGCHLD` to `SIG_IGN`. Children then vanish as soon as they end.
+
+```c
+static void on_chld(int sig) {
+    int saved = errno;                        // keep the handler from changing errno
+    while (waitpid(-1, NULL, WNOHANG) > 0)    // several may have ended for one SIGCHLD
+        ;
+    errno = saved;
+}
+```
+
+The loop is there because **standard signals do not queue**. Three children ending almost together may deliver only one `SIGCHLD`. `waitpid` is safe to call inside a handler.
+
+With the third way, the experiment showed no zombies at all in `ps`. In exchange you cannot get statuses: `wait` then waits until every child has ended and fails with `ECHILD`.
+
+## Orphans: when the parent ends first
+
+When a parent ends first, the kernel picks a new parent for its children. `kernel/exit.c` in Linux 6.12 looks in this order.
+
+1. another thread of the same process as the parent that ended
+2. the nearest **subreaper** ancestor, walking upwards
+3. the first process (PID 1) of that PID namespace
+
+A process becomes a subreaper with `prctl(PR_SET_CHILD_SUBREAPER, 1)`. Programs that must look after their descendants to the end, such as service managers, use it.
+
+```text
+$ ./adopt                 # no subreaper
+grandchild 19: new ppid 1 (sh)
+grandpa 17: waitpid -> -1 (No child processes)
+$ ./adopt sub             # the grandparent is a subreaper
+grandchild 22: new ppid 20 (adopt)
+grandpa 20 reaped 22, exit code 5
+```
+
+In the container PID 1 was `sh`. Running the same program without a subreaper in a WSL terminal, the new parent was not PID 1 but a WSL process called `Relay(1421)`. If an ancestor other than PID 1 adopts, **that ancestor is a subreaper**.
+
+## PID 1 in a container
+
+If your program is PID 1 inside a container, every orphan in the container is adopted by it. If it never calls `wait`, **zombies pile up**.
+
+`docker run --init` puts a tiny init (tini) at PID 1 that reaps orphans and forwards signals. Java reaps its children with a "process reaper" thread, so it leaves no zombies of its own ([Java ProcessBuilder](/en/learn/os/java-processbuilder/)).
+
+## Quiz
+
+<Quiz questions={ZOMBIES_AND_ORPHANS_QUIZ} />
+
+## Sources
+
+- Linux manual [wait(2)](https://man7.org/linux/man-pages/man2/wait.2.html), NOTES: what a zombie keeps, adoption by init or the nearest subreaper, no zombies when `SIGCHLD` is `SIG_IGN`. [ps(1)](https://man7.org/linux/man-pages/man1/ps.1.html): the `Z` state
+- [PR_SET_CHILD_SUBREAPER(2const)](https://man7.org/linux/man-pages/man2/PR_SET_CHILD_SUBREAPER.2const.html): the `prctl` operation that makes a subreaper. [pid_namespaces(7)](https://man7.org/linux/man-pages/man7/pid_namespaces.7.html): the namespace's init becomes the parent of orphans. Linux 6.12 source [kernel/exit.c](https://github.com/torvalds/linux/blob/v6.12/kernel/exit.c): the order for finding a new parent
+- [signal(7)](https://man7.org/linux/man-pages/man7/signal.7.html): standard signals do not queue. [signal-safety(7)](https://man7.org/linux/man-pages/man7/signal-safety.7.html): `waitpid` may be called in a handler
+- Docker docs [docker container run --init](https://docs.docker.com/reference/cli/docker/container/run/#init): an init that forwards signals and reaps processes, backed by tini
+- The output was taken while writing this, on x86-64 Linux 6.18 under WSL2, in a `gcc:14` container with networking off (Debian 13, glibc 2.41). Only the `Relay` observation came from the WSL Ubuntu terminal.

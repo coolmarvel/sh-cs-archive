@@ -1,0 +1,109 @@
+import { DoubleForkAndProcessTreeScene } from "@/animations/double-fork-and-process-tree/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DOUBLE_FORK_AND_PROCESS_TREE_QUIZ } from "./double-fork-and-process-tree.quiz";
+
+터미널에서 띄운 프로그램은 그 터미널과 셸에 묶여 있습니다. 창을 닫거나 로그아웃하면 함께 끝나기 쉽습니다. 그런데 서버 프로그램은 띄운 사람이 나가도 계속 돌아야 합니다.
+
+옛 유닉스 데몬은 `fork` 를 두 번 하는 순서로 이 끈을 끊었습니다. 이 순서를 이해하려면 먼저 프로세스가 놓인 **나무, 그룹, 세션**을 알아야 합니다.
+
+## 한눈에 보기
+
+- 모든 프로세스는 부모가 있고, 프로세스 그룹(PGID)과 세션(SID)에 속한다. 세션에는 제어 터미널이 하나 붙거나 없다.
+- `setsid` 는 새 세션을 만들어 터미널과 끊는다. 그룹 리더는 부를 수 없어서(EPERM) 먼저 `fork` 한다.
+- 세션 리더는 터미널을 다시 얻을 수 있으므로, 한 번 더 `fork` 해 리더가 아닌 손자에게 일을 맡긴다.
+- 중간 자식은 바로 끝나 부모가 거두고, 고아가 된 손자는 PID 1 이 입양한다.
+
+## 애니메이션으로 보기
+
+카드 네 줄은 부모(PPID), 그룹(PGID), 세션(SID), 제어 터미널이고, 둥근 구역 하나가 세션 하나입니다. 실험에서 얻은 PID 14, 15, 16 을 400, 401, 402 로 바꿔 그렸습니다.
+
+<DoubleForkAndProcessTreeScene />
+
+- [2단계](?s=0&step=2#anim-1): `setsid` 로 401 이 새 세션의 리더가 되고 터미널이 없어진다.
+- [3단계](?s=0&step=3#anim-1): 손자 402 는 세션 401 에 들지만 리더가 아니다.
+- [4단계](?s=0&step=4#anim-1): 401 이 끝나자 402 를 PID 1 이 입양한다.
+- 둘째 시나리오 [1단계](?s=1&step=1#anim-1): 그룹 리더의 `setsid` 는 EPERM.
+
+## 프로세스 나무, 그룹, 세션
+
+우리가 띄우는 프로세스는 모두 부모가 있어서 PID 1 을 뿌리로 한 나무를 이룹니다. PID 1 과, 컨테이너 밖 시스템에서 커널 스레드의 뿌리가 되는 PID 2(kthreadd)는 커널이 부모 프로세스 없이 띄웁니다. 이 나무와 별도로 두 가지 묶음이 있습니다.
+
+| 묶음 | 번호 | 무엇을 묶나 |
+|---|---|---|
+| 프로세스 그룹 | PGID | 셸의 작업 하나. `ls \| wc` 의 두 프로세스가 한 그룹 |
+| 세션 | SID | 로그인 하나. 그룹 여럿과 제어 터미널 하나 |
+
+번호가 자기 PID 와 같은 프로세스가 그 묶음의 **리더**입니다. 데몬이 살아 있는 동안 `ps` 로 나무를 찍었습니다.
+
+```text
+    PID    PPID    PGID     SID TT       COMMAND
+      1       0       1       1 ?        sh
+     12       1       1       1 ?        script
+     13      12      13      13 pts/0     \_ sh
+     14      13      14      13 pts/0         \_ dfork
+     16       1      15      15 ?        dfork
+     17      16      15      15 ?         \_ sh
+     18      17      15      15 ?             \_ ps
+```
+
+14 는 셸(13)의 세션에 있고 터미널 `pts/0` 에 묶였습니다. 데몬 16 은 PID 1 아래에서 **자기 세션 15 에, 터미널 없이**(`?`) 돌고 있습니다. 17, 18 은 데몬이 `ps` 를 돌리려고 띄운 자식입니다.
+
+## 이중 fork 의 순서
+
+```c
+pid_t a = fork();
+if (a > 0) {                      // 처음 프로그램
+    waitpid(a, NULL, 0);          // 중간 자식만 거두고 제 할 일로
+    return 0;
+}
+setsid();                         // 중간 자식: 새 세션의 리더, 터미널 없음
+if (fork() > 0) _exit(0);         // 중간 자식은 바로 끝난다
+chdir("/");                       // 손자: 데몬이 된다
+umask(0);
+// 0, 1, 2 번을 /dev/null 로 다시 연다
+```
+
+실험 출력입니다. 각 줄이 장면의 한 단계와 맞습니다.
+
+```text
+start   pid=14 ppid=13 pgid=14 sid=13 tty=pts/0
+start   setsid() = -1 EPERM
+child   pid=15 ppid=14 pgid=14 sid=13 tty=pts/0
+setsid  pid=15 ppid=14 pgid=15 sid=15 tty=?
+start   reaped 15
+daemon  pid=16 ppid=1 pgid=15 sid=15 tty=?
+daemon  open(/dev/tty) = -1 ENXIO
+```
+
+## 첫 fork: 리더가 아닌 프로세스를 얻는다
+
+`setsid` 는 부른 프로세스가 **그룹 리더면 EPERM** 으로 실패합니다. 잡 제어를 하는 셸은 작업마다 그룹을 따로 만들기 때문에, 셸이 띄운 프로그램은 대개 자기 그룹의 리더입니다. 위 출력의 둘째 줄이 그 실패입니다.
+
+`fork` 한 자식은 부모의 그룹에 든 평범한 구성원이라 `setsid` 가 성공합니다. 자식은 새 세션과 새 그룹의 리더가 되고 **제어 터미널을 잃습니다**.
+
+## 둘째 fork: 터미널을 다시 얻지 못하게
+
+리눅스에서 제어 터미널이 없는 세션 리더가 `O_NOCTTY` 없이 터미널을 처음 열면, 그 터미널이 세션의 제어 터미널이 됩니다. 제어 터미널을 얻는 일은 **세션 리더만** 할 수 있습니다.
+
+그래서 한 번 더 `fork` 해 리더가 아닌 손자에게 일을 맡깁니다. 손자는 실수로 터미널을 열어도 그 터미널에 묶이지 않습니다. 마지막 줄은 데몬에게 제어 터미널이 없다는 것을 보여 줍니다. 제어 터미널을 뜻하는 `/dev/tty` 를 열면 ENXIO 가 옵니다.
+
+## 터미널이 닫힐 때
+
+세션 리더가 끝날 때 그 세션이 터미널을 쥐고 있었다면, 커널은 터미널의 포그라운드 그룹에 `SIGHUP` 을 보냅니다. 대화형 bash 는 `SIGHUP` 을 받으면 모든 작업에 `SIGHUP` 을 다시 보내고 끝납니다. 데몬은 **다른 세션에 터미널 없이** 있으니 이 신호들을 받지 않습니다.
+
+> 요즘의 systemd 서비스는 이 순서를 밟지 않습니다. daemon(7) 은 새 방식의 데몬에게 이 단계가 필요 없으니 하지 말라고 권합니다. 서비스는 앞에서 그대로 돌고, 세션 분리와 다시 띄우기는 서비스 관리자가 맡습니다. `fork` 가 없는 자바 서버도 이렇게 띄웁니다.
+
+자바에서는 `ProcessHandle.current().parent()` 로 부모를, `children()` 과 `descendants()` 로 나무 아래를 볼 수 있습니다. 셸이 그룹과 터미널을 실제로 어떻게 다루는지는 [셸이 명령 한 줄을 돌리는 순서](/learn/os/shell-runs-a-command/)에서 이어집니다.
+
+## 확인 퀴즈
+
+<Quiz questions={DOUBLE_FORK_AND_PROCESS_TREE_QUIZ} />
+
+## 출처
+
+- 리눅스 설명서 [setsid(2)](https://man7.org/linux/man-pages/man2/setsid.2.html): 새 세션, 그룹 리더면 EPERM, 제어 터미널 없음. [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html): 프로세스 그룹과 세션, 세션 리더가 터미널을 처음 열 때 제어 터미널이 정해짐
+- [daemon(7)](https://man7.org/linux/man-pages/man7/daemon.7.html): 옛 방식의 단계(fork, setsid, 다시 fork)와 새 방식 데몬. [open(2)](https://man7.org/linux/man-pages/man2/open.2.html): `O_NOCTTY`. [TIOCSCTTY(2const)](https://man7.org/linux/man-pages/man2/TIOCSCTTY.2const.html): 세션 리더여야 함
+- POSIX [11.1.3 Controlling Terminal](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap11.html): 제어 터미널은 세션 리더가 얻음. [exit(3)](https://man7.org/linux/man-pages/man3/exit.3.html): 터미널을 가진 세션 리더가 끝나면 포그라운드 그룹에 SIGHUP. [bash 설명서 Signals](https://www.gnu.org/software/bash/manual/html_node/Signals.html): SIGHUP 을 작업에 다시 보냄
+- 자바 API [ProcessHandle](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/ProcessHandle.html): `parent()`, `children()`, `descendants()`
+- 리눅스 6.18 소스 [init/main.c](https://github.com/torvalds/linux/blob/v6.18/init/main.c): `rest_init` 이 init(PID 1)과 kthreadd(PID 2)를 띄움
+- 출력은 이 글을 쓸 때 x86-64 리눅스 6.18 WSL2 위에서 네트워크를 끈 `gcc:14` 컨테이너(Debian 13, glibc 2.41)로 얻었습니다. 터미널은 `script` 가 만든 가상 터미널이고, 프로그램은 잡 제어 셸처럼 먼저 `setpgid(0, 0)` 으로 자기 그룹을 만들었습니다.

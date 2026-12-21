@@ -1,0 +1,107 @@
+import { ForkInThreadedProgramsScene } from "@/animations/fork-in-threaded-programs/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { FORK_IN_THREADED_PROGRAMS_QUIZ } from "./fork-in-threaded-programs.quiz";
+
+[fork](/en/learn/os/fork-returns-twice/) comes from a time when a process had a single thread. Call it in a program with several threads and what gets copied no longer matches what does not, so the child hangs or a descriptor leaks into the wrong program.
+
+Let's see what goes wrong, and what the child should therefore limit itself to.
+
+## At a glance
+
+- The child has **only the thread that called fork**. Memory is copied whole, so a lock another thread was holding comes along still locked.
+- The child has no thread that could unlock it, so a child that waits for that lock hangs forever.
+- That is why POSIX tells the child of a multithreaded program to call only **async-signal-safe functions** until `exec`.
+- Open a descriptor and set the close-on-exec mark later, and another thread's child can take the descriptor in that gap. Open with `O_CLOEXEC` instead.
+
+## Watch it
+
+The parent is on the left, the child on the right. The dashed box on the child's side is the place of a thread that was not copied.
+
+<ForkInThreadedProgramsScene />
+
+- [Step 1](?s=0&step=1#anim-1): the child gets only T1, plus lock m in the state "held by T2".
+- [Step 5](?s=0&step=5#anim-1): T1 in the child waits for an m nobody will unlock, and times out.
+- [Step 3](?s=1&step=3#anim-1): descriptor 3, marked too late, stays open in helper.
+- [Step 2](?s=2&step=2#anim-1): opened with `O_CLOEXEC`, it is always closed at exec.
+
+## One thread, all of memory
+
+[fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html) puts it this way: the child is created with a single thread, the one that called fork, and the parent's whole address space is replicated, including the states of mutexes and condition variables.
+
+In Java terms, it is like copying the JVM at a moment when another thread is inside a `synchronized` block, but leaving that thread out of the copy. The monitor stays locked in the copy, and no thread anywhere in the copy can release it.
+
+## Experiment: the parent gets it, the child hangs
+
+T1 forks while T2 holds the lock and works for one second. The parent and the child both wait for the lock with a 2 second limit.
+
+```c
+static void *worker(void *a) { pthread_mutex_lock(&m); sleep(1); pthread_mutex_unlock(&m); return NULL; }
+
+pthread_create(&t, NULL, worker, NULL);
+usleep(100000);                         // T2 now holds m
+pid_t p = fork();
+if (p == 0) { try("child "); _exit(0); }   // try: wait for m with a 2 second limit
+try("parent");
+```
+
+```text
+parent: got the lock
+child : timed out
+```
+
+T2 in the parent unlocked after a second, but that was the m in the parent's memory. The child's m is a separate copy, and it stays locked to the end. With a plain `pthread_mutex_lock` and no limit, the child would simply have hung.
+
+## What the child may do before exec
+
+The lock in question may not even be in your code. Functions that **use a lock internally**, like a logging library or a DNS lookup, are everywhere, and the child cannot know whether another thread held that lock.
+
+So [POSIX fork](https://pubs.opengroup.org/onlinepubs/9799919799/functions/fork.html) has the child of a multithreaded process use only async-signal-safe functions until it calls `exec`. The list is in [signal-safety(7)](https://man7.org/linux/man-pages/man7/signal-safety.7.html).
+
+| Safe to call | No safety promise |
+|---|---|
+| `write`, `close`, `dup2`, `open` | `printf`, `malloc` |
+| `chdir`, `setpgid`, `execve`, `_exit` | `pthread_mutex_lock` |
+
+glibc takes care of a few of its own locks during `fork`, such as those of `malloc` and stdio. It cannot know about locks in your program or in other libraries, though, and nothing promises another C library does the same.
+
+`pthread_atfork` lets you tidy locks before and after fork, but POSIX.1-2024 marks it obsolescent and calls that approach good in theory but not practical in reality, and the Linux manual says it is generally too difficult to be practicable. In the end the standard practice is for the child to **tidy its descriptors and exec right away**.
+
+## The descriptor leak gap and O_CLOEXEC
+
+Say a server opens a secret file and then sets the mark with `fcntl(fd, F_SETFD, FD_CLOEXEC)`. If another thread calls `fork` and `exec` in the tiny gap between `open` and `fcntl`, the child's table gets the descriptor without the mark, and it passes on into the new program.
+
+Here is an experiment with the gap widened to 0.2 seconds on purpose. The child execs `ls -l /proc/self/fd` to show the descriptors it inherited.
+
+```text
+== fcntl later
+3 -> /etc/hostname
+4 -> /proc/15/fd
+== O_CLOEXEC
+3 -> /proc/18/fd
+```
+
+With the late `fcntl`, descriptor 3 was still there in ls. With `O_CLOEXEC`, it was closed at exec, so the directory ls opened got number 3. The lines for 0, 1 and 2 are left out.
+
+[open(2)](https://man7.org/linux/man-pages/man2/open.2.html) also says this flag is essential in some multithreaded programs: those where another thread may fork and exec while a descriptor is being opened. `pipe2`, `SOCK_CLOEXEC` for `socket`, `accept4`, `dup3` and `F_DUPFD_CLOEXEC` exist for the same reason.
+
+## Why Java has no fork
+
+A JVM runs several threads from the start, even for a program that does nothing. A program with an empty `main` counted its own `/proc/self/task` and found 13.
+
+```text
+java | java | VM Periodic Tas | VM Thread | Reference Handl | Finalizer | Signal Dispatch |
+Service Thread | Monitor Deflati | C2 CompilerThre | C1 CompilerThre | Notification Th | Common-Cleaner
+```
+
+Copy such a process keeping only the calling thread, and you get a JVM with no JIT compiler and no thread to clean up references. The Java API has no `fork`, only ways to **start a new program**, like `ProcessBuilder`. How the JVM does that is in the [Java ProcessBuilder lesson](/en/learn/os/java-processbuilder/).
+
+## Quiz
+
+<Quiz questions={FORK_IN_THREADED_PROGRAMS_QUIZ} />
+
+## Sources
+
+- [fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html): the child has only the calling thread; the address space is copied, mutex states included. [POSIX fork](https://pubs.opengroup.org/onlinepubs/9799919799/functions/fork.html): only async-signal-safe functions until exec
+- [signal-safety(7)](https://man7.org/linux/man-pages/man7/signal-safety.7.html): the list of safe functions. [POSIX pthread_atfork](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_atfork.html): obsolescent, good in theory but not practical. Linux manual [pthread_atfork(3)](https://man7.org/linux/man-pages/man3/pthread_atfork.3.html): generally too difficult to be practicable. glibc source [posix/fork.c](https://sourceware.org/git/?p=glibc.git;a=blob;f=posix/fork.c;hb=glibc-2.41): handling of the malloc and stdio locks
+- [open(2)](https://man7.org/linux/man-pages/man2/open.2.html): the race `O_CLOEXEC` closes. [fcntl(2)](https://man7.org/linux/man-pages/man2/fcntl.2.html): `FD_CLOEXEC`, `F_DUPFD_CLOEXEC`
+- The lock and descriptor experiments were run while writing this, on x86-64 Linux 6.18 under WSL2, in a `gcc:14` container with networking off (Debian 13, glibc 2.41); the thread count came from an `eclipse-temurin:21-jdk` container (OpenJDK 21.0.13.1) limited to 2 CPUs and 512 MiB of memory. The number of JVM threads depends on the CPU count and the GC in use.

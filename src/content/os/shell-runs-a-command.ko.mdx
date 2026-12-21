@@ -1,0 +1,106 @@
+import { ShellRunsACommandScene } from "@/animations/shell-runs-a-command/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SHELL_RUNS_A_COMMAND_QUIZ } from "./shell-runs-a-command.quiz";
+
+셸에 `uname > out.txt` 한 줄을 치면 결과가 화면 대신 파일에 들어가고, 곧바로 다음 프롬프트가 나옵니다. 아주 짧은 순간이지만 셸은 그 사이에 앞 레슨들에서 본 호출을 거의 모두 씁니다.
+
+[fork](/learn/os/fork-returns-twice/), [exec](/learn/os/exec-replaces-program/), [wait](/learn/os/wait-and-exit-status/), [프로세스 그룹](/learn/os/double-fork-and-process-tree/)이 **한 줄 안에서 어떤 차례로** 맞물리는지 따라가 봅니다.
+
+## 한눈에 보기
+
+- 셸은 바깥 명령을 돌릴 때 보통 `fork` 로 자식을 만들고, 자식은 준비를 마친 뒤 `exec` 로 그 프로그램이 된다(bash 가 fork 를 건너뛰는 경우는 `bash -c` 절).
+- 리다이렉션 `>` 는 자식이 `exec` 하기 전에 `open` 과 `dup2` 로 1번을 바꿔 두는 일이다.
+- 잡 제어 셸은 자식을 새 프로세스 그룹에 넣고 터미널의 앞쪽 그룹으로 만든다. Ctrl+C 는 그 그룹에만 간다.
+- 셸은 `waitpid` 로 거두어 `$?` 를 정하고, 터미널을 되찾은 뒤 다음 프롬프트를 찍는다.
+
+## 애니메이션으로 보기
+
+위쪽 터미널에서 나온 선은 앞쪽 그룹, 곧 Ctrl+C 를 받을 쪽을 가리킵니다. 자식 카드의 1번이 out.txt 로 바뀌면 자식에서 파일로 선이 생깁니다.
+
+<ShellRunsACommandScene />
+
+- [2단계](?step=2#anim-1): 셸과 자식이 둘 다 `setpgid` 를 불러 자식을 새 그룹에 넣는다.
+- [3단계](?step=3#anim-1): 터미널의 앞쪽 그룹이 자식의 그룹으로 바뀐다.
+- [5단계](?step=5#anim-1): `dup2` 로 1번이 out.txt 를 가리킨다.
+- [7단계](?step=7#anim-1): uname 은 1번에 썼을 뿐인데 글이 파일로 간다.
+
+## 내장 명령은 fork 하지 않는다
+
+셸은 먼저 낱말을 나누고 첫 낱말을 봅니다. `cd`, `export`, `exit` 같은 **내장 명령**이면 자식 없이 셸 안에서 바로 실행합니다.
+
+```text
+$ type cd uname
+cd is a shell builtin
+uname is /usr/bin/uname
+```
+
+`cd` 가 내장인 데는 까닭이 있습니다. 작업 디렉터리는 프로세스마다 따로여서, 자식이 디렉터리를 바꾸면 **자식의 것만 바뀌고** 셸은 그대로입니다. 그래서 셸이 자기 안에서 직접 `chdir` 을 불러야 합니다.
+
+## 리다이렉션은 exec 전에 끝난다
+
+`> out.txt` 는 uname 이 아니라 **자식이 exec 하기 전에** 처리합니다. 줄여 쓴 자식 쪽 코드입니다.
+
+```c
+pid_t pid = fork();
+if (pid == 0) {
+    int fd = open("out.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);   // 3번
+    dup2(fd, 1);                // 1번도 out.txt 를 가리킨다
+    close(fd);                  // 3번은 이제 필요 없다
+    execvp("uname", (char *[]){"uname", NULL});
+    _exit(127);
+}
+```
+
+서술자는 `exec` 뒤에도 남으니, uname 은 리다이렉션을 전혀 모른 채 1번에 씁니다. 셸 자신의 1번은 건드리지 않았으므로 다음 명령은 다시 화면에 나옵니다.
+
+자바의 `new ProcessBuilder("uname").redirectOutput(new File("out.txt")).start()` 도 새 프로세스의 1번을 파일로 바꿔서 띄웁니다.
+
+## 그룹과 터미널: Ctrl+C 가 셸을 죽이지 않는 까닭
+
+터미널에서 누른 Ctrl+C 는 SIGINT 가 되어 **터미널의 앞쪽 프로세스 그룹**에 갑니다. 잡 제어 셸은 명령마다 그룹을 새로 만들고 그 그룹을 앞쪽으로 올리므로, Ctrl+C 의 SIGINT 는 명령에만 갑니다. 대화형 bash 는 SIGINT 를 스스로 잡아 처리하므로 같은 그룹에 있어도 죽지 않습니다.
+
+작업 제어를 켠 `bash -c 'set -m; /bin/echo hi > /tmp/o1; echo done'` 을 `strace` 로 본 모습입니다. 32번이 셸, 33번이 자식이고 몇 줄과 인자는 줄였습니다.
+
+```text
+[pid 32] clone(child_stack=NULL, flags=...|SIGCHLD, ...) = 33
+[pid 32] setpgid(33, 33)           = 0
+[pid 32] wait4(-1 <unfinished ...>
+[pid 33] setpgid(33, 33)           = 0
+[pid 33] ioctl(2, TIOCSPGRP, [33]) = 0
+[pid 33] openat(AT_FDCWD, "/tmp/o1", O_WRONLY|O_CREAT|O_TRUNC, 0666) = 3
+[pid 33] dup2(3, 1)                = 1
+[pid 33] execve("/bin/echo", ["/bin/echo", "hi"], ...) = 0
+[pid 32] <... wait4 resumed>, [{WIFEXITED(s) && WEXITSTATUS(s) == 0}], WSTOPPED|WCONTINUED, NULL) = 33
+[pid 32] ioctl(2, TIOCSPGRP, [31]) = 0
+```
+
+`ioctl(..., TIOCSPGRP, ...)` 가 `tcsetpgrp` 의 실제 모습이고, 마지막 줄은 셸이 있던 그룹 31 로 터미널을 되돌리는 장면입니다. `wait4` 에 붙은 `WSTOPPED` 덕분에 셸은 Ctrl+Z 로 멈춘 자식도 알아챕니다.
+
+`setpgid` 를 **둘 다 부르는** 까닭은 `fork` 뒤 누가 먼저 돌지 모르기 때문입니다. 자식이 이미 `exec` 한 뒤라면 셸의 `setpgid` 는 EACCES 로 실패하지만, 그때는 자식이 먼저 정해 두었습니다.
+
+## bash -c 는 fork 를 건너뛰기도 한다
+
+명령이 끝나면 할 일이 없는 경우, bash 는 자식을 만들지 않고 **자기 자신을 exec** 하기도 합니다. `ps` 의 부모를 보면 알 수 있습니다.
+
+| 명령 | `ps` 에 보인 것 | 자식을 만들었나 |
+|---|---|---|
+| `bash -c 'ps'` | `ps` 만, 부모는 1 | 아니오, bash 가 곧 ps 가 됨 |
+| `bash -c 'ps > /tmp/x'` | `bash` 아래 `ps` | 예, 리다이렉션이 있음 |
+| `bash -c 'ps; true'` | `bash` 아래 `ps` | 예, 뒤에 명령이 남음 |
+| `bash -c 'true; ps'` | `ps` 만, 부모는 1 | 아니오, 마지막 명령 |
+| `dash -c 'ps'` | `dash` 아래 `ps` | 예 |
+
+이 지름길은 bash 소스에 조건이 적힌 최적화이고, 셸마다, 같은 셸이라도 배포판마다 다릅니다. 같은 컨테이너의 Debian dash 는 단순한 명령 하나에도 자식을 만들었는데, 원래 dash 에 있는 비슷한 지름길을 Debian 이 패치로 꺼 두었기 때문입니다.
+
+## 확인 퀴즈
+
+<Quiz questions={SHELL_RUNS_A_COMMAND_QUIZ} />
+
+## 출처
+
+- glibc 설명서 [Launching Jobs](https://sourceware.org/glibc/manual/2.41/html_node/Launching-Jobs.html): 셸과 자식이 모두 `setpgid` 와 `tcsetpgrp` 를 부르는 까닭. [setpgid(2)](https://man7.org/linux/man-pages/man2/setpgid.2.html): 자식이 exec 한 뒤의 EACCES. [tcgetpgrp(3)](https://man7.org/linux/man-pages/man3/tcgetpgrp.3.html): 터미널의 앞쪽 그룹
+- [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html): 터미널에서 생긴 시그널은 앞쪽 그룹에 감. [dup2(2)](https://man7.org/linux/man-pages/man2/dup.2.html), [open(2)](https://man7.org/linux/man-pages/man2/open.2.html), [chdir(2)](https://man7.org/linux/man-pages/man2/chdir.2.html): 부른 프로세스의 작업 디렉터리만 바꿈
+- [bash 설명서 Shell Builtin Commands](https://www.gnu.org/software/bash/manual/html_node/Shell-Builtin-Commands.html): 따로 된 프로그램으로는 할 수 없거나 불편한 일을 내장 명령으로. bash 5.3 소스 [evalstring.c](https://cgit.git.savannah.gnu.org/cgit/bash.git/tree/builtins/evalstring.c?h=bash-5.3): `fork` 를 건너뛰는 조건. [bash 설명서 Signals](https://www.gnu.org/software/bash/manual/html_node/Signals.html): 대화형 bash 는 SIGINT 를 잡아 처리함
+- dash 0.5.12 소스 [main.c](https://git.kernel.org/pub/scm/utils/dash/dash.git/tree/src/main.c?h=v0.5.12): `sh -c` 의 문자열을 `EV_EXIT` 로 실행. Debian 패치 [0004](https://sources.debian.org/src/dash/0.5.12-12/debian/patches/0004-SHELL-Disable-sh-c-command-sh-c-exec-command-optimiza.diff/): 그 지름길을 끔
+- 자바 API [ProcessBuilder](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/ProcessBuilder.html): `redirectOutput`
+- `type`, `uname`, `bash -c` 의 결과는 이 글을 쓸 때 x86-64 리눅스 6.18 WSL2 위에서 네트워크를 끈 `gcc:14` 컨테이너(Debian 13, bash 5.2.37, dash 0.5.12)로 얻었고, `bash -c` 의 앞 두 줄은 `eclipse-temurin:21-jdk` 컨테이너(Ubuntu 26.04, bash 5.3.9)에서도 같았습니다. `strace` 출력은 앞서 그 `eclipse-temurin:21-jdk` 바탕 컨테이너에서 얻었습니다.

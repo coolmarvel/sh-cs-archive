@@ -9,18 +9,18 @@ domain: development
 
 현재 인수인계의 SSOT. 약 40줄 이내로 유지하고 상세 이력은 session-log 를 링크한다. 리드 또는 단일 작업자만 갱신한다.
 
-- 현재 목표: 공개한 레슨 54편을 모두 작은 레슨과 새 장면으로 나누기(`plans/0005-small-lessons.md`, 사용자 피드백 2026-12-17). **16/54 완료**(네트워크 15묶음 전체 + 운영체제 프로세스 상태 전이 4편, 작은 레슨 122편). 현재 공개 레슨 총 161개(`src/content/catalog.ts`)
-- 진행 중 task_id / 담당자: Antigravity 가 3차 운영체제 첫 묶음(프로세스 상태 전이)을 완료하고 다음 묶음 진입 대기. 사용자 지시: 소챕터(묶음)마다 검증, 커밋, 푸시하며 버전은 에이전트가 판단(CLAUDE.md 버전 정책). main 푸시가 곧 운영 배포
-- 작업 기준 revision / 미커밋 변경: v1.23.0(프로세스 상태 전이 4편 나누기 완료). 커밋, 푸시 직후 미커밋 변경 없음
+- 현재 목표: 공개한 레슨 54편을 모두 작은 레슨과 새 장면으로 나누기(`plans/0005-small-lessons.md`, 사용자 피드백 2026-12-17). **17/54 완료**(네트워크 15묶음 전체 + 운영체제 2묶음: 프로세스 상태 전이 4편, fork, exec, wait 10편, 작은 레슨 132편). 현재 공개 레슨 총 170개(`src/content/catalog.ts`). 나누기를 모두 마치면 `plans/0003-content-roadmap.md` 의 아직 만들지 않은 항목을 같은 작은 레슨 방식으로 만든다(사용자 확인 2026-12-21)
+- 진행 중 task_id / 담당자: Claude Code 가 Antigravity 에게서 이어받아(2026-12-21) 3차 운영체제 둘째 묶음(fork, exec, wait)을 마치고 다음 묶음(CPU 스케줄링)으로 넘어감. 사용자 지시: 소챕터(묶음)마다 검증, 커밋, 푸시하며 버전은 에이전트가 판단(CLAUDE.md 버전 정책). main 푸시가 곧 운영 배포
+- 작업 기준 revision / 미커밋 변경: v1.24.0(fork, exec, wait 10편 나누기 완료). 커밋, 푸시 직후 미커밋 변경 없음
 - 원격 저장소: https://github.com/coolmarvel/sh-cs-archive (공개)
 - 다음 행동 (사용자 지정 순서 2026-12-18, 상세 절차는 `plans/0005-small-lessons.md` 하단 참고):
-  1. **3차 운영체제 (19편 남음)**: **fork, exec, wait**(`fork-exec-wait`) ~ 윈도우 서비스(자료구조보다 먼저)
+  1. **3차 운영체제 (18편 남음)**: **CPU 스케줄링**(`cpu-scheduling`, v1.25.0) ~ 윈도우 서비스(자료구조보다 먼저)
   2. **4차 자료구조와 알고리즘 (10편)**: 배열과 연결 리스트 ~ 동적 계획법
   3. **5차 데이터베이스 (9편)**: SQL 조인 ~ 복제
   4. **마무리**: 저장소 밖 옛 방식 초안 3편(위상 정렬, VLAN 과 스패닝 트리, 주소창의 URL) 새 스타일 전환, 남은 옛 장면 부품, CSS, 링크, 사례 정리 -> 이후 `plans/0003-content-roadmap.md` 새 주제를 작은 레슨 스타일로 추가
 - 작업 규칙 요약: 본보기 `network/nat-translation`, 규칙 `docs/writing-guide.md`("레슨 글", "장면"), 새 장면 도구 `src/components/stage/*`. **독립 사실 재대조 필수**(옛 confirmed 문장도 원문 재확인). **PC 부하 낮게**(`scripts/light.sh` 필수, 무거운 명령 한 번에 하나, `E2E_WORKERS=3`). 본문, 요약에는 가운뎃점 대신 쉼표나 조사 사용(줄바꿈 시험 CASE-025), 단일 시나리오 단계 링크에는 `s=0` 생략.
-- 막힌 사항 / unknown: 로컬 Docker Desktop 엔진이 WSL 에서 꺼져 있어 v1.12.0 ~ v1.23.0 동안 `npm run docker:up` 미실행(정적 `out/` 서버로 Playwright e2e 통과, 운영 배포는 Vercel 자동 빌드). Docker Desktop 이 켜지면 `npm run docker:up` 으로 http://localhost:8084 갱신 필요. 레슨 규칙은 모두 confirmed(v1.0.2). `global-not-found` 는 Next 실험 기능(ADR-0003).
-- 최근 검증: `npm run verify` 통과(Vitest 207파일 2,203개, 훅 31건, 빌드 455쪽). 정적 `out/` 서버로 Playwright 전체 e2e 616 통과, 8 건너뜀, `CASE-013` 정규식 공백 2건 실패 -> `e2e/smoke.spec.ts` 수정 후 `npm run verify` 및 해당 시험/홈 시험(4/4) 재통과, desktop/mobile 홈(`레슨 161개`)과 새 4편 + 옛 묶음 쪽 렌더 확인. Docker 갱신은 미실행
+- 막힌 사항 / unknown: 없음. 사용자가 Docker Desktop 을 켜서(2026-12-21) v1.24.0 부터 `npm run verify:full`(Docker 갱신 포함)을 다시 돌린다. 레슨 규칙은 모두 confirmed(v1.0.2). `global-not-found` 는 Next 실험 기능(ADR-0003).
+- 최근 검증: v1.24.0 `E2E_WORKERS=3 scripts/light.sh npm run verify:full` 통과(Vitest 214파일 2,198개, 훅 31건, 빌드 477쪽, Docker 갱신, Playwright 630 통과, 8 건너뜀, 실패 0). desktop, mobile 홈(`레슨 170개`)과 리눅스 묶음 쪽 스크린샷 확인
 - 산출물: 운영 https://sh-cs-archive.coolmarvel.com (Vercel, main 푸시마다 자동 배포, ADR-0013, `guides/deploy.md`). 로컬 Docker 컨테이너 `sh-cs-archive-web`, http://localhost:8084 (restart unless-stopped)
 - 관련 계획: [0001-mvp](plans/0001-mvp.md), [0002-reference-algomaster](plans/0002-reference-algomaster.md), [0003-content-roadmap](plans/0003-content-roadmap.md), [0004-readability](plans/0004-readability.md), [0005-small-lessons](plans/0005-small-lessons.md)
 - 관련 이력: [session-log](session-log.md)

@@ -1,0 +1,116 @@
+import { ForkReturnsTwiceScene } from "@/animations/fork-returns-twice/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { FORK_RETURNS_TWICE_QUIZ } from "./fork-returns-twice.quiz";
+
+책을 읽던 사람이 복사기에 들어갔다 나왔더니 둘이 되었다고 해 봅시다. 둘은 같은 책의 같은 쪽을 펴고 있고, 손에 쥔 쪽지만 다릅니다. 한 사람의 쪽지에는 번호가, 다른 사람의 쪽지에는 0 이 적혀 있습니다.
+
+리눅스에서 새 프로세스를 만드는 `fork` 가 이렇습니다. 한 번 부르면 **두 프로세스에서 한 번씩 돌아오고**, 둘은 돌려받은 값만 보고 자기가 부모인지 자식인지 압니다.
+
+## 한눈에 보기
+
+- `fork` 는 부른 프로세스를 복사해 자식을 만든다. 부모는 자식의 PID 를, 자식은 0 을 받는다.
+- 실패하면 자식은 생기지 않고 부모에 -1 이 돌아온다.
+- 메모리는 복사본이라 따로 바뀌지만, 열린 파일의 읽고 쓰는 위치는 함께 쓴다.
+- 부모와 자식 가운데 누가 먼저 실행될지는 정해져 있지 않다.
+
+## 애니메이션으로 보기
+
+파란 카드가 부모, 청록 카드가 자식입니다. 주황 줄은 그 단계에서 바뀐 칸이고, PID 는 읽기 쉽게 고른 예시입니다.
+
+<ForkReturnsTwiceScene />
+
+- [1단계](?s=0&step=1#anim-1): 자식은 부모의 자리에서 복사되어 나온다. 이때는 아직 어느 쪽에도 반환값이 없다.
+- [3단계](?s=0&step=3#anim-1): 같은 `fork()` 가 자식 쪽에서는 0 으로 돌아온다.
+- [6단계](?s=0&step=6#anim-1): 자식이 바꾼 x 는 부모에게 보이지 않는다.
+- 둘째 시나리오 [4단계](?s=1&step=4#anim-1): 부모의 글이 자식의 글 뒤에 이어진다.
+
+## 반환값 세 가지
+
+두 프로세스는 `fork()` 다음 줄부터 똑같은 코드를 이어 갑니다. 그래서 프로그램은 **반환값으로 길을 가릅니다**.
+
+```c
+int x = 1;
+pid_t pid = fork();              // 여기서 둘이 되고, 둘 다 다음 줄로 간다
+if (pid == -1) { perror("fork"); return 1; }
+if (pid == 0) {
+    x += 10;                     // 자식의 x 만 바뀐다
+    printf("child : fork() = %d, getpid() = %d, getppid() = %d, x = %d\n", pid, getpid(), getppid(), x);
+    return 0;                    // 자식은 여기서 끝난다
+}
+waitpid(pid, NULL, 0);           // 자식이 끝나기를 기다린다
+printf("parent: fork() = %d, getpid() = %d, x = %d\n", pid, getpid(), x);
+```
+
+```text
+child : fork() = 0, getpid() = 23, getppid() = 22, x = 11
+parent: fork() = 23, getpid() = 22, x = 1
+```
+
+| 반환값 | 받는 쪽 | 뜻 |
+|---|---|---|
+| 양수 | 부모 | 새로 생긴 자식의 PID |
+| 0 | 자식 | 내가 자식이다. 부모의 PID 는 `getppid()` 로 안다 |
+| -1 | 부모 | 자식이 생기지 않았다. 까닭은 `errno` 에 |
+
+자식이 0 을 받는 데는 까닭이 있습니다. 자식은 언제든 `getppid()` 로 부모를 알 수 있지만, 부모는 자식이 여럿일 수 있어 **누가 새로 생겼는지 반환값이 아니면 알 길이 없습니다**.
+
+자바로 치면 메서드 하나가 두 곳에서 서로 다른 값으로 돌아오는 셈인데, 자바 표준 API 에는 이런 메서드가 없습니다. 자바는 [ProcessBuilder](/learn/os/java-processbuilder/) 로 새 프로그램을 띄웁니다.
+
+## 복사되는 것과 함께 쓰는 것
+
+복사기 비유가 맞지 않는 곳이 하나 있습니다. 열린 파일은 복사본이 아니라 **같은 것을 함께 씁니다**.
+
+자식이 받는 것은 부모의 파일 서술자 표의 복사본입니다. 그런데 표의 칸은 번호표일 뿐이고, 번호가 가리키는 커널 안의 **열린 파일 설명**(읽고 쓰는 위치와 열 때 준 플래그를 든 것)은 하나라서 두 프로세스가 함께 씁니다.
+
+| 무엇 | fork 뒤 자식은 |
+|---|---|
+| 변수, 힙, 스택 | 복사본을 가진다. 그 뒤로는 따로 바뀐다 |
+| 파일 서술자 표 | 복사본을 가진다 |
+| 열린 파일의 읽고 쓰는 위치 | 부모와 함께 쓴다 |
+| 시그널 처리 방식, 환경 변수, 작업 디렉터리 | 복사본을 가진다 |
+| PID, PPID | 새로 정해진다 |
+| 아직 처리하지 않은 시그널, `alarm` 타이머 | 물려받지 않는다 |
+| 스레드 | `fork` 를 부른 스레드 하나만 있다 |
+
+자식이 변수 `x` 를 9 로 바꾸고 3번 파일에 `child ` 를 쓴 다음, 부모가 이어서 `parent` 를 쓰고 위치를 물어보았습니다. 애니메이션의 둘째 시나리오와 같은 순서입니다.
+
+```text
+pid 25: x = 0, offset = 12
+$ cat shared.txt
+child parent
+```
+
+부모의 `x` 는 0 그대로인데, 부모의 글은 자식이 쓴 6바이트 뒤에 이어졌습니다. **메모리는 따로이고 파일 위치는 함께**라는 뜻입니다.
+
+> 메모리를 정말로 통째로 복사하지는 않습니다. 처음에는 같은 물리 메모리를 함께 가리키다가, 한쪽이 쓰는 순간 그 페이지만 복사합니다. 이 쓰기 시 복사는 [메모리 매핑](/learn/os/mmap/) 레슨에서 볼 수 있고, 그래도 남는 비용은 [vfork, posix_spawn, clone](/learn/os/vfork-posix-spawn-clone/) 에서 잽니다.
+
+## 누가 먼저 실행되나
+
+`fork` 가 돌아온 뒤 부모와 자식 가운데 누가 먼저 CPU 를 받을지는 **정해져 있지 않습니다**. 애니메이션은 부모 쪽을 먼저 그렸지만, 실제로는 돌릴 때마다 다를 수 있습니다.
+
+위 코드에서 언제나 자식의 줄이 먼저 나온 까닭은 부모가 `waitpid` 로 자식이 끝나기를 기다렸기 때문입니다. 순서가 중요하면 이렇게 기다리거나 파이프 같은 것으로 **직접 맞춥니다**.
+
+## fork 가 실패할 때
+
+`fork` 는 프로세스 수 한도에 걸리면 -1 을 돌려주고 `errno` 에 `EAGAIN` 을 둡니다. 한도는 사용자마다(`RLIMIT_NPROC`), 시스템 전체에(`threads-max`, `pid_max`), 그리고 cgroup 마다(`pids.max`) 따로 있고, 스레드도 함께 셉니다.
+
+프로세스를 20개까지만 허락한 컨테이너에서 자식을 계속 만들어 보았습니다. 셸과 이 프로그램도 세므로 19번째 `fork` 가 실패했습니다.
+
+```text
+fork #19 failed: Resource temporarily unavailable (errno 11)
+```
+
+반환값 -1 을 확인하지 않으면 위험합니다. 그대로 `kill(pid, SIGTERM)` 을 부르면 **-1 은 PID 1 과 자기 자신을 뺀, 시그널을 보낼 수 있는 모든 프로세스**라는 뜻이 됩니다.
+
+다음 레슨 [출력이 두 번 나오는 까닭](/learn/os/fork-and-stdio-buffers/)에서는 메모리가 복사된다는 사실이 `printf` 를 어떻게 두 번 찍게 만드는지 봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={FORK_RETURNS_TWICE_QUIZ} />
+
+## 출처
+
+- 리눅스 설명서 [fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html): 반환값, 물려받는 것과 받지 않는 것, 같은 열린 파일 설명, 스레드 하나, `EAGAIN` 의 한도들, 쓰기 시 복사와 페이지 표. [clone(2)](https://man7.org/linux/man-pages/man2/clone.2.html): 실행 순서에 기대지 말 것
+- [open(2)](https://man7.org/linux/man-pages/man2/open.2.html): 열린 파일 설명과 위치. [kill(2)](https://man7.org/linux/man-pages/man2/kill.2.html): pid 가 -1 일 때. [getpid(2)](https://man7.org/linux/man-pages/man2/getpid.2.html): `getppid`
+- POSIX.1-2024 [fork](https://pubs.opengroup.org/onlinepubs/9799919799/functions/fork.html)
+- 출력은 이 글을 쓸 때 x86-64 리눅스 6.18 WSL2 위에서 네트워크를 끈 `gcc:14` 컨테이너(Debian 13, glibc 2.41, gcc 14.4)로 돌려 얻었습니다. 마지막 실험은 `--pids-limit 20` 을 주었습니다. PID 는 돌릴 때마다 다릅니다.

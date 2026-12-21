@@ -1,0 +1,119 @@
+import { VforkPosixSpawnCloneScene } from "@/animations/vfork-posix-spawn-clone/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { VFORK_POSIX_SPAWN_CLONE_QUIZ } from "./vfork-posix-spawn-clone.quiz";
+
+[fork 와 exec](/learn/os/exec-replaces-program/) 의 짝은 단순하지만 낭비가 있습니다. 자식은 곧 exec 해서 주소 공간을 버릴 텐데, fork 는 그 전에 부모의 주소 공간을 복사할 준비부터 하기 때문입니다.
+
+부모가 클수록 그 낭비도 커집니다. 리눅스가 그 낭비를 줄이려고 둔 길 셋, `vfork`, `posix_spawn`, `clone` 을 봅니다.
+
+## 한눈에 보기
+
+- fork 는 메모리 내용 대신 **페이지 표**를 복사하고 칸을 쓰기 금지로 바꿉니다. 그래도 부모의 메모리가 클수록 느려집니다.
+- `vfork` 는 표를 복사하지 않고 **부모의 메모리를 빌립니다**. 그동안 부모는 멈추고, 자식은 exec 나 `_exit` 만 해야 합니다.
+- glibc 의 `posix_spawn` 은 같은 방식을 안에서 안전하게 씁니다. 512 MiB 부모에서도 0.2 ms 였습니다.
+- 셋 다, 그리고 스레드를 만드는 `pthread_create` 도 커널 안에서는 **`kernel_clone`** 하나로 들어가고 플래그만 다릅니다.
+
+## 애니메이션으로 보기
+
+위가 부모와 자식, 가운데가 각자의 페이지 표, 아래가 실제 메모리입니다. 선은 어느 표가 어느 메모리를 가리키는지 보여 줍니다.
+
+<VforkPosixSpawnCloneScene />
+
+- [1단계](?s=0&step=1#anim-1): fork 는 자식 몫의 페이지 표 복사본을 만든다.
+- [3단계](?s=0&step=3#anim-1): 512 MiB 부모에서 fork 는 4.3 ms 걸렸다.
+- [1단계](?s=1&step=1#anim-1): posix_spawn 의 자식은 부모의 표를 빌리고, 부모는 멈춘다.
+- [4단계](?s=2&step=4#anim-1): 네 호출이 모두 `kernel_clone` 으로 들어간다.
+
+## fork 가 복사하는 것은 페이지 표다
+
+[fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html) 는 리눅스의 fork 가 copy-on-write 라서, 드는 비용은 부모의 **페이지 표를 복제하는 시간과 메모리**, 그리고 자식의 태스크 구조를 만드는 일뿐이라고 설명합니다.
+
+페이지 표는 가상 주소의 페이지마다 실제 메모리 어디에 있는지 적은 표입니다. 4 KiB 페이지로 512 MiB 를 쓰면 칸이 131,072 개입니다. fork 는 이 칸들을 자식 몫으로 복사하고, 두 쪽을 모두 쓰기 금지로 바꿉니다. 나중에 먼저 쓰는 쪽이 그 페이지 하나만 복사합니다.
+
+부모가 메모리를 실제로 채운 뒤 fork 와 posix_spawn 을 각각 200번 부르고, 부모에게 호출이 돌아오기까지의 평균을 쟀습니다. 세 번 잰 가운데 값입니다.
+
+| 부모가 채운 메모리 | fork | posix_spawn |
+|---|---|---|
+| 0 MiB | 0.1 ms | 0.2 ms |
+| 32 MiB | 0.3 ms | 0.2 ms |
+| 128 MiB | 1.2 ms | 0.2 ms |
+| 512 MiB | 4.3 ms | 0.2 ms |
+
+fork 는 메모리에 비례해 늘고, posix_spawn 은 그대로입니다. 몇 ms 가 작아 보여도 명령을 자주 띄우는 큰 서버에서는 쌓입니다. 실험은 큰 페이지가 섞이지 않게 `madvise(MADV_NOHUGEPAGE)` 를 걸었습니다.
+
+## vfork: 빌리고 기다린다
+
+[vfork(2)](https://man7.org/linux/man-pages/man2/vfork.2.html) 는 페이지 표를 복사하지 않습니다. 자식은 exec 하거나 끝날 때까지 **부모의 메모리를 스택까지 함께** 쓰고, 그동안 vfork 를 부른 부모 스레드는 멈춥니다.
+
+그래서 규칙이 엄격합니다. 자식은 vfork 를 부른 함수에서 return 해서도, `exit` 를 불러서도 안 되고 `_exit` 나 exec 만 불러야 합니다. return 하면 부모의 스택을 망가뜨리고, `exit` 는 부모의 stdio 버퍼를 비웁니다.
+
+자바로 치면 남의 객체를 잠깐 빌려 받은 메서드가 그 필드를 하나도 건드리지 않겠다고 약속하는 셈인데, 컴파일러가 이 약속을 지켜 주지 않습니다. POSIX 는 2008년판에서 `vfork` 를 표준에서 뺐습니다.
+
+## posix_spawn: 안에서 안전하게 빌린다
+
+[posix_spawn(3)](https://man7.org/linux/man-pages/man3/posix_spawn.3.html) 은 "새 프로그램을 띄워 줘" 를 한 번에 부탁하는 함수입니다. glibc 는 이것을 `CLONE_VM` 과 `CLONE_VFORK` 로 clone 해서 만들고, 자식은 따로 마련한 작은 스택에서 돕니다.
+
+리다이렉션은 `posix_spawn_file_actions_adddup2` 같은 함수로 미리 적어 두면 자식이 exec 전에 실행합니다. glibc 는 2.24 부터 exec 가 실패하면 그 errno 를 `posix_spawn` 의 반환값으로 부모에게 돌려줍니다. POSIX 는 `posix_spawn` 이 성공을 돌려주고 자식이 127 로 끝나는 방식도 허용하며, posix_spawn(3) 설명서는 아직 그 방식으로 적혀 있습니다.
+
+```c
+int r = posix_spawn(&pid, "/nope", NULL, NULL, args, environ);
+printf("posix_spawn returned %d (%s)\n", r, strerror(r));
+```
+
+```text
+posix_spawn returned 2 (No such file or directory)
+```
+
+흔히 쓰는 fork 와 exec 코드였다면, 부모는 자식의 종료 코드 127 을 거둔 뒤에야 실패를 알았을 것입니다. 자바의 `ProcessBuilder` 도 리눅스에서 이 `posix_spawn` 을 씁니다.
+
+## clone: 무엇을 함께 쓸지 고른다
+
+[clone(2)](https://man7.org/linux/man-pages/man2/clone.2.html) 은 새 태스크가 부모와 **무엇을 함께 쓸지 플래그로 고르는** 호출입니다. 네 가지를 한 프로그램에서 부르고 `strace` 로 본 모습입니다. 주소 값은 줄였습니다.
+
+```text
+-- fork
+clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=...) = 16
+-- vfork
+vfork( <unfinished ...>
+[pid    17] execve("/bin/true", ...) <unfinished ...>
+[pid    15] <... vfork resumed>)        = 17
+-- posix_spawn
+clone3({flags=CLONE_VM|CLONE_VFORK|CLONE_CLEAR_SIGHAND, exit_signal=SIGCHLD, stack=..., stack_size=0x9000}, 88 <unfinished ...>
+[pid    18] execve("/bin/true", ...) <unfinished ...>
+[pid    15] <... clone3 resumed>)       = 18
+-- pthread_create
+clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, ...}, 88) = 19
+```
+
+vfork 와 posix_spawn 에서는 자식의 `execve` 가 시작된 뒤에야 부모의 호출이 돌아왔습니다(`resumed`). 부모가 멈춰 있었다는 뜻입니다.
+
+| 플래그 | 하는 일 |
+|---|---|
+| `CLONE_VM` | 메모리를 페이지 표째 함께 씀 |
+| `CLONE_VFORK` | 부모를 자식이 exec 하거나 끝날 때까지 멈춤 |
+| `CLONE_FILES` | 서술자 표를 함께 씀 |
+| `CLONE_SIGHAND` | 시그널 처리기 표를 함께 씀 |
+| `CLONE_THREAD` | 같은 스레드 그룹에 넣음. 새 프로세스가 아니라 스레드가 됨 |
+| `CLONE_CLEAR_SIGHAND` | 부모가 단 처리기를 자식에서 기본값으로 되돌림 (`clone3`, 리눅스 5.5) |
+
+프로세스와 스레드의 차이가 이 플래그 몇 개입니다. 리눅스 커널 안에서는 둘 다 같은 태스크 구조이고, 무엇을 함께 쓰느냐만 다릅니다.
+
+도커의 기본 seccomp 설정 아래에서는 `clone3` 가 `ENOSYS` 로 돌아와 glibc 가 `clone` 으로 다시 부르는 모습이 보였습니다. 위 출력은 seccomp 를 끄고 얻은 것입니다.
+
+## kernel_clone: 커널 안의 한 입구
+
+리눅스 소스 [kernel/fork.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/fork.c?h=v6.18) 를 보면 `fork`, `vfork`, `clone`, `clone3` 시스템 호출이 모두 인자만 채워 `kernel_clone` 을 부릅니다. `vfork` 는 `CLONE_VFORK | CLONE_VM` 을 채워 넣는 식입니다.
+
+그래서 이 레슨의 세 길은 서로 다른 장치가 아니라, 한 함수에 **다른 플래그를 넘기는 방법**들입니다.
+
+## 확인 퀴즈
+
+<Quiz questions={VFORK_POSIX_SPAWN_CLONE_QUIZ} />
+
+## 출처
+
+- [fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html): copy-on-write, 비용은 페이지 표 복제와 태스크 구조. [vfork(2)](https://man7.org/linux/man-pages/man2/vfork.2.html): 부모를 멈추고 메모리를 함께 씀, 자식이 해도 되는 일, POSIX.1-2008 에서 빠짐
+- [posix_spawn(3)](https://man7.org/linux/man-pages/man3/posix_spawn.3.html): glibc 의 `CLONE_VM` 과 `CLONE_VFORK`, 파일 동작. [clone(2)](https://man7.org/linux/man-pages/man2/clone.2.html): 플래그와 `clone3`, `CLONE_CLEAR_SIGHAND`
+- glibc 2.41 소스 [spawni.c](https://sourceware.org/git/?p=glibc.git;a=blob;f=sysdeps/unix/sysv/linux/spawni.c;hb=glibc-2.41): 자식이 exec 오류를 적어 두면 부모가 돌려줌. 도커 기본 seccomp 설정 [default.json](https://github.com/moby/profiles/blob/seccomp/v0.3.0/seccomp/default.json): `CAP_SYS_ADMIN` 이 없으면 `clone3` 에 `ENOSYS`(38)
+- 리눅스 소스 [kernel/fork.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/fork.c?h=v6.18): `kernel_clone` 과 시스템 호출들. [madvise(2)](https://man7.org/linux/man-pages/man2/madvise.2.html): `MADV_NOHUGEPAGE`
+- 시간과 `strace` 출력은 이 글을 쓸 때 x86-64 리눅스 6.18 WSL2 위에서 네트워크를 끄고 CPU 1개로 제한한 `gcc:14` 컨테이너(Debian 13, glibc 2.41, strace 를 더함)로 얻었습니다. 시간은 기계마다 다릅니다.

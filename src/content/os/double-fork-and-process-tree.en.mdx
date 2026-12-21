@@ -1,0 +1,109 @@
+import { DoubleForkAndProcessTreeScene } from "@/animations/double-fork-and-process-tree/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DOUBLE_FORK_AND_PROCESS_TREE_QUIZ } from "./double-fork-and-process-tree.quiz";
+
+A program started from a terminal is tied to that terminal and its shell. Close the window or log out, and it tends to end with them. A server program, though, has to keep running after the person who started it leaves.
+
+Old Unix daemons cut that tie with a sequence of two `fork` calls. To follow the sequence you first need the **tree, groups and sessions** that processes live in.
+
+## At a glance
+
+- Every process has a parent and belongs to a process group (PGID) and a session (SID). A session has one controlling terminal or none.
+- `setsid` creates a new session and cuts the process off from the terminal. A group leader cannot call it (EPERM), so the program forks first.
+- A session leader can acquire a terminal again, so the program forks once more and gives the work to a grandchild that is not a leader.
+- The middle child ends at once and is reaped by the parent; the orphaned grandchild is adopted by PID 1.
+
+## Watch it
+
+The four rows of each card are the parent (PPID), group (PGID), session (SID) and controlling terminal, and each rounded area is one session. PIDs 14, 15 and 16 from the experiment are drawn as 400, 401 and 402.
+
+<DoubleForkAndProcessTreeScene />
+
+- [Step 2](?s=0&step=2#anim-1): with `setsid`, 401 becomes leader of a new session and loses the terminal.
+- [Step 3](?s=0&step=3#anim-1): grandchild 402 is in session 401 but is not its leader.
+- [Step 4](?s=0&step=4#anim-1): when 401 ends, PID 1 adopts 402.
+- Second scenario, [step 1](?s=1&step=1#anim-1): `setsid` in a group leader gives EPERM.
+
+## The process tree, groups and sessions
+
+Every process we start has a parent, so they form a tree rooted at PID 1. PID 1 itself, and on a full system PID 2 (kthreadd), the root of the kernel threads, are started by the kernel with no parent process. Apart from the tree there are two groupings.
+
+| Grouping | ID | What it groups |
+|---|---|---|
+| process group | PGID | one shell job; the two processes of `ls \| wc` share a group |
+| session | SID | one login; several groups and one controlling terminal |
+
+The process whose PID equals the ID is that grouping's **leader**. While the daemon was alive, `ps` printed this tree.
+
+```text
+    PID    PPID    PGID     SID TT       COMMAND
+      1       0       1       1 ?        sh
+     12       1       1       1 ?        script
+     13      12      13      13 pts/0     \_ sh
+     14      13      14      13 pts/0         \_ dfork
+     16       1      15      15 ?        dfork
+     17      16      15      15 ?         \_ sh
+     18      17      15      15 ?             \_ ps
+```
+
+14 is in the session of the shell (13) and tied to terminal `pts/0`. Daemon 16 runs under PID 1, **in its own session 15, with no terminal** (`?`). 17 and 18 are children the daemon started to run `ps`.
+
+## The double fork, step by step
+
+```c
+pid_t a = fork();
+if (a > 0) {                      // the original program
+    waitpid(a, NULL, 0);          // reap only the middle child, then carry on
+    return 0;
+}
+setsid();                         // middle child: leader of a new session, no terminal
+if (fork() > 0) _exit(0);         // the middle child ends at once
+chdir("/");                       // grandchild: becomes the daemon
+umask(0);
+// reopen 0, 1 and 2 on /dev/null
+```
+
+The experiment's output follows; each line matches a step of the scene.
+
+```text
+start   pid=14 ppid=13 pgid=14 sid=13 tty=pts/0
+start   setsid() = -1 EPERM
+child   pid=15 ppid=14 pgid=14 sid=13 tty=pts/0
+setsid  pid=15 ppid=14 pgid=15 sid=15 tty=?
+start   reaped 15
+daemon  pid=16 ppid=1 pgid=15 sid=15 tty=?
+daemon  open(/dev/tty) = -1 ENXIO
+```
+
+## First fork: get a process that is not a leader
+
+`setsid` fails with **EPERM if the caller is a group leader**. A job-control shell gives every job its own group, so a program started by a shell is usually the leader of its group. The second line of the output is that failure.
+
+A child made by `fork` is an ordinary member of its parent's group, so `setsid` succeeds there. The child becomes leader of a new session and a new group, and **loses its controlling terminal**.
+
+## Second fork: never get a terminal again
+
+On Linux, when a session leader with no controlling terminal first opens a terminal without `O_NOCTTY`, that terminal becomes the session's controlling terminal. Acquiring a controlling terminal is something **only a session leader** can do.
+
+So the program forks once more and gives the work to a grandchild that is not a leader. Even if the grandchild opens a terminal by mistake, it is not tied to it. The last line shows that the daemon has no controlling terminal: opening `/dev/tty`, which means the controlling terminal, returns ENXIO.
+
+## When the terminal closes
+
+If a session leader that held a terminal ends, the kernel sends `SIGHUP` to the terminal's foreground group. An interactive bash that receives `SIGHUP` resends it to all its jobs and exits. A daemon sits **in another session with no terminal**, so it receives neither signal.
+
+> Today's systemd services skip this sequence. daemon(7) tells new-style daemons that these steps are unnecessary and should not be done. The service runs in the foreground, and the service manager takes care of detaching and restarting. Java servers, which have no `fork`, are started this way too.
+
+In Java, `ProcessHandle.current().parent()` shows the parent, and `children()` and `descendants()` walk down the tree. How a shell actually handles groups and the terminal continues in [How a shell runs one command](/en/learn/os/shell-runs-a-command/).
+
+## Quiz
+
+<Quiz questions={DOUBLE_FORK_AND_PROCESS_TREE_QUIZ} />
+
+## Sources
+
+- Linux manual [setsid(2)](https://man7.org/linux/man-pages/man2/setsid.2.html): a new session, EPERM for a group leader, no controlling terminal. [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html): process groups and sessions, and the controlling terminal set when the session leader first opens a terminal
+- [daemon(7)](https://man7.org/linux/man-pages/man7/daemon.7.html): the old-style steps (fork, setsid, fork again) and new-style daemons. [open(2)](https://man7.org/linux/man-pages/man2/open.2.html): `O_NOCTTY`. [TIOCSCTTY(2const)](https://man7.org/linux/man-pages/man2/TIOCSCTTY.2const.html): must be a session leader
+- POSIX [11.1.3 Controlling Terminal](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap11.html): the session leader acquires the controlling terminal. [exit(3)](https://man7.org/linux/man-pages/man3/exit.3.html): SIGHUP to the foreground group when a session leader that holds the terminal ends. [Bash manual, Signals](https://www.gnu.org/software/bash/manual/html_node/Signals.html): resending SIGHUP to jobs
+- Java API [ProcessHandle](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/ProcessHandle.html): `parent()`, `children()`, `descendants()`
+- Linux 6.18 source [init/main.c](https://github.com/torvalds/linux/blob/v6.18/init/main.c): `rest_init` starts init (PID 1) and kthreadd (PID 2)
+- The output was taken while writing this, on x86-64 Linux 6.18 under WSL2, in a `gcc:14` container with networking off (Debian 13, glibc 2.41). The terminal is a pseudo-terminal made by `script`, and the program first made its own group with `setpgid(0, 0)`, as a job-control shell would.

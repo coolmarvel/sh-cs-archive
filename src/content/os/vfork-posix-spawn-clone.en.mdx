@@ -1,0 +1,119 @@
+import { VforkPosixSpawnCloneScene } from "@/animations/vfork-posix-spawn-clone/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { VFORK_POSIX_SPAWN_CLONE_QUIZ } from "./vfork-posix-spawn-clone.quiz";
+
+The pair of [fork and exec](/en/learn/os/exec-replaces-program/) is simple, but it wastes work. The child is about to exec and throw its address space away, yet fork first prepares a copy of the parent's address space.
+
+The bigger the parent, the bigger the waste. Let's look at the three ways Linux offers to cut it: `vfork`, `posix_spawn` and `clone`.
+
+## At a glance
+
+- fork copies the **page table** instead of the memory contents, and marks its entries read-only. Even so, it slows down as the parent's memory grows.
+- `vfork` copies no table and **borrows the parent's memory**. Meanwhile the parent stops, and the child must do nothing but exec or `_exit`.
+- glibc's `posix_spawn` uses the same approach safely, inside the library. Even with a 512 MiB parent it took 0.2 ms.
+- All three, and `pthread_create`, which makes threads, enter the kernel through **`kernel_clone`**; only the flags differ.
+
+## Watch it
+
+At the top are the parent and the child, in the middle their page tables, and at the bottom physical memory. The lines show which table points at which memory.
+
+<VforkPosixSpawnCloneScene />
+
+- [Step 1](?s=0&step=1#anim-1): fork makes a copy of the page table for the child.
+- [Step 3](?s=0&step=3#anim-1): with a 512 MiB parent, fork took 4.3 ms.
+- [Step 1](?s=1&step=1#anim-1): posix_spawn's child borrows the parent's table, and the parent stops.
+- [Step 4](?s=2&step=4#anim-1): all four calls enter through `kernel_clone`.
+
+## What fork copies is the page table
+
+[fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html) explains that Linux's fork uses copy-on-write, so its only cost is the **time and memory to duplicate the parent's page tables**, plus creating the child's task structure.
+
+The page table records, for each page of virtual addresses, where it sits in physical memory. Using 512 MiB in 4 KiB pages gives 131,072 entries. fork copies these entries for the child and marks both sides read-only. Later, whoever writes first copies just that one page.
+
+With the parent's memory actually filled, I called fork and posix_spawn 200 times each and measured the average time until the call returned in the parent. The values are the median of three runs.
+
+| Memory the parent filled | fork | posix_spawn |
+|---|---|---|
+| 0 MiB | 0.1 ms | 0.2 ms |
+| 32 MiB | 0.3 ms | 0.2 ms |
+| 128 MiB | 1.2 ms | 0.2 ms |
+| 512 MiB | 4.3 ms | 0.2 ms |
+
+fork grows with memory, posix_spawn stays flat. A few ms looks small, but it adds up on a big server that starts commands often. The experiment used `madvise(MADV_NOHUGEPAGE)` so huge pages would not mix in.
+
+## vfork: borrow and wait
+
+[vfork(2)](https://man7.org/linux/man-pages/man2/vfork.2.html) copies no page table. Until it execs or ends, the child **shares the parent's memory, stack included**, and the parent thread that called vfork stops.
+
+So the rules are strict. The child must not return from the function that called vfork, must not call `exit`, and may only call `_exit` or exec. Returning wrecks the parent's stack, and `exit` flushes the parent's stdio buffers.
+
+In Java terms, it is a method that borrows someone else's object and promises not to touch a single field, except that no compiler holds it to that promise. POSIX dropped `vfork` from the standard in its 2008 edition.
+
+## posix_spawn: borrowing safely, inside
+
+[posix_spawn(3)](https://man7.org/linux/man-pages/man3/posix_spawn.3.html) asks for "start this new program" in a single call. glibc builds it with clone and `CLONE_VM` plus `CLONE_VFORK`, and the child runs on a small stack set aside for it.
+
+Redirections are written down in advance with functions like `posix_spawn_file_actions_adddup2`, and the child carries them out before exec. Since glibc 2.24, if exec fails, the errno comes back to the parent as the return value of `posix_spawn`. POSIX also allows the other way, where `posix_spawn` succeeds and the child exits with 127, which is what the posix_spawn(3) manual page still describes.
+
+```c
+int r = posix_spawn(&pid, "/nope", NULL, NULL, args, environ);
+printf("posix_spawn returned %d (%s)\n", r, strerror(r));
+```
+
+```text
+posix_spawn returned 2 (No such file or directory)
+```
+
+With typical fork and exec code, the parent would only have learned of the failure after reaping the child's exit code 127. Java's `ProcessBuilder` also uses this `posix_spawn` on Linux.
+
+## clone: choosing what to share
+
+[clone(2)](https://man7.org/linux/man-pages/man2/clone.2.html) is the call where **flags choose what the new task shares** with its parent. Here are all four called from one program, seen through `strace`. Addresses are trimmed.
+
+```text
+-- fork
+clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=...) = 16
+-- vfork
+vfork( <unfinished ...>
+[pid    17] execve("/bin/true", ...) <unfinished ...>
+[pid    15] <... vfork resumed>)        = 17
+-- posix_spawn
+clone3({flags=CLONE_VM|CLONE_VFORK|CLONE_CLEAR_SIGHAND, exit_signal=SIGCHLD, stack=..., stack_size=0x9000}, 88 <unfinished ...>
+[pid    18] execve("/bin/true", ...) <unfinished ...>
+[pid    15] <... clone3 resumed>)       = 18
+-- pthread_create
+clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, ...}, 88) = 19
+```
+
+With vfork and posix_spawn, the parent's call returned (`resumed`) only after the child's `execve` had started. That means the parent was stopped.
+
+| Flag | What it does |
+|---|---|
+| `CLONE_VM` | shares memory, page table and all |
+| `CLONE_VFORK` | stops the parent until the child execs or ends |
+| `CLONE_FILES` | shares the descriptor table |
+| `CLONE_SIGHAND` | shares the table of signal handlers |
+| `CLONE_THREAD` | joins the same thread group: a thread, not a new process |
+| `CLONE_CLEAR_SIGHAND` | resets the parent's handlers to defaults in the child (`clone3`, Linux 5.5) |
+
+The difference between a process and a thread is these few flags. Inside the Linux kernel both are the same task structure; only what they share differs.
+
+Under Docker's default seccomp settings, `clone3` came back with `ENOSYS` and glibc called `clone` again instead. The output above was taken with seccomp off.
+
+## kernel_clone: one entrance in the kernel
+
+In the Linux source [kernel/fork.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/fork.c?h=v6.18), the `fork`, `vfork`, `clone` and `clone3` system calls all just fill in arguments and call `kernel_clone`. `vfork`, for instance, fills in `CLONE_VFORK | CLONE_VM`.
+
+So the three ways in this lesson are not separate machinery. They are ways of **passing different flags to one function**.
+
+## Quiz
+
+<Quiz questions={VFORK_POSIX_SPAWN_CLONE_QUIZ} />
+
+## Sources
+
+- [fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html): copy-on-write; the cost is duplicating page tables and the task structure. [vfork(2)](https://man7.org/linux/man-pages/man2/vfork.2.html): stops the parent and shares memory, what the child may do, removed in POSIX.1-2008
+- [posix_spawn(3)](https://man7.org/linux/man-pages/man3/posix_spawn.3.html): glibc's `CLONE_VM` and `CLONE_VFORK`, file actions. [clone(2)](https://man7.org/linux/man-pages/man2/clone.2.html): the flags, `clone3`, `CLONE_CLEAR_SIGHAND`
+- glibc 2.41 source [spawni.c](https://sourceware.org/git/?p=glibc.git;a=blob;f=sysdeps/unix/sysv/linux/spawni.c;hb=glibc-2.41): the child writes the exec error for the parent to return. Docker's default seccomp profile [default.json](https://github.com/moby/profiles/blob/seccomp/v0.3.0/seccomp/default.json): `clone3` gets `ENOSYS` (38) without `CAP_SYS_ADMIN`
+- Linux source [kernel/fork.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/fork.c?h=v6.18): `kernel_clone` and the system calls. [madvise(2)](https://man7.org/linux/man-pages/man2/madvise.2.html): `MADV_NOHUGEPAGE`
+- The timings and `strace` output were taken while writing this, on x86-64 Linux 6.18 under WSL2, in a `gcc:14` container with networking off and one CPU (Debian 13, glibc 2.41, strace added). Timings vary by machine.

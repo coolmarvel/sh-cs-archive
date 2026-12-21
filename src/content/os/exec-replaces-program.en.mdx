@@ -1,0 +1,114 @@
+import { ExecReplacesProgramScene } from "@/animations/exec-replaces-program/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { EXEC_REPLACES_PROGRAM_QUIZ } from "./exec-replaces-program.quiz";
+
+Imagine movers walking into a house and replacing every piece of furniture while the address and the nameplate stay the same. The mailbox key stays too, but any box labelled "throw away when moving" goes.
+
+That is what `exec` does. Where [fork](/en/learn/os/fork-returns-twice/) makes one more process, `exec` **keeps the process and swaps only the program running in it**.
+
+## At a glance
+
+- The `exec` family creates no new process; it overwrites the current process's memory with a new program.
+- The PID, PPID, open files, working directory and ignored signals stay.
+- Descriptors marked close-on-exec are closed, caught signals go back to default, and only the calling thread is left.
+- On success it never returns. If it returned, it failed, so a forked child ends right away with `_exit(127)`.
+
+## Watch it
+
+The first scenario shows PID 200 going from running `prog` to running `/bin/uname`. The big frame is the one process, with its memory, descriptors and other settings drawn inside.
+
+<ExecReplacesProgramScene />
+
+- [Step 2](?s=0&step=2#anim-1): only the memory and the buffer turn into `uname`'s.
+- [Step 4](?s=0&step=4#anim-1): only descriptor 4, marked close-on-exec, is closed.
+- Second scenario, [step 2](?s=1&step=2#anim-1): an `exec` that finds no command returns to the next line.
+- Third scenario, [step 4](?s=2&step=4#anim-1): without `_exit`, `end` is printed eight times.
+
+## Seven exec functions and how to read their names
+
+Of these seven, only `execve` is a system call (Linux also has a second one, `execveat`). The other six, `execl`, `execlp`, `execle`, `execv`, `execvp` and `execvpe`, are C library front doors that arrange the arguments and call `execve`. The letters after `exec` tell you how to use each one.
+
+| Letter | Meaning |
+|---|---|
+| `l` | arguments listed one by one, ending with `NULL` (list) |
+| `v` | arguments in one array (vector) |
+| `p` | if the name has no slash, search `PATH` for it |
+| `e` | pass the new environment yourself; otherwise the current one is passed on |
+
+So `execlp("uname", "uname", "-s", (char *) NULL)` finds `uname` in `PATH` and runs it with `-s`. The first argument is the file to find and the new program's `argv` starts from the second, which is why the name appears twice.
+
+## What stays and what changes
+
+A program changed its `chdir`, `umask` and `nice`, opened two files, set up three signals and started a second thread, then ran itself again with `execl` to compare before and after.
+
+| Item | Before exec | After exec |
+|---|---|---|
+| PID, PPID | 17, 1 | 17, 1 |
+| working dir, umask, nice | `/tmp`, 0027, 5 | unchanged |
+| environment variable `SECRET` | 42 | 42 (`execl` passes the current environment) |
+| descriptor 3 | open, offset 2 | open, offset 2 |
+| descriptor 4 (`O_CLOEXEC`) | open | closed |
+| `SIGUSR1` | handler | default |
+| `SIGUSR2` | ignored | ignored |
+| `SIGWINCH` | blocked | blocked |
+| threads | 2 | 1 |
+
+A rule of thumb: **what lived in memory is gone, and most of what the kernel was holding stays.** execve(2) lists the exceptions, such as close-on-exec descriptors, POSIX timers and memory locks. The handler function lived in the old program's memory, so with nothing to call the signal goes back to default; ignoring and blocking need no function and stay.
+
+Functions registered with `atexit` and the [stdio buffer](/en/learn/os/fork-and-stdio-buffers/) are memory too, so they vanish as well. Descriptors live in the kernel's table and stay, but one opened with `O_CLOEXEC` is closed by the kernel at `exec`, which is how you keep a file away from the new program.
+
+## A successful exec never returns
+
+A successful `exec` has no code to return to, because the old program is gone entirely. So the line after `exec` runs **only when it failed**.
+
+```c
+pid_t pid = fork();
+if (pid == 0) {
+    execlp("uname", "uname", "-s", (char *) NULL);
+    perror("execlp");     // reaching here means it failed
+    _exit(127);
+}
+```
+
+`_exit` rather than `exit` because the child is a copy of the parent: `exit` would flush the buffers copied from the parent and even run the parent's `atexit` functions.
+
+127 is a shell convention: 127 when the command is not found, 126 when it is found but cannot be executed.
+
+```text
+$ sh -c nosuchcmd; echo "status $?"
+sh: 1: nosuchcmd: not found
+status 127
+$ sh -c /tmp/noexec.sh; echo "status $?"
+sh: 1: /tmp/noexec.sh: Permission denied
+status 126
+```
+
+## When _exit is missing
+
+A child that does not end on the failure path carries on with the same code as its parent. Inside a loop, that child forks on the next round too.
+
+```c
+for (int i = 0; i < 3; i++) {
+    if (fork() == 0) {
+        execlp("nosuchcmd", "nosuchcmd", (char *) NULL);
+        // _exit(127); is missing
+    }
+}
+while (wait(NULL) > 0) ;
+printf("end %d\n", getpid());
+```
+
+This program prints `end` eight times, and only once with `_exit(127)` added, because the number of live processes **doubles** every round. In a long-running loop such as a server, it keeps growing until it hits the process limit.
+
+> Despite its name, Java's `Runtime.exec` does not replace the running JVM; it starts a new process. There is no API to swap the JVM for another program. How it starts one is in [Java ProcessBuilder](/en/learn/os/java-processbuilder/).
+
+## Quiz
+
+<Quiz questions={EXEC_REPLACES_PROGRAM_QUIZ} />
+
+## Sources
+
+- Linux manual [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): never returns, the list of attributes not preserved, other threads destroyed, close-on-exec. [exec(3)](https://man7.org/linux/man-pages/man3/exec.3.html): `l`, `v`, `p`, `e` and the `PATH` search. [execveat(2)](https://man7.org/linux/man-pages/man2/execveat.2.html): the second exec system call, relative to a directory descriptor
+- [signal(7)](https://man7.org/linux/man-pages/man7/signal.7.html): caught signals reset to default at exec, ignored ones unchanged. [fcntl(2)](https://man7.org/linux/man-pages/man2/fcntl.2.html): `FD_CLOEXEC`
+- POSIX [exec](https://pubs.opengroup.org/onlinepubs/9799919799/functions/exec.html): PPID, working directory, umask, nice value and signal mask carry over. [Shell Command Language 2.8.2](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_08_02): 127 and 126
+- The output was taken while writing this, on x86-64 Linux 6.18 under WSL2, in a `gcc:14` container with networking off (Debian 13, glibc 2.41). PPID 1 is the container's first process.

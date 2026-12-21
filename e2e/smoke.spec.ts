@@ -2651,66 +2651,6 @@ test("inode and links lesson in English", async ({ page }) => {
   );
 });
 
-test("운영체제 레슨: fork, exec, wait 재생기의 셸 순서, 상태 값, 입양, 정지 장면, 퀴즈 (CASE-230, CASE-233, CASE-234, CASE-236, CASE-238)", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/os/fork-exec-wait/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "fork, exec, wait 와 프로세스 나무" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", { name: /^프로세스 만들기와 거두기: / });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  const scene = (name: RegExp) => player.getByRole("img", { name });
-  await expect(async () => {
-    await slider.fill("8");
-    await expect(
-      scene(/^shell exec; 200: execve\(.*200 uname R \[ppid 100, pgid 200, fd0 tty, fd1 out\.txt/),
-    ).toBeVisible({ timeout: 1000 });
-  }).toPass();
-
-  await player.getByRole("radio", { name: "wait 와 상태" }).click();
-  await slider.fill("8");
-  await expect(
-    scene(/^wait reap; 300: waitpid\(-1, &st, 0\) = 302; .*st 0x000f.*302 by 300$/),
-  ).toBeVisible();
-
-  await player.getByRole("radio", { name: "이중 fork" }).click();
-  await slider.fill("4");
-  await expect(scene(/^daemon orphan; .*402 server R \[ppid 1, sid 401\]/)).toBeVisible();
-  await snap(page, "fork-exec-wait-player", testInfo.project.name);
-
-  await player.getByRole("radio", { name: "fork 두 번" }).click();
-  await slider.fill("10");
-  await expect(scene(/^twice write; .*out 4 lines$/)).toBeVisible();
-
-  const stills = page.locator("figure.still");
-  await expect(stills).toHaveCount(4);
-  await expect(stills.nth(3).getByRole("img", { name: /^daemon orphan; / })).toBeVisible();
-  await stills.nth(1).scrollIntoViewIfNeeded();
-  await snap(page, "fork-exec-wait-still", testInfo.project.name);
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q4 = quiz.getByRole("group", { name: "문제 4 / 7" });
-  await q4.getByRole("radio", { name: "시그널 15(SIGTERM)로 끝났다" }).check();
-  await expect(q4.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("fork, exec, wait lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/os/fork-exec-wait/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "fork, exec, wait and the process tree" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", { name: /^Making and reaping processes: / });
-  await player.getByRole("radio", { name: "double fork" }).click();
-  await player.getByRole("slider", { name: "Position" }).fill("4");
-  await expect(player.locator(".stage-iso-chip-label:visible", { hasText: "adopted" })).toHaveCount(
-    1,
-  );
-});
-
 test("자료구조 레슨: 이진 탐색 트리 재생기의 찾기, 후속자 베끼기, 한 줄 나무, 레드블랙, 정지 장면, 퀴즈 (CASE-250, CASE-252, CASE-253, CASE-254)", async ({
   page,
 }, testInfo) => {
@@ -3348,7 +3288,6 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/os/page-replacement/",
     "/learn/os/mmap/",
     "/learn/os/cpu-scheduling/",
-    "/learn/os/fork-exec-wait/",
     "/learn/os/linux-inode-links/",
     "/learn/db/normalization/",
     "/learn/dsa/array-linked-list/",
@@ -3706,8 +3645,6 @@ const SCENE_PAGES = [
   "/en/learn/dsa/dynamic-programming/",
   "/learn/dsa/binary-search-tree/",
   "/en/learn/dsa/binary-search-tree/",
-  "/learn/os/fork-exec-wait/",
-  "/en/learn/os/fork-exec-wait/",
   "/learn/os/linux-inode-links/",
   "/en/learn/os/linux-inode-links/",
   "/learn/db/normalization/",

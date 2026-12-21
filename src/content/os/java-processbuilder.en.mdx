@@ -1,0 +1,130 @@
+import { JavaProcessBuilderScene } from "@/animations/java-processbuilder/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { JAVA_PROCESSBUILDER_QUIZ } from "./java-processbuilder.quiz";
+
+[Java has no fork](/en/learn/os/fork-in-threaded-programs/). It starts new programs with `ProcessBuilder` instead. Under that one line, the JVM uses exactly the calls this group has covered.
+
+Let's follow, with `strace` and experiments, how JDK 21 on Linux starts a child, reaps it and ends it.
+
+## At a glance
+
+- `start()` uses [posix_spawn](/en/learn/os/vfork-posix-spawn-clone/) to start a helper called **jspawnhelper**, which sets things up and then execs the real program. There are two execs.
+- A finished child is reaped with `waitpid` by the **process reaper** thread. No zombie stays, even if you never call `waitFor()`.
+- A child ended by a signal gets the exit value **128 + signal number**, as in a shell. For SIGTERM that is 143.
+- `destroy()` signals that one PID only. A grandchild survives, and PID 1 adopts it.
+
+## Watch it
+
+On the left is the JVM, showing what the main thread and the process reaper thread are doing. On the right is the child.
+
+<JavaProcessBuilderScene />
+
+- [Step 1](?s=0&step=1#anim-1): posix_spawn starts jspawnhelper, the first exec.
+- [Step 3](?s=0&step=3#anim-1): the helper execs uname, with the same PID.
+- [Step 5](?s=0&step=5#anim-1): the process reaper reaps it, so no zombie stays.
+- [Step 2](?s=1&step=2#anim-1): destroy sends SIGTERM to sh alone.
+- [Step 3](?s=1&step=3#anim-1): the reaper reaps sh, and the exit value is 128 + 15 = 143.
+- [Step 4](?s=1&step=4#anim-1): the grandchild sleep, adopted by PID 1, drops out of sh's descendants.
+
+## Inside start(): two execs
+
+I followed this Java code with `strace -f`. The working directory is /tmp, and descriptor 1 goes to out.txt.
+
+```java
+Process p = new ProcessBuilder("uname")
+        .directory(new File("/tmp"))
+        .redirectOutput(new File("/tmp/out.txt"))
+        .start();
+System.out.println("pid " + p.pid() + " exit " + p.waitFor());
+```
+
+```text
+23  clone3({flags=CLONE_VM|CLONE_VFORK|CLONE_CLEAR_SIGHAND, exit_signal=SIGCHLD, ...}, 88 <unfinished ...>
+35  execve("/opt/java/openjdk/lib/jspawnhelper", [".../jspawnhelper", "21.0.13.1+2-LTS", "9:10:12"], ...) <unfinished ...>
+23  <... clone3 resumed>)   = 35
+35  dup2(5, 0)              = 0
+35  dup2(4, 1)              = 1
+35  dup2(8, 2)              = 2
+35  dup2(12, 3)             = 3
+35  chdir("/tmp")           = 0
+35  execve("/opt/java/openjdk/bin/uname", ["uname"], ...) = -1 ENOENT (No such file or directory)
+35  execve("/usr/local/sbin/uname", ["uname"], ...) = -1 ENOENT (No such file or directory)
+35  execve("/usr/local/bin/uname", ["uname"], ...) = -1 ENOENT (No such file or directory)
+35  execve("/usr/sbin/uname", ["uname"], ...) = -1 ENOENT (No such file or directory)
+35  execve("/usr/bin/uname", ["uname"], ...) = 0
+36  wait4(35, [{WIFEXITED(s) && WEXITSTATUS(s) == 0}], 0, NULL) = 35
+```
+
+The leading number is the thread or process ID, and addresses and long paths are trimmed. 23 is the main thread that called `start()`, and `CLONE_VM|CLONE_VFORK` are the flags [glibc's posix_spawn](/en/learn/os/vfork-posix-spawn-clone/) uses. 35 is the child.
+
+The child first execs **jspawnhelper**. The argument `9:10:12` holds descriptor numbers: 9 and 10 are the two ends of the pipe that carries the settings (the helper reads 9 and closes 10 at once), and 12 is the write end of the failure pipe. Through the first pipe the helper receives settings such as the working directory and descriptors.
+
+The helper sets descriptors 0, 1 and 2 with `dup2`; this is the moment descriptor 1 becomes out.txt. It also moves the failure pipe from 12 to descriptor 3. Then it calls `chdir` and finds uname by **trying exec on each PATH directory in turn**. This container's PATH starts with the JDK's bin, so four failures show up.
+
+## Failure is reported over descriptor 3
+
+When exec succeeds, descriptor 3 closes by itself because of its close-on-exec mark, and the JVM learns of the success by reading end-of-file on the pipe. When it fails, the helper writes the errno to descriptor 3, and `start()` throws an exception.
+
+```text
+IOException: Cannot run program "nope": Exec failed, error: 2 (No such file or directory)
+```
+
+In the default POSIX_SPAWN mode the helper first sends an "alive" code (65535) on this pipe, because some posix_spawn implementations do not report a failed exec of the helper itself. After that, success is "it closed and nothing more came", failure is "an errno came". The close-on-exec mark that kept descriptors from leaking in [the previous lesson](/en/learn/os/fork-in-threaded-programs/) serves here as the signal of success.
+
+## The process reaper reaps
+
+The last line above, `wait4(35, ...)`, was called by thread 36, not by main. The JDK has a daemon thread called **process reaper** wait in `waitpid` for each child. In the experiment the thread's name carried the PID it was waiting for, as in `process reaper (pid 35)`.
+
+So no [zombie](/en/learn/os/zombies-and-orphans/) stays even if you never call `waitFor()`. I started `sleep 0.3`, looked at /proc 0.8 seconds later, and the child was already gone; `exitValue()` was 0.
+
+`waitFor()` only waits for and reads the value the reaper recorded. In Java terms, the reaper is the side that completes a `CompletableFuture`, and `onExit()` returns a future chained to that completion.
+
+## Ended by a signal: 128 + N
+
+Starting `sleep 30` and calling `destroy()` gave exit value 143; `destroyForcibly()` gave 137. 143 = 128 + 15 (SIGTERM) and 137 = 128 + 9 (SIGKILL).
+
+As the [wait lesson](/en/learn/os/wait-and-exit-status/) showed, the status the kernel hands back holds an exit code and a signal number separately. The JDK source says that for a signal it returns **0x80 + the signal number**, because that is what all Unix shells do.
+
+## destroy leaves grandchildren
+
+Starting `sh -c 'sleep 30 & wait'` puts a grandchild, sleep, under sh. Here is the experiment's order and output.
+
+```java
+Process sh = new ProcessBuilder("sh", "-c", "sleep 30 & wait").start();
+List<ProcessHandle> kids = sh.descendants().toList();   // descendants at this moment
+sh.destroy();
+```
+
+```text
+descendants before destroy = [39 .../sleep]
+sh exit = 143
+grandchild 39 alive=true parent=1 (me 22)
+sh.descendants() now = 0
+after destroying the list: alive=false
+```
+
+The path of sleep is trimmed. `destroy()` sent SIGTERM to sh only, and sleep lived on, adopted by PID 1 (here the container's `sh`). With sh gone, `sh.descendants()` could no longer find it, and only destroying from **the list taken earlier** ended it.
+
+So ending descendants first, then the parent, is the safe order. If the shell's last command is started with `exec`, as in `sh -c 'exec sleep 30'`, sh turns into sleep and no grandchild appears. In the experiment the descendant count was 0, and `destroy()` gave exit value 143.
+
+## Choosing the launch mechanism
+
+JDK 21 on Linux uses POSIX_SPAWN by default, and `-Djdk.lang.Process.launchMechanism=FORK` switches it. Running the same code with FORK showed a `clone` without `CLONE_VM`, followed by a direct search for uname with no jspawnhelper.
+
+```text
+46  clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, ...) = 58
+58  execve("/opt/java/openjdk/bin/uname", ["uname"], ...) = -1 ENOENT (No such file or directory)
+58  execve("/usr/bin/uname", ["uname"], ...) = 0
+```
+
+Three lines in the middle are left out. FORK is [the fork that copies page tables](/en/learn/os/vfork-posix-spawn-clone/), so the more memory the JVM actually uses, the longer each child launch waits.
+
+## Quiz
+
+<Quiz questions={JAVA_PROCESSBUILDER_QUIZ} />
+
+## Sources
+
+- Java API [ProcessBuilder](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/ProcessBuilder.html), [Process](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Process.html): `destroy`, `destroyForcibly`, `onExit`. [ProcessHandle](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/ProcessHandle.html): `descendants` is a snapshot
+- OpenJDK 21 source [ProcessImpl_md.c](https://github.com/openjdk/jdk21u/blob/jdk-21.0.13.1%2B2/src/java.base/unix/native/libjava/ProcessImpl_md.c): launch mechanisms and jspawnhelper. [childproc.c](https://github.com/openjdk/jdk21u/blob/jdk-21.0.13.1%2B2/src/java.base/unix/native/libjava/childproc.c): setting descriptors, the PATH search (glibc's execvp when the environment is unchanged, the JDK's own loop over the parent's PATH otherwise), reporting failure over descriptor 3. [ProcessHandleImpl_unix.c](https://github.com/openjdk/jdk21u/blob/jdk-21.0.13.1%2B2/src/java.base/unix/native/libjava/ProcessHandleImpl_unix.c): 0x80 + signal number. [ProcessHandleImpl.java](https://github.com/openjdk/jdk21u/blob/jdk-21.0.13.1%2B2/src/java.base/share/classes/java/lang/ProcessHandleImpl.java): the process reaper threads
+- The `strace` traces and outputs were taken while writing this, on x86-64 Linux 6.18 under WSL2, in an `eclipse-temurin:21-jdk` container with networking off (Ubuntu 26.04, OpenJDK 21.0.13.1, strace added). The `strace` of the default mechanism ran with seccomp off. The exception text differs between JDK versions.

@@ -9,6 +9,12 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v1.24.0 (2026-12-21)
+
+- 3차 운영체제 둘째 묶음: "fork, exec, wait" 를 작은 레슨 열 편으로 나눔: fork: 한 번 부르고 두 번 돌아온다, 출력이 두 번 나오는 까닭: 버퍼도 복사된다, exec: 프로그램만 갈아 끼운다, wait 와 상태 값, 좀비와 고아, 그리고 입양, 이중 fork 와 프로세스 나무, 셸이 명령 한 줄을 돌리는 순서, 스레드가 여럿일 때 fork 는 위험하다, vfork, posix_spawn, clone, 자바 ProcessBuilder 가 프로세스를 띄우는 법. 옛 주소는 묶음의 쪽을 보여 준다
+- 실험을 모두 다시 돌려(gcc:14, eclipse-temurin:21-jdk, strace) 출력과 시간을 레슨에 실음. 잠금이 복사되는 fork, 서술자가 새는 틈, clone 플래그, 메모리 크기별 fork 시간, 자바의 jspawnhelper 와 destroy 를 새로 다룸
+- 옛 장면 `src/animations/fork-exec/` 와 옛 레슨 파일을 정리
+
 ## v1.23.0 (2026-12-21)
 
 - 3차 운영체제 첫 묶음: "프로세스 상태 전이" 를 작은 레슨 네 편으로 나눔: 다섯 상태와 여섯 전이, 입출력 완료 뒤 왜 Ready 인가, PCB 와 문맥 교환, 자바 Thread.State 와 OS 상태. 옛 주소는 묶음의 쪽을 보여 준다

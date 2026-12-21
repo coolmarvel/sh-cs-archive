@@ -1,0 +1,114 @@
+import { ExecReplacesProgramScene } from "@/animations/exec-replaces-program/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { EXEC_REPLACES_PROGRAM_QUIZ } from "./exec-replaces-program.quiz";
+
+집 주소와 문패는 그대로 둔 채 이삿짐 업체가 들어와 가구를 몽땅 바꿔 놓는다고 해 봅시다. 우편함 열쇠는 그대로 두지만, "이사할 때 버려 주세요" 딱지를 붙인 상자만은 치웁니다.
+
+`exec` 가 하는 일이 이것입니다. [fork](/learn/os/fork-returns-twice/) 가 프로세스를 하나 더 만든다면, `exec` 는 **프로세스는 그대로 두고 그 안에서 도는 프로그램만** 바꿉니다.
+
+## 한눈에 보기
+
+- `exec` 계열 함수는 새 프로세스를 만들지 않고, 지금 프로세스의 메모리를 새 프로그램으로 덮어쓴다.
+- PID, PPID, 열린 파일, 작업 디렉터리, 무시하던 시그널은 남는다.
+- close-on-exec 를 단 서술자는 닫히고, 처리기를 단 시그널은 기본 동작으로, 스레드는 부른 하나만 남는다.
+- 성공하면 돌아오지 않는다. 돌아왔다면 실패한 것이니 `fork` 한 자식은 바로 `_exit(127)` 로 끝낸다.
+
+## 애니메이션으로 보기
+
+첫 시나리오는 PID 200 이 `prog` 를 돌리다가 `/bin/uname` 이 되는 과정입니다. 큰 틀이 프로세스 하나이고, 안에 메모리, 서술자, 그 밖의 설정을 나눠 그렸습니다.
+
+<ExecReplacesProgramScene />
+
+- [2단계](?s=0&step=2#anim-1): 메모리와 버퍼만 `uname` 의 것으로 바뀐다.
+- [4단계](?s=0&step=4#anim-1): close-on-exec 를 단 4번 서술자만 닫힌다.
+- 둘째 시나리오 [2단계](?s=1&step=2#anim-1): 명령을 못 찾은 `exec` 는 다음 줄로 돌아온다.
+- 셋째 시나리오 [4단계](?s=2&step=4#anim-1): `_exit` 를 빠뜨리면 `end` 가 여덟 번 찍힌다.
+
+## exec 함수 일곱 개, 이름 읽는 법
+
+이 일곱 가운데 시스템 호출은 `execve` 하나이고(리눅스에는 `execveat` 도 있습니다), `execl`, `execlp`, `execle`, `execv`, `execvp`, `execvpe` 여섯은 C 라이브러리가 인자를 맞춰 `execve` 를 부르는 앞문입니다. `exec` 뒤의 글자가 쓰는 법을 알려 줍니다.
+
+| 글자 | 뜻 |
+|---|---|
+| `l` | 인자를 하나씩 나열하고 끝에 `NULL` (list) |
+| `v` | 인자를 배열 하나로 (vector) |
+| `p` | 이름에 슬래시가 없으면 `PATH` 에서 찾는다 |
+| `e` | 새 환경 변수를 직접 넘긴다. 없으면 지금 환경을 그대로 |
+
+그래서 `execlp("uname", "uname", "-s", (char *) NULL)` 은 `PATH` 에서 `uname` 을 찾아 `-s` 를 붙여 실행합니다. 첫 인자는 찾을 파일, 둘째부터가 새 프로그램의 `argv` 라 이름을 두 번 씁니다.
+
+## 남는 것과 바뀌는 것
+
+`chdir`, `umask`, `nice` 를 바꾸고, 파일 둘을 열고, 시그널 셋을 설정하고, 스레드를 하나 더 띄운 프로그램이 `execl` 로 자기 자신을 다시 실행해 앞뒤를 비교했습니다.
+
+| 항목 | exec 전 | exec 뒤 |
+|---|---|---|
+| PID, PPID | 17, 1 | 17, 1 |
+| 작업 디렉터리, umask, nice | `/tmp`, 0027, 5 | 그대로 |
+| 환경 변수 `SECRET` | 42 | 42 (`execl` 은 지금 환경을 넘긴다) |
+| 3번 서술자 | 열림, 위치 2 | 열림, 위치 2 |
+| 4번 서술자 (`O_CLOEXEC`) | 열림 | 닫힘 |
+| `SIGUSR1` | 처리기 | 기본 동작 |
+| `SIGUSR2` | 무시 | 무시 |
+| `SIGWINCH` | 막아 둠 | 막아 둠 |
+| 스레드 | 2 | 1 |
+
+대강의 규칙은 이렇습니다. **메모리에 있던 것은 사라지고, 커널이 들고 있던 것은 대부분 남습니다.** close-on-exec 서술자, POSIX 타이머, 메모리 잠금처럼 남지 않는 것은 execve(2) 에 목록이 있습니다. 처리기 함수는 옛 프로그램의 메모리에 있었으니 부를 곳이 없어 기본 동작으로 돌아가고, 무시와 막아 둔 시그널은 함수가 필요 없어 남습니다.
+
+`atexit` 로 등록한 함수와 [stdio 버퍼](/learn/os/fork-and-stdio-buffers/)도 메모리라 함께 사라집니다. 서술자는 커널의 표에 있으니 남는데, 새 프로그램에 넘기고 싶지 않은 것은 `O_CLOEXEC` 로 열어 두면 `exec` 때 커널이 닫아 줍니다.
+
+## 성공하면 돌아오지 않는다
+
+성공한 `exec` 는 돌아갈 코드가 없습니다. 옛 프로그램이 통째로 사라졌기 때문입니다. 그래서 `exec` 다음 줄은 **실패했을 때만** 실행됩니다.
+
+```c
+pid_t pid = fork();
+if (pid == 0) {
+    execlp("uname", "uname", "-s", (char *) NULL);
+    perror("execlp");     // 여기 왔다면 실패다
+    _exit(127);
+}
+```
+
+`exit` 대신 `_exit` 를 쓰는 까닭은 자식이 부모의 복사본이라서입니다. `exit` 는 부모에게서 복사된 버퍼를 비우고 부모가 등록한 `atexit` 함수까지 부릅니다.
+
+127 은 셸의 관례입니다. 명령을 못 찾으면 127, 찾았지만 실행할 수 없으면 126 입니다.
+
+```text
+$ sh -c nosuchcmd; echo "status $?"
+sh: 1: nosuchcmd: not found
+status 127
+$ sh -c /tmp/noexec.sh; echo "status $?"
+sh: 1: /tmp/noexec.sh: Permission denied
+status 126
+```
+
+## _exit 를 빠뜨리면
+
+실패 길에서 끝내지 않은 자식은 부모와 같은 코드를 이어 돕니다. 반복문 안이라면 그 자식도 다음 차례에 `fork` 합니다.
+
+```c
+for (int i = 0; i < 3; i++) {
+    if (fork() == 0) {
+        execlp("nosuchcmd", "nosuchcmd", (char *) NULL);
+        // _exit(127); 를 빠뜨렸다
+    }
+}
+while (wait(NULL) > 0) ;
+printf("end %d\n", getpid());
+```
+
+이 프로그램은 `end` 를 여덟 줄 찍고, `_exit(127)` 을 넣으면 한 줄만 찍습니다. 반복마다 살아 있는 프로세스가 **두 배**가 되기 때문입니다. 서버처럼 오래 도는 반복문이면 프로세스 수 제한에 닿을 때까지 늘어납니다.
+
+> 자바의 `Runtime.exec` 는 이름과 달리 지금 JVM 을 바꾸지 않고 새 프로세스를 띄웁니다. JVM 을 다른 프로그램으로 갈아 끼우는 API 는 없습니다. 어떻게 띄우는지는 [자바 ProcessBuilder](/learn/os/java-processbuilder/) 에서 봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={EXEC_REPLACES_PROGRAM_QUIZ} />
+
+## 출처
+
+- 리눅스 설명서 [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): 돌아오지 않음, 남지 않는 속성 목록, 다른 스레드 제거, close-on-exec. [exec(3)](https://man7.org/linux/man-pages/man3/exec.3.html): `l`, `v`, `p`, `e` 와 `PATH` 검색. [execveat(2)](https://man7.org/linux/man-pages/man2/execveat.2.html): 디렉터리 서술자를 기준으로 하는 두 번째 exec 시스템 호출
+- [signal(7)](https://man7.org/linux/man-pages/man7/signal.7.html): exec 때 잡던 시그널은 기본 동작으로, 무시는 그대로. [fcntl(2)](https://man7.org/linux/man-pages/man2/fcntl.2.html): `FD_CLOEXEC`
+- POSIX [exec](https://pubs.opengroup.org/onlinepubs/9799919799/functions/exec.html): PPID, 작업 디렉터리, umask, nice, 시그널 마스크가 이어짐. [셸 명령 언어 2.8.2](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_08_02): 127 과 126
+- 출력은 이 글을 쓸 때 x86-64 리눅스 6.18 WSL2 위에서 네트워크를 끈 `gcc:14` 컨테이너(Debian 13, glibc 2.41)로 돌려 얻었습니다. PPID 1 은 컨테이너의 첫 프로세스입니다.

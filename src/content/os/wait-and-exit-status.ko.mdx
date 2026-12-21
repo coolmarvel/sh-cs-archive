@@ -1,0 +1,111 @@
+import { WaitAndExitStatusScene } from "@/animations/wait-and-exit-status/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WAIT_AND_EXIT_STATUS_QUIZ } from "./wait-and-exit-status.quiz";
+
+심부름을 보낸 아이가 돌아와 결과를 적은 쪽지를 보관함에 넣어 둡니다. 부모가 와서 쪽지를 꺼내 가기 전까지 그 칸은 비지 않습니다.
+
+리눅스의 자식 프로세스도 같습니다. 끝나면서 **어떻게 끝났는지 적은 값을 커널에 맡기고**, 부모는 `wait` 나 `waitpid` 로 그 값을 받아 갑니다. 받아 가는 일을 "거둔다(reap)" 고 합니다.
+
+## 한눈에 보기
+
+- 부모는 `wait` 나 `waitpid` 로 자식을 기다리고, 어떻게 끝났는지 담은 **상태 값**을 받는다.
+- 끝난 자식은 부모가 거둘 때까지 프로세스 표에 좀비로 남아 상태 값을 들고 있다.
+- 상태 값은 정수 하나에 여러 뜻을 비트로 나눠 담는다. 매크로로 갈래부터 묻고 값을 꺼낸다.
+- `WNOHANG` 를 주면 기다리지 않고, 기다릴 자식이 없으면 -1 과 `ECHILD` 가 온다.
+
+## 애니메이션으로 보기
+
+첫 시나리오는 부모 300 이 자식 301, 302 를 거두는 과정이고, 오른쪽 표(좁은 화면에서는 아래 표)는 커널이 들고 있는 자식들입니다. 둘째 시나리오는 상태 값 16비트를 세 칸으로 나눠 읽습니다.
+
+<WaitAndExitStatusScene />
+
+- [1단계](?s=0&step=1#anim-1): `WNOHANG` 는 기다리지 않고 0 을 돌려준다.
+- [4단계](?s=0&step=4#anim-1): 거두는 순간 상태 값이 부모에게 넘어가고 표의 줄이 빈다.
+- 둘째 시나리오 [2단계](?s=1&step=2#anim-1): `exit(300)` 은 44 로 남는다.
+- 둘째 시나리오 [4단계](?s=1&step=4#anim-1): 코어 파일을 남기면 7번 비트가 켜진다.
+
+## wait 와 waitpid
+
+```c
+pid_t wait(int *wstatus);                            // 아무 자식이나, 끝날 때까지
+pid_t waitpid(pid_t pid, int *wstatus, int options);
+```
+
+`wait(&st)` 는 `waitpid(-1, &st, 0)` 과 같습니다. `waitpid` 는 첫 인자로 누구를 기다릴지 고릅니다.
+
+| `pid` | 기다리는 자식 |
+|---|---|
+| 0 보다 큼 | 그 PID 하나 |
+| -1 | 아무 자식이나 |
+| 0 | 부모와 같은 프로세스 그룹의 자식 |
+| -1 보다 작음 | 프로세스 그룹 번호가 `pid` 의 절댓값인 자식 |
+
+돌려주는 값은 상태가 바뀐 자식의 PID 입니다. `WNOHANG` 를 주었는데 바뀐 자식이 없으면 0, 맞는 자식이 아예 없으면 -1 과 `ECHILD` 입니다. 옵션 `WUNTRACED` 와 `WCONTINUED` 를 더하면 멈춘 자식과 다시 돈 자식도 알려 줍니다.
+
+자바로 치면 `waitpid(pid, &st, 0)` 은 `process.waitFor()` 와, `WNOHANG` 로 끝났는지만 보는 일은 `process.isAlive()` 와 쓰임이 비슷합니다.
+
+## 상태 값 16비트
+
+상태 값은 `int` 하나지만 쓰는 곳은 낮은 16비트입니다. 리눅스와 glibc 는 이렇게 나눠 담습니다.
+
+| 끝난 모습 | 비트 15 ~ 8 | 비트 7 | 비트 6 ~ 0 | 예 |
+|---|---|---|---|---|
+| `exit(n)` | n 의 낮은 8비트 | 0 | 0 | `exit(3)` = 0x0300 |
+| 시그널로 죽음 | 0 | 코어를 남기면 1 | 시그널 번호 | SIGTERM = 0x000f |
+| 멈춤 | 멈추게 한 시그널 | 0 | 모두 1 (0x7f) | SIGSTOP = 0x137f |
+| 다시 돎 | 모두 1 | 1 | 모두 1 | 0xffff |
+
+실제로 자식을 여러 방법으로 끝내고 상태 값을 찍었습니다. 출력은 줄여 옮겼습니다.
+
+```text
+exit(3)     0x0300  code=3
+exit(300)   0x2c00  code=44
+SIGTERM     0x000f  sig=15 core=0
+SIGSEGV     0x008b  sig=11 core=128
+SIGSTOP     0x137f  stopped sig=19
+SIGCONT     0xffff  continued
+SIGKILL     0x0009  sig=9 core=0
+```
+
+`exit(300)` 이 44 가 된 것은 종료 코드가 **낮은 8비트만** 남기 때문입니다. 300 은 0x12c 이고 0x2c 가 44 입니다. 종료 코드는 0 ~ 255 안에서 고릅니다.
+
+## 매크로는 갈래부터
+
+위 배치는 리눅스의 것이고, POSIX 는 비트 자리가 아니라 매크로만 정합니다. 그래서 비트를 직접 읽지 않고 매크로를 쓰는데, **어느 갈래인지 먼저 묻고** 값을 꺼내야 합니다.
+
+```c
+int st;
+waitpid(child, &st, 0);
+if (WIFEXITED(st))
+    printf("exit %d\n", WEXITSTATUS(st));
+else if (WIFSIGNALED(st))
+    printf("signal %d%s\n", WTERMSIG(st), WCOREDUMP(st) ? " (core)" : "");
+```
+
+갈래를 묻지 않고 `WEXITSTATUS` 만 읽으면, SIGTERM 으로 죽은 자식에게서 0 이 나옵니다. 높은 8비트가 비어 있기 때문인데, 0 은 성공을 뜻하는 값이라 **죽은 자식을 성공으로 잘못 읽게** 됩니다.
+
+## 셸의 $? 는 128 + 시그널 번호
+
+셸은 시그널로 죽은 명령의 `$?` 를 128 + 시그널 번호로 보여 줍니다. 그래서 SIGTERM 이면 143, SIGKILL 이면 137 입니다.
+
+```text
+$ sh -c 'kill -TERM $$'; echo $?
+143
+$ sh -c 'exit 300'; echo $?
+44
+```
+
+이 값은 셸이 상태 값을 읽고 새로 만든 것이라, 상태 값 그 자체(0x000f)와는 다릅니다. POSIX 는 128 보다 크기만 하면 된다고 정하고, bash 는 128 + 번호를 씁니다. 위 출력도 bash 에서 얻었습니다.
+
+끝난 자식을 아무도 거두지 않으면 어떻게 되는지는 [좀비와 고아](/learn/os/zombies-and-orphans/)에서 이어 봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={WAIT_AND_EXIT_STATUS_QUIZ} />
+
+## 출처
+
+- 리눅스 설명서 [wait(2)](https://man7.org/linux/man-pages/man2/wait.2.html): `pid` 값의 뜻, `WNOHANG`, `WUNTRACED`, `WCONTINUED`, 0 과 `ECHILD`, 매크로. [exit(3)](https://man7.org/linux/man-pages/man3/exit.3.html): 부모에게 가는 값은 `status & 0377`
+- glibc 소스 [bits/waitstatus.h](https://sourceware.org/git/?p=glibc.git;a=blob;f=bits/waitstatus.h;hb=glibc-2.41): 비트 배치와 매크로 계산
+- POSIX [wait](https://pubs.opengroup.org/onlinepubs/9799919799/functions/wait.html): 매크로. [셸 명령 언어 2.8.2](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_08_02): 시그널로 끝난 명령의 종료 상태는 128 보다 큼. [bash 설명서 Exit Status](https://www.gnu.org/software/bash/manual/html_node/Exit-Status.html): 128 + n
+- 출력은 이 글을 쓸 때 x86-64 리눅스 6.18 WSL2 위에서 네트워크를 끈 `gcc:14` 컨테이너(Debian 13, glibc 2.41)로 돌려 얻었습니다. 코어 파일은 `ulimit -c unlimited` 로 켰습니다.

@@ -1,0 +1,111 @@
+import { WaitAndExitStatusScene } from "@/animations/wait-and-exit-status/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WAIT_AND_EXIT_STATUS_QUIZ } from "./wait-and-exit-status.quiz";
+
+A child sent on an errand comes back and leaves a note with the result in a locker. Until the parent comes to take the note, that locker stays occupied.
+
+Child processes on Linux work the same way. When one ends, it **leaves a value describing how it ended with the kernel**, and the parent collects that value with `wait` or `waitpid`. Collecting it is called reaping.
+
+## At a glance
+
+- A parent waits for a child with `wait` or `waitpid` and receives a **status** describing how it ended.
+- An ended child stays in the process table as a zombie, holding its status, until the parent reaps it.
+- The status packs several meanings into the bits of one integer. Macros ask which case it is first, then take out the value.
+- With `WNOHANG` it does not wait, and with no child to wait for you get -1 and `ECHILD`.
+
+## Watch it
+
+The first scenario shows parent 300 reaping children 301 and 302; the table on the right (at the bottom on a narrow screen) is the children the kernel keeps. The second scenario reads the 16-bit status split into three fields.
+
+<WaitAndExitStatusScene />
+
+- [Step 1](?s=0&step=1#anim-1): `WNOHANG` does not wait and returns 0.
+- [Step 4](?s=0&step=4#anim-1): at the moment of reaping the status moves to the parent and the table row empties.
+- Second scenario, [step 2](?s=1&step=2#anim-1): `exit(300)` is kept as 44.
+- Second scenario, [step 4](?s=1&step=4#anim-1): leaving a core file sets bit 7.
+
+## wait and waitpid
+
+```c
+pid_t wait(int *wstatus);                            // any child, until it ends
+pid_t waitpid(pid_t pid, int *wstatus, int options);
+```
+
+`wait(&st)` is the same as `waitpid(-1, &st, 0)`. With `waitpid` the first argument chooses whom to wait for.
+
+| `pid` | Children waited for |
+|---|---|
+| greater than 0 | that one PID |
+| -1 | any child |
+| 0 | children in the parent's process group |
+| less than -1 | children whose process group ID is the absolute value of `pid` |
+
+It returns the PID of the child whose state changed. With `WNOHANG` and no changed child it returns 0, and with no matching child at all it returns -1 with `ECHILD`. Adding the options `WUNTRACED` and `WCONTINUED` also reports stopped and resumed children.
+
+In Java terms, `waitpid(pid, &st, 0)` is used like `process.waitFor()`, and checking with `WNOHANG` whether it has ended is used like `process.isAlive()`.
+
+## The 16-bit status
+
+The status is an `int`, but only its low 16 bits are used. Linux and glibc pack it like this.
+
+| How it ended | bits 15 to 8 | bit 7 | bits 6 to 0 | Example |
+|---|---|---|---|---|
+| `exit(n)` | low 8 bits of n | 0 | 0 | `exit(3)` = 0x0300 |
+| killed by a signal | 0 | 1 if a core was left | signal number | SIGTERM = 0x000f |
+| stopped | the stopping signal | 0 | all ones (0x7f) | SIGSTOP = 0x137f |
+| resumed | all ones | 1 | all ones | 0xffff |
+
+Children were ended in several ways and their statuses printed. The output is trimmed.
+
+```text
+exit(3)     0x0300  code=3
+exit(300)   0x2c00  code=44
+SIGTERM     0x000f  sig=15 core=0
+SIGSEGV     0x008b  sig=11 core=128
+SIGSTOP     0x137f  stopped sig=19
+SIGCONT     0xffff  continued
+SIGKILL     0x0009  sig=9 core=0
+```
+
+`exit(300)` became 44 because **only the low 8 bits** of the exit code survive: 300 is 0x12c, and 0x2c is 44. Pick exit codes between 0 and 255.
+
+## Macros: ask the case first
+
+This layout is Linux's; POSIX defines only the macros, not the bit positions. So you use the macros rather than reading bits, and you must **ask which case it is first** before taking a value.
+
+```c
+int st;
+waitpid(child, &st, 0);
+if (WIFEXITED(st))
+    printf("exit %d\n", WEXITSTATUS(st));
+else if (WIFSIGNALED(st))
+    printf("signal %d%s\n", WTERMSIG(st), WCOREDUMP(st) ? " (core)" : "");
+```
+
+Read `WEXITSTATUS` without asking and a child killed by SIGTERM gives 0, because its high 8 bits are empty. 0 means success, so you would **read a dead child as a success**.
+
+## The shell's $? is 128 plus the signal number
+
+For a command killed by a signal, the shell shows `$?` as 128 plus the signal number: 143 for SIGTERM, 137 for SIGKILL.
+
+```text
+$ sh -c 'kill -TERM $$'; echo $?
+143
+$ sh -c 'exit 300'; echo $?
+44
+```
+
+That value is something the shell builds after reading the status; it is not the status itself (0x000f). POSIX only requires it to be greater than 128, and bash uses 128 plus the number. The output above came from bash.
+
+What happens when nobody reaps an ended child continues in [Zombies and orphans](/en/learn/os/zombies-and-orphans/).
+
+## Quiz
+
+<Quiz questions={WAIT_AND_EXIT_STATUS_QUIZ} />
+
+## Sources
+
+- Linux manual [wait(2)](https://man7.org/linux/man-pages/man2/wait.2.html): meaning of `pid`, `WNOHANG`, `WUNTRACED`, `WCONTINUED`, 0 and `ECHILD`, the macros. [exit(3)](https://man7.org/linux/man-pages/man3/exit.3.html): the parent receives `status & 0377`
+- glibc source [bits/waitstatus.h](https://sourceware.org/git/?p=glibc.git;a=blob;f=bits/waitstatus.h;hb=glibc-2.41): the bit layout and how the macros compute
+- POSIX [wait](https://pubs.opengroup.org/onlinepubs/9799919799/functions/wait.html): the macros. [Shell Command Language 2.8.2](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_08_02): a command ended by a signal has an exit status greater than 128. [Bash manual, Exit Status](https://www.gnu.org/software/bash/manual/html_node/Exit-Status.html): 128 plus n
+- The output was taken while writing this, on x86-64 Linux 6.18 under WSL2, in a `gcc:14` container with networking off (Debian 13, glibc 2.41). Core files were turned on with `ulimit -c unlimited`.

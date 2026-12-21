@@ -1,0 +1,107 @@
+import { ForkAndStdioBuffersScene } from "@/animations/fork-and-stdio-buffers/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { FORK_AND_STDIO_BUFFERS_QUIZ } from "./fork-and-stdio-buffers.quiz";
+
+가방에 아직 부치지 않은 편지가 든 채로 복사기에 들어갔다고 해 봅시다. 나온 두 사람은 같은 편지를 한 통씩 들고 있고, 저마다 우체통에 넣습니다. 받는 사람은 같은 편지를 두 통 받습니다.
+
+C 의 `printf` 가 쓴 글이 바로 이 편지입니다. `printf` 는 글을 곧바로 커널에 넘기지 않고 프로세스 메모리 안에 모아 두는데, [fork](/learn/os/fork-returns-twice/) 는 메모리를 복사하므로 **아직 부치지 않은 글까지 복사합니다**.
+
+## 한눈에 보기
+
+- `printf` 의 글은 먼저 프로세스 메모리 안의 **stdio 버퍼**에 모인다.
+- 표준 출력이 터미널이면 줄마다 비우고, 파일이나 파이프면 버퍼가 차거나 프로그램이 끝날 때 비운다.
+- 버퍼에 글이 남은 채로 `fork` 하면, 끝나면서 저마다 비워 같은 글이 여러 번 나간다.
+- `fork` 앞에서 `fflush` 를 부르거나, 자식을 `_exit` 로 끝내면 막을 수 있다.
+
+## 애니메이션으로 보기
+
+`printf("x\n")` 를 한 번 부르고 `fork` 를 두 줄 부르는 프로그램입니다. 카드의 "버퍼" 줄이 아직 부치지 않은 글이고, 오른쪽 칸(좁은 화면에서는 아래 칸)이 글이 실제로 닿은 곳입니다. PID 는 예시입니다.
+
+<ForkAndStdioBuffersScene />
+
+- [1단계](?s=0&step=1#anim-1): 파일로 보낼 때는 줄이 끝나도 x 가 버퍼에 남는다.
+- [3단계](?s=0&step=3#anim-1): 프로세스 넷의 버퍼에 모두 x 가 있다.
+- [6단계](?s=0&step=6#anim-1): `printf` 는 한 번이었는데 파일에는 x 가 네 줄이다.
+- 둘째 시나리오 [2단계](?s=1&step=2#anim-1): 터미널이면 `fork` 전에 이미 비워져 한 줄로 끝난다.
+
+## stdio 버퍼: printf 는 바로 쓰지 않는다
+
+글을 커널에 넘기는 `write` 는 시스템 호출이라 부를 때마다 비용이 듭니다. 그래서 C 라이브러리는 글을 **버퍼에 모았다가 한꺼번에** 넘깁니다. 자바의 `BufferedWriter` 와 같은 생각입니다.
+
+언제 비우는지는 표준 출력이 어디로 이어졌는지에 따라 다릅니다.
+
+| 표준 출력 | 버퍼 방식 | 비우는 때 |
+|---|---|---|
+| 터미널 | 줄 버퍼 | 줄바꿈을 쓸 때, 버퍼가 찼을 때, 끝날 때 |
+| 파일, 파이프 | 완전 버퍼 | 버퍼가 찼을 때, `fflush` 를 부를 때, 끝날 때 |
+| 표준 오류 | 버퍼 없음 | 쓰는 즉시 |
+
+여기서 "끝날 때" 는 `exit` 를 부르거나 `main` 에서 돌아올 때입니다. **`_exit` 는 버퍼를 비우지 않고** 바로 끝납니다.
+
+## fork 앞에 남은 글은 두 번 나간다
+
+`step 1` 을 찍고 자식을 만든 뒤, 부모가 `step 2` 를 찍는 프로그램입니다.
+
+```c
+printf("step 1\n");
+if (fork() == 0) return 0;       // 끝나면서 복사된 버퍼까지 비운다
+wait(NULL);
+printf("step 2\n");
+```
+
+| 표준 출력과 고친 방법 | `step 1` 이 나온 횟수 |
+|---|---|
+| 터미널 | 1 |
+| 파일이나 파이프 | 2 |
+| 파이프, `fork` 앞에서 `fflush(stdout)` | 1 |
+| 파이프, 자식이 `return` 대신 `_exit(0)` | 1 |
+
+터미널에서는 멀쩡하다가 로그 파일로 돌리면 두 줄이 되는 까닭이 이것입니다. 터미널이면 `fork` 전에 이미 비워졌고, 파일이면 **버퍼째 복사되었다가 두 프로세스가 끝나며 한 번씩** 비웁니다.
+
+## fork 두 번이면 넷
+
+`fork` 를 두 줄 이어 쓰면 프로세스는 셋이 아니라 넷이 됩니다. 첫 `fork` 로 둘이 된 프로세스가 **저마다 둘째 줄을 실행하기** 때문입니다.
+
+```c
+printf("x\n");
+pid_t a = fork();
+pid_t b = fork();
+```
+
+| 프로세스 | `a` | `b` | 부모 |
+|---|---|---|---|
+| 처음 프로세스 | 첫째 자식의 PID | 둘째 자식의 PID | 셸 |
+| 첫째 자식 | 0 | 손자의 PID | 처음 프로세스 |
+| 둘째 자식 | 첫째 자식의 PID | 0 | 처음 프로세스 |
+| 손자 | 0 | 0 | 첫째 자식 |
+
+애니메이션의 PID 로 보면 처음 프로세스가 100, 첫째 자식이 200, 둘째 자식이 300, 손자가 400 입니다. `fork` 를 n 줄 이으면 프로세스는 2 의 n 제곱 개가 됩니다.
+
+```text
+$ ./twobuf            # 터미널
+x
+$ ./twobuf | cat      # 파이프
+x
+x
+x
+x
+```
+
+## 고치는 법
+
+1. `fork` 앞에서 `fflush(NULL)` 로 모든 출력 스트림을 비운다. 표준 출력만이면 `fflush(stdout)`.
+2. 자식이 할 일을 마치면 `exit` 대신 `_exit` 로 끝낸다. 부모에게서 복사된 버퍼를 자식이 비우지 않는다.
+3. 줄마다 꼭 나가야 하는 로그라면 표준 출력에 아무것도 쓰기 전에 `setvbuf(stdout, NULL, _IOLBF, 0)` 로 줄 버퍼로 바꾼다.
+
+> [exec](/learn/os/exec-replaces-program/) 는 반대로 버퍼를 버립니다. 메모리를 새 프로그램으로 덮어쓰기 때문입니다. 파이프로 보내는 프로그램에서 `printf` 다음에 바로 `exec` 하자 그 줄은 어디에도 나오지 않았고, 사이에 `fflush(stdout)` 을 넣자 나왔습니다.
+
+## 확인 퀴즈
+
+<Quiz questions={FORK_AND_STDIO_BUFFERS_QUIZ} />
+
+## 출처
+
+- 리눅스 설명서 [setbuf(3)](https://man7.org/linux/man-pages/man3/setbuf.3.html): 블록 버퍼, 줄 버퍼, 버퍼 없음과 터미널이면 줄 버퍼. [stdio(3)](https://man7.org/linux/man-pages/man3/stdio.3.html): 표준 스트림. [fflush(3)](https://man7.org/linux/man-pages/man3/fflush.3.html)
+- [exit(3)](https://man7.org/linux/man-pages/man3/exit.3.html): 열린 스트림을 비우고 닫음. [_exit(2)](https://man7.org/linux/man-pages/man2/_exit.2.html): 스트림을 비우지 않음
+- [fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html): 메모리 복사. [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): 메모리를 새 프로그램으로 덮어씀
+- 출력은 이 글을 쓸 때 x86-64 리눅스 6.18 WSL2 위에서 네트워크를 끈 `gcc:14` 컨테이너(Debian 13, glibc 2.41)로 돌려 얻었습니다. 터미널은 `script` 가 만든 가상 터미널입니다.
