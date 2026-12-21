@@ -4,8 +4,8 @@ import type { QuizQuestion } from "@/lib/quiz";
 export const TCP_CLOSE_QUIZ: readonly QuizQuestion[] = [
   {
     prompt: {
-      ko: "클라이언트가 shutdownOutput 으로 FIN 을 보냈다. 그 뒤로 할 수 없는 일은?",
-      en: "The client has sent a FIN with shutdownOutput. What can it no longer do?",
+      ko: "클라이언트가 shutdown(fd, SHUT_WR) 로 FIN 을 보냈다. 그 뒤로 할 수 없는 일은?",
+      en: "The client has sent a FIN with shutdown(fd, SHUT_WR). What can it no longer do?",
     },
     choices: [
       { ko: "서버의 응답을 마저 받는 것", en: "Receive the rest of the server's response" },
@@ -58,19 +58,19 @@ export const TCP_CLOSE_QUIZ: readonly QuizQuestion[] = [
   },
   {
     prompt: {
-      ko: "요청을 끝까지 보냈다고 알리면서 응답은 계속 읽고 싶다. 자바에서 부를 것은?",
-      en: "You want to signal that the request is complete and keep reading the response. What do you call in Java?",
+      ko: "요청을 끝까지 보냈다고 알리면서 응답은 계속 읽고 싶다. 부를 시스템 호출은?",
+      en: "You want to signal that the request is complete and keep reading the response. Which system call do you make?",
     },
     choices: [
-      { ko: "socket.close()", en: "socket.close()" },
-      { ko: "socket.shutdownOutput()", en: "socket.shutdownOutput()" },
-      { ko: "socket.shutdownInput()", en: "socket.shutdownInput()" },
-      { ko: "outputStream.close()", en: "outputStream.close()" },
+      { ko: "close(fd)", en: "close(fd)" },
+      { ko: "shutdown(fd, SHUT_WR)", en: "shutdown(fd, SHUT_WR)" },
+      { ko: "shutdown(fd, SHUT_RD)", en: "shutdown(fd, SHUT_RD)" },
+      { ko: "shutdown(fd, SHUT_RDWR)", en: "shutdown(fd, SHUT_RDWR)" },
     ],
     answer: 1,
     explanation: {
-      ko: "shutdownOutput 은 FIN 을 보내고 받는 길은 남긴다. close 를 부르면 더는 읽을 수 없다. 소켓에서 얻은 출력 스트림의 close 도 소켓 전체를 닫는다.",
-      en: "shutdownOutput sends a FIN and leaves the receiving road open. After close you cannot read any more. Closing the output stream obtained from a socket closes the whole socket too.",
+      ko: "SHUT_WR 은 보내는 길만 닫아 FIN 을 보내고 받는 길은 남긴다. close 를 부르면 더는 읽을 수 없고, SHUT_RD 는 받는 길을, SHUT_RDWR 는 두 길을 모두 닫는다(shutdown(2)).",
+      en: "SHUT_WR closes only the sending road, sending a FIN and leaving the receiving road open. After close you cannot read any more; SHUT_RD closes the receiving road and SHUT_RDWR both (shutdown(2)).",
     },
   },
 ];

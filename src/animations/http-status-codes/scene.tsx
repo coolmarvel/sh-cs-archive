@@ -1,6 +1,6 @@
 "use client";
 
-// 상태 코드와 자바의 404 장면 (NET-009).
+// 상태 코드와 404 다루기 장면 (NET-009).
 import { Block, Card, Pill, ScenePlayer, type CardRow } from "@/components/stage";
 import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type StatusState } from "./frames";
@@ -12,8 +12,8 @@ export function HttpStatusCodesScene() {
     <ScenePlayer
       title={
         ko
-          ? "HTTP 상태 코드 다섯 종류와 자바 404 처리 비교"
-          : "HTTP status classes and Java 404 handling"
+          ? "HTTP 상태 코드 다섯 종류와 404 를 받은 도구 비교"
+          : "HTTP status classes and how clients handle a 404"
       }
       scenarios={scenarios(locale)}
       describe={describe}
@@ -218,10 +218,10 @@ export function HttpStatusCodesScene() {
           );
         }
 
-        // Scenario 1: Java HttpClient vs HttpURLConnection vs PowerShell on 404
+        // Scenario 1: 같은 404 를 받은 curl 기본값, curl -f, PowerShell
         const isSrv = s.step === "server-404";
-        const isCli = s.step === "java-client";
-        const isLeg = s.step === "java-legacy";
+        const isCurl = s.step === "curl-default";
+        const isFail = s.step === "curl-fail";
         const isPs = s.step === "powershell";
 
         const rows: readonly CardRow[] = [
@@ -231,38 +231,38 @@ export function HttpStatusCodesScene() {
             tone: isSrv ? "focus" : undefined,
           },
           {
-            name: "HttpClient",
+            name: "curl",
             value: v.narrow
               ? ko
-                ? "예외 없음 -> 404 + body 153 B"
-                : "No throw -> 404 + 153 B body"
+                ? "본문 출력, 종료 0"
+                : "body printed, exit 0"
               : ko
-                ? "예외 없음 -> statusCode() 404 + body() 153 B"
-                : "No exception -> statusCode() 404 + body() 153 B",
-            tone: isCli ? "done" : undefined,
+                ? "오류 HTML 153 B 출력, 종료 코드 0"
+                : "prints the 153 B error HTML, exit code 0",
+            tone: isCurl ? "done" : undefined,
             mono: !ko,
           },
           {
-            name: "HttpURLConn",
+            name: "curl -f",
             value: v.narrow
               ? ko
-                ? "예외 발생 / getErrorStream()"
-                : "Throws / use getErrorStream()"
+                ? "본문 없음, 종료 22"
+                : "no body, exit 22"
               : ko
-                ? "getInputStream() -> FileNotFoundException / getErrorStream()"
-                : "getInputStream() throws / read getErrorStream()",
-            tone: isLeg ? "danger" : undefined,
+                ? "본문 없음, 종료 코드 22 (--fail-with-body 는 본문도)"
+                : "no body, exit code 22 (--fail-with-body keeps it)",
+            tone: isFail ? "danger" : undefined,
             mono: !ko,
           },
           {
             name: "PowerShell",
             value: v.narrow
               ? ko
-                ? "5.1 예외 / 7 -SkipHttpErrorCheck"
-                : "5.1 throw / PS 7 Skip flag"
+                ? "5.1 오류 / 7 -SkipHttpErrorCheck"
+                : "5.1 error / PS 7 Skip flag"
               : ko
-                ? "5.1 WebException(304, 404) / 7 -SkipHttpErrorCheck"
-                : "5.1 throws (304, 404) / PS 7 -SkipHttpErrorCheck",
+                ? "5.1 오류로 멈춤(304, 404) / 7 -SkipHttpErrorCheck"
+                : "5.1 errors (304, 404) / PS 7 -SkipHttpErrorCheck",
             tone: isPs ? "teal" : undefined,
             mono: !ko,
           },
@@ -271,42 +271,48 @@ export function HttpStatusCodesScene() {
         return (
           <>
             <Block
-              key="b-404-modern"
+              key="b-404-curl"
               x={v.pick(268, 108)}
               y={v.pick(104, 78)}
               w={v.pick(360, 168)}
               h={v.pick(68, 54)}
               depth={v.pick(8, 5)}
-              tone={isCli ? "done" : "idle"}
-              lift={isCli}
-              label={v.narrow ? "HttpClient (JDK 11+)" : "java.net.http.HttpClient"}
-              sub={
-                ko
-                  ? "404, 500 -> 응답 반환"
-                  : v.narrow
-                    ? "404/500 -> returns"
-                    : "404, 500 -> returns reply"
-              }
+              tone={isCurl ? "done" : "idle"}
+              lift={isCurl}
+              label="curl"
+              sub={ko ? "404 -> 종료 코드 0" : v.narrow ? "404 -> exit 0" : "404 -> exit code 0"}
               mono
               size={v.pick(15, 12)}
             />
             <Block
-              key="b-404-legacy"
+              key="b-404-other"
               x={v.pick(692, 292)}
               y={v.pick(104, 78)}
               w={v.pick(360, 168)}
               h={v.pick(68, 54)}
               depth={v.pick(8, 5)}
-              tone={isLeg ? "danger" : isPs ? "teal" : "idle"}
-              lift={isLeg || isPs}
-              label={isPs ? "PowerShell 5.1" : "HttpURLConnection"}
-              sub={isPs ? "WebException (304/404)" : "FileNotFoundException"}
+              tone={isFail ? "danger" : isPs ? "teal" : "idle"}
+              lift={isFail || isPs}
+              label={isPs ? "PowerShell 5.1" : "curl -f"}
+              sub={
+                isPs
+                  ? ko
+                    ? "오류로 멈춤 (304/404)"
+                    : v.narrow
+                      ? "Stops on 304/404"
+                      : "Stops with an error (304/404)"
+                  : ko
+                    ? "404 -> 종료 코드 22"
+                    : v.narrow
+                      ? "404 -> exit 22"
+                      : "404 -> exit code 22"
+              }
               mono
               size={v.pick(15, 12)}
             />
 
             <Card
-              key="card-java-404"
+              key="card-404"
               x={v.pick(480, 200)}
               y={v.pick(286, 232)}
               w={v.pick(740, 360)}
@@ -319,26 +325,26 @@ export function HttpStatusCodesScene() {
             />
 
             <Pill
-              key="pill-java-404"
+              key="pill-404"
               x={v.pick(480, 200)}
               y={v.pick(444, 384)}
               text={
-                isCli
+                isCurl
                   ? v.narrow
                     ? ko
-                      ? "HttpClient: statusCode() 직접 확인"
-                      : "HttpClient: check statusCode()"
+                      ? "curl 기본: 404 도 종료 0"
+                      : "curl default: 404 exits 0"
                     : ko
-                      ? "HttpClient 는 404 와 500 도 정상 반환하므로 성공 여부는 statusCode() 로 직접 판정한다"
-                      : "HttpClient returns 404 and 500 normally; your code checks statusCode()"
-                  : isLeg
+                      ? "curl 은 기본으로 응답 코드를 실패로 보지 않아 404 오류 페이지도 내놓고 0 으로 끝난다"
+                      : "By default curl does not treat response codes as failure, so a 404 page exits 0"
+                  : isFail
                     ? v.narrow
                       ? ko
-                        ? "오류 본문은 getErrorStream() 읽기"
-                        : "Read error body via getErrorStream()"
+                        ? "-f: 본문 없이 종료 22"
+                        : "-f: no body, exit 22"
                       : ko
-                        ? "옛 HttpURLConnection 은 404 에 예외를 던지므로 오류 페이지는 getErrorStream() 으로 읽는다"
-                        : "Legacy HttpURLConnection throws on 404; read the error page from getErrorStream()"
+                        ? "curl -f 는 400 이상이면 본문을 내놓지 않고 종료 코드 22 로 실패를 알린다"
+                        : "curl -f reports codes of 400 or more as failure: no body and exit code 22"
                     : isPs
                       ? v.narrow
                         ? ko
@@ -355,7 +361,7 @@ export function HttpStatusCodesScene() {
                           ? "HTTP 404 는 통신 실패가 아니라 서버가 돌려준 정상 HTTP 응답이며 오류 본문이 함께 온다"
                           : "HTTP 404 is a valid HTTP response from the server, complete with an error body"
               }
-              tone={isCli ? "done" : isLeg ? "danger" : isPs ? "teal" : "focus"}
+              tone={isCurl ? "done" : isFail ? "danger" : isPs ? "teal" : "focus"}
               size={v.pick(15.5, 12)}
             />
           </>

@@ -9,17 +9,17 @@ As shown in [TIME-WAIT](/en/learn/network/time-wait/), opening and closing a fre
 - HTTP/1.1 connections stay open by default unless `Connection: close` is sent; HTTP/1.0 stays open only if `keep-alive` is explicitly present.
 - Connection reuse requires explicit message lengths (never rule 8 close) and requires both sides to consume each full body.
 - Pipelined responses MUST arrive in request order, so a slow first response stalls later ones behind it.
-- HTTP is **stateless**, so login state travels in `Set-Cookie` and `Cookie`; in Java, build **one shared `HttpClient`** so its connection pool actually reuses sockets.
+- HTTP is **stateless**, so login state travels in `Set-Cookie` and `Cookie`. To reuse a connection, the client must **keep it** and send the next request over it.
 
 ## Follow the animation
 
-The first scenario tracks persistence rules (`close`, HTTP/1.0), draining bodies, and pipelining order stalls. The second covers statelessness, cookies, and creating a new Java `HttpClient` per call versus sharing one instance.
+The first scenario tracks persistence rules (`close`, HTTP/1.0), draining bodies, and pipelining order stalls. The second covers statelessness, cookies, and connecting anew for each request versus keeping a connection for reuse.
 
 <HttpPersistentConnectionsScene />
 
 - [Persistence and close, steps 0 to 1](?s=0&step=0#anim-1): keep the TCP socket open after request 1 to skip handshakes, then close after request 2 sends `Connection: close`.
 - [Body draining and pipelining, steps 2 to 3](?s=0&step=2#anim-1): drain all body bytes so the next boundary stays aligned, and see how strict pipelining order causes head-of-line stalls.
-- [Statelessness, cookies and Java pool, steps 0 to 3](?s=1&step=0#anim-1): never tie user identity to a socket, carry state via cookies, and share a single immutable `HttpClient`.
+- [Statelessness, cookies and reuse, steps 0 to 3](?s=1&step=0#anim-1): never tie user identity to a socket, carry state via cookies, and keep connections for reuse to skip handshakes.
 
 ## Staying open after a response
 
@@ -44,13 +44,23 @@ A client may send multiple requests without waiting for earlier replies, a techn
 
 If the first response is slow, every response behind it waits (head-of-line blocking). HTTP/2 gives each request and response pair its own stream and interleaves frames from many streams on one connection, so this wait goes away. RFC 9113 notes that head-of-line blocking down in TCP is not addressed.
 
-## Statelessness, cookies and Java's connection pool
+## Statelessness, cookies and connection reuse
 
 HTTP is **stateless** (RFC 9110 section 3.3). Every request must be understandable on its own, and unless a connection is secured specifically for one client, a server must not assume two requests on the same socket belong to the same user.
 
 Application state such as a login travels on every request. Commonly, the server sets `Set-Cookie` in a response and the browser returns that value in `Cookie` on subsequent requests (RFC 6265 section 3).
 
-Java 21's `HttpClient` maintains an internal connection pool per client instance. Its documentation notes that constructing a new client per operation usually prevents connection reuse. Because a built `HttpClient` is immutable and thread-safe, **create one and share it**.
+Reusing a connection is the client's job. The client has to keep a connection whose response it fully read, instead of closing it, and send the next request to the same server over it; only then does it skip the handshake. Such a set of kept connections is called a connection pool, and when the client that keeps connections goes away, its kept connections go with it.
+
+`curl` shows the difference. curl reuses connections only among the URLs given in one invocation, and separate curl runs cannot reuse each other's connections (curl manual). The command below runs curl inside the `web` container and sends to port 80.
+
+```bash
+docker exec web curl -sv -o /dev/null -o /dev/null http://localhost/hello.txt http://localhost/hello.txt
+# * Established connection to localhost (127.0.0.1 port 80) from 127.0.0.1 port 56034
+# * Reusing existing http: connection with host localhost
+```
+
+Fetching the same URL in two separate curl runs printed `Established connection` twice, from source ports 56042 and 56058: two TCP connections.
 
 Next, we study HTTP caching, freshness lifetimes, weak versus strong `ETag`s, `304 Not Modified`, and `no-cache` versus `no-store`.
 
@@ -63,5 +73,5 @@ Next, we study HTTP caching, freshness lifetimes, weak versus strong `ETag`s, `3
 - [RFC 9112 (HTTP/1.1)](https://www.rfc-editor.org/rfc/rfc9112): sections 9.3 persistence and draining bodies, 9.3.2 pipelining order.
 - [RFC 9110 (HTTP semantics)](https://www.rfc-editor.org/rfc/rfc9110): section 3.3 statelessness. [RFC 6265 (Cookies)](https://www.rfc-editor.org/rfc/rfc6265) section 3.
 - [RFC 9113 (HTTP/2)](https://www.rfc-editor.org/rfc/rfc9113): section 1, interleaving messages on one connection while TCP head-of-line blocking is not addressed; section 2, one stream per request and response exchange.
-- Java 21 [HttpClient](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.html) (per-client connection pool and sharing guidance).
-- Observed on nginx 1.29.8: two requests on one TCP connection (`keep-alive` then `close`) and `Connection: close` on HTTP/1.0.
+- [curl manual](https://curl.se/docs/manpage.html): reusing connections across multiple transfers to avoid extra connects and handshakes, and no reuse between separate curl runs.
+- Observed on nginx 1.29.8: two requests on one TCP connection (`keep-alive` then `close`) and `Connection: close` on HTTP/1.0. With curl 8.17.0 inside an `nginx:1.29-alpine` container with networking off: one run with two URLs (one connection reused) and two runs (two connections).

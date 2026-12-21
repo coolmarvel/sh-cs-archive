@@ -32,14 +32,14 @@ export function scenarios(locale: Locale): readonly Scenario<MethodState>[] {
         {
           state: { mode: "props", step: "idempotent" },
           caption: ko
-            ? "PUT 과 DELETE 는 상태를 바꾸지만 map.put 처럼 여러 번 보내도 최종 상태는 같다."
-            : "PUT and DELETE change state, yet like map.put repeating them leaves the same state.",
+            ? "PUT 과 DELETE 는 상태를 바꾸지만 값을 정하듯 여러 번 보내도 최종 상태는 같다."
+            : "PUT and DELETE change state, yet like setting a value, repeating them leaves the same state.",
         },
         {
           state: { mode: "props", step: "non-idempotent" },
           caption: ko
-            ? "POST 와 PATCH 는 list.add 처럼 다시 보내면 항목이 하나 더 생기거나 값이 또 바뀐다."
-            : "POST and PATCH are not idempotent: like list.add, repeating them creates another entry.",
+            ? "POST 와 PATCH 는 목록에 덧붙이듯 다시 보내면 항목이 또 생기거나 값이 또 바뀐다."
+            : "POST and PATCH are not idempotent: like appending to a list, repeating them creates another entry.",
         },
         {
           state: { mode: "props", step: "case-405" },

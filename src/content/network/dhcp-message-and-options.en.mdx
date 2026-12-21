@@ -2,7 +2,7 @@ import { DhcpMessageAndOptionsScene } from "@/animations/dhcp-message-and-option
 import { Quiz } from "@/components/quiz/quiz";
 import { DHCP_MESSAGE_AND_OPTIONS_QUIZ } from "./dhcp-message-and-options.quiz";
 
-Every DHCP request and reply shares **one message layout**. Only the first field (`op`) differs: 1 for a request, 2 for a reply. In Java terms, both sides pass around one fixed-field DTO.
+Every DHCP request and reply shares **one message layout**. Only the first field (`op`) differs: 1 for a request, 2 for a reply. It is one form with fixed field positions and sizes that the client and server take turns filling in.
 
 After 236 fixed bytes come a 4-byte magic cookie and a variable **options (TLV)** area. That option list is why DHCP delivers your subnet mask, default gateway, and DNS server in the same message as your IP.
 
@@ -63,54 +63,37 @@ Options are appended as **code, length, value** triples, ending with code `255`.
 | 6 | DNS server | The server that handles [name resolution](/en/learn/network/recursive-and-iterative/) |
 | 61 | client identifier | Label identifying this PC to the server; falls back to `chaddr` |
 
-## Building a message in Java
+## Assembling the bytes and reading options
 
-Because every header field sits at a fixed offset, `ByteBuffer` can assemble a DISCOVER and parse its options directly.
-
-```java
-import java.nio.ByteBuffer;
-import java.util.HexFormat;
-
-public class DhcpMessage {
-    static ByteBuffer discover(byte[] mac, int xid, boolean broadcast) {
-        ByteBuffer m = ByteBuffer.allocate(300);                           // big-endian by default
-        m.put((byte) 1).put((byte) 1).put((byte) 6).put((byte) 0);         // op, htype, hlen, hops
-        m.putInt(xid);
-        m.putShort((short) 0).putShort((short) (broadcast ? 0x8000 : 0));  // secs, flags
-        m.position(28).put(mac);                                           // chaddr
-        m.position(236).putInt(0x63825363);                                // magic cookie
-        m.put(new byte[] {53, 1, 1});                                      // option 53: DISCOVER
-        m.put(new byte[] {55, 3, 1, 3, 6});                                // option 55: options we want
-        m.put((byte) 255);                                                 // end
-        return m;
-    }
-
-    static void printOptions(ByteBuffer m) {
-        m.position(240);                                                   // 236 fixed + 4 cookie
-        for (int code; (code = m.get() & 255) != 255; ) {
-            if (code == 0) continue;                                       // padding
-            byte[] value = new byte[m.get() & 255];
-            m.get(value);
-            System.out.println("option " + code + ": " + HexFormat.ofDelimiter(" ").formatHex(value));
-        }
-    }
-
-    public static void main(String[] args) {
-        byte[] mac = HexFormat.of().parseHex("02000000000a");
-        ByteBuffer m = discover(mac, 0x3d1e0a01, true);
-        System.out.printf("bytes=%d xid=%08x flags=%04x%n", m.capacity(), m.getInt(4), m.getShort(10));
-        printOptions(m);
-    }
-}
-```
+Because every field has a fixed position and size, writing values at the right offsets of a zero-filled byte array produces a message. Multi-byte numbers go most significant byte first (network byte order: RFC 951 section 3 for the fixed fields, RFC 2132 section 2 for the options). Here is the 300-byte DISCOVER of a PC with MAC `02:00:00:00:00:0a` that sets the broadcast flag, offset by offset.
 
 ```text
-bytes=300 xid=3d1e0a01 flags=8000
-option 53: 01
-option 55: 01 03 06
+offset     value (hex)         field
+0 to 3     01 01 06 00         op (request), htype (Ethernet), hlen (6), hops
+4 to 7     3d 1e 0a 01         xid
+10 to 11   80 00               flags: broadcast bit
+28 to 33   02 00 00 00 00 0a   first 6 bytes of chaddr (the PC's MAC)
+236 to 239 63 82 53 63         magic cookie
+240 on     35 01 01            option 53, length 1, value 1 (DISCOVER)
+           37 03 01 03 06      option 55, length 3, wanted options 1, 3, 6
+           ff                  option 255: end
+the rest   00                  zero fill
 ```
 
-Leave out `& 255` and byte 255 is read as `-1`, so the loop never stops at the end marker. How the lease timers from options 51, 58, and 59 run is next in [Leases and timers: T1 and T2](/en/learn/network/dhcp-lease-and-timers/).
+An option is a 1-byte code, a 1-byte length, then the value, but **codes 0 (pad) and 255 (end) are a single code byte with no length**. The length value does not count the code and length bytes (RFC 2132 sections 2, 3.1 and 3.2). So a reader walks the area like this.
+
+```text
+pos = 240                                  # 236 fixed + 4 cookie
+repeat:
+    code = message[pos]
+    if code is 255: stop                   # end: no length byte
+    if code is 0: pos = pos + 1, start over  # pad: no length byte
+    length = message[pos + 1]
+    value  = length bytes from message[pos + 2]
+    pos = pos + 2 + length
+```
+
+Reading the message above this way yields `option 53: 01` and `option 55: 01 03 06`, then stops at 255. A reader that does not treat 0 and 255 specially reads the following byte as a length and jumps to the wrong place. How the lease timers from options 51, 58, and 59 run is next in [Leases and timers: T1 and T2](/en/learn/network/dhcp-lease-and-timers/).
 
 ## Quiz
 
@@ -119,6 +102,7 @@ Leave out `& 255` and byte 255 is read as `-1`, so the loop never stops at the e
 ## Sources
 
 - [RFC 2131](https://www.rfc-editor.org/rfc/rfc2131.txt) Dynamic Host Configuration Protocol: section 2 message format, 4.1 broadcast flag and reply routing.
-- [RFC 2132](https://www.rfc-editor.org/rfc/rfc2132.txt) DHCP Options and BOOTP Vendor Extensions: magic cookie and option codes (1, 3, 6, 50, 51, 53, 54, 55, 58, 59, 61, 255).
+- [RFC 951](https://www.rfc-editor.org/rfc/rfc951.txt) Bootstrap Protocol (BOOTP): section 3, numeric fields in network byte order (high-order bits first).
+- [RFC 2132](https://www.rfc-editor.org/rfc/rfc2132.txt) DHCP Options and BOOTP Vendor Extensions: section 2 option format (0 and 255 have no length byte, the length excludes the code and length bytes, network byte order), sections 3.1 and 3.2 pad and end, magic cookie and option codes (1, 3, 6, 50, 51, 53, 54, 55, 58, 59, 61, 255).
 - [busybox udhcpc](https://manpages.debian.org/bookworm/udhcpc/udhcpc.8.en.html) (`-B` broadcast flag).
-- `udhcpc -B` broadcast replies and `DhcpMessage.java` execution were checked in Linux 6.18 containers with OpenJDK 21 (2026-12-16).
+- `udhcpc -B` broadcast replies were checked in Linux 6.18 containers (2026-12-16).

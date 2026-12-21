@@ -10,6 +10,7 @@ suite("http-status-codes frames", () => {
     expect(ko[0].frames).toHaveLength(4);
     expect(ko[1].frames).toHaveLength(4);
     expect(describe(ko[0].frames[2].state)).toBe("codes:unknown-471");
-    expect(describe(ko[1].frames[1].state)).toBe("java:java-client");
+    expect(describe(ko[1].frames[1].state)).toBe("clients:curl-default");
+    expect(describe(ko[1].frames[2].state)).toBe("clients:curl-fail");
   });
 });

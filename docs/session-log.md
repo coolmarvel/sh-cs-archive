@@ -12,6 +12,17 @@ domain: development
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
 
+## 2026-12-21 - 작은 레슨 94편에서 자바 빼기 (v1.25.2, PATCH: 공개한 레슨 수정)
+
+- **요청**: 사용자 피드백(2026-12-21, 요약): 레슨 중간중간 자바가 끼어 있으니 빼고 개념으로 설명해 달라, 언어와 프레임워크는 나중에 따로 넣겠다. `plans/0006-no-language-lessons.md` 3절.
+- **고친 레슨 95편**: 이미 나눈 작은 레슨 가운데 자바가 남아 있던 94편 전부(네트워크 15묶음, 운영체제 프로세스 상태 전이와 fork 묶음)와 실험을 다시 돌린 `port-forwarding`. 자바 절, 코드, 비유, 자바 문서 출처와 실험 환경 문장을 지우고, 개념이 원래 쓰는 인터페이스(시스템 호출과 errno, 소켓 옵션, 셸 도구, 프로토콜 바이트)와 의사 코드로 다시 씀. 퀴즈 29개의 자바 문항을 개념 문항으로 바꿈. 묶음 파일의 요약과 검색 낱말에서도 자바 이름을 뺌.
+- **실험(저장소 밖 컨테이너, 네트워크 끔, nice)**: 자바 프로그램으로 보던 관찰을 C 와 셸로 다시 잼. 소켓 묶음의 관찰 전부, TCP 의 listen 대기열과 SYN 쿠키, 반쪽 닫기, CLOSE-WAIT 와 EMFILE, 버퍼 시점과 창 배율(속도 셋은 새로 잰 값), 0 창의 시간 한도(SO_SNDTIMEO, TCP_USER_TIMEOUT), Nagle 과 지연 ACK(tc netem), NAT 실습 서버를 busybox httpd 로(바뀐 것은 매번 달라지는 포트 셋), CRC-32(`cksum`, gzip), ALPN(`openssl s_client`), 스레드 수(aio).
+- **장면 16개**: 글자만 바꿈(단계 수와 단계 링크는 그대로): `address-in-use`, `bind-address`, `ephemeral-ports`, `http-caching-etag`, `http-content-type`, `http-host-header`, `http-message-format`, `http-methods`, `http-persistent-connections`, `http-redirects`, `http-status-codes`, `ip-reassembly-and-loss`, `reading-ss`, `reuse-address`, `tcp-close`, `transport-layer`. `http-status-codes` 의 제목은 "상태 코드와 404 다루기".
+- **규칙**: `domain-contract.md` 의 NET-001 ~ NET-015 전부와 OS-001, OS-019 에서 자바 문장과 출처를 빼고 새 규칙과 출처를 적음. 장면 사례 CASE-068, 093 ~ 095, 434, 436 ~ 439 를 새 장면 글자에 맞춤.
+- **작성과 확인**: 포크 에이전트 여섯이 저장소 밖 작업본에서 묶음별로 고치고, 쓰지 않은 확인 에이전트 다섯이 원문을 다시 받아 대조함. 틀린 것: IP 재조립 표의 줄을 만드는 조각(오프셋 0 이 아니라 그 열쇠로 처음 도착한 조각, RFC 791 3.2), `WNOHANG` 도 이미 끝난 자식은 거둔다(wait(2)), HTTP 장면 하나에 남은 자바 형 이름, curl 의 `-L` 과 다른 호스트로 넘기지 않는 자격 증명의 범위, 0 창 실험에서 빠진 한 단계, "메시지라는 말은 어디에도 없다"(socket(2) 의 SOCK_DGRAM 설명에 있음), 포트 번호 레슨의 실험 출처. 그 밖의 정밀도와 문구도 고침. 저장소 밖 검사기가 자바 형 이름(InputStream, TreeMap 등)을 놓치던 것을 고쳐 작은 레슨 136편 전체를 다시 훑음: 글, 퀴즈, 장면 문자열에 자바와 다른 언어 이름 0.
+- **검증**: `E2E_WORKERS=3 scripts/light.sh npm run verify:full` 통과: typecheck, lint, format:check, Vitest 221파일 2188건, 훅 31건, build(501쪽), Docker 갱신, Playwright desktop + mobile 632건 통과(8건 건너뜀, 실패 0, 50.5분, 글자를 바꾼 장면 16개의 `stage.spec.ts` 포함). 글자가 가장 늘어난 `http-redirects` 영어 장면(curl 줄과 알약)을 http://localhost:8084 에서 데스크톱 폭으로 찍어 확인. 저장소 밖 검사기로 작은 레슨 136편을 다시 훑어 글, 퀴즈에 언어 이름이 든 줄 821줄이 0줄, 장면 문자열 7곳이 0곳이 됨을 확인.
+- **다음**: 3차 운영체제 넷째 묶음 경쟁 상태와 뮤텍스(v1.26.0, 언어 없이 12편). 작성 에이전트 셋이 저장소 밖에서 쓰는 중. 사용자 지시(2026-12-21): 이 묶음까지 커밋, 푸시하고 잠시 쉰다.
+
 ## 2026-12-21 - 자바 전용 레슨 일곱 편 빼기 (v1.25.1, PATCH: 공개한 레슨 수정)
 
 - **요청**: 사용자 피드백(2026-12-21) "레슨 중간중간 자바가 끼어 있다. 언어와 프레임워크는 나중에 따로 넣을 테니 빼고 개념으로 설명해 달라". `plans/0006-no-language-lessons.md` 2절.

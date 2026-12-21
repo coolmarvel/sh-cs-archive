@@ -9,8 +9,8 @@ export type HostStep =
   | "host-summary"
   | "missing-host"
   | "dup-host"
-  | "java-auto"
-  | "restricted-5";
+  | "uri-to-host"
+  | "absolute-form";
 
 export interface HostState {
   mode: "vhost" | "strict";
@@ -50,7 +50,7 @@ export function scenarios(locale: Locale): readonly Scenario<HostState>[] {
       ],
     },
     {
-      label: ko ? "누락 400 과 자바" : "Missing 400 & Java",
+      label: ko ? "400 과 Host 값" : "400 and the Host value",
       frames: [
         {
           state: { mode: "strict", step: "missing-host" },
@@ -65,16 +65,16 @@ export function scenarios(locale: Locale): readonly Scenario<HostState>[] {
             : "Two Host lines or an invalid value also require 400; nginx rejects both.",
         },
         {
-          state: { mode: "strict", step: "java-auto" },
+          state: { mode: "strict", step: "uri-to-host" },
           caption: ko
-            ? "자바 HttpClient 는 URI 에서 Host 를 직접 만들고, 코드로 덮어쓰면 예외를 던진다."
-            : "Java HttpClient builds Host from the URI and throws IllegalArgumentException if user code sets it.",
+            ? "클라이언트는 대상 URI 의 호스트와 포트를 Host 값으로 그대로 보내고 사용자 정보는 뺀다(MUST)."
+            : "The client sends the target URI's host and port as the Host value, minus any userinfo (MUST).",
         },
         {
-          state: { mode: "strict", step: "restricted-5" },
+          state: { mode: "strict", step: "absolute-form" },
           caption: ko
-            ? "JDK 제한 헤더는 host, connection, content-length 등 다섯이다."
-            : "JDK restricts five headers by default: connection, content-length, expect, host and upgrade.",
+            ? "프록시에는 요청 줄에 URI 전체를 쓰고, 받는 쪽(프록시나 원 서버)은 Host 대신 그 호스트를 쓴다."
+            : "To a proxy the request line carries the whole URI; the receiver (proxy or origin server) uses that host, not Host.",
         },
       ],
     },

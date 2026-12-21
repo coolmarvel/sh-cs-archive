@@ -28,35 +28,30 @@ Four places to look at.
 
 ## Two writes are not two reads
 
-This Java code sends in two parts.
+In C, sending in two parts looks like this. The lines that fill in the address structure and connect are left out.
 
-```java
-// TCP: write bytes to a stream (host and port are examples)
-try (Socket socket = new Socket("example.com", 9000)) {
-    OutputStream out = socket.getOutputStream();
-    out.write("HEL".getBytes(StandardCharsets.UTF_8));
-    out.write("LO".getBytes(StandardCharsets.UTF_8));
-}
+```c
+/* TCP: write bytes to a connected socket twice */
+write(tcp, "HEL", 3);
+write(tcp, "LO", 2);
 
-// UDP: send one datagram at a time
-try (DatagramSocket socket = new DatagramSocket()) {
-    InetAddress to = InetAddress.getByName("example.com");
-    for (String text : List.of("HEL", "LO")) {
-        byte[] data = text.getBytes(StandardCharsets.UTF_8);
-        socket.send(new DatagramPacket(data, data.length, to, 9000));
-    }
-}
+/* UDP: send one datagram at a time */
+sendto(udp, "HEL", 3, 0, (struct sockaddr *)&to, sizeof to);
+sendto(udp, "LO", 2, 0, (struct sockaddr *)&to, sizeof to);
 ```
 
-Run within one computer (127.0.0.1), the receiving side read this.
+Sent within one computer to 127.0.0.1, with the receiver reading only after both sends had arrived, the receiving side read this.
 
 | Receiver | What it read |
 |---|---|
 | TCP, 100-byte buffer | `HELLO` in one read |
-| TCP, 2-byte buffer | `HE` first, the rest later |
-| UDP | `HEL`, then `LO` |
+| TCP, 2-byte buffer | `HE`, `LL`, `O` in three reads |
+| UDP, 100-byte buffer | `HEL`, then `LO` |
+| UDP, 2-byte buffer | `HE`, then `LO`; the last `L` of `HEL` is discarded |
 
-This does not mean TCP always merges them. They may be merged or split, so **do not rely on either**. The documentation of `InputStream.read` also says it tries to fill the buffer, "but a **smaller number may be read**". The order, however, never changes.
+This does not mean TCP always merges them. They may be merged or split, so **do not rely on either**. The Linux read(2) manual also says "It is **not an error** if this number is smaller than the number of bytes requested". The order, however, never changes.
+
+UDP is the opposite. Each receive returns exactly one datagram, and a datagram bigger than the buffer is truncated and flagged with `MSG_TRUNC` (udp(7)). The rest does not carry over to the next receive.
 
 > This is where one kind of bug can come from: JSON that arrives whole on your own machine and gets cut off only in production. The code took one `read` for one message.
 
@@ -67,36 +62,38 @@ A protocol on top of TCP decides for itself where a message ends. DNS is a good 
 - Over TCP: a **two-byte length** goes in front of each message.
 - Over UDP: no length is needed, because one datagram is one message.
 
-RFC 1035 explains that "this length field allows the low-level processing to assemble a complete message before beginning to parse it". The same thing in Java looks like this.
+RFC 1035 explains that "this length field allows the low-level processing to assemble a complete message before beginning to parse it". The two sides do this.
 
-```java
-static void writeMessage(DataOutputStream out, String text) throws IOException {
-    byte[] body = text.getBytes(StandardCharsets.UTF_8);
-    out.writeShort(body.length); // two bytes of length
-    out.write(body);
-}
+```text
+send(text):
+    body = the UTF-8 bytes of text
+    write the byte count of body in two bytes (high byte first)
+    write body
 
-static String readMessage(DataInputStream in) throws IOException {
-    byte[] body = new byte[in.readUnsignedShort()]; // read the length first
-    in.readFully(body); // keep reading until all of it is here
-    return new String(body, StandardCharsets.UTF_8);
-}
+receive():
+    read until two bytes are in, and get the length n
+    read until n bytes are in
+    turn the collected bytes into UTF-8 text
 ```
 
-Sent this way, `HEL` and `LO` always come out separately. The key is `readFully`: unlike `read`, it does not return until the array is **completely filled**.
+Sent this way, the messages come out whole wherever TCP happens to cut the bytes. Adding lengths to the experiment above and reading in this order gave the two messages `HEL` and `LO` apart. The key is **reading until everything is in**: one `read` may return less, so read again for whatever is missing.
+
+Passing `MSG_WAITALL` to `recv` asks it to wait until the buffer is full, but it can still return less if a signal is caught or the connection drops, so the check stays (recv(2)).
 
 Count the length in **bytes**, not in characters. A Korean syllable is one character but 3 bytes in UTF-8. Also remember that two bytes of length can describe at most 65535 bytes.
 
-## The same two tools in Java
+## Stream and datagram side by side
 
-| | TCP | UDP |
+| | TCP (`SOCK_STREAM`) | UDP (`SOCK_DGRAM`) |
 |---|---|---|
-| In Java terms | `InputStream` | `BlockingQueue<byte[]>` |
-| What you take out | The front part of one long line of bytes | One array, as it was put in |
-| Boundaries | Unknown | One per array |
+| What a read gives you | The front part of one long line of bytes | One datagram |
+| Boundaries | Not kept | One per datagram |
+| When the buffer is too small | The rest waits for the next read | The excess is discarded |
 | Missing or swapped | No | Possible |
 
-The `Socket` documentation says that `getInputStream()` returns a stream "for **reading bytes** from this socket". Nowhere does it speak of reading messages. The last row is where UDP differs from a queue; why items go missing or swap is in [UDP: send it and forget it](/en/learn/network/udp-delivery/).
+The socket(2) manual describes `SOCK_STREAM` sockets as byte streams that "do not preserve record boundaries". Its `SOCK_STREAM` text never mentions messages; the word appears only for `SOCK_DGRAM` ("connectionless, unreliable messages of a fixed maximum length").
+
+Why UDP datagrams can go missing or swap places (the last row of the table) is in [UDP: send it and forget it](/en/learn/network/udp-delivery/).
 
 ## Check yourself
 
@@ -106,5 +103,7 @@ The `Socket` documentation says that `getInputStream()` returns a stream "for **
 
 - [RFC 9293 (TCP), section 2.2](https://www.rfc-editor.org/rfc/rfc9293#section-2.2). TCP gives applications a byte-stream service.
 - [RFC 1035 section 4.2.2](https://www.rfc-editor.org/rfc/rfc1035#section-4.2.2). The two-byte length in front of DNS messages over TCP, and the reason for it.
-- Java 21 documentation: [Socket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Socket.html), [InputStream](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/InputStream.html), [DataInputStream](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/DataInputStream.html), [DataOutputStream](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/DataOutputStream.html). A `read` that may return less, a `readFully` that waits for all of it, a `writeShort` of two bytes.
-- The results in the table and the code with the length were checked on OpenJDK 21, sending to 127.0.0.1 instead of the example host.
+- [socket(2)](https://man7.org/linux/man-pages/man2/socket.2.html). `SOCK_STREAM` does not preserve record boundaries; `SOCK_DGRAM` carries datagrams.
+- [read(2)](https://man7.org/linux/man-pages/man2/read.2.html). Reading fewer bytes than requested is not an error. [recv(2)](https://man7.org/linux/man-pages/man2/recv.2.html). `MSG_TRUNC`, and `MSG_WAITALL`, which can still return less on a signal or a disconnect.
+- [udp(7)](https://man7.org/linux/man-pages/man7/udp.7.html). One datagram per receive; a bigger one is truncated and flagged with `MSG_TRUNC`.
+- The results in the table and the length framing were checked with a C program talking over 127.0.0.1 in a gcc:14 container with networking off (GCC 14.4.0), instead of the example host.

@@ -21,25 +21,22 @@ export const TRANSPORT_LAYER_QUIZ: readonly QuizQuestion[] = [
   },
   {
     prompt: {
-      ko: "자바에서 UDP 로 보내는 코드는?",
-      en: "Which Java code sends over UDP?",
+      ko: "UDP 소켓을 만드는 호출은?",
+      en: "Which call creates a UDP socket?",
     },
     choices: [
+      { ko: "socket(AF_INET, SOCK_STREAM, 0)", en: "socket(AF_INET, SOCK_STREAM, 0)" },
+      { ko: "만든 소켓에 listen(s) 을 부른다", en: "Calling listen(s) on a socket already made" },
       {
-        ko: "new Socket(...) 의 OutputStream 에 쓴다",
-        en: "Writing to the OutputStream of new Socket(...)",
+        ko: "만든 소켓에 connect(s, 주소) 를 부른다",
+        en: "Calling connect(s, address) on a socket already made",
       },
-      { ko: "new ServerSocket(9000) 을 연다", en: "Opening new ServerSocket(9000)" },
-      { ko: "Socket 의 InputStream 에서 읽는다", en: "Reading from the InputStream of a Socket" },
-      {
-        ko: "DatagramSocket 으로 DatagramPacket 을 보낸다",
-        en: "Sending a DatagramPacket through a DatagramSocket",
-      },
+      { ko: "socket(AF_INET, SOCK_DGRAM, 0)", en: "socket(AF_INET, SOCK_DGRAM, 0)" },
     ],
     answer: 3,
     explanation: {
-      ko: "Socket 과 ServerSocket 은 TCP, DatagramSocket 은 UDP 다. 이름의 Datagram 이 UDP 의 묶음 하나를 뜻한다.",
-      en: "Socket and ServerSocket are TCP; DatagramSocket is UDP. The word datagram in its name is one unit of UDP.",
+      ko: "소켓의 종류는 만들 때 정한다. IPv4 소켓을 SOCK_STREAM 으로 만들면 TCP, SOCK_DGRAM 으로 만들면 UDP 다(ip(7)). listen 과 connect 는 이미 만든 소켓에 부르는 호출이다.",
+      en: "A socket's type is chosen when it is created. An IPv4 socket made with SOCK_STREAM is TCP, and one made with SOCK_DGRAM is UDP (ip(7)). listen and connect are calls on a socket that already exists.",
     },
   },
   {

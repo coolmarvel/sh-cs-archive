@@ -62,8 +62,8 @@ export const DHCP_GROUP = group(
       slug: "dhcp-message-and-options",
       title: { ko: "DHCP 메시지와 옵션", en: "DHCP messages and options" },
       summary: {
-        ko: "고정 칸 236바이트와 매직 쿠키, ciaddr 와 yiaddr 차이, 브로드캐스트 플래그, 꼭 아는 옵션과 자바 ByteBuffer 구현",
-        en: "The 236 fixed bytes and magic cookie, ciaddr versus yiaddr, the broadcast flag, key DHCP options, and building a message with Java ByteBuffer",
+        ko: "고정 칸 236바이트와 매직 쿠키, ciaddr 와 yiaddr 차이, 브로드캐스트 플래그, 꼭 아는 옵션과 바이트로 읽는 옵션 구역",
+        en: "The 236 fixed bytes and magic cookie, ciaddr versus yiaddr, the broadcast flag, key DHCP options, and walking the options area byte by byte",
       },
       keywords: {
         ko: [
@@ -80,7 +80,7 @@ export const DHCP_GROUP = group(
           "옵션 54",
           "옵션 51",
           "옵션 61",
-          "ByteBuffer",
+          "TLV",
           "RFC 2132",
         ],
         en: [
@@ -97,7 +97,7 @@ export const DHCP_GROUP = group(
           "option 54",
           "option 51",
           "option 61",
-          "ByteBuffer",
+          "TLV",
           "RFC 2132",
         ],
       },

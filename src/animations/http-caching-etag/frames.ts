@@ -7,7 +7,7 @@ export type CacheStep =
   | "fresh-hit"
   | "stale-ask"
   | "reply-304"
-  | "java-304"
+  | "client-304"
   | "strong-weak"
   | "weak-match"
   | "no-cache"
@@ -49,10 +49,10 @@ export function scenarios(locale: Locale): readonly Scenario<CacheState>[] {
             : "If unchanged, the server answers 304 with no body; the cache updates headers and reuses its copy.",
         },
         {
-          state: { mode: "revalidate", step: "java-304" },
+          state: { mode: "revalidate", step: "client-304" },
           caption: ko
-            ? "자바 HttpClient 는 자동 캐시가 없어 304 와 빈 본문을 돌려주므로 저장은 우리 코드 몫이다."
-            : "Java HttpClient does not cache automatically; it returns 304 with an empty body.",
+            ? "캐시가 없는 curl 은 304 를 받아도 본문도 파일도 만들지 않아 사본 보관은 쓰는 쪽 몫이다."
+            : "curl keeps no cache: on a 304 it writes no body and no file, so keeping the copy is up to the caller.",
         },
       ],
     },

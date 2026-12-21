@@ -8,17 +8,17 @@ Like milk in a fridge, a cached HTTP response has a **freshness lifetime**. Unli
 
 - Within its freshness lifetime a copy is **fresh** (served immediately); past it, the copy is **stale** and revalidated with `If-None-Match` or `If-Modified-Since`.
 - Freshness lifetime precedence is shared `s-maxage`, then `max-age`, then `Expires - Date`, then heuristic freshness (commonly 10% since `Last-Modified`, RFC 9111 section 4.2.1).
-- When unchanged, the server sends **304 Not Modified** with no body, and the cache refreshes metadata and reuses its stored body. Java `HttpClient` has no built-in cache and returns 304 with an empty body.
+- When unchanged, the server sends **304 Not Modified** with no body, and the cache refreshes metadata and reuses its stored body. `curl` keeps no cache, so on a 304 it leaves no body and no file.
 - `If-None-Match` uses **weak comparison** (ignoring `W/`); `no-cache` allows storage with mandatory revalidation, whereas **`no-store` forbids storing**.
 
 ## Follow the animation
 
-The first scenario follows storing a 200, serving a fresh hit, revalidating a stale copy into a 304, and Java `HttpClient`'s empty 304 body. The second contrasts strong versus weak `ETag`s (`304` vs `412`) and `no-cache` versus `no-store`.
+The first scenario follows storing a 200, serving a fresh hit, revalidating a stale copy into a 304, and the empty 304 that `curl`, a client without a cache, receives. The second contrasts strong versus weak `ETag`s (`304` vs `412`) and `no-cache` versus `no-store`.
 
 <HttpCachingEtagScene />
 
 - [Freshness and 304 revalidation, steps 0 to 3](?s=0&step=0#anim-1): serve directly at 20s, send `If-None-Match` at 65s, and reuse the stored 12-byte body on `304`.
-- [Java HttpClient, step 4](?s=0&step=4#anim-1): `HttpClient` returns `304` with an empty string body, leaving cache storage to application code.
+- [A client without a cache, step 4](?s=0&step=4#anim-1): `curl` keeps no cache, so a `304` gives it no body and no file; keeping and reusing the copy is up to the caller.
 - [Weak comparison and Cache-Control, steps 0 to 3](?s=1&step=0#anim-1): `W/"v1"` matches `"v1"` under weak comparison, and `no-store` is the directive that forbids storing.
 
 ## Freshness lifetime and conditional requests
@@ -37,7 +37,9 @@ Freshness lifetime comes from the first matching rule (section 4.2.1):
 3. `Expires` minus `Date` if `Expires` is present
 4. Heuristic estimate: with `Last-Modified`, RFC 9111 section 4.2.2 mentions **10%** of the elapsed time as a common setting
 
-To revalidate a stale copy, the cache attaches its validator (`ETag` in `If-None-Match`, or `Last-Modified` in `If-Modified-Since`). If unchanged, the server answers `304 Not Modified` with no body and updated metadata (`ETag`, `Date`, `Cache-Control`, `Expires`, `Content-Location`, `Vary`, RFC 9110 section 15.4.5), and the cache updates stored headers and serves the stored body (RFC 9111 section 4.3.4).
+To revalidate a stale copy, the cache attaches its validator (`ETag` in `If-None-Match`, or `Last-Modified` in `If-Modified-Since`).
+
+If unchanged, the server answers `304 Not Modified` with no body and updated metadata (`ETag`, `Date`, `Cache-Control`, `Expires`, `Content-Location`, `Vary`, RFC 9110 section 15.4.5), and the cache updates stored headers and serves the stored body (RFC 9111 section 4.3.4).
 
 ## ETag: strong and weak validators
 
@@ -54,7 +56,7 @@ A leading `W/` marks a **weak validator** (section 8.8.1). A strong validator mu
 
 `If-None-Match` MUST use **weak comparison** (section 13.1.2). When a tag matches (making the condition false), `GET` and `HEAD` receive `304`, whereas other methods receive `412 Precondition Failed`. Sending `PUT` with `If-None-Match: *` prevents overwriting an existing resource, avoiding lost updates.
 
-## no-cache versus no-store, and Java
+## no-cache versus no-store
 
 These two `Cache-Control` directives are frequently mixed up. The one that prevents storage is **`no-store`**:
 
@@ -63,11 +65,28 @@ These two `Cache-Control` directives are frequently mixed up. The one that preve
 | `Cache-Control: no-cache` | Allowed | Must validate with the server every time before reuse (RFC 9111 section 5.2.2.4) |
 | `Cache-Control: no-store` | Neither request nor response may be stored | Nothing stored to reuse (section 5.2.2.5) |
 
-RFC 9111 notes that even `no-store` is not a complete privacy guarantee against non-compliant caches or network observers. In Java, `HttpClient` returns `304` and an empty body directly, so saving the ETag and body for reuse is up to application code.
+RFC 9111 notes that even `no-store` is not a complete privacy guarantee against non-compliant caches or network observers.
+
+## A client without a cache and the 304
+
+Reusing the stored body after a `304` is the cache's work. A client without a cache receives the `304` and its empty body as they are, so it has to keep the copy and the `ETag` itself and reuse the copy when a `304` arrives.
+
+`curl` is such a client. Adding `If-None-Match` by hand with `-H` returns `HTTP/1.1 304 Not Modified` and five header lines (`Server`, `Date`, `Last-Modified`, `Connection`, `ETag`), then the empty line and no body.
 
 ```bash
 curl -si -H 'If-None-Match: "6b21362d-c"' http://localhost:8080/hello.txt
 ```
+
+According to the curl manual, `--etag-save` writes the response's `ETag` to a file, and `--etag-compare` sends a conditional request whose `If-None-Match` carries the `ETag` from that file.
+
+```bash
+curl -s --etag-save tag.txt -o a.txt -w '%{http_code} %{size_download}\n' http://localhost:8080/hello.txt
+# 200 12   the ETag is written to tag.txt
+curl -s --etag-compare tag.txt -o c.txt -w '%{http_code} %{size_download}\n' http://localhost:8080/hello.txt
+# 304 0    c.txt is not created
+```
+
+The second request ended with `304 0`, and no `c.txt` appeared. The only copy to reuse is the `a.txt` the first request left behind, and picking it is the caller's job, not curl's.
 
 Next, we cover redirects (`301`, `302`, `307`, `308`), the `Location` header, and how Docker port mapping can lose the port number on redirects.
 
@@ -80,3 +99,5 @@ Next, we cover redirects (`301`, `302`, `307`, `308`), the `Location` header, an
 - [RFC 9111 (HTTP caching)](https://www.rfc-editor.org/rfc/rfc9111): sections 4.2 through 4.2.2 freshness and 10% heuristic, 4.3.4 304 updates, 5.2.2.4 `no-cache`, 5.2.2.5 `no-store`.
 - [RFC 9110 (HTTP semantics)](https://www.rfc-editor.org/rfc/rfc9110): sections 8.8.1, 8.8.3, 8.8.3.2 strong/weak validators, 13.1.2 `If-None-Match` and 304/412, 15.4.5 mandatory 304 headers.
 - nginx `ngx_http_set_etag` ([ngx_http_core_module.c](https://github.com/nginx/nginx/blob/8e0218bdefd627c6fee59a17ae58d1cc27ebf1b5/src/http/ngx_http_core_module.c)) and observed nginx 1.29.8 ETag, weak gzip ETag and 304 headers.
+- [curl manual](https://curl.se/docs/manpage.html): `--etag-save` saves a response's ETag to a file, and `--etag-compare` makes a conditional request with `If-None-Match` from the saved ETag.
+- Observed inside an `nginx:1.29-alpine` container with networking off (nginx 1.29.8, curl 8.17.0, port 80): the five header lines and empty body of the `If-None-Match` 304, and `304 0` with no output file for `--etag-compare` after `--etag-save`.

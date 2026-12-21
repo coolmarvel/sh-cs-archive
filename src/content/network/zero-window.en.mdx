@@ -83,12 +83,19 @@ Both sides have a rule against it, and both rules are duties (MUST).
 
 This is why a window jumps from 0 straight to a large value.
 
-## Java: write has no time limit
+## Cutting off a stuck write
 
-Java's `setSoTimeout` applies **only to reading**. When `write()` stops because the peer does not read, that limit does nothing. And TCP will not close the connection either, as long as the peer answers the probes.
+As long as the peer answers the probes, the connection is alive, so TCP will not close it. A blocking `write()` simply waits where it is. In a server with one thread per request, one client that does not read keeps one thread busy. So the program sets a time limit for writing too.
 
-- In a server with one thread per request, a client that does not read keeps a thread busy.
-- Hand the write to another thread and wait with `Future.get(5, SECONDS)`. If that runs out, **close the socket**. The stuck `write()` is then released with a `SocketException`.
+| Way | What happens |
+|---|---|
+| Socket option `SO_SNDTIMEO` | `write()` returns after blocking for the set time: the number of bytes sent meanwhile if any, otherwise -1 with `EAGAIN` |
+| Non-blocking mode and `poll()` | sets how long to wait for room to write; when the time is up, the app closes the socket |
+| TCP option `TCP_USER_TIMEOUT` | when data stays unsent because of a zero window for longer than the set time, TCP closes the connection and returns `ETIMEDOUT` to the app |
+
+A small C program kept writing to a peer that did not read. With `SO_SNDTIMEO` at 2 seconds, the stuck `write()` returned after 2 seconds with the 3584 bytes it had queued in the send buffer, and the next call returned 29696 bytes 2 seconds later. The call after that, having queued nothing, returned -1 with `EAGAIN` at about 6 seconds.
+
+With `TCP_USER_TIMEOUT` at 3000 ms, even though the peer kept answering probes, the stuck `write()` returned the 3584 bytes it had queued about 3.5 seconds after writing began, and the very next `write()` failed with `ETIMEDOUT`.
 
 ## Check yourself
 
@@ -101,5 +108,6 @@ Java's `setSoTimeout` applies **only to reading**. When `write()` stops because 
 - [RFC 9293, section 3.8.6.2](https://www.rfc-editor.org/rfc/rfc9293#section-3.8.6.2). The silly window syndrome and the rules for both sides (MUST-38, MUST-39).
 - Linux kernel v6.12, [net/ipv4/tcp_output.c](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/tcp_output.c). Probes are empty segments with an old number. Probe intervals are in [include/net/tcp.h](https://github.com/torvalds/linux/blob/v6.12/include/net/tcp.h).
 - Linux manual, [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html). The persist timer and backoff.
-- Java 21 documentation, [Socket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Socket.html). `setSoTimeout` applies to reads, and `close()` throws a SocketException in threads blocked on the socket.
-- The times were measured with tcpdump in a network namespace cut off from the outside, on kernel 6.18.
+- Linux manual, [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html). After blocking for `SO_SNDTIMEO`, the amount sent is returned, or -1 with `EAGAIN` if nothing was sent; the default 0 means no time limit.
+- Linux manual, [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html). `TCP_USER_TIMEOUT` is the longest time data may stay untransmitted because of a zero window; past it the connection is closed and `ETIMEDOUT` is returned.
+- The times were measured with tcpdump in a network namespace cut off from the outside, on kernel 6.18. The time limit test ran a C program built statically with gcc 14 on the loopback of an Alpine 3.23 container (kernel 6.18).

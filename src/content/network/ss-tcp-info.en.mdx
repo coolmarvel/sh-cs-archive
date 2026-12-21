@@ -71,35 +71,23 @@ The meaning of these two columns in the first line depends on the kind of socket
 
 A large `Send-Q` is not always bad, because it includes what is on the road right now. To see only what could not leave yet, look at `notsent`.
 
-## The same in Java
+## The reasoning step by step
 
-The reasoning of all three scenes is two conditions.
-
-```java
-public class Diagnose {
-    static String read(String line) {
-        if (!line.contains("notsent:")) return "writing app (nothing is waiting)";
-        if (number(line, "rwnd_limited:[^(]*\\(") > 50) return "reading app (blocked by the receive window)";
-        return "road (blocked by the congestion window)";
-    }
-
-    static double number(String line, String before) {
-        var found = java.util.regex.Pattern.compile(before + "([0-9.]+)").matcher(line);
-        return found.find() ? Double.parseDouble(found.group(1)) : 0;
-    }
-
-    public static void main(String[] args) {
-        System.out.println(read("cwnd:10 rwnd_limited:1004ms(100.0%) notsent:2117632"));
-        System.out.println(read("cwnd:20 ssthresh:13 rwnd_limited:40ms(0.7%) retrans:0/27 notsent:556712"));
-        System.out.println(read("cwnd:10 app_limited unacked:1"));
-    }
-}
-```
+The reasoning of all three scenes is two conditions. As pseudo-code it reads like this.
 
 ```text
-reading app (blocked by the receive window)
-road (blocked by the congestion window)
-writing app (nothing is waiting)
+on the line of one connection from ss -ti
+    if there is no notsent                    writing app: nothing is waiting
+    if the share of rwnd_limited is over 50%  reading app: blocked by the receive window
+    otherwise                                 road: blocked by the congestion window
+```
+
+Applied to parts of the lines read in the three scenes, it gives this.
+
+```text
+cwnd:10 rwnd_limited:1004ms(100.0%) notsent:2117632                       reading app
+cwnd:20 ssthresh:13 rwnd_limited:40ms(0.7%) retrans:0/27 notsent:556712   road
+cwnd:10 app_limited unacked:1                                             writing app
 ```
 
 > In practice, do not look just once. Look several times, a few seconds apart. `busy` and `rwnd_limited` have been **adding up** since the connection began, so old events are mixed in. If `sndbuf_limited` appears, the send buffer is too small, and that deserves a look as well.
@@ -113,7 +101,7 @@ When the receive window is the limit, enlarging the buffer first is usually wast
 | `net.ipv4.tcp_rmem` | 131072 bytes | 128 KiB to 6 MB, depending on the machine's memory |
 | `net.ipv4.tcp_wmem` | 16 KiB | 64 KiB to 4 MB |
 
-Calling `setReceiveBufferSize` or `setSendBufferSize` in Java **switches off** this automatic tuning for that socket. Change it only when the road is so wide and long that the limit is too low, and do the sum first.
+Setting `SO_RCVBUF` or `SO_SNDBUF` with `setsockopt()` **switches off** this automatic tuning for that socket. Change it only when the road is so wide and long that the limit is too low, and do the sum first.
 
 ## Check yourself
 
@@ -124,5 +112,5 @@ Calling `setReceiveBufferSize` or `setSendBufferSize` in Java **switches off** t
 - Linux manual, [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html). Options, names of the timers, `rto`, `cwnd`, `ssthresh`.
 - iproute2 v6.1.0, [misc/ss.c](https://github.com/iproute2/iproute2/blob/v6.1.0/misc/ss.c). Where `retrans`, `busy`, the share of `rwnd_limited`, `notsent` and `app_limited` are printed.
 - Linux kernel v6.12, [include/uapi/linux/tcp.h](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/tcp.h). The meaning of the blocked times. [net/ipv4/tcp_diag.c](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/tcp_diag.c). `Recv-Q` and `Send-Q`.
-- Linux kernel documentation, [IP Sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html). `tcp_rmem`, `tcp_wmem` and automatic tuning.
-- The `ss` values were read in a network namespace cut off from the outside, with `tc netem` stretching the round trip to 40 ms, on kernel 6.18 with iproute2 6.1.0. The Java code ran on OpenJDK 21.
+- Linux kernel documentation, [IP Sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html). `tcp_rmem`, `tcp_wmem` and automatic tuning; setting `SO_RCVBUF` or `SO_SNDBUF` with `setsockopt()` switches it off for that socket.
+- The `ss` values were read in a network namespace cut off from the outside, with `tc netem` stretching the round trip to 40 ms, on kernel 6.18 with iproute2 6.1.0.

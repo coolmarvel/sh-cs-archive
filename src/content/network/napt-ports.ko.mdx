@@ -44,7 +44,7 @@ NAPT 는 사업자에게서 받은 주소 하나로 여러 기계가 나가야 �
 
 실험한 리눅스 공유기는 먼저 온 A 에게 50000 을 그대로, B 에게 3732 를 줬습니다. 될 수 있으면 포트를 바꾸지 않고, 1024 이상의 포트는 1024 이상으로만 바꿉니다.
 
-어떤 번호로 바꾸는지는 정해져 있지 않습니다. 같은 실험을 되풀이할 때마다 B 의 바깥 포트가 달랐습니다(20055, 51310, 3732, 32131).
+어떤 번호로 바꾸는지는 정해져 있지 않습니다. 같은 실험을 되풀이할 때마다 B 의 바깥 포트가 달랐습니다(20055, 51310, 3732, 32131, 12318).
 
 > 이름과 규칙은 RFC 4787 4.2.1절과 RFC 5382 의 것입니다. 응용은 바깥 포트가 안쪽과 같을 때와 다를 때를 모두 견뎌야 합니다.
 
@@ -68,11 +68,11 @@ $ ip netns exec r iptables -t nat -A POSTROUTING -o wan -j MASQUERADE
 $ ip netns exec a curl -s -o /dev/null --local-port 50000 http://203.0.113.80:443/
 $ ip netns exec b curl -s -o /dev/null --local-port 50000 http://203.0.113.80:443/
 $ ip netns exec r conntrack -L -p tcp
+tcp      6 119 TIME_WAIT src=192.168.0.20 dst=203.0.113.80 sport=50000 dport=443 src=203.0.113.80 dst=198.51.100.40 sport=443 dport=12318 [ASSURED] mark=0 use=1
 tcp      6 119 TIME_WAIT src=192.168.0.10 dst=203.0.113.80 sport=50000 dport=443 src=203.0.113.80 dst=198.51.100.40 sport=443 dport=50000 [ASSURED] mark=0 use=1
-tcp      6 119 TIME_WAIT src=192.168.0.20 dst=203.0.113.80 sport=50000 dport=443 src=203.0.113.80 dst=198.51.100.40 sport=443 dport=32131 [ASSURED] mark=0 use=1
 ```
 
-줄마다 마지막 `dport=` 가 바깥 포트입니다. A 는 50000 을 그대로, B 는 32131 을 받았습니다. 서버의 기록에는 두 번 모두 198.51.100.40 이 남았습니다.
+여기서는 나중에 접속한 B 의 줄이 먼저 나왔습니다. 줄마다 마지막 `dport=` 가 바깥 포트입니다. A 는 50000 을 그대로, B 는 12318 을 받았습니다. 서버의 기록에는 두 번 모두 198.51.100.40 이 남았습니다.
 
 > `MASQUERADE` 는 인터페이스가 내려가면 그 연결들을 잊습니다. 다시 올라올 때 주소가 달라질 수 있기 때문입니다.
 
@@ -88,49 +88,38 @@ A 가 같은 포트 50000 으로 **다른 서버**에도 접속하면, 공유기
 
 RFC 는 **첫째 방식**을 요구합니다(REQ-1). STUN 처럼 바깥 서버에게 내 바깥 주소를 물어 상대에게 알려 주는 방법이 있기 때문입니다. 상대가 바뀌어도 바깥 끝점이 같아야 이 주소가 쓸모 있습니다.
 
-## 자바로 흉내 내기
+## 의사 코드로 보기
 
-표를 `HashMap` 두 개로 만듭니다. 하나는 나갈 때, 하나는 답장이 올 때 찾습니다.
+표를 둘로 나눕니다. 하나는 나갈 때 찾고, 하나는 답장이 올 때 찾습니다.
 
-```java
-import java.util.HashMap;
-import java.util.Map;
+```text
+나간 흐름:   (안쪽 끝점, 상대 끝점) -> 바깥 끝점
+돌아올 흐름: (상대 끝점, 바깥 끝점) -> 안쪽 끝점
+다음 포트 = 1024
 
-public class NaptTable {
-    record Endpoint(String ip, int port) {}
-    record Flow(Endpoint src, Endpoint dst) {} // 흐름 하나의 열쇠
+나가기(안쪽, 상대):
+    (안쪽, 상대) 가 나간 흐름에 있으면 그 바깥 끝점을 돌려준다
+    바깥 = (공인 주소, 안쪽.포트)              # 되면 포트 그대로
+    (상대, 바깥) 이 돌아올 흐름에 이미 있는 동안:
+        바깥 = (공인 주소, 다음 포트)          # 겹치면 다른 포트
+        다음 포트 = 다음 포트 + 1
+    나간 흐름[(안쪽, 상대)] = 바깥
+    돌아올 흐름[(상대, 바깥)] = 안쪽
+    바깥을 돌려준다
 
-    private final Map<Flow, Endpoint> outbound = new HashMap<>(); // 나간 흐름 -> 바깥 끝점
-    private final Map<Flow, Endpoint> inbound = new HashMap<>();  // 돌아올 흐름 -> 안쪽 끝점
-    private int nextPort = 1024;
-
-    Endpoint out(Endpoint src, Endpoint dst) {
-        return outbound.computeIfAbsent(new Flow(src, dst), flow -> {
-            Endpoint mapped = new Endpoint("198.51.100.40", src.port()); // 되면 포트 그대로
-            while (inbound.putIfAbsent(new Flow(dst, mapped), src) != null) {
-                mapped = new Endpoint("198.51.100.40", nextPort++);      // 겹치면 다른 포트
-            }
-            return mapped;
-        });
-    }
-
-    Endpoint in(Endpoint src, Endpoint dst) {
-        return inbound.get(new Flow(src, dst)); // 없으면 null: 누구의 것인지 모른다
-    }
-
-    public static void main(String[] args) {
-        NaptTable r = new NaptTable();
-        Endpoint server = new Endpoint("203.0.113.80", 443);
-        Endpoint a = new Endpoint("192.168.0.10", 50000);
-        Endpoint b = new Endpoint("192.168.0.20", 50000);
-        System.out.println(r.out(a, server).port());                 // 50000
-        System.out.println(r.out(b, server).port());                 // 1024
-        System.out.println(r.in(server, r.out(b, server)).ip());     // 192.168.0.20
-    }
-}
+들어오기(상대, 바깥):
+    돌아올 흐름[(상대, 바깥)] 을 돌려준다        # 없으면 누구의 것인지 모른다
 ```
 
-`putIfAbsent` 가 `null` 이 아니면 그 바깥 포트에 이미 주인이 있다는 뜻입니다. 이 코드는 1024 부터 차례로 고르므로 B 가 1024 를 받습니다.
+위 실험처럼 A 와 B 가 같은 포트 50000 으로 같은 서버에 나가면 이렇게 흘러갑니다.
+
+| 차례 | 부른 것 | 결과 |
+|---|---|---|
+| 1 | 나가기(192.168.0.10:50000, 서버) | 비어 있으니 바깥 포트 50000 그대로 |
+| 2 | 나가기(192.168.0.20:50000, 서버) | (서버, :50000) 이 이미 있어 1024 |
+| 3 | 들어오기(서버, 198.51.100.40:1024) | 192.168.0.20:50000 |
+
+이 의사 코드는 1024 부터 차례로 고르므로 B 가 1024 를 받습니다. 위 실험의 리눅스 공유기는 12318 을 골랐습니다.
 
 - 겹치는지는 상대 끝점까지 함께 본다. 상대가 다르면 같은 바깥 포트를 또 쓸 수 있다.
 - 대신 같은 안쪽 끝점이 목적지에 따라 다른 바깥 포트를 받을 수 있다. 위의 첫째 방식을 늘 지키지는 않는다.
@@ -147,5 +136,4 @@ public class NaptTable {
 - [RFC 5382](https://www.rfc-editor.org/rfc/rfc5382) NAT Behavioral Requirements for TCP. REQ-1, 7.1절 REQ-7(TCP 의 port overloading 금지).
 - [iptables-extensions(8)](https://man7.org/linux/man-pages/man8/iptables-extensions.8.html). `SNAT` 이 포트를 고르는 규칙, `MASQUERADE` 는 동적 주소에만.
 - [conntrack(8)](https://manpages.debian.org/bookworm/conntrack/conntrack.8.en.html). `-L`, `-p`.
-- 자바 21 문서 [Record](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Record.html). `equals` 와 `hashCode` 를 구성 요소로 만들어 열쇠로 쓸 수 있음. 코드는 OpenJDK 21 에서 실행했습니다.
 - 실험: 바깥 포트의 값과 표의 출력은 리눅스 네트워크 이름 공간으로 만든 망에서 얻었습니다(conntrack-tools 1.4.7).

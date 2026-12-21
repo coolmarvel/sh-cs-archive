@@ -55,22 +55,22 @@ export const UDP_HEADER_QUIZ: readonly QuizQuestion[] = [
   },
   {
     prompt: {
-      ko: "자바에서 header.getShort() 로 포트를 읽었더니 -15536 이 나왔다. 까닭은?",
-      en: "Reading a port with header.getShort() in Java gives -15536. Why?",
+      ko: "출발 포트의 두 바이트 c3 50 을 16비트 수로 읽었더니 -15536 이 나왔다. 까닭은?",
+      en: "Reading the two source port bytes c3 50 as a 16-bit number gives -15536. Why?",
     },
     choices: [
       { ko: "바이트 순서가 뒤집혔다", en: "The byte order is reversed" },
       {
-        ko: "short 에는 부호가 있어 32767보다 큰 값이 음수가 된다",
-        en: "A short is signed, so values above 32767 turn negative",
+        ko: "부호 있는 수로 읽어 32767보다 큰 값이 음수가 되었다",
+        en: "It was read as a signed number, so a value above 32767 turned negative",
       },
       { ko: "포트는 4바이트라 반만 읽었다", en: "A port is 4 bytes and only half was read" },
       { ko: "체크섬이 틀렸다", en: "The checksum is wrong" },
     ],
     answer: 1,
     explanation: {
-      ko: "바이트 c350 은 50000이지만 부호 있는 16비트로는 50000 - 65536 = -15536 이다. Short.toUnsignedInt 로 감싸면 50000이 나온다.",
-      en: "The bytes c350 are 50000, but as a signed 16-bit number they read 50000 - 65536 = -15536. Wrap the call in Short.toUnsignedInt to get 50000.",
+      ko: "바이트 c350 은 50000이지만 부호 있는 16비트로는 50000 - 65536 = -15536 이다. 포트는 부호 없는 수로 읽어야 50000이 나온다.",
+      en: "The bytes c350 are 50000, but as a signed 16-bit number they read 50000 - 65536 = -15536. Read the port as unsigned to get 50000.",
     },
   },
 ];

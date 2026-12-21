@@ -93,8 +93,8 @@ export function scenarios(locale: Locale): Scenario<CloseState>[] {
   four.send(
     "client",
     four.ends.client.close(),
-    "클라이언트가 보내는 길만 닫습니다(shutdownOutput). FIN 은 다 보냈다는 뜻입니다.",
-    "The client closes only its sending road (shutdownOutput). FIN means: nothing more to send.",
+    "클라이언트가 shutdown 으로 보내는 길만 닫습니다. FIN 은 다 보냈다는 뜻입니다.",
+    "The client closes only its sending road with shutdown. FIN means: nothing more to send.",
   );
   four.show(
     "FIN-WAIT-1 은 그 확인을, CLOSE-WAIT 는 자기 앱의 close 를 기다린다는 이름입니다.",

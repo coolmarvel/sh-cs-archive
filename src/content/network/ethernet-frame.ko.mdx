@@ -63,15 +63,13 @@ Wireshark 같은 프로그램에서는 보통 목적지 MAC 부터 데이터 끝
 | 0x86DD | IPv6 |
 | 0x8100 | VLAN 태그 |
 
-받는 쪽은 이 번호로 다음 담당을 고릅니다. 자바의 `switch` 와 똑같습니다.
+받는 쪽은 이 번호를 보고 데이터 칸을 넘길 담당을 고릅니다. 번호 하나로 갈래를 나누는 표 찾기입니다.
 
-```java
-switch (etherType) {
-    case 0x0800 -> ipv4.receive(data);
-    case 0x0806 -> arp.receive(data);
-    case 0x86DD -> ipv6.receive(data);
-    default -> drop(data);
-}
+```text
+타입 칸 = 0x0800  ->  IPv4 에 넘긴다
+타입 칸 = 0x0806  ->  ARP 에 넘긴다
+타입 칸 = 0x86DD  ->  IPv6 에 넘긴다
+그 밖의 번호      ->  맡을 담당이 없으면 버린다
 ```
 
 > 이 칸의 값이 1500 이하이면 타입이 아니라 IEEE 802.3 의 **길이**로 읽습니다. EtherType 은 0x0600(1536) 이상이라 둘이 겹치지 않습니다.
@@ -80,20 +78,15 @@ switch (etherType) {
 
 보내는 쪽은 헤더와 데이터의 모든 바이트로 **CRC-32** 라는 4바이트 값을 계산해 끝에 적습니다. 받는 쪽도 같은 계산을 하고 두 값을 견줍니다. 다르면 프레임을 버립니다.
 
-자바의 `CRC32` 클래스가 같은 계산을 합니다. `HELLO` 의 마지막 글자에서 비트 하나만 바꾸면 이렇습니다.
+CRC-32 는 gzip 압축 파일도 쓰는 계산이라 셸에서 바로 셀 수 있습니다. GNU coreutils 9.6 부터 있는 `cksum -a crc32b` 는 값을 10진수로 찍고, gzip 은 파일 끝 8바이트의 앞 4바이트에 같은 값을 작은 자리 바이트부터 적습니다. 그래서 셋째 줄의 `od -tx4` 는 리틀 엔디언 기계에서 같은 16진수를 보여 줍니다. `HELLO` 의 마지막 글자에서 비트 하나만 바꾸면 이렇습니다.
 
-```java
-import java.util.zip.CRC32;
-
-static String crc(String text) {
-    CRC32 crc = new CRC32();
-    crc.update(text.getBytes());
-    return Long.toHexString(crc.getValue());
-}
-
-crc("HELLO");   // c1446436
-crc("HELLN");   // b64354a0  (O 와 N 은 마지막 비트만 다르다)
+```sh
+printf HELLO | cksum -a crc32b                    # 3242484790 5  (16진수 c1446436, 5 는 바이트 수)
+printf HELLN | cksum -a crc32b                    # 3057865888 5  (16진수 b64354a0)
+printf HELLO | gzip -c | tail -c 8 | od -An -tx4  # c1446436 00000005
 ```
+
+`O`(0x4F)와 `N`(0x4E)은 마지막 비트 하나만 다른데, CRC 는 네 바이트가 모두 바뀝니다.
 
 FCS 는 **실수로 생긴 오류**를 찾는 값입니다. 누구나 다시 계산해 적을 수 있으므로, 일부러 고친 프레임은 막지 못합니다.
 
@@ -109,6 +102,7 @@ FCS 는 **실수로 생긴 오류**를 찾는 값입니다. 누구나 다시 계
 - [RFC 894 (이더넷 위의 IP)](https://www.rfc-editor.org/rfc/rfc894). 타입 0x0800, 데이터 칸 최소 46바이트와 0 패딩, 최대 1500바이트.
 - [RFC 9542 3절](https://www.rfc-editor.org/rfc/rfc9542). EtherType 은 0x0600 이상의 16비트 값.
 - [IANA IEEE 802 Numbers](https://www.iana.org/assignments/ieee-802-numbers/ieee-802-numbers.xhtml). EtherType 번호와 길이 칸의 범위.
-- 자바 21 문서 [CRC32](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/zip/CRC32.html).
+- man7 [cksum(1)](https://man7.org/linux/man-pages/man1/cksum.1.html). `-a` 로 고르는 알고리즘 가운데 `crc32b`.
+- [RFC 1952 (gzip)](https://www.rfc-editor.org/rfc/rfc1952) 2.3.1절. 멤버 끝의 CRC32 는 ISO 3309 와 V.42 의 CRC-32 로 센 원래 데이터의 값, 그 뒤 ISIZE 는 원래 크기.
 - 위키백과 [Cyclic redundancy check](https://en.wikipedia.org/wiki/Cyclic_redundancy_check). 이더넷과 gzip 이 같은 CRC-32 를 씀.
-- 그림의 FCS 값은 그림에 나온 프레임의 실제 바이트로 계산했습니다.
+- 그림의 FCS 값은 그림에 나온 프레임의 실제 바이트로 계산했습니다. `HELLO` 의 세 줄은 Debian 13 컨테이너(GNU coreutils 9.7)에서 돌린 결과입니다.

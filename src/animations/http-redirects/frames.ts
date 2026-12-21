@@ -10,7 +10,7 @@ export type RedirectStep =
   | "docker-8080"
   | "port-lost"
   | "rel-fixed"
-  | "java-never";
+  | "curl-follow";
 
 export interface RedirectState {
   mode: "method" | "port";
@@ -50,7 +50,7 @@ export function scenarios(locale: Locale): readonly Scenario<RedirectState>[] {
       ],
     },
     {
-      label: ko ? "포트 실종과 자바 기본값" : "Lost port & Java",
+      label: ko ? "포트 실종과 curl -L" : "Lost port & curl -L",
       frames: [
         {
           state: { mode: "port", step: "docker-8080" },
@@ -71,10 +71,10 @@ export function scenarios(locale: Locale): readonly Scenario<RedirectState>[] {
             : "With absolute_redirect off, relative /docs/ resolves to localhost:8080/docs/ and succeeds.",
         },
         {
-          state: { mode: "port", step: "java-never" },
+          state: { mode: "port", step: "curl-follow" },
           caption: ko
-            ? "자바 HttpClient 기본값은 NEVER 라 301 을 돌려주며 따라가려면 NORMAL 을 쓴다."
-            : "Java HttpClient defaults to NEVER (returning 301); set Redirect.NORMAL to follow redirects.",
+            ? "따라갈지는 클라이언트 몫이다. curl 은 -L 이 없으면 301 에서 멈추고, -L 을 주면 따라간다."
+            : "Following is up to the client: without -L, curl stops at the 301, and with -L it follows.",
         },
       ],
     },

@@ -1,4 +1,4 @@
-// 상태 코드와 자바의 404 확인 퀴즈.
+// 상태 코드와 404 다루기 확인 퀴즈.
 import type { QuizQuestion } from "@/lib/quiz";
 
 export const HTTP_STATUS_CODES_QUIZ: readonly QuizQuestion[] = [
@@ -30,25 +30,31 @@ export const HTTP_STATUS_CODES_QUIZ: readonly QuizQuestion[] = [
   },
   {
     prompt: {
-      ko: "자바 21 의 java.net.http.HttpClient 로 없는 경로를 요청해 서버가 404 Not Found 와 153바이트 오류 페이지를 돌려줬다. client.send(...) 의 결과는?",
-      en: "Java 21 java.net.http.HttpClient requests a missing path and the server returns 404 Not Found with a 153-byte error page. What does client.send(...) do?",
+      ko: "셸에서 curl -s -o page.html http://localhost:8080/nope.txt 를 실행했더니 서버가 404 Not Found 와 153바이트 오류 페이지를 돌려줬다. curl 의 종료 코드와 page.html 은?",
+      en: "In a shell, curl -s -o page.html http://localhost:8080/nope.txt gets 404 Not Found with a 153-byte error page. What are curl's exit code and page.html?",
     },
     choices: [
-      { ko: "FileNotFoundException 을 던진다", en: "Throws FileNotFoundException" },
-      { ko: "IOException 을 던지고 본문은 버린다", en: "Throws IOException and drops the body" },
       {
-        ko: "예외 없이 statusCode() 가 404 이고 body() 에 153바이트 오류 페이지가 담긴 HttpResponse 를 돌려준다",
-        en: "Returns an HttpResponse with statusCode() 404 and the 153-byte error page in body() without throwing",
+        ko: "종료 코드 22, page.html 은 만들어지지 않는다",
+        en: "Exit code 22, and page.html is not created",
       },
       {
-        ko: "빈 본문을 담은 204 응답으로 바꿔 돌려준다",
-        en: "Converts it to a 204 response with an empty body",
+        ko: "종료 코드 404, page.html 은 빈 파일이다",
+        en: "Exit code 404, and page.html is empty",
+      },
+      {
+        ko: "종료 코드 0, page.html 에 153바이트 오류 페이지가 담긴다",
+        en: "Exit code 0, and page.html holds the 153-byte error page",
+      },
+      {
+        ko: "연결 실패로 보고 종료 코드 7 을 낸다",
+        en: "It reports a connection failure with exit code 7",
       },
     ],
     answer: 2,
     explanation: {
-      ko: "HttpClient 는 404 나 500 을 예외로 바꾸지 않고 응답과 오류 본문을 그대로 돌려준다. 성공 여부는 statusCode() 를 보고 우리 코드가 판단한다. 404 에서 FileNotFoundException 을 던지고 getErrorStream() 으로 본문을 읽는 것은 옛 HttpURLConnection 의 동작이다.",
-      en: "HttpClient does not turn 404 or 500 into exceptions; it returns the HttpResponse and error body intact so caller code checks statusCode(). Throwing FileNotFoundException and reading getErrorStream() is the legacy HttpURLConnection behavior.",
+      ko: "curl 은 기본으로 HTTP 응답 코드를 실패로 보지 않는다(curl 설명서). 404 도 본문을 갖춘 응답이라 오류 페이지를 그대로 저장하고 0 으로 끝난다. 400 이상을 실패로 보려면 -f 를 주며, 그때는 본문 없이 종료 코드 22 다. 7 은 서버에 연결하지 못했을 때의 코드다.",
+      en: "By default curl does not treat HTTP response codes as failure (curl manual). A 404 is a complete response with a body, so curl saves the error page and exits 0. To treat codes of 400 or more as failure, add -f, which writes no body and exits 22. Exit code 7 means curl could not connect to the host.",
     },
   },
   {

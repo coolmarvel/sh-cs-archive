@@ -50,8 +50,8 @@ export const NAT_TIMEOUT_QUIZ: readonly QuizQuestion[] = [
   },
   {
     prompt: {
-      ko: "10분 쉰 줄을 지우는 NAT 가 있다. 자바에서 SO_KEEPALIVE 만 켜고 나머지는 기본값으로 뒀다. 30분 쉰 연결의 줄은?",
-      en: "A NAT removes lines after 10 idle minutes. In Java, only SO_KEEPALIVE was turned on and everything else left at its default. What about the line of a connection that has been idle for 30 minutes?",
+      ko: "10분 쉰 줄을 지우는 NAT 가 있다. 응용이 소켓에 SO_KEEPALIVE 만 켜고 나머지는 기본값으로 뒀다. 30분 쉰 연결의 줄은?",
+      en: "A NAT removes lines after 10 idle minutes. The application turned on only SO_KEEPALIVE on its socket and left everything else at its default. What about the line of a connection that has been idle for 30 minutes?",
     },
     choices: [
       {
@@ -59,8 +59,8 @@ export const NAT_TIMEOUT_QUIZ: readonly QuizQuestion[] = [
         en: "It is still there. SO_KEEPALIVE sends probes all the time",
       },
       {
-        ko: "남아 있다. 자바가 NAT 에게 시간을 알려 준다",
-        en: "It is still there. Java tells the NAT about the time",
+        ko: "남아 있다. 운영체제가 NAT 에게 시간을 알려 준다",
+        en: "It is still there. The operating system tells the NAT about the time",
       },
       {
         ko: "지워졌다. 킵얼라이브는 TCP 에서 쓸 수 없다",
@@ -73,8 +73,8 @@ export const NAT_TIMEOUT_QUIZ: readonly QuizQuestion[] = [
     ],
     answer: 3,
     explanation: {
-      ko: "첫 탐침까지 쉬는 시간의 기본값은 보통 2시간이라 10분을 넘긴 줄은 이미 없다. TCP_KEEPIDLE 을 10분보다 짧게 잡아야 한다. 레슨의 코드는 자바 11 부터 쓸 수 있는 jdk.net.ExtendedSocketOptions 로 이 값을 정한다.",
-      en: "The default idle time before the first probe is typically 2 hours, so a line that lasts only 10 minutes is long gone. TCP_KEEPIDLE has to be shorter than 10 minutes. The lesson's code sets it with jdk.net.ExtendedSocketOptions, available since Java 11.",
+      ko: "첫 탐침까지 쉬는 시간의 기본값은 보통 2시간이라 10분을 넘긴 줄은 이미 없다. 소켓에 TCP_KEEPIDLE 을 10분보다 짧게 잡아야 한다. 정하지 않으면 리눅스는 net.ipv4.tcp_keepalive_time 의 7200초를 쓴다.",
+      en: "The default idle time before the first probe is typically 2 hours, so a line that lasts only 10 minutes is long gone. TCP_KEEPIDLE on the socket has to be shorter than 10 minutes. If it is not set, Linux uses the 7200 seconds of net.ipv4.tcp_keepalive_time.",
     },
   },
 ];

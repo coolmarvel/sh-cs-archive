@@ -1,6 +1,6 @@
 // 임시 포트와 고갈 (NET-013). 실제 범위는 28,232개라 장면에서는 넷으로 줄였다. 고르는 차례와 결과는
-// 리눅스에서 범위를 40000~40003 으로 좁혀 돌린 실험 그대로다: 짝수 번호를 먼저 쓰고, 다섯째 연결은 실패한다.
-// 자바로 치면 new Socket(서버, 포트) 를 다섯 번 부르는 일이고, 끝난 자리는 TIME-WAIT 60초가 지나야 빈다.
+// 리눅스 6.18 에서 범위를 40000~40003 으로 좁히고 C 프로그램으로 connect() 를 다섯 번 부른 실험 그대로다:
+// 짝수 번호를 먼저 쓰고, 다섯째 connect 는 EADDRNOTAVAIL 로 실패하고, 먼저 닫은 자리는 TIME-WAIT 60초가 지나야 빈다.
 import type { Scenario } from "@/components/stage/scenario";
 import type { Locale } from "@/lib/i18n/config";
 import type { Frame } from "@/lib/player/player";
@@ -15,8 +15,10 @@ export interface Use {
   state: "open" | "wait";
 }
 
-/** 실험에서 리눅스가 집은 차례. 시작 위치는 연결마다 흔들리지만 짝수가 먼저다 */
-export const ORDER = [40002, 40000, 40001, 40003] as const;
+/** 세 번 돌린 실험 가운데 둘째 판에서 리눅스가 집은 차례. 다른 판은 40002, 40000, 40003, 40001 과
+ *  40000, 40002, 40001, 40003 이었다. 시작 위치와 홀수의 차례는 흔들리지만 짝수가 늘 먼저다.
+ *  둘째 판에서는 서버 2 로 가는 연결도 40000 을 받았다 */
+export const ORDER = [40000, 40002, 40001, 40003] as const;
 
 export class Client {
   uses: Use[] = [];
@@ -88,14 +90,14 @@ export function scenarios(locale: Locale): Scenario<EphemeralPortsState>[] {
   let port = pc.connect(1)!;
   push(
     { now: { port, server: 1 } },
-    "서버 1 에 연결하면 운영체제가 빈 번호를 하나 빌려줍니다. 이번에는 40002 입니다.",
-    "Connecting to server 1, the OS lends a free number. This time it is 40002.",
+    "서버 1 에 연결하면 운영체제가 빈 번호를 하나 빌려줍니다. 이번에는 40000 입니다.",
+    "Connecting to server 1, the OS lends a free number. This time it is 40000.",
   );
   port = pc.connect(1)!;
   push(
     { now: { port, server: 1 } },
-    "둘째 연결은 40000 입니다. 리눅스는 연결할 때 짝수 번호부터 찾아봅니다.",
-    "The second gets 40000. For outgoing connections Linux tries the even numbers first.",
+    "둘째 연결은 40002 입니다. 리눅스는 연결할 때 짝수 번호부터 찾아봅니다.",
+    "The second gets 40002. For outgoing connections Linux tries the even numbers first.",
   );
   pc.connect(1);
   port = pc.connect(1)!;
@@ -111,7 +113,7 @@ export function scenarios(locale: Locale): Scenario<EphemeralPortsState>[] {
     "The fifth has no number to borrow and fails. This is running out of ephemeral ports.",
   );
   two = true;
-  port = pc.connect(2, [40000, ...ORDER])!;
+  port = pc.connect(2)!;
   push(
     { now: { port, server: 2 } },
     "서버 2 로는 40000 을 또 쓸 수 있습니다. 상대가 달라 다른 연결이기 때문입니다.",

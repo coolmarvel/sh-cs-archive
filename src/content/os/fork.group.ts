@@ -314,8 +314,8 @@ export const FORK_GROUP = group(
         en: "fork in a multithreaded program",
       },
       summary: {
-        ko: "fork 는 부른 스레드 하나만 복사하고 메모리는 전부 복사한다. 잠긴 채로 복사된 잠금, exec 전까지는 비동기 시그널 안전 함수만, O_CLOEXEC 가 막는 경합, 자바에 fork 가 없는 까닭",
-        en: "fork copies only the calling thread but all of memory. Locks copied while held, only async-signal-safe calls until exec, the race O_CLOEXEC closes, and why Java has no fork",
+        ko: "fork 는 부른 스레드 하나만 복사하고 메모리는 전부 복사한다. 잠긴 채로 복사된 잠금, exec 전까지는 비동기 시그널 안전 함수만, O_CLOEXEC 가 막는 경합, 라이브러리가 몰래 만드는 스레드",
+        en: "fork copies only the calling thread but all of memory. Locks copied while held, only async-signal-safe calls until exec, the race O_CLOEXEC closes, and threads that libraries start on their own",
       },
       keywords: {
         ko: [
@@ -329,7 +329,7 @@ export const FORK_GROUP = group(
           "O_CLOEXEC",
           "FD_CLOEXEC",
           "서술자 누수",
-          "ForkJoinTask",
+          "aio_read",
         ],
         en: [
           "fork",
@@ -342,7 +342,7 @@ export const FORK_GROUP = group(
           "O_CLOEXEC",
           "FD_CLOEXEC",
           "descriptor leak",
-          "ForkJoinTask",
+          "aio_read",
         ],
       },
       status: "published",

@@ -21,8 +21,8 @@ export const EPHEMERAL_PORTS_QUIZ: readonly QuizQuestion[] = [
   },
   {
     prompt: {
-      ko: "데이터베이스에 짧은 연결을 빠르게 되풀이하던 자바 프로그램에서 Cannot assign requested address 가 났다. 먼저 할 일은?",
-      en: "A Java program that keeps opening short connections to a database gets Cannot assign requested address. What should you do first?",
+      ko: "데이터베이스에 짧은 연결을 빠르게 되풀이하던 프로그램의 connect() 가 Cannot assign requested address 로 실패했다. 먼저 할 일은?",
+      en: "A program that keeps opening short connections to a database sees connect() fail with Cannot assign requested address. What should you do first?",
     },
     choices: [
       { ko: "커넥션 풀로 연결을 다시 쓴다", en: "Reuse connections with a connection pool" },

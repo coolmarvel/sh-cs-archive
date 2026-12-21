@@ -59,47 +59,22 @@ Writing once and reading, or only writing on and on, does not cause it.
 
 > Nagle on Linux is a slightly refined version. It holds data only while a **small** segment is unacknowledged. So the tail of a large transfer leaves at once, but two small writes are still caught.
 
-## Measuring it in Java
+## Measuring it
 
-Write a 100-byte header and a 100-byte body, wait for a reply, and repeat that 20 times.
+A small C program writes a 100-byte header and a 100-byte body, waits for a 1-byte reply, and repeats that 20 times. The other side replies only once all 200 bytes are there.
 
-```java
-import java.io.*;
-import java.net.*;
-
-public class Nagle {
-    public static void main(String[] args) throws Exception {
-        System.out.println("two writes   " + run(false, false) + " ms");
-        System.out.println("TCP_NODELAY  " + run(true, false) + " ms");
-        System.out.println("one write    " + run(false, true) + " ms");
-    }
-
-    static long run(boolean noDelay, boolean once) throws Exception {
-        InetAddress local = InetAddress.getLoopbackAddress();
-        try (ServerSocket server = new ServerSocket(0, 50, local);
-             Socket client = new Socket(local, server.getLocalPort());
-             Socket peer = server.accept()) {
-            client.setTcpNoDelay(noDelay);
-            Thread.ofPlatform().daemon().start(() -> {
-                try {
-                    while (peer.getInputStream().readNBytes(200).length == 200)
-                        peer.getOutputStream().write(1); // replies once all 200 bytes are here
-                } catch (IOException closed) { }
-            });
-            OutputStream raw = client.getOutputStream();
-            OutputStream out = once ? new BufferedOutputStream(raw) : raw;
-            long start = System.nanoTime();
-            for (int i = 0; i < 20; i++) {
-                out.write(new byte[100]); // header
-                out.write(new byte[100]); // body
-                out.flush();
-                client.getInputStream().read();
-            }
-            return (System.nanoTime() - start) / 20 / 1_000_000;
-        }
-    }
+```c
+for (int i = 0; i < 20; i++) {
+    write(fd, head, 100);   /* header: leaves at once */
+    write(fd, body, 100);   /* body: Nagle holds it */
+    read(fd, &reply, 1);    /* wait for the reply */
 }
 ```
+
+The two methods to compare change it like this.
+
+- `TCP_NODELAY`: after connecting, `setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on)` switches Nagle off.
+- One write: header and body are collected in one buffer and written with a single `write(fd, both, 200)`.
 
 These are the averages on a loopback stretched to a 40 ms round trip.
 
@@ -115,8 +90,8 @@ That is almost exactly the 120 ms we worked out. Only the very first request too
 
 | Method | When | Watch out |
 |---|---|---|
-| Collect in a `BufferedOutputStream`, then `flush()` | Nearly always, as the first step | Forget `flush()` and nothing leaves at all |
-| `setTcpNoDelay(true)` | Small messages going back and forth (games, remote calls) | Write byte by byte and you get as many packets |
+| Collect in the app's buffer, then one `write()` | Nearly always, as the first step | The app decides when the collected data goes out; forget it and nothing leaves at all |
+| Turn on `TCP_NODELAY` | Small messages going back and forth (games, remote calls) | Write byte by byte and you get as many packets |
 | Leave it as it is | One long stream in one direction, such as a file | |
 
 There is also `TCP_QUICKACK`, which switches off the delay at the receiver. But the Linux manual says that this setting is **not permanent**. It also depends on the other computer, so it is better to fix the sending side.
@@ -133,4 +108,4 @@ There is also `TCP_QUICKACK`, which switches off the delay at the receiver. But 
 - [RFC 5681, section 4.2](https://www.rfc-editor.org/rfc/rfc5681#section-4.2). Segments out of order are acknowledged at once.
 - Linux kernel v6.12, [include/net/tcp.h](https://github.com/torvalds/linux/blob/v6.12/include/net/tcp.h). 40 ms and 200 ms for delayed ACKs. [net/ipv4/tcp_output.c](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/tcp_output.c). The refined Nagle (Minshall).
 - Linux manual, [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html). `TCP_NODELAY` and `TCP_QUICKACK`.
-- The Java code ran on OpenJDK 21 in a network namespace cut off from the outside, with `tc netem` stretching the round trip to 40 ms, on kernel 6.18.
+- The measurement ran a C program built statically with gcc 14 on the loopback of an Alpine 3.23 container cut off from the outside (kernel 6.18, iproute2 6.17.0), with `tc netem` stretching the round trip to 40 ms. The typing example of RFC 896 was checked in the same container with a 5-second round trip and 1 byte written every 0.2 seconds: the first packet carried 1 byte, the second 24.

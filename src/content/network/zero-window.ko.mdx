@@ -83,12 +83,19 @@ cubic wscale:0,10 rto:248 backoff:2 ... rwnd_limited:1004ms(100.0%) ... notsent:
 
 창이 0 에서 곧바로 커다란 값으로 뛰는 까닭이 이것입니다.
 
-## 자바: write 에는 시간제한이 없다
+## 멈춘 write 를 끊으려면
 
-자바의 `setSoTimeout` 은 **읽기에만** 걸립니다. 상대가 읽지 않아 `write()` 가 멈추면 이 시간제한은 아무 일도 하지 않습니다. 상대가 탐색에 답하는 한 연결은 살아 있으니 TCP 도 끊어 주지 않습니다.
+상대가 탐색에 답하는 한 연결은 살아 있으니 TCP 는 끊어 주지 않습니다. 막는 모드의 `write()` 는 그동안 그 자리에서 기다립니다. 요청마다 스레드 하나를 쓰는 서버라면 읽지 않는 클라이언트 하나가 스레드 하나를 붙잡아 둡니다. 그래서 쓰기에도 시간제한을 프로그램이 정합니다.
 
-- 요청마다 스레드 하나를 쓰는 서버라면, 읽지 않는 클라이언트가 스레드를 붙잡아 둔다.
-- 쓰기를 다른 스레드에 맡기고 `Future.get(5, SECONDS)` 로 기다리다, 넘으면 **소켓을 닫는다**. 닫으면 멈춘 `write()` 가 `SocketException` 과 함께 풀린다.
+| 방법 | 무엇이 일어나나 |
+|---|---|
+| 소켓 옵션 `SO_SNDTIMEO` | 정한 시간 동안 막히면 `write()` 가 돌아온다. 그사이 조금이라도 보냈으면 보낸 바이트 수를, 하나도 못 보냈으면 -1 과 `EAGAIN` 을 돌려준다 |
+| 막지 않는 모드와 `poll()` | 쓸 자리가 날 때까지 기다릴 시간을 정한다. 시간이 다 되면 앱이 소켓을 닫는다 |
+| TCP 옵션 `TCP_USER_TIMEOUT` | 창이 0 이라 보내지 못한 데이터가 정한 시간보다 오래 남으면 TCP 가 연결을 끊고 앱에 `ETIMEDOUT` 을 돌려준다 |
+
+읽지 않는 상대에게 작은 C 프로그램으로 계속 써 보았습니다. `SO_SNDTIMEO` 를 2초로 두자 멈춘 `write()` 가 2초 뒤 그사이 보내는 버퍼에 넣은 3584바이트를 돌려주었고, 다음 호출은 다시 2초 뒤 29696바이트를 돌려주었습니다. 하나도 넣지 못한 그다음 호출은 약 6초에 -1 과 `EAGAIN` 으로 돌아왔습니다.
+
+`TCP_USER_TIMEOUT` 을 3000 ms 로 두었을 때는 상대가 탐색에 계속 답하는데도, 쓰기 시작한 지 약 3.5초에 멈춘 `write()` 가 그사이 넣은 3584바이트를 돌려주었고 바로 다음 `write()` 가 `ETIMEDOUT` 으로 실패했습니다.
 
 ## 확인 퀴즈
 
@@ -101,5 +108,6 @@ cubic wscale:0,10 rto:248 backoff:2 ... rwnd_limited:1004ms(100.0%) ... notsent:
 - [RFC 9293 3.8.6.2절](https://www.rfc-editor.org/rfc/rfc9293#section-3.8.6.2). 어리석은 창 증후군과 양쪽의 규칙(MUST-38, MUST-39).
 - 리눅스 커널 v6.12 [net/ipv4/tcp_output.c](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/tcp_output.c). 탐색에 옛 번호를 단 빈 조각을 씀. [include/net/tcp.h](https://github.com/torvalds/linux/blob/v6.12/include/net/tcp.h) 의 탐색 간격.
 - 리눅스 매뉴얼 [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html). persist 타이머와 backoff.
-- 자바 21 문서 [Socket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Socket.html). `setSoTimeout` 은 읽기에 걸림. `close()` 는 입출력 중인 스레드에 SocketException 을 던짐.
-- 시각은 바깥과 끊긴 네트워크 이름 공간에서 tcpdump 로 쟀습니다. 커널은 6.18 입니다.
+- 리눅스 매뉴얼 [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html). `SO_SNDTIMEO` 시간 동안 막히면 보낸 양을, 하나도 못 보냈으면 -1 과 `EAGAIN` 을 돌려줌, 기본값 0 은 시간제한 없음.
+- 리눅스 매뉴얼 [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html). `TCP_USER_TIMEOUT` 은 창이 0 이라 보내지 못한 데이터가 남아 있을 수 있는 가장 긴 시간이고, 넘으면 연결을 끊고 `ETIMEDOUT` 을 돌려줌.
+- 시각은 바깥과 끊긴 네트워크 이름 공간에서 tcpdump 로 쟀습니다. 커널은 6.18 입니다. 시간제한 시험은 gcc 14 로 정적 빌드한 C 프로그램을 Alpine 3.23 컨테이너(커널 6.18)의 루프백에서 돌려 확인했습니다.

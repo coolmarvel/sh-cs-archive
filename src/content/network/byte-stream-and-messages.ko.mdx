@@ -28,35 +28,30 @@ TCP 는 수도관이고 UDP 는 편지입니다. 그래서 TCP 로 두 번 보�
 
 ## write 두 번이 read 두 번은 아니다
 
-자바로 두 번에 나눠 보내는 코드입니다.
+C 로 두 번에 나눠 보내면 이렇습니다. 주소 구조체를 채우고 연결하는 줄은 줄였습니다.
 
-```java
-// TCP: 스트림에 바이트를 쓴다 (호스트와 포트는 예시)
-try (Socket socket = new Socket("example.com", 9000)) {
-    OutputStream out = socket.getOutputStream();
-    out.write("HEL".getBytes(StandardCharsets.UTF_8));
-    out.write("LO".getBytes(StandardCharsets.UTF_8));
-}
+```c
+/* TCP: 연결한 소켓에 바이트를 두 번 쓴다 */
+write(tcp, "HEL", 3);
+write(tcp, "LO", 2);
 
-// UDP: 데이터그램을 하나씩 보낸다
-try (DatagramSocket socket = new DatagramSocket()) {
-    InetAddress to = InetAddress.getByName("example.com");
-    for (String text : List.of("HEL", "LO")) {
-        byte[] data = text.getBytes(StandardCharsets.UTF_8);
-        socket.send(new DatagramPacket(data, data.length, to, 9000));
-    }
-}
+/* UDP: 데이터그램을 하나씩 보낸다 */
+sendto(udp, "HEL", 3, 0, (struct sockaddr *)&to, sizeof to);
+sendto(udp, "LO", 2, 0, (struct sockaddr *)&to, sizeof to);
 ```
 
-같은 컴퓨터 안에서 127.0.0.1 로 돌렸을 때, 받는 쪽이 읽은 것은 이렇습니다.
+같은 컴퓨터 안에서 127.0.0.1 로 보내고, 받는 쪽은 두 번의 보내기가 다 닿은 뒤에 읽게 했습니다.
 
 | 받는 쪽 | 읽은 것 |
 |---|---|
 | TCP, 버퍼 100바이트 | 한 번에 `HELLO` |
-| TCP, 버퍼 2바이트 | 첫 번에 `HE`, 나머지는 다음에 |
-| UDP | `HEL`, 그리고 `LO` |
+| TCP, 버퍼 2바이트 | `HE`, `LL`, `O` 세 번 |
+| UDP, 버퍼 100바이트 | `HEL`, 그리고 `LO` |
+| UDP, 버퍼 2바이트 | `HE`, 그리고 `LO`. `HEL` 의 마지막 `L` 은 버려진다 |
 
-늘 합쳐진다는 뜻은 아닙니다. 합쳐질 수도 나뉠 수도 있으니 **기대지 말라**는 뜻입니다. `InputStream.read` 의 문서도 "버퍼 길이만큼 읽으려 하지만 **더 적게 읽을 수 있다**"고 적습니다. 다만 순서는 절대 바뀌지 않습니다.
+늘 합쳐진다는 뜻은 아닙니다. 합쳐질 수도 나뉠 수도 있으니 **기대지 말라**는 뜻입니다. 리눅스의 read(2) 설명서도 "돌려준 바이트 수가 요청한 수보다 **적어도 오류가 아니다**"라고 적습니다. 다만 순서는 절대 바뀌지 않습니다.
+
+UDP 는 반대입니다. 받기 한 번이 언제나 데이터그램 하나를 돌려주고, 버퍼보다 큰 데이터그램은 잘리며 `MSG_TRUNC` 표시가 붙습니다(udp(7)). 남은 바이트가 다음 받기로 넘어오지 않습니다.
 
 > 내 컴퓨터에서는 잘 되다가 운영 서버에서만 JSON 이 잘리는 버그가 여기서 나올 수 있습니다. `read` 한 번을 메시지 하나로 여긴 코드입니다.
 
@@ -67,36 +62,38 @@ TCP 위의 프로토콜은 어디까지가 메시지인지 스스로 정합니�
 - TCP 로 보낼 때: 메시지 앞에 **2바이트 길이**를 붙인다.
 - UDP 로 보낼 때: 데이터그램 하나가 메시지 하나라 길이가 필요 없다.
 
-RFC 1035 는 "이 길이 덕분에 메시지 전체를 모은 뒤에 해석할 수 있다"고 설명합니다. 같은 일을 자바로 하면 이렇습니다.
+RFC 1035 는 "이 길이 덕분에 메시지 전체를 모은 뒤에 해석할 수 있다"고 설명합니다. 보내고 받는 쪽의 할 일은 이렇습니다.
 
-```java
-static void writeMessage(DataOutputStream out, String text) throws IOException {
-    byte[] body = text.getBytes(StandardCharsets.UTF_8);
-    out.writeShort(body.length); // 길이 2바이트
-    out.write(body);
-}
+```text
+보내기(글자):
+    body = 글자의 UTF-8 바이트
+    body 의 바이트 수를 2바이트로(큰 자리 먼저) 쓴다
+    body 를 쓴다
 
-static String readMessage(DataInputStream in) throws IOException {
-    byte[] body = new byte[in.readUnsignedShort()]; // 먼저 길이를 읽는다
-    in.readFully(body); // 그만큼 다 모일 때까지 읽는다
-    return new String(body, StandardCharsets.UTF_8);
-}
+받기():
+    2바이트가 다 모일 때까지 읽어 길이 n 을 얻는다
+    n 바이트가 다 모일 때까지 읽는다
+    모은 바이트를 UTF-8 글자로 바꾼다
 ```
 
-이렇게 주고받으면 `HEL` 과 `LO` 가 언제나 따로 나옵니다. 핵심은 `readFully` 입니다. `read` 와 달리 배열이 **다 찰 때까지** 돌아오지 않습니다.
+이렇게 주고받으면 TCP 가 바이트를 어디서 끊어 주든 메시지가 그대로 나옵니다. 위 실험에 길이를 붙여 이 차례로 읽어 보니 `HEL`, `LO` 두 메시지가 따로 나왔습니다. 핵심은 **다 모일 때까지 읽는** 부분입니다. `read` 한 번은 더 적게 돌려줄 수 있으니, 모자라면 남은 만큼 다시 읽습니다.
+
+`recv` 에 `MSG_WAITALL` 을 주면 다 찰 때까지 기다려 달라고 할 수 있지만, 시그널이나 연결 끊김이 있으면 여전히 적게 돌려줄 수 있어 확인은 필요합니다(recv(2)).
 
 길이는 글자 수가 아니라 **바이트 수**로 셉니다. UTF-8 에서 "가"는 한 글자이지만 3바이트입니다. 2바이트 길이로는 65535바이트까지만 적을 수 있다는 것도 기억해 둡니다.
 
-## 자바의 두 도구로 비유하기
+## 흐름과 묶음 견주기
 
-| | TCP | UDP |
+| | TCP (`SOCK_STREAM`) | UDP (`SOCK_DGRAM`) |
 |---|---|---|
-| 자바로 치면 | `InputStream` | `BlockingQueue<byte[]>` |
-| 꺼내면 나오는 것 | 이어진 바이트의 앞부분 | 넣은 배열 하나 |
-| 경계 | 모른다 | 배열마다 있다 |
+| 읽으면 나오는 것 | 이어진 바이트의 앞부분 | 데이터그램 하나 |
+| 경계 | 남지 않는다 | 데이터그램마다 있다 |
+| 버퍼가 모자라면 | 남은 바이트는 다음 읽기로 | 넘친 바이트는 버려진다 |
 | 빠지거나 뒤바뀜 | 없다 | 있을 수 있다 |
 
-`Socket` 문서는 `getInputStream()` 이 "이 소켓에서 **바이트를 읽는** 스트림"을 돌려준다고 적습니다. 메시지를 읽는다는 말은 어디에도 없습니다. 마지막 줄은 큐와 UDP 가 다른 점입니다. 왜 빠지고 뒤바뀌는지는 [UDP: 보내면 그것으로 끝](/learn/network/udp-delivery/) 레슨에 있습니다.
+socket(2) 설명서는 `SOCK_STREAM` 소켓을 "레코드 경계를 지키지 않는" 바이트 흐름이라고 적습니다. `SOCK_STREAM` 설명에는 메시지라는 말이 없고, 메시지는 `SOCK_DGRAM` 설명에만 "최대 길이가 정해진, 연결 없고 믿을 수 없는 메시지"로 나옵니다.
+
+UDP 에서 왜 빠지고 뒤바뀌는지(표의 마지막 줄)는 [UDP: 보내면 그것으로 끝](/learn/network/udp-delivery/) 레슨에 있습니다.
 
 ## 확인 퀴즈
 
@@ -106,5 +103,7 @@ static String readMessage(DataInputStream in) throws IOException {
 
 - [RFC 9293 (TCP) 2.2절](https://www.rfc-editor.org/rfc/rfc9293#section-2.2). 응용 프로그램에 바이트 흐름 서비스를 줌.
 - [RFC 1035 4.2.2절](https://www.rfc-editor.org/rfc/rfc1035#section-4.2.2). TCP 로 보내는 DNS 메시지 앞의 2바이트 길이와 그 까닭.
-- 자바 21 문서 [Socket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Socket.html), [InputStream](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/InputStream.html), [DataInputStream](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/DataInputStream.html), [DataOutputStream](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/DataOutputStream.html). 더 적게 읽을 수 있는 `read`, 다 찰 때까지 읽는 `readFully`, 2바이트로 쓰는 `writeShort`.
-- 표의 결과와 길이를 붙인 코드는 OpenJDK 21 에서 돌려 확인했습니다. 예시 호스트 대신 127.0.0.1 로 보냈습니다.
+- [socket(2)](https://man7.org/linux/man-pages/man2/socket.2.html). 레코드 경계를 지키지 않는 `SOCK_STREAM`, 데이터그램을 나르는 `SOCK_DGRAM`.
+- [read(2)](https://man7.org/linux/man-pages/man2/read.2.html). 요청보다 적게 읽어도 오류가 아님. [recv(2)](https://man7.org/linux/man-pages/man2/recv.2.html). `MSG_TRUNC`, 그리고 시그널이나 끊김이 있으면 적게 돌려줄 수 있는 `MSG_WAITALL`.
+- [udp(7)](https://man7.org/linux/man-pages/man7/udp.7.html). 받기 한 번에 데이터그램 하나, 버퍼보다 크면 잘리고 `MSG_TRUNC` 가 붙음.
+- 표의 결과와 길이 붙이기는 네트워크를 끈 gcc:14 컨테이너(GCC 14.4.0)에서 127.0.0.1 로 주고받는 C 프로그램으로 확인했습니다. 예시 호스트 대신 127.0.0.1 로 보냈습니다.

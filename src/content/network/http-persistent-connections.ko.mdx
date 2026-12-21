@@ -9,17 +9,17 @@ import { HTTP_PERSISTENT_CONNECTIONS_QUIZ } from "./http-persistent-connections.
 - HTTP/1.1 연결은 기본이 **지속 연결(persistent)**이며, `Connection: close` 가 있을 때만 닫는다. HTTP/1.0 은 `keep-alive` 가 있을 때만 이어 간다.
 - 연결을 다시 쓰려면 모든 메시지의 끝이 연결 종료 없이 결정되어야 하고(규칙 8 불가), 양쪽 모두 본문을 끝까지 읽어야 한다.
 - 파이프라이닝은 응답을 **요청 받은 순서대로** 보내야 해(MUST) 앞 요청이 늦으면 뒤도 막힌다.
-- HTTP 는 **상태 없는** 프로토콜이라 로그인 같은 상태는 `Set-Cookie` 와 `Cookie` 로 옮기며, 자바 `HttpClient` 는 **하나만 만들어 공유**해야 연결 풀이 동작한다.
+- HTTP 는 **상태 없는** 프로토콜이라 로그인 같은 상태는 `Set-Cookie` 와 `Cookie` 로 옮긴다. 연결을 다시 쓰려면 클라이언트가 연결을 **보관해 두었다가** 다음 요청에 써야 한다.
 
 ## 애니메이션으로 보기
 
-첫째 시나리오는 지속 연결 유지 조건(`close`, HTTP/1.0), 본문 끝까지 읽기, 파이프라이닝의 순서 대기를 따라갑니다. 둘째 시나리오는 상태 없음 원칙, 쿠키, 그리고 자바 `HttpClient` 를 매번 만들 때와 공유할 때의 차이를 비교합니다.
+첫째 시나리오는 지속 연결 유지 조건(`close`, HTTP/1.0), 본문 끝까지 읽기, 파이프라이닝의 순서 대기를 따라갑니다. 둘째 시나리오는 상태 없음 원칙, 쿠키, 그리고 요청마다 새로 연결할 때와 연결을 보관해 다시 쓸 때의 차이를 비교합니다.
 
 <HttpPersistentConnectionsScene />
 
 - [지속 연결과 close 0 ~ 1단계](?s=0&step=0#anim-1): 첫 요청 뒤 TCP 를 열어 두어 핸드셰이크를 생략하고, 둘째 요청에 `Connection: close` 가 오면 그 응답 뒤에 닫는다.
 - [본문 읽기와 파이프라이닝 2 ~ 3단계](?s=0&step=2#anim-1): 남은 바이트를 끝까지 읽어야 다음 경계가 맞고, 파이프라이닝은 순서 강제 때문에 앞 응답이 뒤를 막는다.
-- [상태 없음, 쿠키, 자바 풀 0 ~ 3단계](?s=1&step=0#anim-1): 연결과 사용자를 동일시하지 않고 쿠키로 상태를 보내며, 불변 `HttpClient` 하나를 공유해 연결 풀을 살린다.
+- [상태 없음, 쿠키, 연결 재사용 0 ~ 3단계](?s=1&step=0#anim-1): 연결과 사용자를 동일시하지 않고 쿠키로 상태를 보내며, 연결을 보관해 다시 써야 핸드셰이크를 아낀다.
 
 ## 응답이 끝나도 닫지 않는다
 
@@ -44,13 +44,23 @@ import { HTTP_PERSISTENT_CONNECTIONS_QUIZ } from "./http-persistent-connections.
 
 그래서 앞선 요청의 처리가 느리면 뒤의 응답도 모두 기다려야 합니다(Head-of-Line blocking). HTTP/2 는 요청과 응답 한 쌍마다 스트림을 하나씩 두고, 한 연결에서 여러 스트림의 프레임을 섞어 보내 이 기다림을 없앱니다. 다만 TCP 아래의 머리 막힘까지 풀지는 못한다고 RFC 9113 이 적어 둡니다.
 
-## 상태 없는 프로토콜, 쿠키, 자바 연결 풀
+## 상태 없는 프로토콜, 쿠키, 연결 재사용
 
 HTTP 는 **상태 없는(stateless)** 프로토콜입니다(RFC 9110 3.3절). 각 요청의 뜻은 그 요청만 보고 이해할 수 있어야 하며, 보안 처리되어 특정 클라이언트 전용인 연결이 아니면 같은 TCP 연결의 두 요청을 같은 사용자로 가정해서는 안 됩니다.
 
 로그인 같은 상태는 요청마다 실어 보냅니다. 가장 흔한 방법이 쿠키로, 서버가 응답에 `Set-Cookie` 를 넣으면 브라우저는 다음 요청부터 `Cookie` 헤더로 그 값을 돌려보냅니다(RFC 6265 3절).
 
-자바 21 의 `HttpClient` 는 클라이언트 인스턴스마다 연결 풀을 두고 지속 연결을 재사용합니다. JDK 문서는 작업마다 새 `HttpClient` 를 만들면 보통 연결을 다시 쓰지 못하게 된다고 명시합니다. 한 번 만든 `HttpClient` 는 불변이고 여러 요청을 안전하게 처리하므로 **하나 만들어 두고 공유**하는 것이 정답입니다.
+연결을 다시 쓰는 일은 클라이언트 몫입니다. 응답을 끝까지 읽은 연결을 닫지 않고 보관해 두었다가 같은 서버로 가는 다음 요청에 써야 핸드셰이크를 아낍니다. 이렇게 보관해 둔 연결 묶음을 연결 풀이라고 부르며, 연결을 보관하는 클라이언트가 사라지면 보관한 연결도 함께 사라집니다.
+
+`curl` 로 차이를 볼 수 있습니다. curl 은 한 번 실행에서 받은 여러 주소 사이에서만 연결을 다시 쓰고, 따로 실행한 curl 끼리는 다시 쓰지 못합니다(curl 매뉴얼). 아래 명령은 `web` 컨테이너 안의 curl 로 80번 포트에 보냅니다.
+
+```bash
+docker exec web curl -sv -o /dev/null -o /dev/null http://localhost/hello.txt http://localhost/hello.txt
+# * Established connection to localhost (127.0.0.1 port 80) from 127.0.0.1 port 56034
+# * Reusing existing http: connection with host localhost
+```
+
+같은 주소를 curl 두 번으로 나눠 받으면 `Established connection` 줄이 두 번 나오고 출발 포트도 56042 와 56058 로 달랐습니다. TCP 연결을 두 번 열었다는 뜻입니다.
 
 다음 편에서는 같은 요청을 서버에 다시 보내지 않거나 본문 전송을 아끼는 캐시, `ETag`, `304 Not Modified` 를 살펴봅니다.
 
@@ -63,5 +73,5 @@ HTTP 는 **상태 없는(stateless)** 프로토콜입니다(RFC 9110 3.3절). �
 - [RFC 9112 (HTTP/1.1)](https://www.rfc-editor.org/rfc/rfc9112): 9.3절 지속 연결과 본문 소진, 9.3.2절 파이프라이닝 순서.
 - [RFC 9110 (HTTP 의미)](https://www.rfc-editor.org/rfc/rfc9110): 3.3절 상태 없음과 같은 연결의 두 요청. [RFC 6265 (쿠키)](https://www.rfc-editor.org/rfc/rfc6265) 3절.
 - [RFC 9113 (HTTP/2)](https://www.rfc-editor.org/rfc/rfc9113): 1절 한 연결에서 메시지를 섞어 보냄과 다루지 않는 TCP 머리 막힘, 2절 요청과 응답 한 쌍마다 스트림 하나.
-- 자바 21 문서 [HttpClient](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.html)(인스턴스별 연결 풀과 불변 공유 권장).
-- 관찰: nginx 1.29.8 에서 한 TCP 연결의 요청 둘(`keep-alive` 뒤 `close`), HTTP/1.0 요청의 `Connection: close`.
+- [curl 매뉴얼](https://curl.se/docs/manpage.html): 여러 전송에서 연결을 다시 써 연결과 핸드셰이크를 아낌, 따로 실행한 curl 사이에서는 다시 쓰지 못함.
+- 관찰: nginx 1.29.8 에서 한 TCP 연결의 요청 둘(`keep-alive` 뒤 `close`), HTTP/1.0 요청의 `Connection: close`. 네트워크를 끈 `nginx:1.29-alpine` 컨테이너 안의 curl 8.17.0 으로 한 번 실행에 주소 둘(연결 하나를 다시 씀)과 두 번 실행(연결 둘).

@@ -55,54 +55,42 @@ In an apartment address, the front is the building and the back is the flat numb
 
 Where the split falls cannot be read from the address alone. A separately given prefix length decides it, and the [Prefix length and netmask](/en/learn/network/prefix-and-mask/) lesson picks up the story there.
 
-## In Java it is one int
+## Remove the dots and it is one number
 
-In Java terms an IPv4 address is not a `String` but **one `int`**, because an `int` also has 32 bits.
+Remove the dots and join the four bytes, and you get one 32-bit number. The first byte is the highest place, so the first byte is multiplied by 2^24, the second by 2^16 and the third by 2^8 before adding.
 
-Java handles addresses as `InetAddress`. The four-byte array that `getAddress()` returns is in network byte order, so the highest-order byte is in `[0]`.
-
-```java
-static int toInt(byte[] b) {                    // b[0] is the highest-order byte
-    return (b[0] & 0xFF) << 24 | (b[1] & 0xFF) << 16
-         | (b[2] & 0xFF) << 8  | (b[3] & 0xFF);
-}
-
-static String dotted(int x) {
-    return (x >>> 24) + "." + (x >>> 16 & 0xFF) + "." + (x >>> 8 & 0xFF) + "." + (x & 0xFF);
-}
-
-public static void main(String[] args) throws Exception {
-    byte[] four = InetAddress.getByName("192.168.0.10").getAddress();
-    int ip = toInt(four);
-    System.out.println(Arrays.toString(four));         // [-64, -88, 0, 10]
-    System.out.println(ip);                            // -1062731766
-    System.out.println(Integer.toUnsignedString(ip));  // 3232235530
-    System.out.println(dotted(ip));                    // 192.168.0.10
-}
+```text
+192.168.0.10 = 192 × 16,777,216 + 168 × 65,536 + 0 × 256 + 10
+             = 3,232,235,530
+             = 0xC0A8000A
 ```
 
-Given a literal address, `getByName` only checks the format and does not query DNS. But there are negative numbers in the output. Java's `byte` and `int` are **signed**, and two traps follow from that.
+In hexadecimal every byte shows up as two digits: `C0` is 192, `A8` is 168, `00` is 0 and `0A` is 10. The shell's `printf` confirms it.
 
-## Trap 1: bytes go negative
+```bash
+$ printf '%02X' 192 168 0 10; echo
+C0A8000A
+$ printf '%d\n' 0xC0A8000A
+3232235530
+```
 
-A `byte` runs from -128 to 127, so the byte 200 becomes **-56**.
+On the wire, too, the highest byte goes first. This order is called **network byte order**. Some CPUs put the lowest byte first, so the socket functions store addresses in network byte order and functions such as `htonl()` convert between the two orders (byteorder(3)).
 
-Widening it to `int` extends the sign and fills the top 24 bits with ones (JLS section 5.1.2). This is why the code above adds `& 0xFF` to every byte, keeping only the low 8 bits.
+## Treat it as an unsigned number
 
-## Trap 2: a right shift carries the sign
+An address is an **unsigned** number from 0 to 2^32 - 1 (4,294,967,295). Read the same 32 bits as a signed number, though, and every address whose top bit is 1 turns negative: in the usual two's complement form it becomes the unsigned value minus 2^32.
 
-200.1.2.3 as an `int` has its top bit set, so it is negative, -939458045. When you shift right to take out the first byte, it matters **what fills the front** (JLS section 15.19).
+| Address | Top bit | Read unsigned | Read signed |
+|---|---|---|---|
+| 10.0.0.1 | 0 | 167,772,161 | 167,772,161 |
+| 192.168.0.10 | 1 | 3,232,235,530 | -1,062,731,766 |
+| 200.1.2.3 | 1 | 3,355,509,251 | -939,458,045 |
 
-| Expression | Fills the front with | Result |
-|---|---|---|
-| `>> 24` | The sign | -56 |
-| `>>> 24` | 0 | 200 |
-
-Comparing sizes has the same problem. With `<`, 200.1.2.3 comes out smaller than 10.0.0.1, so use `Integer.compareUnsigned`.
+That covers every address from 128.0.0.0 up. Read signed, 200.1.2.3 comes out smaller than 10.0.0.1. This is why addresses are compared, and their bytes taken out, as unsigned numbers.
 
 ## IPv6 has 128 bits
 
-An IPv6 address is also one number with the network at the front. It is just four times as long, **128 bits**. Java's `getAddress()` then returns 16 bytes.
+An IPv6 address is also one number with the network at the front. It is just four times as long, **128 bits**, that is, 16 bytes.
 
 ## Check yourself
 
@@ -112,5 +100,5 @@ An IPv6 address is also one number with the network at the front. It is just fou
 
 - [RFC 791 section 2.3, Addressing](https://www.rfc-editor.org/rfc/rfc791). Addresses are four octets (32 bits) and begin with a network number.
 - [RFC 4291 section 2](https://www.rfc-editor.org/rfc/rfc4291). IPv6 addresses are 128 bits.
-- Java 21 documentation, [InetAddress](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/InetAddress.html), [Inet4Address](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Inet4Address.html), [Integer](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Integer.html). Literal addresses are only checked for format, the byte order of `getAddress`, `toUnsignedString` and `compareUnsigned`.
-- The Java Language Specification 21, [section 5.1.2](https://docs.oracle.com/javase/specs/jls/se21/html/jls-5.html#jls-5.1.2) and [section 15.19](https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.19). How the sign is extended when widening and when shifting right.
+- [byteorder(3)](https://man7.org/linux/man-pages/man3/byteorder.3.html). Network byte order is most significant byte first, the i386 host order is least significant byte first, `htonl()`. [inet_pton(3)](https://man7.org/linux/man-pages/man3/inet_pton.3.html) writes the address in network byte order.
+- The two shell lines were run with the `printf` of bash 5.2, and the values in the table were checked by calculation.

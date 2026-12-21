@@ -63,15 +63,13 @@ That is how the receiving IP can tell padding apart. The packet in the picture h
 | 0x86DD | IPv6 |
 | 0x8100 | VLAN tag |
 
-The receiver picks the next handler by this number, just like a Java `switch`.
+The receiver looks at this number to pick the handler for the data field. It is a table lookup that branches on one number.
 
-```java
-switch (etherType) {
-    case 0x0800 -> ipv4.receive(data);
-    case 0x0806 -> arp.receive(data);
-    case 0x86DD -> ipv6.receive(data);
-    default -> drop(data);
-}
+```text
+type = 0x0800  ->  hand to IPv4
+type = 0x0806  ->  hand to ARP
+type = 0x86DD  ->  hand to IPv6
+anything else  ->  drop it if no handler takes it
 ```
 
 > If this field holds 1500 or less, it is read as an IEEE 802.3 **length** instead of a type. EtherTypes are 0x0600 (1536) or larger, so the two never overlap.
@@ -80,20 +78,15 @@ switch (etherType) {
 
 The sender computes a 4-byte value called **CRC-32** over every byte of the header and the data and writes it at the end. The receiver does the same calculation and compares the two. If they differ, it drops the frame.
 
-Java's `CRC32` class does the same calculation. Change a single bit in the last letter of `HELLO` and this happens.
+CRC-32 is also what gzip files use, so a shell can compute it directly. GNU coreutils `cksum -a crc32b` (coreutils 9.6 or later) prints the value in decimal, and gzip writes the same value, least significant byte first, in the first 4 of the last 8 bytes of a file. That is why `od -tx4` in the third line shows the same hex on a little-endian machine. Change a single bit in the last letter of `HELLO` and this happens.
 
-```java
-import java.util.zip.CRC32;
-
-static String crc(String text) {
-    CRC32 crc = new CRC32();
-    crc.update(text.getBytes());
-    return Long.toHexString(crc.getValue());
-}
-
-crc("HELLO");   // c1446436
-crc("HELLN");   // b64354a0  (O and N differ in the last bit only)
+```sh
+printf HELLO | cksum -a crc32b                    # 3242484790 5  (hex c1446436, 5 is the byte count)
+printf HELLN | cksum -a crc32b                    # 3057865888 5  (hex b64354a0)
+printf HELLO | gzip -c | tail -c 8 | od -An -tx4  # c1446436 00000005
 ```
+
+`O` (0x4F) and `N` (0x4E) differ only in the last bit, yet all four bytes of the CRC change.
 
 The FCS finds errors that happen **by accident**. Anyone can recompute it, so it does not stop a frame that was changed on purpose.
 
@@ -109,6 +102,7 @@ Data that went missing with a dropped frame is noticed and sent again by [TCP](/
 - [RFC 894 (IP over Ethernet)](https://www.rfc-editor.org/rfc/rfc894). Type 0x0800, the 46-byte minimum with zero padding, the 1500-byte maximum.
 - [RFC 9542 section 3](https://www.rfc-editor.org/rfc/rfc9542). EtherTypes are 16-bit values of 0x0600 or larger.
 - [IANA IEEE 802 Numbers](https://www.iana.org/assignments/ieee-802-numbers/ieee-802-numbers.xhtml). EtherType numbers and the range of the length field.
-- Java 21 API [CRC32](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/zip/CRC32.html).
+- man7 [cksum(1)](https://man7.org/linux/man-pages/man1/cksum.1.html). `crc32b` among the algorithms chosen with `-a`.
+- [RFC 1952 (gzip)](https://www.rfc-editor.org/rfc/rfc1952) section 2.3.1. The CRC32 at the end of a member is the CRC-32 of ISO 3309 and V.42 over the original data, followed by ISIZE, the original size.
 - Wikipedia [Cyclic redundancy check](https://en.wikipedia.org/wiki/Cyclic_redundancy_check). Ethernet and gzip use the same CRC-32.
-- The FCS values in the picture were computed from the real bytes of the frame shown.
+- The FCS values in the picture were computed from the real bytes of the frame shown. The three `HELLO` lines were run in a Debian 13 container (GNU coreutils 9.7).

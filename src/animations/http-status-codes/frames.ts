@@ -1,4 +1,4 @@
-// 상태 코드와 자바의 404 장면 상태 (NET-009).
+// 상태 코드와 404 를 받은 도구의 반응 장면 상태 (NET-009).
 import type { Scenario } from "@/components/stage";
 import type { Locale } from "@/lib/i18n/config";
 
@@ -8,12 +8,12 @@ export type StatusStep =
   | "unknown-471"
   | "range"
   | "server-404"
-  | "java-client"
-  | "java-legacy"
+  | "curl-default"
+  | "curl-fail"
   | "powershell";
 
 export interface StatusState {
-  mode: "codes" | "java";
+  mode: "codes" | "clients";
   step: StatusStep;
 }
 
@@ -50,31 +50,31 @@ export function scenarios(locale: Locale): readonly Scenario<StatusState>[] {
       ],
     },
     {
-      label: ko ? "자바의 404" : "404 in Java",
+      label: ko ? "도구별 404" : "404 by client",
       frames: [
         {
-          state: { mode: "java", step: "server-404" },
+          state: { mode: "clients", step: "server-404" },
           caption: ko
             ? "없는 경로를 요청하면 서버가 404 상태 줄과 153바이트 오류 HTML 본문을 돌려준다."
             : "Requesting a missing path returns 404 Not Found with a 153-byte error HTML body.",
         },
         {
-          state: { mode: "java", step: "java-client" },
+          state: { mode: "clients", step: "curl-default" },
           caption: ko
-            ? "자바 HttpClient.send 는 404 와 500 에 예외를 던지지 않고 응답 객체를 돌려준다."
-            : "Java HttpClient.send does not throw on 404 or 500; it returns the response and error body as is.",
+            ? "curl 은 기본으로 404 를 실패로 보지 않아 오류 HTML 을 내놓고 종료 코드 0 이다."
+            : "By default curl does not treat a 404 as failure: it prints the error HTML and exits with code 0.",
         },
         {
-          state: { mode: "java", step: "java-legacy" },
+          state: { mode: "clients", step: "curl-fail" },
           caption: ko
-            ? "옛 HttpURLConnection 은 404 에 예외를 던지고 getErrorStream 을 쓴다."
-            : "Legacy HttpURLConnection throws FileNotFoundException on 404; read the body via getErrorStream.",
+            ? "curl -f 는 400 이상이면 본문 없이 종료 코드 22 를 돌려준다."
+            : "With -f, curl prints no body for codes of 400 or more and exits with code 22.",
         },
         {
-          state: { mode: "java", step: "powershell" },
+          state: { mode: "clients", step: "powershell" },
           caption: ko
-            ? "PowerShell 5.1 은 404 에 예외를 던지고 7 은 -SkipHttpErrorCheck 가 있다."
-            : "PowerShell 5.1 Invoke-WebRequest throws on 304 and 404; PowerShell 7 adds -SkipHttpErrorCheck.",
+            ? "PS 5.1 은 304, 404 에 오류로 멈추고 7 은 -SkipHttpErrorCheck 를 둔다."
+            : "PowerShell 5.1 stops with an error on 304 and 404; PowerShell 7 adds -SkipHttpErrorCheck.",
         },
       ],
     },

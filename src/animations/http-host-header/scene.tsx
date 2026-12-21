@@ -188,11 +188,11 @@ export function HttpHostHeaderScene() {
           );
         }
 
-        // Scenario 1: Missing/duplicate Host -> 400, Java auto-generates & blocks manual Host
+        // Scenario 1: 누락과 중복은 400, Host 값은 대상 URI 의 authority, absolute-form 이면 Host 무시
         const isMiss = s.step === "missing-host";
         const isDup = s.step === "dup-host";
-        const isJava = s.step === "java-auto";
-        const isFive = s.step === "restricted-5";
+        const isUri = s.step === "uri-to-host";
+        const isAbs = s.step === "absolute-form";
 
         const rows: readonly CardRow[] = [
           {
@@ -208,18 +208,22 @@ export function HttpHostHeaderScene() {
             tone: isDup ? "danger" : undefined,
           },
           {
-            name: "Java",
+            name: ko ? "URI 에서" : "From URI",
             value: v.narrow
-              ? 'header("Host") -> IllegalArg'
-              : 'header("Host", ...) -> IllegalArgumentException',
-            tone: isJava ? "focus" : undefined,
+              ? "authority -> Host"
+              : "http://localhost:8080/ -> Host: localhost:8080",
+            tone: isUri ? "focus" : undefined,
           },
           {
-            name: ko ? "금지 5종" : "Blocked 5",
+            name: ko ? "프록시" : "Via proxy",
             value: v.narrow
-              ? "conn, CL, expect, host, upgrade"
-              : "connection, content-length, expect, host, upgrade",
-            tone: isFive ? "teal" : undefined,
+              ? ko
+                ? "absolute-form, Host 무시"
+                : "absolute-form, Host ignored"
+              : ko
+                ? "GET http://shop.example/ HTTP/1.1 (Host 무시)"
+                : "GET http://shop.example/ HTTP/1.1 (Host ignored)",
+            tone: isAbs ? "teal" : undefined,
           },
         ];
 
@@ -232,7 +236,7 @@ export function HttpHostHeaderScene() {
               w={v.pick(360, 168)}
               h={v.pick(68, 54)}
               depth={v.pick(8, 5)}
-              tone={isMiss || isDup ? "danger" : isJava ? "focus" : "teal"}
+              tone={isMiss || isDup ? "danger" : isUri ? "focus" : "teal"}
               lift
               label={
                 isMiss
@@ -243,24 +247,26 @@ export function HttpHostHeaderScene() {
                     ? ko
                       ? "Host 줄이 2개"
                       : "Two Host lines"
-                    : isJava
-                      ? 'header("Host", ...)'
-                      : "HttpClient (JDK 21)"
+                    : isUri
+                      ? ko
+                        ? "대상 URI"
+                        : "Target URI"
+                      : ko
+                        ? "프록시로 보내는 요청"
+                        : "Request to a proxy"
               }
               sub={
                 isMiss
                   ? "GET /hello.txt HTTP/1.1"
                   : isDup
                     ? "Host: a / Host: b"
-                    : isJava
-                      ? ko
-                        ? "사용자 코드가 설정 시도"
-                        : "User code overrides"
-                      : ko
-                        ? "URI 에서 Host 자동 생성"
-                        : "Builds Host from URI"
+                    : isUri
+                      ? "http://localhost:8080"
+                      : v.narrow
+                        ? "absolute-form"
+                        : "GET http://shop.example/ HTTP/1.1"
               }
-              mono={isJava}
+              mono={isUri || isAbs}
               size={v.pick(15.5, 12)}
             />
             <Block
@@ -270,27 +276,25 @@ export function HttpHostHeaderScene() {
               w={v.pick(360, 168)}
               h={v.pick(68, 54)}
               depth={v.pick(8, 5)}
-              tone={isMiss || isDup ? "danger" : isJava ? "focus" : "done"}
+              tone={isMiss || isDup ? "danger" : isUri ? "focus" : "done"}
               lift
               label={
                 isMiss || isDup
                   ? "400 Bad Request"
-                  : isJava
-                    ? v.narrow
-                      ? "IllegalArgException"
-                      : "IllegalArgumentException"
-                    : "Host: localhost:8080"
+                  : isUri
+                    ? "Host: localhost:8080"
+                    : "shop.example"
               }
               sub={
                 isMiss || isDup
                   ? "RFC 9112 sec 3.2 MUST"
-                  : isJava
-                    ? v.narrow
-                      ? 'restricted: "Host"'
-                      : 'restricted header: "Host"'
+                  : isUri
+                    ? ko
+                      ? "authority 그대로"
+                      : "authority, as is"
                     : ko
-                      ? "다섯 헤더는 JDK 가 관리"
-                      : "5 restricted headers"
+                      ? "요청 줄의 호스트를 씀"
+                      : "request-target host"
               }
               mono
               size={v.pick(15.5, 12)}
@@ -305,8 +309,8 @@ export function HttpHostHeaderScene() {
               depth={v.pick(8, 5)}
               title={
                 ko
-                  ? "Host 필수 규칙과 자바 HttpClient 제한 헤더"
-                  : "Mandatory Host and Java restricted headers"
+                  ? "Host 필수 규칙과 값을 정하는 법"
+                  : "Mandatory Host and where its value comes from"
               }
               rows={rows}
             />
@@ -324,23 +328,23 @@ export function HttpHostHeaderScene() {
                     : ko
                       ? "모든 HTTP/1.1 요청은 정확한 Host 한 줄이 필수며 어기면 400 으로 거절한다"
                       : "Every HTTP/1.1 request MUST have exactly one valid Host line or get 400"
-                  : isJava
+                  : isUri
                     ? v.narrow
                       ? ko
-                        ? "Host 는 URI 에서 자동 생성"
-                        : "Java builds Host from URI"
+                        ? "Host = URI 의 호스트:포트"
+                        : "Host = URI host:port"
                       : ko
-                        ? "자바 HttpClient 는 프로토콜 안전을 위해 Host 를 직접 생성하고 수동 지정은 막는다"
-                        : "Java HttpClient generates Host from the URI and blocks manual override"
+                        ? "클라이언트는 대상 URI 의 호스트와 포트를 그대로 Host 로 보내야 한다"
+                        : "The client MUST send the target URI's host and port as Host"
                     : v.narrow
                       ? ko
-                        ? "allowRestrictedHeaders 로 시험 해제"
-                        : "Override via allowRestrictedHeaders"
+                        ? "absolute-form 이면 Host 무시"
+                        : "absolute-form: Host ignored"
                       : ko
-                        ? "시험용으로는 jdk.httpclient.allowRestrictedHeaders 시스템 속성으로 풀 수 있다"
-                        : "Testing can override via jdk.httpclient.allowRestrictedHeaders property"
+                        ? "요청 줄에 URI 전체가 오면 받는 쪽(프록시나 원 서버)은 Host 대신 그 호스트를 쓴다"
+                        : "With the whole URI in the request line, the receiver (proxy or origin server) uses that host, not Host"
               }
-              tone={isMiss || isDup ? "danger" : isJava ? "focus" : "teal"}
+              tone={isMiss || isDup ? "danger" : isUri ? "focus" : "teal"}
               size={v.pick(15.5, 12)}
             />
           </>

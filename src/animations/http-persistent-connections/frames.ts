@@ -9,8 +9,8 @@ export type PersistStep =
   | "pipelining"
   | "stateless"
   | "cookies"
-  | "java-new-each"
-  | "java-share";
+  | "connect-each"
+  | "keep-pool";
 
 export interface PersistState {
   mode: "reuse" | "state";
@@ -50,7 +50,7 @@ export function scenarios(locale: Locale): readonly Scenario<PersistState>[] {
       ],
     },
     {
-      label: ko ? "쿠키와 자바 풀" : "Cookies & pool",
+      label: ko ? "쿠키와 연결 풀" : "Cookies & pool",
       frames: [
         {
           state: { mode: "state", step: "stateless" },
@@ -65,16 +65,16 @@ export function scenarios(locale: Locale): readonly Scenario<PersistState>[] {
             : "When the server sends Set-Cookie, the browser attaches that value in Cookie on later requests.",
         },
         {
-          state: { mode: "state", step: "java-new-each" },
+          state: { mode: "state", step: "connect-each" },
           caption: ko
-            ? "자바 HttpClient 는 인스턴스마다 연결 풀을 두므로 요청마다 새로 만들면 연결을 못 재사용한다."
-            : "Java HttpClient keeps a connection pool per instance; creating one per request defeats reuse.",
+            ? "요청마다 클라이언트를 새로 만들면 보관한 연결이 없어 매번 TCP 핸드셰이크부터 한다."
+            : "A client created anew for each request has no kept connection, so every request starts with a TCP handshake.",
         },
         {
-          state: { mode: "state", step: "java-share" },
+          state: { mode: "state", step: "keep-pool" },
           caption: ko
-            ? "한 번 만든 HttpClient 는 불변이고 스레드 안전하므로 하나만 만들어 여러 요청이 함께 쓴다."
-            : "A built HttpClient is immutable and reusable, so create one instance and share it.",
+            ? "응답을 다 읽은 연결을 보관해 두면 같은 서버로 가는 다음 요청이 그 연결을 다시 쓴다."
+            : "Keeping fully read connections in a pool lets the next request to that server reuse one.",
         },
       ],
     },

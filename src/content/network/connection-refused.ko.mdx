@@ -42,7 +42,7 @@ nc -z -v 127.0.0.1 1
 nc: connect to 127.0.0.1 port 1 (tcp) failed: Connection refused
 ```
 
-자바에서는 `ConnectException` 입니다. 자바 문서는 대개 그 주소와 포트에서 기다리는 프로세스가 없을 때 생긴다고 설명합니다.
+이 글은 `connect()` 시스템 호출이 돌려준 오류 번호 `ECONNREFUSED` 를 사람이 읽는 말로 바꾼 것입니다. 매뉴얼 connect(2) 는 이 오류를 스트림 소켓의 `connect()` 가 상대 주소에서 듣고 있는 쪽을 찾지 못했다는 뜻으로 적습니다.
 
 ## 침묵: 다시 보내며 기다린다
 
@@ -62,31 +62,33 @@ nc: connect to 127.0.0.1 port 1 (tcp) failed: Connection refused
 
 직접 해 본 것은 답이 없는 문서용 주소 192.0.2.1 로 접속한 기록입니다. 다시 보낸 횟수는 10번으로 계산과 같았고, 때는 몇 초 늦었습니다.
 
-## 자바에서는 제한 시간을 정한다
+## 제한 시간은 프로그램이 정한다
 
-2분은 사용자가 기다릴 만한 시간이 아닙니다. `connect` 에 제한 시간을 줍니다.
+2분은 사용자가 기다릴 만한 시간이 아닙니다. 그런데 `connect()` 의 인자에는 제한 시간이 없습니다. 흔한 방법은 소켓을 막지 않는(nonblocking) 모드로 바꾸어 부르는 것입니다. 그러면 `connect()` 는 기다리지 않고 바로 `EINPROGRESS` 로 돌아오고, 결과는 `poll()` 로 정한 시간만큼만 기다립니다(connect(2)).
 
-```java
-try (Socket socket = new Socket()) {
-    socket.connect(new InetSocketAddress("192.0.2.1", 80), 3_000); // 3초
-} catch (SocketTimeoutException e) {
-    // 답이 없다: 방화벽, 잘못된 주소
-} catch (ConnectException e) {
-    // 거절: 서버는 살아 있고 포트를 연 앱이 없다
-}
+```text
+소켓을 막지 않는 모드로 바꾼다
+connect(192.0.2.1, 80)               바로 돌아온다: EINPROGRESS
+poll(쓰기 가능해질 때까지, 최대 3초)
+    시간이 다 됐다      답이 없다: 방화벽, 잘못된 주소. 소켓을 닫는다
+    쓰기 가능해졌다     getsockopt(SO_ERROR) 로 결과를 읽는다
+        0               연결됐다
+        ECONNREFUSED    거절: 서버는 살아 있고 포트를 연 앱이 없다
 ```
 
-제한 시간 0 은 끝없이 기다린다는 뜻입니다. `new Socket(주소, 포트)` 도 제한 시간이 없어 운영체제가 포기할 때까지 기다립니다. 이때는 시간 초과도 `ConnectException` 으로 오고, 메시지가 `Connection timed out` 입니다.
+리눅스에서는 소켓 옵션 `SO_SNDTIMEO` 에 시간을 걸어 두는 방법도 있습니다. 그 시간이 지나면 `connect()` 가 `EINPROGRESS` 로 실패합니다. 기본값 0 은 이 시간제한을 쓰지 않는다는 뜻입니다(socket(7)).
+
+아무 제한도 두지 않으면 운영체제가 SYN 다시 보내기를 그만둘 때까지 기다립니다. 그때 `connect()` 의 오류 번호는 `ETIMEDOUT`, 글로는 `Connection timed out` 입니다.
 
 ## 오류를 보고 찾아갈 곳
 
-| 오류 | 뜻 | 먼저 볼 곳 |
-|---|---|---|
-| Connection refused | 컴퓨터까지는 갔다 | 앱이 떠 있나, 포트 번호가 맞나 |
-| Connection timed out | 답이 돌아오지 않았다 | 방화벽 규칙, 주소 |
-| No route to host | 그 컴퓨터까지 가지 못했다 | 컴퓨터가 켜져 있나, 주소가 맞나 |
+| 오류 | 오류 번호 | 뜻 | 먼저 볼 곳 |
+|---|---|---|---|
+| Connection refused | `ECONNREFUSED` | 컴퓨터까지는 갔다 | 앱이 떠 있나, 포트 번호가 맞나 |
+| Connection timed out | `ETIMEDOUT` | 답이 돌아오지 않았다 | 방화벽 규칙, 주소 |
+| No route to host | `EHOSTUNREACH` | 그 컴퓨터까지 가지 못했다 | 컴퓨터가 켜져 있나, 주소가 맞나 |
 
-꺼진 컴퓨터가 **같은 망**에 있으면 침묵이 아니라 셋째 줄이 됩니다. [ARP](/learn/network/ethernet-arp/) 로 세 번 물어도 MAC 주소를 알 수 없어, 시험에서는 3초 만에 실패했습니다. 자바에서는 `NoRouteToHostException` 입니다.
+꺼진 컴퓨터가 **같은 망**에 있으면 침묵이 아니라 셋째 줄이 됩니다. [ARP](/learn/network/arp/) 로 세 번 물어도 MAC 주소를 알 수 없어, 시험에서는 3초 만에 실패했습니다.
 
 > 방화벽이 버리지 않고 RST 로 거절하게 해 둔 곳도 있습니다. 그래서 거절이 늘 "앱이 없다"는 뜻은 아닙니다.
 
@@ -98,5 +100,5 @@ try (Socket socket = new Socket()) {
 
 - [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) 3.5.2절. 연결이 없는 곳에 온 조각에는 RST 로 답함.
 - 리눅스 커널 문서 [IP Sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html)(`tcp_syn_retries`, `tcp_syn_linear_timeouts`, 67초와 131초, ARP 질문 세 번 `mcast_solicit`), 매뉴얼 [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html)(약 127초).
-- 자바 21 문서 [Socket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Socket.html)(`connect` 의 제한 시간, 0 은 무한), [ConnectException](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/ConnectException.html). JDK 21 소스 [Net.c](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/unix/native/libnio/ch/Net.c)(오류마다 어느 예외인지).
-- 캡처, `nc`, 192.0.2.1 로 접속한 시간, 같은 망의 없는 주소로 접속한 시간은 우분투 24.04(WSL, 커널 6.18)에서, `ConnectException` 과 `SocketTimeoutException` 은 OpenJDK 21 에서 확인했습니다.
+- 리눅스 설명서 [connect(2)](https://man7.org/linux/man-pages/man2/connect.2.html)(`ECONNREFUSED`, `ETIMEDOUT`, 막지 않는 소켓의 `EINPROGRESS` 와 `SO_ERROR`), [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html)(`SO_SNDTIMEO` 와 `connect`), [errno(3)](https://man7.org/linux/man-pages/man3/errno.3.html)(오류 번호의 이름).
+- 캡처, `nc`, 192.0.2.1 로 접속한 시간, 같은 망의 없는 주소로 접속한 시간은 우분투 24.04(WSL, 커널 6.18)에서 확인했습니다. 오류의 글은 그 시스템의 C 라이브러리가 붙인 것입니다.

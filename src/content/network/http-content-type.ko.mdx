@@ -7,17 +7,17 @@ import { HTTP_CONTENT_TYPE_QUIZ } from "./http-content-type.quiz";
 ## 한눈에 보기
 
 - `Content-Type` 은 IANA 에 등록된 `type/subtype` 과 세미콜론 매개변수로 본문의 **미디어 타입**을 알리며, type 과 subtype 은 대소문자를 가리지 않는다.
-- 글자 본문에서 `charset` 이 빠지면(nginx 기본값 `charset off`) 자바 `BodyHandlers.ofString()` 은 **UTF-8** 로 디코딩하므로 EUC-KR 한글이 깨진다.
+- 글자 본문에서 `charset` 이 빠지면(nginx 기본값 `charset off`) 받는 쪽이 문자표를 짐작해야 하고, EUC-KR 한글을 UTF-8 로 풀면 **글자가 깨진다**.
 - `application/json` 은 `charset` 매개변수가 정의되어 있지 않으며, 시스템 사이 JSON 은 반드시 **UTF-8** 이어야 한다(RFC 8259).
 - `Content-Type` 을 빠뜨리면 받는 쪽이 `application/octet-stream` 으로 여기거나 내용을 들여다보고 짐작하는 **MIME 스니핑**을 해 보안 사고로 이어질 수 있다.
 
 ## 애니메이션으로 보기
 
-첫째 시나리오는 `text/plain` 에 `charset` 이 빠졌을 때 EUC-KR 바이트가 자바에서 깨지는 과정과 JSON UTF-8 규칙을 보여 줍니다. 둘째 시나리오는 `Content-Type` 이 없을 때 안전한 `octet-stream` 대 위험한 MIME 스니핑 갈림길을 비교합니다.
+첫째 시나리오는 `text/plain` 에 `charset` 이 빠졌을 때 EUC-KR 바이트를 UTF-8 로 짐작해 푸는 받는 쪽에서 글자가 깨지는 과정과 JSON UTF-8 규칙을 보여 줍니다. 둘째 시나리오는 `Content-Type` 이 없을 때 안전한 `octet-stream` 대 위험한 MIME 스니핑 갈림길을 비교합니다.
 
 <HttpContentTypeScene />
 
-- [charset 누락과 한글 깨짐 1 ~ 2단계](?s=0&step=1#anim-1): nginx 기본값(`charset off`)으로 `charset` 없이 보낸 EUC-KR 바이트를 자바 `ofString()` 이 UTF-8 로 풀면 글자가 깨진다.
+- [charset 누락과 한글 깨짐 1 ~ 2단계](?s=0&step=1#anim-1): nginx 기본값(`charset off`)으로 `charset` 없이 보낸 EUC-KR 바이트를 받는 쪽이 UTF-8 로 짐작해 풀면 글자가 깨진다.
 - [JSON 은 UTF-8 3단계](?s=0&step=3#anim-1): `application/json` 은 별도 `charset` 매개변수 없이 UTF-8 로 주고받는 것이 표준이다.
 - [MIME 스니핑 위험 1 ~ 3단계](?s=1&step=1#anim-1): `Content-Type` 누락 시 `octet-stream` 으로 두는 편이 안전하며, `<script>` 등을 보고 HTML 로 짐작하면 보안 문제가 생긴다.
 
@@ -36,9 +36,19 @@ text/html;charset=UTF-8
 
 ## charset 을 빠뜨리면 한글이 깨진다
 
-글자 본문이라면 문자 인코딩(`charset`)이 핵심입니다. 자바 21 의 `HttpResponse.BodyHandlers.ofString()` 은 `Content-Type` 에 적힌 `charset` 으로 본문을 풀고, `charset` 이 없거나 지원하지 않는 이름이면 **UTF-8** 을 씁니다.
+글자 본문이라면 문자 인코딩(`charset`)이 핵심입니다. `Content-Type` 에 `charset` 이 없으면 받는 쪽은 바이트를 어떤 문자표로 풀지 스스로 정해야 합니다.
 
-그래서 서버가 EUC-KR 바이트를 보내면서 `charset` 을 빠뜨리면 자바 쪽 한글이 깨집니다. 실제로 앞 편에서 본 nginx 응답도 `Content-Type: text/plain` 으로 `charset` 이 없었는데, nginx `ngx_http_charset_module` 의 `charset` 기본값이 `off` 이기 때문입니다.
+규격으로는 `text/plain` 의 기본값이 US-ASCII 입니다(RFC 2046 4.1.2절, RFC 6657 4절). 그런데 EUC-KR 이나 UTF-8 로 쓴 한글은 0x80 이상인 바이트라 US-ASCII 에는 없는 값입니다. 그래서 받는 쪽은 어떤 문자표로 풀지 스스로 짐작해야 하고, 그 짐작이 보낸 쪽과 어긋나면 한글이 깨집니다.
+
+`안녕` 을 EUC-KR 로 쓰면 `be c8 b3 e7` 네 바이트입니다. 이 바이트를 UTF-8 로 풀려 하면 첫 바이트부터 올바른 UTF-8 열이 아닙니다.
+
+```bash
+printf '안녕' | iconv -f UTF-8 -t EUC-KR | od -An -tx1   # be c8 b3 e7
+printf '\xbe\xc8\xb3\xe7' | iconv -f UTF-8 -t UTF-8      # illegal input sequence at position 0
+printf '\xbe\xc8\xb3\xe7' | iconv -f EUC-KR -t UTF-8     # 안녕
+```
+
+앞 편에서 본 nginx 응답도 `Content-Type: text/plain` 으로 `charset` 이 없었습니다. nginx `ngx_http_charset_module` 의 `charset` 기본값이 `off` 이기 때문입니다. 설정에 `charset utf-8;` 을 적으면 nginx 가 `Content-Type: text/plain; charset=utf-8` 로 알려 받는 쪽이 짐작할 필요가 없어집니다.
 
 반면 JSON 의 미디어 타입은 `application/json` 입니다. RFC 8259 8.1절과 11절에 따라 이 타입에는 `charset` 매개변수가 정의되어 있지 않으며, 닫힌 시스템 밖에서 주고받는 JSON 은 **반드시 UTF-8** 이어야 합니다(MUST).
 
@@ -61,5 +71,6 @@ RFC 9110 은 MIME 스니핑이 잘못된 결론과 보안 문제(예: 사용자�
 
 - [RFC 9110 (HTTP 의미)](https://www.rfc-editor.org/rfc/rfc9110): 8.3절 `Content-Type` 과 MIME 스니핑, 8.3.1절 동치 예.
 - [RFC 6838 (미디어 타입 등록)](https://www.rfc-editor.org/rfc/rfc6838) 4.2절. [RFC 8259 (JSON)](https://www.rfc-editor.org/rfc/rfc8259) 8.1절 UTF-8 필수와 11절 `charset` 매개변수 없음.
-- 자바 21 문서 [HttpResponse.BodyHandlers](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpResponse.BodyHandlers.html)(`ofString()` 의 `charset` 과 UTF-8 기본값).
-- nginx 문서 [ngx_http_charset_module](https://nginx.org/en/docs/http/ngx_http_charset_module.html)(`charset off` 기본값).
+- [RFC 2046 (MIME 미디어 타입)](https://www.rfc-editor.org/rfc/rfc2046) 4.1.2절 `charset` 이 없을 때의 US-ASCII, [RFC 6657](https://www.rfc-editor.org/rfc/rfc6657) 3절 하위 타입이 정하는 기본값과 4절 `text/plain` 은 여전히 US-ASCII.
+- nginx 문서 [ngx_http_charset_module](https://nginx.org/en/docs/http/ngx_http_charset_module.html)(`charset` 은 `Content-Type` 에 문자표를 붙이고 기본값은 `off`).
+- 관찰: 네트워크를 끈 `ubuntu:24.04` 컨테이너의 iconv(glibc 2.39)로 `안녕` 의 EUC-KR 바이트와 UTF-8 풀기 실패, `nginx:1.29-alpine`(nginx 1.29.8)에서 `charset utf-8;` 전후의 `Content-Type`.

@@ -59,47 +59,22 @@ ACK 만 든 패킷도 40바이트입니다. 조금 기다리면 응답 자료에
 
 > 리눅스의 네이글은 조금 다듬은 변형입니다. 확인받지 못한 **작은** 조각이 있을 때만 붙듭니다. 그래서 큰 자료를 보내고 남은 꼬리는 바로 나가지만, 작은 쓰기 두 번은 여전히 걸립니다.
 
-## 자바로 재 보기
+## 재 보기
 
-100바이트 헤더와 100바이트 본문을 쓰고 응답을 기다리는 일을 20번 되풀이합니다.
+작은 C 프로그램으로 100바이트 헤더와 100바이트 본문을 쓰고 1바이트 응답을 기다리는 일을 20번 되풀이합니다. 받는 쪽은 200바이트가 다 와야 답합니다.
 
-```java
-import java.io.*;
-import java.net.*;
-
-public class Nagle {
-    public static void main(String[] args) throws Exception {
-        System.out.println("두 번에 쓰기  " + run(false, false) + " ms");
-        System.out.println("TCP_NODELAY  " + run(true, false) + " ms");
-        System.out.println("한 번에 쓰기  " + run(false, true) + " ms");
-    }
-
-    static long run(boolean noDelay, boolean once) throws Exception {
-        InetAddress local = InetAddress.getLoopbackAddress();
-        try (ServerSocket server = new ServerSocket(0, 50, local);
-             Socket client = new Socket(local, server.getLocalPort());
-             Socket peer = server.accept()) {
-            client.setTcpNoDelay(noDelay);
-            Thread.ofPlatform().daemon().start(() -> {
-                try {
-                    while (peer.getInputStream().readNBytes(200).length == 200)
-                        peer.getOutputStream().write(1); // 200바이트가 다 와야 답한다
-                } catch (IOException closed) { }
-            });
-            OutputStream raw = client.getOutputStream();
-            OutputStream out = once ? new BufferedOutputStream(raw) : raw;
-            long start = System.nanoTime();
-            for (int i = 0; i < 20; i++) {
-                out.write(new byte[100]); // 헤더
-                out.write(new byte[100]); // 본문
-                out.flush();
-                client.getInputStream().read();
-            }
-            return (System.nanoTime() - start) / 20 / 1_000_000;
-        }
-    }
+```c
+for (int i = 0; i < 20; i++) {
+    write(fd, head, 100);   /* 헤더: 바로 나간다 */
+    write(fd, body, 100);   /* 본문: 네이글이 붙든다 */
+    read(fd, &reply, 1);    /* 응답을 기다린다 */
 }
 ```
+
+견줄 두 방법은 이렇게 바꿉니다.
+
+- `TCP_NODELAY`: 연결한 뒤 `setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on)` 으로 네이글을 끈다.
+- 한 번에 쓰기: 헤더와 본문을 한 버퍼에 모아 `write(fd, both, 200)` 한 번으로 쓴다.
 
 왕복을 40 ms 로 늘린 루프백에서 나온 평균입니다.
 
@@ -115,8 +90,8 @@ TCP_NODELAY  40 ms
 
 | 방법 | 언제 | 조심할 점 |
 |---|---|---|
-| `BufferedOutputStream` 으로 모아 쓰고 `flush()` | 거의 언제나 먼저 | `flush()` 를 잊으면 아예 나가지 않는다 |
-| `setTcpNoDelay(true)` | 작은 메시지를 바로바로 주고받을 때(게임, 원격 호출) | 한 바이트씩 쓰면 패킷도 그만큼 나간다 |
+| 앱의 버퍼에 모아 `write()` 한 번 | 거의 언제나 먼저 | 모은 것을 내보낼 때를 앱이 정한다. 잊으면 아예 나가지 않는다 |
+| `TCP_NODELAY` 켜기 | 작은 메시지를 바로바로 주고받을 때(게임, 원격 호출) | 한 바이트씩 쓰면 패킷도 그만큼 나간다 |
 | 그대로 두기 | 파일처럼 한 방향으로 계속 보낼 때 | |
 
 받는 쪽의 지연을 끄는 `TCP_QUICKACK` 도 있습니다. 하지만 리눅스 설명서는 이 설정이 **오래가지 않는다**고 적습니다. 상대 컴퓨터의 설정에 기대는 일이기도 하니 보내는 쪽에서 고치는 편이 낫습니다.
@@ -133,4 +108,4 @@ TCP_NODELAY  40 ms
 - [RFC 5681 4.2절](https://www.rfc-editor.org/rfc/rfc5681#section-4.2). 어긋난 조각은 바로 확인.
 - 리눅스 커널 v6.12 [include/net/tcp.h](https://github.com/torvalds/linux/blob/v6.12/include/net/tcp.h). 지연 ACK 의 40 ms 와 200 ms. [net/ipv4/tcp_output.c](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/tcp_output.c). 네이글 변형(Minshall).
 - 리눅스 매뉴얼 [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html). `TCP_NODELAY`, `TCP_QUICKACK`.
-- 자바 코드는 바깥과 끊긴 네트워크 이름 공간에서 `tc netem` 으로 왕복을 40 ms 로 늘리고 OpenJDK 21 로 돌렸습니다. 커널은 6.18 입니다.
+- 측정은 gcc 14 로 정적 빌드한 C 프로그램을 바깥과 끊긴 Alpine 3.23 컨테이너(커널 6.18, iproute2 6.17.0)의 루프백에서 돌리고, `tc netem` 으로 왕복을 40 ms 로 늘려 했습니다. RFC 896 의 글자 예는 같은 컨테이너에서 왕복을 5초로 늘리고 0.2초마다 1바이트씩 써서 확인했습니다. 첫 패킷에 1바이트, 둘째 패킷에 24바이트가 실렸습니다.

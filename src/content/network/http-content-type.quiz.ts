@@ -4,31 +4,31 @@ import type { QuizQuestion } from "@/lib/quiz";
 export const HTTP_CONTENT_TYPE_QUIZ: readonly QuizQuestion[] = [
   {
     prompt: {
-      ko: "서버가 한글 본문을 EUC-KR 로 인코딩해 보내면서 Content-Type: text/plain 만 적고 charset 을 빠뜨렸다. 자바 21 HttpClient 의 BodyHandlers.ofString() 으로 읽으면 어떻게 되나?",
-      en: "A server encodes Korean text in EUC-KR but sends only Content-Type: text/plain without a charset. What happens when Java 21 BodyHandlers.ofString() decodes it?",
+      ko: "서버가 한글 본문을 EUC-KR 로 보내면서 Content-Type: text/plain 만 적고 charset 을 빠뜨렸다. MIME 규격(RFC 2046, RFC 6657)이 정한 text/plain 의 기본 charset 과 그 결과로 옳은 것은?",
+      en: "A server sends Korean text in EUC-KR with only Content-Type: text/plain and no charset. Which statement about the MIME default for text/plain (RFC 2046, RFC 6657) and its effect is right?",
     },
     choices: [
       {
-        ko: "바이트를 자동 분석해 EUC-KR 로 정확히 풀어 준다",
-        en: "It auto-detects EUC-KR and decodes cleanly",
+        ko: "기본값은 UTF-8 이라 받는 쪽이 늘 한글을 바르게 읽는다",
+        en: "The default is UTF-8, so every receiver reads the Korean text correctly",
       },
       {
-        ko: "charset 이 없으므로 UTF-8 로 디코딩해 한글이 깨진다",
-        en: "With no charset it falls back to UTF-8, garbling the Korean text",
+        ko: "기본값은 US-ASCII 라 한글을 풀 수 없고, 받는 쪽이 짐작하다 깨질 수 있다",
+        en: "The default is US-ASCII, which cannot decode Korean, so the receiver guesses and may garble it",
       },
       {
-        ko: "UnsupportedEncodingException 예외를 던진다",
-        en: "It throws UnsupportedEncodingException",
+        ko: "기본값은 서버 운영체제의 로캘이라 EUC-KR 로 정확히 풀린다",
+        en: "The default is the server OS locale, so it decodes as EUC-KR exactly",
       },
       {
-        ko: "운영체제 기본 로캘(MS949)을 항상 사용한다",
-        en: "It always uses the OS default locale",
+        ko: "charset 이 없는 text/plain 은 HTTP 에서 금지라 400 이 돌아온다",
+        en: "text/plain without charset is forbidden in HTTP and returns 400",
       },
     ],
     answer: 1,
     explanation: {
-      ko: "자바 21 HttpResponse.BodyHandlers.ofString() 은 Content-Type 의 charset 으로 본문을 풀고, charset 이 없거나 지원하지 않는 이름이면 UTF-8 을 쓴다. 그래서 EUC-KR 바이트를 UTF-8 로 풀다가 한글이 깨진다.",
-      en: "Java 21 BodyHandlers.ofString() uses the charset from Content-Type, falling back to UTF-8 whenever charset is missing or unsupported. Decoding EUC-KR bytes as UTF-8 garbles Korean text.",
+      ko: "RFC 2046 4.1.2절은 charset 이 없으면 US-ASCII 로 여기라고 했고, RFC 6657 4절은 text/plain 의 기본값이 여전히 US-ASCII 라고 적는다. EUC-KR 한글은 0x80 이상인 바이트라 이 기본값으로는 풀 수 없으니 받는 쪽이 짐작해야 하고, UTF-8 로 짐작하면 be c8 b3 e7 같은 바이트가 깨진다. 서버가 charset 을 적어 주는 것이 답이다.",
+      en: "RFC 2046 section 4.1.2 says to assume US-ASCII when charset is absent, and RFC 6657 section 4 keeps US-ASCII as the text/plain default. EUC-KR Korean uses bytes of 0x80 or above that this default cannot decode, so the receiver has to guess, and a UTF-8 guess garbles bytes such as be c8 b3 e7. The fix is for the server to state the charset.",
     },
   },
   {

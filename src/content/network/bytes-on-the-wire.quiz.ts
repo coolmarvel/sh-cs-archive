@@ -61,8 +61,8 @@ export const BYTES_ON_THE_WIRE_QUIZ: readonly QuizQuestion[] = [
   },
   {
     prompt: {
-      ko: '자바에서 "가".getBytes(StandardCharsets.UTF_8).length 의 값은?',
-      en: 'In Java, what is "가".getBytes(StandardCharsets.UTF_8).length?',
+      ko: '한글 "가" 한 글자를 UTF-8 로 바꾸면 몇 바이트인가?',
+      en: 'How many bytes does the single Korean character "가" take in UTF-8?',
     },
     choices: [
       { ko: "1", en: "1" },

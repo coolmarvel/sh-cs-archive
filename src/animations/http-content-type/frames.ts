@@ -38,8 +38,8 @@ export function scenarios(locale: Locale): readonly Scenario<CTypeState>[] {
         {
           state: { mode: "charset", step: "garbled" },
           caption: ko
-            ? "자바 ofString() 은 charset 이 없으면 UTF-8 로 풀어 EUC-KR 한글이 깨진다."
-            : "Java BodyHandlers.ofString() falls back to UTF-8 when charset is absent, garbling EUC-KR text.",
+            ? "charset 이 없으면 받는 쪽이 짐작하며, UTF-8 로 풀면 EUC-KR 한글이 깨진다."
+            : "Without charset the receiver must guess; decoding EUC-KR bytes as UTF-8 garbles the Korean text.",
         },
         {
           state: { mode: "charset", step: "json-utf8" },

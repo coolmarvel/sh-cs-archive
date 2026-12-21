@@ -9,17 +9,17 @@ A status line carries a three-digit number like `200`, `404` or `503`. Even with
 - Status codes run from 100 to 599, and the **first digit** sets the class: 1xx informational, 2xx successful, 3xx redirection, 4xx client error, 5xx server error.
 - Unrecognized codes fall back to **x00** of their class (for example `471` acts as `400`), while out-of-range values act as 5xx.
 - `401` MUST include `WWW-Authenticate`, `405` MUST include `Allow`, and `429` or `503` may include `Retry-After`.
-- Java `HttpClient` returns 404 and 500 without throwing, whereas legacy `HttpURLConnection` and PowerShell 5.1 throw exceptions.
+- A 4xx or 5xx reply is still a complete response with a body, so the receiver decides whether it means failure: `curl` exits with code 0 on a 404 by default, and with 22 when given `-f`.
 
 ## Follow the animation
 
-The first scenario reviews the five classes, key codes, and handling unknown code `471` as `400`. The second contrasts how Java `HttpClient`, `HttpURLConnection`, and PowerShell react to the exact same `404` response.
+The first scenario reviews the five classes, key codes, and handling unknown code `471` as `400`. The second contrasts how `curl` by default, `curl -f`, and PowerShell react to the exact same `404` response.
 
 <HttpStatusCodesScene />
 
 - [Classes and 471, steps 0 to 3](?s=0&step=0#anim-1): the first digit defines the five classes; an unknown `471` maps to `400`, and out-of-range numbers map to 5xx.
-- [404 in Java, steps 0 to 2](?s=1&step=0#anim-1): `HttpClient` returns `statusCode()` 404 with the 153-byte error page, whereas `HttpURLConnection` throws `FileNotFoundException`.
-- [PowerShell contrast, step 3](?s=1&step=3#anim-1): PowerShell 5.1 `Invoke-WebRequest` throws on 304 and 404; PowerShell 7 adds `-SkipHttpErrorCheck`.
+- [404 in curl, steps 0 to 2](?s=1&step=0#anim-1): the server sends 404 with a 153-byte error page; `curl` prints the body and exits with code 0 by default, and with `-f` it prints nothing and exits with 22.
+- [PowerShell contrast, step 3](?s=1&step=3#anim-1): PowerShell 5.1 `Invoke-WebRequest` stops with an error on 304 and 404; PowerShell 7 adds `-SkipHttpErrorCheck`.
 
 ## Five classes and unknown codes
 
@@ -54,18 +54,28 @@ Clients need not know every status code, only its class. As RFC 9110 illustrates
 | 502 | Bad Gateway | Proxy or gateway got an invalid reply from an upstream server |
 | 503 | Service Unavailable | Overload or maintenance; may send `Retry-After` |
 
-## Is 404 an exception in Java or PowerShell?
+## A 404 is still a complete response
 
-Java's two HTTP client APIs take opposite approaches to 4xx and 5xx responses:
+A 4xx or 5xx reply is a **normal HTTP response** with a status line, headers and a body. Except for a HEAD request, the server SHOULD send a body explaining what went wrong and whether it is temporary or permanent, and a user agent SHOULD show that body to the user (RFC 9110 sections 15.5 and 15.6). nginx 1.29.8 sent a 153-byte error HTML page for a missing path.
 
-| | `HttpClient` (Java 11+) | Legacy `HttpURLConnection` |
-|---|---|---|
-| On 404 | `send` returns the response as is (same for 500) | `getInputStream()` throws `FileNotFoundException` |
-| Server error page | Present right in `res.body()` | Must be read from `getErrorStream()` |
+So whether a 404 counts as failure is up to the receiving program, and tools react differently to the same 404:
 
-With `HttpClient`, requesting a missing path returns `statusCode()` 404 alongside nginx's 153-byte error HTML. Caller code decides whether a status counts as success.
+| Receiver | On a 404 |
+|---|---|
+| `curl` by default | Prints the 153-byte error HTML, exit code 0 |
+| `curl -f` (`--fail`) | Prints no body, exit code 22 |
+| `curl --fail-with-body` | Prints the body, exit code 22 |
+| Windows PowerShell 5.1 `Invoke-WebRequest` | Stops with an error instead of the response (also on 304) |
+| PowerShell 7 with `-SkipHttpErrorCheck` | Returns the response instead of an error |
 
-Windows PowerShell shows a similar split:
+The curl manual says it plainly: by default, curl does not consider HTTP response codes to indicate failure. A shell script that judges success by curl's exit code needs `-f`, or it may take a 404 error page as its result.
+
+```bash
+curl -s -o page.html http://localhost:8080/nope.txt; echo $?    # 0, page.html holds the 153-byte error HTML
+curl -sf -o page2.html http://localhost:8080/nope.txt; echo $?  # 22, page2.html is not created
+```
+
+In Windows PowerShell, even the names are confusing:
 
 ```powershell
 curl.exe -si http://localhost:8080/hello.txt
@@ -73,8 +83,8 @@ Invoke-WebRequest http://localhost:8080/hello.txt -UseBasicParsing
 ```
 
 - In Windows PowerShell 5.1, `curl` aliases `Invoke-WebRequest`; invoke `curl.exe` for real curl.
-- `Invoke-WebRequest` in 5.1 threw `System.Net.WebException` on both 304 and 404.
-- PowerShell 7 adds `-SkipHttpErrorCheck` to return error responses instead of throwing.
+- On a 404, `Invoke-WebRequest` in 5.1 stopped with an error instead of returning the response, and it did the same on a 304.
+- PowerShell 7 adds `-SkipHttpErrorCheck` to return error responses instead of an error.
 
 Next, we trace the eight precedence rules that tell an HTTP/1.1 parser where a message body ends on a boundaryless TCP stream.
 
@@ -84,7 +94,7 @@ Next, we trace the eight precedence rules that tell an HTTP/1.1 parser where a m
 
 ## Sources
 
-- [RFC 9110 (HTTP semantics)](https://www.rfc-editor.org/rfc/rfc9110): section 15 status classes and the `471` example, sections 15.3 through 15.6. [RFC 6585](https://www.rfc-editor.org/rfc/rfc6585) section 4 on 429.
-- Java 21 [HttpClient](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.html), [HttpURLConnection](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/HttpURLConnection.html) (`getErrorStream()`).
+- [RFC 9110 (HTTP semantics)](https://www.rfc-editor.org/rfc/rfc9110): section 15 status classes and the `471` example, sections 15.3 through 15.6, and the explanatory error body in sections 15.5 and 15.6 (SHOULD). [RFC 6585](https://www.rfc-editor.org/rfc/rfc6585) section 4 on 429.
+- [curl manual](https://curl.se/docs/manpage.html): `-f, --fail` (no body and exit 22 for codes of 400 or more; by default response codes are not failures), `--fail-with-body`, and exit code 22.
 - Microsoft Docs [Invoke-WebRequest (5.1)](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/invoke-webrequest?view=powershell-5.1), [Invoke-WebRequest (7.5)](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/invoke-webrequest?view=powershell-7.5).
-- Observed on OpenJDK 21.0.13.1 (`HttpClient` vs `HttpURLConnection` on 404) and Windows 11 PowerShell 5.1 (`curl` alias and `WebException`).
+- Observed with curl 8.17.0 inside an `nginx:1.29-alpine` container (nginx 1.29.8, networking off) fetching a missing path: default (404, 153 bytes, exit 0), `-f` (no body, exit 22), `--fail-with-body` (153 bytes, exit 22). Windows 11 PowerShell 5.1 (the `curl` alias, and `Invoke-WebRequest` stopping with an error on 404 and 304).

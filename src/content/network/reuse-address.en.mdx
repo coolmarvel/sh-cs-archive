@@ -25,7 +25,7 @@ On the left is the server being stopped, on the right the one being started. Bel
 
 ## Restarting with it on and off
 
-On Linux, a server was stopped and started again on the same port right away.
+On Linux, a guest was connected to a small C server, the server was made to close first, and `bind()` was called again on the same port right away.
 
 | Old server | New server | Result |
 |---|---|---|
@@ -39,38 +39,26 @@ If the guest closed first, there is no problem. TIME-WAIT stays with **the side 
 
 > The connected sockets made by `accept()` inherit the setting of the listening socket. So the old server must have had it on **from the start**. Turning it on in the new server after the fact is too late.
 
-## In Java
+## Turning it on
 
-On Linux, a Java `ServerSocket` has it on from the start. That is why Java servers seldom meet this error when they restart. When you open sockets in C or Python, you have to **turn it on yourself**.
+A new socket starts with SO_REUSEADDR **off**. In the experiment, reading it with `getsockopt()` right after `socket()` gave 0. Unless the program turns it on, it stays off.
 
-| Java class | Default seen on Linux |
-|---|---|
-| `ServerSocket` | `true` |
-| `Socket` | `false` |
-| `DatagramSocket` | `false` |
+To turn it on, call `setsockopt()` **before** `bind()`. Setting it after binding does nothing for the `bind` that is already done. In pseudo-code the order is this.
 
-The Java documentation leaves the default open. If you depend on it, set it yourself **before** `bind`.
-
-```java
-import java.net.InetSocketAddress;
-import java.net.ServerSocket;
-
-public class Restartable {
-    public static void main(String[] args) throws Exception {
-        try (ServerSocket server = new ServerSocket()) { // not bound yet
-            server.setReuseAddress(true);
-            server.bind(new InetSocketAddress(8080));
-            System.out.println(server.getReuseAddress()); // true
-        }
-    }
-}
+```text
+fd = socket(IPv4, TCP)
+setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, 1)   # before bind
+bind(fd, 0.0.0.0:8080)
+listen(fd, 50)
 ```
+
+In the experiment, a connected socket that `accept()` returned read 1 on the server that had it on, and 0 on the server that did not. That is the inheritance mentioned above. If you often meet this error when restarting a server, first check whether the listening socket turns this on.
 
 ## Same name, different meaning on Windows
 
 On Windows, SO_REUSEADDR forces a second bind **even to a port that is being listened on**. Microsoft warns that it is then undefined which socket gets the connections. Another program could use it to take over a port.
 
-So the JDK on Windows does not really set it even if you turn it on, and uses SO_EXCLUSIVEADDRUSE, which keeps a port to one socket, by default.
+To stop this, Windows has a separate option, SO_EXCLUSIVEADDRUSE, which keeps a port to one socket.
 
 | What you want | What to use |
 |---|---|
@@ -88,7 +76,7 @@ Why TIME-WAIT is needed at all belongs to [TIME-WAIT: who closes first](/en/lear
 
 - Linux manual [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html). SO_REUSEADDR fails when an active listening socket holds the port; SO_REUSEPORT (since 3.9) requires every sharing socket to set it.
 - Linux 6.12 source, `inet_bind_conflict` in [inet_connection_sock.c](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/inet_connection_sock.c). Both the previous and the new socket must have SO_REUSEADDR set to bind over TIME-WAIT.
-- Java 21 documentation, [ServerSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/ServerSocket.html). The initial setting is not defined.
-- OpenJDK 21 source, [NioSocketImpl.java](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/sun/nio/ch/NioSocketImpl.java) and [Net.java](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/sun/nio/ch/Net.java). What happens on Windows.
-- Microsoft, [Using SO_REUSEADDR and SO_EXCLUSIVEADDRUSE](https://learn.microsoft.com/en-us/windows/win32/winsock/using-so-reuseaddr-and-so-exclusiveaddruse).
-- The Linux results in both tables were seen with OpenJDK 21 in a network namespace cut off from the outside.
+- Linux manual [ip(7)](https://man7.org/linux/man-pages/man7/ip.7.html). A bound TCP address is unavailable for some time after closing, unless SO_REUSEADDR has been set.
+- Linux manual [setsockopt(2)](https://man7.org/linux/man-pages/man2/setsockopt.2.html). `getsockopt` and `setsockopt`, which read and set socket options.
+- Microsoft, [Using SO_REUSEADDR and SO_EXCLUSIVEADDRUSE](https://learn.microsoft.com/en-us/windows/win32/winsock/using-so-reuseaddr-and-so-exclusiveaddruse). SO_REUSEADDR on Windows forces a bind to a port in use, after which it is indeterminate which socket gets the traffic. SO_EXCLUSIVEADDRUSE was introduced to stop this.
+- The results in the table, the default of 0 and the inherited value were seen with a small C server and a `bind` test program in a Docker container with no network (Linux 6.18). With both off, a retry every 5 seconds succeeded at 65 seconds.

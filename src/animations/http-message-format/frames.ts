@@ -66,8 +66,8 @@ export function scenarios(locale: Locale): readonly Scenario<MsgState>[] {
         {
           state: { mode: "headers", step: "full-table" },
           caption: ko
-            ? "빈 줄까지 헤더를 다 모은 뒤 처리하며, 자바 HttpHeaders 도 목록으로 담는다."
-            : "Servers wait for the empty line before acting; Java HttpHeaders stores case-insensitive value lists.",
+            ? "빈 줄까지 헤더를 다 모은 뒤 처리한다. 뒤 줄에 조건이나 인증이 있을 수 있다."
+            : "Servers wait for the empty line before acting, since later lines may carry conditions or credentials.",
         },
       ],
     },

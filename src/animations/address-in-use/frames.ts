@@ -1,8 +1,11 @@
 // Address already in use (NET-013). 포트 하나에 주소마다 자리가 하나씩 있고, 0.0.0.0 은 모든 자리를 한꺼번에 차지한다.
-// 결과는 리눅스에서 돌린 bind 실험과 같다(inet_bind_conflict). 자바로 치면 이미 키가 있는 Map 에 putIfAbsent 를 하는 일이다.
+// 결과는 리눅스 6.18 에서 C 로 돌린 bind 실험과 같다(inet_bind_conflict). 자바로 치면 이미 키가 있는 Map 에 putIfAbsent 를 하는 일이다.
 import type { Scenario } from "@/components/stage/scenario";
 import type { Locale } from "@/lib/i18n/config";
 import type { Frame } from "@/lib/player/player";
+
+/** 실험에서 127.0.0.1:8080 에 열어 둔 C 서버의 프로세스 번호. ss -tlnp 가 users:(("server",pid=9,fd=3)) 로 보였다 */
+export const PID = 9;
 
 export const SEATS = ["127.0.0.1", "192.168.0.20"] as const;
 export type Seat = (typeof SEATS)[number];
@@ -49,7 +52,7 @@ export function describe(s: AddressInUseState): string {
           }`.trim(),
         ]
       : []),
-    ...(s.pid ? ["pid 3587"] : []),
+    ...(s.pid ? [`pid ${PID}`] : []),
   ].join(" | ");
 }
 
@@ -118,8 +121,8 @@ export function scenarios(locale: Locale): Scenario<AddressInUseState>[] {
   );
   push(
     { pid: true },
-    "누가 앉아 있는지는 ss -tlnp 가 알려 줍니다. 서버 1, 프로세스 번호 3587 입니다.",
-    "ss -tlnp tells you who is sitting there: server 1, process number 3587.",
+    `누가 앉아 있는지는 ss -tlnp 가 알려 줍니다. 서버 1, 프로세스 번호 ${PID} 입니다.`,
+    `ss -tlnp tells you who is sitting there: server 1, process number ${PID}.`,
   );
   port.close(1);
   off.push(1);

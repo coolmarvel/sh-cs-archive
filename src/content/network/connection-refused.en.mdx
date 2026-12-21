@@ -42,7 +42,7 @@ nc -z -v 127.0.0.1 1
 nc: connect to 127.0.0.1 port 1 (tcp) failed: Connection refused
 ```
 
-In Java it is a `ConnectException`. The Java documentation says it typically happens when no process is listening on that address and port.
+That text is the error number `ECONNREFUSED`, returned by the `connect()` system call, put into words. The connect(2) manual describes it as a `connect()` on a stream socket that found no one listening on the remote address.
 
 ## Silence: resend and wait
 
@@ -62,31 +62,33 @@ The five tries a second apart exist only from **kernel 6.5** on. Before that the
 
 Our own test connected to 192.0.2.1, a documentation address that never answers. It resent 10 times, as calculated, and ran a few seconds late.
 
-## Set a time limit in Java
+## The program sets the time limit
 
-No user should have to wait 2 minutes. Give `connect` a limit.
+No user should have to wait 2 minutes, yet `connect()` takes no time limit among its arguments. The common way is to switch the socket to non-blocking mode first. Then `connect()` returns at once with `EINPROGRESS`, and the program waits for the result with `poll()` for only as long as it chooses (connect(2)).
 
-```java
-try (Socket socket = new Socket()) {
-    socket.connect(new InetSocketAddress("192.0.2.1", 80), 3_000); // 3 seconds
-} catch (SocketTimeoutException e) {
-    // no answer: a firewall, a wrong address
-} catch (ConnectException e) {
-    // refused: the server is up, but no app has opened the port
-}
+```text
+switch the socket to non-blocking mode
+connect(192.0.2.1, 80)               returns at once: EINPROGRESS
+poll(until writable, at most 3 seconds)
+    time is up          no answer: a firewall, a wrong address. close the socket
+    writable            read the result with getsockopt(SO_ERROR)
+        0               connected
+        ECONNREFUSED    refused: the server is up, but no app has opened the port
 ```
 
-A limit of 0 means wait forever. `new Socket(address, port)` has no limit either, so it waits until the operating system gives up. The timeout then also arrives as a `ConnectException`, with the message `Connection timed out`.
+On Linux you can also put a time on the socket option `SO_SNDTIMEO`. When it runs out, `connect()` fails with `EINPROGRESS`. The default of 0 means this limit is not used (socket(7)).
+
+With no limit at all, the program waits until the operating system stops resending the SYN. `connect()` then fails with the error number `ETIMEDOUT`, in words `Connection timed out`.
 
 ## From the error to the cause
 
-| Error | Meaning | Look here first |
-|---|---|---|
-| Connection refused | we reached the machine | is the app running, is the port right |
-| Connection timed out | no answer came back | firewall rules, the address |
-| No route to host | could not reach the machine | is the machine on, is the address right |
+| Error | Error number | Meaning | Look here first |
+|---|---|---|---|
+| Connection refused | `ECONNREFUSED` | we reached the machine | is the app running, is the port right |
+| Connection timed out | `ETIMEDOUT` | no answer came back | firewall rules, the address |
+| No route to host | `EHOSTUNREACH` | could not reach the machine | is the machine on, is the address right |
 
-A machine that is off on the **same network** gives the third line, not silence. [ARP](/en/learn/network/ethernet-arp/) asks three times and never learns its MAC address; in our test it failed after 3 seconds. In Java it is a `NoRouteToHostException`.
+A machine that is off on the **same network** gives the third line, not silence. [ARP](/en/learn/network/arp/) asks three times and never learns its MAC address; in our test it failed after 3 seconds.
 
 > Some firewalls are set to refuse with RST instead of dropping. So a refusal does not always mean "there is no app".
 
@@ -98,5 +100,5 @@ A machine that is off on the **same network** gives the third line, not silence.
 
 - [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) section 3.5.2. A segment that belongs to no connection is answered with RST.
 - Linux kernel documentation, [IP Sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html) (`tcp_syn_retries`, `tcp_syn_linear_timeouts`, 67 and 131 seconds, the three ARP questions as `mcast_solicit`), and the [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html) manual (about 127 seconds).
-- Java 21 documentation, [Socket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Socket.html) (the time limit of `connect`, 0 is infinite) and [ConnectException](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/ConnectException.html). JDK 21 source, [Net.c](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/unix/native/libnio/ch/Net.c) (which error becomes which exception).
-- The capture, `nc`, the time to 192.0.2.1 and the time to an absent address on the same network were checked on Ubuntu 24.04 (WSL, kernel 6.18); `ConnectException` and `SocketTimeoutException` on OpenJDK 21.
+- Linux manuals [connect(2)](https://man7.org/linux/man-pages/man2/connect.2.html) (`ECONNREFUSED`, `ETIMEDOUT`, `EINPROGRESS` and `SO_ERROR` on a non-blocking socket), [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html) (`SO_SNDTIMEO` and `connect`), and [errno(3)](https://man7.org/linux/man-pages/man3/errno.3.html) (the names of error numbers).
+- The capture, `nc`, the time to 192.0.2.1 and the time to an absent address on the same network were checked on Ubuntu 24.04 (WSL, kernel 6.18). The error texts are the ones that system's C library attaches.

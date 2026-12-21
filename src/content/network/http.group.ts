@@ -16,8 +16,8 @@ export const HTTP_GROUP = group(
         en: "Start line and headers",
       },
       summary: {
-        ko: "시작 줄, 헤더 줄, 빈 줄, 본문 네 부분과 CRLF 바이트 파싱, 콜론 앞 공백 400 거절, 중복 줄과 Set-Cookie 예외, 자바 HttpHeaders",
-        en: "The four parts of an HTTP/1.1 message, byte-level CRLF parsing, 400 on whitespace before a colon, Set-Cookie exception, and Java HttpHeaders",
+        ko: "시작 줄, 헤더 줄, 빈 줄, 본문 네 부분과 CRLF 바이트 파싱, 콜론 앞 공백 400 거절, 대소문자 무시와 받은 순서, 중복 줄과 Set-Cookie 예외",
+        en: "The four parts of an HTTP/1.1 message, byte-level CRLF parsing, 400 on whitespace before a colon, case-insensitive names and received order, and the Set-Cookie exception",
       },
       keywords: {
         ko: [
@@ -30,7 +30,7 @@ export const HTTP_GROUP = group(
           "OWS",
           "obs-fold",
           "Set-Cookie",
-          "HttpHeaders",
+          "대소문자 무시",
           "RFC 9112",
           "curl",
           "이유 문구",
@@ -45,7 +45,7 @@ export const HTTP_GROUP = group(
           "OWS",
           "obs-fold",
           "Set-Cookie",
-          "HttpHeaders",
+          "case-insensitive",
           "RFC 9112",
           "curl",
           "reason phrase",
@@ -57,8 +57,8 @@ export const HTTP_GROUP = group(
       slug: "http-host-header",
       title: { ko: "Host 헤더와 가상 호스트", en: "Host header and virtual hosts" },
       summary: {
-        ko: "요청 줄 origin-form 에 도메인이 없는 이유, 한 IP 에서 여러 사이트를 가르는 Host 헤더, 누락과 중복 시 400, 자바 제한 헤더 다섯 가지",
-        en: "Why origin-form omits the domain, routing virtual hosts with Host, 400 for missing or duplicate Host, and Java's five restricted headers",
+        ko: "요청 줄 origin-form 에 도메인이 없는 이유, 한 IP 에서 여러 사이트를 가르는 Host 헤더, 누락과 중복 시 400, 대상 URI 에서 정하는 Host 값과 absolute-form",
+        en: "Why origin-form omits the domain, routing virtual hosts with Host, 400 for missing or duplicate Host, and how the Host value and absolute-form follow from the target URI",
       },
       keywords: {
         ko: [
@@ -67,9 +67,9 @@ export const HTTP_GROUP = group(
           "virtual host",
           "origin-form",
           "400 Bad Request",
-          "allowRestrictedHeaders",
-          "제한 헤더",
-          "HttpClient",
+          "absolute-form",
+          "authority",
+          "curl -H",
           "RFC 9112",
         ],
         en: [
@@ -77,9 +77,9 @@ export const HTTP_GROUP = group(
           "virtual host",
           "origin-form",
           "400 Bad Request",
-          "allowRestrictedHeaders",
-          "restricted headers",
-          "HttpClient",
+          "absolute-form",
+          "authority",
+          "curl -H",
           "RFC 9112",
         ],
       },
@@ -133,10 +133,10 @@ export const HTTP_GROUP = group(
     }),
     lesson({
       slug: "http-status-codes",
-      title: { ko: "상태 코드와 자바의 404", en: "Status codes and 404 in Java" },
+      title: { ko: "상태 코드와 404 다루기", en: "Status codes and handling a 404" },
       summary: {
-        ko: "첫 자리로 나뉘는 1xx ~ 5xx 다섯 종류, 모르는 코드 471 의 400 처리, 401 대 403, 자바 HttpClient 대 HttpURLConnection 과 PowerShell 의 404 예외 차이",
-        en: "The five status code classes, treating unknown 471 as 400, 401 vs 403, and how Java HttpClient, HttpURLConnection and PowerShell handle 404",
+        ko: "첫 자리로 나뉘는 1xx ~ 5xx 다섯 종류, 모르는 코드 471 의 400 처리, 401 대 403, 본문을 갖춘 404 를 curl, curl -f, PowerShell 이 다루는 차이",
+        en: "The five status code classes, treating unknown 471 as 400, 401 vs 403, and how curl, curl -f and PowerShell treat a 404 that carries a body",
       },
       keywords: {
         ko: [
@@ -157,8 +157,8 @@ export const HTTP_GROUP = group(
           "471",
           "WWW-Authenticate",
           "Retry-After",
-          "HttpURLConnection",
-          "getErrorStream",
+          "curl -f",
+          "--fail-with-body",
           "Invoke-WebRequest",
           "SkipHttpErrorCheck",
         ],
@@ -180,8 +180,8 @@ export const HTTP_GROUP = group(
           "471",
           "WWW-Authenticate",
           "Retry-After",
-          "HttpURLConnection",
-          "getErrorStream",
+          "curl -f",
+          "--fail-with-body",
           "Invoke-WebRequest",
           "SkipHttpErrorCheck",
         ],
@@ -229,8 +229,8 @@ export const HTTP_GROUP = group(
       slug: "http-content-type",
       title: { ko: "Content-Type, charset, MIME", en: "Content-Type, charset and MIME" },
       summary: {
-        ko: "미디어 타입 문법과 IANA MIME, charset 누락 시 자바 ofString() UTF-8 기본값과 EUC-KR 깨짐, JSON UTF-8 규칙, MIME 스니핑 위험",
-        en: "Media type syntax and IANA MIME, Java ofString() UTF-8 fallback garbling EUC-KR when charset is omitted, JSON UTF-8 rules, and MIME sniffing risks",
+        ko: "미디어 타입 문법과 IANA MIME, charset 이 빠지면 받는 쪽이 짐작해 EUC-KR 한글이 깨지는 까닭, JSON UTF-8 규칙, MIME 스니핑 위험",
+        en: "Media type syntax and IANA MIME, why a missing charset leaves receivers guessing and garbles EUC-KR text, JSON UTF-8 rules, and MIME sniffing risks",
       },
       keywords: {
         ko: [
@@ -244,7 +244,8 @@ export const HTTP_GROUP = group(
           "octet-stream",
           "MIME sniffing",
           "MIME 스니핑",
-          "BodyHandlers.ofString",
+          "US-ASCII",
+          "iconv",
           "RFC 8259",
         ],
         en: [
@@ -256,7 +257,8 @@ export const HTTP_GROUP = group(
           "application/json",
           "octet-stream",
           "MIME sniffing",
-          "BodyHandlers.ofString",
+          "US-ASCII",
+          "iconv",
           "RFC 8259",
         ],
       },
@@ -266,8 +268,8 @@ export const HTTP_GROUP = group(
       slug: "http-persistent-connections",
       title: { ko: "지속 연결, 파이프라이닝, 쿠키", en: "Persistent connections and cookies" },
       summary: {
-        ko: "HTTP/1.1 기본 지속 연결과 Connection: close, 본문 끝까지 읽기, 파이프라이닝 순서 대기, 상태 없음과 쿠키, 자바 HttpClient 단일 공유 풀",
-        en: "HTTP/1.1 persistent connections and Connection: close, body draining, ordered pipelining stalls, statelessness with cookies, and sharing one Java HttpClient pool",
+        ko: "HTTP/1.1 기본 지속 연결과 Connection: close, 본문 끝까지 읽기, 파이프라이닝 순서 대기, 상태 없음과 쿠키, 연결 풀과 curl 의 연결 재사용",
+        en: "HTTP/1.1 persistent connections and Connection: close, body draining, ordered pipelining stalls, statelessness with cookies, and connection pools with curl's connection reuse",
       },
       keywords: {
         ko: [
@@ -282,7 +284,7 @@ export const HTTP_GROUP = group(
           "Set-Cookie",
           "Cookie",
           "연결 풀",
-          "HttpClient",
+          "연결 재사용",
           "RFC 6265",
         ],
         en: [
@@ -295,7 +297,7 @@ export const HTTP_GROUP = group(
           "Set-Cookie",
           "Cookie",
           "connection pool",
-          "HttpClient",
+          "connection reuse",
           "RFC 6265",
         ],
       },
@@ -348,8 +350,8 @@ export const HTTP_GROUP = group(
       slug: "http-redirects",
       title: { ko: "리다이렉트: 301, 302, 307, 308", en: "Redirects: 301, 302, 307, 308" },
       summary: {
-        ko: "Location 헤더와 301, 302, 303 대 307, 308 메서드 유지 규칙, 도커 nginx 포트 실종과 absolute_redirect off, 자바 Redirect.NEVER 대 NORMAL",
-        en: "Location and 301, 302, 303 vs method-preserving 307 and 308, Docker nginx port loss and absolute_redirect off, and Java Redirect.NEVER vs NORMAL",
+        ko: "Location 헤더와 301, 302, 303 대 307, 308 메서드 유지 규칙, 도커 nginx 포트 실종과 absolute_redirect off, 따라갈지는 클라이언트 몫인 까닭과 curl -L",
+        en: "Location and 301, 302, 303 vs method-preserving 307 and 308, Docker nginx port loss and absolute_redirect off, and why following is the client's choice, with curl -L",
       },
       keywords: {
         ko: [
@@ -361,10 +363,10 @@ export const HTTP_GROUP = group(
           "307",
           "308",
           "absolute_redirect",
-          "followRedirects",
-          "Redirect.NEVER",
-          "Redirect.NORMAL",
-          "previousResponse",
+          "리다이렉트 따라가기",
+          "curl -L",
+          "--post301",
+          "--location-trusted",
         ],
         en: [
           "redirect",
@@ -375,10 +377,10 @@ export const HTTP_GROUP = group(
           "307",
           "308",
           "absolute_redirect",
-          "followRedirects",
-          "Redirect.NEVER",
-          "Redirect.NORMAL",
-          "previousResponse",
+          "following redirects",
+          "curl -L",
+          "--post301",
+          "--location-trusted",
         ],
       },
       status: "published",

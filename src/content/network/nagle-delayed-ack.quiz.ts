@@ -11,7 +11,7 @@ export const NAGLE_DELAYED_ACK_QUIZ: readonly QuizQuestion[] = [
       { ko: "ACK 가 올 때까지 모아 둔다", en: "It holds them until the ACK arrives" },
       { ko: "바로 보낸다", en: "It sends them at once" },
       { ko: "200 ms 를 재고 보낸다", en: "It waits 200 ms and sends them" },
-      { ko: "write() 에서 예외를 던진다", en: "It throws an exception in write()" },
+      { ko: "write() 가 오류로 실패한다", en: "write() fails with an error" },
     ],
     answer: 0,
     explanation: {
@@ -38,19 +38,19 @@ export const NAGLE_DELAYED_ACK_QUIZ: readonly QuizQuestion[] = [
   },
   {
     prompt: {
-      ko: "요청을 작은 write() 여러 번으로 쓰던 자바 코드가 느리다. 먼저 해 볼 일은?",
-      en: "Java code that writes each request in many small write() calls is slow. What should you try first?",
+      ko: "요청 하나를 작은 write() 여러 번으로 나눠 쓰는 프로그램이 느리다. 먼저 해 볼 일은?",
+      en: "A program writes each request in many small write() calls and is slow. What should you try first?",
     },
     choices: [
       { ko: "받는 버퍼를 키운다", en: "Enlarge the receive buffer" },
       {
-        ko: "BufferedOutputStream 에 모아 flush() 한 번으로 보낸다",
-        en: "Collect in a BufferedOutputStream and send with one flush()",
+        ko: "요청을 앱의 버퍼에 모아 write() 한 번으로 보낸다",
+        en: "Collect the request in the app's buffer and send it with one write()",
       },
       { ko: "상대 서버에서 ACK 를 끈다", en: "Switch off ACKs on the other server" },
       {
-        ko: "write() 사이에 Thread.sleep 을 넣는다",
-        en: "Put a Thread.sleep between the write() calls",
+        ko: "write() 사이에 sleep 으로 잠깐 쉰다",
+        en: "Put a short sleep between the write() calls",
       },
     ],
     answer: 1,

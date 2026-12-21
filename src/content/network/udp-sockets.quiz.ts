@@ -4,8 +4,8 @@ import type { QuizQuestion } from "@/lib/quiz";
 export const UDP_SOCKETS_QUIZ: readonly QuizQuestion[] = [
   {
     prompt: {
-      ko: "UDP 서버가 DatagramSocket 하나로 손님 열 명의 요청을 받고 있다. 서버는 누구에게 답할지 어떻게 알까?",
-      en: "A UDP server receives requests from ten guests on one DatagramSocket. How does it know whom to answer?",
+      ko: "UDP 서버가 소켓 하나로 손님 열 명의 요청을 받고 있다. 서버는 누구에게 답할지 어떻게 알까?",
+      en: "A UDP server receives requests from ten guests on one socket. How does it know whom to answer?",
     },
     choices: [
       {
@@ -24,8 +24,8 @@ export const UDP_SOCKETS_QUIZ: readonly QuizQuestion[] = [
     ],
     answer: 1,
     explanation: {
-      ko: "UDP 에는 연결이 없어 데이터그램마다 주소가 붙는다. 자바에서는 DatagramPacket 의 getSocketAddress() 로 읽는다.",
-      en: "UDP has no connections, so each datagram carries an address. In Java you read it with getSocketAddress() of the DatagramPacket.",
+      ko: "UDP 에는 연결이 없어 데이터그램마다 주소가 붙는다. recvfrom() 이 데이터와 함께 보낸 쪽 주소를 돌려주고, 답장은 그 주소로 sendto() 한다.",
+      en: "UDP has no connections, so each datagram carries an address. recvfrom() returns the sender's address with the data, and the reply goes to that address with sendto().",
     },
   },
   {

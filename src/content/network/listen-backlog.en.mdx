@@ -10,7 +10,7 @@ A server works this way too. It is the **operating system** that greets clients 
 
 - A connection is made **even if the app never calls** `accept()`.
 - There are two lines: half-open requests, and finished connections waiting for accept.
-- The length of both lines is set by the **backlog**, the second value in `new ServerSocket(port, backlog)`.
+- The length of both lines is set by the **backlog**, the second value in the system call `listen(fd, backlog)`.
 - Filling the first line with fake requests is a **SYN flood**. SYN cookies defend against it.
 
 ## Watch it work
@@ -26,23 +26,21 @@ The box in the middle is the operating system's TCP, with the two lines inside. 
 
 ## Connected before accept
 
-Try it in Java's `jshell`. Connect twice before calling `accept()`.
+Try it with a small C program. The server calls `listen()` but not yet `accept()`. Meanwhile two clients connect.
 
-```java
-import java.net.*;
-
-ServerSocket server = new ServerSocket(9002, 8);  // backlog 8
-Socket a = new Socket("127.0.0.1", 9002);         // returns at once
-Socket b = new Socket("127.0.0.1", 9002);         // so does this
-// now, in another terminal: ss -tan 'sport = :9002'
-Socket first = server.accept();                   // takes one off the line
+```c
+int fd = socket(AF_INET, SOCK_STREAM, 0);
+bind(fd, (struct sockaddr *)&addr, sizeof addr);  /* 127.0.0.1:9002 */
+listen(fd, 8);                                    /* backlog 8 */
+/* both clients' connect() succeed at once. now: ss -tan 'sport = :9002' */
+int first = accept(fd, NULL, NULL);               /* takes one off the line */
 ```
 
 ```text
-State  Recv-Q Send-Q      Local Address:Port        Peer Address:Port
-LISTEN 2      8                       *:9002                   *:*
-ESTAB  0      0      [::ffff:127.0.0.1]:9002  [::ffff:127.0.0.1]:37530
-ESTAB  0      0      [::ffff:127.0.0.1]:9002  [::ffff:127.0.0.1]:37516
+State  Recv-Q Send-Q Local Address:Port Peer Address:Port
+LISTEN 2      8          127.0.0.1:9002      0.0.0.0:*
+ESTAB  0      0          127.0.0.1:9002    127.0.0.1:39370
+ESTAB  0      0          127.0.0.1:9002    127.0.0.1:39364
 ```
 
 On the LISTEN line, two columns mean something different from the other lines.
@@ -52,7 +50,7 @@ On the LISTEN line, two columns mean something different from the other lines.
 | Recv-Q | 2 | connections waiting for accept. Take one and it becomes 1 |
 | Send-Q | 8 | the backlog |
 
-> `::ffff:127.0.0.1` is an IPv4 address written in IPv6 form. Java opens an IPv6 socket by default and takes both kinds of client. Start it with `-Djava.net.preferIPv4Stack=true` and you see `127.0.0.1`.
+> The two ESTAB lines are connections standing in the line for accept. The app has not taken them, yet they are already ESTAB, and one call to `accept()` brought the Recv-Q of the LISTEN line down to 1.
 
 ## How long the two lines are
 
@@ -61,13 +59,15 @@ On the LISTEN line, two columns mean something different from the other lines.
 | Half-open requests | also the backlog; overflow gets cookies. `tcp_max_syn_backlog` counts only with cookies off |
 | Connections waiting for accept | the backlog, but no more than `somaxconn` (4096 by default) |
 
-We opened a server with backlog 2, never called accept, and connected one client after another.
+We opened a server with backlog 2, never called accept, and connected one client after another. Each client waited at most 1.5 seconds.
 
 | Attempt | Result |
 |---|---|
 | 1st, 2nd, 3rd | connected at once |
-| 4th, 5th | `SocketTimeoutException` past the 1.5-second limit |
+| 4th, 5th | no answer in 1.5 seconds, gave up |
 | after calling accept once | one more connected |
+
+With three connected, the LISTEN line in `ss` read Recv-Q 3, Send-Q 2.
 
 When the line is full, Linux does not refuse: it **acts as if it never saw** the request. The client will try again, and by then there may be room. So from the client's side it looks like a slow server.
 
@@ -79,7 +79,7 @@ A server writes down a request for every SYN it receives. A **SYN flood** fills 
 
 **SYN cookies** avoid writing anything down. The server packs the connection details into its own starting number and sends that in the SYN+ACK. A real client's ACK brings back that number plus 1, and the server reads the details out of it.
 
-In Java terms, it is like handing the client a signed token instead of keeping a session in server memory.
+In the restaurant, it is like writing nothing on the list and handing the guest a slip with their details and a stamp only the restaurant knows. When the guest comes back with the slip, the stamp is checked first. In practice a hash of the addresses, ports and secret bits plays the stamp (RFC 4987 section 3.6).
 
 | `tcp_syncookies` | Meaning |
 |---|---|
@@ -96,7 +96,6 @@ In Java terms, it is like handing the client a signed token instead of keeping a
 ## Sources
 
 - Linux manual pages [listen(2)](https://man7.org/linux/man-pages/man2/listen.2.html) (the two lines and the backlog, `somaxconn`, a full line may ignore requests) and [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html) (`tcp_max_syn_backlog`, `tcp_syncookies` as a last resort); kernel documentation, [IP Sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html) (`tcp_syncookies` 2).
-- [RFC 4987](https://www.rfc-editor.org/rfc/rfc4987). SYN floods and SYN cookies.
+- [RFC 4987](https://www.rfc-editor.org/rfc/rfc4987). SYN floods and SYN cookies (section 3.6: no state kept, packed into the starting number, a hash of addresses, ports and secret bits).
 - Linux kernel source, [include/net/sock.h](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/include/net/sock.h). `sk_acceptq_is_full`, which decides whether the line waiting for accept is full. `inet_csk_reqsk_queue_is_full` in [inet_connection_sock.h](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/include/net/inet_connection_sock.h) and `tcp_conn_request` in [tcp_input.c](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/net/ipv4/tcp_input.c): the half-open line is compared with the backlog too.
-- Java 21 documentation, [ServerSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/ServerSocket.html) (the backlog, `accept`) and [Networking Properties](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/doc-files/net-properties.html) (`java.net.preferIPv4Stack`). [RFC 4291](https://www.rfc-editor.org/rfc/rfc4291) section 2.5.5.2 on IPv4-mapped IPv6 addresses.
-- The `jshell` code and the backlog 2 test were run in an OpenJDK 21 container (kernel 6.18).
+- Both tests used small C programs built statically with gcc 14 (a server that only listens and accepts one connection per signal, and a client that connects without blocking and polls for 1.5 seconds), run on the loopback of an Alpine 3.24 container (kernel 6.18, iproute2 7.0.0).

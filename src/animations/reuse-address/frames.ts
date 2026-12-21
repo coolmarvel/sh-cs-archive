@@ -1,6 +1,6 @@
 // SO_REUSEADDR: 다시 켜기 (NET-013). 꺼진 서버의 연결이 TIME-WAIT 로 남아 8080번을 잡고 있을 때,
 // 옛 소켓과 새 소켓이 모두 SO_REUSEADDR 를 켰으면 bind 가 그 연결을 건너뛴다. 듣는 소켓은 건너뛰지 않는다.
-// 자바로 치면 serverSocket.setReuseAddress(true) 를 bind 앞에 부르는 일이다.
+// 켜는 일은 bind 앞에 setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, 1) 을 부르는 것이다. 결과는 리눅스 6.18 에서 C 로 본 실험과 같다.
 import type { Scenario } from "@/components/stage/scenario";
 import type { Locale } from "@/lib/i18n/config";
 import type { Frame } from "@/lib/player/player";

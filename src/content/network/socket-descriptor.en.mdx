@@ -34,40 +34,44 @@ On the left is the program's table of numbers, on the right the kernel. Each num
 
 The last three are **the same calls used for files**. Even standard output is just number 1, so a program need not know whether it writes to a screen or to a network. The lesson [Linux file descriptors and pipes](/en/learn/os/linux-fd-pipes/) has more on this.
 
-## Seeing the numbers of a Java program
+## Seeing the numbers yourself
 
-Java's `Socket` is an object wrapped around this number. It does not show the number, but on Linux you can see it in `/proc/<process id>/fd`.
+On Linux you can see the numbers a program has open in `/proc/<process id>/fd`. Each number is a link: to the path for a file, and to `socket:[inode number]` for a socket.
 
-Here is what happened when a program opened a `ServerSocket`, opened a file, closed the socket and opened a `DatagramSocket`.
+Here is what a small C program saw as it opened a socket, opened a file, closed the socket and opened another socket.
 
-| Action | Number |
+| Action | Number received |
 |---|---|
-| Java has just started | 0, 1, 2, plus 3 and 4 opened by the JDK itself |
-| `new ServerSocket(8080)` | 5 |
-| Open a file | 6 |
-| Close the `ServerSocket` | 5 becomes free |
-| `new DatagramSocket()` | 5 again |
+| The program has just started | Only 0, 1, 2 are open |
+| `socket()` makes a TCP socket, which listens on 8080 | 3 |
+| `open()` opens a file | 4 |
+| `close(3)` | 3 becomes free |
+| `socket()` makes a UDP socket | 3 again |
 
-There is a simple reason why our first socket is 5 and not 3. Number 3 is the module file of the JDK and number 4 is a socket the JDK uses internally, so both were taken.
+Right after the file was opened, `/proc/self/fd` showed numbers 3 and 4 like this.
+
+```text
+3 -> socket:[43402639]
+4 -> /tmp/note.txt
+```
+
+The UDP socket at the end only shares the number 3; it is **a different thing**. Read the link again and the inode of number 3 has become 43402642.
 
 ## Numbers leak if you do not close
 
-Numbers are not endless. Each process has a limit on how many it may have open. When unclosed sockets pile up, neither a new socket nor a new file can be opened. The error is then `Too many open files`.
+Numbers are not endless. Each process has a limit on the numbers it may have open (`RLIMIT_NOFILE`). When unclosed sockets pile up, neither a new socket nor a new file can be opened. The error is then `EMFILE`, which reads `Too many open files`.
 
-```java
-import java.net.Socket;
+We lowered the limit to 16 with `ulimit -n 16` in the shell and ran a program that keeps opening sockets without closing any.
 
-public class Hello {
-    public static void main(String[] args) throws Exception {
-        // leaving the block calls close(), even after an exception
-        try (Socket socket = new Socket("127.0.0.1", 8080)) {
-            socket.getOutputStream().write("HELLO".getBytes());
-        }
-    }
-}
+```text
+RLIMIT_NOFILE soft = 16
+socket() #14: EMFILE (Too many open files)
+opened sockets got fds 3 .. 15
 ```
 
-> The JDK does close a socket you dropped without closing, after garbage collection. But nobody knows when that will be. Closing it right away with **try-with-resources** is the way to go.
+The limit is "the largest number that can be opened, plus one". So 16 allows numbers up to 15, and after 0, 1 and 2 the program stops at thirteen sockets.
+
+When a process ends, the kernel closes every number it still holds. But a long-running server does not end. Close each socket with `close()` as soon as you are done with it, including on the paths where an error makes you leave early.
 
 ## Check yourself
 
@@ -77,6 +81,6 @@ public class Hello {
 
 - Linux manual [socket(2)](https://man7.org/linux/man-pages/man2/socket.2.html). A socket is an endpoint for communication, and the call returns the lowest number not currently open.
 - Linux manual [proc_pid_fd(5)](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html). Looking at the open numbers of a process.
-- Linux manual [getrlimit(2)](https://man7.org/linux/man-pages/man2/getrlimit.2.html). RLIMIT_NOFILE, the limit on open numbers.
-- OpenJDK 21 source, [NioSocketImpl.java](https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/sun/nio/ch/NioSocketImpl.java). The Cleaner that closes dropped sockets.
-- The numbers were seen with OpenJDK 21 in a network namespace cut off from the outside.
+- Linux manual [getrlimit(2)](https://man7.org/linux/man-pages/man2/getrlimit.2.html). RLIMIT_NOFILE is one greater than the largest number that can be opened, and exceeding it gives EMFILE.
+- Linux manual [_exit(2)](https://man7.org/linux/man-pages/man2/_exit.2.html). Every open number is closed when the process ends.
+- The numbers and errors were seen with a small C program in a Docker container with no network (Linux 6.18).

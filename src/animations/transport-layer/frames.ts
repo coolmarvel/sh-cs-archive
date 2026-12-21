@@ -1,5 +1,5 @@
 // 전송 계층 (NET-003): IP 주소는 컴퓨터까지, 도착 포트는 그 안의 프로그램까지 데려다 준다.
-// 커널이 하는 일은 Map 찾기 하나로 본다: "TCP 9000" -> 자바 앱. 자바로 치면 HashMap<Port, Program> 이다.
+// 커널이 하는 일은 Map 찾기 하나로 본다: "TCP 9000" -> 채팅 서버. 자바로 치면 HashMap<Port, Program> 이다.
 import type { Locale } from "@/lib/i18n/config";
 import type { Scenario } from "@/components/stage/scenario";
 import type { Frame } from "@/lib/player/player";
@@ -7,9 +7,9 @@ import type { Frame } from "@/lib/player/player";
 export const MACHINE_IP = "198.51.100.20";
 
 export type Proto = "TCP" | "UDP";
-export type ProgramId = "java" | "web" | "dns";
+export type ProgramId = "chat" | "web" | "dns";
 export const PROGRAMS: readonly { id: ProgramId; proto: Proto; port: number }[] = [
-  { id: "java", proto: "TCP", port: 9000 },
+  { id: "chat", proto: "TCP", port: 9000 },
   { id: "web", proto: "TCP", port: 443 },
   { id: "dns", proto: "UDP", port: 53 },
 ];
@@ -100,13 +100,13 @@ export function scenarios(locale: Locale): Scenario<TransportState>[] {
   );
   push(
     first.read,
-    "그래서 전송 계층이 도착 포트를 읽습니다. 9000은 자바 앱의 번호입니다.",
-    "So the transport layer reads the destination port. 9000 belongs to the Java app.",
+    "그래서 전송 계층이 도착 포트를 읽습니다. 9000은 채팅 서버의 번호입니다.",
+    "So the transport layer reads the destination port. 9000 belongs to the chat server.",
   );
   push(
     first.give(),
-    "포트도 할 일을 마쳤습니다. 헤더를 떼고 데이터만 자바 앱에게 넘깁니다.",
-    "The port has done its job too. Only the data goes on to the Java app.",
+    "포트도 할 일을 마쳤습니다. 헤더를 떼고 데이터만 채팅 서버에게 넘깁니다.",
+    "The port has done its job too. Only the data goes on to the chat server.",
   );
   const second = packet(2, "TCP", 443);
   push(

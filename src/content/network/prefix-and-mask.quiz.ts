@@ -52,19 +52,22 @@ export const PREFIX_AND_MASK_QUIZ: readonly QuizQuestion[] = [
   },
   {
     prompt: {
-      ko: "자바에서 넷마스크를 int mask = -1 << (32 - prefix); 로 만든다. prefix 가 0 이면 mask 는?",
-      en: "In Java a netmask is built as int mask = -1 << (32 - prefix);. What is mask when prefix is 0?",
+      ko: "접두사 길이가 0 인 줄 0.0.0.0/0 의 넷마스크와, 이 줄에 맞는 주소는?",
+      en: "What is the netmask of the line 0.0.0.0/0, whose prefix length is 0, and which addresses match it?",
     },
     choices: [
-      { ko: "-1, 곧 255.255.255.255", en: "-1, that is 255.255.255.255" },
-      { ko: "0, 곧 0.0.0.0", en: "0, that is 0.0.0.0" },
-      { ko: "ArithmeticException 이 난다", en: "An ArithmeticException is thrown" },
-      { ko: "컴파일 오류", en: "A compile error" },
+      { ko: "255.255.255.255, 주소 하나", en: "255.255.255.255, a single address" },
+      { ko: "255.0.0.0, 0 으로 시작하는 주소", en: "255.0.0.0, addresses starting with 0" },
+      { ko: "0.0.0.0, 모든 주소", en: "0.0.0.0, every address" },
+      {
+        ko: "마스크가 없어 어떤 주소와도 맞지 않는다",
+        en: "There is no mask, so no address matches",
+      },
     ],
-    answer: 0,
+    answer: 2,
     explanation: {
-      ko: "왼쪽이 int 인 시프트는 거리의 아래 5비트만 쓴다. 32 는 아래 5비트가 0 이라 -1 << 32 는 -1 이다. 그래서 prefix 0 은 따로 0 으로 처리해야 한다.",
-      en: "A shift whose left operand is an int uses only the low 5 bits of the distance. The low 5 bits of 32 are 0, so -1 << 32 is -1. That is why prefix 0 has to be handled separately as 0.",
+      ko: "/0 은 네트워크 비트가 하나도 없어 마스크가 2^32 - 2^32 = 0, 곧 0.0.0.0 이다. 견줄 비트가 없으니 모든 주소와 맞고, 그래서 기본 경로가 0.0.0.0/0 을 쓴다.",
+      en: "A /0 has no network bits, so its mask is 2^32 - 2^32 = 0, that is 0.0.0.0. With no bits to compare, every address matches, which is why the default route uses 0.0.0.0/0.",
     },
   },
 ];

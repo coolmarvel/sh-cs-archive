@@ -231,11 +231,11 @@ export function HttpPersistentConnectionsScene() {
           );
         }
 
-        // Scenario 1: Statelessness, Set-Cookie / Cookie, Java HttpClient pool
+        // Scenario 1: Statelessness, Set-Cookie / Cookie, connection reuse
         const isStateless = s.step === "stateless";
         const isCookie = s.step === "cookies";
-        const isNew = s.step === "java-new-each";
-        const isShare = s.step === "java-share";
+        const isNew = s.step === "connect-each";
+        const isShare = s.step === "keep-pool";
 
         const cli: Point = v.pick({ x: 165, y: 110 }, { x: 68, y: 78 });
         const srv: Point = v.pick({ x: 795, y: 110 }, { x: 332, y: 78 });
@@ -263,26 +263,26 @@ export function HttpPersistentConnectionsScene() {
             tone: isCookie ? "teal" : undefined,
           },
           {
-            name: ko ? "매번 생성" : "New each",
+            name: ko ? "매번 연결" : "New each",
             value: v.narrow
               ? ko
-                ? "매번 생성 -> 풀 버림, 재사용 불가"
-                : "New per call -> drops pool"
+                ? "매번 새 연결 -> 핸드셰이크 반복"
+                : "New conn per call -> handshake"
               : ko
-                ? "newHttpClient() 매번 호출 -> 풀 버림, 재사용 불가"
-                : "newHttpClient() per call -> discards pool, no reuse",
+                ? "요청마다 새 클라이언트 -> 보관한 연결 없음, 매번 연결"
+                : "New client per request -> no kept conn, connects again",
             tone: isNew ? "danger" : undefined,
             mono: false,
           },
           {
-            name: ko ? "하나 공유" : "Share one",
+            name: ko ? "연결 보관" : "Keep pool",
             value: v.narrow
               ? ko
-                ? "HttpClient 1개 공유 -> 풀 재사용"
-                : "Share 1 client -> reuses pool"
+                ? "연결 보관 -> 다음 요청이 재사용"
+                : "Keep conns -> next call reuses"
               : ko
-                ? "불변 HttpClient 1개 공유 -> 연결 풀 재사용"
-                : "Share 1 immutable HttpClient -> reuses pooled TCP",
+                ? "다 읽은 연결 보관 -> 같은 서버 요청이 재사용"
+                : "Keep drained conns -> same-server calls reuse",
             tone: isShare ? "done" : undefined,
             mono: false,
           },
@@ -306,7 +306,9 @@ export function HttpPersistentConnectionsScene() {
               x={cli.x}
               y={cli.y}
               size={dsz}
-              label={isNew || isShare ? "Java App" : ko ? "브라우저" : "Browser"}
+              label={
+                isNew || isShare ? (ko ? "클라이언트" : "Client") : ko ? "브라우저" : "Browser"
+              }
               labelSize={v.pick(15.5, 12)}
               tone={isNew ? "danger" : isShare ? "done" : "active"}
             />
@@ -337,8 +339,8 @@ export function HttpPersistentConnectionsScene() {
                     ? "Cookie: sid=a7f"
                     : isNew
                       ? ko
-                        ? "매 요청 새 풀!"
-                        : "New pool / call!"
+                        ? "매 요청 새 연결"
+                        : "New conn per call"
                       : ko
                         ? "연결 풀 재사용"
                         : "Pooled TCP reuse"
@@ -352,9 +354,11 @@ export function HttpPersistentConnectionsScene() {
                     ? "RFC 6265"
                     : isNew
                       ? ko
-                        ? "TCP 매번 새로 열림"
-                        : "New TCP each time"
-                      : "1 shared HttpClient"
+                        ? "핸드셰이크부터 다시"
+                        : "Handshake each time"
+                      : ko
+                        ? "보관한 연결 다시 씀"
+                        : "Kept conn reused"
               }
               mono={isCookie}
               size={v.pick(15, 12)}
@@ -368,7 +372,7 @@ export function HttpPersistentConnectionsScene() {
               size={v.pick(15.5, 12)}
               depth={v.pick(8, 5)}
               title={
-                ko ? "상태 없는 HTTP, 쿠키와 자바 연결 풀" : "Stateless HTTP, cookies and Java pool"
+                ko ? "상태 없는 HTTP, 쿠키와 연결 재사용" : "Stateless HTTP, cookies and reuse"
               }
               rows={rows}
             />
@@ -389,19 +393,19 @@ export function HttpPersistentConnectionsScene() {
                   : isNew
                     ? v.narrow
                       ? ko
-                        ? "요청마다 HttpClient 생성은 안티패턴"
-                        : "New HttpClient per request breaks pool"
+                        ? "요청마다 새로 연결하면 핸드셰이크 반복"
+                        : "New conn per request repeats handshake"
                       : ko
-                        ? "자바 문서는 작업마다 새 HttpClient 를 만들면 연결을 다시 쓰지 못한다고 경고한다"
-                        : "Java docs warn that creating a new HttpClient per operation prevents connection reuse"
+                        ? "따로 실행한 curl 두 번은 연결을 다시 쓰지 못해 TCP 연결을 두 번 연다"
+                        : "Two separate curl runs cannot reuse a connection, so TCP connects twice"
                     : isShare
                       ? v.narrow
                         ? ko
-                          ? "HttpClient 1개 만들어 공유가 정답"
-                          : "Create one HttpClient and share it"
+                          ? "연결을 보관해 다시 쓴다"
+                          : "Keep connections and reuse them"
                         : ko
-                          ? "HttpClient 는 불변 객체이므로 애플리케이션에서 하나 만들어 함께 쓰는 것이 맞다"
-                          : "HttpClient is immutable and thread-safe; build one and share it across requests"
+                          ? "curl 한 번 실행에 주소 둘을 주면 연결 하나를 다시 써 핸드셰이크가 한 번뿐이다"
+                          : "One curl run with two URLs reuses one connection, so the handshake happens once"
                       : v.narrow
                         ? ko
                           ? "같은 TCP 여도 같은 사용자라 가정 금지"

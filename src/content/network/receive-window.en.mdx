@@ -54,44 +54,31 @@ Saying "up to 4000 is fine" and then "only up to 3000" causes trouble, because s
 
 So the standard advises a receiver **not to move the right edge to the left** (SHOULD NOT). When the window goes from 4000 to 2000, the ACK has moved on by 2000 as well, so the right edge has stayed where it was.
 
-## Java: no reading stops the other side
+## No reading stops the other side
 
-Let us build an app that does not read. One program connects a sending socket to a receiving socket, and the receiver does nothing for a second.
+Let us build an app that does not read. A small C program connects a sending socket to a receiving socket, and a sending thread calls `write()` with 8192 bytes again and again. The receiver does nothing for a second, then reads as much as was written by then.
 
-```java
-import java.io.OutputStream;
-import java.net.*;
-import java.util.concurrent.atomic.AtomicLong;
-
-public class SlowReader {
-    public static void main(String[] args) throws Exception {
-        InetAddress local = InetAddress.getLoopbackAddress();
-        try (ServerSocket server = new ServerSocket(0, 50, local);
-             Socket sender = new Socket(local, server.getLocalPort());
-             Socket reader = server.accept()) {
-            AtomicLong written = new AtomicLong();
-            Thread.ofPlatform().daemon().start(() -> {
-                try (OutputStream out = sender.getOutputStream()) {
-                    byte[] chunk = new byte[8192];
-                    while (true) {
-                        out.write(chunk); // stops here once both buffers are full
-                        written.addAndGet(chunk.length);
-                    }
-                } catch (Exception closed) { }
-            });
-            Thread.sleep(1000); // the receiving app does not read
-            long first = written.get();
-            Thread.sleep(1000);
-            System.out.println(first > 0 && first == written.get()); // true: no change for a second
-            reader.getInputStream().readNBytes((int) first); // now it reads
-            Thread.sleep(200);
-            System.out.println(written.get() > first); // true: write() goes on
-        }
-    }
+```c
+for (;;) {
+    write(sender, chunk, 8192);   /* stops here once both buffers are full */
+    written += 8192;
 }
 ```
 
-`write()` throws no exception. It **just stops**, like `put()` on a full `BlockingQueue`. The reader's pace reaches all the way back to the writer, and this is called **backpressure**.
+```text
+written after 1 s: 2605056, after 2 s: 2605056
+State Recv-Q Send-Q  Local Address:Port  Peer Address:Port
+ESTAB 0      2487296     127.0.0.1:54758    127.0.0.1:9000
+ESTAB 120320 0           127.0.0.1:9000     127.0.0.1:54758
+after reading 2649600 bytes: written 7309824
+```
+
+- The amount written is the same after 1 and after 2 seconds. `write()` is stuck.
+- The line with port 9000 on the left is the receiving socket. Its Recv-Q is the bytes the app has not read yet; the receive buffer is full and the window is 0.
+- The Send-Q of the sending socket is the bytes the peer has not acknowledged. What could not be sent has piled up in the send buffer.
+- Once the receiver reads, `write()` is released and the amount written grows again.
+
+`write()` reports no error. It **just stops**. The reader's pace reaches all the way back to the writer, and this is called **backpressure**.
 
 > When the receiving thread waits for a database and does not read its socket, the peer's `write()` stops. The network looks slow, but the cause is the receiving app.
 
@@ -106,4 +93,5 @@ What happens once the window is 0 is the subject of [zero window and probes](/en
 - [RFC 9293, section 3.1](https://www.rfc-editor.org/rfc/rfc9293#section-3.1). The meaning of the Window field. With window scaling the value is read shifted.
 - [RFC 9293, section 3.8.6](https://www.rfc-editor.org/rfc/rfc9293#section-3.8.6). What the window is for, data beyond it being discarded, not moving the right edge to the left (SHLD-14), the receive buffer and the bytes the app has not read yet.
 - [RFC 9293, section 3.3.1](https://www.rfc-editor.org/rfc/rfc9293#section-3.3.1). The zones of sequence numbers on the sending side.
-- The Java code was run on OpenJDK 21. The byte counts of the animation are numbers chosen for the explanation.
+- Linux manual [netstat(8)](https://man7.org/linux/man-pages/man8/netstat.8.html). On a connected socket, Recv-Q is the bytes not yet copied by the program and Send-Q the bytes not yet acknowledged by the peer (`ss` uses the same columns).
+- The experiment ran a C program built statically with gcc 14 on the loopback of an Alpine 3.24 container (kernel 6.18, iproute2 7.0.0). The kernel sizes the buffers, so the byte counts differ from system to system. The byte counts of the animation are numbers chosen for the explanation.

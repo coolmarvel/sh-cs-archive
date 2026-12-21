@@ -44,22 +44,22 @@ export const ZERO_WINDOW_QUIZ: readonly QuizQuestion[] = [
   },
   {
     prompt: {
-      ko: "상대가 소켓을 읽지 않아 자바의 write() 가 멈췄다. setSoTimeout(3000) 을 걸어 두었다면?",
-      en: "The peer does not read, so write() in Java is stuck. setSoTimeout(3000) was set. What happens?",
+      ko: "상대가 읽지 않아 창이 0 이 되었고, 상대는 창 탐색에 계속 답한다. 보내는 앱이 아무 시간제한도 정하지 않았다면 멈춘 write() 는?",
+      en: "The peer does not read, so the window is 0, and it keeps answering window probes. The sending app set no time limit at all. What happens to the stuck write()?",
     },
     choices: [
-      { ko: "3초 뒤 write() 가 예외를 던진다", en: "After 3 s write() throws an exception" },
-      { ko: "3초 뒤 TCP 가 연결을 끊는다", en: "After 3 s TCP closes the connection" },
-      { ko: "3초마다 조금씩 써진다", en: "A little is written every 3 s" },
+      { ko: "3초쯤 뒤 TCP 가 연결을 끊는다", en: "TCP closes the connection after about 3 s" },
+      { ko: "곧바로 EAGAIN 으로 돌아온다", en: "It returns at once with EAGAIN" },
+      { ko: "넘친 바이트를 버리고 돌아온다", en: "It drops the extra bytes and returns" },
       {
-        ko: "아무 일도 없다. 읽기에만 걸리는 시간제한이다",
-        en: "Nothing. That limit applies only to reading",
+        ko: "탐색에 답이 오는 한 계속 기다린다",
+        en: "It keeps waiting as long as the probes are answered",
       },
     ],
     answer: 3,
     explanation: {
-      ko: "setSoTimeout 은 read() 가 기다리는 시간만 정한다. 쓰기를 끊으려면 다른 스레드에서 소켓을 닫아야 한다.",
-      en: "setSoTimeout limits only how long read() waits. To cut off a write you have to close the socket from another thread.",
+      ko: "상대가 탐색에 답하는 한 TCP 는 연결을 유지한다(RFC 9293 MUST-37). 끊으려면 앱이 SO_SNDTIMEO, poll 의 제한 시간, TCP_USER_TIMEOUT 같은 시간제한을 정해야 한다.",
+      en: "As long as the peer answers the probes, TCP keeps the connection open (RFC 9293 MUST-37). To end it, the app has to set a limit such as SO_SNDTIMEO, a poll timeout or TCP_USER_TIMEOUT.",
     },
   },
   {

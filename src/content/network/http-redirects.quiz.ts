@@ -21,25 +21,31 @@ export const HTTP_REDIRECTS_QUIZ: readonly QuizQuestion[] = [
   },
   {
     prompt: {
-      ko: "자바의 HttpClient.newHttpClient() 로 만든 클라이언트로 GET 을 보냈더니 서버가 301 과 Location 을 보냈다. client.send(...) 는 무엇을 돌려주나?",
-      en: "A client created with Java's HttpClient.newHttpClient() sends a GET, and the server answers 301 with a Location. What does client.send(...) return?",
+      ko: "curl http://localhost/docs 를 -L 없이 보냈더니 서버가 301 과 Location: http://localhost/docs/ 로 답했다. curl 은 어떻게 하나?",
+      en: "You run curl http://localhost/docs without -L, and the server answers 301 with Location: http://localhost/docs/. What does curl do?",
     },
     choices: [
       {
-        ko: "Location 을 따라가 받은 최종 응답",
-        en: "The final response obtained by following Location",
+        ko: "Location 을 따라가 받은 200 응답을 보여 준다",
+        en: "It follows Location and shows the 200 it gets there",
       },
-      { ko: "돌려주지 않고 IOException 을 던진다", en: "Nothing; it throws an IOException" },
-      { ko: "301 응답 그 자체", en: "The 301 response itself" },
       {
-        ko: "HTTPS 주소일 때만 따라간 응답",
-        en: "A followed response, but only for HTTPS addresses",
+        ko: "301 을 오류로 보고 종료 코드 22 로 끝난다",
+        en: "It treats the 301 as an error and exits with code 22",
+      },
+      {
+        ko: "301 응답을 그대로 보여 주고 끝난다",
+        en: "It shows the 301 response as is and stops",
+      },
+      {
+        ko: "HTTPS 주소일 때만 따라간다",
+        en: "It follows only when the address is HTTPS",
       },
     ],
     answer: 2,
     explanation: {
-      ko: "newHttpClient() 의 기본 리다이렉트 정책은 NEVER 라 301 을 그대로 돌려준다(자바 21 HttpClient 문서). 따라가게 하려면 HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL) 로 만든다. NORMAL 은 HTTPS 에서 HTTP 로 가는 경우만 빼고 따라가며, 중간 응답은 previousResponse() 로 볼 수 있다. 옛 HttpURLConnection 은 반대로 리다이렉트를 따라가는 것이 기본값이다.",
-      en: "The default redirect policy of newHttpClient() is NEVER, so the 301 comes back as is (Java 21 HttpClient documentation). To follow redirects, build the client with HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL). NORMAL follows everything except HTTPS to HTTP, and the intermediate response is available from previousResponse(). The old HttpURLConnection, by contrast, follows redirects by default.",
+      ko: "RFC 9110 15.4절은 Location 이 있으면 저절로 따라가도 된다(MAY)고만 하므로 따라갈지는 클라이언트가 정한다. curl 은 기본으로 따라가지 않고 -L 을 주면 새 주소로 요청을 다시 보내므로(curl 매뉴얼), -L 이 없으면 301 을 보여 주고 끝난다. 실제로 -w 로 찍으면 301, 따라간 횟수 0, 종료 코드 0 이었고, -L 을 주면 200, 따라간 횟수 1 이었다.",
+      en: "RFC 9110 section 15.4 only says a client MAY follow Location automatically, so following is the client's choice. curl does not follow by default and redoes the request at the new place when given -L (curl manual), so without it curl shows the 301 and stops. Printing with -w showed 301, 0 redirects followed and exit code 0; with -L it showed 200 and 1 redirect followed.",
     },
   },
   {
@@ -57,6 +63,35 @@ export const HTTP_REDIRECTS_QUIZ: readonly QuizQuestion[] = [
     explanation: {
       ko: "nginx 는 기본값 absolute_redirect on 때문에 자신이 듣는 포트(80) 기준의 절대 URL 을 Location 에 넣는다. absolute_redirect off; 로 바꾸면 Location: /docs/ 같은 상대 참조를 보내고, 클라이언트가 원래 대상의 호스트와 포트 8080 을 유지해 풀어 낸다.",
       en: "With its default absolute_redirect on, nginx emits an absolute Location using its own listen port (80). Setting absolute_redirect off; returns a relative Location: /docs/, which the client resolves against http://localhost:8080.",
+    },
+  },
+  {
+    prompt: {
+      ko: "curl -L -u alice:pw http://localhost/go 에 서버가 302 와 Location: http://localhost:8081/x 로 답했다. curl 이 따라가며 보내는 둘째 요청으로 옳은 것은?",
+      en: "For curl -L -u alice:pw http://localhost/go the server answers 302 with Location: http://localhost:8081/x. Which is true of the second request curl sends?",
+    },
+    choices: [
+      {
+        ko: "Host: localhost 와 Authorization 을 첫 요청 그대로 보낸다",
+        en: "It keeps Host: localhost and the Authorization header from the first request",
+      },
+      {
+        ko: "Host 를 localhost:8081 로 바꾸고 Authorization 은 보내지 않는다",
+        en: "It changes Host to localhost:8081 and sends no Authorization header",
+      },
+      {
+        ko: "포트만 다르면 같은 호스트라 Authorization 을 그대로 보낸다",
+        en: "Only the port differs, so it is the same host and Authorization is kept",
+      },
+      {
+        ko: "302 는 따라가지 않으므로 둘째 요청이 없다",
+        en: "curl never follows a 302, so there is no second request",
+      },
+    ],
+    answer: 1,
+    explanation: {
+      ko: "RFC 9110 15.4절에 따라 따라갈 때는 Host 처럼 구현이 만든 헤더를 새 대상에 맞게 고치고, Authorization 이나 Cookie 같은 민감 헤더는 다른 출처로 갈 때 빼는 것을 고려한다. curl 매뉴얼은 호스트 이름, 스킴, 포트 가운데 하나라도 바뀌면 다른 호스트로 보고 -u 로 준 자격 증명을 처음 호스트에만 보낸다고 적는다. 실제로 둘째 요청은 Host: localhost:8081 이고 Authorization 이 없었으며, --location-trusted 를 주면 함께 갔다.",
+      en: "Under RFC 9110 section 15.4 a client following a redirect updates implementation-generated headers such as Host for the new target and considers dropping sensitive headers like Authorization or Cookie when crossing origins. The curl manual counts a change of hostname, scheme or port as another host and sends credentials given with -u only to the initial host. The second request indeed had Host: localhost:8081 and no Authorization; with --location-trusted the header went along.",
     },
   },
 ];

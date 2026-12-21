@@ -18,8 +18,8 @@ export const HTTP_METHODS_QUIZ: readonly QuizQuestion[] = [
     ],
     answer: 2,
     explanation: {
-      ko: "PUT 은 멱등이다. 같은 PUT 을 두 번 보내도 대상의 상태는 한 번 보낸 것과 같으므로, 첫 요청이 처리되었든 아니든 다시 보내도 된다(RFC 9110 9.2.2절). POST 와 PATCH 는 멱등이 아니라 다시 보내면 주문이 둘 생기거나 나이가 2 늘 수 있고, 클라이언트는 이런 요청을 저절로 다시 보내면 안 된다(SHOULD NOT). 자바로 치면 map.put 과 list.add 의 차이다.",
-      en: "PUT is idempotent. Sending the same PUT twice leaves the target in the same state as sending it once, so it may be resent whether or not the first one was applied (RFC 9110 section 9.2.2). POST and PATCH are not idempotent, so resending could create two orders or add 2 to the age, and a client SHOULD NOT resend them automatically. In Java terms it is the difference between map.put and list.add.",
+      ko: "PUT 은 멱등이다. 같은 PUT 을 두 번 보내도 대상의 상태는 한 번 보낸 것과 같으므로, 첫 요청이 처리되었든 아니든 다시 보내도 된다(RFC 9110 9.2.2절). POST 와 PATCH 는 멱등이 아니라 다시 보내면 주문이 둘 생기거나 나이가 2 늘 수 있고, 클라이언트는 이런 요청을 저절로 다시 보내면 안 된다(SHOULD NOT). 값을 정하는 일과 목록에 덧붙이는 일의 차이다.",
+      en: "PUT is idempotent. Sending the same PUT twice leaves the target in the same state as sending it once, so it may be resent whether or not the first one was applied (RFC 9110 section 9.2.2). POST and PATCH are not idempotent, so resending could create two orders or add 2 to the age, and a client SHOULD NOT resend them automatically. It is the difference between setting a value and appending to a list.",
     },
   },
   {

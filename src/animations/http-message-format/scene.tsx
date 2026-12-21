@@ -137,8 +137,8 @@ export function HttpMessageFormatScene() {
                   isBytes
                     ? v.narrow
                       ? ko
-                        ? "InputStream 바이트로 CRLF 파싱"
-                        : "Parse CRLF on raw InputStream bytes"
+                        ? "바이트에서 CRLF(13, 10) 찾기"
+                        : "Find CRLF (13, 10) in raw bytes"
                       : ko
                         ? "유니코드 글자가 아닌 US-ASCII 기반 바이트에서 CRLF(13, 10)를 찾는다"
                         : "Parse CRLF (13, 10) on US-ASCII-superset bytes, not decoded Unicode text"
@@ -216,11 +216,11 @@ export function HttpMessageFormatScene() {
             name: ko ? "처리" : "Parse",
             value: v.narrow
               ? ko
-                ? "빈 줄까지 표 완성 (HttpHeaders)"
-                : "Wait for empty line (HttpHeaders)"
+                ? "빈 줄까지 표 완성"
+                : "Wait for empty line"
               : ko
-                ? "빈 줄까지 표 완성 뒤 처리 (자바 HttpHeaders)"
-                : "Collect full table to empty line (Java HttpHeaders)",
+                ? "빈 줄까지 표 완성 뒤 처리"
+                : "Collect full table to empty line",
             tone: isTable ? "teal" : undefined,
             mono: false,
           },
@@ -241,9 +241,13 @@ export function HttpMessageFormatScene() {
                 isDup
                   ? "Set-Cookie: a=1"
                   : isTable
-                    ? v.narrow
-                      ? "HttpHeaders Map"
-                      : "TreeMap(CASE_INSENSITIVE)"
+                    ? ko
+                      ? v.narrow
+                        ? "헤더 표"
+                        : "헤더 표 (이름 대소문자 무시)"
+                      : v.narrow
+                        ? "Header table"
+                        : "Header table (case-insensitive)"
                     : "Host: localhost:8080"
               }
               sub={
@@ -252,7 +256,7 @@ export function HttpMessageFormatScene() {
                   : isTable
                     ? ko
                       ? "이름 -> 값 목록"
-                      : "name -> List<String>"
+                      : "name -> value list"
                     : ko
                       ? "정상 (OWS 제거)"
                       : "Valid (OWS trimmed)"
@@ -339,8 +343,8 @@ export function HttpMessageFormatScene() {
                           ? "헤더 끝까지 다 받고 처리 시작"
                           : "Wait for full header section"
                         : ko
-                          ? "자바 HttpHeaders 는 받은 값을 쉼표로 나누거나 합치지 않고 목록으로 유지한다"
-                          : "Java HttpHeaders keeps values as a list without splitting or joining commas"
+                          ? "뒤 줄에 조건, 인증, 속이는 중복 헤더가 올 수 있어 끝까지 받고 처리한다"
+                          : "Later lines may carry conditions, credentials or misleading duplicates"
                       : v.narrow
                         ? ko
                           ? 'field-name ":" OWS value OWS'

@@ -10,6 +10,7 @@ suite("http-host-header frames", () => {
     expect(ko[0].frames).toHaveLength(4);
     expect(ko[1].frames).toHaveLength(4);
     expect(describe(ko[0].frames[1].state)).toBe("vhost:route-shop");
-    expect(describe(ko[1].frames[3].state)).toBe("strict:restricted-5");
+    expect(describe(ko[1].frames[2].state)).toBe("strict:uri-to-host");
+    expect(describe(ko[1].frames[3].state)).toBe("strict:absolute-form");
   });
 });

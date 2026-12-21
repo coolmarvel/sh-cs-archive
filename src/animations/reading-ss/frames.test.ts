@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { row, scenarios, type SocketView } from "./frames";
+import { PID, row, scenarios, type SocketView } from "./frames";
 
 const rows = (n: number) =>
   scenarios("ko")[n].frames.map(({ state }) => (state.socket ? row(state.socket) : null));
@@ -17,11 +17,16 @@ describe("ss 읽기 (NET-013)", () => {
       unread: "",
       unacked: "",
       waiting: 3,
-      program: "java 3587",
+      program: `server ${PID}`,
     };
     expect(row(s)["Recv-Q"]).toBe("3");
     expect(row(s)["Send-Q"]).toBe("50");
     expect(row(s).Peer).toBe("0.0.0.0:*");
+  });
+
+  it("프로세스 칸은 실험의 서버 이름과 번호다", () => {
+    expect(rows(0)[0]!.Process).toBe("server 28");
+    expect(rows(1)[0]!.Process).toBe("server 28");
   });
 
   it("TIME-WAIT 줄에는 프로세스가 없고, 끝에는 줄이 사라진다", () => {

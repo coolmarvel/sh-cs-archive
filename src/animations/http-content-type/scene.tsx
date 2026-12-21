@@ -44,14 +44,14 @@ export function HttpContentTypeScene() {
               mono: false,
             },
             {
-              name: "Java 21",
+              name: ko ? "받는 쪽" : "Receiver",
               value: v.narrow
                 ? ko
-                  ? "ofString() UTF-8 -> EUC-KR 깨짐"
-                  : "ofString() UTF-8 -> EUC-KR garbled"
+                  ? "UTF-8 로 짐작 -> 한글 깨짐"
+                  : "guesses UTF-8 -> garbled"
                 : ko
-                  ? "ofString(): charset 없으면 UTF-8 -> EUC-KR 깨짐"
-                  : "ofString(): absent charset -> UTF-8 -> garbled",
+                  ? "charset 없으면 짐작, UTF-8 이면 EUC-KR 깨짐"
+                  : "no charset: guesses; UTF-8 garbles EUC-KR",
               tone: isGarb ? "danger" : undefined,
               mono: false,
             },
@@ -153,8 +153,8 @@ export function HttpContentTypeScene() {
                 depth={v.pick(8, 5)}
                 title={
                   ko
-                    ? "미디어 타입, charset 과 자바 디코딩"
-                    : "Media types, charset and Java decoding"
+                    ? "미디어 타입, charset 과 받는 쪽의 짐작"
+                    : "Media types, charset and the receiver's guess"
                 }
                 rows={rows}
               />
@@ -170,8 +170,8 @@ export function HttpContentTypeScene() {
                         ? "EUC-KR + charset 누락 -> 한글 깨짐"
                         : "EUC-KR + no charset -> garbled"
                       : ko
-                        ? "자바 ofString() 은 charset 이 없거나 미지원이면 UTF-8 을 써서 EUC-KR 한글이 깨진다"
-                        : "Java ofString() falls back to UTF-8 if charset is missing, breaking EUC-KR"
+                        ? "charset 이 없으면 받는 쪽이 문자표를 짐작하고, UTF-8 로 풀면 EUC-KR 한글이 깨진다"
+                        : "Without charset the receiver guesses; reading EUC-KR as UTF-8 garbles it"
                     : isJson
                       ? v.narrow
                         ? ko

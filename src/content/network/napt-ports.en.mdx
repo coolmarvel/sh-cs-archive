@@ -44,7 +44,7 @@ Each PC's operating system looks only at its own ports, so nothing stops two PCs
 
 In our experiment the Linux router gave A, who came first, 50000 unchanged, and gave B 3732. It leaves the port alone where possible, and maps ports of 1024 and above only to 1024 and above.
 
-Which number it picks is not specified. B's outside port was different every time we repeated the experiment (20055, 51310, 3732, 32131).
+Which number it picks is not specified. B's outside port was different every time we repeated the experiment (20055, 51310, 3732, 32131, 12318).
 
 > The names and rules come from RFC 4787 section 4.2.1 and RFC 5382. Applications must cope both with an outside port equal to the inside one and with a different one.
 
@@ -68,11 +68,11 @@ $ ip netns exec r iptables -t nat -A POSTROUTING -o wan -j MASQUERADE
 $ ip netns exec a curl -s -o /dev/null --local-port 50000 http://203.0.113.80:443/
 $ ip netns exec b curl -s -o /dev/null --local-port 50000 http://203.0.113.80:443/
 $ ip netns exec r conntrack -L -p tcp
+tcp      6 119 TIME_WAIT src=192.168.0.20 dst=203.0.113.80 sport=50000 dport=443 src=203.0.113.80 dst=198.51.100.40 sport=443 dport=12318 [ASSURED] mark=0 use=1
 tcp      6 119 TIME_WAIT src=192.168.0.10 dst=203.0.113.80 sport=50000 dport=443 src=203.0.113.80 dst=198.51.100.40 sport=443 dport=50000 [ASSURED] mark=0 use=1
-tcp      6 119 TIME_WAIT src=192.168.0.20 dst=203.0.113.80 sport=50000 dport=443 src=203.0.113.80 dst=198.51.100.40 sport=443 dport=32131 [ASSURED] mark=0 use=1
 ```
 
-The last `dport=` on each line is the outside port. A kept 50000 and B got 32131. The server's log shows 198.51.100.40 both times.
+This time the line of B, which connected later, came out first. The last `dport=` on each line is the outside port. A kept 50000 and B got 12318. The server's log shows 198.51.100.40 both times.
 
 > `MASQUERADE` forgets its connections when the interface goes down, because the address may be different when it comes back up.
 
@@ -88,49 +88,38 @@ If A uses the same port 50000 to reach **another server**, will the router give 
 
 The RFC requires **the first** (REQ-1). The reason is methods like STUN, which ask an outside server for your outside address and tell it to a peer. That address is useful only if the outside endpoint stays the same toward other peers.
 
-## Imitating it in Java
+## In pseudo-code
 
-The table becomes two `HashMap`s, one searched on the way out and one when a reply comes.
+The table is split in two: one searched on the way out, one searched when a reply comes.
 
-```java
-import java.util.HashMap;
-import java.util.Map;
+```text
+outgoing flows:  (inside endpoint, peer endpoint) -> outside endpoint
+returning flows: (peer endpoint, outside endpoint) -> inside endpoint
+next port = 1024
 
-public class NaptTable {
-    record Endpoint(String ip, int port) {}
-    record Flow(Endpoint src, Endpoint dst) {} // key for one flow
+go out(inside, peer):
+    if (inside, peer) is in outgoing flows, return its outside endpoint
+    outside = (public address, inside.port)        # keep the port if possible
+    while (peer, outside) is already in returning flows:
+        outside = (public address, next port)      # on a clash, another port
+        next port = next port + 1
+    outgoing flows[(inside, peer)] = outside
+    returning flows[(peer, outside)] = inside
+    return outside
 
-    private final Map<Flow, Endpoint> outbound = new HashMap<>(); // outgoing flow -> outside endpoint
-    private final Map<Flow, Endpoint> inbound = new HashMap<>();  // returning flow -> inside endpoint
-    private int nextPort = 1024;
-
-    Endpoint out(Endpoint src, Endpoint dst) {
-        return outbound.computeIfAbsent(new Flow(src, dst), flow -> {
-            Endpoint mapped = new Endpoint("198.51.100.40", src.port()); // keep the port if possible
-            while (inbound.putIfAbsent(new Flow(dst, mapped), src) != null) {
-                mapped = new Endpoint("198.51.100.40", nextPort++);      // taken: another port
-            }
-            return mapped;
-        });
-    }
-
-    Endpoint in(Endpoint src, Endpoint dst) {
-        return inbound.get(new Flow(src, dst)); // null if unknown: nobody knows whose it is
-    }
-
-    public static void main(String[] args) {
-        NaptTable r = new NaptTable();
-        Endpoint server = new Endpoint("203.0.113.80", 443);
-        Endpoint a = new Endpoint("192.168.0.10", 50000);
-        Endpoint b = new Endpoint("192.168.0.20", 50000);
-        System.out.println(r.out(a, server).port());                 // 50000
-        System.out.println(r.out(b, server).port());                 // 1024
-        System.out.println(r.in(server, r.out(b, server)).ip());     // 192.168.0.20
-    }
-}
+come in(peer, outside):
+    return returning flows[(peer, outside)]        # none: nobody to give it to
 ```
 
-When `putIfAbsent` returns something other than `null`, that outside port already has an owner. This code counts up from 1024, so B gets 1024.
+When A and B go out to the same server from the same port 50000, as in the experiment above, it runs like this.
+
+| Step | Call | Result |
+|---|---|---|
+| 1 | go out(192.168.0.10:50000, server) | Free, so outside port 50000 is kept |
+| 2 | go out(192.168.0.20:50000, server) | (server, :50000) is taken, so 1024 |
+| 3 | come in(server, 198.51.100.40:1024) | 192.168.0.20:50000 |
+
+This pseudo-code counts up from 1024, so B gets 1024. The Linux router in the experiment above picked 12318.
 
 - A clash is judged together with the peer endpoint. Toward a different peer, the same outside port can be used again.
 - On the other hand, the same inside endpoint can get different outside ports for different destinations. It does not always behave like the first row above.
@@ -147,5 +136,4 @@ When `putIfAbsent` returns something other than `null`, that outside port alread
 - [RFC 5382](https://www.rfc-editor.org/rfc/rfc5382) NAT Behavioral Requirements for TCP. REQ-1 and section 7.1 REQ-7, which forbids port overloading for TCP.
 - [iptables-extensions(8)](https://man7.org/linux/man-pages/man8/iptables-extensions.8.html). How `SNAT` picks ports, and `MASQUERADE` for dynamic addresses only.
 - [conntrack(8)](https://manpages.debian.org/bookworm/conntrack/conntrack.8.en.html). `-L` and `-p`.
-- Java 21 documentation, [Record](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Record.html). `equals` and `hashCode` derived from the components, so a record can be a key. The code was run on OpenJDK 21.
 - Experiment: the outside port values and the table output come from a network built with Linux network namespaces (conntrack-tools 1.4.7).

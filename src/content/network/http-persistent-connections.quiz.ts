@@ -62,31 +62,31 @@ export const HTTP_PERSISTENT_CONNECTIONS_QUIZ: readonly QuizQuestion[] = [
   },
   {
     prompt: {
-      ko: "자바 21 애플리케이션에서 HTTP 요청을 보낼 때마다 HttpClient.newHttpClient() 로 새 인스턴스를 만들면 생기는 문제로 가장 알맞은 것은?",
-      en: "What problem occurs in Java 21 if your application calls HttpClient.newHttpClient() on every HTTP request?",
+      ko: "같은 서버의 주소 둘을 curl 한 번 실행에 함께 줄 때와, curl 을 두 번 따로 실행할 때의 TCP 연결 수로 옳은 것은?",
+      en: "Fetching two URLs from one server, how many TCP connections does curl open when both URLs go in one run, and when curl runs twice separately?",
     },
     choices: [
       {
-        ko: "매번 새 연결 풀이 만들어져 기존 TCP 지속 연결을 다시 쓰지 못한다",
-        en: "Each instance gets its own connection pool, defeating persistent TCP connection reuse",
+        ko: "둘 다 연결 하나다. curl 이 연결을 파일에 남겨 다음 실행이 이어 쓴다",
+        en: "One in both cases; curl saves the connection to a file for the next run",
       },
       {
-        ko: "HttpClient 가 HTTP/1.0 만 사용하게 된다",
-        en: "HttpClient downgrades permanently to HTTP/1.0",
+        ko: "둘 다 연결 둘이다. HTTP/1.1 은 연결을 다시 쓰지 않는다",
+        en: "Two in both cases; HTTP/1.1 never reuses connections",
       },
       {
-        ko: "Set-Cookie 헤더를 자동으로 삭제한다",
-        en: "Set-Cookie headers are automatically stripped",
+        ko: "한 번 실행은 연결 둘, 두 번 실행은 연결 하나다",
+        en: "Two for the single run, one for the two runs",
       },
       {
-        ko: "Host 헤더가 비어 400 오류가 난다",
-        en: "The Host header becomes empty and triggers 400",
+        ko: "한 번 실행은 연결 하나를 다시 쓰고, 두 번 실행은 연결을 둘 연다",
+        en: "The single run reuses one connection; the two runs open two",
       },
     ],
-    answer: 0,
+    answer: 3,
     explanation: {
-      ko: "자바 HttpClient 는 클라이언트 객체마다 연결 풀을 관리한다. 작업마다 새 클라이언트를 만들면 연결을 재사용하지 못하므로, 불변인 HttpClient 를 하나 만들어 두고 애플리케이션에서 함께 쓰는 것이 맞다.",
-      en: "Each Java HttpClient maintains its own connection pool. Creating a fresh client per operation prevents connection reuse; because HttpClient is immutable and thread-safe, build one and share it.",
+      ko: "curl 매뉴얼은 연결 재사용이 한 번 실행에 적은 주소들 사이에서만 되고 따로 실행한 curl 사이에서는 안 된다고 적는다. 실제로 한 번 실행에서는 Reusing existing http: connection 이 찍혔고, 두 번 실행에서는 Established connection 이 두 번 찍히며 출발 포트도 달랐다. 연결을 보관하는 클라이언트가 사라지면 보관한 연결도 함께 사라진다.",
+      en: "The curl manual says connection reuse works only among the URLs of a single invocation, never between separate curl runs. One run printed Reusing existing http: connection, while two runs printed Established connection twice from different source ports. When the client that keeps connections goes away, its kept connections go with it.",
     },
   },
 ];

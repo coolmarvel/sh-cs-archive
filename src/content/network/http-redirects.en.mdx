@@ -9,17 +9,17 @@ A redirect tells the client that the target lives at another address given in th
 - Due to early browser habits, `301` and `302` allow switching `POST` to `GET`, whereas **`307` and `308` forbid changing the method** (MUST NOT).
 - `Location` may be a relative URI (`/docs/`); when following, clients update `Host` and consider stripping sensitive headers such as `Authorization` and `Cookie`.
 - Inside Docker (`-p 8080:80`), nginx's default `absolute_redirect on` can drop port `8080` from `Location`; setting `absolute_redirect off;` fixes it.
-- Java `HttpClient` defaults to `NEVER` (returns 301), the exact opposite of legacy `HttpURLConnection` (follows by default).
+- Whether to follow is the client's choice (MAY). `curl` does not follow by default and follows when given `-L`, and it does not pass an `Authorization` or `Cookie` added with `-u` or `-H` on to another host.
 
 ## Follow the animation
 
-The first scenario contrasts `301`/`302` against `307`/`308` for `POST /form` and summarizes header adjustments. The second shows the Docker port-loss trap, `absolute_redirect off`, and Java's `Redirect.NEVER` default.
+The first scenario contrasts `301`/`302` against `307`/`308` for `POST /form` and summarizes header adjustments. The second shows the Docker port-loss trap, `absolute_redirect off`, and `curl`, which does not follow redirects by default.
 
 <HttpRedirectsScene />
 
 - [301/302 vs 307/308, steps 0 to 3](?s=0&step=0#anim-1): `301` and `302` permit changing `POST` to `GET`, while `307` and `308` keep `POST` and its body intact.
 - [Lost port and relative redirect, steps 0 to 2](?s=1&step=0#anim-1): requesting `http://localhost:8080/docs` gets `http://localhost/docs/` by default, losing `8080`, while `absolute_redirect off` returns `/docs/` and preserves `8080`.
-- [Java Redirect default, step 3](?s=1&step=3#anim-1): `HttpClient` defaults to `NEVER` and returns the 301 directly; switch to `Redirect.NORMAL` to follow redirects.
+- [curl and -L, step 3](?s=1&step=3#anim-1): `curl` does not follow by default and shows the 301 as is; with `-L` it follows `Location` (200 with `absolute_redirect off`).
 
 ## May the method change: 301, 302, 303, 307, 308
 
@@ -56,14 +56,24 @@ Port **8080 vanished** because nginx inside the container only knows it listens 
 curl -si http://localhost:8080/docs
 ```
 
-## Java's two APIs have opposite defaults
+## Following is the client's choice
 
-| | Default | To change it |
+RFC 9110 section 15.4 only says that when `Location` is present the user agent MAY redirect its request to that address automatically. It adds that unsafe methods need care, since the user might not wish to redirect them, and that a client SHOULD detect and intervene in endless redirect loops.
+
+So whether to follow, and how many times, differs from client to client. `curl` does not follow by default and follows when given `-L`; `--max-redirs` caps the number of redirects, 50 by default (curl manual). Sending straight to port 80 inside the container (where no port can go missing) gives these exchanges:
+
+| Command | Requests sent | Result |
 |---|---|---|
-| `HttpClient` | Does not follow (`NEVER`); returns 301 as is | `followRedirects(Redirect.NORMAL)` |
-| Legacy `HttpURLConnection` | Follows (`true`) | `setFollowRedirects(false)` |
+| `curl http://localhost/docs` | `GET /docs` | Stops at `301` (0 redirects followed) |
+| `curl -L http://localhost/docs` | `GET /docs`, `GET /docs/` | `200` (1 redirect followed) |
+| `curl -L -d x=1 http://localhost/docs` | `POST /docs`, `GET /docs/` | `200`; switched to GET after the 301 |
+| `curl -L --post301 -d x=1 http://localhost/docs` | `POST /docs`, `POST /docs/` | `405`; kept POST |
 
-To follow redirects, build the client with `HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL)`. `NORMAL` follows redirects except downgrades from HTTPS to HTTP, while `ALWAYS` follows all of them. Intermediate redirect replies are inspected via `response.previousResponse()`.
+The `405 Not Allowed` on the last row is nginx refusing a POST to a static file. `--post301`, which keeps POST after a 301, is a separate option in the curl manual; by default curl switches to GET the way browsers do.
+
+curl also shows the header adjustments. Following a 302 from port 80 to port 8081 with `-L -u alice:pw -H 'Cookie: sid=1'` changed `Host` to `localhost:8081` on the second request and dropped the `Authorization` and `Cookie` the first request carried.
+
+The curl manual treats a change of hostname, scheme or port as another host; credentials added with `-u` or `-H` go only to the initial host, and `--location-trusted` passes them on to other hosts too.
 
 ## Quiz
 
@@ -71,7 +81,6 @@ To follow redirects, build the client with `HttpClient.newBuilder().followRedire
 
 ## Sources
 
-- [RFC 9110 (HTTP semantics)](https://www.rfc-editor.org/rfc/rfc9110): sections 10.2.2 relative `Location`, 15.4 redirect history and header changes, 15.4.2 through 15.4.9.
-- Java 21 [HttpClient](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.html), [HttpClient.Redirect](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.Redirect.html), [HttpResponse](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpResponse.html) (`previousResponse()`), [HttpURLConnection](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/HttpURLConnection.html).
-- nginx [ngx_http_core_module](https://nginx.org/en/docs/http/ngx_http_core_module.html) (`absolute_redirect`, `port_in_redirect`), [curl manual](https://curl.se/docs/manpage.html) (`-L`).
-- Observed on nginx 1.29.8 in Docker (`-p 8080:80`) for port loss and `absolute_redirect off;`, and OpenJDK 21.0.13.1 `HttpClient` returning 301.
+- [RFC 9110 (HTTP semantics)](https://www.rfc-editor.org/rfc/rfc9110): sections 10.2.2 relative `Location`, 15.4 redirect history, automatic following (MAY), header changes and loop detection (SHOULD), 15.4.2 through 15.4.9.
+- nginx [ngx_http_core_module](https://nginx.org/en/docs/http/ngx_http_core_module.html) (`absolute_redirect`, `port_in_redirect`), [curl manual](https://curl.se/docs/manpage.html) (`-L` switching POST to GET only on 301, 302 and 303 and sending credentials added with `-u` or `-H` only to the initial host, `--post301`, `--max-redirs` default 50, `--location-trusted` and what counts as another host).
+- Observed on nginx 1.29.8 in Docker (`-p 8080:80`) for port loss and `absolute_redirect off;`. Inside an `nginx:1.29-alpine` container with networking off (nginx 1.29.8, curl 8.17.0): requests and results with and without `-L` and with `--post301`, and the changed `Host` and dropped `Authorization` and `Cookie` when following a 302 to port 8081.

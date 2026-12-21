@@ -71,35 +71,23 @@ cwnd × mss ÷ rtt = 20 × 1436 ÷ 0.040 s = 초당 718000바이트
 
 `Send-Q` 가 크다고 꼭 나쁜 것은 아닙니다. 길에 나가 있는 것도 들어 있기 때문입니다. 아직 못 나간 몫만 보려면 `notsent` 를 봅니다.
 
-## 자바로 옮기면
+## 판단을 차례로 적으면
 
-세 장면의 판단은 조건문 둘입니다.
-
-```java
-public class Diagnose {
-    static String read(String line) {
-        if (!line.contains("notsent:")) return "보내는 앱 (밀린 바이트가 없다)";
-        if (number(line, "rwnd_limited:[^(]*\\(") > 50) return "받는 앱 (받는 창에 막혔다)";
-        return "길 (혼잡 창에 막혔다)";
-    }
-
-    static double number(String line, String before) {
-        var found = java.util.regex.Pattern.compile(before + "([0-9.]+)").matcher(line);
-        return found.find() ? Double.parseDouble(found.group(1)) : 0;
-    }
-
-    public static void main(String[] args) {
-        System.out.println(read("cwnd:10 rwnd_limited:1004ms(100.0%) notsent:2117632"));
-        System.out.println(read("cwnd:20 ssthresh:13 rwnd_limited:40ms(0.7%) retrans:0/27 notsent:556712"));
-        System.out.println(read("cwnd:10 app_limited unacked:1"));
-    }
-}
-```
+세 장면의 판단은 조건 둘입니다. 의사 코드로 적으면 이렇습니다.
 
 ```text
-받는 앱 (받는 창에 막혔다)
-길 (혼잡 창에 막혔다)
-보내는 앱 (밀린 바이트가 없다)
+ss -ti 로 읽은 한 연결의 줄에서
+    notsent 가 없으면                     보내는 앱: 밀린 바이트가 없다
+    rwnd_limited 의 몫이 50% 를 넘으면     받는 앱: 받는 창에 막혔다
+    그 밖에는                             길: 혼잡 창에 막혔다
+```
+
+세 장면에서 읽은 줄의 일부에 이 차례를 대 보면 이렇습니다.
+
+```text
+cwnd:10 rwnd_limited:1004ms(100.0%) notsent:2117632                       받는 앱
+cwnd:20 ssthresh:13 rwnd_limited:40ms(0.7%) retrans:0/27 notsent:556712   길
+cwnd:10 app_limited unacked:1                                             보내는 앱
 ```
 
 > 실제 진단에서는 한 번만 보지 말고 몇 초 간격으로 여러 번 봅니다. `busy` 와 `rwnd_limited` 는 연결이 생긴 뒤로 **쌓인** 값이라 옛일이 섞여 있기 때문입니다. `sndbuf_limited` 가 나오면 보내는 버퍼가 작은 것이니 이것도 살핍니다.
@@ -113,7 +101,7 @@ public class Diagnose {
 | `net.ipv4.tcp_rmem` | 131072바이트 | 기계의 메모리에 따라 128 KiB ~ 6 MB |
 | `net.ipv4.tcp_wmem` | 16 KiB | 64 KiB ~ 4 MB |
 
-자바에서 `setReceiveBufferSize` 나 `setSendBufferSize` 를 부르면 그 소켓의 **자동 조절이 꺼집니다**. 넓고 먼 길이라 한도가 모자랄 때만, 셈해 보고 바꿉니다.
+`setsockopt()` 로 `SO_RCVBUF` 나 `SO_SNDBUF` 를 정하면 그 소켓의 **자동 조절이 꺼집니다**. 넓고 먼 길이라 한도가 모자랄 때만, 셈해 보고 바꿉니다.
 
 ## 확인 퀴즈
 
@@ -124,5 +112,5 @@ public class Diagnose {
 - 리눅스 매뉴얼 [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html). 옵션과 타이머 이름, `rto`, `cwnd`, `ssthresh`.
 - iproute2 v6.1.0 [misc/ss.c](https://github.com/iproute2/iproute2/blob/v6.1.0/misc/ss.c). `retrans`, `busy`, `rwnd_limited` 의 비율, `notsent`, `app_limited` 를 찍는 곳.
 - 리눅스 커널 v6.12 [include/uapi/linux/tcp.h](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/tcp.h). 막힌 시간들의 뜻. [net/ipv4/tcp_diag.c](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/tcp_diag.c). `Recv-Q` 와 `Send-Q`.
-- 리눅스 커널 문서 [IP Sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html). `tcp_rmem`, `tcp_wmem` 과 자동 조절.
-- `ss` 의 값은 바깥과 끊긴 네트워크 이름 공간에서 `tc netem` 으로 왕복을 40 ms 로 늘리고 읽었습니다. 커널은 6.18, iproute2 는 6.1.0 입니다. 자바 코드는 OpenJDK 21 에서 돌렸습니다.
+- 리눅스 커널 문서 [IP Sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html). `tcp_rmem`, `tcp_wmem` 과 자동 조절, `SO_RCVBUF` 나 `SO_SNDBUF` 를 `setsockopt()` 로 정하면 그 소켓의 자동 조절이 꺼짐.
+- `ss` 의 값은 바깥과 끊긴 네트워크 이름 공간에서 `tc netem` 으로 왕복을 40 ms 로 늘리고 읽었습니다. 커널은 6.18, iproute2 는 6.1.0 입니다.

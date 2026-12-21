@@ -42,25 +42,19 @@ import { PRIVATE_ADDRESSES_QUIZ } from "./private-addresses.quiz";
 
 > 블록의 크기와 접두사 계산은 [접두사 길이와 넷마스크](/learn/network/prefix-and-mask/) 레슨에서 다룹니다.
 
-### 자바로 가려내기
+### 사설 주소인지 가려내기
 
-자바의 `InetAddress` 에는 사설 주소인지 묻는 메서드가 있습니다.
+주소 하나가 사설인지는 블록의 **앞 비트**가 같은지로 가립니다. 첫째 블록은 앞 8비트가 10 이면 되고, 셋째 블록은 앞 16비트가 192.168 이면 됩니다.
 
-```java
-import java.net.InetAddress;
+헷갈리는 것은 둘째 블록입니다. /12 는 첫 바이트 172 에 더해 둘째 바이트의 위쪽 4비트까지 봅니다. 그래서 둘째 바이트가 16(`0001 0000`) ~ 31(`0001 1111`) 일 때만 블록 안입니다.
 
-public class PrivateCheck {
-    public static void main(String[] args) throws Exception {
-        String[] ips = {"192.168.0.10", "172.31.0.1", "172.32.0.1", "198.51.100.40"};
-        for (String ip : ips) {
-            System.out.println(ip + " " + InetAddress.getByName(ip).isSiteLocalAddress());
-        }
-        // 192.168.0.10 true, 172.31.0.1 true, 172.32.0.1 false, 198.51.100.40 false
-    }
-}
-```
+| 주소 | 둘째 바이트 | 172.16.0.0/12 |
+|---|---|---|
+| 172.16.0.1 | 16 = `0001 0000` | 안 (사설) |
+| 172.31.0.1 | 31 = `0001 1111` | 안 (사설) |
+| 172.32.0.1 | 32 = `0010 0000` | 밖 (공인) |
 
-172.32.0.1 은 둘째 블록을 하나 벗어난 공인 주소라 `false` 입니다. 눈으로 보면 헷갈리기 쉬운 자리입니다.
+172.32.0.1 은 둘째 블록을 하나 벗어난 공인 주소입니다. 위쪽 4비트가 `0001` 에서 `0010` 으로 바뀌었기 때문인데, 눈으로 보면 헷갈리기 쉬운 자리입니다.
 
 ## 인터넷에 길이 없는 까닭
 
@@ -103,7 +97,7 @@ curl: (28) Connection timed out after 3000 milliseconds
 
 ```bash
 $ docker run --rm -it --privileged debian:bookworm-slim bash
-$ apt-get update && apt-get install -y iproute2 iptables conntrack curl python3
+$ apt-get update && apt-get install -y iproute2 iptables conntrack curl busybox
 ```
 
 > 이름 공간과 iptables 를 다뤄야 해서 `--privileged` 로 띄웁니다. 컨테이너를 나가면 모두 사라집니다.
@@ -126,16 +120,16 @@ ip -n r addr add 192.168.0.1/24 dev br0
 ip -n r addr add 198.51.100.40/24 dev wan
 ip -n s addr add 203.0.113.80/24 dev eth0
 ip -n s addr add 192.0.2.77/24 dev eth0
-# 서버 둘을 띄우고 2초 기다린 뒤에 경로를 넣는다. http.server 는 시작할 때 자기 주소의
-# 이름을 조회하는데, 경로가 먼저 있으면 그 조회가 가짜 인터넷으로 나가 한참 기다린다.
-ip netns exec s python3 -m http.server 443 --bind 203.0.113.80 &
-ip netns exec b python3 -m http.server 80 --bind 192.168.0.20 &
-sleep 2
 ip -n a route add default via 192.168.0.1
 ip -n b route add default via 192.168.0.1
 ip -n r route add default dev wan
 ip -n s route add 198.51.100.0/24 dev eth0
 ip netns exec r sh -c 'echo 1 > /proc/sys/net/ipv4/ip_forward'
+# 서버 둘을 띄운다. 둘 다 작은 첫 페이지 하나를 내준다.
+# -f 는 앞에서 돌게 하고, -v 는 요청마다 상대의 주소와 포트를 터미널에 찍는다.
+mkdir -p /srv/www && echo hello > /srv/www/index.html
+ip netns exec s busybox httpd -f -v -p 203.0.113.80:443 -h /srv/www &
+ip netns exec b busybox httpd -f -v -p 192.168.0.20:80 -h /srv/www &
 ```
 
 s 에는 192.168.0.0/24 로 가는 경로를 일부러 넣지 않았습니다. 인터넷에 사설 주소의 경로가 없는 것과 같습니다. 여기서 위의 `curl` 을 돌리면 같은 결과가 나옵니다.
@@ -148,5 +142,4 @@ s 에는 192.168.0.0/24 로 가는 경로를 일부러 넣지 않았습니다. �
 
 - [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918) Address Allocation for Private Internets. 2절 공인 주소는 전체에서 하나뿐이어야 함, 3절 사설 주소 세 블록, 협의 없이 쓸 수 있고 그 조직 안에서만 하나뿐임, 경로 정보를 퍼뜨리지 않음, 사업자의 걸러 내기.
 - [RFC 1631](https://www.rfc-editor.org/rfc/rfc1631) The IP Network Address Translator (NAT), 1994년 5월. 주소 고갈과 경로 표 증가, 단기 해법, 호스트와 라우터를 고치지 않고 설치.
-- 자바 21 문서 [InetAddress](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/InetAddress.html). `isSiteLocalAddress`. 출력은 OpenJDK 21 에서 실행해 얻었습니다.
-- 실험: 도커 컨테이너(debian:bookworm-slim) 안에서 "직접 해 보기"의 망을 만들어 돌렸습니다. 주소는 사설 주소와 문서용 주소입니다.
+- 실험: 도커 컨테이너(debian:bookworm-slim) 안에서 "직접 해 보기"의 망을 만들어 돌렸습니다. 서버는 busybox 1.35 의 `httpd` 입니다. 주소는 사설 주소와 문서용 주소입니다.

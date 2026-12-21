@@ -28,7 +28,7 @@ The parent is on the left, the child on the right. The dashed box on the child's
 
 [fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html) puts it this way: the child is created with a single thread, the one that called fork, and the parent's whole address space is replicated, including the states of mutexes and condition variables.
 
-In Java terms, it is like copying the JVM at a moment when another thread is inside a `synchronized` block, but leaving that thread out of the copy. The monitor stays locked in the copy, and no thread anywhere in the copy can release it.
+So if you fork at a moment when another thread holds a mutex, the child's copy of that mutex stays locked, and no thread anywhere in the child can release it. It is like duplicating a room with everything in it except the person holding the key.
 
 ## Experiment: the parent gets it, the child hangs
 
@@ -84,16 +84,18 @@ With the late `fcntl`, descriptor 3 was still there in ls. With `O_CLOEXEC`, it 
 
 [open(2)](https://man7.org/linux/man-pages/man2/open.2.html) also says this flag is essential in some multithreaded programs: those where another thread may fork and exec while a descriptor is being opened. `pipe2`, `SOCK_CLOEXEC` for `socket`, `accept4`, `dup3` and `F_DUPFD_CLOEXEC` exist for the same reason.
 
-## Why Java has no fork
+## Threads you did not create
 
-A JVM runs several threads from the start, even for a program that does nothing. A program with an empty `main` counted its own `/proc/self/task` and found 13.
+Never calling `pthread_create` does not guarantee a single thread, because libraries can start threads inside. On Linux, POSIX asynchronous I/O (AIO) is implemented by glibc in user space with threads.
+
+A program that never created a thread read the `Threads:` line of `/proc/self/status`, which the kernel fills in, before and after one call to `aio_read`.
 
 ```text
-java | java | VM Periodic Tas | VM Thread | Reference Handl | Finalizer | Signal Dispatch |
-Service Thread | Monitor Deflati | C2 CompilerThre | C1 CompilerThre | Notification Th | Common-Cleaner
+before aio_read  Threads: 1
+after aio_read   Threads: 2
 ```
 
-Copy such a process keeping only the calling thread, and you get a JVM with no JIT compiler and no thread to clean up references. The Java API has no `fork`, only ways to **start a new program**, like `ProcessBuilder`.
+Fork such a process and the locks held by threads you do not even know about are copied into the child, still locked. That is why a multithreaded program that starts a new program either calls exec right after fork or uses `posix_spawn`, which does both in one call. Why that path is fast is in the next lesson, [vfork, posix_spawn and clone](/en/learn/os/vfork-posix-spawn-clone/).
 
 ## Quiz
 
@@ -104,4 +106,5 @@ Copy such a process keeping only the calling thread, and you get a JVM with no J
 - [fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html): the child has only the calling thread; the address space is copied, mutex states included. [POSIX fork](https://pubs.opengroup.org/onlinepubs/9799919799/functions/fork.html): only async-signal-safe functions until exec
 - [signal-safety(7)](https://man7.org/linux/man-pages/man7/signal-safety.7.html): the list of safe functions. [POSIX pthread_atfork](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_atfork.html): obsolescent, good in theory but not practical. Linux manual [pthread_atfork(3)](https://man7.org/linux/man-pages/man3/pthread_atfork.3.html): generally too difficult to be practicable. glibc source [posix/fork.c](https://sourceware.org/git/?p=glibc.git;a=blob;f=posix/fork.c;hb=glibc-2.41): handling of the malloc and stdio locks
 - [open(2)](https://man7.org/linux/man-pages/man2/open.2.html): the race `O_CLOEXEC` closes. [fcntl(2)](https://man7.org/linux/man-pages/man2/fcntl.2.html): `FD_CLOEXEC`, `F_DUPFD_CLOEXEC`
-- The lock and descriptor experiments were run while writing this, on x86-64 Linux 6.18 under WSL2, in a `gcc:14` container with networking off (Debian 13, glibc 2.41); the thread count came from an `eclipse-temurin:21-jdk` container (OpenJDK 21.0.13.1) limited to 2 CPUs and 512 MiB of memory. The number of JVM threads depends on the CPU count and the GC in use.
+- [aio(7)](https://man7.org/linux/man-pages/man7/aio.7.html): Linux POSIX AIO is implemented in user space by glibc with multiple threads. [proc_pid_status(5)](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html): `Threads:` is the number of threads in the process
+- The lock, descriptor and `aio_read` experiments were run while writing this, on x86-64 Linux 6.18 under WSL2, in a `gcc:14` container with networking off (Debian 13, glibc 2.41).

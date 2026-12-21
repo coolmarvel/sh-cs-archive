@@ -1,5 +1,6 @@
 // 0.0.0.0 과 127.0.0.1 (NET-013). 서버 컴퓨터는 주소마다 문이 하나 있는 집이고, bind 는 어느 문을 지킬지 정하는 일이다.
-// 손님은 문 이름, 곧 도착 주소로 찾아온다. 자바로 치면 new ServerSocket(8080, 50, bindAddr) 의 셋째 인자다.
+// 손님은 문 이름, 곧 도착 주소로 찾아온다. 묶는 주소는 bind() 에 넘기는 주소 구조체의 주소 칸이다.
+// 연결과 거절은 리눅스 6.18 의 네트워크 이름공간에서 C 서버를 세 주소에 묶어 본 결과와 같다.
 import type { Scenario } from "@/components/stage/scenario";
 import type { Locale } from "@/lib/i18n/config";
 import type { Frame } from "@/lib/player/player";

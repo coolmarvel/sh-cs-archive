@@ -31,33 +31,31 @@ The large box in the middle is the UDP socket. The plate at its top says whose l
 | When you learn the peer | When connecting | With every datagram |
 | One read gives you | Part of a stream of bytes | One datagram |
 | State in `ss` | LISTEN, ESTAB | UNCONN |
-| Java | `ServerSocket`, `Socket` | `DatagramSocket` |
+| Usual calls to receive and send | `read`, `write` or `recv`, `send` | `recvfrom`, `sendto` |
 
 ## A server with one socket
 
-This server sends whatever it receives back to the sender. However many guests there are, it needs one socket and one loop.
+This server sends whatever it receives back to the sender. However many guests there are, it needs one socket and one loop. In pseudo-code it looks like this.
 
-```java
-import java.net.DatagramPacket;
-import java.net.DatagramSocket;
-
-public class UdpEcho {
-    public static void main(String[] args) throws Exception {
-        try (DatagramSocket box = new DatagramSocket(9000)) {
-            byte[] buffer = new byte[1500];
-            while (true) {
-                DatagramPacket letter = new DatagramPacket(buffer, buffer.length);
-                box.receive(letter);                        // one letter, with its sender's address
-                System.out.println(letter.getSocketAddress());
-                box.send(new DatagramPacket(
-                        letter.getData(), letter.getLength(), letter.getSocketAddress()));
-            }
-        }
-    }
-}
+```text
+box = socket(IPv4, UDP)
+bind(box, 0.0.0.0:9000)
+repeat:
+    data, sender = recvfrom(box)    # one datagram, with its sender's address
+    sendto(box, data, sender)       # send it straight back to that address
 ```
 
-The sending side only needs `new DatagramSocket()`. Without a port, the operating system picks an [ephemeral port](/en/learn/network/ephemeral-ports/).
+Here is what this server, written in C, printed when two PCs sent to it three times. `recvfrom()` returns the sender's address together with the data.
+
+```text
+recvfrom() = 5 bytes "HELLO" from 192.0.2.10:50000
+recvfrom() = 2 bytes "HI" from 203.0.113.7:50000
+recvfrom() = 3 bytes "HEY" from 192.0.2.10:50001
+```
+
+Meanwhile `ss -uan` showed a single line, `0.0.0.0:9000` in state `UNCONN`.
+
+The sending side may call `sendto` without any `bind`. On the first send, the operating system picks an [ephemeral port](/en/learn/network/ephemeral-ports/) and binds the socket to it. In the experiment it was bound to `0.0.0.0:37799`.
 
 ## connect is a note, not a connection
 
@@ -69,12 +67,12 @@ The sending side only needs `new DatagramSocket()`. Without a port, the operatin
 
 The third was tried out: send to a port where nobody is, and wait for an answer.
 
-| Socket | What happened in Java |
+| Socket | What happened |
 |---|---|
-| With `connect` | `PortUnreachableException` |
-| Without it | No error, only a `SocketTimeoutException` after waiting |
+| With `connect` | Trying to receive gave `ECONNREFUSED` (Connection refused) |
+| Without it | No error, only `EAGAIN` once the 2-second receive timeout ran out |
 
-The Java documentation gives **no guarantee** that the exception is thrown. The notice may get lost on the way.
+The error comes from an ICMP Port Unreachable notice sent back by the other computer. By default, Linux passes that notice on as an error only to a socket that called `connect`. The notice may also never come because of [ICMP error rate limiting](/en/learn/network/icmp-rate-limit/), so **no error does not mean the other side received it**.
 
 > `ss` shows a connected UDP socket as `ESTAB`. This does not mean there is a connection, only that the peer is fixed.
 
@@ -93,5 +91,7 @@ If the guest has called `connect`, that reply is filtered out. RFC 1122 recommen
 - Linux manual [udp(7)](https://man7.org/linux/man-pages/man7/udp.7.html). Connectionless datagrams and automatically chosen ports.
 - Linux manual [connect(2)](https://man7.org/linux/man-pages/man2/connect.2.html). For datagram sockets, the default address to send to and the only one to receive from.
 - [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122) section 4.1.3.5. Answering from the address the request was sent to.
-- Java 21 documentation, [DatagramSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/DatagramSocket.html) and [PortUnreachableException](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/PortUnreachableException.html).
-- The errors, the address of the reply and the zero packets sent by `connect` were checked in network namespaces cut off from the outside.
+- Linux manual [recvfrom(2)](https://man7.org/linux/man-pages/man2/recvfrom.2.html) and [sendto(2)](https://man7.org/linux/man-pages/man2/sendto.2.html). `recvfrom` returns the source address of a message, and `sendto` sends to an address you give.
+- Linux manual [proc_sys_net_ipv4(5)](https://man7.org/linux/man-pages/man5/proc_sys_net_ipv4.5.html). `sendto` on an unbound datagram socket borrows an ephemeral port.
+- Linux 6.12 source, `__udp4_lib_err` in [udp.c](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/udp.c). Without `IP_RECVERR`, a socket gets a fatal error such as Port Unreachable only if it is connected.
+- The lines the server printed, the errors, the address of the reply and the zero packets sent by `connect` were checked with C programs and `tcpdump` in three network namespaces joined inside a Docker container with no network (Linux 6.18).

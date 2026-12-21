@@ -21,8 +21,8 @@ export function HttpRedirectsScene() {
     <ScenePlayer
       title={
         ko
-          ? "HTTP 리다이렉트 메서드 규칙과 포트 실종, 자바 기본값"
-          : "HTTP redirect rules, lost port and Java defaults"
+          ? "HTTP 리다이렉트 메서드 규칙, 포트 실종과 curl -L"
+          : "HTTP redirect rules, lost port and curl -L"
       }
       scenarios={scenarios(locale)}
       describe={describe}
@@ -211,11 +211,11 @@ export function HttpRedirectsScene() {
           );
         }
 
-        // Scenario 1: Docker nginx port 80 -> 8080 lost port & Java HttpClient NEVER default
+        // Scenario 1: Docker nginx port 80 -> 8080 lost port & curl not following by default
         const isDock = s.step === "docker-8080";
         const isLost = s.step === "port-lost";
         const isRel = s.step === "rel-fixed";
-        const isJava = s.step === "java-never";
+        const isFollow = s.step === "curl-follow";
 
         const cli: Point = v.pick({ x: 165, y: 108 }, { x: 64, y: 78 });
         const srv: Point = v.pick({ x: 795, y: 108 }, { x: 336, y: 78 });
@@ -243,16 +243,16 @@ export function HttpRedirectsScene() {
             tone: isRel ? "done" : undefined,
           },
           {
-            name: "Java 21",
+            name: "curl",
             value: v.narrow
               ? ko
-                ? "HttpClient: NEVER vs URLConn true"
-                : "HttpClient NEVER vs URLConn true"
+                ? "기본은 301 에서 멈춤, -L 은 따라감"
+                : "Stops at 301; -L follows"
               : ko
-                ? "HttpClient: NEVER 기본 (NORMAL 로 변경) vs HttpURLConn true"
-                : "HttpClient: NEVER default (use NORMAL) vs HttpURLConn true",
-            tone: isJava ? "focus" : undefined,
-            mono: !ko,
+                ? "기본은 301 에서 멈춤, -L 이면 Location 을 따라감 (absolute_redirect off 면 200)"
+                : "Default stops at 301; -L follows Location (200 with absolute_redirect off)",
+            tone: isFollow ? "focus" : undefined,
+            mono: false,
           },
         ];
 
@@ -262,7 +262,7 @@ export function HttpRedirectsScene() {
               key="w-port"
               from={{ x: cli.x + off, y: cli.y }}
               to={{ x: srv.x - off, y: srv.y }}
-              tone={isLost ? "danger" : isRel ? "done" : isJava ? "focus" : "active"}
+              tone={isLost ? "danger" : isRel ? "done" : isFollow ? "focus" : "active"}
               active
               arrow
             />
@@ -273,9 +273,9 @@ export function HttpRedirectsScene() {
               x={cli.x}
               y={cli.y}
               size={dsz}
-              label={isJava ? "HttpClient" : "curl"}
+              label="curl"
               labelSize={v.pick(15.5, 12)}
-              tone={isJava ? "focus" : "active"}
+              tone={isFollow ? "focus" : "active"}
             />
             <Device
               key="dev-ngx"
@@ -296,7 +296,7 @@ export function HttpRedirectsScene() {
               w={v.pick(310, 158)}
               h={v.pick(60, 48)}
               depth={v.pick(8, 5)}
-              tone={isLost ? "danger" : isRel ? "done" : isJava ? "focus" : "active"}
+              tone={isLost ? "danger" : isRel ? "done" : isFollow ? "focus" : "active"}
               lift
               label={
                 isDock
@@ -305,7 +305,7 @@ export function HttpRedirectsScene() {
                     ? "http://localhost/docs/"
                     : isRel
                       ? "Location: /docs/"
-                      : "Redirect.NEVER"
+                      : "curl -L"
               }
               sub={
                 isDock
@@ -317,8 +317,8 @@ export function HttpRedirectsScene() {
                     : isRel
                       ? "-> :8080/docs/ 200"
                       : ko
-                        ? "301 응답 그대로 반환"
-                        : "Returns 301 as is"
+                        ? "없으면 301 에서 끝"
+                        : "No -L: 301 only"
               }
               mono
               size={v.pick(15, 12)}
@@ -333,8 +333,8 @@ export function HttpRedirectsScene() {
               depth={v.pick(8, 5)}
               title={
                 ko
-                  ? "컨테이너 포트 실종과 자바 Redirect 정책"
-                  : "Container port loss and Java Redirect policy"
+                  ? "컨테이너 포트 실종과 리다이렉트 따라가기"
+                  : "Container port loss and following redirects"
               }
               rows={rows}
             />
@@ -360,14 +360,14 @@ export function HttpRedirectsScene() {
                       : ko
                         ? "absolute_redirect off 를 쓰면 상대 참조 /docs/ 가 와서 원래 호스트와 포트 8080 을 지킨다"
                         : "absolute_redirect off returns relative /docs/, preserving host and port 8080"
-                    : isJava
+                    : isFollow
                       ? v.narrow
                         ? ko
-                          ? "NORMAL: HTTPS -> HTTP 만 제외하고 추적"
-                          : "NORMAL follows all except HTTPS -> HTTP"
+                          ? "curl 은 기본으로 따라가지 않고 -L 이면 따라감"
+                          : "curl does not follow by default; -L does"
                         : ko
-                          ? "HttpClient.Redirect.NORMAL 은 HTTPS -> HTTP 다운그레이드만 빼고 따라가며 previousResponse() 로 본다"
-                          : "Redirect.NORMAL follows all except HTTPS->HTTP; previousResponse() inspects hops"
+                          ? "따라갈지는 클라이언트가 정한다(MAY). curl 은 기본으로 따라가지 않고 -L 을 주면 따라간다"
+                          : "Following is the client's choice (MAY): by default curl does not follow; with -L it follows Location"
                       : v.narrow
                         ? ko
                           ? "Docker -p 8080:80 환경의 /docs 요청"
@@ -376,7 +376,7 @@ export function HttpRedirectsScene() {
                           ? "디렉터리 주소 끝에 / 를 빼고 요청하면 nginx 가 301 로 /docs/ 리다이렉트를 보낸다"
                           : "Requesting a directory without a trailing slash makes nginx send a 301 redirect"
               }
-              tone={isLost ? "danger" : isRel ? "done" : isJava ? "focus" : "active"}
+              tone={isLost ? "danger" : isRel ? "done" : isFollow ? "focus" : "active"}
               size={v.pick(15.5, 12)}
             />
           </>

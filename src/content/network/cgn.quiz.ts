@@ -62,8 +62,8 @@ export const CGN_QUIZ: readonly QuizQuestion[] = [
   },
   {
     prompt: {
-      ko: "기본 설정의 WSL 2 안에서 스프링 부트 서버를 8080번으로 띄웠다. 바로 접속되는 곳은?",
-      en: "A Spring Boot server is started on port 8080 inside WSL 2 with default settings. From where can it be reached right away?",
+      ko: "기본 설정의 WSL 2 안에서 웹 서버를 8080번으로 띄웠다. 바로 접속되는 곳은?",
+      en: "A web server is started on port 8080 inside WSL 2 with default settings. From where can it be reached right away?",
     },
     choices: [
       {

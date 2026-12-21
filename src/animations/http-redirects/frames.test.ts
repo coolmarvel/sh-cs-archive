@@ -10,6 +10,6 @@ suite("http-redirects frames", () => {
     expect(ko[0].frames).toHaveLength(4);
     expect(ko[1].frames).toHaveLength(4);
     expect(describe(ko[0].frames[2].state)).toBe("method:code-307-308");
-    expect(describe(ko[1].frames[3].state)).toBe("port:java-never");
+    expect(describe(ko[1].frames[3].state)).toBe("port:curl-follow");
   });
 });

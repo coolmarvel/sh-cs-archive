@@ -70,31 +70,30 @@ tcp      6 119 TIME_WAIT src=192.168.0.10 dst=203.0.113.80 ...
 
 둘 다 기본값에서 1초 줄어든 값입니다. 연결을 닫자 5일짜리 타이머가 2분짜리로 바뀌었습니다.
 
-## 자바: 킵얼라이브를 짧게
+## 킵얼라이브를 짧게
 
 오래 쉬는 연결이 NAT 를 지난다면 응용 쪽에서 킵얼라이브를 켜고 **짧게** 잡습니다. 데이터베이스 커넥션 풀처럼 연결을 오래 붙잡아 두는 프로그램이 그렇습니다.
 
-`SO_KEEPALIVE` 를 켜고, 자바 11 부터는 `jdk.net.ExtendedSocketOptions` 로 시간을 연결마다 정합니다.
+리눅스에서는 소켓마다 `setsockopt()` 로 정합니다. 켜는 스위치는 소켓 수준의 `SO_KEEPALIVE` 이고, 시간과 횟수는 TCP 수준의 옵션 셋입니다. 소켓에 정하지 않은 값은 시스템 전체의 기본값을 따릅니다.
 
-```java
-import java.net.Socket;
-import java.net.StandardSocketOptions;
-import jdk.net.ExtendedSocketOptions;
+| 소켓 옵션 | 뜻 | 정하지 않으면 (sysctl) |
+|---|---|---|
+| `SO_KEEPALIVE` | 킵얼라이브를 켠다 | 꺼짐 |
+| `TCP_KEEPIDLE` | 첫 탐침까지 쉬는 초 | `net.ipv4.tcp_keepalive_time` 7200 |
+| `TCP_KEEPINTVL` | 답이 없을 때 탐침 사이의 초 | `net.ipv4.tcp_keepalive_intvl` 75 |
+| `TCP_KEEPCNT` | 끊기 전에 보내 보는 탐침 수 | `net.ipv4.tcp_keepalive_probes` 9 |
 
-public class KeepAlive {
-    public static void main(String[] args) throws Exception {
-        try (Socket socket = new Socket()) {
-            socket.setOption(StandardSocketOptions.SO_KEEPALIVE, true);
-            // 10분 쉬면 첫 탐침, 답이 없으면 60초마다, 5번까지
-            socket.setOption(ExtendedSocketOptions.TCP_KEEPIDLE, 600);
-            socket.setOption(ExtendedSocketOptions.TCP_KEEPINTERVAL, 60);
-            socket.setOption(ExtendedSocketOptions.TCP_KEEPCOUNT, 5);
-            System.out.println(socket.getOption(ExtendedSocketOptions.TCP_KEEPIDLE)); // 600
-            // 이 뒤에 socket.connect(...)
-        }
-    }
-}
+C 로 쓰면 네 줄입니다. 10분 쉬면 첫 탐침을 보내고, 답이 없으면 60초마다 보내되 모두 5번까지입니다.
+
+```c
+int on = 1, idle = 600, intvl = 60, cnt = 5;
+setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &on, sizeof on);
+setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof idle);
+setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &intvl, sizeof intvl);
+setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &cnt, sizeof cnt);
 ```
+
+TCP 수준의 세 옵션은 리눅스 것이라 다른 운영체제로 옮길 코드에서는 쓰지 말라고 tcp(7) 이 적어 둡니다.
 
 > 첫 탐침까지 쉬는 시간의 기본값은 시스템마다 다르지만 보통 2시간입니다. `SO_KEEPALIVE` 만 켜면 2시간보다 빨리 지우는 NAT 는 막지 못합니다.
 
@@ -108,4 +107,5 @@ public class KeepAlive {
 - [RFC 4787](https://www.rfc-editor.org/rfc/rfc4787) 4.3절 REQ-5, REQ-6. UDP 2분과 5분 권장, 나가는 패킷이 갱신, 장비마다 값이 크게 다름.
 - [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122) 4.2.3.6절. 킵얼라이브는 기본으로 꺼져 있고, 켜면 쉬는 시간이 기본 2시간 이상.
 - 리눅스 커널 문서 [Netfilter Conntrack Sysfs variables](https://www.kernel.org/doc/html/v7.3/networking/nf_conntrack-sysctl.html). 타이머의 기본값.
-- 자바 21 문서 [ExtendedSocketOptions](https://docs.oracle.com/en/java/javase/21/docs/api/jdk.net/jdk/net/ExtendedSocketOptions.html), [StandardSocketOptions](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/StandardSocketOptions.html). 코드는 OpenJDK 21 에서 실행했습니다.
+- [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html). `TCP_KEEPIDLE`, `TCP_KEEPINTVL`, `TCP_KEEPCNT` 와 이식할 코드에서 쓰지 말 것, `tcp_keepalive_time` 7200, `tcp_keepalive_intvl` 75, `tcp_keepalive_probes` 9. [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html) `SO_KEEPALIVE`.
+- 실험: C 의 네 줄은 gcc:14 컨테이너(리눅스 6.18 WSL2, 네트워크 끔)에서 돌려 `getsockopt()` 로 600, 60, 5 를 되읽었습니다. 기본값 7200, 75, 9 도 같은 곳의 `/proc/sys/net/ipv4/` 에서 읽었고, 옵션을 정하지 않은 소켓에서는 `SO_KEEPALIVE` 0 과 이 세 값이 그대로 나왔습니다.

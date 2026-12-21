@@ -32,6 +32,12 @@ On the left are connections I closed first, on the right connections the peer cl
 | How it ends | by itself after 60 seconds (Linux) | only when the app closes |
 | If you see many | there are many short connections | usually a missing `close()` in the code |
 
+## CLOSE-WAIT itself is not a fault
+
+The peer's FIN only means "I have nothing more to send". TCP answers it with an ACK and tells the app that the connection is closing. Sending still works in CLOSE-WAIT, so the app can send whatever reply is left (RFC 9293 section 3.10.2). Then the app calls `close()`, and TCP sends what is still queued and then my FIN (section 3.6).
+
+So a CLOSE-WAIT seen for a moment is normal. The trouble is an app that never calls `close()`, so that the connection **stays** in this state. The app learns of the peer's FIN when `read()` returns 0 ([FIN: closing a connection](/en/learn/network/tcp-close/)).
+
 ## A server that does not close for 3 seconds
 
 We made a server that waits 3 seconds after a FIN before closing, and looked with `ss -tano` in between. The server's port is 18080.
@@ -49,32 +55,27 @@ FIN-WAIT-2 0      0          127.0.0.1:50001    127.0.0.1:18080 timer:(timewait,
 
 ## What happens when they pile up
 
-Each socket holds one file descriptor, and a process may open only so many. We lowered that limit to 64 for a Java server and kept connecting and disconnecting. The server never closed its sockets.
+Each socket holds one file descriptor, and a process may open only so many. We lowered that limit with `ulimit -n 64` for a small C server and kept connecting and disconnecting. The server never closed the sockets it got from `accept()`.
 
 | What we did | What we saw |
 |---|---|
-| Connected and disconnected 51 times | `java.io.IOException: Too many open files` |
-| CLOSE-WAIT at that moment | 50 |
+| Connected and disconnected 61 times | holding 60 sockets, the server's next `accept()` failed with `EMFILE` (`Too many open files`) |
+| CLOSE-WAIT at that moment | 61: the 60 it held and 1 waiting in line |
 | The server closed all the sockets | 0, and new connections worked again |
+
+Of the 64 descriptors, the three for standard input, output and error and the one for the listening socket leave 60. The operating system had made the 61st connection, but the app could not take it.
 
 So this bug goes off **days later**. All is well right after a release, and then, the moment the limit is reached, not one new connection gets in. [Linux file descriptors and pipes](/en/learn/os/linux-fd-pipes/) covers the limit and how to check it.
 
 ## How to fix it
 
-Do not leave closing to human memory. In Java, use try-with-resources.
+Do not leave closing to human memory. Write the code that handles one connection so that it **always ends** by calling `close()`, whether it finishes normally or with an error.
 
-```java
-while (true) {
-    Socket client = server.accept();
-    pool.submit(() -> {
-        try (client) {                                    // closed even on an exception
-            InputStream in = client.getInputStream();
-            int b;
-            while ((b = in.read()) != -1) handle(b);      // -1: the peer sent a FIN
-        }
-        return null;
-    });
-}
+```text
+for each connection:
+    read and handle until read() returns 0      0 means the peer sent a FIN
+    however it ends (normally, error, timeout)
+        call close()                            my FIN goes out and CLOSE-WAIT ends
 ```
 
 It happens without handling sockets directly, too. The response body of an HTTP client and a connection borrowed from a pool must also be closed to go back.
@@ -93,6 +94,6 @@ If one peer address dominates, suspect the code that calls that peer first.
 
 ## Sources
 
-- [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) section 3.3.2 on what CLOSE-WAIT is, 3.6 on the FIN going out only when the app closes.
-- Linux manual pages [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html) (`tcp_fin_timeout`), [accept(2)](https://man7.org/linux/man-pages/man2/accept.2.html) (`EMFILE`, the process's descriptor limit) and [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html). Kernel source, [include/net/tcp.h](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/include/net/tcp.h) (the constants of both waits).
-- The `ss` output was checked on Ubuntu 24.04 (WSL, kernel 6.18), the descriptor limit in an OpenJDK 21 container.
+- [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) section 3.3.2 on what CLOSE-WAIT is, 3.6 on answering a FIN with an ACK and telling the app, and on the FIN going out after the remaining data once the app closes. Section 3.10.2 on sending in CLOSE-WAIT.
+- Linux manual pages [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html) (`tcp_fin_timeout`), [accept(2)](https://man7.org/linux/man-pages/man2/accept.2.html) (`EMFILE`, the process's descriptor limit), [recv(2)](https://man7.org/linux/man-pages/man2/recv.2.html) (0 after the peer's orderly shutdown) and [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html). Kernel source, [include/net/tcp.h](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/include/net/tcp.h) (the constants of both waits).
+- The `ss` output was checked on Ubuntu 24.04 (WSL, kernel 6.18). The descriptor limit test ran a small C server built statically with gcc 14 on the loopback of an Alpine 3.24 container (kernel 6.18, iproute2 7.0.0).

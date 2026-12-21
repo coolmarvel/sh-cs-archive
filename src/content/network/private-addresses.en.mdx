@@ -42,25 +42,19 @@ Among the rest, the addresses that actually work on the Internet are public addr
 
 > Block sizes and prefix arithmetic are covered in the [Prefix length and netmask](/en/learn/network/prefix-and-mask/) lesson.
 
-### Telling them apart in Java
+### Telling whether an address is private
 
-Java's `InetAddress` has a method that asks whether an address is private.
+Whether one address is private comes down to whether its **leading bits** match a block. The first block needs the leading 8 bits to be 10, and the third needs the leading 16 bits to be 192.168.
 
-```java
-import java.net.InetAddress;
+The second block is the tricky one. A /12 looks at the first byte, 172, plus the upper 4 bits of the second byte. So an address is inside only when its second byte is 16 (`0001 0000`) to 31 (`0001 1111`).
 
-public class PrivateCheck {
-    public static void main(String[] args) throws Exception {
-        String[] ips = {"192.168.0.10", "172.31.0.1", "172.32.0.1", "198.51.100.40"};
-        for (String ip : ips) {
-            System.out.println(ip + " " + InetAddress.getByName(ip).isSiteLocalAddress());
-        }
-        // 192.168.0.10 true, 172.31.0.1 true, 172.32.0.1 false, 198.51.100.40 false
-    }
-}
-```
+| Address | Second byte | 172.16.0.0/12 |
+|---|---|---|
+| 172.16.0.1 | 16 = `0001 0000` | Inside (private) |
+| 172.31.0.1 | 31 = `0001 1111` | Inside (private) |
+| 172.32.0.1 | 32 = `0010 0000` | Outside (public) |
 
-172.32.0.1 is just past the second block, so it is a public address and the answer is `false`. It is an easy one to get wrong by eye.
+172.32.0.1 is just past the second block, so it is a public address: the upper 4 bits changed from `0001` to `0010`. It is an easy one to get wrong by eye.
 
 ## Why the Internet has no route
 
@@ -103,7 +97,7 @@ We build a network of one router, two inside PCs and one outside server with Lin
 
 ```bash
 $ docker run --rm -it --privileged debian:bookworm-slim bash
-$ apt-get update && apt-get install -y iproute2 iptables conntrack curl python3
+$ apt-get update && apt-get install -y iproute2 iptables conntrack curl busybox
 ```
 
 > The container needs `--privileged` because it manages namespaces and iptables. Everything disappears when you leave it.
@@ -126,16 +120,16 @@ ip -n r addr add 192.168.0.1/24 dev br0
 ip -n r addr add 198.51.100.40/24 dev wan
 ip -n s addr add 203.0.113.80/24 dev eth0
 ip -n s addr add 192.0.2.77/24 dev eth0
-# Start both servers and wait 2 seconds before adding routes. http.server looks up the name of its
-# own address at startup, and with a route already there that lookup goes to the fake Internet and waits.
-ip netns exec s python3 -m http.server 443 --bind 203.0.113.80 &
-ip netns exec b python3 -m http.server 80 --bind 192.168.0.20 &
-sleep 2
 ip -n a route add default via 192.168.0.1
 ip -n b route add default via 192.168.0.1
 ip -n r route add default dev wan
 ip -n s route add 198.51.100.0/24 dev eth0
 ip netns exec r sh -c 'echo 1 > /proc/sys/net/ipv4/ip_forward'
+# Start both servers. Each serves one small front page.
+# -f keeps a server in the foreground, and -v prints the peer's address and port for every request.
+mkdir -p /srv/www && echo hello > /srv/www/index.html
+ip netns exec s busybox httpd -f -v -p 203.0.113.80:443 -h /srv/www &
+ip netns exec b busybox httpd -f -v -p 192.168.0.20:80 -h /srv/www &
 ```
 
 s deliberately has no route to 192.168.0.0/24, just as the Internet has no routes to private addresses. Run the `curl` from above at this point and you get the same result.
@@ -148,5 +142,4 @@ s deliberately has no route to 192.168.0.0/24, just as the Internet has no route
 
 - [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918) Address Allocation for Private Internets. Section 2: public addresses must be globally unambiguous. Section 3: the three private blocks, used without coordination and unique only within the enterprise, routes not propagated, filtering by providers.
 - [RFC 1631](https://www.rfc-editor.org/rfc/rfc1631) The IP Network Address Translator (NAT), May 1994. Address depletion and routing growth, a short-term solution, installable without changing hosts or routers.
-- Java 21 documentation, [InetAddress](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/InetAddress.html). `isSiteLocalAddress`. The output comes from running it on OpenJDK 21.
-- Experiment: the network from "Try it yourself" was built and run inside a Docker container (debian:bookworm-slim). All addresses are private or documentation addresses.
+- Experiment: the network from "Try it yourself" was built and run inside a Docker container (debian:bookworm-slim). The servers are `httpd` from busybox 1.35. All addresses are private or documentation addresses.

@@ -9,17 +9,17 @@ import { HTTP_STATUS_CODES_QUIZ } from "./http-status-codes.quiz";
 - 상태 코드는 100 ~ 599 세 자리 정수이며, **첫 자리**가 다섯 종류(1xx 정보, 2xx 성공, 3xx 리다이렉트, 4xx 클라이언트 오류, 5xx 서버 오류)를 정한다.
 - 모르는 코드는 같은 종류의 **x00** 으로 다루며(예: `471` -> `400`), 100 ~ 599 밖의 잘못된 값은 5xx 로 취급한다.
 - `401` 은 `WWW-Authenticate`, `405` 는 `Allow` 헤더를 반드시 보내야 하며(MUST), `429` 와 `503` 은 `Retry-After` 를 보낼 수 있다.
-- 자바 `HttpClient` 는 404 와 500 을 예외로 던지지 않고 응답 그대로 돌려주며, 옛 `HttpURLConnection` 과 PowerShell 5.1 은 예외를 던진다.
+- 4xx 와 5xx 도 본문을 갖춘 정상 응답이라 실패로 볼지는 받는 쪽이 정한다. `curl` 은 기본으로 404 에도 종료 코드 0 이고, `-f` 를 주면 22 를 돌려준다.
 
 ## 애니메이션으로 보기
 
-첫째 시나리오는 1xx ~ 5xx 다섯 종류와 대표 코드, 그리고 모르는 코드 `471` 을 `400` 으로 다루는 규칙을 보입니다. 둘째 시나리오는 같은 `404` 응답을 받았을 때 자바 `HttpClient`, `HttpURLConnection`, PowerShell 의 동작 차이를 비교합니다.
+첫째 시나리오는 1xx ~ 5xx 다섯 종류와 대표 코드, 그리고 모르는 코드 `471` 을 `400` 으로 다루는 규칙을 보입니다. 둘째 시나리오는 같은 `404` 응답을 받았을 때 `curl` 기본값, `curl -f`, PowerShell 의 동작 차이를 비교합니다.
 
 <HttpStatusCodesScene />
 
 - [다섯 종류와 471 0 ~ 3단계](?s=0&step=0#anim-1): 첫 자리가 5개 종류를 나누고, 모르는 코드 `471` 은 `400` 으로, 범위 밖은 5xx 로 처리한다.
-- [자바 404 비교 0 ~ 2단계](?s=1&step=0#anim-1): `HttpClient` 는 `statusCode()` 404 와 153바이트 오류 본문을 그대로 반환하고, `HttpURLConnection` 은 `FileNotFoundException` 을 던진다.
-- [PowerShell 비교 3단계](?s=1&step=3#anim-1): Windows PowerShell 5.1 `Invoke-WebRequest` 는 304 와 404 를 예외로 던지고, PowerShell 7 은 `-SkipHttpErrorCheck` 로 응답을 받는다.
+- [curl 의 404 0 ~ 2단계](?s=1&step=0#anim-1): 서버는 404 와 153바이트 오류 HTML 을 보내고, `curl` 은 기본으로 본문을 내놓으며 종료 코드 0, `-f` 를 주면 본문 없이 22 로 끝난다.
+- [PowerShell 비교 3단계](?s=1&step=3#anim-1): Windows PowerShell 5.1 `Invoke-WebRequest` 는 304 와 404 를 오류로 처리해 멈추고, PowerShell 7 은 `-SkipHttpErrorCheck` 로 응답을 받는다.
 
 ## 다섯 종류와 모르는 코드
 
@@ -54,18 +54,28 @@ import { HTTP_STATUS_CODES_QUIZ } from "./http-status-codes.quiz";
 | 502 | Bad Gateway | 프록시나 게이트웨이가 뒤쪽 서버에서 잘못된 응답을 받았다 |
 | 503 | Service Unavailable | 과부하나 점검으로 지금은 처리할 수 없다. `Retry-After` 선택 |
 
-## 자바와 PowerShell 에서 404 는 예외일까
+## 404 도 온전한 응답이다
 
-자바의 두 HTTP API 는 4xx 와 5xx 를 다루는 방식이 정반대입니다.
+4xx 와 5xx 도 상태 줄, 헤더, 본문을 다 갖춘 **정상적인 HTTP 응답**입니다. HEAD 요청이 아니면 서버는 무엇이 잘못되었고 그것이 잠깐인지 계속인지 설명하는 본문을 보내는 것이 좋고, 사용자 에이전트는 그 본문을 사용자에게 보여 주는 것이 좋습니다(SHOULD, RFC 9110 15.5절, 15.6절). nginx 1.29.8 은 없는 경로에 153바이트짜리 오류 HTML 을 실어 보냈습니다.
 
-| | `HttpClient` (자바 11+) | 옛 `HttpURLConnection` |
-|---|---|---|
-| 404 를 받으면 | `send` 가 응답을 그대로 돌려준다 (500 도 같음) | `getInputStream()` 이 `FileNotFoundException` 을 던진다 |
-| 서버가 보낸 오류 페이지 | `res.body()` 에 그대로 들어 있다 | `getErrorStream()` 으로 읽는다 |
+그래서 404 를 실패로 볼지는 받는 프로그램이 정합니다. 같은 404 를 받아도 도구마다 반응이 다릅니다.
 
-`HttpClient` 로 없는 경로를 요청해 보면 예외 없이 `statusCode()` 가 `404` 이고 nginx 의 153바이트 오류 HTML 이 본문에 그대로 담겨 옵니다. 성공 여부는 우리 코드가 상태 코드를 보고 판단해야 합니다.
+| 받는 쪽 | 404 를 받으면 |
+|---|---|
+| `curl` 기본 | 오류 HTML 153바이트를 그대로 내놓고 종료 코드 0 |
+| `curl -f` (`--fail`) | 본문을 내놓지 않고 종료 코드 22 |
+| `curl --fail-with-body` | 본문은 내놓되 종료 코드 22 |
+| Windows PowerShell 5.1 `Invoke-WebRequest` | 응답 대신 오류를 내고 멈춘다(304 도) |
+| PowerShell 7 `-SkipHttpErrorCheck` | 오류 대신 응답을 돌려준다 |
 
-윈도우 PowerShell 에서도 비슷한 차이가 있습니다.
+curl 설명서도 curl 은 기본으로 HTTP 응답 코드를 실패로 보지 않는다고 적습니다. 셸 스크립트가 `curl` 의 종료 코드로 성공을 가린다면 `-f` 를 붙여야 404 오류 페이지를 결과로 받아 쓰는 일을 막을 수 있습니다.
+
+```bash
+curl -s -o page.html http://localhost:8080/nope.txt; echo $?    # 0, page.html 은 153바이트 오류 HTML
+curl -sf -o page2.html http://localhost:8080/nope.txt; echo $?  # 22, page2.html 은 생기지 않음
+```
+
+윈도우 PowerShell 에서는 이름부터 헷갈립니다.
 
 ```powershell
 curl.exe -si http://localhost:8080/hello.txt
@@ -73,8 +83,8 @@ Invoke-WebRequest http://localhost:8080/hello.txt -UseBasicParsing
 ```
 
 - Windows PowerShell 5.1 에서 `curl` 은 `Invoke-WebRequest` 의 별칭이라 curl 옵션이 통하지 않으며, 진짜 curl 은 `curl.exe` 로 부른다.
-- 5.1 의 `Invoke-WebRequest` 는 304 와 404 를 모두 `System.Net.WebException` 으로 던졌다.
-- PowerShell 7 에서는 `-SkipHttpErrorCheck` 스위치를 주면 오류 상태도 예외 대신 응답 객체로 돌려준다.
+- 5.1 의 `Invoke-WebRequest` 는 404 를 받으면 응답을 돌려주지 않고 오류를 내며 멈췄고, 304 에서도 그랬다.
+- PowerShell 7 에서는 `-SkipHttpErrorCheck` 스위치를 주면 오류 상태도 오류 대신 응답으로 돌려준다.
 
 다음 편에서는 경계 없는 TCP 바이트 흐름 위에서 HTTP 본문이 정확히 어디서 끝나는지 결정하는 여덟 규칙을 살펴봅니다.
 
@@ -84,7 +94,7 @@ Invoke-WebRequest http://localhost:8080/hello.txt -UseBasicParsing
 
 ## 출처
 
-- [RFC 9110 (HTTP 의미)](https://www.rfc-editor.org/rfc/rfc9110): 15절 상태 코드 종류와 `471` 예, 15.3절 ~ 15.6절 각 코드 정의. [RFC 6585](https://www.rfc-editor.org/rfc/rfc6585) 4절 429.
-- 자바 21 문서 [HttpClient](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.html), [HttpURLConnection](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/HttpURLConnection.html)(`getErrorStream()`).
+- [RFC 9110 (HTTP 의미)](https://www.rfc-editor.org/rfc/rfc9110): 15절 상태 코드 종류와 `471` 예, 15.3절 ~ 15.6절 각 코드 정의, 15.5절과 15.6절 오류 설명 본문(SHOULD). [RFC 6585](https://www.rfc-editor.org/rfc/rfc6585) 4절 429.
+- [curl 매뉴얼](https://curl.se/docs/manpage.html): `-f, --fail`(400 이상이면 본문 없이 22, 기본으로는 응답 코드를 실패로 보지 않음), `--fail-with-body`, 종료 코드 22.
 - 마이크로소프트 문서 [Invoke-WebRequest (5.1)](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/invoke-webrequest?view=powershell-5.1), [Invoke-WebRequest (7.5)](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/invoke-webrequest?view=powershell-7.5).
-- 관찰: OpenJDK 21.0.13.1 의 `HttpClient` 와 `HttpURLConnection` 404 실행 결과, 한국어 윈도우 11 PowerShell 5.1 의 `curl` 별칭과 `WebException`.
+- 관찰: 네트워크를 끈 `nginx:1.29-alpine` 컨테이너(nginx 1.29.8) 안의 curl 8.17.0 으로 없는 경로를 받아 기본값(404, 153바이트, 종료 0), `-f`(본문 없음, 종료 22), `--fail-with-body`(153바이트, 종료 22). 한국어 윈도우 11 PowerShell 5.1 의 `curl` 별칭과, 404 와 304 에서 오류를 내고 멈춘 `Invoke-WebRequest`.

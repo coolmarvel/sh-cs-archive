@@ -44,8 +44,8 @@ export const PORT_NUMBERS_QUIZ: readonly QuizQuestion[] = [
   },
   {
     prompt: {
-      ko: "리눅스에서 일반 사용자로 자바 서버를 80번에 열었더니 실패했다. 예외의 말은?",
-      en: "On Linux, a Java server run by an ordinary user fails to open port 80. What does the exception say?",
+      ko: "리눅스에서 일반 사용자로 띄운 서버가 80번에 bind() 를 불렀더니 -1 이 돌아왔다. 오류 문구는?",
+      en: "On Linux, a server run by an ordinary user calls bind() on port 80 and gets -1. What does the error text say?",
     },
     choices: [
       { ko: "Permission denied", en: "Permission denied" },
@@ -55,8 +55,8 @@ export const PORT_NUMBERS_QUIZ: readonly QuizQuestion[] = [
     ],
     answer: 0,
     explanation: {
-      ko: "1024 보다 작은 포트는 root 이거나 CAP_NET_BIND_SERVICE 권한이 있어야 연다. 누가 이미 쓰고 있다면 Address already in use 라고 나온다.",
-      en: "Ports below 1024 need root or CAP_NET_BIND_SERVICE. If someone were already using the port, it would say Address already in use.",
+      ko: "1024 보다 작은 포트는 root 이거나 CAP_NET_BIND_SERVICE 권한이 있어야 연다. 권한이 없으면 errno 가 EACCES, 곧 Permission denied 다. 누가 이미 쓰고 있다면 EADDRINUSE(Address already in use)가 나온다.",
+      en: "Ports below 1024 need root or CAP_NET_BIND_SERVICE. Without it, errno is EACCES, which reads Permission denied. If someone were already using the port, it would be EADDRINUSE (Address already in use).",
     },
   },
 ];

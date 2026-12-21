@@ -37,22 +37,21 @@ The two boxes are the roads, one each way. A FIN that reaches the end of its roa
 
 The first ACK is sent at once by the server's **TCP**. There is no need to ask the app.
 
-The server's FIN is different. It does not go out until the server **app** calls `close()` (RFC 9293). The app learns that the other side is done when `read()` returns -1.
+The server's FIN is different. It does not go out until the server **app** calls `close()` (RFC 9293). The app learns that the other side is done when `read()` returns 0, the same value as the end of a file (recv(2)).
 
-## Half-closing in Java
+## Half-closing: shutdown
 
-`shutdownOutput()` closes only the sending road. A FIN goes out, and the receiving road stays as it was.
+The system call `shutdown(fd, SHUT_WR)` closes only the sending road. A FIN goes out, and the receiving road stays as it was (shutdown(2)).
 
-```java
-try (Socket socket = new Socket()) {
-    socket.connect(new InetSocketAddress("198.51.100.20", 80), 3_000);
-    socket.getOutputStream().write(request);
-    socket.shutdownOutput();                                  // FIN: the request is complete
-    byte[] response = socket.getInputStream().readAllBytes(); // still read the whole response
-}
+```c
+write(fd, request, 100);                     /* a 100-byte request */
+shutdown(fd, SHUT_WR);                       /* FIN: the request is complete */
+while ((n = read(fd, buf, sizeof buf)) > 0)  /* still read the whole response */
+    total += n;                              /* 0 means the server's FIN */
+close(fd);
 ```
 
-`readAllBytes()` ends when the server's FIN arrives. These are the segments captured while doing just that, with a server that takes 0.5 seconds to build its response.
+The reading loop ends when the server's FIN arrives and `read()` returns 0. These are the segments captured while running this code, with a server that reads the whole request, waits 0.5 seconds, answers with 300 bytes and closes.
 
 ```text
 client > server: Flags [F.], seq 101, ack 1         # I have sent everything
@@ -65,10 +64,12 @@ client > server: Flags [.],  ack 302                # got it
 
 | Call | Sending road | Receiving road |
 |---|---|---|
-| `shutdownOutput()` | sends a FIN and closes | stays open |
-| `close()` | sends a FIN and closes; RST if data is unread | the app can no longer read |
+| `shutdown(fd, SHUT_WR)` | sends a FIN and closes | stays open |
+| `close(fd)` | sends a FIN and closes; RST if data is unread | the app can no longer read |
 
-Data that arrives after `close()` is answered with RST as well. If you are waiting for a response, call `shutdownOutput()`, not `close()`.
+Data that arrives after `close()` is answered with RST as well. If you are waiting for a response, call `shutdown(fd, SHUT_WR)`, not `close()`.
+
+`close()` normally returns at once, and the operating system sends the remaining data and the FIN in the background. With the socket option `SO_LINGER` on, `close()` does not return until the remaining data has been sent or the set time has run out (socket(7)).
 
 ## Why it can end in three
 
@@ -84,7 +85,7 @@ This is common for short requests and responses. So if you learned that "closing
 
 ## Who closes first
 
-There is no fixed side. The server may close first. When we sent a request to Python's `http.server` with `curl`, the server closed first after sending its response.
+There is no fixed side. The server may close first. When we sent a request to nginx with `curl --http1.0`, the server sent the first FIN right after its response; with HTTP/1.1, `curl` sent it first once it was done.
 
 It matters who does. The side that **closes first** ends up in [TIME-WAIT](/en/learn/network/time-wait/), and if the side that closes second forgets to, [CLOSE-WAIT](/en/learn/network/close-wait/) piles up.
 
@@ -95,5 +96,5 @@ It matters who does. The side that **closes first** ends up in [TIME-WAIT](/en/l
 ## Sources
 
 - [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) section 3.6 on what a FIN means, normal and simultaneous closing, and the FIN waiting for the app to close; 3.6.1 on half-closed connections and the RST for unread data.
-- Java 21 documentation, [Socket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Socket.html). `shutdownOutput`, `close`.
-- Both captures and the closing order of `http.server` were checked on Ubuntu 24.04 (WSL, kernel 6.18). Addresses were replaced by client and server, and the length field was cut.
+- Linux manuals [shutdown(2)](https://man7.org/linux/man-pages/man2/shutdown.2.html) (`SHUT_WR` disallows further transmissions), [recv(2)](https://man7.org/linux/man-pages/man2/recv.2.html) (0 after an orderly shutdown, the traditional end-of-file return) and [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html) (with `SO_LINGER` on, `close()` waits until the queued data is sent or the linger time runs out; otherwise it returns at once and closing goes on in the background).
+- The half-close capture and who closes first were checked on the loopback of an Alpine 3.23 container (kernel 6.18, tcpdump 4.99.5, nginx 1.29.8, curl 8.17.0), with client and server written as small C programs built statically with gcc 14. The three-segment capture was taken on Ubuntu 24.04 (WSL, kernel 6.18). Addresses were replaced by client and server, and the length field was cut.

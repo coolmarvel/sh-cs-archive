@@ -4,12 +4,12 @@ import type { QuizQuestion } from "@/lib/quiz";
 export const LISTEN_BACKLOG_QUIZ: readonly QuizQuestion[] = [
   {
     prompt: {
-      ko: "서버가 new ServerSocket(9000, 8) 로 포트를 열었지만 아직 accept() 를 부르지 않았다. 클라이언트의 new Socket(서버, 9000) 은?",
-      en: "A server has opened its port with new ServerSocket(9000, 8) but has not called accept(). What happens to a client's new Socket(server, 9000)?",
+      ko: "서버가 listen(fd, 8) 로 9000번 포트를 열었지만 아직 accept() 를 부르지 않았다. 클라이언트의 connect(서버, 9000) 은?",
+      en: "A server has opened port 9000 with listen(fd, 8) but has not called accept(). What happens to a client's connect(server, 9000)?",
     },
     choices: [
       { ko: "서버가 accept 를 부를 때까지 기다린다", en: "It waits until the server calls accept" },
-      { ko: "ConnectException 이 난다", en: "It throws ConnectException" },
+      { ko: "ECONNREFUSED 로 바로 실패한다", en: "It fails at once with ECONNREFUSED" },
       {
         ko: "바로 성공하고, 연결은 줄에서 accept 를 기다린다",
         en: "It succeeds at once, and the connection waits in line for accept",

@@ -17,8 +17,8 @@ export const HTTP_MESSAGE_FORMAT_QUIZ: readonly QuizQuestion[] = [
         en: "Libraries treat invalid multibyte sequences differently, which can shift LF positions and cause security flaws",
       },
       {
-        ko: "자바 InputStream 은 CRLF 를 자동으로 지워 주기 때문이다",
-        en: "Java InputStream automatically deletes CRLF pairs",
+        ko: "운영체제가 소켓에서 읽은 바이트의 CRLF 를 자동으로 지워 주기 때문이다",
+        en: "The operating system strips CRLF pairs from socket data automatically",
       },
       {
         ko: "요청 줄의 이유 문구를 번역하기 위해서다",

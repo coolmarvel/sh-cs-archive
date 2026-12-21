@@ -10,6 +10,6 @@ suite("http-persistent-connections frames", () => {
     expect(ko[0].frames).toHaveLength(4);
     expect(ko[1].frames).toHaveLength(4);
     expect(describe(ko[0].frames[3].state)).toBe("reuse:pipelining");
-    expect(describe(ko[1].frames[3].state)).toBe("state:java-share");
+    expect(describe(ko[1].frames[3].state)).toBe("state:keep-pool");
   });
 });

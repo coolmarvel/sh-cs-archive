@@ -72,8 +72,8 @@ export const LAYER_PROTOCOLS_QUIZ: readonly QuizQuestion[] = [
     ],
     answer: 1,
     explanation: {
-      ko: "MIME 은 전자 우편에 여러 종류의 데이터를 담으려고 만든 형식이고 웹도 같은 이름표를 쓴다. 스프링의 MediaType 이 이것이다.",
-      en: "MIME was made so that email could carry many kinds of data, and the web uses the same labels. Spring's MediaType is one of them.",
+      ko: "MIME 은 전자 우편에 여러 종류의 데이터를 담으려고 만든 형식이고, 웹의 Content-Type 도 같은 이름표를 쓴다.",
+      en: "MIME was made so that email could carry many kinds of data, and the web's Content-Type uses the same labels.",
     },
   },
 ];

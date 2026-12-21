@@ -102,7 +102,7 @@ domain: content
    - 묶음 파일 `src/content/<topic>/<name>.group.ts` 에 `group(id, title, summary, lessons, "<옛-slug>")` 로 정의하고 `src/content/catalog.ts` 의 기존 `lesson(...)` 자리를 교체한다(5번째 인자가 옛 주소를 묶음 페이지로 살려 둔다).
    - 한국어·영어 본문과 퀴즈를 함께 쓴다. 문단 길이(ko 260자, en 520자), 단계 설명(ko 60자, en 115자), 퀴즈 백틱 금지, 금지 특수문자(em-dash, 유니코드 화살표, 원문자, 이모지) 준수.
    - 장면은 `@/components/stage` 만 쓰고 두 캔버스(960x540, 400x460)를 `v.pick` 으로 그린다. 같은 물건은 같은 `key` 로 이어서 움직이고, **무대에 보이는 모든 블록·칸·수·장비를 마지막 단계까지 설명**하며 마지막 단계에서 정리한다(`writing-guide.md` "장면" 6, 7).
-3. **독립 사실 재대조**: 옛 레슨에 이미 "confirmed" 로 적혀 있던 문장도 틀릴 수 있다(예: ARP 캐시, `ip route onlink`, `SO_REUSEADDR` 출처). 쓴 에이전트와 분리해 RFC, Linux v6.12 커널 문서(`https://www.kernel.org/doc/html/v6.12/...`, `docs.kernel.org` 금지)와 소스, Java 21 문서 원문으로 대조하고 기록을 `docs/domain-contract.md` 에 남긴다.
+3. **독립 사실 재대조**: 옛 레슨에 이미 "confirmed" 로 적혀 있던 문장도 틀릴 수 있다(예: ARP 캐시, `ip route onlink`, `SO_REUSEADDR` 출처). 쓴 에이전트와 분리해 RFC, Linux v6.12 커널 문서(`https://www.kernel.org/doc/html/v6.12/...`, `docs.kernel.org` 금지)와 소스, POSIX 와 man-pages 원문으로 대조하고 기록을 `docs/domain-contract.md` 에 남긴다.
    - 특히 2차 마지막 **HTTPS 와 TLS** 를 나눌 때는 `docs/todo.md` P3 의 **RFC 9846 개정 반영**을 함께 처리한다.
 4. **옛 파일·CSS·링크·시험 정리**:
    - 기존 큰 레슨의 `.mdx`, `.quiz.ts`, `src/animations/<old>/` 를 삭제한다.

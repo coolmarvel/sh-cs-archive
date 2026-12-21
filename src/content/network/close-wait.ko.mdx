@@ -32,6 +32,12 @@ import { CLOSE_WAIT_QUIZ } from "./close-wait.quiz";
 | 어떻게 끝나나 | 60초 뒤 저절로(리눅스) | 앱이 닫아야만 |
 | 많이 보이면 | 짧은 연결이 많다 | 대개 코드에 빠진 `close()` 가 있다 |
 
+## CLOSE-WAIT 자체는 고장이 아니다
+
+상대의 FIN 은 "나는 더 보낼 것이 없다"는 뜻일 뿐입니다. TCP 는 FIN 에 ACK 로 답하고 앱에 연결이 닫히는 중이라고 알립니다. CLOSE-WAIT 에서도 보내기는 그대로 되니 앱은 남은 응답을 마저 보낼 수 있습니다(RFC 9293 3.10.2절). 그런 다음 앱이 `close()` 를 부르면 TCP 는 아직 보내지 못한 데이터를 보내고 이어서 내 FIN 을 보냅니다(3.6절).
+
+그래서 잠깐 보이는 CLOSE-WAIT 는 정상입니다. 문제는 앱이 끝내 `close()` 를 부르지 않아 **이 상태로 남는 것**입니다. 앱은 `read()` 가 0 을 돌려주는 것으로 상대의 FIN 을 압니다([FIN: 연결 끊기](/learn/network/tcp-close/)).
+
 ## 3초 동안 닫지 않는 서버
 
 FIN 을 받고도 3초 동안 닫지 않는 서버를 만들어 그 사이에 `ss -tano` 로 봤습니다. 서버 포트는 18080 입니다.
@@ -49,32 +55,27 @@ FIN-WAIT-2 0      0          127.0.0.1:50001    127.0.0.1:18080 timer:(timewait,
 
 ## 쌓이면 어떻게 되나
 
-소켓 하나는 파일 서술자 하나를 붙잡습니다. 프로세스마다 열 수 있는 수에 한도가 있습니다. 한도를 64 로 낮춘 자바 서버에 접속하고 끊기를 되풀이해 봤습니다. 서버는 소켓을 닫지 않았습니다.
+소켓 하나는 파일 서술자 하나를 붙잡습니다. 프로세스마다 열 수 있는 수에 한도가 있습니다. 한도를 `ulimit -n 64` 로 낮춘 작은 C 서버에 접속하고 끊기를 되풀이해 봤습니다. 서버는 `accept()` 로 받은 소켓을 닫지 않았습니다.
 
 | 한 일 | 본 것 |
 |---|---|
-| 51번 접속하고 끊음 | `java.io.IOException: Too many open files` |
-| 그때의 CLOSE-WAIT | 50개 |
+| 61번 접속하고 끊음 | 소켓 60개를 쥔 서버의 다음 `accept()` 가 `EMFILE`(`Too many open files`)로 실패 |
+| 그때의 CLOSE-WAIT | 61개. 받아 쥔 60개와 줄에서 기다리던 1개 |
 | 서버가 소켓을 모두 닫음 | 0개. 새 접속이 다시 됨 |
+
+서술자 64개 가운데 표준 입력, 출력, 오류 셋과 듣는 소켓 하나를 빼면 60개가 남습니다. 61번째 연결은 운영체제가 맺어 두었지만 앱이 꺼내지 못했습니다.
 
 그래서 이 버그는 **며칠 뒤에** 터집니다. 배포 직후에는 멀쩡하다가, 한도에 닿는 순간 새 연결을 하나도 받지 못합니다. 한도와 확인 방법은 [리눅스 파일 서술자와 파이프](/learn/os/linux-fd-pipes/) 레슨에 있습니다.
 
 ## 고치는 법
 
-닫는 일을 사람의 기억에 맡기지 않습니다. 자바에서는 try-with-resources 를 씁니다.
+닫는 일을 사람의 기억에 맡기지 않습니다. 연결 하나를 맡은 코드는 정상으로 끝나든 오류로 끝나든 **마지막에 반드시** `close()` 를 부르게 짭니다.
 
-```java
-while (true) {
-    Socket client = server.accept();
-    pool.submit(() -> {
-        try (client) {                                    // 예외가 나도 닫힌다
-            InputStream in = client.getInputStream();
-            int b;
-            while ((b = in.read()) != -1) handle(b);      // -1: 상대가 FIN 을 보냈다
-        }
-        return null;
-    });
-}
+```text
+연결 하나를 맡으면:
+    read() 가 0 을 돌려줄 때까지 읽고 처리한다     0 은 상대가 FIN 을 보냈다는 뜻
+    어느 길로 끝나든 (정상, 오류, 시간 초과)
+        close() 를 부른다                         내 FIN 이 나가고 CLOSE-WAIT 가 끝난다
 ```
 
 소켓을 직접 다루지 않아도 생깁니다. HTTP 클라이언트의 응답 본문이나 커넥션 풀에서 빌린 연결도 닫아야 돌아갑니다.
@@ -93,6 +94,6 @@ ss -tanp state close-wait
 
 ## 출처
 
-- [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) 3.3.2절 CLOSE-WAIT 의 정의, 3.6절 앱이 닫아야 FIN 이 나감.
-- 리눅스 매뉴얼 [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html)(`tcp_fin_timeout`), [accept(2)](https://man7.org/linux/man-pages/man2/accept.2.html)(`EMFILE` 은 프로세스의 파일 서술자 한도), [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html). 커널 소스 [include/net/tcp.h](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/include/net/tcp.h)(두 대기 시간의 상수).
-- `ss` 출력은 우분투 24.04(WSL, 커널 6.18)에서, 파일 서술자 한도 시험은 OpenJDK 21 컨테이너에서 확인했습니다.
+- [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) 3.3.2절 CLOSE-WAIT 의 정의, 3.6절 FIN 을 받으면 ACK 하고 앱에 알리며, 앱이 닫으면 남은 데이터를 보낸 뒤 FIN 이 나감. 3.10.2절 CLOSE-WAIT 에서도 보내기.
+- 리눅스 매뉴얼 [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html)(`tcp_fin_timeout`), [accept(2)](https://man7.org/linux/man-pages/man2/accept.2.html)(`EMFILE` 은 프로세스의 파일 서술자 한도), [recv(2)](https://man7.org/linux/man-pages/man2/recv.2.html)(상대가 질서 있게 닫으면 0), [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html). 커널 소스 [include/net/tcp.h](https://github.com/torvalds/linux/blob/9e74372f2d5d53703018ea93805f0f3315399193/include/net/tcp.h)(두 대기 시간의 상수).
+- `ss` 출력은 우분투 24.04(WSL, 커널 6.18)에서 확인했습니다. 파일 서술자 한도 시험은 gcc 14 로 정적 빌드한 작은 C 서버를 Alpine 3.24 컨테이너(커널 6.18, iproute2 7.0.0)의 루프백에서 돌려 확인했습니다.

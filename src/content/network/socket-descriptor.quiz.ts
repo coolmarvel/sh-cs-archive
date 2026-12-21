@@ -38,22 +38,31 @@ export const SOCKET_DESCRIPTOR_QUIZ: readonly QuizQuestion[] = [
   },
   {
     prompt: {
-      ko: "자바에서 소켓을 try-with-resources 로 여는 까닭으로 가장 알맞은 것은?",
-      en: "What is the best reason to open a socket with try-with-resources in Java?",
+      ko: "며칠째 도는 서버가 오류가 난 연결의 소켓을 닫지 않고 넘어간다. 결국 어떻게 될까?",
+      en: "A server that has run for days skips close() on sockets whose connection failed. What happens in the end?",
     },
     choices: [
-      { ko: "닫지 않으면 데이터가 아예 전송되지 않는다", en: "Without it, no data is sent at all" },
-      { ko: "JDK 가 버려진 소켓을 절대 닫지 않는다", en: "The JDK never closes abandoned sockets" },
-      { ko: "try 블록 안에서만 소켓을 쓸 수 있다", en: "Sockets only work inside a try block" },
       {
-        ko: "예외가 나도 제때 닫혀서 번호가 새지 않는다",
-        en: "It is closed in time even after an exception, so no number leaks",
+        ko: "커널이 쓰지 않는 소켓을 곧바로 알아서 닫아 준다",
+        en: "The kernel soon closes the unused sockets by itself",
+      },
+      {
+        ko: "번호가 한도에 닿아 socket() 과 open() 이 EMFILE 로 실패한다",
+        en: "The numbers reach the limit and socket() and open() fail with EMFILE",
+      },
+      {
+        ko: "닫지 않은 소켓의 번호를 다른 프로세스가 가져간다",
+        en: "Other processes take over the numbers of the unclosed sockets",
+      },
+      {
+        ko: "새 소켓은 열리지만 파일은 열리지 않는다",
+        en: "New sockets still open, but files do not",
       },
     ],
-    answer: 3,
+    answer: 1,
     explanation: {
-      ko: "JDK 도 버려진 소켓을 가비지 컬렉션 뒤에 닫아 주지만 그때를 알 수 없다. 그 사이에 열 수 있는 번호가 바닥날 수 있다.",
-      en: "The JDK does close abandoned sockets after garbage collection, but nobody knows when. Until then the process can run out of numbers.",
+      ko: "프로세스마다 열 수 있는 번호에 한도(RLIMIT_NOFILE)가 있고, 넘으려 하면 EMFILE(Too many open files)이다. 커널은 프로세스가 끝날 때에야 남은 번호를 닫는다. 소켓과 파일은 같은 번호표를 쓰므로 둘 다 막힌다.",
+      en: "Each process has a limit on its open numbers (RLIMIT_NOFILE), and going past it gives EMFILE (Too many open files). The kernel closes leftover numbers only when the process ends. Sockets and files share one table of numbers, so both are blocked.",
     },
   },
 ];

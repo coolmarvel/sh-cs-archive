@@ -65,44 +65,33 @@ The window did not fall from 65495 to 64. The second line has to be read with sc
 
 ## Experiment: when the buffer is set
 
-On a road stretched to a 100 ms round trip, data was received for 3 seconds. Only the receiver's buffer setting differed.
+On a road stretched to a 100 ms round trip, a small C program received data for 3 seconds. Only the receiver's buffer setting differed.
 
 | When the receive buffer was set | Scale | Largest window | Speed |
 |---|---|---|---|
-| Not touched | 10 | about 19 MB | 32.8 MB/s |
-| 4 MiB before `listen` | 7 | about 8 MB | 37.6 MB/s |
-| 8 KiB before `listen`, 4 MiB once connected | **0** | 65,535 bytes | **0.59 MB/s** |
+| Not touched | 10 | about 33 MB | 30.9 MB/s |
+| 4 MiB before `listen` | 7 | about 8 MB | 37.0 MB/s |
+| 8 KiB before `listen`, 4 MiB once connected | **0** | 65,535 bytes | **0.57 MB/s** |
 
 The third one is slow even though its buffer was raised to 4 MiB. The buffer was small when the SYNs were exchanged, so the scale became 0, and that could not be undone later.
 
-## Java: before connecting
+## Set the buffer before connecting
 
-In Java it matters **when** you call `setReceiveBufferSize`. A server calls it before binding to a port, a client before connecting.
+It matters **when** the receive buffer is set. The scale travels in the SYN, so the buffer has to be set before the SYNs are exchanged. A server sets `SO_RCVBUF` before `listen()`, a client before `connect()` (tcp(7)).
 
-```java
-import java.net.*;
-
-public class BufferOrder {
-    public static void main(String[] args) throws Exception {
-        InetAddress local = InetAddress.getLoopbackAddress();
-        try (ServerSocket server = new ServerSocket()) {   // no port yet
-            server.setReceiveBufferSize(1 << 17);          // first the buffer
-            server.bind(new InetSocketAddress(local, 0));  // then bind
-            try (Socket client = new Socket()) {           // the client does the same
-                client.setReceiveBufferSize(1 << 17);
-                client.connect(server.getLocalSocketAddress());
-                try (Socket accepted = server.accept()) {
-                    System.out.println(accepted.getReceiveBufferSize()); // 131072
-                }
-            }
-        }
-    }
-}
+```c
+int fd = socket(AF_INET, SOCK_STREAM, 0);
+int size = 4 << 20;                                         /* 4 MiB */
+setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &size, sizeof size);  /* first the buffer */
+bind(fd, (struct sockaddr *)&addr, sizeof addr);
+listen(fd, 8);                                              /* then listen */
 ```
 
-`new ServerSocket(8080)` binds at once. The Java documentation says that a large value set after that leaves the window at 64K, **without any error**.
+In the second line of the experiment, reading `SO_RCVBUF` on the socket returned by `accept()` gave 8388608. It inherited the value set on the listening socket, and the kernel reports double the value that was set (socket(7)).
 
-Linux is more forgiving, because it picks the first scale from the limit of its automatic tuning. But start with a small buffer, as in the third line of the experiment, and you are caught all the same.
+Setting it late gives no error. In the third line, too, `setsockopt()` succeeded and the value read back was 8388608. Yet the scale had already been fixed at 0, and the window never went past 65,535 bytes.
+
+If the buffer is left alone until after the handshake, Linux has already picked the first scale from the limit of its automatic tuning (scale 10 in the first line), so a buffer that grows later can still be used in full. Only a buffer made small before the handshake, as in the third line, locks the scale at 0.
 
 ### First of all, leave it alone
 
@@ -119,6 +108,6 @@ So it is usually better not to touch it. In the experiment too, the untouched co
 - [RFC 7323](https://www.rfc-editor.org/rfc/rfc7323), sections 1.1 and 2. The 64 KiB limit of a 16-bit window, the option that shifts it, at most 14 places and 1 GiB, both sides having to send it in their SYN, the window of a SYN not being shifted, the scale being fixed when the connection opens.
 - [RFC 9293, section 3.1](https://www.rfc-editor.org/rfc/rfc9293#section-3.1). The 16-bit Window field.
 - Linux kernel documentation, [IP Sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html). The three values of `tcp_rmem`, automatic tuning with `tcp_moderate_rcvbuf`, SO_RCVBUF switching it off, `tcp_window_scaling`.
-- Linux manual, [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html). SO_RCVBUF and `rmem_max`.
-- Java 21 documentation, [ServerSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/ServerSocket.html) and [Socket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Socket.html). When to call `setReceiveBufferSize`.
-- The experiment ran in a network namespace cut off from the outside, with `tc netem` stretching the round trip to 100 ms, on kernel 6.18 and OpenJDK 21. Speeds differ from machine to machine.
+- Linux manual, [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html). SO_RCVBUF and `rmem_max`, the kernel doubling the value set and `getsockopt()` returning the doubled value.
+- Linux manual, [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html). On individual connections, the socket buffer size must be set before `listen()` or `connect()` to take effect.
+- The experiment ran C programs built statically with gcc 14 on the loopback of an Alpine 3.23 container cut off from the outside (kernel 6.18, iproute2 6.17.0, tcpdump 4.99.5), with `tc netem` stretching the round trip to 100 ms. The scale came from `ss -ti`, and the largest window from the window values captured with tcpdump, scaled. Speeds differ from machine to machine.

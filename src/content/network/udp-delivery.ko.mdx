@@ -29,12 +29,12 @@ UDP 로 보낸 데이터그램이 이렇습니다. 길에서 사라지거나 차
 
 RFC 768 은 첫머리에서 "전달과 중복 방지는 보장하지 않는다"고 적습니다. 순서 번호도 확인 응답도 없으니 UDP 가 손쓸 방법이 없습니다.
 
-자바 문서도 같은 말을 합니다.
+운영체제의 설명서와 그 아래 IP 의 규격도 같은 말을 합니다.
 
-| 클래스 | 문서가 적은 것 |
+| 문서 | 적은 것 |
 |---|---|
-| `DatagramPacket` | "패킷 전달은 보장되지 않는다" |
-| `DatagramSocket` | "하나하나 따로 주소가 붙고 따로 경로가 정해진다", "서로 다른 길로 가서 어떤 순서로든 도착할 수 있다" |
+| 리눅스 udp(7) | "연결 없는, 믿을 수 없는 데이터그램 서비스", "도착하기 전에 순서가 바뀌거나 중복될 수 있다" |
+| RFC 791 (IP) 1.4절 | "데이터그램 하나하나를 다른 데이터그램과 상관없는 독립된 것으로 다룬다" |
 
 순서가 바뀌는 까닭이 둘째 줄에 있습니다. 데이터그램마다 **따로 길을 가기** 때문에, 늦게 떠난 것이 먼저 닿을 수 있습니다.
 
@@ -61,23 +61,19 @@ DNS 는 일반 질의에 UDP 를 씁니다. RFC 1035 는 그러면서 두 가지
 - "UDP 로 보낸 질의는 사라질 수 있으므로 **재전송 전략이 필요하다**"
 - "질의나 응답의 순서가 바뀔 수 있다"
 
-자바로 쓰면 기다릴 시간을 정하고, 시간이 지나면 다시 보내는 반복문이 됩니다.
+C 로 쓰면 기다릴 시간을 소켓에 정해 두고, 시간이 지나면 다시 보내는 반복문이 됩니다. `SO_RCVTIMEO` 를 정해 두면 그 시간 안에 답이 없을 때 `recv` 가 -1 을 돌려주고 `errno` 는 `EAGAIN` 이나 `EWOULDBLOCK` 이 됩니다.
 
-```java
-InetAddress server = InetAddress.getByName("127.0.0.1");
-byte[] query = "HELLO".getBytes(StandardCharsets.UTF_8);
-try (DatagramSocket socket = new DatagramSocket()) {
-    socket.setSoTimeout(1000); // 답을 1초까지만 기다린다
-    for (int attempt = 1; attempt <= 3; attempt++) {
-        socket.send(new DatagramPacket(query, query.length, server, 9000));
-        try {
-            socket.receive(new DatagramPacket(new byte[512], 512));
-            System.out.println(attempt + "번째 질의에 답이 왔다");
-            return;
-        } catch (SocketTimeoutException e) {
-            System.out.println(attempt + "번째 질의는 1초 동안 답이 없다");
-        }
+```c
+struct timeval wait = {.tv_sec = 1}; /* 답을 1초까지만 기다린다 */
+setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof wait);
+for (int attempt = 1; attempt <= 3; attempt++) {
+    sendto(fd, "HELLO", 5, 0, (struct sockaddr *)&server, sizeof server);
+    if (recv(fd, buf, sizeof buf, 0) >= 0) {
+        printf("%d번째 질의에 답이 왔다\n", attempt);
+        break;
     }
+    if (errno == EAGAIN || errno == EWOULDBLOCK)
+        printf("%d번째 질의는 1초 동안 답이 없다\n", attempt);
 }
 ```
 
@@ -88,7 +84,7 @@ try (DatagramSocket socket = new DatagramSocket()) {
 2번째 질의에 답이 왔다
 ```
 
-`setSoTimeout` 을 빼면 `receive` 는 답이 올 때까지 **끝없이** 기다립니다. UDP 로 무엇을 물을 때 가장 먼저 챙길 줄입니다.
+`SO_RCVTIMEO` 를 정하지 않으면 기본값이 0 이라 `recv` 는 답이 올 때까지 **끝없이** 기다립니다. UDP 로 무엇을 물을 때 가장 먼저 챙길 줄입니다.
 
 ## 그래도 UDP 를 고르는 때
 
@@ -104,5 +100,7 @@ try (DatagramSocket socket = new DatagramSocket()) {
 
 - [RFC 768 (UDP)](https://www.rfc-editor.org/rfc/rfc768). 전달과 중복 방지를 보장하지 않음.
 - [RFC 1035 4.2.1절](https://www.rfc-editor.org/rfc/rfc1035#section-4.2.1). UDP 로 보낸 DNS 질의는 사라지거나 순서가 바뀔 수 있고, 재전송 전략이 필요함.
-- 자바 21 문서 [DatagramSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/DatagramSocket.html), [DatagramPacket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/DatagramPacket.html). 데이터그램마다 따로 가는 길, 보장하지 않는 전달, `setSoTimeout`.
-- `nc` 의 결과는 우분투 24.04 (WSL 2) 에서, 자바 코드의 출력은 OpenJDK 21 에서 얻었습니다.
+- [udp(7)](https://man7.org/linux/man-pages/man7/udp.7.html). 연결 없고 믿을 수 없는 데이터그램 서비스, 도착 전에 순서가 바뀌거나 중복될 수 있음.
+- [RFC 791 (IP) 1.4절](https://www.rfc-editor.org/rfc/rfc791#section-1.4). 데이터그램 하나하나를 다른 데이터그램과 상관없는 독립된 것으로 다룸.
+- [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html) 의 `SO_RCVTIMEO`(기본값 0 이면 끝없이 기다림), [recv(2)](https://man7.org/linux/man-pages/man2/recv.2.html) 의 `EAGAIN`, `EWOULDBLOCK`.
+- `nc` 의 결과는 우분투 24.04 (WSL 2) 에서, C 프로그램의 출력은 네트워크를 끈 gcc:14 컨테이너(GCC 14.4.0, 루프백만 씀)에서 얻었습니다.

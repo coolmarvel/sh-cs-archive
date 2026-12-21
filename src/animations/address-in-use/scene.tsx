@@ -4,7 +4,7 @@
 // 주소를 적은 명패가 내려와 앉는다. 0.0.0.0 명패는 두 자리를 합친 폭이라 하나라도 차 있으면 앉을 수 없다.
 import { Block, Cross, Device, Pill, Say, ScenePlayer, Zone, type Point } from "@/components/stage";
 import { useLocale } from "@/lib/i18n/locale-context";
-import { SEATS, describe, scenarios, type ServerId, type Want } from "./frames";
+import { PID, SEATS, describe, scenarios, type ServerId, type Want } from "./frames";
 
 const TONE = { 1: "active", 2: "violet", 3: "teal" } as const;
 
@@ -76,7 +76,7 @@ export function AddressInUseScene() {
                   size={v.pick(96, 56)}
                   label={
                     s.pid && id === 1
-                      ? "pid 3587"
+                      ? `pid ${PID}`
                       : ko
                         ? `서버 ${id}${off ? " 꺼짐" : ""}`
                         : `Server ${id}${off ? " off" : ""}`

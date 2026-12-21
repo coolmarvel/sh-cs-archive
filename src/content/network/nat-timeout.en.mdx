@@ -70,31 +70,30 @@ tcp      6 119 TIME_WAIT src=192.168.0.10 dst=203.0.113.80 ...
 
 Both are one second below the default. Closing the connection swapped the five-day timer for a two-minute one.
 
-## Java: shorter keep-alives
+## Shorter keep-alives
 
 If a long-idle connection crosses a NAT, turn on keep-alive in the application and make it **short**. Programs that hold on to connections for long, such as a database connection pool, are the typical case.
 
-Turn on `SO_KEEPALIVE`. Since Java 11, `jdk.net.ExtendedSocketOptions` sets the times per connection.
+On Linux it is set per socket with `setsockopt()`. The switch is the socket-level `SO_KEEPALIVE`, and the times and the count are three TCP-level options. Any value not set on the socket follows the system-wide default.
 
-```java
-import java.net.Socket;
-import java.net.StandardSocketOptions;
-import jdk.net.ExtendedSocketOptions;
+| Socket option | Meaning | If not set (sysctl) |
+|---|---|---|
+| `SO_KEEPALIVE` | Turns keep-alive on | Off |
+| `TCP_KEEPIDLE` | Idle seconds before the first probe | `net.ipv4.tcp_keepalive_time` 7200 |
+| `TCP_KEEPINTVL` | Seconds between probes while there is no answer | `net.ipv4.tcp_keepalive_intvl` 75 |
+| `TCP_KEEPCNT` | Probes sent before giving up | `net.ipv4.tcp_keepalive_probes` 9 |
 
-public class KeepAlive {
-    public static void main(String[] args) throws Exception {
-        try (Socket socket = new Socket()) {
-            socket.setOption(StandardSocketOptions.SO_KEEPALIVE, true);
-            // first probe after 10 idle minutes, then every 60 s, up to 5 times
-            socket.setOption(ExtendedSocketOptions.TCP_KEEPIDLE, 600);
-            socket.setOption(ExtendedSocketOptions.TCP_KEEPINTERVAL, 60);
-            socket.setOption(ExtendedSocketOptions.TCP_KEEPCOUNT, 5);
-            System.out.println(socket.getOption(ExtendedSocketOptions.TCP_KEEPIDLE)); // 600
-            // socket.connect(...) comes after this
-        }
-    }
-}
+In C it is four lines. After 10 idle minutes the first probe goes out; while there is no answer, probes follow every 60 seconds, up to 5 in all.
+
+```c
+int on = 1, idle = 600, intvl = 60, cnt = 5;
+setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &on, sizeof on);
+setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof idle);
+setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &intvl, sizeof intvl);
+setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &cnt, sizeof cnt);
 ```
+
+The three TCP-level options are Linux ones, and tcp(7) says they should not be used in code intended to be portable.
 
 > The default idle time before the first probe depends on the system but is typically 2 hours. `SO_KEEPALIVE` alone does not help against a NAT that removes lines sooner than that.
 
@@ -108,4 +107,5 @@ public class KeepAlive {
 - [RFC 4787](https://www.rfc-editor.org/rfc/rfc4787) section 4.3 REQ-5 and REQ-6. 2 minutes for UDP with 5 recommended, refreshed by outbound packets, values varying greatly between devices.
 - [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122) section 4.2.3.6. Keep-alive is off by default, and when on, the idle time defaults to at least 2 hours.
 - Linux kernel documentation, [Netfilter Conntrack Sysfs variables](https://www.kernel.org/doc/html/v7.3/networking/nf_conntrack-sysctl.html). The default timers.
-- Java 21 documentation, [ExtendedSocketOptions](https://docs.oracle.com/en/java/javase/21/docs/api/jdk.net/jdk/net/ExtendedSocketOptions.html) and [StandardSocketOptions](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/StandardSocketOptions.html). The code was run on OpenJDK 21.
+- [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html). `TCP_KEEPIDLE`, `TCP_KEEPINTVL`, `TCP_KEEPCNT` and the advice not to use them in portable code; `tcp_keepalive_time` 7200, `tcp_keepalive_intvl` 75, `tcp_keepalive_probes` 9. [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html) `SO_KEEPALIVE`.
+- Experiment: the four C lines were run in a gcc:14 container (Linux 6.18 on WSL2, network off) and `getsockopt()` read back 600, 60 and 5. The defaults 7200, 75 and 9 were read from `/proc/sys/net/ipv4/` in the same place, and a socket with no options set read back `SO_KEEPALIVE` 0 and exactly these three values.

@@ -78,44 +78,31 @@ Both match the captured values in the table above.
 
 > RFC 1624 corrected the earlier equation of RFC 1141, which produced 0xFFFF where the answer should have been 0x0000.
 
-## Fixing it in Java
+## Fixing it in pseudo-code
 
-This is the equation written out as it is. A Java `int` has 32 bits, so adding two 16-bit values cannot overflow it, and `>>> 16` takes the carry out.
+This is the equation written out as it is. Adding two 16-bit values can overflow into a 17th bit, so the carry is taken out and added back at the lowest bit.
 
-```java
-public class Checksum {
-    // 16-bit one's complement addition: add the overflow carry back at the bottom
-    static int add16(int a, int b) {
-        int s = a + b;
-        return (s & 0xFFFF) + (s >>> 16);
-    }
+```text
+add16(a, b):                            # 16-bit one's complement addition
+    s = a + b
+    return (low 16 bits of s) + (s shifted right by 16 bits)
 
-    // RFC 1624 equation 3: HC' = ~(~HC + ~m + m')
-    static int adjust(int hc, int[] olds, int[] news) {
-        int c = ~hc & 0xFFFF;
-        for (int m : olds) c = add16(c, ~m & 0xFFFF);
-        for (int m : news) c = add16(c, m);
-        return ~c & 0xFFFF;
-    }
-
-    public static void main(String[] args) {
-        int[] inside = {0xC0A8, 0x000A};   // 192.168 and 0.10
-        int[] outside = {0xC633, 0x6428};  // 198.51 and 100.40
-        // A's TCP checksum: only the source address in the pseudo header changes
-        System.out.printf("%04x%n", adjust(0x1774, inside, outside)); // adca
-        // A's IP header checksum: the address plus TTL 64 -> 63 (TTL and protocol share a word)
-        System.out.printf("%04x%n", adjust(0xBEDA,
-            new int[] {0xC0A8, 0x000A, 0x4006},
-            new int[] {0xC633, 0x6428, 0x3F06}));                    // 5631
-        // B's TCP checksum: address and port 50000 -> 3732
-        System.out.printf("%04x%n", adjust(0x9C75,
-            new int[] {0xC0A8, 0x0014, 50000},
-            new int[] {0xC633, 0x6428, 3732}));                      // e792
-    }
-}
+adjust(HC, old words, new words):       # RFC 1624 equation 3: HC' = ~(~HC + ~m + m')
+    c = low 16 bits of (~HC)
+    for each old word m: c = add16(c, low 16 bits of (~m))
+    for each new word m: c = add16(c, m)
+    return low 16 bits of (~c)
 ```
 
-The third line is for B from [two PCs on the same port](/en/learn/network/napt-ports/). Its port changed too, so the port goes in as one more word. All three values match the capture.
+Putting in the three cases gives this.
+
+| What | HC | Old words | New words | HC' |
+|---|---|---|---|---|
+| A's TCP checksum | 0x1774 | 0xC0A8, 0x000A | 0xC633, 0x6428 | 0xadca |
+| A's IP header checksum | 0xbeda | 0xC0A8, 0x000A, 0x4006 | 0xC633, 0x6428, 0x3F06 | 0x5631 |
+| B's TCP checksum | 0x9c75 | 0xC0A8, 0x0014, 0xC350 | 0xC633, 0x6428, 0x0E94 | 0xe792 |
+
+The third line is for B in the run of [two PCs on the same port](/en/learn/network/napt-ports/) where B got port 3732. Its port changed from 50000 (0xC350) to 3732 (0x0E94), so the port goes in as one more word. All three values match the capture.
 
 > Folding once in `add16` is enough. Both values are at most 0xFFFF, so the sum is at most 0x1FFFE, and one fold brings it to at most 0xFFFF.
 
@@ -128,7 +115,7 @@ ip netns exec a tcpdump -nvv -i eth0
 ip netns exec s tcpdump -nvv -i eth0
 ```
 
-The values differ for every connection. Put the inside values into the Java code above, and the outside values should come out.
+The values differ for every connection. Put the inside values into the equation above, and the outside values should come out.
 
 ## Check yourself
 
@@ -139,4 +126,4 @@ The values differ for every connection. Put the inside values into the Java code
 - [RFC 3022](https://www.rfc-editor.org/rfc/rfc3022) section 4.1: the fields NAT changes in IP, TCP, UDP and ICMP headers, the pseudo header, and the exception for UDP with checksum 0. Section 4.2: adjusting a checksum by the difference.
 - [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) section 3.1: the pseudo header in the TCP checksum. [RFC 768](https://www.rfc-editor.org/rfc/rfc768): what a UDP checksum of 0 means.
 - [RFC 1624](https://www.rfc-editor.org/rfc/rfc1624) Computation of the Internet Checksum via Incremental Update. Section 3: equation 3 and the problem with the equation of RFC 1141.
-- Experiment: the inside and the outside of a network built with Linux network namespaces were captured with `tcpdump -nvv -xx`. The Java code was run on OpenJDK 21 and gives the same values.
+- Experiment: the inside and the outside of a network built with Linux network namespaces were captured with `tcpdump -nvv -xx`. The three values in the table were checked again by a calculation that follows the pseudo-code as written.

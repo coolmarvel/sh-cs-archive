@@ -9,7 +9,7 @@ import { MACHINE_IP, PROGRAMS, describe, scenarios, type ProgramId } from "./fra
 export function TransportLayerScene() {
   const ko = useLocale() === "ko";
   const NAME: Record<ProgramId, string> = {
-    java: ko ? "자바 앱" : "Java app",
+    chat: ko ? "채팅 서버" : "Chat server",
     web: ko ? "웹 서버" : "Web server",
     dns: ko ? "DNS 서버" : "DNS server",
   };
@@ -117,7 +117,7 @@ export function TransportLayerScene() {
                   tone={
                     s.done || last === id
                       ? "done"
-                      : s.known && id !== "java"
+                      : s.known && id !== "chat"
                         ? "active"
                         : lit
                           ? "focus"

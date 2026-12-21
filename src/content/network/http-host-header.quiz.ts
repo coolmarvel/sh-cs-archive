@@ -44,25 +44,19 @@ export const HTTP_HOST_HEADER_QUIZ: readonly QuizQuestion[] = [
   },
   {
     prompt: {
-      ko: "자바 21 HttpRequest.newBuilder(uri) 에서 header 메서드로 Host 헤더를 직접 넣으려 하면 어떤 일이 생기나?",
-      en: "What happens in Java 21 if user code tries to set the Host header manually on HttpRequest.newBuilder(uri) with default settings?",
+      ko: "대상 URI 가 http://localhost:8080/hello.txt 이다. 클라이언트가 이 서버에 직접 보내는 HTTP/1.1 요청의 Host 값은?",
+      en: "The target URI is http://localhost:8080/hello.txt. What Host value does a client send in an HTTP/1.1 request made directly to that server?",
     },
     choices: [
-      {
-        ko: "URI 의 호스트를 덮어쓰고 그대로 전송된다",
-        en: "It overwrites the host from the URI and sends cleanly",
-      },
-      {
-        ko: "Host 줄이 두 개가 되어 서버가 400 을 돌려준다",
-        en: "Two Host lines are sent and the server returns 400",
-      },
-      { ko: "IllegalArgumentException 예외가 발생한다", en: "It throws IllegalArgumentException" },
-      { ko: "경고 로그만 남기고 조용히 무시된다", en: "It logs a warning and is silently ignored" },
+      { ko: "127.0.0.1:8080", en: "127.0.0.1:8080" },
+      { ko: "localhost", en: "localhost" },
+      { ko: "localhost:8080/hello.txt", en: "localhost:8080/hello.txt" },
+      { ko: "localhost:8080", en: "localhost:8080" },
     ],
-    answer: 2,
+    answer: 3,
     explanation: {
-      ko: "자바 HttpClient 는 URI 에서 Host 를 스스로 만들며 connection, content-length, expect, host, upgrade 다섯 헤더를 사용자 코드에서 막는다. 기본 설정에서 Host 를 넣으면 IllegalArgumentException(restricted header name)을 던진다.",
-      en: "Java HttpClient generates Host from the URI and restricts five headers by default (connection, content-length, expect, host, upgrade). Setting Host manually throws IllegalArgumentException for a restricted header name.",
+      ko: "RFC 9112 3.2절: 대상 URI 에 authority 가 있으면 Host 는 그 authority 와 똑같아야 한다(사용자 정보만 뺀다). authority 는 호스트와 포트이므로 localhost:8080 이다. 경로 /hello.txt 는 요청 줄로 가고, 이름을 IP 주소로 바꾸어 적지 않는다.",
+      en: "RFC 9112 section 3.2: if the target URI has an authority, Host must be identical to it, minus any userinfo. The authority is the host and port, so the value is localhost:8080. The path /hello.txt goes into the request line, and the name is not rewritten as an IP address.",
     },
   },
 ];

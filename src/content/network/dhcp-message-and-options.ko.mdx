@@ -2,7 +2,7 @@ import { DhcpMessageAndOptionsScene } from "@/animations/dhcp-message-and-option
 import { Quiz } from "@/components/quiz/quiz";
 import { DHCP_MESSAGE_AND_OPTIONS_QUIZ } from "./dhcp-message-and-options.quiz";
 
-DHCP 요청과 응답은 **모두 모양이 하나**입니다. 첫 칸 `op` 만 요청이면 1, 응답이면 2 로 다르고, 자바로 치면 필드가 고정된 DTO 하나를 클라이언트와 서버가 돌려 쓰는 셈입니다.
+DHCP 요청과 응답은 **모두 모양이 하나**입니다. 첫 칸 `op` 만 요청이면 1, 응답이면 2 로 다르고, 칸의 자리와 크기가 정해진 양식 한 장을 클라이언트와 서버가 번갈아 채워 보내는 셈입니다.
 
 고정 칸 236바이트 뒤에 매직 쿠키 4바이트와 가변 **옵션(TLV)** 이 이어집니다. IP 주소뿐 아니라 서브넷 마스크, 게이트웨이, DNS 서버까지 한 통에 담아 보내는 비결이 바로 이 옵션 구역입니다.
 
@@ -63,54 +63,37 @@ DHCP 요청과 응답은 **모두 모양이 하나**입니다. 첫 칸 `op` 만 
 | 6 | DNS 서버 | [이름 풀이](/learn/network/recursive-and-iterative/) 를 맡길 서버 |
 | 61 | 클라이언트 식별자 | 서버가 이 PC 를 알아보는 이름표. 없으면 `chaddr` 로 |
 
-## 자바로 메시지 만들어 보기
+## 바이트로 조립하고 옵션 읽기
 
-칸의 자리가 고정이라 `ByteBuffer` 로 그대로 조립하고 옵션을 다시 읽을 수 있습니다.
-
-```java
-import java.nio.ByteBuffer;
-import java.util.HexFormat;
-
-public class DhcpMessage {
-    static ByteBuffer discover(byte[] mac, int xid, boolean broadcast) {
-        ByteBuffer m = ByteBuffer.allocate(300);                           // 빅 엔디언이 기본이다
-        m.put((byte) 1).put((byte) 1).put((byte) 6).put((byte) 0);         // op, htype, hlen, hops
-        m.putInt(xid);
-        m.putShort((short) 0).putShort((short) (broadcast ? 0x8000 : 0));  // secs, flags
-        m.position(28).put(mac);                                           // chaddr
-        m.position(236).putInt(0x63825363);                                // 매직 쿠키
-        m.put(new byte[] {53, 1, 1});                                      // 옵션 53: DISCOVER
-        m.put(new byte[] {55, 3, 1, 3, 6});                                // 옵션 55: 받고 싶은 옵션
-        m.put((byte) 255);                                                 // 끝
-        return m;
-    }
-
-    static void printOptions(ByteBuffer m) {
-        m.position(240);                                                   // 고정 236 + 쿠키 4
-        for (int code; (code = m.get() & 255) != 255; ) {
-            if (code == 0) continue;                                       // 채움
-            byte[] value = new byte[m.get() & 255];
-            m.get(value);
-            System.out.println("option " + code + ": " + HexFormat.ofDelimiter(" ").formatHex(value));
-        }
-    }
-
-    public static void main(String[] args) {
-        byte[] mac = HexFormat.of().parseHex("02000000000a");
-        ByteBuffer m = discover(mac, 0x3d1e0a01, true);
-        System.out.printf("bytes=%d xid=%08x flags=%04x%n", m.capacity(), m.getInt(4), m.getShort(10));
-        printOptions(m);
-    }
-}
-```
+칸의 자리와 크기가 정해져 있으니 0 으로 채운 바이트 배열에 자리만 맞춰 값을 적으면 메시지가 됩니다. 여러 바이트로 된 수는 큰 자리부터 적습니다(네트워크 바이트 순서. 고정 칸은 RFC 951 3절, 옵션은 RFC 2132 2절). MAC 이 `02:00:00:00:00:0a` 인 PC 가 브로드캐스트 플래그를 켜고 보내는 DISCOVER 300바이트를 자리별로 적으면 이렇습니다.
 
 ```text
-bytes=300 xid=3d1e0a01 flags=8000
-option 53: 01
-option 55: 01 03 06
+자리        값(16진수)          칸
+0 ~ 3      01 01 06 00         op(요청), htype(이더넷), hlen(6), hops
+4 ~ 7      3d 1e 0a 01         xid
+10 ~ 11    80 00               flags: 브로드캐스트 비트
+28 ~ 33    02 00 00 00 00 0a   chaddr 앞 6바이트(PC 의 MAC)
+236 ~ 239  63 82 53 63         매직 쿠키
+240 ~      35 01 01            옵션 53, 길이 1, 값 1(DISCOVER)
+           37 03 01 03 06      옵션 55, 길이 3, 받고 싶은 옵션 1, 3, 6
+           ff                  옵션 255: 끝
+나머지      00                  0 으로 채움
 ```
 
-옵션을 읽을 때 `& 255` 를 빠뜨리면 바이트 255 가 `-1` 로 읽혀 끝을 못 찾습니다. 옵션 51, 58, 59 로 받은 **임대 시간과 타이머**가 어떻게 돌아가는지는 다음 [임대와 타이머: T1, T2](/learn/network/dhcp-lease-and-timers/) 레슨에서 이어서 봅니다.
+옵션은 번호 1바이트, 길이 1바이트, 값 차례인데 **번호 0(채움)과 255(끝)만은 길이 칸 없이 번호 1바이트뿐**입니다. 길이 칸의 값에는 번호와 길이 두 바이트가 들지 않습니다(RFC 2132 2, 3.1, 3.2절). 그래서 읽는 쪽은 이렇게 걷습니다.
+
+```text
+자리 = 240                                 # 고정 236 + 쿠키 4
+되풀이:
+    번호 = 메시지[자리]
+    번호가 255 이면 멈춘다                  # 끝: 길이 칸 없음
+    번호가 0 이면 자리 = 자리 + 1, 처음으로  # 채움: 길이 칸 없음
+    길이 = 메시지[자리 + 1]
+    값   = 메시지[자리 + 2] 부터 길이만큼
+    자리 = 자리 + 2 + 길이
+```
+
+위 메시지를 이렇게 읽으면 `옵션 53: 01` 과 `옵션 55: 01 03 06` 이 나오고 255 에서 멈춥니다. 0 과 255 를 따로 다루지 않으면 그다음 바이트를 길이로 잘못 읽어 엉뚱한 자리로 건너뜁니다. 옵션 51, 58, 59 로 받은 **임대 시간과 타이머**가 어떻게 돌아가는지는 다음 [임대와 타이머: T1, T2](/learn/network/dhcp-lease-and-timers/) 레슨에서 이어서 봅니다.
 
 ## 확인 퀴즈
 
@@ -119,6 +102,7 @@ option 55: 01 03 06
 ## 출처
 
 - [RFC 2131](https://www.rfc-editor.org/rfc/rfc2131.txt) Dynamic Host Configuration Protocol: 2절 메시지 형식, 4.1절 브로드캐스트 플래그와 답장 경로.
-- [RFC 2132](https://www.rfc-editor.org/rfc/rfc2132.txt) DHCP Options and BOOTP Vendor Extensions: 매직 쿠키와 옵션 번호(1, 3, 6, 50, 51, 53, 54, 55, 58, 59, 61, 255).
+- [RFC 951](https://www.rfc-editor.org/rfc/rfc951.txt) Bootstrap Protocol (BOOTP): 3절 고정 칸의 수는 네트워크 바이트 순서(큰 자리 먼저).
+- [RFC 2132](https://www.rfc-editor.org/rfc/rfc2132.txt) DHCP Options and BOOTP Vendor Extensions: 2절 옵션 형식(길이 칸이 없는 0 과 255, 길이에 번호와 길이 바이트는 들지 않음, 네트워크 바이트 순서), 3.1, 3.2절 채움과 끝, 매직 쿠키와 옵션 번호(1, 3, 6, 50, 51, 53, 54, 55, 58, 59, 61, 255).
 - [busybox udhcpc](https://manpages.debian.org/bookworm/udhcpc/udhcpc.8.en.html)(`-B` 브로드캐스트 플래그).
-- `udhcpc -B` 브로드캐스트 응답과 `DhcpMessage.java` 실행 결과는 리눅스 6.18 컨테이너(OpenJDK 21)에서 2026-12-16 에 확인.
+- `udhcpc -B` 브로드캐스트 응답은 리눅스 6.18 컨테이너에서 2026-12-16 에 확인.

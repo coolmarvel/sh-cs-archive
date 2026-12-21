@@ -62,31 +62,31 @@ export const DHCP_MESSAGE_AND_OPTIONS_QUIZ: readonly QuizQuestion[] = [
   },
   {
     prompt: {
-      ko: "자바 ByteBuffer 로 DHCP 옵션 구역을 읽을 때 m.get() 뒤에 & 255 를 붙이지 않으면 어떤 문제가 생기는가?",
-      en: "When parsing DHCP options with a Java ByteBuffer, what goes wrong if you omit & 255 after m.get()?",
+      ko: "DHCP 옵션 구역을 앞에서부터 읽다가 번호 0 을 만났다. 다음에 할 일은?",
+      en: "Reading a DHCP options area from the start, you reach code 0. What comes next?",
     },
     choices: [
       {
-        ko: "옵션 끝 표지인 255(0xff)가 부호 있는 byte 로 -1 로 읽혀 끝 조건을 못 찾는다",
-        en: "The end-of-options marker 255 (0xff) is read as -1 as a signed byte, so the loop misses the end",
+        ko: "다음 바이트를 길이로 읽고 그만큼 건너뛴다",
+        en: "Read the next byte as a length and skip that many bytes",
       },
       {
-        ko: "ByteBuffer 의 바이트 순서가 리틀 엔디언으로 바뀐다",
-        en: "The ByteBuffer switches from big-endian to little-endian",
+        ko: "옵션 구역이 끝났다고 보고 읽기를 멈춘다",
+        en: "Treat it as the end of the options and stop reading",
       },
       {
-        ko: "고정 칸 236바이트가 자동으로 300바이트로 늘어난다",
-        en: "The 236 fixed bytes grow to 300 bytes automatically",
+        ko: "길이 칸이 없으니 그 1바이트만 넘기고 바로 다음 바이트를 번호로 읽는다",
+        en: "It has no length byte, so skip just that byte and read the next byte as a code",
       },
       {
-        ko: "매직 쿠키 99, 130, 83, 99 가 0 으로 지워진다",
-        en: "The magic cookie 99, 130, 83, 99 is zeroed out",
+        ko: "메시지가 망가졌다고 보고 통째로 버린다",
+        en: "Treat the message as corrupt and drop it",
       },
     ],
-    answer: 0,
+    answer: 2,
     explanation: {
-      ko: "자바의 byte 는 -128 ~ 127 부호 있는 정수이므로 0xff(255)를 그대로 읽으면 -1 이 됩니다. & 255 로 부호 없는 0 ~ 255 정수로 바꿔야 옵션 끝(255)과 128 이상 길이를 바르게 읽습니다.",
-      en: "Java's byte is signed (-128 to 127), so 0xff (255) reads as -1. Masking with & 255 converts it to an unsigned 0..255 int so both the end marker (255) and lengths >= 128 work properly.",
+      ko: "번호 0 은 채움 옵션이고, 255 와 함께 길이 칸 없이 번호 1바이트뿐인 두 옵션입니다(RFC 2132 2, 3.1절). 끝을 알리는 것은 255 이고, 나머지 옵션은 번호 뒤에 길이 1바이트가 옵니다.",
+      en: "Code 0 is the pad option; together with 255 it is one of the only two options that are a single code byte with no length (RFC 2132 sections 2 and 3.1). The end marker is 255, and every other option has a length byte after its code.",
     },
   },
 ];

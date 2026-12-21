@@ -55,33 +55,23 @@ RTO 는 왕복 시간을 재서 정합니다. 평균만 쓰면 조금만 늦어�
 
 > 다시 보낸 조각의 ACK 로는 왕복을 재지 않습니다. 처음 것의 답인지 다시 보낸 것의 답인지 모르기 때문입니다. **Karn 알고리즘**이라 부릅니다. 타임스탬프 옵션이 있으면 구별할 수 있어 잴 수 있습니다.
 
-## 자바로 RTO 셈하기
+## RTO 셈하기
 
-왕복이 100 ms 로 안정되다가 한 번 300 ms 로 튀는 경우입니다.
+왕복이 100 ms 로 안정되다가 한 번 300 ms 로 튀는 경우입니다. RFC 6298 2절의 식을 의사 코드로 옮기고, 마지막 두 줄에 표준과 리눅스의 바닥값을 따로 적었습니다. 표준 식의 시계 눈금 G 는 아주 작다고 보고 뺐습니다.
 
-```java
-public class Rto {
-    double srtt = -1, rttvar;
-
-    void sample(double ms) {
-        if (srtt < 0) {                 // 첫 값
-            srtt = ms;
-            rttvar = ms / 2;
-        } else {                        // 새 값은 조금씩만 섞는다
-            rttvar = 0.75 * rttvar + 0.25 * Math.abs(srtt - ms);
-            srtt = 0.875 * srtt + 0.125 * ms;
-        }
-        double margin = 4 * rttvar;
-        System.out.printf("왕복 %3.0f -> SRTT %.0f, 여유 %3.0f, 표준 %.0f, 리눅스 %.0f%n",
-                ms, srtt, margin, Math.max(srtt + margin, 1000), srtt + Math.max(margin, 200));
-    }
-
-    public static void main(String[] args) {
-        Rto rto = new Rto();
-        for (double ms : new double[] {100, 100, 100, 100, 100, 300}) rto.sample(ms);
-    }
-}
+```text
+첫 왕복 R 을 재면
+    SRTT = R
+    RTTVAR = R / 2
+그 뒤로 왕복 R 을 잴 때마다                 새 값은 조금씩만 섞는다
+    RTTVAR = 3/4 × RTTVAR + 1/4 × |SRTT - R|
+    SRTT = 7/8 × SRTT + 1/8 × R
+여유 = 4 × RTTVAR
+표준의 RTO = max(SRTT + 여유, 1000 ms)
+리눅스의 RTO = SRTT + max(여유, 200 ms)
 ```
+
+왕복 100, 100, 100, 100, 100, 300 ms 를 차례로 넣어 셈하면 이렇습니다.
 
 ```text
 왕복 100 -> SRTT 100, 여유 200, 표준 1000, 리눅스 300
@@ -107,7 +97,9 @@ public class Rto {
 
 세 번 시간을 넘기는 동안 ssthresh 는 처음 절반인 62 그대로이고 기다림만 두 배씩 늡니다.
 
-기다림이 이렇게 길어지므로, 길이 끊겨도 자바의 `write()` 가 바로 실패하지는 않습니다. 리눅스는 `tcp_retries2` 가 15 일 때 **15분** 넘게 다시 보낸 뒤에야 연결을 포기합니다. 응답을 기다리는 쪽에 `setSoTimeout` 을 걸어 두어야 하는 까닭입니다.
+기다림이 이렇게 길어지므로, 길이 끊겨도 `write()` 는 바로 실패하지 않습니다. `write()` 가 성공했다는 것은 보내는 버퍼에 넣었다는 뜻일 뿐, 상대에게 닿았다는 뜻이 아닙니다(send(2)). 리눅스는 `tcp_retries2` 가 15 일 때 **15분** 넘게 다시 보낸 뒤에야 연결을 포기하고 `ETIMEDOUT` 을 알립니다(tcp(7)).
+
+그래서 응답을 기다리는 쪽은 읽기에 시간제한(`SO_RCVTIMEO` 나 `poll()` 의 제한 시간)을 둡니다. 확인받지 못한 데이터를 기다리는 한도를 소켓마다 정하는(대개 줄이는) `TCP_USER_TIMEOUT` 도 있습니다([창 0 과 창 탐색](/learn/network/zero-window/)).
 
 ## 시간 초과를 피하려는 장치
 
@@ -128,4 +120,5 @@ public class Rto {
 - [RFC 5682](https://www.rfc-editor.org/rfc/rfc5682). F-RTO.
 - 리눅스 커널 v6.12 [include/net/tcp.h](https://github.com/torvalds/linux/blob/v6.12/include/net/tcp.h). 200 ms, 1초, 120초, 그리고 SRTT 에 여유를 더하는 식. 여유의 바닥값은 [net/ipv4/tcp_input.c](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/tcp_input.c) 에 있습니다.
 - 리눅스 커널 문서 [IP Sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html). `tcp_retries2` 의 924.6초, `tcp_early_retrans`(TLP), `tcp_frto`.
-- 자바 코드는 OpenJDK 21 에서 돌렸습니다. 길을 끊는 실험은 바깥과 끊긴 네트워크 이름 공간에서 했고 커널은 6.18 입니다.
+- 리눅스 매뉴얼 [send(2)](https://man7.org/linux/man-pages/man2/send.2.html). 보내기가 성공해도 전달되었다는 뜻은 없음. [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html). 다시 보낸 데이터를 상대가 끝내 확인하지 않으면 `ETIMEDOUT`, `TCP_USER_TIMEOUT`. [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html). `SO_RCVTIMEO`.
+- 위 RTO 표는 식으로 셈한 값입니다. 길을 끊는 실험은 바깥과 끊긴 네트워크 이름 공간에서 했고 커널은 6.18 입니다.

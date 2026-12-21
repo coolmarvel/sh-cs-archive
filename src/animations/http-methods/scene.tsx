@@ -43,16 +43,14 @@ export function HttpMethodsScene() {
             {
               name: ko ? "멱등만" : "Idem only",
               value: ko
-                ? 'PUT, DELETE (닮은 자바: map.put("A", 150))'
-                : 'PUT, DELETE (like map.put("A", 150))',
+                ? "PUT, DELETE (A 를 150 으로 정하기)"
+                : "PUT, DELETE (like setting A = 150)",
               tone: isIdem ? "active" : undefined,
               mono: !ko,
             },
             {
               name: ko ? "둘 다 X" : "Neither",
-              value: ko
-                ? "POST, PATCH (닮은 자바: list.add(150))"
-                : "POST, PATCH (like list.add(150))",
+              value: ko ? "POST, PATCH (목록에 150 덧붙이기)" : "POST, PATCH (like appending 150)",
               tone: isNon ? "danger" : undefined,
               mono: !ko,
             },

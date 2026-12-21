@@ -185,7 +185,7 @@ export function IpReassemblyAndLossScene() {
                 w={v.pick(720, 356)}
                 size={v.pick(15, 12)}
                 depth={v.pick(8, 5)}
-                title={ko ? "B 의 재조립 표 (Map<FragKey, Buffer>)" : "B reassembly map (RFC 815)"}
+                title={ko ? "B 의 재조립 표 (RFC 815)" : "B reassembly map (RFC 815)"}
                 rows={rows}
               />
             </>

@@ -21,8 +21,8 @@ export const ADDRESS_IN_USE_QUIZ: readonly QuizQuestion[] = [
   },
   {
     prompt: {
-      ko: "서버를 켜는데 BindException: Cannot assign requested address 가 났다. 먼저 볼 것은?",
-      en: "Starting a server fails with BindException: Cannot assign requested address. What do you check first?",
+      ko: "서버를 켜는데 bind() 가 EADDRNOTAVAIL(Cannot assign requested address)로 실패했다. 먼저 볼 것은?",
+      en: "Starting a server, bind() fails with EADDRNOTAVAIL (Cannot assign requested address). What do you check first?",
     },
     choices: [
       {
@@ -35,8 +35,8 @@ export const ADDRESS_IN_USE_QUIZ: readonly QuizQuestion[] = [
     ],
     answer: 0,
     explanation: {
-      ko: "이 말은 그 주소를 이 컴퓨터에 붙일 수 없다는 뜻이다. 누가 쓰고 있다면 Address already in use, 권한이 없다면 Permission denied 라고 나온다.",
-      en: "It means the address cannot be assigned on this computer. A taken port says Address already in use, and a missing privilege says Permission denied.",
+      ko: "이 말은 그 주소를 이 컴퓨터에 붙일 수 없다는 뜻이다. 누가 쓰고 있다면 EADDRINUSE(Address already in use), 권한이 없다면 EACCES(Permission denied)가 나온다.",
+      en: "It means the address cannot be assigned on this computer. A taken port gives EADDRINUSE (Address already in use), and a missing privilege gives EACCES (Permission denied).",
     },
   },
   {

@@ -8,17 +8,17 @@ import { HTTP_CACHING_ETAG_QUIZ } from "./http-caching-etag.quiz";
 
 - 응답 나이가 신선 기간 안이면 **신선함(fresh)**이라 서버에 묻지 않고 쓰고, 넘으면 **상함(stale)**이라 `If-None-Match` 등으로 재확인한다.
 - 신선 기간 우선순위는 공유 캐시 `s-maxage` -> `max-age` -> `Expires - Date` -> `Last-Modified` 기반 짐작(흔히 10%) 순이다(RFC 9111 4.2.1절).
-- 바뀌지 않았으면 서버는 본문 없는 **304 Not Modified** 를 보내고, 캐시는 헤더를 갱신한 뒤 저장 본문을 쓴다. 자바 `HttpClient` 는 자동 캐시가 없어 304 와 빈 본문을 돌려준다.
+- 바뀌지 않았으면 서버는 본문 없는 **304 Not Modified** 를 보내고, 캐시는 헤더를 갱신한 뒤 저장 본문을 쓴다. 캐시가 없는 `curl` 은 304 를 받으면 본문도 파일도 남기지 않는다.
 - `If-None-Match` 는 **약한 비교**(`W/` 무시)를 쓰며, `no-cache` 는 저장 후 매번 확인, **`no-store` 가 저장 금지**다.
 
 ## 애니메이션으로 보기
 
-첫째 시나리오는 200 저장 -> 신선 적중 -> 상한 뒤 조건부 GET -> 304 재사용과 자바 `HttpClient` 의 빈 본문을 따라갑니다. 둘째 시나리오는 강한/약한 ETag 비교(`304` 대 `412`)와 `no-cache` 대 `no-store` 차이를 보여 줍니다.
+첫째 시나리오는 200 저장 -> 신선 적중 -> 상한 뒤 조건부 GET -> 304 재사용, 그리고 캐시가 없는 `curl` 이 받는 빈 304 를 따라갑니다. 둘째 시나리오는 강한/약한 ETag 비교(`304` 대 `412`)와 `no-cache` 대 `no-store` 차이를 보여 줍니다.
 
 <HttpCachingEtagScene />
 
 - [신선 기간과 304 재검증 0 ~ 3단계](?s=0&step=0#anim-1): 20초에는 캐시를 바로 쓰고, 65초에는 `If-None-Match` 로 물어 304 를 받아 헤더를 고치고 저장 본문 12바이트를 재사용한다.
-- [자바 HttpClient 4단계](?s=0&step=4#anim-1): `HttpClient` 는 자동 캐시를 두지 않으므로 304 의 본문은 빈 글자열이며 캐시 저장은 애플리케이션 코드가 맡는다.
+- [캐시 없는 클라이언트 4단계](?s=0&step=4#anim-1): 캐시가 없는 `curl` 은 304 에 본문도 파일도 만들지 않으므로, 사본을 들고 있다가 다시 쓰는 일은 쓰는 쪽이 맡는다.
 - [약한 비교와 no-cache 대 no-store 0 ~ 3단계](?s=1&step=0#anim-1): `W/"v1"` 과 `"v1"` 은 약한 비교에서 같고, 저장 자체를 금지하는 지시어는 `no-store` 다.
 
 ## 신선 기간과 조건부 요청
@@ -56,7 +56,7 @@ import { HTTP_CACHING_ETAG_QUIZ } from "./http-caching-etag.quiz";
 
 `If-None-Match` 는 **약한 비교**를 씁니다(13.1.2절). 태그가 맞아 조건이 거짓이 되면 `GET` 과 `HEAD` 에는 `304`, 나머지 메서드에는 `412 Precondition Failed` 로 답합니다. 그래서 `PUT` 에 `If-None-Match: *` 를 붙이면 대상이 이미 있을 때 덮어쓰지 않아 갱신 분실을 막을 수 있습니다.
 
-## no-cache 와 no-store, 그리고 자바
+## no-cache 와 no-store
 
 이름 때문에 가장 자주 헷갈리는 두 `Cache-Control` 지시어입니다. 저장 자체를 막는 쪽은 **`no-store`** 입니다.
 
@@ -65,11 +65,28 @@ import { HTTP_CACHING_ETAG_QUIZ } from "./http-caching-etag.quiz";
 | `Cache-Control: no-cache` | 해도 된다 | 매번 먼저 서버에 확인해야 한다(RFC 9111 5.2.2.4절) |
 | `Cache-Control: no-store` | 요청도 응답도 하면 안 된다 | 다시 쓸 사본이 없다(5.2.2.5절) |
 
-RFC 는 `no-store` 역시 따르지 않는 캐시나 도청까지 막아 주는 완벽한 개인정보 보호 수단은 아니라고 덧붙입니다. 또한 자바 `HttpClient` 는 조건부 GET 에 `304` 와 빈 본문을 그대로 돌려주므로, ETag 와 본문을 들고 있다가 304 일 때 재사용하는 일은 우리 코드의 몫입니다.
+RFC 는 `no-store` 역시 따르지 않는 캐시나 도청까지 막아 주는 완벽한 개인정보 보호 수단은 아니라고 덧붙입니다.
+
+## 캐시가 없는 클라이언트와 304
+
+`304` 를 받아 저장 본문을 다시 쓰는 일은 캐시가 합니다. 캐시가 없는 클라이언트는 `304` 와 빈 본문을 그대로 받으므로, 사본과 `ETag` 를 들고 있다가 `304` 일 때 다시 쓰는 일을 스스로 해야 합니다.
+
+`curl` 이 그런 클라이언트입니다. `-H` 로 `If-None-Match` 를 직접 붙이면 응답은 `HTTP/1.1 304 Not Modified` 와 헤더 다섯 줄(`Server`, `Date`, `Last-Modified`, `Connection`, `ETag`) 뒤 빈 줄로 끝나고 본문이 없습니다.
 
 ```bash
 curl -si -H 'If-None-Match: "6b21362d-c"' http://localhost:8080/hello.txt
 ```
+
+curl 매뉴얼에 따르면 `--etag-save` 는 응답의 `ETag` 를 파일에 적고, `--etag-compare` 는 그 파일의 `ETag` 로 `If-None-Match` 를 실어 조건부 요청을 보냅니다.
+
+```bash
+curl -s --etag-save tag.txt -o a.txt -w '%{http_code} %{size_download}\n' http://localhost:8080/hello.txt
+# 200 12   tag.txt 에 ETag 가 적힌다
+curl -s --etag-compare tag.txt -o c.txt -w '%{http_code} %{size_download}\n' http://localhost:8080/hello.txt
+# 304 0    c.txt 는 만들어지지 않는다
+```
+
+둘째 요청은 `304 0` 으로 끝났고 `c.txt` 는 생기지 않았습니다. 다시 쓸 사본은 첫 요청이 남긴 `a.txt` 뿐이고, 그것을 골라 쓰는 일은 curl 이 아니라 쓰는 쪽의 몫입니다.
 
 다음 편에서는 `Location` 헤더를 따라 주소를 옮겨 가는 리다이렉트(`301, 302, 307, 308`)와 도커 nginx 의 포트 실종 함정을 살펴봅니다.
 
@@ -82,3 +99,5 @@ curl -si -H 'If-None-Match: "6b21362d-c"' http://localhost:8080/hello.txt
 - [RFC 9111 (HTTP 캐시)](https://www.rfc-editor.org/rfc/rfc9111): 4.2절 ~ 4.2.2절 신선 기간과 10% 짐작, 4.3.4절 304 갱신, 5.2.2.4절 `no-cache`, 5.2.2.5절 `no-store`.
 - [RFC 9110 (HTTP 의미)](https://www.rfc-editor.org/rfc/rfc9110): 8.8.1절, 8.8.3절, 8.8.3.2절 강한/약한 검증자와 비교, 13.1.2절 `If-None-Match` 와 304, 412, 15.4.5절 304 필수 헤더.
 - nginx 소스 `ngx_http_set_etag`([ngx_http_core_module.c](https://github.com/nginx/nginx/blob/8e0218bdefd627c6fee59a17ae58d1cc27ebf1b5/src/http/ngx_http_core_module.c)) 및 관찰(nginx 1.29.8 의 `"6b21362d-c"`, gzip `W/` ETag, 304 헤더).
+- [curl 매뉴얼](https://curl.se/docs/manpage.html): `--etag-save` 는 응답의 ETag 를 파일에 저장, `--etag-compare` 는 저장한 ETag 로 `If-None-Match` 를 보내는 조건부 요청.
+- 관찰: 네트워크를 끈 `nginx:1.29-alpine` 컨테이너(nginx 1.29.8, curl 8.17.0) 안에서 80 번 포트로 `If-None-Match` 304 의 헤더 다섯 줄과 빈 본문, `--etag-save` 뒤 `--etag-compare` 의 `304 0` 과 만들어지지 않은 출력 파일.

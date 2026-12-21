@@ -35,7 +35,7 @@ export const CONNECTION_REFUSED_QUIZ: readonly QuizQuestion[] = [
         ko: "방화벽이 SYN 을 조용히 버린다",
         en: "A firewall quietly drops the SYN",
       },
-      { ko: "서버 앱이 예외로 죽었다", en: "The server app died with an exception" },
+      { ko: "서버 앱이 오류로 죽었다", en: "The server app crashed with an error" },
       {
         ko: "포트 번호를 한 자리 틀렸고 서버는 켜져 있다",
         en: "The port is off by one digit and the server is up",
@@ -70,8 +70,8 @@ export const CONNECTION_REFUSED_QUIZ: readonly QuizQuestion[] = [
   },
   {
     prompt: {
-      ko: "자바에서 new Socket(주소, 포트) 로 답 없는 서버에 접속했다. 언제 실패하나?",
-      en: "In Java, new Socket(address, port) connects to a server that never answers. When does it fail?",
+      ko: "제한 시간을 두지 않은 막는(blocking) connect() 로 답 없는 서버에 접속했다. 언제 실패하나?",
+      en: "A blocking connect() with no time limit connects to a server that never answers. When does it fail?",
     },
     choices: [
       { ko: "3초 뒤", en: "After 3 seconds" },
@@ -84,8 +84,8 @@ export const CONNECTION_REFUSED_QUIZ: readonly QuizQuestion[] = [
     ],
     answer: 3,
     explanation: {
-      ko: "이 생성자에는 제한 시간이 없다. 빈 Socket 을 만들고 connect(주소, 밀리초) 로 제한 시간을 주면 그때 SocketTimeoutException 이 난다.",
-      en: "This constructor has no time limit. Create an empty Socket and call connect(address, millis) to set one; it then throws SocketTimeoutException at that time.",
+      ko: "connect() 의 인자에는 제한 시간이 없어, 운영체제가 SYN 다시 보내기를 그만둘 때 ETIMEDOUT 으로 실패한다. 더 일찍 끝내려면 소켓을 막지 않는 모드로 바꾸고 poll() 에 제한 시간을 준다.",
+      en: "connect() takes no time limit, so it fails with ETIMEDOUT only when the operating system stops resending the SYN. To give up sooner, switch the socket to non-blocking mode and give poll() a time limit.",
     },
   },
 ];

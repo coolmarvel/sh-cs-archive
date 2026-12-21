@@ -1,5 +1,7 @@
-// ss 와 netstat 읽기 (NET-013). 위는 ss 의 한 줄, 아래는 그 줄이 말하는 소켓이다. 숫자는 OpenJDK 21과
-// 리눅스에서 잰 값 그대로다. Recv-Q 와 Send-Q 는 맺은 연결과 듣는 소켓에서 뜻이 다르다(tcp_diag).
+// ss 와 netstat 읽기 (NET-013). 위는 ss 의 한 줄, 아래는 그 줄이 말하는 소켓이다. 숫자는 리눅스 6.18 에서
+// C 로 짠 서버 하나(pid 28)를 시간표대로 움직이며 ss -tanp 로 잰 값 그대로다: accept 전 LISTEN Recv-Q 1,
+// 읽기 전 HELLO 로 Recv-Q 5, iptables 로 ACK 를 버린 동안 WORLD 로 Send-Q 5, 먼저 닫은 뒤 프로세스 없는 TIME-WAIT.
+// Recv-Q 와 Send-Q 는 맺은 연결과 듣는 소켓에서 뜻이 다르다(tcp_diag).
 // 자바로 치면 toString() 이 찍은 필드를 객체의 실제 값과 견주어 읽는 일이다.
 import type { Scenario } from "@/components/stage/scenario";
 import type { Locale } from "@/lib/i18n/config";
@@ -9,8 +11,10 @@ export const COLUMNS = ["State", "Recv-Q", "Send-Q", "Local", "Peer", "Process"]
 export type Column = (typeof COLUMNS)[number];
 export const SERVER = "198.51.100.20:8080";
 export const CLIENT = "192.0.2.10:50000";
-/** 자바 ServerSocket 의 기본 backlog */
+/** 실험의 서버가 listen(fd, 50) 으로 넘긴 backlog. somaxconn(기본 4096)보다 작아 그대로 보인다 */
 export const BACKLOG = 50;
+/** 실험에서 ss -tanp 가 users:(("server",pid=28,fd=4)) 로 보인 서버의 프로세스 번호 */
+export const PID = 28;
 
 export interface SocketView {
   state: "ESTAB" | "LISTEN" | "TIME-WAIT";
@@ -73,7 +77,7 @@ export function scenarios(locale: Locale): Scenario<ReadingSsState>[] {
     unread: "",
     unacked: "",
     waiting: 0,
-    program: "java 3587",
+    program: `server ${PID}`,
   };
 
   const est = tape(base);
@@ -102,8 +106,8 @@ export function scenarios(locale: Locale): Scenario<ReadingSsState>[] {
     ["Process"],
     {},
     null,
-    "Process 는 소켓을 쓰는 프로그램입니다. java 이고 프로세스 번호가 3587 입니다.",
-    "Process is the program using the socket: java, with process number 3587.",
+    `Process 는 소켓을 쓰는 프로그램입니다. server 이고 프로세스 번호가 ${PID} 입니다.`,
+    `Process is the program using the socket: server, with process number ${PID}.`,
   );
   est.push(
     ["Recv-Q"],
@@ -153,8 +157,8 @@ export function scenarios(locale: Locale): Scenario<ReadingSsState>[] {
     ["Send-Q"],
     {},
     null,
-    "듣는 소켓의 Send-Q 는 바이트가 아닙니다. 기다리는 줄의 크기로 정한 값, 50 입니다.",
-    "For a listening socket, Send-Q is not bytes but the size set for the waiting line: 50.",
+    `듣는 소켓의 Send-Q 는 바이트가 아닙니다. listen() 에 넘긴 줄의 크기, ${BACKLOG} 입니다.`,
+    `For a listening socket, Send-Q is not bytes but the size of the line given to listen(): ${BACKLOG}.`,
   );
   lis.push(
     ["Recv-Q"],

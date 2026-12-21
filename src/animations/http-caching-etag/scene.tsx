@@ -33,7 +33,7 @@ export function HttpCachingEtagScene() {
           const isFresh = s.step === "fresh-hit";
           const isStale = s.step === "stale-ask";
           const is304 = s.step === "reply-304";
-          const isJava = s.step === "java-304";
+          const isBare = s.step === "client-304";
 
           const cli: Point = v.pick({ x: 165, y: 108 }, { x: 64, y: 78 });
           const srv: Point = v.pick({ x: 795, y: 108 }, { x: 336, y: 78 });
@@ -63,15 +63,15 @@ export function HttpCachingEtagScene() {
               tone: isStale ? "focus" : is304 ? "teal" : undefined,
             },
             {
-              name: "Java 21",
+              name: "curl",
               value: v.narrow
                 ? ko
-                  ? 'HttpClient: 304 + "" (앱이 저장)'
-                  : '304 + "" body (app caches copy)'
+                  ? "304, 0 B, 새 파일 없음 (사본은 직접)"
+                  : "304, 0 B, no file (keep own copy)"
                 : ko
-                  ? 'HttpClient: 304 + body "" (저장은 앱 코드 몫)'
-                  : 'HttpClient: 304 + body "" (app caches copy)',
-              tone: isJava ? "focus" : undefined,
+                  ? "--etag-compare: 304, 0 B, 앞서 받은 사본 유지"
+                  : "--etag-compare: 304, 0 B, keeps earlier copy",
+              tone: isBare ? "focus" : undefined,
               mono: false,
             },
           ];
@@ -133,7 +133,7 @@ export function HttpCachingEtagScene() {
                         ? "If-None-Match"
                         : is304
                           ? "304 (0 B body)"
-                          : 'r3.body() -> ""'
+                          : "curl -> 304 0"
                 }
                 sub={
                   is200
@@ -149,10 +149,10 @@ export function HttpCachingEtagScene() {
                             ? "저장 본문 12 B 재사용"
                             : "Reuse stored 12 B"
                           : ko
-                            ? "HttpClient 자동 캐시 X"
-                            : "No built-in cache"
+                            ? "파일을 만들지 않음"
+                            : "No file written"
                 }
-                mono={is200 || isStale || isJava}
+                mono={is200 || isStale || isBare}
                 size={v.pick(15, 12)}
               />
 
@@ -198,14 +198,14 @@ export function HttpCachingEtagScene() {
                           : ko
                             ? "304 는 ETag, Date, Cache-Control, Expires, Content-Location, Vary 를 갱신한다"
                             : "304 carries updated ETag, Date, Cache-Control, Expires, Content-Location, Vary"
-                        : isJava
+                        : isBare
                           ? v.narrow
                             ? ko
-                              ? "HttpClient 는 304 본문을 채워 주지 않음"
-                              : "HttpClient leaves 304 body empty"
+                              ? "curl 은 캐시가 없어 304 를 그대로 보여 줌"
+                              : "curl has no cache; shows the bare 304"
                             : ko
-                              ? "자바 HttpClient 로 조건부 GET 을 보내면 304 와 빈 본문이 오므로 캐시 저장은 직접 구현한다"
-                              : "Java HttpClient returns 304 and empty body; storing the cached body is app code"
+                              ? "curl 은 캐시가 없어 304 에 본문도 파일도 만들지 않으니, 사본 보관은 쓰는 쪽 몫이다"
+                              : "curl has no cache: a 304 writes no body or file, so the caller keeps the copy"
                           : v.narrow
                             ? ko
                               ? 'nginx ETag: "%xT-%xO" (시각-크기)'
@@ -214,7 +214,7 @@ export function HttpCachingEtagScene() {
                               ? 'nginx 정적 파일 ETag "6b21362d-c" 는 수정 시각과 크기 12 의 16진수다'
                               : 'nginx static ETag "6b21362d-c" encodes mtime and size 12 in hex'
                 }
-                tone={isFresh ? "done" : is304 ? "teal" : isStale || isJava ? "focus" : "active"}
+                tone={isFresh ? "done" : is304 ? "teal" : isStale || isBare ? "focus" : "active"}
                 size={v.pick(15.5, 12)}
               />
             </>

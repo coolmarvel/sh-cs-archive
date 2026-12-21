@@ -41,17 +41,17 @@ export const RECEIVE_WINDOW_QUIZ: readonly QuizQuestion[] = [
   },
   {
     prompt: {
-      ko: "받는 앱이 소켓을 읽지 않고 두면, 상대 자바 프로그램의 write() 는 결국 어떻게 될까?",
-      en: "The receiving app never reads its socket. What finally happens to write() in the peer's Java program?",
+      ko: "받는 앱이 소켓을 읽지 않고 두면, 상대 프로그램이 부르는 막는(blocking) write() 는 결국 어떻게 될까?",
+      en: "The receiving app never reads its socket. What finally happens to a blocking write() in the peer's program?",
     },
     choices: [
       {
-        ko: "버퍼가 다 차면 예외 없이 그 자리에서 멈춘다",
-        en: "Once the buffers are full, it stops there without an exception",
+        ko: "버퍼가 다 차면 오류 없이 그 자리에서 멈춘다",
+        en: "Once the buffers are full, it stops there without an error",
       },
       {
-        ko: "곧바로 SocketTimeoutException 이 난다",
-        en: "It throws a SocketTimeoutException at once",
+        ko: "곧바로 ETIMEDOUT 오류로 실패한다",
+        en: "It fails at once with ETIMEDOUT",
       },
       { ko: "넘친 바이트를 버리고 계속 쓴다", en: "It drops the extra bytes and goes on" },
       { ko: "연결이 RST 로 끊긴다", en: "The connection is cut with an RST" },

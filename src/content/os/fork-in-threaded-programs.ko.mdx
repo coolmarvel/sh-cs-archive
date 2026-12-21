@@ -28,7 +28,7 @@ import { FORK_IN_THREADED_PROGRAMS_QUIZ } from "./fork-in-threaded-programs.quiz
 
 [fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html) 의 설명은 이렇습니다. 자식은 fork 를 부른 스레드 하나로 만들어지고, 부모의 주소 공간은 뮤텍스와 조건 변수의 상태까지 통째로 복사됩니다.
 
-자바로 비유하면 다른 스레드가 `synchronized` 블록 안에 있는 순간 JVM 을 복사하되, 그 스레드만 빼고 복사한 꼴입니다. 복사본의 그 모니터는 잠긴 채로 남고, 놓아 줄 스레드는 복사본 어디에도 없습니다.
+그래서 다른 스레드가 뮤텍스를 쥐고 있는 순간에 fork 하면, 자식의 뮤텍스는 잠긴 채로 복사되지만 그것을 풀어 줄 스레드는 자식 어디에도 없습니다. 열쇠를 쥔 사람만 빼고 방을 통째로 복제한 셈입니다.
 
 ## 실험: 부모는 얻고 자식은 멈춘다
 
@@ -84,16 +84,18 @@ glibc 는 `fork` 할 때 `malloc` 과 stdio 처럼 자기 안의 잠금 몇 가�
 
 [open(2)](https://man7.org/linux/man-pages/man2/open.2.html) 도 서술자를 여는 동안 다른 스레드가 fork 와 exec 를 할 수 있는 여러 스레드 프로그램에서는 이 플래그가 꼭 필요하다고 적습니다. `pipe2`, `socket` 의 `SOCK_CLOEXEC`, `accept4`, `dup3`, `F_DUPFD_CLOEXEC` 가 같은 까닭으로 생겼습니다.
 
-## 자바에 fork 가 없는 까닭
+## 내가 만들지 않은 스레드
 
-JVM 은 아무 일도 하지 않는 프로그램에서도 처음부터 스레드를 여럿 돌립니다. 빈 `main` 하나만 든 프로그램이 자기 `/proc/self/task` 를 세어 보니 13개였습니다.
+`pthread_create` 를 한 번도 부르지 않았다고 스레드가 하나라는 보장은 없습니다. 라이브러리가 안에서 스레드를 만들기도 하기 때문입니다. 리눅스의 POSIX 비동기 입출력(AIO)은 glibc 가 사용자 공간에서 스레드로 구현합니다.
+
+스레드를 만든 적 없는 프로그램이 `aio_read` 를 한 번 부른 앞뒤로, 커널이 알려 주는 `/proc/self/status` 의 `Threads:` 줄을 읽었습니다.
 
 ```text
-java | java | VM Periodic Tas | VM Thread | Reference Handl | Finalizer | Signal Dispatch |
-Service Thread | Monitor Deflati | C2 CompilerThre | C1 CompilerThre | Notification Th | Common-Cleaner
+before aio_read  Threads: 1
+after aio_read   Threads: 2
 ```
 
-이런 프로세스를 호출한 스레드 하나만 남기고 복사하면 JIT 컴파일러도, 참조를 정리하는 스레드도 없는 JVM 이 됩니다. 자바 API 에는 `fork` 가 없고, `ProcessBuilder` 처럼 **새 프로그램을 띄우는** 길만 있습니다.
+이런 프로세스에서 fork 하면 내가 모르는 스레드가 쥔 잠금까지 자식에 잠긴 채로 복사됩니다. 그래서 여러 스레드 프로그램이 새 프로그램을 띄울 때는 fork 뒤 곧바로 exec 하거나, 둘을 한 번에 하는 `posix_spawn` 을 씁니다. 그 길이 왜 빠른지는 다음 레슨 [vfork, posix_spawn, clone](/learn/os/vfork-posix-spawn-clone/) 에서 봅니다.
 
 ## 확인 퀴즈
 
@@ -104,4 +106,5 @@ Service Thread | Monitor Deflati | C2 CompilerThre | C1 CompilerThre | Notificat
 - [fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html): 자식은 부른 스레드 하나, 주소 공간은 뮤텍스 상태까지 복사. [POSIX fork](https://pubs.opengroup.org/onlinepubs/9799919799/functions/fork.html): exec 전까지 비동기 시그널 안전 함수만
 - [signal-safety(7)](https://man7.org/linux/man-pages/man7/signal-safety.7.html): 안전한 함수 목록. [POSIX pthread_atfork](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_atfork.html): 폐지 예정, 이론으로는 좋지만 실용적이지 않음. 리눅스 설명서 [pthread_atfork(3)](https://man7.org/linux/man-pages/man3/pthread_atfork.3.html): 대개 너무 어려워 실용적이지 않음. glibc 소스 [posix/fork.c](https://sourceware.org/git/?p=glibc.git;a=blob;f=posix/fork.c;hb=glibc-2.41): malloc 과 stdio 잠금 처리
 - [open(2)](https://man7.org/linux/man-pages/man2/open.2.html): `O_CLOEXEC` 가 막는 경합. [fcntl(2)](https://man7.org/linux/man-pages/man2/fcntl.2.html): `FD_CLOEXEC`, `F_DUPFD_CLOEXEC`
-- 잠금과 서술자 실험은 이 글을 쓸 때 x86-64 리눅스 6.18 WSL2 위에서 네트워크를 끈 `gcc:14` 컨테이너(Debian 13, glibc 2.41)로, 스레드 수는 CPU 2개와 메모리 512MiB 로 제한한 `eclipse-temurin:21-jdk` 컨테이너(OpenJDK 21.0.13.1)로 얻었습니다. JVM 의 스레드 수는 CPU 수와 GC 종류에 따라 달라집니다.
+- [aio(7)](https://man7.org/linux/man-pages/man7/aio.7.html): 리눅스의 POSIX AIO 는 glibc 가 사용자 공간에서 여러 스레드로 구현. [proc_pid_status(5)](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html): `Threads:` 는 프로세스의 스레드 수
+- 잠금, 서술자, `aio_read` 실험은 이 글을 쓸 때 x86-64 리눅스 6.18 WSL2 위에서 네트워크를 끈 `gcc:14` 컨테이너(Debian 13, glibc 2.41)로 얻었습니다.

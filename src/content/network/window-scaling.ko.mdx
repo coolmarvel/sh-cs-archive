@@ -65,44 +65,33 @@ Flags [.], ack 1, win 64
 
 ## 실험: 버퍼를 언제 정하나
 
-왕복을 100 ms 로 늘린 길에서 3초 동안 받아 보았습니다. 받는 쪽의 버퍼만 다르게 정했습니다.
+왕복을 100 ms 로 늘린 길에서 작은 C 프로그램으로 3초 동안 받아 보았습니다. 받는 쪽의 버퍼만 다르게 정했습니다.
 
 | 받는 버퍼를 정한 때 | 배율 | 가장 큰 창 | 속도 |
 |---|---|---|---|
-| 손대지 않음 | 10 | 약 19 MB | 32.8 MB/s |
-| `listen` 전에 4 MiB | 7 | 약 8 MB | 37.6 MB/s |
-| `listen` 전에 8 KiB, 연결된 뒤 4 MiB | **0** | 65,535 바이트 | **0.59 MB/s** |
+| 손대지 않음 | 10 | 약 33 MB | 30.9 MB/s |
+| `listen` 전에 4 MiB | 7 | 약 8 MB | 37.0 MB/s |
+| `listen` 전에 8 KiB, 연결된 뒤 4 MiB | **0** | 65,535 바이트 | **0.57 MB/s** |
 
 셋째 줄은 버퍼를 4 MiB 로 키웠는데도 느립니다. SYN 을 주고받을 때 버퍼가 작아 배율이 0 으로 정해졌고, 나중에는 되돌릴 수 없었습니다.
 
-## 자바: 연결하기 전에
+## 버퍼는 연결하기 전에
 
-자바에서는 `setReceiveBufferSize` 를 부르는 **순서**가 중요합니다. 서버는 포트에 묶기(bind) 전에, 클라이언트는 연결하기 전에 부릅니다.
+받는 버퍼를 정하는 **순서**가 중요합니다. 배율은 SYN 에 실리므로 버퍼는 SYN 이 오가기 전에 정해야 합니다. 서버는 `listen()` 전에, 클라이언트는 `connect()` 전에 `SO_RCVBUF` 를 정합니다(tcp(7)).
 
-```java
-import java.net.*;
-
-public class BufferOrder {
-    public static void main(String[] args) throws Exception {
-        InetAddress local = InetAddress.getLoopbackAddress();
-        try (ServerSocket server = new ServerSocket()) {   // 아직 포트가 없다
-            server.setReceiveBufferSize(1 << 17);          // 먼저 버퍼
-            server.bind(new InetSocketAddress(local, 0));  // 그다음 bind
-            try (Socket client = new Socket()) {           // 클라이언트도 같은 순서
-                client.setReceiveBufferSize(1 << 17);
-                client.connect(server.getLocalSocketAddress());
-                try (Socket accepted = server.accept()) {
-                    System.out.println(accepted.getReceiveBufferSize()); // 131072
-                }
-            }
-        }
-    }
-}
+```c
+int fd = socket(AF_INET, SOCK_STREAM, 0);
+int size = 4 << 20;                                         /* 4 MiB */
+setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &size, sizeof size);  /* 먼저 버퍼 */
+bind(fd, (struct sockaddr *)&addr, sizeof addr);
+listen(fd, 8);                                              /* 그다음 listen */
 ```
 
-`new ServerSocket(8080)` 은 만들면서 바로 bind 까지 합니다. 자바 문서는 이 뒤에 큰 값을 주면 **오류도 없이** 창이 64K 에 머문다고 알립니다.
+실험의 둘째 줄에서 `accept()` 로 받은 소켓의 `SO_RCVBUF` 를 읽으니 8388608 이었습니다. 듣는 소켓에 정한 값을 물려받았고, 커널이 정한 값의 두 배로 적어 돌려준 것입니다(socket(7)).
 
-리눅스는 처음 배율을 자동 조절의 한도에 맞춰 넉넉히 잡아서 덜 걸립니다. 그래도 실험의 셋째 줄처럼 작은 버퍼로 시작하면 그대로 걸립니다.
+늦게 정해도 오류는 나지 않습니다. 셋째 줄에서도 `setsockopt()` 는 성공했고 읽어 본 값도 8388608 이었습니다. 그래도 배율은 이미 0 으로 정해져 창은 65,535 바이트를 넘지 못했습니다.
+
+버퍼를 손대지 않고 연결을 맺으면 리눅스는 처음 배율을 자동 조절의 한도에 맞춰 넉넉히 잡아 둡니다(실험의 첫 줄, 배율 10). 그래서 버퍼가 나중에 커져도 창을 그만큼 넓힐 수 있습니다. 셋째 줄처럼 연결 전에 버퍼를 작게 정했을 때만 배율이 0 에 묶입니다.
 
 ### 먼저, 건드리지 않기
 
@@ -119,6 +108,6 @@ public class BufferOrder {
 - [RFC 7323](https://www.rfc-editor.org/rfc/rfc7323) 1.1절과 2절. 16비트 창의 64 KiB 한계, 창을 미는 옵션, 최대 14칸과 1 GiB, 양쪽이 SYN 에 모두 적어야 켜짐, SYN 의 창은 밀지 않음, 연결을 열 때 고정됨.
 - [RFC 9293 3.1절](https://www.rfc-editor.org/rfc/rfc9293#section-3.1). 16비트 Window 칸.
 - 리눅스 커널 문서 [IP Sysctl](https://www.kernel.org/doc/html/v6.12/networking/ip-sysctl.html). `tcp_rmem` 의 세 값, `tcp_moderate_rcvbuf` 의 자동 조절, SO_RCVBUF 가 자동 조절을 끔, `tcp_window_scaling`.
-- 리눅스 매뉴얼 [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html). SO_RCVBUF 와 `rmem_max`.
-- 자바 21 문서 [ServerSocket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/ServerSocket.html), [Socket](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Socket.html). `setReceiveBufferSize` 를 부르는 때.
-- 실험은 바깥과 끊긴 네트워크 이름 공간에서 `tc netem` 으로 왕복을 100 ms 로 늘려 쟀습니다. 커널은 6.18, 자바는 OpenJDK 21 입니다. 속도는 컴퓨터마다 다릅니다.
+- 리눅스 매뉴얼 [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html). SO_RCVBUF 와 `rmem_max`, 커널이 정한 값을 두 배로 적고 `getsockopt()` 가 그 값을 돌려줌.
+- 리눅스 매뉴얼 [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html). 연결마다의 소켓 버퍼 크기는 `listen()` 이나 `connect()` 를 부르기 전에 정해야 효과가 있음.
+- 실험은 gcc 14 로 정적 빌드한 C 프로그램을 바깥과 끊긴 Alpine 3.23 컨테이너(커널 6.18, iproute2 6.17.0, tcpdump 4.99.5)의 루프백에서 돌리고, `tc netem` 으로 왕복을 100 ms 로 늘려 쟀습니다. 배율은 `ss -ti` 로, 가장 큰 창은 tcpdump 로 잡은 창 값에 배율을 적용해 구했습니다. 속도는 컴퓨터마다 다릅니다.

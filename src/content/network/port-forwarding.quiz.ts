@@ -15,8 +15,8 @@ export const PORT_FORWARDING_QUIZ: readonly QuizQuestion[] = [
     ],
     answer: 1,
     explanation: {
-      ko: "DNAT 은 도착지만 바꾸고 출발지는 건드리지 않는다. 공유기의 주소가 보이려면 출발지까지 바꾸는 SNAT 이 더 있어야 한다. 헤어핀에서 그렇게 했더니 서버는 상대를 198.51.100.40:57324 로 보았다.",
-      en: "DNAT changes only the destination and leaves the source alone. Seeing the router's address would take an extra SNAT that rewrites the source as well. In the hairpin case, where that was done, the server saw its peer as 198.51.100.40:57324.",
+      ko: "DNAT 은 도착지만 바꾸고 출발지는 건드리지 않는다. 공유기의 주소가 보이려면 출발지까지 바꾸는 SNAT 이 더 있어야 한다. 헤어핀에서 그렇게 했더니 서버는 상대를 198.51.100.40:36976 으로 보았다.",
+      en: "DNAT changes only the destination and leaves the source alone. Seeing the router's address would take an extra SNAT that rewrites the source as well. In the hairpin case, where that was done, the server saw its peer as 198.51.100.40:36976.",
     },
   },
   {

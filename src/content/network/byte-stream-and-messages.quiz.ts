@@ -4,8 +4,8 @@ import type { QuizQuestion } from "@/lib/quiz";
 export const BYTE_STREAM_AND_MESSAGES_QUIZ: readonly QuizQuestion[] = [
   {
     prompt: {
-      ko: '자바 Socket 의 OutputStream 에 write("HEL"), write("LO") 를 차례로 했다. 받는 쪽의 read 한 번은 무엇을 돌려줄 수 있나?',
-      en: 'A Java program calls write("HEL") and then write("LO") on a Socket\'s OutputStream. What can a single read on the other side return?',
+      ko: '연결한 TCP 소켓에 write(fd, "HEL", 3) 과 write(fd, "LO", 2) 를 차례로 했다. 받는 쪽의 read 한 번은 무엇을 돌려줄 수 있나?',
+      en: 'A program calls write(fd, "HEL", 3) and then write(fd, "LO", 2) on a connected TCP socket. What can a single read on the other side return?',
     },
     choices: [
       { ko: "HELLO 를 한 번에 돌려줄 수도 있다", en: "It may return HELLO in one go" },
@@ -21,8 +21,8 @@ export const BYTE_STREAM_AND_MESSAGES_QUIZ: readonly QuizQuestion[] = [
   },
   {
     prompt: {
-      ko: "UDP 로 HEL 과 LO 를 데이터그램 둘로 보냈고 둘 다 도착했다. 받는 쪽이 receive 를 한 번 하면?",
-      en: "HEL and LO were sent as two UDP datagrams, and both arrived. What does one receive call return?",
+      ko: "UDP 로 HEL 과 LO 를 데이터그램 둘로 보냈고 둘 다 도착했다. 받는 쪽이 recv 를 한 번 하면?",
+      en: "HEL and LO were sent as two UDP datagrams, and both arrived. What does one recv call return?",
     },
     choices: [
       { ko: "HELLO", en: "HELLO" },
@@ -32,8 +32,8 @@ export const BYTE_STREAM_AND_MESSAGES_QUIZ: readonly QuizQuestion[] = [
     ],
     answer: 1,
     explanation: {
-      ko: "UDP 는 데이터그램 하나가 한 단위다. 두 개를 다 받으려면 receive 도 두 번 해야 한다.",
-      en: "In UDP one datagram is one unit. Getting both takes two receive calls.",
+      ko: "UDP 는 데이터그램 하나가 한 단위다. 받기 한 번은 데이터그램 하나만 돌려주므로(udp(7)) 두 개를 다 받으려면 recv 도 두 번 해야 한다.",
+      en: "In UDP one datagram is one unit. Each receive returns only one datagram (udp(7)), so getting both takes two recv calls.",
     },
   },
   {
@@ -52,8 +52,8 @@ export const BYTE_STREAM_AND_MESSAGES_QUIZ: readonly QuizQuestion[] = [
     ],
     answer: 3,
     explanation: {
-      ko: "read 한 번은 셋보다 적게 돌려줄 수 있다. 자바에서는 DataInputStream 의 readFully 가 정한 만큼 다 찰 때까지 읽어 준다.",
-      en: "One read may return fewer than three. In Java, readFully of DataInputStream keeps reading until the requested amount is complete.",
+      ko: "read 한 번은 셋보다 적게 돌려줄 수 있다(read(2)). 돌아온 수를 세어 모자라면 남은 만큼 다시 읽고, 셋이 다 모여야 메시지 하나다.",
+      en: "One read may return fewer than three (read(2)). Count what comes back and read again for the rest; only when all three are in is it one message.",
     },
   },
 ];

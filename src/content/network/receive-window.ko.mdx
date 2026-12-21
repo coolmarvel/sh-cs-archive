@@ -54,44 +54,31 @@ TCP 의 받는 쪽도 이렇게 말합니다. 받은 바이트는 앱이 읽어 
 
 그래서 표준은 받는 쪽이 **오른쪽 끝을 왼쪽으로 옮기지 말라**고 권합니다(SHOULD NOT). 창의 숫자는 4000 에서 2000 으로 줄어도, ACK 가 2000 만큼 나아갔으니 오른쪽 끝은 그대로입니다.
 
-## 자바: 읽지 않으면 상대가 멈춘다
+## 읽지 않으면 상대가 멈춘다
 
-받는 앱이 읽지 않는 상황을 만들어 봅니다. 한 프로그램 안에서 보내는 소켓과 받는 소켓을 잇고, 받는 쪽은 1초 동안 손을 놓습니다.
+받는 앱이 읽지 않는 상황을 만들어 봅니다. 작은 C 프로그램 안에서 보내는 소켓과 받는 소켓을 잇고, 보내는 스레드는 8192바이트씩 쉬지 않고 `write()` 합니다. 받는 쪽은 1초 동안 손을 놓았다가 그동안 쓴 만큼 읽습니다.
 
-```java
-import java.io.OutputStream;
-import java.net.*;
-import java.util.concurrent.atomic.AtomicLong;
-
-public class SlowReader {
-    public static void main(String[] args) throws Exception {
-        InetAddress local = InetAddress.getLoopbackAddress();
-        try (ServerSocket server = new ServerSocket(0, 50, local);
-             Socket sender = new Socket(local, server.getLocalPort());
-             Socket reader = server.accept()) {
-            AtomicLong written = new AtomicLong();
-            Thread.ofPlatform().daemon().start(() -> {
-                try (OutputStream out = sender.getOutputStream()) {
-                    byte[] chunk = new byte[8192];
-                    while (true) {
-                        out.write(chunk); // 버퍼 둘이 다 차면 여기서 멈춘다
-                        written.addAndGet(chunk.length);
-                    }
-                } catch (Exception closed) { }
-            });
-            Thread.sleep(1000); // 받는 앱은 읽지 않는다
-            long first = written.get();
-            Thread.sleep(1000);
-            System.out.println(first > 0 && first == written.get()); // true: 1초 동안 그대로
-            reader.getInputStream().readNBytes((int) first); // 이제 읽는다
-            Thread.sleep(200);
-            System.out.println(written.get() > first); // true: write 가 풀렸다
-        }
-    }
+```c
+for (;;) {
+    write(sender, chunk, 8192);   /* 버퍼 둘이 다 차면 여기서 멈춘다 */
+    written += 8192;
 }
 ```
 
-`write()` 는 예외를 던지지 않고 **그저 멈춥니다**. 꽉 찬 `BlockingQueue` 에 `put()` 을 부른 것과 같습니다. 받는 쪽이 읽는 속도가 보내는 쪽까지 전해지는 이 성질을 **배압**(backpressure)이라 합니다.
+```text
+written after 1 s: 2605056, after 2 s: 2605056
+State Recv-Q Send-Q  Local Address:Port  Peer Address:Port
+ESTAB 0      2487296     127.0.0.1:54758    127.0.0.1:9000
+ESTAB 120320 0           127.0.0.1:9000     127.0.0.1:54758
+after reading 2649600 bytes: written 7309824
+```
+
+- 1초 뒤와 2초 뒤의 쓴 양이 같다. `write()` 가 멈춰 있다.
+- 9000번 포트 쪽 줄이 받는 소켓이다. Recv-Q 는 앱이 아직 읽지 않은 바이트이고, 받는 버퍼가 차서 창이 0 이 되었다.
+- 보내는 소켓의 Send-Q 는 상대가 아직 확인하지 않은 바이트다. 보내지 못한 바이트가 보내는 버퍼에 쌓였다.
+- 받는 쪽이 읽자 `write()` 가 풀려 쓴 양이 다시 늘었다.
+
+`write()` 는 오류를 내지 않고 **그저 멈춥니다**. 받는 쪽이 읽는 속도가 보내는 쪽까지 전해지는 이 성질을 **배압**(backpressure)이라 합니다.
 
 > 받는 쪽 스레드가 데이터베이스를 기다리느라 소켓을 읽지 않으면 상대의 `write()` 가 멈춥니다. 네트워크가 느려 보여도 원인은 받는 앱에 있습니다.
 
@@ -106,4 +93,5 @@ public class SlowReader {
 - [RFC 9293 3.1절](https://www.rfc-editor.org/rfc/rfc9293#section-3.1). Window 칸의 뜻. 창 크기 조절을 쓰면 값을 밀어서 읽음.
 - [RFC 9293 3.8.6절](https://www.rfc-editor.org/rfc/rfc9293#section-3.8.6). 창의 쓰임, 창보다 많이 온 데이터는 버려짐, 오른쪽 끝을 왼쪽으로 옮기지 말 것(SHLD-14), 받는 버퍼와 앱이 아직 읽지 않은 바이트.
 - [RFC 9293 3.3.1절](https://www.rfc-editor.org/rfc/rfc9293#section-3.3.1). 보내는 쪽이 나눠 보는 순서 번호의 구역.
-- 자바 코드는 OpenJDK 21 에서 돌려 확인했습니다. 애니메이션의 바이트 수는 설명을 위해 정한 값입니다.
+- 리눅스 매뉴얼 [netstat(8)](https://man7.org/linux/man-pages/man8/netstat.8.html). 연결된 소켓의 Recv-Q 는 앱이 아직 가져가지 않은 바이트, Send-Q 는 상대가 아직 확인하지 않은 바이트(`ss` 도 같은 칸).
+- 실험은 gcc 14 로 정적 빌드한 C 프로그램을 Alpine 3.24 컨테이너(커널 6.18, iproute2 7.0.0)의 루프백에서 돌려 확인했습니다. 버퍼 크기는 커널이 정하므로 바이트 수는 환경마다 다릅니다. 애니메이션의 바이트 수는 설명을 위해 정한 값입니다.
