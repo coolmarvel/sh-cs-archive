@@ -1,0 +1,151 @@
+import { PriorityInversionScene } from "@/animations/priority-inversion/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { PRIORITY_INVERSION_QUIZ } from "./priority-inversion.quiz";
+
+Picture a kitchen with a single cook. The cook always makes the most urgent order first, and there is only one big pot. A less urgent order L is using the pot when the most urgent order H comes in, and H needs that same pot.
+
+H has no choice but to wait until L is done with the pot. But if a middle order M that needs no pot arrives in the meantime, the cook makes M first, since it is more urgent than L. The pot stays with L, so **the most urgent H ends up waiting for M to finish**. That is priority inversion.
+
+## At a glance
+
+- While a high thread H waits for a lock held by a low thread L, a middle thread M that has nothing to do with the lock can push L out, and then H waits for M as well.
+- The more such M threads there are, or the longer they run, the longer H's wait can grow, without bound.
+- Priority inheritance raises the lock holder to the highest priority among the threads waiting for that lock, so it releases the lock sooner.
+- The default POSIX mutex protocol, `PTHREAD_PRIO_NONE`, does not prevent inversion. You have to choose `PTHREAD_PRIO_INHERIT` or `PTHREAD_PRIO_PROTECT`.
+
+## Watch it
+
+One cell is one unit of time. The top row shows the thread that used the CPU in that unit, the purple second row shows the thread holding the lock at that time, and the numbers below mark the times when something changed. The zones below are, from the left, CPU, Ready, Blocked and Done, and the purple `Lock` pill follows whichever thread holds the lock.
+
+The big letter on a thread box is its name and the small number is its **current priority**. A blue box is the running thread, a grey one is waiting in the ready queue, a red box is blocked on the lock and a green box has finished, and the Gantt cells take the current color of their thread too. The pill on the right is how long H has waited for the lock; it turns red while H is blocked.
+
+The priorities 10, 20 and 30 and the lengths of the work are example numbers, and as with Linux real-time priorities a bigger number is higher (the pill on the left). L arrives at time 0, works one unit, takes the lock and works four units, then releases it and works one more. H arrives at 2, works one unit and then two under the same lock, and M arrives at 3 and works four units without the lock.
+
+<PriorityInversionScene />
+
+- [Step 3](?s=0&step=3#anim-1): H blocks on the lock L holds, and M, just arrived, runs. The inversion begins.
+- [Step 4](?s=0&step=4#anim-1): only after M, which never touches the lock, has used all four units does L run again.
+- Second scenario, [step 3](?s=1&step=3#anim-1): once H blocks, L's small number changes from 10 to 30, and M cannot push L out.
+- Second scenario, [step 5](?s=1&step=5#anim-1): H finishes at 8. Its wait for the lock shrank from 7 to 3.
+
+## How H ends up waiting for M
+
+Written out in order, the first scenario goes like this.
+
+1. L, at 10, takes the lock and enters its critical section.
+2. H, at 30, arrives, pushes L out and runs, then blocks trying to take the same lock. L waits in the ready state, still holding the lock.
+3. M, at 20, arrives. Among the ready threads M is the highest, so M runs. L, which must release the lock, is lower than M and cannot run.
+4. Only when M finishes does L run, and only when L releases the lock does H run.
+
+Of the 7 that H waited, 3 went to L finishing the rest of its critical section, which cannot be avoided. The other 4 belong to **M, which is lower than H and has nothing to do with the lock**. The high H effectively runs later than the lower M, so we say the priorities were inverted.
+
+If there are several M threads instead of one, or M runs for a long time, H's wait has no end. Microsoft's documentation and the Linux kernel documentation both describe this as a problem where the high thread can be delayed indefinitely. Locks themselves are covered in the [race conditions and mutexes](/en/learn/os/race-mutex/) lesson.
+
+> Unbounded inversion happens under fixed priorities, where the higher side always runs first. In a scheduler that splits the CPU into shares, like Linux's normal policy, L still runs for its share and releases the lock eventually. It is still delayed by however much the M threads take.
+
+## Priority inheritance: raise the holder for a while
+
+The fix is to keep the lock holder L from being pushed out by M. **Priority inheritance** runs the holder at the higher of its own priority and the highest priority among the threads waiting on any inheriting mutex it holds. Once it releases the lock, the priority it inherited through that lock is dropped at once.
+
+In the second scenario, L inherits 30 at time 3, when H blocks. M, at 20, can no longer push L out, and L releases the lock at 6 and drops back to 10. H waits only 3 and finishes at 8, and M runs after that.
+
+Inheritance also follows chains. If the raised L blocks on another inheriting mutex, the owner of that mutex is raised to the same priority. POSIX describes this as propagating in a recursive manner.
+
+## The three POSIX mutex protocols
+
+POSIX defines three values for the protocol attribute chosen when a mutex is created. **The default is `PTHREAD_PRIO_NONE`**, so a mutex created without a choice does nothing against inversion.
+
+| Protocol | Priority of the thread holding the lock |
+|---|---|
+| `PTHREAD_PRIO_NONE` (default) | Holding the lock does not change it |
+| `PTHREAD_PRIO_INHERIT` | Rises to the highest of the waiting threads |
+| `PTHREAD_PRIO_PROTECT` | Rises to the lock's ceiling even with no waiters |
+
+```c
+pthread_mutexattr_t at;
+pthread_mutexattr_init(&at);
+pthread_mutexattr_setprotocol(&at, PTHREAD_PRIO_INHERIT);   // without this line: PTHREAD_PRIO_NONE
+pthread_mutex_init(&m, &at);
+```
+
+On Linux, the kernel's rt-mutex backs PI-futexes, which implement `PTHREAD_PRIO_INHERIT`. The kernel documentation says inheritance is not a magic bullet for poorly designed programs, but it lets well-designed ones use locks in high priority threads without losing determinism.
+
+## Experiment: H waited out M's 300 ms
+
+Three `SCHED_FIFO` threads ran on one CPU. While L, at priority 10, holds the lock for 60 ms of work, H, at 30, arrives about 20 ms later and waits for the lock, and M, at 20, arrives at about 25 ms and works 300 ms without the lock. Work is counted as a set number of 1 ms busy chunks.
+
+```c
+static void work(int n) {       // n chunks of 1 ms of wall-clock time
+  for (int i = 0; i < n; i++) { double end = now() + 1.0; while (now() < end) {} }
+}
+static void *low(void *a) {     // first
+  set_fifo(10);
+  pthread_mutex_lock(&m);
+  work(60);                     // 60 ms while holding the lock
+  pthread_mutex_unlock(&m);
+  return NULL;
+}
+static void *high(void *a) {    // 20 ms later
+  set_fifo(30);
+  pthread_mutex_lock(&m);       // blocks until L releases it
+  pthread_mutex_unlock(&m);
+  return NULL;
+}
+static void *mid(void *a) {     // 25 ms later
+  set_fifo(20);
+  work(300);                    // 300 ms that have nothing to do with the lock
+  return NULL;
+}
+```
+
+The lines that print timestamps are left out. Here is the run with the default protocol.
+
+```text
+protocol: PTHREAD_PRIO_NONE (default)
+    0.1 ms  L(10) took the lock, starts 60 ms of work
+   20.2 ms  H(30) waits for the lock
+   25.3 ms  M(20) starts 300 ms of work
+  325.5 ms  M(20) done
+  360.6 ms  L(10) released the lock
+  360.6 ms  H(30) got the lock
+  360.7 ms  H finished waiting
+```
+
+H started waiting at 20.2 ms and got the lock only at 360.6 ms. Of those 340.4 ms, **300 ms belonged to M, which has nothing to do with the lock**, and the remaining 40 ms or so was L doing the rest of its work.
+
+With the mutex created as `PTHREAD_PRIO_INHERIT`, it looks like this.
+
+```text
+protocol: PTHREAD_PRIO_INHERIT
+    0.1 ms  L(10) took the lock, starts 60 ms of work
+   20.2 ms  H(30) waits for the lock
+   60.6 ms  L(10) released the lock
+   60.6 ms  H(30) got the lock
+   60.7 ms  H finished waiting
+   60.8 ms  M(20) starts 300 ms of work
+  361.1 ms  M(20) done
+```
+
+L inherited H's 30 and released the lock at 60.6 ms, and H waited only 40.4 ms. Those 40.4 ms are just the unavoidable part, L finishing the rest of its work. M started running only at 60.8 ms, after H had finished.
+
+> A new thread follows glibc's default `PTHREAD_INHERIT_SCHED`: it starts with the policy and priority of the thread that created it (main, at FIFO 40), then immediately lowers itself with `set_fifo`. That is why, in the second run, the start line of M, created at about 25 ms, appears only at 60.8 ms, when M could finally run at 20.
+
+## Windows prevents it with AutoBoost
+
+On Windows, for resources whose owner AutoBoost tracks (the documentation's example is a critical section), the scheduler prevents this without the program choosing anything. Microsoft's example has T1, at priority 4, take a lock and get pushed out by T2 at 8; then T3 at 12 arrives and blocks on that lock. Left alone, T2 keeps running and T3 cannot make progress.
+
+**AutoBoost** tracks which thread holds which resource, and when a higher thread waits, it raises the owner to the highest priority among the waiters. The documentation calls this a priority floor that the thread must never fall below. You can watch it in [Windows thread priorities and boosts](/en/learn/os/windows-thread-priority/).
+
+The next lesson, [MLFQ: queues that learn from the past](/en/learn/os/mlfq/), shows a scheduler that changes priorities by watching how jobs use the CPU instead of using priorities someone set.
+
+## Quiz
+
+<Quiz questions={PRIORITY_INVERSION_QUIZ} />
+
+## Sources
+
+- POSIX.1-2024 [pthread_mutexattr_setprotocol](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutexattr_setprotocol.html): the three protocols, the default `PTHREAD_PRIO_NONE`, running at the higher of its own priority and that of the highest waiting thread, inheritance propagated recursively, ceilings
+- Linux kernel documentation v7.3 [RT-mutex subsystem with PI support](https://www.kernel.org/doc/html/v7.3/locking/rt-mutex.html): PI-futexes and `PTHREAD_PRIO_INHERIT`, the boost removed as soon as the lock is released, not a magic bullet. [Lightweight PI-futexes](https://www.kernel.org/doc/html/v7.3/locking/pi-futex.html): a medium priority task can delay it indefinitely. [CFS Scheduler](https://www.kernel.org/doc/html/v7.3/scheduler/sched-design-CFS.html): modeling an ideal CPU that runs every task in parallel at 1/nr_running speed
+- Microsoft documentation [Priority Inversion](https://learn.microsoft.com/en-us/windows/win32/procthread/priority-inversion) (updated 2025-07-14): the T1 (4), T2 (8), T3 (12) example, AutoBoost and priority floors
+- Linux manual [pthread_attr_setinheritsched(3)](https://man7.org/linux/man-pages/man3/pthread_attr_setinheritsched.3.html): the default `PTHREAD_INHERIT_SCHED` for new threads
+- The experiment ran while writing this, on x86-64 Linux 6.18 under WSL2, in a `gcc:14` container with networking off (Debian 13, glibc 2.41, gcc 14.4), `--cpuset-cpus 0` and `--cap-add SYS_NICE`. All threads were `SCHED_FIFO` on CPU 0, and two runs gave the same timestamps within 0.5 ms.

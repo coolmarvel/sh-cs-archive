@@ -1,0 +1,107 @@
+import { BurstPredictionScene } from "@/animations/burst-prediction/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { BURST_PREDICTION_QUIZ } from "./burst-prediction.quiz";
+
+If your commute took 40 minutes yesterday and has usually taken about 30, you might plan on 35 today. You have mixed the latest measurement and your guess so far, half and half. Tomorrow you will mix today's measurement with today's guess again.
+
+[SJF and SRTF](/en/learn/os/sjf-and-srtf/) can only choose if they know how long the next CPU burst will be. The OS does not know that in advance, so it **guesses the next burst from past bursts** in just this way. A simple, fast and fairly accurate method is the exponential average (UIC notes).
+
+## At a glance
+
+- The next guess mixes the burst just measured and the guess just used, in the ratio `a` to `1 - a`.
+- A large `a` trusts recent bursts and follows changes fast; a small `a` is thrown less by one odd burst but follows real changes slowly.
+- One guess carries every past burst. Each step back in time multiplies a burst's weight by `1 - a`.
+- Real systems instead change priorities by watching behavior (MLFQ) or count the CPU time used so far (Linux).
+
+## Watch it
+
+Across eight slots on a pale panel, teal bars are the actual bursts and violet pills are the guesses made before each burst. The two pills at the bottom are a legend for these colors. Both use the same scale, so **the farther a pill sits from the top of its bar, the worse the guess**. The number under a bar is its length, and the bar just measured is lifted slightly.
+
+The orange pill is the guess made in that step, and the blue pill at the top shows the formula that produced it (in the first step, just the first guess). The last slot holds only a guess, for a burst that has not happened yet. In the final step the top pill turns green and shows the mean gap between guess and actual.
+
+The first guess of 10 and the bursts 6, 4, 6, 4, 13, 13, 13 are the numbers of the textbook figure (Figure 6.3 in the UIC course notes). The three scenarios change only `a`: 1/2, 1 and 1/8. The formula at the top writes `a` and `1 - a` as fractions such as 7/8.
+
+<BurstPredictionScene />
+
+- [Step 1](?s=0&step=1#anim-1): mixing the actual 6 and the guess 10 half and half gives a next guess of 8.
+- [Step 5](?s=0&step=5#anim-1): a sudden 13 leaves the guess of 5 far off, and the next guess jumps to 9.
+- Second scenario, [step 5](?s=1&step=5#anim-1): with `a` at 1, one 13 is enough to make the next guess 13.
+- Third scenario, [step 7](?s=2&step=7#anim-1): with `a` at 1/8, three 13s in a row only lift the guess to 9.6.
+
+## One formula, two numbers
+
+The formula is one line.
+
+```text
+next guess = a * this actual + (1 - a) * this guess        (0 <= a <= 1)
+```
+
+- **This actual**: the length of the CPU burst that just ended. A measured value.
+- **This guess**: the guess made before that burst. It carries all of the past.
+- `a`: a weight for how much to trust the newest value. The UIC notes say 0.5 is the most common choice.
+
+With `a` at 1, history is thrown away and the next burst is assumed to equal the last one. With `a` at 0, every measurement is ignored and the first guess is used forever. Values in between mix the two.
+
+Here are the three scenarios side by side. The mean gap takes, for each of the seven bursts, the distance between its actual length and the guess made for it, and averages those distances.
+
+| a | Guesses (the first guess, then a new one after each burst) | Mean gap |
+|---|---|---|
+| 1/2 | 10, 8, 6, 6, 5, 9, 11, 12 | 3.43 |
+| 1 | 10, 6, 4, 6, 4, 13, 13, 13 | 2.71 |
+| 1/8 | 10, 9.5, 8.8, 8.5, 7.9, 8.5, 9.1, 9.6 | 4.32 |
+
+## Why it is called exponential
+
+Unrolling the formula shows what one guess contains. Here t(n) is the burst just measured, t(n-1) the one before it (the first burst being t(0)), and the last term is what is left of the first guess.
+
+```text
+next guess = a * t(n) + a(1 - a) * t(n-1) + a(1 - a)^2 * t(n-2) + ... + (1 - a)^(n+1) * first guess
+```
+
+With `a` at 1/2 the weights are 1/2, 1/4, 1/8, 1/16: **each step back halves the weight**. Because the weights shrink by powers, this is called an exponential average. After seven bursts the first guess of 10 weighs 1/128, under 1%.
+
+With `a` at 1/8 the weights shrink slowly: 0.125, 0.109, 0.096. After seven bursts the first guess still weighs (7/8)^7, about 39%. That is why the 1/8 scenario sat at 9.6 after seeing 13 three times.
+
+So there is no need for an array holding every past burst. **One number holds the whole history**, so the memory used per process never grows. In pseudo-code:
+
+```text
+guess = 10                              the first guess
+a = 0.5
+each time a burst ends (6, 4, 6, 4, 13, 13, 13):
+    guess = a × burst + (1 - a) × guess     all of the past lives in guess
+the last guess is 12, the same as the last guess in the animation
+```
+
+## Choosing a
+
+With `a` at 1 the guess follows a change fastest, but it is also thrown by every odd value. While the bursts alternated between 6 and 4, it always guessed the other one and missed by 2 each time.
+
+With `a` at 1/8 the guess hardly reacts to the swing between 6 and 4. But when the bursts really do grow to 13, it follows late, because the earlier 6s and 4s and the first guess of 10 keep their weight for a long time.
+
+In this example `a` at 1 had the smallest mean gap, 2.71. That does not make 1 the best choice everywhere. Start from a guess of 7 and let the bursts alternate 2, 12, 2, 12, 2, 12, and **the order flips**: the mean gap is 9.17 with `a` at 1, 6.48 at 1/2 and 5.32 at 1/8.
+
+The same formula shows up elsewhere. TCP takes its first round-trip time as is, then mixes in just 1/8 of each new one (RFC 6298's recommended value) to keep a smoothed average, the SRTT. The lesson [What a timeout costs](/en/learn/network/timeout-cwnd/) shows how that value sets how long to wait before retransmitting.
+
+## What real systems do
+
+The UIC notes point out that for batch jobs handled by long-term scheduling, the time limit a user gives when submitting can stand in for the length. A low limit pays off, but one that is too low means resubmitting the job, and the idea does not work for short-term CPU scheduling on an interactive system.
+
+OSTEP takes the view that a general-purpose OS knows very little about job lengths and moves on to [MLFQ](/en/learn/os/mlfq/) in the next chapter. MLFQ computes no burst lengths; it changes a job's priority by **watching what the job actually does**, whether it holds the CPU for long or gives it up quickly.
+
+OSTEP attaches a warning to guessing the future from the past. It works when jobs have phases of behavior and are therefore predictable, but such guesses can easily be wrong and lead to worse decisions than knowing nothing at all. That is what the guess with `a` at 1 did with bursts alternating between 2 and 12.
+
+Before 6.6, Linux's CFS looked not at the length of the next burst but at **a virtual runtime based on the CPU time each task had used** (its vruntime), and ran the task that had run least. Under EEVDF, which followed it, a task can also state the time slice it wants with `sched_setattr()`. [Linux CFS, EEVDF and nice](/en/learn/os/linux-cfs-and-nice/) covers the details.
+
+The next lesson, [Round robin and the quantum size](/en/learn/os/round-robin-and-quantum/), drops guessing altogether and gives everyone a little at a time.
+
+## Quiz
+
+<Quiz questions={BURST_PREDICTION_QUIZ} />
+
+## Sources
+
+- [OSTEP](https://pages.cs.wisc.edu/~remzi/OSTEP/) version 1.10, chapter 7 [Scheduling: Introduction](https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-sched.pdf), section 7.9: the assumption that the scheduler knows each job's length. Chapter 8 [Scheduling: The Multi-Level Feedback Queue](https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-sched-mlfq.pdf): MLFQ predicting from observed behavior, and its "learn from history" warning
+- UIC course notes [CPU Scheduling](https://www.cs.uic.edu/~jbell/CourseNotes/OperatingSystems/6_CPU_Scheduling.html), section 6.3.2: the exponential average, what `a` of 1 and 0 mean, 0.5 as the common value, the numbers of Figure 6.3 (first guess 10, bursts 6, 4, 6, 4, 13, 13, 13), time limits for batch jobs
+- Linux kernel documentation v7.3 [CFS Scheduler](https://www.kernel.org/doc/html/v7.3/scheduler/sched-design-CFS.html): run the task with the smallest vruntime. [EEVDF Scheduler](https://www.kernel.org/doc/html/v7.3/scheduler/sched-eevdf.html): requesting a time slice with `sched_setattr()`
+- [RFC 6298](https://www.rfc-editor.org/rfc/rfc6298), section 2: the first round-trip time becomes the SRTT, then each new one is mixed in with alpha = 1/8
+- The mean gaps and the weight left on the first guess were computed with the same formula the scene uses.

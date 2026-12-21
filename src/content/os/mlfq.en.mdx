@@ -1,0 +1,102 @@
+import { MlfqScene } from "@/animations/mlfq/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { MLFQ_QUIZ } from "./mlfq.quiz";
+
+Imagine a bank with a single clerk and three lines. Every new customer joins the top line, and the clerk always serves the top line first. A customer whose business is not done within a set time moves down one line.
+
+Nobody asked the customers how long their business would take, yet quick errands finish in the top line and long ones sink. Instead of needing the length up front like [SJF](/en/learn/os/sjf-and-srtf/), this scheme **guesses the future from what it has watched**. It is MLFQ, the Multi-Level Feedback Queue.
+
+## At a glance
+
+- Keep several queues at different priorities, and move each job between them by how it actually used the CPU.
+- A new job starts at the top and moves down one level when it uses up its allotment there. Short jobs finish up top, which imitates SJF.
+- Forgetting the time used at every I/O invites cheating, so rule 4 counts all the time used.
+- So that jobs that sank do not starve, rule 5 moves every job back to the top periodically.
+
+## Watch it
+
+The Gantt chart at the top has one row per level, so the row a cell sits in is the level the job was at during that unit (Top, Mid, Low). The numbers below are times. The zones below are a queue for each level and Done, and the scenarios with I/O add an I/O zone. The number next to each queue's name is that level's quantum.
+
+The blue box is the running job, raised at the front of its level's queue. Grey boxes are waiting jobs and green boxes are finished jobs, and the Gantt cells take the current color of their job too. The I/O zone turns orange while a job is doing I/O. The small text `2/3` on a box is **the time used at that level / that level's allotment**.
+
+One pill tells you which rule is in force and turns orange at the step where the old rule resets the time used to 0. The other pill is the CPU time each job has used so far. The time unit, the job lengths and the quanta 3, 3 and 6 are example numbers, and the allotment equals the quantum.
+
+<MlfqScene />
+
+- [Step 2](?s=0&step=2#anim-1): the new job B enters at the top and preempts A in the middle level.
+- Second scenario, [step 2](?s=1&step=2#anim-1): G uses only 2 and does I/O, and the old rule resets its used time to 0.
+- Second scenario, [step 8](?s=1&step=8#anim-1): G, which never left the top, finishes at 14. Of the 11 units since time 3, 8 went to G.
+- Third scenario, [step 4](?s=2&step=4#anim-1): under rule 4 the used time adds up, so G also moves to the middle at 7.
+
+## Five rules, and starting at the top
+
+OSTEP builds MLFQ by adding rules one at a time and gathers them into five at the end.
+
+1. The job with the higher priority runs. The lower one does not.
+2. Jobs of equal priority take turns using their queue's quantum (round robin).
+3. A new job enters the topmost queue.
+4. Once a job uses up its allotment at a level, it moves down one, however many times it gave up the CPU along the way.
+5. After some period S, all jobs move to the topmost queue.
+
+The **allotment** is the CPU time a job may spend at one level. OSTEP first explains MLFQ with the allotment equal to one quantum, and the scene does the same.
+
+In the first scenario, A, with length 8, uses up the 3 at the top and moves to the middle. B, with length 2, arrives at 5 and joins the top, so by rule 1 it preempts A in the middle and finishes at the top. Nobody knew the lengths, yet **the short B finishes first, much as under SJF**.
+
+OSTEP's example works the same way. While a long job A runs at the bottom, a 20 ms job B arrives at 100 ms and finishes in two 10 ms quanta, before reaching the bottom. Not knowing whether a job is short, the scheduler first assumes it is and puts it high; if it is long, it slowly moves down.
+
+## Old rules 4a and 4b: holding on with I/O
+
+Rule 4 was split in two at first. Under 4a a job that uses up its allotment moves down one level, and under 4b a job that gives up the CPU before its allotment is up, for example for I/O, stays at the same level and gets a fresh allotment. The idea is to keep interactive jobs waiting on the keyboard near the top.
+
+But these rules can be gamed. A job that does I/O just before its allotment ends stays at the same level forever. OSTEP notes that a job running for 99% of its allotment before giving up the CPU **could nearly monopolize the CPU**.
+
+The second scenario shows exactly that. G uses the CPU four times, 2 each, with 1 of I/O in between; it always does I/O before filling its allotment of 3, so its used time keeps going back to 0. G stays at the top and takes 8 of the 11 units from time 3, and A, with length 12, runs only in the gaps while G does I/O.
+
+The old rules have two more problems. If there are too many interactive jobs, the upper levels use up all the CPU and long jobs below starve. And a job that was CPU-bound and then turns interactive can never climb back once it has sunk.
+
+## Rule 4: count all the time used
+
+OSTEP's fix is better accounting. The time used at a level is not forgotten at an I/O but kept, and once the allotment is used up the job moves down. Whether it used the time in one long burst or many short ones does not matter.
+
+The third scenario runs the same two jobs under rule 4. When G uses 2 and does I/O, those 2 stay on the books, so the returning G uses just 1 more at the top and moves to the middle at 7. At 13, having used up 3 in the middle as well, it moves to the bottom.
+
+| | Old rules 4a, 4b | Rule 4 |
+|---|---|---|
+| Levels G was at | Top only | Top, middle, low |
+| G finished at | 14 | 20 |
+| A finished at | 20 | 18 |
+
+At 14, with both in the bottom queue, G returning from I/O cannot preempt A. Jobs on the same level only take turns by quantum, following rule 2.
+
+## Rule 5: everyone back to the top, periodically
+
+OSTEP added rule 5 to fix starvation under the old rules. Even with rule 4, a steady stream of new jobs entering at the top can keep the long jobs at the bottom waiting. Rule 5 moves every job to the top after each period S, so long jobs take turns with the others up there. A job that was CPU-bound and turned interactive is also treated properly again at that point.
+
+OSTEP's Figure 8.4 has one long job competing with two short interactive jobs. Without a boost, the long job starves once the two arrive; with a boost every 100 ms, the long job runs periodically.
+
+Here is the same idea with the scene's quanta. While A, with length 12, is running, B and C arrive at 3 and 4, each using the CPU six times, 1 each, with 1 of I/O in between. Under the old rules A gets none of the 12 units from 3 to 15. Adding just a boost every 8 to the old rules gives A 3 units from 9 and 3 more from 17.
+
+The scene's two jobs do not compete long enough to starve, so rule 5 is left out of the scene. Choosing S is hard, too. Too long, and long jobs starve; too short, and interactive jobs do not get their proper share. John Ousterhout called values that need such guesswork **voo-doo constants**.
+
+## The knobs of real schedulers
+
+How many levels, what quantum and allotment per level, how often to boost: there are many values to choose. Upper levels, where interactive jobs gather, usually get short quanta of 10 ms or less, and lower levels, full of CPU-bound jobs, get long quanta of hundreds of ms. OSTEP's Figure 8.6 uses 10, 20 and 40 ms from the top.
+
+| System | Approach |
+|---|---|
+| Solaris time-sharing (TS) | Set by a table. By default 60 levels, quanta from 20 ms to a few hundred ms, a boost about every second |
+| FreeBSD 4.3 | Computes priority from CPU used; usage decays over time, which works as a boost |
+| Windows NT and later | Uses a form of MLFQ as its base scheduler |
+
+OSTEP notes that BSD UNIX derivatives, Solaris, and Windows NT and later all use a form of MLFQ as their base scheduler. Some systems reserve the highest levels for operating system work, or let users nudge priorities a little with a command such as `nice`. The Windows approach is in [Windows thread priorities and boosts](/en/learn/os/windows-thread-priority/).
+
+Linux's normal scheduler does not split jobs into levels; it divides the CPU by weight. The next lesson, [Linux CFS, EEVDF and nice](/en/learn/os/linux-cfs-and-nice/), shows how.
+
+## Quiz
+
+<Quiz questions={MLFQ_QUIZ} />
+
+## Sources
+
+- [OSTEP](https://pages.cs.wisc.edu/~remzi/OSTEP/) version 1.10, chapter 8 [Scheduling: The Multi-Level Feedback Queue](https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-sched-mlfq.pdf): rules 1 to 5 and the old rules 4a and 4b, the allotment, examples 1 to 3 (Figures 8.2 and 8.3), gaming and the 99%, the priority boost (Figure 8.4), better accounting (Figure 8.5), different quanta per level (Figure 8.6), voo-doo constants, Solaris TS and FreeBSD 4.3, systems that use MLFQ
+- The numbers in the scene and in the starvation example are examples computed with this lesson's MLFQ model (quanta 3, 3 and 6). The model is tested to reproduce OSTEP's examples 1 to 3 and Figure 8.6.

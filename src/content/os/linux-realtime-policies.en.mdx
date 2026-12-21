@@ -1,0 +1,149 @@
+import { LinuxRealtimePoliciesScene } from "@/animations/linux-realtime-policies/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { LINUX_REALTIME_POLICIES_QUIZ } from "./linux-realtime-policies.quiz";
+
+When an ambulance enters the road, every ordinary car pulls over. Among ambulances the one that came first goes first, and ordinary cars move only when there is no ambulance at all. But if an ambulance never left the road, ordinary cars would never get anywhere.
+
+Linux real-time policies work like this. `SCHED_FIFO` and `SCHED_RR` threads **always run before normal threads**, which is why the kernel sets aside 50 ms of every second for normal threads.
+
+## At a glance
+
+- sched(7) describes six policies: three normal ones (`SCHED_OTHER`, `SCHED_BATCH`, `SCHED_IDLE`), two real-time ones (`SCHED_FIFO`, `SCHED_RR`), and `SCHED_DEADLINE`. Since Linux 6.12 there is also `SCHED_EXT`, whose rules a BPF program defines.
+- Real-time priorities run from 1 to 99, and the thread at the head of the highest nonempty list runs.
+- FIFO runs until it blocks, yields or is preempted by something higher; RR goes to the end of its priority's list once it has used its quantum (100 ms by default).
+- Even with a real-time loop that never blocks, normal tasks get 50 ms per second. Since Linux 6.12 the fair server hands out that share.
+
+## Watch it
+
+One CPU runs for one second, three times. X, Y and Z are real-time tasks, and N is a normal task that always has work to do.
+
+- Top row: one cell is 50 ms and twenty cells make one second. The letter in a cell is the task that ran during those 50 ms; the numbers below are the time in ms.
+- Two pills: the length of a cell and the fair server's share. The second turns orange while the fair server is working.
+- Zones: from the left, the CPU, the real-time queue, normal tasks and finished tasks. The real-time queue lines up by priority, highest first, then in queue order; the Done zone appears only in the third scenario, where a task finishes its work.
+- Boxes: blue is the task running now, grey a waiting task, green a finished task. The small number is the real-time priority.
+- Table: each task's policy, priority and the CPU time it has used so far. The priority cell of a normal policy is always 0.
+
+<LinuxRealtimePoliciesScene />
+
+- [Step 2](?s=0&step=2#anim-1): at 950 ms the fair server preempts X and gives the normal task N 50 ms.
+- Second scenario, [step 1](?s=1&step=1#anim-1): X, under RR, has used its 100 ms quantum and goes to the back.
+- Second scenario, [step 7](?s=1&step=7#anim-1): Y, preempted earlier, uses the 50 ms left of its quantum.
+- Third scenario, [step 1](?s=2&step=1#anim-1): Z, at priority 20, preempts X, at 10, the moment it wakes.
+
+## Six policies and their priorities
+
+Each thread has one policy and one static priority. The normal policies keep the priority at 0, and the real-time policies use 1 (low) to 99 (high). As the numbers suggest, **real-time threads always rank above normal threads**.
+
+| Policy | Kind | Priority | What it does |
+|---|---|---|---|
+| `SCHED_OTHER` | Normal | 0 | Default time sharing; `SCHED_NORMAL` in the kernel source |
+| `SCHED_BATCH` | Normal | 0 | Assumed CPU-bound, so mildly disfavored on wakeup |
+| `SCHED_IDLE` | Normal | 0 | Very low priority work, below even nice 19 |
+| `SCHED_FIFO` | Real-time | 1 to 99 | No time slice; runs until it blocks, yields or is preempted by something higher |
+| `SCHED_RR` | Real-time | 1 to 99 | FIFO plus a maximum quantum |
+| `SCHED_DEADLINE` | Deadline | 0 | Takes a runtime, deadline and period; runs before every other policy |
+
+Since Linux 6.12 there is also `SCHED_EXT`, whose rules a BPF program defines. It works only on kernels built with that feature (`CONFIG_SCHED_CLASS_EXT` and others), and sched(7) does not describe it yet, so this lesson leaves it out too.
+
+Asking `chrt -m` on this PC for the priorities each policy accepts gave the same ranges.
+
+```text
+$ chrt -m
+SCHED_OTHER min/max priority	: 0/0
+SCHED_FIFO min/max priority	: 1/99
+SCHED_RR min/max priority	: 1/99
+SCHED_BATCH min/max priority	: 0/0
+SCHED_IDLE min/max priority	: 0/0
+SCHED_DEADLINE min/max priority	: 0/0
+```
+
+The kernel keeps one list per priority and picks the thread at the head of the highest nonempty list. When a higher thread becomes ready, the running thread is preempted at once. The policy only decides where a thread stands **within the list of its own priority**.
+
+How normal tasks share the CPU among themselves was the subject of [Linux CFS, EEVDF and nice](/en/learn/os/linux-cfs-and-nice/). Nice matters only inside the priority 0 list, so even a normal task at nice -20 waits whenever a real-time task is ready, apart from the 50 ms described below.
+
+## FIFO and RR: rules within one list
+
+sched(7) describes the movement inside one priority's list like this.
+
+1. A FIFO thread runs until it blocks on I/O, is preempted by a higher thread, or calls `sched_yield`.
+2. A FIFO thread preempted by a higher one stays at the head of its list and resumes as soon as all higher threads block again.
+3. A blocked FIFO thread that becomes runnable again goes to the end of its list. Calling `sched_yield` also sends it to the end.
+4. RR is the same as FIFO, except that a thread goes to the end of its list after running for its quantum. An RR thread that was preempted and resumes only uses what is left of its quantum.
+
+That is why, in step 3 of the first scenario, X resumes from the head of the list after the fair server preempted it, while Y, also at 10, never gets a turn. The quantum is read with `sched_rr_get_interval(2)`, and since Linux 3.9 it is also shown in `/proc/sys/kernel/sched_rr_timeslice_ms`. The default is 100, and this PC also had 100.
+
+To see both rules for real, two busy shell loops X and Y were pinned to CPU 0 and started as normal tasks; then a shell on another CPU changed the policy of X and then Y. After that, the CPU time each loop used was read about every 50 ms.
+
+```bash
+spin() { while :; do :; done; }; export -f spin
+taskset -c 0 bash -c spin & X=$!
+taskset -c 0 bash -c spin & Y=$!
+chrt -f -p 10 $X; chrt -f -p 10 $Y     # -r for RR
+# then every 0.05 s read fields 14 and 15 (ticks used) of /proc/$X/stat and /proc/$Y/stat
+```
+
+```text
+-f per 50ms X/Y ticks: 6/0 6/0 6/0 6/0 6/0 6/0 6/0 6/0 6/0 6/0 6/0 6/0 5/0 7/0 6/0 5/0 6/0 6/0 5/0 6/0
+-r per 50ms X/Y ticks: 6/0 5/2 0/5 2/4 6/0 2/3 0/6 5/2 6/0 0/5 1/5 5/0 5/2 0/6 2/3 6/0 3/4 0/6 4/1 6/0
+```
+
+One tick is 10 ms (`getconf CLK_TCK` is 100), and with the time the shell spends reading the values each cell is about 60 ms. Under FIFO **only X** ran for the whole second; under RR, X and Y alternated about every 100 ms. That matches the first and second scenarios.
+
+## A real-time loop that never blocks, and 5%
+
+sched(7) says that since Linux 2.6.25, `/proc/sys/kernel/sched_rt_runtime_us` (default 950000) holds real-time tasks to 0.95 seconds of each one-second period (`sched_rt_period_us`, default 1000000), leaving 5% for normal tasks.
+
+Since Linux 6.12 the **fair server** provides that share. Each CPU has a deadline server that runs normal tasks on their behalf; it gets 50 ms of every 1000 ms and switches on in the last 50 ms of the period, only when normal tasks are starving. That is the moment the orange pill lights up at 950 ms in the scene.
+
+So on a kernel without `CONFIG_RT_GROUP_SCHED`, `sched_rt_runtime_us` serves only admission control for deadline tasks. The WSL2 kernel on this PC is such a kernel. In a container given CAP_SYS_NICE, a normal loop was started on one CPU, a `SCHED_FIFO` 10 loop was added, and three 5-second runs were measured.
+
+```text
+FIFO 10 vs normal run 1:  95.3% vs   4.7%
+FIFO 10 vs normal run 2:  95.1% vs   4.9%
+FIFO 10 vs normal run 3:  95.1% vs   4.9%
+```
+
+The old limit in the manual and the fair server use the same numbers, so either way you read it, it is **95 to 5**. Separately, an `RLIMIT_RTTIME` resource limit sends SIGXCPU to a real-time process once the CPU time it uses without blocking reaches the limit.
+
+## Privileges: who may go real-time
+
+Getting ahead of others takes privilege. With the CAP_SYS_NICE capability a thread may change policy and priority freely; without it, it can raise its priority only up to its `RLIMIT_RTPRIO` soft limit. With a limit of 0 it may only lower its priority or switch to a non-real-time policy, and `SCHED_DEADLINE` always needs CAP_SYS_NICE.
+
+Inside the experiment's container the user is uid 0, but the default setup has no CAP_SYS_NICE. There, a negative nice and a real-time policy were tried.
+
+```text
+nice: warning: setpriority: Permission denied
+nice -n -5 -> ni=  0
+chrt: failed to set pid 0's policy: Operation not permitted
+chrt -b 0 ok
+chrt -i 0 ok
+```
+
+The negative nice only printed a warning and ran at nice 0, and `chrt -f 10` failed. `chrt -b 0` and `chrt -i 0`, which switch between normal policies, worked. This container's `RLIMIT_RTPRIO` was 0 for both the soft and hard limits. **Even uid 0, without the capability and with the limit at 0,** cannot go real-time.
+
+| Command | What it does |
+|---|---|
+| `chrt -f 10 command` | Runs it under `SCHED_FIFO` 10 |
+| `chrt -r 10 command` | Runs it under `SCHED_RR` 10 |
+| `chrt -f -p 10 PID` | Switches a running task to FIFO 10 |
+| `chrt -p PID` | Shows the current policy and priority |
+| `chrt -m` | Shows the priority range of each policy |
+
+## Common pitfall: using a real-time policy to go faster
+
+A real-time policy does not make code faster; it only makes it run **first**. A FIFO loop that never blocks starves the normal tasks on its CPU: in the experiment the normal loop got only 5%. Use real-time policies only for short work with deadlines, and make sure the code has points where it blocks on its own.
+
+Policy and priority pass to children across `fork` and survive `execve`, so every command run from a shell started as real-time is real-time too. To avoid passing them on, set `SCHED_RESET_ON_FORK`. Locking memory with `mlock` or `mlockall` is also usual, so that page faults do not cause delays.
+
+The next lesson, [Windows thread priorities and boosts](/en/learn/os/windows-thread-priority/), looks at how Windows adds short boosts on top of fixed priorities from 0 to 31.
+
+## Quiz
+
+<Quiz questions={LINUX_REALTIME_POLICIES_QUIZ} />
+
+## Sources
+
+- Linux manual [sched(7)](https://man7.org/linux/man-pages/man7/sched.7.html) (man-pages 6.20): policies and priority ranges, one list per priority, the FIFO and RR rules, `sched_rt_runtime_us` and `sched_rt_period_us`, privileges and `RLIMIT_RTPRIO`, `SCHED_RESET_ON_FORK`, fork and execve, `mlock`. [sched_rr_get_interval(2)](https://man7.org/linux/man-pages/man2/sched_rr_get_interval.2.html): `sched_rr_timeslice_ms` defaults to 100. [getrlimit(2)](https://man7.org/linux/man-pages/man2/getrlimit.2.html): `RLIMIT_RTPRIO`, `RLIMIT_RTTIME`. [chrt(1)](https://man7.org/linux/man-pages/man1/chrt.1.html): `SCHED_EXT`, chosen with `-e`, since Linux 6.12
+- Linux kernel source v6.18 [kernel/sched/deadline.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/sched/deadline.c?h=v6.18): the 50 ms and 1000 ms in `sched_init_dl_servers`, and the deferred reservation's timer at `deadline - runtime`. The same file in [v6.11](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/sched/deadline.c?h=v6.11) has no `fair_server`; it appears in [v6.12](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/sched/deadline.c?h=v6.12). In v6.12, [kernel/sched/rt.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/sched/rt.c?h=v6.12) accounts and throttles real-time time only inside `CONFIG_RT_GROUP_SCHED`
+- Linux kernel documentation v6.18 [Real-Time group scheduling](https://www.kernel.org/doc/html/v6.18/scheduler/sched-rt-group.html): without `CONFIG_RT_GROUP_SCHED`, `sched_rt_runtime_us` serves only admission control for deadline tasks; the fair server's values are under `/sys/kernel/debug/sched/fair_server/`
+- The experiments were run while writing this, on x86-64 Linux 6.18 under WSL2 (CONFIG_HZ 250, `CONFIG_RT_GROUP_SCHED` off), in a container with networking off (Ubuntu 26.04, util-linux 2.41.3), with the loops pinned to one CPU. Only the runs that needed privilege used `--cap-add SYS_NICE`. Tick counts and shares vary a little with kernel settings and other tasks.

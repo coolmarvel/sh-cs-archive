@@ -1,0 +1,132 @@
+import { LinuxCfsAndNiceScene } from "@/animations/linux-cfs-and-nice/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { LINUX_CFS_AND_NICE_QUIZ } from "./linux-cfs-and-nice.quiz";
+
+Imagine several people sharing one ride. The attendant holds a card for each person with the time they have ridden, and always lets on **the person whose card shows the smallest number**. Whoever has ridden long gets a bigger number and falls behind, so everyone rides about the same without any queue.
+
+Now add one twist. On the card of someone who offers to step back, the number grows faster than the time they actually ride, so they end up riding less. Linux's normal scheduler splits the CPU this way: the number on the card is vruntime, and how much someone steps back is the nice value.
+
+## At a glance
+
+- Linux splits the CPU among normal tasks by share, not by order. Under CFS, the task with the smallest virtual runtime, vruntime, which is the one that had run least, went next.
+- vruntime grows by the real run time x 1024 / weight, and the weight comes from the nice value. One step of nice is a factor of about 1.25 in weight.
+- Since kernel 6.6, EEVDF picks the task with the earliest virtual deadline among those that are owed time. Shares still follow the weights.
+- Group tasks with cgroups, and the CPU is split between groups first, then again inside each group.
+
+## Watch it
+
+Each row is one task, and the position of the box on the row is that task's vruntime. The scale below is in ms, and each row is labeled with its nice value. In the last scenario each row is a group, so the box shows the group's vruntime.
+
+The task that just ran rises as a blue box, and its row in the table turns blue too. The table lists each task's nice, its weight from the kernel table, the CPU it actually used (ms) and its vruntime; in the group scenario the group replaces nice and weight. A task with a smaller weight **jumps farther** for the same run time.
+
+The pill `3 ms per turn` is a length the scene picked to keep the arithmetic easy, and the other pill is each one's share of the CPU used so far. In the last scenario it shows each group's share. When vruntimes are equal, the task listed first runs.
+
+<LinuxCfsAndNiceScene />
+
+- [Step 3](?s=0&step=3#anim-1): at weight 1024, each ms of running adds 1 ms of vruntime. The two take turns.
+- Second scenario, [step 2](?s=1&step=2#anim-1): B, at nice 5, runs 3 ms and its vruntime grows by 9.2.
+- Second scenario, [step 6](?s=1&step=6#anim-1): only after A has run three times is B, at 9.2, below A at 12, so B runs again.
+- Third scenario, [step 9](?s=2&step=9#anim-1): each group gets half, so X1 gets 50% and each of Y's four gets 12.5%.
+
+## vruntime: the task that has run least goes first
+
+From 2.6.23 Linux used CFS, the Completely Fair Scheduler. The kernel documentation describes CFS as modeling an ideal CPU that runs every task at the same speed at the same time. A real CPU runs one task at a time, so each task keeps a **vruntime**, and the smallest one runs next.
+
+vruntime counts run time corrected by weight. Kernel 6.18's `fair.c` adds `curr->vruntime += calc_delta_fair(delta_exec, curr)` for the time a task ran, and `calc_delta_fair` multiplies the run time by 1024 and divides by the weight. For a nice 0 task with weight 1024, vruntime grows with real time; with a smaller weight it grows faster.
+
+CFS kept tasks in a red-black tree ordered by vruntime and picked the leftmost, smallest one. The kernel documentation calls this time-ordered tree a "timeline" of future task execution. How the tree's order changed in 6.8 comes below, under EEVDF.
+
+## Nice and weight: a share, not an order
+
+Nice values run from -20 to 19, and smaller is more favorable. The kernel turns nice into a weight with the `sched_prio_to_weight` table in `kernel/sched/core.c`.
+
+| nice | -20 | -5 | 0 | 1 | 5 | 10 | 19 |
+|---|---|---|---|---|---|---|---|
+| Weight | 88761 | 3121 | 1024 | 820 | 335 | 110 | 15 |
+
+The share of each task competing for one CPU is **its weight / the sum of the weights**. When nice 0 competes with nice 5, that is 1024 / (1024 + 335), about 75.3% to 24.7%. That is why A runs three times for each run of B in the second scenario.
+
+The comment on the table says the values multiply by 1.25 so that each step of nice changes CPU time by about 10%. Because it is multiplication, a one-step difference gives the same split wherever it starts. In the kernel documentation's example, nice 10 and 11 split 55% to 45%, just like nice -5 and -4.
+
+Two busy loops were pinned to one CPU, and the CPU time each used in 5 seconds was measured three times per pair.
+
+| Pair | Measured share | Share from the weights |
+|---|---|---|
+| nice 0 vs 0 | 50.0% vs 50.0% | 50.0% |
+| nice 0 vs 1 | 55.5 to 55.6% vs 44.4 to 44.5% | 55.5% |
+| nice 0 vs 5 | 75.3 to 75.4% vs 24.6 to 24.7% | 75.3% |
+| nice 0 vs 19 | 98.5 to 98.7% vs 1.3 to 1.5% | 98.6% |
+
+Even nice 19 gets 1.3 to 1.5%. Unlike fixed priorities, nice changes **how much a task gets, not who goes first**. The nice 5 loop's `/proc/<pid>/sched` showed `se.load.weight` 343040 (335 x 1024), `prio` 125 (120 + 5) and `policy` 0.
+
+## How long each turn is, and EEVDF
+
+The scene runs 3 ms per turn to keep the arithmetic easy. The real slice is `fair.c`'s base value of 0.7 ms times 1 + log2(number of CPUs), rounded down, counting at most 8 CPUs. This PC has 16 CPUs, so it is 0.7 x (1 + 3) = 2.8 ms, and the `se.slice` of 2800000 ns seen for the same loop is exactly that. Pinning the loop to one CPU does not change it: the calculation uses the number of online CPUs.
+
+Reading the source, whether a slice is used up is checked when `update_curr` runs, and `HRTICK` is off by default. So two busy loops with nothing else around swap at scheduler ticks, which on this PC, with `CONFIG_HZ` 250, come every 4 ms.
+
+Since kernel 6.6 the picking rule has been moving to EEVDF, Earliest Eligible Virtual Deadline First, and 6.18's `fair.c` picks with EEVDF. vruntime and weights stay, but picking now takes two steps.
+
+1. For each task, look at its **lag**, the difference between the share it should have had and what it got. Zero or more means it is owed time.
+2. Among tasks with lag of zero or more, run the one with the earliest virtual deadline (vruntime + slice x 1024 / weight).
+
+A task with a shorter slice has an earlier deadline and gets its turn sooner. So since Linux 6.12, a program that needs quick responses can request its own slice (0.1 to 100 ms) through `sched_runtime` in `sched_setattr()`. For the scene's three cases, picking by the EEVDF rule gives the same order, and the shares still follow the weights.
+
+The tree changed too, to make the choice fast. Up to 6.7 it was sorted by vruntime; since 6.8 it is sorted by virtual deadline, and each node also records the smallest vruntime below it. If the leftmost task is owed time it is picked at once; otherwise the search follows only branches that hold a task that is owed time.
+
+## Groups first: cgroups and autogroup
+
+When tasks are grouped with cgroups, the scheduler splits the CPU **between groups first** and then again inside each group. That holds when the kernel is built with `CONFIG_FAIR_GROUP_SCHED`, which sched(7) calls typical. In cgroup v2, `cpu.weight` defaults to 100 and can be set from 1 to 10000.
+
+The third scenario has two containers of equal weight. X has one task and Y has four, so X1 gets 50% and each of Y's four gets 12.5%. Without groups the five would get 20% each.
+
+Two containers were pinned to the same single CPU to measure this. Both had `cpu.weight` 100; one ran one busy loop and the other ran four, and each counted the ticks (1/100 s) used in the same 5 seconds, starting from the same wall-clock second.
+
+```text
+container with 1 loops: ticks per loop in the same 5 s: 266 (CLK_TCK 100), cpu.weight 100
+container with 4 loops: ticks per loop in the same 5 s: 67 67 68 67 (CLK_TCK 100), cpu.weight 100
+```
+
+In all three runs the single loop got 49.6 to 49.8% of the total, and each of the four loops got 12.5 to 12.7%. Each container got half, and the four split their half again. **Nice values, too, are compared only between tasks in the same group.**
+
+> The ticks add up to 528 to 538, not 500. On this VM, even one loop running alone on CPU 0 for 5 seconds counted 532 ticks. CPU time is counted about 6% faster than the clock `sleep` uses, so the shares are given as ratios of the total.
+
+sched(7)'s **autogroup** works on the same principle. When it is on, each session (one terminal window) becomes a group, so between processes started from two terminals, changing nice may not change the shares at all. In the manual's example, when the ten processes of `make -j10` compete with a video player, the player gets 50% instead of 9%.
+
+> Autogroup exists only when the kernel is built with `CONFIG_SCHED_AUTOGROUP`, and it is switched with `/proc/sys/kernel/sched_autogroup_enabled`. The WSL2 kernel used here does not have that file, so there is no autogroup.
+
+## Commands and permissions for nice
+
+| Command | What it does |
+|---|---|
+| `nice -n 10 command` | Runs it with nice raised by 10 (also 10 without the option) |
+| `renice -n 5 -p PID` | Changes the nice of a running process |
+| `cat /proc/<pid>/sched` | Shows values such as weight, prio and slice |
+
+Anyone may step back by raising nice, but lowering it to get ahead takes a privilege. According to setpriority(2), it takes the CAP_SYS_NICE capability or a suitable RLIMIT_NICE limit. In a container without the capability, `nice -n -5` reported `Permission denied` and ran the command at nice 0.
+
+To try it, pin two loops to one CPU at nice 0 and 5. End both loops with `kill` at the end.
+
+```bash
+spin() { while :; do :; done; }; export -f spin
+taskset -c 0 nice -n 0 bash -c spin & A=$!
+taskset -c 0 nice -n 5 bash -c spin & B=$!
+sleep 5
+ps -o pid,ni,pcpu,cmd -p $A,$B      # shares near 75 and 25
+grep -E 'se.load.weight|^prio|^policy|se.slice' /proc/$B/sched
+renice -n 10 -p $B                  # the gap widens
+kill $A $B
+```
+
+Nice changes the share, not the order. Real-time policies, which do change the order, are in the next lesson, [Linux real-time policies: FIFO and RR](/en/learn/os/linux-realtime-policies/).
+
+## Quiz
+
+<Quiz questions={LINUX_CFS_AND_NICE_QUIZ} />
+
+## Sources
+
+- Linux kernel source v6.18 [kernel/sched/core.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/sched/core.c?h=v6.18): the `sched_prio_to_weight` table and its 10% and 1.25 comment. [kernel/sched/fair.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/sched/fair.c?h=v6.18): `sysctl_sched_base_slice` of 0.7 ms and 1 + ilog(number of CPUs, up to 8), `calc_delta_fair`, `update_curr`, lag and eligibility, `update_deadline`, `__pick_eevdf`, `entity_before` comparing virtual deadlines and the per-node `min_vruntime`, a slice set through `sched_runtime` (0.1 to 100 ms). [kernel/sched/features.h](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/sched/features.h?h=v6.18): `HRTICK` off by default. The v6.7 [fair.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/sched/fair.c?h=v6.7) compares vruntime, the v6.8 [fair.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/sched/fair.c?h=v6.8) compares virtual deadlines
+- Linux kernel documentation v7.3 [CFS Scheduler](https://www.kernel.org/doc/html/v7.3/scheduler/sched-design-CFS.html): 2.6.23, the ideal CPU, vruntime, the red-black tree, group scheduling. [EEVDF Scheduler](https://www.kernel.org/doc/html/v7.3/scheduler/sched-eevdf.html): 6.6, lag, virtual deadlines, `sched_setattr()`. [Scheduler Nice Design](https://www.kernel.org/doc/html/v7.3/scheduler/sched-nice-design.html): 1.5% for nice 19, the 55% to 45% split of 10 vs 11 and -5 vs -4. [Control Group v2](https://www.kernel.org/doc/html/v7.3/admin-guide/cgroup-v2.html): `cpu.weight` default 100, range 1 to 10000
+- Linux manual [sched(7)](https://man7.org/linux/man-pages/man7/sched.7.html) (man-pages 6.20): the nice range and the factor of 1.25, RLIMIT_NICE, autogroup and the `make -j10` example, group scheduling and nice. [setpriority(2)](https://man7.org/linux/man-pages/man2/setpriority.2.html): the privilege to lower nice. [nice(1)](https://man7.org/linux/man-pages/man1/nice.1.html): the default of 10. [renice(1)](https://man7.org/linux/man-pages/man1/renice.1.html). [chrt(1)](https://man7.org/linux/man-pages/man1/chrt.1.html): a slice set through `sched_runtime` since Linux 6.12
+- The numbers were measured while writing this on an x86-64 Linux 6.18 WSL2 virtual machine (16 CPUs, `CONFIG_HZ` 250, no autogroup), in containers with networking off. The nice and permission experiments ran bash loops in an Ubuntu 26.04 container, all pinned to CPU 0. Ticks are utime + stime from `/proc/<pid>/stat`. The group experiment ran two cgroup v2 containers of the `gcc:14` image (Debian 13) together with `--cpuset-cpus 0` and measured the same 5 seconds from the same wall-clock second.

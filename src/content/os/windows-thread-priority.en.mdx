@@ -1,0 +1,96 @@
+import { WindowsThreadPriorityScene } from "@/animations/windows-thread-priority/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WINDOWS_THREAD_PRIORITY_QUIZ } from "./windows-thread-priority.quiz";
+
+Imagine an amusement park with thirty-two lines numbered 0 to 31. The staff always take riders from the highest-numbered line that has anyone in it, and riders in the same line take turns one ride at a time. Someone who has just got a ticket is sometimes moved up to a higher line for a moment.
+
+That is how the Windows scheduler picks threads. Every thread has **a priority from 0 to 31**; the highest line goes first, the same line takes turns one quantum each, and a thread that has just woken is raised for a while and then comes back down.
+
+## At a glance
+
+- Priorities run from 0 to 31. Threads in the highest line take turns one quantum each, and when a higher thread becomes ready, a lower one stops at once.
+- The base priority combines the process's class with the thread's level. A normal thread in a normal process gets 8.
+- Threads with a base of 0 to 15 are raised for a while when a wait ends or their window gets input, and drop one level per quantum.
+- When a higher thread waits for a lock owner, AutoBoost raises the owner that far to prevent priority inversion.
+
+## Watch it
+
+The scale on the left is priority 0 to 31, and each thread has a vertical column. The scene is a model of the rules in Microsoft's documentation, not values measured on Windows.
+
+- In a column, the empty dashed box is the base priority and the filled box is the current priority, with its value as the small number. When the two are equal, the filled box covers the empty one.
+- Blue is the thread running now (it floats a little), grey a ready thread waiting for its turn, red a thread blocked on a lock, green a finished thread. A dimmed box is a thread waiting for input.
+- The horizontal dashed line sits between 15 and 16. Above it, 16 to 31, is the place of the real-time class.
+- The violet pill is the lock, and the thread it is attached to is the owner.
+- The row at the bottom records the thread that ran in each quantum, with quantum boundaries numbered below. The pill at the very bottom is the scenario's rule.
+
+<WindowsThreadPriorityScene />
+
+- [Step 3](?s=0&step=3#anim-1): R, with base 24, becomes ready and runs ahead of A and B at 8.
+- Second scenario, [step 2](?s=1&step=2#anim-1): U, woken by a key press, is raised to 10 and preempts W.
+- Second scenario, [step 4](?s=1&step=4#anim-1): after two quanta U is back at its base of 8 and takes turns with W.
+- Third scenario, [step 2](?s=2&step=2#anim-1): T3 blocks on the lock, and AutoBoost raises the owner T1 to 12.
+
+## Lines 0 to 31 and context switches
+
+Windows keeps a separate line of ready threads for each priority. When a processor frees up, it finds the highest line with a ready thread and runs the thread at its head; threads of equal priority take turns one quantum each. 0 is used only by the system thread that fills free pages with zeros.
+
+When a higher thread becomes ready, the lower one stops **before using up its quantum**, and the higher one gets a full quantum. The scene draws one cell per quantum, so R seems to arrive at a quantum boundary, but in reality the preemption happens mid-quantum too.
+
+Microsoft's documentation lists three common reasons for a context switch.
+
+1. A thread's quantum ended, and another thread with at least the same priority is ready.
+2. A higher-priority thread became ready.
+3. The running thread has to wait. It then gives up the rest of its quantum.
+
+The documentation says that a thread which gave up the processor in a context switch, if it stays ready, goes to the end of the line for its priority, and the scene follows that. Threads that are suspended or waiting for a synchronization object or input get no processor time **however high their priority**.
+
+## Base priority: class and level
+
+A thread's base priority combines the process's **priority class** with the thread's **priority level** within it. A process is in the NORMAL class unless told otherwise (a child of an IDLE or BELOW_NORMAL process inherits that class), and threads are created at the NORMAL level, so the usual value is 8.
+
+Each class centers on the value of its NORMAL level, the five levels LOWEST to HIGHEST spread from -2 to +2 around it, and the IDLE and TIME_CRITICAL levels stick to the ends. Grouped that way, the documentation's table looks like this.
+
+| Class | NORMAL | LOWEST to HIGHEST | IDLE | TIME_CRITICAL |
+|---|---|---|---|---|
+| IDLE | 4 | 2 to 6 | 1 | 15 |
+| BELOW_NORMAL | 6 | 4 to 8 | 1 | 15 |
+| NORMAL | 8 | 6 to 10 | 1 | 15 |
+| ABOVE_NORMAL | 10 | 8 to 12 | 1 | 15 |
+| HIGH | 13 | 11 to 15 | 1 | 15 |
+| REALTIME | 24 | 22 to 26 | 16 | 31 |
+
+In code, the class is given with `SetPriorityClass` as in `NORMAL_PRIORITY_CLASS`, and the level with `SetThreadPriority` as in `THREAD_PRIORITY_NORMAL`. R in the scene is the NORMAL level of the REALTIME class, hence 24.
+
+The documentation says to use HIGH with care, only for brief time-critical work, and almost never to use REALTIME, because REALTIME interrupts even the system threads that handle mouse and keyboard input and background disk flushing.
+
+## Boosts: raised for a while
+
+What the scheduler actually looks at is the **dynamic priority**. It starts equal to the base priority, and the system raises and lowers it to stay responsive and keep any thread from starving. Only threads with a base of 0 to 15 get boosts; 16 to 31 do not.
+
+- When the window of a NORMAL-class process comes to the foreground, that process's class is raised to at least that of the background processes. It returns when the process leaves the foreground.
+- When a window receives input such as timer, mouse or keyboard messages, the thread that owns the window is raised.
+- When a blocked thread's wait is satisfied, that thread is raised, for example when a disk or keyboard I/O finishes.
+
+A raised priority drops one level each time the thread completes a quantum and stops at the base priority; **it never goes below the base**. The documentation gives no size for the boost, so the scene's +2 is an example chosen to be easy to see.
+
+Running a thread that waited for input first, to stay responsive, is the same idea as in [Priority scheduling, starvation and aging](/en/learn/os/priority-and-aging/) and [MLFQ](/en/learn/os/mlfq/). If boosts are not wanted, `SetProcessPriorityBoost` or `SetThreadPriorityBoost` turns them off.
+
+## AutoBoost: preventing priority inversion
+
+Here is the example from Microsoft's documentation. T1, at priority 4, takes a lock and is then preempted by T2 at 8. Next T3 at 12 arrives, preempts T2, and blocks waiting for T1's lock.
+
+Now T1 and T2 are ready, and T2 is higher, so T2 keeps running. T1 cannot run, so the lock is never released, and **the highest thread, T3, is held up by T2 in the middle**. That is priority inversion, and the third scenario uses the same numbers.
+
+The scheduler prevents it with **AutoBoost**. It tracks who holds and who waits for resources such as locks, and gives the holder a priority floor it must not fall below. When a higher thread waits for a critical section held by a lower one, the owner is raised to the highest priority among the waiters until it releases it.
+
+In the scene T1 is raised to 12, runs before T2, and falls back to 4 the moment it releases the lock. On POSIX and Linux, priority inheritance solves it when a mutex is created with `PTHREAD_PRIO_INHERIT` (the default, `PTHREAD_PRIO_NONE`, does not), as covered in [Priority inversion and priority inheritance](/en/learn/os/priority-inversion/).
+
+## Quiz
+
+<Quiz questions={WINDOWS_THREAD_PRIORITY_QUIZ} />
+
+## Sources
+
+- Microsoft documentation [Scheduling Priorities](https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities) (updated 2025-07-14): 0 to 31, the zero-page thread, round robin within a priority, stopping before the quantum is used up, classes and levels, the base priority table, the warnings on HIGH and REALTIME. [Priority Boosts](https://learn.microsoft.com/en-us/windows/win32/procthread/priority-boosts) (updated 2025-07-14): dynamic priority, boosts only for 0 to 15, the three cases, one level per quantum, the functions that turn boosts off
+- Microsoft documentation [Context Switches](https://learn.microsoft.com/en-us/windows/win32/procthread/context-switches) (updated 2026-08-28): a ready line per priority, going back to the end of the line, the three common reasons, threads that are not ready. [Priority Inversion](https://learn.microsoft.com/en-us/windows/win32/procthread/priority-inversion) (updated 2025-07-14): the T1, T2, T3 example and AutoBoost's priority floors. [SetPriorityClass](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setpriorityclass), [SetThreadPriority](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setthreadpriority)
+- This lesson has no experiment. The experiments for this writing run on Linux, so the scene is a model of the documented rules above, and the boost size of +2 is an example.

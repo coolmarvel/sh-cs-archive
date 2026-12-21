@@ -14,7 +14,8 @@ domain: development
 
 M1 순서와 상세는 `plans/0001-mvp.md`.
 
-- [ ] 공개한 레슨을 모두 작은 레슨과 새 장면으로 나누기 - `plans/0005-small-lessons.md` (17/54 완료: 네트워크 15묶음 + 운영체제 프로세스 상태 전이, fork, exec, wait 끝. 다음 3차 운영체제 CPU 스케줄링 -> 운영체제 나머지 17편 -> 자료구조와 알고리즘 10편 -> 데이터베이스 9편)
+- [ ] 레슨에서 자바와 특정 언어, 프레임워크 빼기 - `plans/0006-no-language-lessons.md` (사용자 지시 2026-12-21). CPU 스케줄링 묶음은 v1.25.0 에서 끝. 다음은 자바 전용 레슨 일곱 편 빼기(옛 주소는 묶음 쪽), 이어서 이미 나눈 작은 레슨의 자바 절을 묶음 몇 개씩 고친다. 아직 나누지 않은 큰 레슨은 나눌 때 언어 없이 쓴다
+- [ ] 공개한 레슨을 모두 작은 레슨과 새 장면으로 나누기 - `plans/0005-small-lessons.md` (18/54 완료: 네트워크 15묶음 + 운영체제 프로세스 상태 전이, fork, exec, wait, CPU 스케줄링 끝. 다음 3차 운영체제 경쟁 상태와 뮤텍스 -> 운영체제 나머지 16편 -> 자료구조와 알고리즘 10편 -> 데이터베이스 9편)
 - [ ] 재생기 직접 입력, 시나리오 프리셋 (전체 화면은 v0.41.0) - `src/components/player/step-player.tsx`
 
 ## P2 - 가까운 로드맵
@@ -41,6 +42,9 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 - [ ] DNS 레슨: 이 기기에 `dig` 가 없어 본문의 dig 명령은 출력 없이 실었고, `nslookup`, `ipconfig /displaydns` 의 영어판 이름표는 관찰하지 못했다(본문에 적힘). 장면의 com 서버 a.gtld-servers.net 192.5.6.30 은 실제 값(`dig +trace` 와 맞춰 보라고)이라 바뀌면 고칠 것 - `src/content/network/recursive-and-iterative.*.mdx`, `src/content/network/os-stub-resolver.*.mdx`, `src/animations/recursive-and-iterative/scene.tsx`
 - [ ] 격리 수준 장면은 기록 줄 최대 11 칸을 늘 비워 둬 짧은 시나리오(6 줄)에서 아래가 비어 보인다. 시나리오 사이 높이가 바뀌지 않게 하려는 선택인데, 비는 자리가 거슬리면 시나리오 묶음별 높이 검토 - `src/animations/isolation/layout.ts`
 - [ ] `global-not-found` 는 Next 실험 기능. Next 를 올릴 때 404.html 생성과 e2e `없는 주소는 두 언어 404 화면` 을 다시 확인 - ADR-0003
+- [ ] CPU 스케줄링 묶음: 윈도우 장면은 마이크로소프트 문서의 규칙을 옮긴 모형이고 윈도우에서 재지 않았다. 부스트 크기는 문서에 없어 +2 를 예로 썼다(본문에 적힘). 윈도우가 있는 곳에서 `SetThreadPriority` 와 부스트를 관찰하면 확인으로 바꿀 수 있다 - `src/animations/windows-thread-priority/model.ts`
+- [ ] CPU 스케줄링 묶음: 윈도우 장면은 밀려난 스레드를 제 줄 끝에 둔다(마이크로소프트 문서 Context Switches). 재대조 에이전트가 *Windows Internals* 는 밀려난 스레드를 줄 앞에, 퀀텀이 끝난 스레드를 줄 끝에 둔다고 기억했지만 책을 구하지 못해 확인하지 못했다. 책을 구하면 대조하고, 다르면 본문에 두 설명을 함께 적는다 - `src/content/os/windows-thread-priority.*.mdx`
+- [ ] 실험 VM(WSL2 6.18)은 CPU 시간이 `sleep` 의 시계보다 약 6 % 빨리 세어진다(루프 하나만 5초에 532 틱). 까닭을 모르니 레슨은 몫을 합에 대한 비율로만 적었다. 다른 기계에서 같은 그룹 실험을 돌려 비교 - `src/content/os/linux-cfs-and-nice.*.mdx`
 - [ ] 훅이 실제 Claude Code 세션에서 차단하는지 관찰 기록 (지금은 합성 입력 검사만) - `scripts/hooks/`, `docs/agent-workflow.md`
 - [ ] sh-design-system 에 굵기 옵션(테마)이 생기면 `src/app/globals.css` 의 굵게 덮어쓰기 제거 (ADR-0002 결과)
 - [ ] sh-design-system 에 알릴 결함: 아무것도 고르지 않은 라디오 묶음이 `:indeterminate` 에 걸려 `.sh-check` 가 네모를 그린다. 지금은 `src/app/globals.css` 에서 보정 (DESIGN.md 17.5)

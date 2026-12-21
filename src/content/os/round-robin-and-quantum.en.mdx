@@ -1,0 +1,116 @@
+import { RoundRobinAndQuantumScene } from "@/animations/round-robin-and-quantum/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ROUND_ROBIN_AND_QUANTUM_QUIZ } from "./round-robin-and-quantum.quiz";
+
+Four children line up for one swing. If each rides as long as they like, the last child stands there a long time. Make it "ten pushes, then the next one" and everyone gets a turn soon, but every change costs the time it takes to climb off and on.
+
+**Round robin** (RR) is that rule. It gives the job at the head of the ready queue a fixed slice of time, the **quantum**, and sends it to the back of the line if it still has work left. The quantum is also called the time slice.
+
+## At a glance
+
+- RR runs the job at the head of the ready queue for one quantum and sends it to the back if work is left. A job that finishes within its quantum lets the next one run at once.
+- A shorter quantum gives a faster first response but more context switches. A quantum at least as long as the longest burst makes RR identical to FCFS.
+- The average wait and average turnaround do not move steadily with the quantum.
+- The rule of thumb is that 80% of CPU bursts should be shorter than the quantum. The default quantum of Linux `SCHED_RR` is 100 ms.
+
+## Watch it
+
+The group's four example jobs (A arrives at 0 with a burst of 6, B at 1 with 3, C at 2 with 1, D at 3 with 2) run three times with only the quantum changed: 2, 1 and 6. Time is counted in plain units.
+
+The row of Gantt cells at the top has one cell per unit of time. The numbers under the cells are the times when the job on the CPU changed, and the current time is orange. The two pills below show the quantum and the number of preemptions so far; the preemption pill turns orange in a step where a preemption happens.
+
+In the middle are the CPU, the ready queue (head on the left) and the Done area. The colors of the boxes and Gantt cells show each job's current state: **blue is the running job, orange the job just preempted**, green a finished job and gray a waiting one.
+
+The table below lists each job's arrival, burst, work left, wait and response. Wait is the total time spent in the ready queue, response is the time of the first run minus the arrival, and a job that has not arrived yet shows "-". The last step adds a row of averages.
+
+> When a newly arrived job and a job that just used up its quantum line up at the same moment, this scene puts the new arrival first. Textbooks differ on this convention. If no one is waiting, the running job gets a fresh quantum and keeps going, which does not count as a preemption.
+
+<RoundRobinAndQuantumScene />
+
+- [Step 2](?s=0&step=2#anim-1): A has used its quantum of 2 and goes to the back; C, just arrived, lines up ahead of it.
+- [Step 5](?s=0&step=5#anim-1): C, with a burst of 1, finishes before its quantum runs out, and A runs right away.
+- Second scenario, [step 10](?s=1&step=10#anim-1): A, left alone, gets a fresh quantum and keeps running. The preemption count stays the same.
+- Third scenario, [step 7](?s=2&step=7#anim-1): with a quantum of 6 nobody is preempted, and the Gantt chart is the same as FCFS.
+
+## Following quantum 2
+
+As a Gantt chart it looks like this. A needs three quanta before it finishes.
+
+```text
+RR 2  | A  A | B  B | C | A  A | D  D | B | A  A |
+      0      2      4   5      7      9   10     12
+```
+
+| Job | Wait | Response | Turnaround |
+|---|---|---|---|
+| A | 6 | 0 | 12 |
+| B | 6 | 1 | 9 |
+| C | 2 | 2 | 3 |
+| D | 4 | 4 | 6 |
+| Average | 4.5 | 1.75 | 7.5 |
+
+Turnaround is the finish time minus the arrival. The same four jobs give an average response of 4.75 under [FCFS](/en/learn/os/fcfs-and-convoy/) and 4 under [SJF](/en/learn/os/sjf-and-srtf/). RR **gives everyone an early turn**, which makes it strong on response.
+
+It is weak on turnaround instead. OSTEP runs three jobs with bursts of 5 under RR with a quantum of 1: they finish only at 13, 14 and 15, an average turnaround of 14, and OSTEP calls RR one of the worst policies when turnaround is the metric. Any policy that divides the CPU evenly on a small time scale pays this price.
+
+## Changing the quantum
+
+These results come from the same example with only the quantum changed, computed with the same engine as the scene. Context switches are counted as free. Preemptions count the times a job with work left was pushed off; switches count every change of the job on the CPU, including changes because a job finished.
+
+| Quantum | Avg wait | Avg turnaround | Avg response | Preemptions | Switches |
+|---|---|---|---|---|---|
+| 1 | 3.75 | 6.75 | 0.75 | 6 | 9 |
+| 2 | 4.50 | 7.50 | 1.75 | 3 | 6 |
+| 3 | 4.00 | 7.00 | 2.50 | 1 | 4 |
+| 4 | 4.75 | 7.75 | 3.25 | 1 | 4 |
+| 6 | 4.75 | 7.75 | 4.75 | 0 | 3 |
+
+- The shorter the quantum, the faster the response and the more switches. Quantum 1 gives a response of 0.75 with 9 switches.
+- From 6, the longest burst, upward nobody is preempted, and RR is identical to FCFS.
+- The average wait is 3.75 at quantum 1, 4.50 at 2 and 4.00 at 3: it does not move in a straight line.
+
+The UIC notes explain that the average turnaround is short **when most jobs finish their next burst within one quantum**. Three jobs with bursts of 10 average a turnaround of 29 with a quantum of 1, and 20 with a quantum of 10. But too large a quantum degenerates into FCFS, so the rule of thumb is that 80% of CPU bursts should be shorter than the quantum.
+
+## Context switches are not free
+
+Quantum 1 only looks good in the table because switches were counted as free. In reality every change of job costs a [context switch](/en/learn/os/pcb-and-context-switch/), saving one set of registers and restoring another.
+
+In OSTEP's example a quantum of 10 ms with a 1 ms switch wastes about 10% of the time. Raising the quantum to 100 ms cuts that below 1%, but **interactive jobs wait that much longer for their turn**. OSTEP calls this technique of paying a fixed cost less often amortization.
+
+The cost is not just registers. While a program runs it builds up state in the CPU caches, the TLB and the branch predictors, and the next job has to fill them again. The UIC notes say modern systems use quanta of 10 to 100 ms while a context switch takes on the order of 10 microseconds, so the cost is small next to the quantum.
+
+The quantum cannot be just any value. OSTEP explains that it must be a multiple of the timer-interrupt period: if the timer fires every 10 ms, the quantum can be 10 ms, 20 ms or another multiple of 10. The kernel on the PC used for this lesson has `CONFIG_HZ` set to 250, so the timer tick comes every 4 ms.
+
+## The quantum on Linux
+
+The Linux policy that is round robin by name is the real-time policy `SCHED_RR`. According to sched(7), a `SCHED_RR` thread that has run for its quantum goes to **the end of the list for its priority**, and one that was preempted by a higher thread resumes with only the unexpired part of its quantum.
+
+The quantum's length comes from `sched_rr_get_interval(2)`. Since Linux 3.9 the `sched_rr_timeslice_ms` file also shows it in milliseconds, with a default of 100. It read 100 on this PC as well.
+
+```bash
+$ cat /proc/sys/kernel/sched_rr_timeslice_ms
+100
+```
+
+`SCHED_OTHER`, the policy of ordinary processes, has no fixed quantum like this. EEVDF gives every normal task the same base slice by default (a task can request its own with `sched_setattr()`); on this PC `se.slice` read 2.8 ms. nice changes the weight, not the slice.
+
+2.8 ms is not a multiple of the 4 ms tick; by default the kernel checks whether a slice is used up at the next tick or another scheduling event. [Linux real-time policies: FIFO and RR](/en/learn/os/linux-realtime-policies/) covers FIFO versus RR, and [Linux CFS, EEVDF and nice](/en/learn/os/linux-cfs-and-nice/) covers ordinary tasks.
+
+## A common trap: the shorter the quantum, the better
+
+A short quantum speeds up response, but switching overhead eats into real work. If a switch costs 0.2 time units, quantum 1 in the example above spends an extra 1.8 on its 9 switches, while quantum 6 spends only 0.6.
+
+Make it too long and RR falls back to FCFS, bringing back the [convoy effect](/en/learn/os/fcfs-and-convoy/). A quantum should be **long enough to amortize the cost of switching**, and short enough that interactive jobs do not feel sluggish.
+
+The next lesson, [Priority scheduling, starvation and aging](/en/learn/os/priority-and-aging/), stops treating everyone alike and runs important jobs first, and looks at what that costs.
+
+## Quiz
+
+<Quiz questions={ROUND_ROBIN_AND_QUANTUM_QUIZ} />
+
+## Sources
+
+- [OSTEP](https://pages.cs.wisc.edu/~remzi/OSTEP/) version 1.10, chapter 7 [Scheduling: Introduction](https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-sched.pdf), section 7.7: round robin and the time slice, multiples of the timer-interrupt period, amortizing a 1 ms switch over 10 ms, caches, TLBs and branch predictors, weakness on turnaround (three bursts of 5 averaging 14)
+- UIC course notes [CPU Scheduling](https://www.cs.uic.edu/~jbell/CourseNotes/OperatingSystems/6_CPU_Scheduling.html), section 6.3.4: a large quantum turns RR into FCFS, quanta of 10 to 100 ms against switches of about 10 microseconds, average turnaround 29 versus 20 for three bursts of 10, the 80% rule of thumb
+- Linux manual [sched(7)](https://man7.org/linux/man-pages/man7/sched.7.html): the `SCHED_RR` quantum, the end of the list, the unexpired portion. [sched_rr_get_interval(2)](https://man7.org/linux/man-pages/man2/sched_rr_get_interval.2.html): `sched_rr_timeslice_ms` and its default of 100
+- The values 100 and 2.8 ms and `CONFIG_HZ` 250 were read while writing this, on x86-64 Linux 6.18 under WSL2, in an Ubuntu 26.04 container with networking off. They can differ with another kernel configuration or CPU count.

@@ -1,0 +1,149 @@
+import { LinuxRealtimePoliciesScene } from "@/animations/linux-realtime-policies/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { LINUX_REALTIME_POLICIES_QUIZ } from "./linux-realtime-policies.quiz";
+
+도로에 구급차가 들어오면 일반 차는 모두 길을 비켜 줍니다. 구급차끼리는 먼저 온 차가 먼저 가고, 일반 차는 구급차가 하나도 없을 때만 움직입니다. 그런데 구급차가 하루 종일 도로를 떠나지 않으면 일반 차는 영영 못 갑니다.
+
+리눅스의 실시간 정책이 이렇습니다. `SCHED_FIFO` 와 `SCHED_RR` 스레드는 **언제나 보통 스레드보다 먼저** 돌고, 그래서 커널은 보통 스레드에게 1 초에 50 ms 를 따로 떼어 줍니다.
+
+## 한눈에 보기
+
+- sched(7) 이 다루는 정책은 여섯이다. 보통 셋(`SCHED_OTHER`, `SCHED_BATCH`, `SCHED_IDLE`), 실시간 둘(`SCHED_FIFO`, `SCHED_RR`), 그리고 `SCHED_DEADLINE`. 리눅스 6.12 부터는 BPF 프로그램이 규칙을 정하는 `SCHED_EXT` 도 있다.
+- 실시간 우선순위는 1 ~ 99 이고, 비어 있지 않은 가장 높은 줄의 맨 앞 스레드가 돈다.
+- FIFO 는 막히거나 양보하거나 더 높은 쪽에 밀릴 때까지 돌고, RR 은 퀀텀(기본 100 ms)을 다 쓰면 같은 우선순위 줄 끝으로 간다.
+- 막히지 않는 실시간 루프가 있어도 보통 태스크는 1 초에 50 ms 를 받는다. 리눅스 6.12 부터는 fair 서버가 이 몫을 준다.
+
+## 애니메이션으로 보기
+
+CPU 하나에서 1 초를 세 번 돌립니다. X, Y, Z 는 실시간 태스크이고 N 은 늘 돌 일이 있는 보통 태스크입니다.
+
+- 맨 위 줄: 칸 하나가 50 ms 이고 스무 칸이 1 초다. 칸의 글자는 그 50 ms 동안 돈 태스크, 아래 수는 ms 단위의 시각이다.
+- 알약 둘: 칸의 길이와 fair 서버의 몫이다. fair 서버가 일하는 동안 주황으로 바뀐다.
+- 구역: 왼쪽부터 CPU, 실시간 줄, 보통 태스크, 끝난 태스크다. 실시간 줄은 높은 우선순위부터 줄 차례대로 서고, 끝남 구역은 일을 마치는 태스크가 있는 셋째 시나리오에만 있다.
+- 상자: 파랑이 지금 도는 태스크, 회색이 기다리는 태스크, 초록이 끝난 태스크다. 작은 수는 실시간 우선순위다.
+- 표: 태스크마다 정책, 우선순위, 지금까지 쓴 CPU 시간이다. 보통 정책은 우선순위 칸이 늘 0 이다.
+
+<LinuxRealtimePoliciesScene />
+
+- [2단계](?s=0&step=2#anim-1): 950 ms 에 fair 서버가 X 를 밀어내고 보통 태스크 N 에게 50 ms 를 준다.
+- 둘째 시나리오 [1단계](?s=1&step=1#anim-1): RR 인 X 가 퀀텀 100 ms 를 다 쓰고 줄 끝으로 간다.
+- 둘째 시나리오 [7단계](?s=1&step=7#anim-1): 밀려났던 Y 가 남은 50 ms 퀀텀을 마저 쓴다.
+- 셋째 시나리오 [1단계](?s=2&step=1#anim-1): 우선순위 20 인 Z 가 깨어나자마자 10 인 X 를 밀어낸다.
+
+## 정책 여섯과 우선순위
+
+스레드마다 정책 하나와 정적 우선순위 하나가 있습니다. 보통 정책은 우선순위를 0 으로만 두고, 실시간 정책은 1(낮음) ~ 99(높음)를 씁니다. 수가 말해 주듯 **실시간 스레드는 언제나 보통 스레드보다 높습니다**.
+
+| 정책 | 종류 | 우선순위 | 하는 일 |
+|---|---|---|---|
+| `SCHED_OTHER` | 보통 | 0 | 기본 시분할. 커널 소스의 이름은 `SCHED_NORMAL` |
+| `SCHED_BATCH` | 보통 | 0 | 늘 CPU 위주라고 보고 깨어날 때 조금 불리하게 다룬다 |
+| `SCHED_IDLE` | 보통 | 0 | nice 19 보다도 낮은 아주 낮은 작업 |
+| `SCHED_FIFO` | 실시간 | 1 ~ 99 | 시간 조각 없이 막히거나 양보하거나 더 높은 쪽에 밀릴 때까지 돈다 |
+| `SCHED_RR` | 실시간 | 1 ~ 99 | FIFO 에 최대 퀀텀을 더했다 |
+| `SCHED_DEADLINE` | 마감 | 0 | 실행 시간, 마감, 주기를 받아 어느 정책보다 먼저 돈다 |
+
+리눅스 6.12 부터는 BPF 프로그램이 규칙을 정하는 `SCHED_EXT` 도 있습니다. 그 기능(`CONFIG_SCHED_CLASS_EXT` 등)을 넣어 빌드한 커널에서만 쓸 수 있고 sched(7) 은 아직 다루지 않아, 이 레슨에서도 다루지 않습니다.
+
+이 PC 에서 `chrt -m` 으로 정책마다 쓸 수 있는 우선순위를 물어보아도 같은 범위가 나왔습니다.
+
+```text
+$ chrt -m
+SCHED_OTHER min/max priority	: 0/0
+SCHED_FIFO min/max priority	: 1/99
+SCHED_RR min/max priority	: 1/99
+SCHED_BATCH min/max priority	: 0/0
+SCHED_IDLE min/max priority	: 0/0
+SCHED_DEADLINE min/max priority	: 0/0
+```
+
+커널은 우선순위마다 줄을 하나씩 두고, 비어 있지 않은 줄 가운데 가장 높은 줄의 맨 앞 스레드를 고릅니다. 더 높은 스레드가 준비되면 도는 스레드는 바로 밀려납니다. 정책은 **같은 우선순위 줄 안에서** 누가 어디에 서는지만 정합니다.
+
+보통 태스크끼리 CPU 를 나누는 법은 [리눅스 CFS, EEVDF 와 nice](/learn/os/linux-cfs-and-nice/) 에서 봤습니다. nice 는 우선순위 0 의 줄 안에서만 뜻이 있어서, nice -20 인 보통 태스크도 실시간 태스크가 준비되어 있으면, 아래에서 볼 50 ms 말고는 기다립니다.
+
+## FIFO 와 RR: 같은 줄 안의 규칙
+
+같은 우선순위 줄 안의 움직임은 sched(7) 에 이렇게 적혀 있습니다.
+
+1. FIFO 스레드는 입출력으로 막히거나, 더 높은 스레드에 밀리거나, `sched_yield` 를 부를 때까지 돈다.
+2. 더 높은 스레드에 밀려난 FIFO 는 제 줄 맨 앞에 남아, 높은 쪽이 모두 다시 막히면 바로 이어 돈다.
+3. 막혔다가 다시 준비된 FIFO 는 줄 끝에 선다. `sched_yield` 를 불러도 줄 끝으로 간다.
+4. RR 은 FIFO 와 같되, 퀀텀만큼 돌면 줄 끝으로 간다. 밀려났다 돌아온 RR 은 남은 퀀텀만 마저 쓴다.
+
+그래서 첫째 시나리오의 3단계에서 fair 서버에 밀렸던 X 는 줄 맨 앞에서 다시 돌고, 같은 10 인 Y 는 끝내 차례가 오지 않습니다. 퀀텀은 `sched_rr_get_interval(2)` 로 읽고, 리눅스 3.9 부터는 `/proc/sys/kernel/sched_rr_timeslice_ms` 로도 봅니다. 기본값은 100 이고 이 PC 도 100 이었습니다.
+
+두 규칙을 실제로 보려고 CPU 0 에 묶은 바쁜 셸 루프 X, Y 를 보통 태스크로 띄운 뒤, 다른 CPU 의 셸에서 X, Y 차례로 정책을 바꾸었습니다. 그리고 약 50 ms 마다 두 루프가 쓴 CPU 시간을 쟀습니다.
+
+```bash
+spin() { while :; do :; done; }; export -f spin
+taskset -c 0 bash -c spin & X=$!
+taskset -c 0 bash -c spin & Y=$!
+chrt -f -p 10 $X; chrt -f -p 10 $Y     # RR 은 -r
+# 그 뒤 0.05 초마다 /proc/$X/stat, /proc/$Y/stat 의 14, 15번째 칸(쓴 틱)을 읽는다
+```
+
+```text
+-f per 50ms X/Y ticks: 6/0 6/0 6/0 6/0 6/0 6/0 6/0 6/0 6/0 6/0 6/0 6/0 5/0 7/0 6/0 5/0 6/0 6/0 5/0 6/0
+-r per 50ms X/Y ticks: 6/0 5/2 0/5 2/4 6/0 2/3 0/6 5/2 6/0 0/5 1/5 5/0 5/2 0/6 2/3 6/0 3/4 0/6 4/1 6/0
+```
+
+틱 하나는 10 ms(`getconf CLK_TCK` 의 값이 100)이고, 셸이 값을 읽는 시간까지 더해져 한 칸은 60 ms 쯤입니다. FIFO 는 1 초 내내 **X 만** 돌았고, RR 은 약 100 ms 마다 X 와 Y 가 번갈았습니다. 장면의 첫째, 둘째 시나리오와 같은 모습입니다.
+
+## 막히지 않는 실시간 루프와 5%
+
+sched(7) 은 리눅스 2.6.25 부터 `/proc/sys/kernel/sched_rt_runtime_us`(기본 950000)가 1 초 주기(`sched_rt_period_us`, 기본 1000000)마다 실시간 태스크를 0.95 초로 묶어, 5% 를 보통 태스크 몫으로 남긴다고 적습니다.
+
+리눅스 6.12 부터는 이 몫을 **fair 서버**가 줍니다. CPU 마다 보통 태스크를 대신 돌려 주는 마감 서버가 있어 1000 ms 마다 50 ms 를 받고, 보통 태스크가 굶을 때만 주기의 끝 50 ms 에 켜집니다. 장면에서 950 ms 에 주황 알약이 켜지는 자리입니다.
+
+그래서 `CONFIG_RT_GROUP_SCHED` 가 꺼진 커널에서 `sched_rt_runtime_us` 는 마감 태스크의 입장 심사에만 쓰입니다. 이 PC 의 WSL2 커널이 그렇습니다. CAP_SYS_NICE 를 준 컨테이너에서 CPU 하나에 보통 루프를 먼저 올리고 `SCHED_FIFO` 10 루프를 더해 5 초씩 세 번 쟀습니다.
+
+```text
+FIFO 10 vs normal run 1:  95.3% vs   4.7%
+FIFO 10 vs normal run 2:  95.1% vs   4.9%
+FIFO 10 vs normal run 3:  95.1% vs   4.9%
+```
+
+설명서의 옛 한도와 fair 서버의 숫자가 같아서, 어느 쪽으로 읽어도 **95 대 5** 입니다. 이와 별도로 `RLIMIT_RTTIME` 자원 한도를 걸면, 실시간 프로세스가 막히지 않고 연달아 쓴 CPU 시간이 한도에 닿을 때 SIGXCPU 를 받습니다.
+
+## 권한: 누가 실시간을 쓰나
+
+남보다 앞서는 일에는 권한이 듭니다. CAP_SYS_NICE 능력이 있으면 정책과 우선순위를 마음대로 바꾸고, 없으면 `RLIMIT_RTPRIO` 소프트 한도까지만 올립니다. 한도가 0 이면 우선순위를 낮추거나 실시간이 아닌 정책으로 바꾸는 일만 되고, `SCHED_DEADLINE` 은 언제나 CAP_SYS_NICE 가 있어야 합니다.
+
+실험 컨테이너 안은 uid 0 이지만 기본 설정에는 CAP_SYS_NICE 가 없습니다. 그 안에서 음수 nice 와 실시간 정책을 시도했습니다.
+
+```text
+nice: warning: setpriority: Permission denied
+nice -n -5 -> ni=  0
+chrt: failed to set pid 0's policy: Operation not permitted
+chrt -b 0 ok
+chrt -i 0 ok
+```
+
+음수 nice 는 경고만 내고 nice 0 으로 실행되었고, `chrt -f 10` 은 실패했습니다. 보통 정책끼리 바꾸는 `chrt -b 0`, `chrt -i 0` 은 됐습니다. 이 컨테이너의 `RLIMIT_RTPRIO` 는 소프트와 하드 한도 모두 0 이었습니다. **uid 0 이어도 능력이 없고 한도가 0 이면** 실시간으로 올라갈 수 없습니다.
+
+| 명령 | 하는 일 |
+|---|---|
+| `chrt -f 10 명령` | `SCHED_FIFO` 10 으로 실행한다 |
+| `chrt -r 10 명령` | `SCHED_RR` 10 으로 실행한다 |
+| `chrt -f -p 10 PID` | 돌고 있는 태스크를 FIFO 10 으로 바꾼다 |
+| `chrt -p PID` | 지금 정책과 우선순위를 보여 준다 |
+| `chrt -m` | 정책마다 우선순위 범위를 보여 준다 |
+
+## 흔한 함정: 실시간 정책으로 빠르게 만든다
+
+실시간 정책은 코드를 빠르게 하지 않고 **먼저** 돌게 할 뿐입니다. 막히지 않는 FIFO 루프는 같은 CPU 의 보통 태스크를 굶겨, 실험에서 보통 루프는 5% 만 받았습니다. 마감이 있는 짧은 일에만 쓰고, 코드에는 반드시 스스로 막히는 지점을 둡니다.
+
+정책과 우선순위는 `fork` 로 자식에게 넘어가고 `execve` 뒤에도 그대로라서, 실시간으로 띄운 셸에서 돌린 명령은 모두 실시간이 됩니다. 물려주지 않으려면 `SCHED_RESET_ON_FORK` 를 답니다. 페이지 부재로 늦어지지 않게 `mlock` 이나 `mlockall` 로 메모리를 묶는 것도 보통입니다.
+
+다음 레슨 [윈도우 스레드 우선순위와 부스트](/learn/os/windows-thread-priority/) 에서는 0 ~ 31 의 고정 우선순위에 잠깐 올려 주는 부스트를 더한 윈도우의 방식을 봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={LINUX_REALTIME_POLICIES_QUIZ} />
+
+## 출처
+
+- 리눅스 설명서 [sched(7)](https://man7.org/linux/man-pages/man7/sched.7.html) (man-pages 6.20): 정책과 우선순위 범위, 우선순위마다 줄, FIFO 와 RR 의 규칙, `sched_rt_runtime_us` 와 `sched_rt_period_us`, 권한과 `RLIMIT_RTPRIO`, `SCHED_RESET_ON_FORK`, fork 와 execve, `mlock`. [sched_rr_get_interval(2)](https://man7.org/linux/man-pages/man2/sched_rr_get_interval.2.html): `sched_rr_timeslice_ms` 기본 100. [getrlimit(2)](https://man7.org/linux/man-pages/man2/getrlimit.2.html): `RLIMIT_RTPRIO`, `RLIMIT_RTTIME`. [chrt(1)](https://man7.org/linux/man-pages/man1/chrt.1.html): `-e` 로 고르는 `SCHED_EXT` 는 리눅스 6.12 부터
+- 리눅스 커널 소스 v6.18 [kernel/sched/deadline.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/sched/deadline.c?h=v6.18): `sched_init_dl_servers` 의 50 ms 와 1000 ms, 미룬 예약의 타이머 `deadline - runtime`. 같은 파일의 [v6.11](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/sched/deadline.c?h=v6.11) 에는 `fair_server` 가 없고 [v6.12](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/sched/deadline.c?h=v6.12) 에 생겼다. v6.12 의 [kernel/sched/rt.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/sched/rt.c?h=v6.12) 는 실시간 태스크의 시간 세기와 멈춤을 `CONFIG_RT_GROUP_SCHED` 안에서만 한다
+- 리눅스 커널 문서 v6.18 [Real-Time group scheduling](https://www.kernel.org/doc/html/v6.18/scheduler/sched-rt-group.html): `CONFIG_RT_GROUP_SCHED` 가 없으면 `sched_rt_runtime_us` 는 마감 태스크의 입장 심사에만 쓰인다, fair 서버의 값은 `/sys/kernel/debug/sched/fair_server/` 아래에 있다
+- 실험은 이 글을 쓸 때 x86-64 리눅스 6.18 WSL2(CONFIG_HZ 250, `CONFIG_RT_GROUP_SCHED` 꺼짐) 위에서 네트워크를 끈 컨테이너(Ubuntu 26.04, util-linux 2.41.3)로, 루프를 CPU 하나에 묶어 돌렸습니다. 권한이 필요한 실험만 `--cap-add SYS_NICE` 를 주었습니다. 틱 수와 몫은 커널 설정과 다른 태스크에 따라 조금씩 달라집니다.

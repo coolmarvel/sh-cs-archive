@@ -1,0 +1,123 @@
+import { SchedulingMetricsScene } from "@/animations/scheduling-metrics/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SCHEDULING_METRICS_QUIZ } from "./scheduling-metrics.quiz";
+
+Four customers line up at a shop with a single till. You could serve them in the order they came, serve the one with the fewest items first, or serve each a little at a time. Before you can say which is better, you have to decide **when to call the next customer** and what to measure.
+
+Sharing one CPU among many processes raises the same question. The part of the kernel that decides which ready process gets the CPU is the **scheduler**. This lesson looks at when the scheduler chooses, and at the yardsticks that tell whether it chose well.
+
+## At a glance
+
+- A process alternates CPU bursts of computing with stretches of waiting for I/O. The scheduler picks which process in the ready queue gets its next CPU burst.
+- There are four moments to choose. Choosing only when a process gives up the CPU itself is nonpreemptive; being able to push the running process off as well is preemptive.
+- The yardsticks are turnaround time (end - arrival), waiting time (time spent in the ready queue) and response time (first CPU - arrival).
+- Turnaround and response pull against each other. Do not pick a policy by one average alone.
+
+## Watch it
+
+The row of cells at the top is a Gantt chart of the time that has passed. One cell is one unit of time; the letter in a cell is the job that used the CPU then, and the numbers below are the times the running job changed or finished. The orange number is the current time.
+
+In the middle, job boxes move between the CPU, the ready queue and Done. The I/O area appears only in the first scenario and turns orange while a job is in I/O. Blue is the job using the CPU, gray a job that is waiting, green a finished job, and the Gantt cells and table rows take the color of their job's current state.
+
+The table below gives each job's arrival time, total CPU burst, and its waiting, response and turnaround time so far. A `-` means not decided yet, and an orange average row appears in the last step. Every number comes from actually running the policy one unit at a time, and time is counted in plain units of 1.
+
+<SchedulingMetricsScene />
+
+- [Step 1](?s=0&step=1#anim-1): A leaves to wait for I/O, and B uses the free CPU.
+- [Step 4](?s=0&step=4#anim-1): both are done at time 10, and the CPU was never idle.
+- Second scenario, [step 4](?s=1&step=4#anim-1): running three jobs one at a time to the end gives an average turnaround of 6 and an average response of 3.
+- Third scenario, [step 10](?s=2&step=10#anim-1): taking turns 1 unit at a time cuts the average response to 1 and raises the average turnaround to 8.
+
+## Computing and waiting take turns
+
+A process computes, waits for the disk or the network, then computes again. A stretch of computing is a **CPU burst** and a stretch of waiting is an I/O burst. What the scheduler picks is not a whole program but the next CPU burst.
+
+When a process goes off to wait for I/O, the CPU is free. With only one process that time is simply lost, but with others around one of them can run meanwhile. **Overlapping the CPU with I/O** so both stay busy is the basic reason for scheduling.
+
+The first scenario shows this. A does CPU 2, I/O 3, CPU 2, and B does CPU 6 only. While A waits 3 for I/O, B uses the CPU, so the two finish 10 units of CPU work by time 10. The burst column holds the total of the CPU stretches, so A shows 2 + 2 = 4.
+
+> From the next lesson on, the FCFS, SJF, round robin and priority scenes give each process a single CPU burst so they are easy to follow by hand. Jobs that mix in I/O come back in [MLFQ](/en/learn/os/mlfq/).
+
+## When to choose: nonpreemptive and preemptive
+
+The scheduler makes a decision at four moments.
+
+1. The running process goes off to wait for something, such as I/O or `wait`
+2. An interrupt sends the running process back to the ready state
+3. The I/O a process was waiting for completes and it returns to the ready state
+4. A process ends
+
+At 1 and 4 the CPU is free, so a new choice is required. At 2 and 3 the scheduler may keep the current process or switch, and a newly created process entering the ready queue can be treated like moment 3. The state names and arrows are the ones from [Five states and six transitions](/en/learn/os/five-process-states/).
+
+Choosing only at 1 and 4 is **nonpreemptive**, or cooperative: a process that has the CPU keeps it until it blocks or ends on its own. If the running process can also be pushed off at 2 and 3, the scheduler is **preemptive**, and that needs a timer interrupt that lets the kernel take the CPU back.
+
+For example, a process that waits for data in a `read()` from a disk or socket, or that calls `sleep()`, is moment 1, and one that ends with `exit()` is moment 4. While it is blocked, the process is in the [waiting state](/en/learn/os/five-process-states/).
+
+The part that actually hands the CPU to the chosen process is the **dispatcher**. It switches context, switches to user mode, and jumps to where that process stopped. The time this takes is the dispatch latency, and because it runs on every switch it must be fast. Its cost is in [PCB and context switches](/en/learn/os/pcb-and-context-switch/); the scenes in this group count it as 0.
+
+> Windows was nonpreemptive up to 3.x and Macs were before OS X; both became preemptive afterwards (UIC notes). OSTEP notes that virtually all modern schedulers are preemptive.
+
+## What to measure: turnaround, waiting and response time
+
+Whether a policy is good is judged by measuring three times for each job.
+
+| Yardstick | Formula | In plain words |
+|---|---|---|
+| Turnaround time | completion time - arrival time | From handing it in until it is done |
+| Waiting time | total time spent in the ready queue | Time spent standing in line |
+| Response time | first time on the CPU - arrival time | Until the first reaction |
+
+Waiting time **does not include time spent waiting for I/O**. In the first scenario A's turnaround of 10 splits into CPU 4, I/O 3 and waiting 3. For a job without I/O, waiting equals turnaround minus the burst.
+
+Response time follows OSTEP's definition. It is the best case, assuming the job reacts the moment it first gets the CPU; some books measure until the first output instead.
+
+Two more measures look at the whole system. CPU utilization is the fraction of time the CPU is busy, and throughput is the number of jobs finished per unit of time. In the first scenario the CPU is busy for all 10 units, so utilization is 100% and throughput is two jobs in 10 units. The aim is to make utilization and throughput large and the other three small.
+
+## Turnaround and response pull against each other
+
+The second and third scenarios run three jobs of length 3 in two ways.
+
+| Method | Avg turnaround | Avg waiting | Avg response |
+|---|---|---|---|
+| One at a time to the end | 6 | 3 | 3 |
+| Taking turns, 1 each | 8 | 5 | 1 |
+
+Taking turns gives everyone an early first turn, so response is short, but all three drag on together to the end, so turnaround and waiting grow. OSTEP sums it up: policies that finish short jobs first are good for turnaround, policies that take turns are good for response, and **you cannot have both**. Taking turns is covered in detail in [Round robin and the quantum size](/en/learn/os/round-robin-and-quantum/).
+
+So first decide what matters. An interactive system, with a person waiting at the screen, looks at response; an overnight batch system looks at turnaround. Sometimes the average is not enough and the goal is to cut the longest response or the variation instead (UIC notes).
+
+Choosing a policy by average waiting alone is a common trap. SRTF has the shortest average, yet if short jobs keep coming it can starve a long job, and the average hides that one job's long wait. OSTEP also notes that performance and fairness are often at odds. The example is the third scenario of [SJF and SRTF](/en/learn/os/sjf-and-srtf/).
+
+## The running example: four processes
+
+The next lessons feed the same four processes to different policies.
+
+| Process | Arrival time | CPU burst |
+|---|---|---|
+| A | 0 | 6 |
+| B | 1 | 3 |
+| C | 2 | 1 |
+| D | 3 | 2 |
+
+Here are the results gathered in advance. Each lesson follows how its numbers come out in a scene.
+
+| Policy | Picks | Preempts | Avg turnaround | Avg waiting | Avg response |
+|---|---|---|---|---|---|
+| [FCFS](/en/learn/os/fcfs-and-convoy/) | First to arrive | No | 7.75 | 4.75 | 4.75 |
+| [SJF](/en/learn/os/sjf-and-srtf/) | Shortest burst | No | 7 | 4 | 4 |
+| [SRTF](/en/learn/os/sjf-and-srtf/) | Shortest time left | Yes | 5.25 | 2.25 | 0.5 |
+| [Round robin](/en/learn/os/round-robin-and-quantum/) | In line order, 2 each | Yes | 7.5 | 4.5 | 1.75 |
+
+The round robin values queue a new arrival ahead of a job whose quantum ends at the same moment (this group's convention).
+
+The next lesson, [FCFS and the convoy effect](/en/learn/os/fcfs-and-convoy/), runs these four in arrival order and shows why C, with a burst of only 1, waits 7.
+
+## Quiz
+
+<Quiz questions={SCHEDULING_METRICS_QUIZ} />
+
+## Sources
+
+- [OSTEP](https://pages.cs.wisc.edu/~remzi/OSTEP/) version 1.10, chapter 7, [Scheduling: Introduction](https://pages.cs.wisc.edu/~remzi/OSTEP/cpu-sched.pdf): definitions of turnaround and response time (including the response time footnote), performance and fairness, preemptive schedulers, the trade-off between shortest-first and turn-taking policies, overlapping I/O
+- UIC lecture notes [CPU Scheduling](https://www.cs.uic.edu/~jbell/CourseNotes/OperatingSystems/6_CPU_Scheduling.html) (based on Silberschatz, 9th edition, chapter 6): CPU and I/O bursts, the four conditions for a decision, nonpreemptive and cooperative scheduling, the Windows and Mac examples, the dispatcher and dispatch latency, criteria such as utilization, throughput and waiting time
+- The numbers in the scene and tables come from this group's engine, which runs a policy one unit at a time; its tests check it against the example values in OSTEP and the UIC notes.

@@ -1,0 +1,132 @@
+import { LinuxCfsAndNiceScene } from "@/animations/linux-cfs-and-nice/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { LINUX_CFS_AND_NICE_QUIZ } from "./linux-cfs-and-nice.quiz";
+
+놀이기구 하나를 여럿이 나눠 탄다고 해 봅시다. 관리인은 사람마다 탄 시간을 적는 카드를 들고 있다가, 늘 **카드의 수가 가장 작은 사람**을 태웁니다. 오래 탄 사람은 수가 커져 뒤로 밀리니, 줄을 세우지 않아도 모두 비슷하게 탑니다.
+
+여기에 한 가지를 더합니다. 양보하겠다는 사람의 카드에는 실제로 탄 시간보다 수가 빨리 쌓이게 합니다. 그러면 그 사람은 덜 타게 됩니다. 리눅스의 보통 스케줄러가 이렇게 CPU 를 나누며, 카드의 수가 vruntime, 양보하는 정도가 nice 값입니다.
+
+## 한눈에 보기
+
+- 리눅스의 보통 태스크는 순서가 아니라 몫으로 CPU 를 나눈다. CFS 에서는 가상 실행 시간 vruntime 이 가장 작은, 곧 가장 덜 돈 태스크가 먼저 돌았다.
+- vruntime 은 실제로 돈 시간 x 1024 / 무게만큼 늘고, 무게는 nice 값이 정한다. nice 한 칸은 무게로 약 1.25 배다.
+- 커널 6.6 부터는 EEVDF 가 덜 받은 태스크 가운데 가상 마감이 가장 이른 것을 고른다. 몫이 무게 비율대로라는 점은 같다.
+- cgroup 으로 묶으면 그룹끼리 먼저 나누고, 그룹 안에서 다시 나눈다.
+
+## 애니메이션으로 보기
+
+줄 하나가 태스크 하나이고, 줄 위 상자의 자리가 그 태스크의 vruntime 입니다. 아래 눈금은 ms 이고, 줄 이름은 nice 값입니다. 마지막 시나리오는 줄 하나가 그룹 하나라 상자가 그룹의 vruntime 을 가리킵니다.
+
+방금 돈 태스크는 파란 상자로 떠오르고, 표의 그 줄도 파랗게 바뀝니다. 표는 태스크마다 nice, 커널 표의 무게, 실제로 쓴 CPU(ms), vruntime 이고, 그룹 시나리오에서는 nice 와 무게 대신 그룹을 적습니다. 무게가 작은 태스크는 같은 시간을 돌아도 **상자가 더 멀리 뜁니다**.
+
+알약 `한 번에 3 ms` 는 셈하기 쉽게 장면이 고른 길이이고, 다른 알약은 지금까지 쓴 CPU 의 몫입니다. 마지막 시나리오에서는 그룹마다의 몫을 보여 줍니다. vruntime 이 같으면 앞의 태스크부터 돌립니다.
+
+<LinuxCfsAndNiceScene />
+
+- [3단계](?s=0&step=3#anim-1): 무게가 1024 인 태스크는 1 ms 돌면 vruntime 도 1 ms 늘어난다. 둘이 번갈아 돈다.
+- 둘째 시나리오 [2단계](?s=1&step=2#anim-1): nice 5 인 B 는 3 ms 를 돌고 vruntime 이 9.2 늘었다.
+- 둘째 시나리오 [6단계](?s=1&step=6#anim-1): A 가 세 번 돈 뒤에야 9.2 인 B 가 12 인 A 보다 작아져 다시 돈다.
+- 셋째 시나리오 [9단계](?s=2&step=9#anim-1): 그룹마다 반씩이라 X1 은 50%, Y 의 넷은 12.5% 씩이다.
+
+## vruntime: 가장 덜 돈 태스크 먼저
+
+리눅스는 2.6.23 부터 CFS(Completely Fair Scheduler)를 썼습니다. 커널 문서는 CFS 를 모든 태스크를 똑같은 속도로 동시에 돌리는 이상적인 CPU 를 흉내 내는 것으로 설명합니다. 실제 CPU 는 한 번에 하나만 돌리니, 태스크마다 **vruntime** 을 세어 가장 작은 태스크를 다음에 돌립니다.
+
+vruntime 은 돈 시간을 무게로 고쳐 셉니다. 커널 6.18 의 `fair.c` 는 태스크가 돈 만큼 `curr->vruntime += calc_delta_fair(delta_exec, curr)` 로 더하고, `calc_delta_fair` 는 돈 시간에 1024 를 곱해 무게로 나눕니다. 무게가 1024 인 nice 0 태스크는 실제 시간과 vruntime 이 같이 늘고, 무게가 작으면 vruntime 이 더 빨리 늘어납니다.
+
+CFS 는 태스크를 vruntime 차례로 레드블랙 트리에 담고 가장 왼쪽, 곧 가장 작은 것을 뽑았습니다. 커널 문서는 시간 차례로 정렬한 이 트리를 앞으로 돌 태스크의 "시간표"(timeline)라고 부릅니다. 6.8 부터 트리의 차례가 바뀐 것은 아래 EEVDF 에서 봅니다.
+
+## nice 와 무게: 순서가 아니라 몫
+
+nice 값은 -20 에서 19 까지이고 작을수록 유리합니다. 커널은 nice 를 `kernel/sched/core.c` 의 `sched_prio_to_weight` 표로 무게로 바꿔 씁니다.
+
+| nice | -20 | -5 | 0 | 1 | 5 | 10 | 19 |
+|---|---|---|---|---|---|---|---|
+| 무게 | 88761 | 3121 | 1024 | 820 | 335 | 110 | 15 |
+
+한 CPU 를 다투는 태스크의 몫은 **자기 무게 / 무게의 합**입니다. nice 0 과 5 가 다투면 1024 / (1024 + 335), 약 75.3% 대 24.7% 입니다. 장면의 둘째 시나리오에서 A 가 세 번 돌 때 B 가 한 번 도는 까닭입니다.
+
+표의 주석은 nice 한 칸마다 CPU 가 약 10% 달라지도록 1.25 배씩 곱했다고 적습니다. 곱셈이라 어디서 시작하든 한 칸 차이의 몫은 같습니다. 커널 문서의 예로 nice 10 과 11 은 nice -5 와 -4 처럼 55% 대 45% 로 나눕니다.
+
+CPU 하나에 바쁜 루프 둘을 묶고 5초 동안 쓴 CPU 시간을 세 번씩 쟀습니다.
+
+| 짝 | 잰 몫 | 무게로 셈한 몫 |
+|---|---|---|
+| nice 0 대 0 | 50.0% 대 50.0% | 50.0% |
+| nice 0 대 1 | 55.5 ~ 55.6% 대 44.4 ~ 44.5% | 55.5% |
+| nice 0 대 5 | 75.3 ~ 75.4% 대 24.6 ~ 24.7% | 75.3% |
+| nice 0 대 19 | 98.5 ~ 98.7% 대 1.3 ~ 1.5% | 98.6% |
+
+nice 19 도 1.3 ~ 1.5% 는 받습니다. 고정 우선순위와 달리 nice 는 **누가 먼저 도는지가 아니라 얼마나 받는지**를 바꿉니다. nice 5 루프의 `/proc/<pid>/sched` 에는 `se.load.weight` 343040(335 x 1024), `prio` 125(120 + 5), `policy` 0 이 찍혔습니다.
+
+## 한 번에 얼마나 도나, 그리고 EEVDF
+
+장면은 셈하기 쉽게 한 번에 3 ms 씩 돌렸습니다. 실제 조각은 `fair.c` 의 기본값 0.7 ms 에 1 + log2(CPU 수) 의 정수 부분을 곱한 값이고, CPU 수는 8 까지만 셉니다. 이 PC 는 CPU 가 16 개라 0.7 x (1 + 3) = 2.8 ms 이고, 같은 루프에서 본 `se.slice` 2800000 ns 가 바로 그 값입니다. 루프를 CPU 하나에 묶어도 셈에는 켜져 있는 CPU 수를 씁니다.
+
+소스로 보면 조각을 다 썼는지는 `update_curr` 가 불릴 때 확인하고, `HRTICK` 은 기본으로 꺼져 있습니다. 그래서 다른 일이 끼지 않는 바쁜 루프 둘은 스케줄러 틱에서 자리를 바꾸고, `CONFIG_HZ` 가 250 인 이 PC 에서는 그 단위가 4 ms 입니다.
+
+커널 6.6 부터는 고르는 규칙이 EEVDF(Earliest Eligible Virtual Deadline First)로 옮겨 가고 있고, 6.18 의 `fair.c` 도 EEVDF 로 고릅니다. vruntime 과 무게는 그대로 쓰지만 고르는 규칙이 두 단계로 바뀝니다.
+
+1. 태스크마다 받아야 할 몫과 받은 몫의 차이 **lag** 를 본다. 0 이상이면 덜 받은 태스크다.
+2. lag 가 0 이상인 태스크 가운데 가상 마감(vruntime + 조각 x 1024 / 무게)이 가장 이른 것을 돌린다.
+
+조각이 짧은 태스크는 마감이 일러 빨리 차례가 옵니다. 그래서 리눅스 6.12 부터는 응답이 급한 프로그램이 `sched_setattr()` 의 `sched_runtime` 으로 조각을 따로(0.1 ~ 100 ms) 요청할 수 있습니다. 장면의 세 경우는 EEVDF 규칙으로 골라도 순서가 같고, 몫이 무게 비율대로라는 점도 같습니다.
+
+고르기를 빨리 하려고 트리도 바뀌었습니다. 6.7 까지는 트리를 vruntime 차례로 정렬했지만, 6.8 부터는 가상 마감 차례로 정렬하고 마디마다 그 아래에서 가장 작은 vruntime 을 함께 적어 둡니다. 가장 왼쪽 태스크가 덜 받은 태스크이면 바로 뽑고, 아니면 덜 받은 태스크가 있는 가지만 따라 내려갑니다.
+
+## 그룹끼리 먼저 나눈다: cgroup 과 autogroup
+
+태스크를 cgroup 으로 묶으면 스케줄러는 **그룹끼리 먼저** 나누고 그 안에서 다시 나눕니다. 커널을 `CONFIG_FAIR_GROUP_SCHED` 로 빌드했을 때 그렇고, sched(7) 은 이것이 흔하다고 적습니다. cgroup v2 의 `cpu.weight` 는 기본 100 이고 1 에서 10000 까지 줄 수 있습니다.
+
+장면의 셋째 시나리오는 무게가 같은 컨테이너 둘입니다. X 에는 일이 하나, Y 에는 넷이라 X1 은 50%, Y 의 넷은 12.5% 씩 받습니다. 그룹이 없다면 다섯이 20% 씩 나눴을 것입니다.
+
+같은 CPU 하나에 묶은 컨테이너 둘로 재 보았습니다. 둘 다 `cpu.weight` 100 이고, 한쪽은 바쁜 루프 하나, 다른 쪽은 넷을 돌리며 같은 벽시계 초부터 5초 동안 쓴 틱(1/100 초)을 셉니다.
+
+```text
+container with 1 loops: ticks per loop in the same 5 s: 266 (CLK_TCK 100), cpu.weight 100
+container with 4 loops: ticks per loop in the same 5 s: 67 67 68 67 (CLK_TCK 100), cpu.weight 100
+```
+
+세 번 모두 루프 하나인 쪽이 합의 49.6 ~ 49.8% 를, 넷인 쪽의 루프는 12.5 ~ 12.7% 씩을 받았습니다. 컨테이너마다 반씩이고, 그 반을 다시 나눈 것입니다. **nice 도 같은 그룹 안의 태스크끼리만 견줍니다**.
+
+> 틱의 합이 500 이 아니라 528 ~ 538 입니다. 이 VM 에서는 루프 하나를 CPU 0 에서 혼자 5초 돌려도 532 틱이 세어졌습니다. CPU 시간이 `sleep` 이 쓰는 시계보다 약 6% 빨리 세어지는 셈이라, 몫은 합에 대한 비율로 적었습니다.
+
+sched(7) 의 **autogroup** 도 같은 원리입니다. 켜져 있으면 세션(터미널 창 하나)마다 그룹이 생겨, 터미널 둘에서 띄운 프로세스끼리는 nice 를 바꿔도 몫이 바뀌지 않을 수 있습니다. 문서의 예로는 `make -j10` 의 열 프로세스와 동영상 재생기가 다툴 때 재생기가 9% 가 아니라 50% 를 받습니다.
+
+> autogroup 은 커널을 `CONFIG_SCHED_AUTOGROUP` 으로 빌드했을 때만 있고, 켜고 끄는 곳은 `/proc/sys/kernel/sched_autogroup_enabled` 입니다. 이 글의 WSL2 커널에는 이 파일이 없어 autogroup 이 없습니다.
+
+## nice 를 바꾸는 명령과 권한
+
+| 명령 | 하는 일 |
+|---|---|
+| `nice -n 10 명령` | nice 를 10 올려 실행한다(옵션이 없어도 10) |
+| `renice -n 5 -p PID` | 도는 프로세스의 nice 를 바꾼다 |
+| `cat /proc/<pid>/sched` | 무게, prio, 조각 같은 값을 본다 |
+
+nice 를 올리는 양보는 누구나 할 수 있지만, 내려서 앞서려면 권한이 듭니다. setpriority(2) 에 따르면 CAP_SYS_NICE 능력이 있거나 RLIMIT_NICE 한도가 허락해야 합니다. 능력이 없는 컨테이너에서 `nice -n -5` 를 돌리자 `Permission denied` 를 알리고 nice 0 으로 실행했습니다.
+
+직접 해 보려면 CPU 하나에 루프 둘을 nice 0 과 5 로 올립니다. 끝나면 `kill` 로 두 루프를 끝냅니다.
+
+```bash
+spin() { while :; do :; done; }; export -f spin
+taskset -c 0 nice -n 0 bash -c spin & A=$!
+taskset -c 0 nice -n 5 bash -c spin & B=$!
+sleep 5
+ps -o pid,ni,pcpu,cmd -p $A,$B      # 몫이 75 대 25 근처
+grep -E 'se.load.weight|^prio|^policy|se.slice' /proc/$B/sched
+renice -n 10 -p $B                  # 몫이 더 벌어진다
+kill $A $B
+```
+
+nice 로 바뀌는 것은 몫이지 순서가 아닙니다. 순서를 바꾸는 실시간 정책은 다음 레슨 [리눅스 실시간 정책: FIFO 와 RR](/learn/os/linux-realtime-policies/)에서 봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={LINUX_CFS_AND_NICE_QUIZ} />
+
+## 출처
+
+- 리눅스 커널 소스 v6.18 [kernel/sched/core.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/sched/core.c?h=v6.18): `sched_prio_to_weight` 표와 10%, 1.25 주석. [kernel/sched/fair.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/sched/fair.c?h=v6.18): `sysctl_sched_base_slice` 0.7 ms 와 1 + ilog(CPU 수, 8 까지), `calc_delta_fair`, `update_curr`, lag 와 eligible, `update_deadline`, `__pick_eevdf`, 가상 마감으로 견주는 `entity_before` 와 마디마다 적는 `min_vruntime`, `sched_runtime` 으로 정하는 조각(0.1 ~ 100 ms). [kernel/sched/features.h](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/sched/features.h?h=v6.18): `HRTICK` 기본 꺼짐. v6.7 의 [fair.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/sched/fair.c?h=v6.7) 는 vruntime 으로, v6.8 의 [fair.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/kernel/sched/fair.c?h=v6.8) 는 가상 마감으로 견준다
+- 리눅스 커널 문서 v7.3 [CFS Scheduler](https://www.kernel.org/doc/html/v7.3/scheduler/sched-design-CFS.html): 2.6.23, 이상적인 CPU, vruntime, 레드블랙 트리, 그룹 스케줄링. [EEVDF Scheduler](https://www.kernel.org/doc/html/v7.3/scheduler/sched-eevdf.html): 6.6, lag, 가상 마감, `sched_setattr()`. [Scheduler Nice Design](https://www.kernel.org/doc/html/v7.3/scheduler/sched-nice-design.html): nice 19 의 1.5%, 10 대 11 과 -5 대 -4 의 55% 대 45%. [Control Group v2](https://www.kernel.org/doc/html/v7.3/admin-guide/cgroup-v2.html): `cpu.weight` 기본 100, 1 ~ 10000
+- 리눅스 설명서 [sched(7)](https://man7.org/linux/man-pages/man7/sched.7.html) (man-pages 6.20): nice 범위와 1.25 배, RLIMIT_NICE, autogroup 과 `make -j10` 의 예, 그룹 스케줄링과 nice. [setpriority(2)](https://man7.org/linux/man-pages/man2/setpriority.2.html): nice 를 내리는 권한. [nice(1)](https://man7.org/linux/man-pages/man1/nice.1.html): 기본 10. [renice(1)](https://man7.org/linux/man-pages/man1/renice.1.html). [chrt(1)](https://man7.org/linux/man-pages/man1/chrt.1.html): `sched_runtime` 으로 정하는 조각은 리눅스 6.12 부터
+- 수치는 이 글을 쓸 때 x86-64 리눅스 6.18 WSL2 가상 머신(CPU 16 개, `CONFIG_HZ` 250, autogroup 없음)에서 네트워크를 끈 컨테이너로 잰 값입니다. nice 와 권한 실험은 Ubuntu 26.04 컨테이너에서 bash 루프로 돌렸고, 루프는 모두 CPU 0 에 묶었습니다. 틱은 `/proc/<pid>/stat` 의 utime + stime 입니다. 그룹 실험은 `gcc:14` 이미지(Debian 13)의 cgroup v2 컨테이너 둘을 `--cpuset-cpus 0` 으로 함께 띄워, 같은 벽시계 초부터 5초를 쟀습니다.
