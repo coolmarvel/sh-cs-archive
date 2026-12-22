@@ -1,0 +1,77 @@
+import { WaitForGraphScene } from "@/animations/wait-for-graph/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WAIT_FOR_GRAPH_QUIZ } from "./wait-for-graph.quiz";
+
+Once three or four threads share multiple locks, reading source code line by line rarely reveals whether a hang is a deadlock. Drawing who holds what and who waits for what turns deadlock into a concrete shape: a **cycle** in a graph.
+
+Yet arrows alone do not prove deadlock, and when a resource type has multiple identical instances, even a cycle does not guarantee deadlock. Let us separate the two graphs and their exact boundaries.
+
+## At a glance
+
+- A **resource allocation graph (RAG)** draws both threads and resources as nodes, with `resource -> thread` (holds) and `thread -> resource` (wants) arrows.
+- For **single-instance resources** such as mutexes, collapsing resource nodes produces the **wait-for graph** directly between threads.
+- With single-instance resources, **a cycle is both necessary and sufficient** for deadlock. A long chain with no cycle is only temporary waiting.
+- With **multi-instance resources** (such as a semaphore with 2 permits), a cycle is **necessary but not sufficient** for deadlock.
+
+## Follow along with the animation
+
+The main zone draws either the resource allocation graph or the collapsed wait-for graph depending on the scenario. Solid arrows represent ownership (`resource -> thread`) or wait-for edges (`thread -> thread`), while dashed arrows represent requests (`thread -> resource`). The bottom pill summarizes whether a cycle causes deadlock.
+
+- Blue marks ownership or active execution, orange marks waiting, red marks a deadlock cycle, and green marks completion or resolution.
+
+<WaitForGraphScene />
+
+- Single-instance cycle: ownership arrows for locks A and B ([step 1](?s=0&step=1#anim-1)) combine with request arrows to close a four-node cycle ([step 2](?s=0&step=2#anim-1)), which collapses into the `T1 <-> T2` wait-for cycle ([step 3](?s=0&step=3#anim-1)).
+- No-cycle chain: `T1 -> T2 -> T3` forms a queue, yet T3 at the end is running ([step 0](?s=1&step=0#anim-1)); once T3 releases B, T2 and T1 drain in turn ([step 1](?s=1&step=1#anim-1), [step 3](?s=1&step=3#anim-1)).
+- Multi-instance resolution: R1 has 2 instances (held by T1 and T3) and R2 has 1 (held by T2). Even though `T1 -> R2 -> T2 -> R1 -> T1` forms a cycle ([step 1](?s=2&step=1#anim-1)), unblocked T3 frees its R1 instance and both T2 and T1 finish ([step 2](?s=2&step=2#anim-1), [step 3](?s=2&step=3#anim-1)).
+
+## From resource allocation graph to wait-for graph
+
+The classic **resource allocation graph (RAG)** (Coffman et al., 1971) draws both threads and resources as nodes connected by two kinds of arrows.
+
+| Arrow direction | Meaning | Example |
+|---|---|---|
+| Resource -> Thread | Holds (assignment) | `A -> T1`: T1 currently owns lock A |
+| Thread -> Resource | Wants (request) | `T1 -> B`: T1 is waiting for lock B |
+
+> OSTEP chapter 32 Figure 32.7 (the Deadlock Dependency Graph) draws the same cycle with reversed arrow labels (`Thread --Holds--> Lock` and `Lock --Wanted-by--> Thread`); the cycle criterion is identical.
+
+When every resource has only one instance, as with mutexes, you can drop the resource nodes in between. Replacing `T1 -> B` and `B -> T2` with a single edge **`T1 -> T2`** (T1 waits for T2) gives the **wait-for graph**.
+
+## A wait chain without a cycle is not deadlock
+
+Having wait arrows does not by itself mean deadlock. Suppose T3 holds B and is actively running, T2 holds A while waiting for B, and T1 waits for A. The wait-for graph is the chain `T1 -> T2 -> T3`.
+
+There is no cycle here. Because T3 at the end of the chain waits for nothing, it eventually finishes and releases B, waking T2, which then finishes and releases A for T1. That is **temporary waiting or convoying**, not deadlock.
+
+## The multi-instance boundary
+
+When a resource type has two or more identical instances, such as a semaphore initialized to 2 or two identical devices, a cycle no longer settles the question by itself.
+
+| Resource type | No cycle in graph | Cycle in graph |
+|---|---|---|
+| Single-instance (mutex) | Not deadlocked | **Definitely deadlocked** |
+| Multi-instance (2+ permits) | Not deadlocked | May or may not be deadlocked |
+
+### Experiment: a multi-instance cycle drains in 40 ms
+
+We modeled R1 as a semaphore initialized to 2 and R2 as a semaphore initialized to 1 with three threads. T1 holds one R1 and waits for R2 while T2 holds R2 and waits for R1, creating the cycle `T1 -> R2 -> T2 -> R1 -> T1`. Meanwhile, T3 holds the second R1 instance, works for 40 ms, and releases it.
+
+| Run | Outcome | Total elapsed time |
+|---|---|---|
+| Run 1 | All 3 threads finished cleanly | 40.4 ms |
+| Run 2 | All 3 threads finished cleanly | 40.3 ms |
+| Run 3 | All 3 threads finished cleanly | 40.3 ms |
+
+As soon as unblocked T3 freed its instance of R1, T2 claimed it, finished, and released R2 so T1 finished too. For multi-instance resources, checking for deadlock requires tracking available counts and seeing whether unblocked threads can free enough instances to drain the rest.
+
+## Quiz
+
+<Quiz questions={WAIT_FOR_GRAPH_QUIZ} />
+
+## Sources
+
+- [OSTEP chapter 32, Common Concurrency Problems](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-bugs.pdf) (Operating Systems: Three Easy Pieces, v1.10). Deadlock dependency graph in Figure 32.7 (Holds and Wanted-by arrows) and cycles.
+- E. G. Coffman Jr., M. J. Elphick, A. Shoshani (1971), [System Deadlocks](https://doi.org/10.1145/356586.356588), ACM Computing Surveys 3(2), pp. 67-78. Resource allocation graphs and necessary vs sufficient cycle conditions for single-instance and multi-instance resources.
+- [POSIX.1-2024 sem_init](https://pubs.opengroup.org/onlinepubs/9799919799/functions/sem_init.html) and [POSIX.1-2024 sem_wait](https://pubs.opengroup.org/onlinepubs/9799919799/functions/sem_wait.html). Multi-instance permit semantics used in the experiment.
+- The experiments in this lesson were run as C test programs using two semaphores on x86-64 Linux (Linux 6.18.54.1-WSL2, Ubuntu 24.04, glibc 2.39, gcc 13.3, limited to 3 logical CPUs) across three runs.

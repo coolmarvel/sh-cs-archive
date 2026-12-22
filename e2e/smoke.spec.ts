@@ -1575,98 +1575,6 @@ test("cron lesson in English", async ({ page }) => {
   ]);
 });
 
-test("운영체제 레슨: 교착 상태 재생기의 반대 순서, 같은 순서, tryLock 물러서기, 퀴즈 (CASE-114, CASE-115, CASE-116)", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/os/deadlock-lock-order/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "교착 상태와 잠금 순서" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "교착 상태: 두 잠금을 반대 순서로, 같은 순서로, tryLock 으로 (예시 시각)",
-  });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  // 반대 순서: 둘째 잠금에서 서로를 기다리는 고리, 검사기가 보고해도 아무도 깨어나지 않는다
-  await expect(async () => {
-    await slider.fill("5");
-    await expect(
-      player.getByRole("img", {
-        name: "t 1004ms; T1 WAITING holds A wants B; T2 WAITING holds B wants A; edges T1>T2,T2>T1; cycle T1>T2>T1; found 1 deadlock",
-      }),
-    ).toBeVisible({ timeout: 1000 });
-  }).toPass();
-  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
-    "WAITING",
-    "A",
-    "WAITING",
-    "B",
-    "T2",
-    "T1",
-    "고리 T1 > T2 > T1",
-    "교착 상태 발견",
-  ]);
-  await expect(player.locator(".stage-dl-node--cycle:visible")).toHaveCount(2);
-  await snap(page, "deadlock-player", testInfo.project.name);
-  // 같은 순서: T2 는 아무것도 쥐지 않은 채 기다려 화살표는 하나, 고리는 없다
-  await player.getByRole("radio", { name: "같은 순서" }).click();
-  await slider.fill("2");
-  await expect(
-    player.getByRole("img", {
-      name: "t 2ms; T1 RUNNABLE holds A; T2 WAITING holds - wants A; edges T2>T1",
-    }),
-  ).toBeVisible();
-  await expect(player.locator(".stage-dl-edge:visible")).toHaveCount(1);
-  await expect(player.locator(".stage-dl-node--cycle:visible")).toHaveCount(0);
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", {
-      name: "t 10ms; T1 TERMINATED holds -; T2 TERMINATED holds -; edges -",
-    }),
-  ).toBeVisible();
-  // tryLock: 기다림에 끝이 있어 고리가 풀린다
-  await player.getByRole("radio", { name: "tryLock 물러서기" }).click();
-  await slider.fill("4");
-  await expect(
-    player.getByRole("img", { name: /edges T1>T2,T2>T1~; cycle T1>T2>T1$/ }),
-  ).toBeVisible();
-  await expect(player.locator(".stage-dl-edge--timed:visible")).toHaveCount(1);
-  await slider.fill("5");
-  await expect(
-    player.getByRole("img", {
-      name: "t 54ms; T1 WAITING holds A wants B; T2 RUNNABLE holds B; edges T1>T2; tryLock false",
-    }),
-  ).toBeVisible();
-  await expect(player.locator(".stage-dl-small:visible")).toContainText(["시도 1번"]);
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: /순환 대기: 기다림의 화살표가 한 방향으로만/ }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("Deadlock lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/os/deadlock-lock-order/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Deadlock and lock ordering" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "Deadlock: two locks in opposite order, in the same order, with tryLock (example times)",
-  });
-  const slider = player.getByRole("slider", { name: "Position" });
-  await slider.fill("5");
-  await expect(player.locator(".stage-iso-chip-label:visible")).toContainText([
-    "cycle T1 > T2 > T1",
-    "deadlock found",
-  ]);
-  await expect(player.locator(".stage-dl-edge-label:visible")).toHaveText([
-    "waits for B",
-    "waits for A",
-  ]);
-});
-
 test("데이터베이스 레슨: WAL 재생기의 커밋과 체크포인트, 장애 뒤 다시 하기, 기다리지 않는 커밋, 퀴즈 (CASE-123, CASE-124, CASE-125)", async ({
   page,
 }, testInfo) => {
@@ -2990,7 +2898,6 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/os/linux-permissions/",
     "/learn/db/locks-deadlock/",
     "/learn/os/cron-timers/",
-    "/learn/os/deadlock-lock-order/",
     "/learn/db/wal-crash-recovery/",
     "/learn/os/paging-address-translation/",
     "/learn/dsa/hash-table/",
@@ -3089,20 +2996,20 @@ test("단계 주소: 시나리오와 단계를 주소로 열고, 복사 단추�
   );
 
   // 복사 단추: 주소 표시줄에 지금 시나리오와 단계가 들어간다
-  await page.goto("/learn/os/deadlock-lock-order/");
-  const dl = page.getByRole("figure", { name: /교착 상태: 두 잠금을/ });
-  await dl.getByRole("radio", { name: "tryLock 물러서기" }).click();
+  await page.goto("/learn/os/trylock-and-livelock/");
+  const dl = page.getByRole("figure", { name: "trylock 물러서기와 라이브락" });
+  await dl.getByRole("radio", { name: "무작위 백오프" }).click();
   await dl.getByRole("button", { name: "다음 단계" }).click();
   await dl.getByRole("button", { name: "다음 단계" }).click();
   await dl.getByRole("button", { name: "이 단계 주소 복사" }).click();
-  await expect(page).toHaveURL(/\/learn\/os\/deadlock-lock-order\/\?s=2&step=2#anim-1$/);
+  await expect(page).toHaveURL(/\/learn\/os\/trylock-and-livelock\/\?s=2&step=2#anim-1$/);
   await expect(dl.locator(".sh-statusbar")).toContainText(/주소 복사함|주소 표시줄에 넣음/);
   await dl.getByRole("button", { name: "다음 단계" }).click();
   await expect(dl.locator(".sh-statusbar")).not.toContainText(/주소 복사함|주소 표시줄에 넣음/);
   // 새로 열면 같은 자리
   await page.reload();
-  await expect(dl.getByRole("radio", { checked: true })).toHaveText("tryLock 물러서기");
-  await expect(dl.getByTestId("step-counter")).toHaveText("단계 2 / 16");
+  await expect(dl.getByRole("radio", { checked: true })).toHaveText("무작위 백오프");
+  await expect(dl.getByTestId("step-counter")).toHaveText("단계 2 / 3");
   expect(errors).toEqual([]);
 });
 
@@ -3110,9 +3017,9 @@ test("재생기 전체 화면: 단추와 F 키로 들어가고 나오며, 장면
   page,
 }) => {
   const errors = trackErrors(page);
-  await page.goto("/learn/os/deadlock-lock-order/");
+  await page.goto("/learn/os/opposite-lock-order/");
   const player = page.getByRole("figure", {
-    name: "교착 상태: 두 잠금을 반대 순서로, 같은 순서로, tryLock 으로 (예시 시각)",
+    name: "반대 순서 잠금과 교착 상태",
   });
   await player.scrollIntoViewIfNeeded();
   const isFull = () =>
@@ -3347,8 +3254,6 @@ const SCENE_PAGES = [
   "/en/learn/db/mvcc-snapshots/",
   "/learn/os/cron-timers/",
   "/en/learn/os/cron-timers/",
-  "/learn/os/deadlock-lock-order/",
-  "/en/learn/os/deadlock-lock-order/",
   "/learn/db/wal-crash-recovery/",
   "/en/learn/db/wal-crash-recovery/",
   "/learn/os/paging-address-translation/",
@@ -3622,6 +3527,9 @@ test("옛 레슨 주소: 나누기 전 레슨과 뺀 레슨의 주소는 그 묶
   await expect(
     page.getByRole("heading", { level: 1, name: "세마포어와 생산자 소비자" }),
   ).toBeVisible();
+  // 나누기 전의 교착 상태와 잠금 순서 (v1.28.0)
+  await page.goto("/learn/os/deadlock-lock-order/");
+  await expect(page.getByRole("heading", { level: 1, name: "교착 상태" })).toBeVisible();
   expect(errors).toEqual([]);
 });
 

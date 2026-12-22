@@ -9,6 +9,13 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v1.28.0 (2026-12-22)
+
+- 운영체제 여섯째 묶음: 교착 상태를 언어 없는 작은 레슨 여섯 편과 새 장면으로 나눴다. 의사 코드, POSIX 함수(`pthread_mutex_lock`, `pthread_mutex_trylock`, `pthread_mutex_clocklock`, `fcntl(F_SETLKW)`, `sem_wait`), 리눅스 커널(`/proc/<pid>/task/<tid>/wchan`, `lockdep`, `mm/rmap.c`), PostgreSQL(`deadlock_timeout`, `40P01`, `lock_timeout`)으로 개념 자체를 설명한다.
+- 레슨: 반대 순서로 잠그면 왜 영원히 멈추나 / 교착 상태의 네 조건 / 자원 할당 그래프와 기다림 그래프 / 기다림 그래프로 찾기: 탐지, lockdep, 복구 / 잠금 순서로 순환 대기 깨기 / trylock 물러서기와 라이브락.
+- C 시험 프로그램으로 여섯 가지 실험을 돌려 실측값을 실었다(반대 순서 백만 번 이체 5/5 멈춤, 굵은 잠금 하나 대 계좌별 순서 잠금 약 5.2배 차이, R1=2 다중 자원 고리 40 ms 해소, `PTHREAD_MUTEX_ERRORCHECK` 와 `fcntl(F_SETLKW)` 의 `EDEADLK` 및 `SIGUSR1` 무효, 계좌 ID 와 메모리 주소 정렬 153 ~ 162 ms 완료, 고정 대기 대 무작위 백오프 시간 초과 약 2.8배 및 재시도 약 2.1배 감소). 옛 주소 `/learn/os/deadlock-lock-order/` 는 묶음 쪽을 보여 준다.
+- 옛 `src/animations/deadlock/`, `src/content/os/deadlock-lock-order.*`, `src/app/globals.css` 의 미사용 `.stage-dl-*` 규칙과 `DESIGN.md` 의 옛 교착 상태 장면 줄을 정리하고, 이웃 레슨(`mutex-basics`, `check-then-act`) 링크를 새 묶음 주소로 갱신했다.
+
 ## v1.27.0 (2026-12-22)
 
 - 운영체제 다섯째 묶음: 세마포어와 생산자 소비자를 언어 없는 작은 레슨 일곱 편과 새 장면으로 나눴다. 의사 코드, POSIX 함수(`sem_wait`, `sem_post`, `pthread_cond_wait`, `pthread_cond_clockwait`, `pthread_cond_broadcast`), 리눅스 동작(`sem_getvalue`, `pipe`, `mq_send`)으로 개념 자체를 설명한다.

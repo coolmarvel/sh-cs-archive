@@ -1,0 +1,83 @@
+import { LockOrderingScene } from "@/animations/lock-ordering/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { LOCK_ORDERING_QUIZ } from "./lock-ordering.quiz";
+
+Of the four deadlock conditions, **circular wait** is the one broken most often in practice. The rule is strikingly simple: make every thread acquire locks in the **exact same order**.
+
+Let us see why a shared order makes cycles mathematically impossible, what keys make safe orderings, and the one way this discipline still breaks down.
+
+## At a glance
+
+- Assigning a rank to every lock and always locking from **lower rank to higher rank** makes circular wait impossible because no thread holding a higher lock ever requests a lower one.
+- The ordering key must be **immutable, unique, and seen identically by every thread** (such as an account ID or a fixed memory address).
+- Large systems use a **partial order** across related subsystems rather than one global list (as documented in Linux `mm/rmap.c`).
+- Lock ordering is a **convention**, not hardware enforcement; a single callback that locks in reverse reintroduces deadlock.
+
+## Follow along with the animation
+
+The top two cards display the current call and state of threads T1 and T2, with the wait arrow drawn between the cards in the account-ID scenario. The middle zone lays out locks in rank order (`a1, a2` or hierarchy `A, B, C`) along with hierarchy ordering arrows (dashed marks a reverse-order violation). The bottom pill summarizes whether a cycle can form.
+
+- Blue marks ownership and active work, orange marks waiting, red marks a reverse-order violation and deadlock, and green marks rule compliance and completion.
+
+<LockOrderingScene />
+
+- Account ID order: opposite transfers `a1 -> a2` and `a2 -> a1` both sort by ID so each locks `a1` first ([step 0](?s=0&step=0#anim-1)). T2 waits for `a1` while holding nothing, leaving only a one-way arrow ([step 1](?s=0&step=1#anim-1)), and both finish in sequence ([step 3](?s=0&step=3#anim-1), [step 4](?s=0&step=4#anim-1)).
+- One violation: hierarchy `A -> B -> C` stays acyclic ([step 0](?s=1&step=0#anim-1)) until a single callback holds `C` and calls back into `A`, closing a cycle and deadlocking ([step 2](?s=1&step=2#anim-1), [step 3](?s=1&step=3#anim-1)).
+
+## Why ordering makes cycles impossible
+
+Assign every lock `L` a number `rank(L)`, and require every thread to acquire only locks with a **strictly larger rank** than any lock it already holds.
+
+Suppose a wait-for cycle `T1 -> T2 -> ... -> Tk -> T1` formed. Around the cycle, each thread holds a lower-ranked lock while waiting for a higher-ranked lock held by the next thread. Following the cycle all the way back would require `rank(L1) < rank(L2) < ... < rank(L1)`, a contradiction.
+
+So as long as the rule is obeyed, **no cycle can exist**.
+
+```text
+function transfer(from, to, amount):
+    if from.id == to.id: return     // guard against self-transfer
+    first  = (from.id < to.id) ? from : to
+    second = (from.id < to.id) ? to   : from
+    lock(first.mu)
+    lock(second.mu)
+    from.balance -= amount
+    to.balance   += amount
+    unlock(second.mu)
+    unlock(first.mu)
+```
+
+Do not forget the `from.id == to.id` guard: without it, a self-transfer tries to lock the same non-recursive mutex twice (deadlocking on `PTHREAD_MUTEX_NORMAL`, undefined behavior on `PTHREAD_MUTEX_DEFAULT`, or returning `EDEADLK` on `PTHREAD_MUTEX_ERRORCHECK`).
+
+## Experiment: a million transfers each way finish in ~155 ms
+
+We took the exact same 1,000,000-transfer-each-way benchmark that hung 5/5 times in opposite order and sorted the two locks by account ID and by lock memory address across three runs each.
+
+| Ordering key | Run 1 | Run 2 | Run 3 | Final balances |
+|---|---|---|---|---|
+| Account ID (`from.id < to.id`) | 153.3 ms | 156.9 ms | 156.0 ms | `a1=1,000,000, a2=1,000,000` |
+| Memory address (`(uintptr_t)&from < (uintptr_t)&to`) | 161.4 ms | 153.8 ms | 161.1 ms | `a1=1,000,000, a2=1,000,000` |
+
+Every run completed all 2,000,000 transfers cleanly in 153 to 162 ms with exact balance preservation.
+
+## Choosing the key: total order vs partial order
+
+A valid ordering key must be **unique, unchanging while the lock exists, and identical across threads**.
+
+- **Immutable ID**: an account number or unique sequence ID is the clearest and safest key.
+- **Lock address**: as OSTEP chapter 32 notes, in environments where objects do not move in memory, comparing mutex addresses as integers (`uintptr_t`) gives an instant total order. (Where a moving garbage collector can relocate objects, use an explicit immutable ID instead.)
+- **Partial order**: a kernel with thousands of locks cannot maintain one flat global list. The comment at the top of Linux's `mm/rmap.c` documents a layered lock hierarchy so each subsystem follows a well-defined partial order.
+
+## The catch: ordering is a convention
+
+Lock ordering is not enforced by hardware or ordinary compilers. If a codebase grows and a single callback holds a lower-layer lock C while calling upward into code that acquires lock A, that one reverse edge destroys the guarantee.
+
+Large systems therefore document their lock hierarchy in comments, keep external callbacks outside critical sections, and run order-graph validators like `lockdep` in test builds.
+
+## Quiz
+
+<Quiz questions={LOCK_ORDERING_QUIZ} />
+
+## Sources
+
+- [OSTEP chapter 32, Common Concurrency Problems](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-bugs.pdf) (Operating Systems: Three Easy Pieces, v1.10). Total and partial lock ordering against circular wait, comparing lock addresses, and the Linux memory-mapping lock order comment.
+- [Linux Kernel v6.12 mm/rmap.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/mm/rmap.c?h=v6.12). Documented lock hierarchy at the top of the Linux reverse-mapping subsystem.
+- The experiments in this lesson were run as C test programs comparing ID ordering and address ordering on x86-64 Linux (Linux 6.18.54.1-WSL2, Ubuntu 24.04, glibc 2.39, gcc 13.3, limited to 3 logical CPUs) across three runs each.

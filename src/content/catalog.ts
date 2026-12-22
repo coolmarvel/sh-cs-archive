@@ -34,6 +34,7 @@ import { PROCESS_STATES_GROUP } from "./os/process-states.group";
 import { FORK_GROUP } from "./os/fork.group";
 import { SCHED_GROUP } from "./os/sched.group";
 import { RACE_GROUP } from "./os/race.group";
+import { DEADLOCK_GROUP } from "./os/deadlock.group";
 import { SEMAPHORE_GROUP } from "./os/semaphore.group";
 
 export type { CatalogNode, GroupEntry, LessonEntry, LessonStatus, Topic } from "./catalog-model";
@@ -83,72 +84,7 @@ export const TOPICS: readonly Topic[] = [
           ko: "여러 스레드가 같은 데이터와 잠금을 나눠 쓸 때 생기는 문제와 막는 법",
           en: "What goes wrong when threads share data and locks, and how to prevent it",
         },
-        [
-          RACE_GROUP,
-          lesson({
-            slug: "deadlock-lock-order",
-            title: { ko: "교착 상태와 잠금 순서", en: "Deadlock and lock ordering" },
-            summary: {
-              ko: "두 잠금을 반대 순서로 잡는 두 스레드, 네 가지 조건과 각 고침이 깨는 조건, 기다림 그래프의 고리, jstack 과 jcmd Thread.print 의 Found one Java-level deadlock, BLOCKED 와 WAITING, findDeadlockedThreads, 계좌 id 순서로 잠그기, tryLock 과 물러서기와 라이브락",
-              en: "Two threads taking two locks in opposite order, the four conditions and which one each fix breaks, cycles in the wait-for graph, Found one Java-level deadlock in jstack and jcmd Thread.print, BLOCKED and WAITING, findDeadlockedThreads, locking in account id order, tryLock with back-off and livelock",
-            },
-            keywords: {
-              ko: [
-                "교착 상태",
-                "데드락",
-                "잠금 순서",
-                "락 순서",
-                "순환 대기",
-                "점유와 대기",
-                "비선점",
-                "상호 배제",
-                "기다림 그래프",
-                "자원 할당 그래프",
-                "라이브락",
-                "물러서기",
-                "jstack",
-                "jcmd",
-                "Thread.print",
-                "Found one Java-level deadlock",
-                "ThreadMXBean",
-                "findDeadlockedThreads",
-                "tryLock",
-                "lockInterruptibly",
-                "ReentrantLock",
-                "synchronized",
-                "BLOCKED",
-                "WAITING",
-              ],
-              en: [
-                "deadlock",
-                "lock ordering",
-                "lock order",
-                "circular wait",
-                "hold and wait",
-                "no preemption",
-                "mutual exclusion",
-                "wait-for graph",
-                "resource allocation graph",
-                "livelock",
-                "back-off",
-                "jstack",
-                "jcmd",
-                "Thread.print",
-                "Found one Java-level deadlock",
-                "ThreadMXBean",
-                "findDeadlockedThreads",
-                "tryLock",
-                "lockInterruptibly",
-                "ReentrantLock",
-                "synchronized",
-                "BLOCKED",
-                "WAITING",
-              ],
-            },
-            status: "published",
-          }),
-          SEMAPHORE_GROUP,
-        ],
+        [RACE_GROUP, DEADLOCK_GROUP, SEMAPHORE_GROUP],
       ),
       group(
         "memory",

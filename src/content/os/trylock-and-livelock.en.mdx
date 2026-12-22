@@ -1,0 +1,89 @@
+import { TrylockAndLivelockScene } from "@/animations/trylock-and-livelock/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TRYLOCK_AND_LIVELOCK_QUIZ } from "./trylock-and-livelock.quiz";
+
+When assigning a fixed global order to every lock is impractical, you can break a different condition instead. Rather than blocking forever on the second lock, try it with a limit; if it is busy, **voluntarily release the first lock too**, back off, and retry.
+
+Let us see how this breaks **no preemption**, why a fixed back-off delay creates **livelock**, and how random back-off cuts collisions sharply in practice.
+
+## At a glance
+
+- `pthread_mutex_trylock` returns **`EBUSY`** immediately without sleeping if a mutex is held, and `pthread_mutex_clocklock` returns **`ETIMEDOUT`** when a deadline on the chosen clock (such as `CLOCK_MONOTONIC`) expires.
+- Releasing the already-held first lock when the second attempt fails breaks **no preemption** and dissolves any wait cycle.
+- If both threads sleep for the **exact same fixed interval** after failing, they can wake in lockstep and collide repeatedly without making progress: **livelock**.
+- Adding a **random back-off delay** before retrying breaks the symmetry and cuts timeouts and retries dramatically.
+
+## Follow along with the animation
+
+The left and right cards show the calls and states of threads T1 and T2, and the center zone shows who owns locks A and B. A red X marks an immediate `EBUSY` failure from `trylock`. The two boxes below track elapsed time (illustrative timestamps) and cumulative `EBUSY` retries, and the bottom pill summarizes the outcome.
+
+- Blue and teal mark active work or ownership, orange marks waiting or backing off, red marks `EBUSY` collisions and livelock, and green marks success and completion.
+
+<TrylockAndLivelockScene />
+
+- `trylock` back-off: T2 gets an immediate `EBUSY` on `trylock(A)` ([step 2](?s=0&step=2#anim-1)) and voluntarily unlocks B ([step 3](?s=0&step=3#anim-1)), letting T1 finish first before T2 retries and finishes ([step 5](?s=0&step=5#anim-1)).
+- Fixed back-off livelock: sleeping an identical 10 ms makes both threads collide in lockstep at 2 ms ([step 1](?s=1&step=1#anim-1)), 12 ms ([step 2](?s=1&step=2#anim-1)), and 22 ms ([step 3](?s=1&step=3#anim-1)), piling up retries with no progress ([step 4](?s=1&step=4#anim-1)).
+- Random back-off: after the first collision, T1 picks 7 ms and T2 picks 34 ms ([step 1](?s=2&step=1#anim-1)), so T1 finishes uncontested at 10 ms ([step 2](?s=2&step=2#anim-1)) and T2 finishes cleanly at 37 ms ([step 3](?s=2&step=3#anim-1)).
+
+## Breaking no-preemption with trylock and timed locks
+
+Nobody can forcibly steal a lock from another thread, yet if a thread gives up its own lock voluntarily after failing to acquire the next one, **no preemption** is effectively broken.
+
+```text
+while true:
+    lock(first)
+    if trylock(second) == 0:          // or clocklock(second, CLOCK_MONOTONIC, +20ms)
+        do_transfer()
+        unlock(second)
+        unlock(first)
+        return
+    unlock(first)                     // always release what you already hold on failure
+    sleep(random_delay())             // randomize to break symmetric collisions
+```
+
+| POSIX function | Behavior when lock is held | Return value |
+|---|---|---|
+| `pthread_mutex_lock` | Blocks indefinitely until released | `0` on success (waits while another thread holds it) |
+| `pthread_mutex_trylock` | Returns immediately without sleeping | `EBUSY` (`16` on x86-64 Linux) |
+| `pthread_mutex_clocklock` | Waits until deadline on chosen clock (e.g., `CLOCK_MONOTONIC`) | `ETIMEDOUT` (`110` on x86-64 Linux) |
+
+Keep one constraint in mind: this loop **discards any partial work and retries from scratch**. Never use it if irreversible side effects happen between acquiring the first lock and attempting the second.
+
+## A new hazard: livelock and random back-off
+
+Backing off prevents deadlock, yet creates a pattern like two people in a narrow hallway repeatedly stepping aside in the exact same direction. Neither thread is stuck sleeping, yet neither makes forward progress: **livelock**.
+
+### Experiment: fixed back-off vs random back-off
+
+We ran two threads taking locks in opposite order, doing short work after the first lock, releasing on failure, and retrying across three runs per configuration.
+
+**1) Timed lock (`pthread_mutex_clocklock`, 10 ms work + 20 ms deadline, 20 completions each)**
+
+| Back-off | Timeouts (3 runs) | Total elapsed time (3 runs) |
+|---|---|---|
+| Fixed 10 ms | 35, 44, 43 | 1,116.0 / 1,296.2 / 1,275.6 ms |
+| Random 1 to 49 ms | 15, 15, 13 | 724.6 / 756.5 / 671.5 ms |
+
+**2) Immediate try (`pthread_mutex_trylock`, 200 us work, 200 completions each)**
+
+| Back-off | `EBUSY` retries (3 runs) | Total elapsed time (3 runs) |
+|---|---|---|
+| Fixed 500 us | 183, 185, 172 | 120.4 / 121.6 / 117.9 ms |
+| Random 100 to 2,000 us | 77, 85, 94 | 107.3 / 110.6 / 114.0 ms |
+
+Scheduler jitter eventually let the fixed runs finish, yet fixed delays suffered **about 2.8x as many timeouts** and **about 2.1x as many `trylock` retries**. Remarkably, random 1 to 49 ms (mean 25 ms) finished **about 1.7x faster** than fixed 10 ms because breaking lockstep symmetry prevented repeated collisions.
+
+## When to pick lock ordering vs trylock
+
+- Prefer [Breaking circular wait with lock ordering](/en/learn/os/lock-ordering/) whenever a consistent rank can be defined: it wastes zero retries and cannot livelock.
+- Reach for `trylock` plus random back-off when lock targets are discovered dynamically in a way that cannot be pre-sorted, and when the operation is safe to retry.
+
+## Quiz
+
+<Quiz questions={TRYLOCK_AND_LIVELOCK_QUIZ} />
+
+## Sources
+
+- [OSTEP chapter 32, Common Concurrency Problems](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-bugs.pdf) (Operating Systems: Three Easy Pieces, v1.10). Breaking no-preemption with `trylock`, livelock, and random delay before retrying.
+- [POSIX.1-2024 pthread_mutex_trylock](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_lock.html) (returns `EBUSY` immediately when held) and [POSIX.1-2024 pthread_mutex_clocklock](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_clocklock.html) (returns `ETIMEDOUT` after a `CLOCK_MONOTONIC` or `CLOCK_REALTIME` deadline).
+- The experiments in this lesson were run as C test programs using `pthread_mutex_trylock` and `pthread_mutex_clocklock` on x86-64 Linux (Linux 6.18.54.1-WSL2, Ubuntu 24.04, glibc 2.39, gcc 13.3, limited to 3 logical CPUs) across three runs per configuration.

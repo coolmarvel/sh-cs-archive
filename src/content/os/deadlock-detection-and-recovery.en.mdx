@@ -1,0 +1,96 @@
+import { DeadlockDetectionScene } from "@/animations/deadlock-detection-and-recovery/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DEADLOCK_DETECTION_QUIZ } from "./deadlock-detection-and-recovery.quiz";
+
+When a system does not prevent deadlock up front, it has to detect it at runtime. A database finds a cycle in its wait-for graph and aborts one transaction cleanly, so why do ordinary OS thread mutex deadlocks never untangle themselves?
+
+Let us walk through DFS cycle detection, Linux kernel `EDEADLK` checks in `fcntl` file locks, and `lockdep` lock-order validation that catches latent bugs before any hang happens.
+
+## At a glance
+
+- The core cycle detector runs **DFS on the wait-for graph** and flags a deadlock whenever an edge hits a node currently marked **visiting**.
+- A database breaks the cycle by aborting a victim transaction (`40P01`) and rolling it back, whereas killing a raw OS thread risks leaving shared memory half-modified.
+- Self-deadlocks on `PTHREAD_MUTEX_ERRORCHECK` (checked by the thread library) and cross-process cycles on Linux `fcntl(F_SETLKW)` file locks (checked by the kernel) return **`EDEADLK`** (`35` on x86-64 Linux).
+- Linux kernel **lockdep** records lock-class ordering edges across separate runs and warns about AB-BA inversions before two threads ever collide.
+- A cycle split across an application mutex and a database row lock is invisible to both lock managers.
+
+## Follow along with the animation
+
+The center zone illustrates three detection mechanisms. The DFS scenario labels each node's traversal state (`unvisited`, `visiting`, `in cycle`), while `fcntl` and `lockdep` place the kernel tracker at top center above the two peers (dashed arrows mark a cycle-closing request or inverted order edge). The bottom pill summarizes the verdict.
+
+- Blue marks active search or ownership, orange marks waiting, red marks a detected cycle or `EDEADLK` warning, and green marks recovery and completion.
+
+<DeadlockDetectionScene />
+
+- DFS and recovery: starting at T1, DFS pushes T2 and T3 onto the visiting stack ([step 1](?s=0&step=1#anim-1), [step 2](?s=0&step=2#anim-1)) and spots the back-edge `T3 -> T2` ([step 3](?s=0&step=3#anim-1)). A database rolls back victim T3 ([step 4](?s=0&step=4#anim-1)) so T2 and T1 finish ([step 5](?s=0&step=5#anim-1)).
+- Kernel `fcntl(F_SETLKW)` `EDEADLK`: while P2 sleeps waiting for byte 0 ([step 1](?s=1&step=1#anim-1)), P1 requests byte 1; the kernel spots the cycle and returns `EDEADLK` ([step 2](?s=1&step=2#anim-1)). P1 unlocks byte 0 and P2 succeeds ([step 3](?s=1&step=3#anim-1)).
+- `lockdep` warning: Path 1 records edge `A -> B` ([step 1](?s=2&step=1#anim-1)), and later Path 2 locks `B -> A`, triggering an immediate circular dependency warning with no live hang ([step 2](?s=2&step=2#anim-1)).
+
+## Wait-for graph DFS and why OS thread recovery is hard
+
+When a lock manager owns the wait-for graph, it periodically runs DFS (or triggers it after a delay such as PostgreSQL's `deadlock_timeout`).
+
+```text
+function has_cycle(node):
+    state[node] = VISITING
+    for next in wait_edges[node]:
+        if state[next] == VISITING:
+            return CYCLE_FOUND      // edge back into current DFS path
+        if state[next] == UNVISITED and has_cycle(next):
+            return CYCLE_FOUND
+    state[node] = DONE
+    return NO_CYCLE
+```
+
+Finding the cycle is only half the job. A database keeps a write-ahead log (WAL), so it can abort one victim with `40P01` and roll back every partial change cleanly (see [Locks and deadlocks](/en/learn/db/locks-deadlock/)).
+
+Ordinary OS threads mutate shared memory directly with no transaction rollback. Forcibly killing a stuck thread leaves half-updated structures and broken invariants behind. That is why OS kernels and POSIX mutexes do not automatically break inter-thread deadlocks.
+
+## Experiment: EDEADLK detection vs signals on a stuck mutex
+
+Not every lock ignores cycles. We measured two cases where the thread library or Linux kernel returns `EDEADLK` directly and contrasted them with sending a signal to a thread stuck in `pthread_mutex_lock`.
+
+| Test | Operation | Observed result |
+|---|---|---|
+| `PTHREAD_MUTEX_ERRORCHECK` self-lock | Same thread locks the same mutex twice | First `0`, second `35` (`EDEADLK` on x86-64 Linux) |
+| Two processes `fcntl(F_SETLKW)` opposite order | P1 locks byte 0, P2 locks byte 1, then each requests the other | 3/3 runs: cycle closer gets `-1`, `errno=35` (`EDEADLK`); peer gets `0` |
+| `SIGUSR1` sent to thread in `pthread_mutex_lock` | `pthread_kill` while owner still holds mutex | Handler ran (`1`), lock wait did not abort (`0`), acquired only after `unlock` (`1`) |
+
+For `PTHREAD_MUTEX_ERRORCHECK`, the user-space thread library checks the recorded owner ID to catch self-relocking. For POSIX advisory file locks (`fcntl(F_SETLKW)`), the kernel owns the full lock table and checks wait cycles to return `EDEADLK` (though POSIX marks detection optional and Linux `fcntl(2)` notes depth and shared-table caveats).
+
+By contrast, POSIX specifies that `pthread_mutex_lock` never fails with `EINTR` when a signal is delivered; after the signal handler runs, the thread simply goes right back to waiting. A mutex-deadlocked process usually has to be terminated and restarted.
+
+## Catching bugs before any hang: Linux kernel lockdep
+
+Live deadlocks require unlucky timing overlap and often escape testing. The Linux kernel's **lockdep** validator takes a proactive approach.
+
+Every time a thread acquires lock B while holding lock A, lockdep adds a directed edge `A -> B` between their lock classes in an ordering graph.
+
+- If Path 1 runs alone in the morning and locks `A` then `B`, lockdep saves `A -> B`.
+- If Path 2 runs alone in the afternoon and locks `B` then `A`, no thread actually hangs, yet the graph now contains `A -> B -> A` and lockdep immediately logs a `possible circular locking dependency` warning.
+
+This catches latent AB-BA inversions during testing without waiting for a rare concurrent race. User-space thread sanitizers use the same lock-order graph technique.
+
+## Common trap: cycles spanning two lock managers
+
+A cycle can also span two separate worlds so neither detector can see it.
+
+1. Thread 1 holds an in-process mutex M and waits for a database row lock R.
+2. Thread 2 owns the database transaction holding row R and waits for in-process mutex M.
+
+To the application runtime, thread 1 is merely waiting on a network socket read. To the database, transaction 2 is simply idle waiting for the next SQL statement. Neither wait-for graph contains a cycle.
+
+Avoid holding in-process mutexes across database calls, and always set a database `lock_timeout` as a safety net.
+
+## Quiz
+
+<Quiz questions={DEADLOCK_DETECTION_QUIZ} />
+
+## Sources
+
+- [OSTEP chapter 32, Common Concurrency Problems](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-bugs.pdf) (Operating Systems: Three Easy Pieces, v1.10). Detect-and-recover strategies and database deadlock detection.
+- [POSIX.1-2024 pthread_mutex_lock](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_lock.html) (never fails with `EINTR`; `EDEADLK` for `PTHREAD_MUTEX_ERRORCHECK`) and [POSIX.1-2024 fcntl](https://pubs.opengroup.org/onlinepubs/9799919799/functions/fcntl.html) (`EDEADLK` detection on `F_SETLKW`).
+- [Linux man-pages fcntl(2)](https://man7.org/linux/man-pages/man2/fcntl.2.html). Specification that `F_SETLKW` fails with `EDEADLK` when the kernel detects a deadlock.
+- [Linux Kernel v6.12 Runtime Locking Correctness Validator (lockdep-design)](https://www.kernel.org/doc/html/v6.12/locking/lockdep-design.html). Lock-class directed graphs and proactive AB-BA circular dependency warnings.
+- [PostgreSQL 17 Explicit Locking](https://www.postgresql.org/docs/17/explicit-locking.html) (`deadlock_timeout` and victim abort), [Appendix A Error Codes](https://www.postgresql.org/docs/17/errcodes-appendix.html) (SQLSTATE `40P01`), and [Client Connection Defaults](https://www.postgresql.org/docs/17/runtime-config-client.html) (`lock_timeout`).
+- The experiments in this lesson were run as C test programs on x86-64 Linux (Linux 6.18.54.1-WSL2, Ubuntu 24.04, glibc 2.39, gcc 13.3, limited to 3 logical CPUs).

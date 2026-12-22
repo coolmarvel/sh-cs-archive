@@ -1,0 +1,88 @@
+import { OppositeLockOrderScene } from "@/animations/opposite-lock-order/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { OPPOSITE_LOCK_ORDER_QUIZ } from "./opposite-lock-order.quiz";
+
+Two cars meet in a narrow alley. If each waits for the other to back up first, nobody gets through. Threads taking two or more locks can end up the same way, waiting forever for each other to let go.
+
+Picture a transfer service with one mutex per account. The CPU is idle and no error appears in the logs, yet worker threads stop responding one after another. Let us trace exactly what happens when two threads acquire locks in opposite order.
+
+## At a glance
+
+- A **deadlock** is a state where two or more threads block forever waiting for resources held by one another.
+- If T1 locks A then B while T2 locks B then A, both sleep inside the second `lock` and neither ever reaches `unlock`.
+- The very same buggy code can finish cleanly when timing happens not to overlap, so passing a few test runs proves nothing.
+- Calling external callbacks or another module's locking routine while holding a lock creates hidden opposite lock orders.
+
+> The [Race conditions and mutexes](/en/learn/os/sync/race/) group used one lock to stop data races. Deadlock is the next problem that appears once a program holds two or more locks.
+
+## Follow along with the animation
+
+The left and right cards show the current operation and state of T1 (A then B) and T2 (B then A). The center zone shows the current owner of locks A and B, and the bottom zone draws wait arrows between threads. The bottom pill summarizes elapsed time (illustrative timestamps) and whether a cycle has closed.
+
+- Blue and teal mark running threads or held locks, orange marks waiting, red marks a closed deadlock cycle, and green marks completion.
+
+<OppositeLockOrderScene />
+
+- Opposite order deadlock: after T1 takes A and T2 takes B, T1 sleeps waiting for B ([step 3](?s=0&step=3#anim-1)) and T2 sleeps waiting for A, closing the cycle ([step 4](?s=0&step=4#anim-1)). A second later both remain asleep in `futex_do_wait` ([step 5](?s=0&step=5#anim-1)).
+- Lucky timing: with the exact same opposite-order code, if T1 takes B before T2 starts ([step 2](?s=1&step=2#anim-1)) and releases both locks first, both threads finish cleanly ([step 5](?s=1&step=5#anim-1)).
+
+## Why opposite orders never resolve on their own
+
+A merely slow program eventually finishes. Deadlock is different because **every path to waking up is itself blocked**.
+
+```text
+// T1: transfer(A -> B)             // T2: transfer(B -> A)
+lock(A)                             lock(B)
+lock(B)    // B is held by T2       lock(A)    // A is held by T1
+A -= 1; B += 1                      B -= 1; A += 1
+unlock(B)                           unlock(A)
+unlock(A)                           unlock(B)
+```
+
+Writing every `unlock` carefully at the end of the function does not help. T1 goes to sleep in the kernel queue on `lock(B)`, and T2 sleeps on `lock(A)`. Neither thread ever reaches its `unlock` lines.
+
+On Linux, inspecting `/proc/<pid>/task/<tid>/stat` and `wchan` for a deadlocked process shows both worker threads and the joining `main` thread in `state=S` (sleeping) with `wchan=futex_do_wait`. CPU usage sits near zero and no exception or signal arrives.
+
+## Experiment: a million transfers hang at a different point each run
+
+Two threads transferred 1 back and forth between accounts A and B up to 1,000,000 times each, always locking the source account before the destination, across five fresh processes.
+
+| Run | Outcome | T1 completed before hang | T2 completed before hang |
+|---|---|---|---|
+| Run 1 | Stuck | 0 | 18 |
+| Run 2 | Stuck | 496 | 0 |
+| Run 3 | Stuck | 1,090 | 3 |
+| Run 4 | Stuck | 1,477 | 0 |
+| Run 5 | Stuck | 1,276 | 2 |
+
+All five runs deadlocked, yet **completed transfers per thread ranged from 0 to 1,477**. In runs 2 and 4, T2 never finished a single transfer; in run 1, T1 finished none.
+
+Because of this timing dependence, opposite-order code can pass thousands of unit tests and hang for the first time under production concurrency. Code that holds two or more locks must be reviewed against an ordering rule, not trusted because a test run passed.
+
+## Hidden opposite orders: calling foreign code under a lock
+
+Opposite lock orders do not always sit side by side in one function. They often appear when a routine holds lock A and calls a callback, listener, or another module's function whose internal locks are hidden.
+
+```text
+// Module 1                         // Concurrent calls with swapped arguments:
+function merge(dst, src):           // T1: merge(list1, list2) -> lock(list1), lock(list2)
+    lock(dst.mu)                    // T2: merge(list2, list1) -> lock(list2), lock(list1)
+    lock(src.mu)
+    copy elements
+    unlock(src.mu); unlock(dst.mu)
+```
+
+OSTEP chapter 32 highlights a two-container merge operation to show why **encapsulation does not mesh cleanly with locking**. Each caller invokes one ordinary method, yet locking arguments in parameter order creates an AB-BA inversion behind the abstraction.
+
+To stay safe, avoid calling unknown callbacks while holding a lock; copy the data you need, release the lock, and invoke external code outside the critical section.
+
+## Quiz
+
+<Quiz questions={OPPOSITE_LOCK_ORDER_QUIZ} />
+
+## Sources
+
+- [OSTEP chapter 32, Common Concurrency Problems](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-bugs.pdf) (Operating Systems: Three Easy Pieces, v1.10). Definition of deadlock, opposite lock orders, and why encapsulation clashes with locking in two-container operations.
+- [POSIX.1-2024 pthread_mutex_lock](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_lock.html). Specification that a calling thread blocks until a held mutex becomes available.
+- [Linux man-pages proc_pid_wchan(5)](https://man7.org/linux/man-pages/man5/proc_pid_wchan.5.html). Reading the kernel function (`wchan`) where a sleeping thread is blocked.
+- The experiments in this lesson were run as C test programs on x86-64 Linux (Linux 6.18.54.1-WSL2, Ubuntu 24.04, glibc 2.39, gcc 13.3, limited to 3 logical CPUs) across five runs. Exact hang counts vary between runs.

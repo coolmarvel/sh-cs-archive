@@ -1,0 +1,73 @@
+import { FourDeadlockConditionsScene } from "@/animations/four-deadlock-conditions/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { FOUR_DEADLOCK_CONDITIONS_QUIZ } from "./four-deadlock-conditions.quiz";
+
+There are several ways to prevent deadlock, and all of them rest on one rule. Deadlock requires **all four conditions to hold at the same time**, so breaking **even a single one** makes deadlock impossible.
+
+Let us examine what those four conditions are and why breaking each one carries a different engineering price.
+
+## At a glance
+
+- The four necessary conditions formalized by Coffman et al. (1971) are **mutual exclusion**, **hold and wait**, **no preemption**, and **circular wait**.
+- Removing any one of the four prevents deadlock completely.
+- Breaking **hold and wait** with one coarse lock is simple, yet serializes unrelated operations and cuts concurrency sharply.
+- Breaking **mutual exclusion** with lock-free CAS works well for a single word, but does not easily cover multi-object updates.
+
+## Follow along with the animation
+
+The top zone shows threads T1 (blue), T2 (teal), and T3 (orange, in the coarse-lock scenario) together with the shared resource (locks A and B, global lock G, or a CAS counter). The four blocks below represent the Coffman conditions, and the bottom pill summarizes the verdict.
+
+- Dashed gray means inactive, orange means the condition holds, red means all four combine into deadlock, and green means that condition is broken. A red X marks a blocked forced preemption or a failed CAS attempt.
+
+<FourDeadlockConditionsScene />
+
+- All four hold: turning on mutual exclusion ([step 1](?s=0&step=1#anim-1)), hold and wait ([step 2](?s=0&step=2#anim-1)), no preemption ([step 3](?s=0&step=3#anim-1)), and circular wait ([step 4](?s=0&step=4#anim-1)) completes the deadlock.
+- Break hold-and-wait: guarding everything with one coarse lock G forces T2 to wait empty-handed so no cycle forms ([step 1](?s=1&step=1#anim-1)), yet T3 working on unrelated C and D also queues on G ([step 2](?s=1&step=2#anim-1)).
+- Break mutual exclusion: lock-free CAS lets T2 fail without blocking ([step 2](?s=2&step=2#anim-1)) and retry with the new value ([step 3](?s=2&step=3#anim-1)).
+
+## The four conditions and how each is broken
+
+| Condition | Meaning | In the opposite-order transfer | How to break it | Price |
+|---|---|---|---|---|
+| Mutual exclusion | Only one owner may use a resource at a time | Locks A and B allow one owner each | Lock-free atomic operations (CAS) | Hard to maintain multi-object invariants |
+| Hold and wait | A thread holds one resource while waiting for another | Holding A while requesting B | Acquire all needed locks atomically, or one coarse lock | Must know locks ahead of time; lower concurrency |
+| No preemption | Held resources cannot be taken away by force | Nobody can take B from T2 | Use `trylock` and drop held locks voluntarily | Must discard partial work; livelock risk |
+| Circular wait | Wait dependencies form a cycle | T1 waits on T2; T2 waits on T1 | Lock in a shared order everywhere | One violating path breaks the guarantee |
+
+OSTEP chapter 32 notes that **preventing circular wait** through lock ordering is usually the most practical prevention technique in real systems.
+
+## Breaking hold-and-wait: why a coarse lock hurts throughput
+
+Two simple ways break hold-and-wait. You can guard all accounts with **one coarse global lock G**, or wrap every multi-lock acquisition inside a single global prevention lock so a thread acquires all needed locks at once or holds none.
+
+Either approach eliminates deadlock, at two steep costs:
+
+1. You must know every lock you need in advance, which clashes with modular encapsulation.
+2. Completely independent work (such as transferring between accounts 1 and 2 vs accounts 3 and 4) must queue behind the same global lock.
+
+### Experiment: one coarse lock vs ordered per-account locks
+
+Three threads ran 200,000 transfers each on three disjoint account pairs `(a1, a2)`, `(a3, a4)`, and `(a5, a6)` with 400 checksum steps inside the critical section, repeated three times per mode.
+
+| Strategy | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| One coarse lock (breaks hold-and-wait) | 408.4 ms | 402.0 ms | 409.8 ms |
+| Ordered per-account locks (breaks circular wait) | 77.6 ms | 78.1 ms | 78.2 ms |
+
+Even though the three account pairs never touched each other, the single coarse lock ran **about 5.2x slower** on 3 logical CPUs because it serialized all three pairs and added cross-core lock contention.
+
+## Breaking mutual exclusion: where lock-free stops
+
+As shown in [Compare-and-swap: changing without a lock](/en/learn/os/compare-and-swap/), updating a single counter or swapping one pointer can use atomic instructions without any lock. With no lock, mutual exclusion disappears and deadlock cannot occur.
+
+Updating two account balances atomically or restructuring multiple linked nodes, however, rarely fits in a single-word hardware CAS. That is why real systems reserve lock-free techniques for narrow hotspots and break circular wait or no-preemption for broader locking.
+
+## Quiz
+
+<Quiz questions={FOUR_DEADLOCK_CONDITIONS_QUIZ} />
+
+## Sources
+
+- E. G. Coffman Jr., M. J. Elphick, A. Shoshani (1971), [System Deadlocks](https://doi.org/10.1145/356586.356588), ACM Computing Surveys 3(2), pp. 67-78. Formalization of the four necessary conditions for deadlock.
+- [OSTEP chapter 32, Common Concurrency Problems](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-bugs.pdf) (Operating Systems: Three Easy Pieces, v1.10). Breaking each of the four conditions, drawbacks of acquiring all locks at once, lock-free structures, and why circular-wait prevention is most practical.
+- The experiments in this lesson were run as C test programs with 64-byte-aligned account structs on x86-64 Linux (Linux 6.18.54.1-WSL2, Ubuntu 24.04, glibc 2.39, gcc 13.3, limited to 3 logical CPUs) across three runs per mode.
