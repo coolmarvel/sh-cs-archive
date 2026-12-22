@@ -1,20 +1,15 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { expect } from "@playwright/test";
-import { lessonHref, publishedLessons } from "../src/content/catalog";
+import { lessonHref } from "../src/content/catalog";
+import { E2E_SCOPE, usesStageKit } from "./scope";
 import { test } from "./test";
 
 // 새 장면(ADR-0015)의 화면 검사. 장면 도구로 그린 레슨을 목록에서 스스로 찾으므로 레슨을 더해도 이 파일은 고치지 않는다.
 // 모든 레슨, 두 언어, 모든 시나리오, 모든 단계에서: 무대 크기가 같고, 글자가 겹치거나 가려지거나 상자를 넘지 않고,
 // 그림이 가장자리에 닿지 않고 가운데에 있으며, 단계 설명이 자리를 넘지 않는다.
+// E2E_SCOPE=changed 면 바뀐 레슨만 검사한다 (ADR-0017).
 
-const usesKit = (topic: string, slug: string) =>
-  /@\/animations\/[a-z0-9-]+\/scene"/.test(
-    readFileSync(join(process.cwd(), "src", "content", topic, `${slug}.ko.mdx`), "utf8"),
-  );
-
-export const KIT_LESSONS = publishedLessons().filter(({ topic, lesson }) =>
-  usesKit(topic.id, lesson.slug),
+export const KIT_LESSONS = E2E_SCOPE.lessons.filter(({ topic, lesson }) =>
+  usesStageKit(topic.id, lesson.slug),
 );
 
 interface Audit {

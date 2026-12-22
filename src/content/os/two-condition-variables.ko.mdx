@@ -1,0 +1,104 @@
+import { TwoConditionVariablesScene } from "@/animations/two-condition-variables/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TWO_CONDITION_VARIABLES_QUIZ } from "./two-condition-variables.quiz";
+
+앞 레슨에서 `if` 를 `while` 로 고쳐 끼어들기 사고를 막았습니다. 그런데 `while` 을 쓰고도 조건 변수 하나(`cv`)에 `signal(cv)` 만 부르면, 생산자와 소비자가 **모두 잠들어 버리는 교착 상태**가 일어납니다.
+
+왜 `while` 로도 멈춤이 생길까요? 원인은 생산자와 소비자가 **한 방에서 함께 잠든다**는 데 있습니다. 이 문제를 푸는 두 길, **조건 변수 둘**과 **모두 깨우기(`broadcast`)**를 견주어 봅니다.
+
+## 한눈에 보기
+
+- 조건 변수 하나에 생산자와 소비자가 함께 자면, 값을 꺼낸 소비자의 `signal(cv)` 가 생산자가 아니라 **다른 소비자를 깨울 수 있다**.
+- 잘못 깨어난 소비자가 빈 버퍼를 보고 도로 잠들면 생산자도 소비자도 **모두 잠들어 영원히 멈춘다**(OSTEP 그림 30.11).
+- 가장 깔끔한 풀이는 **조건 변수 둘**(`not_full`, `not_empty`)로 방을 나누는 것이다. 소비자는 `not_full` 에, 생산자는 `not_empty` 에 `signal` 한다.
+- 누구를 깨워야 할지 나누기 어려울 때는 모두 깨우는 **`broadcast`(covering condition)**를 쓴다. 안전하지만 깨어날 필요 없는 스레드까지 깨우는 대가가 따른다.
+
+## 애니메이션으로 보기
+
+위의 알약 둘은 잠금 `m` 의 주인과 **헛깨어남(wasted wakes)** 횟수를 보여 줍니다. 헛깨어남은 깨어났지만 조건이 아직 맞지 않아 도로 잠든 횟수입니다.
+
+가운데 위쪽 두 구역은 **준비**와 **방: 잠금 m**(오른쪽 상자가 한 칸짜리 버퍼 `buf`)입니다. 아래쪽 구역은 첫째와 셋째 시나리오에서 공용 **조건 대기열 cv** 하나이고, 둘째 시나리오에서는 **`not_full`(생산자)**과 **`not_empty`(소비자)** 둘로 나뉩니다.
+
+스레드 상자는 준비 상태에서 생산자 P 가 보라색, 소비자 C1 과 C2 가 청록색이며, 방 안은 파란색, 대기열에서 잠든 상태는 빨간색입니다. 맨 아래 알약은 지금 구조와 결과를 요약합니다.
+
+<TwoConditionVariablesScene />
+
+- [4단계](?s=0&step=4#anim-1): P 가 두 번째 값을 넣으려다 가득 찬 `[A]` 를 보고 공용 `cv` 에서 C2 뒤에 잠든다.
+- [5단계](?s=0&step=5#anim-1): C1 이 `A` 를 꺼내고 `signal(cv)` 를 부른다. 같은 줄 앞쪽의 소비자 C2 가 P 대신 깨어난다.
+- [7단계](?s=0&step=7#anim-1): C1 도 잠들고, 깨어난 C2 도 빈 버퍼를 보고 도로 잠들어 P, C1, C2 셋 모두 멈춘다.
+- 둘째 시나리오 [4단계](?s=1&step=4#anim-1): 대기열을 나누면 C1 의 `signal(not_full)` 이 생산자 P 만 정확히 깨우고 C2 는 그대로 잔다.
+- 셋째 시나리오 [2단계](?s=2&step=2#anim-1): 공용 `cv` 에서 `broadcast` 를 부르면 P 도 깨어나 멈춤은 막지만 C2 가 헛깨어나 도로 잠든다.
+
+## 조건 변수 하나로 모두 잠드는 과정: OSTEP 그림 30.11
+
+버퍼가 한 칸이고 생산자 P 하나, 소비자 C1 과 C2 둘이 공용 조건 변수 `cv` 하나와 `signal(cv)` 를 쓰는 상황입니다.
+
+1. C1 과 C2 가 빈 버퍼를 보고 차례로 `cv` 에서 잠든다(`cv: [C1, C2]`).
+2. P 가 `A` 를 넣고 `signal(cv)` 로 C1 을 깨운다(`cv: [C2]`).
+3. P 가 다음 값을 넣으려다 버퍼가 가득 차 있어 `cv` 에 잠든다(`cv: [C2, P]`).
+4. 깨어난 C1 이 `A` 를 꺼내고 `signal(cv)` 를 부른다. 그런데 `cv` 에서 깨어난 쪽이 P 가 아니라 **다른 소비자 C2** 다!
+5. C1 은 다음 값을 찾으려다 빈 버퍼를 보고 `cv` 에 잠든다(`cv: [P, C1]`).
+6. 깨어난 C2 도 `while` 로 빈 버퍼를 확인하고 도로 `cv` 에 잠든다(`cv: [P, C1, C2]`).
+
+결과는 **모든 스레드가 잠든 교착 상태**입니다. C1 이 깨워야 했던 쪽은 버퍼를 채워 줄 생산자 P 였지, 자신과 똑같이 빈 버퍼만 기다리는 C2 가 아니었습니다.
+
+## 해법 1: 조건 변수 둘로 방 나누기 (OSTEP 그림 30.12, 30.14)
+
+원인은 서로 다른 조건을 기다리는 스레드가 한 대기열을 썼다는 것입니다. **생산자가 자는 방(`not_full`)**과 **소비자가 자는 방(`not_empty`)**을 따로 두면 깔끔하게 풀립니다.
+
+```text
+put(x):
+  lock(m)
+  while (count == N)
+      wait(not_full, m)     // 생산자는 not_full 에서 잠든다
+  push(x)
+  signal(not_empty)         // 소비자 방만 깨운다
+  unlock(m)
+
+take():
+  lock(m)
+  while (count == 0)
+      wait(not_empty, m)    // 소비자는 not_empty 에서 잠든다
+  x = pop()
+  signal(not_full)          // 생산자 방만 깨운다
+  unlock(m)
+```
+
+이제 소비자가 `signal(not_full)` 을 부르면 **반드시 생산자만** 깨어나고, 생산자가 `signal(not_empty)` 를 부르면 **반드시 소비자만** 깨어납니다. `signal` 하나로도 엉뚱한 쪽을 깨워 모두 잠드는 일이 사라집니다.
+
+## 해법 2: 모두 깨우기 (broadcast 와 covering condition)
+
+조건을 둘로 나누기 어려운 문제도 있습니다. OSTEP 30.3절은 메모리 할당자를 예로 듭니다. T1 은 100바이트를, T2 는 10바이트를 기다리는데 50바이트가 반납되었다고 합시다. `signal` 하나가 T1 을 깨우면 100바이트가 모자라 도로 잠들고, 10바이트면 충분했던 T2 는 깨어나지 못합니다.
+
+이처럼 누구를 깨워야 할지 딱 가르기 어려울 때 `pthread_cond_broadcast` 로 **기다리는 스레드를 모두 깨우는** 기법을 램프슨과 리델은 **덮는 조건(covering condition)**이라 불렀습니다. 모두 깨어나 각자 `while` 로 자기 조건을 확인하므로, 진행할 수 있는 스레드는 반드시 깨어납니다. 다만 조건이 안 맞는 스레드까지 함께 깨어나 잠금을 다투다 도로 잠드는 **헛깨어남**이 비용으로 남습니다.
+
+## 실험: 조건 변수 하나 signal, broadcast, 조건 변수 둘
+
+세 방식을 모두 짜서 60,000개 값을 넘기게 하고, 다섯 번씩 멈춤 여부와 헛깨어남(깨어난 뒤 `while` 조건이 여전히 거짓이라 다시 잠든 횟수)을 쟀습니다.
+
+| 용량과 스레드 | 방식 | 멈춤 (5번) | 헛깨어남 횟수 (5번 범위) |
+|---|---|---|---|
+| 용량 1, 1P 2C | 조건 변수 1 + `signal` | 5번 모두 멈춤 (2 ~ 6개 뒤) | - |
+| 용량 1, 2P 2C | 조건 변수 1 + `signal` | 5번 모두 멈춤 (1 ~ 14개 뒤) | - |
+| 용량 2, 3P 3C | 조건 변수 1 + `signal` | 5번 모두 멈춤 (4 ~ 2,019개 뒤) | - |
+| 용량 1, 1P 2C | 조건 변수 1 + `broadcast` | 0번 | 4,621 ~ 5,607회 |
+| 용량 1, 1P 2C | 조건 변수 2 + `signal` | 0번 | 302 ~ 595회 |
+| 용량 2, 3P 3C | 조건 변수 1 + `broadcast` | 0번 | 12,504 ~ 12,973회 |
+| 용량 2, 3P 3C | 조건 변수 2 + `signal` | 0번 | 7,885 ~ 8,304회 |
+
+조건 변수 1개에 `signal` 을 쓴 판은 세 구성 모두 5번 전부 멈췄습니다. 반면 `broadcast` 와 조건 변수 2개 판은 모두 한 번도 멈추지 않았습니다.
+
+흥미로운 점이 둘 있습니다. 첫째, 1P 2C 에서 조건 변수 2개 판은 `broadcast` 보다 헛깨어남이 **약 10배 적었습니다**(302 ~ 595 대 4,621 ~ 5,607). 둘째, 조건 변수 2개 판에서도 헛깨어남이 0 은 아니었습니다. 앞 레슨의 **Mesa 의미론** 때문에 깨어난 소비자가 `m` 을 얻기 전에 다른 소비자가 값을 먼저 가져가 도로 잠드는 일이 여전히 일어나기 때문입니다.
+
+이제 잠금 하나와 조건 변수 둘로 만든 이 유한 버퍼를 실제 서비스에서 쓰는 **막는 유한 큐**로 다듬어 봅시다. 다음 레슨 [막는 유한 큐: 용량, 배압, 종료](/learn/os/blocking-bounded-queue/)로 이어집니다.
+
+## 확인 퀴즈
+
+<Quiz questions={TWO_CONDITION_VARIABLES_QUIZ} />
+
+## 출처
+
+- OSTEP v1.10 [30장 Condition Variables](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-cv.pdf): 30.2 그림 30.11(조건 변수 하나에서 세 스레드가 모두 잠드는 추적), 그림 30.12 와 30.14(조건 변수 둘을 쓰는 바른 유한 버퍼), 30.3 덮는 조건(covering conditions)과 `pthread_cond_broadcast`
+- POSIX.1-2024 [pthread_cond_signal](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_cond_signal.html)(`pthread_cond_signal` 은 하나 이상, `pthread_cond_broadcast` 는 대기 중인 모든 스레드를 깨움)
+- Lampson, B. W. and Redell, D. D. (1980), *Experience with Processes and Monitors in Mesa*, Communications of the ACM 23(2), pp. 105-117: covering condition 과 broadcast
+- 실험은 이 글을 쓸 때 x86-64 리눅스 6.18 WSL2(Intel Core i5-14400, Ubuntu 24.04, glibc 2.39, gcc 13.3)에서 논리 CPU 셋(코어 0 ~ 2)으로 제한해 돌렸습니다. 시험 프로그램은 C 로 짰습니다.

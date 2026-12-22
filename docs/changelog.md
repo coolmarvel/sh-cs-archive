@@ -1,13 +1,20 @@
 ---
 title: 체인지로그
 created: 2026-12-15
-updated: 2026-12-21
+updated: 2026-12-22
 domain: development
 ---
 
 # 체인지로그 (릴리스 단위)
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
+
+## v1.27.0 (2026-12-22)
+
+- 운영체제 다섯째 묶음: 세마포어와 생산자 소비자를 언어 없는 작은 레슨 일곱 편과 새 장면으로 나눴다. 의사 코드, POSIX 함수(`sem_wait`, `sem_post`, `pthread_cond_wait`, `pthread_cond_clockwait`, `pthread_cond_broadcast`), 리눅스 동작(`sem_getvalue`, `pipe`, `mq_send`)으로 개념 자체를 설명한다.
+- 레슨: 세마포어: 정수와 두 동작 / 이진 세마포어와 뮤텍스의 차이 / 세마포어로 만든 유한 버퍼 / 조건 변수: 잠금을 놓고 잠들기 / 조건 변수는 왜 if 가 아니라 while 인가 / 조건 변수 둘: 맞는 쪽만 깨우기 / 막는 유한 큐: 용량, 배압, 종료.
+- C 시험 프로그램으로 일곱 가지 실험을 돌려 실측값을 실었다(동시 3개 제한, 주인 없는 `sem_post` 와 ERRORCHECK `EPERM`, 세마포어 버퍼 바른 순서 대 잠금 먼저 교착, 사라지는 신호 대 세마포어 기억, `if` 언더플로 대 `while`, 1CV `signal` 멈춤 대 `broadcast` 대 2CV 헛깨어남, 용량 2, 64, 1024 의 시간과 잠듦 수). 옛 주소 `/learn/os/semaphore-producer-consumer/` 는 묶음 쪽을 보여 준다.
+- e2e 검증과 TS 언어 서버 메모리 최적화(`ADR-0017`): 장면 도구 레슨의 단계 링크 범위 검사를 Vitest(`src/content/links.test.ts`)로 이관하고, `CASE-331` 과 `CASE-028` 을 병렬 HTML 파싱으로 합쳤으며, 중복 페이지 이동 4개 레이아웃 검사를 페이지 1회 방문 단일 스윕으로 통합했다. 레슨 묶음용 변경분 검증(`npm run e2e:changed`, `npm run verify:changed`)과 `.vscode/settings.json` 및 `tsconfig.json` 메모리·제외 설정을 추가했다.
 
 ## v1.26.0 (2026-12-21)
 

@@ -1,0 +1,98 @@
+import { SemaphoreBasicsScene } from "@/animations/semaphore-basics/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SEMAPHORE_BASICS_QUIZ } from "./semaphore-basics.quiz";
+
+Picture a basket of three locker keys at a swimming pool entrance. If a key is left, you take one and walk in; if the basket is empty, you sit on a bench until someone drops a key back in. You do not sprint to the basket every second to check.
+
+The lock from [Mutexes: one key to the room](/en/learn/os/mutex-basics/) lets only one thread inside at a time. What if you want **at most three threads** inside at once, or want one thread to sleep until another thread finishes a task?
+
+## At a glance
+
+- A semaphore is **one integer** manipulated through two atomic operations: `sem_wait` and `sem_post`.
+- `sem_wait(s)` decrements the value by 1 and returns when it is above 0; when it is 0, the caller sleeps until another thread raises it.
+- `sem_post(s)` wakes one sleeping thread if any are waiting, or increments the value by 1 otherwise.
+- Choose the initial value by asking **how many resources can be handed out right away**: `n` for throttling, `0` for ordering, `1` for a binary semaphore.
+- The OSTEP textbook uses negative numbers to show how many threads are waiting, whereas POSIX `sem_getvalue` on Linux always returns 0 when threads are blocked.
+
+## Watch it step by step
+
+The two pills at the top show the semaphore value `sem s` and the count of threads inside (or waiting, in the second scenario). The `sem s` pill is violet while positive, red at 0, and orange on the summary step.
+
+The three zones below are **Outside**, **Line: asleep**, and **Room** (left to right on wide screens, top to bottom on narrow screens). Thread blocks are gray before starting, blue while working inside, red when sleeping in `sem_wait(s)`, and green once finished.
+
+In the first scenario, three dashed slots in the room mark the concurrency limit of 3. In the second scenario, a semaphore initialized to 0 orders parent `P` after child `C`, and the block on the right of the room holds shared `data` (orange on write, teal once set).
+
+<SemaphoreBasicsScene />
+
+- [Step 3](?s=0&step=3#anim-1): T1, T2 and T3 each pass `sem_wait(s)`, lowering `s` to 0 and filling all three room slots.
+- [Step 5](?s=0&step=5#anim-1): T4 and T5 see `s` at 0 and sleep in line. Under POSIX rules, `s` stays 0.
+- [Step 6](?s=0&step=6#anim-1): T1 calls `sem_post(s)` and leaves, waking T4 to take the freed slot.
+- Second scenario [step 1](?s=1&step=1#anim-1): Because `s` starts at 0, parent P arrives first and sleeps in `sem_wait(s)`.
+- Second scenario [step 3](?s=1&step=3#anim-1): Child C writes `data = 42` and calls `sem_post(s)`, waking P.
+
+## Sleeping instead of busy-waiting
+
+The crudest way to wait for a condition is to loop and read a shared flag over and over, like staring at a microwave timer.
+
+Busy-waiting burns CPU cycles while making no progress. OSTEP Chapter 30 (Figure 30.2) illustrates this waste with a parent thread spinning on a flag until its child finishes. A semaphore puts threads **to sleep** when no resource is available and wakes them only when one appears.
+
+## One integer and two operations
+
+Dijkstra and colleagues designed the semaphore as a single primitive built around **an integer and two operations**. Their original names `P()` and `V()` come from Dutch words; POSIX calls them `sem_wait()` and `sem_post()`.
+
+| Operation | Classic name | What it does |
+|---|---|---|
+| `sem_wait(s)` | `P(s)` | Decrements the value by 1 and proceeds if above 0; sleeps at 0 |
+| `sem_post(s)` | `V(s)` | Wakes one sleeping thread if any are waiting, else increments by 1 |
+| `sem_trywait(s)` | None | Decrements and returns 0 if above 0; fails at once with `EAGAIN` at 0 |
+
+Both operations are **atomic**: if two threads call `sem_wait(s)` at the same time when `s` is 1, only one passes. POSIX XBD 4.15.2 also guarantees that successful `sem_post` and `sem_wait` calls **synchronize memory**. In the second scenario, parent P is guaranteed to see the `data = 42` that child C wrote before calling `sem_post(s)`.
+
+> Like a mutex, a POSIX semaphore does not promise FIFO wakeup order. POSIX states that the scheduling policy chooses which waiting thread wakes, and a thread that just posted may barge back in ahead of a woken thread.
+
+## Choosing the initial value
+
+OSTEP gives a simple rule for picking the initial value: count **how many resources you are willing to hand out immediately** when the semaphore is created.
+
+| Initial value | Use | Why |
+|---|---|---|
+| `n` | Throttling (admission control) | Up to `n` threads may enter right away |
+| `0` | Ordering (signaling) | Nothing is ready yet; a waiter passes only after another thread calls `sem_post` |
+| `1` | Binary semaphore | At most one thread can enter at first (how this differs from a mutex is next) |
+
+Ordering with 0 works in both arrival orders. If parent P arrives first, `s` is 0 so P sleeps until child C calls `sem_post`. If child C finishes first and calls `sem_post`, `s` rises from 0 to 1, and parent P later decrements 1 to 0 and continues without sleeping.
+
+## Throttling experiment and sem_getvalue
+
+To cap concurrent calls to a slow service or disk at 3, wrap the work with a counting semaphore initialized to 3. OSTEP calls limiting concurrent entry this way **throttling**, a form of admission control.
+
+```text
+sem_wait(calls)
+do_work()
+sem_post(calls)
+```
+
+I ran 10 threads, each doing a 100 ms sleep of work guarded by a POSIX semaphore initialized to 3, across three runs. At 50 ms I sampled both the active thread count and `sem_getvalue`.
+
+```text
+run 1: elapsed 400.5 ms, max_active=3, at_50ms(active=3, sem_getvalue=0), end_val=3
+run 2: elapsed 400.5 ms, max_active=3, at_50ms(active=3, sem_getvalue=0), end_val=3
+run 3: elapsed 400.6 ms, max_active=3, at_50ms(active=3, sem_getvalue=0), end_val=3
+```
+
+In all three runs at most 3 threads were inside at once, and total runtime was 400.5 to 400.6 ms: four 100 ms waves of 3, 3, 3 and 1 threads. Afterwards the semaphore returned to 3.
+
+Notice `sem_getvalue=0` at 50 ms even though 7 threads were waiting. OSTEP shows semaphores going negative so that `-7` equals the number of waiters, whereas POSIX `sem_overview(7)` defines the semaphore value as **never falling below zero**. POSIX allows `sem_getvalue` to report either 0 or a negative waiter count when locked, and Linux always reports 0.
+
+In the next lesson, [Binary semaphores versus mutexes](/en/learn/os/binary-semaphore-vs-mutex/), we see why a semaphore initialized to 1 is still not the same as a mutex.
+
+## Quiz
+
+<Quiz questions={SEMAPHORE_BASICS_QUIZ} />
+
+## Sources
+
+- OSTEP v1.10 [Chapter 30, Condition Variables](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-cv.pdf) (Figure 30.2 busy-waiting waste), [Chapter 31, Semaphores](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-sema.pdf) (31.1 definition, `P()` and `V()`, negative value convention, 31.2 to 31.3 choosing initial values, 31.7 throttling as admission control)
+- POSIX.1-2024 [sem_init](https://pubs.opengroup.org/onlinepubs/9799919799/functions/sem_init.html), [sem_wait](https://pubs.opengroup.org/onlinepubs/9799919799/functions/sem_wait.html) (`EAGAIN` on `sem_trywait`), [sem_post](https://pubs.opengroup.org/onlinepubs/9799919799/functions/sem_post.html), [sem_getvalue](https://pubs.opengroup.org/onlinepubs/9799919799/functions/sem_getvalue.html) (0 or negative when locked), [XBD 4.15.2 Memory Synchronization](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap04.html#tag_04_15_02) (successful `sem_post`, `sem_wait`, `sem_trywait` synchronize memory)
+- Linux man-pages [sem_overview(7)](https://man7.org/linux/man-pages/man7/sem_overview.7.html) (value never drops below zero), [sem_getvalue(3)](https://man7.org/linux/man-pages/man3/sem_getvalue.3.html) (Linux returns 0 when threads are blocked)
+- Experiments were run while writing this lesson on x86-64 Linux 6.18 WSL2 (Intel Core i5-14400, Ubuntu 24.04, glibc 2.39, gcc 13.3) pinned to three logical CPUs (0 to 2), using C test programs.

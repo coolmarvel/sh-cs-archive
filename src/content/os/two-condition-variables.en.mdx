@@ -1,0 +1,102 @@
+import { TwoConditionVariablesScene } from "@/animations/two-condition-variables/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TWO_CONDITION_VARIABLES_QUIZ } from "./two-condition-variables.quiz";
+
+In the previous lesson, changing `if` to `while` fixed the stolen-item bug. Yet even with `while`, sharing a single condition variable `cv` with `signal(cv)` can still put every producer and consumer **to sleep forever**.
+
+Why does `while` not prevent this stall? Because producers and consumers are **sleeping in the same waiting room**. We compare the two fixes: **two condition variables** and **waking everyone with `broadcast`**.
+
+## At a glance
+
+- When producers and consumers share one condition variable, a consumer's `signal(cv)` can wake **another consumer** instead of a producer.
+- That woken consumer sees the empty buffer and sleeps again, leaving **every thread asleep** (OSTEP Figure 30.11).
+- The cleanest fix is **two condition variables** (`not_full` and `not_empty`): consumers signal `not_full` and producers signal `not_empty`.
+- When you cannot easily split the condition, **`broadcast` (a covering condition)** wakes everyone so the right thread always runs, at the cost of extra wasted wakeups.
+
+## Watch it step by step
+
+The two top pills show the owner of mutex `m` and the count of **wasted wakes** (times a thread woke up only to find its condition still false and sleep again).
+
+The upper row holds **Ready** on the left and **Room: mutex m** (with the one-slot buffer `buf`) on the right. The lower row shows one shared **condition queue cv** in scenarios 1 and 3, or split queues **`not_full` (producers)** and **`not_empty` (consumers)** in scenario 2. Ready thread blocks are violet for producer P and teal for consumers C1 and C2, turning blue inside the room and red while asleep. The bottom pill summarizes each design and result.
+
+<TwoConditionVariablesScene />
+
+- [Step 4](?s=0&step=4#anim-1): P tries to add a second item, finds `[A]` full, and sleeps behind C2 in the shared `cv` queue.
+- [Step 5](?s=0&step=5#anim-1): C1 takes `A` and calls `signal(cv)`, waking consumer C2 from the front of the queue instead of producer P.
+- [Step 7](?s=0&step=7#anim-1): C1 sleeps again and woken C2 finds the buffer empty and sleeps too: P, C1 and C2 are all stuck asleep.
+- Second scenario [step 4](?s=1&step=4#anim-1): With two queues, C1's `signal(not_full)` wakes only producer P while C2 stays asleep in `not_empty`.
+- Third scenario [step 2](?s=2&step=2#anim-1): Calling `broadcast` on one `cv` wakes P too and avoids stalling, but C2 suffers a wasted wakeup.
+
+## How everyone falls asleep on one CV: OSTEP Figure 30.11
+
+Take a one-slot buffer with one producer P and two consumers C1 and C2 sharing a single `cv` and calling `signal(cv)`.
+
+1. C1 and C2 both see an empty buffer and sleep on `cv` (`cv: [C1, C2]`).
+2. P inserts `A` and calls `signal(cv)`, waking C1 (`cv: [C2]`).
+3. P tries a second item, sees the buffer is full, and sleeps on `cv` (`cv: [C2, P]`).
+4. C1 removes `A` and calls `signal(cv)`. Instead of P, the wakeup goes to **another consumer, C2**.
+5. C1 loops for another item, sees the empty buffer, and sleeps on `cv` (`cv: [P, C1]`).
+6. C2 re-checks its `while` loop, sees the buffer is empty, and goes back to sleep (`cv: [P, C1, C2]`).
+
+All three threads are now asleep with nobody left to wake them. A consumer must wake a producer, never another consumer.
+
+## Fix 1: split into two condition variables (OSTEP Figures 30.12, 30.14)
+
+The root cause was mixing two distinct waiting conditions in one queue. Separate **where producers sleep (`not_full`)** from **where consumers sleep (`not_empty`)**.
+
+```text
+put(x):
+  lock(m)
+  while (count == N)
+      wait(not_full, m)     // producers sleep on not_full
+  push(x)
+  signal(not_empty)         // wake a consumer only
+  unlock(m)
+
+take():
+  lock(m)
+  while (count == 0)
+      wait(not_empty, m)    // consumers sleep on not_empty
+  x = pop()
+  signal(not_full)          // wake a producer only
+  unlock(m)
+```
+
+Now `signal(not_full)` can wake only a producer, and `signal(not_empty)` can wake only a consumer. A single `signal` can no longer go to the wrong side and stall the buffer.
+
+## Fix 2: wake everyone (broadcast and covering conditions)
+
+Some problems cannot easily be split into two queues. OSTEP 30.3 illustrates this with a memory allocator: T1 waits for 100 bytes and T2 waits for 10 bytes when 50 bytes are freed. A single `signal` that wakes T1 lets T1 sleep again while T2 never wakes even though 50 bytes would satisfy it.
+
+When you cannot tell which waiter should wake, calling `pthread_cond_broadcast` to wake **all waiting threads** is what Lampson and Redell called a **covering condition**. Every waiter re-checks its own `while` predicate, so any thread that can proceed surely does. The price is **wasted wakeups** for threads whose condition is still false.
+
+## Experiment: one CV signal, broadcast, and two CVs
+
+I ran all three versions passing 60,000 items across five runs each, counting stalls and wasted wakeups (times a thread woke from `wait` only to find its `while` condition still false).
+
+| Capacity and threads | Strategy | Stalls (5 runs) | Wasted wakeups (5-run range) |
+|---|---|---|---|
+| Cap 1, 1P 2C | 1 CV + `signal` | Stuck 5/5 (after 2 to 6 items) | - |
+| Cap 1, 2P 2C | 1 CV + `signal` | Stuck 5/5 (after 1 to 14 items) | - |
+| Cap 2, 3P 3C | 1 CV + `signal` | Stuck 5/5 (after 4 to 2,019 items) | - |
+| Cap 1, 1P 2C | 1 CV + `broadcast` | 0/5 | 4,621 to 5,607 |
+| Cap 1, 1P 2C | 2 CVs + `signal` | 0/5 | 302 to 595 |
+| Cap 2, 3P 3C | 1 CV + `broadcast` | 0/5 | 12,504 to 12,973 |
+| Cap 2, 3P 3C | 2 CVs + `signal` | 0/5 | 7,885 to 8,304 |
+
+One CV with `signal` hung in every single run across all three configurations. Both `broadcast` and two CVs finished every run without stalling.
+
+Two details stand out. First, with 1P 2C, two CVs cut wasted wakeups by **roughly tenfold** compared with `broadcast` (302 to 595 versus 4,621 to 5,607). Second, two CVs did not drop wasted wakeups all the way to zero: under the **Mesa semantics** of the previous lesson, another active consumer can still take an item before a woken consumer re-acquires `m`, forcing the woken consumer back to sleep.
+
+Next we wrap one mutex and two condition variables into a practical queue and study capacity, backpressure, and shutdown in [Blocking bounded queues: capacity, backpressure and shutdown](/en/learn/os/blocking-bounded-queue/).
+
+## Quiz
+
+<Quiz questions={TWO_CONDITION_VARIABLES_QUIZ} />
+
+## Sources
+
+- OSTEP v1.10 [Chapter 30, Condition Variables](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-cv.pdf): 30.2 Figure 30.11 (trace where all three threads sleep on one CV), Figures 30.12 and 30.14 (two condition variables for the bounded buffer), 30.3 covering conditions and `pthread_cond_broadcast`
+- POSIX.1-2024 [pthread_cond_signal](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_cond_signal.html) (`pthread_cond_signal` unblocks at least one waiter; `pthread_cond_broadcast` unblocks all waiters)
+- Lampson, B. W. and Redell, D. D. (1980), *Experience with Processes and Monitors in Mesa*, Communications of the ACM 23(2), pp. 105-117: covering conditions and broadcast
+- Experiments were run while writing this lesson on x86-64 Linux 6.18 WSL2 (Intel Core i5-14400, Ubuntu 24.04, glibc 2.39, gcc 13.3) pinned to three logical CPUs (0 to 2), using C test programs.

@@ -1,7 +1,7 @@
 ---
 title: 큰 레슨 나누기와 새 장면
 created: 2026-12-17
-updated: 2026-12-21
+updated: 2026-12-22
 domain: content
 ---
 
@@ -15,7 +15,7 @@ domain: content
 
 사용자 지시(2026-12-21): 레슨에 자바나 특정 언어, 프레임워크를 넣지 않는다. 아래 목록의 자바 항목은 `plans/0006-no-language-lessons.md` 4절의 개념 레슨으로 바꾸어 나누고, 이미 나눈 묶음의 자바는 0006 의 2, 3절 차례로 먼저 고친다.
 
-진행 상황(v1.26.0 기준): 54편 가운데 19편(네트워크 15묶음 + 운영체제 4묶음, 작은 레슨 148편, v1.25.1 에서 자바 전용 레슨 7편을 뺌) 완료, 35편 남음(운영체제 16 + 자료구조와 알고리즘 10 + 데이터베이스 9). 사용자 확인(2026-12-21): 나누기를 모두 마친 뒤에는 `plans/0003-content-roadmap.md` 에서 아직 만들지 않은 항목을 같은 방식(작은 레슨 묶음과 새 장면)으로 만든다. 묶음 하나를 끝낼 때마다 검증하고 공개한다. 나누는 제안일 뿐이고, 실제로 나누면서 더 나은 자리가 보이면 바꾼다. 끝난 것은 [x].
+진행 상황(v1.27.0 기준): 54편 가운데 20편(네트워크 15묶음 + 운영체제 5묶음, 작은 레슨 155편, v1.25.1 에서 자바 전용 레슨 7편을 뺌) 완료, 34편 남음(운영체제 15 + 자료구조와 알고리즘 10 + 데이터베이스 9). 사용자 확인(2026-12-21): 나누기를 모두 마친 뒤에는 `plans/0003-content-roadmap.md` 에서 아직 만들지 않은 항목을 같은 방식(작은 레슨 묶음과 새 장면)으로 만든다. 묶음 하나를 끝낼 때마다 검증하고 공개한다. 나누는 제안일 뿐이고, 실제로 나누면서 더 나은 자리가 보이면 바꾼다. 끝난 것은 [x].
 
 ### 1차: 무대, 재생기 속도, 사용자가 캡처한 두 레슨
 
@@ -44,7 +44,7 @@ domain: content
 - [x] fork, exec, wait(v1.24.0): fork: 한 번 부르고 두 번 돌아온다 / 출력이 두 번 나오는 까닭: 버퍼도 복사된다 / exec: 프로그램만 갈아 끼운다 / wait 와 상태 값 / 좀비와 고아, 그리고 입양 / 이중 fork 와 프로세스 나무 / 셸이 명령 한 줄을 돌리는 순서 / 스레드가 여럿일 때 fork 는 위험하다 / vfork, posix_spawn, clone(자바 레슨 한 편은 v1.25.1 에서 사용자 지시로 뺌)
 - [x] CPU 스케줄링(v1.25.0): 스케줄링: 언제 고르고 무엇으로 재나 / FCFS 와 호위 효과 / SJF 와 SRTF: 짧은 일 먼저 / 다음 CPU 버스트 짐작하기: 지수 평균 / 라운드 로빈과 퀀텀 크기 / 우선순위 스케줄링, 기아와 에이징 / 우선순위 역전과 우선순위 상속 / MLFQ: 지난 모습으로 짐작하는 큐 / 리눅스 CFS, EEVDF 와 nice / 리눅스 실시간 정책: FIFO 와 RR / 윈도우 스레드 우선순위와 부스트(자바 레슨 한 편은 사용자 지시로 뺌)
 - [x] 경쟁 상태와 뮤텍스(v1.26.0, 언어 없이 다시 설계): 경쟁 상태와 임계 구역 / 더하기 한 줄도 세 걸음 / 두 스레드가 백만 번씩: 얼마나 잃나 / 뮤텍스: 열쇠가 하나뿐인 방 / 같은 스레드가 두 번 잠그면: 뮤텍스의 종류 / 잠금을 쥔 채 사라지면 / 쓴 차례와 보이는 차례 / 보이는 것과 끼어들지 못하는 것 / CAS: 잠그지 않고 바꾸기 / 스핀락: 기다리며 도는 잠금 / 다툴 때만 커널로: futex / 확인하고 행동하기: 두 걸음 사이의 틈
-- [ ] 세마포어와 생산자 소비자: 세마포어 / 유한 버퍼 / 조건 변수 / Condition 둘 / BlockingQueue
+- [x] 세마포어와 생산자 소비자(v1.27.0, 언어 없이 다시 설계): 세마포어: 정수와 두 동작 / 이진 세마포어와 뮤텍스의 차이 / 세마포어로 만든 유한 버퍼 / 조건 변수: 잠금을 놓고 잠들기 / 조건 변수는 왜 if 가 아니라 while 인가 / 조건 변수 둘: 맞는 쪽만 깨우기 / 막는 유한 큐: 용량, 배압, 종료
 - [ ] 교착 상태: 반대 순서 / 네 조건 / 기다림 그래프 / 자바에서 찾기 / 고치는 법
 - [ ] 페이징: 가상 주소 / 주소 나누기 / 4단계 표 / 페이지 부재 / TLB / 큰 페이지
 - [ ] 페이지 교체: 부재 세기 / OPT / FIFO 와 이상 현상 / LRU / 시계 / 더티 페이지 / 스래싱
@@ -112,7 +112,7 @@ domain: content
 5. **화면 확인과 검증 (PC 부하 준수)**:
    - 무거운 명령(`tsc`, `eslint`, `vitest`, `next dev`, `next build`, `playwright`)은 반드시 `scripts/light.sh` 로 감싸고 **한 번에 하나만** 돌린다.
    - `e2e/stage.spec.ts` 를 새 슬러그 전체(desktop, mobile, ko, en)에 돌리고, 두 폭(1440x900, 390x800)과 두 언어의 모든 단계 스크린샷과 페이지 가로 넘침을 눈으로 확인해 겹침·가장자리 닿음·움직임 순서를 고친다.
-   - `scripts/light.sh npm run verify` 통과 후, Docker Desktop 이 켜져 있으면 `E2E_WORKERS=3 scripts/light.sh npm run verify:full` 까지 실행한다. WSL 에서 Docker Desktop 이 꺼져 있으면 정적 빌드 `out/` 을 `deploy/nginx.conf` 규칙대로 띄워 `E2E_WORKERS=3 scripts/light.sh npm run e2e` 전체를 통과시키고 `session-log.md` 에 Docker 미실행을 정직하게 적는다.
+   - `scripts/light.sh npm run verify` 통과 후, 레슨과 장면만 바뀐 묶음 작업은 `E2E_WORKERS=3 scripts/light.sh npm run verify:changed`(ADR-0017, 공용 UI·CSS·부품 변경 시 자동으로 전체 `e2e` 실행)를 돌린다. WSL 에서 Docker Desktop 이 꺼져 있으면 정적 빌드 `out/` 을 `deploy/nginx.conf` 규칙대로 띄워 `E2E_WORKERS=3 scripts/light.sh npm run e2e:changed`(공용 코드 변경 시 `npm run e2e`)를 통과시키고 `session-log.md` 에 Docker 미실행을 정직하게 적는다.
 6. **문서·버전·배포**:
    - `package.json` 과 `package-lock.json` 의 버전을 MINOR 승격한다.
    - `docs/changelog.md`, `docs/session-log.md`, `docs/current-state.md`(약 40줄 이내 유지), `docs/todo.md`, `docs/domain-contract.md`(수용 사례 갱신), `DESIGN.md`(옛 장면 목록 정리), 이 문서의 체크 표시를 같은 커밋에 갱신한다.

@@ -1,0 +1,98 @@
+import { MesaSemanticsAndWhileScene } from "@/animations/mesa-semantics-and-while/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { MESA_SEMANTICS_AND_WHILE_QUIZ } from "./mesa-semantics-and-while.quiz";
+
+A producer just put an item into the buffer and called `signal(cv)` to wake a sleeping consumer. Can the consumer trust that an item is waiting and take it right away?
+
+Surprisingly, checking once with `if (count == 0) wait(cv, m)` breaks almost immediately as soon as two consumers share the buffer. Two reasons make a `while` loop mandatory on condition variables: **Mesa semantics** and **spurious wakeups**.
+
+## At a glance
+
+- Between a consumer waking from `cv` and re-acquiring `m`, **another consumer can sneak in and steal the item**.
+- A signal is **only a hint** that state changed, with no promise that the state still holds when the woken thread runs. This is called **Mesa semantics**.
+- Virtually every real system, including POSIX, uses Mesa semantics and also permits **spurious wakeups** with no signal at all.
+- One rule covers both: **always wait on a condition variable inside a `while` loop** that re-checks the state predicate.
+
+## Watch it step by step
+
+The two top pills show the active check (`if` in red, `while` in green) and the current owner of mutex `m`. The three zones in the middle are **Outside / wait m**, **Room: mutex m**, and **Condition queue cv**.
+
+The `buf` block on the right of the room is a one-slot buffer (dashed when empty, orange on write, teal when filled, red X on underflow). Thread blocks are gray outside, orange while waiting to re-lock `m`, blue while owning `m`, red while asleep in `cv` or hitting an error, and green once done. The bottom pill reports buffer state and the final outcome.
+
+<MesaSemanticsAndWhileScene />
+
+- [Step 3](?s=0&step=3#anim-1): P inserts `A` and calls `signal(cv)`. C1 leaves `cv` but does not hold `m` yet.
+- [Step 5](?s=0&step=5#anim-1): Once P unlocks `m`, another consumer C2 gets `m` ahead of the woken C1.
+- [Step 6](?s=0&step=6#anim-1): C2 takes `A` and finishes, leaving the buffer empty again.
+- [Step 8](?s=0&step=8#anim-1): C1 finally gets `m`, skips re-checking because it used `if`, and hits underflow on the empty buffer.
+- Second scenario [step 8](?s=1&step=8#anim-1): With `while`, C1 re-checks `count == 0`, sees the buffer is empty, and safely returns to `cv`.
+
+## The gap between waking and running: OSTEP Figure 30.9
+
+OSTEP Figure 30.9 traces how `if` fails with one producer (`P`) and two consumers (`C1`, `C2`).
+
+```text
+// Broken: checks once with if
+take_buggy():
+  lock(m)
+  if (count == 0)
+      wait(cv, m)
+  x = get()          // underflow if C2 already took the item!
+  signal(cv)
+  unlock(m)
+  return x
+```
+
+1. C1 sees the empty buffer and sleeps in `wait(cv, m)`.
+2. P inserts `A` and calls `signal(cv)`. C1 leaves `cv`, but cannot run yet because P still holds `m`.
+3. P unlocks `m`, and the scheduler picks C2 ahead of C1.
+4. C2 acquires `m`, takes `A`, and leaves. The buffer is empty again.
+5. C1 finally acquires `m` and resumes at `get()`. Because `if` never re-checks `count == 0`, C1 tries to remove from an empty buffer.
+
+Changing one word from `if` to `while` fixes the race: after `wait` returns, C1 loops back, sees `count == 0`, and safely goes back to sleep.
+
+## Mesa semantics versus Hoare semantics
+
+Concurrency literature contrasts two meanings of a condition signal.
+
+| | Hoare semantics | Mesa semantics |
+|---|---|---|
+| Meaning of signal | Guarantees the woken thread runs next with the condition intact | **Only a hint** that state changed; no guarantee when the waiter runs |
+| Implementation | Complex: must transfer lock and CPU immediately on signal | Simple: moves waiter to ready queue and lets the scheduler decide |
+| Where used | Textbooks and early theoretical systems | Almost every real system, including POSIX |
+| Wait loop | `if` suffices in theory | **Must use `while`** |
+
+Lampson and Redell (1980), describing the Mesa operating system, showed that treating a signal as a hint is simpler and integrates cleanly with general thread scheduling. OSTEP notes that virtually every system ever built employs Mesa semantics.
+
+## Spurious wakeups: while even with one consumer
+
+What if a program has only a single consumer, so no C2 exists to steal the item? Even then, `if` is still wrong.
+
+POSIX `pthread_cond_wait` explicitly permits **spurious wakeups**, where a thread returns from `wait` even though nobody called `signal` or `broadcast` (for example due to signal delivery or kernel futex details).
+
+Both POSIX and OSTEP therefore make the rule unconditional: whether there is one waiter or many, **always test the predicate in a `while` loop**.
+
+## Experiment: changing while to if
+
+I ran a capacity-2 buffer with 1 producer and 2 consumers passing 100,000 items, changing only the consumers' `while` to `if`.
+
+| Wait check | Wakeup | Result (5 runs) |
+|---|---|---|
+| `if` | `broadcast` | Empty-buffer underflow in 5/5 runs (at items 10 to 90) |
+| `if` | `signal` | Empty-buffer underflow in 5/5 runs (at items 5 to 94) |
+| `while` | `broadcast` | Finished all 100,000 items in 5/5 runs |
+
+With `if`, every single run underflowed within the first hundred items under both `broadcast` and `signal`. With `while`, all five runs finished cleanly.
+
+Notice that the `while` row above used `broadcast` rather than `signal`. Why can even a `while` loop deadlock if one condition variable uses `signal`? We examine that next in [Two condition variables: waking the right side](/en/learn/os/two-condition-variables/).
+
+## Quiz
+
+<Quiz questions={MESA_SEMANTICS_AND_WHILE_QUIZ} />
+
+## Sources
+
+- OSTEP v1.10 [Chapter 30, Condition Variables](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-cv.pdf): 30.2 producer-consumer first attempt and Figure 30.9 (trace where C2 steals the item under `if`), Hoare versus Mesa semantics, the always-use-`while` rule
+- Lampson, B. W. and Redell, D. D. (1980), *Experience with Processes and Monitors in Mesa*, Communications of the ACM 23(2), pp. 105-117: Mesa semantics and loop re-checking
+- POSIX.1-2024 [pthread_cond_wait](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_cond_wait.html): spurious wakeups may occur, so callers must re-evaluate the boolean predicate upon return
+- Experiments were run while writing this lesson on x86-64 Linux 6.18 WSL2 (Intel Core i5-14400, Ubuntu 24.04, glibc 2.39, gcc 13.3) pinned to three logical CPUs (0 to 2), using C test programs.

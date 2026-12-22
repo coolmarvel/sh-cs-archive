@@ -129,4 +129,48 @@ describe("단계 링크 (ADR-0010)", () => {
     }
     expect(bad).toEqual([]);
   });
+
+  it("장면 도구 레슨의 모든 단계 링크는 실제 시나리오와 단계 범위 안이다 (ADR-0010, ADR-0017)", async () => {
+    const bad: string[] = [];
+    let checked = 0;
+    for (const file of mdxFiles()) {
+      const text = readFileSync(file, "utf8");
+      const sceneMatch = /@\/animations\/([a-z0-9-]+)\/scene"/.exec(text);
+      if (!sceneMatch) continue;
+      const locale = file.endsWith(".en.mdx") ? "en" : "ko";
+      const mod = (await import(`../animations/${sceneMatch[1]}/frames.ts`)) as {
+        scenarios: (l: "ko" | "en") => { frames: readonly unknown[] }[];
+      };
+      const list = mod.scenarios(locale);
+      for (const m of text.matchAll(STEP_LINK)) {
+        const href = m[1];
+        checked++;
+        const at = href.indexOf("#");
+        const k = Number(/^#anim-(\d+)$/.exec(href.slice(at))?.[1] ?? 0);
+        if (k !== 1) {
+          bad.push(`${file.slice(ROOT.length + 1)} ${href}: 재생기 번호 ${k}`);
+          continue;
+        }
+        const params = new URLSearchParams(href.slice(0, at));
+        const sRaw = params.get("s");
+        const s = sRaw === null ? 0 : Number(sRaw);
+        if (Number.isNaN(s) || s < 0 || s >= list.length) {
+          bad.push(
+            `${file.slice(ROOT.length + 1)} ${href}: 시나리오 ${sRaw} 범위 밖(${list.length}개)`,
+          );
+          continue;
+        }
+        const stepRaw = params.get("step");
+        if (stepRaw !== null) {
+          const step = Number(stepRaw);
+          const last = list[s].frames.length - 1;
+          if (Number.isNaN(step) || step < 0 || step > last) {
+            bad.push(`${file.slice(ROOT.length + 1)} ${href}: 단계 ${step}, 마지막 ${last}`);
+          }
+        }
+      }
+    }
+    expect(bad).toEqual([]);
+    expect(checked).toBeGreaterThan(500);
+  });
 });

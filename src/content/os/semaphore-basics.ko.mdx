@@ -1,0 +1,98 @@
+import { SemaphoreBasicsScene } from "@/animations/semaphore-basics/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SEMAPHORE_BASICS_QUIZ } from "./semaphore-basics.quiz";
+
+수영장 입구에 열쇠가 세 개뿐인 사물함 바구니가 있습니다. 열쇠가 남아 있으면 하나 집어 들어가고, 바구니가 비었으면 누군가 열쇠를 돌려놓을 때까지 의자에 앉아 기다립니다. 바구니가 비었는지 1초마다 뛰어가 들여다볼 필요는 없습니다.
+
+[뮤텍스: 열쇠가 하나뿐인 방](/learn/os/mutex-basics/)은 방에 한 번에 한 스레드만 들어가게 합니다. 그렇다면 **동시에 세 개까지만** 들어가게 하거나, 한 스레드가 다른 스레드의 일이 끝날 때까지 잠들어 기다리게 하려면 어떤 도구가 필요할까요?
+
+## 한눈에 보기
+
+- 세마포어는 **정수 하나**와 두 원자적 동작(`sem_wait`, `sem_post`)으로 이루어진 동기화 도구다.
+- `sem_wait(s)` 는 값이 0 보다 크면 1 줄이고 바로 통과한다. 값이 0 이면 누군가 값을 올릴 때까지 잠든다.
+- `sem_post(s)` 는 잠든 스레드가 있으면 하나를 깨우고, 없으면 값을 1 올린다.
+- 초깃값은 **"처음에 바로 내줄 수 있는 자원 수"**로 정한다. n 은 동시 입장 제한, 0 은 순서 맞추기, 1 은 이진 세마포어다.
+- 교과서 OSTEP 은 잠든 스레드 수를 음수로 표현하지만, 리눅스의 POSIX `sem_getvalue` 는 잠든 스레드가 있어도 0 을 돌려준다.
+
+## 애니메이션으로 보기
+
+위의 알약 둘은 세마포어 값 `sem s` 와 방 안 스레드 수(둘째 시나리오에서는 기다리는 스레드 수)를 보여 줍니다. `sem s` 알약은 값이 남아 있으면 보라색, 0 이 되면 빨간색, 마지막 정리 단계에서는 주황색입니다.
+
+아래 구역은 왼쪽(좁은 화면에서는 위)부터 **밖**, **줄: 잠들어 기다림**, **방**입니다. 스레드 상자는 회색이 시작 전, 파란색이 방 안에서 일하는 중, 빨간색이 `sem_wait(s)` 에서 잠들어 줄에 선 상태, 초록색이 일을 마치고 나간 상태입니다.
+
+첫 시나리오에서는 방 안 점선 자리 세 개가 동시 입장 한도 3 을 뜻합니다. 둘째 시나리오에서는 초깃값이 0 인 `s` 로 부모 P 와 자식 C 의 순서를 맞추며, 방 오른쪽 상자는 함께 쓰는 `data`(쓰기 주황, 값이 찬 상태 청록)입니다.
+
+<SemaphoreBasicsScene />
+
+- [3단계](?s=0&step=3#anim-1): T1, T2, T3 이 차례로 `sem_wait(s)` 를 통과해 `s` 가 0 이 되고 방 세 칸이 가득 찬다.
+- [5단계](?s=0&step=5#anim-1): T4 와 T5 는 `s` 가 0 이라 줄에서 잠든다. POSIX 기준 `s` 는 0 으로 남는다.
+- [6단계](?s=0&step=6#anim-1): T1 이 `sem_post(s)` 로 나가자 줄의 T4 가 깨어나 빈 자리를 이어받는다.
+- 둘째 시나리오 [1단계](?s=1&step=1#anim-1): 초깃값이 0 이므로 먼저 도착한 부모 P 가 `sem_wait(s)` 에서 잠든다.
+- 둘째 시나리오 [3단계](?s=1&step=3#anim-1): 자식 C 가 `data = 42` 를 쓰고 `sem_post(s)` 를 부르자 P 가 깨어난다.
+
+## 바쁜 대기 대신 잠들기
+
+어떤 조건이 맞을 때까지 기다리는 가장 단순한 방법은 공유 변수를 반복문으로 계속 읽는 것입니다. 전자레인지 앞에서 남은 시간만 노려보는 것과 같습니다.
+
+이런 바쁜 대기는 기다리는 동안 CPU 를 계속 태우므로 몹시 비효율적입니다. OSTEP 30장(그림 30.2)은 부모 스레드가 자식이 끝났는지 깃발 변수를 돌며 확인하는 예로 이 낭비를 보여 줍니다. 세마포어는 조건이 안 맞을 때 스레드를 **재워 두었다가** 자리가 생기면 깨워 CPU 를 아낍니다.
+
+## 정수 하나와 두 동작
+
+데이크스트라와 동료들은 동기화에 필요한 여러 일을 **정수 하나와 두 동작**으로 풀 수 있게 세마포어를 만들었습니다. 원래 이름은 네덜란드어에서 온 `P()` 와 `V()` 이고, POSIX 는 `sem_wait()` 와 `sem_post()` 라 부릅니다.
+
+| 동작 | 옛 이름 | 하는 일 |
+|---|---|---|
+| `sem_wait(s)` | `P(s)` | 값이 0 보다 크면 1 줄이고 통과한다. 0 이면 잠들어 기다린다 |
+| `sem_post(s)` | `V(s)` | 잠든 스레드가 있으면 하나를 깨우고, 없으면 값을 1 올린다 |
+| `sem_trywait(s)` | 없음 | 값이 0 보다 크면 1 줄이고 0 을 돌려준다. 0 이면 잠들지 않고 `EAGAIN` 으로 실패한다 |
+
+두 동작은 모두 **원자적**입니다. 여러 스레드가 동시에 `sem_wait(s)` 를 불러도 값이 1 일 때 둘이 함께 통과하는 일은 없습니다. 또한 POSIX XBD 4.15.2 는 성공한 `sem_post` 와 `sem_wait` 가 **메모리를 맞춘다**고 정합니다. 그래서 둘째 시나리오에서 자식 C 가 `sem_post(s)` 전에 쓴 `data = 42` 를 부모 P 가 `sem_wait(s)` 뒤에 온전히 읽습니다.
+
+> 세마포어도 뮤텍스처럼 깨울 스레드의 순서를 고정하지 않습니다. POSIX 는 스케줄링 정책이 다음 스레드를 정한다고만 규정하며, 막 `sem_post` 한 스레드가 깨어난 스레드보다 먼저 다시 `sem_wait` 를 얻는 끼어들기도 일어날 수 있습니다.
+
+## 초깃값 정하기
+
+세마포어를 만들 때 가장 먼저 고민하는 것은 초깃값입니다. OSTEP 이 알려 주는 요령은 단순합니다. **세마포어를 만들자마자 바로 내줄 수 있는 자원이 몇 개인가**를 적으면 됩니다.
+
+| 초깃값 | 쓰임 | 까닭 |
+|---|---|---|
+| `n` | 동시 입장 제한(throttling) | 처음부터 스레드 n 개가 함께 들어갈 수 있다 |
+| `0` | 순서 맞추기(신호) | 아직 끝난 일이 없다. 다른 스레드가 `sem_post` 해야 통과한다 |
+| `1` | 이진 세마포어 | 처음에 하나만 들어갈 수 있다(뮤텍스와의 차이는 다음 레슨에서 본다) |
+
+둘째 시나리오의 순서 맞추기는 두 경우가 모두 맞습니다. 부모 P 가 먼저 도착하면 `s` 가 0 이라 잠들고 C 의 `sem_post` 로 깨어납니다. 반대로 C 가 먼저 끝나 `sem_post` 를 부르면 `s` 가 0 에서 1 로 오르고, 뒤에 도착한 P 는 `sem_wait` 에서 잠들지 않고 1 을 0 으로 줄이며 바로 통과합니다.
+
+## 동시 입장 제한 실험과 sem_getvalue
+
+외부 서비스나 디스크에 동시에 요청을 3개까지만 보내고 싶다면 초깃값 3 인 세는 세마포어로 감쌉니다. OSTEP 은 이렇게 한 구간에 동시에 들어가는 스레드 수를 묶는 일을 **스로틀링(throttling)**, 곧 입장 제한이라 부릅니다.
+
+```text
+sem_wait(calls)
+do_work()
+sem_post(calls)
+```
+
+스레드 10개가 각각 100 ms 걸리는 일을 초깃값 3 인 POSIX 세마포어로 감싸 세 번 돌렸습니다. 작업이 시작된 뒤 50 ms 시점에 방 안의 스레드 수와 `sem_getvalue` 값도 함께 찍었습니다.
+
+```text
+run 1: elapsed 400.5 ms, max_active=3, at_50ms(active=3, sem_getvalue=0), end_val=3
+run 2: elapsed 400.5 ms, max_active=3, at_50ms(active=3, sem_getvalue=0), end_val=3
+run 3: elapsed 400.6 ms, max_active=3, at_50ms(active=3, sem_getvalue=0), end_val=3
+```
+
+세 번 모두 동시에 안에 있던 스레드는 최대 3개였고, 전체 시간은 400.5 ~ 400.6 ms 였습니다. 10개가 3, 3, 3, 1 네 차례로 100 ms 씩 나누어 들어간 결과입니다. 끝난 뒤 세마포어 값은 다시 3 으로 돌아왔습니다.
+
+눈여겨볼 곳은 50 ms 시점의 `sem_getvalue=0` 입니다. OSTEP 은 세마포어 값이 음수까지 내려가며 절댓값이 기다리는 스레드 수(-7)라고 설명하지만, POSIX `sem_overview(7)` 는 세마포어 값이 **0 아래로 내려가지 않는다**고 정합니다. POSIX `sem_getvalue` 는 잠긴 상태에서 0 또는 대기 스레드 수의 음수를 허용하는데, 리눅스는 늘 0 을 돌려줍니다.
+
+다음 레슨 [이진 세마포어와 뮤텍스의 차이](/learn/os/binary-semaphore-vs-mutex/)에서는 초깃값이 1 인 세마포어가 왜 뮤텍스와 다른지 살펴봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={SEMAPHORE_BASICS_QUIZ} />
+
+## 출처
+
+- OSTEP v1.10 [30장 Condition Variables](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-cv.pdf)(그림 30.2 바쁜 대기의 비효율), [31장 Semaphores](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-sema.pdf)(31.1 세마포어의 정의와 `P()`, `V()`, 음수 값 표기, 31.2 ~ 31.3 초깃값 정하기, 31.7 스로틀링과 admission control)
+- POSIX.1-2024 [sem_init](https://pubs.opengroup.org/onlinepubs/9799919799/functions/sem_init.html), [sem_wait](https://pubs.opengroup.org/onlinepubs/9799919799/functions/sem_wait.html)(`sem_trywait` 의 `EAGAIN`), [sem_post](https://pubs.opengroup.org/onlinepubs/9799919799/functions/sem_post.html), [sem_getvalue](https://pubs.opengroup.org/onlinepubs/9799919799/functions/sem_getvalue.html)(잠긴 상태에서 0 또는 음수 허용), [XBD 4.15.2 Memory Synchronization](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap04.html#tag_04_15_02)(성공한 `sem_post`, `sem_wait`, `sem_trywait` 가 메모리를 맞춤)
+- 리눅스 설명서 [sem_overview(7)](https://man7.org/linux/man-pages/man7/sem_overview.7.html)(값이 0 아래로 내려가지 않음), [sem_getvalue(3)](https://man7.org/linux/man-pages/man3/sem_getvalue.3.html)(리눅스는 스레드가 막혀 있어도 0 을 돌려줌)
+- 실험은 이 글을 쓸 때 x86-64 리눅스 6.18 WSL2(Intel Core i5-14400, Ubuntu 24.04, glibc 2.39, gcc 13.3)에서 논리 CPU 셋(코어 0 ~ 2)으로 제한해 돌렸습니다. 시험 프로그램은 C 로 짰습니다.

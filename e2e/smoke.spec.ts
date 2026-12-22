@@ -4,14 +4,8 @@ import { test } from "./test";
 // 데스크톱(1440x900)과 모바일(Pixel 7) 두 프로젝트에서 같은 시나리오를 돈다 (playwright.config.ts).
 // 화면 사진은 test-results/screens/<프로젝트>-<이름>.png 로 남겨 사람이 눈으로도 확인한다.
 
-import {
-  allSections,
-  findSection,
-  lessonHref,
-  publishedLessons,
-  sectionHref,
-  sectionLessons,
-} from "../src/content/catalog";
+import { findSection, lessonHref, publishedLessons, sectionLessons } from "../src/content/catalog";
+import { ALL_SITE_PAGES, E2E_SCOPE, usesStageKit } from "./scope";
 
 /** 묶음 아래 레슨 수 (레슨을 더할 때마다 기대값을 고치지 않도록 목록에서 센다) */
 const lessonCount = (topic: string, groups: string[] = []) =>
@@ -19,21 +13,20 @@ const lessonCount = (topic: string, groups: string[] = []) =>
 import { GLUE_AFTER, PARTICLES } from "../src/lib/particles";
 
 const LESSON = "/learn/start/how-to-read/";
-/** 두 언어의 모든 공개 레슨 주소 (목록에서 바로 만든다) */
-const ALL_PAGES = [
-  "/",
-  "/en/",
-  ...publishedLessons().flatMap(({ topic, lesson }) => [
-    lessonHref("ko", topic.id, lesson.slug),
-    lessonHref("en", topic.id, lesson.slug),
-  ]),
-  // 주제, 묶음 페이지 (피드백 2026-12-15)
-  ...allSections().flatMap((s) => [sectionHref("ko", s), sectionHref("en", s)]),
-];
+const ALL_PAGES = ALL_SITE_PAGES;
+const TARGET_PAGES = E2E_SCOPE.pages;
+const TARGET_LESSONS = E2E_SCOPE.lessons;
 
-// 모든 페이지를 도는 시험의 시간 한도. 고정 한도는 레슨이 늘 때마다 차례로 넘었다(v0.9.0, v0.45.0, v0.49.0).
-// 휴대폰에서 쪽마다 0.5 ~ 0.6초가 걸려 넉넉히 쪽당 1.5초 + 30초로 쪽 수에 맞춰 늘린다
-const ALL_PAGES_TIMEOUT = 30_000 + ALL_PAGES.length * 1_500;
+const lessonKeyFromPath = (path: string): string | null => {
+  const m = /^\/(?:en\/)?learn\/([^/]+)\/([^/]+)\/$/.exec(path);
+  return m ? `${m[1]}/${m[2]}` : null;
+};
+
+/** 페이지 경로를 주제별 묶음으로 나눠 병렬 일꾼이 고르게 맡게 한다 (ADR-0017) */
+const pageBucket = (path: string): string => {
+  const m = /^\/(?:en\/)?learn\/([^/]+)\//.exec(path);
+  return m ? m[1] : "site";
+};
 
 function trackErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -161,23 +154,6 @@ test("홈은 주제 표와 공개 레슨 링크를 보여 준다", async ({ page
   expect(errors).toEqual([]);
 });
 
-test("기본 글꼴은 맑은 고딕이고 어느 페이지에도 굵게가 없다", async ({ page }) => {
-  // 모든 페이지를 돈다. 레슨이 늘수록 길어져 기본 30초를 넘었다(v0.9.0)
-  test.setTimeout(ALL_PAGES_TIMEOUT);
-  for (const path of ALL_PAGES) {
-    await page.goto(path);
-    const family = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
-    // 맨 앞 sh-backslash 는 역슬래시 한 글자(U+005C)만 맡는다 (ADR-0006)
-    expect(family.replace(/"/g, "").startsWith("sh-backslash, Malgun Gothic"), path).toBe(true);
-    const heavy = await page.evaluate(() =>
-      Array.from(document.querySelectorAll("body *"))
-        .filter((el) => Number(getComputedStyle(el).fontWeight) > 400)
-        .map((el) => el.tagName.toLowerCase() + "." + el.className),
-    );
-    expect(heavy, path).toEqual([]);
-  }
-});
-
 test("단계 재생기: 넘기기, 키보드, 이동, 재생, 입력 바꾸기", async ({ page }, testInfo) => {
   const errors = trackErrors(page);
   await page.goto(LESSON);
@@ -265,21 +241,6 @@ test("없는 주소는 두 언어 404 화면", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
   await page.getByRole("link", { name: "홈으로" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "CS 학습 아카이브" })).toBeVisible();
-});
-
-test("문서 자체에는 가로, 세로 스크롤이 생기지 않는다 (본문 칸만 스크롤)", async ({ page }) => {
-  // 모든 페이지를 차례로 연다: 레슨이 늘수록 길어진다
-  test.setTimeout(ALL_PAGES_TIMEOUT);
-  for (const path of ALL_PAGES) {
-    await page.goto(path);
-    const overflow = await page.evaluate(() => {
-      const el = document.documentElement;
-      return { x: el.scrollWidth - el.clientWidth, y: el.scrollHeight - el.clientHeight };
-    });
-    expect(overflow.x, `${path} 가로`).toBeLessThanOrEqual(0);
-    // 화면 틀이 100dvh 이므로 문서가 세로로 넘치면 어딘가 absolute 요소가 새고 있다는 뜻
-    expect(overflow.y, `${path} 세로`).toBeLessThanOrEqual(0);
-  }
 });
 
 test("목차 검색: 개념어, 절 제목, 결과 없음, Esc", async ({ page, isMobile }, testInfo) => {
@@ -1706,92 +1667,6 @@ test("Deadlock lesson in English", async ({ page }) => {
   ]);
 });
 
-test("운영체제 레슨: 세마포어 재생기의 바른 순서, 뮤텍스 먼저, if 로 기다림, 퀴즈 (CASE-117, CASE-118, CASE-119)", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/os/semaphore-producer-consumer/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "세마포어와 생산자 소비자" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "생산자와 소비자: 세마포어 둘과 뮤텍스, 그리고 모니터의 wait (예시 시각)",
-  });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  // 바른 순서: 버퍼가 차면 생산자가 empty 에서 기다리고, 소비자는 mutex 를 쥐고 꺼낸다
-  await expect(async () => {
-    await slider.fill("13");
-    await expect(
-      player.getByRole("img", {
-        name: "t 13ms; q [1,2]; empty 0 full 1 mutex 0; P WAITING wants empty; C RUNNABLE holds mutex",
-      }),
-    ).toBeVisible({ timeout: 1000 });
-  }).toPass();
-  await expect(player.locator(".stage-sem-value:visible")).toHaveText(["1", "2"]);
-  // 뮤텍스 먼저: 모두 기다리는데 덤프는 교착 상태를 보고하지 않는다
-  await player.getByRole("radio", { name: "뮤텍스 먼저" }).click();
-  await slider.fill("4");
-  await expect(
-    player.getByRole("img", {
-      name: "t 1003ms; q []; empty 2 full 0 mutex 0; P WAITING wants mutex; C WAITING holds mutex wants full; all waiting; no deadlock found",
-    }),
-  ).toBeVisible();
-  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
-    "WAITING",
-    "WAITING",
-    "mutex",
-    "C",
-    "P",
-    "모두 기다림",
-    "교착 상태 보고 없음",
-  ]);
-  await snap(page, "semaphore-player", testInfo.project.name);
-  // if 로 기다림: notifyAll 로 깬 두 소비자가 입구에 서고, 늦게 들어간 쪽이 빈 버퍼에서 꺼낸다
-  await player.getByRole("radio", { name: "if 로 기다림" }).click();
-  await slider.fill("8");
-  await expect(
-    player.getByRole("img", {
-      name: "t 8ms; q [1]; monitor P entry C2,C1 waitset -; P RUNNABLE holds q; C1 BLOCKED wants monitor; C2 BLOCKED wants monitor",
-    }),
-  ).toBeVisible();
-  await expect(player.locator(".stage-dl-state--blocked:visible")).toHaveCount(4);
-  await slider.fill("14");
-  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
-    "TERMINATED",
-    "TERMINATED",
-    "NoSuchElementException",
-    "TERMINATED",
-  ]);
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: /^3\. release 는 부를 때마다/ }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("Semaphore lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/os/semaphore-producer-consumer/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Semaphores and producer-consumer" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "Producer and consumer: two semaphores and a mutex, then a monitor's wait (example times)",
-  });
-  await player.getByRole("radio", { name: "Mutex first" }).click();
-  await player.getByRole("slider", { name: "Position" }).fill("4");
-  await expect(player.locator(".stage-iso-chip-label:visible")).toContainText([
-    "all waiting",
-    "no deadlock found",
-  ]);
-  await expect(player.locator(".stage-dl-owner:visible")).toHaveText([
-    "permits",
-    "permits",
-    "permits",
-  ]);
-});
-
 test("데이터베이스 레슨: WAL 재생기의 커밋과 체크포인트, 장애 뒤 다시 하기, 기다리지 않는 커밋, 퀴즈 (CASE-123, CASE-124, CASE-125)", async ({
   page,
 }, testInfo) => {
@@ -3102,10 +2977,7 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
   page,
   isMobile,
 }) => {
-  // 쪽 수가 34개를 넘어 기본 30초를 넘겼다(v0.45.0). 쪽마다 1초 남짓
-  test.setTimeout(120_000);
-  // 두 배치 장면(ADR-0008): 보이는 쪽만 잰다. 휴대폰은 좁은 배치(400)가 0.95배 이상, 가로 스크롤 없음
-  for (const path of [
+  const allLegacyScalePaths = [
     "/learn/os/linux-signals/",
     "/learn/os/windows-registry/",
     "/learn/db/isolation-levels/",
@@ -3119,7 +2991,6 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/db/locks-deadlock/",
     "/learn/os/cron-timers/",
     "/learn/os/deadlock-lock-order/",
-    "/learn/os/semaphore-producer-consumer/",
     "/learn/db/wal-crash-recovery/",
     "/learn/os/paging-address-translation/",
     "/learn/dsa/hash-table/",
@@ -3129,7 +3000,19 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/db/normalization/",
     "/learn/dsa/array-linked-list/",
     "/learn/db/replication/",
-  ]) {
+  ];
+  const paths =
+    E2E_SCOPE.mode === "full"
+      ? allLegacyScalePaths
+      : allLegacyScalePaths.filter((p) => {
+          const k = lessonKeyFromPath(p);
+          return k !== null && E2E_SCOPE.lessonKeys.has(k);
+        });
+  test.skip(paths.length === 0, "변경된 옛 장면 레슨이 없어 생략 (ADR-0017)");
+  // 쪽 수가 34개를 넘어 기본 30초를 넘겼다(v0.45.0). 쪽마다 1초 남짓
+  test.setTimeout(30_000 + paths.length * 4_000);
+  // 두 배치 장면(ADR-0008): 보이는 쪽만 잰다. 휴대폰은 좁은 배치(400)가 0.95배 이상, 가로 스크롤 없음
+  for (const path of paths) {
     await page.goto(path);
     // 재생기와 정지 장면을 모두 잰다. 첫 장면만 재면 정지 장면이 앞에 와서 재생기를 놓친다(v1.4.0)
     await expect(page.locator("figure.anim .anim__scene").first()).toBeVisible();
@@ -3298,15 +3181,21 @@ test("레슨 글의 바로 가기 링크는 같은 쪽 재생기를 그 단계�
   expect(errors).toEqual([]);
 });
 
-test("레슨 글의 단계 링크는 있는 재생기, 시나리오, 단계를 가리킨다 (ADR-0010: s 는 0부터, step 은 진행 막대 값)", async ({
+test("옛 장면 레슨의 단계 링크는 있는 재생기, 시나리오, 단계를 가리킨다 (ADR-0010, ADR-0017)", async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "주소와 재생기 범위만 보므로 한 프로젝트면 된다");
-  // 레슨 쪽마다 몇 초. 고정 300초를 레슨 46개(v0.49.0)에서 넘어 레슨 수에 맞춰 늘린다
-  test.setTimeout(60_000 + publishedLessons().length * 2 * 4_000);
+  // 장면 도구 레슨(155+편)의 단계 링크 범위는 src/content/links.test.ts(Vitest)가 전수 검사한다.
+  // 여기서는 아직 장면 도구로 옮기지 않은 옛 장면 레슨만 브라우저로 확인한다.
+  const legacyLessons = TARGET_LESSONS.filter(
+    ({ topic, lesson }) => !usesStageKit(topic.id, lesson.slug),
+  );
+  test.skip(legacyLessons.length === 0, "변경된 옛 장면 레슨이 없어 생략 (ADR-0017)");
+  test.setTimeout(60_000 + legacyLessons.length * 2 * 4_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const bad: string[] = [];
   let checked = 0;
-  for (const { topic, lesson } of publishedLessons()) {
+  for (const { topic, lesson } of legacyLessons) {
     for (const locale of ["ko", "en"] as const) {
       const path = lessonHref(locale, topic.id, lesson.slug);
       await page.goto(path);
@@ -3349,7 +3238,7 @@ test("레슨 글의 단계 링크는 있는 재생기, 시나리오, 단계를 �
     }
   }
   expect(bad).toEqual([]);
-  expect(checked).toBeGreaterThan(600);
+  if (E2E_SCOPE.mode === "full") expect(checked).toBeGreaterThan(100);
 });
 test("재생기에 초점이 있는 동안만 상태 줄에 키 안내가 보이고, 터치 화면에서는 보이지 않는다", async ({
   page,
@@ -3460,8 +3349,6 @@ const SCENE_PAGES = [
   "/en/learn/os/cron-timers/",
   "/learn/os/deadlock-lock-order/",
   "/en/learn/os/deadlock-lock-order/",
-  "/learn/os/semaphore-producer-consumer/",
-  "/en/learn/os/semaphore-producer-consumer/",
   "/learn/db/wal-crash-recovery/",
   "/en/learn/db/wal-crash-recovery/",
   "/learn/os/paging-address-translation/",
@@ -3488,7 +3375,15 @@ const SCENE_PAGES = [
   "/en/learn/db/replication/",
 ];
 
-for (const path of SCENE_PAGES) {
+const TARGET_SCENE_PAGES =
+  E2E_SCOPE.mode === "full"
+    ? SCENE_PAGES
+    : SCENE_PAGES.filter((p) => {
+        const k = lessonKeyFromPath(p);
+        return k !== null && E2E_SCOPE.lessonKeys.has(k);
+      });
+
+for (const path of TARGET_SCENE_PAGES) {
   test(`재생기 장면의 글자는 어느 단계에서도 서로 겹치거나 그림 밖으로 나가지 않는다 ${path}`, async ({
     page,
   }) => {
@@ -3553,7 +3448,7 @@ for (const path of SCENE_PAGES) {
                   }
                   // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                   for (const t of svg.querySelectorAll(
-                    ".stage-pdu-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday, .stage-dl-code, .stage-sem-value, .stage-ipf-cell, .stage-pg-cell, .stage-ht-key, .stage-pr-bit, .stage-bs-value",
+                    ".stage-pdu-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-cron-expr-text, .stage-cron-day, .stage-cron-weekday, .stage-dl-code, .stage-ipf-cell, .stage-pg-cell, .stage-ht-key, .stage-pr-bit, .stage-bs-value",
                   )) {
                     const rect = t.previousElementSibling;
                     if (!(rect instanceof SVGRectElement)) continue;
@@ -3722,6 +3617,11 @@ test("옛 레슨 주소: 나누기 전 레슨과 뺀 레슨의 주소는 그 묶
   // 나누기 전의 경쟁 상태와 뮤텍스 (v1.26.0)
   await page.goto("/learn/os/race-mutex/");
   await expect(page.getByRole("heading", { level: 1, name: "경쟁 상태와 뮤텍스" })).toBeVisible();
+  // 나누기 전의 세마포어와 생산자 소비자 (v1.27.0)
+  await page.goto("/learn/os/semaphore-producer-consumer/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "세마포어와 생산자 소비자" }),
+  ).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -3777,88 +3677,147 @@ test("목차 폭은 분할 막대로 조절하고 본문 열 폭은 그대로다
   expect(Math.round((await nav.boundingBox())!.width)).toBe(288);
 });
 
-test("쪽 목차의 글자와 앵커는 모든 레슨에서 본문 절 제목과 같다 (CASE-331)", async ({
+test("전체 페이지 정적 HTML 검사: 쪽 목차와 절 제목 일치(CASE-331), 조사 붙임과 제목 띠(CASE-028)", async ({
   page,
 }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "화면 크기와 무관");
+  test.skip(testInfo.project.name !== "desktop", "HTML 내용만 보므로 한 프로젝트면 된다");
   await page.goto("/");
-  const lessons = ALL_PAGES.filter((path) => /\/learn\/[^/]+\/[^/]+\/$/.test(path));
-  expect(lessons.length).toBeGreaterThanOrEqual(publishedLessons().length * 2);
-  // 그리지 않고 HTML 만 읽어 견준다
-  const { wrong, seen } = await page.evaluate(async (paths) => {
-    const wrong: string[] = [];
-    let seen = 0;
-    for (const path of paths) {
-      const doc = new DOMParser().parseFromString(await (await fetch(path)).text(), "text/html");
-      const read = (selector: string, id: (el: Element) => string) =>
-        [...doc.querySelectorAll(selector)].map(
-          (el) => `${id(el)} ${el.textContent!.replace(/\s+/g, " ").trim()}`,
-        );
-      const body = read(".lesson__body h2, .lesson__body h3", (el) => `#${el.id}`);
-      const toc = read(".lesson-toc__link", (el) => decodeURI(el.getAttribute("href")!));
-      if (!doc.querySelector(".lesson__body")) continue; // 묶음 쪽
-      seen++;
-      if (body.length === 0 || body.length !== toc.length) wrong.push(`${path} 수가 다름`);
-      body.forEach((text, i) => {
-        if (text !== toc[i]) wrong.push(`${path} ${text} | ${toc[i]}`);
-      });
-    }
-    return { wrong, seen };
-  }, lessons);
-  expect(wrong).toEqual([]);
-  expect(seen).toBe(publishedLessons().length * 2);
-});
+  const pattern = `${GLUE_AFTER.source.slice(0, -1)}[ \\t]+(?:${PARTICLES.join("|")})(?=[\\s.,:;!?)\\]"']|$)`;
+  // 그리지 않고 HTML 을 병렬 fetch + DOMParser 로 읽어 500여 쪽 전체를 수 초 안에 검사한다 (ADR-0017)
+  const { wrongToc, seenLessons, badParticles } = await page.evaluate(
+    async ({ paths, source }) => {
+      const wrongToc: string[] = [];
+      const badParticles: string[] = [];
+      let seenLessons = 0;
+      const re = new RegExp(source, "g");
+      const skip = (el: Element | null) =>
+        el?.closest("pre, svg, script, style, .sr-only, textarea");
 
-test("단어와 경로는 줄 사이에서 갈라지지 않는다: SMTP, NetBIOS, TCP/IP, 6계층(표현) (CASE-025)", async ({
-  page,
-  isMobile,
-}) => {
-  // 넓은 화면 프로젝트는 창 폭을 줄여 가며 본다(목차가 서랍이 되는 경계 근처 포함). 휴대폰은 360 폭도 본다(긴 코드 뒤 조사, v1.4.0)
-  const widths = isMobile ? [0, 360] : [1440, 1024, 820];
-  // 모든 페이지를 폭마다 열므로 제한도 쪽 수와 폭 수를 따라 늘린다. 고정 5분은 레슨이 늘자 넘겼다(v1.4.0)
-  test.setTimeout(ALL_PAGES_TIMEOUT * widths.length);
-  for (const width of widths) {
-    if (width) await page.setViewportSize({ width, height: 900 });
-    for (const path of ALL_PAGES) {
-      await page.goto(path);
-      expect(
-        await page.evaluate(findBrokenWords, undefined),
-        `${width || "mobile"} ${path}`,
-      ).toEqual([]);
-    }
-  }
-});
-
-test("표의 짧은 이름은 두 줄로 갈라지지 않고, 그래도 표가 옆으로 넘치지 않는다 (CASE-360)", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(isMobile, "넓은 화면의 규칙");
-  test.setTimeout(ALL_PAGES_TIMEOUT);
-  for (const path of ALL_PAGES) {
-    await page.setViewportSize({ width: 1912, height: 920 });
-    await page.goto(path);
-    for (const width of [1912, 1280]) {
-      await page.setViewportSize({ width, height: 920 });
-      const found = await page.evaluate(() => {
-        const out: string[] = [];
-        const names = ".cell-short, .cell-name, .home-table__unit, .home-table__topic";
-        for (const cell of document.querySelectorAll<HTMLElement>(`.lesson__table :is(${names})`)) {
-          const range = document.createRange();
-          range.selectNodeContents(cell);
-          const line = parseFloat(getComputedStyle(cell).lineHeight) || 20;
-          if (range.getBoundingClientRect().height > line * 1.6)
-            out.push(`갈라짐: ${cell.innerText}`);
+      const inspect = async (path: string) => {
+        const html = await (await fetch(path)).text();
+        const doc = new DOMParser().parseFromString(html, "text/html");
+        // CASE-331: 레슨 쪽 목차와 본문 절 제목 일치
+        if (doc.querySelector(".lesson__body")) {
+          seenLessons++;
+          const read = (selector: string, id: (el: Element) => string) =>
+            [...doc.querySelectorAll(selector)].map(
+              (el) => `${id(el)} ${el.textContent!.replace(/\s+/g, " ").trim()}`,
+            );
+          const body = read(".lesson__body h2, .lesson__body h3", (el) => `#${el.id}`);
+          const toc = read(".lesson-toc__link", (el) => decodeURI(el.getAttribute("href")!));
+          if (body.length === 0 || body.length !== toc.length) wrongToc.push(`${path} 수가 다름`);
+          body.forEach((text, i) => {
+            if (text !== toc[i]) wrongToc.push(`${path} ${text} | ${toc[i]}`);
+          });
         }
-        for (const box of document.querySelectorAll<HTMLElement>(".lesson__table"))
-          if (box.scrollWidth > box.clientWidth + 1)
-            out.push(`넘침: ${box.innerText.slice(0, 30)}`);
-        return out;
-      });
-      expect(found, `${width} ${path}`).toEqual([]);
-    }
-  }
+        // CASE-028: 영문/숫자/코드 뒤 띄어 쓴 조사, 제목 띠 노드 분리
+        const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+        let text = "";
+        for (let n = walker.nextNode(); n; n = walker.nextNode())
+          if (!skip(n.parentElement)) text += n.nodeValue;
+        for (const m of text.matchAll(re)) {
+          badParticles.push(`${path}: ${text.slice(Math.max(0, m.index - 12), m.index + 16)}`);
+        }
+        for (const el of doc.querySelectorAll(".sh-panel__title")) {
+          if (el.childNodes.length > 1) badParticles.push(`${path}: 제목 띠 ${el.textContent}`);
+        }
+      };
+
+      const CONCURRENCY = 16;
+      for (let i = 0; i < paths.length; i += CONCURRENCY) {
+        await Promise.all(paths.slice(i, i + CONCURRENCY).map(inspect));
+      }
+      return { wrongToc, seenLessons, badParticles };
+    },
+    { paths: [...ALL_PAGES], source: pattern },
+  );
+  expect(wrongToc).toEqual([]);
+  expect(seenLessons).toBe(publishedLessons().length * 2);
+  expect(badParticles).toEqual([]);
 });
+
+// 전체(또는 변경분) 페이지 단일 스윕: 쪽마다 page.goto 를 딱 한 번만 열고 글꼴·굵게 없음, 문서 스크롤 없음,
+// 단어 갈라짐(CASE-025), 표 짧은 이름과 넘침(CASE-360)을 폭만 바꿔 가며 한 번에 검사한다 (ADR-0017).
+// 주제별로 나눠 여러 일꾼이 병렬로 처리한다.
+const PAGE_BUCKETS = new Map<string, string[]>();
+for (const path of TARGET_PAGES) {
+  const b = pageBucket(path);
+  const list = PAGE_BUCKETS.get(b) ?? [];
+  list.push(path);
+  PAGE_BUCKETS.set(b, list);
+}
+
+for (const [bucket, paths] of PAGE_BUCKETS) {
+  test(`페이지 단일 스윕(글꼴·굵게·스크롤·단어 갈라짐·표): ${bucket} (${paths.length}쪽)`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.setTimeout(30_000 + paths.length * 3_000);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const baseSize = page.viewportSize()!;
+    const breakWidths = isMobile ? [0, 360] : [1440, 1024, 820];
+
+    for (const path of paths) {
+      await page.setViewportSize(baseSize);
+      await page.goto(path);
+
+      // 1) 기본 글꼴 맑은 고딕 + 굵게(> 400) 없음 + 문서 자체 가로/세로 스크롤 없음
+      const baseAudit = await page.evaluate(() => {
+        const family = getComputedStyle(document.body).fontFamily.replace(/"/g, "");
+        const heavy = Array.from(document.querySelectorAll("body *"))
+          .filter((el) => Number(getComputedStyle(el).fontWeight) > 400)
+          .map((el) => el.tagName.toLowerCase() + "." + el.className);
+        const el = document.documentElement;
+        return {
+          familyOk: family.startsWith("sh-backslash, Malgun Gothic"),
+          heavy,
+          overflowX: el.scrollWidth - el.clientWidth,
+          overflowY: el.scrollHeight - el.clientHeight,
+        };
+      });
+      expect(baseAudit.familyOk, `${path} 글꼴`).toBe(true);
+      expect(baseAudit.heavy, `${path} 굵게`).toEqual([]);
+      expect(baseAudit.overflowX, `${path} 가로 스크롤`).toBeLessThanOrEqual(0);
+      expect(baseAudit.overflowY, `${path} 세로 스크롤`).toBeLessThanOrEqual(0);
+
+      // 2) CASE-025: 단어와 경로가 줄 사이에서 갈라지지 않는다 (같은 페이지에서 폭만 변경)
+      for (const width of breakWidths) {
+        if (width && width !== page.viewportSize()!.width) {
+          await page.setViewportSize({ width, height: baseSize.height });
+        }
+        expect(
+          await page.evaluate(findBrokenWords, undefined),
+          `CASE-025 ${width || "mobile"} ${path}`,
+        ).toEqual([]);
+      }
+
+      // 3) CASE-360: 넓은 화면에서 표의 짧은 이름 줄바꿈과 표 가로 넘침 없음
+      if (!isMobile) {
+        for (const width of [1912, 1280]) {
+          await page.setViewportSize({ width, height: 920 });
+          const found = await page.evaluate(() => {
+            const out: string[] = [];
+            const names = ".cell-short, .cell-name, .home-table__unit, .home-table__topic";
+            for (const cell of document.querySelectorAll<HTMLElement>(
+              `.lesson__table :is(${names})`,
+            )) {
+              const range = document.createRange();
+              range.selectNodeContents(cell);
+              const line = parseFloat(getComputedStyle(cell).lineHeight) || 20;
+              if (range.getBoundingClientRect().height > line * 1.6)
+                out.push(`갈라짐: ${cell.innerText}`);
+            }
+            for (const box of document.querySelectorAll<HTMLElement>(".lesson__table"))
+              if (box.scrollWidth > box.clientWidth + 1)
+                out.push(`넘침: ${box.innerText.slice(0, 30)}`);
+            return out;
+          });
+          expect(found, `CASE-360 ${width} ${path}`).toEqual([]);
+        }
+      }
+    }
+  });
+}
 
 test("작은 레슨 영어 쪽: 갈피, 재생기, 퀴즈 (CASE-014)", async ({ page }) => {
   const errors = trackErrors(page);
@@ -3879,21 +3838,22 @@ test("작은 레슨 영어 쪽: 갈피, 재생기, 퀴즈 (CASE-014)", async ({ 
 });
 
 // 주제마다 시험 하나: 레슨이 늘어도 한 시험이 한없이 길어지지 않고 브라우저 여럿이 나눠 맡는다.
-// 쪽은 레슨마다 한 번만 열고 폭을 바꿔 가며 잰다(쪽을 여는 시간이 가장 길다)
-for (const topicId of new Set(publishedLessons().map(({ topic }) => topic.id)))
+// 쪽은 레슨마다 한 번만 열고 폭을 바꿔 가며 잰다. E2E_SCOPE=changed 면 바뀐 레슨만 검사한다 (ADR-0017).
+for (const topicId of new Set(TARGET_LESSONS.map(({ topic }) => topic.id)))
   test(`재생기의 모든 시나리오, 모든 단계 설명과 퀴즈 해설에서도 단어가 줄 사이에서 갈라지지 않는다: ${topicId} (CASE-025)`, async ({
     page,
     isMobile,
   }) => {
     // 첫 단계 설명과 답하기 전 퀴즈만 보던 검사를 넓힌다. 단계 설명은 단계마다 글이 바뀌고, 해설은 답한 뒤에야 보인다
     const widths = isMobile ? [0] : [1440, 820];
-    const lessons = publishedLessons()
-      .filter(({ topic }) => topic.id === topicId)
-      .flatMap(({ topic, lesson }) => [
+    const lessons = TARGET_LESSONS.filter(({ topic }) => topic.id === topicId).flatMap(
+      ({ topic, lesson }) => [
         lessonHref("ko", topic.id, lesson.slug),
         lessonHref("en", topic.id, lesson.slug),
-      ]);
+      ],
+    );
     test.setTimeout(60_000 + lessons.length * 15_000);
+    await page.emulateMedia({ reducedMotion: "reduce" });
     const measure = async (target: Parameters<typeof findBrokenWords>[0], where: string) => {
       for (const width of widths) {
         if (width) await page.setViewportSize({ width, height: 900 });
@@ -3940,35 +3900,6 @@ for (const topicId of new Set(publishedLessons().map(({ topic }) => topic.id)))
       }
     }
   });
-
-test("영문, 숫자, 코드 뒤 띄어 쓴 조사는 앞 낱말과 같은 줄에 남는다: ACK 3 을, `HELLO` 를 (CASE-028)", async ({
-  page,
-}) => {
-  test.setTimeout(ALL_PAGES_TIMEOUT);
-  // 줄바꿈 없는 공백(U+00A0)이 아니라 보통 공백이 남은 곳을 찾는다. 요소 경계(인라인 코드 + " 를")도 이어 붙여 본다
-  const pattern = `${GLUE_AFTER.source.slice(0, -1)}[ \\t]+(?:${PARTICLES.join("|")})(?=[\\s.,:;!?)\\]"']|$)`;
-  for (const path of ALL_PAGES) {
-    await page.goto(path);
-    const found = await page.evaluate((source) => {
-      const skip = (el: Element | null) =>
-        el?.closest("pre, svg, script, style, .sr-only, textarea");
-      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-      let text = "";
-      for (let n = walker.nextNode(); n; n = walker.nextNode())
-        if (!skip(n.parentElement)) text += n.nodeValue;
-      const re = new RegExp(source, "g");
-      const unglued = [...text.matchAll(re)].map((m) =>
-        text.slice(Math.max(0, m.index - 12), m.index + 16),
-      );
-      // 제목 띠(flex, space-between)에 노드가 여럿이면 낱말 사이가 벌어진다 (v0.5.1 회귀)
-      const spread = [...document.querySelectorAll(".sh-panel__title")]
-        .filter((el) => el.childNodes.length > 1)
-        .map((el) => `제목 띠: ${el.textContent}`);
-      return [...unglued, ...spread];
-    }, pattern);
-    expect(found, path).toEqual([]);
-  }
-});
 
 test("표의 A -> B 열은 화살표가 세로 한 줄에 선다 (CASE-026)", async ({ page }) => {
   await page.goto("/learn/os/five-process-states/");

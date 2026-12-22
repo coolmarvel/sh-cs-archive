@@ -1,0 +1,98 @@
+import { MesaSemanticsAndWhileScene } from "@/animations/mesa-semantics-and-while/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { MESA_SEMANTICS_AND_WHILE_QUIZ } from "./mesa-semantics-and-while.quiz";
+
+생산자가 버퍼에 값을 넣고 `signal(cv)` 로 잠든 소비자를 깨워 주었습니다. 소비자는 "생산자가 방금 넣었으니 이제 값이 있겠지"라고 믿고 곧장 꺼내면 안 될까요?
+
+놀랍게도 `if (count == 0) wait(cv, m)` 처럼 **한 번만 확인하는 코드**는 소비자가 둘 이상만 되어도 곧바로 망가집니다. 조건 변수에서 늘 `while` 을 써야 하는 두 가지 까닭, **Mesa 의미론**과 **가짜 깨어남**을 살펴봅니다.
+
+## 한눈에 보기
+
+- 깨어난 소비자가 `m` 을 다시 얻기 전에 **다른 소비자가 끼어들어 값을 먼저 가져갈 수 있다**.
+- 신호는 상태가 바뀌었다는 **힌트일 뿐**, 깨어난 스레드가 달릴 때도 상태가 그대로라는 보장이 없다. 이것을 **Mesa 의미론**이라 한다.
+- POSIX 를 비롯한 거의 모든 실제 시스템은 Mesa 의미론을 쓰며, 알림 없이도 깨어나는 **가짜 깨어남(spurious wakeup)**도 허용한다.
+- 규칙은 하나뿐이다: 조건 변수의 `wait` 는 **늘 `while` 반복문 안에서** 조건을 다시 확인한다.
+
+## 애니메이션으로 보기
+
+위의 알약 둘은 지금 쓰는 조건문(`if` 빨간색, `while` 초록색)과 잠금 `m` 의 주인을 보여 줍니다. 가운데 구역은 왼쪽(좁은 화면에서는 위)부터 **밖 / m 대기**, **방: 잠금 m**, **조건 대기열 cv**입니다.
+
+방 오른쪽 상자 `buf` 는 한 칸짜리 버퍼입니다(비면 점선, 쓰면 주황, 값이 있으면 청록, 잘못 꺼내면 빨간 X). 스레드 상자는 회색이 밖, 주황색이 `m` 대기, 파란색이 `m` 주인, 빨간색이 `cv` 잠듦 또는 오류, 초록색이 완료입니다. 아래 판정 알약은 버퍼 상태와 마지막 결과(언더플로 또는 안전한 재잠듦)를 보여 줍니다.
+
+<MesaSemanticsAndWhileScene />
+
+- [3단계](?s=0&step=3#anim-1): P 가 `A` 를 넣고 `signal(cv)` 를 부른다. C1 은 `cv` 에서 나오지만 아직 `m` 을 얻지 못했다.
+- [5단계](?s=0&step=5#anim-1): P 가 `m` 을 놓자 깨어난 C1 보다 새 소비자 C2 가 먼저 `m` 을 얻는다.
+- [6단계](?s=0&step=6#anim-1): C2 가 `A` 를 꺼내고 떠나 버퍼가 다시 비어 버린다.
+- [8단계](?s=0&step=8#anim-1): 이제야 `m` 을 얻은 C1 은 `if` 라서 다시 확인하지 않고 빈 버퍼에서 꺼내 언더플로가 난다.
+- 둘째 시나리오 [8단계](?s=1&step=8#anim-1): `while` 판의 C1 은 `count == 0` 을 다시 확인하고 안전하게 `cv` 로 돌아가 잠든다.
+
+## 깨어남과 실행 사이의 틈: OSTEP 그림 30.9
+
+OSTEP 그림 30.9 는 생산자 하나(P)와 소비자 둘(C1, C2)이 있는 버퍼에서 `if` 가 어떻게 깨지는지 보여 줍니다.
+
+```text
+// 잘못된 코드: if 로 한 번만 확인한다
+take_buggy():
+  lock(m)
+  if (count == 0)
+      wait(cv, m)
+  x = get()          // C2 가 먼저 가져갔으면 빈 버퍼에서 꺼낸다!
+  signal(cv)
+  unlock(m)
+  return x
+```
+
+1. C1 이 빈 버퍼를 보고 `wait(cv, m)` 으로 잠든다.
+2. P 가 `A` 를 넣고 `signal(cv)` 를 부른다. C1 은 깨어나지만 P 가 아직 `m` 을 쥐고 있어 바로 달리지 못한다.
+3. P 가 `unlock(m)` 을 부른 순간, 스케줄러가 C1 대신 C2 를 먼저 실행한다.
+4. C2 가 `m` 을 얻어 `A` 를 꺼내고 나간다. 버퍼는 다시 비었다.
+5. 이제야 C1 이 `m` 을 얻고 `wait` 다음 줄인 `get()` 으로 내려간다. `if` 는 조건을 다시 보지 않으므로 빈 버퍼에서 꺼내는 사고가 난다.
+
+`if` 를 `while` 로 한 낱말만 바꾸면, C1 은 `wait` 에서 돌아온 뒤 `count == 0` 을 다시 확인합니다. 비어 있으니 `get()` 으로 가지 않고 도로 잠듭니다.
+
+## Mesa 의미론과 Hoare 의미론
+
+신호가 스레드에게 무엇을 약속하는지는 크게 두 가지 설계로 나뉩니다.
+
+| | Hoare 의미론 | Mesa 의미론 |
+|---|---|---|
+| 신호의 뜻 | 깨운 스레드가 곧바로 실행되고 상태가 그대로임을 보장 | 상태가 바뀌었다는 **힌트**일 뿐, 실행 시점의 상태는 보장 안 함 |
+| 구현 | 신호와 동시에 제어권과 잠금을 넘겨야 해 복잡함 | 깨운 스레드를 준비 상태로 옮길 뿐, 보통 스케줄러에 맡김 |
+| 쓰는 곳 | 이론과 일부 초기 연구 시스템 | POSIX 를 비롯해 지금까지 만들어진 거의 모든 실제 시스템 |
+| 대기 코드 | 이론상 `if` 가능 | **반드시 `while`** |
+
+램프슨과 리델(Lampson & Redell, 1980)은 Mesa 운영체제 경험 논문에서 `signal` 이 힌트일 뿐인 편이 훨씬 단순하고 스케줄러와도 잘 어울린다고 설명했습니다. OSTEP 도 거의 모든 실제 시스템이 Mesa 의미론을 쓴다고 적습니다.
+
+## 가짜 깨어남: 소비자가 하나여도 while
+
+"우리 프로그램은 소비자가 딱 하나뿐이니 끼어들 C2 가 없다. 그러면 `if` 도 괜찮지 않은가?" 그렇지 않습니다.
+
+POSIX `pthread_cond_wait` 명세는 아무 스레드도 `signal` 이나 `broadcast` 를 부르지 않았는데도 `wait` 가 돌아오는 **가짜 깨어남(spurious wakeup)**이 일어날 수 있다고 명시합니다. 리눅스의 `futex` 대기 중 시그널이 전달되거나 커널 구현상의 이유로 깨어날 수 있기 때문입니다.
+
+따라서 POSIX 명세와 OSTEP 모두 소비자가 하나든 여럿이든 **언제나 `while` 반복문으로 조건 술어를 다시 확인하라**고 규칙을 못 박습니다.
+
+## 실험: if 를 while 로 바꾸면
+
+용량 2 인 버퍼에 생산자 1개, 소비자 2개가 값 100,000 개를 넘기는 시험 프로그램을 돌려, 소비자의 `while` 을 `if` 로만 바꾼 경우와 비교했습니다.
+
+| 대기 조건 | 깨우기 | 결과 (5번) |
+|---|---|---|
+| `if` | `broadcast` | 5번 모두 빈 버퍼 언더플로 (10 ~ 90번째 값 사이) |
+| `if` | `signal` | 5번 모두 빈 버퍼 언더플로 (5 ~ 94번째 값 사이) |
+| `while` | `broadcast` | 5번 모두 100,000개 정상 완료 |
+
+`if` 판은 `broadcast` 든 `signal` 이든 다섯 번 모두 100개도 넘기기 전에 빈 버퍼에서 꺼내려다 걸렸습니다. `while` 로 바꾼 판은 다섯 번 모두 100,000 개를 끝까지 마쳤습니다.
+
+그런데 위 표에서 `while` 판은 왜 `signal` 이 아니라 `broadcast` 를 썼을까요? 다음 레슨 [조건 변수 둘: 맞는 쪽만 깨우기](/learn/os/two-condition-variables/)에서 `while` 을 써도 조건 변수 하나에 `signal` 만 부르면 왜 모두 잠드는지 봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={MESA_SEMANTICS_AND_WHILE_QUIZ} />
+
+## 출처
+
+- OSTEP v1.10 [30장 Condition Variables](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-cv.pdf): 30.2 생산자 소비자 첫 시도와 그림 30.9(`if` 를 써서 C2 가 값을 먼저 가져가는 추적), Hoare 의미론과 Mesa 의미론, 늘 `while` 로 확인하라는 규칙
+- Lampson, B. W. and Redell, D. D. (1980), *Experience with Processes and Monitors in Mesa*, Communications of the ACM 23(2), pp. 105-117: Mesa 의미론의 제안과 조건 재확인
+- POSIX.1-2024 [pthread_cond_wait](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_cond_wait.html): 가짜 깨어남(spurious wakeups) 허용과 깨어난 뒤 공유 상태 술어 재확인 필요
+- 실험은 이 글을 쓸 때 x86-64 리눅스 6.18 WSL2(Intel Core i5-14400, Ubuntu 24.04, glibc 2.39, gcc 13.3)에서 논리 CPU 셋(코어 0 ~ 2)으로 제한해 돌렸습니다. 시험 프로그램은 C 로 짰습니다.

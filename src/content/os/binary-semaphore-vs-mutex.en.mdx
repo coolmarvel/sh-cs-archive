@@ -1,0 +1,89 @@
+import { BinarySemaphoreVsMutexScene } from "@/animations/binary-semaphore-vs-mutex/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { BINARY_SEMAPHORE_VS_MUTEX_QUIZ } from "./binary-semaphore-vs-mutex.quiz";
+
+In the previous lesson we saw that a semaphore initialized to 1 can act like a lock. When its value drops from 1 to 0, the next thread sleeps; when the first thread raises it back to 1, the next thread enters.
+
+On the surface this **binary semaphore** looks identical to a mutex. Yet one fundamental difference, **whether the primitive tracks an owner**, separates the two in practice.
+
+## At a glance
+
+- A binary semaphore **has no owner**. Any thread may call `sem_post`, and calling it extra times raises the value past 1 without error.
+- If another thread calls `sem_post` on a locked binary semaphore, a second thread can enter the critical section and **break mutual exclusion**.
+- A mutex **tracks its owner**. An error-checking mutex rejects an `unlock` from a non-owner with `EPERM`.
+- Because a semaphore has no owner, **priority inheritance** cannot be applied to it and deadlock analyzers cannot draw an ownership arrow.
+- Conversely, having no owner is exactly why a semaphore works for **ordering**, where one thread waits and a different thread signals.
+
+## Watch it step by step
+
+The top pills show the semaphore value (or mutex state) and the **recorded owner**. In the binary semaphore scenario the owner pill stays gray ("not tracked"); in the error-checking mutex scenario it highlights the thread currently inside.
+
+The three zones in the middle are **Outside**, **Line: asleep**, and **Room: critical section**. Thread blocks are gray when idle, blue inside the room, orange when a non-owner `sem_post` succeeds (`post!`), red when asleep or involved in an error/violation, and green when done. The bottom pill summarizes what happened (`EPERM`, two threads inside, count above 1, or safe mutual exclusion).
+
+<BinarySemaphoreVsMutexScene />
+
+- [Step 2](?s=0&step=2#anim-1): While T1 is inside, T2 mistakenly calls `sem_post(s)`. With no owner check, it succeeds and raises `s` to 1.
+- [Step 3](?s=0&step=3#anim-1): T3 passes `sem_wait(s)` and enters the room alongside T1, breaking mutual exclusion.
+- [Step 5](?s=0&step=5#anim-1): Both T1 and T3 call `sem_post(s)`, leaving `s` at 2, higher than its initial 1.
+- Second scenario [step 2](?s=1&step=2#anim-1): On an error-checking mutex, T1 is the owner, so T2's `unlock(m)` fails with `EPERM`.
+- Second scenario [step 3](?s=1&step=3#anim-1): Because T1 still owns `m`, T3 sleeps in line and mutual exclusion holds.
+
+## A semaphore has no owner
+
+A semaphore is simply an integer; it does not remember **which thread decremented it**. There is no rule saying that the thread calling `sem_post` must have called `sem_wait` earlier.
+
+That makes two bugs easy when using a binary semaphore as a lock. First, a thread that does not hold the lock can accidentally unlock it with `sem_post`. Second, an extra `sem_post` on an error path inflates the value to 2 or 3, silently letting multiple threads into the critical section together.
+
+I confirmed both behaviors with a small test program.
+
+```text
+init=1, two sem_post without wait -> sem_getvalue=3
+main sem_wait on init=1 -> sem_getvalue=0
+  other thread sem_post: rc=0
+after other thread sem_post -> sem_getvalue=1
+  other thread ERRORCHECK unlock: rc=1 (Operation not permitted)
+```
+
+Calling `sem_post` twice without waiting on a semaphore initialized to 1 left its value at 3 with no error. After the main thread lowered a 1-semaphore to 0, another thread called `sem_post` and succeeded (return code 0), raising it back to 1. On a `PTHREAD_MUTEX_ERRORCHECK` mutex, an unlock from another thread failed with `EPERM` (1, Operation not permitted) while keeping the lock held.
+
+> On a `PTHREAD_MUTEX_DEFAULT` or `PTHREAD_MUTEX_NORMAL` mutex, unlocking from a non-owner is undefined behavior in POSIX. Use `PTHREAD_MUTEX_ERRORCHECK` when you want ownership errors reported ([Locking twice from the same thread: mutex types](/en/learn/os/recursive-mutex/)).
+
+## Two things a semaphore cannot do without an owner
+
+Lack of ownership affects not just bug detection, but two core OS capabilities as well.
+
+| Capability | Mutex (has owner) | Binary semaphore (no owner) |
+|---|---|---|
+| Rejecting non-owner unlock | Returns `EPERM` (`ERRORCHECK`) | Any thread's `sem_post` succeeds |
+| Upper bound | Binary: locked or free | Keeps climbing on every `sem_post` |
+| Priority inheritance | Boosts the owner thread's priority | Impossible: no owner to boost |
+| Deadlock detection | Can draw "A waits for lock held by B" | Cannot tell who is supposed to post |
+| Cross-thread signaling | Unsuitable (only owner unlocks) | Ideal with initial value 0 |
+
+As shown in [Priority inversion and priority inheritance](/en/learn/os/priority-inversion/), boosting a low-priority thread when a high-priority thread waits on a lock requires the kernel to know **who owns that lock**. Because a semaphore has no owner, priority inheritance cannot apply to it.
+
+Deadlock tools face the same wall. Given lock owners, a tool can trace a cycle where T1 waits on what T2 holds and T2 waits on what T1 holds. With semaphores, nobody owns the missing post, so no tool can automatically draw that arrow.
+
+## Where having no owner is the point
+
+Having no owner is not a flaw; it is what enables **signaling between threads**. In the previous lesson's ordering example, parent P sleeps in `sem_wait(s)` and a different thread, child C, wakes it with `sem_post(s)`.
+
+The waiting thread and the waking thread are intentionally different, something an owner-bound mutex is not meant for. That gives a clean rule of thumb:
+
+- Use a **mutex** for **mutual exclusion** around a critical section.
+- Use a **semaphore** for **counting resources** and **signaling order** between threads.
+
+POSIX also specifies that `sem_post` is **async-signal-safe**. Signal handlers cannot safely lock or unlock a mutex, yet a handler can call `sem_post` to wake a worker thread waiting on a semaphore.
+
+In the next lesson, [Bounded buffer with semaphores](/en/learn/os/semaphore-bounded-buffer/), we combine three semaphores to build a producer-consumer buffer and see how locking in the wrong order causes deadlock.
+
+## Quiz
+
+<Quiz questions={BINARY_SEMAPHORE_VS_MUTEX_QUIZ} />
+
+## Sources
+
+- OSTEP v1.10 [Chapter 31, Semaphores](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-sema.pdf): 31.2 binary semaphores as locks, 31.3 semaphores for ordering (initial value 0)
+- POSIX.1-2024 [sem_post](https://pubs.opengroup.org/onlinepubs/9799919799/functions/sem_post.html) (no ownership requirement, async-signal-safe, `EOVERFLOW` above `SEM_VALUE_MAX`), [pthread_mutex_lock](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_lock.html) (mutex ownership and `EPERM` on `PTHREAD_MUTEX_ERRORCHECK`)
+- POSIX.1-2024 [pthread_mutexattr_setprotocol](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutexattr_getprotocol.html) (`PTHREAD_PRIO_INHERIT` boosts the mutex owner's priority)
+- Experiments were run while writing this lesson on x86-64 Linux 6.18 WSL2 (Intel Core i5-14400, Ubuntu 24.04, glibc 2.39, gcc 13.3) pinned to three logical CPUs (0 to 2), using C test programs.

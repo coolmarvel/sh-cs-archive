@@ -1,0 +1,109 @@
+import { SemaphoreBoundedBufferScene } from "@/animations/semaphore-bounded-buffer/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SEMAPHORE_BOUNDED_BUFFER_QUIZ } from "./semaphore-bounded-buffer.quiz";
+
+A bakery display shelf holds at most two loaves. Bakers (producers) place fresh loaves into empty spots, and customers (consumers) pick loaves up. When the shelf is full, bakers wait; when it is empty, customers wait.
+
+In operating systems, a fixed-size shelf like this is a **bounded buffer**. How many semaphores do we need, and in what order must we call them, so producers and consumers never tangle?
+
+## At a glance
+
+- A bounded buffer needs three guarantees: **consumers wait when empty**, **producers wait when full**, and **only one thread modifies the buffer at a time**.
+- Assign one semaphore to each: `empty` (starts at capacity `N`), `full` (starts at `0`), and `mutex` (starts at `1`).
+- At every point, **`empty + full + in-flight slots = N`** holds as an invariant.
+- Putting `mutex` outside `empty` and `full` causes a **deadlock**, because one side goes to sleep while holding the lock.
+- Keep blocking calls (`wait(empty)` and `wait(full)`) outside `mutex`, wrapping only the lines that touch the buffer.
+
+## Watch it step by step
+
+The top center zone is the two-slot buffer `buf`: empty slots are dashed, filled slots are teal, and a slot just written or read lifts in orange. The side cards (top row on narrow screens) show producer `P` and consumer `C` with their latest call and state, including whether they hold `mutex`.
+
+The middle row shows the three semaphores `empty`, `mutex` and `full`, with their current integer value and any waiting thread. A semaphore turns violet when updated and red when a thread sleeps on it. The bottom pill shows the invariant `empty + full + in-flight = 2` in the right order, or the deadlock alert in the broken order.
+
+<SemaphoreBoundedBufferScene />
+
+- [Step 1](?s=0&step=1#anim-1): On an empty buffer, consumer C calls `wait(full)` and sleeps without holding `mutex`, so P is not blocked.
+- [Step 6](?s=0&step=6#anim-1): P fills both slots `[A, B]` and releases `mutex`.
+- [Step 7](?s=0&step=7#anim-1): Trying a third item C, P sleeps on `empty` while `mutex` remains free for consumer C to enter.
+- Second scenario [step 2](?s=1&step=2#anim-1): With `mutex` on the outside, C sleeps on `full` while still holding `mutex`.
+- Second scenario [step 3](?s=1&step=3#anim-1): P sleeps waiting for `mutex`. Two slots are empty, yet both threads are deadlocked.
+
+## Three semaphores and their invariant
+
+A bounded buffer of capacity `N` uses `empty` to count free slots, `full` to count filled slots, and `mutex` to guard the buffer array and indices. This is OSTEP Figure 31.12.
+
+| Semaphore | What it counts | Initial value (capacity 2) |
+|---|---|---|
+| `empty` | Free slots available | `2` |
+| `full` | Filled slots available | `0` |
+| `mutex` | Mutual exclusion while editing the buffer | `1` (a mutex in practice) |
+
+```text
+put(x):
+  sem_wait(empty)     // sleep until a slot is free
+  sem_wait(mutex)     // lock only while touching the buffer
+  buf[in] = x
+  in = (in + 1) % N
+  sem_post(mutex)
+  sem_post(full)      // one more filled slot
+
+take():
+  sem_wait(full)      // sleep until a slot is filled
+  sem_wait(mutex)
+  x = buf[out]
+  out = (out + 1) % N
+  sem_post(mutex)
+  sem_post(empty)     // one more free slot
+  return x
+```
+
+Each `put` moves one token from `empty` to `full`, and each `take` moves it back. At any instant, `empty` plus `full` plus the slots currently in flight between `wait` and `post` **always sum to `N`**.
+
+> In real code, prefer a true POSIX mutex (`pthread_mutex_lock`/`unlock`) instead of a binary semaphore for the `mutex` slot so ownership checks apply. Either way, the decisive rule is keeping the blocking `empty` and `full` waits outside the lock.
+
+## Putting the mutex outside: OSTEP Figure 31.11
+
+Wrapping all of `put` and `take` inside `mutex` looks cleaner at first glance, yet it deadlocks immediately.
+
+```text
+put_deadlock(x):
+  sem_wait(mutex)     // lock first
+  sem_wait(empty)     // then sleep for a free slot inside (deadlock!)
+  buf[in] = x
+  in = (in + 1) % N
+  sem_post(full)
+  sem_post(mutex)
+```
+
+Trace what happens when a consumer runs first on an empty buffer:
+
+1. The consumer acquires `mutex`, lowering it from 1 to 0.
+2. It calls `wait(full)`, finds `full` at 0, and **goes to sleep while still holding `mutex`**.
+3. The producer calls `wait(mutex)` to insert an item and blocks because `mutex` is 0.
+4. The consumer waits for the producer's `post(full)` while the producer waits for the consumer's `post(mutex)`: a deadlock cycle.
+
+Starting the producer first fares no better. It fills both slots, then sleeps on `empty` while holding `mutex`, locking out the consumer forever. OSTEP calls moving `mutex` inward **reducing the scope of the lock**.
+
+## Experiment: right order versus mutex outside
+
+I tested both versions with POSIX semaphores on a capacity-2 ring buffer: two producers and two consumers passing 200,000 items for the right order, and consumer-first plus producer-first runs for the mutex-outside version.
+
+| Variant | Result (3 runs) | Observation |
+|---|---|---|
+| Right order (2P 2C, 200,000 items) | Finished 3/3 (886.3 to 936.3 ms) | Produced and consumed sums both matched `20000100000` |
+| Mutex outside, consumer first (1P 1C) | Stuck 3/3 at 300 ms | `put=0, taken=0, empty=2, full=0, mutex=0` |
+| Mutex outside, producer first (1P 1C) | Stuck 3/3 at 300 ms | `put=2, taken=0, empty=0, full=2, mutex=0` |
+
+The mutex-outside variant hung every single time regardless of who started first. And as seen in the previous lesson, because semaphores record no owner, automated deadlock detectors cannot tell who holds `mutex`. Keep every blocking wait outside the lock.
+
+Is there a primitive designed to **atomically release a lock as it goes to sleep**? We meet it in the next lesson: [Condition variables: releasing the lock to sleep](/en/learn/os/condition-variable-basics/).
+
+## Quiz
+
+<Quiz questions={SEMAPHORE_BOUNDED_BUFFER_QUIZ} />
+
+## Sources
+
+- OSTEP v1.10 [Chapter 31, Semaphores](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-sema.pdf): 31.4 the producer-consumer (bounded buffer) problem, Figure 31.11 (deadlock from adding mutual exclusion incorrectly), Figure 31.12 (correct solution reducing lock scope)
+- POSIX.1-2024 [sem_wait](https://pubs.opengroup.org/onlinepubs/9799919799/functions/sem_wait.html), [sem_post](https://pubs.opengroup.org/onlinepubs/9799919799/functions/sem_post.html), [sem_getvalue](https://pubs.opengroup.org/onlinepubs/9799919799/functions/sem_getvalue.html)
+- Experiments were run while writing this lesson on x86-64 Linux 6.18 WSL2 (Intel Core i5-14400, Ubuntu 24.04, glibc 2.39, gcc 13.3) pinned to three logical CPUs (0 to 2), using C test programs.

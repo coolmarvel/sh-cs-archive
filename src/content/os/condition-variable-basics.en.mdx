@@ -1,0 +1,104 @@
+import { ConditionVariableBasicsScene } from "@/animations/condition-variable-basics/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { CONDITION_VARIABLE_BASICS_QUIZ } from "./condition-variable-basics.quiz";
+
+In the previous lesson we saw that going to sleep while holding a lock causes deadlock. Yet often a thread must hold the lock just to inspect shared state before discovering that it needs to wait.
+
+If it sleeps with the lock held, nobody else can change the state. If it unlocks first and then sleeps, a wakeup can slip into the gap and vanish. The tool built to solve this dilemma is the **condition variable**.
+
+## At a glance
+
+- A condition variable is an **explicit queue** where threads put themselves to sleep when some state condition does not yet hold.
+- `wait(cv, m)` **atomically releases `m` and sleeps**, then **re-acquires `m`** before returning.
+- `signal(cv)` wakes a waiting thread without handing over the lock; the woken thread waits until the signaler unlocks `m`.
+- A condition variable **remembers nothing**: a `signal` sent when nobody is waiting simply disappears (unlike a semaphore).
+- Checking the state and calling `wait` without holding the same mutex `m` risks a **lost wakeup** where a thread sleeps forever.
+
+## Watch it step by step
+
+The two top pills display the owner of mutex `m` and whoever is sleeping in condition queue `cv`. The three zones in the middle are **Outside / wait m**, **Room: mutex m**, and **Condition queue cv**.
+
+The block on the right of the room holds shared `item` (dashed when empty, orange on write, teal when filled). Thread blocks are gray outside, blue while owning `m`, orange when woken from `cv` and waiting to re-lock `m`, red while asleep in `cv`, and green once finished. The bottom pill highlights key events such as a lost signal or re-lock wait.
+
+<ConditionVariableBasicsScene />
+
+- [Step 2](?s=0&step=2#anim-1): C sees `item` is empty and calls `wait(cv, m)`, atomically releasing `m` and sleeping in `cv`.
+- [Step 4](?s=0&step=4#anim-1): P writes `item = A` and calls `signal(cv)`. C leaves `cv` but waits for `m` while P still owns it.
+- [Step 6](?s=0&step=6#anim-1): Only after P calls `unlock(m)` does C re-acquire `m` and return from `wait(cv, m)`.
+- Second scenario [step 3](?s=1&step=3#anim-1): Checking without a lock lets P write `A` and call `signal(cv)` while `cv` is empty; the signal vanishes.
+- Second scenario [step 4](?s=1&step=4#anim-1): C enters `wait` too late and sleeps forever even though `A` is already waiting.
+
+## Why wait takes the mutex as an argument
+
+POSIX `pthread_cond_wait(cv, m)` requires **both** the condition variable and the locked mutex `m` so it can fuse two actions into one atomic step.
+
+```text
+// Consumer C
+lock(m)
+while (item == null) {
+    wait(cv, m)     // 1) unlock m + sleep in cv atomically  2) re-lock m before returning
+}
+x = item
+item = null
+unlock(m)
+
+// Producer P
+lock(m)
+item = A
+signal(cv)          // wake at least one thread sleeping in cv
+unlock(m)
+```
+
+If unlocking `m` and sleeping in `cv` were two separate steps, producer P could lock `m`, write `A`, and call `signal(cv)` right after C unlocked `m` and before C entered `cv`. As the second scenario shows, that signal drops on the floor and C sleeps forever.
+
+`wait(cv, m)` makes releasing `m` and entering `cv` indivisible with respect to any thread that also locks `m`. And when woken, C does not run immediately; it competes for `m` and returns from `wait` only after owning `m` again.
+
+> POSIX XBD 4.15.2 specifies that successful `pthread_cond_signal`, `pthread_cond_broadcast`, and mutex lock/unlock calls synchronize memory, so reading and writing shared state under `m` also guarantees visibility.
+
+## Unlike a semaphore, a condition variable remembers nothing
+
+A semaphore stores an integer count; a condition variable **stores no state at all**. It is the difference between a letter left in a mailbox and a doorbell rung at an empty house.
+
+| | Semaphore | Condition variable |
+|---|---|---|
+| Built-in memory | Remembers its integer value | Remembers nothing (shared state + mutex provide memory) |
+| Signaling with no waiter | `sem_post` increments the value and keeps it | `signal` has no effect and disappears |
+| Pairing with a lock | Standalone primitive | Always paired with a mutex and shared state |
+| Releasing a lock on sleep | Never releases another lock | Atomically releases the mutex `m` passed to `wait` |
+
+I measured this difference directly by calling `pthread_cond_signal` with nobody waiting and then calling `pthread_cond_timedwait` (200 ms on `CLOCK_MONOTONIC`), compared against calling `sem_post` on a 0-initialized semaphore followed by `sem_wait`.
+
+```text
+cond_signal before timedwait(200ms): rc=110 (Connection timed out), waited 200.1 ms
+sem_post before sem_wait: waited 0.000 ms
+```
+
+The early `pthread_cond_signal` vanished, so the wait slept the full 200.1 ms and ended with `ETIMEDOUT` (110). By contrast, `sem_post` left the count at 1, so `sem_wait` returned in 0.000 ms.
+
+That is why condition variables always need a state variable (`item` or `count`) protected by mutex `m`: the state variable remembers what happened, and `m` closes the gap between testing that state and going to sleep.
+
+## Common trap: waiting while holding another lock
+
+`pthread_cond_wait(cv, m)` releases **only the single mutex `m`** passed to it. Any outer lock `m2` held by the calling thread stays locked while it sleeps.
+
+```text
+lock(m2)
+lock(m)
+while (!ready) {
+    wait(cv, m)     // releases m only; m2 stays locked!
+}
+```
+
+If the thread that needs to set `ready = 1` and call `signal(cv)` must first acquire `m2`, both threads deadlock. When waiting on a condition variable, hold only the mutex paired with that condition variable.
+
+Notice that our pseudocode wrapped `wait(cv, m)` in a `while` loop rather than an `if`. Why is `if` broken even when every state check holds `m`? That is the next lesson: [Why condition variables use while, not if](/en/learn/os/mesa-semantics-and-while/).
+
+## Quiz
+
+<Quiz questions={CONDITION_VARIABLE_BASICS_QUIZ} />
+
+## Sources
+
+- OSTEP v1.10 [Chapter 30, Condition Variables](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-cv.pdf): 30.1 definition of condition variables, why `wait` takes a lock parameter, lost wakeup without a state variable and mutex
+- POSIX.1-2024 [pthread_cond_wait](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_cond_wait.html) (atomic release and sleep, re-acquire before return, releases only the given mutex), [pthread_cond_signal](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_cond_signal.html) (no effect when no thread is blocked), [XBD 4.15.2 Memory Synchronization](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap04.html#tag_04_15_02)
+- Experiments were run while writing this lesson on x86-64 Linux 6.18 WSL2 (Intel Core i5-14400, Ubuntu 24.04, glibc 2.39, gcc 13.3) pinned to three logical CPUs (0 to 2), using C test programs.

@@ -1,0 +1,91 @@
+import { BinarySemaphoreVsMutexScene } from "@/animations/binary-semaphore-vs-mutex/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { BINARY_SEMAPHORE_VS_MUTEX_QUIZ } from "./binary-semaphore-vs-mutex.quiz";
+
+앞 레슨에서 초깃값이 1 인 세마포어를 잠금처럼 쓸 수 있다고 보았습니다. 실제로 값이 1 에서 0 으로 내려가면 다음 스레드는 잠들고, 먼저 들어간 스레드가 값을 1 로 올리면 다음 스레드가 들어갑니다.
+
+겉모습이 똑같아 보이는 이 **이진 세마포어**는 정말 뮤텍스와 같은 도구일까요? 한 가지 근본적인 차이, 곧 **"주인이 있느냐 없느냐"**가 결정적인 갈림길을 만듭니다.
+
+## 한눈에 보기
+
+- 이진 세마포어에는 **주인이라는 개념이 없다**. 어떤 스레드든 `sem_post` 를 부를 수 있고, 실수로 여러 번 불러도 막지 않는다.
+- 잠긴 이진 세마포어에 다른 스레드가 `sem_post` 를 부르면 값이 올라가 **두 스레드가 임계 구역에 함께 들어가는 사고**가 난다.
+- 뮤텍스에는 **주인**이 있다. 오류 검사 뮤텍스는 주인이 아닌 스레드의 `unlock` 을 `EPERM` 으로 거절한다.
+- 주인이 없으므로 세마포어에는 **우선순위 상속**을 적용할 수 없고, 교착 탐지기도 누가 쥐었는지 화살표를 그리지 못한다.
+- 반대로 주인이 없기 때문에 세마포어는 한 스레드가 기다리고 다른 스레드가 깨우는 **순서 맞추기**에 쓸 수 있다.
+
+## 애니메이션으로 보기
+
+위의 알약 둘은 동기화 도구의 값(또는 잠금 상태)과 **주인 기록**을 보여 줍니다. 이진 세마포어에서는 주인 알약이 늘 회색("기록 안 함")이고, 오류 검사 뮤텍스에서는 방에 들어간 스레드가 파란색 주인으로 적힙니다.
+
+가운데 구역은 왼쪽(좁은 화면에서는 위)부터 **밖**, **줄: 잠들어 기다림**, **방: 임계 구역**입니다. 스레드 상자는 회색이 대기, 파란색이 방 안, 주황색이 남의 `sem_post` 통과(`post!`), 빨간색이 잠듦 또는 오류와 충돌, 초록색이 완료입니다. 아래 판정 알약은 이번 단계에서 생긴 사고(`EPERM`, 동시 진입, 초깃값 초과)나 정상 결과를 요약합니다.
+
+<BinarySemaphoreVsMutexScene />
+
+- [2단계](?s=0&step=2#anim-1): T1 이 방 안에 있는데 T2 가 실수로 `sem_post(s)` 를 부른다. 주인 검사가 없어 통과하고 `s` 가 1 이 된다.
+- [3단계](?s=0&step=3#anim-1): T3 이 `sem_wait(s)` 를 통과해 T1 과 T3 둘 다 방 안에 들어가 상호 배제가 깨진다.
+- [5단계](?s=0&step=5#anim-1): T1 과 T3 이 각각 `sem_post(s)` 를 부르자 `s` 가 초깃값 1 을 넘어 2 로 불어난다.
+- 둘째 시나리오 [2단계](?s=1&step=2#anim-1): 오류 검사 뮤텍스에서는 주인이 T1 이라 T2 의 `unlock(m)` 이 `EPERM` 으로 거절된다.
+- 둘째 시나리오 [3단계](?s=1&step=3#anim-1): T1 이 여전히 주인이므로 T3 은 줄에서 잠들어 상호 배제가 지켜진다.
+
+## 주인이 없는 세마포어
+
+세마포어는 그저 정수 하나일 뿐 **"누가 이 값을 줄였는가"**를 기억하지 않습니다. `sem_post` 를 부르는 스레드가 앞서 `sem_wait` 를 불렀어야 한다는 규칙이 아예 없습니다.
+
+이 성질 때문에 이진 세마포어에서는 두 가지 사고가 쉽게 납니다. 첫째, 쥐고 있지 않은 스레드가 `sem_post` 를 불러 잠금을 남몰래 풀어 버릴 수 있습니다. 둘째, 예외 처리 경로 등에서 `sem_post` 를 한 번 더 부르면 값이 1 을 넘어 2, 3 으로 자라나고, 그 뒤로는 여러 스레드가 임계 구역에 동시에 들어옵니다.
+
+직접 실행해 확인해 보았습니다.
+
+```text
+init=1, two sem_post without wait -> sem_getvalue=3
+main sem_wait on init=1 -> sem_getvalue=0
+  other thread sem_post: rc=0
+after other thread sem_post -> sem_getvalue=1
+  other thread ERRORCHECK unlock: rc=1 (Operation not permitted)
+```
+
+초깃값 1 인 세마포어에 `sem_wait` 없이 `sem_post` 를 두 번 부르자 값이 3 이 되었고 오류는 없었습니다. 주 스레드가 `sem_wait` 로 0 을 만든 뒤 다른 스레드가 `sem_post` 를 불러도 반환값 0 으로 성공해 값이 1 로 돌아갔습니다.
+
+반면 `PTHREAD_MUTEX_ERRORCHECK` 뮤텍스는 다른 스레드가 `pthread_mutex_unlock` 을 부르자 `EPERM`(1, Operation not permitted)을 돌려주며 잠금을 유지했습니다.
+
+> 기본 종류(`PTHREAD_MUTEX_DEFAULT`)나 `PTHREAD_MUTEX_NORMAL` 뮤텍스에서 남이 풀면 POSIX 상 정의되지 않은 동작입니다. 오류 검사가 필요하면 `PTHREAD_MUTEX_ERRORCHECK` 를 씁니다([같은 스레드가 두 번 잠그면: 뮤텍스의 종류](/learn/os/recursive-mutex/)).
+
+## 주인이 없어서 못 하는 두 가지
+
+주인 기록이 없다는 점은 실수 차단만이 아니라 운영체제 기능 두 가지에도 바로 영향을 줍니다.
+
+| 기능 | 뮤텍스 (주인 있음) | 이진 세마포어 (주인 없음) |
+|---|---|---|
+| 남의 풀기 차단 | 주인과 다르면 오류(`ERRORCHECK`) | 어떤 스레드든 `sem_post` 성공 |
+| 값 상한 | 잠김 또는 비어 있음 두 상태 | `sem_post` 마다 계속 올라감 |
+| 우선순위 상속 | 주인 스레드의 우선순위를 끌어올림 | 누구를 올려야 할지 알 수 없어 불가 |
+| 교착 탐지 | "A 가 기다리는 잠금의 주인은 B" 화살표 가능 | 누가 `sem_post` 해 줄지 몰라 화살표 불가 |
+| 다른 스레드가 깨우기 | 주인만 풀 수 있어 부적합 | 초깃값 0 으로 신호 보내기에 적합 |
+
+[우선순위 역전과 우선순위 상속](/learn/os/priority-inversion/)에서 보았듯, 높은 우선순위 스레드가 잠금을 기다릴 때 커널이 낮은 우선순위 주인의 우선순위를 잠시 높여 주려면 **누가 주인인지** 알아야 합니다. 세마포어는 주인이 없으므로 우선순위 상속을 걸 수 없습니다.
+
+교착 상태 진단 도구도 마찬가지입니다. 누가 잠금을 쥐었는지 알면 "T1 이 기다리는 잠금을 T2 가 쥐고, T2 가 기다리는 잠금을 T1 이 쥔다"는 고리를 자동으로 찾을 수 있습니다. 세마포어에는 주인이 없어 도구도 누가 `sem_post` 를 불러야 하는지 알지 못합니다.
+
+## 반대로 주인이 없어서 좋은 자리
+
+주인이 없다는 성질이 단점만은 아닙니다. 앞 레슨의 **순서 맞추기**를 떠올려 보십시오. 부모 스레드가 `sem_wait(s)` 로 잠들고, 전혀 다른 스레드인 자식이 일을 마친 뒤 `sem_post(s)` 로 깨웁니다.
+
+기다리는 스레드와 깨우는 스레드가 서로 다릅니다. 주인만 풀 수 있는 뮤텍스로는 이런 "한쪽이 기다리고 다른 쪽이 신호를 보내는" 패턴을 만들 수 없습니다. 그래서 규칙은 분명합니다.
+
+- **상호 배제(임계 구역 보호)**에는 주인이 있는 **뮤텍스**를 쓴다.
+- **자원 개수 세기와 스레드 간 순서 맞추기**에는 **세마포어**를 쓴다.
+
+또한 `sem_post` 는 POSIX 가 **비동기 시그널 안전(async-signal-safe)**하다고 정한 몇 안 되는 동기화 함수입니다. 시그널 처리기 안에서는 뮤텍스를 잠그거나 풀 수 없지만, `sem_post` 는 안전하게 불러 대기 중인 스레드를 깨울 수 있습니다.
+
+다음 레슨 [세마포어로 만든 유한 버퍼](/learn/os/semaphore-bounded-buffer/)에서는 세마포어 셋을 엮어 생산자와 소비자가 데이터를 주고받는 버퍼를 만들고, 잠금 순서가 어긋날 때 생기는 교착 상태를 봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={BINARY_SEMAPHORE_VS_MUTEX_QUIZ} />
+
+## 출처
+
+- OSTEP v1.10 [31장 Semaphores](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-sema.pdf): 31.2 이진 세마포어(잠금으로 쓰기), 31.3 순서 맞추기(초깃값 0)
+- POSIX.1-2024 [sem_post](https://pubs.opengroup.org/onlinepubs/9799919799/functions/sem_post.html)(주인 제약 없음, async-signal-safe, `SEM_VALUE_MAX` 넘으면 `EOVERFLOW`), [pthread_mutex_lock](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_lock.html)(뮤텍스 주인 개념과 `PTHREAD_MUTEX_ERRORCHECK` 의 `EPERM`)
+- POSIX.1-2024 [pthread_mutexattr_setprotocol](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutexattr_getprotocol.html)(`PTHREAD_PRIO_INHERIT` 가 뮤텍스 주인의 우선순위를 끌어올림)
+- 실험은 이 글을 쓸 때 x86-64 리눅스 6.18 WSL2(Intel Core i5-14400, Ubuntu 24.04, glibc 2.39, gcc 13.3)에서 논리 CPU 셋(코어 0 ~ 2)으로 제한해 돌렸습니다. 시험 프로그램은 C 로 짰습니다.

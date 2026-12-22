@@ -22,7 +22,7 @@
    팀 작업에서는 worker가 증거를 반환하고 리드만 통합 문서와 버전을 갱신한다. `docs/agent-workflow.md` 참고.
 2. 검증을 통과하기 전에는 커밋/산출물 전달을 하지 않는다:
    - 항상 `npm run verify` (typecheck, lint, format:check, Vitest, 훅 합성 검사, build)
-   - 화면·경로·레슨을 바꿨으면 `npm run verify:full` (verify + Docker 갱신 + Playwright desktop/mobile)
+   - 레슨과 장면만 바꿨으면 `npm run verify:changed` (verify + Docker 갱신 + 변경분 e2e, ADR-0017). 공용 화면·CSS·부품·경로를 바꿨으면 `npm run verify:full` (전체 e2e)
 3. 버전을 판단해 올린다 (아래 "버전 정책").
 4. 산출물 전달: `npm run docker:up` 으로 컨테이너를 갱신하고 http://localhost:8084 주소와
    `test-results/screens/` 의 desktop, mobile 스크린샷을 직접 확인한 뒤 보고한다.
@@ -79,7 +79,7 @@ algomaster.io 의 단계 재생 방식만 참고하고 내용은 모두 직접 �
 | `docs/session-log.md` | 세션별 진행 이력. **"언제 무슨 일" SSOT** (최신이 위) |
 | `docs/todo.md` | 미해결·향후 작업만 (P1~P4). 완료분은 session-log 로 |
 | `docs/changelog.md` | 릴리스 단위 사람용 요약 |
-| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로, 0004 묶음 페이지, 0005 줄바꿈, 0006 역슬래시 글리프, 0007 쪽 목차, 0008 좁은 장면 배치, 0009 터치 크기, 0010 단계 주소, 0011 재생기 전체 화면, 0012 목차 기본 펼침, 0013 Vercel 배포, 0014 정지 장면, 0015 같은 크기의 무대와 장면 도구, 0016 큰 레슨 나누기 |
+| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로, 0004 묶음 페이지, 0005 줄바꿈, 0006 역슬래시 글리프, 0007 쪽 목차, 0008 좁은 장면 배치, 0009 터치 크기, 0010 단계 주소, 0011 재생기 전체 화면, 0012 목차 기본 펼침, 0013 Vercel 배포, 0014 정지 장면, 0015 같은 크기의 무대와 장면 도구, 0016 큰 레슨 나누기, 0017 e2e 단일 스윕과 변경분 검증 |
 | `docs/plans/*.md` | 앞으로 만들 것 - 0001 MVP(M1, v1.0, 로드맵), 0002 참고 사이트 관찰, 0003 콘텐츠 로드맵(자율 확장 순서), 0004 레슨 가독성과 다듬기 차례, 0005 큰 레슨 나누기와 새 장면, 0006 레슨에서 언어와 프레임워크 빼기(지금 하는 일) |
 | `docs/guides/*.md` | 현재 구현된 동작·코드 위치 (기능별) - deploy(Vercel 운영, 로컬 Docker) |
 | `docs/feedback-archive/` | 처리 완료한 사용자 피드백 보관소 |
@@ -90,12 +90,14 @@ algomaster.io 의 단계 재생 방식만 참고하고 내용은 모두 직접 �
 ```bash
 npm run dev            # 개발 서버 http://localhost:3000 (AGENTS.md 끝 Next.js 관리 블록을 다시 쓴다)
 npm run verify         # typecheck + lint + format:check + test + test:hooks + build (out/)
-npm run verify:full    # verify + docker:up + e2e. 화면·경로·레슨을 바꿨을 때
+npm run verify:changed # verify + docker:up + e2e:changed. 레슨·장면 묶음 작업용 (ADR-0017)
+npm run verify:full    # verify + docker:up + e2e 전체. 공용 UI·CSS·부품 변경 또는 전체 회귀 점검
 scripts/light.sh <명령> # 무거운 명령은 이것으로 감싼다: 코어 3개, 메모리 3GB, 낮은 우선순위 (사용자가 같은 PC 에서 일한다)
 npm run docker:up      # 정적 빌드 이미지로 http://localhost:8084 갱신 (docker compose up -d --build)
 npm run docker:down    # 컨테이너 내리기
 npm run deploy:site    # 예비 경로: CLI 로 Vercel 운영 배포 (평소에는 main 푸시가 배포, ADR-0013)
-npm run e2e            # Playwright desktop(1440x900) + mobile(Pixel 7), E2E_BASE_URL 기본 http://localhost:8084
+npm run e2e:changed    # 변경된 레슨·묶음·장면 + 공용 스모크 + 전체 HTML 정적 검사 (공용 코드 변경 시 자동 full, ADR-0017)
+npm run e2e            # 전체 Playwright desktop(1440x900) + mobile(Pixel 7), E2E_BASE_URL 기본 http://localhost:8084
 npm run format         # Prettier 쓰기 (md, mdx 는 제외)
 npx playwright install chromium   # @playwright/test 버전을 바꾼 뒤
 ```
@@ -141,6 +143,7 @@ src/
 ├── animations/<slug>/                  # frames.ts(scenarios, describe) + frames.test.ts + scene.tsx(장면 도구). <name>-demo.tsx 는 옛 장면
 ├── animations/scenes.test.ts           # 모든 새 장면의 공통 규칙(단계 수, 설명 길이, 두 언어)
 └── mdx-components.tsx                  # MDX 요소 대응: pre -> CodeBlock, table -> sh-table, h2/h3 -> 앵커 id
+e2e/scope.ts                            # e2e 실행 범위 결정(full / changed, 공용 코드 변경 시 자동 full, ADR-0017)
 e2e/stage.spec.ts                       # 모든 새 장면의 크기, 겹침, 넘침, 가운데 놓임을 재는 검사. e2e/test.ts 는 함께 쓰는 test
 e2e/smoke.spec.ts                       # Playwright 시나리오 (스크린샷 test-results/screens/)
 deploy/                                 # web.Dockerfile(node:24-slim 빌드 -> nginx), nginx.conf

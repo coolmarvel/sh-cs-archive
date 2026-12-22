@@ -1,0 +1,98 @@
+import { BlockingBoundedQueueScene } from "@/animations/blocking-bounded-queue/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { BLOCKING_BOUNDED_QUEUE_QUIZ } from "./blocking-bounded-queue.quiz";
+
+Consider a service that builds thumbnails for uploaded images. Request threads place jobs into a queue and reply right away, while a pool of worker threads pulls jobs from the queue and processes them.
+
+If traffic spikes and the queue grows without bound, memory runs out and the whole process crashes. If the queue is empty and workers spin, CPU cycles burn away. Wrapping the previous lesson's mutex, two condition variables, and fixed-size ring buffer gives a **blocking bounded queue** built for this job.
+
+## At a glance
+
+- A blocking bounded queue combines **one mutex, two condition variables (`not_full`, `not_empty`), and a fixed-size circular buffer**.
+- When full or empty, callers pick among four policies: **fail fast (`EAGAIN`), block indefinitely, timed wait (`ETIMEDOUT`), or drop**.
+- Capacity defines **how far behind consumers may fall**; an unbounded queue hides pressure until memory runs out all at once.
+- Too small a capacity forces threads to sleep and wake on nearly every item, making transfers **tens of times slower**.
+- Shut down cleanly with a **`closed` flag plus `broadcast`**, or by enqueuing one **poison item** per consumer so no worker hangs forever.
+
+## Watch it step by step
+
+The two top pills show how full the queue is (`Filled k / 2`) and whether it is `open` or `closed`. The three zones in the middle are **Producers / `not_full`**, **Bounded queue (2)**, and **Consumers / `not_empty`**.
+
+Empty queue slots are dashed, filled slots are teal, and a slot just modified lifts in orange. Thread blocks are gray when ready, blue when active or woken, orange when sleeping, red when rejected (`EAGAIN`, `ETIMEDOUT`), and green once finished or cleanly exited. The bottom pill summarizes each policy result and shutdown step.
+
+<BlockingBoundedQueueScene />
+
+- [Step 2](?s=0&step=2#anim-1): The queue is full with `[J1, J2]`. Non-blocking `try_put` from P1 returns `EAGAIN` immediately without sleeping.
+- [Step 4](?s=0&step=4#anim-1): P2 sleeps up to 200 ms and P3 blocks indefinitely in `not_full`. Backpressure slows P3 down.
+- [Step 5](?s=0&step=5#anim-1): After 200 ms with no free slot, P2 wakes with `ETIMEDOUT` and rejects `J4`.
+- [Step 6](?s=0&step=6#anim-1): C removes `J1` and signals `not_full`, waking P3 so it can insert `J5`.
+- Second scenario [step 3](?s=1&step=3#anim-1): P sets `closed = 1` and calls `broadcast(not_empty)`, waking both C1 and C2 to exit cleanly on `EOF`.
+
+## Four policies when the queue is full
+
+The skeleton of a blocking bounded queue is the two-CV bounded buffer from the previous lesson. OS primitives like POSIX pipes (`pipe(7)`, where `write` blocks when full or returns `EAGAIN` with `O_NONBLOCK`) and POSIX message queues (`mq_send`, `mq_timedsend`) follow the exact same model.
+
+When a queue is full or empty, callers choose among four behaviors:
+
+| Policy | When full (`put`) | When empty (`take`) | Typical fit |
+|---|---|---|---|
+| Fail fast | Returns `EAGAIN` immediately | Returns `EAGAIN` immediately | Front-end endpoints with strict latency budgets |
+| Block indefinitely | Sleeps on `not_full` until room opens | Sleeps on `not_empty` until an item arrives | Pipelines matching producer rate to consumer rate |
+| Timed wait | Waits up to a deadline, then `ETIMEDOUT` | Waits up to a deadline, then `ETIMEDOUT` | Absorbing brief bursts before shedding load |
+| Drop | Discards the newest or oldest item | Not applicable | Telemetry, logs, or packet queues valuing freshness |
+
+For timed waits, use **`CLOCK_MONOTONIC`** instead of wall-clock `CLOCK_REALTIME` ([When the owner disappears holding the lock](/en/learn/os/lock-owner-death/)). Passing `CLOCK_MONOTONIC` to POSIX.1-2024 `pthread_cond_clockwait` (or configuring `pthread_condattr_setclock`) prevents backward clock jumps from stretching a timeout indefinitely. In our test, a 200 ms monotonic wait on a full capacity-2 queue returned `ETIMEDOUT` after 200.1 ms.
+
+## Backpressure and capacity experiment
+
+An unbounded queue never tells producers that consumers have fallen behind. Responses look healthy while memory quietly fills, until out-of-memory kills the process all at once. A finite capacity applies **backpressure**, slowing or rejecting upstream producers as soon as the queue fills.
+
+Yet making capacity too tiny has a steep performance cost. I timed 1 producer and 1 consumer passing 500,000 items through a ring-buffer queue (1 mutex, 2 CVs), varying only the capacity across three runs each.
+
+| Capacity | Elapsed time (3-run range) | Producer waits | Consumer waits |
+|---|---|---|---|
+| `2` | 6,836.3 to 7,471.1 ms | 222,550 to 227,970 | 222,660 to 227,711 |
+| `64` | 256.3 to 268.9 ms | 7,781 to 7,898 | 7,954 to 8,017 |
+| `1024` | 96.7 to 99.6 ms | 138 to 478 | 1,911 to 2,458 |
+
+At capacity 2, the two threads slept and woke roughly 450,000 times for 500,000 items, taking around 7 seconds. Raising capacity to 64 cut sleeps to about 16,000 and sped up transfers nearly 28x; capacity 1024 finished in under 100 ms, **over 70x faster**. Capacity balances bounded memory against wakeup overhead.
+
+## Clean shutdown and memory visibility
+
+Workers typically call `take()` in an infinite loop. If producers simply exit when done, every consumer stays asleep on `not_empty` forever. Two patterns shut them down cleanly:
+
+```text
+// Pattern 1: closed flag + broadcast (drains remaining items, then returns EOF)
+close(q):
+  lock(m)
+  q.closed = 1
+  broadcast(not_empty)     // wake every sleeping consumer
+  broadcast(not_full)
+  unlock(m)
+
+take(q, out):
+  lock(m)
+  while (q.count == 0 && !q.closed)
+      wait(not_empty, m)
+  if (q.count == 0 && q.closed) {
+      unlock(m)
+      return EOF           // clean exit
+  }
+  ...
+```
+
+1. **Closed flag plus `broadcast`**: set `closed = 1` under the lock and call `broadcast` to wake all waiting consumers. Consumers finish any items still in the queue and then receive `EOF`, just like closing the write end of a Unix pipe causes `read` to return `0` after draining remaining bytes.
+2. **Poison pill (sentinel item)**: if the queue has no `close` operation, producers enqueue a special "stop" item. With multiple consumers, insert **one poison item per consumer** so every worker receives one and exits.
+
+Finally, memory visibility comes automatically from the mutex. Everything the producer wrote into a job before unlocking in `put` happens-before what the consumer reads after locking in `take` under POSIX XBD 4.15.2 ([Write order and visibility order](/en/learn/os/memory-ordering/)).
+
+## Quiz
+
+<Quiz questions={BLOCKING_BOUNDED_QUEUE_QUIZ} />
+
+## Sources
+
+- OSTEP v1.10 [Chapter 30, Condition Variables](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-cv.pdf): Figure 30.14 (multi-slot bounded buffer with one lock and two condition variables)
+- POSIX.1-2024 [pthread_cond_clockwait](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_cond_clockwait.html) (`CLOCK_MONOTONIC`, `ETIMEDOUT`), [pthread_cond_signal](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_cond_signal.html) (`pthread_cond_broadcast`), [XBD 4.15.2 Memory Synchronization](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap04.html#tag_04_15_02)
+- Linux man-pages [pipe(7)](https://man7.org/linux/man-pages/man7/pipe.7.html) (bounded kernel buffer, blocking `write`, `EAGAIN` with `O_NONBLOCK`, `EOF` after closing write end), [mq_send(3)](https://man7.org/linux/man-pages/man3/mq_send.3.html) (`mq_maxmsg` limit, blocking, `EAGAIN` with `O_NONBLOCK`, `mq_timedsend`)
+- Experiments were run while writing this lesson on x86-64 Linux 6.18 WSL2 (Intel Core i5-14400, Ubuntu 24.04, glibc 2.39, gcc 13.3) pinned to three logical CPUs (0 to 2), using C test programs.

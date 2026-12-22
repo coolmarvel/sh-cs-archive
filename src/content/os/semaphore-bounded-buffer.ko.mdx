@@ -1,0 +1,109 @@
+import { SemaphoreBoundedBufferScene } from "@/animations/semaphore-bounded-buffer/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SEMAPHORE_BOUNDED_BUFFER_QUIZ } from "./semaphore-bounded-buffer.quiz";
+
+빵집 진열대에는 빵을 두 개까지만 올려둘 수 있습니다. 제빵사(생산자)는 빵을 구워 빈 칸에 놓고, 손님(소비자)은 진열대에서 빵을 집어 갑니다. 진열대가 꽉 찼으면 제빵사가 기다리고, 진열대가 비었으면 손님이 기다립니다.
+
+컴퓨터에서 이런 고정 크기 진열대를 **유한 버퍼(bounded buffer)**라고 부릅니다. 세마포어 몇 개를 어떤 순서로 써야 제빵사와 손님이 꼬이지 않고 안전하게 값을 주고받을 수 있을까요?
+
+## 한눈에 보기
+
+- 유한 버퍼에는 세 조건이 필요하다: **비면 소비자가 대기**, **가득 차면 생산자가 대기**, **버퍼를 고칠 때는 한 스레드만 진입**.
+- 조건마다 세마포어를 하나씩 둔다: 빈 칸 수 `empty`(초깃값 N), 찬 칸 수 `full`(초깃값 0), 버퍼 잠금 `mutex`(초깃값 1).
+- 생산자가 넣고 소비자가 꺼내도 **`empty + full + 진행 중인 칸 = N`** 이 늘 유지된다.
+- `mutex` 를 `empty`, `full` 바깥에 두면 한쪽이 **잠금을 쥔 채 잠들어 교착 상태**가 된다.
+- 잠들 수 있는 `wait(empty)` 와 `wait(full)` 은 반드시 `mutex` 밖에 두고, `mutex` 는 버퍼를 고치는 줄만 감싼다.
+
+## 애니메이션으로 보기
+
+위쪽 가운데 구역은 두 칸짜리 버퍼 `buf` 입니다. 빈 칸은 점선, 값이 들어간 칸은 청록색, 방금 넣거나 꺼낸 칸은 주황색으로 떠오릅니다. 양옆(좁은 화면에서는 위쪽) 카드는 생산자 P 와 소비자 C 의 마지막 호출과 상태(잠금 `mutex` 를 쥐었는지 포함)를 보여 줍니다.
+
+가운데 줄 카드 셋은 세마포어 `empty`, `mutex`, `full` 의 값과 기다리는 스레드입니다. 값이 바뀐 세마포어는 보라색으로, 기다리는 스레드가 있는 세마포어는 빨간색으로 바뀝니다. 맨 아래 알약은 바른 순서에서 불변식 `empty + full + 진행 = 2` 를, 잘못된 순서에서 교착 상태를 보여 줍니다.
+
+<SemaphoreBoundedBufferScene />
+
+- [1단계](?s=0&step=1#anim-1): 빈 버퍼에서 소비자 C 가 `wait(full)` 을 부르고 잠든다. `mutex` 는 쥐지 않아 P 가 막히지 않는다.
+- [6단계](?s=0&step=6#anim-1): P 가 A, B 두 칸을 채우고 `mutex` 를 놓는다. 버퍼 `[A, B]` 가 가득 찼다.
+- [7단계](?s=0&step=7#anim-1): 셋째 값 C 를 넣으려던 P 가 `wait(empty)` 에서 잠든다. 역시 `mutex` 는 비어 있어 C 가 꺼낼 수 있다.
+- 둘째 시나리오 [2단계](?s=1&step=2#anim-1): `mutex` 를 바깥에 둔 판에서 C 가 `mutex` 를 쥔 채 `full` 에서 잠든다.
+- 둘째 시나리오 [3단계](?s=1&step=3#anim-1): P 는 `mutex` 를 기다리며 잠든다. 빈 칸이 둘인데도 둘 다 멈춘 교착 상태다.
+
+## 세마포어 셋과 불변식
+
+유한 버퍼(용량 N)는 빈 칸을 세는 `empty`, 찬 칸을 세는 `full`, 그리고 버퍼 배열과 인덱스를 고치는 동안 한 스레드만 들어가게 하는 `mutex` 셋으로 짭니다. OSTEP 그림 31.12 의 풀이입니다.
+
+| 세마포어 | 세는 것 | 초깃값 (용량 2 기준) |
+|---|---|---|
+| `empty` | 지금 비어 있는 칸 수 | `2` |
+| `full` | 지금 값이 들어 있는 칸 수 | `0` |
+| `mutex` | 버퍼를 고치는 동안의 상호 배제 | `1` (실무에서는 뮤텍스) |
+
+```text
+put(x):
+  sem_wait(empty)     // 빈 칸이 날 때까지 잠든다
+  sem_wait(mutex)     // 버퍼를 고치는 동안만 잠근다
+  buf[in] = x
+  in = (in + 1) % N
+  sem_post(mutex)
+  sem_post(full)      // 찬 칸이 하나 늘었다
+
+take():
+  sem_wait(full)      // 찬 칸이 날 때까지 잠든다
+  sem_wait(mutex)
+  x = buf[out]
+  out = (out + 1) % N
+  sem_post(mutex)
+  sem_post(empty)     // 빈 칸이 하나 늘었다
+  return x
+```
+
+`put` 은 빈 칸 하나를 `full` 쪽으로 옮기고, `take` 는 찬 칸 하나를 `empty` 쪽으로 되돌립니다. 어느 순간에 멈춰 세어 보아도 `empty` 의 값, `full` 의 값, 그리고 `wait` 를 통과해 아직 `post` 하지 않은 진행 중 칸 수의 합은 **늘 버퍼 용량 N** 입니다.
+
+> 상호 배제용 `mutex` 자리는 세마포어(1) 대신 실제 POSIX 뮤텍스(`pthread_mutex_lock`/`unlock`)를 쓰는 편이 주인 검사 면에서 더 안전합니다. 핵심은 어느 잠금을 쓰든 **잠들 수 있는 `empty`, `full` 대기를 잠금 밖에 두는 것**입니다.
+
+## 잠금을 바깥에 두면: OSTEP 그림 31.11 의 교착
+
+언뜻 보면 `put` 과 `take` 전체를 `mutex` 로 감싸는 편이 더 깔끔해 보입니다. 하지만 이렇게 순서를 바꾸면 곧바로 교착 상태에 빠집니다.
+
+```text
+put_deadlock(x):
+  sem_wait(mutex)     // 먼저 잠그고
+  sem_wait(empty)     // 그 안에서 빈 칸을 기다린다 (위험!)
+  buf[in] = x
+  in = (in + 1) % N
+  sem_post(full)
+  sem_post(mutex)
+```
+
+소비자가 먼저 빈 버퍼에 들어오면 무슨 일이 생길까요?
+
+1. 소비자가 `wait(mutex)` 를 통과해 `mutex` 를 0 으로 만든다.
+2. 이어서 `wait(full)` 을 부르지만 버퍼가 비어 `full` 이 0 이므로 **`mutex` 를 쥔 채 잠든다**.
+3. 생산자가 값을 넣으려고 `wait(mutex)` 를 부르지만 `mutex` 가 0 이라 잠든다.
+4. 소비자는 생산자의 `post(full)` 을, 생산자는 소비자의 `post(mutex)` 를 기다리는 고리가 완성된다.
+
+생산자가 먼저 돌아도 같습니다. 두 칸을 채운 생산자가 셋째 값을 넣으려 `mutex` 를 쥔 채 `empty` 에서 잠들고, 소비자는 `mutex` 문턱을 넘지 못합니다. OSTEP 은 바른 풀이로 고치는 이 과정을 **잠금의 범위를 줄인다(reduce the scope of the lock)**고 표현합니다.
+
+## 실험: 바른 순서와 잠금 먼저 순서
+
+용량 2 인 원형 버퍼를 POSIX 세마포어로 짜서 비교했습니다. 바른 순서는 생산자 둘, 소비자 둘이 값 200,000 개를 주고받게 했고, 잠금 먼저 순서는 소비자 먼저 시작과 생산자 먼저 시작을 각각 세 번씩 돌렸습니다.
+
+| 구성 | 결과 (3번) | 관찰 |
+|---|---|---|
+| 바른 순서 (2P 2C, 200,000개) | 3번 모두 완료 (886.3 ~ 936.3 ms) | 넣은 합과 꺼낸 합 모두 `20000100000` 으로 일치 |
+| 잠금 먼저, 소비자 먼저 (1P 1C) | 3번 모두 300 ms 뒤에도 멈춤 | `put=0, taken=0, empty=2, full=0, mutex=0` |
+| 잠금 먼저, 생산자 먼저 (1P 1C) | 3번 모두 300 ms 뒤에도 멈춤 | `put=2, taken=0, empty=0, full=2, mutex=0` |
+
+잠금 먼저 판은 어느 쪽이 먼저 시작하든 한 번도 예외 없이 멈췄습니다. 그리고 앞 레슨에서 보았듯 세마포어에는 주인이 없으므로, 이렇게 멈춘 프로그램은 자동 교착 탐지기로도 "누가 `mutex` 를 쥐었는지" 찾기 어렵습니다. 잠들 수 있는 대기는 반드시 잠금 밖에 두어야 합니다.
+
+그렇다면 아예 **"잠금을 원자적으로 놓으면서 잠드는"** 도구는 없을까요? 다음 레슨 [조건 변수: 잠금을 놓고 잠들기](/learn/os/condition-variable-basics/)에서 그 해답을 봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={SEMAPHORE_BOUNDED_BUFFER_QUIZ} />
+
+## 출처
+
+- OSTEP v1.10 [31장 Semaphores](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-sema.pdf): 31.4 생산자 소비자(유한 버퍼) 문제, 그림 31.11(상호 배제를 잘못 추가해 생기는 교착 상태), 그림 31.12(잠금 범위를 줄인 바른 풀이)
+- POSIX.1-2024 [sem_wait](https://pubs.opengroup.org/onlinepubs/9799919799/functions/sem_wait.html), [sem_post](https://pubs.opengroup.org/onlinepubs/9799919799/functions/sem_post.html), [sem_getvalue](https://pubs.opengroup.org/onlinepubs/9799919799/functions/sem_getvalue.html)
+- 실험은 이 글을 쓸 때 x86-64 리눅스 6.18 WSL2(Intel Core i5-14400, Ubuntu 24.04, glibc 2.39, gcc 13.3)에서 논리 CPU 셋(코어 0 ~ 2)으로 제한해 돌렸습니다. 시험 프로그램은 C 로 짰습니다.

@@ -1,7 +1,7 @@
 ---
 title: 세션 로그
 created: 2026-12-15
-updated: 2026-12-21
+updated: 2026-12-22
 domain: development
 ---
 
@@ -11,6 +11,18 @@ domain: development
 (커밋은 성긴 단위라 git history 를 이력 SSOT 로 삼지 않는다.)
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
+
+## 2026-12-22 - 세마포어와 생산자 소비자를 작은 레슨 일곱 편으로 나누고 e2e 와 TS 메모리 최적화 (v1.27.0, MINOR: 새 레슨 공개)
+
+- **요청/피드백**: (1) `v1.26.0` 경쟁 상태와 뮤텍스 뒤를 이어 3차 운영체제 다섯째 묶음 **세마포어와 생산자 소비자**를 `plans/0006` 규칙대로 언어와 프레임워크 없이 작은 레슨으로 나눔. (2) 작업 중 사용자가 JS/TS 언어 서버 메모리 이슈와 1시간 가까이 걸리는 e2e 실행 시간을 지적해, 제안한 세 가지 최적화(단일 스윕과 정적 검사 이관, 변경분 e2e 분리, TS/VS Code 메모리 설정과 캐시 정리)를 모두 적용하고 검증.
+- **나눈 레슨 7편 (`src/content/os/semaphore.group.ts`, id `semaphore`, 옛 slug `semaphore-producer-consumer`)**: 세마포어: 정수와 두 동작(`semaphore-basics`), 이진 세마포어와 뮤텍스의 차이(`binary-semaphore-vs-mutex`), 세마포어로 만든 유한 버퍼(`semaphore-bounded-buffer`), 조건 변수: 잠금을 놓고 잠들기(`condition-variable-basics`), 조건 변수는 왜 if 가 아니라 while 인가(`mesa-semantics-and-while`), 조건 변수 둘: 맞는 쪽만 깨우기(`two-condition-variables`), 막는 유한 큐: 용량, 배압, 종료(`blocking-bounded-queue`). **20/54 완료**(작은 레슨 155편, 공개 레슨 총 **190개**). 옛 주소 `/learn/os/semaphore-producer-consumer/` 는 묶음 쪽을 보여 준다. 자바와 특정 언어 이름 0건(C 와 셸은 출처의 실험 환경 줄에만 기록).
+- **장면 7개**: `@/components/stage` 만 써서 새로 그림(시나리오 2 ~ 3개, 두 언어, 두 캔버스 960x540, 400x460). `stage.spec.ts` 첫 실행에서 걸린 `sub` 폭 넘침 3곳(`saw empty` -> `empty?`, `200ms 대기` -> `200ms`, 상자 폭 확대)을 고쳐 14/14 통과했고, 9장 스크린샷 육안 검수에서 좁은 화면 상단 구역 제목 닿음, 데스크톱 3생산자 배치, `mesa-semantics-and-while` 의 빨간 Cross 뒤 `-` 겹침을 다듬고 재촬영해 확인.
+- **실험(저장소 밖 C 프로그램, `scripts/light.sh` 논리 CPU 0 ~ 2, Linux 6.18.54.1-WSL2, Ubuntu 24.04, glibc 2.39, gcc 13.3)**: 7개 실험과 추가 확인을 직접 돌려 실측값을 실음. (1) 10스레드 동시 3개 제한(100 ms): 400.5 ~ 400.6 ms(3/3), `max_active=3`, 50 ms 시점 `sem_getvalue=0`, 끝 값 3. (2) `sem_init(1)` 뒤 `sem_post` 2회 -> 값 3, 다른 스레드 `sem_post` -> `rc=0` 값 1, `PTHREAD_MUTEX_ERRORCHECK` 비소유자 `unlock` -> `EPERM`(1), 순서 맞춤(초기값 0) -> 30.1 ms 대기 뒤 `data=42`. (3) 용량 2, 2P/2C, 20만 건: 바른 순서 886.3 ~ 936.3 ms(3/3, 합 `20000100000` 일치), 잠금 바깥 소비자 먼저 3/3 멈춤(`empty=2, full=0, mutex=0`), 생산자 먼저 3/3 멈춤(`empty=0, full=2, mutex=0`). (4) `pthread_cond_signal` 먼저 뒤 200 ms `CLOCK_MONOTONIC` 대기 -> 200.1 ms 뒤 `ETIMEDOUT`(110), `sem_post` 먼저 -> 0.000 ms, `sem_trywait` 값 0 -> `-1` `EAGAIN`, `pthread_cond_clockwait(CLOCK_MONOTONIC)` -> `ETIMEDOUT`. (5) 용량 2, 1P/2C, 10만 건: `if+broadcast` 5/5 언더플로(10 ~ 90건), `if+signal` 5/5 언더플로(5 ~ 94건), `while+broadcast` 5/5 통과. (6) 6만 건 각 5회: `1cv+signal` 5/5 멈춤(용량 1 1P/2C 2 ~ 6건, 2P/2C 1 ~ 14건, 용량 2 3P/3C 4 ~ 2,019건), `1cv+broadcast` 0/5 멈춤(헛깨어남 1P/2C 4,621 ~ 5,607, 3P/3C 12,504 ~ 12,973), `2cv+signal` 0/5 멈춤(헛깨어남 1P/2C 302 ~ 595, 3P/3C 7,885 ~ 8,304). (7) 1P/1C, 50만 건 각 3회: 용량 2 6,836.3 ~ 7,471.1 ms(잠듦 222,550 ~ 227,970 / 222,660 ~ 227,711), 용량 64 256.3 ~ 268.9 ms(7,781 ~ 7,898 / 7,954 ~ 8,017), 용량 1024 96.7 ~ 99.6 ms(138 ~ 478 / 1,911 ~ 2,458), 가득 찬 용량 2 의 200 ms 시간 제한 넣기 -> 200.1 ms `ETIMEDOUT`.
+- **독립 사실 재대조**: 쓰지 않은 `research` 에이전트가 52개 1차 출처 주장(OSTEP v1.10 30, 31장, POSIX.1-2024 XBD 4.15.2 및 각 함수 명세, Linux man-pages 6.x), 7개 실험, 28개 퀴즈, 35개 단계 링크를 원문 대조. 잡아서 고친 4건(OSTEP 31장 절 번호 31.2/31.3/31.4/31.7 정정, POSIX 기본 뮤텍스 표기 `PTHREAD_MUTEX_DEFAULT` 또는 `PTHREAD_MUTEX_NORMAL` 로 보강, 퀴즈 한 곳에 남은 `"C "` 단어 제거, 두 퀴즈 한영 보기 일치)과 다듬기 6건(30장 Fig 30.2 인용, 표의 `(1)/(0)` 반전 제거, 30.12/30.14 절 표시, 단계 링크 문구, focus 주황색 설명, `pthread_cond_clockwait.html` 과 `#tag_04_15_02` 앵커 보강) 반영.
+- **옛 파일 정리**: `src/animations/semaphore/` 와 `src/content/os/semaphore-producer-consumer.*` 삭제, `src/app/globals.css` 의 미사용 `.stage-dl-state--blocked`, `.stage-sem-*` 33줄 제거, `DESIGN.md` 의 옛 세마포어 장면 줄 제거, `race-condition` 의 옛 링크를 `/learn/os/sync/semaphore/` 로 갱신, `domain-contract.md` 의 `OS-014` 와 `CASE-117 ~ 119`, `CASE-479 ~ 482` 갱신, `e2e/smoke.spec.ts` 옛 시험 제거 및 옛 주소 시험에 `/learn/os/semaphore-producer-consumer/` 추가.
+- **e2e 및 TS 메모리 최적화 (`ADR-0017`)**: (1) 장면 도구 레슨 155편의 단계 링크 범위 검사를 `src/content/links.test.ts`(Vitest)로 이관, `CASE-331` 과 `CASE-028` 을 병렬 `fetch` + `DOMParser`(동시 16건, 543쪽 전체 24.7초)로 통합, 중복 방문하던 4개 `ALL_PAGES` 레이아웃 검사를 페이지 1회 방문 단일 스윕으로 통합. (2) `e2e/scope.ts`, `npm run e2e:changed`, `npm run verify:changed` 추가(공용 코드·CSS 변경 시 자동 `full` 전환, `globals.css` 의 옛 `.stage-*` 순수 삭제는 예외). (3) `.vscode/settings.json`(`maxTsServerMemory: 3072`, `enableProjectDiagnostics: false`, 산출물 감시 제외)과 `tsconfig.json`(`test-results`, `playwright-report` 제외) 추가, 낡은 `.next/dev` 953 MB 삭제.
+- **검증**: `scripts/light.sh npm run verify` 통과(typecheck, lint, format:check, Vitest 236파일 2,265건, 훅 31건, 정적 빌드 543쪽). WSL 의 Docker Desktop 이 꺼져 있어 `npm run docker:up`(http://localhost:8084)은 실행하지 못했고, 빌드된 `out/` 을 `deploy/nginx.conf` 규칙의 로컬 정적 서버로 띄워 두 가지 Playwright 검증을 모두 통과함: (1) 변경분 `npm run e2e:changed` **208 통과, 10 건너뜀, 실패 0 (3.5분)**, (2) 최적화된 전체 `npm run e2e` **657 통과, 7 건너뜀, 실패 0 (33.1분, 기존 60분 대비 약 45% 단축, 변경분은 17배 단축)**. `test-results/screens/desktop-home.png`, `mobile-home.png` 에서 `레슨 190개` 육안 확인.
+- **다음**: 3차 운영체제 여섯째 묶음 **교착 상태**(`deadlock-lock-order`, v1.28.0, `plans/0006` 4절대로 처음부터 언어 없이 설계).
 
 ## 2026-12-21 - 경쟁 상태와 뮤텍스를 작은 레슨 열두 편으로 나눔 (v1.26.0, MINOR: 새 레슨 공개)
 
