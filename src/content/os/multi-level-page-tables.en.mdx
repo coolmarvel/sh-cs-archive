@@ -1,0 +1,88 @@
+import { MultiLevelPageTablesScene } from "@/animations/multi-level-page-tables/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { MULTI_LEVEL_PAGE_TABLES_QUIZ } from "./multi-level-page-tables.quiz";
+
+Dividing a 48-bit virtual address space into 4 KiB pages produces `2^36` (about 68.7 billion) virtual pages. Storing all of them in a flat array at 8 bytes per entry would require **512 GiB per process** just for the page table.
+
+No process that uses only a few megabytes of RAM can afford a 512 GiB page table. Let us see how x86-64 and Linux solve this with a **four-level hierarchy**, and what each flag bit inside a table entry does.
+
+## At a glance
+
+- A flat single-level page table for 48-bit addresses costs **512 GiB per process**, which is completely impractical.
+- A **hierarchical page table** marks unused upper slots `P=0` and allocates zero sub-tables underneath those vast holes.
+- x86-64 four-level paging splits a 48-bit address into **four 9-bit indexes (`PGD`, `PUD`, `PMD`, `PTE`) plus a 12-bit offset**. Each table holds 512 entries of 8 bytes = exactly 4 KiB (one page).
+- Without a TLB, one 4 KiB memory access requires **4 table reads + 1 data access = 5 memory accesses**.
+- Each PTE combines a physical frame number with permission and status bits: `P`, `R/W`, `U/S`, `A`, `D`, `PS`, `G`, and `NX`.
+
+## Follow along with the animation
+
+In the first scenario, the top zone walks four levels from `CR3` (`PGD -> PUD -> PMD -> PTE -> Frame`), while the bottom zone displays six key PTE bits (`P`, `R/W`, `U/S`, `A`, `D`, `NX`). The second scenario shows how a process using only code (`PGD[0]`) and stack (`PGD[255]`) leaves middle holes (`PGD[1..254]`) unallocated. The bottom pill summarizes each step.
+
+- Blue marks active walk levels or enabled permission bits, orange marks newly set bits (`A`, `D`) or hole checks, red marks the 512 GiB flat-table waste, dashed gray marks off bits or unallocated tables, and green marks walk completion or memory savings.
+
+<MultiLevelPageTablesScene />
+
+- 4-level walk: reading `PGD` ([step 1](?s=0&step=1#anim-1)), `PUD`, `PMD` ([step 3](?s=0&step=3#anim-1)), and `PTE` sets `A=1` ([step 4](?s=0&step=4#anim-1)), and the fifth memory access performs the write and sets `D=1` ([step 5](?s=0&step=5#anim-1)).
+- Skipping holes: a flat array demands 512 GiB ([step 0](?s=1&step=0#anim-1)), whereas a hierarchy leaves `PGD[1..254]` as `P=0` ([step 2](?s=1&step=2#anim-1)) and covers code plus stack in just 7 tables (root PGD plus 3 lower tables each, 28 KiB) ([step 3](?s=1&step=3#anim-1)).
+
+## Why a flat page table cannot work
+
+Subtracting the 12 offset bits of a 4 KiB page from a 48-bit virtual address leaves a 36-bit VPN:
+
+1. There are `2^36 = 68,719,476,736` virtual pages.
+2. At 8 bytes (64 bits) per entry, a flat array takes `2^36 x 8 = 2^39` bytes = **512 GiB**.
+3. Almost the entire virtual address space of a typical process is empty.
+
+The solution is to slice the table into 4 KiB chunks and **never allocate empty chunks** (OSTEP chapter 20). Whenever an upper-level entry has `P=0`, no lower-level tables exist for that entire 512 GiB, 1 GiB, or 2 MiB span.
+
+> According to the Linux kernel `page_tables` guide, early Linux covered 4 MiB with a single 1,024-entry table (`swapper_pg_dir`) before evolving to two, four, and five levels as address spaces grew.
+
+## x86-64 four-level (and five-level) tables
+
+Four-level x86-64 paging slices a 48-bit virtual address into **four 9-bit indexes and a 12-bit offset**. Since `2^9 = 512` and `512 x 8 bytes = 4,096 bytes`, every single table fits cleanly inside one 4 KiB page.
+
+| Bit range | Linux name | Kernel shift constant | Span per entry |
+|---|---|---|---|
+| 47 to 39 | PGD (Page Global Directory) | `PGDIR_SHIFT` 39 | 512 GiB |
+| 38 to 30 | PUD (Page Upper Directory) | `PUD_SHIFT` 30 | 1 GiB |
+| 29 to 21 | PMD (Page Middle Directory) | `PMD_SHIFT` 21 | 2 MiB |
+| 20 to 12 | PTE (Page Table Entry) | `PAGE_SHIFT` 12 | 4 KiB |
+| 11 to 0 | In-page offset | | Byte within page (0 to 4,095) |
+
+The CPU's **`CR3` register** holds the physical address of the active PGD. Five-level paging (`CONFIG_X86_5LEVEL`) inserts a **P4D** level between PGD and PUD; under four-level paging, P4D is folded away.
+
+> `PGDIR_SHIFT` 39 comes from `arch/x86/include/asm/pgtable_64_types.h` when `CONFIG_X86_5LEVEL` is disabled (with five-level paging enabled, Linux uses the runtime variable `pgdir_shift`).
+
+| Metric | 4-level paging | 5-level paging |
+|---|---|---|
+| Total virtual space | 256 TiB (48-bit) | 128 PiB (57-bit) |
+| User space | Lower half, ~128 TiB (`0` to `0x00007fffffffefff`) | 56-bit (up to 64 PiB) |
+| Linux physical memory limit | Up to 64 TiB | Up to 4 PiB |
+
+## Inside one PTE: permission and status bits
+
+Key flags defined in Linux v6.12 `arch/x86/include/asm/pgtable_types.h`:
+
+| Bit | Name | Meaning |
+|---|---|---|
+| 0 | P (`_PAGE_BIT_PRESENT`) | Present; `0` means translation fails (page fault) |
+| 1 | R/W (`_PAGE_BIT_RW`) | Writable; `0` means read-only |
+| 2 | U/S (`_PAGE_BIT_USER`) | User-mode accessible; `0` means kernel-only |
+| 5 | A (`_PAGE_BIT_ACCESSED`) | Accessed; set by CPU hardware on read or write |
+| 6 | D (`_PAGE_BIT_DIRTY`) | Dirty; set by CPU hardware when the page is written |
+| 7 | PS (`_PAGE_BIT_PSE`) | Page Size; PMD (2 MiB) or PUD (1 GiB) maps a huge frame directly |
+| 8 | G (`_PAGE_BIT_GLOBAL`) | Global TLB entry (can survive CR3 switches) |
+| 63 | NX (`_PAGE_BIT_NX`) | No-Execute; blocks executing instructions from data or stack pages |
+
+- Region permissions in `/proc/PID/maps` are enforced per page in hardware: `P` and `U/S` govern presence and user accessibility (`r` vs `---p`), while `R/W` and `NX` enforce `w` and `x`.
+- Hardware sets **A (Accessed)** and **D (Dirty)** automatically for the OS: write-back only flushes file pages with `D=1`, while page replacement inspects `A` to identify recently used pages (writing to `/proc/PID/clear_refs` clears a process's `A` bits).
+
+## Quiz
+
+<Quiz questions={MULTI_LEVEL_PAGE_TABLES_QUIZ} />
+
+## Sources
+
+- [OSTEP chapter 20, Paging: Smaller Tables](https://pages.cs.wisc.edu/~remzi/OSTEP/vm-smalltables.pdf) (Operating Systems: Three Easy Pieces, v1.10). Linear table overhead and multi-level page directories.
+- [Linux Kernel v6.12 Page Tables](https://www.kernel.org/doc/html/v6.12/mm/page_tables.html) (`swapper_pg_dir`, PGD/P4D/PUD/PMD/PTE folding, D bit), [5-level paging](https://www.kernel.org/doc/html/v6.12/arch/x86/x86_64/5level-paging.html) (4-level 256 TiB/64 TiB, 5-level 128 PiB/4 PiB, 56-bit user space), [Memory Management (x86_64)](https://www.kernel.org/doc/html/v6.12/arch/x86/x86_64/mm.html) (4-level user memory map), [The /proc Filesystem](https://www.kernel.org/doc/html/v6.12/filesystems/proc.html) (`clear_refs`).
+- Linux Kernel v6.12 source [arch/x86/include/asm/pgtable_types.h](https://github.com/torvalds/linux/blob/v6.12/arch/x86/include/asm/pgtable_types.h) (PTE bit positions 0, 1, 2, 5, 6, 7, 8, 63) and [arch/x86/include/asm/pgtable_64_types.h](https://github.com/torvalds/linux/blob/v6.12/arch/x86/include/asm/pgtable_64_types.h) (`PGDIR_SHIFT` 39, `PUD_SHIFT` 30, `PMD_SHIFT` 21, 512 entries per table).

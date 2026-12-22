@@ -1,0 +1,76 @@
+import { VirtualAddressAndPageTableScene } from "@/animations/virtual-address-and-page-table/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { VIRTUAL_ADDRESS_AND_PAGE_TABLE_QUIZ } from "./virtual-address-and-page-table.quiz";
+
+프로세스 A 와 B 가 동시에 실행되며 둘 다 주소 `0x2A7C` 에 값을 씁니다. 그런데 A 가 쓴 `10` 과 B 가 쓴 `99` 는 서로를 덮어쓰지 않습니다. 어떻게 같은 주소를 쓰면서 서로의 메모리를 건드리지 않을 수 있을까요?
+
+답은 프로그램이 만지는 주소가 실제 RAM 주소가 아니기 때문입니다. 모든 메모리 접근은 **가상 주소**를 거치고, CPU 가 프로세스마다 따로 둔 **페이지 표**를 보고 실제 물리 메모리 칸으로 바꿔 줍니다.
+
+## 한눈에 보기
+
+- 프로그램이 쓰는 주소는 모두 **가상 주소**이고, CPU 가 명령을 실행할 때 메모리 컨트롤러가 이해하는 **물리 주소**로 번역한다.
+- 가상 주소 공간을 같은 크기로 자른 칸이 **페이지**, 물리 메모리를 같은 크기로 자른 칸이 **페이지 프레임**이다.
+- 프로세스마다 자기만의 **페이지 표**(실행 중인 프로세스의 표를 `CR3` 레지스터가 가리킴)를 두어 **격리**, **공유**, **요구 페이징** 세 가지를 함께 얻는다.
+- `VmSize`(VSZ)는 예약만 한 가상 주소 전체 크기이고, 실제 물리 프레임이 붙은 양은 `VmRSS`(RSS)로 본다.
+
+## 애니메이션으로 따라가기
+
+위쪽 두 카드는 프로세스 A 와 B 가 접근하는 가상 주소와 각자의 페이지 표 매핑(예시 16비트 주소와 프레임 번호)을 보여 줍니다. 아래 구역은 실제 물리 메모리(RAM)의 프레임 두 칸이고, 맨 아래 알약은 단계별 핵심을 요약합니다.
+
+- 파란색은 프로세스 A 의 접근과 점유, 청록색은 프로세스 B, 보라색은 두 프로세스가 함께 읽는 공유 프레임, 점선 회색은 복사 없이 아낀 빈 프레임, 초록색은 격리 또는 공유 확인 완료를 뜻합니다.
+
+<VirtualAddressAndPageTableScene />
+
+- 격리: A 가 `0x2A7C` 에 쓰면 A 의 표가 프레임 `0x3F` 로 보내고([1단계](?s=0&step=1#anim-1)), B 가 똑같은 `0x2A7C` 에 써도 B 의 표는 프레임 `0x61` 로 보냅니다([2단계](?s=0&step=2#anim-1)).
+- 공유: A 가 가상 페이지 `0x10`([1단계](?s=1&step=1#anim-1)), B 가 `0x80` 에서 같은 읽기 전용 라이브러리 프레임 `0x12` 를 가리켜([2단계](?s=1&step=2#anim-1)) 복사 없이 물리 메모리를 아낍니다([3단계](?s=1&step=3#anim-1)).
+
+## 두 가지 주소와 페이지 표
+
+물리 메모리(RAM)는 **페이지 프레임**이라는 고정 크기 칸으로 나뉘고, 각 프로세스의 가상 주소 공간도 똑같은 크기의 **페이지**로 나뉩니다. 가상 페이지마다 어느 물리 프레임에 매핑되는지 적어 둔 지도가 **페이지 표(page table)**입니다.
+
+- 프로세스마다 페이지 표가 따로 있습니다(리눅스에서는 `struct mm_struct` 안에 맨 위 표 주소를 두고, 문맥 교환 때 `CR3` 레지스터를 바꿉니다).
+- 두 프로세스가 똑같은 가상 주소 `0x2A7C` 를 써도 서로 다른 물리 프레임(`0x3F`, `0x61`)에 닿으므로 서로의 데이터를 덮어쓸 수 없습니다.
+- 반대로 읽기 전용 공유 라이브러리 코드는 여러 프로세스의 페이지 표가 같은 물리 프레임 하나를 가리키게 하여 RAM 을 아낍니다.
+
+| 간접 표로 얻는 것 | 동작 방식 |
+|---|---|
+| 메모리 격리와 보호 | 프로세스 A 의 표에 없는 프레임은 A 가 주소로 표현할 수조차 없다 |
+| 메모리 공유 | 여러 프로세스의 표 칸이 같은 물리 프레임(예: `libc` 코드)을 함께 가리킨다 |
+| 요구 페이징 | 가상 주소만 먼저 예약해 두고, 실제 프레임은 페이지를 처음 쓸 때 붙인다 |
+
+## 예약만 한 가상 주소와 실제 상주 메모리
+
+프로세스가 `mmap` 으로 큰 메모리 구간을 요청해도 커널은 **가상 주소 범위만 먼저 장부에 기록**할 뿐, 물리 프레임을 곧바로 할당하지 않습니다. 그래서 프로세스의 가상 크기(`VmSize`, `ps` 의 `VSZ`)와 물리 상주 크기(`VmRSS`, `ps` 의 `RSS`) 사이에 큰 차이가 납니다.
+
+### 실험: 1 GiB 예약, 64 MiB 열기, 64 MiB 쓰기
+
+`mmap(1 GiB, PROT_NONE)` 으로 가상 주소 1 GiB 를 예약한 뒤, 앞 64 MiB 만 `mprotect` 로 읽기와 쓰기(`rw-p`)를 열고 실제로 64 MiB 를 건드리며 `/proc/self/status` 와 `getrusage` 의 `minflt` 를 측정했습니다.
+
+| 단계 | `VmSize` | `VmRSS` | `RssAnon` | `minflt` |
+|---|---|---|---|---|
+| 시작 직후 | 2,692 kB | 1,552 kB | 104 kB | 418 |
+| 1 GiB `PROT_NONE` 예약 | 1,051,268 kB | 1,616 kB | 104 kB | 418 |
+| 앞 64 MiB `mprotect(rw-p)` | 1,051,268 kB | 1,616 kB | 104 kB | 418 |
+| 앞 64 MiB 모든 페이지 쓰기 | 1,051,268 kB | 67,216 kB | 65,640 kB | 16,803 |
+
+```text
+// mprotect 직후 /proc/self/maps 의 1 GiB 구간
+766384a00000-766388a00000 rw-p 00000000 00:00 0    (64 MiB, 읽기/쓰기 허용)
+766388a00000-7663c4a00000 ---p 00000000 00:00 0    (960 MiB, 접근 불가 예약)
+```
+
+1 GiB 를 예약하고 64 MiB 를 `rw-p` 로 열기까지 `RssAnon`(104 kB)과 `minflt`(418)는 단 1도 변하지 않았습니다. 64 MiB(16,384페이지)를 실제로 건드린 순간에야 `RssAnon` 이 정확히 65,536 kB(64 MiB), `minflt` 가 16,385 늘어났습니다.
+
+> `/proc/PID/status` 설명서(`proc_pid_status(5)`)는 `VmRSS` 가 `RssAnon + RssFile + RssShmem` 의 합이며 성능상 근삿값이라고 밝힙니다. 또한 공유 라이브러리처럼 여러 프로세스가 함께 쓰는 파일 페이지도 각 프로세스의 `VmRSS` 에 포함됩니다.
+
+## 확인 퀴즈
+
+<Quiz questions={VIRTUAL_ADDRESS_AND_PAGE_TABLE_QUIZ} />
+
+## 출처
+
+- [Linux Kernel v6.12 Concepts overview](https://www.kernel.org/doc/html/v6.12/admin-guide/mm/concepts.html). 모든 메모리 접근이 가상 주소를 쓰며 CPU 가 계층 페이지 표로 번역하는 구조, 페이지 프레임, 요구 페이징과 보호, 공유.
+- [Linux Kernel v6.12 Page Tables](https://www.kernel.org/doc/html/v6.12/mm/page_tables.html). 프로세스별 `pgd` 와 가상 주소 공간 분리.
+- [OSTEP 18장 Paging: Introduction](https://pages.cs.wisc.edu/~remzi/OSTEP/vm-paging.pdf)(Operating Systems: Three Easy Pieces, v1.10). 가상 페이지, 물리 프레임, 페이지 표의 역할.
+- [Linux man-pages proc_pid_maps(5)](https://man7.org/linux/man-pages/man5/proc_pid_maps.5.html), [proc_pid_status(5)](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html)(`VmSize`, `VmRSS` 와 근삿값 설명), [mmap(2)](https://man7.org/linux/man-pages/man2/mmap.2.html), [mprotect(2)](https://man7.org/linux/man-pages/man2/mprotect.2.html).
+- 이 글의 실험은 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04, glibc 2.39, gcc 13.3)에서 C 시험 프로그램으로 측정했다. 시작 가상 주소(`0x766384a00000`)와 기본 프로세스 크기는 실행 환경마다 달라진다.

@@ -1,0 +1,91 @@
+import { HugePagesAndThpScene } from "@/animations/huge-pages-and-thp/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { HUGE_PAGES_AND_THP_QUIZ } from "./huge-pages-and-thp.quiz";
+
+In the previous lesson we saw that 1,024 TLB entries cover only 4 MiB of 4 KiB pages. Servers doing random lookups across multi-gigabyte hash tables or in-memory caches end up missing the TLB constantly.
+
+Since hardware cannot grow the TLB indefinitely, the other lever is to make **each page itself much larger**. Let us examine how x86-64 **2 MiB and 1 GiB huge pages** and Linux **THP** work, measure their effect, and weigh their trade-offs.
+
+## At a glance
+
+- Setting the **`PS` (bit 7)** flag in a `PMD` entry maps a **2 MiB frame** directly with no `PTE` (3 table reads); setting `PS` in a `PUD` entry maps a **1 GiB frame** directly (2 table reads).
+- One 2 MiB huge page covers **512 four-KiB pages** with a single TLB entry, multiplying TLB reach by 512x.
+- Linux provides two mechanisms: **`hugetlbfs`** (pre-reserved pool) and **THP (Transparent HugePages: `always`, `madvise`, `never`)** managed automatically by the kernel.
+- On the exact same 512 MiB random pointer chain, 2 MiB THP (`MADV_HUGEPAGE`) saved ~59 ns/hop (**about 30% faster**) over 4 KiB pages.
+- Huge pages also bring costs: internal fragmentation (memory bloat) for sparse regions, compaction latency stalls, and 2 MiB copy-on-write split or copy overhead after `fork`.
+
+## Follow along with the animation
+
+The first scenario compares a 4-level 4 KiB walk (top, 12-bit offset) against a 3-level 2 MiB huge-page walk (bottom, `PMD` with `PS=1` skipping `PTE`, 21-bit offset). The second scenario contrasts 4 KiB (131,072 pages) vs 2 MiB THP (256 pages) in our 512 MiB lab benchmark (measured numbers). The bottom pill summarizes each step.
+
+- Blue marks shared walk steps, orange marks the extra 4 KiB level or huge-page trade-offs, red marks TLB overflow and repeated walks, and green marks `PMD` `PS=1` shortcutting and TLB hits.
+
+<HugePagesAndThpScene />
+
+- 4K vs 2M walk: both walk `PGD -> PUD -> PMD` ([step 1](?s=0&step=1#anim-1)), then 2 MiB sets `PS=1` at `PMD` to skip `PTE` ([step 2](?s=0&step=2#anim-1)) while 4 KiB must read `PTE` as well ([step 3](?s=0&step=3#anim-1)).
+- TLB reach & cost: 512 MiB takes 131,072 4 KiB pages and overflows the TLB ([step 1](?s=1&step=1#anim-1)), whereas 256 huge pages fit in the L2 TLB and run 30% faster ([step 2](?s=1&step=2#anim-1)), at the cost of bloat and compaction stalls ([step 3](?s=1&step=3#anim-1)).
+
+## How 2 MiB and 1 GiB huge pages work
+
+| Page size | Walk stops at | Table reads | Offset bits | TLB reach vs 4 KiB |
+|---|---|---|---|---|
+| 4 KiB (default) | PTE | 4 | 12 bits (`0..11`) | 1x |
+| 2 MiB (`pse`) | PMD (`PS=1`) | 3 | 21 bits (`0..20`) | **512x** |
+| 1 GiB (`pdpe1gb`) | PUD (`PS=1`) | 2 | 30 bits (`0..29`) | **262,144x** |
+
+Huge pages help in two ways at once: each TLB entry spans 512x (for 2 MiB) more virtual memory so TLB misses plummet, and whenever a miss still happens, the walk stops one or two levels higher.
+
+## Two Linux paths: hugetlbfs vs THP
+
+| Mechanism | Managed by | Characteristics |
+|---|---|---|
+| `hugetlbfs` | Pre-reserved by administrator | Dedicated pool of 2 MiB / 1 GiB frames; non-swappable; common for large databases |
+| THP (Transparent HugePages) | Automatically by kernel | Kernel transparently promotes or splits 2 MiB pages for ordinary anonymous mappings |
+
+THP policy is controlled by `/sys/kernel/mm/transparent_hugepage/enabled`:
+
+- `always`: attempt THP on all eligible anonymous mappings.
+- `madvise`: apply THP only to regions opted in via `madvise(addr, len, MADV_HUGEPAGE)` (the default on the test machine).
+- `never`: disable THP.
+
+To verify how much memory is actually backed by THP, read **`AnonHugePages`** in `/proc/PID/smaps_rollup`.
+
+## Experiment: 4 KiB vs 2 MiB THP on the same 512 MiB buffer
+
+We allocated a 2 MiB-aligned 512 MiB anonymous buffer and toggled only `MADV_NOHUGEPAGE` (4 KiB) vs `MADV_HUGEPAGE` (2 MiB THP) across two random-read benchmarks (three runs each), keeping data layout and access sequences identical.
+
+**1) 4,096-byte-strided random pointer chase (5M hops, identical 8 MiB of 64-byte cache lines)**
+
+| Mode | `AnonHugePages` | Latency per hop (3 runs) | Mean |
+|---|---|---|---|
+| 4 KiB (`MADV_NOHUGEPAGE`) | `0 kB` | 189.45 / 190.05 / 209.63 ns/hop | 196.4 ns/hop |
+| 2 MiB THP (`MADV_HUGEPAGE`) | `524,288 kB` | 127.73 / 138.23 / 145.90 ns/hop | **137.3 ns/hop** |
+
+**2) 20 million random 8-byte reads across a 512 MiB array (`xorshift64`)**
+
+| Mode | `AnonHugePages` | 20M reads time (3 runs) | Mean |
+|---|---|---|---|
+| 4 KiB (`MADV_NOHUGEPAGE`) | `0 kB` | 239.3 / 241.5 / 264.7 ms | 248.5 ms |
+| 2 MiB THP (`MADV_HUGEPAGE`) | `524,288 kB` | 180.7 / 209.8 / 211.6 ms | **200.7 ms** |
+
+Shrinking 131,072 pages down to **256 huge pages** let the entire 512 MiB buffer fit in the L2 TLB, saving ~59 ns/hop (**about 30% faster**) on the pointer chase and cutting random array read time by **about 19%**.
+
+## Why huge pages do not always win
+
+Alongside the memory bloat and compaction trade-offs warned about in Linux's `transhuge` guide, `fork` workloads also face copy-on-write overhead:
+
+1. **Memory bloat (internal fragmentation)**: touching even 4 KiB inside a 2 MiB region can commit an entire 2 MiB frame to RSS.
+2. **Compaction stalls**: on long-running, fragmented hosts, the kernel may stall allocations while migrating pages to assemble a contiguous 2 MiB frame.
+3. **Copy-on-write amplification**: after `fork`, modifying a single byte can force splitting or copying a 2 MiB page instead of 4 KiB, which is why some in-memory data stores disable THP or restrict it with `madvise`.
+
+## Quiz
+
+<Quiz questions={HUGE_PAGES_AND_THP_QUIZ} />
+
+## Sources
+
+- [Linux Kernel v6.12 Concepts overview](https://www.kernel.org/doc/html/v6.12/admin-guide/mm/concepts.html) (x86 2 MiB and 1 GiB huge pages, reducing TLB pressure, `hugetlbfs` vs THP), [Page Tables](https://www.kernel.org/doc/html/v6.12/mm/page_tables.html) (huge-page mappings at PMD and PUD).
+- [Linux Kernel v6.12 Transparent Hugepage Support](https://www.kernel.org/doc/html/v6.12/admin-guide/mm/transhuge.html) (`always`, `madvise`, `never`, fragmentation and compaction trade-offs), [The /proc Filesystem](https://www.kernel.org/doc/html/v6.12/filesystems/proc.html) (`smaps_rollup`, `AnonHugePages`).
+- Linux Kernel v6.12 source [arch/x86/include/asm/pgtable_types.h](https://github.com/torvalds/linux/blob/v6.12/arch/x86/include/asm/pgtable_types.h) (`_PAGE_BIT_PSE` bit 7).
+- [Linux man-pages madvise(2)](https://man7.org/linux/man-pages/man2/madvise.2.html) (`MADV_HUGEPAGE`, `MADV_NOHUGEPAGE`).
+- The experiments in this lesson were run as C test programs on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04, glibc 2.39, gcc 13.3, THP=`madvise`, CPU flags `pse`, `pdpe1gb`) across three runs per mode. Virtualized nested page-walk overhead is present, so absolute times differ on bare metal.

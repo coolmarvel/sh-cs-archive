@@ -1,0 +1,91 @@
+import { HugePagesAndThpScene } from "@/animations/huge-pages-and-thp/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { HUGE_PAGES_AND_THP_QUIZ } from "./huge-pages-and-thp.quiz";
+
+앞선 레슨에서 4 KiB 페이지 1,024개로 덮을 수 있는 TLB 범위가 겨우 4 MiB 라는 점을 봤습니다. 수 기가바이트짜리 해시 표나 인메모리 캐시를 무작위로 읽는 서버는 거의 매번 TLB 부재를 겪습니다.
+
+TLB 하드웨어 칸 수를 무한정 늘릴 수 없다면, 반대로 **한 칸이 덮는 페이지 자체를 크게** 만들면 됩니다. x86-64 의 **2 MiB, 1 GiB 큰 페이지**와 리눅스의 **THP** 가 어떻게 동작하고 어떤 대가를 치르는지 실측으로 확인합니다.
+
+## 한눈에 보기
+
+- x86-64 에서 `PMD` 칸의 **`PS`(비트 7)** 를 켜면 `PTE` 없이 **2 MiB 프레임**을 직접 가리키고(표 3번 읽기), `PUD` 에서 `PS` 를 켜면 **1 GiB 프레임**을 직접 가리킨다(표 2번 읽기).
+- 2 MiB 큰 페이지 하나는 **4 KiB 페이지 512개 분량**을 TLB 항목 하나로 덮어, 같은 TLB 로 512배 넓은 메모리를 감당한다.
+- 리눅스는 미리 잡아 두는 **`hugetlbfs`** 와 커널이 자동으로 묶고 쪼개는 **THP(Transparent HugePages: `always`, `madvise`, `never`)** 두 길을 제공한다.
+- 같은 512 MiB 버퍼의 무작위 포인터 체인 실험에서 2 MiB THP(`MADV_HUGEPAGE`)는 4 KiB 대비 홉당 약 59 ns(**약 30%**) 빨라졌다.
+- 반대로 듬성듬성 쓰는 작은 영역의 내부 단편화(메모리 낭비), 단편화된 시스템의 압축 지연, `fork` 시 2 MiB COW 분할이나 복사 부담 같은 대가가 따른다.
+
+## 애니메이션으로 따라가기
+
+첫 시나리오는 위 구역의 4 KiB 기본 페이지 걷기(4단계, 위치 12비트)와 아래 구역의 2 MiB 큰 페이지 걷기(3단계, `PMD` 의 `PS=1` 로 `PTE` 생략, 위치 21비트)를 나란히 비교합니다. 둘째 시나리오는 512 MiB 무작위 접근 실험(실험 실측값)에서 4 KiB(131,072페이지)와 2 MiB THP(256페이지)의 TLB 적중 차이를 보여 줍니다. 맨 아래 알약은 단계 요약입니다.
+
+- 파란색은 공통 걷기 단계, 주황색은 4 KiB 의 추가 단계나 큰 페이지의 대가, 빨간색은 TLB 초과와 반복 걷기, 초록색은 `PMD` `PS=1` 단축과 TLB 적중 향상을 뜻합니다.
+
+<HugePagesAndThpScene />
+
+- 4 KiB 대 2 MiB 걷기: `PGD -> PUD -> PMD` 까지는 같지만([1단계](?s=0&step=1#anim-1)), 2 MiB 는 `PMD` 의 `PS=1` 로 바로 프레임을 가리켜 `PTE` 를 건너뛰고([2단계](?s=0&step=2#anim-1)), 4 KiB 는 `PTE` 를 한 번 더 읽습니다([3단계](?s=0&step=3#anim-1)).
+- TLB 범위와 대가: 512 MiB 를 4 KiB 로 나누면 131,072페이지라 TLB 를 넘기지만([1단계](?s=1&step=1#anim-1)), 2 MiB 는 256개뿐이라 L2 TLB 안에 들어가 30% 빨라지며([2단계](?s=1&step=2#anim-1)), 마지막에 낭비와 압축 지연 대가를 짚습니다([3단계](?s=1&step=3#anim-1)).
+
+## 2 MiB 와 1 GiB 큰 페이지의 구조
+
+| 페이지 크기 | 표 걷기가 끝나는 단계 | 표 읽기 수 | 위치(offset) 비트 | 4 KiB 대비 TLB 범위 |
+|---|---|---|---|---|
+| 4 KiB (기본) | PTE | 4번 | 12비트 (`0 ~ 11`) | 1배 |
+| 2 MiB (`pse`) | PMD (`PS=1`) | 3번 | 21비트 (`0 ~ 20`) | **512배** |
+| 1 GiB (`pdpe1gb`) | PUD (`PS=1`) | 2번 | 30비트 (`0 ~ 29`) | **262,144배** |
+
+큰 페이지는 두 가지 이득을 동시에 줍니다. TLB 항목 하나로 512배(2 MiB) 넓은 범위를 덮어 TLB 부재 자체를 크게 줄이고, 설령 TLB 부재가 나더라도 표 걷기 깊이가 4단계에서 3단계(또는 2단계)로 짧아집니다.
+
+## 리눅스에서 쓰는 두 길: hugetlbfs 와 THP
+
+| 방식 | 관리 주체 | 특징 |
+|---|---|---|
+| `hugetlbfs` | 관리자나 운영체제 미리 예약 | 전용 풀에 2 MiB/1 GiB 프레임을 고정 확보. 스왑되지 않으며 대규모 DB 등에 쓰임 |
+| THP (Transparent HugePages) | 커널 자동 관리 | 일반 익명 매핑에 커널이 투명하게 2 MiB 큰 페이지를 붙이거나 4 KiB 로 쪼갬 |
+
+THP 정책은 `/sys/kernel/mm/transparent_hugepage/enabled` 의 세 값으로 정합니다.
+
+- `always`: 가능한 모든 익명 매핑에 THP 적용을 시도한다.
+- `madvise`: 프로그램이 `madvise(addr, len, MADV_HUGEPAGE)` 로 표시한 영역에만 THP 를 쓴다(실험한 머신의 기본값).
+- `never`: THP 를 끈다.
+
+실제 프로세스에 얼마나 많은 THP 가 붙었는지는 `/proc/PID/smaps_rollup` 의 **`AnonHugePages`** 줄로 확인합니다.
+
+## 실험: 같은 512 MiB 버퍼에서 4 KiB 대 2 MiB THP
+
+2 MiB 정렬된 512 MiB 익명 버퍼에 `MADV_NOHUGEPAGE`(4 KiB)와 `MADV_HUGEPAGE`(2 MiB THP)만 바꿔 두 가지 무작위 읽기 실험을 각 세 번씩 돌렸습니다. 두 조건은 버퍼 크기, 데이터 배치, 접근 순서가 완전히 같습니다.
+
+**1) 4,096바이트 간격 무작위 포인터 체인 (500만 홉, 64바이트 캐시 줄 8 MiB 동일)**
+
+| 모드 | `AnonHugePages` | 홉당 시간 (3회 실행) | 평균 |
+|---|---|---|---|
+| 4 KiB (`MADV_NOHUGEPAGE`) | `0 kB` | 189.45 / 190.05 / 209.63 ns/hop | 196.4 ns/hop |
+| 2 MiB THP (`MADV_HUGEPAGE`) | `524,288 kB` | 127.73 / 138.23 / 145.90 ns/hop | **137.3 ns/hop** |
+
+**2) 512 MiB 64비트 정수 배열 2,000만 번 무작위 읽기 (`xorshift64`)**
+
+| 모드 | `AnonHugePages` | 2,000만 번 읽기 시간 (3회 실행) | 평균 |
+|---|---|---|---|
+| 4 KiB (`MADV_NOHUGEPAGE`) | `0 kB` | 239.3 / 241.5 / 264.7 ms | 248.5 ms |
+| 2 MiB THP (`MADV_HUGEPAGE`) | `524,288 kB` | 180.7 / 209.8 / 211.6 ms | **200.7 ms** |
+
+포인터 체인에서는 4 KiB 의 131,072개 페이지가 2 MiB 의 **256개 큰 페이지**로 줄어 L2 TLB 안에 들어가면서 홉당 약 59 ns(**약 30%**) 빨라졌고, 무작위 배열 읽기에서도 **약 19%** 단축되었습니다.
+
+## 큰 페이지가 늘 정답은 아니다
+
+리눅스 커널 `transhuge` 문서가 짚는 메모리 낭비와 압축 지연에 더해 `fork` 시 쓰기 시 복사 부담까지 세 가지 부작용을 살펴야 합니다.
+
+1. **메모리 낭비(내부 단편화)**: 2 MiB 구간 안에서 4 KiB 만 쓰더라도 2 MiB 전체가 상주(RSS)로 잡힐 수 있습니다.
+2. **압축 지연(compaction stall)**: 메모리가 오래 돌아 조각난 상태에서 연속된 2 MiB 물리 공간을 만들려고 커널이 페이지를 옮기다 지연 튀김이 날 수 있습니다.
+3. **쓰기 시 복사(COW) 증폭**: `fork` 뒤 부모나 자식이 4 KiB 만 고쳐도 2 MiB 큰 페이지 통째로 복사되거나 쪼개는 비용이 커집니다(그래서 인메모리 DB 들은 스냅숏 `fork` 때 THP 를 끄거나 `madvise` 로 제어합니다).
+
+## 확인 퀴즈
+
+<Quiz questions={HUGE_PAGES_AND_THP_QUIZ} />
+
+## 출처
+
+- [Linux Kernel v6.12 Concepts overview](https://www.kernel.org/doc/html/v6.12/admin-guide/mm/concepts.html)(x86 의 2 MiB, 1 GiB 큰 페이지와 TLB 압박 감소, `hugetlbfs` 와 THP), [Page Tables](https://www.kernel.org/doc/html/v6.12/mm/page_tables.html)(PMD 와 PUD 칸의 큰 페이지 매핑).
+- [Linux Kernel v6.12 Transparent Hugepage Support](https://www.kernel.org/doc/html/v6.12/admin-guide/mm/transhuge.html)(`always`, `madvise`, `never`, 단편화와 압축 지연 트레이드오프), [The /proc Filesystem](https://www.kernel.org/doc/html/v6.12/filesystems/proc.html)(`smaps_rollup`, `AnonHugePages`).
+- 리눅스 커널 v6.12 소스 [arch/x86/include/asm/pgtable_types.h](https://github.com/torvalds/linux/blob/v6.12/arch/x86/include/asm/pgtable_types.h)(`_PAGE_BIT_PSE` 비트 7).
+- [Linux man-pages madvise(2)](https://man7.org/linux/man-pages/man2/madvise.2.html)(`MADV_HUGEPAGE`, `MADV_NOHUGEPAGE`).
+- 이 글의 실험은 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04, glibc 2.39, gcc 13.3, THP=`madvise`, CPU `pse`, `pdpe1gb` 지원)에서 C 시험 프로그램으로 각 세 번씩 측정했다. 가상 머신 환경의 중첩 페이지 걷기 비용이 포함되어 있어 물리 머신과 절대 수치는 다를 수 있다.

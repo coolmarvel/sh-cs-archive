@@ -1,0 +1,75 @@
+import { PageSizeAndAddressSplitScene } from "@/animations/page-size-and-address-split/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { PAGE_SIZE_AND_ADDRESS_SPLIT_QUIZ } from "./page-size-and-address-split.quiz";
+
+Think of finding "page 120, line 7" in a binder. Even if page 120 is moved to a different physical slot in the binder, the target is still **line 7** on that page.
+
+Virtual address translation works the same way. The MMU splits every virtual address into a **virtual page number (VPN)** and an **in-page offset**, translates only the VPN, and passes the offset through untouched.
+
+## At a glance
+
+- The default page size on x86-64 Linux is **4,096 bytes (4 KiB = `2^12`)**, so the kernel defines `PAGE_SHIFT` as `12`.
+- The **low 12 bits (three hex digits)** are the page offset; the remaining upper bits are the **virtual page number (VPN)**.
+- The **offset is never translated**: it is appended unchanged to the physical frame number (PFN), so all 4,096 bytes on a page share one translation.
+- Because page sizes vary across architectures (16 KiB, 64 KiB, etc.), never hardcode `4096`; query `sysconf(_SC_PAGESIZE)` or `getconf PAGESIZE`.
+
+## Follow along with the animation
+
+The top zone splits a 48-bit virtual address into its 36-bit VPN and low 12-bit offset. In the middle, the VPN goes through the page table on the left while the offset passes straight down on the right. The bottom zone shows the assembled physical address (with illustrative frames `0x1a2b3` and `0x4c5d6`), and the bottom pill summarizes each step.
+
+- Blue marks the VPN, teal marks the untouched offset, orange marks active lookup or a boundary change, violet marks switching to a new frame, dashed gray marks pending boxes, and green marks a finished translation.
+
+<PageSizeAndAddressSplitScene />
+
+- 4 KiB split: `0x7f3a12345678` keeps its low 12 bits `0x678` aside ([step 0](?s=0&step=0#anim-1)), translates only the upper VPN `0x7f3a12345` into frame `0x1a2b3` ([step 1](?s=0&step=1#anim-1)), and appends `0x678` unchanged to yield `0x1a2b3678` ([step 2](?s=0&step=2#anim-1)).
+- Page boundary: the final byte `0x...5fff` still reuses frame `0x1a2b3` ([step 1](?s=1&step=1#anim-1)), while adding 1 byte to `0x...6000` rolls into VPN `...6` and maps to a completely different frame `0x4c5d6` ([step 2](?s=1&step=2#anim-1)).
+
+## Low 12 bits for offset, upper bits for VPN
+
+With a page size of `4,096 = 2^12` bytes, addressing every byte inside one page takes exactly **12 bits** (three hexadecimal digits, `0x000` through `0xfff`).
+
+```text
+Virtual address (48-bit):  0x7f3a12345  |  678
+                           VPN (36 bits)   Offset (12 bits)
+```
+
+| Virtual address | Virtual page number (`va >> 12`) | Offset (`va & 0xfff`) | Same page? |
+|---|---|---|---|
+| `0x7f3a12345678` | `0x7f3a12345` | `0x678` | Reference page |
+| `0x7f3a12345fff` | `0x7f3a12345` | `0xfff` | Same page (last byte) |
+| `0x7f3a12346000` | `0x7f3a12346` | `0x000` | Next page (first byte) |
+
+## Why the offset is never translated
+
+A page table records only the mapping **VPN -> PFN**. The low 12 offset bits copy directly into the low 12 bits of the physical address.
+
+This rule creates two key consequences:
+
+1. **Spatial locality and TLB reuse**: variables and array elements sitting inside the same 4 KiB page share one VPN, so a single cached translation covers all 4,096 bytes.
+2. **Contiguous virtual, scattered physical**: `0x...5fff` and `0x...6000` are 1 byte apart in virtual space, yet crossing the page boundary means they can live in two unrelated physical frames.
+
+## Experiment: querying page size and crossing a boundary
+
+We queried `getconf PAGESIZE` and `sysconf(_SC_PAGESIZE)` and inspected `+0x678`, `+0xfff`, and `+0x1000` from a page-aligned `mmap` base using `>> 12` and `& 0xfff`.
+
+```text
+getconf PAGESIZE            -> 4096
+sysconf(_SC_PAGESIZE)       -> 4096
+
+base + 0x678 : va=0x766384a00678  vpn=0x766384a00  off=0x678
+base + 0xfff : va=0x766384a00fff  vpn=0x766384a00  off=0xfff
+base + 0x1000: va=0x766384a01000  vpn=0x766384a01  off=0x000
+```
+
+The Linux `getpagesize(2)` manual advises portable programs **never to hardcode `4096`**, since other architectures use 16 KiB or 64 KiB pages; always query `sysconf(_SC_PAGESIZE)` instead.
+
+## Quiz
+
+<Quiz questions={PAGE_SIZE_AND_ADDRESS_SPLIT_QUIZ} />
+
+## Sources
+
+- [OSTEP chapter 18, Paging: Introduction](https://pages.cs.wisc.edu/~remzi/OSTEP/vm-paging.pdf) (Operating Systems: Three Easy Pieces, v1.10). Splitting virtual addresses into VPN and offset, and keeping offsets untranslated.
+- [Linux Kernel v6.12 Page Tables](https://www.kernel.org/doc/html/v6.12/mm/page_tables.html). `PAGE_SHIFT` and PFN calculations.
+- [Linux man-pages getpagesize(2)](https://man7.org/linux/man-pages/man2/getpagesize.2.html) and [sysconf(3)](https://man7.org/linux/man-pages/man3/sysconf.3.html). Portability advice to query `sysconf(_SC_PAGESIZE)` instead of hardcoding page size.
+- The experiments in this lesson were run with `getconf` and a C test program on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04, glibc 2.39, gcc 13.3).

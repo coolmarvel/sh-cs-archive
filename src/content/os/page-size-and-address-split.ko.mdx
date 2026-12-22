@@ -1,0 +1,75 @@
+import { PageSizeAndAddressSplitScene } from "@/animations/page-size-and-address-split/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { PAGE_SIZE_AND_ADDRESS_SPLIT_QUIZ } from "./page-size-and-address-split.quiz";
+
+책에서 "120쪽 7번째 줄"을 찾는다고 생각해 봅시다. 제본 순서가 바뀌어 120쪽이 책의 다른 위치로 옮겨졌더라도, 그 쪽 안의 **7번째 줄**이라는 위치는 그대로입니다.
+
+가상 주소 번역도 똑같습니다. MMU 는 주소 전체를 한꺼번에 바꾸지 않고 **페이지 번호**와 **페이지 안 위치(offset)** 둘로 쪼갠 뒤, 페이지 번호만 번역하고 위치는 손대지 않고 그대로 이어 붙입니다.
+
+## 한눈에 보기
+
+- x86-64 리눅스의 기본 페이지 크기는 **4,096바이트(4 KiB = `2^12`)**이며, 커널의 `PAGE_SHIFT` 는 `12` 다.
+- 가상 주소의 **아래 12비트(16진수 세 자리)**가 페이지 안 위치(offset), 나머지 위쪽 비트가 **가상 페이지 번호(VPN)**다.
+- **위치는 번역하지 않고** 물리 프레임 번호(PFN) 뒤에 그대로 붙는다. 그래서 같은 페이지 안의 4,096바이트는 번역 결과를 함께 쓴다.
+- 페이지 크기는 아키텍처마다 다를 수 있으므로(16 KiB, 64 KiB 등) 코드에 `4096` 을 박아 두지 않고 `sysconf(_SC_PAGESIZE)` 나 `getconf PAGESIZE` 로 묻는다.
+
+## 애니메이션으로 따라가기
+
+위 구역은 48비트 가상 주소를 VPN(36비트)과 위치(아래 12비트)로 나눈 모습이고, 가운데 왼쪽은 페이지 표 번역, 오른쪽은 위치가 그대로 통과하는 길입니다. 아래 구역은 조합된 물리 주소(예시 프레임 번호 `0x1a2b3`, `0x4c5d6`), 맨 아래 알약은 요점을 보여 줍니다.
+
+- 파란색은 가상 페이지 번호(VPN), 청록색은 번역 없이 통과하는 위치(offset), 주황색은 번역 진행이나 경계 변화, 보라색은 새 프레임 전환, 점선 회색은 번역 대기 칸, 초록색은 번역 완료를 뜻합니다.
+
+<PageSizeAndAddressSplitScene />
+
+- 4 KiB 주소 나누기: `0x7f3a12345678` 의 아래 12비트 `0x678` 을 떼어 두고([0단계](?s=0&step=0#anim-1)), 위쪽 VPN `0x7f3a12345` 만 표에서 프레임 `0x1a2b3` 으로 바꾼 뒤([1단계](?s=0&step=1#anim-1)) 위치 `0x678` 을 그대로 붙여 `0x1a2b3678` 을 만듭니다([2단계](?s=0&step=2#anim-1)).
+- 페이지 경계 넘기: 끝 바이트 `0x...5fff` 까지는 같은 프레임 `0x1a2b3` 을 재사용하지만([1단계](?s=1&step=1#anim-1)), 1바이트만 더한 `0x...6000` 은 VPN 이 `...6` 으로 넘어가 전혀 다른 프레임 `0x4c5d6` 에 매핑됩니다([2단계](?s=1&step=2#anim-1)).
+
+## 아래 12비트는 위치, 나머지는 번호
+
+페이지 크기가 `4,096 = 2^12` 바이트이므로 한 페이지 안의 바이트를 가리키는 데 정확히 **12비트**(16진수 세 자리, `0x000` ~ `0xfff`)가 필요합니다.
+
+```text
+가상 주소 (48비트):  0x7f3a12345  |  678
+                     VPN (36비트)    위치 (12비트)
+```
+
+| 가상 주소 | 가상 페이지 번호 (`va >> 12`) | 페이지 안 위치 (`va & 0xfff`) | 같은 페이지인가 |
+|---|---|---|---|
+| `0x7f3a12345678` | `0x7f3a12345` | `0x678` | 기준 페이지 |
+| `0x7f3a12345fff` | `0x7f3a12345` | `0xfff` | 같은 페이지(끝 바이트) |
+| `0x7f3a12346000` | `0x7f3a12346` | `0x000` | 다음 페이지(첫 바이트) |
+
+## 위치는 번역하지 않는다
+
+페이지 표는 오직 **가상 페이지 번호(VPN) -> 물리 프레임 번호(PFN)** 대응만 기록합니다. 페이지 안의 위치 비트는 물리 주소의 하위 12비트로 그대로 내려갑니다.
+
+이 단순한 규칙이 두 가지 중요한 결과를 낳습니다.
+
+1. **공간 지역성과 TLB 효율**: 같은 4 KiB 페이지 안에 모인 변수나 배열 원소들은 모두 VPN 이 같으므로 한 번 번역해 두면 나머지 4,095바이트에도 같은 번역을 재사용합니다.
+2. **가상 연속과 물리 비연속**: 프로그램에는 `0x...5fff` 와 `0x...6000` 이 1바이트 차이로 이어져 보이지만, 페이지 경계를 넘었으므로 실제 물리 RAM 에서는 전혀 떨어진 두 프레임에 놓일 수 있습니다.
+
+## 실험: 실행 중 페이지 크기 확인과 경계 넘기
+
+리눅스에서 `getconf PAGESIZE` 와 `sysconf(_SC_PAGESIZE)` 를 부르고, `mmap` 으로 받은 시작 주소에 `+0x678`, `+0xfff`, `+0x1000` 을 더해 시프트(`>> 12`)와 마스크(`& 0xfff`) 결과를 확인했습니다.
+
+```text
+getconf PAGESIZE            -> 4096
+sysconf(_SC_PAGESIZE)       -> 4096
+
+base + 0x678 : va=0x766384a00678  vpn=0x766384a00  off=0x678
+base + 0xfff : va=0x766384a00fff  vpn=0x766384a00  off=0xfff
+base + 0x1000: va=0x766384a01000  vpn=0x766384a01  off=0x000
+```
+
+리눅스 `getpagesize(2)` 설명서는 아키텍처에 따라 기본 페이지 크기가 4 KiB 가 아닐 수 있으므로(예: 일부 ARM64 16 KiB, 64 KiB) **4096 을 코드에 상수로 박지 말고** `sysconf(_SC_PAGESIZE)` 로 조회하라고 권합니다.
+
+## 확인 퀴즈
+
+<Quiz questions={PAGE_SIZE_AND_ADDRESS_SPLIT_QUIZ} />
+
+## 출처
+
+- [OSTEP 18장 Paging: Introduction](https://pages.cs.wisc.edu/~remzi/OSTEP/vm-paging.pdf)(Operating Systems: Three Easy Pieces, v1.10). 가상 주소의 VPN 과 offset 분리, offset 을 번역하지 않는 이유.
+- [Linux Kernel v6.12 Page Tables](https://www.kernel.org/doc/html/v6.12/mm/page_tables.html). `PAGE_SHIFT` 와 PFN 변환.
+- [Linux man-pages getpagesize(2)](https://man7.org/linux/man-pages/man2/getpagesize.2.html)와 [sysconf(3)](https://man7.org/linux/man-pages/man3/sysconf.3.html). 이식성 있는 프로그램은 페이지 크기를 상수로 쓰지 말고 `sysconf(_SC_PAGESIZE)` 로 조회해야 한다는 권고.
+- 이 글의 실험은 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04, glibc 2.39, gcc 13.3)에서 `getconf` 와 C 시험 프로그램으로 확인했다.

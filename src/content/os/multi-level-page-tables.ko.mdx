@@ -1,0 +1,90 @@
+import { MultiLevelPageTablesScene } from "@/animations/multi-level-page-tables/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { MULTI_LEVEL_PAGE_TABLES_QUIZ } from "./multi-level-page-tables.quiz";
+
+48비트 가상 주소 공간을 4 KiB 페이지로 나누면 가상 페이지가 모두 `2^36`개(약 687억 개)입니다. 이 모든 칸을 단순한 일차원 배열에 넣으면 칸당 8바이트씩 **프로세스 하나에 512 GiB** 짜리 페이지 표가 필요합니다.
+
+프로세스가 실제로 쓰는 메모리는 수 MB 뿐인데 표만으로 512 GiB 를 쓸 수는 없습니다. x86-64 와 리눅스가 이 문제를 **4단계 계층 표**로 어떻게 푸는지, 그리고 표 한 칸의 비트들이 무슨 일을 하는지 살펴봅니다.
+
+## 한눈에 보기
+
+- 48비트 주소를 한 층 평면 표로 만들면 **프로세스당 512 GiB** 가 필요해 현실적으로 불가능하다.
+- **계층 페이지 표**는 쓰지 않는 거대한 빈 구멍을 위쪽 단계의 빈 칸(`P=0`) 하나로 끝내 하위 표를 아예 만들지 않는다.
+- x86-64 4단계 페이징은 48비트 주소를 **9+9+9+9비트 번호 넷(`PGD`, `PUD`, `PMD`, `PTE`)과 12비트 위치**로 나눈다. 표 하나는 512칸 x 8바이트 = 정확히 4 KiB(한 페이지)다.
+- TLB 가 없으면 4 KiB 메모리 한 번 접근에 **표 읽기 4번 + 데이터 1번 = 5번**의 메모리 접근이 든다.
+- 표 한 칸(PTE)에는 물리 프레임 번호와 함께 `P`, `R/W`, `U/S`, `A`, `D`, `PS`, `G`, `NX` 권한과 상태 비트가 들어 있다.
+
+## 애니메이션으로 따라가기
+
+첫 시나리오의 위 구역은 `CR3` 에서 출발해 `PGD -> PUD -> PMD -> PTE -> 프레임` 으로 내려가는 4단계 표 걷기를, 아래 구역은 마지막 PTE 칸의 여섯 비트(`P`, `R/W`, `U/S`, `A`, `D`, `NX`)를 보여 줍니다.
+
+둘째 시나리오는 코드(`PGD[0]`)와 스택(`PGD[255]`)만 쓰는 프로세스에서 가운데 빈 구멍(`PGD[1..254]`)의 하위 표를 생략하는 모습이고, 맨 아래 알약은 단계 요약입니다.
+
+- 파란색은 현재 걷고 있는 표 단계나 켜진 권한 비트, 주황색은 새로 켜진 비트(`A`, `D`)나 빈 구멍 확인, 빨간색은 평면 표의 512 GiB 낭비, 점선 회색은 꺼진 비트나 미할당 표, 초록색은 걷기 완료와 절약 결과를 뜻합니다.
+
+<MultiLevelPageTablesScene />
+
+- 4단계 표 걷기: `PGD`([1단계](?s=0&step=1#anim-1)) -> `PUD` -> `PMD`([3단계](?s=0&step=3#anim-1)) -> `PTE` 를 차례로 읽어 `A=1` 이 켜지고([4단계](?s=0&step=4#anim-1)), 다섯째 메모리 접근으로 데이터를 쓰면 하드웨어가 `D=1` 까지 켭니다([5단계](?s=0&step=5#anim-1)).
+- 빈 구멍 아끼기: 평면 표는 512 GiB 를 잡지만([0단계](?s=1&step=0#anim-1)), 계층 표는 가운데 `PGD[1..254]` 를 `P=0` 으로 비워 두어([2단계](?s=1&step=2#anim-1)) 최상위 PGD 1장과 코드, 스택 하위 표 3장씩 총 표 7장(28 KiB)만으로 덮습니다([3단계](?s=1&step=3#anim-1)).
+
+## 왜 한 층 표는 불가능한가
+
+48비트 가상 주소에서 4 KiB 페이지(아래 12비트)를 빼면 페이지 번호는 36비트입니다.
+
+1. 가상 페이지 수는 `2^36 = 68,719,476,736`개다.
+2. 칸 하나가 8바이트(64비트)라면 평면 배열 크기는 `2^36 x 8 = 2^39`바이트 = **512 GiB** 다.
+3. 실제 프로세스의 주소 공간은 대부분 비어 있는 구멍이다.
+
+해법은 표를 4 KiB 조각으로 자르고 **비어 있는 조각은 아예 할당하지 않는 것**입니다(OSTEP 20장). 위쪽 단계 표의 칸이 `P=0` 이면 그 아래 512 GiB, 1 GiB, 2 MiB 범위 전체에 하위 표를 하나도 만들지 않습니다.
+
+> 리눅스 커널 `page_tables` 문서에 따르면 리눅스 초창기에는 4 KiB 페이지와 1,024칸짜리 단일 표 `swapper_pg_dir` 로 4 MiB 를 덮었고, 주소 공간이 커지며 2단계에서 4단계, 5단계로 확장되었습니다.
+
+## x86-64 의 4단계(와 5단계) 계층 표
+
+x86-64 4단계 페이징은 48비트 가상 주소를 **9비트 번호 넷과 12비트 위치**로 나눕니다. 9비트는 `2^9 = 512`칸이고 `512 x 8바이트 = 4,096바이트`이므로 표 하나가 정확히 페이지 하나에 맞습니다.
+
+| 비트 범위 | 리눅스 이름 | 커널 시프트 상수 | 한 칸이 덮는 범위 |
+|---|---|---|---|
+| 47 ~ 39 | PGD (Page Global Directory) | `PGDIR_SHIFT` 39 | 512 GiB |
+| 38 ~ 30 | PUD (Page Upper Directory) | `PUD_SHIFT` 30 | 1 GiB |
+| 29 ~ 21 | PMD (Page Middle Directory) | `PMD_SHIFT` 21 | 2 MiB |
+| 20 ~ 12 | PTE (Page Table Entry) | `PAGE_SHIFT` 12 | 4 KiB |
+| 11 ~ 0 | 페이지 안 위치(offset) | | 페이지 안 바이트 (0 ~ 4,095) |
+
+맨 위 PGD 의 물리 주소는 CPU 의 **`CR3` 레지스터**에 들어 있습니다. 5단계 페이징(`CONFIG_X86_5LEVEL`)은 PGD 와 PUD 사이에 **P4D** 단계를 하나 더 넣고, 4단계에서는 P4D 를 접어 없는 셈 칩니다.
+
+> `PGDIR_SHIFT` 39 는 커널 소스 `arch/x86/include/asm/pgtable_64_types.h` 에서 `CONFIG_X86_5LEVEL` 이 꺼진 4단계 설정의 값입니다(5단계에서는 변수 `pgdir_shift` 사용).
+
+| 구분 | 4단계 페이징 | 5단계 페이징 |
+|---|---|---|
+| 가상 주소 공간 전체 | 256 TiB (48비트) | 128 PiB (57비트) |
+| 사용자 공간 범위 | 아래 절반 약 128 TiB (`0 ~ 0x00007fffffffefff`) | 56비트 (최대 64 PiB) |
+| 리눅스 물리 메모리 한계 | 최대 64 TiB | 최대 4 PiB |
+
+## 표 한 칸(PTE)의 비트들
+
+리눅스 커널 v6.12 `arch/x86/include/asm/pgtable_types.h` 에 정의된 x86-64 표 칸의 핵심 비트입니다.
+
+| 비트 | 이름 | 뜻 |
+|---|---|---|
+| 0 | P (`_PAGE_BIT_PRESENT`) | 있음. `0` 이면 번역 불가(페이지 부재 발생) |
+| 1 | R/W (`_PAGE_BIT_RW`) | 쓰기 허용. `0` 이면 읽기 전용 |
+| 2 | U/S (`_PAGE_BIT_USER`) | 사용자 모드 접근 허용. `0` 이면 커널 전용 |
+| 5 | A (`_PAGE_BIT_ACCESSED`) | 접근함. 페이지를 읽거나 쓰면 CPU 하드웨어가 켠다 |
+| 6 | D (`_PAGE_BIT_DIRTY`) | 수정함. 페이지에 쓰기가 일어나면 CPU 하드웨어가 켠다 |
+| 7 | PS (`_PAGE_BIT_PSE`) | PMD(2 MiB)나 PUD(1 GiB)에서 큰 페이지를 직접 가리킴 |
+| 8 | G (`_PAGE_BIT_GLOBAL`) | 전역 TLB 항목(CR3 교체 시 유지 가능) |
+| 63 | NX (`_PAGE_BIT_NX`) | 실행 금지(데이터와 스택 영역의 코드 실행 차단) |
+
+- `/proc/PID/maps` 의 접근 가능 여부(`r` 대 `---p`)는 `P` 와 `U/S` 비트가, `w` 와 `x` 권한은 `R/W` 와 `NX` 비트가 페이지마다 하드웨어에서 집행합니다.
+- **A(Accessed)** 와 **D(Dirty)** 비트는 하드웨어가 자동으로 켜고 운영체제가 읽어 활용합니다. 파일 매핑을 되쓸 때는 `D=1` 인 페이지만 디스크에 쓰면 되고, 페이지 교체 알고리즘은 `A` 비트로 최근 사용 여부를 봅니다(`/proc/PID/clear_refs` 로 프로세스의 A 비트를 지울 수 있습니다).
+
+## 확인 퀴즈
+
+<Quiz questions={MULTI_LEVEL_PAGE_TABLES_QUIZ} />
+
+## 출처
+
+- [OSTEP 20장 Paging: Smaller Tables](https://pages.cs.wisc.edu/~remzi/OSTEP/vm-smalltables.pdf)(Operating Systems: Three Easy Pieces, v1.10). 선형 표의 메모리 낭비와 다단계 페이지 디렉터리.
+- [Linux Kernel v6.12 Page Tables](https://www.kernel.org/doc/html/v6.12/mm/page_tables.html)(`swapper_pg_dir`, PGD/P4D/PUD/PMD/PTE 계층과 접기, D 비트), [5-level paging](https://www.kernel.org/doc/html/v6.12/arch/x86/x86_64/5level-paging.html)(4단계 256 TiB/64 TiB, 5단계 128 PiB/4 PiB, 56비트 사용자 공간), [Memory Management (x86_64)](https://www.kernel.org/doc/html/v6.12/arch/x86/x86_64/mm.html)(4단계 사용자 공간 지도), [The /proc Filesystem](https://www.kernel.org/doc/html/v6.12/filesystems/proc.html)(`clear_refs`).
+- 리눅스 커널 v6.12 소스 [arch/x86/include/asm/pgtable_types.h](https://github.com/torvalds/linux/blob/v6.12/arch/x86/include/asm/pgtable_types.h)(표 칸 비트 0, 1, 2, 5, 6, 7, 8, 63)와 [arch/x86/include/asm/pgtable_64_types.h](https://github.com/torvalds/linux/blob/v6.12/arch/x86/include/asm/pgtable_64_types.h)(`PGDIR_SHIFT` 39, `PUD_SHIFT` 30, `PMD_SHIFT` 21, 512칸).

@@ -1,0 +1,89 @@
+import { PageFaultsAndDemandPagingScene } from "@/animations/page-faults-and-demand-paging/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { PAGE_FAULTS_AND_DEMAND_PAGING_QUIZ } from "./page-faults-and-demand-paging.quiz";
+
+Hearing the words "page fault" often sounds like a crash or bug. Yet every healthy Linux process triggers tens of thousands of page faults as it starts up and touches fresh memory.
+
+Let us trace what happens when the page table cannot answer an access, and where normal **demand paging** diverges from a fatal **`SIGSEGV`**.
+
+## At a glance
+
+- A **page fault** is a CPU exception raised when a PTE has `P=0` or fails permission checks (`R/W`, `U/S`, `NX`), pausing the instruction to invoke the kernel handler.
+- On x86, the CPU pushes an **error code** (bit 0 protection, bit 1 write, bit 2 user mode, bit 4 instruction fetch) so the kernel knows why it faulted.
+- If the address matches a valid VMA in `/proc/PID/maps` with the right permissions, the kernel attaches a frame and the CPU **retries the exact same instruction**. Otherwise it delivers **`SIGSEGV`**.
+- Faults resolved without disk I/O (such as attaching a zero-filled frame) are **minor faults (`minflt`)**; faults requiring disk reads are **major faults (`majflt`)**.
+- Pre-populating with `MAP_POPULATE` eliminates first-touch faults later at the cost of slower upfront `mmap` calls.
+
+## Follow along with the animation
+
+The top zone follows a memory write (`write 0x4304` or `write 0x1008`, illustrative 16-bit addresses and frame numbers) from the PTE to the kernel handler and VMA check. The bottom boxes track the error code and illustrative baselines (starting at RSS 5 pages, `minflt` 0, with the second scenario continuing from that state), and the bottom pill summarizes each step.
+
+- Dashed gray marks an unbacked `P=0` slot, blue marks a valid check, orange marks frame allocation, red and a red X mark an exception or denied permission (`SIGSEGV`), and green marks recovery and successful retry.
+
+<PageFaultsAndDemandPagingScene />
+
+- Demand paging: the first write to heap `0x4304` hits `P=0` with error code `6` ([step 1](?s=0&step=1#anim-1)); the kernel validates `rw-p [heap]` ([step 2](?s=0&step=2#anim-1)), maps zeroed frame `0x52` without disk I/O ([step 3](?s=0&step=3#anim-1)), and the CPU retries the write cleanly ([step 4](?s=0&step=4#anim-1)).
+- SIGSEGV fault: writing to code `0x1008` trips `R/W=0` with error code `7` ([step 1](?s=1&step=1#anim-1)); the `r-xp` VMA rejects writing ([step 2](?s=1&step=2#anim-1)) and the kernel sends `SIGSEGV` ([step 3](?s=1&step=3#anim-1)).
+
+## When a page fault fires and what the error code means
+
+During translation, the CPU pauses the instruction and raises a page fault if any of four checks fail:
+
+- The entry's `P` bit is `0` (not present in RAM).
+- The access is a write while `R/W` is `0`.
+- User-mode code accesses a page with `U/S` set to `0`.
+- The access is an instruction fetch on a page with `NX` set to `1`.
+
+The CPU supplies an **error code** whose bits are defined in Linux v6.12 `arch/x86/include/asm/trap_pf.h`:
+
+| Error-code bit | `0` means | `1` means |
+|---|---|---|
+| Bit 0 (`X86_PF_PROT`) | Page not present (`P=0`) | Protection violation (`P=1`) |
+| Bit 1 (`X86_PF_WRITE`) | Read access | Write access |
+| Bit 2 (`X86_PF_USER`) | Kernel mode | User mode |
+| Bit 4 (`X86_PF_INSTR`) | Data access | Instruction fetch |
+
+That is why a first user-mode write to an unmapped heap page yields `0 + 2 + 4 = 6`, while writing to a present read-only code page yields `1 + 2 + 4 = 7`.
+
+## Kernel verdict: demand paging vs SIGSEGV
+
+Linux's `page_tables` documentation lists **lazy allocation (demand paging)**, **copy-on-write (COW)**, and **swapped-out pages** as routine page-fault causes. The handler looks up the VMA (a line in `/proc/PID/maps`) covering the faulting address:
+
+- **Inside a valid VMA with matching permissions**: allocate or load a frame, fill in the PTE, and return from the exception. The CPU **restarts the faulting instruction from scratch**.
+- **Outside any VMA or lacking permission**: for user space, deliver **`SIGSEGV`** (signal 11 on x86-64 Linux; see [Linux signals](/en/learn/os/linux-signals/)).
+
+### Minor faults vs major faults
+
+| Type | Linux counter | Disk I/O | Typical examples |
+|---|---|---|---|
+| Minor fault | `minflt` / `ru_minflt` | None | First write to `MAP_ANONYMOUS` (attach zero frame), mapping a page already in the page cache |
+| Major fault | `majflt` / `ru_majflt` | Required | First load of executable code from disk, paging back in from swap |
+
+Because `mmap(2)` guarantees `MAP_ANONYMOUS` mappings start zero-filled, the kernel attaches a zeroed frame with no disk read. Tens of thousands of minor faults are normal; sustained growth in **`majflt`** is what signals disk paging pressure.
+
+## Experiment: 256 MiB demand paging vs MAP_POPULATE
+
+We allocated a 256 MiB anonymous `mmap` across four modes (three runs each), measuring elapsed time, `getrusage` fault deltas, and `VmRSS`.
+
+| Mode | `mmap` | Touch | `minflt` (`mmap` / touch) | Final `VmRSS` |
+|---|---|---|---|---|
+| `mmap` only | 0.00 ms | - | 2 / - | 1,484 to 1,488 kB |
+| Touch 128 MiB | 0.00 ms | 34.81 to 53.73 ms | 2 / 32,776 | 132,816 kB |
+| Touch 256 MiB | 0.00 ms | 66.13 to 108.93 ms | 2 / 65,544 | 263,888 kB |
+| `MAP_POPULATE` + touch | 38.62 to 42.45 ms | 1.29 to 1.33 ms | 65,538 / 8 | 263,884 to 263,888 kB |
+
+- Across all four modes `majflt` stayed `0`, and touching all 256 MiB triggered `65,544` minor faults, matching `256 MiB / 4 KiB = 65,536` pages.
+- `MAP_POPULATE` paid 38.6 to 42.5 ms and `65,538` faults up front during `mmap`, cutting the subsequent full write pass down to **1.3 ms** (`8` faults). Pre-populating avoids latency spikes during live requests at the price of slower startup.
+- In a separate child process, writing to a `PROT_READ` page ended immediately with `WIFSIGNALED=1`, `WTERMSIG=11` (`SIGSEGV`).
+
+## Quiz
+
+<Quiz questions={PAGE_FAULTS_AND_DEMAND_PAGING_QUIZ} />
+
+## Sources
+
+- [Linux Kernel v6.12 Page Tables](https://www.kernel.org/doc/html/v6.12/mm/page_tables.html). Expected page-fault causes (lazy allocation, copy-on-write, swap) and `SIGSEGV`.
+- Linux Kernel v6.12 source [arch/x86/include/asm/trap_pf.h](https://github.com/torvalds/linux/blob/v6.12/arch/x86/include/asm/trap_pf.h). x86 page-fault error-code bits (`X86_PF_PROT`, `X86_PF_WRITE`, `X86_PF_USER`, `X86_PF_INSTR`).
+- [OSTEP chapter 21, Beyond Physical Memory: Mechanisms](https://pages.cs.wisc.edu/~remzi/OSTEP/vm-beyondphys.pdf) (Operating Systems: Three Easy Pieces, v1.10). Present bit, page-fault handling, and instruction retry.
+- [Linux man-pages mmap(2)](https://man7.org/linux/man-pages/man2/mmap.2.html) (`MAP_ANONYMOUS` zero initialization, `MAP_POPULATE`), [proc_pid_stat(5)](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html) (`minflt`, `majflt`), [getrusage(2)](https://man7.org/linux/man-pages/man2/getrusage.2.html) (`ru_minflt`, `ru_majflt`).
+- The experiments in this lesson were run as C test programs on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04, glibc 2.39, gcc 13.3) across three runs per mode.

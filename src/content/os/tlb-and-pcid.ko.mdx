@@ -1,0 +1,78 @@
+import { TlbAndPcidScene } from "@/animations/tlb-and-pcid/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TLB_AND_PCID_QUIZ } from "./tlb-and-pcid.quiz";
+
+4단계 페이지 표 덕분에 표 메모리는 크게 줄었지만 대가가 생겼습니다. 메모리에 한 번 닿을 때마다 표 칸을 네 번 먼저 읽어야 한다면 프로그램 속도가 다섯 배 가까이 느려집니다.
+
+CPU 는 이 병목을 **TLB(Translation Lookaside Buffer)**라는 작은 하드웨어 캐시로 풉니다. 그런데 프로세스가 바뀔 때(문맥 교환) TLB 에 남아 있던 앞 프로세스의 번역은 어떻게 다룰까요? TLB 적중과 부재, 그리고 **PCID** 의 역할을 살펴봅니다.
+
+## 한눈에 보기
+
+- **TLB** 는 MMU 안에 두는 최근 주소 번역 캐시다. 적중하면 페이지 표를 한 번도 읽지 않고 즉시 물리 주소를 만든다.
+- **TLB 부재**는 하드웨어가 표를 걸어 혼자 해결하지만, **페이지 부재**는 표에도 답이 없어 커널을 부르는 전혀 다른 사건이다.
+- 문맥 교환 때 `CR3` 를 바꾸면 앞 프로세스의 TLB 항목이 남는다. PCID 가 없으면 **TLB 전체를 비워야** 해서 돌아온 프로세스가 다시 표를 걷는다.
+- **ASID / x86 PCID** 는 항목마다 주소 공간 번호를 붙여 문맥 교환 때 TLB 비우기를 건너뛴다. 리눅스는 CPU 마다 작은 동적 ASID 풀(`TLB_NR_DYN_ASIDS = 6`, v6.12)을 돌려 쓴다.
+- 커널 쪽 공통 매핑은 **전역(`G`) 비트**로 유지할 수 있으나, 페이지 표 격리(PTI)가 켜지면 범위가 줄어든다.
+
+## 애니메이션으로 따라가기
+
+왼쪽 카드는 실행 중인 프로세스(`A` 또는 `B`), 예시 단축 ID 인 `CR3`(`0x01`, `0x09`)와 `PCID`(`1`, `2`), 예시 16비트 주소 접근(`0x2A7C`, `0x2A10`)을 보여 줍니다. 가운데는 TLB 2칸, 오른쪽은 RAM 페이지 표, 아래는 누적 적중/부재와 표 걷기 수, 맨 아래 알약은 요약입니다.
+
+- 파란색은 프로세스 A, 청록색은 프로세스 B, 주황색은 표 걷기 중, 빨간색은 TLB 부재나 전체 비우기, 점선 회색은 빈 칸, 초록색은 TLB 적중 완료를 뜻합니다.
+
+<TlbAndPcidScene />
+
+- TLB 적중/부재: 첫 `0x2A7C` 읽기는 TLB 부재라 표를 걷지만([1단계](?s=0&step=1#anim-1)) 결과를 캐시에 채운 뒤([2단계](?s=0&step=2#anim-1)), 같은 페이지 `0x2A10` 은 표 읽기 0번으로 적중합니다([3단계](?s=0&step=3#anim-1)).
+- PCID 교환: `CR3` 를 B(`PCID 2`)로 바꿔도 A 의 `PCID 1` 항목이 남고([1단계](?s=1&step=1#anim-1)), B 는 자기 항목을 따로 넣은 뒤([2단계](?s=1&step=2#anim-1)) A 로 돌아오면 곧바로 적중합니다([3단계](?s=1&step=3#anim-1)).
+- TLB 비우기: PCID 가 없으면 B 로 바꿀 때 TLB 가 통째로 비워지고([1단계](?s=2&step=1#anim-1)), A 로 돌아올 때도 또 비워져 표 걷기가 2배로 늡니다([3단계](?s=2&step=3#anim-1)).
+
+## TLB 부재 대 페이지 부재
+
+이름이 비슷하지만 두 부재는 주체와 비용이 완전히 다릅니다.
+
+| 구분 | TLB 부재 (TLB miss) | 페이지 부재 (Page fault) |
+|---|---|---|
+| 상황 | TLB 캐시에 번역이 없다 | 페이지 표에도 유효한 번역이 없다(`P=0` 또는 권한 위반) |
+| 해결 주체 | CPU 하드웨어가 표(및 페이지 걷기 캐시)를 읽어 스스로 해결 | CPU 가 예외를 일으켜 운영체제 커널 처리기를 호출 |
+| 그다음 | 얻은 번역을 TLB 에 채우고 진행 | 프레임을 붙이고 명령 재실행, 또는 `SIGSEGV` 종료 |
+
+> 리눅스 `page_tables` 문서는 MMU 가 TLB 말고도 상위 표 주소를 캐시하는 **페이지 걷기 캐시(Page Walk Cache)**를 함께 본다고 설명합니다. 또한 x86 `tlb` 문서대로 TLB 는 명령(I-TLB)과 데이터(D-TLB), 페이지 크기(4 KiB 대 2 MiB)마다 따로 있으며 여러 계층(L1, L2)으로 나뉩니다.
+
+## TLB 는 작다: 실험으로 보는 작업 크기와 지연
+
+TLB 항목이 1,024개라 해도 4 KiB 페이지로 덮는 범위는 겨우 **4 MiB** 입니다. 매핑을 지우거나 권한을 바꿀 때는 `invlpg` 로 한 페이지만 지우거나 TLB 전체를 비워야 합니다.
+
+페이지당 64바이트 캐시 줄 하나씩(4,096바이트 간격)을 무작위 순환 포인터 체인으로 잇고, 작업 페이지 수를 16개(64 KiB)부터 65,536개(256 MiB)까지 늘리며 4 KiB 페이지(`MADV_NOHUGEPAGE`)에서 홉당 평균 지연을 세 번씩 측정했습니다.
+
+| 접근 페이지 수 | 주소 범위 | 홉당 시간 (3회 실행) |
+|---|---|---|
+| 16페이지 | 64 KiB | 1.11 ~ 1.14 ns/hop |
+| 64페이지 | 256 KiB | 1.11 ~ 1.14 ns/hop |
+| 512페이지 | 2 MiB | 2.79 ~ 2.83 ns/hop |
+| 2,048페이지 | 8 MiB | 7.09 ~ 16.87 ns/hop |
+| 8,192페이지 | 32 MiB | 20.68 ~ 34.48 ns/hop |
+| 65,536페이지 | 256 MiB | 136.79 ~ 152.97 ns/hop |
+
+64페이지(256 KiB)까지는 1.1 ns 대를 유지하다가 512페이지(2 MiB)에서 2.8 ns 로 2.5배 뛰고, 수만 페이지를 넘기면 140 ns 안팎까지 급증합니다. 작업 범위가 커지면 CPU 데이터 캐시(L1, L2, L3)와 TLB(L1 D-TLB, L2 STLB) 계층을 함께 넘기기 때문입니다.
+
+다음 레슨 [큰 페이지(2 MiB, 1 GiB)와 THP](/learn/os/huge-pages-and-thp/)에서는 같은 방식의 512 MiB 포인터 체인에서 페이지 크기만 2 MiB 로 바꿔 순수 TLB 효과를 분리해 봅니다.
+
+## 문맥 교환과 PCID, 그리고 전역 비트
+
+[PCB 와 문맥 교환](/learn/os/pcb-and-context-switch/)에서 본 것처럼 다른 프로세스로 전환하면 커널이 `CR3` 레지스터를 새 프로세스의 PGD 주소로 바꿉니다.
+
+- **PCID 없음**: TLB 항목에 누구 것인지 표시가 없으므로, `CR3` 를 쓸 때마다 하드웨어가 TLB 를 통째로 비웁니다. 돌아온 프로세스는 매번 차가운 TLB 로 시작합니다.
+- **ASID / x86 PCID**: 각 TLB 항목에 주소 공간 번호(교과서 OSTEP 의 ASID, x86 의 PCID)를 붙이고, `CR3` 의 비우기 생략 비트를 켜서 앞 프로세스 항목을 살려 둡니다(실험 머신 `/proc/cpuinfo` 에도 `pcid`, `invpcid` 가 켜져 있습니다).
+- **리눅스의 동적 ASID 풀**: 리눅스는 프로세스마다 영구 번호를 주지 않고 CPU 마다 작은 배열에 최근 돌았던 주소 공간 몇 개만 번호를 돌려 씁니다(v6.12 `tlbflush.h` 의 `TLB_NR_DYN_ASIDS = 6`). 오래 쉬었던 프로세스는 번호가 밀려나 항목이 사라질 수 있습니다.
+- **전역(`G`) 비트와 PTI**: 모든 프로세스가 함께 쓰는 커널 매핑은 `G` 비트로 `CR3` 교체 뒤에도 남길 수 있습니다. 단, 페이지 표 격리(PTI)가 켜진 환경에서는 커널 표와 사용자 표에 함께 매핑된 최소 영역 외에는 전역 비트를 끕니다.
+
+## 확인 퀴즈
+
+<Quiz questions={TLB_AND_PCID_QUIZ} />
+
+## 출처
+
+- [OSTEP 19장 Paging: Faster Translations (TLBs)](https://pages.cs.wisc.edu/~remzi/OSTEP/vm-tlbs.pdf)(Operating Systems: Three Easy Pieces, v1.10). TLB 의 정의, 지역성, 문맥 교환 때 비우기와 ASID.
+- [Linux Kernel v6.12 Page Tables](https://www.kernel.org/doc/html/v6.12/mm/page_tables.html)(TLB 와 페이지 걷기 캐시), [The TLB](https://www.kernel.org/doc/html/v6.12/arch/x86/tlb.html)(전체 비우기와 `invlpg`, I/D 분리, 다계층), [Page Table Isolation](https://www.kernel.org/doc/html/v6.12/arch/x86/pti.html)(전역 페이지, PCID, PCID 없을 때 CR3 전체 비우기).
+- 리눅스 커널 v6.12 소스 [arch/x86/mm/tlb.c](https://github.com/torvalds/linux/blob/v6.12/arch/x86/mm/tlb.c)(CPU 별 동적 ASID 풀)와 [arch/x86/include/asm/tlbflush.h](https://github.com/torvalds/linux/blob/v6.12/arch/x86/include/asm/tlbflush.h)(`TLB_NR_DYN_ASIDS = 6`).
+- 이 글의 실험은 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04, glibc 2.39, gcc 13.3, `/proc/cpuinfo` 에 `pcid`, `invpcid` 지원)에서 4,096바이트 간격 무작위 포인터 체인 C 시험 프로그램으로 세 번씩 측정했다.

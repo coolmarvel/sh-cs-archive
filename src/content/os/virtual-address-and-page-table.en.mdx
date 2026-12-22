@@ -1,0 +1,76 @@
+import { VirtualAddressAndPageTableScene } from "@/animations/virtual-address-and-page-table/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { VIRTUAL_ADDRESS_AND_PAGE_TABLE_QUIZ } from "./virtual-address-and-page-table.quiz";
+
+Processes A and B run at the same time and both write to address `0x2A7C`. Yet A's value `10` and B's value `99` never overwrite each other. How can two programs use the exact same address without clobbering each other's memory?
+
+The answer is that programs never touch raw RAM addresses directly. Every memory access uses a **virtual address**, and the CPU translates it into a physical RAM frame using each process's own **page table**.
+
+## At a glance
+
+- Every address a program uses is a **virtual address**; the CPU translates it to a **physical address** understood by the memory controller.
+- Virtual memory is divided into fixed-size **pages**, and physical RAM into equal-size **page frames**.
+- Keeping a separate **page table** per process (`CR3` points to the currently running process's table) gives three benefits at once: **isolation**, **sharing**, and **demand paging**.
+- `VmSize` (VSZ) counts all reserved virtual space, while `VmRSS` (RSS) reflects pages actually backed by physical RAM.
+
+## Follow along with the animation
+
+The top two cards show the virtual address and page-table mapping for processes A and B (using illustrative 16-bit addresses and frame numbers). The bottom zone shows two physical RAM frames, and the bottom pill summarizes the outcome.
+
+- Blue marks process A, teal marks process B, violet marks a shared read-only frame, dashed gray marks an unused frame saved by sharing, and green marks verified isolation or sharing.
+
+<VirtualAddressAndPageTableScene />
+
+- Isolation: A's write to `0x2A7C` goes through A's table to frame `0x3F` ([step 1](?s=0&step=1#anim-1)), while B's write to the exact same `0x2A7C` goes through B's table to frame `0x61` ([step 2](?s=0&step=2#anim-1)).
+- Sharing: A maps virtual page `0x10` ([step 1](?s=1&step=1#anim-1)) and B maps `0x80` to the same read-only library frame `0x12` ([step 2](?s=1&step=2#anim-1)), saving physical RAM with zero copies ([step 3](?s=1&step=3#anim-1)).
+
+## Two address spaces and the page table
+
+Physical RAM is carved into fixed-size **page frames**, and each process's virtual address space is carved into equal-size **pages**. A **page table** records which physical frame backs each virtual page.
+
+- Each process owns its own page table (Linux stores the top-level table pointer in `struct mm_struct` and loads it into `CR3` on a context switch).
+- Because A and B have distinct tables, virtual address `0x2A7C` lands in frame `0x3F` for A and frame `0x61` for B.
+- Conversely, read-only shared library code can be mapped into many processes' tables pointing to one physical frame, avoiding duplicate copies in RAM.
+
+| Benefit of indirection | How it works |
+|---|---|
+| Isolation and protection | Process A cannot even form an address for a frame absent from A's table |
+| Memory sharing | Multiple page tables point to the same physical frame (such as `libc` code) |
+| Demand paging | Virtual ranges are reserved up front; physical frames attach only on first touch |
+
+## Reserved virtual space vs resident physical memory
+
+Requesting a large region with `mmap` only records a **virtual range** in kernel bookkeeping; no physical frames are attached yet. That is why a process's virtual size (`VmSize`, `VSZ` in `ps`) can be gigabytes while its resident set (`VmRSS`, `RSS` in `ps`) stays tiny.
+
+### Experiment: reserve 1 GiB, open 64 MiB, touch 64 MiB
+
+We reserved 1 GiB with `mmap(PROT_NONE)`, opened the first 64 MiB as read-write (`rw-p`) via `mprotect`, and then wrote one byte per page across those 64 MiB while reading `/proc/self/status` and `getrusage` `minflt`.
+
+| Stage | `VmSize` | `VmRSS` | `RssAnon` | `minflt` |
+|---|---|---|---|---|
+| Start | 2,692 kB | 1,552 kB | 104 kB | 418 |
+| After 1 GiB `PROT_NONE` | 1,051,268 kB | 1,616 kB | 104 kB | 418 |
+| After `mprotect` 64 MiB `rw-p` | 1,051,268 kB | 1,616 kB | 104 kB | 418 |
+| After touching all 64 MiB | 1,051,268 kB | 67,216 kB | 65,640 kB | 16,803 |
+
+```text
+// 1 GiB region in /proc/self/maps right after mprotect
+766384a00000-766388a00000 rw-p 00000000 00:00 0    (64 MiB read/write)
+766388a00000-7663c4a00000 ---p 00000000 00:00 0    (960 MiB reserved, inaccessible)
+```
+
+Reserving 1 GiB and even opening 64 MiB as `rw-p` left `RssAnon` (104 kB) and `minflt` (418) completely unchanged. Only when the program actually touched those 64 MiB (16,384 pages) did `RssAnon` climb by exactly 65,536 kB (64 MiB) and `minflt` by 16,385.
+
+> The `proc_pid_status(5)` manual notes that `VmRSS` (`RssAnon + RssFile + RssShmem`) is an inaccurate approximation kept for speed, and includes shared file pages mapped by multiple processes.
+
+## Quiz
+
+<Quiz questions={VIRTUAL_ADDRESS_AND_PAGE_TABLE_QUIZ} />
+
+## Sources
+
+- [Linux Kernel v6.12 Concepts overview](https://www.kernel.org/doc/html/v6.12/admin-guide/mm/concepts.html). Virtual memory accesses, CPU translation through hierarchical page tables, page frames, demand paging, protection, and sharing.
+- [Linux Kernel v6.12 Page Tables](https://www.kernel.org/doc/html/v6.12/mm/page_tables.html). Per-process `pgd` and separate virtual address spaces.
+- [OSTEP chapter 18, Paging: Introduction](https://pages.cs.wisc.edu/~remzi/OSTEP/vm-paging.pdf) (Operating Systems: Three Easy Pieces, v1.10). Virtual pages, physical frames, and page tables.
+- [Linux man-pages proc_pid_maps(5)](https://man7.org/linux/man-pages/man5/proc_pid_maps.5.html), [proc_pid_status(5)](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html) (`VmSize`, `VmRSS`, and approximation note), [mmap(2)](https://man7.org/linux/man-pages/man2/mmap.2.html), [mprotect(2)](https://man7.org/linux/man-pages/man2/mprotect.2.html).
+- The experiments in this lesson were run as C test programs on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04, glibc 2.39, gcc 13.3). Exact base addresses (`0x766384a00000`) and baseline sizes vary by environment.

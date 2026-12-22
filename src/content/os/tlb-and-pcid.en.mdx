@@ -1,0 +1,76 @@
+import { TlbAndPcidScene } from "@/animations/tlb-and-pcid/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TLB_AND_PCID_QUIZ } from "./tlb-and-pcid.quiz";
+
+Four-level page tables save enormous RAM, yet they come with a steep cost: reading four table entries before every single memory reference would slow programs down dramatically.
+
+CPUs break that bottleneck with a small hardware cache called the **TLB (Translation Lookaside Buffer)**. Still, when the OS switches processes, what happens to the previous process's cached translations? Let us trace TLB hits, misses, and how **PCID** protects them across context switches.
+
+## At a glance
+
+- The **TLB** is an on-chip MMU cache of recent address translations; a hit produces the physical address with zero page-table reads.
+- A **TLB miss** is resolved silently by hardware walking the page table, whereas a **page fault** means the table itself has no valid answer and traps into the kernel.
+- Writing `CR3` on a context switch leaves the previous process's entries behind. Without PCID, hardware must **flush the entire TLB**, forcing cold walks on return.
+- **ASID / x86 PCID** tags each TLB entry with an address-space ID so switches skip flushing. Linux recycles a small per-CPU pool (`TLB_NR_DYN_ASIDS = 6` in v6.12).
+- Shared kernel mappings can survive switches via the **Global (`G`) bit**, though Page Table Isolation (PTI) narrows its scope.
+
+## Follow along with the animation
+
+The left card shows the active process (`A` or `B`), illustrative short IDs for `CR3` (`0x01`, `0x09`) and `PCID` (`1`, `2`), and illustrative 16-bit accesses (`0x2A7C`, `0x2A10`). The center zone holds two TLB cache slots, and the right box represents the page table in RAM. The two boxes below count cumulative TLB hits/misses and table walks, and the bottom pill summarizes each step.
+
+- Blue marks process A, teal marks process B, orange marks an active table walk, red marks a TLB miss or full flush, dashed gray marks empty slots, and green marks a TLB hit.
+
+<TlbAndPcidScene />
+
+- Hit vs miss: reading `0x2A7C` misses the TLB and walks the table ([step 1](?s=0&step=1#anim-1)), caches `2A -> 3F` ([step 2](?s=0&step=2#anim-1)), and then `0x2A10` on the same page hits with zero table reads ([step 3](?s=0&step=3#anim-1)).
+- With PCID: switching `CR3` to B (`PCID 2`) leaves A's `PCID 1` entry intact ([step 1](?s=1&step=1#anim-1)); B caches its own `2A -> 61` ([step 2](?s=1&step=2#anim-1)), and returning to A hits immediately ([step 3](?s=1&step=3#anim-1)).
+- Flush TLB: without PCID, switching to B wipes the entire TLB ([step 1](?s=2&step=1#anim-1)), and returning to A wipes it again, doubling table walks ([step 3](?s=2&step=3#anim-1)).
+
+## TLB miss vs page fault
+
+Their names sound alike, yet they involve different actors and costs:
+
+| Aspect | TLB miss | Page fault |
+|---|---|---|
+| Cause | Translation is absent from the TLB | Page table itself has `P=0` or fails permission checks |
+| Handled by | CPU hardware silently walks the table (and page walk caches) | CPU raises an exception into the OS kernel handler |
+| Next step | Insert translation into TLB and continue | Attach frame and retry instruction, or send `SIGSEGV` |
+
+> Linux's `page_tables` guide notes that the MMU also consults **Page Walk Caches** for upper levels before reading RAM. Per the x86 `tlb` documentation, CPUs keep separate instruction and data TLBs, separate structures per page size, and multiple TLB levels (L1 and L2).
+
+## The TLB is small: working-set latency experiment
+
+Even 1,024 TLB entries cover only **4 MiB** of 4 KiB pages. When mappings are unmapped or restricted, the kernel must invalidate stale entries via `invlpg` (per page) or a full flush.
+
+We linked one 64-byte cache line per 4 KiB page into a random pointer-chasing cycle with `MADV_NOHUGEPAGE`, increasing the working set from 16 pages (64 KiB) to 65,536 pages (256 MiB) across three runs.
+
+| Pages touched | Address span | Latency per hop (3 runs) |
+|---|---|---|
+| 16 pages | 64 KiB | 1.11 to 1.14 ns/hop |
+| 64 pages | 256 KiB | 1.11 to 1.14 ns/hop |
+| 512 pages | 2 MiB | 2.79 to 2.83 ns/hop |
+| 2,048 pages | 8 MiB | 7.09 to 16.87 ns/hop |
+| 8,192 pages | 32 MiB | 20.68 to 34.48 ns/hop |
+| 65,536 pages | 256 MiB | 136.79 to 152.97 ns/hop |
+
+Latency stays flat at 1.1 ns through 64 pages (256 KiB), jumps 2.5x to 2.8 ns at 512 pages (2 MiB), and reaches around 140 ns at 65,536 pages. Both CPU data-cache levels (L1, L2, L3) and TLB levels (L1 D-TLB, L2 STLB) overflow as working set grows. In the next lesson, [Huge pages (2 MiB, 1 GiB) and THP](/en/learn/os/huge-pages-and-thp/), we hold the exact same 512 MiB pointer chain constant and switch only from 4 KiB to 2 MiB pages to isolate the pure TLB savings.
+
+## Context switches, PCID, and global pages
+
+As covered in [PCB and context switching](/en/learn/os/pcb-and-context-switch/), switching to another process loads its PGD into `CR3`.
+
+- **Without PCID**: TLB entries have no owner tag, so every `CR3` write flushes the whole TLB and returning processes start cold.
+- **ASID / x86 PCID**: each entry carries an address-space tag (ASID in OSTEP, PCID on x86), and `CR3` sets the no-flush bit so previous entries stay valid (confirmed on the test machine with `pcid` and `invpcid` in `/proc/cpuinfo`).
+- **Linux's dynamic ASID pool**: rather than assigning permanent IDs, Linux maintains a small per-CPU pool of recent address spaces (`TLB_NR_DYN_ASIDS = 6` in v6.12 `tlbflush.h`). A process idle for a while can lose its slot and re-walk on return.
+- **Global (`G`) bit and PTI**: kernel mappings shared across processes can set `G` to survive `CR3` reloads, though Page Table Isolation (PTI) disables global pages for kernel structures not mapped in the user table.
+
+## Quiz
+
+<Quiz questions={TLB_AND_PCID_QUIZ} />
+
+## Sources
+
+- [OSTEP chapter 19, Paging: Faster Translations (TLBs)](https://pages.cs.wisc.edu/~remzi/OSTEP/vm-tlbs.pdf) (Operating Systems: Three Easy Pieces, v1.10). TLB design, locality, flushing on context switch, and ASIDs.
+- [Linux Kernel v6.12 Page Tables](https://www.kernel.org/doc/html/v6.12/mm/page_tables.html) (TLB and page walk caches), [The TLB](https://www.kernel.org/doc/html/v6.12/arch/x86/tlb.html) (full flushes vs `invlpg`, split I/D and multi-level TLBs), [Page Table Isolation](https://www.kernel.org/doc/html/v6.12/arch/x86/pti.html) (global pages, PCID, CR3 flush without PCID).
+- Linux Kernel v6.12 source [arch/x86/mm/tlb.c](https://github.com/torvalds/linux/blob/v6.12/arch/x86/mm/tlb.c) (per-CPU dynamic ASID array) and [arch/x86/include/asm/tlbflush.h](https://github.com/torvalds/linux/blob/v6.12/arch/x86/include/asm/tlbflush.h) (`TLB_NR_DYN_ASIDS = 6`).
+- The experiments in this lesson were run as a 4,096-byte-strided random pointer-chasing C program on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04, glibc 2.39, gcc 13.3, with `pcid` and `invpcid` in `/proc/cpuinfo`) across three runs.

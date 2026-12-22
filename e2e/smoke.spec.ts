@@ -1700,110 +1700,6 @@ test("WAL lesson in English", async ({ page }) => {
   await expect(player.locator(".stage-dl-name:visible")).toHaveText(["Memory", "Disk"]);
 });
 
-test("운영체제 레슨: 페이징 재생기의 TLB 와 표 걷기, 페이지 부재와 SIGSEGV, PCID 와 TLB 비우기, 퀴즈 (CASE-126, CASE-127, CASE-128, CASE-129)", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/os/paging-address-translation/");
-  await expect(page.getByRole("heading", { level: 1, name: "페이징과 주소 변환" })).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "페이징과 주소 변환: TLB, 두 단계 페이지 표, 페이지 부재, 문맥 교환 (16비트 장난감 기계)",
-  });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  const chips = player.locator(".stage-iso-chip-label:visible");
-  const counts = async () =>
-    (await player.locator(".stage-pg-counts:visible").allTextContents())
-      .join(" ")
-      .replace(/\s+/g, " ");
-  // 표 걷기 끝: 0x2A7C 가 프레임 0x3F 의 위치 7C 로, TLB 에 PCID 1 로 들어간다
-  await expect(async () => {
-    await slider.fill("4");
-    await expect(
-      player.getByRole("img", {
-        name: "A pcid 1 cr3 01; read 2A7C; done; tlb 1:2A>3FW; L1@01 1>02:PWUA 2>03:PWUA 4>04:PWUA; L2@03 A>3F:PWUA B>41:PWU; pa 3F7C; rss 5; hit 0 miss 1 reads 2 faults 0",
-      }),
-    ).toBeVisible({ timeout: 1000 });
-  }).toPass();
-  await expect(player.locator(".stage-pg-cell:visible")).toHaveText(["2", "A", "7C", "3F", "7C"]);
-  await expect(chips).toHaveText(["read", "번역 끝", "프로세스 A"]);
-  // 같은 페이지는 TLB 적중으로 표를 읽지 않는다
-  await slider.fill("5");
-  await expect(chips).toHaveText(["read", "TLB 적중", "프로세스 A"]);
-  await expect.poll(counts).toBe("TLB 적중 1 TLB 부재 1 표 읽기 2 페이지 부재 0");
-
-  // 페이지 부재: 힙의 비어 있는 2단계 칸에 쓰기, 오류 코드 6(쓰기, 사용자, 없음)
-  await player.getByRole("radio", { name: "페이지 부재" }).click();
-  await slider.fill("3");
-  await expect(
-    player.getByRole("img", {
-      name: "A pcid 1 cr3 01; write 4304; fault look L2@04[3]!; tlb empty; L1@01 1>02:PWUA 2>03:PWU 4>04:PWUA; L2@04 0>50:PWUAD 3>-; pa -; fault 6; rss 5; hit 0 miss 1 reads 2 faults 1",
-    }),
-  ).toBeVisible();
-  await expect(chips).toHaveText(["write", "페이지 부재", "프로세스 A", "부재", "오류 코드 6"]);
-  await expect(player.locator(".stage-dl-small:visible", { hasText: /번\s[01]:/ })).toHaveText([
-    "0번 0: 페이지 없음",
-    "1번 1: 쓰기",
-    "2번 1: 사용자 모드",
-  ]);
-  await expect(player.locator(".stage-dl-pc:visible")).toHaveCount(1);
-  await snap(page, "paging-player", testInfo.project.name);
-  // 코드 페이지에 쓰기: 보호 위반 오류 코드 7, 영역이 r-xp 라 SIGSEGV
-  await slider.fill("12");
-  await expect(chips).toHaveText([
-    "write",
-    "SIGSEGV",
-    "프로세스 A",
-    "위반",
-    "오류 코드 7",
-    "SIGSEGV",
-  ]);
-
-  // PCID: B 로 바꿔도 A 의 항목이 남고 돌아온 A 는 적중
-  await player.getByRole("radio", { name: "PCID 로 교환" }).click();
-  await slider.fill("6");
-  await expect(
-    player.getByRole("img", {
-      name: "B pcid 2 cr3 09; read 2A7C; done; tlb 1:2A>3FW 2:2A>61W; L1@09 1>0B:PWUA 2>0A:PWUA; L2@0A A>61:PWUA; pa 617C; rss 2; hit 1 miss 1 reads 2 faults 0",
-    }),
-  ).toBeVisible();
-  await slider.fill("8");
-  await expect(chips).toHaveText(["read", "TLB 적중", "프로세스 A"]);
-  // TLB 비우고 교환: 돌아온 A 가 표를 다시 걸어 표 읽기가 4
-  await player.getByRole("radio", { name: "TLB 비우고 교환" }).click();
-  await slider.fill("11");
-  await expect.poll(counts).toBe("TLB 적중 1 TLB 부재 2 표 읽기 4 페이지 부재 0");
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: /^위치\s0x678,\s페이지\s번호\s0x7f3a12345$/ }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("Paging lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/os/paging-address-translation/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Paging and address translation" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "Paging and address translation: TLB, two-level page tables, page faults, context switches (a 16-bit toy machine)",
-  });
-  await player.getByRole("radio", { name: "Page fault" }).click();
-  await player.getByRole("slider", { name: "Position" }).fill("12");
-  await expect(player.locator(".stage-iso-chip-label:visible")).toHaveText([
-    "write",
-    "SIGSEGV",
-    "process A",
-    "denied",
-    "code 7",
-    "SIGSEGV",
-  ]);
-  await expect(player.locator(".stage-dl-small:visible", { hasText: /^bit\s0/ })).toHaveText([
-    "bit 0 = 1: protection",
-  ]);
-});
-
 test("자료구조 레슨: 해시 테이블 재생기의 넣기와 사슬, 16칸에서 32칸으로, 충돌과 트리, 퀴즈 (CASE-150, CASE-151, CASE-152)", async ({
   page,
 }, testInfo) => {
@@ -2899,7 +2795,6 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/db/locks-deadlock/",
     "/learn/os/cron-timers/",
     "/learn/db/wal-crash-recovery/",
-    "/learn/os/paging-address-translation/",
     "/learn/dsa/hash-table/",
     "/learn/os/page-replacement/",
     "/learn/os/mmap/",
@@ -3256,8 +3151,6 @@ const SCENE_PAGES = [
   "/en/learn/os/cron-timers/",
   "/learn/db/wal-crash-recovery/",
   "/en/learn/db/wal-crash-recovery/",
-  "/learn/os/paging-address-translation/",
-  "/en/learn/os/paging-address-translation/",
   "/learn/dsa/hash-table/",
   "/en/learn/dsa/hash-table/",
   "/learn/os/page-replacement/",
@@ -3530,6 +3423,9 @@ test("옛 레슨 주소: 나누기 전 레슨과 뺀 레슨의 주소는 그 묶
   // 나누기 전의 교착 상태와 잠금 순서 (v1.28.0)
   await page.goto("/learn/os/deadlock-lock-order/");
   await expect(page.getByRole("heading", { level: 1, name: "교착 상태" })).toBeVisible();
+  // 나누기 전의 페이징과 주소 변환 (v1.29.0)
+  await page.goto("/learn/os/paging-address-translation/");
+  await expect(page.getByRole("heading", { level: 1, name: "페이징과 주소 변환" })).toBeVisible();
   expect(errors).toEqual([]);
 });
 

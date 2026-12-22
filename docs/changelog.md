@@ -9,6 +9,13 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v1.29.0 (2026-12-22)
+
+- 운영체제 일곱째 묶음: 페이징과 주소 변환을 언어 없는 작은 레슨 여섯 편과 새 장면으로 나눴다. 리눅스 시스템 호출(`mmap`, `mprotect`, `madvise`, `getrusage`, `sysconf`), `/proc` 인터페이스(`maps`, `status`, `smaps_rollup`, `clear_refs`), x86-64 페이지 표 비트와 `CR3`/TLB/PCID 하드웨어 동작으로 개념 자체를 설명한다.
+- 레슨: 가상 주소와 페이지 표: 왜 한 단계를 거치나 / 페이지 크기와 주소 나누기: 위치는 번역하지 않는다 / 4단계 페이지 표와 표 칸 비트 / 페이지 부재, 요구 페이징과 SIGSEGV / TLB 와 문맥 교환: PCID 가 지키는 캐시 / 큰 페이지(2 MiB, 1 GiB)와 THP.
+- C 시험 프로그램으로 네 가지 실험을 새로 돌려 실측값을 실었다(1 GiB 예약·64 MiB 열기·쓰기 `VmSize`/`VmRSS`/`RssAnon`/`minflt` 변화, `getconf PAGESIZE` 와 주소 나누기, 256 MiB 요구 페이징 대 `MAP_POPULATE` 38.6 ~ 42.5 ms 선불 뒤 1.3 ms 쓰기 및 `PROT_READ` `SIGSEGV`, 4,096바이트 간격 포인터 체인 작업 크기별 1.1 ns -> 140 ns 지연과 512 MiB 4 KiB 196.4 ns/hop 대 2 MiB THP 137.3 ns/hop 약 30% 단축, 512 MiB 무작위 배열 읽기 약 19% 단축). 옛 주소 `/learn/os/paging-address-translation/` 은 묶음 쪽을 보여 준다.
+- 옛 `src/animations/paging/` 와 `src/content/os/paging-address-translation.*`, `DESIGN.md` 의 옛 페이징 장면 줄을 정리하고 `pcb-and-context-switch` 링크를 새 레슨 주소(`/learn/os/tlb-and-pcid/`)로 갱신했다.
+
 ## v1.28.0 (2026-12-22)
 
 - 운영체제 여섯째 묶음: 교착 상태를 언어 없는 작은 레슨 여섯 편과 새 장면으로 나눴다. 의사 코드, POSIX 함수(`pthread_mutex_lock`, `pthread_mutex_trylock`, `pthread_mutex_clocklock`, `fcntl(F_SETLKW)`, `sem_wait`), 리눅스 커널(`/proc/<pid>/task/<tid>/wchan`, `lockdep`, `mm/rmap.c`), PostgreSQL(`deadlock_timeout`, `40P01`, `lock_timeout`)으로 개념 자체를 설명한다.
