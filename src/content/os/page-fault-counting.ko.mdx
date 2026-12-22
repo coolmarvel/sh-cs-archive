@@ -1,0 +1,83 @@
+import { PageFaultCountingScene } from "@/animations/page-fault-counting/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { PAGE_FAULT_COUNTING_QUIZ } from "./page-fault-counting.quiz";
+
+책상에 펴 둘 수 있는 책은 몇 권뿐입니다. 새 책을 펼치려는데 자리가 가득 찼다면 지금 놓인 책 중 하나를 책장에 돌려놓아야 합니다. 곧 다시 볼 책을 치우면 금세 다시 꺼내야 하니 어느 책을 치울지가 중요합니다.
+
+메모리도 같습니다. [페이지 부재, 요구 페이징과 SIGSEGV](/learn/os/page-faults-and-demand-paging/)에서는 부재가 나면 커널이 프레임을 붙인다고 했습니다. **빈 프레임이 하나도 없을 때** 커널이 어떤 페이지를 어떻게 비우고, 교체 정책을 무엇으로 비교하는지 살펴봅니다.
+
+## 한눈에 보기
+
+- 빈 프레임이 없으면 커널은 쓰던 페이지 하나를 내보내고 그 프레임을 다시 쓴다. 이때 누구를 고를지 정하는 규칙이 **교체 정책**이다.
+- 회수 가능한(reclaimable) 페이지는 **깨끗한 파일 페이지**(즉시 버림), **더티 파일 페이지**(파일에 되쓰기 후 버림), **쓴 익명 페이지**(스왑 공간에 저장 후 버림)로 나뉜다.
+- 교체 정책은 프로그램이 접근하는 페이지 번호만 순서대로 적은 **참조열(reference string)**로 부재 횟수를 세어 비교한다.
+- 처음 보는 페이지마다 나는 부재는 **필수 부재(compulsory miss)**라 어떤 정책도 피할 수 없다.
+- 리눅스에서는 `MemFree` 가 적어 보여도 버릴 수 있는 페이지 캐시가 많으면 넉넉하므로 **`MemAvailable`** 을 본다.
+
+## 애니메이션으로 따라가기
+
+첫 시나리오는 빈 프레임이 0개일 때 물리 메모리 안의 세 종류 페이지(깨끗한 파일, 더티 파일, 쓴 익명)가 각각 어떤 경로로 비워지는지 보여 줍니다. 둘째 시나리오는 빈 3칸 프레임에 5종 페이지(`1 2 3 4 5`)가 처음 들어올 때 피할 수 없는 필수 부재가 쌓이는 과정이고, 맨 아래 알약은 단계 요약입니다.
+
+- 파란색은 새 페이지 진입이나 일반 상태, 초록색은 디스크 쓰기 0인 즉시 버림과 필수 부재 확인 완료, 주황색은 디스크 되쓰기나 교체 시작, 보라색은 스왑 저장, 점선 회색은 빈 프레임 칸, 어두운 회색은 대기나 비강조 상태를 뜻합니다.
+
+<PageFaultCountingScene />
+
+- 회수 방법 셋: 깨끗한 코드 페이지는 쓰기 0으로 버리고([1단계](?s=0&step=1#anim-1)), 더티 파일 페이지는 파일에 먼저 되쓰며([2단계](?s=0&step=2#anim-1)), 쓴 익명 페이지는 스왑 공간에 내려 둡니다([3단계](?s=0&step=3#anim-1)).
+- 필수 부재: 빈 3칸에 `1, 2, 3` 이 올라오며 부재 3번이 쌓이고([1단계](?s=1&step=1#anim-1)), `4` 부터 교체가 시작되며([2단계](?s=1&step=2#anim-1)) 서로 다른 5종이 등장하면 최소 부재 5번은 피할 수 없습니다([3단계](?s=1&step=3#anim-1)).
+
+## 빈 프레임이 없을 때: 스왑과 세 가지 회수 경로
+
+물리 메모리는 실행 중인 프로그램들이 원하는 총량보다 작습니다. 운영체제는 당장 쓰지 않는 페이지를 디스크 쪽 **스왑 공간(swap space)**에 내려 두고(페이지 크기 단위로 읽고 씀, OSTEP 21장), 그 프레임을 새 페이지에 내줍니다.
+
+리눅스 커널 개념 문서(`concepts`)는 언제든 비울 수 있는 회수 가능(reclaimable) 페이지의 대표로 **페이지 캐시(파일)**와 **익명 메모리**를 꼽습니다.
+
+| 페이지 종류 | 예 | 내보내는 방법 |
+|---|---|---|
+| 파일 페이지, 깨끗함(`D=0`) | 실행 파일 코드, 읽기만 한 파일 | 그냥 버린다. 다시 필요하면 파일에서 읽는다 |
+| 파일 페이지, 더티(`D=1`) | `write` 로 고친 파일 내용 | 파일에 먼저 되쓴 뒤 버린다 |
+| 익명 페이지(쓰기 후) | 힙, 스택 | 뒤에 파일이 없어 스왑 공간에 쓰고 버린다 |
+
+> 한 번도 쓰지 않고 읽기만 한 익명 메모리는 리눅스가 0 으로 채운 특별한 물리 페이지를 공유해 가리키므로, 내보낼 데이터 자체가 없습니다.
+
+## 참조열과 필수 부재(compulsory miss)
+
+정책들을 공정하게 비교하려면 모두 같은 입력을 돌려 봐야 합니다. 프로그램이 접근하는 페이지 번호만 차례로 적은 목록이 **참조열**입니다. 이 묶음에서는 Belady 와 동료들이 쓴 12칸 참조열 `1 2 3 4 1 2 5 1 2 3 4 5`(페이지 5종)를 기본 예제로 씁니다.
+
+1. 프레임 칸 수를 정한다.
+2. 참조열을 한 칸씩 보며 메모리에 있으면 **적중(hit)**, 없으면 **부재(fault)**로 센다.
+3. 서로 다른 5종 페이지가 처음 등장할 때 나는 부재 5번은 메모리가 비어 있어 생기는 **필수 부재(compulsory / cold-start miss)**라 어떤 정책도 줄일 수 없다.
+
+| 정책 | 내보낼 페이지 기준 | 3칸 부재 | 4칸 부재 | 5칸 부재 |
+|---|---|---|---|---|
+| OPT | 앞으로 가장 늦게 쓰일 것 | 7 | 6 | 5 |
+| FIFO | 가장 먼저 들어온 것 | 9 | 10 | 5 |
+| LRU | 가장 오래 쓰지 않은 것 | 10 | 8 | 5 |
+| 시계 | 바늘이 만난 `A=0` 페이지 | 9 | 10 | 5 |
+
+5칸이 되면 5종 페이지가 모두 들어가므로 모든 정책이 필수 부재 5번에서 멈춥니다.
+
+## 관찰: MemFree 가 적어도 메모리가 넉넉한 이유
+
+리눅스 호스트에서 `/proc/meminfo` 를 직접 읽어 확인한 값입니다.
+
+```text
+MemTotal:       12248948 kB   (약 11.7 GiB)
+MemFree:         4920744 kB   (약 4.7 GiB)
+MemAvailable:    8279928 kB   (약 7.9 GiB)
+Cached:          3283424 kB   (약 3.1 GiB, 페이지 캐시)
+Active(file):    2230360 kB   /  Inactive(file): 1202124 kB
+SwapTotal:      12582912 kB   /  SwapFree:      12582912 kB
+```
+
+`MemFree`(약 4.7 GiB)보다 **`MemAvailable`(약 7.9 GiB)** 이 약 3.2 GiB 더 큽니다. 리눅스는 남는 RAM 을 놀리지 않고 파일 **페이지 캐시(`Cached`)**로 쓰다가, 새 프로그램이 메모리를 요구하면 깨끗한 캐시를 즉시 버려 내주기 때문입니다. `proc_meminfo(5)` 설명서대로 여유 메모리는 `MemFree` 가 아니라 `MemAvailable` 로 판단합니다.
+
+## 확인 퀴즈
+
+<Quiz questions={PAGE_FAULT_COUNTING_QUIZ} />
+
+## 출처
+
+- [OSTEP 21장 Beyond Physical Memory: Mechanisms](https://pages.cs.wisc.edu/~remzi/OSTEP/vm-beyondphys.pdf)(스왑 공간)와 [22장 Beyond Physical Memory: Policies](https://pages.cs.wisc.edu/~remzi/OSTEP/vm-beyondphys-policy.pdf)(compulsory miss, 참조열 비교)(Operating Systems: Three Easy Pieces, v1.10).
+- [Linux Kernel v6.12 Concepts overview](https://www.kernel.org/doc/html/v6.12/admin-guide/mm/concepts.html). 회수 가능한 페이지(페이지 캐시, 익명 메모리), 깨끗한 파일 버리기 대 더티 되쓰기, 익명 0 페이지.
+- [Linux man-pages proc_meminfo(5)](https://man7.org/linux/man-pages/man5/proc_meminfo.5.html)(`MemFree`, `MemAvailable`, `Cached`, `Active`, `Inactive`).
+- 정책별 부재 표 수치는 이 저장소의 정책 시뮬레이션 엔진 단위 시험으로 계산했다. `/proc/meminfo` 출력은 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04)에서 관찰했다.

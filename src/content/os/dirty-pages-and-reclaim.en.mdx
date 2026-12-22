@@ -1,0 +1,82 @@
+import { DirtyPagesAndReclaimScene } from "@/animations/dirty-pages-and-reclaim/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DIRTY_PAGES_AND_RECLAIM_QUIZ } from "./dirty-pages-and-reclaim.quiz";
+
+So far we have counted only how many page faults occur. In real systems, however, **which page gets evicted changes I/O cost by an order of magnitude**: a clean page can be dropped instantly, whereas a dirty page must be written back to storage before its frame can be reused.
+
+Let us measure the clean-vs-dirty reclaim gap on Linux and trace how `kswapd`, direct reclaim, watermarks, and `swappiness` coordinate memory reclamation.
+
+## At a glance
+
+- A **clean page (`D=0`)** drops with zero disk I/O, while a **dirty page (`D=1`)** must flush to its backing file or swap first (OSTEP chapter 22).
+- On a 64 MiB file benchmark, dropping clean pages took **0.97 to 1.98 ms**, whereas dirty pages refused to drop before `fsync` and took **39.05 to 44.16 ms** once flushed.
+- Linux wakes background **`kswapd`** at the **low watermark** and stalls allocating threads in **direct reclaim** if free RAM drops to the **min watermark** (`concepts`).
+- `vm.swappiness` (0 to 200, default `60`) weighs file-cache reclaim against anonymous swap. Setting it to **`0` does not disable swap**; it merely delays swapping until free plus file pages fall below the high watermark.
+
+## Follow along with the animation
+
+The first scenario compares clean (`D=0`) vs dirty (`D=1`, page 3 at ref 8 of the clock trace) eviction cost and writeback counts (Clock 1 vs FIFO 2). The second scenario shows a free-memory gauge (illustrative ratios for visibility; real Linux watermarks sit near 0.1% to 1% of RAM) falling across `high -> low (kswapd) -> min (direct reclaim)`. The bottom pill summarizes each step.
+
+- Green marks instant clean drops or healthy `high` free memory, orange marks active writeback or `low` watermark (`kswapd`), red marks dirty overwrite refusal or `min` direct-reclaim stalls, blue marks `swappiness` tuning, and dark gray marks idle or inactive items.
+
+<DirtyPagesAndReclaimScene />
+
+- Dirty writeback: clean pages drop with zero writes ([step 0](?s=0&step=0#anim-1)), while clock ref 8's victim `3` has `D=1` and cannot be overwritten ([step 1](?s=0&step=1#anim-1)) until flushed ([step 2](?s=0&step=2#anim-1)). Keeping hot dirty `1` leaves Clock with 1 writeback vs FIFO's 2 ([step 3](?s=0&step=3#anim-1)).
+- Watermarks: above `high`, allocations run fast ([step 0](?s=1&step=0#anim-1)); at `low`, `kswapd` reclaims asynchronously ([step 1](?s=1&step=1#anim-1)); at `min`, the allocating thread stalls in direct reclaim ([step 2](?s=1&step=2#anim-1)).
+
+## Clean is free, dirty is expensive
+
+CPU hardware sets PTE bit 6, the **D (Dirty) bit**, whenever a page is written. In our clock trace `2 1 2 3w 1w 4 1 2 1 5`, pages `3` and `1` were modified:
+
+- **Clock (3 frames)**: keeps hot dirty page `1` until the end and evicts only `3` (**1 writeback**, 6 faults).
+- **FIFO (3 frames)**: evicts early-arriving dirty page `1` as well (**2 writebacks**, 7 faults).
+
+Keeping hot dirty pages cuts both faults and disk write traffic.
+
+### Experiment: dropping 64 MiB clean vs flushing dirty file pages
+
+We loaded a 64 MiB (16,384-page) file into the page cache, unmapped it, and measured three cases across three runs while counting remaining resident pages via `mincore(2)`:
+
+| Case (64 MiB = 16,384 pages) | Elapsed time (3 runs) | Resident pages after (`mincore`) |
+|---|---|---|
+| Drop clean pages (`POSIX_FADV_DONTNEED`) | 0.97 / 1.39 / 1.98 ms | **0** (all dropped immediately) |
+| Dirty pages, `POSIX_FADV_DONTNEED` without `fsync` | - | **16,384** (zero pages dropped) |
+| Dirty pages after `fsync` + `POSIX_FADV_DONTNEED` | 39.05 / 39.61 / 44.16 ms | **0** (dropped after writeback) |
+
+The kernel refuses to discard dirty pages until they are safely flushed, making dirty reclaim roughly **20 to 40x slower** than dropping clean pages.
+
+## Linux reclaim watermarks: high, low, min
+
+Linux's `concepts` documentation and OSTEP chapter 21 describe a three-tier watermark threshold system:
+
+| Free-memory level | Kernel action | Impact on allocator |
+|---|---|---|
+| Above `high` | Satisfy allocation from free list immediately | No stall |
+| Reaches `low` | Wake **`kswapd`** daemon to reclaim asynchronously up to `high` | Thread keeps running |
+| Reaches `min` | Run **direct reclaim** synchronously | Allocating thread stalls until frames are freed |
+
+A climbing **`allocstall_normal`** counter in `/proc/vmstat` warns that `kswapd` cannot keep up with allocation bursts and threads are stalling inside direct reclaim.
+
+## Key kernel tunables: watermarks, swappiness, page-cluster
+
+Core reclaim knobs documented in Linux's `admin-guide/sysctl/vm.html` alongside values read from our test host:
+
+| `/proc/sys/vm/` file | Observed host value | Role |
+|---|---|---|
+| `watermark_scale_factor` | `10` (default) | Distances between watermarks (`min <-> low` and `low <-> high`) in units of 1/10,000 (`10` = 0.1% of RAM); raising it wakes `kswapd` earlier |
+| `min_free_kbytes` | `45056` | Minimum free RAM target (kB) used to compute the `min` watermark |
+| `swappiness` | `60` (default) | Relative I/O cost of swap vs file paging (0 to 200); `100` treats both equally, lower values favor dropping file cache |
+| `page-cluster` | `3` (default) | Log2 count of pages read in one swap-in (`3` = up to `2^3 = 8` pages) |
+
+> Setting `vm.swappiness` to **`0` does not disable swap**. Per the kernel sysctl documentation, it delays swapping until free and file-backed pages drop below the zone's `high` watermark. To forbid swap completely, turn off swap devices or set a cgroup's `memory.swap.max` to `0`.
+
+## Quiz
+
+<Quiz questions={DIRTY_PAGES_AND_RECLAIM_QUIZ} />
+
+## Sources
+
+- [OSTEP chapter 21, Beyond Physical Memory: Mechanisms](https://pages.cs.wisc.edu/~remzi/OSTEP/vm-beyondphys.pdf) (high/low watermarks and swap daemon) and [chapter 22, Beyond Physical Memory: Policies](https://pages.cs.wisc.edu/~remzi/OSTEP/vm-beyondphys-policy.pdf) (dirty bit and writeback cost) (Operating Systems: Three Easy Pieces, v1.10).
+- [Linux Kernel v6.12 Concepts overview](https://www.kernel.org/doc/html/v6.12/admin-guide/mm/concepts.html) (`kswapd` at `low`, direct reclaim at `min`) and [Documentation for /proc/sys/vm/](https://www.kernel.org/doc/html/v6.12/admin-guide/sysctl/vm.html) (`swappiness`, `watermark_scale_factor`, `min_free_kbytes`, `page-cluster`).
+- [Linux man-pages posix_fadvise(2)](https://man7.org/linux/man-pages/man2/posix_fadvise.2.html), [mincore(2)](https://man7.org/linux/man-pages/man2/mincore.2.html), [proc_vmstat(5)](https://man7.org/linux/man-pages/man5/proc_vmstat.5.html) (`allocstall_normal`).
+- The 64 MiB clean-vs-dirty eviction experiment was run as a C test program on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04, glibc 2.39, gcc 13.3) across three runs; Clock vs FIFO writeback counts are verified by this repository's policy engine tests.

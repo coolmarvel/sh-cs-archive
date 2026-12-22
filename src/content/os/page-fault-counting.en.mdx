@@ -1,0 +1,83 @@
+import { PageFaultCountingScene } from "@/animations/page-fault-counting/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { PAGE_FAULT_COUNTING_QUIZ } from "./page-fault-counting.quiz";
+
+A desk only holds a few open books at once. When it is full and you need another book, one open book has to go back on the shelf. Putting away the book you are about to read next wastes trips, so choosing which one to evict matters.
+
+Memory works the same way. In [Page faults, demand paging, and SIGSEGV](/en/learn/os/page-faults-and-demand-paging/), the kernel attaches a frame on a page fault. Let us see what happens when **zero free frames remain**, how different pages are reclaimed, and how reference strings measure replacement policies.
+
+## At a glance
+
+- When no free frames remain, the kernel evicts an existing page to reuse its frame; the rule picking the victim is the **replacement policy**.
+- Reclaimable pages follow three paths: **clean file pages** (dropped immediately), **dirty file pages** (flushed to disk first), and **written anonymous pages** (written out to swap).
+- Policies are compared by feeding the same **reference string** (sequence of page numbers) and counting page faults.
+- The first touch of every distinct page causes an unavoidable **compulsory (cold-start) miss** under every policy.
+- On Linux, low `MemFree` does not mean low memory because clean page cache can be reclaimed instantly; check **`MemAvailable`** instead.
+
+## Follow along with the animation
+
+The first scenario shows how three page types in full RAM (clean file, dirty file, written anonymous) follow three distinct reclaim paths. The second scenario loads 5 distinct pages (`1 2 3 4 5`) into 3 empty frames to show unavoidable compulsory misses. The bottom pill summarizes each step.
+
+- Blue marks incoming pages or normal states, green marks zero-I/O drops and verified floors, orange marks disk writeback or eviction start, violet marks swap writeout, dashed gray marks empty frames, and dark gray marks idle or inactive items.
+
+<PageFaultCountingScene />
+
+- 3 reclaim paths: a clean code page drops with zero disk writes ([step 1](?s=0&step=1#anim-1)), a dirty file page flushes to disk first ([step 2](?s=0&step=2#anim-1)), and a written anonymous page writes out to swap ([step 3](?s=0&step=3#anim-1)).
+- Compulsory misses: pages `1, 2, 3` fill the empty frames with 3 faults ([step 1](?s=1&step=1#anim-1)), page `4` starts eviction ([step 2](?s=1&step=2#anim-1)), and 5 distinct pages guarantee at least 5 misses under any policy ([step 3](?s=1&step=3#anim-1)).
+
+## When frames run out: swap and three reclaim paths
+
+Physical RAM is smaller than the sum of all running workloads. Operating systems move inactive pages out to **swap space** on storage (read and written in page-sized units, OSTEP chapter 21) and hand the freed frame to another page.
+
+Linux's `concepts` guide highlights two main classes of **reclaimable** pages: the **page cache** (file-backed) and **anonymous memory**:
+
+| Page kind | Examples | Reclaim action |
+|---|---|---|
+| Clean file page (`D=0`) | Executable code, read-only file data | Drop immediately; re-read from the file if needed |
+| Dirty file page (`D=1`) | File contents modified via `write` | Flush changes back to the file, then drop |
+| Written anonymous page | Heap, stack | No backing file; write out to swap space, then drop |
+
+> Anonymous pages that have only been read share Linux's special zero-filled physical page, so there is no modified data to write to swap.
+
+## Reference strings and compulsory misses
+
+To compare policies fairly, we run all of them against the exact same **reference string** (the ordered sequence of page numbers accessed). Throughout this group we use Belady's classic 12-reference trace `1 2 3 4 1 2 5 1 2 3 4 5` (5 distinct pages):
+
+1. Fix the number of physical frames.
+2. Step through each page reference: present in RAM is a **hit**, absent is a **fault**.
+3. The first appearance of each of the 5 distinct pages triggers a **compulsory (cold-start) miss**: 5 faults that no policy can eliminate.
+
+| Policy | Victim criterion | 3 frames | 4 frames | 5 frames |
+|---|---|---|---|---|
+| OPT | Used furthest in the future | 7 | 6 | 5 |
+| FIFO | Loaded earliest | 9 | 10 | 5 |
+| LRU | Least recently used | 10 | 8 | 5 |
+| Clock | First `A=0` page under the hand | 9 | 10 | 5 |
+
+At 5 frames all 5 distinct pages fit in RAM, so every policy hits the 5-fault compulsory floor.
+
+## Observation: why low MemFree does not mean out of memory
+
+Reading `/proc/meminfo` directly on our Linux host shows:
+
+```text
+MemTotal:       12248948 kB   (~11.7 GiB)
+MemFree:         4920744 kB   (~4.7 GiB)
+MemAvailable:    8279928 kB   (~7.9 GiB)
+Cached:          3283424 kB   (~3.1 GiB page cache)
+Active(file):    2230360 kB   /  Inactive(file): 1202124 kB
+SwapTotal:      12582912 kB   /  SwapFree:      12582912 kB
+```
+
+**`MemAvailable`** (~7.9 GiB) is ~3.2 GiB larger than `MemFree` (~4.7 GiB). Linux puts otherwise idle RAM to work as clean **page cache (`Cached`)** and drops it immediately when applications need memory. Per `proc_meminfo(5)`, always read `MemAvailable` rather than `MemFree` to estimate memory available for starting new workloads without swapping.
+
+## Quiz
+
+<Quiz questions={PAGE_FAULT_COUNTING_QUIZ} />
+
+## Sources
+
+- [OSTEP chapter 21, Beyond Physical Memory: Mechanisms](https://pages.cs.wisc.edu/~remzi/OSTEP/vm-beyondphys.pdf) (swap space) and [chapter 22, Beyond Physical Memory: Policies](https://pages.cs.wisc.edu/~remzi/OSTEP/vm-beyondphys-policy.pdf) (compulsory misses, comparing policies on reference strings) (Operating Systems: Three Easy Pieces, v1.10).
+- [Linux Kernel v6.12 Concepts overview](https://www.kernel.org/doc/html/v6.12/admin-guide/mm/concepts.html). Reclaimable pages (page cache and anonymous memory), clean drop vs dirty writeback, and zero-filled anonymous pages.
+- [Linux man-pages proc_meminfo(5)](https://man7.org/linux/man-pages/man5/proc_meminfo.5.html) (`MemFree`, `MemAvailable`, `Cached`, `Active`, `Inactive`).
+- Policy fault counts in the summary table are verified by this repository's policy simulation engine tests. The `/proc/meminfo` snapshot was observed on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04).

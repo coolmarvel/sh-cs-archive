@@ -1,0 +1,83 @@
+import { ThrashingAndOomScene } from "@/animations/thrashing-and-oom/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { THRASHING_AND_OOM_QUIZ } from "./thrashing-and-oom.quiz";
+
+No matter how clever a replacement policy is, there is a wall it cannot beat: the moment the pages actively needed by running programs exceed physical RAM itself.
+
+Let us see why **thrashing** happens when working sets overflow memory, and how Linux **cgroup v2** limits and the **OOM killer** step in when reclaim can no longer free a single frame.
+
+## At a glance
+
+- The set of pages actively used by running processes is their **working set**. When it exceeds RAM, continuous refaults stall the system in **thrashing** (OSTEP chapter 22).
+- A sequential loop is the worst case for both LRU and FIFO: looping over 50 pages in 49 frames yields a **0% hit rate**.
+- In our 64 MiB (16,384-page) random-read benchmark, resident RAM hits finished in **0.39 to 0.42 ms**, whereas cold refaulting from storage (`16,384` major faults) took **2,293 to 2,485 ms** (thousands of times slower).
+- Under cgroup v2, crossing `memory.high` throttles and reclaims without killing; hitting **`memory.max`** when usage cannot be reduced invokes the **OOM killer** with `SIGKILL` (exit status **137**).
+- An allocation failure returning **`ENOMEM`** (such as exceeding `RLIMIT_AS`) lets the process handle the error cleanly, whereas an OOM killer `SIGKILL` ends the process immediately with no cleanup.
+
+## Follow along with the animation
+
+The first scenario runs a 4-page sequential loop (`1 2 3 4 1 2 3 4`) in 3 LRU frames, illustrating 0% hit-rate thrashing alongside the 64 MiB lab contrast. The second scenario tracks a cgroup memory gauge crossing `memory.high` and `memory.max`. The bottom pill summarizes each step.
+
+- Blue marks initial loads, green marks safe resident RAM or usage below `memory.high`, orange marks `memory.high` throttling (alive), red marks thrashing evictions and `memory.max` OOM kills (`SIGKILL 137`), and dark gray marks idle or inactive items.
+
+<ThrashingAndOomScene />
+
+- Loop thrashing: in a 4-page loop, loading `4` evicts `1` right before `1` is read next ([step 1](?s=0&step=1#anim-1)), causing a 0% hit rate ([step 2](?s=0&step=2#anim-1)). Our 64 MiB lab confirms refaulting from storage is thousands of times slower than hitting RAM ([step 3](?s=0&step=3#anim-1)).
+- cgroup & OOM: exceeding `memory.high` slows the process through heavy reclaim without killing it ([step 1](?s=1&step=1#anim-1)), whereas hitting `memory.max` with nothing reclaimable triggers the OOM killer ([step 2](?s=1&step=2#anim-1)) and `SIGKILL` (exit 137, `oom_kill=1`) ([step 3](?s=1&step=3#anim-1)).
+
+## Working sets, thrashing, and the looping worst case
+
+The pages actively touched by running processes form their **working set**. In Linux's `mm/workingset.c` terms, thrashing occurs when frequently used pages are repeatedly evicted from the Inactive list before their second access can promote them to Active.
+
+A **sequential loop** hits LRU and FIFO hardest. Simulating 50 pages looped 5 times (250 accesses) in 49 frames shows:
+
+| Policy (50 pages x 5 rounds, 49 frames) | Faults | Hits | Hit rate |
+|---|---|---|---|
+| LRU | 250 | 0 | **0%** |
+| FIFO | 250 | 0 | **0%** |
+| OPT (theoretical floor) | 54 | 196 | 78.4% |
+
+Both LRU and FIFO always evict the oldest page, which in a sequential loop happens to be the **exact next page needed**. Once the working set outgrows RAM, policy tweaks cannot save it; as OSTEP chapter 22 notes, the real fixes are **admission control** (running fewer concurrent jobs) or adding memory.
+
+### Experiment: cold refault vs warm resident (64 MiB)
+
+We mapped a 64 MiB (16,384-page) file with readahead disabled (`MADV_RANDOM`) and read every page in a random permutation across three runs, comparing an evicted cache (`POSIX_FADV_DONTNEED`, `mincore=0`) against warm resident RAM:
+
+| State (64 MiB = 16,384 pages) | Elapsed time (3 runs) | `minflt` | `majflt` |
+|---|---|---|---|
+| Cold refault after eviction | 2,293.00 / 2,467.47 / 2,484.54 ms | 0 | **16,384** |
+| Warm resident in RAM | 0.39 / 0.41 / 0.42 ms | 0 | **0** |
+
+Reading the exact same 64 MiB took roughly **5,500 to 6,400x longer** when every page had to refault from storage. Sustained non-zero `si`/`so` in `vmstat` or rising `pgmajfault` and `workingset_refault_anon` in `/proc/vmstat` are classic signs of thrashing.
+
+## cgroup v2 memory limits and the OOM killer
+
+When reclaim can no longer free enough memory to keep the kernel running, Linux invokes the **OOM killer** to terminate a sacrifice process (`concepts`, OSTEP chapter 22). **cgroup v2** (`admin-guide/cgroup-v2.html`), used by Linux containers, separates soft and hard limits:
+
+| cgroup v2 file | Behavior |
+|---|---|
+| `memory.high` | Throttling limit; exceeding it applies heavy reclaim pressure and slows processes down, **never invoking the OOM killer** (under extreme conditions usage may breach it) |
+| `memory.max` | Hard limit; if usage hits it and cannot be reduced, the kernel invokes the **OOM killer** inside the cgroup (`SIGKILL`) |
+| `memory.swap.max` | Swap ceiling; setting `0` forbids swapping, reaching OOM faster when RAM fills |
+| `memory.events` | Counters for `high`, `max`, `oom`, and `oom_kill` events |
+
+### Allocation failure (`ENOMEM`) vs kernel OOM killer (`SIGKILL`)
+
+| Aspect | Allocation failure (`ENOMEM`) | Kernel OOM killer (`SIGKILL`) |
+|---|---|---|
+| Trigger | Virtual limit (`RLIMIT_AS`) or overcommit rejection | Physical RAM or cgroup `memory.max` exhausted with no reclaim left |
+| Kernel action | `mmap` / `malloc` fails with `errno = ENOMEM` | Kernel sends `SIGKILL` (signal 9) to a chosen victim |
+| Process fate | **Stays alive** and can log or recover cleanly | Dies immediately with no log or cleanup (shell exit `128 + 9 = 137`) |
+
+In our test, calling `mmap(128 MiB)` after `setrlimit(RLIMIT_AS, 64 MiB)` returned `MAP_FAILED` with `errno=12` (`ENOMEM`) while the process stayed alive (`process_alive=1`). Conversely, when a containerized process disappears with exit status **137** and no error log (see [Linux signals](/en/learn/os/linux-signals/)), check `oom_kill` in `memory.events` and the kernel log first.
+
+## Quiz
+
+<Quiz questions={THRASHING_AND_OOM_QUIZ} />
+
+## Sources
+
+- [OSTEP chapter 22, Beyond Physical Memory: Policies](https://pages.cs.wisc.edu/~remzi/OSTEP/vm-beyondphys-policy.pdf) (Operating Systems: Three Easy Pieces, v1.10). Looping workloads (50 pages in 49 frames = 0% hit rate), working sets, thrashing, admission control, and the OOM killer.
+- [Linux Kernel v6.12 Concepts overview](https://www.kernel.org/doc/html/v6.12/admin-guide/mm/concepts.html) (OOM killer), [Control Group v2](https://www.kernel.org/doc/html/v6.12/admin-guide/cgroup-v2.html) (`memory.max`, `memory.high`, `memory.swap.max`, `memory.events` `oom_kill`, `memory.stat` `workingset_refault_anon`), and Linux v6.12 source [mm/workingset.c](https://github.com/torvalds/linux/blob/v6.12/mm/workingset.c) (thrashing definition).
+- [Linux man-pages vmstat(8)](https://man7.org/linux/man-pages/man8/vmstat.8.html) (`si`, `so`), [proc_vmstat(5)](https://man7.org/linux/man-pages/man5/proc_vmstat.5.html) (`pgmajfault`, `workingset_refault_anon`), [madvise(2)](https://man7.org/linux/man-pages/man2/madvise.2.html) (`MADV_RANDOM`), [posix_fadvise(2)](https://man7.org/linux/man-pages/man2/posix_fadvise.2.html), [mincore(2)](https://man7.org/linux/man-pages/man2/mincore.2.html), [setrlimit(2)](https://man7.org/linux/man-pages/man2/setrlimit.2.html) (`RLIMIT_AS`), and [mmap(2)](https://man7.org/linux/man-pages/man2/mmap.2.html) (`ENOMEM`).
+- The 64 MiB cold-refault and `RLIMIT_AS` `ENOMEM` experiments were run as C test programs on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04, glibc 2.39, gcc 13.3); the 50-page/49-frame loop fault counts are verified by this repository's policy engine unit tests.

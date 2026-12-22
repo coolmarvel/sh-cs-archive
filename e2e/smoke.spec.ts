@@ -1789,75 +1789,6 @@ test("Hash tables lesson in English", async ({ page }) => {
   ).toHaveCount(1);
 });
 
-test("운영체제 레슨: 페이지 교체 재생기의 OPT, FIFO 3칸과 4칸, LRU, 시계, 퀴즈 (CASE-160, CASE-161, CASE-162, CASE-163, CASE-164)", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/os/page-replacement/");
-  await expect(page.getByRole("heading", { level: 1, name: "페이지 교체" })).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "페이지 교체: OPT, FIFO 3칸과 4칸, LRU, 시계 정책이 같은 참조열에서 내는 부재",
-  });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  const chips = player.locator(".stage-iso-chip-label:visible");
-  // OPT: 4번째 참조 4 에서 가장 늦게 쓰일 페이지 3 을 내보낸다
-  await expect(async () => {
-    await slider.fill("4");
-    await expect(
-      player.getByRole("img", {
-        name: "opt 4/12 4 victim; [1:n5 2:n6 3:n10*]; faults 4 hits 0 wb 0",
-      }),
-    ).toBeVisible({ timeout: 1000 });
-  }).toPass();
-  await expect(chips).toHaveText(["F", "F", "F", "F", "내보냄"]);
-  await expect(player.locator(".stage-dl-pc:visible")).toHaveCount(1);
-  await snap(page, "page-replacement-player", testInfo.project.name);
-
-  // FIFO 4칸: 칸이 늘었는데 부재가 10번 (Belady 의 이상 현상)
-  await player.getByRole("radio", { name: "FIFO 4칸" }).click();
-  await slider.fill("19");
-  await expect(
-    player.getByRole("img", {
-      name: "fifo4 12/12 5 done; [4:t11 5:t12 2:t9 3:t10]; faults 10 hits 2 wb 0",
-    }),
-  ).toBeVisible();
-  await expect(player.locator(".stage-iso-chip-label:visible", { hasText: /^F$/ })).toHaveCount(10);
-
-  // 시계: 8번째 참조에서 더티 페이지 3 을 내보내며 되쓰기
-  await player.getByRole("radio", { name: "시계" }).click();
-  await slider.fill("13");
-  await expect(
-    player.getByRole("img", {
-      name: "clock 8/10 2 victim writeback; [4:A- 1:-D 3:-D*]; hand 2; faults 5 hits 3 wb 0",
-    }),
-  ).toBeVisible();
-  for (const label of ["바늘", "내보냄", "되쓰기"])
-    await expect(
-      player.locator(".stage-iso-chip-label:visible", { hasText: new RegExp(`^${label}$`) }),
-    ).toHaveCount(1);
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: /^3칸\s9번,\s4칸\s10번$/ }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("Page replacement lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/os/page-replacement/");
-  await expect(page.getByRole("heading", { level: 1, name: "Page replacement" })).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "Page replacement: faults from OPT, FIFO with 3 and 4 frames, LRU and clock on the same reference string",
-  });
-  await player.getByRole("radio", { name: "Clock" }).click();
-  await player.getByRole("slider", { name: "Position" }).fill("13");
-  await expect(
-    player.locator(".stage-iso-chip-label:visible", { hasText: /^write back$/ }),
-  ).toHaveCount(1);
-  await expect(player.locator(".stage-dl-small:visible", { hasText: /^last used/ })).toHaveCount(0);
-});
-
 test("운영체제 레슨: 메모리 매핑과 mmap 재생기의 공유 파일 매핑, 개인 파일 매핑, 익명 매핑과 fork, 퀴즈 (CASE-180, CASE-181, CASE-182, CASE-184)", async ({
   page,
 }, testInfo) => {
@@ -2796,7 +2727,6 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/os/cron-timers/",
     "/learn/db/wal-crash-recovery/",
     "/learn/dsa/hash-table/",
-    "/learn/os/page-replacement/",
     "/learn/os/mmap/",
     "/learn/os/linux-inode-links/",
     "/learn/db/normalization/",
@@ -3153,8 +3083,6 @@ const SCENE_PAGES = [
   "/en/learn/db/wal-crash-recovery/",
   "/learn/dsa/hash-table/",
   "/en/learn/dsa/hash-table/",
-  "/learn/os/page-replacement/",
-  "/en/learn/os/page-replacement/",
   "/learn/os/mmap/",
   "/en/learn/os/mmap/",
   "/learn/dsa/binary-search/",
@@ -3426,6 +3354,9 @@ test("옛 레슨 주소: 나누기 전 레슨과 뺀 레슨의 주소는 그 묶
   // 나누기 전의 페이징과 주소 변환 (v1.29.0)
   await page.goto("/learn/os/paging-address-translation/");
   await expect(page.getByRole("heading", { level: 1, name: "페이징과 주소 변환" })).toBeVisible();
+  // 나누기 전의 페이지 교체 (v1.30.0)
+  await page.goto("/learn/os/page-replacement/");
+  await expect(page.getByRole("heading", { level: 1, name: "페이지 교체" })).toBeVisible();
   expect(errors).toEqual([]);
 });
 

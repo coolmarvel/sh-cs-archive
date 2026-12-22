@@ -1,0 +1,73 @@
+import { ClockAndTwoListsScene } from "@/animations/clock-and-two-lists/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { CLOCK_AND_TWO_LISTS_QUIZ } from "./clock-and-two-lists.quiz";
+
+Exact LRU is too expensive to run on every memory access. Can an OS approximate recency using just **one single bit** per page?
+
+Let us see how the **clock algorithm** uses the x86-64 **A (Accessed) bit**, and how Linux improves on it with **Active and Inactive lists** so one-time sequential scans do not evict hot pages.
+
+## At a glance
+
+- Hardware sets a page's **A (Accessed / use) bit** to `1` on every read or write; only the OS clears it back to `0` (OSTEP chapter 22).
+- The **clock algorithm** arranges frames in a ring and sweeps a hand: if `A=1`, clear it to `0` and move on (second chance); if `A=0`, evict that page.
+- Whenever hits never leave a mixed state (`A=1` vs `A=0`) before the next eviction (either every slot is `A=1` for a full lap or the oldest slot under the hand is already `A=0`), clock **degenerates to FIFO** (9 faults on 3 frames, 10 on 4 on Belady's trace).
+- Linux keeps two clock lists per node (`Inactive` and `Active`, `mm/workingset.c`): new pages enter `Inactive` and only promote to `Active` on a second access, resisting one-off scans.
+- **Multi-Gen LRU (`CONFIG_LRU_GEN`)**, documented since kernel 6.1, groups pages by access recency into **generations** for higher reclaim efficiency under memory pressure.
+
+## Follow along with the animation
+
+The first scenario traces 3-frame clock replacement on `2 1 2 3w 1w 4 1 2 1 5` (`w` marks writes), showing the orange hand clearing `A` bits and sparing hot page `1`. The second scenario walks through Linux's `Active` (top) and `Inactive` (bottom) lists, showing promotion and scan resistance. The bottom pill summarizes each step.
+
+- Blue marks new entries or normal states, orange marks the hand clearing `A` bits or a one-time scan, red marks eviction victims, green marks surviving hot pages and Active protection, and dark gray marks idle or inactive items.
+
+<ClockAndTwoListsScene />
+
+- Clock & A bit: on ref 6 (`4`), the hand clears `A` across all three frames ([step 1](?s=0&step=1#anim-1)) and loops back to evict `F0` (page `2`) ([step 2](?s=0&step=2#anim-1)). Page `1` then hits and restores `A=1` ([step 3](?s=0&step=3#anim-1)), surviving to finish with **6 faults** vs FIFO's 7 ([step 4](?s=0&step=4#anim-1)).
+- Linux 2 lists: new page `P` starts at the Inactive head ([step 0](?s=1&step=0#anim-1)) and promotes to Active on its second access ([step 1](?s=1&step=1#anim-1)). A one-time scan page `Scan` gets reclaimed from the Inactive tail without disturbing Active pages ([step 3](?s=1&step=3#anim-1)).
+
+## How the A bit and clock hand work
+
+In [Multi-level page tables and entry bits](/en/learn/os/multi-level-page-tables/), bit 5 of a PTE is the **A (Accessed) bit**, set automatically by hardware on reads and writes. The clock algorithm arranges frames in a ring with one **clock hand** (OSTEP chapter 22):
+
+1. When eviction is needed, inspect the `A` bit of the frame under the hand.
+2. If `A=1`, the page was used recently: clear `A` to `0` and advance the hand (**second chance**).
+3. If `A=0`, it was not used during the last sweep: evict it, load the new page (`A=1`), and advance the hand.
+
+On `2 1 2 3w 1w 4 1 2 1 5` (3 frames, where page `1` is hot), fault counts compare cleanly:
+
+| Policy | OPT | Clock | LRU | FIFO |
+|---|---|---|---|---|
+| Faults | 5 | **6** | 6 | 7 |
+
+### When clock degenerates into FIFO
+
+Clock approximates LRU only when hits separate pages into re-used (`A=1`) and untouched (`A=0`) before the next eviction. On Belady's trace (`1 2 3 4 1 2 5 1 2 3 4 5`), every eviction either finds all slots at `A=1` and sweeps a full lap back to the oldest slot (3f refs #4/#7/#10, 4f refs #7/#11) or finds the oldest slot under the hand already at `A=0`, **behaving identically to FIFO** (9 faults on 3 frames, 10 on 4).
+
+## Linux Active and Inactive lists
+
+Comments in Linux v6.12 `mm/workingset.c` describe two per-node clock lists for file pages: **Inactive** and **Active**:
+
+1. Newly faulted pages start at the head of the **Inactive** list.
+2. A **second access** while on Inactive promotes the page to the **Active** list, protecting repeatedly used pages from reclaim.
+3. When Active grows too large, older Active pages demote back to Inactive.
+4. Reclaim scans from the **Inactive tail**.
+
+Because of this two-stage filter, a one-time sequential scan (such as a backup or huge log read) flows straight through Inactive and out the tail without evicting hot pages from Active (**scan resistance**).
+
+You can inspect their sizes under `Active(file)`, `Inactive(file)`, `Active(anon)`, and `Inactive(anon)` in `/proc/meminfo`.
+
+### MGLRU (Multi-Gen LRU)
+
+Documented since Linux 6.1, **Multi-Gen LRU (`CONFIG_LRU_GEN`)** replaces the two-list split with multiple recency **generations** to improve reclaim accuracy under heavy pressure. Availability depends on kernel build config and is controlled under `/sys/kernel/mm/lru_gen/` when compiled in (absent on our WSL2 test kernel).
+
+## Quiz
+
+<Quiz questions={CLOCK_AND_TWO_LISTS_QUIZ} />
+
+## Sources
+
+- [OSTEP chapter 22, Beyond Physical Memory: Policies](https://pages.cs.wisc.edu/~remzi/OSTEP/vm-beyondphys-policy.pdf) (Operating Systems: Three Easy Pieces, v1.10). Use (Accessed) bit and the clock algorithm.
+- Linux Kernel v6.12 source [mm/workingset.c](https://github.com/torvalds/linux/blob/v6.12/mm/workingset.c). Active and Inactive clock lists, second-access promotion, and demotion.
+- [Linux Kernel v6.12 Multi-Gen LRU (Admin Guide)](https://www.kernel.org/doc/html/v6.12/admin-guide/mm/multigen_lru.html) and [Multi-Gen LRU (Design)](https://www.kernel.org/doc/html/v6.12/mm/multigen_lru.html) (`CONFIG_LRU_GEN`, `/sys/kernel/mm/lru_gen/`, generations).
+- [Linux man-pages proc_meminfo(5)](https://man7.org/linux/man-pages/man5/proc_meminfo.5.html) (`Active`, `Inactive`).
+- Clock and policy fault counts are verified by `src/animations/opt-page-replacement/model.ts` unit tests; `/sys/kernel/mm/lru_gen` presence was checked on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04).

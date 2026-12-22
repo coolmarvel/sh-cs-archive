@@ -9,6 +9,13 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v1.30.0 (2026-12-22)
+
+- 운영체제 여덟째 묶음: 페이지 교체를 언어 없는 작은 레슨 일곱 편과 새 장면으로 나눴다. 공용 정책 시뮬레이션 엔진(`OPT`, `FIFO`, `LRU`, 시계), 의사 코드, 리눅스 `/proc/meminfo`, `/proc/vmstat`, `/proc/sys/vm/*`, `mm/workingset.c`, cgroup v2 인터페이스(`memory.high`, `memory.max`, `memory.events`)로 개념 자체를 설명한다.
+- 레슨: 빈 프레임이 없을 때: 참조열과 부재 세기 / OPT: 미래를 아는 최적의 잣대 / FIFO 와 Belady 의 이상 현상 / LRU: 최근을 보고 미래를 짐작하기 / 시계 알고리즘과 리눅스 활성/비활성 목록 / 더티 페이지, 워터마크, 회수와 swappiness / 작업 집합, 스래싱, 그리고 OOM killer.
+- C 시험 프로그램과 리눅스 호스트 관찰로 실측값을 실었다(64 MiB 깨끗한 페이지 `POSIX_FADV_DONTNEED` 0.97 ~ 1.98 ms 대 더티 미동기화 16,384페이지 잔류 및 `fsync` 후 해제 39.05 ~ 44.16 ms, 64 MiB `MADV_RANDOM` 냉각 재부재 2,293 ~ 2,485 ms·`majflt 16,384` 대 상주 적중 0.39 ~ 0.42 ms, `RLIMIT_AS` 초과 `mmap` `ENOMEM(12)` 생존 대 `SIGKILL` 종료 137, 무작위 2만 건 FIFO 이상 현상 21건 0.105% 및 300건 LRU 스택 성질 검증). 옛 주소 `/learn/os/page-replacement/` 는 묶음 쪽을 보여 준다.
+- 옛 `src/animations/page-replacement/`, `src/content/os/page-replacement.*`, `DESIGN.md` 의 옛 페이지 교체 장면 줄, `e2e/smoke.spec.ts` 옛 시험을 정리하고 옛 주소 시험에 `/learn/os/page-replacement/` 를 추가했다.
+
 ## v1.29.0 (2026-12-22)
 
 - 운영체제 일곱째 묶음: 페이징과 주소 변환을 언어 없는 작은 레슨 여섯 편과 새 장면으로 나눴다. 리눅스 시스템 호출(`mmap`, `mprotect`, `madvise`, `getrusage`, `sysconf`), `/proc` 인터페이스(`maps`, `status`, `smaps_rollup`, `clear_refs`), x86-64 페이지 표 비트와 `CR3`/TLB/PCID 하드웨어 동작으로 개념 자체를 설명한다.

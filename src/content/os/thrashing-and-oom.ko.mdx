@@ -1,0 +1,85 @@
+import { ThrashingAndOomScene } from "@/animations/thrashing-and-oom/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { THRASHING_AND_OOM_QUIZ } from "./thrashing-and-oom.quiz";
+
+교체 정책을 아무리 정교하게 다듬어도 풀 수 없는 벽이 있습니다. 지금 활발히 쓰는 페이지들의 합이 물리 메모리 크기 자체를 넘어서는 순간입니다.
+
+이때 시스템이 페이지를 끊임없이 들이고 내보내며 마비되는 **스래싱(thrashing)**이 왜 일어나는지, 그리고 회수할 메모리마저 바닥났을 때 리눅스 cgroup v2 와 **OOM killer** 가 어떻게 움직이는지 살펴봅니다.
+
+## 한눈에 보기
+
+- 프로그램들이 지금 활발히 쓰는 페이지 묶음이 **작업 집합(working set)**이다. 작업 집합이 물리 메모리를 넘으면 끊임없이 재부재가 나는 **스래싱**에 빠진다(OSTEP 22장).
+- 순차 반복문은 LRU 와 FIFO 의 최악 부하다. 50페이지를 49칸에서 되풀이해 읽으면 **적중률이 0%** 다.
+- 64 MiB(16,384페이지) 무작위 읽기 실측에서 상주 적중은 **0.39 ~ 0.42 ms** 였으나, 쫓겨난 뒤 디스크 재부재(`majflt 16,384`)는 **2,293 ~ 2,485 ms** 로 수천 배 느려졌다.
+- cgroup v2 에서 `memory.high` 를 넘으면 강한 회수와 지연만 일어나지만, **`memory.max`** 에 닿아 더 회수할 수 없으면 **OOM killer** 가 `SIGKILL`(종료 상태 **137**)로 프로세스를 즉시 죽인다.
+- `RLIMIT_AS` 초과 등으로 `mmap` 이 실패해 돌려주는 **`ENOMEM`** 은 프로세스가 살아남아 처리할 수 있지만, 커널 OOM killer 의 `SIGKILL` 은 정리할 틈 없이 즉시 끝난다.
+
+## 애니메이션으로 따라가기
+
+첫 시나리오는 4페이지 순차 반복(`1 2 3 4 1 2 3 4`)을 LRU 3칸에 돌릴 때 매 접근마다 바로 다음에 쓸 페이지가 쫓겨나 적중률 0% 가 되는 스래싱과 64 MiB 실측 비교를 보여 줍니다. 둘째 시나리오는 cgroup 메모리 사용량 막대가 `memory.high` 와 `memory.max` 를 지날 때의 상태 변화이고, 맨 아래 알약은 단계 요약입니다.
+
+- 파란색은 초기 적재, 초록색은 안전한 상주 상태나 `memory.high` 미만, 주황색은 `memory.high` 초과의 회수 지연(생존), 빨간색은 스래싱 연속 퇴출과 `memory.max` OOM killer 발동(`SIGKILL 137`), 어두운 회색은 대기나 비강조 상태를 뜻합니다.
+
+<ThrashingAndOomScene />
+
+- 반복문 스래싱: 4페이지 반복에서 페이지 `4` 가 바로 다음 차례인 `1` 을 내보내고([1단계](?s=0&step=1#anim-1)) 연달아 다음 페이지를 밀어내며 적중률 0% 에 빠집니다([2단계](?s=0&step=2#anim-1)). 64 MiB 실측에서도 재부재가 상주 적중보다 수천 배 느립니다([3단계](?s=0&step=3#anim-1)).
+- cgroup 과 OOM: `memory.high` 를 넘으면 회수 압력으로 느려질 뿐 살아 있지만([1단계](?s=1&step=1#anim-1)), `memory.max` 에서 회수가 불가능해지면 OOM killer 가 불려([2단계](?s=1&step=2#anim-1)) `SIGKILL`(종료 137, `oom_kill=1`)로 즉시 종료됩니다([3단계](?s=1&step=3#anim-1)).
+
+## 작업 집합과 스래싱, 그리고 순차 반복문의 함정
+
+실행 중인 프로세스들이 지금 활발히 참조하는 페이지들의 합이 **작업 집합(working set)**입니다. 리눅스 커널 `mm/workingset.c` 관점에서 스래싱은 **자주 쓰는 페이지가 두 번째 접근으로 활성 목록에 승격하기도 전에 비활성 목록에서 계속 쫓겨나는 상태**입니다.
+
+특히 **순차 반복문**은 LRU 와 FIFO 모두에게 최악입니다. 50페이지를 49칸에서 5바퀴(250번) 도는 시뮬레이션 결과입니다.
+
+| 정책 (50페이지 x 5바퀴, 49칸) | 부재 수 | 적중 수 | 적중률 |
+|---|---|---|---|
+| LRU | 250 | 0 | **0%** |
+| FIFO | 250 | 0 | **0%** |
+| OPT (이론 한계) | 54 | 196 | 78.4% |
+
+LRU 와 FIFO 는 매번 가장 오래된 페이지를 내보내는데, 순차 반복문에서는 **그 가장 오래된 페이지가 바로 다음 차례**이기 때문입니다. 작업 집합이 메모리를 넘으면 정책 교체로 풀 수 없으며, OSTEP 22장이 짚듯 일부 작업을 멈추는 **admission control** 이나 메모리 증설이 근본 해법입니다.
+
+### 실험: 냉각 재부재 대 상주 적중(64 MiB)
+
+64 MiB(16,384페이지) 파일 매핑에 미리 읽기를 끈(`MADV_RANDOM`) 무작위 순열 읽기를 각 세 번 돌려, 페이지 캐시에서 쫓겨난 상태(`POSIX_FADV_DONTNEED`, `mincore=0`)와 모두 RAM 에 상주한 상태를 비교했습니다.
+
+| 상태 (64 MiB = 16,384페이지) | 걸린 시간 (3회 실행) | `minflt` | `majflt` |
+|---|---|---|---|
+| 쫓겨난 뒤 재부재 (냉각) | 2,293.00 / 2,467.47 / 2,484.54 ms | 0 | **16,384** |
+| RAM 에 모두 상주 (적중) | 0.39 / 0.41 / 0.42 ms | 0 | **0** |
+
+같은 64 MiB 를 읽는데도 모든 페이지가 디스크에서 다시 올라와야 하면 **약 5,500 ~ 6,400배** 느려집니다. 운영 서버에서 `vmstat` 의 `si`/`so` 나 `/proc/vmstat` 의 `pgmajfault`, `workingset_refault_anon` 이 계속 치솟는다면 스래싱을 의심해야 합니다.
+
+## cgroup v2 메모리 한도와 OOM killer
+
+회수할 페이지가 바닥나 커널이 버틸 수 없을 때 마지막으로 부르는 장치가 **OOM killer** 입니다(리눅스 커널 `concepts`, OSTEP 22장). 리눅스 컨테이너가 쓰는 **cgroup v2**(`admin-guide/cgroup-v2.html`)는 두 가지 한도를 구분합니다.
+
+| cgroup v2 파일 | 동작 |
+|---|---|
+| `memory.high` | 부드러운 한도. 넘으면 강한 회수 압력과 스로틀링으로 느려지지만 **OOM killer 를 부르지 않는다**(극심한 압박 시 한도를 넘을 수 있음) |
+| `memory.max` | 강한 한도. 여기에 닿아 사용량을 줄이지 못하면 그 cgroup 안에서 **OOM killer** 가 호출되어 `SIGKILL` 전송 |
+| `memory.swap.max` | 스왑 사용 한도. `0` 으로 두면 스왑을 쓰지 않아 `memory.max` 도달 시 더 빨리 OOM killer 를 만난다 |
+| `memory.events` | `high`, `max`, `oom`, `oom_kill` 발생 횟수 기록 |
+
+### 할당 실패(`ENOMEM`) 대 커널 OOM killer(`SIGKILL`)
+
+| 구분 | 할당 실패 (`ENOMEM`) | 커널 OOM killer (`SIGKILL`) |
+|---|---|---|
+| 원인 | `RLIMIT_AS` 초과, 과할당 거부 등 가상 주소/커밋 한도 초과 | 물리 RAM 이나 cgroup `memory.max` 도달 후 회수 불가 |
+| 커널 반응 | `mmap` / `malloc` 이 실패(`errno = ENOMEM`) 반환 | 커널이 희생 프로세스에 `SIGKILL`(시그널 9) 전송 |
+| 프로세스 | **살아남아** 오류를 기록하거나 정리할 수 있다 | 정리나 로그 없이 즉시 종료(셸 종료 상태 `128 + 9 = 137`) |
+
+실제 실험에서도 `setrlimit(RLIMIT_AS, 64 MiB)` 뒤 `mmap(128 MiB)` 를 호출하면 `MAP_FAILED`, `errno=12(ENOMEM)` 을 돌려받고 프로세스가 정상 생존했습니다(`process_alive=1`).
+
+반면 프로세스가 예외 로그 없이 종료 상태 **137** 로 사라졌다면 [리눅스 시그널](/learn/os/linux-signals/)의 `SIGKILL` 이므로 cgroup 의 `memory.events`(`oom_kill`)와 커널 로그를 먼저 확인해야 합니다.
+
+## 확인 퀴즈
+
+<Quiz questions={THRASHING_AND_OOM_QUIZ} />
+
+## 출처
+
+- [OSTEP 22장 Beyond Physical Memory: Policies](https://pages.cs.wisc.edu/~remzi/OSTEP/vm-beyondphys-policy.pdf)(Operating Systems: Three Easy Pieces, v1.10). 반복 부하(50페이지 49칸 적중률 0%), 스래싱과 작업 집합, admission control, OOM killer.
+- [Linux Kernel v6.12 Concepts overview](https://www.kernel.org/doc/html/v6.12/admin-guide/mm/concepts.html)(OOM killer), [Control Group v2](https://www.kernel.org/doc/html/v6.12/admin-guide/cgroup-v2.html)(`memory.max`, `memory.high`, `memory.swap.max`, `memory.events` 의 `oom_kill`, `memory.stat` 의 `workingset_refault_anon`), 커널 v6.12 소스 [mm/workingset.c](https://github.com/torvalds/linux/blob/v6.12/mm/workingset.c)(스래싱 정의).
+- [Linux man-pages vmstat(8)](https://man7.org/linux/man-pages/man8/vmstat.8.html)(`si`, `so`), [proc_vmstat(5)](https://man7.org/linux/man-pages/man5/proc_vmstat.5.html)(`pgmajfault`, `workingset_refault_anon`), [madvise(2)](https://man7.org/linux/man-pages/man2/madvise.2.html)(`MADV_RANDOM`), [posix_fadvise(2)](https://man7.org/linux/man-pages/man2/posix_fadvise.2.html), [mincore(2)](https://man7.org/linux/man-pages/man2/mincore.2.html), [setrlimit(2)](https://man7.org/linux/man-pages/man2/setrlimit.2.html)(`RLIMIT_AS`), [mmap(2)](https://man7.org/linux/man-pages/man2/mmap.2.html)(`ENOMEM`).
+- 이 글의 64 MiB 냉각 재부재 실험과 `RLIMIT_AS` `ENOMEM` 실험은 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04, glibc 2.39, gcc 13.3)에서 C 시험 프로그램으로 측정했고, 50페이지/49칸 반복문 부재 수는 저장소의 정책 엔진 단위 시험으로 검증했다.

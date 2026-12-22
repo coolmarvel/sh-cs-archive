@@ -1,0 +1,75 @@
+import { ClockAndTwoListsScene } from "@/animations/clock-and-two-lists/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { CLOCK_AND_TWO_LISTS_QUIZ } from "./clock-and-two-lists.quiz";
+
+정확한 LRU 는 모든 메모리 접근마다 기록을 고쳐야 해 너무 비쌉니다. 그렇다면 페이지마다 **비트 단 하나**만 써서 "최근에 쓰였는가"를 어림할 수는 없을까요?
+
+x86-64 페이지 표 칸의 **A(Accessed) 비트**를 활용하는 **시계 알고리즘**과, 이를 한 단계 발전시켜 대용량 순차 읽기에도 자주 쓰는 페이지를 지켜 내는 리눅스 커널의 **활성/비활성 목록**을 살펴봅니다.
+
+## 한눈에 보기
+
+- 하드웨어는 페이지를 읽거나 쓸 때마다 표 칸의 **A(Accessed, use) 비트**를 `1` 로 켠다. 비트를 `0` 으로 끄는 일은 운영체제가 맡는다(OSTEP 22장).
+- **시계 알고리즘**은 프레임을 원으로 두고 바늘을 돌리며 `A=1` 이면 `0` 으로 지우고 넘어가고(두 번째 기회), `A=0` 을 만나면 그 페이지를 내보낸다.
+- 교체 사이에 적중이 `A=1` 과 `A=0` 을 갈라놓지 못하면(전부 `A=1` 이라 한 바퀴 돌거나 바늘 아래 가장 오래된 칸이 이미 `A=0` 이면) **FIFO 와 완전히 같아진다**(Belady 참조열 3칸 9번, 4칸 10번).
+- 리눅스 커널은 노드마다 **비활성(Inactive) 목록**과 **활성(Active) 목록** 두 시계 목록을 둔다(`mm/workingset.c`). 두 번째 접근에만 활성으로 승격해 1회 순차 스캔이 자주 쓰는 페이지를 밀어내지 못하게 막는다.
+- 리눅스 6.1 문서부터 등장한 **MGLRU(Multi-Gen LRU, `CONFIG_LRU_GEN`)**는 접근 시기가 비슷한 페이지를 세대(generation)로 묶어 회수 효율을 높인다.
+
+## 애니메이션으로 따라가기
+
+첫 시나리오는 참조열 `2 1 2 3w 1w 4 1 2 1 5`(`w` 는 쓰기)를 3칸 시계 알고리즘으로 돌리며 주황색 바늘 포인터가 `A` 비트를 지우고 자주 쓰는 페이지 `1` 을 살려 두는 모습입니다. 둘째 시나리오는 리눅스의 활성(위)과 비활성(아래) 목록에서 승격과 1회 스캔 방어를 보여 주며, 맨 아래 알약은 단계 요약입니다.
+
+- 파란색은 새 페이지나 일반 상태, 주황색은 바늘의 `A` 지우기(두 번째 기회)나 1회 스캔, 빨간색은 퇴출 대상, 초록색은 자주 쓰는 페이지의 생존과 활성 목록 보호, 어두운 회색은 대기나 비강조 상태를 뜻합니다.
+
+<ClockAndTwoListsScene />
+
+- 시계 바늘과 A 비트: 6번째 참조 `4` 에서 바늘이 세 칸의 `A` 를 모두 `0` 으로 지운 뒤([1단계](?s=0&step=1#anim-1)) 처음 자리 `F0`(페이지 `2`)을 내보냅니다([2단계](?s=0&step=2#anim-1)). 곧 `1` 이 적중해 `A=1` 로 되살아나고([3단계](?s=0&step=3#anim-1)) 끝까지 남아 총 **부재 6번**(FIFO 7번)으로 마칩니다([4단계](?s=0&step=4#anim-1)).
+- 리눅스 활성/비활성: 새 페이지 `P` 는 비활성 머리에 들어와([0단계](?s=1&step=0#anim-1)) 두 번째 접근에 활성으로 승격합니다([1단계](?s=1&step=1#anim-1)). 1회 스캔 페이지 `Scan` 은 비활성 꼬리에서 곧바로 회수되어 활성 페이지들이 안전하게 남습니다([3단계](?s=1&step=3#anim-1)).
+
+## A 비트와 시계 알고리즘의 동작
+
+[4단계 페이지 표와 표 칸 비트](/learn/os/multi-level-page-tables/)에서 본 표 칸 5번 비트 **A(Accessed)**는 하드웨어가 페이지를 읽거나 쓸 때 자동으로 `1` 로 켭니다. 시계 알고리즘은 물리 프레임을 원형으로 늘어놓고 **바늘(clock hand)** 하나를 굴립니다(OSTEP 22장).
+
+1. 부재가 나 내보낼 페이지가 필요하면 바늘이 가리키는 칸의 `A` 비트를 본다.
+2. `A=1` 이면 최근에 쓰인 페이지다. `A` 를 `0` 으로 지우고 바늘을 다음 칸으로 옮긴다(**두 번째 기회**).
+3. `A=0` 이면 지난 한 바퀴 동안 쓰이지 않았다. 그 페이지를 내보내고 새 페이지를 올린 뒤 바늘을 한 칸 전진한다.
+
+페이지 `1` 이 자주 쓰이는 참조열 `2 1 2 3w 1w 4 1 2 1 5`(3칸)에서 네 정책의 부재 수를 비교하면 이렇습니다.
+
+| 정책 | OPT | 시계 | LRU | FIFO |
+|---|---|---|---|---|
+| 부재 수 | 5 | **6** | 6 | 7 |
+
+### 시계가 FIFO 와 같아지는 순간
+
+바늘이 지나간 뒤 다시 쓰인 페이지(`A=1`)와 안 쓰인 페이지(`A=0`)가 섞여 갈라져야 시계가 LRU 처럼 동작합니다.
+
+Belady 참조열(`1 2 3 4 1 2 5 1 2 3 4 5`)에서는 모든 칸이 `A=1` 이라 한 바퀴 돌아 가장 오래된 칸이 나가거나(3칸 4, 7, 10번째, 4칸 7, 11번째), 앞서 전부 지워진 뒤 바늘 아래 가장 오래된 칸이 이미 `A=0` 인 채로 바로 나가므로 **FIFO 와 완전히 같아집니다**(3칸 9번, 4칸 10번).
+
+## 리눅스 커널의 활성 목록과 비활성 목록
+
+리눅스 커널 v6.12 소스 `mm/workingset.c` 주석은 파일 페이지를 위한 **비활성(Inactive) 목록**과 **활성(Active) 목록** 두 시계 목록 구조를 설명합니다.
+
+1. 새로 부재로 들어온 페이지는 **비활성 목록 머리**에서 시작한다.
+2. 비활성 목록에 있는 동안 **두 번째로 접근되면 활성 목록으로 승격**한다. 여러 번 쓰이는 페이지를 회수에서 지키기 위해서다.
+3. 활성 목록이 너무 커지면 오래된 활성 페이지를 비활성 목록으로 강등한다.
+4. 메모리 회수는 **비활성 목록 꼬리**부터 훑는다.
+
+이 덕분에 대용량 백업이나 로그 파일을 처음부터 끝까지 **딱 한 번 훑어 읽는 작업**이 비활성 목록만 지나 꼬리에서 나가므로, 활성 목록의 자주 쓰는 페이지를 밀어내지 못합니다(**스캔 저항성**).
+
+`/proc/meminfo` 의 `Active(file)`, `Inactive(file)`, `Active(anon)`, `Inactive(anon)` 줄에서 두 목록의 실제 크기를 확인할 수 있습니다.
+
+### MGLRU (Multi-Gen LRU)
+
+커널 v6.1 문서부터 실린 **Multi-Gen LRU**(`CONFIG_LRU_GEN`)는 두 목록 대신 접근 시기가 비슷한 페이지를 여러 **세대(generation)**로 나누어 회수 정확도와 메모리 압박 성능을 높인 구현입니다. 지원 여부는 커널 빌드 설정에 따라 다르며, 켜진 커널은 `/sys/kernel/mm/lru_gen/` 에서 제어합니다(실험한 WSL2 커널에서는 해당 디렉터리가 없음을 확인했습니다).
+
+## 확인 퀴즈
+
+<Quiz questions={CLOCK_AND_TWO_LISTS_QUIZ} />
+
+## 출처
+
+- [OSTEP 22장 Beyond Physical Memory: Policies](https://pages.cs.wisc.edu/~remzi/OSTEP/vm-beyondphys-policy.pdf)(Operating Systems: Three Easy Pieces, v1.10). use(Accessed) 비트와 시계 알고리즘(clock algorithm).
+- 리눅스 커널 v6.12 소스 [mm/workingset.c](https://github.com/torvalds/linux/blob/v6.12/mm/workingset.c). 활성/비활성 시계 목록, 두 번째 접근 승격과 강등.
+- [Linux Kernel v6.12 Multi-Gen LRU (Admin Guide)](https://www.kernel.org/doc/html/v6.12/admin-guide/mm/multigen_lru.html)와 [Multi-Gen LRU (Design)](https://www.kernel.org/doc/html/v6.12/mm/multigen_lru.html)(`CONFIG_LRU_GEN`, `/sys/kernel/mm/lru_gen/`, 세대 개념).
+- [Linux man-pages proc_meminfo(5)](https://man7.org/linux/man-pages/man5/proc_meminfo.5.html)(`Active`, `Inactive`).
+- 시계와 정책별 부재 표 수치는 저장소의 정책 엔진(`src/animations/opt-page-replacement/model.ts`) 단위 시험으로 검증했고, `/sys/kernel/mm/lru_gen` 유무는 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04)에서 확인했다.

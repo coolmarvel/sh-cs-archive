@@ -1,0 +1,61 @@
+import { FifoAndBeladyAnomalyScene } from "@/animations/fifo-and-belady-anomaly/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { FIFO_AND_BELADY_ANOMALY_QUIZ } from "./fifo-and-belady-anomaly.quiz";
+
+Without knowing the future, what is the simplest replacement policy to build? **FIFO (First-In, First-Out)**: line pages up in the order they arrived and always evict the **oldest loaded page**.
+
+Yet FIFO has a counterintuitive flaw: adding an extra physical frame (moving from 3 frames to 4) can actually cause **more** page faults. Let us trace step by step how that happens.
+
+## At a glance
+
+- **FIFO** tracks only when each page was loaded (`loadedAt`) and evicts the earliest arrival. **Hits never change a page's position in the queue**.
+- On Belady's trace (`1 2 3 4 1 2 5 1 2 3 4 5`), FIFO causes **9 faults with 3 frames and 10 faults with 4 frames**.
+- More frames producing more faults is known as **Belady's anomaly** (OSTEP chapter 22).
+- With 4 frames, ref 7 (`5`) evicts page `1` right before ref 8 needs `1`, triggering a chain reaction where every single subsequent eviction throws out the next page needed.
+- Across 20,000 random 20-length traces over 6 pages, FIFO exhibits the anomaly in **21 cases (0.105%, ~0.1%)**: rare, yet proving FIFO offers no monotonicity guarantee.
+
+## Follow along with the animation
+
+Both scenarios run the exact same Belady trace (`1 2 3 4 1 2 5 1 2 3 4 5`) under 3-frame and 4-frame FIFO. The top zone shows each frame's page and load time, the bottom boxes show the active reference and cumulative faults/hits, and the bottom pill summarizes each step.
+
+- Blue marks loads, orange marks replacements or warnings, red marks the anomaly cascade evicting the very next page needed, green marks hits or 3-frame completion, and dark gray marks idle or inactive items.
+
+<FifoAndBeladyAnomalyScene />
+
+- FIFO 3f (9): at ref 7, `5` evicts `4`, letting `1` and `2` hit back-to-back ([step 2](?s=0&step=2#anim-1)), and the final `5` hits for **9 faults, 3 hits** ([step 3](?s=0&step=3#anim-1)).
+- FIFO 4f (10!): refs 1..6 go smoothly ([step 0](?s=1&step=0#anim-1)), but at ref 7, `5` evicts oldest `1` right before ref 8 needs it ([step 1](?s=1&step=1#anim-1)), setting off a 6-fault cascade ([step 2](?s=1&step=2#anim-1)) that ends at **10 faults**, worse than 3 frames ([step 3](?s=1&step=3#anim-1)).
+
+## 9 faults on 3 frames vs 10 on 4: where it goes wrong
+
+`F` marks a fault and `.` marks a hit:
+
+```text
+Ref     1  2  3  4  1  2  5  1  2  3  4  5
+3f      F  F  F  F  F  F  F  .  .  F  F  .    9 faults
+4f      F  F  F  F  .  .  F  F  F  F  F  F    10 faults
+```
+
+With 4 frames, refs 5 and 6 (`1` and `2`) hit cleanly. Because FIFO **never refreshes a page's age on a hit**, freshly used page `1` still sits at the front of the eviction queue (`in #1`).
+
+When ref 7 (`5`) faults, 4-frame FIFO evicts page `1` just one step before ref 8 needs `1`. Ref 8 then evicts `2`, ref 9 evicts `3`, ref 10 evicts `4`, ref 11 evicts `5`, and ref 12 evicts `1`, producing six consecutive misses.
+
+## Rare, yet no guarantee
+
+Running 20,000 random 20-step reference strings over 6 pages through this repository's policy engine finds **21 cases (0.105%, ~0.1%)** where 4-frame FIFO suffers strictly more faults than 3-frame FIFO.
+
+| Simulation metric | Value |
+|---|---|
+| Random traces tested (length 20, 6 pages) | 20,000 |
+| Cases with `FIFO(4 frames) > FIFO(3 frames)` | 21 (0.105%) |
+| Takeaway | Rare, yet adding RAM is not guaranteed to help FIFO |
+
+The underlying reason FIFO (and Random) can misbehave is that they lack the **stack property**, covered next in [LRU: predicting the future from the recent past](/en/learn/os/lru-and-locality/). In practice, FIFO also blindly evicts heavily used pages simply because they were loaded early.
+
+## Quiz
+
+<Quiz questions={FIFO_AND_BELADY_ANOMALY_QUIZ} />
+
+## Sources
+
+- [OSTEP chapter 22, Beyond Physical Memory: Policies](https://pages.cs.wisc.edu/~remzi/OSTEP/vm-beyondphys-policy.pdf) (Operating Systems: Three Easy Pieces, v1.10). FIFO eviction, Belady's anomaly (`1 2 3 4 1 2 5 1 2 3 4 5`, 9 faults on 3 frames vs 10 on 4), and lack of the stack property.
+- Fault counts and the 20,000-trace random simulation (21 anomalies, 0.105%) are computed and verified by `src/animations/opt-page-replacement/model.ts` and its unit tests.

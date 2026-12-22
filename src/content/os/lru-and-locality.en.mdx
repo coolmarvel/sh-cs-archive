@@ -1,0 +1,76 @@
+import { LruAndLocalityScene } from "@/animations/lru-and-locality/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { LRU_AND_LOCALITY_QUIZ } from "./lru-and-locality.quiz";
+
+If an OS cannot see the future, what can it rely on to choose a victim? The **recent past**. Real programs do not touch memory uniformly at random; they heavily reuse pages they touched recently and nearby pages.
+
+**LRU (Least Recently Used)** turns this **principle of locality** directly into a replacement rule. Let us see why LRU can never suffer Belady's anomaly, and why exact LRU is easy in software caches yet far too expensive for hardware page replacement.
+
+## At a glance
+
+- The **principle of locality** splits into **temporal locality** (recently used pages are likely reused soon) and **spatial locality** (nearby addresses are accessed together) (OSTEP chapter 22).
+- **LRU** updates a page's `usedAt` timestamp on every hit and evicts the page that went unused the longest.
+- LRU (and OPT) obey the **stack property**: the pages in `N` frames are always a subset of those in `N+1` frames, so adding frames can never increase faults.
+- Software caches implement exact `O(1)` LRU with a hash map and doubly linked list, whereas OS paging cannot afford updating data structures on **every memory access** or scanning millions of page timestamps.
+
+## Follow along with the animation
+
+The first scenario traces 3-frame LRU on Belady's string, highlighting how hits refresh timestamps. The second scenario compares the 3-frame set `C(3)` and 4-frame set `C(4)` at reference 7 (`5`) for LRU vs FIFO to verify the stack property. The bottom pill summarizes each step.
+
+- Blue marks loads or summaries, orange marks evictions or warnings, red marks FIFO breaking subset inclusion, green marks hit timestamp updates and verified stack inclusion, and dark gray marks idle or inactive items.
+
+<LruAndLocalityScene />
+
+- LRU 3f trace: when `1` and `2` hit after ref 7 (`5`), LRU refreshes their timestamps to `#8` and `#9` unlike FIFO ([step 2](?s=0&step=2#anim-1)). Total faults shrink monotonically: 10 on 3 frames, 8 on 4, and 5 on 5 ([step 3](?s=0&step=3#anim-1)).
+- Stack property: at ref 7, LRU keeps `C(3) = {5, 1, 2}` inside `C(4) = {5, 1, 2, 4}` ([step 0](?s=1&step=0#anim-1)), while FIFO drops `1` from `C(4) = {5, 2, 3, 4}`, breaking inclusion ([step 2](?s=1&step=2#anim-1)).
+
+## Locality and LRU
+
+| Kind of locality | Meaning | Examples |
+|---|---|---|
+| Temporal locality | A page accessed now will likely be accessed again soon | Loop counters, hot functions |
+| Spatial locality | Pages near an accessed page will likely be accessed soon | Sequential array scans, consecutive instructions |
+
+LRU embodies temporal locality directly. On Belady's string (`1 2 3 4 1 2 5 1 2 3 4 5`), 3-frame LRU actually takes 10 faults (one more than 3-frame FIFO's 9) because the trace cycles away and returns. With 4 frames it drops cleanly to 8, and with 5 frames to 5.
+
+## The stack property: more frames never hurt
+
+LRU can never experience Belady's anomaly because it satisfies the **stack property** (OSTEP chapter 22): at every step, the set of resident pages with `N` frames (`C(N)`) is always a subset of the resident pages with `N+1` frames (`C(N+1)`).
+
+- Any access that hits in `N` frames is guaranteed to hit in `N+1` frames, so adding memory can never turn a hit into a miss.
+- This repository's policy engine tests verify `C(3) ⊆ C(4)` at every single step across 300 random traces (length 24, 7 pages) with zero violations.
+- OPT and LRU satisfy the stack property; FIFO and Random do not.
+
+## Easy in software caches, prohibitive in OS paging
+
+Inside an application cache, a hash map paired with a doubly linked list gives exact `O(1)` LRU:
+
+```text
+// Software LRU cache pseudocode (O(1) per access)
+function access(page):
+    if page in map:
+        move_to_front(list, map[page])     // refresh recency
+        return HIT
+    if size(list) == capacity:
+        victim = pop_back(list)            // evict least recently used
+        delete map[victim]
+    node = push_front(list, page)
+    map[page] = node
+    return FAULT
+```
+
+Updating a couple of pointers on a software lookup is cheap. In OS **page replacement**, however, exact LRU is far too costly (OSTEP chapter 22):
+
+1. **Cost on every memory reference**: modifying a linked list on every instruction fetch and data load/store would slow memory accesses down dramatically.
+2. **Cost of scanning timestamps**: even if hardware wrote a timestamp on every access, 4 GiB of RAM holds **over one million (1,048,576)** 4 KiB pages; scanning all of them to find the minimum on every eviction is prohibitive.
+
+Real kernels therefore use **approximations** backed by a single hardware bit, which we examine next in [The clock algorithm and Linux active/inactive lists](/en/learn/os/clock-and-two-lists/).
+
+## Quiz
+
+<Quiz questions={LRU_AND_LOCALITY_QUIZ} />
+
+## Sources
+
+- [OSTEP chapter 22, Beyond Physical Memory: Policies](https://pages.cs.wisc.edu/~remzi/OSTEP/vm-beyondphys-policy.pdf) (Operating Systems: Three Easy Pieces, v1.10). Temporal and spatial locality, LRU, the stack property, and why exact LRU is too expensive for paging.
+- Belady trace LRU counts (10 on 3 frames, 8 on 4, 5 on 5) and the 300-trace stack-property proof (`C(3) ⊆ C(4)` at every step) are verified by `src/animations/opt-page-replacement/model.ts` unit tests.
