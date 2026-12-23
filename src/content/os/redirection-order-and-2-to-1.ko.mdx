@@ -1,0 +1,67 @@
+import { RedirectionOrderAnd2To1Scene } from "@/animations/redirection-order-and-2-to-1/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { REDIRECTION_ORDER_AND_2_TO_1_QUIZ } from "./redirection-order-and-2-to-1.quiz";
+
+서버 프로그램의 출력과 오류를 모두 로그 파일에 남기려고 `cmd 2>&1 > app.log` 라고 적었는데, 오류 메시지는 여전히 터미널 화면에 쏟아집니다. 필요한 기호는 다 적었는데 **순서가 바뀌었기 때문**입니다.
+
+셸은 리다이렉션을 **왼쪽에서 오른쪽으로** 하나씩 처리하며, `2>&1` 은 "`2` 번을 `1` 번의 **지금** 대상과 같게 복사하라"는 뜻이기 때문입니다.
+
+## 한눈에 보기
+
+- 셸은 명령 줄의 리다이렉션을 **왼쪽에서 오른쪽으로** 차례대로 평가한다(`bash(1)`, POSIX.1-2024 2.7).
+- `2>&1` 은 `dup2(1, 2)` 와 같아 `2` 번이 `1` 번을 계속 따라다니게 묶는 것이 아니라, **그 순간 `1` 번이 가리키는 대상**만 복사한다.
+- **`cmd > out.txt 2>&1`** 은 `1` 번을 먼저 파일로 바꾼 뒤 `2` 번에 복사하므로 표준 출력과 표준 오류 모두 파일로 간다.
+- **`cmd 2>&1 > out.txt`** 는 `1` 번이 아직 터미널일 때 `2` 번에 복사한 뒤 `1` 번만 파일로 옮기므로 표준 오류는 터미널에 남는다.
+- `&> out.txt` 는 **`bash` 전용** 확장이다. 우분투의 `/bin/sh`(`dash`)에서는 백그라운드 실행 `&` 와 `> out.txt` 로 따로 해석되어 완전히 다른 결과를 낸다.
+
+## 애니메이션으로 보기
+
+첫 시나리오는 `cmd > out.txt 2>&1` 의 왼쪽부터 평가를 따라가며 `OUT` 과 `ERR` 가 모두 파일로 모이는 과정을 보여 줍니다. 둘째 시나리오는 순서를 뒤집은 `cmd 2>&1 > out.txt` 에서 `2` 번이 터미널에 남아 `ERR` 가 화면으로 새는 이유를 추적합니다.
+
+- 회색은 시작 기준 상태, 파란색은 `1` 번의 `out.txt` 연결, 주황색은 `2>&1`(`dup2(1, 2)`) 복제 순간, 초록색은 `OUT` 과 `ERR` 가 모두 파일로 모인 결과, 빨간색은 터미널에 남은 `2` 번과 화면으로 새는 `ERR`, 어두운 회색은 변경 없는 칸이다.
+
+<RedirectionOrderAnd2To1Scene />
+
+- `> out.txt 2>&1`: `0, 1, 2` 가 모두 터미널에서 시작해([0단계](?s=0&step=0#anim-1)) `> out.txt` 가 `1` 번을 파일로 바꾸고([1단계](?s=0&step=1#anim-1)), 이어 `2>&1` 이 이미 파일인 `1` 번을 복사해([2단계](?s=0&step=2#anim-1)) `OUT` 과 `ERR` 가 모두 `out.txt` 에 쌓입니다([3단계](?s=0&step=3#anim-1)).
+- `2>&1 > out.txt`: 같은 시작에서([0단계](?s=1&step=0#anim-1)) `2>&1` 이 먼저 실행되어 `2` 번은 그때 터미널인 `1` 번을 복사하고([1단계](?s=1&step=1#anim-1)), 그다음 `> out.txt` 는 `1` 번만 옮기므로([2단계](?s=1&step=2#anim-1)) `OUT` 만 파일에 적히고 `ERR` 는 터미널에 남습니다([3단계](?s=1&step=3#anim-1)).
+
+## 2>&1 은 링크가 아니라 지금 대상의 복사다
+
+`2>&1` 을 흔히 "앞으로 `2` 번을 `1` 번에 연결해 둔다"라고 오해합니다. 하지만 실제 동작은 친구의 지금 주소를 수첩에 베껴 적는 것과 같습니다. 나중에 친구(`1` 번)가 새 집(`out.txt`)으로 이사해도 수첩(`2` 번)의 주소는 옛 집(터미널) 그대로입니다.
+
+| 단계 | `cmd > out.txt 2>&1` (`1` / `2`) | `cmd 2>&1 > out.txt` (`1` / `2`) |
+|---|---|---|
+| 시작 | `tty` / `tty` | `tty` / `tty` |
+| 첫 리다이렉션 | `out.txt` / `tty` (`> out.txt`) | `tty` / `tty` (`2>&1`, 아직 `tty`) |
+| 둘째 리다이렉션 | `out.txt` / `out.txt` (`2>&1`) | `out.txt` / `tty` (`> out.txt`) |
+| 최종 출력 | `OUT`, `ERR` 모두 `out.txt` | `OUT` 은 `out.txt`, `ERR` 는 터미널 |
+
+POSIX 셸 명세와 `bash(1)` 매뉴얼도 정확히 `ls > dirlist 2>&1` 대 `ls 2>&1 > dirlist` 를 대표 예제로 들어 왼쪽에서 오른쪽 평가 규칙을 설명합니다.
+
+## bash 전용 &> 와 /bin/sh(dash) 함정
+
+`bash` 에서는 `> out.txt 2>&1` 을 줄여 `&> out.txt` 라고 쓸 수 있습니다. 그러나 `&>` 는 POSIX 표준이 아닌 **`bash` 확장**입니다.
+
+우분투 24.04 에서 `/bin/sh` 는 `dash` 로 연결되어 있습니다. 실제 호스트에서 표준 출력(`to_stdout`)과 표준 오류(`to_stderr`)를 한 줄씩 찍는 `both.sh` 로 두 셸을 비교한 결과입니다.
+
+```text
+$ ./both.sh > out1.txt 2>&1      # out1.txt: to_stdout, to_stderr (둘 다 파일)
+$ ./both.sh 2>&1 > out2.txt      # out2.txt: to_stdout / 터미널: to_stderr
+
+$ /bin/sh -c './both.sh &> dash_out.txt'
+# dash 는 & (백그라운드 실행) 와 > dash_out.txt 를 따로 해석!
+# dash_out.txt 크기 = 0바이트, 터미널에 to_stdout 과 to_stderr 모두 출력
+```
+
+따라서 이식성이 필요한 `#!/bin/sh` 스크립트나 크론, 도커 진입점에서는 `&>` 대신 표준 문법인 **`> out.txt 2>&1`** 을 쓰는 것이 안전합니다.
+
+## 확인 퀴즈
+
+<Quiz questions={REDIRECTION_ORDER_AND_2_TO_1_QUIZ} />
+
+## 출처
+
+- [Linux man-pages bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html) (REDIRECTION): 왼쪽에서 오른쪽 처리 순서, `ls > dirlist 2>&1` 대 `ls 2>&1 > dirlist`, `[n]>&word` 복제, `&>` 확장.
+- [POSIX.1-2024 Shell Command Language 2.7 Redirection](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html): 처음부터 끝까지 차례대로 평가하는 표준 리다이렉션 규칙.
+- [Linux man-pages dup(2)](https://man7.org/linux/man-pages/man2/dup.2.html): `dup2(1, 2)` 가 현재 대상 참조를 복사하는 동작.
+- `both.sh` 의 두 리다이렉션 순서와 `/bin/sh -> dash` 의 `&>` (`0` 바이트 파일 및 터미널 출력) 결과는 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, bash 5.2.21, dash)에서 직접 확인했다.

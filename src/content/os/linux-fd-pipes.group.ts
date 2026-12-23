@@ -1,0 +1,185 @@
+// 운영체제 "파일 서술자와 파이프" 묶음 (plans/0005, plans/0006).
+// 옛 레슨 linux-fd-pipes 를 언어 없이 5편의 작은 레슨과 새 장면으로 나눈다.
+import { group, lesson, type GroupEntry } from "../catalog-model";
+
+export const LINUX_FD_PIPES_GROUP: GroupEntry = group(
+  "fd-pipes",
+  { ko: "파일 서술자와 파이프", en: "File descriptors and pipes" },
+  {
+    ko: "번호표와 열린 파일 설명의 3계층 구조, 셸이 exec 전에 고치는 리다이렉션과 실행 전 함정, > out 2>&1 과 2>&1 > out 의 순서 차이, 파이프 연결과 EOF 와 SIGPIPE, fork 공유 오프셋과 O_CLOEXEC",
+    en: "The three-layer fd table and open file description model, pre-exec shell redirection and traps, > out 2>&1 vs 2>&1 > out order, pipe wiring with EOF and SIGPIPE, and fork offset sharing with O_CLOEXEC",
+  },
+  [
+    lesson({
+      slug: "file-descriptors-and-open-table",
+      title: {
+        ko: "파일 서술자: 번호표와 열린 파일 설명",
+        en: "File descriptors: numbered slots and open file descriptions",
+      },
+      summary: {
+        ko: "프로세스 fd 표와 0, 1, 2 표준 스트림, 가장 작은 빈 번호 규칙, fd 표와 커널 열린 파일 설명과 inode 의 3계층 오프셋 공유, /proc/self/fd 조회, RLIMIT_NOFILE 과 EMFILE 한도",
+        en: "Per-process fd tables and standard streams 0/1/2, the lowest-free-fd rule, three-layer offset sharing across open/dup/fork, inspecting /proc/self/fd, and RLIMIT_NOFILE / EMFILE limits",
+      },
+      keywords: {
+        ko: [
+          "파일 서술자",
+          "fd",
+          "표준 입력",
+          "표준 출력",
+          "표준 오류",
+          "stdin",
+          "stdout",
+          "stderr",
+          "열린 파일 설명",
+          "오프셋",
+          "/proc/self/fd",
+          "RLIMIT_NOFILE",
+          "EMFILE",
+          "ulimit",
+        ],
+        en: [
+          "file descriptor",
+          "fd",
+          "stdin",
+          "stdout",
+          "stderr",
+          "open file description",
+          "offset",
+          "/proc/self/fd",
+          "RLIMIT_NOFILE",
+          "EMFILE",
+          "ulimit",
+        ],
+      },
+      status: "published",
+    }),
+    lesson({
+      slug: "shell-redirection-and-dup2",
+      title: {
+        ko: "리다이렉션: 셸이 실행 전에 fd 표를 고치는 법",
+        en: "Redirection: how the shell edits the fd table before exec",
+      },
+      summary: {
+        ko: "자식 프로세스에서 execve 전에 수행하는 open, dup2, close 세 걸음, >, >>(O_APPEND), <, 2>, noclobber, /dev/null, exec 3> 현재 셸 표 변경, sort f > f 와 sudo 리다이렉션 함정",
+        en: "Pre-exec open, dup2, and close in the forked child, >, >> (O_APPEND), <, 2>, noclobber, /dev/null, editing the current shell with exec 3>, and the sort f > f and sudo redirection traps",
+      },
+      keywords: {
+        ko: [
+          "리다이렉션",
+          "dup2",
+          "O_TRUNC",
+          "O_APPEND",
+          "noclobber",
+          "/dev/null",
+          "exec 3>",
+          "sort f > f",
+          "sudo tee",
+        ],
+        en: [
+          "redirection",
+          "dup2",
+          "O_TRUNC",
+          "O_APPEND",
+          "noclobber",
+          "/dev/null",
+          "exec 3>",
+          "sort f > f",
+          "sudo tee",
+        ],
+      },
+      status: "published",
+    }),
+    lesson({
+      slug: "redirection-order-and-2-to-1",
+      title: {
+        ko: "순서가 중요하다: > out 2>&1 대 2>&1 > out",
+        en: "Order matters: > out 2>&1 vs 2>&1 > out",
+      },
+      summary: {
+        ko: "왼쪽에서 오른쪽으로 평가하는 셸 리다이렉션, 2>&1 이 1번의 지금 대상을 복제하는 dup2(1, 2) 원리, > out 2>&1 과 2>&1 > out 실측 비교, bash 전용 &> 와 /bin/sh(dash) 함정",
+        en: "Left-to-right shell redirection evaluation, why 2>&1 copies fd 1's current target via dup2(1, 2), > out 2>&1 vs 2>&1 > out verified on host, and bash &> vs /bin/sh (dash)",
+      },
+      keywords: {
+        ko: ["2>&1", "리다이렉션 순서", "표준 오류", "dup2", "&>", "bash", "dash", "POSIX 셸"],
+        en: ["2>&1", "redirection order", "stderr", "dup2", "&>", "bash", "dash", "POSIX shell"],
+      },
+      status: "published",
+    }),
+    lesson({
+      slug: "unix-pipes-eof-and-sigpipe",
+      title: {
+        ko: "파이프: 셸의 연결, EOF, SIGPIPE, 버퍼 막힘",
+        en: "Pipes: shell wiring, EOF, SIGPIPE, and blocking buffers",
+      },
+      summary: {
+        ko: "단방향 커널 버퍼 pipe(2) 와 ls | wc -l 연결, /proc/self/fd 의 같은 pipe:[inode], 파이프가 리다이렉션보다 먼저인 규칙(2>&1 |, |&), 모든 쓰는 끝이 닫혀야 오는 EOF, SIGPIPE(13)/141 과 EPIPE(32), 64 KiB 용량과 막힘",
+        en: "Unidirectional kernel pipe(2) and ls | wc -l wiring, shared pipe:[inode] in /proc/self/fd, pipe-before-redirection (2>&1 |, |&), EOF needing all write ends closed, SIGPIPE (13)/141 vs EPIPE (32), and 64 KiB blocking",
+      },
+      keywords: {
+        ko: [
+          "파이프",
+          "pipe",
+          "EOF",
+          "SIGPIPE",
+          "EPIPE",
+          "PIPESTATUS",
+          "pipefail",
+          "F_GETPIPE_SZ",
+          "|&",
+          "블로킹",
+        ],
+        en: [
+          "pipe",
+          "EOF",
+          "SIGPIPE",
+          "EPIPE",
+          "PIPESTATUS",
+          "pipefail",
+          "F_GETPIPE_SZ",
+          "|&",
+          "blocking",
+        ],
+      },
+      status: "published",
+    }),
+    lesson({
+      slug: "fork-exec-and-close-on-exec",
+      title: {
+        ko: "fork, exec 와 close-on-exec: fd 가 살아남을 때와 닫힐 때",
+        en: "fork, exec, and close-on-exec: which fds survive",
+      },
+      summary: {
+        ko: "fork 의 fd 표 사본 상속과 묶음 리다이렉션 오프셋 공유, execve 에서 기본으로 유지되는 fd 와 O_CLOEXEC(FD_CLOEXEC) 자동 닫기, dup2 가 FD_CLOEXEC 을 끄는 규칙과 dup3(O_CLOEXEC) 비교",
+        en: "Inherited fd tables and shared offsets across fork (grouped redirections), default fd survival across execve vs automatic close with O_CLOEXEC (FD_CLOEXEC), and dup2 clearing FD_CLOEXEC vs dup3",
+      },
+      keywords: {
+        ko: [
+          "close-on-exec",
+          "FD_CLOEXEC",
+          "O_CLOEXEC",
+          "pipe2",
+          "dup2",
+          "dup3",
+          "fork",
+          "execve",
+          "EBADF",
+          "fd 누수",
+        ],
+        en: [
+          "close-on-exec",
+          "FD_CLOEXEC",
+          "O_CLOEXEC",
+          "pipe2",
+          "dup2",
+          "dup3",
+          "fork",
+          "execve",
+          "EBADF",
+          "fd leak",
+        ],
+      },
+      status: "published",
+    }),
+  ],
+  "linux-fd-pipes",
+);

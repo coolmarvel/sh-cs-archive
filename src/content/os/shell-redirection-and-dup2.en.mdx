@@ -1,0 +1,77 @@
+import { ShellRedirectionAndDup2Scene } from "@/animations/shell-redirection-and-dup2/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SHELL_REDIRECTION_AND_DUP2_QUIZ } from "./shell-redirection-and-dup2.quiz";
+
+When you run `ls > out.txt`, there is not a single line inside `ls` that parses the `>` symbol. The command still writes blindly to descriptor `1` (standard output).
+
+Instead, **the shell edits the child's fd table before calling `execve`**. Understanding that order immediately explains why `sort f > f` erases your file and why `sudo echo x > /root/file` fails with `Permission denied`.
+
+## At a glance
+
+- A redirection like `cmd > out.txt` happens in three pre-`execve` steps inside the forked child: `open` -> `dup2(3, 1)` -> `close(3)`.
+- The parent shell's own fd table stays unchanged (except `exec 3> log.txt`, which modifies the current shell directly).
+- `>` creates or **truncates** the file to 0 bytes (`O_TRUNC`), while `>>` appends atomically at the end (`O_APPEND`).
+- Because the shell runs redirections **before** launching the command, `sort f > f` truncates `f` before `sort` reads it, and `sudo echo x > /root/file` fails inside your unprivileged shell before `sudo` starts.
+
+## Watch it step by step
+
+The first scenario follows `cmd > out.txt` through `open`, `dup2(3, 1)`, `close(3)`, and `execve` while the parent shell remains untouched. The second contrasts the `sort f > f` and `sudo echo x > /root/f` pre-exec traps with their safe fixes.
+
+- Gray marks post-`fork` baseline state; blue marks `open` or safe shell steps; orange marks `dup2(3, 1)`; violet marks closing temporary `fd 3`; green marks writing output or safe fixes; red marks 0-byte truncation and `Permission denied`; dark gray marks unchanged slots; dashed boxes mark empty slots.
+
+<ShellRedirectionAndDup2Scene />
+
+- `> out.txt` 3 steps: the forked child inherits `0, 1, 2 (tty)` ([step 0](?s=0&step=0#anim-1)), `open` puts `out.txt` on `fd 3` ([step 1](?s=0&step=1#anim-1)), `dup2(3, 1)` moves `fd 1` to `out.txt` ([step 2](?s=0&step=2#anim-1)), and `close(3)` drops the temporary slot ([step 3](?s=0&step=3#anim-1)). After `execve`, `cmd` writes to `fd 1` while the shell's table never changes ([step 4](?s=0&step=4#anim-1)).
+- Pre-exec traps: `sort f > f` wipes `f` to 0 bytes before `sort` starts ([step 0](?s=1&step=0#anim-1)), whereas `sort -o f f` works safely ([step 1](?s=1&step=1#anim-1)). `sudo echo x > /root/f` fails in the unprivileged shell before `sudo` runs ([step 2](?s=1&step=2#anim-1)), fixed by `echo x | sudo tee /root/f` ([step 3](?s=1&step=3#anim-1)).
+
+## The three calls: open, dup2, close
+
+Handling `> out.txt` inside the forked child comes down to three system calls:
+
+1. **`open("out.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666)`**: creates the file if missing or truncates it to 0 bytes, returning lowest free descriptor `3`.
+2. **`dup2(3, 1)`**: closes whatever was on `1` (the terminal) and points `1` to the same open file description as `3` (`out.txt`).
+3. **`close(3)`**: closes temporary descriptor `3`, then calls `execve` to run `cmd`.
+
+| Syntax | What the shell sets up |
+|---|---|
+| `cmd < in.txt` | Opens `in.txt` read-only on `0` |
+| `cmd > out.txt` | Opens `out.txt` for writing on `1` (create or truncate to 0) |
+| `cmd >> out.txt` | Opens with `O_APPEND` on `1` (atomic seek-to-end plus write) |
+| `cmd 2> err.txt` | Opens `err.txt` for writing on `2` |
+| `cmd 2>&-` | Closes descriptor `2` |
+| `cmd > /dev/null` | Discards output via `/dev/null` |
+
+In `bash`, `set -o noclobber` prevents `>` from overwriting an existing regular file; `>|` forces the overwrite when intended.
+
+## Editing the current shell with exec 3>
+
+Ordinarily, redirections only affect the child process running a command. Using **`exec`** with a redirection and no command name edits **the current shell's own fd table**:
+
+```bash
+exec 3> /tmp/demo/log.txt   # open log.txt on fd 3 of this shell
+echo hi >&3                 # write to fd 3
+exec 3>&-                   # close fd 3
+```
+
+On Ubuntu 24.04 (bash 5.2), `readlink /proc/$$/fd/3` points to `log.txt` after `exec 3>`. Avoid manually picking descriptor numbers above 9, because shells reserve high numbers internally (such as `255` in `bash(1)`).
+
+## Two classic pre-exec traps: sort f > f and sudo
+
+Because redirections execute **before** the command starts, two everyday commands fail unexpectedly:
+
+| Trap command | What actually happens (verified) | Safe alternative |
+|---|---|---|
+| `sort f > f` | Shell opens `> f` (`O_TRUNC`), truncating `f` to 0 bytes **before** `sort` starts -> `0` bytes | `sort -o f f`, or write to a temp file and `mv` |
+| `sudo echo x > /root/file` | Unprivileged shell fails opening `/root/file` with `Permission denied`; **`sudo` never runs** | `echo x \| sudo tee /root/file > /dev/null` or `sudo sh -c 'echo x > /root/file'` |
+
+On Ubuntu 24.04 (bash 5.2), `printf 'c\na\nb\n' > f; sort f > f` left `wc -c < f` at `0`, while `sort -o f f` produced `a, b, c`. Redirecting `touch ran.flag > ro.txt` onto a mode-`0400` file printed `Permission denied` without creating `ran.flag`, confirming the command never started.
+
+## Check your understanding
+
+<Quiz questions={SHELL_REDIRECTION_AND_DUP2_QUIZ} />
+
+## Sources
+
+- [Linux man-pages open(2)](https://man7.org/linux/man-pages/man2/open.2.html), [dup(2)](https://man7.org/linux/man-pages/man2/dup.2.html), and [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): `O_TRUNC`, `O_APPEND`, `dup2` closing `newfd` first, and fd survival across `execve`.
+- [Linux man-pages bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html) (REDIRECTION) and [POSIX.1-2024 Shell Command Language 2.7 Redirection](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html): `>`, `>>`, `noclobber`/`>|`, `exec` redirections, and descriptors above 9.
+- `sort f > f` (0 bytes) vs `sort -o f f`, unexecuted command on permission-denied redirection, and `exec 3>` were verified directly on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, bash 5.2.21).

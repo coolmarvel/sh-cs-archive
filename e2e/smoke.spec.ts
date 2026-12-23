@@ -2330,69 +2330,6 @@ test("긴 쪽 목차: 화면보다 길면 목록만 따로 스크롤하고, 본�
   expect(seen.size).toBeGreaterThan(5);
 });
 
-test("운영체제 레슨: 서술자 표 재생기의 리다이렉션 순서와 파이프, 퀴즈 (CASE-041, CASE-042, CASE-043)", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/os/linux-fd-pipes/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "리눅스 파일 서술자와 파이프" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "리다이렉션과 파이프: 셸이 서술자 표를 고치는 순서",
-  });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  // > out.txt 2>&1: dup2(1, 2) 때 1 은 이미 out.txt
-  await slider.fill("5");
-  await expect(player.getByRole("img", { name: "dup2 sh:TTT-- sh:TOO--" })).toBeVisible();
-  await expect(player.locator(".anim__code [aria-current=step]")).toContainText("dup2(1, 2);");
-  await snap(page, "fd-player", testInfo.project.name);
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", { name: "done sh:TTT-- | tty - | out OUT,ERR" }),
-  ).toBeVisible();
-  // 2>&1 > out.txt: 2 는 그때의 1(터미널)을 복사한다
-  await player.getByRole("radio", { name: "2>&1 > out.txt", exact: true }).click();
-  await slider.fill("2");
-  await expect(player.getByRole("img", { name: "dup2 sh:TTT-- sh:TTT--" })).toBeVisible();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", { name: "done sh:TTT-- | tty ERR | out OUT" }),
-  ).toBeVisible();
-  // ls | wc -l: 셸까지 닫아야 쓰는 쪽이 ls 하나
-  await player.getByRole("radio", { name: "ls | wc -l", exact: true }).click();
-  await slider.fill("10");
-  await expect(player.getByRole("img", { name: "close sh:TTT-- ls:TWT-- wc:RTT--" })).toBeVisible();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "done sh:TTT-- | tty 3 | pipe 0" })).toBeVisible();
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: "터미널", exact: true }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("fd lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/os/linux-fd-pipes/");
-  await expect(
-    page.getByRole("heading", {
-      level: 1,
-      name: "Linux file descriptors and pipes",
-    }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "Redirection and pipes: how the shell edits descriptor tables",
-  });
-  await player.getByRole("radio", { name: "2>&1 > out.txt", exact: true }).click();
-  const slider = player.getByRole("slider", { name: "Position" });
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", { name: "done sh:TTT-- | tty ERR | out OUT" }),
-  ).toBeVisible();
-});
-
 test("데이터베이스 레슨: GROUP BY 재생기의 해시로 묶기, WHERE 와 HAVING, 정렬해서 묶기, 퀴즈 (CASE-047, CASE-048, CASE-049)", async ({
   page,
 }, testInfo) => {
@@ -2921,8 +2858,6 @@ const SCENE_PAGES = [
   "/en/learn/db/sql-join/",
   "/learn/dsa/dfs/",
   "/en/learn/dsa/dfs/",
-  "/learn/os/linux-fd-pipes/",
-  "/en/learn/os/linux-fd-pipes/",
   "/learn/db/sql-group-by/",
   "/en/learn/db/sql-group-by/",
   "/learn/dsa/dijkstra/",
@@ -3233,6 +3168,9 @@ test("옛 레슨 주소: 나누기 전 레슨과 뺀 레슨의 주소는 그 묶
   await expect(
     page.getByRole("heading", { level: 1, name: "리눅스 디렉터리와 마운트" }),
   ).toBeVisible();
+  // 나누기 전의 파일 서술자와 파이프 (v1.33.0)
+  await page.goto("/learn/os/linux-fd-pipes/");
+  await expect(page.getByRole("heading", { level: 1, name: "파일 서술자와 파이프" })).toBeVisible();
   expect(errors).toEqual([]);
 });
 

@@ -40,6 +40,7 @@ import { PAGING_GROUP } from "./os/paging.group";
 import { PAGE_REPLACEMENT_GROUP } from "./os/page-replacement.group";
 import { MMAP_GROUP } from "./os/mmap.group";
 import { LINUX_DIRECTORIES_GROUP } from "./os/linux-directories.group";
+import { LINUX_FD_PIPES_GROUP } from "./os/linux-fd-pipes.group";
 
 export type { CatalogNode, GroupEntry, LessonEntry, LessonStatus, Topic } from "./catalog-model";
 
@@ -254,65 +255,7 @@ export const TOPICS: readonly Topic[] = [
             "io",
             { ko: "입출력", en: "Input and output" },
             { ko: "파일 서술자, 리디렉션, 파이프", en: "File descriptors, redirection and pipes" },
-            [
-              lesson({
-                slug: "linux-fd-pipes",
-                title: {
-                  ko: "리눅스 파일 서술자와 파이프",
-                  en: "Linux file descriptors and pipes",
-                },
-                summary: {
-                  ko: "프로세스마다 가진 fd 표, 셸이 exec 전에 하는 open 과 dup2, > out 2>&1 과 2>&1 > out 의 차이, 파이프의 EOF 와 SIGPIPE",
-                  en: "The per-process fd table, the open and dup2 a shell does before exec, why > out 2>&1 differs from 2>&1 > out, and pipe EOF and SIGPIPE",
-                },
-                keywords: {
-                  ko: [
-                    "리눅스",
-                    "파일 서술자",
-                    "fd",
-                    "표준 입력",
-                    "표준 출력",
-                    "표준 오류",
-                    "stdin",
-                    "stdout",
-                    "stderr",
-                    "리다이렉션",
-                    "2>&1",
-                    "dup2",
-                    "파이프",
-                    "pipe",
-                    "EOF",
-                    "SIGPIPE",
-                    "PIPESTATUS",
-                    "/proc/self/fd",
-                    "close-on-exec",
-                    "/dev/null",
-                    "ProcessBuilder",
-                  ],
-                  en: [
-                    "Linux",
-                    "file descriptor",
-                    "fd",
-                    "stdin",
-                    "stdout",
-                    "stderr",
-                    "standard error",
-                    "redirection",
-                    "2>&1",
-                    "dup2",
-                    "pipe",
-                    "EOF",
-                    "SIGPIPE",
-                    "PIPESTATUS",
-                    "/proc/self/fd",
-                    "close-on-exec",
-                    "/dev/null",
-                    "ProcessBuilder",
-                  ],
-                },
-                status: "published",
-              }),
-            ],
+            [LINUX_FD_PIPES_GROUP],
           ),
           group(
             "process",

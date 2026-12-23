@@ -1,0 +1,67 @@
+import { RedirectionOrderAnd2To1Scene } from "@/animations/redirection-order-and-2-to-1/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { REDIRECTION_ORDER_AND_2_TO_1_QUIZ } from "./redirection-order-and-2-to-1.quiz";
+
+Suppose you try to capture both output and errors from a service with `cmd 2>&1 > app.log`, yet error messages still flood the terminal. Every piece of syntax is right; **only the order is backwards**.
+
+Shells evaluate redirections **from left to right**, and `2>&1` means "copy whatever descriptor `1` points to **right now**".
+
+## At a glance
+
+- Shells process redirections strictly **left to right** (`bash(1)`, POSIX.1-2024 2.7).
+- `2>&1` executes `dup2(1, 2)`: it copies fd `1`'s **current** target rather than permanently binding fd `2` to follow fd `1`.
+- **`cmd > out.txt 2>&1`** points `1` at `out.txt` first and then copies that target to `2`, sending both stdout and stderr into `out.txt`.
+- **`cmd 2>&1 > out.txt`** copies `1` while it still points to the terminal and only then moves `1` to `out.txt`, leaving stderr on the terminal.
+- `&> out.txt` is a **`bash` extension**. Under `/bin/sh` (`dash` on Ubuntu), `&` and `> out.txt` parse separately, running the command in the background and leaving an empty file.
+
+## Watch it step by step
+
+The first scenario steps left to right through `cmd > out.txt 2>&1`, sending both `OUT` and `ERR` into `out.txt`. The second flips the order to `cmd 2>&1 > out.txt`, showing why `ERR` stays on the terminal.
+
+- Gray marks baseline startup state; blue marks pointing fd `1` at `out.txt`; orange marks copying via `2>&1` (`dup2(1, 2)`); green marks both `OUT` and `ERR` landing in `out.txt`; red marks fd `2` staying on the terminal and `ERR` leaking there; dark gray marks unchanged slots.
+
+<RedirectionOrderAnd2To1Scene />
+
+- `> out.txt 2>&1`: all three slots start on `tty` ([step 0](?s=0&step=0#anim-1)); `> out.txt` moves fd `1` to the file ([step 1](?s=0&step=1#anim-1)); `2>&1` copies `out.txt` into fd `2` ([step 2](?s=0&step=2#anim-1)), so both `OUT` and `ERR` land in `out.txt` ([step 3](?s=0&step=3#anim-1)).
+- `2>&1 > out.txt`: from the same start ([step 0](?s=1&step=0#anim-1)), `2>&1` runs first and copies `tty` into fd `2` ([step 1](?s=1&step=1#anim-1)); `> out.txt` then moves only fd `1` ([step 2](?s=1&step=2#anim-1)), so only `OUT` enters `out.txt` while `ERR` still prints on the terminal ([step 3](?s=1&step=3#anim-1)).
+
+## 2>&1 copies the current target, not a live link
+
+A common misconception is that `2>&1` permanently ties `2` to follow `1`. In reality it works like copying a friend's current street address into a notebook: if the friend (`1`) later moves to `out.txt`, your notebook (`2`) still holds the old address (`tty`).
+
+| Step | `cmd > out.txt 2>&1` (`1` / `2`) | `cmd 2>&1 > out.txt` (`1` / `2`) |
+|---|---|---|
+| Start | `tty` / `tty` | `tty` / `tty` |
+| First redirection | `out.txt` / `tty` (`> out.txt`) | `tty` / `tty` (`2>&1`, still `tty`) |
+| Second redirection | `out.txt` / `out.txt` (`2>&1`) | `out.txt` / `tty` (`> out.txt`) |
+| Final output | Both `OUT` and `ERR` in `out.txt` | `OUT` in `out.txt`, `ERR` on terminal |
+
+Both the POSIX shell specification and `bash(1)` use `ls > dirlist 2>&1` vs `ls 2>&1 > dirlist` as their canonical illustration of left-to-right evaluation.
+
+## bash-only &> vs the /bin/sh (dash) trap
+
+In `bash`, `&> out.txt` is shorthand for `> out.txt 2>&1`. However, `&>` is a **`bash` extension**, not POSIX shell syntax.
+
+On Ubuntu 24.04, `/bin/sh` symlinks to `dash`. Testing a script `both.sh` that writes one line to stdout (`to_stdout`) and one to stderr (`to_stderr`) confirmed the difference:
+
+```text
+$ ./both.sh > out1.txt 2>&1      # out1.txt: to_stdout, to_stderr (both in file)
+$ ./both.sh 2>&1 > out2.txt      # out2.txt: to_stdout / terminal: to_stderr
+
+$ /bin/sh -c './both.sh &> dash_out.txt'
+# dash parses & (background job) and > dash_out.txt separately!
+# dash_out.txt = 0 bytes; both to_stdout and to_stderr print to terminal
+```
+
+In portable `#!/bin/sh` scripts, cron jobs, or container entrypoints, always write the POSIX-standard **`> out.txt 2>&1`** instead of `&>`.
+
+## Check your understanding
+
+<Quiz questions={REDIRECTION_ORDER_AND_2_TO_1_QUIZ} />
+
+## Sources
+
+- [Linux man-pages bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html) (REDIRECTION): left-to-right evaluation, `ls > dirlist 2>&1` vs `ls 2>&1 > dirlist`, `[n]>&word` duplication, and `&>`.
+- [POSIX.1-2024 Shell Command Language 2.7 Redirection](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html): standard left-to-right redirection evaluation.
+- [Linux man-pages dup(2)](https://man7.org/linux/man-pages/man2/dup.2.html): `dup2(1, 2)` duplicating the current target reference.
+- Both redirection orders on `both.sh` and `/bin/sh -> dash` parsing `&>` (0-byte file and terminal output) were verified directly on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, bash 5.2.21, dash).

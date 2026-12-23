@@ -1,0 +1,74 @@
+import { ForkExecAndCloseOnExecScene } from "@/animations/fork-exec-and-close-on-exec/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { FORK_EXEC_AND_CLOSE_ON_EXEC_QUIZ } from "./fork-exec-and-close-on-exec.quiz";
+
+Redirections and pipes only work because **open file descriptors remain open across `execve` by default**. When the shell points a child's descriptor `1` at a file and then launches a new program, slot `1` stays wired to that file.
+
+The flip side is leakage: if a server leaves private key files or database sockets open without marking them, every child process it executes inherits them. The guard against that leak is **`close-on-exec` (`FD_CLOEXEC`)**.
+
+## At a glance
+
+- **`fork(2)`** gives the child a copy of the parent's fd table where every slot points to the **same kernel open file description**, sharing file offsets.
+- Across **`execve(2)`**, open descriptors survive by default; **only descriptors marked `FD_CLOEXEC`** are closed automatically by the kernel.
+- Passing **`O_CLOEXEC`** to `open` or `pipe2` sets `FD_CLOEXEC` atomically at creation time, avoiding race windows in multithreaded processes.
+- **`dup2(oldfd, newfd)`** **clears `FD_CLOEXEC`** on `newfd` whenever `oldfd != newfd`, even if `oldfd` had it set (`oldfd == newfd` is a no-op, whereas `dup3` fails with `EINVAL`); use `dup3(..., O_CLOEXEC)` to set the flag atomically on the duplicate.
+
+## Watch it step by step
+
+The first scenario contrasts grouped external commands `{ /bin/echo one; /bin/echo two; } > f` sharing one open file description and offset against two separate `> f` redirections that truncate on each command. The second traces `O_CLOEXEC`, `dup2`, and `dup3` across `execve`.
+
+- Gray marks pre-`execve` baseline state; blue marks starting a shared offset or `O_CLOEXEC=1`; orange marks advancing the offset or `dup2` clearing `FD_CLOEXEC`; violet marks descriptors surviving `execve` (`4, 5`); green marks keeping both `one` and `two` or atomic `dup3` protection; red and the X mark `O_TRUNC` overwrites or descriptors closed at `execve` (`EBADF`); dark gray marks idle slots; dashed boxes mark empty slots.
+
+<ForkExecAndCloseOnExecScene />
+
+- `fork` offset sharing: `{ /bin/echo one; /bin/echo two; } > f` hands both children the same `OFD #1` ([step 0](?s=0&step=0#anim-1)); `echo one` advances offset to `4` ([step 1](?s=0&step=1#anim-1)) and `echo two` appends after it ([step 2](?s=0&step=2#anim-1)), whereas separate `> f` truncates each time and leaves only `two` ([step 3](?s=0&step=3#anim-1)).
+- `O_CLOEXEC` & `dup2`: starting with `fd 3` (`O_CLOEXEC=1`) and `fd 4` (default `0`) ([step 0](?s=1&step=0#anim-1)), `dup2(3, 5)` clears `FD_CLOEXEC` on `5` while `dup3(3, 6, O_CLOEXEC)` keeps it on `6` ([step 1](?s=1&step=1#anim-1)). Across `execve`, `3` and `6` close (`EBADF`) while `4` and `5` stay open ([step 2](?s=1&step=2#anim-1)), showing how default persistence enables redirection while `O_CLOEXEC` protects private fds ([step 3](?s=1&step=3#anim-1)).
+
+## fork: inheriting shared open file descriptions
+
+`fork(2)` creates a copy of the parent's fd table where every descriptor points to the **exact same kernel open file description** (see [fork: one call, two returns](/en/learn/os/fork-returns-twice/)).
+
+```text
+$ { /bin/echo one; /bin/echo two; } > f; cat f
+one
+two
+
+$ echo one > f; echo two > f; cat f
+two
+```
+
+In the first line, the shell opens `f` once for the whole group so both commands inherit the same offset and append cleanly. In the second line, each `>` opens and truncates `f` anew, leaving only `two`.
+
+## execve and FD_CLOEXEC: stopping descriptor leaks
+
+`execve(2)` replaces the process's code and memory with a new program, yet **keeps the fd table intact**. Only descriptors whose per-slot **`FD_CLOEXEC`** flag is set are automatically closed before the new program starts.
+
+| Call | `FD_CLOEXEC` on resulting fd | After `execve` in child |
+|---|---|---|
+| `open(path, O_RDONLY)` | Off (`0`, default) | Remains open (enables redirection and pipes) |
+| `open(path, O_RDONLY \| O_CLOEXEC)` | On (`1`, atomic) | Closed automatically (`EBADF`, slot reusable) |
+| `dup2(3, 5)` (with `3` marked `O_CLOEXEC`) | **Off (`0`)** | **Remains open!** (handy when wiring `0, 1, 2`) |
+| `dup3(3, 6, O_CLOEXEC)` | On (`1`, atomic) | Closed automatically (`EBADF`) |
+
+> Why pass `O_CLOEXEC` instead of calling `fcntl(fd, F_SETFD, FD_CLOEXEC)` right after `open`? In a multithreaded program, another thread might call `fork` and `execve` in the narrow window between `open` and `fcntl`, leaking the descriptor to the child. `O_CLOEXEC`, `pipe2(..., O_CLOEXEC)`, and `dup3(..., O_CLOEXEC)` set the flag atomically at creation.
+
+## Lab: verifying O_CLOEXEC and dup2 on Ubuntu 24.04
+
+A C test program on Ubuntu 24.04 (WSL2) confirmed `O_CLOEXEC`, `dup2`, and `execve` directly:
+
+```text
+before_exec c3=3(cloexec=1) c4=4(cloexec=0) dup2_from_cloexec_d5=5(cloexec=0)
+after_exec  fd3_flags=-1(errno=9, EBADF) fd4_flags=0(errno=0)
+```
+
+Duplicating `O_CLOEXEC` descriptor `3` with `dup2(c3, 5)` cleared `cloexec` to `0` on `5`. After `fork` and `execl`, inspecting the new program showed `fd 3` closed with `EBADF (9)` while `fd 4` remained open (`flags=0`).
+
+## Check your understanding
+
+<Quiz questions={FORK_EXEC_AND_CLOSE_ON_EXEC_QUIZ} />
+
+## Sources
+
+- [Linux man-pages fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html) and [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): inherited fd table copies sharing offsets across `fork`, default fd survival across `execve`, and automatic closing of `FD_CLOEXEC`.
+- [Linux man-pages open(2)](https://man7.org/linux/man-pages/man2/open.2.html), [dup(2)](https://man7.org/linux/man-pages/man2/dup.2.html), and [pipe(2)](https://man7.org/linux/man-pages/man2/pipe.2.html): multithreaded race prevention with `O_CLOEXEC`, `dup2` clearing `FD_CLOEXEC`, `dup3(..., O_CLOEXEC)`, and `pipe2`.
+- `O_CLOEXEC` (`fd 3` closing with `EBADF (9)` vs `fd 4` surviving) and `dup2(c3, 5)` clearing `cloexec` to `0` were verified with a C test program on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, glibc 2.39, gcc 13.3).

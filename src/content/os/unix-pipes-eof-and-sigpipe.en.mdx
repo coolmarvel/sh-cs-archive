@@ -1,0 +1,71 @@
+import { UnixPipesEofAndSigpipeScene } from "@/animations/unix-pipes-eof-and-sigpipe/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { UNIX_PIPES_EOF_AND_SIGPIPE_QUIZ } from "./unix-pipes-eof-and-sigpipe.quiz";
+
+When you run `ls | wc -l`, the output of the first command flows straight into the input of the second without touching a temporary file on disk. That unidirectional kernel buffer is a **pipe**.
+
+Pipes look simple on the surface, yet the two classic surprises people hit in practice (a **reader hanging forever without EOF** and **`yes | head -n 1` exiting with `141` (`SIGPIPE`)**) both follow directly from reference counts on the open ends.
+
+## At a glance
+
+- `pipe(2)` returns a pair of file descriptors connected by a kernel buffer: a **read end** and a **write end** (typically lowest free `3` and `4`).
+- To run `ls | wc -l`, the shell calls `pipe()`, forks both children, wires `ls` with `dup2(4, 1)` and `wc` with `dup2(3, 0)`, and **closes `3` and `4` in the shell and both children**.
+- A reader sees **EOF (`read` returning `0`) only when EVERY write end is closed (`W=0`)**. Leaving even one unused write end open hangs the reader forever.
+- Writing when **every read end is closed (`R=0`)** sends **`SIGPIPE` (13, bash status `141`)**, or returns **`EPIPE` (32)** if `SIGPIPE` is ignored.
+- Linux pipes default to **16 pages (65,536 bytes on 4 KiB pages)**: reads block when empty and writes block when full.
+
+## Watch it step by step
+
+The first scenario wires `ls | wc -l` and shows why the **shell itself must also close `3` and `4`** so write-end references drop `2 -> 1 -> 0` and deliver EOF to `wc`. The second shows a leaked write end blocking `read()`, followed by `SIGPIPE (13)` and `EPIPE (32)` once no readers remain.
+
+- Blue marks `pipe()` creation or the reader `wc`; orange marks unclosed `W=2` or `SIGPIPE (13)`; violet marks writer `ls`, `W=1` after shell cleanup, or `EPIPE (32)` when `SIGPIPE` is ignored; green marks `W=0` EOF delivery and clean exit; red marks a reader blocked by a leaked write end; dark gray marks idle entries; dashed boxes mark not-yet-forked processes.
+
+<UnixPipesEofAndSigpipeScene />
+
+- `ls | wc -l` & EOF: `pipe()` gives the shell `3 (R)` and `4 (W)` ([step 0](?s=0&step=0#anim-1)); even after both children wire `dup2`, the shell still holds `4` so `W=2` ([step 1](?s=0&step=1#anim-1)). Once the shell closes `3, 4` (`W=1`) ([step 2](?s=0&step=2#anim-1)) and `ls` exits (`W=0`), `wc` receives EOF and prints `3` ([step 3](?s=0&step=3#anim-1)).
+- Leak & `SIGPIPE`: if the reader forgets to close its inherited `4 (W)`, `W` stays `1` and blocks ([step 0](?s=1&step=0#anim-1)); closing it delivers `EOF (0)` ([step 1](?s=1&step=1#anim-1)). When `head` exits (`R=0`), `yes` terminates with `SIGPIPE (13, status 141)` ([step 2](?s=1&step=2#anim-1)); ignoring `SIGPIPE` returns `EPIPE (32)` ([step 3](?s=1&step=3#anim-1)).
+
+## How the shell wires a pipeline and 2>&1 |
+
+When the shell runs `ls | wc -l`, the three fd tables converge as follows:
+
+| Step | Shell | `ls` (left child) | `wc -l` (right child) |
+|---|---|---|---|
+| `pipe()` | `0,1,2=tty`, `3=R`, `4=W` | | |
+| Two `fork`s + `dup2` | keeps `3=R`, `4=W` | `1=W` (`dup2(4, 1)`), closes `3, 4` | `0=R` (`dup2(3, 0)`), closes `3, 4` |
+| Shell closes `3, 4` | `0,1,2=tty` | `0=tty, 1=W, 2=tty` | `0=R, 1=tty, 2=tty` |
+
+Inspecting both sides through `/proc/self/fd` shows the exact same `pipe:[inode]` (`proc_pid_fd(5)`):
+
+```text
+$ readlink /proc/self/fd/1 | { readlink /proc/self/fd/0; cat; }
+pipe:[173630]
+pipe:[173630]
+```
+
+A pipe connects **standard output (`1`) only**. To send errors down the pipe as well, write `cmd 2>&1 | less` (or bash shorthand `|&`). Because the shell connects the pipe **before** processing each command's redirections (`bash(1)`, POSIX 2.9.2), `1` is already the pipe when `2>&1` runs.
+
+## EOF, SIGPIPE, and 64 KiB blocking
+
+Three `pipe(7)` rules govern pipe lifetimes and flow control:
+
+| Condition | Kernel behavior | Verified on Ubuntu 24.04 |
+|---|---|---|
+| All write ends closed (`W=0`) | `read()` on empty pipe returns `0` (EOF) | Leaked child `4 (W)` times out 200 ms `poll`; closing yields `read=0` |
+| All read ends closed (`R=0`) | `write()` sends **`SIGPIPE` (13)**, or **`EPIPE` (32)** if ignored | `yes \| head -n 1` gives `PIPESTATUS` **`141 0`** (`pipefail` -> `141`); ignored -> `errno=32` |
+| Buffer empty or full | Empty blocks `read()`; full blocks `write()` | `F_GETPIPE_SZ = 65536`; non-blocking write stops at **65,536 bytes** with `EAGAIN (11)` |
+
+The `141` in `yes | head -n 1` is `128 + 13` (`SIGPIPE`), signaling normal early stop rather than corruption. A pipeline's exit status defaults to its last command (`0`), unless `set -o pipefail` is enabled (returning the rightmost non-zero status, `141`).
+
+Since Linux 2.6.11, the default pipe capacity has been 16 pages (65,536 bytes), though since Linux 4.5 a user exceeding `pipe-user-pages-soft` gets smaller default buffers (`pipe(7)`). Never rely on a fixed pipe size; design readers to **drain data promptly** so writers do not deadlock.
+
+## Check your understanding
+
+<Quiz questions={UNIX_PIPES_EOF_AND_SIGPIPE_QUIZ} />
+
+## Sources
+
+- [Linux man-pages pipe(2)](https://man7.org/linux/man-pages/man2/pipe.2.html) and [pipe(7)](https://man7.org/linux/man-pages/man7/pipe.7.html): unidirectional kernel buffer, EOF when all write ends close, `SIGPIPE`/`EPIPE` with no readers, closing unused ends, 16-page (65,536-byte) capacity, `F_GETPIPE_SZ`, and `pipe-user-pages-soft`.
+- [Linux man-pages bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html) (Pipelines) and [POSIX.1-2024 Shell Command Language 2.9.2 Pipelines](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html): pipe setup before redirections, `|&`, `PIPESTATUS`, `pipefail`, and `128 + N` fatal-signal exit status.
+- [Linux man-pages proc_pid_fd(5)](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html) and [signal(7)](https://man7.org/linux/man-pages/man7/signal.7.html): `pipe:[inode]` link format and `SIGPIPE` (13).
+- `pipe_fds=(3,4)`, `F_GETPIPE_SZ=65536` and non-blocking fill hitting `EAGAIN (11)` at 65,536 bytes, `EPIPE (32)` with `SIGPIPE` ignored, leaked write-end `poll` timeout vs `EOF (0)` after `close`, matching `pipe:[inode]`, and `PIPESTATUS=141 0` / `pipefail` were verified via C programs and bash on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, bash 5.2.21, glibc 2.39, gcc 13.3).

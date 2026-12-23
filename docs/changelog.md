@@ -9,6 +9,13 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v1.33.0 (2026-12-23)
+
+- 운영체제 열한째 묶음: 파일 서술자와 파이프를 언어 없는 작은 레슨 다섯 편과 새 장면으로 나눴다. 자바(`ProcessBuilder`, `ProcessBuilder.Redirect`)와 파이썬을 빼고 POSIX 와 리눅스 시스템 호출(`open`, `close`, `dup`, `dup2`, `dup3`, `pipe`, `fork`, `execve`, `fcntl`, `getrlimit`), `/proc/<pid>/fd`, POSIX 셸 리다이렉션과 파이프라인 규칙으로 개념 자체를 설명한다.
+- 레슨: 파일 서술자: 번호표와 열린 파일 설명 / 리다이렉션: 셸이 실행 전에 fd 표를 고치는 법 / 순서가 중요하다: `> out 2>&1` 대 `2>&1 > out` / 파이프: 셸의 연결, EOF, SIGPIPE, 버퍼 막힘 / fork, exec 와 close-on-exec: fd 가 살아남을 때와 닫힐 때.
+- 공용 `FdKernel` 시뮬레이션 모형과 우분투 24.04(WSL2) C 와 bash, dash 직접 실측을 반영했다(`close(0)` 뒤 `0` 재할당, `open` 두 번 `"BBAA"` 대 `dup` `"AAAABB"` 와 `fork` `"child parent"`, `RLIMIT_NOFILE` `EMFILE(24)`, `> out 2>&1` 대 `2>&1 > out`, `/bin/sh` dash `&>` `0`바이트 함정, `sort f > f` `0`바이트와 `chmod 0400` 실행 전 거부, `pipe()` `(3, 4)` 와 `65,536`B `EAGAIN(11)`, `pipe:[inode]`, `yes | head -n 1` `PIPESTATUS 141 0` 과 `EPIPE(32)`, 쓰는 끝 누수 막힘, `O_CLOEXEC` 과 `dup2`/`dup3` 및 `execve` 뒤 `EBADF(9)`). 옛 주소 `/learn/os/linux-fd-pipes/` 는 묶음 쪽을 보여 준다.
+- 옛 `src/animations/linux-fd/`, `src/content/os/linux-fd-pipes.*`, `src/app/globals.css` 의 미사용 `.stage-fd-*` 규칙, `DESIGN.md` 의 옛 서술자 표 장면 줄, `e2e/smoke.spec.ts` 의 옛 재생기 시험을 정리하고 이웃 레슨(`socket-descriptor`, `close-wait`) 링크를 새 레슨 주소로 갱신했다.
+
 ## v1.32.0 (2026-12-23)
 
 - 운영체제 열째 묶음: 리눅스 디렉터리와 마운트를 언어 없는 작은 레슨 다섯 편과 새 장면으로 나눴다. 자바(`File.listRoots`, `java.io.tmpdir`, `Map<String, FileSystem>`, `Path.normalize`, `toRealPath`)를 빼고 리눅스 VFS, FHS 3.0, `hier(7)`, `mount(8)`, `umount(8)`, `fstab(5)`, `findmnt(8)`, `path_resolution(7)`, `realpath(3)`, `stat(2)`/`lstat(2)`, Linux Kernel v6.12 `proc`/`sysfs`/`DEVTMPFS` 문서로 개념 자체를 설명한다.

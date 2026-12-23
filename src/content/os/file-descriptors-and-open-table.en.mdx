@@ -1,0 +1,89 @@
+import { FileDescriptorsAndOpenTableScene } from "@/animations/file-descriptors-and-open-table/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { FILE_DESCRIPTORS_AND_OPEN_TABLE_QUIZ } from "./file-descriptors-and-open-table.quiz";
+
+Checking a coat at a cloakroom hands you a small numbered ticket; afterwards you show the number instead of describing the coat. A Linux process does the same: after opening a file, `read`, `write`, and `close` refer to it by a small integer called a **file descriptor (fd)**.
+
+Yet writing through two descriptors for the same file sometimes overwrites and sometimes appends. The reason lies in the middle layer between the process's table and the file on disk: the kernel's **open file description**.
+
+## At a glance
+
+- A file descriptor (fd) is a nonnegative integer indexing the per-process open-file table; **`0` (stdin), `1` (stdout), and `2` (stderr)** are open from the start.
+- `open(2)` always returns the **lowest-numbered unused descriptor**. Closing `0` and calling `open` returns `0`, not `3`.
+- An fd points to a kernel **open file description** (holding the offset and status flags), not directly to the inode. Two `open` calls get independent offsets, whereas `dup` and `fork` **share one offset**.
+- You can inspect live descriptors in `/proc/self/fd`; reaching the per-process `RLIMIT_NOFILE` (`ulimit -n`) cap fails with **`EMFILE` (24)**.
+
+## Watch it step by step
+
+The first scenario contrasts two separate `open` calls (`BBAA`) against `open` plus `dup` (`AAAABB`) across the three kernel layers. The second shows the lowest-free-fd rule after `close(0)` and hitting `RLIMIT_NOFILE` with `EMFILE (24)`.
+
+- Gray marks baseline startup state; blue marks new `open` calls and independent offsets; orange marks writing on `fd 3` or freeing slot `0`; violet marks a shared open file description via `dup`; green marks appending via the shared offset (`AAAABB`); red marks overwriting (`BBAA`) or `EMFILE (24)`; dark gray marks idle entries; dashed boxes mark empty slots.
+
+<FileDescriptorsAndOpenTableScene />
+
+- 3 layers & offsets: two `open` calls create separate `OFD #1` and `OFD #2` ([step 0](?s=0&step=0#anim-1)); writing `AAAA` on `fd 3` moves only `#1` ([step 1](?s=0&step=1#anim-1)), so `BB` on `fd 4` overwrites from `0` into `BBAA` ([step 2](?s=0&step=2#anim-1)). By contrast, `dup(3)` shares `OFD #1` ([step 3](?s=0&step=3#anim-1)), so `BB` appends at offset `4` into `AAAABB` ([step 4](?s=0&step=4#anim-1)).
+- Lowest fd & `EMFILE`: starting with `0, 1, 2` open ([step 0](?s=1&step=0#anim-1)), `close(0)` frees slot `0` ([step 1](?s=1&step=1#anim-1)), so the next `open` returns `0` instead of `3` ([step 2](?s=1&step=2#anim-1)). Filling up to `RLIMIT_NOFILE` fails with `EMFILE (24)` ([step 3](?s=1&step=3#anim-1)).
+
+## 0, 1, 2 and the lowest-free-fd rule
+
+Every Unix process normally starts with three open streams (`stdin(3)`):
+
+| Number | Name | Typical target |
+|---|---|---|
+| `0` | standard input (`stdin`) | terminal |
+| `1` | standard output (`stdout`) | terminal |
+| `2` | standard error (`stderr`) | terminal |
+
+`1` and `2` merely start out pointing to the same terminal; they are **separate table slots** that can be redirected independently. Sockets and pipes share this exact same table (see [Sockets and file descriptors](/en/learn/network/socket-descriptor/)).
+
+`open(2)` always allocates the **lowest nonnegative integer not currently open** in the process. With `0, 1, 2` open, the next descriptor is `3`; after `close(0)`, the next `open` returns `0`.
+
+## Three layers: fd table, open file description, inode
+
+Each fd slot points to a kernel-wide **open file description**, which in turn points to the file's inode:
+
+```text
+fd table (per process)     open file description (kernel)      file (inode)
+  fd 3  -----------------> OFD #1 (offset, flags) -----------> data.txt
+  fd 4  ------------------^ (shared via dup or fork)
+```
+
+- **Each `open(2)` call** allocates a brand-new open file description storing its own file offset and status flags (`O_APPEND`, `O_NONBLOCK`, etc.).
+- **`dup(2)` / `dup2(2)` and `fork(2)`** copy only the reference to the **same open file description**. Like two readers sharing one book and one bookmark, advancing the offset through one descriptor advances it for the other.
+
+## Inspecting /proc/self/fd and RLIMIT_NOFILE
+
+On Linux, `/proc/<pid>/fd` (or `/proc/self/fd` for the calling process) lists every open descriptor as a symbolic link:
+
+```text
+$ ls -l /proc/self/fd
+lrwx------ ... 0 -> /dev/pts/0
+lrwx------ ... 1 -> /dev/pts/0
+lrwx------ ... 2 -> /dev/pts/0
+lr-x------ ... 3 -> /proc/4321/fd
+```
+
+The kernel caps how many descriptors one process may hold open via **`RLIMIT_NOFILE`**, viewable in the shell with `ulimit -Sn` (soft limit) and `ulimit -Hn` (hard limit). Leaking open files or `CLOSE-WAIT` sockets (see [When CLOSE-WAIT piles up](/en/learn/network/close-wait/)) until reaching this cap causes `open` or `accept` to fail with **`EMFILE`** (`Too many open files`, `errno=24` on x86-64 Linux).
+
+## Lab: verifying three-layer offsets and EMFILE on Ubuntu 24.04
+
+Direct C tests on Ubuntu 24.04 (WSL2) verified every rule above:
+
+| Test | Observed output | Why |
+|---|---|---|
+| `open("/dev/null")` after `close(0)` | `fd = 0` | Lowest-free-fd allocation |
+| Two `open` calls, write `AAAA` then `BB` | `"BBAA"` (4 bytes) | Two open file descriptions; second overwrites from `0` |
+| One `open` + `dup`, write `AAAA` then `BB` | `"AAAABB"` (6 bytes) | Shared open file description; appends at offset `4` |
+| One `open` + `fork`, child `"child "`, parent `"parent"` | `"child parent"` (12 bytes) | Child inherits the same open file description |
+| Exceeding `RLIMIT_NOFILE` in `open` | `errno=24` (`EMFILE`) | Per-process fd cap reached (host default `10240` / `1048576`) |
+
+## Check your understanding
+
+<Quiz questions={FILE_DESCRIPTORS_AND_OPEN_TABLE_QUIZ} />
+
+## Sources
+
+- [Linux man-pages open(2)](https://man7.org/linux/man-pages/man2/open.2.html): file descriptor definition, lowest-numbered free fd, open file descriptions (offset, status flags), sharing via `dup` and `fork`, and `EMFILE`.
+- [Linux man-pages dup(2)](https://man7.org/linux/man-pages/man2/dup.2.html), [fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html), [close(2)](https://man7.org/linux/man-pages/man2/close.2.html), and [getrlimit(2)](https://man7.org/linux/man-pages/man2/getrlimit.2.html) (`RLIMIT_NOFILE`).
+- [Linux man-pages stdin(3)](https://man7.org/linux/man-pages/man3/stdin.3.html) and [proc_pid_fd(5)](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html): standard streams `0, 1, 2` and `/proc/pid/fd` links.
+- Lowest free fd `0`, `"BBAA"` / `"AAAABB"` / `"child parent"` offset outputs, `RLIMIT_NOFILE`, and `EMFILE (24)` were verified with a C test program on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, glibc 2.39, gcc 13.3).

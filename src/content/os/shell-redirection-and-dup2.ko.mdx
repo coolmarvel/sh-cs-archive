@@ -1,0 +1,79 @@
+import { ShellRedirectionAndDup2Scene } from "@/animations/shell-redirection-and-dup2/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SHELL_REDIRECTION_AND_DUP2_QUIZ } from "./shell-redirection-and-dup2.quiz";
+
+`ls > out.txt` 를 실행할 때 `ls` 프로그램 안에는 `>` 기호를 해석하는 코드가 한 줄도 없습니다. 명령은 여전히 자기 표의 `1` 번(표준 출력)에 글자를 쓸 뿐입니다.
+
+대신 **셸이 명령을 `execve` 하기 전에** 자식 프로세스의 fd 표를 미리 고쳐 놓습니다. 이 실행 순서를 알면 `sort f > f` 나 `sudo echo x > /root/file` 이 왜 예상과 다르게 움직이는지도 단번에 풀립니다.
+
+## 한눈에 보기
+
+- 리다이렉션 `cmd > out.txt` 는 셸이 `fork` 한 자식 안에서 `execve` 하기 **전에** `open` -> `dup2(3, 1)` -> `close(3)` 세 걸음으로 fd 표를 고치는 작업이다.
+- 부모 셸 자신의 표는 그대로 유지된다(예외: `exec 3> log.txt` 는 현재 셸의 표를 직접 바꾼다).
+- `>` 는 파일을 만들고 이미 있으면 **크기 0 으로 자르며**(`O_TRUNC`), `>>` 는 매 쓰기마다 원자적으로 끝에 덧붙인다(`O_APPEND`).
+- 셸이 명령 실행 **전에** 리다이렉션을 먼저 처리하므로 `sort f > f` 는 파일을 먼저 비워 버리고, `sudo echo x > /root/file` 은 `sudo` 가 뜨기도 전에 일반 사용자 셸에서 거부된다.
+
+## 애니메이션으로 보기
+
+첫 시나리오는 `cmd > out.txt` 가 자식 프로세스 안에서 `open` -> `dup2(3, 1)` -> `close(3)` -> `execve` 로 진행되는 동안 부모 셸의 표는 그대로 남는 모습을 보여 줍니다. 둘째 시나리오는 `sort f > f` 와 `sudo echo x > /root/f` 두 가지 실행 전 함정과 올바른 해법을 비교합니다.
+
+- 회색은 `fork` 직후 초기 상태, 파란색은 `open` 이나 안전한 실행 단계, 주황색은 `dup2(3, 1)` 전환, 보라색은 임시 `fd 3` 정리(`close(3)`), 초록색은 출력 완료나 안전한 해법, 빨간색은 `sort f > f` 비워짐과 `Permission denied` 실패, 어두운 회색은 변경 없는 칸, 점선은 빈 칸이다.
+
+<ShellRedirectionAndDup2Scene />
+
+- `> out.txt` 세 걸음: 자식이 `0, 1, 2(tty)` 를 물려받고([0단계](?s=0&step=0#anim-1)) `open` 이 `fd 3` 에 `out.txt` 를 연 뒤([1단계](?s=0&step=1#anim-1)), `dup2(3, 1)` 로 `1` 번을 `out.txt` 로 옮기고([2단계](?s=0&step=2#anim-1)) `close(3)` 으로 임시 번호를 닫습니다([3단계](?s=0&step=3#anim-1)). `execve` 뒤 `cmd` 는 모른 채 `1` 번에 쓰고 부모 셸 표는 그대로입니다([4단계](?s=0&step=4#anim-1)).
+- 실행 전 함정 둘: `sort f > f` 는 `sort` 전에 `f` 를 0바이트로 비우고([0단계](?s=1&step=0#anim-1)) `sort -o f f` 는 안전합니다([1단계](?s=1&step=1#anim-1)). `sudo echo x > /root/f` 는 일반 사용자 셸에서 먼저 거부되므로([2단계](?s=1&step=2#anim-1)) `echo x | sudo tee /root/f` 처럼 `root` 가 파일을 열게 합니다([3단계](?s=1&step=3#anim-1)).
+
+## open, dup2, close 세 걸음과 자주 쓰는 모양
+
+셸이 자식 안에서 `> out.txt` 를 처리하는 핵심 시스템 호출은 세 줄입니다.
+
+1. **`open("out.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666)`**: 없으면 만들고 있으면 크기 0 으로 자른다. 가장 작은 빈 번호 `3` 을 받는다.
+2. **`dup2(3, 1)`**: `1` 번이 이미 열려 있으면(터미널) 먼저 닫고, `1` 번이 `3` 번과 같은 열린 파일 설명(`out.txt`)을 가리키게 한다.
+3. **`close(3)`**: 다 쓴 임시 번호 `3` 을 닫은 뒤 `execve` 로 `cmd` 를 실행한다.
+
+| 쓰는 법 | 셸이 하는 일 |
+|---|---|
+| `cmd < in.txt` | `in.txt` 를 읽기 전용으로 열어 `0` 번에 연결 |
+| `cmd > out.txt` | `out.txt` 를 쓰기로 열어 `1` 번에 연결 (없으면 생성, 있으면 크기 0 절단) |
+| `cmd >> out.txt` | `O_APPEND` 로 열어 `1` 번에 연결 (끝 이동과 쓰기를 원자적으로 수행) |
+| `cmd 2> err.txt` | `err.txt` 를 쓰기로 열어 `2` 번에 연결 |
+| `cmd 2>&-` | `2` 번 파일 서술자를 닫음 |
+| `cmd > /dev/null` | 출력을 버리는 특수 장치 `/dev/null` 로 연결 |
+
+`bash` 에서 `set -o noclobber` 를 켜면 이미 있는 일반 파일에 `>` 가 실패해 실수로 덮어쓰는 일을 막고, 꼭 덮어써야 할 때는 `>|` 를 씁니다.
+
+## exec 3> 로 현재 셸의 표 직접 고치기
+
+보통 리다이렉션은 명령을 실행하는 자식 프로세스의 표만 바꾸지만, 명령 이름 없이 **`exec`** 와 함께 리다이렉션을 쓰면 **지금 셸 자신의 fd 표**를 고칩니다.
+
+```bash
+exec 3> /tmp/demo/log.txt   # 현재 셸의 3번 칸에 log.txt 열기
+echo hi >&3                 # 3번으로 쓰기
+exec 3>&-                   # 3번 닫기
+```
+
+우분투 24.04 의 bash 5.2 에서는 `exec 3>` 뒤 `readlink /proc/$$/fd/3` 이 `log.txt` 를 가리키며, `bash` 자신이 내부용으로 `255` 번 같은 높은 번호를 쓰므로 스크립트에서 9 를 넘는 번호는 셸 내부 번호와 겹치지 않도록 주의합니다(`bash(1)`).
+
+## 실행 전 함정 둘: sort f > f 와 sudo 리다이렉션
+
+리다이렉션이 **명령보다 먼저** 실행된다는 사실이 실전에서 두 가지 유명한 함정을 만듭니다.
+
+| 함정 명령 | 실제로 일어나는 일 (실측) | 안전한 대안 |
+|---|---|---|
+| `sort f > f` | 셸이 `> f` (`O_TRUNC`)로 `f` 를 0바이트로 비운 **다음** `sort` 가 실행돼 결과 `0` 바이트 | `sort -o f f` 또는 임시 파일에 쓴 뒤 `mv` |
+| `sudo echo x > /root/file` | 일반 사용자 셸이 `/root/file` 을 열다 `Permission denied` 로 실패해 **`sudo` 가 실행조차 되지 않음** | `echo x \| sudo tee /root/file > /dev/null` 또는 `sudo sh -c 'echo x > /root/file'` |
+
+우분투 24.04(bash 5.2)에서 직접 확인한 결과, `printf 'c\na\nb\n' > f; sort f > f` 뒤 `wc -c < f` 는 `0` 이었고 `sort -o f f` 는 `a, b, c` 를 보존했습니다.
+
+또 읽기 전용 파일(`chmod 0400`)로 `touch ran.flag > ro.txt` 를 실행했을 때 `Permission denied` 가 나면서 `ran.flag` 자체가 생성되지 않아 명령이 시작조차 하지 않음을 확인했습니다.
+
+## 확인 퀴즈
+
+<Quiz questions={SHELL_REDIRECTION_AND_DUP2_QUIZ} />
+
+## 출처
+
+- [Linux man-pages open(2)](https://man7.org/linux/man-pages/man2/open.2.html), [dup(2)](https://man7.org/linux/man-pages/man2/dup.2.html), [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): `O_TRUNC`, `O_APPEND`, `dup2` 의 기존 번호 자동 닫기, `execve` 를 지나는 fd 유지.
+- [Linux man-pages bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html) (REDIRECTION), [POSIX.1-2024 Shell Command Language 2.7 Redirection](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html): `>`, `>>`, `noclobber`/`>|`, `exec` 리다이렉션, 9 초과 번호 주의.
+- `sort f > f` (`0` 바이트) 대 `sort -o f f`, 권한 없는 리다이렉션 시 명령 미실행, `exec 3>` 동작은 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, bash 5.2.21)에서 직접 확인했다.
