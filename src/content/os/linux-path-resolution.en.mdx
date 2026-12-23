@@ -1,0 +1,92 @@
+import { LinuxPathResolutionScene } from "@/animations/linux-path-resolution/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { LINUX_PATH_RESOLUTION_QUIZ } from "./linux-path-resolution.quiz";
+
+Nowhere on a disk is the full string `/mnt/usb/photos/cat.jpg` stored as a single key. The Linux kernel splits a path on slashes (`/`), **picks a starting directory, and walks one name component at a time**.
+
+This procedure is called **path resolution**. Along the walk, the kernel can cross mount points into another filesystem, splice symbolic link targets into the remaining path, or stop with a specific error code.
+
+## At a glance
+
+- A path starting with `/` is **absolute** (starts at the process root `/`); otherwise it is **relative** (starts at the current working directory `cwd`).
+- Stepping component by component, crossing a **mount point** switches to the mounted filesystem's root, and hitting a **symbolic link** splices the link target ahead of the remaining components.
+- `.` means the current directory and `..` means its parent; you cannot walk above root, so **`/..` equals `/`**.
+- **`..` after a symbolic link** differs from textual cleanup: the kernel follows the link first and then steps up to the target's parent.
+- The four core stop errors are **`ENOENT` (2)**, **`ENOTDIR` (20)**, **`EACCES` (13)**, and **`ELOOP` (40, more than 40 symlink hops)**.
+
+## Watch it step by step
+
+The first scenario traces `/mnt/usb/photos/cat.jpg` switching from `ext4` to `vfat` at `/mnt/usb`, then `/proc/self/status` splicing `4242` when hitting the `self` symlink. The second checks relative `../../../etc/hostname`, the `/a/link/..` trap, and all four errors.
+
+- Blue marks starting components or entering `/proc`; orange marks mount-point switching (`ext4 -> vfat`); violet marks symlink splicing and `/a/link/..`; green marks completed components and successful resolution; red marks `ENOENT`/`ENOTDIR`/`EACCES`/`ELOOP`; dark gray marks remaining components or starting context.
+
+<LinuxPathResolutionScene />
+
+- Mount & `/proc/self`: `/mnt/usb/photos/cat.jpg` starts at `/` ([step 0](?s=0&step=0#anim-1)), crosses into `vfat` at `/mnt/usb` ([step 1](?s=0&step=1#anim-1)), and reaches `cat.jpg` on USB ([step 2](?s=0&step=2#anim-1)). For `/proc/self/status`, crossing `/proc` enters `procfs` ([step 3](?s=0&step=3#anim-1)), symlink `self` splices `4242` ([step 4](?s=0&step=4#anim-1)), and lookup finishes at `/proc/4242/status` ([step 5](?s=0&step=5#anim-1)).
+- Relative & errors: from `cwd /home/sh`, `../../../etc/hostname` hits `/..` and lands on `/etc/hostname` ([step 0](?s=1&step=0#anim-1)), while `/a/link/..` lands on `/x/y`, not `/a` ([step 1](?s=1&step=1#anim-1)). Next come `ENOENT (2)` ([step 2](?s=1&step=2#anim-1)), `ENOTDIR (20)` ([step 3](?s=1&step=3#anim-1)), `EACCES (13)` ([step 4](?s=1&step=4#anim-1)), and `ELOOP (40)` past 40 symlink hops ([step 5](?s=1&step=5#anim-1)).
+
+## Step-by-step kernel resolution rules
+
+As documented in `path_resolution(7)`, kernel lookup follows a clear loop:
+
+1. **Choose the starting point**: a leading `/` makes the path absolute, starting at the process's root (usually `/`). Without a leading `/`, it is relative and starts at the current working directory (`cwd`).
+2. **Look up one component**: search the current directory for the next name.
+3. **Handle `.` and `..`**: `.` stays in the current directory and `..` moves to its parent. Root has no parent above it, so **`/..` stays `/`** (confirmed on host: `/` and `/..` share the exact same inode).
+
+What happens next depends on what the component resolves to:
+
+| Component found | Kernel action |
+|---|---|
+| Regular directory | Move the current lookup position into that directory |
+| Mount-point directory | Cross into the root directory of the attached filesystem |
+| Symbolic link | Splice the link's target before the remaining path, resolved relative to the link's directory (or restarting from `/` if the target starts with `/`) |
+
+The **final component** has two special rules. Calls that create a file (such as `open` with `O_CREAT`) allow the final name to be missing. And whether a trailing symbolic link is followed depends on the syscall: `stat(2)` follows it to inspect the target, whereas `lstat(2)` inspects the link itself (see [File names, inodes, and links](/en/learn/os/linux-inode-links/)).
+
+## The four errors that stop lookup
+
+Whenever a component cannot be resolved, the kernel stops immediately and returns an `errno` value:
+
+| Condition | Error (`errno`) | Verified example |
+|---|---|---|
+| Name does not exist in directory | `ENOENT` (2) | `/mnt/usb/dog.jpg`, shadowed `old.txt` |
+| Non-directory followed by more names | `ENOTDIR` (20) | `/etc/hostname/x` |
+| Missing search (`x`) permission on directory | `EACCES` (13) | Lookup inside a mode `0600` directory |
+| More than 40 symlinks followed in one lookup | `ELOOP` (40) | `loop1 <-> loop2` or a 41-link chain |
+
+Directory search (`x`) bits and permission checks are covered in [Linux file permissions and umask](/en/learn/os/linux-permissions/). To prevent infinite symlink cycles, Linux caps symbolic link expansions at **40 hops** per lookup and returns **`ELOOP`** on the 41st hop.
+
+## Textual normalization vs kernel lookup: the /a/link/.. trap
+
+Purely lexical path cleanup that strips `name/..` from a string gets symbolic links wrong. Suppose `/a/link` is a symbolic link pointing to directory `/x/y/z`, and you resolve `/a/link/..`:
+
+| Method | Result | Why |
+|---|---|---|
+| Lexical string cleanup | `/a` | Erases `link/..` purely from text without consulting the filesystem |
+| Kernel path resolution (`realpath`) | `/x/y` | Follows `link` to `/x/y/z` first, then climbs to its parent `..` |
+
+Whenever symbolic links may appear, do not rely on string collapsing alone; ask the kernel via `realpath(3)` (or shell commands `realpath` / `readlink -f`).
+
+## Lab: verifying boundaries and errors on Ubuntu 24.04
+
+Direct host checks on Ubuntu 24.04 (WSL2) confirmed every boundary above:
+
+```text
+$ realpath a/link/..            # link -> .../x/y/z
+.../x/y                         # NOT .../a!
+
+$ stat -L link_40               # 40-hop symlink chain: succeeds (OK)
+$ stat -L link_41               # 41st hop: Too many levels of symbolic links (ELOOP, 40)
+```
+
+On the same host, missing names returned `ENOENT (2)`, `/etc/hostname/x` returned `ENOTDIR (20)`, descending into a mode `0600` directory returned `EACCES (13)`, a mutual cycle `loop1 <-> loop2` returned `ELOOP (40)`, `stat` followed a trailing symlink to its target directory, and `lstat` reported the symlink itself.
+
+## Check your understanding
+
+<Quiz questions={LINUX_PATH_RESOLUTION_QUIZ} />
+
+## Sources
+
+- [Linux man-pages path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html): starting point, component lookup, mount crossing, symlinks, `/..`, errors (`ENOENT`, `ENOTDIR`, `EACCES`, `ELOOP`), and the 40-symlink limit.
+- [Linux man-pages stat(2)](https://man7.org/linux/man-pages/man2/stat.2.html) and [realpath(3)](https://man7.org/linux/man-pages/man3/realpath.3.html): trailing symlink handling (`stat` vs `lstat`) and canonical kernel resolution.
+- `realpath a/link/..`, `/..` inode identity, `ENOENT`/`ENOTDIR`/`EACCES`/`ELOOP`, and the 40-vs-41 symlink boundary (`stat -L`) were verified directly on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, glibc 2.39).

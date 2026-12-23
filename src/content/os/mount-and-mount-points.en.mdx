@@ -1,0 +1,75 @@
+import { MountAndMountPointsScene } from "@/animations/mount-and-mount-points/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { MOUNT_AND_MOUNT_POINTS_QUIZ } from "./mount-and-mount-points.quiz";
+
+Plugging a new disk or USB stick into a Linux machine does not make its files appear automatically. You must **mount** its filesystem onto a directory inside the single root tree `/` before paths can reach it.
+
+That target directory is called a **mount point**, and detaching the filesystem again is called **`umount`**.
+
+## At a glance
+
+- **`mount`** attaches a filesystem to an existing directory (the mount point), and **`umount`** detaches it.
+- Per FHS 3.0, **`/mnt`** is for temporary mounts by an administrator (installers must not use it), while **`/media`** is for removable media such as USB sticks and CDs.
+- Existing files inside a mount point are **not deleted, only hidden (shadowed)**. They reappear intact after `umount`.
+- Boot-time automatic mounts are configured in **`/etc/fstab`** (skipping `noauto` rows), whereas the live kernel mount state is read from **`/proc/mounts`** or **`findmnt`**.
+- If any process has its working directory (`cwd`) or an open file inside the mount, `umount` fails with **`EBUSY`**.
+
+## Watch it step by step
+
+The first scenario mounts and unmounts a USB stick (`/dev/sdb1`, `vfat`) on a non-empty `/mnt/usb` holding `old.txt`, showing shadowing and restoration. The second shows a `noauto` row in `/etc/fstab`, a manual mount appearing in `/proc/mounts`, an `EBUSY` unmount failure while the shell is inside `/mnt/usb`, and a clean unmount after `cd /`.
+
+- Gray marks baseline pre-mount state; blue marks root `ext4` or boot configuration; orange marks the `vfat` mount and shadowing; violet marks live `vfat` lookups; red marks `EBUSY` failure; green marks restoration of `old.txt` and clean unmount; dark gray marks inactive entries; dashed boxes mark hidden or absent entries.
+
+<MountAndMountPointsScene />
+
+- Mount shadows: before mounting, `old.txt` sits in `/mnt/usb` ([step 0](?s=0&step=0#anim-1)) and plugging in USB alone does not attach it ([step 1](?s=0&step=1#anim-1)). `mount` exposes `photos` while hiding `old.txt` ([step 2](?s=0&step=2#anim-1)), `ls` reads from `vfat` ([step 3](?s=0&step=3#anim-1)), and `umount` restores `old.txt` untouched ([step 4](?s=0&step=4#anim-1)).
+- `fstab` & `EBUSY`: boot skips the `noauto` `/mnt/usb` row ([step 0](?s=1&step=0#anim-1)); a manual `mount` shows up live in `/proc/mounts` ([step 1](?s=1&step=1#anim-1)); `umount` fails with `EBUSY` while shell `cwd` is `/mnt/usb` ([step 2](?s=1&step=2#anim-1)) and succeeds once `cd /` releases the reference ([step 3](?s=1&step=3#anim-1)).
+
+## /mnt vs /media and shadowed contents
+
+Although mount points are usually empty directories, Linux allows mounting over a **non-empty directory**. Anything already inside is neither copied nor deleted; it is simply **hidden** while the mount is active.
+
+FHS 3.0 distinguishes two standard locations for mounting additional filesystems:
+
+| Directory | Purpose (FHS 3.0) | Note |
+|---|---|---|
+| `/mnt` | Temporary mounts performed by an administrator | Installation programs must not use `/mnt` |
+| `/media` | Mount points for removable media (USB, CD, external drives) | Desktop automounters create subdirectories here |
+
+The kernel's **mount table** maps each mount-point path to its attached filesystem instance. `mount` inserts an entry and `umount` removes it. Whenever path lookup enters a mount point, the kernel switches to the **root of the attached filesystem**, masking the underlying directory until `umount` removes that entry.
+
+## /etc/fstab vs /proc/mounts and EBUSY
+
+Two commonly confused mount files serve completely different roles: **static boot configuration** vs **live kernel state**.
+
+| Role | File / command | What it shows |
+|---|---|---|
+| Boot-time config | `/etc/fstab` | Devices, mount points, types, and options mounted automatically at boot (`mount -a`) |
+| Live kernel state | `/proc/mounts`, `findmnt` | Every filesystem actually mounted in the kernel right now |
+
+Adding the `noauto` option to an `/etc/fstab` row skips that entry at boot so it only mounts when an administrator runs `mount /mnt/usb` explicitly.
+
+When you run `umount`, the kernel refuses with **`EBUSY`** (`target is busy`) if anything is still referencing the mounted filesystem, protecting open files and consistency. The three common causes are:
+
+1. A shell or process still has its **current working directory (`cwd`)** inside `/mnt/usb` or a subdirectory below it.
+2. A process still holds an open **file descriptor (`fd`)** to a file inside that mount.
+3. A file or shared library inside that mount is still **memory-mapped (`mmap`)** into a process's address space.
+
+Leaving the directory (`cd /`) and closing open handles clears the active references so `umount` succeeds cleanly.
+
+```bash
+cat /etc/fstab               # static boot-time mount table
+cat /proc/mounts             # live kernel mount table
+findmnt                      # tree view of currently mounted filesystems
+```
+
+## Check your understanding
+
+<Quiz questions={MOUNT_AND_MOUNT_POINTS_QUIZ} />
+
+## Sources
+
+- [Linux man-pages mount(8)](https://man7.org/linux/man-pages/man8/mount.8.html), [umount(8)](https://man7.org/linux/man-pages/man8/umount.8.html), and [umount(2)](https://man7.org/linux/man-pages/man2/umount.2.html): shadowing of pre-existing mount-point contents and `EBUSY` on busy unmount.
+- [Linux man-pages fstab(5)](https://man7.org/linux/man-pages/man5/fstab.5.html) and [findmnt(8)](https://man7.org/linux/man-pages/man8/findmnt.8.html): `/etc/fstab` `noauto` option and live `/proc/mounts` inspection.
+- [Filesystem Hierarchy Standard 3.0](https://refspecs.linuxfoundation.org/FHS_3.0/fhs/index.html): `/mnt` vs `/media` rules and installer restriction.
+- `/proc/mounts` and `findmnt` behavior were verified directly on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS).

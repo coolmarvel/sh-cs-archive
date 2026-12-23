@@ -39,6 +39,7 @@ import { SEMAPHORE_GROUP } from "./os/semaphore.group";
 import { PAGING_GROUP } from "./os/paging.group";
 import { PAGE_REPLACEMENT_GROUP } from "./os/page-replacement.group";
 import { MMAP_GROUP } from "./os/mmap.group";
+import { LINUX_DIRECTORIES_GROUP } from "./os/linux-directories.group";
 
 export type { CatalogNode, GroupEntry, LessonEntry, LessonStatus, Topic } from "./catalog-model";
 
@@ -114,72 +115,7 @@ export const TOPICS: readonly Topic[] = [
               en: "The directory tree, mounts, file permissions, inodes and links",
             },
             [
-              lesson({
-                slug: "linux-directories",
-                title: { ko: "리눅스 디렉터리 구조와 마운트", en: "Linux directories and mounts" },
-                summary: {
-                  ko: "/, /etc, /home, /mnt, /proc, /sys, /dev 가 각각 무엇이고 경로가 어떻게 찾아지는지",
-                  en: "What /, /etc, /home, /mnt, /proc, /sys and /dev are, and how a path is looked up",
-                },
-                keywords: {
-                  ko: [
-                    "리눅스",
-                    "디렉터리",
-                    "파일 시스템",
-                    "FHS",
-                    "루트",
-                    "/",
-                    "/etc",
-                    "/home",
-                    "/mnt",
-                    "/media",
-                    "/proc",
-                    "/sys",
-                    "/dev",
-                    "/tmp",
-                    "/var",
-                    "/usr",
-                    "/boot",
-                    "마운트",
-                    "mount",
-                    "가상 파일 시스템",
-                    "procfs",
-                    "sysfs",
-                    "tmpfs",
-                    "경로 해석",
-                    "심볼릭 링크",
-                    "ENOENT",
-                  ],
-                  en: [
-                    "Linux",
-                    "directory",
-                    "file system",
-                    "FHS",
-                    "root",
-                    "/",
-                    "/etc",
-                    "/home",
-                    "/mnt",
-                    "/media",
-                    "/proc",
-                    "/sys",
-                    "/dev",
-                    "/tmp",
-                    "/var",
-                    "/usr",
-                    "/boot",
-                    "mount",
-                    "virtual file system",
-                    "procfs",
-                    "sysfs",
-                    "tmpfs",
-                    "path resolution",
-                    "symbolic link",
-                    "ENOENT",
-                  ],
-                },
-                status: "published",
-              }),
+              LINUX_DIRECTORIES_GROUP,
               lesson({
                 slug: "linux-permissions",
                 title: { ko: "리눅스 파일 권한과 umask", en: "Linux file permissions and umask" },

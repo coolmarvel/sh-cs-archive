@@ -142,10 +142,14 @@ test("홈은 주제 표와 공개 레슨 링크를 보여 준다", async ({ page
   if (testInfo.project.name === "desktop") {
     await expect(linuxUnit).toBeVisible();
     await expect(linuxUnit).toHaveAttribute("rowspan", String(lessonCount("os", ["linux"])));
-    await expect(linuxTrail).toHaveText("파일 시스템", { useInnerText: true });
+    await expect(linuxTrail).toHaveText("파일 시스템 > 리눅스 디렉터리와 마운트", {
+      useInnerText: true,
+    });
   } else {
     await expect(linuxUnit).toBeHidden();
-    await expect(linuxTrail).toHaveText("리눅스 > 파일 시스템", { useInnerText: true });
+    await expect(linuxTrail).toHaveText("리눅스 > 파일 시스템 > 리눅스 디렉터리와 마운트", {
+      useInnerText: true,
+    });
   }
   await snap(page, "home", testInfo.project.name);
   await page.getByRole("main").getByRole("link", { name: "이 아카이브 읽는 법" }).click();
@@ -421,54 +425,6 @@ test("Operating systems lesson in English", async ({ page }) => {
     .getByRole("radio", { name: "1", exact: true })
     .check();
   await expect(quiz.getByTestId("quiz-score")).toHaveText("1 correct, 1 / 4 answered");
-});
-
-test("운영체제 레슨: 리눅스 디렉터리, 마운트와 경로 해석 재생기, 퀴즈", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/os/linux-directories/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "리눅스 디렉터리 구조와 마운트" }),
-  ).toBeVisible();
-
-  // 마운트 재생기 (CASE-021): mount 단계에서 /mnt/usb 는 vfat, 위 띠에 친 명령
-  const mount = page.getByRole("figure", { name: "USB 를 /mnt/usb 에 붙였다 떼기" });
-  await mount.scrollIntoViewIfNeeded();
-  await mount.getByRole("slider", { name: "진행 위치" }).fill("2");
-  await expect(mount.locator(".stage-command-label:visible")).toHaveText(
-    "$ mount /dev/sdb1 /mnt/usb",
-  );
-  await expect(
-    mount.getByRole("img", { name: /^\$ mount \/dev\/sdb1 \/mnt\/usb: \/mnt\/usb \(vfat\)/ }),
-  ).toBeVisible();
-  await expect(
-    mount.locator(".stage-tree-name:visible", { hasText: "old.txt (가려짐)" }),
-  ).toBeVisible();
-
-  // 경로 해석 재생기 (CASE-020): /proc/self 링크를 만나면 링크 내용 4242 가 남은 경로 앞에 끼워진다
-  const resolve = page.getByRole("figure", { name: "경로 해석 따라가기 (예시 시스템)" });
-  await resolve.scrollIntoViewIfNeeded();
-  await resolve.getByRole("radio", { name: "/proc/self" }).click();
-  await resolve.getByRole("slider", { name: "진행 위치" }).fill("2");
-  await expect(resolve.locator(".stage-chip-label:visible")).toHaveText([
-    "/",
-    "proc",
-    "self",
-    "4242",
-    "status",
-  ]);
-  await expect(resolve.getByText(/self: 심볼릭 링크, 가리키는 곳 4242/)).toBeVisible();
-  await snap(page, "linux-player", testInfo.project.name);
-  await resolve.getByRole("radio", { name: "없는 이름" }).click();
-  await resolve.getByRole("slider", { name: "진행 위치" }).fill("3");
-  await expect(resolve.getByRole("img", { name: /ENOENT$/ })).toBeVisible();
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: /지워지지 않고 가려진다/ }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
 });
 
 test("운영체제 레슨: 윈도우 드라이브와 경로 정규화 재생기, 퀴즈 (CASE-023)", async ({
@@ -2626,21 +2582,6 @@ test("SQL join lesson in English", async ({ page }) => {
   await expect(player.getByRole("img", { name: "get 10 Dev" })).toBeVisible();
 });
 
-test("Linux lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/os/linux-directories/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Linux directories and mounts" }),
-  ).toBeVisible();
-  const resolve = page.getByRole("figure", { name: "Following path resolution (example system)" });
-  // 무거운 전체 실행에서 React 가 붙기 전에 막대를 옮기면 값만 바뀌고 장면은 그대로다(2026-12-15 한 번 실패). 붙을 때까지 다시
-  await expect(async () => {
-    await resolve.getByRole("slider", { name: "Position" }).fill("4");
-    await expect(resolve.getByRole("img", { name: "/mnt/usb/photos/cat.jpg (vfat)" })).toBeVisible({
-      timeout: 1000,
-    });
-  }).toPass();
-});
-
 test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면의 넓은 배치는 넓은 화면 1.2배 이상)", async ({
   page,
   isMobile,
@@ -2654,7 +2595,6 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/os/windows-paths/",
     "/learn/os/windows-env-path/",
     "/learn/os/systemd-units/",
-    "/learn/os/linux-directories/",
     "/learn/os/linux-permissions/",
     "/learn/db/locks-deadlock/",
     "/learn/os/cron-timers/",
@@ -2744,7 +2684,7 @@ test("단계 주소: 시나리오와 단계를 주소로 열고, 복사 단추�
   await expect(iso.getByTestId("step-counter")).toHaveText(/^단계 2 \/ /);
 
   // 한 쪽에 재생기가 둘: 둘째 재생기만 옮긴다
-  await page.goto("/learn/os/linux-directories/?step=2#anim-2");
+  await page.goto("/learn/os/linux-permissions/?step=2#anim-2");
   await expect(page.locator("figure.anim#anim-2").getByTestId("step-counter")).toHaveText(
     /^단계 2 \/ /,
   );
@@ -2969,8 +2909,6 @@ test("스페이스바: 재생기에 초점이 있으면 재생/일시정지, 밖
 
 // 두 언어 모두: 영어 문구가 더 길어 넘치는 일이 있었다. 경로마다 테스트 하나(레슨이 늘어 한 테스트로는 90초를 넘었다, v0.9.0)
 const SCENE_PAGES = [
-  "/learn/os/linux-directories/",
-  "/en/learn/os/linux-directories/",
   "/learn/os/windows-paths/",
   "/en/learn/os/windows-paths/",
   "/learn/os/linux-permissions/",
@@ -3143,9 +3081,9 @@ test("목차 트리: 주제만 펼쳐 두고 지금 페이지까지 가는 길�
   };
   const tree = page.getByRole("list", { name: "레슨 목차" });
   // 레슨 주소로 바로 열면 그 레슨까지 가는 길(운영체제 > 리눅스 > 파일 시스템)만 펼쳐진다
-  await page.goto("/learn/os/linux-directories/");
+  await page.goto("/learn/os/linux-permissions/");
   await openNav();
-  await expect(tree.getByRole("link", { name: "리눅스 디렉터리 구조와 마운트" })).toHaveAttribute(
+  await expect(tree.getByRole("link", { name: "리눅스 파일 권한과 umask" })).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -3156,14 +3094,14 @@ test("목차 트리: 주제만 펼쳐 두고 지금 페이지까지 가는 길�
   await page.goto("/");
   await openNav();
   await expect(tree.getByRole("link", { name: "리눅스", exact: true })).toBeVisible();
-  await expect(tree.getByText("리눅스 디렉터리 구조와 마운트")).toBeHidden();
+  await expect(tree.getByText("리눅스 파일 권한과 umask")).toBeHidden();
   // 가운데 단계(리눅스)를 펼치면 그 아래 묶음이 보이고, 맨 안쪽(파일 시스템)을 펼쳐야 레슨이 보인다
   await tree.getByRole("button", { name: "리눅스 펼치기" }).click();
   await tree.getByRole("button", { name: "파일 시스템 펼치기" }).click();
-  await expect(tree.getByText("리눅스 디렉터리 구조와 마운트")).toBeVisible();
+  await expect(tree.getByText("리눅스 파일 권한과 umask")).toBeVisible();
   // 가운데 단계를 접으면 그 아래 묶음과 레슨이 함께 숨는다
   await tree.getByRole("button", { name: "리눅스 접기" }).click();
-  await expect(tree.getByText("리눅스 디렉터리 구조와 마운트")).toBeHidden();
+  await expect(tree.getByText("리눅스 파일 권한과 umask")).toBeHidden();
 
   // 길 밖에서 펼친 묶음(전송 계층)은 다른 레슨으로 가도 펼쳐져 있고, 새 레슨의 길(인터넷 계층)도 펼쳐진다
   await tree.getByRole("button", { name: "전송 계층 펼치기" }).click();
@@ -3204,7 +3142,7 @@ test("갈피와 목차의 주제, 단원 이름을 눌러 그 아래 레슨 표�
   isMobile,
 }, testInfo) => {
   const errors = trackErrors(page);
-  await page.goto("/learn/os/linux-directories/");
+  await page.goto("/learn/os/linux-permissions/");
   const crumbs = page.getByRole("navigation", { name: "현재 위치" });
   // 갈피는 본문 칸 왼쪽 위 (가운데 본문 열이 아니라)
   const main = (await page.locator("main").boundingBox())!;
@@ -3223,11 +3161,11 @@ test("갈피와 목차의 주제, 단원 이름을 눌러 그 아래 레슨 표�
     page.getByText(`레슨 ${lessonCount("os", ["linux"])}개`, { exact: true }),
   ).toBeVisible();
   const table = page.locator(".home-table");
-  await expect(table.getByRole("link", { name: "리눅스 디렉터리 구조와 마운트" })).toBeVisible();
+  await expect(table.getByRole("link", { name: "리눅스 파일 권한과 umask" })).toBeVisible();
   await snap(page, "section", testInfo.project.name);
   if (!isMobile) {
     // 표의 단원 칸도 링크: 파일 시스템 페이지로
-    await table.getByRole("link", { name: "파일 시스템" }).click();
+    await table.getByRole("link", { name: "파일 시스템", exact: true }).click();
     await expect(page).toHaveURL(/\/learn\/os\/linux\/filesystem\/$/);
     await expect(page.getByRole("heading", { level: 1, name: "파일 시스템" })).toBeVisible();
     await expect(
@@ -3290,6 +3228,11 @@ test("옛 레슨 주소: 나누기 전 레슨과 뺀 레슨의 주소는 그 묶
   // 나누기 전의 메모리 매핑과 mmap (v1.31.0)
   await page.goto("/learn/os/mmap/");
   await expect(page.getByRole("heading", { level: 1, name: "메모리 매핑과 mmap" })).toBeVisible();
+  // 나누기 전의 리눅스 디렉터리와 마운트 (v1.32.0)
+  await page.goto("/learn/os/linux-directories/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "리눅스 디렉터리와 마운트" }),
+  ).toBeVisible();
   expect(errors).toEqual([]);
 });
 

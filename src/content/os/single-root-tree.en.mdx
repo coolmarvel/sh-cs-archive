@@ -1,0 +1,77 @@
+import { SingleRootTreeScene } from "@/animations/single-root-tree/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SINGLE_ROOT_TREE_QUIZ } from "./single-root-tree.quiz";
+
+A courier does not look up an address as one giant string; they narrow it down step by step from city to street to building. Linux looks up `/mnt/usb/photos/cat.jpg` the same way, starting from a single root **`/`** and walking one name at a time.
+
+Along that path the backing disk can change halfway (onto a USB stick), or the path can enter a branch with no disk at all (`/proc`). Every storage device and virtual view hangs off the same tree.
+
+## At a glance
+
+- Windows gives each disk or partition its own root (`C:\`, `D:\`), whereas Linux uses **one tree** rooted at **`/`**.
+- On Linux, which disk or storage holds a file is decided by the kernel's **mount table**, not by a leading drive letter.
+- Local disks (`ext4`), USB drives (`vfat`), virtual kernel views (`proc`), and RAM-backed stores (`tmpfs`) all attach to branches of the same tree.
+- Programs call the exact same `open` and `read` syscalls for all of them; the kernel's **VFS (Virtual File System)** layer dispatches to the matching filesystem driver.
+
+## Watch it step by step
+
+The first scenario contrasts per-drive roots on Windows with Linux's single `/` root attaching a main disk, a USB stick, and `/proc`. The second shows the exact same `open()` call dispatching through the VFS mount table to `ext4`, `proc`, and `tmpfs`.
+
+- Orange marks Windows' separate drive roots or `tmpfs`; blue marks Linux's `/` root and `ext4` disk; green marks the `/mnt/usb` mount or unified syscall completion; violet marks the virtual `proc` filesystem; dark gray marks idle backends; dashed boxes mark unattached devices.
+
+<SingleRootTreeScene />
+
+- Drives vs one tree: Windows splits into separate `C:\` and `D:\` trees ([step 0](?s=0&step=0#anim-1)), while Linux attaches the main `ext4` disk at `/` ([step 1](?s=0&step=1#anim-1)), a USB stick at `/mnt/usb` ([step 2](?s=0&step=2#anim-1)), and kernel state at `/proc` ([step 3](?s=0&step=3#anim-1)).
+- Same `open`, varied FS: `open("/etc/hostname")` matches `/` (`ext4`) ([step 0](?s=1&step=0#anim-1)), `open("/proc/self/status")` matches `/proc` (`proc`) ([step 1](?s=1&step=1#anim-1)), and `open("/run/app.pid")` matches `/run` (`tmpfs`) ([step 2](?s=1&step=2#anim-1)), all behind one syscall API ([step 3](?s=1&step=3#anim-1)).
+
+## Windows vs Linux: many roots vs one root
+
+On Windows, adding another storage volume adds another drive letter (`C:\`, `D:\`, `E:\`; see [Windows paths and drives](/en/learn/os/windows-paths/)). Linux and Unix-like operating systems instead maintain a **single directory hierarchy**.
+
+| Aspect | Windows | Linux |
+|---|---|---|
+| Directory trees | One per drive (partition) | One for the entire system |
+| Root notation | `C:\`, `D:\` | `/` |
+| Plugging in a USB stick | Assigned a new drive letter | Mounted on a directory (e.g. `/mnt/usb`) |
+| What picks the backing store | Leading drive letter | Kernel mount table |
+
+> On Linux, "which disk holds this file" is decided by the **mount table**, not by the first character of the path. Paths live in one unified tree, and the mount table maps each mounted branch to its backing disk or virtual filesystem.
+
+## VFS: one open and read API across different drivers
+
+A single tree pays off because user programs do not need separate APIs for disks, USB sticks, RAM disks, or kernel statistics. Inside the Linux kernel, the **VFS (Virtual File System)** provides one common interface.
+
+| Path | Matching mount point | Filesystem | Actual backing store |
+|---|---|---|---|
+| `/etc/hostname` | `/` | `ext4` | Disk block device |
+| `/mnt/usb/photos/cat.jpg` | `/mnt/usb` | `vfat` | USB removable storage |
+| `/proc/self/status` | `/proc` | `proc` | Kernel RAM (generated on read) |
+| `/run/app.pid` | `/run` | `tmpfs` | Volatile RAM |
+
+User space always calls the same `open`, `read`, `write`, and `close` system calls. VFS finds the **longest matching mount point** in the mount table and hands the operation to that filesystem's driver.
+
+## Lab: inspecting the single tree with findmnt
+
+Running `findmnt` in a Linux terminal shows every filesystem currently attached under `/`. Below is a trimmed view observed on Ubuntu 24.04 (WSL2):
+
+```text
+TARGET  SOURCE    FSTYPE
+/       /dev/sdd  ext4       <- main disk
+/dev    none      devtmpfs   <- kernel-managed device files
+/proc   proc      proc       <- virtual: generated on read by the kernel
+/sys    sysfs     sysfs      <- virtual: kernel devices and drivers
+/run    none      tmpfs      <- memory (RAM)
+```
+
+Every row in `TARGET` is a branch hanging below `/`, and `FSTYPE` names the filesystem driver serving that subtree. Next, we look at how the standard directories under `/` are divided by role.
+
+## Check your understanding
+
+<Quiz questions={SINGLE_ROOT_TREE_QUIZ} />
+
+## Sources
+
+- [Linux man-pages mount(8)](https://man7.org/linux/man-pages/man8/mount.8.html): all files arranged in one single tree rooted at `/`.
+- [Linux man-pages hier(7)](https://man7.org/linux/man-pages/man7/hier.7.html) and [findmnt(8)](https://man7.org/linux/man-pages/man8/findmnt.8.html): root hierarchy and inspecting mounted filesystems.
+- [Linux Kernel v6.12 Overview of the Linux Virtual File System](https://www.kernel.org/doc/html/v6.12/filesystems/vfs.html): VFS abstraction dispatching unified syscalls (`open`, `read`) to filesystem drivers.
+- The `findmnt` output was verified directly on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS).

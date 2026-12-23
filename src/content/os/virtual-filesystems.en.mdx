@@ -1,0 +1,94 @@
+import { VirtualFilesystemsScene } from "@/animations/virtual-filesystems/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { VIRTUAL_FILESYSTEMS_QUIZ } from "./virtual-filesystems.quiz";
+
+Appearing in the Linux directory tree does not mean a file lives on a disk. Some files report a size of 0 bytes yet yield dozens of lines when read; others swallow every byte written to them without leaving a trace.
+
+Behind these paths sit **virtual filesystems** and **memory-backed filesystems** backed by kernel data structures, device drivers, or volatile RAM rather than persistent disks.
+
+## At a glance
+
+- **`/proc` (`procfs`)** stores nothing on disk. `stat` reports 0 bytes, and **at `read` time** the kernel formats live process and kernel structures from memory into text.
+- `/proc/self` resolves to `/proc/<PID>` of **the calling process**. Reading it with `cat` prints `Name: cat`, whereas reading it with `head` prints `Name: head`.
+- **`/sys` (`sysfs`)** exposes kernel devices and drivers following the kernel `kobject` hierarchy.
+- **`/dev` (`devtmpfs`)** holds device nodes that route I/O to device drivers. `/dev/null` discards writes and returns 0-byte EOF immediately on reads.
+- **`tmpfs`** stores real user files and directories, but in **volatile RAM** (and swap if needed), making it fast and wiping cleanly on reboot.
+
+## Watch it step by step
+
+The first scenario traces how 0-byte `/proc/self/status` resolves `self` to PID 4242 when `cat` opens it and formats live kernel memory on read. The second compares `/proc`, `/sys`, `/dev`, and `/run (tmpfs)` side by side.
+
+- Gray marks 0 bytes on disk; blue marks caller PID resolution or `/sys (sysfs)`; violet marks on-demand kernel RAM formatting and `/proc`; orange marks `/dev (devtmpfs)` device nodes; green marks returned output or RAM-backed `/run (tmpfs)`; dark gray marks inactive items.
+
+<VirtualFilesystemsScene />
+
+- `/proc/self` read: `stat` shows 0 bytes on disk ([step 0](?s=0&step=0#anim-1)); opening `/proc/self/status` from `cat` (PID 4242) resolves `self -> 4242` ([step 1](?s=0&step=1#anim-1)); on `read`, procfs formats kernel memory with zero disk I/O ([step 2](?s=0&step=2#anim-1)) and returns `Name: cat` ([step 3](?s=0&step=3#anim-1)).
+- Four non-disk areas: `/proc` synthesizes process and kernel state ([step 0](?s=1&step=0#anim-1)), `/sys` exposes the `kobject` device tree ([step 1](?s=1&step=1#anim-1)), `/dev` routes I/O to drivers such as `/dev/null` ([step 2](?s=1&step=2#anim-1)), and `/run` uses RAM-backed `tmpfs` ([step 3](?s=1&step=3#anim-1)).
+
+## /proc: text generated from kernel memory on read
+
+`/proc` (`procfs`) is a window into live kernel data structures. Because no text is stored in disk blocks, checking its metadata reports a file size of 0 bytes.
+
+Here is the direct output observed on Ubuntu 24.04:
+
+```text
+$ stat -c "size=%s" /proc/self/status
+size=0
+
+$ cat /proc/self/status | head -n 3
+Name:   cat
+Umask:  0022
+State:  R (running)
+
+$ head -n 3 /proc/self/status
+Name:   head
+Umask:  0022
+State:  R (running)
+```
+
+The exact same path yields `Name: cat` when read by `cat` and `Name: head` when read by `head`. `/proc/self` is a special symbolic link that resolves to `/proc/<PID>` for **whichever process resolves the path**, and the kernel formats the text from live kernel memory at read time.
+
+## /sys and /dev: device hierarchy vs device driver doors
+
+Two distinct non-disk trees cover hardware and kernel devices:
+
+- **`/sys` (`sysfs`)**: a virtual filesystem laying out devices, buses, drivers, and subsystems according to the kernel's `kobject` hierarchy. On Ubuntu 24.04, `ls -l /sys/class/net/lo` shows `/sys/class/net/lo -> ../../devices/virtual/net/lo`, linking class entries into `/sys/devices`.
+- **`/dev` (`devtmpfs`)**: holds **device nodes** that act as doors to drivers. With `CONFIG_DEVTMPFS` enabled, the kernel populates device nodes automatically as hardware is discovered.
+
+Instead of storing file bytes, a device node identifies a kernel driver by **major and minor numbers**:
+
+```text
+$ ls -l /dev/null /dev/zero
+crw-rw-rw- 1 root root 1, 3 ... /dev/null
+crw-rw-rw- 1 root root 1, 5 ... /dev/zero
+
+$ echo "hello" > /dev/null
+$ wc -c < /dev/null
+0
+```
+
+The leading `c` marks a character device. Writing to `/dev/null` (major 1, minor 3) discards all bytes and succeeds, while reading immediately returns 0-byte EOF. Reading `/dev/zero` (major 1, minor 5) supplies endless zero bytes. Block devices such as disk partitions (`/dev/sdd`) also appear under `/dev`.
+
+## tmpfs: RAM-backed storage vs virtual status windows
+
+Although `/proc`, `/sys`, and `tmpfs` all bypass persistent disks, they play different roles:
+
+| Path | Filesystem | Backing mechanism | Stores user files? |
+|---|---|---|---|
+| `/proc` | `proc` | Kernel data structure view | No (generated on read) |
+| `/sys` | `sysfs` | Kernel `kobject` tree | No (exposes attributes) |
+| `/dev` | `devtmpfs` | Device nodes in memory | Doors to kernel drivers |
+| `/run`, etc. | `tmpfs` | Volatile RAM (+swap) | Yes, cleared on reboot |
+
+Unlike `/proc` and `/sys`, `tmpfs` stores ordinary files and directories created by user programs. Because its pages live in RAM (backed by swap if memory is tight) rather than on disk, I/O is fast and everything vanishes cleanly on reboot, making it ideal for `/run`.
+
+## Check your understanding
+
+<Quiz questions={VIRTUAL_FILESYSTEMS_QUIZ} />
+
+## Sources
+
+- [Linux Kernel v6.12 The /proc Filesystem](https://www.kernel.org/doc/html/v6.12/filesystems/proc.html) and [Linux man-pages proc(5)](https://man7.org/linux/man-pages/man5/proc.5.html): `/proc/self` and on-demand virtual files generated from kernel memory.
+- [Linux Kernel v6.12 sysfs](https://www.kernel.org/doc/html/v6.12/filesystems/sysfs.html): `/sys` layout grounded in kernel `kobject` trees.
+- [Linux Kernel v6.12 drivers/base/Kconfig](https://github.com/torvalds/linux/blob/v6.12/drivers/base/Kconfig) (`CONFIG_DEVTMPFS`), [Linux man-pages null(4)](https://man7.org/linux/man-pages/man4/null.4.html), and [tmpfs(5)](https://man7.org/linux/man-pages/man5/tmpfs.5.html).
+- `stat /proc/self/status`, `cat` vs `head`, `/sys/class/net/lo`, and `/dev/null` / `/dev/zero` behavior were verified directly on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS).

@@ -1,0 +1,94 @@
+import { VirtualFilesystemsScene } from "@/animations/virtual-filesystems/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { VIRTUAL_FILESYSTEMS_QUIZ } from "./virtual-filesystems.quiz";
+
+리눅스 디렉터리 나무에 보인다고 해서 모든 파일이 디스크에 저장되어 있지는 않습니다. 어떤 파일은 디스크 크기가 0바이트인데도 읽으면 수십 줄 글자가 쏟아져 나오고, 어떤 파일은 데이터를 아무리 써도 흔적 없이 삼켜 버립니다.
+
+바로 디스크가 아니라 커널 메모리나 장치 드라이버, 휘발성 RAM 이 뒤를 받치는 **가상 파일 시스템**과 **메모리 파일 시스템** 때문입니다.
+
+## 한눈에 보기
+
+- **`/proc` (`procfs`)** 은 디스크에 저장된 파일이 아니다. `stat` 으로 본 크기는 0바이트이며, **`read` 하는 순간** 커널이 메모리의 프로세스와 커널 상태를 글자로 만들어 돌려준다.
+- `/proc/self` 는 **지금 그 경로를 연 프로세스 자신**의 `/proc/<PID>` 로 해석된다. 그래서 `cat` 으로 읽으면 `Name: cat`, `head` 로 읽으면 `Name: head` 가 나온다.
+- **`/sys` (`sysfs`)** 는 커널 객체(`kobject`) 계층을 따라 장치와 드라이버 구조를 노출하는 가상 파일 시스템이다.
+- **`/dev` (`devtmpfs`)** 의 장치 파일은 장치 드라이버로 가는 문이다. `/dev/null` 은 쓰면 버리고 읽으면 0바이트 EOF 를 돌려준다.
+- **`tmpfs`** 는 가상 상태 창이 아니라 실제 파일을 저장하되, 디스크가 아니라 **휘발성 RAM**(필요 시 스왑)에 두므로 빠르고 재부팅하면 사라진다.
+
+## 애니메이션으로 보기
+
+첫 시나리오는 디스크 크기 0바이트인 `/proc/self/status` 를 `cat`(PID 4242) 이 열 때 커널이 `self` 를 호출자 PID 로 해석해 RAM 에서 즉석으로 글자를 만드는 과정을 따라갑니다. 둘째 시나리오는 `/proc`, `/sys`, `/dev`, `/run(tmpfs)` 네 영역의 실체와 예시를 나란히 비교합니다.
+
+- 회색은 디스크 저장 없음(0 B), 파란색은 호출자 PID 해석이나 `/sys(sysfs)`, 보라색은 커널 메모리 즉석 생성과 `/proc`, 주황색은 장치 드라이버 문 `/dev(devtmpfs)`, 초록색은 반환 완료나 RAM 기반 `/run(tmpfs)`, 어두운 회색은 대기 항목이다.
+
+<VirtualFilesystemsScene />
+
+- `/proc/self` 읽기: `stat` 으로 본 크기는 0바이트이고([0단계](?s=0&step=0#anim-1)), `cat`(PID 4242) 이 열면 `self` 가 `4242` 로 이어집니다([1단계](?s=0&step=1#anim-1)). `read` 순간 커널이 메모리에서 글자를 만들어([2단계](?s=0&step=2#anim-1)) `Name: cat` 을 돌려줍니다([3단계](?s=0&step=3#anim-1)).
+- 네 가지 비디스크 영역: `/proc` 은 프로세스와 커널 상태를 생성하고([0단계](?s=1&step=0#anim-1)), `/sys` 는 `kobject` 장치 계층을([1단계](?s=1&step=1#anim-1)), `/dev` 는 `/dev/null` 같은 장치 드라이버 문을([2단계](?s=1&step=2#anim-1)), `/run` 의 `tmpfs` 는 휘발성 RAM 저장소를 제공합니다([3단계](?s=1&step=3#anim-1)).
+
+## /proc: 읽는 순간 커널이 만들어 내는 창
+
+`/proc` 은 커널 내부 자료 구조를 파일 형태로 열어 보여 주는 가상 파일 시스템(`procfs`)입니다. 디스크 블록을 차지하지 않으므로 파일 크기를 조회하면 0바이트가 나옵니다.
+
+우분투 24.04 호스트에서 직접 확인한 결과입니다.
+
+```text
+$ stat -c "size=%s" /proc/self/status
+size=0
+
+$ cat /proc/self/status | head -n 3
+Name:   cat
+Umask:  0022
+State:  R (running)
+
+$ head -n 3 /proc/self/status
+Name:   head
+Umask:  0022
+State:  R (running)
+```
+
+같은 경로 `/proc/self/status` 인데 `cat` 으로 읽으면 `Name: cat`, `head` 로 읽으면 `Name: head` 가 나옵니다. `/proc/self` 가 **경로를 해석하는 그 프로세스 자신의 PID**(`/proc/<PID>`)로 연결되는 특수 심볼릭 링크이기 때문입니다. 커널은 파일이 열리고 읽히는 그 시점의 프로세스 상태를 메모리에서 꺼내 문자열로 돌려줍니다.
+
+## /sys 와 /dev: 장치 계층과 장치 드라이버 문
+
+커널과 하드웨어 장치를 다루는 비디스크 영역은 둘로 나뉩니다.
+
+- **`/sys` (`sysfs`)**: 커널이 관리하는 장치, 버스, 드라이버, 커널 서브시스템을 커널 객체(`kobject`) 계층에 맞춰 정돈해 보여 주는 가상 파일 시스템입니다. 실제 우분투 24.04 에서 `ls -l /sys/class/net/lo` 를 보면 `/sys/class/net/lo -> ../../devices/virtual/net/lo` 처럼 `/sys/devices` 아래 장치 디렉터리로 이어지는 심볼릭 링크가 놓입니다.
+- **`/dev` (`devtmpfs`)**: 장치로 통하는 **장치 파일(device node)**이 모여 있는 자리입니다. 커널이 `CONFIG_DEVTMPFS` 로 부팅 초기에 장치를 감지할 때 장치 파일을 자동으로 만듭니다.
+
+장치 파일은 일반 파일과 달리 내용 대신 **주 번호(major)와 부 번호(minor)** 로 커널 드라이버를 가리킵니다.
+
+```text
+$ ls -l /dev/null /dev/zero
+crw-rw-rw- 1 root root 1, 3 ... /dev/null
+crw-rw-rw- 1 root root 1, 5 ... /dev/zero
+
+$ echo "hello" > /dev/null
+$ wc -c < /dev/null
+0
+```
+
+맨 앞 `c` 는 문자 장치(character device)를 뜻합니다. `/dev/null`(1, 3)에 쓴 데이터는 버려지면서 성공을 돌려주고, 읽으면 즉시 0바이트(EOF)로 끝납니다. `/dev/zero`(1, 5)는 읽는 만큼 0 바이트를 끝없이 돌려줍니다. 디스크 파티션 `/dev/sdd` 같은 블록 장치도 모두 `/dev` 아래에 놓입니다.
+
+## tmpfs: 가상 상태 창과 다른 메모리 파일 시스템
+
+`/proc`, `/sys` 와 `tmpfs` 는 모두 디스크가 아니라는 점은 같지만 성격이 다릅니다.
+
+| 영역 | 파일 시스템 | 실체 | 사용자 파일 저장 여부 |
+|---|---|---|---|
+| `/proc` | `proc` | 커널 자료 구조 창 | 저장 안 함 (읽을 때 생성) |
+| `/sys` | `sysfs` | 커널 `kobject` 계층 | 저장 안 함 (커널 속성 노출) |
+| `/dev` | `devtmpfs` | 장치 노드 (메모리) | 장치 드라이버 연결 문 |
+| `/run` 등 | `tmpfs` | 휘발성 RAM (+스왑) | 실제 파일과 디렉터리 저장, 재부팅 시 삭제 |
+
+`tmpfs` 는 사용자가 만든 파일과 디렉터리를 실제로 보관합니다. 다만 디스크가 아니라 커널 페이지 캐시와 RAM(메모리가 부족하면 스왑)에 올려 두기 때문에 접근이 매우 빠르고, 전원이 꺼지거나 재부팅되면 깨끗이 사라집니다. 그래서 부팅마다 비워야 하는 `/run` 에 자주 쓰입니다.
+
+## 확인 퀴즈
+
+<Quiz questions={VIRTUAL_FILESYSTEMS_QUIZ} />
+
+## 출처
+
+- [Linux Kernel v6.12 The /proc Filesystem](https://www.kernel.org/doc/html/v6.12/filesystems/proc.html), [Linux man-pages proc(5)](https://man7.org/linux/man-pages/man5/proc.5.html): `/proc/self` 와 커널 메모리에서 생성되는 가상 파일 구조.
+- [Linux Kernel v6.12 sysfs](https://www.kernel.org/doc/html/v6.12/filesystems/sysfs.html): `kobject` 계층 기반의 `/sys` 구조.
+- [Linux Kernel v6.12 drivers/base/Kconfig](https://github.com/torvalds/linux/blob/v6.12/drivers/base/Kconfig) (`CONFIG_DEVTMPFS`), [Linux man-pages null(4)](https://man7.org/linux/man-pages/man4/null.4.html), [tmpfs(5)](https://man7.org/linux/man-pages/man5/tmpfs.5.html).
+- `stat /proc/self/status`, `cat`/`head` 비교, `/sys/class/net/lo`, `/dev/null` 과 `/dev/zero` 동작은 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS)에서 직접 확인했다.

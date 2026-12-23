@@ -1,0 +1,75 @@
+import { MountAndMountPointsScene } from "@/animations/mount-and-mount-points/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { MOUNT_AND_MOUNT_POINTS_QUIZ } from "./mount-and-mount-points.quiz";
+
+새 디스크나 USB 를 리눅스 컴퓨터에 꽂아도 바로 파일이 보이지 않습니다. 단일 루트 나무 `/` 의 어느 디렉터리에 이 파일 시스템을 **붙여 주는(mount)** 절차를 거쳐야 경로로 접근할 수 있습니다.
+
+파일 시스템을 붙이는 디렉터리를 **마운트 지점(mount point)**이라 하고, 떼는 일을 **`umount`** 라고 합니다.
+
+## 한눈에 보기
+
+- **마운트(`mount`)** 는 파일 시스템 하나를 나무의 기존 디렉터리(마운트 지점)에 붙이는 작업이고, **`umount`** 는 떼어 내는 작업이다.
+- FHS 3.0 기준으로 **`/mnt`** 는 관리자가 임시로 붙이는 자리(설치 프로그램은 쓰면 안 됨), **`/media`** 는 USB 나 CD 같은 이동식 매체를 붙이는 자리다.
+- 마운트 지점에 이미 파일이 들어 있어도 **지워지지 않고 가려진다**. `umount` 로 떼어 내면 원래 파일이 그대로 다시 보인다.
+- 부팅 때 자동으로 붙일 목록은 **`/etc/fstab`**(단 `noauto` 는 제외)에 적고, 지금 실제로 붙어 있는 목록은 **`/proc/mounts`** 나 **`findmnt`** 로 본다.
+- 어떤 프로세스가 마운트 지점 안에 현재 작업 디렉터리(`cwd`)나 열린 파일을 두고 있으면 `umount` 는 **`EBUSY`** 오류로 거절된다.
+
+## 애니메이션으로 보기
+
+첫 시나리오는 `old.txt` 가 들어 있는 `/mnt/usb` 에 USB(`/dev/sdb1`, `vfat`)를 붙였다 떼면서 가려짐과 복원을 보여 줍니다. 둘째 시나리오는 `/etc/fstab` 의 `noauto` 항목이 부팅 시 건너뛰어진 뒤 수동 마운트되고, 셸이 `/mnt/usb` 안에 있을 때 `umount` 가 `EBUSY` 로 막혔다가 빠져나온 뒤 성공하는 흐름입니다.
+
+- 회색은 마운트 전 기준 상태, 파란색은 루트 `ext4` 연결이나 설정 확인, 주황색은 `vfat` 마운트와 가려짐 발생, 보라색은 붙은 `vfat` 조회, 빨간색은 `EBUSY` 실패, 초록색은 `umount` 뒤 `old.txt` 복원과 정상 해제, 어두운 회색은 비활성 항목, 점선은 가려지거나 비어 있는 항목이다.
+
+<MountAndMountPointsScene />
+
+- 붙이면 가려짐: 마운트 전 `old.txt` 가 있고([0단계](?s=0&step=0#anim-1)) USB 를 꽂기만 하면 아직 안 붙습니다([1단계](?s=0&step=1#anim-1)). `mount` 하면 `photos` 가 보이고 `old.txt` 는 가려지며([2단계](?s=0&step=2#anim-1)), `ls` 는 `vfat` 을 봅니다([3단계](?s=0&step=3#anim-1)). `umount` 뒤 `old.txt` 가 복원됩니다([4단계](?s=0&step=4#anim-1)).
+- `fstab` 과 `EBUSY`: 부팅 때 `noauto` 인 `/mnt/usb` 는 건너뛰고([0단계](?s=1&step=0#anim-1)), 수동 `mount` 뒤 `/proc/mounts` 에 나타납니다([1단계](?s=1&step=1#anim-1)). 셸 `cwd` 가 `/mnt/usb` 면 `umount` 가 `EBUSY` 로 막히지만([2단계](?s=1&step=2#anim-1)), `cd /` 로 나가면 성공합니다([3단계](?s=1&step=3#anim-1)).
+
+## /mnt 와 /media, 그리고 가려지는 원래 파일
+
+마운트는 빈 디렉터리에 하는 것이 보통이지만, 리눅스는 **비어 있지 않은 디렉터리**에도 마운트를 허용합니다. 다만 원래 그 디렉터리에 있던 파일들은 삭제되지 않고 마운트 동안 **보이지 않게 가려질(shadowed)** 뿐입니다.
+
+마운트 지점은 용도에 따라 두 표준 위치를 구분해 씁니다.
+
+| 디렉터리 | 용도 (FHS 3.0) | 주의할 점 |
+|---|---|---|
+| `/mnt` | 관리자가 파일 시스템을 일시적으로 붙이는 자리 | 설치 프로그램이 자동 마운트 용도로 쓰면 안 된다 |
+| `/media` | USB, CD, 외장 드라이브 등 이동식 매체를 붙이는 자리 | 데스크톱 환경이나 자동 마운터가 하위 디렉터리를 만들어 쓴다 |
+
+커널의 **마운트 표**는 "마운트 지점 경로 -> 붙어 있는 파일 시스템" 짝을 보관하는 조회 표입니다. `mount` 는 이 표에 새 항목을 추가하고, `umount` 는 항목을 지웁니다. 커널이 경로를 따라가다 마운트 지점을 만나면 원래 디렉터리의 내용 대신 **붙어 있는 파일 시스템의 뿌리**로 넘어가기 때문에 기존 파일이 가려지고, `umount` 로 표 항목이 사라지면 원래 디렉터리 내용이 그대로 다시 드러납니다.
+
+## /etc/fstab 대 /proc/mounts 와 EBUSY
+
+마운트와 관련해 자주 헷갈리는 두 파일은 **정적 설정**과 **실시간 커널 상태**라는 역할이 완전히 다릅니다.
+
+| 구분 | 파일 / 명령 | 무엇을 보여 주나 |
+|---|---|---|
+| 부팅 자동 설정 | `/etc/fstab` | 부팅 때 `mount -a` 로 자동으로 붙일 장치, 마운트 지점, 파일 시스템 종류, 옵션 목록 |
+| 현재 마운트 상태 | `/proc/mounts`, `findmnt` | 지금 이 순간 커널 마운트 표에 실제로 붙어 있는 모든 파일 시스템 |
+
+`/etc/fstab` 에 `noauto` 옵션을 적으면 부팅 시 자동 마운트에서 제외되고, 나중에 관리자가 직접 `mount /mnt/usb` 를 실행할 때만 붙습니다.
+
+파일 시스템을 떼어 낼 때(`umount`) 어떤 프로세스라도 그 마운트 아래를 **사용 중**이면 커널은 데이터 손상을 막기 위해 **`EBUSY`**(`target is busy`) 오류를 돌려줍니다. 대표적인 사용 중 원인은 세 가지입니다.
+
+1. 터미널 셸이나 프로세스의 **현재 작업 디렉터리(`cwd`)** 가 `/mnt/usb` 또는 그 하위 디렉터리에 머물러 있는 경우.
+2. 그 파일 시스템 안의 파일을 열어 둔 **파일 서술자(fd)** 가 아직 닫히지 않은 경우.
+3. 그 안의 파일이나 공유 라이브러리가 **메모리 매핑(`mmap`)** 으로 프로세스 주소 공간에 붙어 있는 경우.
+
+셸에서 `cd /` 로 마운트 바깥으로 나오고 열린 파일을 닫으면 참조가 사라져 `umount` 가 깨끗이 성공합니다.
+
+```bash
+cat /etc/fstab               # 부팅 시 자동 마운트 설정 확인
+cat /proc/mounts             # 커널의 실시간 마운트 표 확인
+findmnt                      # 마운트 표를 트리 모양으로 보기
+```
+
+## 확인 퀴즈
+
+<Quiz questions={MOUNT_AND_MOUNT_POINTS_QUIZ} />
+
+## 출처
+
+- [Linux man-pages mount(8)](https://man7.org/linux/man-pages/man8/mount.8.html), [umount(8)](https://man7.org/linux/man-pages/man8/umount.8.html), [umount(2)](https://man7.org/linux/man-pages/man2/umount.2.html): 마운트 지점의 기존 내용 가려짐, `umount` 와 `EBUSY`.
+- [Linux man-pages fstab(5)](https://man7.org/linux/man-pages/man5/fstab.5.html), [findmnt(8)](https://man7.org/linux/man-pages/man8/findmnt.8.html): `/etc/fstab` 의 `noauto` 옵션과 실시간 `/proc/mounts` 조회.
+- [Filesystem Hierarchy Standard 3.0](https://refspecs.linuxfoundation.org/FHS_3.0/fhs/index.html): `/mnt` 와 `/media` 의 목적 및 설치 프로그램 금지 규정.
+- `/proc/mounts` 와 `findmnt` 출력은 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS)에서 직접 확인했다.

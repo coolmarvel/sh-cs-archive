@@ -91,7 +91,7 @@ describe("catalog", () => {
   });
 
   it("갈피는 주제부터 묶음 순서로 이어진다", () => {
-    const ref = findLesson("os", "linux-directories")!;
+    const ref = findLesson("os", "linux-permissions")!;
     expect(lessonTrail(ref, "ko")).toEqual(["운영체제", "리눅스", "파일 시스템"]);
     expect(lessonTrail(ref, "en")).toEqual(["Operating systems", "Linux", "File system"]);
     expect(lessonTrail(findLesson("start", "how-to-read")!, "ko")).toEqual(["시작하기"]);
@@ -127,7 +127,11 @@ describe("catalog", () => {
       { label: "파일 시스템", href: "/learn/os/linux/filesystem/" },
     ]);
     expect(sectionLessons(linux).map((r) => r.lesson.slug)).toEqual([
-      "linux-directories",
+      "single-root-tree",
+      "fhs-key-directories",
+      "virtual-filesystems",
+      "mount-and-mount-points",
+      "linux-path-resolution",
       "linux-permissions",
       "linux-inode-links",
       "linux-fd-pipes",

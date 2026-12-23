@@ -9,6 +9,13 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v1.32.0 (2026-12-23)
+
+- 운영체제 열째 묶음: 리눅스 디렉터리와 마운트를 언어 없는 작은 레슨 다섯 편과 새 장면으로 나눴다. 자바(`File.listRoots`, `java.io.tmpdir`, `Map<String, FileSystem>`, `Path.normalize`, `toRealPath`)를 빼고 리눅스 VFS, FHS 3.0, `hier(7)`, `mount(8)`, `umount(8)`, `fstab(5)`, `findmnt(8)`, `path_resolution(7)`, `realpath(3)`, `stat(2)`/`lstat(2)`, Linux Kernel v6.12 `proc`/`sysfs`/`DEVTMPFS` 문서로 개념 자체를 설명한다.
+- 레슨: 나무 하나: 왜 리눅스에는 C: 드라이브가 없나 / 주요 디렉터리: /, /etc, /usr, /var, /home, /run / 디스크가 아닌 곳: /proc, /sys, /dev, tmpfs / 마운트: 파일 시스템을 붙이고 떼기 / 경로 해석: 커널이 이름을 한 조각씩 따라가는 법.
+- 공용 `VfsModel` 시뮬레이션 모형과 우분투 24.04(WSL2) 호스트 직접 관찰을 반영했다(`findmnt`, usrmerge 심볼릭 링크 통합, `stat /proc/self/status` 크기 0B 와 `cat`/`head` 호출자 PID 즉석 생성, `/sys/class/net/lo`, `/dev/null`(1, 3)과 `/dev/zero`(1, 5), 마운트 가림과 `EBUSY`, `/..` 동일 inode, `realpath a/link/..` -> `/x/y`, `ENOENT(2)`/`ENOTDIR(20)`/`EACCES(13)`/`ELOOP(40)` 및 `stat -L` 40회 통과 대 41회 `ELOOP`). 옛 주소 `/learn/os/linux-directories/` 는 묶음 쪽을 보여 준다.
+- 옛 `src/animations/linux-paths/`, `src/content/os/linux-directories.*`, `DESIGN.md` 의 옛 리눅스 경로 장면 줄, `e2e/smoke.spec.ts` 의 옛 재생기 시험을 정리했다.
+
 ## v1.31.0 (2026-12-23)
 
 - 운영체제 아홉째 묶음: 메모리 매핑과 mmap 을 언어 없는 작은 레슨 여섯 편과 새 장면으로 나눴다. 자바(`FileChannel.map`, `MappedByteBuffer`, `Arena`)를 빼고 POSIX·리눅스 시스템 호출(`mmap`, `read`/`pread`, `pwrite`, `ftruncate`, `mincore`, `msync`, `munmap`, `fork`), `/proc` 인터페이스(`maps`, `smaps`, `pagemap`), 리눅스 커널 소스(`mm/memory.c`, `mm/vma.c`), 윈도우 Win32 파일 매핑(`CreateFileMappingW`, `MapViewOfFile`, `FILE_MAP_COPY`)으로 개념 자체를 설명한다.
