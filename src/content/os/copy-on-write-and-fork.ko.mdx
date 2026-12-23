@@ -1,0 +1,84 @@
+import { CopyOnWriteAndForkScene } from "@/animations/copy-on-write-and-fork/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { COPY_ON_WRITE_AND_FORK_QUIZ } from "./copy-on-write-and-fork.quiz";
+
+수백 쪽짜리 공용 매뉴얼을 두 사람이 함께 읽는다고 상상해 봅니다. 둘 다 읽기만 할 때는 한 권을 같이 보면 됩니다. 한 사람이 12쪽에 메모를 적으려 할 때 비로소 12쪽 딱 한 장만 복사해 따로 적는 방식이 **쓰기 시 복사(Copy-on-Write, COW)**입니다.
+
+운영체제가 `MAP_PRIVATE` 파일 매핑과 `fork` 를 빠르게 만드는 핵심 장치가 바로 이 쓰기 시 복사입니다. 거기에 익명 메모리의 **0 페이지**와, 마지막 남은 소유자가 복사 없이 원본을 되찾는 규칙까지 함께 봅니다.
+
+## 한눈에 보기
+
+- 익명 매핑(`MAP_PRIVATE | MAP_ANONYMOUS`)은 읽기만 할 때 0 으로 찬 공유 **0 페이지**를 읽기 전용으로 가리키고, 쓸 때 비로소 새 익명 프레임을 받는다(**수요 0 채우기**).
+- `fork` 는 데이터 페이지를 통째로 복사하지 않고 **페이지 표만 복제**해 양쪽 표 칸을 읽기 전용(`r--`)으로 걸어 둔다.
+- 공유 페이지에 **먼저 쓰는 쪽**이 쓰기 보호 부재를 겪으며 새 익명 프레임으로 복사해 옮겨 가고(`wp_page_copy`), 다른 쪽은 원본을 지킨다.
+- 상대가 이미 떠난 뒤 마지막 남은 단독 소유자가 쓸 때는 부재는 나지만 `exclusive=1` 이므로 **복사 없이** 쓰기만 다시 허용한다(`wp_page_reuse`).
+
+## 애니메이션으로 보기
+
+첫 시나리오는 익명 매핑에서 0 페이지 `Z` 매핑, `'P'` 할당, `fork` 공유, 자식의 `'C'` COW 복사, 부모의 `'Q'` 복사 없는 재사용까지 이어집니다. 둘째 시나리오는 `fork` 뒤 부모가 먼저 `'R'` 을 써서 `F1` 로 복사하고 자식이 원본 `F0` 을 지켰다가 재사용하는 흐름입니다.
+
+- 파란색은 0 페이지나 원본 읽기, 주황색은 `fork` 직후 `r--` 공유, 보라색은 COW 복사본, 초록색은 새 할당이나 복사 없는 재사용, 어두운 회색은 기준 상태, 점선은 빈 프레임과 `fork` 전 자식 자리다. `map=` 은 프레임을 가리키는 PTE 수, `e=` 는 단독 매핑(`exclusive`) 비트다.
+
+<CopyOnWriteAndForkScene />
+
+- 0 페이지와 자식 먼저 쓰기: 부모 첫 읽기는 0 페이지 `Z` 만 걸고([1단계](?s=0&step=1#anim-1)), `fork` 직후 둘 다 `F0` 을 `r--` 로 공유합니다([3단계](?s=0&step=3#anim-1)). 자식이 `'C'` 로 `F1` 에 복사한 뒤([4단계](?s=0&step=4#anim-1)) 부모가 `'Q'` 를 쓰면 단독 소유(`e=1`)라 복사 없이 `F0` 을 재사용합니다([5단계](?s=0&step=5#anim-1)).
+- 부모 먼저 쓰기: 자식이 살아 있는 동안 부모가 먼저 `'R'` 을 쓰면 부모가 `F1` 로 옮겨 가고([1단계](?s=1&step=1#anim-1)), 자식이 원본 `F0` 을 지켰다가 나중에 복사 없이 재사용합니다([3단계](?s=1&step=3#anim-1)).
+
+## 0 페이지와 수요 0 채우기
+
+OSTEP 23장은 첫 접근 시점에 페이지를 0 으로 채워 할당하는 기법을 **수요 0 채우기(demand zeroing)**라 부릅니다. 리눅스는 여기서 한 걸음 더 나아가, 익명 매핑을 **읽기만 할 때**는 새 프레임을 주지 않고 시스템 공용 읽기 전용 **0 페이지(zero page)**에 표 칸을 연결합니다(`concepts.html`).
+
+그 페이지에 처음 **쓸 때** 쓰기 보호 부재가 나며, 복사할 데이터가 없으므로 그때서야 0 으로 채운 새 익명 프레임을 받아 쓰기를 허용합니다.
+
+## fork, 쓰기 시 복사, 그리고 단독 소유자 재사용
+
+`fork(2)` 가 빠르고 메모리를 아끼는 까닭은 부모의 물리 페이지를 복사하지 않고 **페이지 표만 복제**해 양쪽 표 칸의 쓰기 권한(`r--`)을 끄기 때문입니다. 읽기만 하는 동안은 부재도 복사도 없습니다.
+
+누군가 쓰기를 시도하면 하드웨어가 쓰기 보호 부재를 일으키고, 커널 `mm/memory.c` 의 `do_wp_page()` 가 두 갈래로 분기합니다.
+
+| 상황 | 커널 경로 | 하는 일 |
+|---|---|---|
+| 아직 둘 이상이 프레임을 공유 (`exclusive=0`) | `wp_page_copy` | 새 익명 프레임을 받아 내용을 복사하고, 쓴 쪽의 표 칸만 새 프레임(`rw-`)으로 교체 |
+| 상대가 복사해 떠나거나 종료해 혼자만 매핑 (`exclusive=1`) | `wp_page_reuse` | 부재는 나지만 **복사 없이** 기존 프레임의 쓰기 권한(`rw-`)만 다시 켠다 |
+
+`MAP_PRIVATE` 파일 매핑의 첫 쓰기도 같은 원리입니다. 읽기 동안은 페이지 캐시 프레임을 `r--` 로 가리키다 첫 쓰기에서 새 **익명 프레임**으로 복사해 갈라집니다.
+
+## 실험: /proc/self/pagemap 으로 0 페이지, COW, 재사용 확인
+
+`/proc/self/pagemap` 은 가상 페이지마다 64비트 정보를 줍니다. 63번 비트는 메모리 상주(`present`), 56번 비트는 이 페이지를 한 곳에서만 매핑하는지(`exclusive`, 리눅스 4.2부터), 0 ~ 54번 비트는 물리 프레임 번호(리눅스 4.0부터 `CAP_SYS_ADMIN` 권한 필요, 4.2부터 권한 없으면 `0`)입니다.
+
+권한 없는 일반 프로세스에서 익명 `MAP_PRIVATE` 매핑을 만들고 `fork` 앞뒤의 `present`, `excl`, `ru_minflt` 를 세 번 쟀습니다. 세 번 모두 완전히 같았습니다.
+
+```text
+parent after mmap                 present=0 excl=0 pfn=0x0
+parent read page0='0'             minor +1
+parent after read (zero page)     present=1 excl=0 pfn=0x0
+parent write 'P'                  minor +1
+parent after write 'P'            present=1 excl=1 pfn=0x0
+child  after fork                 present=1 excl=0 pfn=0x0
+child  read page0='P'             minor +0
+child  write 'C'                  minor +1
+child  after write 'C'            present=1 excl=1 pfn=0x0
+parent after child wrote          present=1 excl=1 pfn=0x0
+parent write 'Q' (reuse)          minor +1
+parent after write 'Q'            present=1 excl=1 pfn=0x0
+```
+
+1. 부모 첫 읽기 직후 `present=1, excl=0` 은 공유 **0 페이지**를 가리킨다는 증거이고, `'P'` 쓰기 뒤 `excl=1` 로 바뀌며 단독 익명 프레임을 받았다.
+2. `fork` 직후 `excl=0` 으로 내려갔고, 자식 읽기는 부재 `0`, 자식 `'C'` 쓰기는 작은 부재 `+1` 뒤 `excl=1` 이 되었다.
+3. 자식이 복사해 떠난 뒤 부모 쪽 `pagemap` 은 쓰기도 전에 이미 `excl=1` 이 되었다. 이어 부모가 `'Q'` 를 쓰자 표 칸이 `r--` 였으므로 작은 부재 `+1` 이 나고, 단독 소유라 복사 없이 쓰기만 다시 허용되었다.
+4. 자식이 살아 있는 동안 부모가 먼저 `'R'` 을 쓴 둘째 실험에서도 부모가 `excl=1` 로 옮겨 간 직후 자식의 `excl` 이 `1` 로 바뀌었고, 자식의 `'Q'` 읽기는 부재 `0`, `'S'` 쓰기는 재사용 부재 `+1` 이었다.
+
+> `pfn=0x0` 이 찍힌 것은 일반 사용자에게 `CAP_SYS_ADMIN` 권한이 없어 커널이 물리 프레임 번호를 0 으로 가렸기 때문입니다(`pagemap.html`). 프레임 번호가 가려져도 `present` 와 `exclusive` 비트와 부재 수만으로 0 페이지와 COW 분리 시점을 정확히 확인할 수 있습니다.
+
+## 확인 퀴즈
+
+<Quiz questions={COPY_ON_WRITE_AND_FORK_QUIZ} />
+
+## 출처
+
+- [OSTEP 23장 Complete Virtual Memory Systems](https://pages.cs.wisc.edu/~remzi/OSTEP/vm-complete.pdf)(Operating Systems: Three Easy Pieces, v1.10): 수요 0 채우기(demand zeroing)와 쓰기 시 복사(copy-on-write).
+- [Linux Kernel v6.12 Concepts overview](https://www.kernel.org/doc/html/v6.12/admin-guide/mm/concepts.html)(익명 메모리와 0 페이지) 및 [Examining Process Page Tables](https://www.kernel.org/doc/html/v6.12/admin-guide/mm/pagemap.html)(`pagemap` 비트 0 ~ 54 PFN, 비트 56 독점, 비트 63 상주, `CAP_SYS_ADMIN`).
+- [Linux Kernel v6.12 mm/memory.c](https://github.com/torvalds/linux/blob/v6.12/mm/memory.c): `do_wp_page`, `wp_page_copy`, `wp_page_reuse`.
+- [Linux man-pages fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html), [mmap(2)](https://man7.org/linux/man-pages/man2/mmap.2.html).
+- 이 글의 `pagemap` 과 `fork` COW 실험은 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04, glibc 2.39, gcc 13.3, 일반 권한)에서 C 시험 프로그램으로 3회 반복해 동일 결과를 얻었다.

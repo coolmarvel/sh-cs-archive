@@ -1,0 +1,75 @@
+import { MapsSmapsAndPssScene } from "@/animations/maps-smaps-and-pss/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { MAPS_SMAPS_AND_PSS_QUIZ } from "./maps-smaps-and-pss.quiz";
+
+Suppose four roommates share a $120 living room and each rents a $40 private bedroom. If you ask each roommate how much space they use and sum $160 four times, you get $640, even though the total rent of the apartment is only $280.
+
+Summing **`RSS`** across Linux processes overcounts physical RAM for the exact same reason. Let us see how to read `/proc/<pid>/maps` and `/proc/<pid>/smaps`, why `Shared` and `Private` in `smaps` do not mean `MAP_SHARED` and `MAP_PRIVATE`, and how **`PSS`** fixes the math.
+
+## At a glance
+
+- `/proc/<pid>/maps` lists one virtual memory area (VMA) per line; the fourth permission letter (`s` or `p`) shows the mapping flag (`MAP_SHARED` or `MAP_PRIVATE`).
+- In `/proc/<pid>/smaps`, `Shared_*` vs `Private_*` reflects **how many PTEs currently map each page**, not the mapping flag. A `MAP_SHARED` mapping used by a single process is counted as `Private_Clean`.
+- Writing a page in a file-backed `MAP_PRIVATE` mapping creates an anonymous COW copy, increasing **`Anonymous`** and `Private_Dirty`.
+- Summing `RSS` counts shared libraries and forked pages multiple times; **`PSS` (Proportional Set Size)** divides each shared page by the number of processes mapping it so the sum matches physical RAM.
+
+## Watch it step by step
+
+The first scenario tracks an 8 kB file mapping's `maps` permissions and `smaps` counters across solo `rw-s`, two-process shared `rw-s`, and `rw-p` after writing page 0. The second compares 4 illustrative processes (12 kB shared + 4 kB private each) under `RSS` sum (`64 kB`) vs `PSS` sum (`28 kB`).
+
+- Orange marks solo `rw-s` counted as `Private_Clean`, blue marks shared promotion and `PSS` splitting, purple marks COW anonymous pages, red marks `RSS` overcounting, green marks `PSS` matching real RAM, and dark gray marks baseline values.
+
+<MapsSmapsAndPssScene />
+
+- `smaps` classification: solo `rw-s` reports `Private_Clean 8 kB` ([step 0](?s=0&step=0#anim-1)), flips to `Shared_Clean 8 kB` and `Pss 4 kB` when a second process maps it ([step 1](?s=0&step=1#anim-1)), and writing page 0 of `rw-p` adds `Private_Dirty 4 kB` and `Anonymous 4 kB` ([step 3](?s=0&step=3#anim-1)).
+- RSS sum vs PSS sum: summing `RSS` reaches `64 kB` ([step 1](?s=1&step=1#anim-1)), whereas dividing shared pages by 4 makes the `PSS` sum match real RAM at `28 kB` ([step 3](?s=1&step=3#anim-1)).
+
+## Reading a line of `/proc/pid/maps`
+
+Each line in `/proc/<pid>/maps` describes one VMA across six fields:
+
+```text
+703efbe6f000-703efbe71000 rw-s 00000000 08:30 39332 /tmp/mmap_exp5_smaps.bin
+```
+
+| Field | Example | Meaning |
+|---|---|---|
+| Address range | `703efbe6f000-703efbe71000` | Virtual start and end address (8 kB here) |
+| Permissions | `rw-s` | Read (`r`), write (`w`), exec (`x`/`-`), shared (`s`) or private (`p`) |
+| Offset | `00000000` | Byte offset into the file (hexadecimal) |
+| Device | `08:30` | Device `major:minor` number |
+| Inode | `39332` | File system inode number (`0` for anonymous mappings) |
+| Pathname | `/tmp/mmap_exp5_smaps.bin` | File path; blank means anonymous, or `[heap]` / `[stack]` |
+
+## Lab: three eye-opening numbers in smaps
+
+We mapped an 8,192-byte (2-page) file under three conditions and read the exact counters from `/proc/self/smaps`:
+
+| Condition (perms) | `Rss` / `Pss` | `Shared_Clean` | `Private` (Clean / Dirty) | `Anonymous` |
+|---|---|---|---|---|
+| 1. Single `MAP_SHARED` (`rw-s`) | 8 / 8 kB | **0 kB** | **8 kB** / 0 kB | 0 kB |
+| 2. Parent + child `MAP_SHARED` (`rw-s`) | 8 / **4 kB** | **8 kB** | 0 kB / 0 kB | 0 kB |
+| 3. Single `MAP_PRIVATE` (`rw-p`, P0 write) | 8 / 8 kB | 0 kB | 4 kB / **4 kB** | **4 kB** |
+
+Those three rows clear up three common misconceptions at once:
+
+1. **Why a `MAP_SHARED` mapping shows `Private_Clean`**: as Linux's `filesystems/proc.html` documents, `Shared` and `Private` in `smaps` count **how many PTEs currently map the page**, not the VMA flag. With one PTE attached, `rw-s` counts as `Private_Clean`; the moment a second process maps it, it flips to `Shared_Clean`.
+2. **Why a file mapping grows `Anonymous`**: `Anonymous` counts memory not belonging to any file. Writing page 0 in a file-backed `MAP_PRIVATE` mapping replaces that page with a private anonymous copy, adding 4 kB to both `Anonymous` and `Private_Dirty`, while untouched page 1 remains `Private_Clean 4 kB`.
+3. **Why `PSS` drops from `8 kB` to `4 kB`**: when parent and child both map the same 8 kB in row 2, each process keeps `Rss: 8 kB`, but `Pss` becomes `8 / 2 = 4 kB`.
+
+## When summing RSS exceeds physical RAM: use PSS
+
+If 100 processes map the same shared library, `ps` and `top` include the library's full size in every process's `RSS`. Summing `RSS` across all processes can easily exceed the total RAM installed in the machine.
+
+- To estimate a process's **fair proportional share of physical RAM**, check **`Pss`** in `/proc/<pid>/smaps` or the fast rollup file `/proc/<pid>/smaps_rollup`.
+- To see the process's **uniquely mapped footprint (USS)**, add `Private_Dirty + Private_Clean` (note that private `Anonymous` is already a subset inside them, not an extra term to add). On exit, private **`Anonymous`** pages are freed immediately, whereas file-backed `Private_Clean` pages can stay resident in the page cache for reuse.
+
+## Check your understanding
+
+<Quiz questions={MAPS_SMAPS_AND_PSS_QUIZ} />
+
+## Sources
+
+- [Linux man-pages proc_pid_maps(5)](https://man7.org/linux/man-pages/man5/proc_pid_maps.5.html): address range, permissions (`p`/`s`), offset, device, inode, and pathname.
+- [Linux man-pages proc_pid_smaps(5)](https://man7.org/linux/man-pages/man5/proc_pid_smaps.5.html) and [Linux Kernel v6.12 The /proc Filesystem](https://www.kernel.org/doc/html/v6.12/filesystems/proc.html): `Rss`, `Pss`, single-PTE `MAP_SHARED` pages counted as private, anonymous COW copies in `MAP_PRIVATE`, and `smaps_rollup`.
+- The three-row `smaps` table was captured directly from `/proc/self/smaps` using a C test program on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04, ext4 `/tmp`, glibc 2.39, gcc 13.3).

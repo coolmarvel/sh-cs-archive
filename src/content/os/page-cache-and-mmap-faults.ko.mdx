@@ -1,0 +1,83 @@
+import { PageCacheAndMmapFaultsScene } from "@/animations/page-cache-and-mmap-faults/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { PAGE_CACHE_AND_MMAP_FAULTS_QUIZ } from "./page-cache-and-mmap-faults.quiz";
+
+`mmap` 으로 1 GiB 파일을 열어도 호출은 순식간에 돌아옵니다. 커널이 **페이지를 한 장도 미리 올리지 않고** 가상 주소 영역(VMA) 장부 한 줄만 적어 두기 때문입니다.
+
+페이지 표 칸이 채워지는 순간은 그 주소를 처음 건드려 **페이지 부재**가 날 때입니다. 그런데 이미 읽어 표 칸이 차 있는 `MAP_SHARED` 페이지에 처음 쓸 때도 작은 부재가 한 번 더 납니다. 그 까닭과, 커널이 눈치채지 못하게 미리 올려 두는 이웃 페이지까지 살펴봅니다.
+
+## 한눈에 보기
+
+- `mmap` 직후에는 페이지 표 칸이 모두 `P=0` 으로 비어 있다. 첫 접근에서 디스크 I/O 가 필요하면 **큰 부재(`ru_majflt`)**, 캐시 적중이나 권한 갱신만 하면 **작은 부재(`ru_minflt`)**다.
+- 더티 페이지를 추적하는 파일 시스템의 `MAP_SHARED` 매핑은 첫 읽기 때 표 칸을 **읽기 전용(`r--`)**으로 걸어 둔다. 첫 쓰기에서 작은 부재가 나야 커널이 복사 없이 쓰기를 허용하며 페이지를 더티로 기록할 수 있다(`vma_wants_writenotify`).
+- 한 페이지만 읽어도 커널은 **readahead** 로 뒤 페이지를 캐시에 미리 읽고(`mincore=[1,1]`), **fault-around**(`do_fault_around`)로 이웃 표 칸까지 채워 `smaps` 의 `Rss` 를 늘린다.
+- 첫 접근 지연을 피하고 싶으면 `MAP_POPULATE` 로 페이지 표와 파일 읽기를 미리 끝낼 수 있다.
+
+## 애니메이션으로 보기
+
+첫 시나리오는 차가운 `MAP_SHARED` 파일의 첫 읽기, 반복 읽기, 첫 쓰기 알림, `pread` 적중을 차례로 따라갑니다. 둘째 시나리오는 `s[0]` 만 읽었는데 readahead 와 fault-around 가 Page 1 까지 채워 `smaps Rss=8 kB` 가 되고 `s[4096]` 이 부재 0 으로 끝나는 모습입니다.
+
+- 빨간색은 디스크를 읽는 큰 부재, 주황색은 쓰기 알림이나 선행 적재(readahead, fault-around), 초록색은 부재 0 적중, 파란색은 캐시 적재, 어두운 회색은 기준 상태, 점선은 비어 있는 칸이다.
+
+<PageCacheAndMmapFaultsScene />
+
+- 첫 읽기와 쓰기 알림: 첫 읽기는 큰 부재 `+1` 로 `F0` 을 `r--` 에 걸고([1단계](?s=0&step=1#anim-1)), 첫 쓰기 `s[0]='X'` 는 작은 부재 `+1` 로 복사 없이 `rw-` 와 더티를 켭니다([3단계](?s=0&step=3#anim-1)). `pread` 도 곧바로 `'X'` 를 받습니다([4단계](?s=0&step=4#anim-1)).
+- readahead 와 fault-around: `s[0]` 만 읽었는데 readahead 가 `F1` 을 미리 올리고([2단계](?s=1&step=2#anim-1)) fault-around 가 `PTE 1` 까지 걸어 `Rss 8 kB` 가 되며([3단계](?s=1&step=3#anim-1)), `s[4096]` 읽기는 부재 0 입니다([4단계](?s=1&step=4#anim-1)).
+
+## 큰 부재와 작은 부재, 그리고 첫 쓰기 부재
+
+`getrusage(2)` 는 디스크 입출력 여부에 따라 페이지 부재를 둘로 나누어 셉니다.
+
+| 이름 | `getrusage` 필드 | 언제 늘어나나 |
+|---|---|---|
+| 큰 부재 (major fault) | `ru_majflt` | 캐시에 페이지가 없어 저장 장치에서 읽어 올 때 |
+| 작은 부재 (minor fault) | `ru_minflt` | 디스크 입출력 없이 캐시 페이지 연결, 권한 승격, 익명 페이지 할당만 할 때 |
+
+이미 읽어서 `F0` 이 표 칸에 걸려 있는데도 `MAP_SHARED` 첫 쓰기에서 작은 부재가 나는 까닭은 커널 소스 `mm/vma.c` 의 **`vma_wants_writenotify`** 와 `mm/memory.c` 에 적혀 있습니다.
+
+1. 더러운 페이지를 추적하는 파일 시스템(예: ext4)의 공유 쓰기 매핑은 첫 읽기 때 표 칸을 일부러 **읽기 전용(`r--`)**으로 설치한다.
+2. 프로그램이 그 페이지에 처음 쓰면 쓰기 보호 부재(작은 부재)가 커널로 들어온다.
+3. 커널은 공유 매핑이므로 페이지를 복사하지 않고(`wp_page_shared` -> `wp_page_reuse` 경로) 쓰기 권한(`rw-`)만 켠 뒤 페이지를 더티로 표시해 나중 되쓰기 목록에 올린다.
+
+## 실험: 접근마다 부재 수, mincore, smaps Rss 재기
+
+8,192바이트 파일(2페이지)을 `fsync` 뒤 `POSIX_FADV_DONTNEED` 로 캐시에서 완전히 내보내고, `MAP_SHARED` 와 `MAP_PRIVATE` 매핑을 차례로 건드려 `getrusage`, `mincore(2)`, `smaps` 를 세 번 쟀습니다. 세 번 모두 똑같은 결과가 나왔습니다.
+
+```text
+before touch:              mincore=[0,0]  smaps_Rss=0 kB
+shared: first read p[0]    minor +0  major +1
+after p[0] read:           mincore=[1,1]  smaps_Rss=8 kB
+shared: read p[0] again    minor +0  major +0
+shared: read p[4096]       minor +0  major +0
+shared: write p[0]='X'     minor +1  major +0   (pread -> 'X')
+private: first read p[0]   minor +1  major +0
+private: write p[0]='Y'    minor +1  major +0
+private: write p[0] again  minor +0  major +0   (mapping 'Y', file 'X')
+```
+
+- **공유 첫 읽기**: 캐시가 비어 큰 부재 `+1`. 두 번째 읽기는 부재 0.
+- **공유 첫 쓰기**: 표 칸이 `r--` 였으므로 작은 부재 `+1`(복사 없는 쓰기 알림).
+- **개인 첫 읽기**: 앞의 공유 매핑이 이미 페이지를 캐시에 올려 두어 디스크 I/O 없는 작은 부재 `+1`.
+- **개인 첫 쓰기**: 쓰기 시 복사(COW)가 일어나 익명 사본을 만드는 작은 부재 `+1`.
+
+## 부재 수에 숨어 있는 커널의 선행 작업 둘
+
+위 출력의 셋째 줄과 다섯째 줄이 특히 흥미롭습니다. 프로그램은 `p[0]` 한 바이트만 읽었는데 **`mincore` 가 `[1, 1]`**, **`smaps` 의 `Rss` 가 4 kB 가 아니라 8 kB** 였고, 뒤이은 `p[4096]` 첫 읽기가 부재 0 이었습니다.
+
+| 커널 동작 | 하는 일 | 실험의 증거 |
+|---|---|---|
+| **readahead** | 순차 읽기를 예상해 뒤쪽 파일 페이지를 캐시에 미리 읽는다 | `p[0]` 만 읽었는데 `mincore` 가 Page 1 도 상주(`1`)로 답함 |
+| **fault-around** (`do_fault_around`) | 이미 캐시에 있는 이웃 페이지까지 한꺼번에 표 칸(PTE)에 건다 | `smaps` `Rss` 가 `8 kB` 로 늘고 `p[4096]` 읽기가 부재 `0` |
+
+실행 도중 첫 접근 부재를 아예 겪고 싶지 않다면 `mmap` 플래그에 **`MAP_POPULATE`** 를 넘겨 매핑 시점에 페이지 표 채우기와 파일 미리 읽기를 앞당길 수 있습니다([페이지 부재, 요구 페이징과 SIGSEGV](/learn/os/page-faults-and-demand-paging/)).
+
+## 확인 퀴즈
+
+<Quiz questions={PAGE_CACHE_AND_MMAP_FAULTS_QUIZ} />
+
+## 출처
+
+- [Linux man-pages mmap(2)](https://man7.org/linux/man-pages/man2/mmap.2.html)(`MAP_POPULATE`), [getrusage(2)](https://man7.org/linux/man-pages/man2/getrusage.2.html)(`ru_minflt`, `ru_majflt`), [mincore(2)](https://man7.org/linux/man-pages/man2/mincore.2.html), [posix_fadvise(2)](https://man7.org/linux/man-pages/man2/posix_fadvise.2.html).
+- [Linux Kernel v6.12 Concepts overview](https://www.kernel.org/doc/html/v6.12/admin-guide/mm/concepts.html): 페이지 캐시와 더러운 페이지.
+- [Linux Kernel v6.12 mm/vma.c](https://github.com/torvalds/linux/blob/v6.12/mm/vma.c)(`vma_wants_writenotify`) 및 [mm/memory.c](https://github.com/torvalds/linux/blob/v6.12/mm/memory.c)(`do_wp_page`, `do_fault_around`).
+- 이 글의 부재 수, `mincore`, `smaps` 실험은 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04, ext4 `/tmp`, glibc 2.39, gcc 13.3)에서 C 시험 프로그램으로 3회 반복해 동일 결과를 확인했다.

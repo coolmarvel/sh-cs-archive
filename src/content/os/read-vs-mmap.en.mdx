@@ -1,0 +1,86 @@
+import { ReadVsMmapScene } from "@/animations/read-vs-mmap/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { READ_VS_MMAP_QUIZ } from "./read-vs-mmap.quiz";
+
+Picture a heavy reference dictionary in a library. Copying passages into your own notebook is like calling `read`; sitting right at the library desk and pointing straight at the open pages is **`mmap`**.
+
+Once a file region is attached to your process's virtual address space, **reading and writing memory addresses reads and writes the file**. The page tables from [Paging and address translation](/en/learn/os/memory/paging/) and the page cache from [Page replacement](/en/learn/os/memory/replacement/) come together directly here.
+
+## At a glance
+
+- Both `read` and `mmap` go through the kernel **page cache**. `read` copies bytes into a user buffer, while `mmap` points the page table directly at the cached frame with zero copy.
+- Mappings come in two kinds: **file-backed mappings** (initialized from a file) and **anonymous mappings** (`MAP_ANONYMOUS`, zero-initialized with no backing file).
+- Calling `close(fd)` after `mmap` does not invalidate the mapping; the process's VMA (virtual memory area) keeps the file reference alive.
+- Files map in whole page-size units: touching a page beyond EOF delivers **`SIGBUS`**, whereas writing to a `PROT_READ` mapping delivers **`SIGSEGV`**.
+
+## Watch it step by step
+
+The first scenario contrasts `read` buffer copying with `mmap` direct mapping and survival after `close(fd)`. The second shows a 100-byte file's zero-filled tail alongside `SIGBUS` (past truncated EOF) and `SIGSEGV` (write to `PROT_READ`).
+
+- Orange marks `read` copies, tail writes, or truncation warnings; blue marks `mmap` direct mapping; green marks survival after `close(fd)` or valid pages; red and the X mark `SIGBUS`/`SIGSEGV` and closed `fd`; dark gray marks baseline slots; dashed boxes mark empty or closed slots.
+
+<ReadVsMmapScene />
+
+- `read` vs `mmap`: `read` copies `F0` into `buf` ([step 1](?s=0&step=1#anim-1)), whereas `mmap` links `VMA + PTE` straight to `F0` with zero byte copy ([step 2](?s=0&step=2#anim-1)) and keeps working after `close(fd)` ([step 3](?s=0&step=3#anim-1)).
+- EOF & signals: writes past byte 99 of a 100-byte file never persist ([step 1](?s=1&step=1#anim-1)); touching page 1 after `ftruncate(4096)` triggers `SIGBUS (7)` ([step 3](?s=1&step=3#anim-1)), while writing to `PROT_READ` triggers `SIGSEGV (11)` ([step 4](?s=1&step=4#anim-1)).
+
+## read vs mmap: what they share and where they split
+
+Whenever the kernel reads a file from storage, it caches the pages in the **page cache**. Both `read` and `mmap` sit on top of this same cache, but they hand bytes to user space differently.
+
+| Aspect | `read` / `pread` | `mmap` |
+|---|---|---|
+| Mechanism | Copies bytes from page cache to user buffer | Links page cache frame directly into the page table (PTE) |
+| Overhead | System call + copy on every call | VMA creation, first-touch page faults, `munmap` teardown |
+| Best fit | Small files read sequentially once | Large files read randomly many times, multi-process sharing |
+
+A mapping can be **file-backed** (backed by a file) or **anonymous** (`MAP_ANONYMOUS`, starting filled with zeroes and backed by no file). A process's stack and heap are implicit anonymous mappings.
+
+## The six mmap arguments and page-boundary rules
+
+The POSIX/Linux `mmap(2)` system call takes six arguments and returns **`MAP_FAILED`** (`(void *) -1`) on error, not `NULL`.
+
+```text
+addr = mmap(hint_addr, length, prot, flags, fd, offset)
+```
+
+| # | Argument | Meaning |
+|---|---|---|
+| 1 | `hint_addr` | Requested start address; usually `NULL` to let the kernel choose |
+| 2 | `length` | Mapping length in bytes |
+| 3 | `prot` | Protection flags (`PROT_READ`, `PROT_WRITE`, `PROT_EXEC`, `PROT_NONE`) |
+| 4 | `flags` | Visibility and kind (`MAP_SHARED`, `MAP_PRIVATE`, `MAP_ANONYMOUS`, etc.) |
+| 5 | `fd` | Open file descriptor (ignored on Linux with `MAP_ANONYMOUS`, pass `-1` and `offset = 0` for portability) |
+| 6 | `offset` | Starting offset in the file; must be a multiple of `sysconf(_SC_PAGE_SIZE)` |
+
+Files are mapped in multiples of the page size (4,096 bytes on this host). When a file's length is not a multiple of the page size, the remaining bytes of the last page are **zero-filled**, and writes into that tail are not written out to the file.
+
+1. Closing `fd` right after `mmap` leaves the mapping intact because the VMA, not the descriptor, holds the reference until `munmap` or process exit.
+2. Accessing a mapped page that lies wholly beyond the current end of the file (for instance after `ftruncate`) delivers **`SIGBUS`** (signal 7 on x86-64 Linux).
+3. Writing to a mapping created with `PROT_READ` violates page protection and delivers **`SIGSEGV`** (signal 11).
+
+## Lab: boundary checks and small one-shot vs large random speed
+
+In our host test, closing `fd` right after `mmap` and writing `'K'` to byte 0 still updated the file (`pread` read `'K'` after reopening). Writing `'Z'` to byte 100 of a 100-byte file left file size at 100 bytes and byte 100 returned `0` when remapped.
+
+Truncating an 8,192-byte mapping to 4,096 bytes and reading byte 4,096 terminated a child process with `SIGBUS (7)`, whereas writing to a `PROT_READ` mapping terminated a child with `SIGSEGV (11)`.
+
+To compare performance, we benchmarked two workloads on a warm page cache (three runs each). For the 32 MiB random read benchmark, the `mmap` side mapped the file once with warmed PTEs before timing the 500,000 reads:
+
+| Workload (3 runs each) | `pread` | `mmap` | Takeaway |
+|---|---|---|---|
+| Small 16 KiB one-shot read x 20,000 | 7.39 / 7.16 / 7.33 ms | 85.97 / 113.42 / 106.02 ms | **`pread` is ~12 to 16x faster** |
+| Large 32 MiB random 4-byte reads x 500,000 | 164.59 / 204.34 / 217.47 ms | 5.28 / 5.75 / 6.54 ms | **`mmap` is ~31 to 36x faster** |
+
+> Assuming `mmap` is always faster than `read` is a classic trap. Setting up a VMA, taking page faults, and tearing down PTEs on `munmap` costs far more than copying 16 KiB once. Once a large file stays mapped across hundreds of thousands of random reads, skipping syscalls and copies makes `mmap` dramatically faster.
+
+## Check your understanding
+
+<Quiz questions={READ_VS_MMAP_QUIZ} />
+
+## Sources
+
+- [Linux man-pages mmap(2)](https://man7.org/linux/man-pages/man2/mmap.2.html): the six arguments, `sysconf(_SC_PAGE_SIZE)` alignment for `offset`, `MAP_FAILED`, zero-filled partial last page and tail writes, survival after `close(fd)`, `SIGBUS`, and `SIGSEGV`.
+- [Linux man-pages sysconf(3)](https://man7.org/linux/man-pages/man3/sysconf.3.html), [ftruncate(2)](https://man7.org/linux/man-pages/man2/ftruncate.2.html), [pread(2)](https://man7.org/linux/man-pages/man2/pread.2.html).
+- [Linux Kernel v6.12 Concepts overview](https://www.kernel.org/doc/html/v6.12/admin-guide/mm/concepts.html): file-backed mappings, anonymous mappings, and the page cache.
+- Boundary checks and 16 KiB / 32 MiB benchmarks were measured three times each using C test programs on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04, ext4 `/tmp`, glibc 2.39, gcc 13.3).

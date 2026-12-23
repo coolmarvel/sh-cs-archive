@@ -1,0 +1,84 @@
+import { MsyncMunmapAndWindowsScene } from "@/animations/msync-munmap-and-windows/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { MSYNC_MUNMAP_AND_WINDOWS_QUIZ } from "./msync-munmap-and-windows.quiz";
+
+Imagine jotting notes on a whiteboard before leaving a meeting room. Copying them into a permanent notebook before you leave is **`msync(MS_SYNC)`**; packing up your chair and leaving the room is **`munmap`**.
+
+Let us trace when changes to a mapped file actually reach disk, what happens to physical frames after `munmap`, and how **Windows** splits Linux's single `mmap` call into a two-step design.
+
+## At a glance
+
+- Without `msync(MS_SYNC)`, there is no guarantee that writes to a `MAP_SHARED` mapping reach disk before `munmap`. On Linux since 2.6.19, **`MS_ASYNC`** is effectively a **no-op**.
+- `munmap` removes the VMA and PTEs (subsequent accesses trigger `SIGSEGV`): **page cache frames stay resident** for reuse, whereas **private anonymous copies are freed**.
+- Even after closing `fd` and unlinking the filename, the underlying file blocks remain allocated while the mapping stays alive.
+- Windows divides file mapping into **`CreateFileMappingW`** (section object) and **`MapViewOfFile`** (address-space view), with `FILE_MAP_COPY` providing copy-on-write backed by the paging file.
+
+## Watch it step by step
+
+The first scenario runs `MS_ASYNC`, `MS_SYNC`, `munmap`, and an invalid post-unmap access (`SIGSEGV`) on dirty shared `F0` and private copy `F1`. The second walks through Windows' two-step `CreateFileW -> CreateFileMappingW -> MapViewOfFile` setup and `UnmapViewOfFile + CloseHandle` cleanup.
+
+- Orange marks dirty or un-flushed state, green marks synced disk or completed cleanup, blue marks retained cache or section creation, purple marks private COW copies and `FILE_MAP_COPY`, red and X marks show `SIGSEGV` and unmapped VMAs, dashed boxes mark freed slots, and dark gray marks baseline state. `map=0` means zero live mappings point to the cached frame.
+
+<MsyncMunmapAndWindowsScene />
+
+- `msync` & `munmap`: Linux `MS_ASYNC` does not wait for disk ([step 1](?s=0&step=1#anim-1)), while `MS_SYNC` flushes `'X'` to disk before returning ([step 2](?s=0&step=2#anim-1)). After `munmap`, cache `F0` stays resident while private `F1` is freed ([step 3](?s=0&step=3#anim-1)), and touching the old address raises `SIGSEGV (11)` ([step 4](?s=0&step=4#anim-1)).
+- Windows 2-step map: `CreateFileMappingW` creates the section object ([step 1](?s=1&step=1#anim-1)), `MapViewOfFile` attaches a view ([step 2](?s=1&step=2#anim-1)), and `UnmapViewOfFile` plus `CloseHandle` close everything in either order ([step 3](?s=1&step=3#anim-1)).
+
+## msync: guaranteeing changes reach storage
+
+Bytes written to a `MAP_SHARED` mapping sit dirty in the page cache until the kernel flushes them. The `msync(2)` manual states that without calling `msync`, there is **no guarantee** that modifications are written back before `munmap`.
+
+| Flag | Behavior |
+|---|---|
+| `MS_SYNC` | Requests an update and **waits until writeback completes** |
+| `MS_ASYNC` | Schedules an update and returns immediately in POSIX; **since Linux 2.6.19 it is effectively a no-op** because the kernel already tracks dirty pages and flushes them as needed |
+| `MS_INVALIDATE` | Asks to invalidate other mappings of the same file so they observe the updated contents |
+
+Changes in a `MAP_PRIVATE` mapping live only in private anonymous copies, so `msync` never writes them to the file. When durability across crashes matters, always use `MS_SYNC`.
+
+## Fate of physical frames after munmap
+
+Calling `munmap(addr, length)` removes the VMA and clears its PTEs. Accessing an unmapped address afterward raises **`SIGSEGV`**.
+
+What happens to the physical frames underneath depends on their kind:
+
+| Frame kind | After `munmap` |
+|---|---|
+| File page cache frame | **Remains in the page cache** (`map=0`) so later `read` or `mmap` calls reuse it with zero disk I/O |
+| `MAP_PRIVATE` anonymous copy | Loses its last reference and is **freed immediately** |
+
+While a mapping remains active, neither `close(fd)` nor `unlink(2)` frees the file's disk blocks because the VMA still holds a reference to the open file object. Space is reclaimed only after all descriptors and mappings are released.
+
+### Lab: 32 MiB dirty MS_ASYNC vs MS_SYNC and cache survival after munmap
+
+We dirtied all 8,192 pages of a 32 MiB `MAP_SHARED` file, timed `msync(MS_ASYNC)` and `msync(MS_SYNC)`, remapped after `munmap` to count resident pages with `mincore(2)`, and touched an unmapped address in a child process (three runs each):
+
+| Run (32 MiB = 8,192 pages) | `msync(MS_ASYNC)` | `msync(MS_SYNC)` | Resident via `mincore` after `munmap` |
+|---|---|---|---|
+| Run 1 | **0.002 ms** | **21.34 ms** | `8,192 / 8,192` (all stayed cached) |
+| Run 2 | **0.002 ms** | **24.94 ms** | `8,192 / 8,192` (all stayed cached) |
+| Run 3 | **0.003 ms** | **30.44 ms** | `8,192 / 8,192` (all stayed cached) |
+
+On Linux, `MS_ASYNC` returned in 2 to 3 microseconds (effectively a no-op), while `MS_SYNC` waited 21 to 30 ms for disk writeback. All 8,192 pages stayed resident in the page cache after `munmap`, and accessing an unmapped anonymous address terminated the child with `SIGSEGV (11)`.
+
+## Windows: CreateFileMappingW and MapViewOfFile
+
+Whereas Linux maps a file in one `mmap` call, Windows splits the job into **two explicit steps**:
+
+1. **`CreateFileMappingW`**: creates or opens a **file mapping object** (also called a **section object**) linked to a file handle. Giving it a name lets other processes open the same object to share memory.
+2. **`MapViewOfFile`**: maps a **view** of that object into the calling process's virtual address space.
+3. **Copy-on-write view (`FILE_MAP_COPY`)**: on the first write to a page, Windows copies it to a private page backed by the **paging file**, matching Linux's swappable anonymous COW copy under `MAP_PRIVATE`.
+4. **Full cleanup**: release every view with **`UnmapViewOfFile`** and close the mapping object handle with **`CloseHandle`**. The two calls can happen in either order.
+
+> Just as Linux `mmap` regions keep their attributes across `fork`, Windows processes share mapped memory by opening the same named file mapping object or inheriting its handle.
+
+## Check your understanding
+
+<Quiz questions={MSYNC_MUNMAP_AND_WINDOWS_QUIZ} />
+
+## Sources
+
+- [Linux man-pages msync(2)](https://man7.org/linux/man-pages/man2/msync.2.html): `MS_SYNC`, `MS_ASYNC` no-op behavior since Linux 2.6.19, `MS_INVALIDATE`, and lack of writeback guarantee before `munmap` without `msync`.
+- [Linux man-pages mmap(2)](https://man7.org/linux/man-pages/man2/mmap.2.html) (`munmap` and `SIGSEGV`), [mincore(2)](https://man7.org/linux/man-pages/man2/mincore.2.html), [unlink(2)](https://man7.org/linux/man-pages/man2/unlink.2.html) (file blocks stay allocated while references remain).
+- [Microsoft Learn: File Mapping](https://learn.microsoft.com/en-us/windows/win32/memory/file-mapping), [CreateFileMappingW](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-createfilemappingw), [MapViewOfFile](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-mapviewoffile): section objects, `FILE_MAP_COPY` and the paging file, and order-independent `UnmapViewOfFile` + `CloseHandle`.
+- The 32 MiB `msync` timings, post-`munmap` `mincore` residency check, and `SIGSEGV` check were run three times using a C test program on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04, ext4 `/tmp`, glibc 2.39, gcc 13.3).

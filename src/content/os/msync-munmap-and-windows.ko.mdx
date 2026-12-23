@@ -1,0 +1,84 @@
+import { MsyncMunmapAndWindowsScene } from "@/animations/msync-munmap-and-windows/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { MSYNC_MUNMAP_AND_WINDOWS_QUIZ } from "./msync-munmap-and-windows.quiz";
+
+화이트보드에 메모를 적어 두고 방을 나가는 상황을 떠올려 봅니다. 메모를 종이 노트에 옮겨 적고 나가야 안전한 일이 **`msync(MS_SYNC)`** 이고, 화이트보드 앞 내 자리를 접고 나오는 일이 **`munmap`** 입니다.
+
+공유 매핑에 쓴 바이트가 실제로 디스크에 닿는 시점, `munmap` 뒤 페이지 캐시와 익명 복사본의 갈라지는 운명, 그리고 리눅스 `mmap` 한 번을 두 단계로 나누는 **윈도우의 파일 매핑**까지 정리합니다.
+
+## 한눈에 보기
+
+- 공유 매핑에 쓴 변경은 `msync(MS_SYNC)` 없이는 `munmap` 전에 디스크에 쓰인다는 보장이 없다. 반대로 리눅스 2.6.19 이후 **`MS_ASYNC`** 는 사실상 아무 일도 하지 않는다(no-op).
+- `munmap` 은 VMA 와 페이지 표 칸을 지우며(이후 접근 시 `SIGSEGV`), **페이지 캐시 프레임은 캐시에 그대로 남고 개인 익명 복사본만 해제**된다.
+- 파일 서술자(`fd`)를 닫고 파일 이름까지 `unlink` 로 지워도 매핑이 살아 있는 동안 파일 블록은 해제되지 않는다.
+- 윈도우는 리눅스의 `mmap` 한 번을 **`CreateFileMappingW`(섹션 객체)**와 **`MapViewOfFile`(뷰 매핑)** 두 단계로 나누며, `FILE_MAP_COPY` 가 페이징 파일 기반 쓰기 시 복사 뷰를 만든다.
+
+## 애니메이션으로 보기
+
+첫 시나리오는 더티 공유 `F0` 과 개인 사본 `F1` 에 `MS_ASYNC`, `MS_SYNC`, `munmap`, 그리고 해제 주소 재접근(`SIGSEGV`)을 차례로 적용합니다. 둘째 시나리오는 윈도우의 `CreateFileW -> CreateFileMappingW -> MapViewOfFile` 2단계 생성과 `UnmapViewOfFile + CloseHandle` 정리 흐름입니다.
+
+- 주황색은 더티 상태나 `MS_ASYNC` 미반영, 초록색은 `MS_SYNC` 디스크 동기화와 정리 완료, 파란색은 캐시 유지나 섹션 생성, 보라색은 개인 COW 사본과 `FILE_MAP_COPY`, 빨간색과 X 표시는 `SIGSEGV` 와 해제된 VMA, 점선은 해제된 칸, 어두운 회색은 기준 상태다. `map=0` 은 현재 매핑한 프로세스가 0곳임을 뜻한다.
+
+<MsyncMunmapAndWindowsScene />
+
+- `msync` 와 `munmap`: 리눅스 `MS_ASYNC` 는 디스크를 기다리지 않지만([1단계](?s=0&step=1#anim-1)), `MS_SYNC` 는 디스크에 `'X'` 를 쓰고 돌아옵니다([2단계](?s=0&step=2#anim-1)). `munmap` 뒤 캐시 `F0` 은 남고 개인 사본 `F1` 은 풀리며([3단계](?s=0&step=3#anim-1)), 옛 주소 접근은 `SIGSEGV(11)` 입니다([4단계](?s=0&step=4#anim-1)).
+- 윈도우 2단계 매핑: `CreateFileMappingW` 로 섹션 객체를 만들고([1단계](?s=1&step=1#anim-1)) `MapViewOfFile` 로 뷰를 붙인 뒤([2단계](?s=1&step=2#anim-1)) `UnmapViewOfFile` 과 `CloseHandle` 로 순서에 상관없이 닫습니다([3단계](?s=1&step=3#anim-1)).
+
+## msync: 디스크에 정말 쓰였는지 확인하기
+
+공유 매핑(`MAP_SHARED`)에 쓴 데이터는 페이지 캐시에 더티 상태로 머물다가 커널이 정한 시점에 저장 장치로 나갑니다. `msync(2)` 설명서는 이 호출 없이는 `munmap` 을 부르기 전에 변경이 파일에 쓰인다는 **보장이 없다**고 명시합니다.
+
+| 플래그 | 하는 일 |
+|---|---|
+| `MS_SYNC` | 저장 장치 갱신을 요청하고 **끝날 때까지 기다린 뒤** 돌아온다 |
+| `MS_ASYNC` | POSIX 에서는 갱신 예약 뒤 즉시 반환. **리눅스 2.6.19 부터는 사실상 no-op** (커널이 더티 페이지를 이미 추적해 필요할 때 되쓰기 때문) |
+| `MS_INVALIDATE` | 같은 파일의 다른 매핑들이 새 내용을 보도록 무효화를 요청한다 |
+
+`MAP_PRIVATE` 매핑의 변경은 개인 익명 사본에만 있으므로 `msync` 를 불러도 파일로 나가지 않습니다. 데이터베이스 로그나 중요 설정처럼 전원 차단에도 살아남아야 하는 쓰기는 반드시 `MS_SYNC` 를 씁니다.
+
+## munmap 뒤 물리 프레임의 운명
+
+`munmap(addr, length)` 을 부르면 커널은 해당 VMA 와 페이지 표 칸(PTE)을 지웁니다. 그 뒤 그 주소를 다시 읽거나 쓰면 매핑 없는 주소 접근이라 **`SIGSEGV`** 가 옵니다.
+
+이때 물리 프레임이 어떻게 되는지는 종류에 따라 갈립니다.
+
+| 프레임 종류 | `munmap` 뒤 |
+|---|---|
+| 파일 페이지 캐시 프레임 | **메모리에 그대로 남는다** (`map=0`). 다음 `read` 나 `mmap` 이 디스크 없이 재사용 |
+| `MAP_PRIVATE` 익명 복사본 | 마지막 참조가 사라지므로 **즉시 해제** |
+
+매핑이 살아 있는 동안은 `close(fd)` 로 서술자를 닫거나 `unlink(2)` 로 파일 이름을 지워도 커널이 파일 객체 참조를 유지하므로 디스크 블록이 해제되지 않습니다. 모든 서술자와 매핑이 풀려야 비로소 공간이 반환됩니다.
+
+### 실험: 32 MiB 더티 매핑의 MS_ASYNC 대 MS_SYNC 와 munmap 뒤 캐시
+
+32 MiB(8,192페이지) `MAP_SHARED` 파일의 모든 페이지를 고쳐 더티로 만든 뒤 `MS_ASYNC` 시간, `MS_SYNC` 시간, `munmap` 뒤 다시 매핑해 `mincore(2)` 로 잰 상주 페이지 수, 그리고 해제된 주소 접근 시그널을 세 번 쟀습니다.
+
+| 실행 (32 MiB = 8,192페이지) | `msync(MS_ASYNC)` | `msync(MS_SYNC)` | `munmap` 뒤 `mincore` 상주 |
+|---|---|---|---|
+| 1회 | **0.002 ms** | **21.34 ms** | `8,192 / 8,192` (전부 캐시 유지) |
+| 2회 | **0.002 ms** | **24.94 ms** | `8,192 / 8,192` (전부 캐시 유지) |
+| 3회 | **0.003 ms** | **30.44 ms** | `8,192 / 8,192` (전부 캐시 유지) |
+
+리눅스에서 `MS_ASYNC` 는 2 ~ 3마이크로초 만에 돌아오는 사실상 no-op 이었고, `MS_SYNC` 는 실제로 디스크 쓰기를 기다려 21 ~ 30 ms 가 걸렸습니다. `munmap` 뒤에도 8,192페이지 전체가 페이지 캐시에 남아 있었고, `munmap` 한 익명 주소를 건드린 자식 프로세스는 `SIGSEGV(11)` 로 종료했습니다.
+
+## 윈도우: CreateFileMappingW 와 MapViewOfFile
+
+리눅스가 `mmap` 한 번으로 파일과 주소 공간을 잇는 반면, 윈도우는 이 일을 **두 단계**로 나눕니다.
+
+1. **`CreateFileMappingW`**: 열린 파일 핸들에 대해 **파일 매핑 객체**(커널 내부 이름 **섹션 객체**)를 만들거나 엽니다. 객체에 이름을 붙이면 다른 프로세스가 같은 이름으로 열어 데이터를 공유할 수 있습니다.
+2. **`MapViewOfFile`**: 섹션 객체의 일부 또는 전체를 호출한 프로세스의 가상 주소 공간에 **뷰(view)**로 매핑합니다.
+3. **쓰기 시 복사 뷰(`FILE_MAP_COPY`)**: 이 플래그를 주면 프로세스가 쓸 때 원래 페이지를 그 프로세스만의 새 페이지로 복사하고, 새 페이지는 **페이징 파일**이 받쳐 줍니다. 리눅스 `MAP_PRIVATE` 의 스왑 가능한 익명 사본과 같은 구조입니다.
+4. **완전히 닫기**: 모든 뷰를 **`UnmapViewOfFile`** 로 풀고 파일 매핑 객체 핸들을 **`CloseHandle`** 로 닫아야 합니다. 두 호출의 순서는 상관없습니다.
+
+> 리눅스에서 `mmap` 매핑이 `fork` 뒤에도 속성을 유지하듯, 윈도우에서도 이름 있는 파일 매핑 객체나 상속 가능한 핸들로 여러 프로세스가 같은 메모리를 공유합니다.
+
+## 확인 퀴즈
+
+<Quiz questions={MSYNC_MUNMAP_AND_WINDOWS_QUIZ} />
+
+## 출처
+
+- [Linux man-pages msync(2)](https://man7.org/linux/man-pages/man2/msync.2.html): `MS_SYNC`, 리눅스 2.6.19 이후 `MS_ASYNC` 의 no-op 동작, `MS_INVALIDATE`, `msync` 없이 `munmap` 전 되쓰기 보장 없음.
+- [Linux man-pages mmap(2)](https://man7.org/linux/man-pages/man2/mmap.2.html)(`munmap` 과 `SIGSEGV`), [mincore(2)](https://man7.org/linux/man-pages/man2/mincore.2.html), [unlink(2)](https://man7.org/linux/man-pages/man2/unlink.2.html)(열린 참조와 매핑 유지 동안 파일 블록 보존).
+- [Microsoft Learn: File Mapping](https://learn.microsoft.com/en-us/windows/win32/memory/file-mapping), [CreateFileMappingW](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-createfilemappingw), [MapViewOfFile](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-mapviewoffile): 섹션 객체, `FILE_MAP_COPY` 와 페이징 파일, `UnmapViewOfFile` 과 `CloseHandle` 순서 무관.
+- 이 글의 32 MiB `msync` 지연 측정, `munmap` 뒤 `mincore` 확인, 해제 주소 `SIGSEGV` 실험은 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04, ext4 `/tmp`, glibc 2.39, gcc 13.3)에서 C 시험 프로그램으로 각 세 번 측정한 값이다.

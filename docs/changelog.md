@@ -1,13 +1,20 @@
 ---
 title: 체인지로그
 created: 2026-12-15
-updated: 2026-12-22
+updated: 2026-12-23
 domain: development
 ---
 
 # 체인지로그 (릴리스 단위)
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
+
+## v1.31.0 (2026-12-23)
+
+- 운영체제 아홉째 묶음: 메모리 매핑과 mmap 을 언어 없는 작은 레슨 여섯 편과 새 장면으로 나눴다. 자바(`FileChannel.map`, `MappedByteBuffer`, `Arena`)를 빼고 POSIX·리눅스 시스템 호출(`mmap`, `read`/`pread`, `pwrite`, `ftruncate`, `mincore`, `msync`, `munmap`, `fork`), `/proc` 인터페이스(`maps`, `smaps`, `pagemap`), 리눅스 커널 소스(`mm/memory.c`, `mm/vma.c`), 윈도우 Win32 파일 매핑(`CreateFileMappingW`, `MapViewOfFile`, `FILE_MAP_COPY`)으로 개념 자체를 설명한다.
+- 레슨: read 와 mmap: 복사하느냐, 붙이느냐 / MAP_SHARED 와 MAP_PRIVATE: 공유와 개인 / 페이지 캐시와 첫 접근 부재: 작은 부재, 큰 부재, 쓰기 알림 / 쓰기 시 복사, 0 페이지, 그리고 fork / maps, smaps, 그리고 RSS 대 PSS 읽기 / msync, munmap, 그리고 윈도우의 파일 매핑.
+- 공용 `MmapKernel` 시뮬레이션 모형과 C 시험 프로그램 7종으로 실측값을 실었다(`close(fd)` 유지·100B 꼬리 0 유지·`SIGBUS(7)` 대 `SIGSEGV(11)`, 16 KiB 1회 읽기 `pread` 약 12 ~ 16배 우위 대 32 MiB 무작위 50만 읽기 `mmap` 약 31 ~ 36배 우위, `MAP_PRIVATE` 미수정 페이지의 외부 `pwrite` 노출, 8 KiB 냉각 파일 `maj+1`·`readahead`/`do_fault_around` `mincore=[1,1]` `Rss 8 kB`·첫 쓰기 알림 `min+1`, `/proc/self/pagemap` 0 페이지·`fork` COW·`wp_page_reuse`, `/proc/self/smaps` 1-PTE `Private_Clean` -> 2-PTE `Shared_Clean`/`Pss 4 kB` 및 `Anonymous 4 kB`, 32 MiB `MS_ASYNC` 0.002 ~ 0.003 ms no-op 대 `MS_SYNC` 21.34 ~ 30.44 ms 및 `munmap` 뒤 8,192페이지 캐시 유지). 옛 주소 `/learn/os/mmap/` 는 묶음 쪽을 보여 준다.
+- 옛 `src/animations/mmap/`, `src/content/os/mmap.*`, `DESIGN.md` 의 옛 메모리 매핑 장면 줄, `e2e/smoke.spec.ts` 옛 시험을 정리하고 `fork-returns-twice` 와 `lock-owner-death` 의 내부 링크를 새 레슨 주소로 갱신했다.
 
 ## v1.30.0 (2026-12-22)
 

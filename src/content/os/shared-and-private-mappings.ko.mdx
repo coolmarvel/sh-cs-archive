@@ -1,0 +1,75 @@
+import { SharedAndPrivateMappingsScene } from "@/animations/shared-and-private-mappings/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SHARED_AND_PRIVATE_MAPPINGS_QUIZ } from "./shared-and-private-mappings.quiz";
+
+여럿이 동시에 열어 고치는 공유 문서와, 내 자리로 받아 혼자 고치는 사본을 떠올려 봅니다. `mmap` 을 부를 때 반드시 둘 중 하나를 고르는 플래그 **`MAP_SHARED`** 와 **`MAP_PRIVATE`** 가 바로 이 갈림길입니다.
+
+다만 비유가 어긋나는 결정적인 지점이 하나 있습니다. `MAP_PRIVATE` 는 처음부터 파일 전체를 통째로 복사해 두지 않고, **누가 쓰는 순간에 그 페이지만** 복사합니다.
+
+## 한눈에 보기
+
+- **`MAP_SHARED`**(`maps` 에 `rw-s`): 페이지 캐시의 페이지를 그대로 고치므로 같은 파일을 매핑한 다른 프로세스와 `read`/`pread` 에 곧바로 보이고 언젠가 파일로 나간다.
+- **`MAP_PRIVATE`**(`maps` 에 `rw-p`): 읽기만 하는 동안은 캐시를 공유하다가 쓸 때만 내 익명 사본을 만들며(쓰기 시 복사), 변경은 파일이나 다른 프로세스로 가지 않는다.
+- 파일/익명과 공유/개인 두 축이 만나 **네 가지 조합**이 생기며, `MAP_SHARED | MAP_ANONYMOUS` 는 `fork` 뒤 부모와 자식이 쓰는 공유 메모리가 된다.
+- `MAP_PRIVATE` 는 파일의 **스냅숏이 아니다**. 아직 쓰지 않은 페이지는 바깥의 파일 수정이 그대로 보일 수 있다.
+
+## 애니메이션으로 보기
+
+첫 시나리오는 `MAP_SHARED(rw-s)` 두 프로세스의 공유와 `pread` 즉시 반영, 그리고 익명 공유 메모리를 보여 줍니다. 둘째 시나리오는 `MAP_PRIVATE(rw-p)` 의 Page 0 쓰기 시 복사와, 쓰지 않은 Page 1 에 외부 `pwrite` 가 보이는 모습을 따라갑니다.
+
+- 파란색은 캐시 공유, 주황색은 쓰기와 외부 변경, 초록색은 즉시 조회 성공, 보라색은 익명 공유나 개인 복사본, 어두운 회색은 기준 칸, 점선은 비어 있는 자리다. `map=2` 는 두 매핑이 같은 프레임을 가리킨다는 뜻이다.
+
+<SharedAndPrivateMappingsScene />
+
+- `MAP_SHARED (rw-s)`: 프로세스 A 가 `F0` 에 `'X'` 를 쓰면([1단계](?s=0&step=1#anim-1)) 프로세스 B([2단계](?s=0&step=2#anim-1))와 `pread`([3단계](?s=0&step=3#anim-1))가 `msync` 전에도 `'X'` 를 읽습니다. 익명 `MAP_SHARED` 는 `fork` 뒤 부모 자식 공유 메모리가 됩니다([4단계](?s=0&step=4#anim-1)).
+- `MAP_PRIVATE (rw-p)`: `p[0]='Y'` 는 Page 0 만 `F2` 로 갈라 파일 `'X'` 를 건드리지 않지만([1단계](?s=1&step=1#anim-1), [2단계](?s=1&step=2#anim-1)), 외부 `pwrite` 가 바꾼 Page 1 은 안 쓴 `p[4096]` 에서 `'Z'` 로 읽힙니다([4단계](?s=1&step=4#anim-1)).
+
+## 공유 매핑과 개인 매핑의 네 가지 조합
+
+파일 기반 여부와 `MAP_SHARED` / `MAP_PRIVATE` 플래그를 조합하면 네 가지 쓰임새가 나옵니다.
+
+| 조합 | 썼을 때 일어나는 일 | 대표적인 쓰임 |
+|---|---|---|
+| 파일 + `MAP_SHARED` | 페이지 캐시가 바뀌고 다른 프로세스에 보이며 파일로 나간다 | 파일을 메모리처럼 편집, 파일 기반 프로세스 간 공유 |
+| 파일 + `MAP_PRIVATE` | 쓴 페이지만 개인 익명 사본으로 갈라지고 파일은 그대로 | 실행 파일과 공유 라이브러리 적재, 읽기 전용 자료 |
+| 익명 + `MAP_PRIVATE` | 내 익명 페이지만 바뀐다. `fork` 뒤에는 쓰기 시 복사 | 프로세스 힙, 스택, 큰 개인 버퍼 |
+| 익명 + `MAP_SHARED` | `fork` 뒤에도 부모와 자식이 같은 물리 페이지를 공유 | 부모와 자식 프로세스 사이의 공유 메모리 |
+
+`/proc/<pid>/maps` 의 권한 열 네 번째 글자가 이 구분을 바로 알려 줍니다. **`s`**(`rw-s`)는 공유 매핑, **`p`**(`rw-p`)는 개인(쓰기 시 복사) 매핑입니다. `MAP_PRIVATE | MAP_ANONYMOUS` 는 경로 칸이 비어 있고, 리눅스의 `MAP_SHARED | MAP_ANONYMOUS` 는 내부 공유 메모리로 잡혀 `/dev/zero (deleted)` 처럼 보일 수 있습니다.
+
+## 함정: MAP_PRIVATE 는 스냅숏이 아니다
+
+`MAP_PRIVATE` 에 쓴 내용은 파일로 나가지 않습니다(`msync` 를 불러도 마찬가지입니다). 반대로, `MAP_PRIVATE` 매핑을 만든 뒤에 다른 프로세스가 밑의 파일을 바꾸면 어떻게 될까요?
+
+`mmap(2)` 설명서는 그 변경이 `MAP_PRIVATE` 영역에 보일지 안 보일지 **규격으로 정해져 있지 않다**(unspecified)고 적습니다. 실제로는 아직 쓰지 않아 사본을 만들지 않은 페이지가 여전히 페이지 캐시를 가리키고 있어 바깥 변경이 그대로 드러날 수 있습니다.
+
+## 실험: 같은 파일의 rw-s, rw-p, 그리고 외부 pwrite
+
+8,192바이트 파일(Page 0 `'A'`, Page 1 `'B'`)을 한 프로세스에서 `MAP_SHARED` 와 `MAP_PRIVATE` 로 동시에 매핑하고 `/proc/self/maps` 와 바이트 값을 관찰했습니다.
+
+```text
+7994be302000-7994be304000 rw-p 00000000 08:30 39332 /tmp/mmap_exp2_sp.bin
+7994be304000-7994be306000 rw-s 00000000 08:30 39332 /tmp/mmap_exp2_sp.bin
+after s[0]='X' (before msync): pread(0)='X'
+after p[0]='Y': p[0]='Y' s[0]='X' pread(0)='X'
+after pwrite(4096,'Z'): p[4096]='Z' s[4096]='Z'
+anon MAP_SHARED across fork: parent sees 'M'
+```
+
+1. 같은 파일이 권한 네 번째 글자 `rw-p` 와 `rw-s` 로 구분되어 나타난다.
+2. 공유 매핑 `s[0]='X'` 는 `msync` 전에도 `pread` 에 즉시 `'X'` 로 읽히고, 개인 매핑 `p[0]='Y'` 는 파일과 `s[0]` 을 `'X'` 그대로 둔다.
+3. 그러나 아직 쓰지 않았던 Page 1(오프셋 4,096)에 `pwrite` 로 `'Z'` 를 쓰자 개인 매핑 `p[4096]` 도 `'Z'` 로 바뀌었다. 복사본이 없는 페이지는 캐시를 그대로 보기 때문이다.
+4. `MAP_SHARED | MAP_ANONYMOUS` 매핑은 `fork` 뒤 자식이 `'M'` 을 쓰자 부모가 곧바로 `'M'` 을 읽었다.
+
+> 파일의 특정 시점 스냅숏이 필요하다면 `MAP_PRIVATE` 를 믿지 말고 별도 버퍼로 복사하거나 파일 시스템 스냅숏, 불변 파일 교체 전략을 써야 합니다. 다음 편 [페이지 캐시와 첫 접근 부재](/learn/os/page-cache-and-mmap-faults/)에서는 첫 읽기와 첫 쓰기 순간 커널 안에서 정확히 어떤 부재가 나는지 살펴봅니다.
+
+## 확인 퀴즈
+
+<Quiz questions={SHARED_AND_PRIVATE_MAPPINGS_QUIZ} />
+
+## 출처
+
+- [Linux man-pages mmap(2)](https://man7.org/linux/man-pages/man2/mmap.2.html): `MAP_SHARED`, `MAP_PRIVATE`, `MAP_ANONYMOUS`, `MAP_PRIVATE` 뒤 외부 파일 변경 가시성 미정(unspecified), `fork` 를 지나는 매핑 보존.
+- [Linux man-pages proc_pid_maps(5)](https://man7.org/linux/man-pages/man5/proc_pid_maps.5.html): 권한 열의 `p`(private / copy-on-write)와 `s`(shared), 익명 매핑의 빈 경로.
+- [Linux man-pages pwrite(2)](https://man7.org/linux/man-pages/man2/pwrite.2.html), [fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html).
+- 이 글의 `maps` 출력과 `pwrite` 관찰, 익명 `MAP_SHARED` `fork` 확인은 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04, ext4 `/tmp`, glibc 2.39, gcc 13.3)에서 C 시험 프로그램으로 실행해 얻었다.

@@ -1,0 +1,75 @@
+import { SharedAndPrivateMappingsScene } from "@/animations/shared-and-private-mappings/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SHARED_AND_PRIVATE_MAPPINGS_QUIZ } from "./shared-and-private-mappings.quiz";
+
+Think of a shared document edited by a team versus a personal copy you edit alone. Every `mmap` call requires picking one of two flags, **`MAP_SHARED`** or **`MAP_PRIVATE`**, which chooses between those two worlds.
+
+There is one important place where the analogy breaks. `MAP_PRIVATE` does not copy the whole file up front; it shares the original pages until a write happens and copies **only the written page** on demand.
+
+## At a glance
+
+- **`MAP_SHARED`** (`rw-s` in `maps`): writes update the page cache directly, become immediately visible to other mappings and `read`/`pread`, and eventually reach the file.
+- **`MAP_PRIVATE`** (`rw-p` in `maps`): reads share the page cache, while writes trigger copy-on-write into private anonymous pages that never reach the file or other processes.
+- Combining file/anonymous with shared/private yields **four standard patterns**, including `MAP_SHARED | MAP_ANONYMOUS` for parent-child shared memory across `fork`.
+- `MAP_PRIVATE` is **not a snapshot**: untouched pages still reference the page cache and can expose later writes to the underlying file.
+
+## Watch it step by step
+
+The first scenario shows two processes sharing `F0` via `MAP_SHARED (rw-s)`, immediate `pread` visibility, and anonymous shared memory across `fork`. The second shows `MAP_PRIVATE (rw-p)` splitting page 0 into copy `F2` while untouched page 1 reflects external `pwrite`.
+
+- Blue marks shared cache reads, orange marks writes and external updates, green marks immediate reads, purple marks private copies or anonymous shared memory, dark gray marks unchanged items, and dashed boxes mark absent slots. `map=2` means two mappings point to the frame.
+
+<SharedAndPrivateMappingsScene />
+
+- `MAP_SHARED (rw-s)`: Process A writes `'X'` into `F0` ([step 1](?s=0&step=1#anim-1)), and both Process B ([step 2](?s=0&step=2#anim-1)) and `pread` ([step 3](?s=0&step=3#anim-1)) read `'X'` before `msync`. Anonymous `MAP_SHARED` shares memory across `fork` ([step 4](?s=0&step=4#anim-1)).
+- `MAP_PRIVATE (rw-p)`: writing `p[0]='Y'` isolates page 0 into `F2` without touching the file ([step 1](?s=1&step=1#anim-1), [step 2](?s=1&step=2#anim-1)), but external `pwrite` on page 1 shows up as `'Z'` in untouched `p[4096]` ([step 4](?s=1&step=4#anim-1)).
+
+## The four combinations
+
+Pairing file-backed or anonymous backing with `MAP_SHARED` or `MAP_PRIVATE` produces four distinct patterns.
+
+| Combination | On write | Typical uses |
+|---|---|---|
+| File + `MAP_SHARED` | Updates page cache; visible to others and written back to file | Editing files as memory, file-backed IPC |
+| File + `MAP_PRIVATE` | Splits written page into private anonymous copy; file untouched | Loading executables and shared libraries, private edits |
+| Anonymous + `MAP_PRIVATE` | Modifies private page; copy-on-write after `fork` | Process heap, stack, private buffers |
+| Anonymous + `MAP_SHARED` | Shared between parent and child across `fork` | Parent-child shared memory without a file |
+
+In `/proc/<pid>/maps`, the fourth character of the permission field distinguishes them: **`s`** (`rw-s`) means shared and **`p`** (`rw-p`) means private (copy-on-write). `MAP_PRIVATE | MAP_ANONYMOUS` leaves the pathname blank, whereas on Linux `MAP_SHARED | MAP_ANONYMOUS` is backed by internal shmem and can appear as `/dev/zero (deleted)`.
+
+## Pitfall: MAP_PRIVATE is not a snapshot
+
+Writes to `MAP_PRIVATE` never propagate to the file, even if you call `msync`. Conversely, what happens if another process modifies the underlying file after your `MAP_PRIVATE` mapping is created?
+
+The `mmap(2)` manual explicitly states that it is **unspecified** whether updates made to the file after `mmap` become visible in a `MAP_PRIVATE` region. In practice, any page you have not written yet still points at the shared page cache, so external updates can appear directly through your mapping.
+
+## Lab: rw-s, rw-p, and external pwrite on the same file
+
+We mapped an 8,192-byte file (page 0 `'A'`, page 1 `'B'`) with both `MAP_SHARED` and `MAP_PRIVATE` in the same process and checked `/proc/self/maps` alongside read/write results:
+
+```text
+7994be302000-7994be304000 rw-p 00000000 08:30 39332 /tmp/mmap_exp2_sp.bin
+7994be304000-7994be306000 rw-s 00000000 08:30 39332 /tmp/mmap_exp2_sp.bin
+after s[0]='X' (before msync): pread(0)='X'
+after p[0]='Y': p[0]='Y' s[0]='X' pread(0)='X'
+after pwrite(4096,'Z'): p[4096]='Z' s[4096]='Z'
+anon MAP_SHARED across fork: parent sees 'M'
+```
+
+1. Both mappings of the same file appear in `/proc/self/maps`, separated by `rw-p` and `rw-s`.
+2. Writing `s[0]='X'` is immediately visible to `pread` before `msync`, while writing `p[0]='Y'` leaves both `s[0]` and the file at `'X'`.
+3. Calling `pwrite(fd, "Z", 1, 4096)` modified untouched page 1, and `p[4096]` in the `MAP_PRIVATE` mapping immediately read `'Z'` because no private copy existed for page 1.
+4. For `MAP_SHARED | MAP_ANONYMOUS`, a byte `'M'` written by a forked child was immediately visible to the parent.
+
+> If you need a point-in-time snapshot of a file, never rely on `MAP_PRIVATE`; copy the bytes into a separate buffer, use filesystem snapshots, or use immutable file replacement. Next, [Page cache and first-touch faults](/en/learn/os/page-cache-and-mmap-faults/) traces the exact page faults triggered on first read and first write.
+
+## Check your understanding
+
+<Quiz questions={SHARED_AND_PRIVATE_MAPPINGS_QUIZ} />
+
+## Sources
+
+- [Linux man-pages mmap(2)](https://man7.org/linux/man-pages/man2/mmap.2.html): `MAP_SHARED`, `MAP_PRIVATE`, `MAP_ANONYMOUS`, unspecified visibility of external file updates in `MAP_PRIVATE`, and preservation across `fork`.
+- [Linux man-pages proc_pid_maps(5)](https://man7.org/linux/man-pages/man5/proc_pid_maps.5.html): `p` (private / copy-on-write) vs `s` (shared) flags and blank pathnames for anonymous regions.
+- [Linux man-pages pwrite(2)](https://man7.org/linux/man-pages/man2/pwrite.2.html), [fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html).
+- The `maps` output, `pwrite` visibility test, and anonymous `MAP_SHARED` `fork` check were run with a C test program on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04, ext4 `/tmp`, glibc 2.39, gcc 13.3).

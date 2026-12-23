@@ -1,0 +1,75 @@
+import { MapsSmapsAndPssScene } from "@/animations/maps-smaps-and-pss/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { MAPS_SMAPS_AND_PSS_QUIZ } from "./maps-smaps-and-pss.quiz";
+
+네 사람이 방세가 12만 원인 공용 거실을 함께 쓰고 각자 4만 원짜리 개인 방을 쓴다고 해 봅니다. 각자에게 "네가 쓰는 공간 값이 얼마냐"고 물어 16만 원씩 네 번 더하면 64만 원이 되지만, 실제 집 전체 방세는 28만 원뿐입니다.
+
+리눅스에서 프로세스들의 **`RSS` 를 그대로 더하면 실제 RAM 보다 훨씬 크게 나오는 이유**가 똑같습니다. `/proc/<pid>/maps` 와 `/proc/<pid>/smaps` 를 읽는 법, `Shared` 와 `Private` 의 진짜 뜻, 그리고 비례 몫을 세는 **`PSS`** 를 확인합니다.
+
+## 한눈에 보기
+
+- `/proc/<pid>/maps` 는 프로세스의 가상 메모리 영역(VMA)을 **한 줄에 하나씩** 보여 주며, 권한 끝 글자 `s`/`p` 가 매핑 플래그(`MAP_SHARED`/`MAP_PRIVATE`)를 뜻한다.
+- `/proc/<pid>/smaps` 의 `Shared_*` 와 `Private_*` 는 매핑 플래그가 아니라 **지금 그 페이지를 몇 개의 표 칸(PTE)이 매핑하는지**로 나뉜다. 혼자 쓰는 `MAP_SHARED` 매핑은 `Private_Clean` 으로 잡힌다.
+- 파일 기반 `MAP_PRIVATE` 매핑에 쓰면 고친 페이지만 익명 사본이 되어 **`Anonymous`** 와 `Private_Dirty` 가 늘어난다.
+- 여러 프로세스가 공유 라이브러리와 `fork` 페이지를 나눠 쓰므로 `RSS` 합은 실제 RAM 을 과대 계산한다. 공유 몫을 프로세스 수로 나눈 **`PSS`** 를 더해야 실제 사용량과 맞는다.
+
+## 애니메이션으로 보기
+
+첫 시나리오는 8 kB 파일 매핑의 `maps` 권한과 `smaps` 지표가 혼자 매핑한 `rw-s`, 두 프로세스 공유 `rw-s`, 그리고 P0 에 쓴 `rw-p` 에서 어떻게 바뀌는지 보여 줍니다. 둘째 시나리오는 예시 4개 프로세스(공유 12 kB + 개인 4 kB)의 `RSS` 합(64 kB)과 `PSS` 합(28 kB)을 견줍니다.
+
+- 주황색은 혼자 쓰는 `rw-s` 의 `Private_Clean`, 파란색은 공유 전환과 `PSS` 분할, 보라색은 COW 익명 페이지, 빨간색은 `RSS` 과대 계산, 초록색은 실제 RAM 과 일치한 `PSS` 합, 어두운 회색은 기준 상태다.
+
+<MapsSmapsAndPssScene />
+
+- `smaps` 분류 전환: 혼자 매핑한 `rw-s` 는 `Private_Clean 8 kB` 이지만([0단계](?s=0&step=0#anim-1)), 둘째 프로세스가 붙으면 `Shared_Clean 8 kB`, `Pss 4 kB` 로 바뀝니다([1단계](?s=0&step=1#anim-1)). `rw-p` 의 Page 0 에 쓰면 `Private_Dirty 4 kB` 와 `Anonymous 4 kB` 가 생깁니다([3단계](?s=0&step=3#anim-1)).
+- `RSS` 합 대 `PSS` 합: 각자 공유 12 kB 를 다 세는 `RSS` 합은 `64 kB` 로 부풀지만([1단계](?s=1&step=1#anim-1)), 공유 몫을 4로 나눈 `PSS` 합은 `28 kB` 로 실제 RAM 과 일치합니다([3단계](?s=1&step=3#anim-1)).
+
+## `/proc/pid/maps` 한 줄 읽기
+
+`/proc/<pid>/maps` 의 각 줄은 가상 메모리 영역(VMA) 하나를 여섯 칸으로 요약합니다.
+
+```text
+703efbe6f000-703efbe71000 rw-s 00000000 08:30 39332 /tmp/mmap_exp5_smaps.bin
+```
+
+| 칸 | 예시 값 | 뜻 |
+|---|---|---|
+| 주소 범위 | `703efbe6f000-703efbe71000` | 가상 주소 시작과 끝 (여기서는 8 kB) |
+| 권한 | `rw-s` | 읽기(`r`), 쓰기(`w`), 실행(`x`/`-`), 공유(`s`) 또는 개인(`p`) |
+| 오프셋 | `00000000` | 파일 안의 시작 위치 (바이트, 16진수) |
+| 장치 | `08:30` | 파일 시스템 장치 번호(`major:minor`) |
+| inode | `39332` | 파일 시스템의 inode 번호 (익명 매핑은 `0`) |
+| 경로 | `/tmp/mmap_exp5_smaps.bin` | 파일 경로. 비어 있으면 익명 매핑, `[heap]`/`[stack]` 특수 표시 |
+
+## 실험: smaps 의 세 가지 놀라운 숫자
+
+8,192바이트(2페이지) 파일을 세 조건으로 매핑해 `/proc/self/smaps` 의 해당 영역 수치를 직접 읽었습니다.
+
+| 조건 (권한) | `Rss` / `Pss` | `Shared_Clean` | `Private` (Clean / Dirty) | `Anonymous` |
+|---|---|---|---|---|
+| 1. 혼자 `MAP_SHARED` (`rw-s`) | 8 / 8 kB | **0 kB** | **8 kB** / 0 kB | 0 kB |
+| 2. 부모+자식 `MAP_SHARED` (`rw-s`) | 8 / **4 kB** | **8 kB** | 0 kB / 0 kB | 0 kB |
+| 3. 혼자 `MAP_PRIVATE` (`rw-p`, P0 쓰기) | 8 / 8 kB | 0 kB | 4 kB / **4 kB** | **4 kB** |
+
+표의 세 줄이 흔한 오해 셋을 단번에 풀어 줍니다.
+
+1. **공유 매핑인데 `Private_Clean` 인 까닭**: 커널 문서(`filesystems/proc.html`)가 밝히듯 `smaps` 의 `Shared` 와 `Private` 는 `MAP_SHARED` 플래그가 아니라 **지금 그 페이지에 매달린 PTE 수**를 뜻합니다. 1곳만 매핑하면 `rw-s` 라도 `Private_Clean` 이고, 2곳이 매핑하는 순간 `Shared_Clean` 으로 넘어갑니다.
+2. **파일 매핑에 `Anonymous` 가 생기는 까닭**: `Anonymous` 는 어떤 파일에도 속하지 않는 메모리 양입니다. 파일 기반 `MAP_PRIVATE` 에서 Page 0 에 쓰면 COW 가 그 페이지를 개인 익명 사본으로 바꾸므로 `Anonymous 4 kB` 와 `Private_Dirty 4 kB` 가 함께 늘어납니다. 쓰지 않은 Page 1 은 캐시 그대로라 `Private_Clean 4 kB` 로 남습니다.
+3. **`PSS` 가 `8 kB -> 4 kB` 로 줄어든 까닭**: 2번 조건에서 두 프로세스가 같은 8 kB 를 나눠 쓰자 각 프로세스의 `Rss` 는 그대로 8 kB 지만, `Pss` 는 `8 / 2 = 4 kB` 로 정확히 절반이 되었습니다.
+
+## RSS 합이 실제 RAM 을 넘을 때: PSS 로 보기
+
+공유 라이브러리(예: 시스템 공용 라이브러리)를 100개 프로세스가 함께 쓰면, `ps` 나 `top` 의 `RSS` 는 100개 프로세스마다 그 라이브러리 크기를 전부 더합니다. 그래서 프로세스들의 `RSS` 를 모두 합하면 기계의 실제 물리 RAM 보다 크게 나올 수도 있습니다.
+
+- **프로세스 한 개가 실제로 차지하는 비례 몫**을 보려면 `/proc/<pid>/smaps` 또는 요약 파일 `/proc/<pid>/smaps_rollup` 의 **`Pss`** 를 봅니다.
+- **이 프로세스만 혼자 매핑하는 총량(USS)**은 `Private_Dirty + Private_Clean` 으로 봅니다. 다만 `Anonymous` 는 이 둘 안에 이미 포함된 부분집합이므로 따로 더하지 않습니다. 프로세스가 끝날 때 즉시 해제되는 쪽은 단독 소유한 **익명(`Anonymous`)** 페이지이며, 파일 기반 `Private_Clean` 페이지는 페이지 캐시에 남아 재사용될 수 있습니다.
+
+## 확인 퀴즈
+
+<Quiz questions={MAPS_SMAPS_AND_PSS_QUIZ} />
+
+## 출처
+
+- [Linux man-pages proc_pid_maps(5)](https://man7.org/linux/man-pages/man5/proc_pid_maps.5.html): 주소 범위, 권한(`p`/`s`), 오프셋, 장치, inode, 경로.
+- [Linux man-pages proc_pid_smaps(5)](https://man7.org/linux/man-pages/man5/proc_pid_smaps.5.html) 및 [Linux Kernel v6.12 The /proc Filesystem](https://www.kernel.org/doc/html/v6.12/filesystems/proc.html): `Rss`, `Pss`, 한 PTE 만 걸린 `MAP_SHARED` 페이지의 `Private` 분류, `MAP_PRIVATE` 수정 페이지의 `Anonymous` 사본, `smaps_rollup`.
+- 이 글의 `smaps` 3조건 표는 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04, ext4 `/tmp`, glibc 2.39, gcc 13.3)에서 C 시험 프로그램으로 `/proc/self/smaps` 를 직접 읽어 얻은 값이다.

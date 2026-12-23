@@ -1,0 +1,83 @@
+import { PageCacheAndMmapFaultsScene } from "@/animations/page-cache-and-mmap-faults/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { PAGE_CACHE_AND_MMAP_FAULTS_QUIZ } from "./page-cache-and-mmap-faults.quiz";
+
+Mapping a 1 GiB file with `mmap` returns almost instantly. The kernel loads **zero pages up front** and only records a virtual memory area (VMA) entry.
+
+Page table entries are populated only when you touch an address and take a **page fault**. Surprisingly, even writing to a `MAP_SHARED` page you already read triggers one more minor fault. Let us trace why, along with the extra pages the kernel maps behind the scenes.
+
+## At a glance
+
+- Right after `mmap`, every PTE starts empty (`P=0`). A first touch that reads disk is a **major fault (`ru_majflt`)**; resolving from cache or upgrading permissions is a **minor fault (`ru_minflt`)**.
+- On file systems that track dirty pages, a `MAP_SHARED` mapping installs the PTE **read-only (`r--`)** on first read. The first write traps with a minor fault so the kernel marks the page dirty and enables writes without copying (`vma_wants_writenotify`).
+- Reading a single byte can pull neighboring pages into cache via **readahead** (`mincore=[1,1]`) and populate neighboring PTEs via **fault-around** (`do_fault_around`), raising `smaps` `Rss`.
+- Pass **`MAP_POPULATE`** if you want the kernel to pre-populate page tables and prefetch the file during `mmap`.
+
+## Watch it step by step
+
+The first scenario follows a cold `MAP_SHARED` mapping through first read, repeat read, first write-notify fault, and `pread`. The second shows reading only `s[0]` while readahead and fault-around also populate page 1 (`mincore=[1,1]`, `Rss=8 kB`) so `s[4096]` takes 0 faults.
+
+- Red marks a disk major fault, orange marks write-notify or prefetching (readahead/fault-around), green marks 0-fault hits, blue marks cache loads, dark gray marks baseline state, and dashed boxes mark empty slots.
+
+<PageCacheAndMmapFaultsScene />
+
+- First read & write-notify: the first read takes `majflt +1` and installs `F0` as `r--` ([step 1](?s=0&step=1#anim-1)); writing `s[0]='X'` takes `minflt +1` to enable `rw-` and mark `F0` dirty without copying ([step 3](?s=0&step=3#anim-1)), and `pread` immediately reads `'X'` ([step 4](?s=0&step=4#anim-1)).
+- Readahead & fault-around: touching only `s[0]` prefetches `F1` ([step 2](?s=1&step=2#anim-1)), fault-around maps `PTE 1` so `Rss` becomes `8 kB` ([step 3](?s=1&step=3#anim-1)), and `s[4096]` hits with 0 faults ([step 4](?s=1&step=4#anim-1)).
+
+## Major vs minor faults and first-write dirty tracking
+
+`getrusage(2)` splits page faults into two counters depending on whether storage I/O was needed.
+
+| Kind | `getrusage` field | When it increments |
+|---|---|---|
+| Major fault | `ru_majflt` | Page was absent from RAM and had to be read from storage |
+| Minor fault | `ru_minflt` | Resolved without disk I/O (cache hit, permission upgrade, or anonymous allocation) |
+
+Why does writing to an already-read `MAP_SHARED` page still take a minor fault? Linux explains this in `mm/vma.c` (`vma_wants_writenotify`) and `mm/memory.c`:
+
+1. On file systems that track dirty pages (such as ext4), a shared writable mapping initially installs the PTE **read-only (`r--`)** on first read.
+2. When the process writes for the first time, the hardware triggers a write-protect fault (counted as a minor fault).
+3. Because the mapping is shared, the kernel does **not** copy the page; along the `wp_page_shared` -> `wp_page_reuse` path, it marks the page dirty for writeback and upgrades the PTE to `rw-`.
+
+## Lab: per-access faults, mincore, and smaps Rss
+
+We evicted an 8,192-byte (2-page) file from cache via `fsync` and `POSIX_FADV_DONTNEED`, then touched a `MAP_SHARED` mapping followed by a `MAP_PRIVATE` mapping while recording `getrusage`, `mincore(2)`, and `smaps`. All three runs produced identical counts:
+
+```text
+before touch:              mincore=[0,0]  smaps_Rss=0 kB
+shared: first read p[0]    minor +0  major +1
+after p[0] read:           mincore=[1,1]  smaps_Rss=8 kB
+shared: read p[0] again    minor +0  major +0
+shared: read p[4096]       minor +0  major +0
+shared: write p[0]='X'     minor +1  major +0   (pread -> 'X')
+private: first read p[0]   minor +1  major +0
+private: write p[0]='Y'    minor +1  major +0
+private: write p[0] again  minor +0  major +0   (mapping 'Y', file 'X')
+```
+
+- **Shared first read**: cold file requires disk I/O -> major `+1`; second read -> `0`.
+- **Shared first write**: PTE was `r--` -> minor `+1` (write-notify without copying).
+- **Private first read**: page 0 is already in the page cache from the shared mapping -> minor `+1`, major `0`.
+- **Private first write**: copy-on-write creates a private anonymous page -> minor `+1`.
+
+## Two hidden optimizations behind fault counts
+
+Notice lines 3 and 5 above. Even though the program only read byte `p[0]`, **`mincore` reported `[1, 1]`**, **`smaps` `Rss` jumped to `8 kB` instead of `4 kB`**, and reading `p[4096]` took zero faults.
+
+| Kernel mechanism | What it does | Evidence in the lab |
+|---|---|---|
+| **Readahead** | Prefetches subsequent file pages into page cache expecting sequential reads | `mincore` reports page 1 resident (`1`) after reading only `p[0]` |
+| **Fault-around** (`do_fault_around`) | Maps neighboring cached pages into PTEs in the same fault handler | `smaps` `Rss` becomes `8 kB` and `p[4096]` incurs `0` faults |
+
+If you want to avoid lazy first-touch faults during live request handling, pass **`MAP_POPULATE`** to pre-populate page tables and prefetch file pages upfront (see [Page faults, demand paging, and SIGSEGV](/en/learn/os/page-faults-and-demand-paging/)).
+
+## Check your understanding
+
+<Quiz questions={PAGE_CACHE_AND_MMAP_FAULTS_QUIZ} />
+
+## Sources
+
+- [Linux man-pages mmap(2)](https://man7.org/linux/man-pages/man2/mmap.2.html) (`MAP_POPULATE`), [getrusage(2)](https://man7.org/linux/man-pages/man2/getrusage.2.html) (`ru_minflt`, `ru_majflt`), [mincore(2)](https://man7.org/linux/man-pages/man2/mincore.2.html), [posix_fadvise(2)](https://man7.org/linux/man-pages/man2/posix_fadvise.2.html).
+- [Linux Kernel v6.12 Concepts overview](https://www.kernel.org/doc/html/v6.12/admin-guide/mm/concepts.html): page cache and dirty pages.
+- [Linux Kernel v6.12 mm/vma.c](https://github.com/torvalds/linux/blob/v6.12/mm/vma.c) (`vma_wants_writenotify`) and [mm/memory.c](https://github.com/torvalds/linux/blob/v6.12/mm/memory.c) (`do_wp_page`, `do_fault_around`).
+- Fault deltas, `mincore`, and `smaps` measurements were repeated three times with identical outputs using a C test program on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04, ext4 `/tmp`, glibc 2.39, gcc 13.3).

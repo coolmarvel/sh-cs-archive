@@ -1,0 +1,86 @@
+import { ReadVsMmapScene } from "@/animations/read-vs-mmap/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { READ_VS_MMAP_QUIZ } from "./read-vs-mmap.quiz";
+
+도서관 자료실에 있는 두꺼운 사전을 떠올려 봅니다. 필요한 쪽을 내 공책에 일일이 베껴 적는 방법이 `read` 라면, 사전이 놓인 책상에 바로 앉아 페이지를 펴 두고 손가락으로 짚어 읽는 방법이 **`mmap`** 입니다.
+
+파일을 프로세스의 가상 주소 공간 한 구간에 붙이면, **그 주소를 읽고 쓰는 일이 곧 파일을 읽고 쓰는 일**이 됩니다. 앞 묶음의 [페이징과 주소 변환](/learn/os/memory/paging/)과 [페이지 교체](/learn/os/memory/replacement/)에서 본 페이지 표와 페이지 캐시가 여기서 그대로 맞물립니다.
+
+## 한눈에 보기
+
+- `read` 와 `mmap` 은 둘 다 커널 **페이지 캐시**를 거친다. `read` 는 캐시에서 사용자 버퍼로 바이트를 복사하고, `mmap` 은 복사 없이 캐시 프레임을 페이지 표에 직접 건다.
+- 매핑은 파일 내용을 붙이는 **파일 매핑**과 파일 없이 0 으로 시작하는 **익명 매핑(`MAP_ANONYMOUS`)** 두 갈래다.
+- `mmap` 이 돌아온 뒤 `close(fd)` 로 파일 서술자를 닫아도 매핑은 풀리지 않는다. VMA(메모리 영역)가 파일 참조를 쥐고 있기 때문이다.
+- 파일은 페이지 크기 배수로 매핑되며, 끝 너머 페이지를 건드리면 **`SIGBUS`**, 읽기 전용 매핑에 쓰면 **`SIGSEGV`** 가 온다.
+
+## 애니메이션으로 보기
+
+첫 시나리오는 `read` 의 버퍼 복사와 `mmap` 의 직접 매핑, 그리고 `close(fd)` 뒤에도 유지되는 매핑을 보여 줍니다. 둘째 시나리오는 100바이트 파일의 0 채움 꼬리와, 파일 축소 뒤 끝 너머 접근(`SIGBUS`) 및 읽기 전용 쓰기(`SIGSEGV`)를 구분합니다.
+
+- 주황색은 `read` 복사나 꼬리 쓰기와 파일 축소 주의, 파란색은 `mmap` 직접 매핑, 초록색은 `close(fd)` 뒤 유지나 유효 영역, 빨간색과 X 표시는 `SIGBUS`/`SIGSEGV` 및 닫힌 서술자, 어두운 회색은 기준 영역, 점선은 빈 자리다.
+
+<ReadVsMmapScene />
+
+- `read` 와 `mmap`: `read` 는 커널 캐시 `F0` 을 사용자 `buf` 로 복사하지만([1단계](?s=0&step=1#anim-1)), `mmap` 은 복사 없이 `VMA + PTE` 를 `F0` 에 직접 겁니다([2단계](?s=0&step=2#anim-1)). `close(fd)` 로 서술자를 닫아도 매핑은 그대로 남습니다([3단계](?s=0&step=3#anim-1)).
+- 파일 끝과 시그널: 100바이트 파일의 꼬리에 쓴 값은 파일에 반영되지 않고([1단계](?s=1&step=1#anim-1)), `ftruncate` 로 줄어든 파일 끝 너머 페이지를 읽으면 `SIGBUS(7)`([3단계](?s=1&step=3#anim-1)), `PROT_READ` 에 쓰면 `SIGSEGV(11)` 이 옵니다([4단계](?s=1&step=4#anim-1)).
+
+## read 와 mmap: 무엇이 같고 다른가
+
+커널은 디스크에서 읽은 파일 블록을 **페이지 캐시**에 올려 둡니다. 두 시스템 호출은 모두 이 페이지 캐시를 거치지만 데이터를 사용자 코드에 넘기는 방식이 다릅니다.
+
+| 항목 | `read` / `pread` | `mmap` |
+|---|---|---|
+| 동작 | 페이지 캐시에서 사용자 버퍼로 바이트 복사 | 페이지 캐시 프레임을 페이지 표(PTE)에 직접 연결 |
+| 추가 비용 | 호출마다 시스템 호출 + 메모리 복사 | VMA 생성, 첫 접근 페이지 부재, `munmap` 정리 |
+| 알맞은 작업 | 작은 파일을 한 번 순차 읽기 | 큰 파일의 반복 무작위 읽기, 여러 프로세스 공유 |
+
+매핑에는 파일에 기대는 **파일 매핑**과 어떤 파일에도 속하지 않는 **익명 매핑**(`MAP_ANONYMOUS`)이 있습니다. 익명 매핑은 처음 내용이 0 이며, 프로세스의 스택과 힙도 암묵적인 익명 매핑입니다.
+
+## mmap 호출의 여섯 인자와 경계 규칙
+
+POSIX 와 리눅스의 `mmap(2)` 시스템 호출 원형은 인자 여섯 개를 받습니다. 실패하면 `NULL` 이 아니라 **`MAP_FAILED`**(`(void *) -1`)를 돌려줍니다.
+
+```text
+addr = mmap(hint_addr, length, prot, flags, fd, offset)
+```
+
+| 차례 | 인자 | 뜻 |
+|---|---|---|
+| 1 | `hint_addr` | 원하는 시작 주소. 보통 `NULL` 을 주어 커널에 맡긴다 |
+| 2 | `length` | 매핑할 바이트 길이 |
+| 3 | `prot` | 보호 권한 (`PROT_READ`, `PROT_WRITE`, `PROT_EXEC`, `PROT_NONE`) |
+| 4 | `flags` | 공유 방식과 성질 (`MAP_SHARED`, `MAP_PRIVATE`, `MAP_ANONYMOUS` 등) |
+| 5 | `fd` | 열린 파일 서술자 (익명 매핑은 리눅스가 무시하지만 이식성을 위해 `-1`, `offset = 0`) |
+| 6 | `offset` | 파일 안의 시작 위치. `sysconf(_SC_PAGE_SIZE)` 의 배수여야 한다 |
+
+파일은 페이지 크기(이 환경에서 4,096바이트) 단위로 매핑됩니다. 파일 크기가 페이지 배수가 아니면 마지막 페이지의 남는 바이트는 **0 으로 채워지고**, 그 꼬리에 쓴 값은 파일로 나가지 않습니다.
+
+1. `mmap` 뒤 `close(fd)` 를 불러도 매핑은 무효가 되지 않는다. 매핑을 붙잡는 쪽은 서술자가 아니라 프로세스의 VMA 목록이기 때문이다.
+2. 매핑된 파일이 `ftruncate` 등으로 줄어들어 매핑된 페이지가 파일 끝 너머가 된 상태에서 그 페이지를 건드리면 **`SIGBUS`**(x86-64 리눅스 시그널 7)가 온다.
+3. `PROT_READ` 로 연 읽기 전용 매핑에 쓰면 권한 위반으로 **`SIGSEGV`**(시그널 11)가 온다.
+
+## 실험: 경계 동작과 작은 1회 대 큰 무작위 속도
+
+실험에서 4,096바이트 파일을 매핑하고 `close(fd)` 뒤 바이트 0 을 `'K'` 로 고친 결과, 파일을 다시 열어 `pread` 로 읽어도 `'K'` 가 그대로 남았습니다. 100바이트 파일의 100번 바이트에 `'Z'` 를 쓰고 `msync` 뒤 다시 매핑했을 때도 파일 크기는 100바이트, 100번 바이트는 `0` 그대로였습니다.
+
+또 8,192바이트 매핑 뒤 `ftruncate(fd, 4096)` 으로 자르고 4,096번 바이트를 읽은 자식 프로세스는 `SIGBUS(7)` 로, `PROT_READ` 매핑에 쓴 자식은 `SIGSEGV(11)` 로 종료했습니다.
+
+성능 차이를 확인하려고 따뜻한 페이지 캐시 위에서 두 워크로드를 각 세 번씩 쟀습니다. 32 MiB 무작위 읽기의 `mmap` 쪽은 파일을 한 번 매핑해 페이지 표를 미리 채운 뒤 50만 번 읽는 시간을 쟀습니다.
+
+| 워크로드 (각 3회 실행) | `pread` | `mmap` | 결과 |
+|---|---|---|---|
+| 작은 16 KiB 파일 1회 읽기 x 20,000번 | 7.39 / 7.16 / 7.33 ms | 85.97 / 113.42 / 106.02 ms | **`pread` 가 약 12 ~ 16배 빠름** |
+| 큰 32 MiB 파일 4바이트 무작위 읽기 x 500,000번 | 164.59 / 204.34 / 217.47 ms | 5.28 / 5.75 / 6.54 ms | **`mmap` 이 약 31 ~ 36배 빠름** |
+
+> `mmap` 이 언제나 `read` 보다 빠르다는 것은 흔한 오해입니다. 매번 매핑을 만들고(`mmap`), 페이지 부재를 겪고, 푸는(`munmap`) 고정 비용이 크기 때문에 작은 파일을 한 번 읽을 때는 `read` 나 `pread` 가 훨씬 빠릅니다. 반면 큰 파일을 한 번 매핑해 두고 수십만 번 무작위로 읽으면 시스템 호출과 버퍼 복사가 사라져 `mmap` 이 압도적으로 유리합니다.
+
+## 확인 퀴즈
+
+<Quiz questions={READ_VS_MMAP_QUIZ} />
+
+## 출처
+
+- [Linux man-pages mmap(2)](https://man7.org/linux/man-pages/man2/mmap.2.html): 6개 인자, `offset` 의 `sysconf(_SC_PAGE_SIZE)` 배수 제약, `MAP_FAILED`, 마지막 페이지 0 채움과 꼬리 쓰기 미반영, `close(fd)` 뒤 매핑 유지, `SIGBUS` 와 `SIGSEGV`.
+- [Linux man-pages sysconf(3)](https://man7.org/linux/man-pages/man3/sysconf.3.html), [ftruncate(2)](https://man7.org/linux/man-pages/man2/ftruncate.2.html), [pread(2)](https://man7.org/linux/man-pages/man2/pread.2.html).
+- [Linux Kernel v6.12 Concepts overview](https://www.kernel.org/doc/html/v6.12/admin-guide/mm/concepts.html): 파일 매핑, 익명 매핑, 페이지 캐시.
+- 이 글의 경계 실험과 16 KiB 1회 읽기, 32 MiB 무작위 읽기 수치는 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04, ext4 `/tmp`, glibc 2.39, gcc 13.3)에서 C 시험 프로그램으로 각 세 번 측정한 값이다.
