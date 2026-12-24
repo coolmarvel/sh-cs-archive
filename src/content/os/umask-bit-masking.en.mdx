@@ -1,0 +1,83 @@
+import { UmaskBitMaskingScene } from "@/animations/umask-bit-masking/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { UMASK_BIT_MASKING_QUIZ } from "./umask-bit-masking.quiz";
+
+Because `umask 022` produces `644` files and `755` directories, many people memorize it as **plain subtraction**: `666 - 022 = 644` and `777 - 022 = 755`.
+
+Try `umask 033` and that shortcut collapses immediately: a new file gets **`644`**, not `666 - 033 = 633`. `umask` never subtracts; it **turns bits off with bitwise AND (`mode & ~umask`)**.
+
+## At a glance
+
+- Regular files usually request **`0666`** (`open(2)`) and directories request **`0777`** (`mkdir(2)`); the kernel computes **`requested & ~umask`**.
+- Every `1` bit in `umask` means "turn this bit off at creation". Turning off an `x` bit that was not requested changes nothing, so `umask 033` gives **`644`**, not `633`.
+- Everyday values are **`0022`** (file 644, dir 755), **`0002`** (user private groups, file 664, dir 775), **`0027`** (no others access, file 640, dir 750), and **`0077`** (owner only, file 600, dir 700).
+- `umask` is a per-process attribute inherited across `fork`/`execve`, **except when the parent directory has a default ACL**, which overrides `umask` (`umask(2)`).
+
+## Watch it step by step
+
+The first scenario computes `0666 & ~0033 = 644`, contrasts it against wrong subtraction `666 - 033 = 633` creating phantom `x` bits, and checks `0777 & ~0033 = 744` for directories. The second compares `022` vs `027`, subshell `fork`/`execve` inheritance, and the default ACL override.
+
+- The top zone shows the requested creation mode and `umask` bits (or the parent shell and environment); the bottom zone shows the bitwise outcome and resulting permissions wired straight down.
+- Blue marks requested modes or `umask` setup; orange highlights inverted masks (`~umask`), `027` restrictions, or default ACL precedence; green marks valid bitwise results and inheritance; red and the X mark wrong `633` subtraction or an overridden `umask`; dark gray marks pending steps or an unchanged parent shell.
+
+<UmaskBitMaskingScene />
+
+- `umask 033` bitmask: starting from file request `0666` and `umask 0033` ([step 0](?s=0&step=0#anim-1)), bitwise AND with `~0033 = 0744` produces `644 (-rw-r--r--)` ([step 1](?s=0&step=1#anim-1)). Plain subtraction `666 - 033 = 633` invents phantom `x` bits and is wrong ([step 2](?s=0&step=2#anim-1)), while directories start at `0777` so `0777 & ~0033 = 744 (drwxr--r--)` ([step 3](?s=0&step=3#anim-1)).
+- `027`, inherit & ACL: `umask 022` produces file `644` and dir `755` ([step 0](?s=1&step=0#anim-1)), while `umask 027` strips all others bits to file `640` and dir `750` ([step 1](?s=1&step=1#anim-1)). Changing `umask` in a subshell passes `027` to children via `fork`/`execve` while leaving the parent shell at `022` ([step 2](?s=1&step=2#anim-1)), and a default ACL on the parent directory overrides `umask` ([step 3](?s=1&step=3#anim-1)).
+
+## Why files start from 0666 and directories from 0777
+
+Whenever a program creates an entry via `open(2)` or `mkdir(2)`, the kernel applies one formula (`umask(2)`):
+
+```text
+final mode = (requested mode) & (~umask)
+```
+
+Tools that create ordinary files (`touch`, shell `>`, editors) ask for **`0666` (`rw-rw-rw-`)** so newly written data or text files never accidentally become executable. Linkers emitting binaries and `mkdir(1)` request **`0777` (`rwxrwxrwx`)**.
+
+## Bit masking vs subtraction: proving it with umask 033
+
+`umask 033` turns off `w (2)` and `x (1)` for group and others (`033 = 000 011 011`):
+
+```text
+file request  0666 : 110 110 110  (rw- rw- rw-)
+~umask       ~0033 : 111 100 100  (rwx r-- r--)
+------------------------------------------------
+bitwise AND   0644 : 110 100 100  (rw- r-- r--)   <- actual kernel result
+wrong minus   0633 : 110 011 011  (rw- -wx -wx)   <- phantom x bits!
+```
+
+Verified on Ubuntu 24.04 (WSL2) across `022`, `027`, and `033`:
+
+| `umask` | Bits cleared | New file (`0666 & ~umask`) | New dir (`0777 & ~umask`) | Typical use |
+|---|---|---|---|---|
+| `0002` | `o:w` | `664` (`-rw-rw-r--`) | `775` (`drwxrwxr-x`) | Ubuntu/Debian user default (`pam_umask` `usergroups`) |
+| `0022` | `g:w`, `o:w` | `644` (`-rw-r--r--`) | `755` (`drwxr-xr-x`) | Standard server, daemon, and `root` default |
+| `0027` | `g:w`, `o:rwx` | `640` (`-rw-r-----`) | `750` (`drwxr-x---`) | Team services (all others blocked) |
+| `0077` | `g:rwx`, `o:rwx` | `600` (`-rw-------`) | `700` (`drwx------`) | Private keys and single-user workspaces |
+| `0033` | `g:wx`, `o:wx` | `644` (`-rw-r--r--`) | `744` (`drwxr--r--`) | Proves bitwise AND vs wrong subtraction (`633`) |
+
+## Per-process inheritance and the default ACL exception
+
+`umask` is not a filesystem-wide setting; **each process holds its own value in kernel state**. `fork(2)` copies the parent's `umask` to the child and `execve(2)` preserves it, while changes in a child never affect the parent shell. That is why scoping a tight `umask` inside a subshell `(umask 077; ...)` is a standard pattern:
+
+```text
+$ umask
+0022
+$ (umask 027; bash -c "umask")
+0027
+$ umask
+0022
+```
+
+One important exception is stated in `umask(2)`: if the **parent directory has a default ACL**, the kernel ignores the process `umask` and derives new entries' permissions from the default ACL instead.
+
+## Check your understanding
+
+<Quiz questions={UMASK_BIT_MASKING_QUIZ} />
+
+## Sources
+
+- [Linux man-pages umask(2)](https://man7.org/linux/man-pages/man2/umask.2.html): `mode & ~umask`, `fork`/`execve` inheritance, and default ACL overriding `umask`.
+- [Linux man-pages open(2)](https://man7.org/linux/man-pages/man2/open.2.html), [mkdir(2)](https://man7.org/linux/man-pages/man2/mkdir.2.html), and [pam_umask(8)](https://man7.org/linux/man-pages/man8/pam_umask.8.html): creation modes and `usergroups` (`0002`) defaults.
+- File and directory modes under `umask 022`/`027`/`033` and `(umask 027; bash -c "umask")` inheritance were verified directly on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, bash 5.2.21, GNU coreutils 9.4).

@@ -1,0 +1,74 @@
+import { NumericAndSymbolicChmodScene } from "@/animations/numeric-and-symbolic-chmod/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { NUMERIC_AND_SYMBOLIC_CHMOD_QUIZ } from "./numeric-and-symbolic-chmod.quiz";
+
+Memorizing `chmod 755`, `chmod 644`, and `chmod 600` works until you see `754` or `640` and pause. Those numbers are not a lookup table to memorize; each digit is simply **a 3-bit binary sum where `r=4, w=2, x=1`**.
+
+This lesson shows how to decode octal digits on the spot, how symbolic modes (`u+x`, `g-w`, `o=`, `a+rX`) edit only selected bits, and why omitting who (`chmod +w`) interacts with `umask`.
+
+## At a glance
+
+- Each octal digit encodes three bits using **`r = 4`, `w = 2`, `x = 1`** (so `754` -> `111 101 100` -> `rwxr-xr--`).
+- Numeric modes **overwrite all nine permission bits at once**; a fourth leading digit holds the special bits (`0754` vs `4755`).
+- Symbolic modes **`[ugoa][+-=][rwxX]`** add (`+`), remove (`-`), or set (`=`) only the named classes while leaving other bits untouched.
+- Omitting who (**`chmod +w`**) respects `umask` rather than acting like `a+w`, and `chmod(2)` itself requires being the file owner or holding `CAP_FOWNER` (otherwise **`EPERM`**).
+
+## Watch it step by step
+
+The first scenario decodes `chmod 754` digit by digit (`7`, `5`, `4`) into binary triples and `-rwxr-xr--`. The second steps through `640 -> u+x -> g-r,o=`, then contrasts `chmod +w` (who omitted under `umask 022`) with `chmod a+w` on a `444` file.
+
+- In scenario 1, the top zone displays the three octal digits for owner (`u`), group (`g`), and others (`o`), connected straight down to their 3-bit binary and `rwx` forms. In scenario 2, the top zone shows the initial mode and `chmod` command, and the bottom zone shows the applied rule and final mode.
+- Blue marks starting setup or normal edits; green marks completed decoding and updated modes; orange highlights group digits, chained clauses, or `umask` filtering; red flags the omitted-who `+w` caveat; dark gray marks pending slots or initial modes.
+
+<NumericAndSymbolicChmodScene />
+
+- Decode octal `754`: starting from `7`, `5`, `4` with weights `r=4, w=2, x=1` ([step 0](?s=0&step=0#anim-1)), owner `7 = 4+2+1 = 111 (rwx)` ([step 1](?s=0&step=1#anim-1)), group `5 = 4+0+1 = 101 (r-x)` ([step 2](?s=0&step=2#anim-1)), and others `4 = 4+0+0 = 100 (r--)` yield `-rwxr-xr--` ([step 3](?s=0&step=3#anim-1)).
+- Symbolic & omitted who: `u+x` flips only owner `x` on `640 -> 740` ([step 0](?s=1&step=0#anim-1)), and `g-r,o=` removes group `r` and clears others to `700` ([step 1](?s=1&step=1#anim-1)). On a `444` file under `umask 022`, omitting who in `chmod +w` masks out group and others `w`, giving `644` ([step 2](?s=1&step=2#anim-1)), whereas explicit `chmod a+w` ignores `umask` and sets `666` ([step 3](?s=1&step=3#anim-1)).
+
+## Octal math and everyday presets
+
+Three bits take only eight values (`0` through `7`), mapping 1-to-1 to `rwx` via `r=4`, `w=2`, `x=1`:
+
+| Digit | Binary | `rwx` | Common 3-digit presets |
+|---|---|---|---|
+| `7` | `111` | `rwx` | `755` public executable or dir, `750` team dir, `700` private dir (`~/.ssh`) |
+| `6` | `110` | `rw-` | `644` standard readable file, `640` team-readable config, `600` private key (`id_ed25519`) |
+| `5` | `101` | `r-x` | Group or others on read-only directories and executables |
+| `4` | `100` | `r--` | Standard read-only slot |
+| `0` | `000` | `---` | All access blocked |
+
+A fourth leading digit (`0754`, `4755`, `1777`) encodes the three special bits (`setuid=4`, `setgid=2`, `sticky=1`), covered in [Special bits: setuid, setgid, sticky, and clearing traps](/en/learn/os/special-bits-suid-sgid-sticky/).
+
+## Symbolic mode: editing only what you mean to touch
+
+When you want to preserve existing bits, use symbolic syntax **`[who][op][perms]`**:
+
+- **who**: `u` (owner), `g` (group), `o` (others), `a` (all three). Combine letters such as `ug+w`.
+- **op**: `+` (add), `-` (remove), `=` (set exact bits for that class; leaving perms empty as in `o=` clears the class).
+- **perms**: `r`, `w`, `x`, plus uppercase **`X`**. `X` grants `x` **only on directories or files that already have at least one `x` bit set**, making `chmod -R a+rX dir/` safe for recursive tree fixes without turning plain text files into executables.
+
+Multiple clauses can be chained with commas, verified on Ubuntu 24.04 (WSL2):
+
+```text
+$ chmod 640 f && chmod u+x f      # -rwxr----- (740)
+$ chmod 664 f && chmod g-w f      # -rw-r--r-- (644)
+$ chmod 777 f && chmod o= f       # -rwxrwx--- (770)
+$ chmod u=rw,g=r,o= f             # -rw-r----- (640)
+```
+
+## Four caveats to keep in mind
+
+1. **Omitting who respects `umask`**: running `chmod +w sm` without `u`/`g`/`o`/`a` does not touch bits set in `umask` (`chmod(1)`). On the host, `(umask 022; chmod 444 sm; chmod +w sm)` yields **`644` (`-rw-r--r--`)**, not `666`. Specify `a+w` explicitly to ignore `umask`.
+2. **Who is allowed to call `chmod`**: having `w` on a file does not let you change its mode. `chmod(2)` requires **being the file owner (`fsuid == owner`) or holding `CAP_FOWNER`**; otherwise it fails with **`EPERM` (Operation not permitted)**, not `EACCES`.
+3. **Symlinks update their target**: `chmod` on a symlink edits the target file's mode.
+4. **Directory setuid/setgid preservation**: in GNU `chmod`, a 3- or 4-digit numeric mode (`755`, `1777`) on a directory preserves existing `setuid`/`setgid` bits.
+
+## Check your understanding
+
+<Quiz questions={NUMERIC_AND_SYMBOLIC_CHMOD_QUIZ} />
+
+## Sources
+
+- [GNU Coreutils Manual: chmod invocation](https://www.gnu.org/software/coreutils/manual/html_node/chmod-invocation.html) and [Symbolic Modes](https://www.gnu.org/software/coreutils/manual/html_node/Symbolic-Modes.html): numeric modes, symbolic `[ugoa][+-=][rwxX]`, and omitted-who `umask` handling.
+- [Linux man-pages chmod(2)](https://man7.org/linux/man-pages/man2/chmod.2.html): owner / `CAP_FOWNER` requirement and `EPERM`.
+- `u+x`, `g-w`, `o=`, `u=rw,g=r,o=`, and `(umask 022; chmod 444 sm; chmod +w sm)` yielding `644` were verified directly on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, GNU coreutils 9.4).

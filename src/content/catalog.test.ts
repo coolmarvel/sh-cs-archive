@@ -91,9 +91,19 @@ describe("catalog", () => {
   });
 
   it("갈피는 주제부터 묶음 순서로 이어진다", () => {
-    const ref = findLesson("os", "linux-permissions")!;
-    expect(lessonTrail(ref, "ko")).toEqual(["운영체제", "리눅스", "파일 시스템"]);
-    expect(lessonTrail(ref, "en")).toEqual(["Operating systems", "Linux", "File system"]);
+    const ref = findLesson("os", "ls-and-mode-bits")!;
+    expect(lessonTrail(ref, "ko")).toEqual([
+      "운영체제",
+      "리눅스",
+      "파일 시스템",
+      "리눅스 파일 권한과 umask",
+    ]);
+    expect(lessonTrail(ref, "en")).toEqual([
+      "Operating systems",
+      "Linux",
+      "File system",
+      "Linux file permissions and umask",
+    ]);
     expect(lessonTrail(findLesson("start", "how-to-read")!, "ko")).toEqual(["시작하기"]);
   });
 
@@ -132,7 +142,12 @@ describe("catalog", () => {
       "virtual-filesystems",
       "mount-and-mount-points",
       "linux-path-resolution",
-      "linux-permissions",
+      "ls-and-mode-bits",
+      "permission-check-order",
+      "directory-rwx-and-delete",
+      "numeric-and-symbolic-chmod",
+      "umask-bit-masking",
+      "special-bits-suid-sgid-sticky",
       "inode-and-directory-table",
       "hard-links-and-link-count",
       "unlink-and-deleted-open-files",

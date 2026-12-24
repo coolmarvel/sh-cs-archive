@@ -7,7 +7,14 @@ domain: development
 
 # 체인지로그 (릴리스 단위)
 
-사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
+사람용 요약 - 릴리스(버전 승격, 배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
+
+## v1.35.0 (2026-12-24)
+
+- 운영체제 열셋째 묶음: 리눅스 파일 권한과 umask 를 언어 없는 작은 레슨 여섯 편과 새 장면으로 나눴다. 자바(`PosixFilePermission`, `PosixFilePermissions`, `AccessDeniedException`, `Files.get/setPosixFilePermissions`)를 빼고 POSIX 와 리눅스 커널 규칙(`path_resolution(7)`, `credentials(7)`, `inode(7)`, `capabilities(7)`, `symlink(7)`, `unlink(2)`, `chmod(2)`, `umask(2)`, `open(2)`, `mkdir(2)`, `execve(2)`, `pam_umask(8)`) 및 GNU Coreutils(`chmod(1)`, `ls`)로 개념 자체를 설명한다.
+- 레슨: ls -l 읽기와 9개 권한 비트 / 한 부류만 본다: 커널의 권한 검사 순서 / 디렉터리의 r, w, x 와 파일 삭제 권한 / 8진수 권한 계산과 기호 모드 chmod / umask: 빼기가 아니라 비트를 끄는 마스크 / 특수 비트: setuid, setgid, sticky 와 해제 함정.
+- 공용 권한 시뮬레이션 모형(`src/animations/ls-and-mode-bits/model.ts`)과 우분투 24.04(WSL2) 직접 실측을 반영했다(`0060` 소유자 읽기 거부, `rdir(0400)` `ls -l` `-?????????` 와 `xdir(0100)`/`wdir(0600)`, `rodir(0555)+f(0666)` 대 `okdir(0700)+f(0000)` 삭제, 기호 모드와 `(umask 022; chmod 444 sm; chmod +w sm) -> 644`, `umask 022/027/033` 파일/디렉터리 권한과 `(umask 027; bash -c "umask")` 상속, `passwd(4755)`/`/tmp(1777)`/`/etc/shadow(640)`, `4644(-rwSr--r--)`/`1776(drwxrwxrwT)`, `sgdir(2755) -> chmod 1777 -> 3777 -> chmod 00755 -> 755`, 심볼릭 링크 `chmod 644 slink` 대상 변경). 옛 주소 `/learn/os/linux-permissions/` 는 묶음 쪽을 보여 준다.
+- 옛 `src/animations/linux-permissions/`, `src/content/os/linux-permissions.*`, `src/app/globals.css` 의 미사용 `.stage-perm-*` 와 `.stage-bit*` 규칙(150줄), `DESIGN.md` 의 옛 리눅스 권한 장면 줄, `e2e/smoke.spec.ts` 의 옛 재생기 시험을 정리하고 `#anim-2` 주소 시험을 `windows-paths` 로 옮겼으며, `linux-path-resolution` 의 내부 링크를 새 묶음 주소(`/learn/os/linux/filesystem/permissions/`)로 갱신했다.
 
 ## v1.34.0 (2026-12-24)
 

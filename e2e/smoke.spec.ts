@@ -499,78 +499,6 @@ test("Windows lesson in English", async ({ page }) => {
   ).toBeVisible();
 });
 
-test("리눅스 레슨: 권한 검사가 칸마다 한 부류만 보는 재생기, umask 비트 계산, 퀴즈 (CASE-030, CASE-031)", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/os/linux-permissions/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "리눅스 파일 권한과 umask" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "커널의 권한 검사: 경로 칸마다 한 부류만 본다 (예시 시스템)",
-  });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  // 그룹으로 통과: 파일은 그룹 묶음의 r 로 읽고 열린다
-  await slider.fill("4");
-  await expect(player.getByRole("img", { name: "/srv/team/report.txt: group pass" })).toBeVisible();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "open" })).toBeVisible();
-  // 소유자는 그룹으로 내려가지 않는다: 060 은 소유자 --- 에서 거부
-  await player.getByRole("radio", { name: "소유자 묶음만" }).click();
-  await slider.fill("4");
-  await expect(player.getByRole("img", { name: "/srv/team/report.txt: owner deny" })).toBeVisible();
-  await expect(
-    player.locator(".stage-perm-step-label:visible", { hasText: "그룹은 묻지 않음" }),
-  ).toBeVisible();
-  await snap(page, "permissions-player", testInfo.project.name);
-  // 길목에서 막힘: 754 의 그 밖 r-- 에 x 가 없다
-  await player.getByRole("radio", { name: "길목에서 막힘" }).click();
-  await slider.fill("3");
-  await expect(player.getByRole("img", { name: "/srv/team: other deny" })).toBeVisible();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "eacces" })).toBeVisible();
-
-  const umask = page.getByRole("figure", { name: "숫자 모드와 umask 를 비트로 계산하기" });
-  await umask.scrollIntoViewIfNeeded();
-  await umask.getByRole("radio", { name: "umask 027" }).click();
-  const us = umask.getByRole("slider", { name: "진행 위치" });
-  await us.fill("2");
-  await expect(umask.getByRole("img", { name: "027: result 640" })).toBeVisible();
-  await us.fill("3");
-  await expect(umask.getByRole("img", { name: "027: result 750" })).toBeVisible();
-  // 빼기는 틀린다: 0666 - 033 = 633
-  await umask.getByRole("radio", { name: "umask 033" }).click();
-  await us.fill(String(await us.getAttribute("max")));
-  await expect(umask.getByRole("img", { name: "033: minus 633" })).toBeVisible();
-  await expect(umask.locator(".stage-perm-verdict:visible")).toHaveText("틀림");
-  await snap(page, "umask-player", testInfo.project.name);
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: "rwxr-xr--" }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("Linux permissions lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/os/linux-permissions/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Linux file permissions and umask" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "The kernel's permission check: one class per path entry (example system)",
-  });
-  await player.getByRole("radio", { name: "Blocked on the way" }).click();
-  await player.getByRole("slider", { name: "Position" }).fill("3");
-  await expect(player.getByRole("img", { name: "/srv/team: other deny" })).toBeVisible();
-  const umask = page.getByRole("figure", { name: "Numeric modes and umask, bit by bit" });
-  await umask.getByRole("radio", { name: "umask 022" }).click();
-  await umask.getByRole("slider", { name: "Position" }).fill("4");
-  await expect(umask.locator(".stage-perm-verdict:visible")).toHaveText("same");
-});
-
 test("자료구조 레슨: BFS 재생기의 큐와 배열, 꺼낼 때 표시하는 실수, 격자 미로, 퀴즈 (CASE-007, CASE-032, CASE-033)", async ({
   page,
 }, testInfo) => {
@@ -2475,7 +2403,6 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/os/windows-paths/",
     "/learn/os/windows-env-path/",
     "/learn/os/systemd-units/",
-    "/learn/os/linux-permissions/",
     "/learn/db/locks-deadlock/",
     "/learn/os/cron-timers/",
     "/learn/db/wal-crash-recovery/",
@@ -2563,7 +2490,7 @@ test("단계 주소: 시나리오와 단계를 주소로 열고, 복사 단추�
   await expect(iso.getByTestId("step-counter")).toHaveText(/^단계 2 \/ /);
 
   // 한 쪽에 재생기가 둘: 둘째 재생기만 옮긴다
-  await page.goto("/learn/os/linux-permissions/?step=2#anim-2");
+  await page.goto("/learn/os/windows-paths/?step=2#anim-2");
   await expect(page.locator("figure.anim#anim-2").getByTestId("step-counter")).toHaveText(
     /^단계 2 \/ /,
   );
@@ -2790,8 +2717,6 @@ test("스페이스바: 재생기에 초점이 있으면 재생/일시정지, 밖
 const SCENE_PAGES = [
   "/learn/os/windows-paths/",
   "/en/learn/os/windows-paths/",
-  "/learn/os/linux-permissions/",
-  "/en/learn/os/linux-permissions/",
   "/learn/dsa/bfs/",
   "/en/learn/dsa/bfs/",
   "/learn/os/windows-env-path/",
@@ -2955,10 +2880,10 @@ test("목차 트리: 주제만 펼쳐 두고 지금 페이지까지 가는 길�
     if (isMobile) await page.getByRole("button", { name: "목차" }).click();
   };
   const tree = page.getByRole("list", { name: "레슨 목차" });
-  // 레슨 주소로 바로 열면 그 레슨까지 가는 길(운영체제 > 리눅스 > 파일 시스템)만 펼쳐진다
-  await page.goto("/learn/os/linux-permissions/");
+  // 레슨 주소로 바로 열면 그 레슨까지 가는 길(운영체제 > 리눅스 > 프로세스와 시그널)만 펼쳐진다
+  await page.goto("/learn/os/linux-signals/");
   await openNav();
-  await expect(tree.getByRole("link", { name: "리눅스 파일 권한과 umask" })).toHaveAttribute(
+  await expect(tree.getByRole("link", { name: "리눅스 프로세스와 시그널" })).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -2969,14 +2894,14 @@ test("목차 트리: 주제만 펼쳐 두고 지금 페이지까지 가는 길�
   await page.goto("/");
   await openNav();
   await expect(tree.getByRole("link", { name: "리눅스", exact: true })).toBeVisible();
-  await expect(tree.getByText("리눅스 파일 권한과 umask")).toBeHidden();
-  // 가운데 단계(리눅스)를 펼치면 그 아래 묶음이 보이고, 맨 안쪽(파일 시스템)을 펼쳐야 레슨이 보인다
+  await expect(tree.getByText("리눅스 프로세스와 시그널")).toBeHidden();
+  // 가운데 단계(리눅스)를 펼치면 그 아래 묶음이 보이고, 맨 안쪽(프로세스와 시그널)을 펼쳐야 레슨이 보인다
   await tree.getByRole("button", { name: "리눅스 펼치기" }).click();
-  await tree.getByRole("button", { name: "파일 시스템 펼치기" }).click();
-  await expect(tree.getByText("리눅스 파일 권한과 umask")).toBeVisible();
+  await tree.getByRole("button", { name: "프로세스와 시그널 펼치기" }).click();
+  await expect(tree.getByText("리눅스 프로세스와 시그널")).toBeVisible();
   // 가운데 단계를 접으면 그 아래 묶음과 레슨이 함께 숨는다
   await tree.getByRole("button", { name: "리눅스 접기" }).click();
-  await expect(tree.getByText("리눅스 파일 권한과 umask")).toBeHidden();
+  await expect(tree.getByText("리눅스 프로세스와 시그널")).toBeHidden();
 
   // 길 밖에서 펼친 묶음(전송 계층)은 다른 레슨으로 가도 펼쳐져 있고, 새 레슨의 길(인터넷 계층)도 펼쳐진다
   await tree.getByRole("button", { name: "전송 계층 펼치기" }).click();
@@ -3017,7 +2942,7 @@ test("갈피와 목차의 주제, 단원 이름을 눌러 그 아래 레슨 표�
   isMobile,
 }, testInfo) => {
   const errors = trackErrors(page);
-  await page.goto("/learn/os/linux-permissions/");
+  await page.goto("/learn/os/ls-and-mode-bits/");
   const crumbs = page.getByRole("navigation", { name: "현재 위치" });
   // 갈피는 본문 칸 왼쪽 위 (가운데 본문 열이 아니라)
   const main = (await page.locator("main").boundingBox())!;
@@ -3025,7 +2950,7 @@ test("갈피와 목차의 주제, 단원 이름을 눌러 그 아래 레슨 표�
   expect(crumbBox.x - main.x).toBeLessThanOrEqual(16);
   await expect(crumbs.getByRole("listitem").last()).toHaveAttribute("aria-current", "page");
 
-  await crumbs.getByRole("link", { name: "리눅스" }).click();
+  await crumbs.getByRole("link", { name: "리눅스", exact: true }).click();
   await expect(page).toHaveURL(/\/learn\/os\/linux\/$/);
   await expect(page.getByRole("heading", { level: 1, name: "리눅스" })).toBeVisible();
   // 묶음 페이지도 주제 페이지처럼 제목 아래 요약 한 줄
@@ -3036,7 +2961,7 @@ test("갈피와 목차의 주제, 단원 이름을 눌러 그 아래 레슨 표�
     page.getByText(`레슨 ${lessonCount("os", ["linux"])}개`, { exact: true }),
   ).toBeVisible();
   const table = page.locator(".home-table");
-  await expect(table.getByRole("link", { name: "리눅스 파일 권한과 umask" })).toBeVisible();
+  await expect(table.getByRole("link", { name: "ls -l 읽기와 9개 권한 비트" })).toBeVisible();
   await snap(page, "section", testInfo.project.name);
   if (!isMobile) {
     // 표의 단원 칸도 링크: 파일 시스템 페이지로
@@ -3114,6 +3039,11 @@ test("옛 레슨 주소: 나누기 전 레슨과 뺀 레슨의 주소는 그 묶
   // 나누기 전의 inode 와 링크 (v1.34.0)
   await page.goto("/learn/os/linux-inode-links/");
   await expect(page.getByRole("heading", { level: 1, name: "inode 와 링크" })).toBeVisible();
+  // 나누기 전의 리눅스 파일 권한과 umask (v1.35.0)
+  await page.goto("/learn/os/linux-permissions/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "리눅스 파일 권한과 umask" }),
+  ).toBeVisible();
   expect(errors).toEqual([]);
 });
 

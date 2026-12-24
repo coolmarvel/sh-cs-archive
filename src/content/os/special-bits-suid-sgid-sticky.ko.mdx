@@ -1,0 +1,85 @@
+import { SpecialBitsSuidSgidStickyScene } from "@/animations/special-bits-suid-sgid-sticky/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SPECIAL_BITS_SUID_SGID_STICKY_QUIZ } from "./special-bits-suid-sgid-sticky.quiz";
+
+일반 사용자가 `passwd` 명령으로 자기 비밀번호를 바꾸려면 `root` 만 쓸 수 있는 `/etc/shadow` 를 수정해야 하고, 누구나 파일을 만들 수 있는 `/tmp` 에서는 남의 파일을 지우지 못해야 합니다.
+
+기본 9비트(`u`/`g`/`o`)만으로는 해결되지 않는 이 문제를 푸는 장치가 9비트 앞의 **특수 3비트(`setuid`, `setgid`, `sticky`)**입니다. 표시 문자(`s`/`S`, `t`/`T`)와 GNU `chmod` 의 디렉터리 해제 함정까지 한 번에 정리합니다.
+
+## 한눈에 보기
+
+- 12비트 모드의 앞 3비트는 **`4000` `setuid`**(`u` 자리 `s`/`S`), **`2000` `setgid`**(`g` 자리 `s`/`S`), **`1000` `sticky`**(`o` 자리 `t`/`T`)다.
+- **`setuid`** 실행 파일(`/usr/bin/passwd`, `4755`)은 실행 중 `euid` 를 파일 소유자(`root`)로 올리지만, `nosuid` 마운트, `no_new_privs`, `ptrace`, `#!` 스크립트에서는 무시된다(`execve(2)`).
+- **`setgid`** 를 디렉터리(`2775`)에 켜면 새 파일이 디렉터리 그룹을 상속하고 하위 디렉터리도 `setgid` 를 물려받는다. **`sticky`** 를 디렉터리(`/tmp`, `1777`)에 켜면 파일 소유자, 디렉터리 소유자, 특권 사용자만 안의 항목을 지울 수 있다.
+- 밑에 `x` 비트가 켜져 있으면 소문자 **`s`/`t`**, 꺼져 있으면 대문자 **`S`/`T`** 로 보이며, GNU `chmod` 에서 디렉터리의 `setuid`/`setgid` 를 끄려면 4자리 숫자가 아니라 **5자리 숫자(`00755`), 앞 등호 숫자(`=755`), 또는 기호 모드(`g-s`)**를 써야 한다.
+
+## 애니메이션으로 보기
+
+첫 시나리오는 특수 3비트 자리 개요에 이어 `/usr/bin/passwd(4755)`, 팀 공유 디렉터리 `/srv/team(2775)`, 그리고 `/tmp(1777)` 의 `sticky` 삭제 차단을 차례로 보여 줍니다.
+
+둘째 시나리오는 `4755`/`4644`(`s` 대 `S`), `1777`/`1776`(`t` 대 `T`), 그리고 `sgdir(2755)` 에 `chmod 1777` 을 쳤을 때 `3777` 이 되는 함정과 `00755` 해제를 따라갑니다.
+
+- 위 영역은 대상 파일/디렉터리와 실행 행동을, 아래 영역은 특수 비트 동작 결과나 실제 적용된 모드를 수직 화살표로 이어 보여 줍니다.
+- 파란색은 특수 비트 개요와 기준 디렉터리, 주황색은 `setuid`/`sticky`/대문자 `S`/`T` 강조, 초록색은 정상 동작과 깨끗한 해제(`0755`), 빨간색과 X 표시는 `sticky` 에 막힌 `rm`(`EPERM`)과 `2755 -> 3777` 함정, 어두운 회색은 해제 전 상태를 뜻합니다.
+
+<SpecialBitsSuidSgidStickyScene />
+
+- `setuid, setgid, sticky`: 앞 3비트 `4000`/`2000`/`1000` 이 각 `x` 자리에 `s`/`t` 로 표시됨을 확인하고([0단계](?s=0&step=0#anim-1)), `/usr/bin/passwd(4755)` 가 `euid=root` 로 `/etc/shadow(640)` 를 고치는 과정([1단계](?s=0&step=1#anim-1)), `/srv/team(2775)` 이 새 파일에 그룹 `dev` 를 상속하는 과정([2단계](?s=0&step=2#anim-1)), `/tmp(1777)` 에서 `kim` 이 `sh` 의 파일을 지우려다 `EPERM` 으로 막히는 과정을 봅니다([3단계](?s=0&step=3#anim-1)).
+- 대문자 `S`/`T` 와 해제 함정: `4755(s)` 대 `4644(S)`([0단계](?s=1&step=0#anim-1))와 `1777(t)` 대 `1776(T)`([1단계](?s=1&step=1#anim-1))를 비교한 뒤, `sgdir(2755)` 에 4자리 `chmod 1777` 을 치면 `setgid` 가 남아 `3777` 이 되는 함정([2단계](?s=1&step=2#anim-1))과 5자리 `chmod 00755`(또는 `=755`)로 `0755` 로 해제하는 법을 확인합니다([3단계](?s=1&step=3#anim-1)).
+
+## 세 가지 특수 비트 한눈에 정리
+
+| 이름 | 8진수 | 표시 위치 | 실행 파일에서의 동작 | 디렉터리에서의 동작 |
+|---|---|---|---|---|
+| `setuid` (`S_ISUID`) | `4000` | `u` 의 `x` 자리 (`s`/`S`) | 실행 중 `euid` 를 파일 소유자로 설정 | 리눅스에서는 무시됨 |
+| `setgid` (`S_ISGID`) | `2000` | `g` 의 `x` 자리 (`s`/`S`) | 실행 중 `egid` 를 파일 그룹으로 설정 | 새 파일이 디렉터리 그룹을 상속, 새 하위 디렉터리는 `setgid` 도 상속 |
+| `sticky` (`S_ISVTX`) | `1000` | `o` 의 `x` 자리 (`t`/`T`) | 현대 리눅스에서는 무시됨 | 안의 항목 삭제/이름 변경을 파일 소유자, 디렉터리 소유자, 특권(`CAP_FOWNER`)으로 제한 |
+
+실제 우분투 24.04(WSL2) 호스트에서 확인한 대표 시스템 항목입니다(`/etc/shadow` 의 표준 소유자/그룹은 `root:shadow`).
+
+```text
+/usr/bin/passwd  ->  -rwsr-xr-x  (4755)   # 일반 사용자도 자기 비밀번호 변경
+/etc/shadow      ->  -rw-r-----  (640)    # 일반 사용자 직접 읽기/쓰기 불가
+/tmp             ->  drwxrwxrwt  (1777)   # 모두 생성 가능, 남의 파일 삭제는 EPERM
+```
+
+## setuid 가 무시되는 네 가지 보안 경계
+
+`setuid` 는 강력하지만 권한 상승 공격의 통로가 되기 쉬워 리눅스 커널은 다음 네 조건에서 `setuid`/`setgid` 비트를 **적용하지 않고 무시**합니다(`execve(2)`).
+
+1. **`nosuid` 마운트 옵션**: 해당 파일 시스템이 `nosuid` 로 마운트되어 있을 때(외장 디스크, `/tmp`, 컨테이너 볼륨 등에 널리 사용).
+2. **`PR_SET_NO_NEW_PRIVS` (`no_new_privs`)**: 프로세스에 새 특권 획득 금지 플래그가 켜져 있을 때(컨테이너, `systemd` 의 `NoNewPrivileges=yes` 등).
+3. **`ptrace(2)` 추적 중**: 디버거 같은 추적 프로세스가 비특권 권한으로 붙어 있을 때.
+4. **`#!` 인터프리터 스크립트**: 리눅스 커널은 셸 스크립트나 인터프리터 스크립트의 `setuid`/`setgid` 비트를 보안상(경쟁 조건 방지) 무시한다. 바이너리 실행 파일에만 적용된다.
+
+## 대문자 S/T 와 GNU chmod 디렉터리 해제 함정
+
+`ls -l` 에서 대문자 `S` 나 `T` 를 보면 "특수 비트는 켜졌는데 그 자리의 원래 `x` 비트는 꺼져 있다"는 뜻입니다. 예를 들어 일반 파일이 `4644`(`-rwSr--r--`)이면 소유자 `x` 가 꺼져 있어 `setuid` 가 켜져 있어도 실행 자체가 안 됩니다.
+
+또 하나 실무에서 자주 겪는 함정이 **디렉터리의 `setuid`/`setgid` 해제**입니다. GNU `chmod(1)` 는 디렉터리에 실수로 특수 비트를 날리지 않도록 3자리나 4자리 숫자 모드(`755`, `1777`)에서 기존 `setuid`/`setgid` 를 보존합니다. 우분투 24.04(WSL2) 호스트에서 직접 검증한 출력입니다.
+
+```text
+$ chmod 4644 f && stat -c '%A %a' f
+-rwSr--r-- 4644
+$ chmod 1776 d && stat -c '%A %a' d
+drwxrwxrwT 1776
+
+$ chmod 2755 sgdir
+$ chmod 1777 sgdir && stat -c '%A %a' sgdir
+drwxrwsrwt 3777          # 1777 이 아니라 2000 이 남아 3777!
+$ chmod 00755 sgdir && stat -c '%A %a' sgdir
+drwxr-xr-x 755           # 5자리 숫자(00755)나 앞 등호 숫자(=755)로 모두 해제
+```
+
+따라서 `setgid` 가 걸린 공유 디렉터리에서 특수 비트를 확실히 끄려면 5자리 숫자(`chmod 00755 sgdir`), 앞 등호 숫자(`chmod =755 sgdir`), 또는 `setgid` 만 떼어 내는 기호 모드(`chmod g-s sgdir`)를 사용해야 합니다.
+
+## 확인 퀴즈
+
+<Quiz questions={SPECIAL_BITS_SUID_SGID_STICKY_QUIZ} />
+
+## 출처
+
+- [Linux man-pages inode(7)](https://man7.org/linux/man-pages/man7/inode.7.html) 및 [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): `S_ISUID`, `S_ISGID`, `S_ISVTX` 정의와 `nosuid`, `no_new_privs`, `ptrace`, `#!` 스크립트 무시 규칙.
+- [Linux man-pages unlink(2)](https://man7.org/linux/man-pages/man2/unlink.2.html) 및 [passwd(1)](https://man7.org/linux/man-pages/man1/passwd.1.html): `sticky` 디렉터리 `EPERM` 과 `passwd`/`/etc/shadow` 동작.
+- [GNU Coreutils Manual: Directory Setuid and Setgid](https://www.gnu.org/software/coreutils/manual/html_node/Directory-Setuid-and-Setgid.html): 3~4자리 숫자 모드의 디렉터리 `setuid`/`setgid` 보존과 5자리(`00755`)/기호 모드 해제 규칙.
+- `/usr/bin/passwd(4755)`, `/tmp(1777)`, `/etc/shadow(640)`, `4644(-rwSr--r--)`, `1776(drwxrwxrwT)`, `sgdir(2755) -> chmod 1777 -> 3777 -> chmod 00755 -> 755` 는 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, GNU coreutils 9.4)에서 직접 확인했다.

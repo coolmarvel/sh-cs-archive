@@ -1,0 +1,97 @@
+import { DirectoryRwxAndDeleteScene } from "@/animations/directory-rwx-and-delete/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DIRECTORY_RWX_AND_DELETE_QUIZ } from "./directory-rwx-and-delete.quiz";
+
+A `0000` (`----------`) file that you can neither read nor write disappears cleanly on `rm -f`. Conversely, a world-writable `0666` file can reject `rm` with `Permission denied`.
+
+That happens because deleting a file depends **not on the file's own `w` bit, but on `w+x` on the parent directory**. On directories, `r`, `w`, and `x` have completely different meanings than on regular files.
+
+## At a glance
+
+- On a directory, **`r`** reads the **list of names (`ls`)**, **`x`** allows **entering or traversing (`cd`, path lookup, `stat`)**, and **`w+x`** allows **creating, removing, or renaming entries (`touch`, `rm`, `mv`)**.
+- With **`r` only (`0400`)**, `ls` prints names, yet `cat` and `ls -l` (which needs `stat`) fail without `x`.
+- With **`x` only (`0100`)**, `ls` fails, yet opening a file whose name you know succeeds; with **`rw` only (`0600`)**, both creating and deleting fail without `x`.
+- **Deleting (`unlink`) edits the directory table**, so a `0666` file inside a `0555` directory cannot be removed, while a `0000` file inside a `0700` directory can.
+
+## Watch it step by step
+
+The first scenario tests `ls`, `cat`, `touch`, and `rm` against four directories: `rdir (0400)`, `xdir (0100)`, `wdir (0600)`, and `dir (0700)`. The second contrasts `f (0666)` inside `rodir (0555)` with `f (0000)` inside `okdir (0700)`.
+
+- The top zone shows the directory's mode on the left and the inner file's mode on the right. The bottom zone compares two commands connected straight down by arrows.
+- Green marks success or satisfied bits; red and the X mark `EACCES` denial; orange highlights partial access (`x` only or denied file read); blue marks the directory under inspection; dark gray marks waiting or unreachable states; a dashed slot marks a deleted file.
+
+<DirectoryRwxAndDeleteScene />
+
+- Dir `r, w, x`: `rdir (0400)` allows `ls rdir` but blocks `cat rdir/f` ([step 0](?s=0&step=0#anim-1)). `xdir (0100)` flips the outcome: `ls xdir` is denied, while `cat xdir/f` opens by known name ([step 1](?s=0&step=1#anim-1)). `wdir (0600)` lacks `x`, so both `touch` and `rm` fail ([step 2](?s=0&step=2#anim-1)); `0700` enables listing, creation, and deletion together ([step 3](?s=0&step=3#anim-1)).
+- Delete is dir perm: inside `rodir (0555)`, appending to `f (0666)` succeeds ([step 0](?s=1&step=0#anim-1)), yet `rm` fails because the directory lacks `w` ([step 1](?s=1&step=1#anim-1)). Inside `okdir (0700)`, reading `f (0000)` fails ([step 2](?s=1&step=2#anim-1)), yet `rm -f` deletes it using the directory's `w+x` ([step 3](?s=1&step=3#anim-1)).
+
+## Comparing r, w, and x on files vs directories
+
+A directory is essentially a table mapping names to inode numbers (see [Names live outside the file: directory tables and inodes](/en/learn/os/inode-and-directory-table/)), which explains why each bit behaves differently:
+
+| Bit | Regular file | Directory |
+|---|---|---|
+| `r` | Read the file's data bytes | Read the **list of entry names** in the directory (`ls`) |
+| `w` | Modify the file's contents | **Together with `x`**, add, remove, or rename entries (`touch`, `rm`, `mv`) |
+| `x` | Execute as a program | **Enter or traverse** the directory (`cd`, path lookup, `stat` on inner entries) |
+
+Notice that **`w` alone does nothing useful on a directory**. To modify entries inside, you must traverse into the directory first (`x`), so mode `0600` (`drw-------`) blocks both creating and deleting files.
+
+## Lab: testing r-only, x-only, and rw-only directories
+
+Direct experiments on Ubuntu 24.04 (WSL2) confirm all three cases:
+
+```text
+# 1) r-only directory (0400)
+$ ls rdir
+f
+$ ls -l rdir
+ls: cannot access 'rdir/f': Permission denied
+-????????? ? ? ? ? ? f
+$ cat rdir/f
+cat: rdir/f: Permission denied
+
+# 2) x-only directory (0100)
+$ ls xdir
+ls: cannot open directory 'xdir': Permission denied
+$ cat xdir/f
+hello
+
+# 3) rw-only directory without x (0600)
+$ touch wdir/new
+touch: cannot touch 'wdir/new': Permission denied
+$ rm wdir/f
+rm: cannot remove 'wdir/f': Permission denied
+```
+
+The `-????????? ? ? ? ? ? f` output from `ls -l rdir` makes the split vivid: `r` let `ls` read the name `f` from the directory table, but calling `stat` on `rdir/f` to fetch its permissions and size required `x` and failed.
+
+## Why file deletion is a directory permission
+
+The `unlink(2)` syscall behind `rm` removes a name entry from the **parent directory's table** rather than editing the file's data blocks. Thus the kernel checks `w+x` on the parent directory instead of `w` on the file.
+
+Testing the two opposite combinations on the host proves the rule:
+
+```text
+# rodir (0555) with f (0666): append works, rm fails
+$ echo more >> rodir/f          # succeeds (file has w)
+$ rm -f rodir/f
+rm: cannot remove 'rodir/f': Permission denied
+
+# okdir (0700) with f (0000): read fails, rm -f succeeds
+$ cat okdir/f
+cat: okdir/f: Permission denied
+$ rm -f okdir/f                 # succeeds (dir has w+x)
+```
+
+Running plain `rm okdir/f` in an interactive terminal prompts for confirmation on a write-protected file, but that is only a user-space safeguard in `rm`; the kernel's `unlink(2)` allows removal based on directory `w+x` alone. The one exception for shared directories such as `/tmp` is the sticky bit, covered in [Special bits: setuid, setgid, sticky, and clearing traps](/en/learn/os/special-bits-suid-sgid-sticky/).
+
+## Check your understanding
+
+<Quiz questions={DIRECTORY_RWX_AND_DELETE_QUIZ} />
+
+## Sources
+
+- [Linux man-pages path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html) and [unlink(2)](https://man7.org/linux/man-pages/man2/unlink.2.html): directory search (`x`) permission and requiring parent directory `w+x` to unlink an entry.
+- [GNU Coreutils Manual: Mode Structure](https://www.gnu.org/software/coreutils/manual/html_node/Mode-Structure.html): semantics of `r`, `w`, and `x` on directories.
+- The `rdir (0400)`, `xdir (0100)`, `wdir (0600)`, `rodir (0555) + f (0666)`, and `okdir (0700) + f (0000)` experiments were verified directly on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, GNU coreutils 9.4).

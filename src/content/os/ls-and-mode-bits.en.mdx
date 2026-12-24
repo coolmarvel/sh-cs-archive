@@ -1,0 +1,94 @@
+import { LsAndModeBitsScene } from "@/animations/ls-and-mode-bits/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { LS_AND_MODE_BITS_QUIZ } from "./ls-and-mode-bits.quiz";
+
+Run `ls -l` on Linux and every line begins with a 10-character string such as `-rw-r-----`. It looks cryptic at first, yet it is simply **one file-type character followed by nine permission bits** in a fixed order.
+
+This lesson breaks down those ten characters, explains the subtle execute-bit exception to `root` privileges, and shows why a symbolic link's `lrwxrwxrwx` is not a security hole.
+
+## At a glance
+
+- The first 10 characters of `ls -l` are **1 file type** (`-` regular file, `d` directory, `l` symbolic link) + **3 owner (`u`) bits** + **3 group (`g`) bits** + **3 others (`o`) bits**.
+- Every group of three always uses the order **`r` (read), `w` (write), `x` (execute)**, printing `-` when a bit is off.
+- **`root` (UID 0, `CAP_DAC_OVERRIDE`)** bypasses read and write DAC checks, **except** executing a regular file still requires at least one of the three `x` bits to be set.
+- On Linux, a **symbolic link** always shows `lrwxrwxrwx` (777); the kernel ignores link mode bits, and `chmod` changes the **target file's** permissions instead.
+
+## Watch it step by step
+
+The first scenario unpacks `-rw-r-----` for `report.txt` (`sh:dev`) slot by slot. The second traces `root` accessing `0000`, `0644`, and `0645`, then running `chmod 644 link` on a symlink pointing to `target`.
+
+- The top zone displays either the four `ls -l` columns (type, owner `u`, group `g`, others `o`) or the requesting actor wired horizontally to the target file; the bottom zone displays the decoded meaning or kernel verdict.
+- Orange marks file type, others (`o`), or an executable target; blue marks owner (`u`) and `root` requests; violet marks group (`g`) and symlink behavior; green marks completed decoding or allowed access; a red dashed wire and X mark `EACCES` denial; dark gray marks inactive columns or unused bits.
+
+<LsAndModeBitsScene />
+
+- `ls -l` 10 chars: character 1 (`-`) marks a regular file ([step 0](?s=0&step=0#anim-1)), chars 2 to 4 (`rw-`) belong to owner `sh` ([step 1](?s=0&step=1#anim-1)), chars 5 to 7 (`r--`) belong to group `dev` ([step 2](?s=0&step=2#anim-1)), chars 8 to 10 (`---`) cover others ([step 3](?s=0&step=3#anim-1)), combining into `640` ([step 4](?s=0&step=4#anim-1)).
+- `root` & symlinks: `root` reads and writes even a `0000` file ([step 0](?s=1&step=0#anim-1)), yet gets `EACCES` trying to execute `0644` because zero `x` bits are set ([step 1](?s=1&step=1#anim-1)). Once any single `x` bit is on (`0645`), `root` can execute it ([step 2](?s=1&step=2#anim-1)); meanwhile `chmod 644 link` leaves `link` as `lrwxrwxrwx` and changes `target` from `600` to `644` ([step 3](?s=1&step=3#anim-1)).
+
+## Anatomy of the first 10 characters
+
+Take one line from `ls -l`:
+
+```text
+-rw-r----- 1 sh dev 1024 Dec 24 09:00 report.txt
+1uuugggooo   ^^ ^^^                   ^^^^^^^^^^
+             u   g                    file name
+```
+
+Those ten leading characters split cleanly into four parts:
+
+| Position | Example | Meaning |
+|---|---|---|
+| Char 1 | `-` | File type: `-` regular file, `d` directory, `l` symlink (`c` char device, `b` block device, `p` FIFO, `s` socket) |
+| Chars 2-4 | `rw-` | Owner (`user`, `u`) read, write, and execute permissions |
+| Chars 5-7 | `r--` | File group (`group`, `g`) read, write, and execute permissions |
+| Chars 8-10 | `---` | Everyone else (`others`, `o`) who is neither owner nor in the group |
+
+Sometimes an 11th marker appears right after the 10 characters. GNU `ls` appends `+` when an extended Access Control List (ACL) is attached, or `.` when only an SELinux security context is present.
+
+## What r, w, and x mean on regular files
+
+Inside each three-character slot, the order is always **`r`, `w`, `x`**:
+
+| Letter | Meaning | On a regular file |
+|---|---|---|
+| `r` | Read | Open and read the file's bytes (`cat`, `less`, reading source during a copy) |
+| `w` | Write | Modify, append to, or truncate the file's contents (deleting the file is governed by the parent directory, not this bit) |
+| `x` | Execute | Run the file as a program or script (`./app`; interpreted scripts also need `r` so the interpreter can read the script text) |
+
+On directories, `r`, `w`, and `x` mean something completely different, covered in [Directory r, w, x and file deletion permissions](/en/learn/os/directory-rwx-and-delete/).
+
+## root DAC bypass and the execute-bit exception
+
+A privileged process (`UID 0`, specifically one holding `CAP_DAC_OVERRIDE`) bypasses Discretionary Access Control (DAC) checks for reading, writing, and directory traversal. Thus `root` can read and modify even a `0000` (`----------`) file such as `secret`.
+
+Executing a regular file is the exception. Per `path_resolution(7)` and `capabilities(7)`, if **none** of the three execute bits (`u`, `g`, `o`) are set (`mode & 0111 == 0`), even `root` receives `EACCES`. Turning on any single `x` bit (such as `0645`) lets `root` execute the file.
+
+## Why symlink lrwxrwxrwx is not used
+
+Every symbolic link shows `lrwxrwxrwx` in `ls -l`, which often worries newcomers. On Linux, the kernel ignores permission bits on the symlink itself (`symlink(7)`); actual access is checked against the **target file and every directory along the resolved path**.
+
+Likewise, running `chmod` on a symlink updates the target file rather than the link, as verified on Ubuntu 24.04 (WSL2):
+
+```text
+$ stat -c '%A %a %n' target slink
+-rw------- 600 target
+lrwxrwxrwx 777 slink
+$ chmod 644 slink
+$ stat -c '%A %a %n' target slink
+-rw-r--r-- 644 target
+lrwxrwxrwx 777 slink
+```
+
+If the link is dangling (its target does not exist), `chmod` fails because there is no target inode to update. See [Symbolic links: path files, dangling links, and trailing slashes](/en/learn/os/symbolic-links-and-traps/) for more on symlink behavior.
+
+## Check your understanding
+
+<Quiz questions={LS_AND_MODE_BITS_QUIZ} />
+
+## Sources
+
+- [GNU Coreutils Manual: What information is listed](https://www.gnu.org/software/coreutils/manual/html_node/What-information-is-listed.html): the 10-character mode field, file type indicators, and 11th ACL (`+`) / SELinux (`.`) markers.
+- [Linux man-pages inode(7)](https://man7.org/linux/man-pages/man7/inode.7.html) and [capabilities(7)](https://man7.org/linux/man-pages/man7/capabilities.7.html): 12-bit file mode layout and `CAP_DAC_OVERRIDE` execute-bit exception.
+- [Linux man-pages symlink(7)](https://man7.org/linux/man-pages/man7/symlink.7.html) and [chmod(2)](https://man7.org/linux/man-pages/man2/chmod.2.html): unused symlink permissions and `chmod` modifying the target.
+- `chmod 644 slink` changing `target` while leaving `slink` at `lrwxrwxrwx` was verified directly on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, GNU coreutils 9.4).

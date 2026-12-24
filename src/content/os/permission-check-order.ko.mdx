@@ -1,0 +1,78 @@
+import { PermissionCheckOrderScene } from "@/animations/permission-check-order/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { PERMISSION_CHECK_ORDER_QUIZ } from "./permission-check-order.quiz";
+
+파일의 권한이 `----rw----`(`0060`)이고 소유자가 `sh`, 그룹이 `dev` 입니다. `sh` 본인도 `dev` 그룹에 속해 있다면 `sh` 는 이 파일을 읽을 수 있을까요?
+
+정답은 **읽지 못한다(`Permission denied`)**입니다. 커널은 소유자, 그룹, 그 밖의 세 묶음을 합쳐 보지 않고, **처음 일치한 딱 한 부류만** 보고 바로 판정을 끝내기 때문입니다.
+
+## 한눈에 보기
+
+- 커널은 프로세스의 자격 증명(**`fsuid`**, **`fsgid`**, **보조 그룹 목록** - 평소에는 `euid`, `egid` 와 같음)을 파일의 소유자, 그룹과 비교한다.
+- 검사 순서는 **소유자(`u`) -> 그룹(`g`) -> 그 밖(`o`)**이며, **처음 맞은 한 부류에서 막히면 아래 부류로 절대 내려가지 않는다**.
+- 그래서 소유자가 그룹에도 속해 있어도 `0060` 파일은 소유자 `---` 에서 즉시 **`EACCES`** 로 거부된다.
+- 경로를 따라 파일을 열 때는 **앞선 모든 디렉터리에서 검색(`x`) 권한**을 칸마다 검사하며, 길목에서 막히면 마지막 파일 권한은 보지도 않는다.
+
+## 애니메이션으로 보기
+
+첫 시나리오는 `sh`(그룹 `sh`, `dev`)가 자기 소유 파일 `own`(`sh:dev`, `0060`)을 읽을 때 소유자 묶음 `---` 만 보고 끝내는 과정을 보여 줍니다. 둘째 시나리오는 `sh` 와 `kim` 이 `alice:dev` 소유의 `/srv/team/report.txt` 를 열며 경로 칸마다 검사를 통과하거나 길목에서 막히는 과정을 따라갑니다.
+
+- 첫 시나리오는 위 영역에 프로세스 요청과 판정 단계를, 아래 영역에 소유자(`u`), 그룹(`g`), 그 밖(`o`) 세 묶음을 놓고 요청에서 소유자 묶음으로 화살표(거부 시 빨간 점선과 X)를 연결합니다. 둘째 시나리오는 위 영역에 사용자와 대상 경로를, 아래 영역에 `/`, `/srv`, `/srv/team`, `report.txt` 네 칸을 화살표로 이어 보여 줍니다.
+- 파란색은 요청 시작과 활성 진행 상태, 주황색은 현재 선택된 부류나 통과 중인 길목, 초록색은 통과 완료, 빨간색과 X 표시는 `EACCES` 거부, 점선(흐린) 칸은 묻지 않거나 도달하지 못한 부류/파일, 어두운 회색은 대기 상태를 뜻합니다.
+
+<PermissionCheckOrderScene />
+
+- `0060` 소유자 거부: `sh` 가 `0060` 파일 읽기를 요청하면([0단계](?s=0&step=0#anim-1)) `fsuid == sh` 이므로 소유자 묶음 `u: ---` 하나만 고르고 그룹 `g: rw-` 는 묻지 않습니다([1단계](?s=0&step=1#anim-1)). `u: ---` 에 `r` 이 없어 그룹으로 내려가지 않은 채([2단계](?s=0&step=2#anim-1)) `EACCES` 로 끝납니다([3단계](?s=0&step=3#anim-1)).
+- 경로 칸마다 검사: `sh` 는 `/` 와 `/srv` 를 그 밖(`o`)의 `x` 로 지나고([0단계](?s=1&step=0#anim-1)), `/srv/team(750)` 을 보조 그룹 `dev` 의 `x` 로 통과해([1단계](?s=1&step=1#anim-1)) `report.txt(640)` 를 그룹 `r` 로 엽니다([2단계](?s=1&step=2#anim-1)). 반면 `dev` 에 없는 `kim` 은 `/srv/team` 이 `754` 일 때 그 밖 `r--` 에 `x` 가 없어 길목에서 막히고([3단계](?s=1&step=3#anim-1)) `report.txt` 권한은 검사조차 받지 못합니다([4단계](?s=1&step=4#anim-1)).
+
+## 프로세스 자격 증명과 id 명령
+
+파일 접근을 판정할 때 커널이 보는 것은 로그인 이름 문자열이 아니라 프로세스가 들고 있는 숫자 ID 묶음입니다.
+
+| 항목 | 확인 방법 (`id`) | 설명 |
+|---|---|---|
+| 유효 사용자 ID (`euid`) / 파일 시스템 UID (`fsuid`) | `uid=1000(sh)` | 리눅스 파일 권한 검사는 `fsuid` 를 쓰며, 특수한 경우가 아니면 `euid` 와 늘 같다 |
+| 유효 그룹 ID (`egid`) / 파일 시스템 GID (`fsgid`) | `gid=1000(sh)` | 프로세스의 주 그룹이다 |
+| 보조 그룹 목록 (supplementary groups) | `groups=1000(sh),1001(dev)` | 사용자가 함께 속한 추가 그룹 목록으로, 그룹 권한 검사에 모두 포함된다 |
+
+실무에서 계정을 `dev` 그룹에 새로 넣었는데도 여전히 `Permission denied` 가 뜨는 경우가 흔합니다. 보조 그룹 목록은 로그인 시점에 프로세스에 복사되므로, 기존 셸에서는 반영되지 않고 다시 로그인해 전체 보조 그룹 목록을 다시 읽거나 `newgrp dev` 로 주 그룹(`egid`)이 `dev` 인 새 셸을 열어야 합니다(`credentials(7)`).
+
+## 한 부류만 본다: 소유자 -> 그룹 -> 그 밖
+
+특권(`CAP_DAC_OVERRIDE`)이 없는 일반 프로세스에 대해 커널은 정확히 다음 순서로 **단 하나의 부류**만 고릅니다(`path_resolution(7)`).
+
+1. 프로세스의 `fsuid` 가 파일 소유자 UID 와 같으면 **소유자(`u`) 3비트만** 검사하고 끝낸다.
+2. 그렇지 않고 `fsgid` 나 보조 그룹 목록 중 하나가 파일 그룹 GID 와 같으면 **그룹(`g`) 3비트만** 검사하고 끝낸다.
+3. 둘 다 아니면 **그 밖(`o`) 3비트만** 검사하고 끝낸다.
+
+합집합(OR)이 아니므로 소유자가 더 좁은 권한을 가질 수도 있습니다. 우분투 24.04(WSL2) 호스트에서 직접 실험한 결과입니다.
+
+```text
+$ touch own && chmod 0060 own
+$ ls -l own
+----rw---- 1 sh sh 0 Dec 24 09:05 own
+$ cat own
+cat: own: Permission denied
+```
+
+`sh` 는 소유자이자 파일 그룹(`sh`)의 구성원이지만, 1단계에서 소유자와 일치하는 순간 `u: ---` 만 보고 바로 `EACCES` 를 돌려줍니다. 단, 파일 소유자는 `chmod` 권한을 여전히 가지므로 자기 파일에 `chmod u+r own` 으로 권한을 되돌릴 수는 있습니다.
+
+## 경로의 모든 길목 디렉터리를 칸마다 검사한다
+
+파일 권한이 `644`(`-rw-r--r--`)라도 그 파일을 열 수 있다고 단정할 수 없습니다. 커널은 `/srv/team/report.txt` 를 해석하면서 지나가는 모든 디렉터리(`/`, `/srv`, `/srv/team`)마다 **각각 위 세 단계 규칙으로 검색(`x`) 권한을 검사**합니다.
+
+- `/` 와 `/srv` 는 `root:root` `755` 이므로 `sh` 도 `kim` 도 그 밖(`o`) 묶음의 `x` 로 통과한다.
+- `/srv/team` 이 `root:dev` `750` 이면 `sh` 는 보조 그룹 `dev` 로 그룹 `x` 를 통과하지만, `dev` 에 없는 `kim` 은 그 밖 `---` 에 `x` 가 없어 여기서 즉시 `EACCES` 가 난다.
+- 길목에서 실패하면 마지막 `report.txt` 가 `644` 나 `666` 이더라도 커널은 그 파일의 inode 권한을 확인조차 하지 않는다.
+
+그래서 웹 서버나 공유 파일에서 `Permission denied` 가 나면 대상 파일만 보지 말고 `namei -l /srv/team/report.txt` 처럼 루트부터 끝까지 모든 길목 디렉터리의 `x` 권한을 함께 점검해야 합니다.
+
+## 확인 퀴즈
+
+<Quiz questions={PERMISSION_CHECK_ORDER_QUIZ} />
+
+## 출처
+
+- [Linux man-pages path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html): 경로 길목별 검색(`x`) 권한 검사와 `fsuid`/`fsgid`/보조 그룹 기반의 단일 부류 검사 순서.
+- [Linux man-pages credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html): `euid`/`egid`, `fsuid`/`fsgid`, 보조 그룹 목록의 상속과 변경 시점.
+- `chmod 0060 own` 소유자 읽기 거부(`Permission denied`)는 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, GNU coreutils 9.4)에서 직접 확인했다.

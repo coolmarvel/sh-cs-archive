@@ -1,0 +1,78 @@
+import { PermissionCheckOrderScene } from "@/animations/permission-check-order/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { PERMISSION_CHECK_ORDER_QUIZ } from "./permission-check-order.quiz";
+
+Suppose a file has mode `----rw----` (`0060`), owned by `sh` with group `dev`. If `sh` is also a member of group `dev`, can `sh` read the file?
+
+The answer is **no (`Permission denied`)**. The Linux kernel does not OR the three permission classes together; it picks **the first matching class only** and makes a final decision right there.
+
+## At a glance
+
+- The kernel compares a process's credentials (**`fsuid`**, **`fsgid`**, and **supplementary groups**, normally identical to `euid` and `egid`) against the file's owner and group.
+- It checks **owner (`u`) -> group (`g`) -> others (`o`)** and **never falls through** if the first matching class denies the request.
+- Therefore, an owner who also belongs to the file's group still gets **`EACCES`** on a `0060` file because owner `---` fails immediately.
+- When resolving a path, the kernel checks search (`x`) permission on **every prefix directory** hop by hop, stopping with `EACCES` before ever checking the target file.
+
+## Watch it step by step
+
+The first scenario shows `sh` (groups `sh`, `dev`) trying to read its own `0060` file `own` (`sh:dev`), locking onto `u: ---` without checking `g: rw-`. The second walks `sh` and `kim` through `/`, `/srv`, `/srv/team`, and `report.txt` (`alice:dev`).
+
+- In scenario 1, the top zone shows the process request and kernel step wired down to the owner (`u`) slot (turning into a red dashed wire with X when denied) alongside the group (`g`) and others (`o`) slots. In scenario 2, the top zone names the caller and path while the bottom zone chains all four hops with arrows.
+- Blue marks the initial request and active progress; orange marks the selected class or active hop; green marks passed hops; red and the X mark `EACCES` denial; dashed faint slots mark skipped classes or unreached targets; dark gray marks waiting states.
+
+<PermissionCheckOrderScene />
+
+- `0060` owner denied: `sh` requests a read on `0060` `own` ([step 0](?s=0&step=0#anim-1)). Because `fsuid == sh`, the kernel selects only `u: ---` and never asks `g: rw-` ([step 1](?s=0&step=1#anim-1)). Owner has no `r` bit, so it refuses to fall through ([step 2](?s=0&step=2#anim-1)) and returns `EACCES` ([step 3](?s=0&step=3#anim-1)).
+- Per-hop path check: `sh` passes `/` and `/srv` using others `x` ([step 0](?s=1&step=0#anim-1)), crosses `/srv/team (750)` via supplementary group `dev` `x` ([step 1](?s=1&step=1#anim-1)), and opens `report.txt (640)` via group `r` ([step 2](?s=1&step=2#anim-1)). By contrast, `kim` (not in `dev`) hits `/srv/team (754)` under others `r--` with no `x` ([step 3](?s=1&step=3#anim-1)) and stops before `report.txt` is ever checked ([step 4](?s=1&step=4#anim-1)).
+
+## Process credentials and the id command
+
+For permission checks, the kernel inspects numeric IDs attached to the running process rather than username strings:
+
+| Credential | Shown by `id` | Role |
+|---|---|---|
+| Effective UID (`euid`) / filesystem UID (`fsuid`) | `uid=1000(sh)` | Linux checks `fsuid` for file access; in normal programs it always equals `euid` |
+| Effective GID (`egid`) / filesystem GID (`fsgid`) | `gid=1000(sh)` | The process's primary group |
+| Supplementary groups | `groups=1000(sh),1001(dev)` | Additional groups the process belongs to, all checked for group access |
+
+A classic operational snag is adding a user to group `dev` yet still getting `Permission denied`. Because supplementary groups are copied into process credentials at login, already-running shells keep the old list until you log in again to reload all supplementary groups or launch a new shell with `dev` as its primary group (`egid`) via `newgrp dev` (`credentials(7)`).
+
+## One class only: owner -> group -> others
+
+For an unprivileged process (without `CAP_DAC_OVERRIDE`), the kernel picks **exactly one class** in this order (`path_resolution(7)`):
+
+1. If `fsuid` matches the file owner's UID, check **only the owner (`u`) bits** and stop.
+2. Otherwise, if `fsgid` or any supplementary group matches the file's GID, check **only the group (`g`) bits** and stop.
+3. Otherwise, check **only the others (`o`) bits** and stop.
+
+Because classes are never combined, an owner can have fewer permissions than the group. Verified directly on Ubuntu 24.04 (WSL2):
+
+```text
+$ touch own && chmod 0060 own
+$ ls -l own
+----rw---- 1 sh sh 0 Dec 24 09:05 own
+$ cat own
+cat: own: Permission denied
+```
+
+Even though `sh` belongs to group `sh`, matching the owner in step 1 locks the check onto `u: ---` and immediately returns `EACCES`. As the file's owner, `sh` is still allowed to restore access with `chmod u+r own`.
+
+## Checking search (x) on every prefix directory
+
+Seeing mode `644` (`-rw-r--r--`) on a file does not guarantee someone can read it. Resolving `/srv/team/report.txt` runs the same single-class check for **search (`x`) permission** on `/`, `/srv`, and `/srv/team` before touching `report.txt`.
+
+- `/` and `/srv` (`root:root`, `755`) let both `sh` and `kim` pass via the others `x` bit.
+- `/srv/team` (`root:dev`, `750`) lets `sh` through via supplementary group `dev`'s `x`, while `kim` lands in others `---` and fails immediately with `EACCES`.
+- Once a prefix directory blocks traversal, the kernel never inspects `report.txt` even if the file itself is `644` or `666`.
+
+When diagnosing `Permission denied` on a service or shared file, inspect every ancestor directory's `x` bit from `/` down (for instance with `namei -l /srv/team/report.txt`).
+
+## Check your understanding
+
+<Quiz questions={PERMISSION_CHECK_ORDER_QUIZ} />
+
+## Sources
+
+- [Linux man-pages path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html): per-component directory search (`x`) checks and single-class permission matching using `fsuid`, `fsgid`, and supplementary groups.
+- [Linux man-pages credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html): `euid`/`egid`, `fsuid`/`fsgid`, and how supplementary groups are inherited.
+- Owner read denial (`Permission denied`) on a `chmod 0060` file was verified directly on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, GNU coreutils 9.4).

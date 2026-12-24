@@ -1,0 +1,97 @@
+import { DirectoryRwxAndDeleteScene } from "@/animations/directory-rwx-and-delete/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DIRECTORY_RWX_AND_DELETE_QUIZ } from "./directory-rwx-and-delete.quiz";
+
+권한이 `0000`(`----------`)이라 읽지도 쓰지도 못하는 파일을 `rm -f` 로 지웠더니 깔끔하게 지워졌습니다. 반대로 누구나 쓸 수 있는 `0666` 파일은 `rm` 으로 지우려 하자 `Permission denied` 가 떴습니다.
+
+파일 삭제가 **파일 자신의 `w` 가 아니라 그 파일을 담은 디렉터리의 `w+x` 권한**에 달려 있기 때문입니다. 디렉터리에서는 `r`, `w`, `x` 의 의미가 일반 파일과 완전히 다릅니다.
+
+## 한눈에 보기
+
+- 디렉터리의 **`r`** 은 안의 **이름 목록 읽기(`ls`)**, **`x`** 는 **안으로 지나가기(검색, `cd`, 경로 통과)**, **`w+x`** 는 **이름 추가/삭제/변경(`touch`, `rm`, `mv`)**이다.
+- 디렉터리에 **`r` 만(`0400`)** 있으면 `ls` 로 이름은 보이지만 `x` 가 없어 `cat` 과 `ls -l`(메타데이터 조회)이 모두 실패한다.
+- 디렉터리에 **`x` 만(`0100`)** 있으면 `ls` 목록은 못 보지만 이름을 아는 파일은 열어 읽을 수 있고, **`rw` 만(`0600`)** 있으면 `x` 가 없어 생성과 삭제 모두 실패한다.
+- **파일 삭제(`unlink`)는 디렉터리 표에서 이름을 빼는 일**이라서, `0555` 디렉터리 안 `0666` 파일은 못 지우고 `0700` 디렉터리 안 `0000` 파일은 지울 수 있다.
+
+## 애니메이션으로 보기
+
+첫 시나리오는 `rdir(0400)`, `xdir(0100)`, `wdir(0600)`, `dir(0700)` 네 디렉터리에서 `ls`, `cat`, `touch`, `rm` 의 성공과 실패를 비교합니다. 둘째 시나리오는 `rodir(0555)` 안의 `f(0666)` 와 `okdir(0700)` 안의 `f(0000)` 에서 내용 쓰기와 삭제 결과를 대조합니다.
+
+- 위 영역은 왼쪽에 디렉터리 권한을, 오른쪽에 그 안의 파일 권한을 보여 줍니다. 아래 영역은 두 명령의 실행 결과를 수직 화살표로 이어 비교합니다.
+- 초록색은 명령 성공 또는 권한 충족, 빨간색과 X 표시는 `EACCES` 거부, 주황색은 부분 권한(`x` 만 있거나 파일 읽기 거부) 강조, 파란색은 현재 검토 중인 디렉터리, 어두운 회색은 대기 또는 도달 불가, 점선 칸은 삭제되어 사라진 파일을 뜻합니다.
+
+<DirectoryRwxAndDeleteScene />
+
+- 디렉터리 `r, w, x`: `rdir(0400)` 은 `ls rdir` 만 되고 `cat rdir/f` 는 막힙니다([0단계](?s=0&step=0#anim-1)). `xdir(0100)` 은 반대로 `ls xdir` 이 막히지만 이름을 아는 `cat xdir/f` 는 읽힙니다([1단계](?s=0&step=1#anim-1)). `wdir(0600)` 은 `x` 가 없어 `touch` 와 `rm` 모두 거부되며([2단계](?s=0&step=2#anim-1)), `0700` 이 되어야 목록과 생성/삭제가 모두 열립니다([3단계](?s=0&step=3#anim-1)).
+- 삭제는 디렉터리 권한: `rodir(0555)` 안 `f(0666)` 는 내용 덧붙이기(`echo >>`)가 되지만([0단계](?s=1&step=0#anim-1)) 디렉터리 `w` 가 없어 `rm` 은 거부됩니다([1단계](?s=1&step=1#anim-1)). 반대로 `okdir(0700)` 안 `f(0000)` 는 `cat` 이 거부되어도([2단계](?s=1&step=2#anim-1)) 디렉터리 `w+x` 덕분에 `rm -f` 로 삭제됩니다([3단계](?s=1&step=3#anim-1)).
+
+## 파일과 디렉터리의 r, w, x 비교
+
+같은 글자 `r`, `w`, `x` 를 쓰지만 대상이 디렉터리이면 뜻이 바뀝니다. 디렉터리의 본질이 "이름과 inode 번호의 표"이기 때문입니다(자세한 구조는 [이름은 파일 밖에: 디렉터리 표와 inode](/learn/os/inode-and-directory-table/) 참고).
+
+| 글자 | 일반 파일 | 디렉터리 |
+|---|---|---|
+| `r` | 파일 내용을 읽는다 | 디렉터리 표에 적힌 **이름 목록**을 읽는다 (`ls`) |
+| `w` | 파일 내용을 고친다 | **`x` 와 함께** 있을 때 항목을 만들고, 지우고, 이름을 바꾼다 (`touch`, `rm`, `mv`) |
+| `x` | 프로그램으로 실행한다 | 안으로 **들어가거나 지나간다** (`cd`, 경로 통과, `stat` 으로 안의 파일 정보 조회) |
+
+특히 디렉터리에서 **`w` 는 혼자 힘으로 일하지 못합니다**. 디렉터리 표를 고치려면 먼저 그 안으로 진입(`x`)해야 하므로 `0600`(`drw-------`) 디렉터리에서는 파일을 만들지도 지우지도 못합니다.
+
+## 실측: r만, x만, rw만 있는 세 디렉터리
+
+우분투 24.04(WSL2) 호스트에서 `rdir(0400)`, `xdir(0100)`, `wdir(0600)` 을 만들고 직접 확인한 결과입니다.
+
+```text
+# 1) r 만 있는 디렉터리 (0400)
+$ ls rdir
+f
+$ ls -l rdir
+ls: cannot access 'rdir/f': Permission denied
+-????????? ? ? ? ? ? f
+$ cat rdir/f
+cat: rdir/f: Permission denied
+
+# 2) x 만 있는 디렉터리 (0100)
+$ ls xdir
+ls: cannot open directory 'xdir': Permission denied
+$ cat xdir/f
+hello
+
+# 3) rw 만 있고 x 없는 디렉터리 (0600)
+$ touch wdir/new
+touch: cannot touch 'wdir/new': Permission denied
+$ rm wdir/f
+rm: cannot remove 'wdir/f': Permission denied
+```
+
+`rdir` 에서 `ls -l` 이 `-????????? ? ? ? ? ? f` 를 찍는 이유가 인상적입니다. 이름 `f` 자체는 디렉터리 표(`r`)에서 읽었지만, 크기와 권한을 알기 위해 `rdir/f` 의 inode 를 `stat` 하려 할 때 디렉터리 `x` 가 없어 막혔기 때문입니다.
+
+## 왜 파일 삭제는 디렉터리 권한인가
+
+`rm` 이 호출하는 `unlink(2)` 는 파일 데이터 블록을 지우는 명령이 아니라, **부모 디렉터리 표에서 그 파일의 이름 줄을 지우는 명령**입니다. 그래서 파일의 `w` 비트가 아니라 부모 디렉터리의 `w+x` 비트를 검사합니다.
+
+호스트에서 정반대 두 조합을 실험해 보면 규칙이 선명하게 드러납니다.
+
+```text
+# rodir(0555) 안의 f(0666): 내용 쓰기는 되고 삭제는 거부
+$ echo more >> rodir/f          # 성공 (파일에 w 있음)
+$ rm -f rodir/f
+rm: cannot remove 'rodir/f': Permission denied
+
+# okdir(0700) 안의 f(0000): 읽기는 거부되고 삭제는 성공
+$ cat okdir/f
+cat: okdir/f: Permission denied
+$ rm -f okdir/f                 # 성공 (디렉터리에 w+x 있음)
+```
+
+참고로 터미널에서 `rm okdir/f` 처럼 `-f` 없이 실행하면 `rm` 프로그램이 쓰기 금지 파일임을 보고 사용자에게 확인 질문을 띄우지만, 이는 `rm` 의 안전 장치일 뿐 커널의 `unlink(2)` 자체는 디렉터리 `w+x` 만으로 허용됩니다. 이 규칙에 예외를 두어 `/tmp` 같은 공유 폴더에서 남의 파일을 못 지우게 막는 장치가 바로 [특수 비트: setuid, setgid, sticky 와 해제 함정](/learn/os/special-bits-suid-sgid-sticky/)에서 다루는 sticky 비트입니다.
+
+## 확인 퀴즈
+
+<Quiz questions={DIRECTORY_RWX_AND_DELETE_QUIZ} />
+
+## 출처
+
+- [Linux man-pages path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html) 및 [unlink(2)](https://man7.org/linux/man-pages/man2/unlink.2.html): 디렉터리 검색(`x`) 권한과 삭제 시 부모 디렉터리 쓰기/실행(`w+x`) 검사.
+- [GNU Coreutils Manual: Mode Structure](https://www.gnu.org/software/coreutils/manual/html_node/Mode-Structure.html): 디렉터리에서의 `r`, `w`, `x` 의미.
+- `rdir(0400)`, `xdir(0100)`, `wdir(0600)`, `rodir(0555)+f(0666)`, `okdir(0700)+f(0000)` 실험은 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, GNU coreutils 9.4)에서 직접 확인했다.

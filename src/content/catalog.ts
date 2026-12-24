@@ -40,6 +40,7 @@ import { PAGING_GROUP } from "./os/paging.group";
 import { PAGE_REPLACEMENT_GROUP } from "./os/page-replacement.group";
 import { MMAP_GROUP } from "./os/mmap.group";
 import { LINUX_DIRECTORIES_GROUP } from "./os/linux-directories.group";
+import { LINUX_PERMISSIONS_GROUP } from "./os/linux-permissions.group";
 import { LINUX_INODE_LINKS_GROUP } from "./os/linux-inode-links.group";
 import { LINUX_FD_PIPES_GROUP } from "./os/linux-fd-pipes.group";
 
@@ -116,57 +117,7 @@ export const TOPICS: readonly Topic[] = [
               ko: "디렉터리 트리와 마운트, 파일 권한, inode 와 링크",
               en: "The directory tree, mounts, file permissions, inodes and links",
             },
-            [
-              LINUX_DIRECTORIES_GROUP,
-              lesson({
-                slug: "linux-permissions",
-                title: { ko: "리눅스 파일 권한과 umask", en: "Linux file permissions and umask" },
-                summary: {
-                  ko: "rwxr-x--- 를 읽는 법, 커널이 한 부류만 보는 검사 순서, chmod 숫자와 기호, umask 는 빼기가 아니라 비트 끄기",
-                  en: "Reading rwxr-x---, the kernel's one-class check, chmod numbers and symbols, and why umask turns bits off instead of subtracting",
-                },
-                keywords: {
-                  ko: [
-                    "리눅스",
-                    "권한",
-                    "퍼미션",
-                    "chmod",
-                    "umask",
-                    "rwx",
-                    "소유자",
-                    "그룹",
-                    "8진수",
-                    "EACCES",
-                    "Permission denied",
-                    "setuid",
-                    "setgid",
-                    "sticky",
-                    "AccessDeniedException",
-                    "PosixFilePermission",
-                  ],
-                  en: [
-                    "Linux",
-                    "permissions",
-                    "mode bits",
-                    "chmod",
-                    "umask",
-                    "rwx",
-                    "owner",
-                    "group",
-                    "octal",
-                    "EACCES",
-                    "Permission denied",
-                    "setuid",
-                    "setgid",
-                    "sticky",
-                    "AccessDeniedException",
-                    "PosixFilePermission",
-                  ],
-                },
-                status: "published",
-              }),
-              LINUX_INODE_LINKS_GROUP,
-            ],
+            [LINUX_DIRECTORIES_GROUP, LINUX_PERMISSIONS_GROUP, LINUX_INODE_LINKS_GROUP],
           ),
           group(
             "io",

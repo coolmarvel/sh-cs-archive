@@ -1,0 +1,83 @@
+import { SpecialBitsSuidSgidStickyScene } from "@/animations/special-bits-suid-sgid-sticky/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SPECIAL_BITS_SUID_SGID_STICKY_QUIZ } from "./special-bits-suid-sgid-sticky.quiz";
+
+When a regular user runs `passwd`, the program must update `/etc/shadow`, which only `root` can modify. Meanwhile `/tmp` must let every user create files while stopping users from deleting each other's files.
+
+Basic 9-bit modes (`u`/`g`/`o`) cannot express either rule. That job belongs to the **three leading special bits (`setuid`, `setgid`, `sticky`)**, along with their `s`/`S` and `t`/`T` indicators and a classic GNU `chmod` directory trap.
+
+## At a glance
+
+- The leading three bits of a 12-bit mode are **`4000` `setuid`** (`s`/`S` in `u`), **`2000` `setgid`** (`s`/`S` in `g`), and **`1000` `sticky`** (`t`/`T` in `o`).
+- A **`setuid`** binary (`/usr/bin/passwd`, `4755`) elevates `euid` to the file owner (`root`), yet Linux ignores `setuid`/`setgid` on `nosuid` mounts, `no_new_privs`, `ptrace`, and `#!` scripts (`execve(2)`).
+- **`setgid`** on a directory (`2775`) makes new files inherit the directory's group and subdirectories inherit `setgid`; **`sticky`** on `/tmp` (`1777`) restricts unlinking to the file owner, directory owner, or privileged users.
+- Lowercase **`s`/`t`** means the underlying `x` bit is on, while uppercase **`S`/`T`** means `x` is off; in GNU `chmod`, clearing directory `setuid`/`setgid` requires **5 digits (`00755`), leading-equals numeric (`=755`), or symbolic mode (`g-s`)**.
+
+## Watch it step by step
+
+The first scenario introduces the three special bits, then walks through `/usr/bin/passwd (4755)`, shared directory `/srv/team (2775)`, and `/tmp (1777)` blocking `kim` from deleting `sh`'s file. The second contrasts `s`/`S` (`4755` vs `4644`), `t`/`T` (`1777` vs `1776`), the `sgdir (2755) + chmod 1777 -> 3777` trap, and clearing with `00755`.
+
+- The top zone shows the target entry and action (or mode comparison); the bottom zone shows the special bit's effect or resulting mode wired straight down.
+- Blue marks the overview and base directory; orange highlights `setuid`, `sticky`, or uppercase `S`/`T`; green marks normal behavior and cleanly cleared `0755`; red and the X mark `EPERM` deletion denial and the `2755 -> 3777` trap; dark gray marks the mode prior to clearing.
+
+<SpecialBitsSuidSgidStickyScene />
+
+- `setuid, setgid, sticky`: the leading bits `4000`/`2000`/`1000` occupy the three `x` slots as `s`/`t` ([step 0](?s=0&step=0#anim-1)). `/usr/bin/passwd (4755)` runs with `euid=root` to update `/etc/shadow (640)` ([step 1](?s=0&step=1#anim-1)), `/srv/team (2775)` makes new files inherit group `dev` ([step 2](?s=0&step=2#anim-1)), and `/tmp (1777)` blocks `kim` from deleting `sh`'s file with `EPERM` ([step 3](?s=0&step=3#anim-1)).
+- `S`/`T` & clearing trap: compare `4755 (s)` vs `4644 (S)` ([step 0](?s=1&step=0#anim-1)) and `1777 (t)` vs `1776 (T)` ([step 1](?s=1&step=1#anim-1)). Then see why `chmod 1777` on `sgdir (2755)` preserves `setgid` to produce `3777` ([step 2](?s=1&step=2#anim-1)), and how 5-digit `chmod 00755` (or `=755`) clears both special bits cleanly to `0755` ([step 3](?s=1&step=3#anim-1)).
+
+## Summary of the three special bits
+
+| Bit | Octal | Slot | Effect on executables | Effect on directories |
+|---|---|---|---|---|
+| `setuid` (`S_ISUID`) | `4000` | `u`'s `x` slot (`s`/`S`) | Sets `euid` to the file's owner during execution | Ignored on Linux |
+| `setgid` (`S_ISGID`) | `2000` | `g`'s `x` slot (`s`/`S`) | Sets `egid` to the file's group during execution | New files inherit directory group; new subdirectories inherit `setgid` |
+| `sticky` (`S_ISVTX`) | `1000` | `o`'s `x` slot (`t`/`T`) | Ignored on modern Linux | Restricts unlink/rename to file owner, directory owner, or `CAP_FOWNER` |
+
+Standard system entries confirmed on Ubuntu 24.04 (WSL2) (with standard `/etc/shadow` ownership `root:shadow`):
+
+```text
+/usr/bin/passwd  ->  -rwsr-xr-x  (4755)   # users can change their own password
+/etc/shadow      ->  -rw-r-----  (640)    # blocked from direct user access
+/tmp             ->  drwxrwxrwt  (1777)   # world-writable, others' files protected
+```
+
+## Four cases where Linux ignores setuid
+
+Because privilege escalation carries high risk, Linux ignores `setuid`/`setgid` bits under four conditions (`execve(2)`):
+
+1. **`nosuid` mount option**: the filesystem is mounted with `nosuid` (common on external drives, `/tmp`, and container volumes).
+2. **`PR_SET_NO_NEW_PRIVS` (`no_new_privs`)**: the process has disabled gaining new privileges (containers, `systemd` `NoNewPrivileges=yes`).
+3. **Under `ptrace(2)`**: an unprivileged tracer such as a debugger is attached to the process.
+4. **`#!` interpreter scripts**: Linux ignores `setuid`/`setgid` on scripts to avoid race conditions; only compiled binaries honor them.
+
+## Uppercase S/T and the GNU chmod clearing trap
+
+Seeing uppercase `S` or `T` in `ls -l` means the special bit is on while the underlying `x` bit is off. For instance, `4644` (`-rwSr--r--`) has `setuid` set without owner `x`, so it cannot even be executed.
+
+Equally surprising is clearing `setuid`/`setgid` on a directory. To avoid accidentally stripping directory inheritance, GNU `chmod(1)` preserves existing `setuid`/`setgid` bits when given a 3- or 4-digit numeric mode (`755`, `1777`). Verified on Ubuntu 24.04 (WSL2):
+
+```text
+$ chmod 4644 f && stat -c '%A %a' f
+-rwSr--r-- 4644
+$ chmod 1776 d && stat -c '%A %a' d
+drwxrwxrwT 1776
+
+$ chmod 2755 sgdir
+$ chmod 1777 sgdir && stat -c '%A %a' sgdir
+drwxrwsrwt 3777          # 2000 stayed on -> 3777 instead of 1777!
+$ chmod 00755 sgdir && stat -c '%A %a' sgdir
+drwxr-xr-x 755           # cleared with 5 digits (00755) or leading = (=755)
+```
+
+Always clear directory `setuid`/`setgid` with 5 digits (`chmod 00755 sgdir`), leading-equals numeric mode (`chmod =755 sgdir`), or symbolic mode (`chmod g-s sgdir` to drop `setgid`).
+
+## Check your understanding
+
+<Quiz questions={SPECIAL_BITS_SUID_SGID_STICKY_QUIZ} />
+
+## Sources
+
+- [Linux man-pages inode(7)](https://man7.org/linux/man-pages/man7/inode.7.html) and [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): `S_ISUID`, `S_ISGID`, `S_ISVTX` definitions and the `nosuid`, `no_new_privs`, `ptrace`, and `#!` script exceptions.
+- [Linux man-pages unlink(2)](https://man7.org/linux/man-pages/man2/unlink.2.html) and [passwd(1)](https://man7.org/linux/man-pages/man1/passwd.1.html): sticky directory `EPERM` and `passwd`/`/etc/shadow`.
+- [GNU Coreutils Manual: Directory Setuid and Setgid](https://www.gnu.org/software/coreutils/manual/html_node/Directory-Setuid-and-Setgid.html): why 3-4 digit numeric modes preserve directory `setuid`/`setgid` and how 5-digit `00755` or symbolic modes clear them.
+- `/usr/bin/passwd (4755)`, `/tmp (1777)`, `/etc/shadow (640)`, `4644 (-rwSr--r--)`, `1776 (drwxrwxrwT)`, and `sgdir (2755) -> chmod 1777 -> 3777 -> chmod 00755 -> 755` were verified directly on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, GNU coreutils 9.4).
