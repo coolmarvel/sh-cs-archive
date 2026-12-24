@@ -834,60 +834,6 @@ test("B-tree index lesson in English", async ({ page }) => {
   await expect(player.locator(".anim__caption")).toContainText("18, 21, 25, 30");
 });
 
-test("리눅스 프로세스와 시그널 레슨: 좀비와 거두기, SIGTERM 무시 뒤 SIGKILL, 고아 입양", async ({
-  page,
-}, testInfo) => {
-  const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/learn/os/linux-signals/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "리눅스 프로세스와 시그널" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "리눅스 프로세스와 시그널: 만들기, 거두기, 끝내기 (예시 PID)",
-  });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  // exit 한 자식은 부모가 wait 로 읽을 때까지 좀비(Z)로 표에 남고, 부모는 SIGCHLD 를 받는다
-  await slider.fill("4");
-  await expect(
-    player.getByRole("img", {
-      name: "exit | 1/0:S 100/1:S 200/100:Z | SIGCHLD 200>100 | exit 200=0",
-    }),
-  ).toBeVisible();
-  await expect(player.locator(".stage-sig-chip-label:visible")).toHaveText("SIGCHLD 17");
-  // 좀비의 STAT 칸과 이번 단계의 줄은 2px 테두리(공용 표 칸 규칙에 덮이지 않는다)
-  await expect(player.locator(".stage-sig-cell--zombie:visible")).toHaveCSS("stroke-width", "2px");
-  await snap(page, "signals-player", testInfo.project.name);
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "end | 1/0:S 100/1:S | - | $?=0" })).toBeVisible();
-  // SIGTERM 을 무시하는 301 은 SIGKILL 로만 끝나고, 셸이 거두며 받는 $? 는 128 + 9
-  await player.getByRole("radio", { name: "SIGTERM 과 SIGKILL", exact: true }).click();
-  await slider.fill("5");
-  await expect(
-    player.getByRole("img", { name: "ignore | 1/0:S 100/1:S 301/100:S | - | -" }),
-  ).toBeVisible();
-  await slider.fill("7");
-  await expect(
-    player.getByRole("img", { name: "kill | 1/0:S 100/1:S | - | signal 301=9" }),
-  ).toBeVisible();
-  await expect(player.locator("svg.stage-svg:visible")).toContainText("$ wait 301; echo $?");
-  await expect(player.locator("svg.stage-svg:visible")).toContainText("$? = 137");
-  // 부모가 먼저 끝나면 자식의 PPID 가 1 이 된다
-  await player.getByRole("radio", { name: "고아", exact: true }).click();
-  await slider.fill("2");
-  await expect(
-    player.getByRole("img", { name: "adopt | 1/0:S 100/1:S 400/100:Z 401/1:S | - | exit 400=0" }),
-  ).toBeVisible();
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1
-    .getByRole("radio", { name: "fork 로 받은 PID 가 exec 뒤에도 그대로다", exact: true })
-    .check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
 test("윈도우 레지스트리 레슨: HKCU 별칭과 하이브, HKCR 합친 보기, 32비트 리디렉션", async ({
   page,
 }, testInfo) => {
@@ -2058,23 +2004,6 @@ test("Replication lesson in English", async ({ page }) => {
   ).toHaveCount(1);
 });
 
-test("Linux processes and signals lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/os/linux-signals/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Linux processes and signals" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "Linux processes and signals: create, reap, terminate (example PIDs)",
-  });
-  await player.getByRole("radio", { name: "Orphan", exact: true }).click();
-  const slider = player.getByRole("slider", { name: "Position" });
-  await slider.fill("4");
-  await expect(
-    player.getByRole("img", { name: "exit | 1/0:S 100/1:S 401/1:Z | SIGCHLD 401>1 | exit 401=0" }),
-  ).toBeVisible();
-  await expect(player.locator(".anim__caption")).toContainText("PID 1");
-});
-
 test("넓은 화면의 레슨 오른쪽 쪽 목차: 왼쪽 목차 | 본문 | 쪽 목차 세 영역, 트리, 한 줄 줄임과 한 줄 말풍선, 지금 절, 보통 폭에서는 숨김 (CASE-045)", async ({
   page,
 }, testInfo) => {
@@ -2395,7 +2324,6 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
   isMobile,
 }) => {
   const allLegacyScalePaths = [
-    "/learn/os/linux-signals/",
     "/learn/os/windows-registry/",
     "/learn/db/isolation-levels/",
     "/learn/os/windows-services/",
@@ -2735,8 +2663,6 @@ const SCENE_PAGES = [
   "/en/learn/db/isolation-levels/",
   "/learn/db/btree-index/",
   "/en/learn/db/btree-index/",
-  "/learn/os/linux-signals/",
-  "/en/learn/os/linux-signals/",
   "/learn/os/systemd-units/",
   "/en/learn/os/systemd-units/",
   "/learn/db/locks-deadlock/",
@@ -2880,10 +2806,10 @@ test("목차 트리: 주제만 펼쳐 두고 지금 페이지까지 가는 길�
     if (isMobile) await page.getByRole("button", { name: "목차" }).click();
   };
   const tree = page.getByRole("list", { name: "레슨 목차" });
-  // 레슨 주소로 바로 열면 그 레슨까지 가는 길(운영체제 > 리눅스 > 프로세스와 시그널)만 펼쳐진다
-  await page.goto("/learn/os/linux-signals/");
+  // 레슨 주소로 바로 열면 그 레슨까지 가는 길(운영체제 > 리눅스 > 시스템)만 펼쳐진다
+  await page.goto("/learn/os/systemd-units/");
   await openNav();
-  await expect(tree.getByRole("link", { name: "리눅스 프로세스와 시그널" })).toHaveAttribute(
+  await expect(tree.getByRole("link", { name: "systemd 와 유닛" })).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -2894,14 +2820,14 @@ test("목차 트리: 주제만 펼쳐 두고 지금 페이지까지 가는 길�
   await page.goto("/");
   await openNav();
   await expect(tree.getByRole("link", { name: "리눅스", exact: true })).toBeVisible();
-  await expect(tree.getByText("리눅스 프로세스와 시그널")).toBeHidden();
-  // 가운데 단계(리눅스)를 펼치면 그 아래 묶음이 보이고, 맨 안쪽(프로세스와 시그널)을 펼쳐야 레슨이 보인다
+  await expect(tree.getByText("systemd 와 유닛")).toBeHidden();
+  // 가운데 단계(리눅스)를 펼치면 그 아래 묶음이 보이고, 맨 안쪽(시스템)을 펼쳐야 레슨이 보인다
   await tree.getByRole("button", { name: "리눅스 펼치기" }).click();
-  await tree.getByRole("button", { name: "프로세스와 시그널 펼치기" }).click();
-  await expect(tree.getByText("리눅스 프로세스와 시그널")).toBeVisible();
+  await tree.getByRole("button", { name: "시스템 펼치기", exact: true }).click();
+  await expect(tree.getByText("systemd 와 유닛")).toBeVisible();
   // 가운데 단계를 접으면 그 아래 묶음과 레슨이 함께 숨는다
   await tree.getByRole("button", { name: "리눅스 접기" }).click();
-  await expect(tree.getByText("리눅스 프로세스와 시그널")).toBeHidden();
+  await expect(tree.getByText("systemd 와 유닛")).toBeHidden();
 
   // 길 밖에서 펼친 묶음(전송 계층)은 다른 레슨으로 가도 펼쳐져 있고, 새 레슨의 길(인터넷 계층)도 펼쳐진다
   await tree.getByRole("button", { name: "전송 계층 펼치기" }).click();
@@ -3043,6 +2969,11 @@ test("옛 레슨 주소: 나누기 전 레슨과 뺀 레슨의 주소는 그 묶
   await page.goto("/learn/os/linux-permissions/");
   await expect(
     page.getByRole("heading", { level: 1, name: "리눅스 파일 권한과 umask" }),
+  ).toBeVisible();
+  // 나누기 전의 리눅스 프로세스와 시그널 (v1.36.0)
+  await page.goto("/learn/os/linux-signals/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "리눅스 프로세스와 시그널" }),
   ).toBeVisible();
   expect(errors).toEqual([]);
 });

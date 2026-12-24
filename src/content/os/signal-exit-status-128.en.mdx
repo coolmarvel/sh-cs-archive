@@ -1,0 +1,74 @@
+import { SignalExitStatus128Scene } from "@/animations/signal-exit-status-128/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SIGNAL_EXIT_STATUS_128_QUIZ } from "./signal-exit-status-128.quiz";
+
+CI jobs and container logs frequently end with `exit code 137`, `exit code 143`, or `exit code 130` even though nobody wrote `exit(137)` in the code. Where do those three-digit numbers come from?
+
+They come from the **shell's `128 + signal number` convention**. This lesson contrasts 8-bit normal exits with `128+N`, shows how `kill -l` decodes them, and explains why **being killed by `SIGTERM` (`WIFSIGNALED`) differs from calling `exit(143)` (`WIFEXITED`)**.
+
+## At a glance
+
+- Normal exits (`_exit(2)`) pass only the **low 8 bits (`status & 0xFF`, 0 to 255)** to the parent, so `exit 300` wraps to **`44`**.
+- Shells report **`126`** (found but not executable), **`127`** (command not found), and **`128 + N`** for fatal signal `N` (`130` `SIGINT`, `137` `SIGKILL`, `139` `SIGSEGV`, `141` `SIGPIPE`, `143` `SIGTERM`).
+- In bash, **`kill -l 143`** prints `TERM` and **`kill -l 137`** prints `KILL`, decoding exit codes straight back to signal names.
+- In raw `wait(2)` status, dying from unhandled `SIGTERM` (**`WIFSIGNALED`**, signal 15) differs from catching `SIGTERM` and calling **`exit(143)`** (**`WIFEXITED`**, code 143).
+
+## Watch it step by step
+
+The first scenario covers 8-bit wrapping (`exit 300 -> 44`), shell codes `126`/`127`, and `128+N` (`130`, `141`, `143`, `137`, `139`). The second compares unhandled `SIGTERM` (`WIFSIGNALED=1`), caught cleanup + `exit(0)`, and caught cleanup + `exit(143)` (`WIFEXITED=1`) from a supervisor's point of view.
+
+- The top zone shows illustrative commands (`./noexec (644)`, `nosuchcmd`, `exit 300`) and exit causes (or exit paths and kernel wait status); the bottom zone wires shell `$?` values and macro results straight down, with a summary pill at the bottom.
+- Blue marks supervisor checks and baseline states; orange highlights 8-bit wrap (`44`), `126`, `128+N` math, or `WIFEXITED(143)` nuance; green marks clean `exit(0)`; red and the X mark `127` (not found), `SIGTERM (143)`, `SIGKILL (137)`, `SIGSEGV (139)`, and `WIFSIGNALED` termination.
+
+<SignalExitStatus128Scene />
+
+- 8-bit exit & `128+N`: normal exit preserves only 8 bits so `exit 300` wraps to `44` ([step 0](?s=0&step=0#anim-1)), while shells reserve `126` (not executable) and `127` (not found) ([step 1](?s=0&step=1#anim-1)). Fatal signal `N` produces `128+N` (`130`, `141`, `143`) ([step 2](?s=0&step=2#anim-1)), with `137` marking `SIGKILL` (`kill -9` or OOM) and `139` marking `SIGSEGV` ([step 3](?s=0&step=3#anim-1)).
+- Signaled vs `exit(143)`: unhandled `SIGTERM` sets `WIFSIGNALED=1` and `$? = 143` ([step 0](?s=1&step=0#anim-1)), whereas catching `SIGTERM` and calling `exit(0)` sets `WIFEXITED=1` and `$? = 0` ([step 1](?s=1&step=1#anim-1)). Calling `exit(143)` inside a handler produces the same `$? = 143`, yet records `WIFEXITED(143)` ([step 2](?s=1&step=2#anim-1)), which supervisors such as `systemd` evaluate differently ([step 3](?s=1&step=3#anim-1)).
+
+## Quick reference for common exit codes
+
+Verified directly on Ubuntu 24.04 (WSL2, bash 5.2.21):
+
+| `$?` | Cause / formula | Meaning and what to inspect |
+|---|---|---|
+| `0` | Normal success | Finished cleanly |
+| `44` | `exit 300` (`300 & 0xFF`) | Only low 8 bits (`0-255`) pass to parent |
+| `126` | Shell code | Found, but not executable (missing `x` or bad format) |
+| `127` | Shell code | Command not found in `PATH` |
+| `130` | `128 + 2` (`SIGINT`) | Interrupted by `Ctrl+C` |
+| `137` | `128 + 9` (`SIGKILL`) | `kill -9`, timeout expiry, or **container/kernel OOM killer** (check `oom_kill`) |
+| `139` | `128 + 11` (`SIGSEGV`) | Invalid memory access (segmentation fault) |
+| `141` | `128 + 13` (`SIGPIPE`) | Wrote to a pipe/socket with no reader |
+| `143` | `128 + 15` (`SIGTERM`) | Terminated by unhandled `SIGTERM` |
+
+You never need to memorize the arithmetic; bash's `kill -l` decodes exit codes directly:
+
+```text
+$ kill -l 130
+INT
+$ kill -l 137
+KILL
+$ kill -l 143
+TERM
+```
+
+## Same 143 in shell, different wait status: WIFSIGNALED vs WIFEXITED
+
+The raw 16-bit `wstatus` from `waitpid(2)` encodes normal exit and signal death in separate fields (see [wait and the exit status](/en/learn/os/wait-and-exit-status/)). Verified in C on the host:
+
+```text
+caught_exit: WIFEXITED=1 code=0   WIFSIGNALED=0    # caught and called exit(0)
+killed_term: WIFEXITED=0          WIFSIGNALED=1 sig=15  # killed by SIGTERM
+```
+
+Some runtimes catch `SIGTERM`, run cleanup, and then call `exit(143)` themselves. Although a shell displays `143` either way, a supervisor inspecting `waitpid` (such as `systemd`) sees **`WIFEXITED` with nonzero code `143`** instead of `WIFSIGNALED`. That is why services either configure `SuccessExitStatus=143`, exit `0` after cleanup, or reset the handler to default and re-raise `SIGTERM` so the supervisor sees a true signal exit.
+
+## Check your understanding
+
+<Quiz questions={SIGNAL_EXIT_STATUS_128_QUIZ} />
+
+## Sources
+
+- [Linux man-pages _exit(2)](https://man7.org/linux/man-pages/man2/_exit.2.html) and [wait(2)](https://man7.org/linux/man-pages/man2/wait.2.html): `status & 0xFF` 8-bit truncation and `WIFEXITED`, `WEXITSTATUS`, `WIFSIGNALED`, `WTERMSIG`.
+- [GNU Bash Manual: Exit Status](https://www.gnu.org/software/bash/manual/html_node/Exit-Status.html) and [Job Control Builtins (kill -l)](https://www.gnu.org/software/bash/manual/html_node/Job-Control-Builtins.html): `126`, `127`, `128+N`, and `kill -l` decoding.
+- `exit 300 -> 44`, `126`/`127`/`130`/`137`/`143`, `kill -l 130/137/141/143`, and `WIFEXITED` vs `WIFSIGNALED` were verified directly on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, bash 5.2.21, gcc 13.3).

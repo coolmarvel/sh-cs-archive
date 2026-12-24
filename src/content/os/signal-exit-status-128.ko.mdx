@@ -1,0 +1,78 @@
+import { SignalExitStatus128Scene } from "@/animations/signal-exit-status-128/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SIGNAL_EXIT_STATUS_128_QUIZ } from "./signal-exit-status-128.quiz";
+
+CI 파이프라인이나 컨테이너 로그에서 `exit code 137`, `exit code 143`, `exit code 130` 같은 낯선 세 자리 숫자를 자주 만납니다. 프로그램 코드 어디에도 `exit(137)` 을 쓴 적이 없는데 이 숫자는 어디서 나왔을까요?
+
+정답은 **셸의 `128 + 시그널 번호` 규칙**입니다. 이 레슨은 8비트 정상 종료 코드와 시그널 종료 `128+N` 을 구분해 읽는 법, `kill -l` 역조회, 그리고 커널에서 **시그널 종료(`WIFSIGNALED`)와 스스로 `exit(143)` 하는 정상 종료(`WIFEXITED`)가 다른 이유**를 정리합니다.
+
+## 한눈에 보기
+
+- 정상 종료 코드(`_exit(2)`)는 **하위 8비트(`status & 0xFF`, 0~255)** 만 부모에게 전달되어 `exit 300` 은 **`44`** 가 된다.
+- 셸은 명령을 찾았으나 실행 불가면 **`126`**, 명령이 없으면 **`127`**, 치명적 시그널 `N` 으로 끝나면 **`128 + N`** 을 `$?` 에 둔다(`130` `SIGINT`, `137` `SIGKILL`, `139` `SIGSEGV`, `141` `SIGPIPE`, `143` `SIGTERM`).
+- bash 의 **`kill -l 143`** -> `TERM`, **`kill -l 137`** -> `KILL` 처럼 종료 상태에서 시그널 이름을 바로 역조회할 수 있다.
+- 커널 `wait(2)` 상태에서는 처리기 없이 `SIGTERM` 으로 죽은 **`WIFSIGNALED(15)`** 와, 처리기가 `SIGTERM` 을 잡아 스스로 **`exit(143)`** 한 **`WIFEXITED(143)`** 이 서로 다른 결과로 기록된다.
+
+## 애니메이션으로 보기
+
+첫 시나리오는 `exit 3`/`exit 300 -> 44` 의 8비트 절단, 셸 특수 코드 `126`/`127`, 그리고 시그널 `128+N`(`130`, `141`, `143`, `137`, `139`) 계산을 차례로 보여 줍니다.
+
+둘째 시나리오는 처리기 없는 `SIGTERM` 종료(`WIFSIGNALED=1`), 처리기 후 `exit(0)`(`WIFEXITED=1, 0`), 그리고 처리기 후 `exit(143)`(`WIFEXITED=1, 143`)을 감독자 관점에서 대조합니다.
+
+- 위 영역은 예시 명령(`./noexec (644)`, `nosuchcmd`, `exit 300`)과 종료 원인(또는 종료 방식과 커널 `wait` 상태)을, 아래 영역은 셸 `$?` 값과 매크로 판정 결과를 수직 화살표로 잇고 하단 알약이 규칙을 요약합니다.
+- 파란색은 감독자 확인과 기준 상태, 주황색은 8비트 감싸기(`44`), `126`, `128+N` 계산, 또는 `WIFEXITED(143)` 주의, 초록색은 정상 `exit(0)` 및 명확한 종료, 빨간색과 X 표시는 `127`(명령 없음) 및 `SIGTERM(143)`, `SIGKILL(137)`, `SIGSEGV(139)`, `WIFSIGNALED` 치명적 종료를 뜻합니다.
+
+<SignalExitStatus128Scene />
+
+- 8비트 종료와 `128+N`: 정상 종료는 하위 8비트만 넘어 `exit 300` 이 `44` 가 되며([0단계](?s=0&step=0#anim-1)), 셸은 실행 불가에 `126`, 명령 없음에 `127` 을 줍니다([1단계](?s=0&step=1#anim-1)). 치명적 시그널 `N` 은 `128+N`(`130`, `141`, `143`)이 되며([2단계](?s=0&step=2#anim-1)) `137` 은 `SIGKILL`(강제 종료 또는 OOM), `139` 는 `SIGSEGV` 입니다([3단계](?s=0&step=3#anim-1)).
+- 시그널 종료 대 `exit(143)`: 처리기 없는 `SIGTERM` 은 `WIFSIGNALED=1` 이고 `$? = 143` 이며([0단계](?s=1&step=0#anim-1)), 잡아서 정리한 뒤 `exit(0)` 하면 `WIFEXITED=1` 과 `$? = 0` 이 됩니다([1단계](?s=1&step=1#anim-1)). 반면 처리기가 스스로 `exit(143)` 하면 `$?` 는 같아도 커널에는 `WIFEXITED(143)` 으로 남아([2단계](?s=1&step=2#anim-1)) `systemd` 같은 감독자가 서로 다르게 판정합니다([3단계](?s=1&step=3#anim-1)).
+
+## 자주 만나는 종료 상태 빠른 표
+
+우분투 24.04(WSL2, bash 5.2.21) 호스트에서 직접 실행해 확인한 값들입니다.
+
+| `$?` 값 | 계산 / 원인 | 뜻과 점검할 곳 |
+|---|---|---|
+| `0` | 정상 성공 | 오류 없이 완료 |
+| `44` | `exit 300` (`300 & 0xFF`) | 정상 종료 코드는 하위 8비트(`0~255`)만 전달 |
+| `126` | 셸 특수 코드 | 파일은 찾았으나 실행 권한(`x`) 없음 또는 실행 불가 |
+| `127` | 셸 특수 코드 | `PATH` 에서 명령을 찾지 못함 |
+| `130` | `128 + 2` (`SIGINT`) | `Ctrl+C` 인터럽트로 종료 |
+| `137` | `128 + 9` (`SIGKILL`) | `kill -9`, 유예 시간 초과, 또는 **컨테이너/커널 OOM killer** (`oom_kill` 확인) |
+| `139` | `128 + 11` (`SIGSEGV`) | 잘못된 메모리 접근 (세그먼테이션 폴트) |
+| `141` | `128 + 13` (`SIGPIPE`) | 읽는 쪽이 닫힌 파이프/소켓에 쓰기 |
+| `143` | `128 + 15` (`SIGTERM`) | 종료 요청 시그널에 처리기 없이 종료 |
+
+숫자가 기억나지 않으면 bash 에서 `kill -l` 에 종료 코드를 그대로 넣으면 됩니다.
+
+```text
+$ kill -l 130
+INT
+$ kill -l 137
+KILL
+$ kill -l 143
+TERM
+```
+
+## 같은 143 이라도 커널 기록은 다르다: WIFSIGNALED 대 WIFEXITED
+
+`waitpid(2)` 가 돌려주는 원본 16비트 `wstatus` 는 정상 종료와 시그널 종료를 완전히 다른 비트로 기록합니다(원본 비트 배치는 [wait 와 상태 값](/learn/os/wait-and-exit-status/) 참고). 호스트에서 두 경우를 C 로 실행해 비교한 결과입니다.
+
+```text
+caught_exit: WIFEXITED=1 code=0   WIFSIGNALED=0    # 처리기로 잡아 exit(0)
+killed_term: WIFEXITED=0          WIFSIGNALED=1 sig=15  # SIGTERM 으로 직접 종료
+```
+
+어떤 런타임이나 프로그램은 `SIGTERM` 을 잡아 정리한 뒤 관례대로 `exit(143)` 을 호출합니다. 셸 `$?` 에서는 시그널로 죽은 `143` 과 똑같이 보이지만, 부모 감독자(`systemd` 등)가 `waitpid` 를 직접 읽으면 **`WIFSIGNALED` 가 아니라 `WIFEXITED` 에 0 아닌 종료 코드 `143`** 으로 보입니다.
+
+그래서 `systemd` 에서 이런 서비스는 `SuccessExitStatus=143` 을 지정하거나, `SIGTERM` 정리 후 `exit(0)`(또는 처리기를 기본으로 되돌리고 자신에게 `SIGTERM` 재전송)을 선택해야 실패(`failed`)로 오해받지 않습니다.
+
+## 확인 퀴즈
+
+<Quiz questions={SIGNAL_EXIT_STATUS_128_QUIZ} />
+
+## 출처
+
+- [Linux man-pages _exit(2)](https://man7.org/linux/man-pages/man2/_exit.2.html) 및 [wait(2)](https://man7.org/linux/man-pages/man2/wait.2.html): `status & 0xFF` 8비트 절단과 `WIFEXITED`, `WEXITSTATUS`, `WIFSIGNALED`, `WTERMSIG` 구분.
+- [GNU Bash Manual: Exit Status](https://www.gnu.org/software/bash/manual/html_node/Exit-Status.html) 및 [Job Control Builtins (kill -l)](https://www.gnu.org/software/bash/manual/html_node/Job-Control-Builtins.html): `126`, `127`, `128+N` 규칙과 `kill -l` 역조회.
+- `exit 300 -> 44`, `126`/`127`/`130`/`137`/`143`, `kill -l 130/137/141/143`, `WIFEXITED` 대 `WIFSIGNALED` 실측은 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, bash 5.2.21, gcc 13.3)에서 직접 확인했다.

@@ -1,0 +1,78 @@
+import { GracefulShutdownAndPid1Scene } from "@/animations/graceful-shutdown-and-pid1/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { GRACEFUL_SHUTDOWN_AND_PID1_QUIZ } from "./graceful-shutdown-and-pid1.quiz";
+
+Have you ever run `docker stop` and watched a container stall for exactly 10 seconds before exiting with code `137`? Usually the app is not slow; **container `PID 1` ignored `SIGTERM` and waited until `SIGKILL` arrived 10 seconds later**.
+
+This lesson explains the universal three-step **graceful shutdown** sequence and why container `PID 1` behaves differently with unhandled signals.
+
+## At a glance
+
+- The standard three-step shutdown sequence is **`SIGTERM` (15) -> grace period -> `SIGKILL` (9)** if still alive.
+- `docker stop` (Linux default 10s), `systemd` (`SIGTERM` plus **`SIGCONT`** to wake stopped jobs -> `TimeoutStopSec=`), and Kubernetes pods (default 30s) all follow this flow.
+- A worker catching `SIGTERM` deletes temp files and exits `0`; **`SIGKILL` skips cleanup and leaves temp files or unflushed logs behind (`137`)**.
+- Container **`PID 1` ignores signals without a handler** (`pid_namespaces(7)`), solved by installing a handler, replacing wrapper shells with `exec`, or running **`docker run --init`** (`tini`).
+
+## Watch it step by step
+
+The first scenario contrasts worker `300` (catches `SIGTERM`, cleans up, exits `0`) with stuck worker `301` (ignores `SIGTERM`, gets `SIGKILL` after grace timeout, leaves temp files, `137`). The second shows an unhandled app at container `PID 1` hanging for 10s until outer `SIGKILL`, then fixing it with `--init` or `exec`.
+
+- The top zone shows illustrative targets (`Worker 300/301` or container `PID 1` setup) and sent signals; the bottom zone wires cleanup and shutdown outcomes straight down, with a summary pill at the bottom.
+- Blue marks standard shutdown steps; orange highlights grace waits, ignored `SIGTERM`, and `PID 1` immunity; green marks clean `exit 0` and `--init`/`exec` fixes; red and the X mark ignored signals, timeouts, forced `SIGKILL`, and leftover files; dark gray marks steps not reached yet.
+
+<GracefulShutdownAndPid1Scene />
+
+- `SIGTERM -> wait -> KILL`: the supervisor sends `SIGTERM` and waits ([step 0](?s=0&step=0#anim-1)); worker `300` catches it, removes temp files, and exits `0` ([step 1](?s=0&step=1#anim-1)). Worker `301` ignores `SIGTERM`, so after timeout `SIGKILL` takes over ([step 2](?s=0&step=2#anim-1)), killing it abruptly with leftover files and `$? = 137` ([step 3](?s=0&step=3#anim-1)).
+- Container `PID 1` trap: `docker stop` sends `SIGTERM` to an unhandled `PID 1` ([step 0](?s=1&step=0#anim-1)), which ignores it and hangs for 10s ([step 1](?s=1&step=1#anim-1)). After 10s, outer-namespace `SIGKILL` forces exit `137` ([step 2](?s=1&step=2#anim-1)); `docker run --init` or `exec` + handler fixes it cleanly ([step 3](?s=1&step=3#anim-1)).
+
+## Three-step shutdown across supervisors
+
+| Tool | Step 1 signal | Step 2 grace period | Step 3 forced kill |
+|---|---|---|---|
+| `docker stop` | `SIGTERM` (`STOPSIGNAL`, `docker stop -s`/`--signal`, `docker run --stop-signal`) | Linux default 10s (`-t`) | `SIGKILL` |
+| `systemd` service | `KillSignal=` (default `SIGTERM`) + **`SIGCONT`** | `TimeoutStopSec=` (default 90s) | `SIGKILL` (`FinalKillSignal=`) |
+| Kubernetes pod | `SIGTERM` to each container's main process | `terminationGracePeriodSeconds` (default 30s) | `SIGKILL` |
+
+Notice why `systemd` immediately follows `SIGTERM` with **`SIGCONT`** (`systemd.kill(5)`): if a service is paused in state `T` (e.g. via `SIGSTOP`), it cannot wake up to run its `SIGTERM` handler unless `SIGCONT` resumes it first.
+
+## Lab: SIGTERM cleanup vs SIGKILL debris
+
+Verified directly on Ubuntu 24.04 (WSL2) using a worker script with `trap`:
+
+```bash
+#!/bin/bash
+f="$1"
+touch "$f"
+trap 'rm -f "$f"; echo CLEANED; exit 0' TERM
+while true; do sleep 0.2; done
+```
+
+```text
+# kill -TERM: runs cleanup, exits 0, temp file removed
+CLEANED
+w1_rc=0 f1_exists=no
+
+# kill -KILL: skips cleanup, exits 137, temp file left behind!
+w2_rc=137 f2_exists=yes
+```
+
+Because bash waits for a foreground child (`sleep 0.2`) to finish before executing a pending `trap`, using short sleeps or `sleep 60 & wait $!` lets shell scripts respond to `SIGTERM` right away.
+
+## The container PID 1 trap and three fixes
+
+Per `pid_namespaces(7)`, Linux protects `PID 1` inside a PID namespace by **ignoring any signal that does not have an explicit handler installed**. Shell-form commands like `CMD ./app` put `/bin/sh -c "./app"` at `PID 1`; the shell does not forward `SIGTERM` to `./app`, causing every `docker stop` to hang 10s and die with `137`.
+
+1. **Exec-form `CMD ["./app"]` + `SIGTERM` handler**: drop the wrapper shell and handle `SIGTERM` in the app.
+2. **`exec ./app` in wrapper scripts**: when a startup script is required, end with `exec` so the app replaces the shell at PID 1 (`./app` itself still needs a `SIGTERM` handler).
+3. **`docker run --init` (or `tini`)**: run a tiny init at `PID 1` that forwards signals to your app and reaps orphan zombies automatically.
+
+## Check your understanding
+
+<Quiz questions={GRACEFUL_SHUTDOWN_AND_PID1_QUIZ} />
+
+## Sources
+
+- [Linux man-pages pid_namespaces(7)](https://man7.org/linux/man-pages/man7/pid_namespaces.7.html): namespace `PID 1` ignoring unhandled signals and outer-namespace `SIGKILL`/`SIGSTOP` exception.
+- [systemd.kill(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.kill.html), [Docker Docs: docker container stop](https://docs.docker.com/reference/cli/docker/container/stop/), [Docker Docs: docker container run (--init)](https://docs.docker.com/reference/cli/docker/container/run/), and [Kubernetes Docs: Pod Lifecycle](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/): `SIGTERM -> grace -> SIGKILL`, `SIGCONT`, and `--init`.
+- [GNU Bash Manual: Signals](https://www.gnu.org/software/bash/manual/html_node/Signals.html): waiting for foreground commands before running `trap`.
+- Worker `trap` cleanup on `kill -TERM` (`rc=0`, file deleted) vs `kill -KILL` (`rc=137`, file left behind) was verified directly on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, bash 5.2.21).

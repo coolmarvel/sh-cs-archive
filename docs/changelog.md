@@ -9,6 +9,13 @@ domain: development
 
 사람용 요약 - 릴리스(버전 승격, 배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
 
+## v1.36.0 (2026-12-24)
+
+- 운영체제 열넷째 묶음: 리눅스 프로세스와 시그널을 언어 없는 작은 레슨 여섯 편과 새 장면으로 나눴다. 자바(`Runtime.addShutdownHook`, `Process.destroy`/`destroyForcibly`, `-Xrs`, `Terminator`)와 파이썬을 빼고 POSIX 와 리눅스 커널 규칙(`signal(7)`, `sigaction(2)`, `kill(2)`, `signal-safety(7)`, `sigprocmask(2)`, `execve(2)`, `wait(2)`, `_exit(2)`, `pid_namespaces(7)`, `credentials(7)`, `termios(3)`, `ps(1)`, `proc_pid_status(5)`), GNU Bash, `systemd.kill(5)`, Docker, Kubernetes 규칙으로 개념 자체를 설명한다(`fork`/`exec`/`wait`/좀비/고아는 기존 `FORK_GROUP` 레슨과 연결).
+- 레슨: 시그널과 기본 동작: 잡을 수 없는 SIGKILL 과 SIGSTOP / kill 명령과 시그널 전달 권한: PID, -PGID, kill -0 / 작업 제어와 프로세스 그룹: Ctrl+C, Ctrl+Z, bg/fg, ps 상태 / 시그널 처리기와 안전성: async-signal-safe, 차단 합쳐짐, fork/exec / 점잖게 끝내기: SIGTERM, 유예, SIGKILL 과 컨테이너 PID 1 / 종료 상태와 128+N: 130, 137, 143 과 WIFSIGNALED 대 WIFEXITED.
+- 공용 시그널 시뮬레이션 모형(`src/animations/linux-signals-and-defaults/model.ts`)과 우분투 24.04(WSL2) 셸/C 직접 실측을 반영했다(`sigaction(SIGKILL/SIGSTOP) -> EINVAL(22)`, `bash trap KILL` 의 `SigCgt` 9번 비트 미설정, `kill -0`/`ESRCH` 및 `set -m` 그룹 `-PGID` 종료, `S -> T -> S`, 비대화형 `&` 작업의 `SigIgn 0x7` 및 `kill -INT` 생존, `sigprocmask` 차단 중 3회 전송 -> 해제 시 1회 전달, `fork`+`execl("/bin/sh")` 뒤 `SigIgn 0x801` 유지 및 `SIGUSR1` 초기화, `trap` 일꾼 `SIGTERM` `0`/임시 파일 삭제 대 `SIGKILL` `137`/잔류, `exit 300 -> 44`/`126`/`127`/`130`/`137`/`143`/`kill -l`, `WIFEXITED` 대 `WIFSIGNALED`). 옛 주소 `/learn/os/linux-signals/` 는 묶음 쪽(`/learn/os/linux/process/signals/`)을 보여 준다.
+- 옛 `src/animations/signals/`, `src/content/os/linux-signals.*`, `src/app/globals.css` 의 미사용 `.stage-sig-edge` ~ `.stage-sig-cell--zombie` 규칙(84줄, 공용 `.stage-sig-term*` 은 유지), `DESIGN.md` 의 옛 시그널 장면 줄, `e2e/smoke.spec.ts` 의 옛 재생기 시험을 정리하고 목차 트리 시험을 `systemd-units` 로 옮겼으며, `page-faults-and-demand-paging` 과 `thrashing-and-oom` 의 내부 링크를 새 레슨 주소로 갱신했다.
+
 ## v1.35.0 (2026-12-24)
 
 - 운영체제 열셋째 묶음: 리눅스 파일 권한과 umask 를 언어 없는 작은 레슨 여섯 편과 새 장면으로 나눴다. 자바(`PosixFilePermission`, `PosixFilePermissions`, `AccessDeniedException`, `Files.get/setPosixFilePermissions`)를 빼고 POSIX 와 리눅스 커널 규칙(`path_resolution(7)`, `credentials(7)`, `inode(7)`, `capabilities(7)`, `symlink(7)`, `unlink(2)`, `chmod(2)`, `umask(2)`, `open(2)`, `mkdir(2)`, `execve(2)`, `pam_umask(8)`) 및 GNU Coreutils(`chmod(1)`, `ls`)로 개념 자체를 설명한다.

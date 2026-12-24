@@ -1,0 +1,92 @@
+import { SignalHandlersAndSafetyScene } from "@/animations/signal-handlers-and-safety/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SIGNAL_HANDLERS_AND_SAFETY_QUIZ } from "./signal-handlers-and-safety.quiz";
+
+To log a shutdown message and clean up temporary files on `SIGTERM`, a programmer calls `printf` and `free` inside the signal handler. It seems to work in testing, until one day the server freezes on shutdown instead of exiting.
+
+Signals interrupt normal execution **asynchronously**. This lesson explains `async-signal-safe` rules, blocked signal coalescing, reading `/proc/PID/status` masks, and how dispositions behave across `fork` and `execve`.
+
+## At a glance
+
+- Because a signal can arrive while main code holds locks inside `printf` or `malloc`, **handlers may call only `async-signal-safe` functions** (`signal-safety(7)`).
+- The safe cleanup pattern sets a **`volatile sig_atomic_t` flag** (or writes 1 byte to a self-pipe) inside the handler, then runs actual cleanup in the main loop.
+- Standard signals **blocked** with `sigprocmask(2)` are held pending rather than dropped, and **coalesce into a single delivery** when unblocked.
+- **`fork(2)`** inherits both caught and ignored dispositions, whereas **`execve(2)`** resets caught signals to default while **keeping ignored signals ignored** (`signal(7)`).
+
+## Watch it step by step
+
+The first scenario contrasts calling unsafe `printf`/`malloc` inside a handler with setting `volatile sig_atomic_t stop = 1` (or self-pipe) and cleaning up in the main loop. The second traces three blocked `SIGUSR1` sends coalescing into one delivery, then compares `SIGUSR1` (caught) and `SIGUSR2` (ignored) across `fork` and `execve`.
+
+- The top zone displays execution flow and the handler (or illustrative `SIGUSR1`/`SIGUSR2` masks and `fork`/`execve`); the bottom zone wires safety outcomes or delivery counts and mask changes straight down, with a summary pill at the bottom.
+- Blue marks normal execution and requests; orange highlights async interruption, pending coalescing, or `execve` transition; green marks safe handlers, clean `exit(0)`, and preserved inheritance; red and the X mark `printf`/`malloc` deadlock hazards or handlers discarded by `execve`; dark gray marks paused main code.
+
+<SignalHandlersAndSafetyScene />
+
+- Handler & safety: if `SIGTERM` arrives while main holds `printf`'s internal lock ([step 0](?s=0&step=0#anim-1)), calling `printf`/`malloc` in the handler re-enters the lock and deadlocks or corrupts state ([step 1](?s=0&step=1#anim-1)). Instead, the handler only flips `stop = 1` or writes to a self-pipe ([step 2](?s=0&step=2#anim-1)), letting the main loop clean up safely and call `exit(0)` ([step 3](?s=0&step=3#anim-1)).
+- Coalesce & `fork`/`exec`: sending `SIGUSR1` three times while blocked sets a single pending bit ([step 0](?s=1&step=0#anim-1)), so unblocking invokes the handler once ([step 1](?s=1&step=1#anim-1)). `fork()` inherits both caught (`SIGUSR1`) and ignored (`SIGUSR2`) ([step 2](?s=1&step=2#anim-1)), while `execve()` resets caught `SIGUSR1` to default and preserves ignored `SIGUSR2` (`SigIgn 0x800`) ([step 3](?s=1&step=3#anim-1)).
+
+## Set a flag in the handler, clean up in the main loop
+
+Functions such as `printf`, `malloc`, `free`, and ordinary mutexes acquire internal locks or mutate global buffers. If a signal interrupts main code inside `printf` and the handler calls `printf` again, the thread waits forever on a lock it already holds.
+
+Therefore handlers must call only functions listed as `async-signal-safe` in `signal-safety(7)` (such as `write` or `_exit`). The standard safe shutdown structure is:
+
+```c
+static volatile sig_atomic_t stop = 0;
+static void on_term(int sig) { (void) sig; stop = 1; }  // flip flag & return
+
+int main(void) {
+    struct sigaction sa = {0};
+    sa.sa_handler = on_term;
+    sigaction(SIGTERM, &sa, NULL);
+    while (!stop) pause();                               // production code uses sigsuspend/signalfd/self-pipe to avoid check-then-sleep race
+    cleanup_and_flush();                                 // safe full cleanup
+    return 0;
+}
+```
+
+Event-loop servers (`poll`, `epoll`) commonly use a **self-pipe** (the handler calls async-signal-safe `write(2)` to push 1 byte into a pipe watched by the loop) or Linux's `signalfd(2)` to handle signals synchronously as ordinary descriptor events.
+
+## Blocking vs ignoring, and reading /proc/PID/status masks
+
+Ignoring (`SIG_IGN`) discards a signal on arrival, whereas **blocking** via `sigprocmask(2)` holds it in the pending mask (`SigPnd`) until unblocked. Standard signals (1 to 31) have only one pending bit each, so **multiple arrivals while blocked coalesce into one delivery** (unlike queued real-time signals).
+
+`/proc/PID/status` prints 16-digit hexadecimal masks where **bit N from the right** (`1 << (N - 1)`) represents signal N (`proc_pid_status(5)`):
+
+| Field | Meaning | Example |
+|---|---|---|
+| `SigPnd` | Pending signals | Arrived while blocked, awaiting delivery |
+| `SigBlk` | Blocked signals | Masked via `sigprocmask(SIG_BLOCK)` |
+| `SigIgn` | Ignored (`SIG_IGN`) | `0x0000000000000800` -> signal 12 (`SIGUSR2`) |
+| `SigCgt` | Caught by handler | `0x0000000000014000` -> signal 15 (`SIGTERM`) + 17 (`SIGCHLD`) |
+
+## Inheritance across fork and execve
+
+| Syscall | Caught (`SigCgt`) | Ignored (`SigIgn`) | Blocked (`SigBlk`) |
+|---|---|---|---|
+| `fork(2)` | Inherited | Inherited | Inherited (`SigPnd` cleared) |
+| `execve(2)` | **Reset to default** | **Remains ignored** | Preserved |
+
+Because `execve(2)` replaces the entire address space with a new program, old handler function addresses no longer exist, so caught signals must reset to default. Ignored dispositions live purely as kernel flags and survive `execve` (note: explicit `SIGCHLD = SIG_IGN` also makes Linux automatically reap children without creating zombies per `wait(2)`, though its survival across `execve` is unspecified by POSIX).
+
+Verified directly on Ubuntu 24.04 (WSL2) with a C test program that blocks `SIGUSR1` across 3 sends and `fork`+`execl`s `/bin/sh` to print `/proc/$$/status`:
+
+```text
+while_blocked count=0
+after_unblock count=1           # 3 sends coalesced into 1 delivery
+SigIgn: 0000000000000801        # 0x800 (kept SIGUSR2) + 0x1 (inherited SIGHUP)
+SigCgt: 0000000000010002        # /bin/sh's own SIGINT/SIGCHLD; SIGUSR1 (0x200) is 0
+```
+
+In `SigIgn`, `0x1` is `SIGHUP` inherited from the non-TTY host runner and `0x800` confirms `SIGUSR2` (12) stayed ignored across `exec`. In `SigCgt`, `0x10002` reflects `/bin/sh`'s own `SIGINT` (2) and `SIGCHLD` (17) handlers, while the parent's `SIGUSR1` (10, `0x200`) bit was reset to `0`.
+
+## Check your understanding
+
+<Quiz questions={SIGNAL_HANDLERS_AND_SAFETY_QUIZ} />
+
+## Sources
+
+- [Linux man-pages signal-safety(7)](https://man7.org/linux/man-pages/man7/signal-safety.7.html): list of `async-signal-safe` functions and why `printf`/`malloc` are unsafe in handlers.
+- [Linux man-pages signal(7)](https://man7.org/linux/man-pages/man7/signal.7.html), [sigprocmask(2)](https://man7.org/linux/man-pages/man2/sigprocmask.2.html), and [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): standard signal coalescing and `fork`/`execve` disposition inheritance.
+- [Linux man-pages proc_pid_status(5)](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html) and [wait(2)](https://man7.org/linux/man-pages/man2/wait.2.html): `SigPnd`/`SigBlk`/`SigIgn`/`SigCgt` masks and `SIGCHLD` `SIG_IGN` auto-reaping.
+- Coalescing 3 blocked `SIGUSR1` sends into 1 delivery (`count=0 -> 1`) and preserving `SigIgn 0x800` while clearing `SigCgt 0x200` across `fork`/`execl` were verified directly on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, gcc 13.3, glibc 2.39).

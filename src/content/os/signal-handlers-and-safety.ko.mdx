@@ -1,0 +1,94 @@
+import { SignalHandlersAndSafetyScene } from "@/animations/signal-handlers-and-safety/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SIGNAL_HANDLERS_AND_SAFETY_QUIZ } from "./signal-handlers-and-safety.quiz";
+
+`SIGTERM` 을 받아 로그를 남기고 임시 파일을 지우려고 시그널 처리기 안에 `printf` 와 `free` 를 넣었습니다. 평소엔 잘 도는 듯하다가 어느 날 서버가 종료되지 않고 그대로 멈춰 버립니다.
+
+시그널이 주 흐름의 한가운데 **비동기로 끼어들기** 때문입니다. 이 레슨은 처리기 안에서 안전하게 부를 수 있는 함수 규칙(`async-signal-safe`), 차단 시 표준 시그널 합쳐짐, `/proc/PID/status` 마스크 읽기, 그리고 `fork`/`execve` 를 지날 때의 상속 규칙을 정리합니다.
+
+## 한눈에 보기
+
+- 시그널 처리기는 주 흐름이 `printf`/`malloc` 내부 잠금을 쥔 순간에도 끼어들 수 있어, **처리기 안에서는 `async-signal-safe` 함수만** 불러야 한다(`signal-safety(7)`).
+- 안전한 종료 처리 패턴은 처리기에서 **`volatile sig_atomic_t` 깃발만 바꾸거나 self-pipe 에 1바이트를 쓰고 복귀**한 뒤, 실제 정리는 주 흐름에서 수행하는 것이다.
+- `sigprocmask(2)` 로 **차단(block)**한 표준 시그널은 버리지 않고 보류되되 **여러 번 와도 1건으로 합쳐져** 차단 해제 시 딱 한 번 전달된다.
+- **`fork(2)`** 는 잡던 시그널과 무시하던 시그널을 모두 물려주고, **`execve(2)`** 는 잡던 시그널만 기본으로 되돌리고 **무시하던 시그널은 유지**한다(`signal(7)`).
+
+## 애니메이션으로 보기
+
+첫 시나리오는 주 흐름이 `printf` 잠금을 쥔 채 `SIGTERM` 처리기로 넘어갈 때 발생하는 교착 위험과, `volatile sig_atomic_t stop = 1` / self-pipe 로 주 흐름에 정리를 넘기는 안전한 패턴을 비교합니다. 둘째 시나리오는 `sigprocmask` 차단 중 3번 보낸 `SIGUSR1` 이 1건으로 합쳐지는 모습과 `fork`/`execve` 뒤 `SIGUSR1`(잡기)과 `SIGUSR2`(무시)의 차이를 따라갑니다.
+
+- 위 영역은 실행 흐름과 처리기(또는 `SIGUSR1`/`SIGUSR2` 예시 마스크와 `fork`/`execve`)를, 아래 영역은 안전성 결과나 전달 횟수, 마스크 변화를 수직 화살표로 잇고 하단 알약이 규칙을 요약합니다.
+- 파란색은 정상 실행과 요청, 주황색은 비동기 끼어듦, 차단 보류, 또는 `execve` 호출 강조, 초록색은 안전한 처리 패턴, 정상 정리(`exit(0)`), 유지되는 상속, 빨간색과 X 표시는 처리기 안 `printf`/`malloc` 교착 위험이나 `execve` 뒤 사라진 처리기, 어두운 회색은 대기 중인 주 흐름을 뜻합니다.
+
+<SignalHandlersAndSafetyScene />
+
+- 처리기와 안전 패턴: 주 흐름이 `printf` 내부 잠금을 쥔 순간 `SIGTERM` 이 끼어들면([0단계](?s=0&step=0#anim-1)) 처리기 안 `printf`/`malloc` 호출이 같은 잠금에 걸려 교착이나 버퍼 손상을 일으킵니다([1단계](?s=0&step=1#anim-1)). 따라서 처리기는 `stop = 1` 이나 self-pipe 쓰기만 하고 즉시 복귀하며([2단계](?s=0&step=2#anim-1)), 주 흐름이 `stop` 을 확인해 안전하게 정리한 뒤 `exit(0)` 합니다([3단계](?s=0&step=3#anim-1)).
+- 차단 합쳐짐, `fork`/`exec`: `SIGUSR1` 을 차단한 채 3번 보내면 대기 비트 1개만 켜지고([0단계](?s=1&step=0#anim-1)) 차단을 풀었을 때 처리기가 딱 1번만 돕니다([1단계](?s=1&step=1#anim-1)). `fork()` 는 잡기(`SIGUSR1`)와 무시(`SIGUSR2`)를 모두 상속하지만([2단계](?s=1&step=2#anim-1)), `execve()` 뒤에는 잡기만 기본으로 돌아가고 무시(`SigIgn 0x800`)는 남습니다([3단계](?s=1&step=3#anim-1)).
+
+## 처리기는 표시만 남기고, 정리는 주 흐름에서 한다
+
+`printf`, `malloc`, `free`, 일반 뮤텍스 잠금은 내부 전역 버퍼나 잠금을 사용합니다. 주 흐름이 `printf` 내부 잠금을 쥔 채 시그널에 끼어들려 처리기가 다시 `printf` 를 부르면 자기 자신이 쥔 잠금을 영원히 기다리는 교착 상태가 됩니다.
+
+그래서 `signal-safety(7)` 이 허용하는 비동기 시그널 안전(`async-signal-safe`, 예: `write`, `_exit`) 함수 외에는 처리기 안에서 쓰지 않습니다. 가장 널리 쓰이는 안전한 종료 패턴은 다음과 같습니다.
+
+```c
+static volatile sig_atomic_t stop = 0;
+static void on_term(int sig) { (void) sig; stop = 1; }  // 표시만 남기고 복귀
+
+int main(void) {
+    struct sigaction sa = {0};
+    sa.sa_handler = on_term;
+    sigaction(SIGTERM, &sa, NULL);
+    while (!stop) pause();                               // 실전은 sigsuspend/signalfd/self-pipe 로 검사-대기 경합 방지
+    cleanup_and_flush();                                 // 안전한 정리 수행
+    return 0;
+}
+```
+
+이벤트 루프(`poll`, `epoll`)를 쓰는 서버에서는 처리기 안에서 비동기 안전 함수 `write(2)` 로 파이프에 1바이트를 쓰는 **self-pipe** 기법이나 리눅스의 `signalfd(2)` 를 써서 시그널을 일반 파일 서술자 사건처럼 안전하게 처리합니다.
+
+## 차단(block)과 무시(ignore)의 차이, 그리고 비트마스크
+
+`SIG_IGN`(무시)은 시그널이 오자마자 버려 버리지만, `sigprocmask(2)` 로 **차단(block)**한 시그널은 커널 대기 집합(`SigPnd`)에 보류되었다가 차단을 풀면 전달됩니다. 이때 표준 시그널(1~31번)은 대기 비트가 시그널마다 1비트뿐이라 **차단 중 여러 번 도착해도 1건으로 합쳐집니다**(큐에 쌓이는 실시간 시그널과 다름).
+
+`/proc/PID/status` 는 16자리 16진수 비트마스크로 현재 상태를 보여 주며, **오른쪽부터 N번째 비트**(값 `1 << (N - 1)`)가 시그널 N 입니다(`proc_pid_status(5)`).
+
+| 필드 | 뜻 | 예시 |
+|---|---|---|
+| `SigPnd` | 대기(pending) 중인 시그널 | 차단 중 도착해 전달을 기다리는 비트 |
+| `SigBlk` | 차단(blocked) 중인 시그널 | `sigprocmask(SIG_BLOCK)` 으로 막은 비트 |
+| `SigIgn` | 무시(`SIG_IGN`) 중인 시그널 | `0x0000000000000800` -> 12번 `SIGUSR2` |
+| `SigCgt` | 처리기 등록(caught) 시그널 | `0x0000000000014000` -> 15번 `SIGTERM` + 17번 `SIGCHLD` |
+
+## fork 와 execve 를 지날 때의 상속 규칙
+
+| 호출 | 잡던 시그널 (`SigCgt`) | 무시하던 시그널 (`SigIgn`) | 차단 마스크 (`SigBlk`) |
+|---|---|---|---|
+| `fork(2)` | 그대로 상속 | 그대로 상속 | 그대로 상속 (`SigPnd` 는 비워짐) |
+| `execve(2)` | **기본 동작으로 초기화** | **무시한 채 유지** | 그대로 유지 |
+
+`execve(2)` 는 프로세스 메모리를 새 프로그램으로 교체하므로 옛 처리기 함수 주소가 더 이상 존재하지 않아 잡던 시그널을 유지할 수 없습니다. 반면 무시는 커널에 표시만 남기면 되므로 유지됩니다.
+
+참고로 부모가 `SIGCHLD` 를 명시적으로 `SIG_IGN` 으로 두면 자식이 좀비가 되지 않고 자동 회수됩니다(`wait(2)`). 리눅스에서는 이 설정도 `execve` 뒤에 남지만 POSIX 규격은 미지정이므로 이식성에 주의해야 합니다.
+
+우분투 24.04(WSL2) 호스트에서 C 프로그램으로 `SIGUSR1` 차단 3회 전송과, 자식이 `/bin/sh` 를 `exec` 해 자신의 `/proc/$$/status` 를 출력하는 실험을 실행한 결과입니다.
+
+```text
+while_blocked count=0
+after_unblock count=1           # 3번 보냈지만 1번만 전달됨
+SigIgn: 0000000000000801        # 0x800(유지된 SIGUSR2) + 0x1(상속 SIGHUP)
+SigCgt: 0000000000010002        # sh 자체 핸들러(SIGINT/SIGCHLD), SIGUSR1(0x200)은 0
+```
+
+`SigIgn` 의 `0x1` 은 비대화형 실행 환경에서 상속된 `SIGHUP` 이며 `0x800` 은 부모가 무시해 둔 `SIGUSR2`(12번)가 `exec` 뒤에도 남은 표시입니다. `SigCgt` 의 `0x10002` 는 새로 실행된 `/bin/sh` 이 자체 등록한 `SIGINT`(2)와 `SIGCHLD`(17) 처리기이며, 부모가 걸어 둔 `SIGUSR1`(10번, `0x200`) 비트는 `0` 으로 초기화되었습니다.
+
+## 확인 퀴즈
+
+<Quiz questions={SIGNAL_HANDLERS_AND_SAFETY_QUIZ} />
+
+## 출처
+
+- [Linux man-pages signal-safety(7)](https://man7.org/linux/man-pages/man7/signal-safety.7.html): 비동기 시그널 안전(`async-signal-safe`) 함수 목록과 `printf`/`malloc` 금지 이유.
+- [Linux man-pages signal(7)](https://man7.org/linux/man-pages/man7/signal.7.html), [sigprocmask(2)](https://man7.org/linux/man-pages/man2/sigprocmask.2.html), [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): 표준 시그널 합쳐짐과 `fork`/`execve` 처리 방식 상속 규칙.
+- [Linux man-pages proc_pid_status(5)](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html) 및 [wait(2)](https://man7.org/linux/man-pages/man2/wait.2.html): `SigPnd`/`SigBlk`/`SigIgn`/`SigCgt` 비트마스크와 `SIGCHLD` `SIG_IGN` 자동 회수.
+- `sigprocmask` 차단 중 3회 전송 -> 1회 전달(`count=0 -> 1`)과 `fork`/`execl` 뒤 `SigIgn 0x800` 유지 및 `SigCgt 0x200` 초기화는 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, gcc 13.3, glibc 2.39)에서 직접 확인했다.

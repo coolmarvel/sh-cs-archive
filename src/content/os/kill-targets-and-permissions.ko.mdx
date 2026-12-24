@@ -1,0 +1,74 @@
+import { KillTargetsAndPermissionsScene } from "@/animations/kill-targets-and-permissions/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { KILL_TARGETS_AND_PERMISSIONS_QUIZ } from "./kill-targets-and-permissions.quiz";
+
+이름이 `kill` 이라 "무조건 프로세스를 죽이는 명령"으로 오해하기 쉽지만, `kill` 은 사실 **원하는 대상에게 시그널 하나를 보내는 명령**입니다. 시그널을 적지 않으면 기본으로 **`SIGTERM(15)`** 을 보냅니다.
+
+이 레슨은 `kill(2)` 시스템 호출의 `pid` 인자 네 가지(단일 PID, 프로세스 그룹 `-PGID`, `0`, `-1`), 시그널 `0` 생존 검사, 그리고 누가 누구에게 시그널을 보낼 수 있는지 정하는 권한 규칙 세 가지를 정리합니다.
+
+## 한눈에 보기
+
+- `kill` 의 기본 시그널은 **`SIGTERM(15)`** 이며, 셸 내장 `kill` 은 `%1` 같은 작업 번호도 받는다.
+- `kill(2)` 의 첫 인자 `pid` 는 **양수(해당 PID)**, **`0`(내 프로세스 그룹)**, **`-1`(PID 1 과 리눅스에서는 자신 제외 전체)**, **`-1` 미만(프로세스 그룹 `-pid`)** 네 가지로 동작한다.
+- **`kill -0 PID`** 는 실제 시그널을 보내지 않고 프로세스 존재(`ESRCH`)와 보낼 권한(`EPERM`)만 검사한다.
+- 일반 사용자가 시그널을 보내려면 **UID 일치**, **`CAP_KILL` 특권**, 또는 **같은 세션 안의 `SIGCONT`** 셋 중 하나를 만족해야 한다(`kill(2)`).
+
+## 애니메이션으로 보기
+
+첫 시나리오는 `kill 201`, `kill -TERM -- -200`, `kill(0)`/`kill(-1)`, `kill -0 PID` 네 가지 호출이 어떤 프로세스들에게 닿는지 보여 줍니다. 둘째 시나리오는 `sh(UID 1000)`, `alice(UID 2000)`, `root(CAP_KILL)` 사이에서 허용과 `EPERM` 거부를 비교합니다.
+
+- 첫 시나리오는 위 영역에 `kill` 호출을, 아래 영역에 예시 대상(`PID 100/200/201/202/310/420/421`) 세 칸과 전달 화살표를 둡니다. 둘째 시나리오는 `sh`/`alice`/`root` 예시로 보내는 쪽과 받는 쪽을 가로 화살표로 잇고 아래 판정과 하단 요약 알약을 보여 줍니다.
+- 파란색은 일반 호출과 기준 요청, 초록색은 허용 또는 정상 수신, 주황색은 그룹 일괄 전달(`-200`)이나 `CAP_KILL`/같은 세션 `SIGCONT` 예외, 빨간색과 X 표시는 `EPERM` 거부나 `ESRCH`/광범위 `-1` 주의, 점선 칸은 `kill(-1)` 에서 제외되는 `PID 1` 과 호출자 자신, 어두운 회색은 시그널을 받지 않은 이웃 프로세스를 뜻합니다.
+
+<KillTargetsAndPermissionsScene />
+
+- 대상 지정(`PID`/`-PGID`): `kill 201` 은 기본 `SIGTERM` 을 `PID 201` 하나에만 보내고([0단계](?s=0&step=0#anim-1)), `kill -TERM -- -200` 은 그룹 `PGID 200` 의 `200`, `201`, `202` 모두에게 보냅니다([1단계](?s=0&step=1#anim-1)). `kill(0)` 은 내 그룹에, `kill(-1)` 은 `PID 1` 과 자신을 뺀 허용 전체에 보내며([2단계](?s=0&step=2#anim-1)), `kill -0` 은 시그널 없이 생존과 권한만 검사합니다([3단계](?s=0&step=3#anim-1)).
+- 보낼 권한 3조건: 같은 UID(`sh -> sh`)는 허용되고([0단계](?s=1&step=0#anim-1)), 다른 사용자(`sh -> alice`)에 `SIGTERM` 을 보내면 `EPERM` 으로 거부됩니다([1단계](?s=1&step=1#anim-1)). 반면 `root(CAP_KILL)` 는 누구에게나 보낼 수 있고([2단계](?s=1&step=2#anim-1)), `SIGCONT` 만은 같은 세션(`sid 100`)이라면 UID 가 달라도 허용됩니다([3단계](?s=1&step=3#anim-1)).
+
+## kill(2) 의 pid 인자 네 가지와 -- -PGID
+
+| `pid` 인자 | 시그널을 받는 대상 |
+|---|---|
+| `pid > 0` | 정확히 그 PID 를 가진 프로세스 하나 |
+| `pid == 0` | 호출한 프로세스와 같은 프로세스 그룹(`PGID`) 전체 |
+| `pid == -1` | 권한이 있는 모든 프로세스 (`PID 1` 제외, 리눅스에서는 호출자 자신도 제외) |
+| `pid < -1` | 프로세스 그룹 ID 가 `-pid` 인 프로세스 전체 |
+
+부모 스크립트가 자식을 여러 개 띄웠을 때 부모만 `kill PID` 로 끄면 자식들이 살아남기 쉽습니다. 작업 제어를 켠(`set -m`) 셸에서 실행한 그룹 리더의 `PGID` 에 음수를 붙여 **`kill -TERM -- -PGID`** 로 보내면 그룹 전체를 한 번에 정리할 수 있습니다. 여기서 **`--`** 는 뒤의 `-200` 을 시그널 옵션이 아니라 음수 PID 인자로 읽게 하는 필수 구분자입니다.
+
+## 시그널 0: 보내지 않고 살아 있는지 확인하기
+
+`kill -0 PID`(시스템 호출 `kill(pid, 0)`)는 **어떤 시그널도 전달하지 않고 오류 검사만 수행**합니다(`kill(2)`). 우분투 24.04(WSL2) 호스트에서 확인한 결과입니다.
+
+```text
+$ kill -0 $$ && echo "alive"
+alive
+$ kill -0 9999999
+bash: kill: (9999999) - No such process     # ESRCH, 종료 코드 1
+```
+
+| 결과 | 의미 |
+|---|---|
+| 반환 `0` | 프로세스가 존재하고 시그널을 보낼 권한도 있다 |
+| `ESRCH` (No such process) | 해당 PID (또는 프로세스 그룹)가 없다 |
+| `EPERM` (Operation not permitted) | 프로세스는 존재하지만 보낼 권한이 없다 |
+
+주의할 점은 `kill -0` 이 성공(`0`)해도 그 PID 가 좀비(`Z`) 상태이거나 확인 직후 종료되어 다른 프로세스에 재사용될 수 있다는 점입니다.
+
+## 누가 누구에게 보낼 수 있나
+
+커널은 `kill(2)` 호출마다 다음 세 조건 중 하나라도 맞는지 검사합니다. 모두 어긋나면 **`EPERM`** 으로 거부합니다.
+
+1. 보내는 프로세스가 **`CAP_KILL` 특권**(보통 `root`)을 가진다.
+2. 보내는 쪽의 실제 UID(`ruid`) 또는 유효 UID(`euid`)가 받는 쪽의 실제 UID(`ruid`) 또는 저장된 설정 UID(`suid`)와 같다.
+3. 보내는 시그널이 **`SIGCONT`** 이고, 두 프로세스가 **같은 세션(`SID`)** 에 속한다(예를 들어 `su`/`sudo` 로 잠시 다른 UID 가 된 작업이 같은 터미널 세션에서 멈췄을 때 다시 깨울 수 있도록 둔 예외다).
+
+## 확인 퀴즈
+
+<Quiz questions={KILL_TARGETS_AND_PERMISSIONS_QUIZ} />
+
+## 출처
+
+- [Linux man-pages kill(2)](https://man7.org/linux/man-pages/man2/kill.2.html): `pid` 인자 네 가지(`>0`, `0`, `-1`, `<-1`), 시그널 `0` 검사(`ESRCH`, `EPERM`), `CAP_KILL`/UID/같은 세션 `SIGCONT` 권한 규칙.
+- [Linux man-pages kill(1)](https://man7.org/linux/man-pages/man1/kill.1.html) 및 [GNU Bash Manual: Job Control Builtins](https://www.gnu.org/software/bash/manual/html_node/Job-Control-Builtins.html): 기본 `SIGTERM`, `--` 구분자, 내장 `kill` 의 `%1` 작업 번호.
+- `kill -0 $$`/`9999999` (`ESRCH`)와 `set -m` 그룹 `kill -TERM -- -PGID` 종료 결과는 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, bash 5.2.21)에서 직접 확인했다.

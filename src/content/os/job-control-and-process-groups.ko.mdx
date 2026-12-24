@@ -1,0 +1,87 @@
+import { JobControlAndProcessGroupsScene } from "@/animations/job-control-and-process-groups/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { JOB_CONTROL_AND_PROCESS_GROUPS_QUIZ } from "./job-control-and-process-groups.quiz";
+
+터미널에서 `cat big.log | grep ERROR` 를 돌리다 `Ctrl+C` 를 누르면 `cat` 만 꺼지지 않고 `grep` 도 함께 멈춥니다. 반대로 셸 스크립트 안에서 `sleep 10 &` 로 띄운 작업에 `kill -INT` 를 보내면 아무 일도 일어나지 않습니다.
+
+두 현상 모두 **프로세스 그룹(작업, job)과 작업 제어(job control)** 규칙에서 나옵니다. 터미널 키가 시그널로 바뀌는 경로, `jobs`/`bg`/`fg`/`disown`, 그리고 `ps` 상태 글자까지 함께 정리합니다.
+
+## 한눈에 보기
+
+- 터미널 키 **`Ctrl+C` (`SIGINT`)**, **`Ctrl+\` (`SIGQUIT`)**, **`Ctrl+Z` (`SIGTSTP`)** 는 단일 프로세스가 아니라 **앞쪽 프로세스 그룹(작업) 전체**에 전달된다(`termios(3)`, `credentials(7)`).
+- `Ctrl+Z` 나 `SIGSTOP` 으로 멈춘 작업은 `ps` 에서 **`T` 상태**가 되며, **`bg`/`fg` (`SIGCONT`)** 로 다시 돌린다.
+- 작업 제어가 꺼진 비대화형 스크립트의 **`&` 배경 작업은 `SIGINT` 와 `SIGQUIT` 를 자동 무시**(`SigIgn` 비트 2, 3 켜짐)한다. `set -m` 으로 작업 제어를 켜야 `SIGINT` 에 반응한다.
+- 대화형 셸은 `SIGHUP` 을 받으면 모든 작업에 **`SIGHUP`**(멈춘 작업에는 `SIGCONT` 도)을 전파하고 끝나며, 이를 피하려면 **`disown`** 이나 `nohup` 을 쓴다.
+
+## 애니메이션으로 보기
+
+첫 시나리오는 `Ctrl+C` 가 `cat | grep`(`PGID 500`) 전체를 끝내는 과정, `Ctrl+Z`/`kill -STOP` 으로 `S -> T` 가 되었다가 `bg`/`SIGCONT` 로 재개되는 과정, 그리고 `ps` 의 6가지 상태 글자를 보여 줍니다. 둘째 시나리오는 작업 제어 없는 스크립트 `&` 의 `SIGINT` 무시 함정, `set -m` 해결, 그리고 터미널 닫힘의 `SIGHUP` 전파를 따라갑니다.
+
+- 위 영역은 터미널 키 입력이나 셸 모드와 시그널 전달을, 아래 영역은 예시 작업(`PGID 500`, `sleep 30`) 상태, `ps STAT` 변화, 또는 해결책을 수직 화살표로 잇고 하단 알약이 규칙을 요약합니다.
+- 파란색은 활성 작업과 설정, 주황색은 멈춤(`T`)과 `SigIgn`/`SIGHUP` 규칙 강조, 초록색은 재개(`bg`/`fg`), `set -m` 정상 종료, `disown` 분리, 빨간색과 X 표시는 `Ctrl+C` 종료 또는 `kill -INT` 가 무시되는 함정, 어두운 회색은 대기 또는 멈춰 있던 상태를 뜻합니다.
+
+<JobControlAndProcessGroupsScene />
+
+- 터미널 키와 `ps` 상태: `Ctrl+C` 는 앞쪽 그룹 `PGID 500` 의 `cat` 과 `grep` 을 함께 끝냅니다([0단계](?s=0&step=0#anim-1)). `Ctrl+Z` 나 `kill -STOP` 은 `sleep 30` 을 `T` 상태로 멈추고([1단계](?s=0&step=1#anim-1)), `bg`/`fg` 는 `SIGCONT` 로 다시 돌리며([2단계](?s=0&step=2#anim-1)), `ps` 는 `R`, `S`, `D`, `T`, `t`, `Z` 여섯 글자와 `s`, `+`, `l` 을 표시합니다([3단계](?s=0&step=3#anim-1)).
+- 스크립트 `&` 함정, `SIGHUP`: 비대화형 스크립트의 `sleep &` 는 `SIGINT`/`SIGQUIT` 가 무시(`SigIgn`)로 설정되어([0단계](?s=1&step=0#anim-1)) `kill -INT` 를 보내도 살아남습니다([1단계](?s=1&step=1#anim-1)). `set -m` 을 켜면 새 그룹과 기본 동작으로 `SIGINT` 가 작동하며([2단계](?s=1&step=2#anim-1)), 대화형 셸은 `SIGHUP` 시 모든 작업에 `SIGHUP` 을 전파하므로 분리하려면 `disown` 을 씁니다([3단계](?s=1&step=3#anim-1)).
+
+## 터미널 키와 작업 제어 명령
+
+터미널 드라이버는 특수 문자를 읽는 즉시 제어 터미널의 **앞쪽 프로세스 그룹(foreground process group)** 전체에 시그널을 보냅니다(`termios(3)`). 셸이 명령 하나나 파이프라인 하나마다 새 프로세스 그룹을 만들어 관리하므로 파이프라인의 모든 명령이 한 묶음으로 움직입니다(셸이 `setpgid`/`tcsetpgrp` 를 부르는 세부 순서는 [셸이 명령 한 줄을 돌리는 순서](/learn/os/shell-runs-a-command/) 참고).
+
+| 터미널 키 / 명령 | 시그널 / 동작 |
+|---|---|
+| `Ctrl+C` (`VINTR`) | 앞쪽 그룹 전체에 `SIGINT(2)` 전송 |
+| `Ctrl+\` (`VQUIT`) | 앞쪽 그룹 전체에 `SIGQUIT(3)` 전송 (기본 `Core`) |
+| `Ctrl+Z` (`VSUSP`) | 앞쪽 그룹 전체에 `SIGTSTP(20)` 전송해 멈춤(`T`) |
+| `명령 &`, `jobs -l` | 뒤쪽(background) 실행과 작업 목록/PID 확인 |
+| `bg %1`, `fg %1` | 멈춘 작업에 `SIGCONT(18)` 를 보내 뒤쪽/앞쪽에서 재개 |
+| `disown %1` | 셸의 작업 목록에서 빼 `SIGHUP` 전파 대상에서 제외 |
+
+대화형 bash 는 `trap` 이 없으면 `SIGTERM` 을 스스로 무시하므로 실수로 `kill 0` 을 쳐도 셸이 죽지 않습니다. 반면 터미널이 닫혀 `SIGHUP` 을 받으면 끝나기 전에 목록의 모든 작업에 `SIGHUP` 을 보내고, 멈춰 있던 작업에는 깨어나서 끝낼 수 있게 `SIGCONT` 도 함께 보냅니다.
+
+## ps 상태 글자 읽기 (R, S, D, T, t, Z)
+
+`ps -o pid,ppid,stat,cmd` 의 `STAT` 열 첫 글자는 커널의 프로세스 상태를, 뒤에 붙는 소문자/기호는 추가 속성을 나타냅니다(`ps(1)`).
+
+| 글자 | `/proc/PID/status` `State` | 뜻 (다섯 상태 모형과의 대응) |
+|---|---|---|
+| `R` | `R (running)` | 실행 중이거나 실행 대기열에 있음 (Ready + Running) |
+| `S` | `S (sleeping)` | 깨울 수 있는 잠, 사건/시그널 대기 (Waiting) |
+| `D` | `D (disk sleep)` | 깨울 수 없는 잠, 보통 디스크/NFS I/O (Waiting) |
+| `T` | `T (stopped)` | 작업 제어 시그널(`SIGSTOP`, `SIGTSTP`)로 멈춤 |
+| `t` | `t (tracing stop)` | 디버거(`ptrace`) 추적 중 멈춤 |
+| `Z` | `Z (zombie)` | 끝났지만 부모가 아직 거두지 않음 |
+
+뒤에 붙는 `s` 는 세션 리더, `+` 는 앞쪽 프로세스 그룹, `l` 은 다중 스레드를 뜻합니다. 우분투 24.04(WSL2) 호스트에서 `SIGSTOP` 과 `SIGCONT` 를 보내 상태 전이를 직접 확인했습니다.
+
+```text
+before:    State: S (sleeping)
+kill -STOP -> State: T (stopped)
+kill -CONT -> State: S (sleeping)
+```
+
+## 함정: 비대화형 스크립트의 & 작업은 SIGINT 를 무시한다
+
+작업 제어가 꺼진 보통 스크립트에서 `sleep 10 &` 를 띄우면 셸이 `SIGINT(2)` 와 `SIGQUIT(3)` 의 처리 방식을 무시로 설정해 넘깁니다(POSIX/bash `SIGNALS` 규칙). 호스트 실측에서도 배경 작업에 `kill -INT` 를 보냈을 때 살아남았고 `SIGTERM` 을 보내서야 `143` 으로 끝났습니다.
+
+```text
+$ bash -c 'sleep 10 & p=$!; sleep 0.1; grep ^SigIgn /proc/$p/status; kill -INT $p; sleep 0.15; kill -0 $p && echo alive'
+SigIgn: 0000000000000007        # 0x1(상속 SIGHUP) + 0x2(SIGINT) + 0x4(SIGQUIT)
+alive                           # SIGINT 가 무시됨!
+```
+
+실측값 `0x7` 은 비대화형 실행 환경에서 상속된 비트 1(`SIGHUP`, `0x1`)에 bash 가 배경 작업에 켠 비트 2(`SIGINT`, `0x2`)와 비트 3(`SIGQUIT`, `0x4`)이 더해진 결과입니다. 일반 터미널처럼 `SIGHUP` 이 무시되지 않은 환경에서는 `0x6` 으로 보입니다.
+
+스크립트에서 작업 단위로 시그널을 제어하려면 `set -m` 으로 작업 제어를 켜거나, 배경 작업 종료 시 `SIGINT` 대신 `SIGTERM` 을 사용해야 합니다.
+
+## 확인 퀴즈
+
+<Quiz questions={JOB_CONTROL_AND_PROCESS_GROUPS_QUIZ} />
+
+## 출처
+
+- [Linux man-pages termios(3)](https://man7.org/linux/man-pages/man3/termios.3.html) 및 [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html): `VINTR`/`VQUIT`/`VSUSP` 키와 앞쪽 프로세스 그룹, 세션 규칙.
+- [GNU Bash Manual: Job Control](https://www.gnu.org/software/bash/manual/html_node/Job-Control.html) 및 [Signals](https://www.gnu.org/software/bash/manual/html_node/Signals.html): `jobs`/`bg`/`fg`/`disown`, 대화형 셸의 `SIGHUP` 전파, 비대화형 `&` 작업의 `SIGINT`/`SIGQUIT` 무시.
+- [Linux man-pages ps(1)](https://man7.org/linux/man-pages/man1/ps.1.html): PROCESS STATE CODES (`R`, `S`, `D`, `T`, `t`, `Z`, `s`, `+`, `l`).
+- `S -> SIGSTOP -> T -> SIGCONT -> S` 전이와 비대화형 `&` 작업의 `SigIgn` 및 `kill -INT` 생존 여부는 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, bash 5.2.21)에서 직접 확인했다.

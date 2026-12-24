@@ -1,0 +1,70 @@
+import { LinuxSignalsAndDefaultsScene } from "@/animations/linux-signals-and-defaults/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { LINUX_SIGNALS_AND_DEFAULTS_QUIZ } from "./linux-signals-and-defaults.quiz";
+
+`kill PID` 로 서버를 끄면 정리 로그를 찍고 내려가지만, `kill -9 PID` 로 끄면 아무 말 없이 사라집니다. 같은 `kill` 명령인데 결과가 정반대인 이유는 **보낸 시그널의 종류와 처리 방식**이 다르기 때문입니다.
+
+이 레슨은 리눅스 시그널의 세 가지 처리 방식과 다섯 가지 기본 동작, 잡을 수 없는 두 시그널(`SIGKILL`, `SIGSTOP`), 그리고 심지어 `kill -9` 도 바로 지우지 못하는 세 가지 예외를 정리합니다.
+
+## 한눈에 보기
+
+- **시그널(signal)**은 프로세스가 무엇을 하든 비동기로 도착하는 짧은 커널 알림이며, 시그널마다 **기본 동작**, **무시**, **처리기로 잡기** 셋 중 하나를 고른다(`sigaction(2)`).
+- 기본 동작은 **`Term`(종료)**, **`Ign`(무시)**, **`Core`(코어 덤프 후 종료)**, **`Stop`(멈춤)**, **`Cont`(재개)** 다섯 가지다.
+- **`SIGKILL(9)`** 과 **`SIGSTOP(19)`** 은 잡기, 막기, 무시가 모두 불가능하며 `sigaction` 호출은 **`EINVAL`** 로 실패한다(bash `trap ... KILL` 도 커널에는 걸리지 않는다).
+- `SIGKILL` 도 **`D` 상태**(깨울 수 없는 커널 입출력 대기)에서는 대기 후 종료되고, **`Z` 상태(좀비)** 는 이미 죽어 지우지 못하며, **네임스페이스 PID 1** 은 처리기 없는 시그널을 무시한다.
+
+## 애니메이션으로 보기
+
+첫 시나리오는 시그널의 3가지 처리 방식, 아키텍처별 번호 차이, `SIGKILL`/`SIGSTOP` 의 `EINVAL`, 그리고 `bash trap KILL` 의 `SigCgt` 함정을 차례로 보여 줍니다. 둘째 시나리오는 일반 `S` 상태와 달리 `D` 상태, 좀비 `Z`, 네임스페이스 `PID 1` 에서 시그널이 바로 듣지 않는 이유를 비교합니다.
+
+- 위 영역은 전달되는 시그널과 설정 또는 예시 대상(`PID 200`) 상태를, 아래 영역은 커널 판정과 결과를 수직 화살표로 이어 보여 주고 하단 알약이 핵심 규칙을 요약합니다.
+- 파란색은 정상 시그널 전달과 일반 상태, 주황색은 주의할 규칙(아키텍처 번호 차이, `D`/`Z`/`PID 1` 상태), 초록색은 허용 또는 정상 적용, 빨간색과 X 표시는 `EINVAL` 거부나 `SIGKILL` 종료 및 차단/무시되는 예외를 뜻합니다.
+
+<LinuxSignalsAndDefaultsScene />
+
+- 처리 방식과 불가 시그널: 시그널 도착 시 `sigaction(2)` 으로 기본/무시/잡기 중 하나를 정하고([0단계](?s=0&step=0#anim-1)), CPU 마다 번호가 달라 이름이 안전함을 봅니다([1단계](?s=0&step=1#anim-1)). `SIGTERM` 과 달리 `SIGKILL`/`SIGSTOP` 은 `EINVAL` 로 막히며([2단계](?s=0&step=2#anim-1)), `bash trap 'echo ok' KILL` 도 `SigCgt` 9번 비트가 0 이라 `kill -9` 에 즉시 종료(`137`)됩니다([3단계](?s=0&step=3#anim-1)).
+- `SIGKILL` 이 안 듣는 예외: 일반 `S` 상태는 `SIGKILL` 에 즉시 끝나지만([0단계](?s=1&step=0#anim-1)), `D` 상태는 커널 I/O 가 끝난 뒤에야 종료됩니다([1단계](?s=1&step=1#anim-1)). 좀비 `Z` 는 이미 죽어 `kill -9` 로 못 지우며([2단계](?s=1&step=2#anim-1)), 네임스페이스 `PID 1` 은 처리기 없는 `SIGTERM` 을 무시합니다([3단계](?s=1&step=3#anim-1)).
+
+## 세 가지 처리 방식과 다섯 가지 기본 동작
+
+프로세스는 `sigaction(2)` 으로 시그널마다 처리 방식(disposition)을 정합니다. **기본 동작 따르기**, **무시하기(`SIG_IGN`)**, **처리기로 잡기** 세 가지입니다. 처리기를 달지 않으면 `signal(7)` 이 정한 다섯 가지 기본 동작 중 하나가 실행됩니다.
+
+| 기본 동작 | 뜻 | 대표 시그널 (x86-64/ARM 번호) |
+|---|---|---|
+| `Term` | 프로세스를 즉시 종료한다 | `SIGHUP`(1), `SIGINT`(2), `SIGKILL`(9), `SIGPIPE`(13), `SIGTERM`(15) |
+| `Core` | 코어 덤프를 남기고 종료한다 | `SIGQUIT`(3), `SIGSEGV`(11) |
+| `Ign` | 아무 일 없이 무시한다 | `SIGCHLD`(17) |
+| `Stop` | 프로세스 실행을 멈춘다 (`T` 상태) | `SIGSTOP`(19), `SIGTSTP`(20) |
+| `Cont` | 멈춘 프로세스를 다시 돌린다 | `SIGCONT`(18) |
+
+`1, 2, 3, 9, 11, 13, 15` 번은 주요 아키텍처에서 같지만, **`SIGCHLD`** 는 x86/ARM 에서 `17`, Alpha/SPARC 에서 `20`, MIPS 에서 `18` 로 다릅니다(`signal(7)`). 따라서 스크립트나 프로그램에서는 숫자 대신 **`SIGTERM` 같은 이름**을 쓰는 편이 안전하며, 현재 기계의 번호는 `kill -l` 로 확인합니다.
+
+## 잡을 수 없는 둘: SIGKILL 과 SIGSTOP
+
+`SIGKILL(9)` 과 `SIGSTOP(19)` 은 프로세스가 **잡을 수도, 막을 수도, 무시할 수도 없습니다**. 커널에 처리기를 등록하려 하면 `sigaction(2)` 이 즉시 `EINVAL` 을 돌려줍니다. 우분투 24.04(WSL2) 호스트에서 직접 확인한 결과입니다.
+
+```text
+sigaction(SIGKILL) errno=22 (Invalid argument)
+sigaction(SIGSTOP) errno=22 (Invalid argument)
+```
+
+bash 의 `trap` 은 여기서 작은 함정을 만듭니다. `trap 'echo caught' KILL` 을 치면 종료 코드 `0` 으로 조용히 통과하고 `trap -p KILL` 에도 출력되지만, 같은 셸의 `/proc/PID/status` 에서 잡는 시그널 마스크 `SigCgt` 를 보면 **9번 비트(`0x100`)가 여전히 0** 입니다. 실제로 `kill -9` 를 보내면 `"caught"` 는 한 줄도 찍히지 않고 종료 상태 `137` 로 끝납니다.
+
+## kill -9 도 바로 지우지 못하는 세 가지 예외
+
+`SIGKILL` 이 강력하지만, 다음 세 상황에서는 프로세스가 즉시 사라지지 않습니다.
+
+1. **`D` 상태(깨울 수 없는 잠)**: 디스크나 NFS 같은 커널 I/O 안에서 깨울 수 없는 잠(`D`)에 든 프로세스는 시그널을 당장 처리하지 못합니다. `SIGKILL` 은 대기열에 걸려 있다가 커널 작업이 돌아온 뒤에야 실행됩니다.
+2. **좀비 프로세스(`Z`, `<defunct>`)**: 이미 실행이 끝나고 부모의 `wait` 만 기다리는 빈 껍데기라 `kill -9` 를 보내도 명령만 성공(`0`)하고 목록에 그대로 남습니다. 부모가 거두거나 부모가 끝나 `init`/subreaper 가 입양해야 사라집니다(자세한 내용은 [좀비와 고아, 그리고 입양](/learn/os/zombies-and-orphans/) 참고).
+3. **네임스페이스 `PID 1`**: 리눅스 커널은 `init`(`PID 1`)을 실수로 죽이지 않도록 처리기가 없는 시그널을 무시합니다(`pid_namespaces(7)`). 단, 컨테이너 바깥 조상 네임스페이스에서 보낸 `SIGKILL`/`SIGSTOP` 은 예외적으로 적용됩니다.
+
+## 확인 퀴즈
+
+<Quiz questions={LINUX_SIGNALS_AND_DEFAULTS_QUIZ} />
+
+## 출처
+
+- [Linux man-pages signal(7)](https://man7.org/linux/man-pages/man7/signal.7.html): 처리 방식, 다섯 가지 기본 동작(`Term`, `Ign`, `Core`, `Stop`, `Cont`), 아키텍처별 번호 표, `SIGKILL`/`SIGSTOP` 제한.
+- [Linux man-pages sigaction(2)](https://man7.org/linux/man-pages/man2/sigaction.2.html) 및 [pid_namespaces(7)](https://man7.org/linux/man-pages/man7/pid_namespaces.7.html): `EINVAL` 오류와 네임스페이스 `PID 1` 의 시그널 무시 예외.
+- [Linux man-pages proc_pid_status(5)](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html): `SigCgt` 마스크와 상태 코드.
+- `sigaction(SIGKILL/SIGSTOP) -> EINVAL(22)`, `kill -l`, `bash trap KILL` 의 `SigCgt` 9번 비트 미설정은 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, bash 5.2.21, gcc 13.3)에서 직접 확인했다.

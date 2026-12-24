@@ -1,0 +1,87 @@
+import { JobControlAndProcessGroupsScene } from "@/animations/job-control-and-process-groups/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { JOB_CONTROL_AND_PROCESS_GROUPS_QUIZ } from "./job-control-and-process-groups.quiz";
+
+Pressing `Ctrl+C` during `cat big.log | grep ERROR` stops both `cat` and `grep` together. Yet running `kill -INT` against a `sleep 10 &` launched inside a shell script often does nothing at all.
+
+Both behaviors stem from **process groups (jobs) and job control**. This lesson links terminal keys, `jobs`/`bg`/`fg`/`disown`, `ps` state letters, and the non-interactive `&` pitfall.
+
+## At a glance
+
+- Terminal keys **`Ctrl+C` (`SIGINT`)**, **`Ctrl+\` (`SIGQUIT`)**, and **`Ctrl+Z` (`SIGTSTP`)** go to the **entire foreground process group**, not a single process (`termios(3)`, `credentials(7)`).
+- Stopping a job with `Ctrl+Z` or `SIGSTOP` puts it in `ps` state **`T`**, and **`bg`/`fg` (`SIGCONT`)** resumes it.
+- In non-interactive scripts (job control off), **`&` background jobs ignore `SIGINT` and `SIGQUIT`** (`SigIgn` bits 2 and 3 set) unless job control is enabled with `set -m`.
+- On `SIGHUP`, an interactive shell forwards **`SIGHUP`** (plus `SIGCONT` to stopped jobs) to every listed job unless detached with **`disown`** or `nohup`.
+
+## Watch it step by step
+
+The first scenario shows `Ctrl+C` stopping `cat | grep` (`PGID 500`) together, `Ctrl+Z`/`kill -STOP` moving `sleep 30` from `S` to `T` and `bg`/`SIGCONT` resuming it, plus the six `ps` state letters. The second traces the script `&` `SIGINT`-ignore trap, `set -m`, and `SIGHUP` forwarding.
+
+- The top zone displays terminal key inputs or shell mode and signal delivery; the bottom zone wires illustrative jobs (`PGID 500`, `sleep 30`), `ps STAT` changes, or fixes straight down, with a summary pill at the bottom.
+- Blue marks active jobs and settings; orange highlights stopped (`T`), `SigIgn`, and `SIGHUP` rules; green marks resumed jobs (`bg`/`fg`), `set -m` delivery, and `disown`; red and the X mark `Ctrl+C` termination or ignored `kill -INT`; dark gray marks pending or stopped states.
+
+<JobControlAndProcessGroupsScene />
+
+- Keys & `ps` states: `Ctrl+C` terminates both `cat` and `grep` in foreground group `PGID 500` ([step 0](?s=0&step=0#anim-1)). `Ctrl+Z` or `kill -STOP` moves `sleep 30` into state `T` ([step 1](?s=0&step=1#anim-1)), `bg`/`fg` sends `SIGCONT` to resume it ([step 2](?s=0&step=2#anim-1)), and `ps` displays `R`, `S`, `D`, `T`, `t`, `Z` with flags `s`, `+`, `l` ([step 3](?s=0&step=3#anim-1)).
+- Script `&` trap & `HUP`: a script's `sleep &` without job control sets `SIGINT`/`SIGQUIT` to `SIG_IGN` ([step 0](?s=1&step=0#anim-1)), so `kill -INT` leaves it alive ([step 1](?s=1&step=1#anim-1)). Enabling `set -m` restores normal `SIGINT` termination (`130`) ([step 2](?s=1&step=2#anim-1)), and `disown` protects a job from interactive shell `SIGHUP` forwarding ([step 3](?s=1&step=3#anim-1)).
+
+## Terminal keys and job control commands
+
+When the terminal driver reads a special key, it signals the entire **foreground process group** (`termios(3)`). Because the shell creates one process group per command or pipeline, every stage reacts together (see [How a shell runs one command](/en/learn/os/shell-runs-a-command/) for `setpgid`/`tcsetpgrp`).
+
+| Key / command | Signal / effect |
+|---|---|
+| `Ctrl+C` (`VINTR`) | Sends `SIGINT` (2) to the foreground group |
+| `Ctrl+\` (`VQUIT`) | Sends `SIGQUIT` (3, default `Core`) to the foreground group |
+| `Ctrl+Z` (`VSUSP`) | Sends `SIGTSTP` (20) to pause the foreground group (`T`) |
+| `cmd &`, `jobs -l` | Starts in background and lists job specs and PIDs |
+| `bg %1`, `fg %1` | Sends `SIGCONT` (18) to resume in background or foreground |
+| `disown %1` | Removes the job from the shell's table so `SIGHUP` is not forwarded |
+
+An interactive bash shell ignores `SIGTERM` unless a `trap` is set, preventing accidental `kill 0` self-termination. When receiving `SIGHUP` (such as closing a terminal), it forwards `SIGHUP` to all jobs in its table and sends `SIGCONT` to any stopped jobs so they can wake up and exit.
+
+## Reading ps state codes (R, S, D, T, t, Z)
+
+In `ps -o pid,ppid,stat,cmd`, the first letter of `STAT` shows kernel state and trailing letters add attributes (`ps(1)`):
+
+| Code | `/proc/PID/status` `State` | Meaning (five-state mapping) |
+|---|---|---|
+| `R` | `R (running)` | Running or runnable on the run queue (Ready + Running) |
+| `S` | `S (sleeping)` | Interruptible sleep waiting for an event or signal (Waiting) |
+| `D` | `D (disk sleep)` | Uninterruptible sleep, typically disk/NFS I/O (Waiting) |
+| `T` | `T (stopped)` | Stopped by job-control signal (`SIGSTOP`, `SIGTSTP`) |
+| `t` | `t (tracing stop)` | Stopped by a debugger (`ptrace`) |
+| `Z` | `Z (zombie)` | Terminated, waiting to be reaped by parent |
+
+Common trailing flags are `s` (session leader), `+` (foreground process group), and `l` (multithreaded). Verified on Ubuntu 24.04 (WSL2):
+
+```text
+before:    State: S (sleeping)
+kill -STOP -> State: T (stopped)
+kill -CONT -> State: S (sleeping)
+```
+
+## Pitfall: non-interactive script & jobs ignore SIGINT
+
+When job control is off (the default in non-interactive scripts), POSIX/bash sets `SIGINT` (2) and `SIGQUIT` (3) to `SIG_IGN` on asynchronous `&` commands. Verified on the host: `kill -INT` left `sleep 10 &` running, and only `SIGTERM` ended it (`143`):
+
+```text
+$ bash -c 'sleep 10 & p=$!; sleep 0.1; grep ^SigIgn /proc/$p/status; kill -INT $p; sleep 0.15; kill -0 $p && echo alive'
+SigIgn: 0000000000000007        # 0x1 (inherited SIGHUP) + 0x2 (SIGINT) + 0x4 (SIGQUIT)
+alive                           # SIGINT ignored!
+```
+
+Here `0x7` combines bit 1 (`SIGHUP`, `0x1`, inherited from the non-TTY host runner) with bits 2 and 3 (`SIGINT` `0x2` + `SIGQUIT` `0x4`) set by bash for background jobs; in a fresh terminal without `SIGHUP` ignored, `SigIgn` reads `0x6`.
+
+Enable job control with `set -m` when you need per-job groups in a script, or terminate background jobs with `SIGTERM` instead of `SIGINT`.
+
+## Check your understanding
+
+<Quiz questions={JOB_CONTROL_AND_PROCESS_GROUPS_QUIZ} />
+
+## Sources
+
+- [Linux man-pages termios(3)](https://man7.org/linux/man-pages/man3/termios.3.html) and [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html): `VINTR`/`VQUIT`/`VSUSP`, foreground process groups, and sessions.
+- [GNU Bash Manual: Job Control](https://www.gnu.org/software/bash/manual/html_node/Job-Control.html) and [Signals](https://www.gnu.org/software/bash/manual/html_node/Signals.html): `jobs`/`bg`/`fg`/`disown`, interactive `SIGHUP` forwarding, and non-interactive `&` ignoring `SIGINT`/`SIGQUIT`.
+- [Linux man-pages ps(1)](https://man7.org/linux/man-pages/man1/ps.1.html): PROCESS STATE CODES (`R`, `S`, `D`, `T`, `t`, `Z`, `s`, `+`, `l`).
+- `S -> SIGSTOP -> T -> SIGCONT -> S` transitions and non-interactive `&` `SigIgn` / `kill -INT` survival were verified directly on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, bash 5.2.21).

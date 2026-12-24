@@ -1,0 +1,68 @@
+import { LinuxSignalsAndDefaultsScene } from "@/animations/linux-signals-and-defaults/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { LINUX_SIGNALS_AND_DEFAULTS_QUIZ } from "./linux-signals-and-defaults.quiz";
+
+Stopping a server with `kill PID` lets it log a clean shutdown and close connections; `kill -9 PID` makes it vanish instantly with no log. Same `kill` command, opposite outcomes: the difference is **which signal was sent and how the kernel treats it**.
+
+This lesson covers the three signal dispositions, five default actions, the two uncatchable signals (`SIGKILL` and `SIGSTOP`), and the three cases where even `kill -9` cannot remove a process immediately.
+
+## At a glance
+
+- A **signal** is an asynchronous kernel notification; each signal uses one of three dispositions via `sigaction(2)`: **default**, **ignore**, or **catch** with a handler.
+- The five default actions are **`Term`** (terminate), **`Ign`** (ignore), **`Core`** (dump core and terminate), **`Stop`** (pause), and **`Cont`** (resume).
+- **`SIGKILL` (9)** and **`SIGSTOP` (19)** cannot be caught, blocked, or ignored; `sigaction` fails with **`EINVAL`** (even `bash trap ... KILL` never registers in the kernel).
+- Even `SIGKILL` waits during **`D` state** (uninterruptible kernel sleep), cannot clear a **`Z` zombie**, and **namespace PID 1** ignores unhandled signals.
+
+## Watch it step by step
+
+The first scenario walks through the three dispositions, architecture number differences, `SIGKILL`/`SIGSTOP` returning `EINVAL`, and the `bash trap KILL` pitfall. The second compares a normal `S` process against `D` state, zombie `Z`, and namespace `PID 1`.
+
+- The top zone displays signals and disposition setups (or an illustrative target `PID 200`); the bottom zone wires the kernel rule and outcome straight down, with the bottom pill summarizing the rule.
+- Blue marks normal signal delivery and regular states; orange highlights special cases (arch differences, `D`/`Z`/`PID 1`); green marks allowed or cleanly applied rules; red and the X mark `EINVAL` rejections, `SIGKILL` kills, or blocked/ignored exceptions.
+
+<LinuxSignalsAndDefaultsScene />
+
+- Dispositions & `EINVAL`: a process sets default, ignore, or catch via `sigaction(2)` ([step 0](?s=0&step=0#anim-1)) and should use names rather than architecture-dependent numbers ([step 1](?s=0&step=1#anim-1)). Unlike `SIGTERM`, `SIGKILL` and `SIGSTOP` fail with `EINVAL` ([step 2](?s=0&step=2#anim-1)), and `bash trap 'echo ok' KILL` leaves bit 9 at `0` in `SigCgt` so `kill -9` still ends it (`137`) ([step 3](?s=0&step=3#anim-1)).
+- `D`, `Z` & `PID 1` exceptions: a normal `S` process ends at once on `SIGKILL` ([step 0](?s=1&step=0#anim-1)), whereas a `D`-state process delays `SIGKILL` until kernel I/O returns ([step 1](?s=1&step=1#anim-1)). A zombie `Z` is already dead and stays until reaped ([step 2](?s=1&step=2#anim-1)), while namespace `PID 1` ignores unhandled `SIGTERM` ([step 3](?s=1&step=3#anim-1)).
+
+## Three dispositions and five default actions
+
+Using `sigaction(2)`, a process assigns each signal one of three dispositions: **default action**, **ignore (`SIG_IGN`)**, or **catch** with a handler function. Under default, `signal(7)` defines five actions:
+
+| Default action | Meaning | Representative signals (x86-64/ARM numbers) |
+|---|---|---|
+| `Term` | Terminate the process immediately | `SIGHUP` (1), `SIGINT` (2), `SIGKILL` (9), `SIGPIPE` (13), `SIGTERM` (15) |
+| `Core` | Terminate and produce a core dump | `SIGQUIT` (3), `SIGSEGV` (11) |
+| `Ign` | Ignore without effect | `SIGCHLD` (17) |
+| `Stop` | Pause execution (`T` state) | `SIGSTOP` (19), `SIGTSTP` (20) |
+| `Cont` | Resume a stopped process | `SIGCONT` (18) |
+
+While signals `1, 2, 3, 9, 11, 13, 15` share numbers across major architectures, **`SIGCHLD`** is `17` on x86/ARM, `20` on Alpha/SPARC, and `18` on MIPS (`signal(7)`). Prefer **signal names (`SIGTERM`)** over raw numbers in scripts and code, and check local numbers with `kill -l`.
+
+## The two uncatchable signals: SIGKILL and SIGSTOP
+
+`SIGKILL` (9) and `SIGSTOP` (19) **cannot be caught, blocked, or ignored**. Attempting to register a handler or ignore them via `sigaction(2)` returns `EINVAL`, verified directly on Ubuntu 24.04 (WSL2):
+
+```text
+sigaction(SIGKILL) errno=22 (Invalid argument)
+sigaction(SIGSTOP) errno=22 (Invalid argument)
+```
+
+bash's `trap` creates a subtle trap here: `trap 'echo caught' KILL` exits `0` without warning and appears in `trap -p KILL`, yet inspecting `SigCgt` in `/proc/PID/status` confirms **bit 9 (`0x100`) stays 0**. Sending `kill -9` still kills the shell immediately with status `137` and prints nothing.
+
+## Three exceptions where kill -9 does not immediately clear a process
+
+1. **`D` state (uninterruptible sleep)**: a process blocked inside kernel I/O cannot process signals until the I/O completes. `SIGKILL` stays pending and kills it only once the kernel call returns.
+2. **Zombie (`Z`, `<defunct>`)**: the process has already exited and only waits for its parent's `wait`. Sending `kill -9` returns `0` yet leaves the `Z` entry intact until reaped by its parent or an adopting `init`/subreaper (see [Zombies, orphans and adoption](/en/learn/os/zombies-and-orphans/)).
+3. **Namespace `PID 1`**: to protect `init` from accidental signals, Linux ignores signals that `PID 1` does not explicitly handle (`pid_namespaces(7)`), except `SIGKILL`/`SIGSTOP` sent from an ancestor PID namespace.
+
+## Check your understanding
+
+<Quiz questions={LINUX_SIGNALS_AND_DEFAULTS_QUIZ} />
+
+## Sources
+
+- [Linux man-pages signal(7)](https://man7.org/linux/man-pages/man7/signal.7.html): dispositions, five default actions (`Term`, `Ign`, `Core`, `Stop`, `Cont`), architecture-specific signal numbers, and `SIGKILL`/`SIGSTOP` rules.
+- [Linux man-pages sigaction(2)](https://man7.org/linux/man-pages/man2/sigaction.2.html) and [pid_namespaces(7)](https://man7.org/linux/man-pages/man7/pid_namespaces.7.html): `EINVAL` and namespace `PID 1` signal immunity.
+- [Linux man-pages proc_pid_status(5)](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html): `SigCgt` mask and process state codes.
+- `sigaction(SIGKILL/SIGSTOP) -> EINVAL (22)`, `kill -l`, and `bash trap KILL` leaving bit 9 unset in `SigCgt` were verified directly on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, bash 5.2.21, gcc 13.3).
