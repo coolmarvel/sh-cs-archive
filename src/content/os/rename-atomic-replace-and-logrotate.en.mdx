@@ -1,0 +1,112 @@
+import { RenameAtomicReplaceAndLogrotateScene } from "@/animations/rename-atomic-replace-and-logrotate/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { RENAME_ATOMIC_REPLACE_AND_LOGROTATE_QUIZ } from "./rename-atomic-replace-and-logrotate.quiz";
+
+When a library replaces an outdated handbook with a new edition, it does not tear out pages from the copy on the shelf while readers are looking at it. Instead, it prints the whole new edition, shelves it, and updates the catalog card in a single move.
+
+That is **atomic replacement** with Linux `rename(2)`. And just as a reader already holding the old book keeps reading that copy, a server with an open descriptor keeps appending lines to a log file even after `mv` renames it.
+
+## At a glance
+
+- Within the same mount, `mv` calls **`rename(2)` once to edit only the directory table**, making it fast, atomic, and inode-preserving. Across mounts, `rename(2)` fails with `EXDEV`, so `mv` copies and deletes the original.
+- To replace a config file without readers seeing half-written bytes, **write a complete temporary file in the same directory and `rename(2)` it into place**. There is never a missing or half-written file, though the name now points to a **new inode**.
+- When switching a deploy `current` symlink, omitting `-n` drops the new link inside the old release directory. For a portable atomic switch, run **`ln -s rel/2 current.tmp && mv -T current.tmp current`**.
+- Because a server writes through its open fd (inode), `mv` leaves new log lines landing in the renamed file. `logrotate`'s `create` relies on `postrotate` to trigger a reopen, and `tail -F` follows the name instead of the descriptor.
+
+## See it in motion
+
+The first scenario shows a server writing `app.log` via `fd 3`: after `mv app.log app.log.1` and `touch app.log`, `req2` still lands in `app.log.1` until `SIGHUP` causes a reopen onto `#14`. The second scenario shows `.tmp` -> `rename` atomic replacement plus the `current` symlink `-n` trap and `mv -T` fix.
+
+- Gray marks the starting baseline, blue marks active names and new files, orange marks `mv` renames or temp-file writes, green marks `SIGHUP` reopen or completed atomic switches, purple marks atomic `mv -T`, red marks log lines going to the rotated file or the missing `-n` trap, dark gray marks unchanged items, and dashed slots are empty or moved.
+- `#13`, `#14`, `fd 3`, `rel/1`, and `rel/2` are readable examples.
+
+<RenameAtomicReplaceAndLogrotateScene />
+
+- Log rotation and open fd: `app.log` and `fd 3` both start on `#13` ([step 0](?s=0&step=0#anim-1)); `mv` renames the entry to `app.log.1` ([step 1](?s=0&step=1#anim-1)) and `touch app.log` creates new `#14` ([step 2](?s=0&step=2#anim-1)), yet `req2` still lands in `app.log.1` ([step 3](?s=0&step=3#anim-1)). Only after `SIGHUP` makes the server reopen `app.log` does `req3` go to `#14` ([step 4](?s=0&step=4#anim-1)).
+- Atomic replace and `current` deploy: with `app.conf` and hard link `backup.conf` sharing `#13` ([step 0](?s=1&step=0#anim-1)), writing `.tmp` (`#14`) in the same directory ([step 1](?s=1&step=1#anim-1)) and calling `rename` atomically switches only `app.conf` to `#14` ([step 2](?s=1&step=2#anim-1)). For deploys, `ln -s rel/2 current` without `-n` puts link `2` inside `rel/1` ([step 3](?s=1&step=3#anim-1)), whereas swapping `current.tmp` with `mv -T` switches to `rel/2` atomically ([step 4](?s=1&step=4#anim-1)).
+
+## Two behaviors of mv and atomic replace
+
+`mv` behaves completely differently depending on whether source and destination share a mount.
+
+| Aspect | Same mount (same file system) | Across mounts |
+|---|---|---|
+| Mechanism | Single `rename(2)` editing the directory table | `rename(2)` fails `EXDEV`, then copy and delete |
+| Inode number | Unchanged | New inode allocated |
+| Speed and atomicity | Instant regardless of size, atomic | Scales with file size, not atomic |
+| Processes with open fd | Keep using the renamed file | Keep using the old deleted inode |
+
+To fail instead of falling back to a copy across mounts, pass `mv --no-copy` (verified on GNU coreutils 9.4: fails with `Invalid cross-device link`).
+
+Overwriting a config file in place lets concurrent readers see partially written text. Editors and deploy tools avoid this by writing the entire new file to a temporary file **in the same directory** and calling `rename(2)` over the target name (durability across power loss is a separate `fsync` topic in [WAL and crash recovery](/en/learn/db/wal-crash-recovery/)).
+
+| Aspect | In-place overwrite (`>`, `cp`) | Atomic replace (`mv`, `sed -i`) |
+|---|---|---|
+| Inode number | Unchanged | Changes to a new inode |
+| Processes with open fd | See new contents | Keep seeing the old inode |
+| Other hard links | Change together | Keep the old contents |
+| If the name was a symlink | Updates the target file | Replaces the symlink with a regular file |
+
+```text
+$ echo "port=80" > app.conf; ln app.conf backup.conf
+$ sed -i s/80/90/ app.conf
+$ stat -c "%n ino=%i links=%h" app.conf backup.conf
+app.conf ino=2112994 links=1
+backup.conf ino=2112992 links=1
+```
+
+Atomic replacement comes with three practical caveats:
+
+- **`sed -i` on a symlink**: replaces the symlink itself with a regular file while leaving the original target unchanged. Pass `sed -i --follow-symlinks` to edit the target (Vim's default `backupcopy=auto` creates a new inode for normal files but overwrites hard links and symlinks in place).
+- **Single-file container bind mounts**: replacing a bind-mounted config file on the host creates a new inode, leaving the container pinned to the old inode. Mount the enclosing directory instead.
+- **`rename(2)` between two hard links to the same inode**: by POSIX rules, it is a no-op returning `0`, leaving both names intact.
+
+## Switching a deploy current link with no gap
+
+Many deployments keep one directory per release and point a `current` symlink at the active one. Omitting `-n` breaks silently.
+
+```text
+$ ln -s rel/1 current
+$ ln -s rel/2 current
+$ cat current/v; ls rel/1
+one
+2  v
+$ ln -sfn rel/2 current
+$ cat current/v
+two
+```
+
+The second command followed `current` (a directory symlink) and created `rel/1/2` inside it. `-n` (`--no-dereference`) tells `ln` to act on `current` itself.
+
+Whether `ln -sfn` is atomic depends on the tool (GNU coreutils creates a temporary link and calls `rename`, whereas BusyBox unlinks and recreates it with a brief gap). To guarantee an atomic swap everywhere, perform the two steps explicitly:
+
+```bash
+ln -s rel/2 current.tmp
+mv -T current.tmp current    # -T: replace current itself, do not move inside it
+```
+
+## Why moved logs keep growing and logrotate
+
+A server does not resolve the file name for every log line; it writes through the open descriptor (open file description and inode, see [File descriptors](/en/learn/os/file-descriptors-and-open-table/)). Because `mv` touches only the directory entry, lines keep landing in `app.log.1` even after a new `app.log` is created.
+
+`logrotate` offers two strategies:
+
+| Strategy | What it does | Trade-off |
+|---|---|---|
+| `create` | Renames the log and creates a new empty file | `postrotate` must notify the server (e.g. `SIGHUP`) to reopen; a server without a handler is terminated by `SIGHUP` |
+| `copytruncate` | Copies the log, then truncates the original to 0 bytes | Lines between copy and truncate can be lost; without `O_APPEND`, the old offset leaves leading zero bytes |
+
+Verified directly on Ubuntu 24.04: writing 5 bytes, calling `truncate(0)`, and writing 5 more bytes produced a 10-byte file starting with five zero bytes (`00 00 00 00 00 72 65 71 32 0a`) without `O_APPEND`, versus a clean 5-byte file (`72 65 71 32 0a`) with `O_APPEND`.
+
+Log readers split the same way: `tail -f` follows the open descriptor and stays stuck on `app.log.1`, whereas `tail -F` follows the file name and automatically switches to the new `app.log`.
+
+## Quiz
+
+<Quiz questions={RENAME_ATOMIC_REPLACE_AND_LOGROTATE_QUIZ} />
+
+## Sources
+
+- [Linux man-pages rename(2)](https://man7.org/linux/man-pages/man2/rename.2.html): atomic replacement, same-inode no-op, and `EXDEV`.
+- [Linux man-pages mv(1)](https://man7.org/linux/man-pages/man1/mv.1.html) (`-T`, `--no-copy`), [ln(1)](https://man7.org/linux/man-pages/man1/ln.1.html) (`-s`, `-f`, `-n`), [sed(1)](https://man7.org/linux/man-pages/man1/sed.1.html) (`-i`, `--follow-symlinks`), [tail(1)](https://man7.org/linux/man-pages/man1/tail.1.html) (`-f`, `-F`), and [logrotate(8)](https://man7.org/linux/man-pages/man8/logrotate.8.html) (`create`, `copytruncate`).
+- Source code: [GNU coreutils v9.7 force-link.c](https://github.com/coreutils/coreutils/blob/v9.7/src/force-link.c) (temp link + `rename` for `ln -f`) and [Vim v9.1.0000 options.txt](https://github.com/vim/vim/blob/v9.1.0000/runtime/doc/options.txt) (`backupcopy=auto`).
+- `sed -i` inode replacement and hard-link preservation, `sed -i` vs `--follow-symlinks` on symlinks, `mv --no-copy` `EXDEV`, same-inode `rename` no-op, missing `-n` creating `rel/1/2` vs `ln -sfn` and `mv -T`, and `copytruncate` zero bytes without `O_APPEND` (10B) vs clean 5B with `O_APPEND` were verified directly with shell and C tests on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, GNU coreutils 9.4, GNU sed 4.9, glibc 2.39, gcc 13.3).

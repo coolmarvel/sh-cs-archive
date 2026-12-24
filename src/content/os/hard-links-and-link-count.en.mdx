@@ -1,0 +1,102 @@
+import { HardLinksAndLinkCountScene } from "@/animations/hard-links-and-link-count/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { HARD_LINKS_AND_LINK_COUNT_QUIZ } from "./hard-links-and-link-count.quiz";
+
+Imagine two catalog cards in a library drawer both pointing to the exact same book. There is only one book on the shelf, and neither card is the "original" card. Throwing one card away leaves the book untouched as long as the other card remains.
+
+That is how a Linux **hard link** works. Running `ln a.txt b.txt` copies no bytes at all; it simply adds one more name row in the directory pointing to the same inode number.
+
+## At a glance
+
+- A hard link is **one more directory entry pointing straight at the same inode**. Even the first name of a file is a hard link, and there is no original or copy.
+- `ln a.txt b.txt` allocates no new inode and no new blocks; it only **increments the link count by 1**. Updating the inode record changes `ctime`, while `mtime` stays unchanged.
+- A new directory starts with link count `2` because both its name in the parent and its own `.` entry point to it. On ext4, a directory's link count is normally **`2 + number of subdirectories`** (regular files are not counted).
+- Hard links cannot cross **different mounts (`EXDEV`)** and cannot target **directories (`EPERM`)**.
+
+## See it in motion
+
+The first scenario shows `ln a.txt b.txt` sharing inode `#13`, writes through `b.txt` appearing under `a.txt`, data surviving `rm a.txt`, and `EXDEV`/`EPERM` refusals. The second scenario traces `mkdir d` -> `touch d/f` -> `mkdir d/s1` -> `mkdir d/s2` as `#13`'s link count moves from `2 -> 2 -> 3 -> 4`.
+
+- Gray marks the starting baseline, blue marks new or active links, orange marks newly added links and highlighted updates, green marks shared updates or the final directory link count, red and X marks indicate `EXDEV`/`EPERM` refusals, dark gray marks unchanged existing entries, and dashed slots are unused or removed.
+- Numbers `#13`, `#14`, and `B500` are small readable examples.
+
+<HardLinksAndLinkCountScene />
+
+- Hard link and link count: `a.txt` starts at `links=1` on `#13` ([step 0](?s=0&step=0#anim-1)); `ln a.txt b.txt` adds `b.txt -> #13` without allocating `#14` and raises `links=2` ([step 1](?s=0&step=1#anim-1)). Writing through `b.txt` modifies the same `B500` seen by `a.txt` ([step 2](?s=0&step=2#anim-1)), and after `rm a.txt` the file survives at `links=1` under `b.txt` ([step 3](?s=0&step=3#anim-1)). Cross-mount (`EXDEV`) and directory (`EPERM`) links are rejected ([step 4](?s=0&step=4#anim-1)).
+- Directory link count (`2+N`): `mkdir d` starts at `links=2` from `parent/d` and `d/.` ([step 0](?s=1&step=0#anim-1)); adding regular file `d/f` (`#14`) adds no `..` so `links` stays `2` ([step 1](?s=1&step=1#anim-1)). Adding `d/s1` (`..`) raises `links` to `3` ([step 2](?s=1&step=2#anim-1)), and `d/s2` (`..`) raises it to `4` ([step 3](?s=1&step=3#anim-1)).
+
+## There is no original
+
+After `ln a.txt b.txt`, writing through either name modifies the same inode. Contents, size, and permissions change together under both names, and there is no way to tell which name existed first.
+
+```text
+$ echo draft > a.txt
+$ ln a.txt b.txt
+$ echo final >> b.txt
+$ cat a.txt
+draft
+final
+$ du -k -c a.txt b.txt
+4       a.txt
+4       total
+```
+
+Within a single invocation, `du` **counts each inode only once**. Two names still consume just one 4 KiB block on disk.
+
+Backup tools such as `rsync --link-dest` exploit this property: files whose contents and preserved attributes match the previous backup are hard-linked instead of copied, giving each day a complete directory tree while storing only changed files.
+
+However, **hard links do not protect against in-place overwrites**. If you overwrite a file in place with `>` or an in-place edit, every hard link to that inode changes too. A hard link preserves old contents only when the other name is unlinked or replaced with a new inode.
+
+## Why a new directory starts with 2 links
+
+Creating directory `d` on ext4 and adding three subdirectories plus one regular file raises `d`'s link count from `2` to `5`.
+
+```text
+$ mkdir d
+$ stat -c "%n links=%h" d
+d links=2
+$ mkdir d/s1 d/s2 d/s3
+$ touch d/file
+$ stat -c "%n links=%h" d
+d links=5
+```
+
+Count every directory entry that holds `d`'s inode number:
+
+1. `d` inside its parent directory (`+1`)
+2. `.` inside `d` itself (`+1`)
+3. `..` inside each direct subdirectory (`+ number of subdirectories`)
+
+Because regular file `d/file` has no `..` entry, it does not affect `d`'s link count. Still, not every file system follows this convention.
+
+| File system | Directory link count | Reason |
+|---|---|---|
+| ext4 (normal), tmpfs | `2 + subdirectories` | Counts `.` and every child `..` |
+| ext4 (`dir_nlink`, > 64,998 subdirs) | `1` | Exceeds ext4's 65,000 link limit; `1` means "unknown count" |
+| overlayfs (merged directory) | `1` | Merged across layers without summing child counts (e.g. `/etc` in containers) |
+
+## What a hard link cannot do
+
+The `link(2)` system call enforces five clear restrictions.
+
+| What you try | Error (`errno`) | Reason |
+|---|---|---|
+| Hard-link a directory | `EPERM` (`hard link not allowed for directory`) | Prevents cycles in the directory tree |
+| Link across mounts | `EXDEV` (`Invalid cross-device link`) | Inode numbers are valid only within one file system and mount |
+| Use an existing target name | `EEXIST` (`File exists`) | `link(2)` never overwrites an existing entry |
+| Link another user's unreadable/unwritable, non-regular, setuid, or setgid+executable file | `EPERM` (`Operation not permitted`) | Protected when `fs.protected_hardlinks=1` |
+| Exceed 65,000 links on ext4 | `EMLINK` (`Too many links`) | ext4 per-inode hard-link limit |
+
+For `EXDEV`, the boundary is strictly **the mount**. Even if the same underlying file system is bind-mounted at two different paths showing identical inode numbers, `link(2)` between those two mounts fails with `EXDEV` (`errno=18` on x86-64 Linux).
+
+## Quiz
+
+<Quiz questions={HARD_LINKS_AND_LINK_COUNT_QUIZ} />
+
+## Sources
+
+- [Linux man-pages link(2)](https://man7.org/linux/man-pages/man2/link.2.html) and [inode(7)](https://man7.org/linux/man-pages/man7/inode.7.html): hard-link semantics, `ctime` vs `mtime`, `EPERM`, `EXDEV`, `EEXIST`, and `EMLINK`.
+- [Linux man-pages proc_sys_fs(5)](https://man7.org/linux/man-pages/man5/proc_sys_fs.5.html): `fs.protected_hardlinks`.
+- [Linux Kernel v6.12 ext4 Inodes](https://www.kernel.org/doc/html/v6.12/filesystems/ext4/inodes.html) and [Linux v6.12 overlayfs inode.c](https://github.com/torvalds/linux/blob/v6.12/fs/overlayfs/inode.c): ext4 65,000 link limit, `dir_nlink` value 1, and overlayfs merged directory link count 1.
+- [Linux man-pages ln(1)](https://man7.org/linux/man-pages/man1/ln.1.html), [du(1)](https://man7.org/linux/man-pages/man1/du.1.html), [find(1)](https://man7.org/linux/man-pages/man1/find.1.html) (`-noleaf`), and [rsync(1)](https://man7.org/linux/man-pages/man1/rsync.1.html) (`--link-dest`).
+- `ln a.txt b.txt` sharing inode `2112958`, `du -k -c` counting 4 KiB once, `ctime`-only change on `ln`, directory link count `2` -> `5`, directory link refusal, `EEXIST`, cross-mount `EXDEV(18)` between `/tmp` (ext4) and `/dev/shm` (tmpfs), and `protected_hardlinks=1` were verified with shell and C tests on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, GNU coreutils 9.4, glibc 2.39, gcc 13.3).

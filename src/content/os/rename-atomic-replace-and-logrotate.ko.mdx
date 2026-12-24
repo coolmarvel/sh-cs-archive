@@ -1,0 +1,112 @@
+import { RenameAtomicReplaceAndLogrotateScene } from "@/animations/rename-atomic-replace-and-logrotate/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { RENAME_ATOMIC_REPLACE_AND_LOGROTATE_QUIZ } from "./rename-atomic-replace-and-logrotate.quiz";
+
+도서관 서가에서 낡은 규정집을 새 판본으로 바꿀 때, 옛 책의 페이지를 한 장씩 찢어 고치면 마침 읽던 사람이 절반만 고친 책을 보게 됩니다. 대신 새 판본을 통째로 인쇄해 서가에 꽂고 목록 카드의 번호만 한 번에 바꿉니다.
+
+리눅스의 `rename(2)` 을 이용한 **원자적 바꿔치기(atomic replace)** 가 바로 이 방식입니다. 그리고 이미 옛 책을 손에 쥐고 있던 독자가 계속 옛 책을 읽는 것처럼, `mv` 로 이름을 옮긴 로그 파일에 서버가 줄을 계속 써 내려가는 까닭도 여기서 풀립니다.
+
+## 한눈에 보기
+
+- 같은 마운트 안의 `mv` 는 **`rename(2)` 한 번으로 이름표만 고쳐** 크기와 무관하게 빠르고 원자적이며 inode 번호가 유지된다. 다른 마운트를 넘으면 `EXDEV` 로 실패한 뒤 복사하고 원본을 지운다.
+- 설정 파일이나 배포를 끊김 없이 바꾸려면 **같은 디렉터리에 임시 파일을 다 쓴 뒤 `rename(2)` 으로 덮어쓴다**. 반쯤 쓴 순간도 이름이 빈 순간도 없지만 같은 이름의 **새 inode** 가 된다.
+- 배포용 `current` 심볼릭 링크를 바꿀 때 `-n` 을 빼면 기존 디렉터리 안으로 링크가 들어가고, 구현 차이를 피하려면 **`ln -s rel/2 current.tmp && mv -T current.tmp current`** 두 걸음을 쓴다.
+- 서버는 처음 연 fd(inode)로 로그를 쓰므로 `mv` 로 이름을 옮겨도 옛 파일에 계속 쌓인다. `logrotate` 의 `create` 는 `postrotate` 신호로 다시 열게 하고, `tail -F` 는 이름을 따라 새 파일로 옮겨 간다.
+
+## 애니메이션으로 보기
+
+첫 시나리오는 서버가 `app.log` 를 `fd 3` 으로 쓰는 도중 `mv app.log app.log.1` 과 `touch app.log` 를 했을 때 `req2` 가 옛 `app.log.1` 에 쌓이고, `SIGHUP` 뒤 다시 열어야 비로소 새 `#14` 로 옮겨 가는 과정을 보여 줍니다. 둘째 시나리오는 `.tmp` -> `rename` 원자적 바꿔치기와 배포용 `current` 링크의 `-n` 누락 함정 및 `mv -T` 해결을 보여 줍니다.
+
+- 회색은 시작 기준 상태, 파란색은 활성 이름과 새로 만든 파일, 주황색은 이름 변경(`mv`)이나 임시 파일 작성, 초록색은 `SIGHUP` 재오픈이나 원자적 전환 완료, 보라색은 `mv -T` 원자 교체 표시, 빨간색은 옛 파일로 새는 로그나 `-n` 빠뜨림 함정, 어두운 회색은 유지되는 기존 항목, 점선은 비워지거나 옮겨진 칸이다.
+- `#13`, `#14`, `fd 3`, `rel/1`, `rel/2` 는 설명용 예시 값이다.
+
+<RenameAtomicReplaceAndLogrotateScene />
+
+- 로그 교체와 열린 fd: `app.log` 와 `fd 3` 이 `#13` 을 가리키는 상태에서([0단계](?s=0&step=0#anim-1)) `mv` 로 이름만 `app.log.1` 로 바뀌고([1단계](?s=0&step=1#anim-1)) 새 `app.log` (`#14`)를 만들어도([2단계](?s=0&step=2#anim-1)) 다음 `req2` 는 여전히 `app.log.1` 에 쌓입니다([3단계](?s=0&step=3#anim-1)). `SIGHUP` 을 받아 `app.log` 를 다시 열어야 비로소 `#14` 에 `req3` 이 기록됩니다([4단계](?s=0&step=4#anim-1)).
+- 바꿔치기와 `current` 배포: `app.conf` 와 하드 링크 `backup.conf` 가 `#13` 을 공유할 때([0단계](?s=1&step=0#anim-1)) 같은 디렉터리에 `.tmp` (`#14`)를 다 쓰고([1단계](?s=1&step=1#anim-1)) `rename` 하면 `app.conf` 만 한 번에 `#14` 로 바뀝니다([2단계](?s=1&step=2#anim-1)). 배포 링크에서 `-n` 없는 `ln -s rel/2 current` 는 `rel/1/2` 를 만들지만([3단계](?s=1&step=3#anim-1)), `current.tmp` 를 `mv -T` 로 바꾸면 `rel/2` 로 원자 전환됩니다([4단계](?s=1&step=4#anim-1)).
+
+## mv 의 두 얼굴과 원자적 바꿔치기
+
+`mv` 는 출발지와 도착지가 같은 마운트인지에 따라 전혀 다르게 움직입니다.
+
+| 항목 | 같은 마운트 (같은 파일 시스템) | 다른 마운트 |
+|---|---|---|
+| 내부 동작 | `rename(2)` 한 번으로 이름표만 수정 | `rename(2)` 이 `EXDEV` 실패 -> 복사 후 원본 삭제 |
+| inode 번호 | 그대로 유지 | 새 inode 번호 발급 |
+| 소요 시간과 원자성 | 크기와 무관하게 즉시, 원자적 | 파일 크기만큼 걸림, 비원자적 |
+| 열어 둔 프로세스 | 이름이 바뀐 같은 파일을 계속 사용 | 지워진 옛 inode 를 계속 사용 |
+
+다른 마운트로 넘어가며 복사되는 것을 막으려면 `mv --no-copy` 옵션을 씁니다(실측 GNU coreutils 9.4 에서도 `Invalid cross-device link` 로 거절).
+
+설정 파일을 그 자리에서 덮어쓰면 마침 읽던 프로세스가 반쯤 쓰인 내용을 볼 수 있습니다. 그래서 편집기와 도구는 **같은 디렉터리**에 임시 파일을 만들어 전체 내용을 쓴 뒤 `rename(2)` 으로 원래 이름을 덮어씁니다(디스크 전원 차단 내구성은 `fsync` 문제이며 [WAL 과 장애 복구](/learn/db/wal-crash-recovery/)에서 다룹니다).
+
+| 비교 항목 | 그 자리 덮어쓰기 (`>`, `cp`) | 바꿔치기 (`mv`, `sed -i`) |
+|---|---|---|
+| inode 번호 | 그대로 | 새 번호로 바뀜 |
+| 이미 열어 둔 프로세스 | 새 내용을 봄 | 옛 inode 내용을 계속 봄 |
+| 같은 inode 의 다른 하드 링크 | 함께 바뀜 | 옛 내용을 그대로 유지 |
+| 그 이름이 심볼릭 링크였다면 | 대상 파일이 바뀜 | 링크가 일반 파일로 바뀌어 버림 |
+
+```text
+$ echo "port=80" > app.conf; ln app.conf backup.conf
+$ sed -i s/80/90/ app.conf
+$ stat -c "%n ino=%i links=%h" app.conf backup.conf
+app.conf ino=2112994 links=1
+backup.conf ino=2112992 links=1
+```
+
+바꿔치기는 세 가지 실전 함정을 부릅니다.
+
+- **심볼릭 링크에 `sed -i`**: 링크 자체가 일반 파일로 바뀌고 원본은 그대로 남는다. 대상을 고치려면 `sed -i --follow-symlinks` 를 쓴다(Vim 기본 `backupcopy=auto` 는 일반 파일은 새 inode 로, 하드 링크와 심볼릭 링크는 그 자리 덮어쓰기로 다르게 동작한다).
+- **컨테이너에 설정 파일 하나만 바인드 마운트**: 호스트에서 바꿔치기로 고치면 새 inode 가 되지만, 컨테이너 안 마운트는 옛 inode 에 묶여 있어 변경이 보이지 않는다. 파일이 든 디렉터리 전체를 마운트해 피한다.
+- **같은 inode 의 두 이름 `rename(2)`**: POSIX 규칙상 아무 일도 하지 않고 `0` 을 돌려주므로 두 이름 모두 그대로 남는다.
+
+## 배포 current 링크를 빈틈없이 바꾸기
+
+릴리스마다 디렉터리를 두고 `current` 심볼릭 링크만 옮기는 배포에서 `-n` 을 빼면 조용히 실패합니다.
+
+```text
+$ ln -s rel/1 current
+$ ln -s rel/2 current
+$ cat current/v; ls rel/1
+one
+2  v
+$ ln -sfn rel/2 current
+$ cat current/v
+two
+```
+
+두 번째 명령은 `current` 가 디렉터리 링크라 그 안으로 따라가 `rel/1/2` 를 만들었습니다. `-n`(`--no-dereference`)을 붙여야 링크 자체를 대상으로 봅니다.
+
+더 나아가 `ln -sfn` 이 원자적인지는 도구 구현에 따라 다릅니다(GNU coreutils 는 임시 이름으로 만들어 `rename`, BusyBox 는 지우고 다시 만들어 링크가 잠깐 비는 틈이 있음). 구현과 무관하게 원자적으로 바꾸려면 두 걸음을 직접 씁니다.
+
+```bash
+ln -s rel/2 current.tmp
+mv -T current.tmp current    # -T: current 안으로 넣지 말고 current 자리와 교체
+```
+
+## 옮긴 로그에 줄이 계속 쌓이는 까닭과 logrotate
+
+서버는 매 줄마다 파일 이름을 다시 찾지 않고 처음 열어 둔 fd(열린 파일 설명과 inode, [파일 서술자](/learn/os/file-descriptors-and-open-table/))로 씁니다. `mv` 는 이름표만 고치므로 새 `app.log` 를 만들어도 서버는 `app.log.1` 에 계속 씁니다.
+
+`logrotate` 는 두 가지 방식으로 이를 해결합니다.
+
+| 방식 | 동작 | 주의할 점 |
+|---|---|---|
+| `create` | `mv` 로 이름을 옮기고 새 빈 파일을 만든다 | `postrotate` 에서 서버에 `SIGHUP` 등을 보내 다시 열게 해야 한다(신호를 처리하지 않는 프로그램은 종료됨) |
+| `copytruncate` | 내용을 복사한 뒤 원래 파일을 0바이트로 자른다 | 복사와 자르기 사이의 줄을 잃을 수 있고, `O_APPEND` 없이 열었으면 옛 오프셋 앞에 0 바이트 구멍이 찬다 |
+
+실제로 우분투 24.04 에서 5바이트를 쓴 뒤 `truncate(0)` 하고 다시 5바이트를 쓰자, `O_APPEND` 없는 fd 는 앞 5바이트가 `00` 으로 채워진 10바이트 파일(`00 00 00 00 00 72 65 71 32 0a`)이 되었고 `O_APPEND` 로 연 fd 만 깔끔하게 5바이트(`72 65 71 32 0a`)가 되었습니다.
+
+로그를 지켜보는 명령도 갈립니다. `tail -f` 는 열린 서술자를 따라가 `app.log.1` 에 머물지만, `tail -F` 는 파일 이름을 따라가 새 `app.log` 로 자동으로 옮겨 갑니다.
+
+## 확인 퀴즈
+
+<Quiz questions={RENAME_ATOMIC_REPLACE_AND_LOGROTATE_QUIZ} />
+
+## 출처
+
+- [Linux man-pages rename(2)](https://man7.org/linux/man-pages/man2/rename.2.html): 원자적 이름 교체, 같은 inode 두 이름 무동작, `EXDEV`.
+- [Linux man-pages mv(1)](https://man7.org/linux/man-pages/man1/mv.1.html) (`-T`, `--no-copy`), [ln(1)](https://man7.org/linux/man-pages/man1/ln.1.html) (`-s`, `-f`, `-n`), [sed(1)](https://man7.org/linux/man-pages/man1/sed.1.html) (`-i`, `--follow-symlinks`), [tail(1)](https://man7.org/linux/man-pages/man1/tail.1.html) (`-f`, `-F`), [logrotate(8)](https://man7.org/linux/man-pages/man8/logrotate.8.html) (`create`, `copytruncate`).
+- 소스 코드: [GNU coreutils v9.7 force-link.c](https://github.com/coreutils/coreutils/blob/v9.7/src/force-link.c) (`ln -f` 의 임시 이름 + `rename`), [Vim v9.1.0000 options.txt](https://github.com/vim/vim/blob/v9.1.0000/runtime/doc/options.txt) (`backupcopy=auto`).
+- `sed -i` 의 새 inode 교체와 하드 링크 보존, `sed -i` 대 `--follow-symlinks` 의 심볼릭 링크 처리, `mv --no-copy` 의 `EXDEV`, 같은 inode 두 이름 `rename` 무동작, `ln -s` `-n` 누락(`rel/1/2`) 대 `ln -sfn` 과 `mv -T`, `copytruncate` 에서 `O_APPEND` 없음(`00 00 00 00 00 72 65 71 32 0a`, 10B) 대 있음(`72 65 71 32 0a`, 5B)은 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, GNU coreutils 9.4, GNU sed 4.9, glibc 2.39, gcc 13.3)에서 셸과 C 시험으로 직접 확인했다.

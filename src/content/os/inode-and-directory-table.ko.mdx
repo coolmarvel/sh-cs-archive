@@ -1,0 +1,101 @@
+import { InodeAndDirectoryTableScene } from "@/animations/inode-and-directory-table/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { INODE_AND_DIRECTORY_TABLE_QUIZ } from "./inode-and-directory-table.quiz";
+
+도서관에는 책이 있고, 책을 찾을 때 보는 목록 카드가 따로 있습니다. 책 표지나 본문에는 서가 번호가 적혀 있지 않고, 목록 카드에 제목과 책 번호가 짝지어 적혀 있을 뿐입니다.
+
+리눅스의 파일 이름이 바로 이 목록 카드입니다. 파일의 실체는 번호가 붙은 **inode** 이고, 이름은 디렉터리 표에 적힌 한 줄입니다. 파일 이름과 실체가 따로 놓여 있다는 사실에서 번호 재사용과 `df -h` 가 멀쩡한데도 파일이 안 만들어지는 현상이 모두 설명됩니다.
+
+## 한눈에 보기
+
+- 디렉터리는 **이름과 inode 번호의 표**다. 파일의 권한, 소유자, 크기, 시각, 링크 수, 블록 위치는 inode 에 들어 있고, **이름은 inode 에 없다**.
+- inode 번호는 **한 파일 시스템 안에서만** 유일하다. 서로 다른 파일 시스템에 같은 번호가 있을 수 있으므로 같은 파일인지 보려면 장치 번호(`stat -c %d`)도 함께 비교한다.
+- 파일을 지워 링크 수와 열린 수가 모두 0 이 되면 inode 번호는 빈 자리로 돌아가고, **바로 다음 새 파일이 같은 번호를 다시 받을 수 있다**.
+- ext4 는 파일 시스템을 만들 때 inode 총수를 미리 정한다. 작은 파일이 아주 많아 inode 가 다 떨어지면 데이터 블록이 남아 있어도 **`No space left on device`(`ENOSPC`)** 가 난다.
+
+## 애니메이션으로 보기
+
+첫 시나리오는 디렉터리 표(`/work`), inode 표, 데이터 블록이 따로 놓여 `a.txt` 를 만들고 읽은 뒤 지우면 새 파일 `b.txt` 가 빈 `#13` 을 다시 받는 과정을 보여 줍니다. 둘째 시나리오는 데이터 블록이 남아 있는데 0바이트 파일까지 inode 를 채워 `ENOSPC` 로 실패하는 과정을 보여 줍니다.
+
+- 회색은 시작 기준 상태, 파란색은 새 파일 생성과 할당, 주황색은 조회 경로나 inode 가득 참 경고, 초록색은 읽기 완료나 남은 빈 블록, 보라색은 지워진 `#13` 번호의 재사용, 빨간색은 `ENOSPC` 실패, 어두운 회색은 기존 사용 중 항목, 점선은 빈 칸이다.
+- 무대의 `#13`, `#14`, `#15`, `B500`~`B503` 과 한도 `3`칸, `4`칸은 흐름을 읽기 쉽게 고른 예시 번호다. 첫 시나리오의 빈 둘째 줄은 여유 칸을 나타내며, 실제 ext4 는 파일 시스템 크기에 따라 수백만 개의 inode 를 가진다.
+
+<InodeAndDirectoryTableScene />
+
+- 이름, inode, 번호 재사용: 빈 표에서 시작해([0단계](?s=0&step=0#anim-1)) `a.txt` 를 만들면 이름표에 `#13`, inode 에 속성(`6B`), `B500` 에 내용이 따로 들어갑니다([1단계](?s=0&step=1#anim-1)). `cat a.txt` 는 표에서 `#13` 을 얻어 `B500` 을 읽고([2단계](?s=0&step=2#anim-1)), `rm a.txt` 로 모두 반환된 뒤([3단계](?s=0&step=3#anim-1)) 새 파일 `b.txt` 가 `#13` 을 다시 받습니다([4단계](?s=0&step=4#anim-1)).
+- inode 고갈 (`ENOSPC`): 예시 한도(inode `3`, 블록 `4`)에서 시작해([0단계](?s=1&step=0#anim-1)) `f1`, `f2` 를 만들면 `2/3`, `2/4` 를 씁니다([1단계](?s=1&step=1#anim-1)). 0바이트 파일 `f3` 이 블록을 안 쓰고도 마지막 `#15` 를 차지하면([2단계](?s=1&step=2#anim-1)) 블록 두 칸이 남아 있는데도 `touch f4` 가 `ENOSPC` 로 실패합니다([3단계](?s=1&step=3#anim-1)).
+
+## 디렉터리는 이름과 번호의 표다
+
+디렉터리도 특별한 종류의 파일입니다. 내용이 글이 아니라 **파일 이름과 inode 번호를 짝지은 표**일 뿐입니다.
+
+```text
+이름       inode          inode 13                블록 500
+a.txt  ->  13      ->     일반 파일, 6바이트   ->  draft
+                          links=1
+```
+
+커널이 파일을 열 때 하는 일은 두 걸음입니다. 먼저 디렉터리 표에서 이름을 찾아 inode 번호를 얻고, 그 번호의 inode 에서 데이터 블록의 위치를 읽습니다(경로를 한 조각씩 따라가는 전체 과정은 [경로 해석: 커널이 이름을 한 조각씩 따라가는 법](/learn/os/linux-path-resolution/)에서 다룹니다).
+
+ext4 디스크 위의 디렉터리 항목은 실제로 `4`바이트 inode 번호, `2`바이트 항목 길이, `1`바이트 이름 길이, `1`바이트 파일 종류 뒤에 이름 바이트가 이어지는 모양으로 저장됩니다.
+
+## inode 안에 있는 것과 없는 것
+
+inode 는 파일 하나를 설명하는 기록입니다. `stat -c` 명령으로 주요 칸을 바로 꺼내 볼 수 있습니다.
+
+| inode 에 들어 있는 것 | `stat -c` 서식 | 설명 |
+|---|---|---|
+| 종류와 권한 | `%A` | 일반 파일, 디렉터리, 심볼릭 링크 구분과 `rwx` 비트 |
+| 소유자와 그룹 | `%U`, `%G` | 파일 주인 UID 와 그룹 GID |
+| 크기와 블록 수 | `%s`, `%b` | 바이트 크기와 할당된 512바이트 블록 개수 |
+| 링크 수 | `%h` | 이 inode 를 가리키는 디렉터리 이름의 수 |
+| 시각 (`mtime`, `ctime`) | `%y`, `%z` | 내용 변경 시각(`mtime`)과 inode 속성 변경 시각(`ctime`) |
+
+이 표에 없는 것이 바로 **파일 이름**입니다. 그래서 inode 번호만 알고 이름을 찾으려면 `find . -inum 2112958` 처럼 디렉터리 표를 훑어야 합니다.
+
+내용은 그대로 두고 권한이나 링크 수만 바꿔도 inode 기록이 바뀌므로 **`ctime` 은 변하고 `mtime` 은 그대로**입니다.
+
+```text
+$ echo draft > a.txt
+$ ls -li a.txt
+2112958 -rw-rw-rw- 1 seonghyunlee seonghyunlee 6 Dec 24 08:30 a.txt
+$ stat -c "%n dev=%d ino=%i links=%h size=%s blocks=%b" a.txt
+a.txt dev=2096 ino=2112958 links=1 size=6 blocks=8
+```
+
+`-i` 옵션을 주면 줄 맨 앞에 inode 번호가 찍힙니다. 이 번호는 **한 파일 시스템 안에서만** 유일하므로 다른 마운트에도 같은 번호가 있을 수 있습니다. 두 경로가 정말 같은 파일인지 가리려면 장치 번호(`dev`, `stat -c %d`)와 inode 번호(`ino`) 쌍을 함께 비교해야 합니다.
+
+## 번호 재사용과 inode 고갈
+
+지운 파일의 inode 번호는 비워져 다시 쓰입니다. 우분투 24.04 의 ext4 에서 `f1` 을 지운 직후 `f2` 를 만들자 두 파일 모두 같은 `2112958` 번을 받았습니다.
+
+```text
+$ echo one > f1; stat -c %i f1; rm f1; echo two > f2; stat -c %i f2
+2112958
+2112958
+```
+
+따라서 "inode 번호가 같으면 같은 파일"이라는 말은 **같은 파일 시스템에서 두 이름이 동시에 살아 있을 때만** 성립합니다. 과거에 적어 둔 번호로 나중에 파일을 식별하면 전혀 다른 새 파일을 가리킬 수 있습니다.
+
+또 ext4 는 파일 시스템을 만들 때(`/etc/mke2fs.conf`) inode 총수를 미리 정합니다. 우분투 24.04 기본 설정의 `inode_ratio` 는 `16384`(16 KiB 마다 inode 하나)입니다.
+
+아주 작은 파일이나 빈 파일이 수백만 개 쌓이면 디스크 용량(`df -h`)이 넉넉히 남아 있어도 빈 inode 가 먼저 바닥나 **`No space left on device`(`ENOSPC`)** 오류가 납니다.
+
+| 상황 | 확인 명령 | 해결 방향 |
+|---|---|---|
+| `df -h` 는 여유인데 파일 생성 실패 | `df -i` | `IUse%` 가 `100%` 인지 확인 |
+| 어느 디렉터리에 파일이 몰렸는지 찾기 | `du --inodes -s * \| sort -n` | 캐시, 세션, 임시 파일이 쌓인 디렉터리 정리 |
+| ext4 비율 자체가 부족할 때 | `mke2fs` 옵션 참고 | 만든 뒤 비율 변경 불가, 불필요 파일 삭제나 재포맷 |
+
+이미 만들어져 있는 파일에 내용을 덧붙여 쓰는 일은 새 inode 를 쓰지 않으므로, 데이터 블록이 남아 있다면 inode 가 가득 찬 상태에서도 동작합니다.
+
+## 확인 퀴즈
+
+<Quiz questions={INODE_AND_DIRECTORY_TABLE_QUIZ} />
+
+## 출처
+
+- [Linux man-pages inode(7)](https://man7.org/linux/man-pages/man7/inode.7.html): inode 에 담기는 속성, 이름 부재, 한 파일 시스템 안의 유일성과 장치 번호, `mtime` 과 `ctime` 차이.
+- [Linux Kernel v6.12 ext4 Directory Entries](https://www.kernel.org/doc/html/v6.12/filesystems/ext4/directory.html), [ext4 Inodes](https://www.kernel.org/doc/html/v6.12/filesystems/ext4/inodes.html): ext4 디렉터리 항목 바이트 구조와 inode 테이블.
+- [Linux man-pages ls(1)](https://man7.org/linux/man-pages/man1/ls.1.html), [stat(1)](https://man7.org/linux/man-pages/man1/stat.1.html), [find(1)](https://man7.org/linux/man-pages/man1/find.1.html), [df(1)](https://man7.org/linux/man-pages/man1/df.1.html), [du(1)](https://man7.org/linux/man-pages/man1/du.1.html), [mke2fs(8)](https://man7.org/linux/man-pages/man8/mke2fs.8.html): `-i`, `-inum`, `df -i`, `du --inodes`, `inode_ratio`.
+- `ls -li`, `stat -c`, `f1` 삭제 뒤 `f2` 의 동일 inode 번호(`2112958`) 재사용, `du --inodes`, `/etc/mke2fs.conf` (`inode_ratio = 16384`)는 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, GNU coreutils 9.4)에서 셸 명령으로 직접 확인했다.

@@ -1,0 +1,101 @@
+import { InodeAndDirectoryTableScene } from "@/animations/inode-and-directory-table/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { INODE_AND_DIRECTORY_TABLE_QUIZ } from "./inode-and-directory-table.quiz";
+
+A library keeps its books on shelves and keeps a separate card catalog to locate them. A book itself does not know what title appears on a catalog card; the card simply pairs a title with a catalog number.
+
+On Linux, file names work like those catalog cards. The real file is a numbered **inode**, and a name is just one row in a directory table. Keeping names separate from inodes explains both why deleted inode numbers come back and why creating a file can fail with no space left even when plenty of disk blocks are free.
+
+## At a glance
+
+- A directory is **a table of names and inode numbers**. Permissions, owner, size, timestamps, link count, and data block locations live in the inode, while **the name does not**.
+- An inode number is unique **only within one file system**. Because another file system can use the same number, checking whether two paths refer to the same file requires comparing both device number (`stat -c %d`) and inode number.
+- Once a file's link count and open count both reach 0, its inode number returns to the free pool and **the very next new file can reuse that number**.
+- ext4 fixes its total inode count at format time. If millions of tiny files exhaust all inodes, creating a new file fails with **`No space left on device` (`ENOSPC`)** even while free data blocks remain.
+
+## See it in motion
+
+The first scenario shows the directory table (`/work`), inode table, and data blocks working as separate structures, including `#13` being reused by `b.txt` after `a.txt` is removed. The second scenario shows a 0-byte file filling the last inode so `touch f4` fails with `ENOSPC` even though free data blocks remain.
+
+- Gray marks the starting baseline, blue marks new allocation, orange marks active lookup or an inode-full warning, green marks completed reads or remaining free blocks, purple marks reuse of freed `#13`, red marks `ENOSPC` failure, dark gray marks existing occupied entries, and dashed slots are empty.
+- Numbers `#13`, `#14`, `#15`, `B500` to `B503`, and limits of `3` inodes / `4` blocks are small readable examples; the empty second row in scenario 0 represents spare slots, and real ext4 volumes hold millions of inodes depending on size.
+
+<InodeAndDirectoryTableScene />
+
+- Name, inode, and reuse: starting from empty tables ([step 0](?s=0&step=0#anim-1)), creating `a.txt` stores the name and `#13` in the directory, metadata (`6B`) in `#13`, and data in `B500` ([step 1](?s=0&step=1#anim-1)). `cat a.txt` resolves `#13` to read `B500` ([step 2](?s=0&step=2#anim-1)); after `rm a.txt` frees `#13` and `B500` ([step 3](?s=0&step=3#anim-1)), new `b.txt` reuses `#13` ([step 4](?s=0&step=4#anim-1)).
+- Inode exhaustion (`ENOSPC`): starting from an example limit of `3` inodes and `4` blocks ([step 0](?s=1&step=0#anim-1)), `f1` and `f2` take `2/3` inodes and `2/4` blocks ([step 1](?s=1&step=1#anim-1)). A 0-byte `f3` consumes `#15` without taking a block ([step 2](?s=1&step=2#anim-1)), so `touch f4` fails with `ENOSPC` despite two free data blocks ([step 3](?s=1&step=3#anim-1)).
+
+## A directory is a table of names and numbers
+
+A directory is itself a special file whose contents are **a table pairing file names with inode numbers**.
+
+```text
+name       inode          inode 13                 block 500
+a.txt  ->  13      ->     regular file, 6 bytes -> draft
+                          links=1
+```
+
+When the kernel opens a file, it first looks up the name in the directory table to obtain the inode number, then reads the block addresses from that inode (the full component-by-component walk is covered in [Path resolution: how the kernel walks one name at a time](/en/learn/os/linux-path-resolution/)).
+
+On disk, each ext4 directory entry stores a 4-byte inode number, a 2-byte record length, a 1-byte name length, a 1-byte file type, and finally the bytes of the file name.
+
+## What an inode holds and what it leaves out
+
+An inode is the metadata record for one file. You can inspect its fields directly with `stat -c`.
+
+| Stored in the inode | `stat -c` format | Meaning |
+|---|---|---|
+| Type and permissions | `%A` | File type (regular, directory, symlink) and `rwx` bits |
+| Owner and group | `%U`, `%G` | Owner UID and group GID |
+| Size and blocks | `%s`, `%b` | Size in bytes and allocated 512-byte blocks |
+| Link count | `%h` | Number of directory names pointing to this inode |
+| Timestamps (`mtime`, `ctime`) | `%y`, `%z` | Content change time (`mtime`) and inode metadata change time (`ctime`) |
+
+The one thing missing from this table is the **file name**. Given only an inode number, finding its name requires scanning directories, such as `find . -inum 2112958`.
+
+Changing permissions or adding a link modifies the inode record without touching file data, so **`ctime` updates while `mtime` stays unchanged**.
+
+```text
+$ echo draft > a.txt
+$ ls -li a.txt
+2112958 -rw-rw-rw- 1 seonghyunlee seonghyunlee 6 Dec 24 08:30 a.txt
+$ stat -c "%n dev=%d ino=%i links=%h size=%s blocks=%b" a.txt
+a.txt dev=2096 ino=2112958 links=1 size=6 blocks=8
+```
+
+With `-i`, `ls` prints the inode number first. Because numbers are unique **only within one file system**, deciding whether two paths name the same file requires matching the `(device number, inode number)` pair (`stat -c "%d %i"`).
+
+## Number reuse and running out of inodes
+
+Once a file is freed, its inode number returns to the allocator. On Ubuntu 24.04 ext4, removing `f1` and immediately creating `f2` assigned the exact same inode number `2112958`.
+
+```text
+$ echo one > f1; stat -c %i f1; rm f1; echo two > f2; stat -c %i f2
+2112958
+2112958
+```
+
+Therefore, "same inode number means same file" holds **only within one file system and only while both names exist at the same time**. Saving an inode number to recognize a file later can match a completely different new file.
+
+In addition, ext4 fixes its inode count when formatted (`/etc/mke2fs.conf`). On Ubuntu 24.04, the default `inode_ratio` is `16384` (one inode per 16 KiB).
+
+If millions of tiny or empty files accumulate, inodes run out before disk blocks do. `df -h` still shows free space, yet creating any new file fails with **`No space left on device` (`ENOSPC`)**.
+
+| Symptom | Command to check | What to do |
+|---|---|---|
+| `df -h` shows free space, yet file creation fails | `df -i` | Check whether `IUse%` is at `100%` |
+| Locate which directory holds the most files | `du --inodes -s * \| sort -n` | Clean up directories flooded with cache or temp files |
+| Fixed ext4 inode ratio is too small | See `mke2fs` options | Ratio cannot be changed in place; delete files or reformat |
+
+Appending to an already existing file does not allocate a new inode, so it can still succeed while free data blocks remain.
+
+## Quiz
+
+<Quiz questions={INODE_AND_DIRECTORY_TABLE_QUIZ} />
+
+## Sources
+
+- [Linux man-pages inode(7)](https://man7.org/linux/man-pages/man7/inode.7.html): inode fields, absence of file names, per-filesystem uniqueness and device numbers, and `mtime` vs `ctime`.
+- [Linux Kernel v6.12 ext4 Directory Entries](https://www.kernel.org/doc/html/v6.12/filesystems/ext4/directory.html) and [ext4 Inodes](https://www.kernel.org/doc/html/v6.12/filesystems/ext4/inodes.html): on-disk directory entry layout and inode table.
+- [Linux man-pages ls(1)](https://man7.org/linux/man-pages/man1/ls.1.html), [stat(1)](https://man7.org/linux/man-pages/man1/stat.1.html), [find(1)](https://man7.org/linux/man-pages/man1/find.1.html), [df(1)](https://man7.org/linux/man-pages/man1/df.1.html), [du(1)](https://man7.org/linux/man-pages/man1/du.1.html), and [mke2fs(8)](https://man7.org/linux/man-pages/man8/mke2fs.8.html): `-i`, `-inum`, `df -i`, `du --inodes`, and `inode_ratio`.
+- `ls -li`, `stat -c`, immediate reuse of inode `2112958` across `f1` and `f2`, `du --inodes`, and `/etc/mke2fs.conf` (`inode_ratio = 16384`) were verified directly with shell commands on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, GNU coreutils 9.4).

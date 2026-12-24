@@ -1,13 +1,20 @@
 ---
 title: 체인지로그
 created: 2026-12-15
-updated: 2026-12-23
+updated: 2026-12-24
 domain: development
 ---
 
 # 체인지로그 (릴리스 단위)
 
 사람용 요약 - 릴리스(버전 승격·배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
+
+## v1.34.0 (2026-12-24)
+
+- 운영체제 열둘째 묶음: inode 와 링크를 언어 없는 작은 레슨 다섯 편과 새 장면으로 나눴다. 자바(`Files.createLink`, `createSymbolicLink`, `isSameFile`, `NOFOLLOW_LINKS`, `fileKey`, `ATOMIC_MOVE`, `Map<String, Long>`, GC 비유)를 빼고 POSIX·리눅스 시스템 호출(`link`, `unlink`, `symlink`, `rename`, `stat`/`lstat`), ext4 구조(`directory.html`, `inodes.html`, `ifork.html`), `/proc/PID/fd`, `logrotate`, 윈도우 NTFS 비교로 개념 자체를 설명한다.
+- 레슨: 이름은 파일 밖에: 디렉터리 표와 inode / 하드 링크: 같은 inode 에 이름 하나 더 / rm 이 지우는 것: unlink 와 열린 채 지운 파일 / 심볼릭 링크: 경로 파일, 매달린 링크, 끝 슬래시 함정 / 이름 바꾸기와 바꿔치기: rename, current 배포, 로그 교체.
+- 공용 `MiniFs` 시뮬레이션 모형과 우분투 24.04(WSL2) 셸·C 직접 실측을 반영했다(삭제 뒤 동일 inode 번호 `2112958` 재사용, `/etc/mke2fs.conf` `inode_ratio=16384`, `du --inodes`, `ln` 의 `ctime` 만 갱신·`mtime` 유지, 디렉터리 링크 수 `2 -> 5`, `/tmp` 대 `/dev/shm` `EXDEV(18)`, `rm app.log` 뒤 `/proc/$$/fd/7 (deleted)` 복구와 `: >` 즉시 비우기, ext4 심볼릭 링크 `59B blocks=0` 대 `60B blocks=8`, 상대 경로 함정과 `ln -srf`, 매달린 링크 `>` 대 GNU `cp` 거절, 40회 성공 대 41회 `ELOOP(40)`, GNU `rm -rf dl/` 무오류 대상 비움, `sed -i` 대 `--follow-symlinks`, `mv --no-copy`, 같은 inode `rename` 무동작, 배포 `current` `-n` 누락 대 `mv -T`, `copytruncate` 에서 `O_APPEND` 없음 시 앞 `00` 바이트 10B 대 있음 5B). 옛 주소 `/learn/os/linux-inode-links/` 는 묶음 쪽을 보여 준다.
+- 옛 `src/animations/inode-links/`, `src/content/os/linux-inode-links.*`, `DESIGN.md` 의 옛 `OS-020` 장면 줄, `e2e/smoke.spec.ts` 의 옛 재생기 시험을 정리하고 이웃 레슨(`linux-path-resolution`) 링크를 새 묶음 주소로 갱신했다.
 
 ## v1.33.0 (2026-12-23)
 

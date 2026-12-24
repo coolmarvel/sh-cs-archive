@@ -1,0 +1,79 @@
+import { UnlinkAndDeletedOpenFilesScene } from "@/animations/unlink-and-deleted-open-files/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { UNLINK_AND_DELETED_OPEN_FILES_QUIZ } from "./unlink-and-deleted-open-files.quiz";
+
+도서관에서 어떤 책의 마지막 목록 카드를 찢어 버렸는데, 열람실에서 누군가가 아직 그 책을 펼쳐 읽고 있다면 사서는 그 책을 손에서 빼앗지 않습니다. 독자가 책을 덮어 반납하는 순간에야 비로소 책을 폐기합니다.
+
+리눅스에서 `rm` 으로 파일을 지울 때가 정확히 이렇습니다. 20 GiB 로그 파일을 `rm` 으로 지웠는데 `du` 는 0 인데 `df` 사용량은 그대로인 당황스러운 장애가 여기서 벌어집니다.
+
+## 한눈에 보기
+
+- `rm` 이 호출하는 시스템 호출은 delete 가 아니라 **`unlink(2)`** 다. 이름 하나를 지우고 링크 수를 1 줄일 뿐이다.
+- 커널이 inode 와 데이터 블록을 실제로 놓아주는 조건은 **링크 수가 0 이고 열어 둔 프로세스(fd 와 `mmap`)도 없을 때**뿐이다.
+- 이름이 모두 사라졌는데 프로세스가 열고 있으면 `du`(이름 기준)에는 보이지 않고 `df`(파일 시스템 전체 블록 기준)에만 남아 두 숫자가 갈라진다.
+- 이런 파일은 `lsof +L1` 로 찾고, `/proc/PID/fd/N` 으로 내용을 살리거나 `: > /proc/PID/fd/N` 으로 프로세스를 끄지 않고 비운 뒤, 서버가 파일을 다시 열게 해 해결한다.
+
+## 애니메이션으로 보기
+
+첫 시나리오는 프로세스 `PID 4242` 가 `app.log` 를 `fd 3` 으로 연 상태에서 `rm app.log` 뒤 `df` 와 `du` 가 갈라지고, `/proc/4242/fd/3` 으로 내용을 살린 다음 `close(3)` 해야 비로소 블록이 풀리는 과정을 보여 줍니다. 둘째 시나리오는 재시작 없이 `: > /proc/4242/fd/3` 으로 즉시 공간을 회수하는 법과 윈도우 NTFS 의 `DeleteFile` 동작 차이를 대조합니다.
+
+- 회색은 시작 기준 상태, 파란색은 정상 열림이나 새 `saved.log` 복구, 주황색은 이름 삭제 뒤 계속되는 쓰기나 0바이트 자르기, 초록색은 공간 회수와 `df`/`du` 일치, 빨간색과 X 표시는 이름 없는 점유 상태나 윈도우 삭제 거절, 보라색은 윈도우 비교 판정, 어두운 회색은 배경 유지 항목, 점선은 제거되거나 회수된 칸이다.
+- `#13`, `#14`, `PID 4242`, `fd 3`, 블록 수 `2`/`3`/`6` 은 흐름을 읽기 쉽게 고른 예시 값이다.
+
+<UnlinkAndDeletedOpenFilesScene />
+
+- 열린 채 지우기 (`df` 대 `du`): `app.log` 가 열려 있을 때는 `df=2, du=2` 로 같지만([0단계](?s=0&step=0#anim-1)), `rm app.log` 로 이름이 사라지면 `links=0, opens=1` 이 되어 `df=2, du=0` 으로 갈라집니다([1단계](?s=0&step=1#anim-1)). 이름 없이도 `fd 3` 쓰기로 `df=3` 까지 커지고([2단계](?s=0&step=2#anim-1)), `/proc/4242/fd/3` 으로 `saved.log` 를 복구하면 `df=6, du=3` 이 됩니다([3단계](?s=0&step=3#anim-1)). `close(3)` 으로 마지막 열림이 닫혀야 `#13` 이 해제되어 `df=3, du=3` 으로 맞습니다([4단계](?s=0&step=4#anim-1)).
+- 비우기와 윈도우 비교: 재시작할 수 없는 상태에서 이름 없는 파일이 3블록을 점유할 때([0단계](?s=1&step=0#anim-1)), `: > /proc/4242/fd/3` 은 `opens=1` 을 유지한 채 `df=0` 으로 즉시 비웁니다([1단계](?s=1&step=1#anim-1)). 뒤이어 `close(3)` 으로 inode 까지 정리됩니다([2단계](?s=1&step=2#anim-1)). 반면 윈도우 NTFS 는 `FILE_SHARE_DELETE` 없이 열린 파일의 `DeleteFile` 자체를 막습니다([3단계](?s=1&step=3#anim-1)).
+
+## unlink 가 하는 세 걸음
+
+`rm` 은 파일을 곧바로 없애지 않고 `unlink(2)` 를 호출합니다. `unlink(2)` 가 밟는 순서는 셋입니다.
+
+1. 디렉터리 표에서 지정한 이름 한 줄을 지운다.
+2. 그 inode 의 링크 수(`links`)를 `1` 줄인다.
+3. **링크 수가 `0` 이고 열어 둔 서술자나 매핑(`opens`)도 `0` 이면** 그때 inode 와 데이터 블록을 해제한다.
+
+하드 링크가 하나라도 남았거나([하드 링크](/learn/os/hard-links-and-link-count/)), 어떤 프로세스가 그 파일을 열어 둔 상태라면 3번으로 넘어가지 않습니다. `mmap` 으로 메모리에 붙여 둔 파일도 마찬가지라서, 서술자를 닫고 이름을 지워도 `munmap` 할 때까지 자리가 비지 않습니다([메모리 매핑과 mmap](/learn/os/memory/mmap/)).
+
+## 지웠는데 df 가 줄지 않을 때
+
+`du` 는 디렉터리 이름을 따라가며 파일 크기를 더하고, `df` 는 파일 시스템 슈퍼블록에서 전체 사용 블록을 묻습니다. 그래서 **이름은 없지만 열려 있는 파일은 `df` 에만 보이고 `du` 에는 `0` 으로 찍힙니다**.
+
+```text
+$ exec 7>>app.log
+$ head -c 4096 /dev/zero >&7
+$ rm app.log
+$ ls -l /proc/$$/fd/7
+l-wx------ 1 seonghyunlee seonghyunlee 64 Dec 24 08:30 /proc/31/fd/7 -> '/tmp/lab/app.log (deleted)'
+$ stat -L -c "ino=%i links=%h size=%s" /proc/$$/fd/7
+ino=2112966 links=0 size=4096
+```
+
+`/proc/PID/fd/7` 끝에 붙은 `(deleted)` 는 파일 이름의 일부가 아니라 커널(`fs/d_path.c`)이 "이미 디렉터리에서 떨어져 나간 경로"라고 표시해 준 꼬리표입니다. 또 `/proc/PID/fd` 의 항목은 경로를 다시 찾지 않고 **커널의 열린 파일에 곧바로 닿는 특별한 링크**이므로 이름이 없어도 읽고 자를 수 있습니다.
+
+| 하고 싶은 일 | 명령 | 설명 |
+|---|---|---|
+| 붙잡고 있는 프로세스 찾기 | `lsof +L1` | 링크 수가 `1` 보다 작은 열린 파일과 PID, fd 목록을 출력 |
+| 실수로 지운 내용 살리기 | `cp /proc/PID/fd/7 saved.log` | 열린 inode 에서 데이터를 읽어 새 파일로 복사 |
+| 프로세스를 끄지 않고 자리만 비우기 | `: > /proc/PID/fd/7` | 열린 파일을 0바이트로 잘라 데이터 블록을 즉시 회수 |
+| 근본 원인 없애기 | 서버에 다시 열기 신호 또는 재시작 | 마지막 서술자가 닫혀야 inode 까지 완전히 해제 |
+
+단, `: > /proc/PID/fd/7` 로 비운 뒤에도 서버가 `O_APPEND` 없이 열고 있었다면 다음 쓰기 때 옛 오프셋 앞에 0 바이트 구멍이 생길 수 있으므로, 응급 조치 뒤에는 서버가 로그를 다시 열게 하는 편이 안전합니다.
+
+## 윈도우 NTFS 와의 결정적 차이
+
+윈도우 NTFS 에서 파일을 지우는 `DeleteFile` 은 동작 방식이 크게 다릅니다. 다른 프로세스가 `FILE_SHARE_DELETE` 공유 플래그를 허락하지 않고 파일을 열어 두었다면 **`DeleteFile` 호출 자체가 공유 위반으로 실패**하고 이름도 지워지지 않습니다.
+
+리눅스 `unlink(2)` 는 누가 파일을 열고 있든 디렉터리에서 이름을 즉시 떼어 냅니다. 이 덕분에 실행 중인 바이너리나 로그를 서비스 중단 없이 교체할 수 있지만, 반대로 "지웠는데 디스크가 가득 찬" 현상을 이해하고 다룰 줄 알아야 합니다.
+
+## 확인 퀴즈
+
+<Quiz questions={UNLINK_AND_DELETED_OPEN_FILES_QUIZ} />
+
+## 출처
+
+- [Linux man-pages unlink(2)](https://man7.org/linux/man-pages/man2/unlink.2.html): 이름 삭제, 링크 수 감소, 마지막 링크와 마지막 열린 참조가 사라질 때 공간 회수 규칙.
+- [Linux man-pages proc_pid_fd(5)](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html), [symlink(7)](https://man7.org/linux/man-pages/man7/symlink.7.html), [df(1)](https://man7.org/linux/man-pages/man1/df.1.html), [du(1)](https://man7.org/linux/man-pages/man1/du.1.html), [lsof(8)](https://man7.org/linux/man-pages/man8/lsof.8.html) (`+L1`).
+- [Linux v6.12 fs/d_path.c](https://github.com/torvalds/linux/blob/v6.12/fs/d_path.c): 삭제된 열린 경로의 `(deleted)` 표기.
+- [Microsoft Learn DeleteFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-deletefilew): `FILE_SHARE_DELETE` 없이 열린 파일의 삭제 실패 규칙(문서 근거, 윈도우 미실행).
+- `exec 7>>app.log` -> `rm app.log` 뒤 `/proc/$$/fd/7` 의 `(deleted)` 표기, `stat -L` (`ino=2112966 links=0 size=4096`), `cp /proc/$$/fd/7 rescued.log` 복구, `: > /proc/$$/fd/7` 뒤 `size=0` 즉시 회수는 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, bash 5.2.21, GNU coreutils 9.4)에서 직접 확인했다.

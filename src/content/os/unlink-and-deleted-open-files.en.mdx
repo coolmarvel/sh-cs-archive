@@ -1,0 +1,79 @@
+import { UnlinkAndDeletedOpenFilesScene } from "@/animations/unlink-and-deleted-open-files/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { UNLINK_AND_DELETED_OPEN_FILES_QUIZ } from "./unlink-and-deleted-open-files.quiz";
+
+Suppose you tear up the last catalog card for a library book while a reader is still sitting at a table reading it. The librarian does not snatch the book out of the reader's hands; the book is discarded only after the reader closes it and leaves.
+
+Removing a file with `rm` on Linux works the same way. That is why deleting a 20 GiB log file can drop `du` to zero while `df` still reports the disk as full.
+
+## At a glance
+
+- The system call behind `rm` is **`unlink(2)`**, not delete. It only removes a name and decrements the inode's link count by 1.
+- The kernel frees the inode and its data blocks **only when both the link count is 0 and no process still holds the file open** (via an open fd or `mmap`).
+- An unlinked file that is still open disappears from `du` (which walks names) yet remains counted in `df` (which reports allocated filesystem blocks).
+- Find such files with `lsof +L1`, rescue contents or truncate space via `/proc/PID/fd/N`, and have the process reopen or restart to release the inode completely.
+
+## See it in motion
+
+The first scenario shows `PID 4242` holding `app.log` open on `fd 3` as `rm app.log` splits `df` and `du`, `/proc/4242/fd/3` rescues the bytes into `saved.log`, and `close(3)` finally frees `#13`. The second scenario contrasts live truncation (`: > /proc/4242/fd/3`) with Windows NTFS `DeleteFile`.
+
+- Gray marks the starting baseline, blue marks active references or the rescued `saved.log`, orange marks unlinked writes or live truncation, green marks reclaimed space and matching `df`/`du`, red and X marks indicate unlinked space held or Windows deletion refusal, purple marks the Windows comparison verdict, dark gray marks unchanged items, and dashed slots are removed or freed.
+- `#13`, `#14`, `PID 4242`, `fd 3`, and block counts `2`/`3`/`6` are small readable examples.
+
+<UnlinkAndDeletedOpenFilesScene />
+
+- Delete while open (`df` vs `du`): while `app.log` is open, `df=2` and `du=2` match ([step 0](?s=0&step=0#anim-1)); after `rm app.log`, `links=0` yet `opens=1` splits them into `df=2, du=0` ([step 1](?s=0&step=1#anim-1)). Writing on `fd 3` grows `df` to `3` with no name ([step 2](?s=0&step=2#anim-1)), copying `/proc/4242/fd/3` to `saved.log` makes `df=6, du=3` ([step 3](?s=0&step=3#anim-1)), and `close(3)` finally frees `#13` so `df=3, du=3` ([step 4](?s=0&step=4#anim-1)).
+- Truncate and Windows contrast: when an unlinked open file holds 3 blocks and the server cannot restart ([step 0](?s=1&step=0#anim-1)), `: > /proc/4242/fd/3` drops `df=0` immediately while keeping `opens=1` ([step 1](?s=1&step=1#anim-1)), and closing `fd 3` frees the inode ([step 2](?s=1&step=2#anim-1)). By contrast, Windows NTFS blocks `DeleteFile` itself if open handles lack `FILE_SHARE_DELETE` ([step 3](?s=1&step=3#anim-1)).
+
+## The three steps of unlink
+
+`rm` invokes `unlink(2)`, which follows three rules in order:
+
+1. Remove one named entry from the directory table.
+2. Decrement the inode's link count (`links`) by `1`.
+3. **Only if `links` is `0` and no open file descriptor or mapping (`opens`) remains**, free the inode and its data blocks.
+
+If another hard link exists ([Hard links](/en/learn/os/hard-links-and-link-count/)) or any process still holds the file open, step 3 does not run yet. A file mapped with `mmap` behaves the same way: even after closing the descriptor and unlinking the name, the blocks stay allocated until `munmap` ([Memory mapping and mmap](/en/learn/os/memory/mmap/)).
+
+## Why df stays full after rm
+
+`du` sums files by walking directory names, while `df` asks the file system how many blocks are allocated overall. Therefore, **a nameless open file shows up only in `df` and disappears from `du`**.
+
+```text
+$ exec 7>>app.log
+$ head -c 4096 /dev/zero >&7
+$ rm app.log
+$ ls -l /proc/$$/fd/7
+l-wx------ 1 seonghyunlee seonghyunlee 64 Dec 24 08:30 /proc/31/fd/7 -> '/tmp/lab/app.log (deleted)'
+$ stat -L -c "ino=%i links=%h size=%s" /proc/$$/fd/7
+ino=2112966 links=0 size=4096
+```
+
+The trailing `(deleted)` is not part of the file name; the kernel (`fs/d_path.c`) appends it to mark an unlinked path. Entries inside `/proc/PID/fd` are special links that jump straight to the open kernel file without looking up the path, so you can still read or truncate it even with no directory name left.
+
+| Goal | Command | How it works |
+|---|---|---|
+| Find the process holding it | `lsof +L1` | Lists open files whose link count is below `1` |
+| Rescue deleted contents | `cp /proc/PID/fd/7 saved.log` | Reads the open inode directly into a new file |
+| Free disk space without restarting | `: > /proc/PID/fd/7` | Truncates the open inode to 0 bytes immediately |
+| Remove the root cause | Signal the server to reopen, or restart | Closing the last descriptor frees the inode itself |
+
+Note that if the server opened the log without `O_APPEND`, truncating it in place leaves the server's offset past the end of file, so subsequent writes can introduce leading zero bytes; have the server reopen the file afterward.
+
+## Contrast with Windows NTFS
+
+On Windows NTFS, `DeleteFile` works very differently. If another process holds the file open without allowing `FILE_SHARE_DELETE`, **`DeleteFile` fails with a sharing violation** and the directory name is not removed at all.
+
+Linux `unlink(2)` always removes the name immediately regardless of who has the file open. That enables seamless live binary and log replacement, at the cost of having to understand unlinked open files when disk space does not immediately return.
+
+## Quiz
+
+<Quiz questions={UNLINK_AND_DELETED_OPEN_FILES_QUIZ} />
+
+## Sources
+
+- [Linux man-pages unlink(2)](https://man7.org/linux/man-pages/man2/unlink.2.html): removing a name, decrementing link count, and freeing space only after the last link and last open reference close.
+- [Linux man-pages proc_pid_fd(5)](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html), [symlink(7)](https://man7.org/linux/man-pages/man7/symlink.7.html), [df(1)](https://man7.org/linux/man-pages/man1/df.1.html), [du(1)](https://man7.org/linux/man-pages/man1/du.1.html), and [lsof(8)](https://man7.org/linux/man-pages/man8/lsof.8.html) (`+L1`).
+- [Linux v6.12 fs/d_path.c](https://github.com/torvalds/linux/blob/v6.12/fs/d_path.c): `(deleted)` suffix for unlinked paths.
+- [Microsoft Learn DeleteFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-deletefilew): deletion failure when open without `FILE_SHARE_DELETE` (documentation only, not run on Windows).
+- `exec 7>>app.log` -> `rm app.log`, `/proc/$$/fd/7` `(deleted)`, `stat -L` (`ino=2112966 links=0 size=4096`), `cp /proc/$$/fd/7 rescued.log`, and `: > /proc/$$/fd/7` truncation to `size=0` were verified directly on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, bash 5.2.21, GNU coreutils 9.4).

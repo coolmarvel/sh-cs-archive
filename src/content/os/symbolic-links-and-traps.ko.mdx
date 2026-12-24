@@ -1,0 +1,114 @@
+import { SymbolicLinksAndTrapsScene } from "@/animations/symbolic-links-and-traps/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SYMBOLIC_LINKS_AND_TRAPS_QUIZ } from "./symbolic-links-and-traps.quiz";
+
+도서관 목록 카드에 책 번호 대신 "저쪽에 있는 다른 카드를 보라"고 적어 둔 메모가 바로 **심볼릭 링크(symbolic link, 소프트 링크)** 입니다. 커널은 경로를 따라가다 심볼릭 링크를 만나면 그 안에 적힌 글자로 경로를 바꿔 다시 찾습니다.
+
+그래서 심볼릭 링크는 다른 파일 시스템과 디렉터리도 가리킬 수 있지만, 상대 경로 기준을 헷갈리거나 끝에 슬래시(`/`) 하나를 잘못 붙이면 전혀 뜻밖의 사고가 납니다.
+
+## 한눈에 보기
+
+- 심볼릭 링크는 **다른 경로를 문자열로 담은 별도 inode** 다. 원본 파일의 링크 수를 올리지 않고, ext4 에서는 60바이트보다 짧은 경로를 inode 안에 직접 넣어 데이터 블록을 쓰지 않는다.
+- 심볼릭 링크에 적은 **상대 경로는 명령을 친 곳이 아니라 링크가 놓인 디렉터리**에서 센다. 헷갈리면 `ln -sr` 로 자동 계산한다.
+- 원본이 지워져도 링크는 남아 **매달린 링크(dangling link)** 가 되고 `ENOENT` 를 낸다. 서로 가리키는 고리나 41개 사슬은 40회 한도에 걸려 `ELOOP` 오류를 낸다.
+- 디렉터리 링크 `dl -> real` 을 지울 때 **끝 슬래시를 붙인 `rm -rf dl/`** 는 GNU coreutils 에서 오류 한 줄 없이 `real` 안의 파일을 지워 버린다. 링크는 반드시 슬래시 없이 `rm dl` 로 지운다.
+
+## 애니메이션으로 보기
+
+첫 시나리오는 `ln -s notes.txt link` 로 별도 inode `#14`(크기 `9B`, 블록 `0`)가 생기고, 원본을 지운 뒤 `#13` 이 `memo.txt` 로 재사용되어도 링크는 이름으로 찾아 끊어졌다가 `echo v2 > link` 로 새 `#15` 가 생기며 다시 이어지는 과정을 보여 줍니다. 둘째 시나리오는 `/srv` 에서 잘못 적은 상대 경로 함정과 `rm dl` 대 `rm -rf dl/` 끝 슬래시 함정을 비교합니다.
+
+- 회색은 시작 기준 상태, 파란색은 활성 파일이나 안전한 `rm dl`, 보라색은 심볼릭 링크 inode `#14` 와 경로 해석 흐름, 주황색은 `cat link` 조회 경로나 남아 버린 링크 `dl`, 초록색은 읽기 완료나 `ln -srf` 해결과 `real/f` 보존, 빨간색과 X 표시는 매달린 링크 `ENOENT`, 상대 경로 오류, `rm -rf dl/` 의 `real/f` 삭제, 어두운 회색은 배경 유지 항목, 점선은 빈 자리나 심볼릭 링크 이름 재조회 화살표다.
+- `#13`, `#14`, `#15`, `B500`, `B501` 은 설명용 예시 번호이며 `9B` 는 `"notes.txt"` 의 실제 바이트 길이다.
+
+<SymbolicLinksAndTrapsScene />
+
+- 심볼릭과 매달린 링크: `notes.txt` 에([0단계](?s=0&step=0#anim-1)) `ln -s` 를 걸면 새 `#14`(`9B`, `0blk`)가 생기고 `#13` 의 링크 수는 `1` 그대로입니다([1단계](?s=0&step=1#anim-1)). `cat link` 는 `#14` 의 `"notes.txt"` 를 다시 찾아 `#13` 을 읽고([2단계](?s=0&step=2#anim-1)), `rm notes.txt` 뒤에는 매달린 링크 `ENOENT` 가 됩니다([3단계](?s=0&step=3#anim-1)). `memo.txt` 가 `#13` 을 받아도 이름이 달라 여전히 끊겨 있다가([4단계](?s=0&step=4#anim-1)) `echo v2 > link` 로 적힌 이름 `notes.txt` (`#15`)가 새로 생기며 다시 이어집니다([5단계](?s=0&step=5#anim-1)).
+- 상대 경로와 끝 슬래시: `/srv` 에서 `ln -s app/conf/app.conf app/current.conf` 를 치면 링크 위치 `/srv/app` 기준으로 찾아 `ENOENT` 가 나고([0단계](?s=1&step=0#anim-1)), `ln -srf` 로 `conf/app.conf` 를 적어야 맞습니다([1단계](?s=1&step=1#anim-1)). `rm dl` 은 링크만 지워 `real/f` 가 안전하지만([2단계](?s=1&step=2#anim-1)), `rm -rf dl/` 는 `/` 를 따라 `real/f` 를 지우고 오류 없이 끝납니다([3단계](?s=1&step=3#anim-1)).
+
+## 경로를 담은 별도 파일과 상대 경로 기준
+
+심볼릭 링크는 번호가 아니라 경로 글자를 저장합니다.
+
+```text
+$ echo v1 > notes.txt
+$ ln -s notes.txt slink
+$ stat -c "%N %F size=%s blocks=%b ino=%i" slink
+'slink' -> 'notes.txt' symbolic link size=9 blocks=0 ino=2112968
+$ stat -L -c "%N %F size=%s ino=%i" slink
+'slink' regular file size=3 ino=2112966
+```
+
+`slink` 의 크기가 `9` 인 까닭은 `"notes.txt"` 가 9바이트이기 때문입니다. ext4 는 60바이트보다 짧은 경로(실측 `59`바이트까지 `blocks=0`, `60`바이트부터 `blocks=8`)를 inode 의 `i_block` 영역 안에 바로 저장해 블록을 아낍니다.
+
+가장 흔한 실수는 **상대 경로의 기준점**을 헷갈리는 것입니다. 적은 경로는 `ln -s` 를 입력한 현재 디렉터리가 아니라 **링크 파일이 놓이는 디렉터리**에서 계산합니다.
+
+```text
+$ ln -s app/conf/app.conf app/current.conf
+$ cat app/current.conf
+cat: app/current.conf: No such file or directory
+$ ln -srf app/conf/app.conf app/current.conf
+$ readlink app/current.conf
+conf/app.conf
+```
+
+첫 링크는 `/srv/app` 에서 `app/conf/app.conf` 를 더해 `/srv/app/app/conf/app.conf` 를 찾았습니다. `-r` 옵션을 주면 `ln` 이 링크 자리 기준 상대 경로(`conf/app.conf`)로 자동 변환해 줍니다.
+
+| 적은 경로 종류 | 링크 파일만 다른 곳으로 옮기면 | 디렉터리 묶음째로 옮기면 |
+|---|---|---|
+| 상대 경로 (`conf/app.conf`) | 끊어짐 | 그대로 이어짐 |
+| 절대 경로 (`/srv/app/conf/app.conf`) | 그대로 이어짐 | 끊어짐 |
+
+## 매달린 링크, ELOOP, 그리고 따라가는 명령
+
+심볼릭 링크는 원본을 붙잡아 두지 못합니다. 원본이 지워지면 경로만 남은 **매달린 링크(dangling link)** 가 되어 `ENOENT` 오류를 냅니다. `find . -xtype l` 로 끊어진 링크만 골라낼 수 있습니다.
+
+매달린 링크에 `echo v2 > slink` 처럼 리다이렉션으로 쓰면 링크가 바뀌는 것이 아니라 **링크 안에 적힌 이름으로 새 파일**이 만들어집니다. 반대로 GNU `cp` 는 `not writing through dangling symlink` 로 쓰기를 거절합니다.
+
+서로를 가리키는 고리(`ln -s y x; ln -s x y`)나 41개 이상 이어진 링크 사슬을 따라가면 리눅스 커널의 경로당 심볼릭 링크 한도인 **40회**를 넘어 **`ELOOP`(`Too many levels of symbolic links`)** 로 실패합니다(실측 40개 성공, 41번째 `errno=40`).
+
+경로 중간의 링크는 거의 모든 호출이 따라가지만, **마지막 이름**이 링크일 때는 명령마다 갈립니다.
+
+| 명령 | 마지막 이름이 링크일 때 | 반대로 동작하게 하려면 |
+|---|---|---|
+| `cat`, 리다이렉션 `>` | 대상을 따라감 | |
+| `cp` (`-r` 없이) | 대상을 따라감 | `cp -P`, `cp -a` |
+| `chmod`, `chown` | 대상을 따라감(링크 자체 권한은 미사용) | `chown -h` |
+| `rm`, `mv` | 링크 자체를 다룸 | |
+| `ls -l`, `stat` | 링크 자체를 봄 | `ls -lL`, `stat -L` |
+| `find`, `grep -r` (하위 탐색) | 링크 안으로 들어가지 않음(GNU `grep -r` 은 인자로 직접 넘긴 링크만 따라감) | `find -L`, `grep -R` |
+
+시스템 호출에서는 `stat(2)` 이 따라가고 `lstat(2)` 이 링크 자체를 봅니다(명령 `stat` 의 기본은 `lstat` 쪽). 또 `/tmp` 처럼 누구나 쓸 수 있는 sticky 디렉터리에서는 `fs.protected_symlinks=1` 일 때 링크 주인이 따라가는 사용자와도, 디렉터리 주인과도 다르면 `EACCES` 로 막습니다.
+
+## 끝 슬래시 하나의 함정과 윈도우 비교
+
+경로 끝에 `/` 를 붙이면 "여기는 디렉터리"라는 뜻이 되어 마지막 링크도 따라갑니다. 디렉터리 링크 `dl -> real` (`real/f` 존재)에 GNU coreutils 9.4 `rm` 을 다섯 가지로 돌려 본 결과입니다.
+
+| 명령 | `real/f` 결과 | 링크 `dl` 결과 | 종료 코드와 메시지 |
+|---|---|---|---|
+| `rm dl`, `rm -r dl` | 보존 | 삭제 | `0` (정상) |
+| `rm dl/` | 보존 | 보존 | `1`, `Is a directory` |
+| `rm -r dl/` | **삭제됨** | 보존 | `1`, `Not a directory` |
+| `rm -rf dl/` | **삭제됨** | 보존 | **`0` (오류 메시지 없음)** |
+
+`-rf` 와 끝 슬래시 `/` 가 만나면 대상 디렉터리 안의 파일을 전부 지우고도 **오류 없이 성공(`0`)** 으로 끝납니다(BusyBox 1.37 의 `rm -r dl/` 는 링크만 지우는 등 구현 차이도 있음). 심볼릭 링크를 지울 때는 습관적으로 **끝 슬래시를 떼고 `rm dl`** 이라고 적어야 합니다.
+
+윈도우 NTFS 에도 비슷한 링크 개념이 있으며 inode 번호에 해당하는 파일 ID 는 `fsutil file queryfileid` 로 봅니다(재분석 지점 상세는 [윈도우 드라이브와 경로](/learn/os/windows-paths/) 참고).
+
+| 윈도우 NTFS | 만들기 | 리눅스와 비교 |
+|---|---|---|
+| 하드 링크 | `mklink /h` | 같은 볼륨의 일반 파일만, 추가 하드 링크 최대 1,023개(원래 이름 포함 1,024항목) |
+| 심볼릭 링크 | `mklink`, 디렉터리는 `mklink /d` | 파일용과 디렉터리용 분리, 비관리자는 개발자 모드나 생성 권한 필요 |
+| 정션 (Junction) | `mklink /j` | 디렉터리만 가능, 같은 PC 의 다른 볼륨도 가리킴 |
+| 바로 가기 (`.lnk`) | 탐색기 | 파일 시스템 링크가 아니라 탐색기가 읽는 일반 파일 |
+
+## 확인 퀴즈
+
+<Quiz questions={SYMBOLIC_LINKS_AND_TRAPS_QUIZ} />
+
+## 출처
+
+- [Linux man-pages symlink(2)](https://man7.org/linux/man-pages/man2/symlink.2.html), [symlink(7)](https://man7.org/linux/man-pages/man7/symlink.7.html), [path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html), [stat(2)](https://man7.org/linux/man-pages/man2/stat.2.html), [proc_sys_fs(5)](https://man7.org/linux/man-pages/man5/proc_sys_fs.5.html) (`protected_symlinks`).
+- [Linux Kernel v6.12 ext4 i_block (ifork)](https://www.kernel.org/doc/html/v6.12/filesystems/ext4/ifork.html): 60바이트 미만 심볼릭 링크 인라인 저장.
+- [Linux man-pages ln(1)](https://man7.org/linux/man-pages/man1/ln.1.html), [cp(1)](https://man7.org/linux/man-pages/man1/cp.1.html), [rm(1)](https://man7.org/linux/man-pages/man1/rm.1.html), [find(1)](https://man7.org/linux/man-pages/man1/find.1.html), [stat(1)](https://man7.org/linux/man-pages/man1/stat.1.html), [grep(1)](https://man7.org/linux/man-pages/man1/grep.1.html).
+- [Microsoft Learn Hard links and junctions](https://learn.microsoft.com/en-us/windows/win32/fileio/hard-links-and-junctions), [CreateHardLinkW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createhardlinkw), [CreateSymbolicLinkW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createsymboliclinkw), [Shell Links](https://learn.microsoft.com/en-us/windows/win32/shell/links), [mklink](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/mklink), [fsutil file](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-file) (윈도우 절은 문서 근거, 미실행).
+- `stat` 의 59B `blocks=0` 대 60B `blocks=8`, 상대 경로 오류와 `ln -srf`, 매달린 링크 `>` 생성 대 GNU `cp` 거절, 40회 성공 대 41회 `ELOOP(40)`, 끝 슬래시 `rm` 5가지 실험과 `protected_symlinks=1` 은 x86-64 리눅스(Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, GNU coreutils 9.4, glibc 2.39, gcc 13.3)에서 셸과 C 시험으로 직접 확인했다.

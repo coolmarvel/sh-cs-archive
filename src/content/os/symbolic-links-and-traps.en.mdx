@@ -1,0 +1,114 @@
+import { SymbolicLinksAndTrapsScene } from "@/animations/symbolic-links-and-traps/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SYMBOLIC_LINKS_AND_TRAPS_QUIZ } from "./symbolic-links-and-traps.quiz";
+
+A **symbolic link** (soft link) is like a library catalog card that says "see that other card over there" instead of listing a shelf number. Whenever the kernel meets a symbolic link while walking a path, it substitutes the text stored inside and keeps looking.
+
+That lets symbolic links point across file systems and to directories, but misjudging relative paths or adding a single trailing slash (`/`) can trigger painful surprises.
+
+## At a glance
+
+- A symbolic link is **a separate inode whose contents are another path string**. It does not increment the target's link count, and ext4 stores paths shorter than 60 bytes inline inside the inode using 0 data blocks.
+- **Relative targets start in the directory that holds the link**, not in the working directory where you ran `ln -s`. Use `ln -sr` when in doubt.
+- Deleting the target leaves a **dangling link** that fails with `ENOENT`. Loops or chains of 41 links hit Linux's 40-hop limit and fail with `ELOOP`.
+- On a directory symlink `dl -> real`, **adding a trailing slash in `rm -rf dl/`** makes GNU coreutils wipe the contents of `real` with exit code `0` and no error message. Always delete links without a slash (`rm dl`).
+
+## See it in motion
+
+The first scenario shows `ln -s notes.txt link` allocating a separate `#14` (`9B`, `0 blk`), breaking into a dangling link even after `memo.txt` reuses `#13`, and reconnecting when `echo v2 > link` creates `#15`. The second scenario contrasts the relative-path mistake with `ln -srf` and `rm dl` with `rm -rf dl/`.
+
+- Gray marks the starting baseline, blue marks active files or safe `rm dl`, purple marks symlink inode `#14` and lookup resolution, orange marks active `cat link` lookup or the surviving link `dl`, green marks completed reads, `ln -srf` fixes, and preserved `real/f`, red and X marks indicate dangling `ENOENT`, relative lookup failure, and `rm -rf dl/` deleting `real/f`, dark gray marks unchanged items, and dashed lines mark empty slots or symlink name re-lookup arrows.
+- `#13`, `#14`, `#15`, `B500`, and `B501` are readable example IDs; `9B` is the exact byte length of `"notes.txt"`.
+
+<SymbolicLinksAndTrapsScene />
+
+- Symlink and dangling link: starting from `notes.txt` ([step 0](?s=0&step=0#anim-1)), `ln -s` creates separate `#14` (`9B`, `0 blk`) while `#13` stays at `links=1` ([step 1](?s=0&step=1#anim-1)). `cat link` resolves `"notes.txt"` to reach `#13` ([step 2](?s=0&step=2#anim-1)); removing `notes.txt` leaves a dangling link (`ENOENT`) ([step 3](?s=0&step=3#anim-1)). Even if `memo.txt` reuses `#13`, the link looks by name and stays broken ([step 4](?s=0&step=4#anim-1)), until `echo v2 > link` creates a new `notes.txt` (`#15`) and reconnects it ([step 5](?s=0&step=5#anim-1)).
+- Relative path and trailing slash: running `ln -s app/conf/app.conf app/current.conf` from `/srv` resolves from `/srv/app` and fails with `ENOENT` ([step 0](?s=1&step=0#anim-1)), whereas `ln -srf` stores `conf/app.conf` and succeeds ([step 1](?s=1&step=1#anim-1)). `rm dl` removes only the link and keeps `real/f` safe ([step 2](?s=1&step=2#anim-1)), while `rm -rf dl/` follows `/` to wipe `real/f` silently ([step 3](?s=1&step=3#anim-1)).
+
+## A separate path file and relative targets
+
+A symbolic link stores text, not an inode number.
+
+```text
+$ echo v1 > notes.txt
+$ ln -s notes.txt slink
+$ stat -c "%N %F size=%s blocks=%b ino=%i" slink
+'slink' -> 'notes.txt' symbolic link size=9 blocks=0 ino=2112968
+$ stat -L -c "%N %F size=%s ino=%i" slink
+'slink' regular file size=3 ino=2112966
+```
+
+`slink` has size `9` because `"notes.txt"` is 9 bytes long. ext4 stores symlink targets shorter than 60 bytes inline inside the inode's `i_block` field (verified: `59` bytes uses `blocks=0`, while `60` bytes uses `blocks=8`).
+
+The most frequent pitfall is **the base of a relative target**. The kernel resolves it starting from **the directory containing the link**, not the directory where you typed `ln -s`.
+
+```text
+$ ln -s app/conf/app.conf app/current.conf
+$ cat app/current.conf
+cat: app/current.conf: No such file or directory
+$ ln -srf app/conf/app.conf app/current.conf
+$ readlink app/current.conf
+conf/app.conf
+```
+
+The first link looked for `/srv/app/app/conf/app.conf`. Adding `-r` computes the link-relative target (`conf/app.conf`) automatically.
+
+| Stored target kind | Moving only the link | Moving the whole directory tree |
+|---|---|---|
+| Relative (`conf/app.conf`) | Breaks | Still works |
+| Absolute (`/srv/app/conf/app.conf`) | Still works | Breaks |
+
+## Dangling links, ELOOP, and commands that follow
+
+A symbolic link never keeps its target alive. Once the target disappears, the link becomes a **dangling link** returning `ENOENT`. Use `find . -xtype l` to find broken links.
+
+Redirecting output to a dangling link (`echo v2 > slink`) does not overwrite the link; it **creates a new regular file at the path stored inside the link**. GNU `cp`, by contrast, refuses with `not writing through dangling symlink`.
+
+Cycles (`ln -s y x; ln -s x y`) or chains longer than **40** links exceed Linux's per-path symlink limit and fail with **`ELOOP` (`Too many levels of symbolic links`)** (verified: 40 hops succeed, 41st fails with `errno=40`).
+
+Nearly every call follows symlinks in the middle of a path; commands differ only when **the final component** is a symlink.
+
+| Command | When the last name is a symlink | Opposite behavior |
+|---|---|---|
+| `cat`, redirection `>` | Follows target | |
+| `cp` (without `-r`) | Follows target | `cp -P`, `cp -a` |
+| `chmod`, `chown` | Follows target (link's own mode bits are unused) | `chown -h` |
+| `rm`, `mv` | Operates on the link itself | |
+| `ls -l`, `stat` | Inspects the link itself | `ls -lL`, `stat -L` |
+| `find`, `grep -r` (traversal) | Does not descend into links (GNU `grep -r` follows symlinks passed directly on the command line) | `find -L`, `grep -R` |
+
+At the syscall level the naming flips: `stat(2)` follows while `lstat(2)` inspects the link itself (the `stat` CLI defaults to `lstat`). In world-writable sticky directories like `/tmp`, `fs.protected_symlinks=1` rejects following a symlink with `EACCES` when the symlink owner differs from both the follower and the directory owner.
+
+## The trailing-slash trap and Windows comparison
+
+A trailing `/` marks the path as a directory, forcing path resolution to follow even a final symlink. Running five GNU coreutils 9.4 `rm` commands on `dl -> real` (containing `real/f`):
+
+| Command | `real/f` | Link `dl` | Exit code and message |
+|---|---|---|---|
+| `rm dl`, `rm -r dl` | Preserved | Removed | `0` (OK) |
+| `rm dl/` | Preserved | Preserved | `1`, `Is a directory` |
+| `rm -r dl/` | **Deleted** | Preserved | `1`, `Not a directory` |
+| `rm -rf dl/` | **Deleted** | Preserved | **`0` (no error output)** |
+
+Combining `-rf` with a trailing slash wipes the target directory's contents and **exits `0` silently** (other implementations differ; BusyBox 1.37 `rm -r dl/` removed only the link). Always omit the trailing slash (`rm dl`) when removing a symlink.
+
+Windows NTFS provides related link primitives, with file IDs inspected via `fsutil file queryfileid` (reparse points are discussed in [Windows drives and paths](/en/learn/os/windows-paths/)).
+
+| Windows NTFS | Creation | Compared with Linux |
+|---|---|---|
+| Hard link | `mklink /h` | Regular files on the same volume only, up to 1,023 additional hard links per file (1,024 entries total) |
+| Symbolic link | `mklink`, directories `mklink /d` | Separate file and directory types; needs Developer Mode or user right when unelevated |
+| Junction | `mklink /j` | Directories only; can target another local volume |
+| Shortcut (`.lnk`) | Explorer | Not a filesystem link; a regular file interpreted by Explorer |
+
+## Quiz
+
+<Quiz questions={SYMBOLIC_LINKS_AND_TRAPS_QUIZ} />
+
+## Sources
+
+- [Linux man-pages symlink(2)](https://man7.org/linux/man-pages/man2/symlink.2.html), [symlink(7)](https://man7.org/linux/man-pages/man7/symlink.7.html), [path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html), [stat(2)](https://man7.org/linux/man-pages/man2/stat.2.html), and [proc_sys_fs(5)](https://man7.org/linux/man-pages/man5/proc_sys_fs.5.html) (`protected_symlinks`).
+- [Linux Kernel v6.12 ext4 i_block (ifork)](https://www.kernel.org/doc/html/v6.12/filesystems/ext4/ifork.html): inline symlink targets shorter than 60 bytes.
+- [Linux man-pages ln(1)](https://man7.org/linux/man-pages/man1/ln.1.html), [cp(1)](https://man7.org/linux/man-pages/man1/cp.1.html), [rm(1)](https://man7.org/linux/man-pages/man1/rm.1.html), [find(1)](https://man7.org/linux/man-pages/man1/find.1.html), [stat(1)](https://man7.org/linux/man-pages/man1/stat.1.html), and [grep(1)](https://man7.org/linux/man-pages/man1/grep.1.html).
+- [Microsoft Learn Hard links and junctions](https://learn.microsoft.com/en-us/windows/win32/fileio/hard-links-and-junctions), [CreateHardLinkW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createhardlinkw), [CreateSymbolicLinkW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createsymboliclinkw), [Shell Links](https://learn.microsoft.com/en-us/windows/win32/shell/links), [mklink](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/mklink), and [fsutil file](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-file) (Windows section from documentation only, not executed).
+- ext4 59B `blocks=0` vs 60B `blocks=8`, relative target lookup and `ln -srf`, dangling `>` creation vs GNU `cp` refusal, 40-hop success vs 41-hop `ELOOP(40)`, the five trailing-slash `rm` cases, and `protected_symlinks=1` were verified directly with shell and C tests on x86-64 Linux (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, GNU coreutils 9.4, glibc 2.39, gcc 13.3).

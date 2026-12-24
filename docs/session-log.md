@@ -1,7 +1,7 @@
 ---
 title: 세션 로그
 created: 2026-12-15
-updated: 2026-12-23
+updated: 2026-12-24
 domain: development
 ---
 
@@ -11,6 +11,17 @@ domain: development
 (커밋은 성긴 단위라 git history 를 이력 SSOT 로 삼지 않는다.)
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
+
+## 2026-12-24 - inode 와 링크를 언어 없는 작은 레슨 다섯 편으로 나눔 (v1.34.0, MINOR: 새 레슨 공개)
+
+- **요청/피드백**: `v1.33.0` 파일 서술자와 파이프 뒤를 이어 3차 운영체제 열둘째 묶음 **inode 와 링크**(`linux-inode-links`)를 `plans/0006` 4절 규칙대로 자바(`Files.createLink`, `createSymbolicLink`, `isSameFile`, `NOFOLLOW_LINKS`, `fileKey`, `ATOMIC_MOVE`, `Map<String, Long>`, GC 비유)와 특정 언어 없이 개념 중심 작은 레슨으로 나눔.
+- **나눈 레슨 5편 (`src/content/os/linux-inode-links.group.ts`, id `inode-links`, 옛 slug `linux-inode-links`, `os > linux > filesystem`)**: 이름은 파일 밖에: 디렉터리 표와 inode(`inode-and-directory-table`), 하드 링크: 같은 inode 에 이름 하나 더(`hard-links-and-link-count`), rm 이 지우는 것: unlink 와 열린 채 지운 파일(`unlink-and-deleted-open-files`), 심볼릭 링크: 경로 파일, 매달린 링크, 끝 슬래시 함정(`symbolic-links-and-traps`), 이름 바꾸기와 바꿔치기: rename, current 배포, 로그 교체(`rename-atomic-replace-and-logrotate`). **27/54 완료**(작은 레슨 195편, 공개 레슨 총 **223개**). 옛 주소 `/learn/os/linux-inode-links/` 는 묶음 쪽(`/learn/os/linux/filesystem/inode-links/`)을 보여 준다. 자바, 파이썬, 특정 언어 이름 0건(C 와 셸은 출처 실험 환경 줄에만 기록).
+- **공용 모형과 장면 5개**: `src/animations/inode-and-directory-table/{model.ts,model.test.ts}` 공용 `MiniFs` 엔진으로 이름표·inode·블록 분리와 삭제 뒤 번호 재사용, 고정 inode 한도 `ENOSPC`, 하드 링크 링크 수·디렉터리 `2+N`·`EPERM`/`EEXIST`/`EXDEV`, 열린 채 `unlink` 의 `df`/`du` 불일치와 `truncate`, 심볼릭 링크 별도 inode·매달린 링크 `O_CREAT`·상대 경로 기준·40회 초과 `ELOOP`, `rename` 원자 교체와 같은 inode 무동작을 단위 시험 6건으로 검증. `@/components/stage` 만 써서 장면 5개(시나리오 각 2개, 두 언어, 두 캔버스 960x540, 400x460)를 새로 그림.
+- **호스트 실측 (Linux 6.18.58.1-WSL2, Ubuntu 24.04.4 LTS, GNU coreutils 9.4, GNU sed 4.9, bash 5.2.21, glibc 2.39, gcc 13.3)**: `ls -li`/`stat -c` 및 `f1` 삭제 뒤 `f2` 동일 inode(`2112958`) 재사용, `/etc/mke2fs.conf` `inode_ratio=16384` 와 `dir_nlink`, `du --inodes`, `ln a.txt b.txt` 뒤 `du -k -c` 4 KiB 1회 계산과 `ctime` 만 갱신·`mtime` 유지, 디렉터리 링크 수 `2 -> 5`, 디렉터리 `ln` 거절·`EEXIST`·`/tmp`(ext4) 대 `/dev/shm`(tmpfs) `EXDEV(18)`·`protected_hardlinks=1`·`protected_symlinks=1`, `exec 7>>app.log` + `rm app.log` 뒤 `/proc/$$/fd/7 (deleted)` `links=0 size=4096`·`cp` 복구·`: >` `size=0` 즉시 회수, ext4 심볼릭 링크 `59B blocks=0` 대 `60B blocks=8`, 상대 경로 실패와 `ln -srf`, 매달린 링크 `>` 새 파일 생성 대 GNU `cp` 거절, 40회 통과 대 41회 `ELOOP(40)`, GNU `rm` 끝 슬래시 5종(`rm -rf dl/` 종료 코드 `0` 무오류 삭제), `sed -i` 새 inode 교체·하드 링크 보존 및 `--follow-symlinks`, `mv --no-copy` `EXDEV`, 같은 inode 두 이름 `rename` 무동작, 배포 `current` `-n` 누락(`rel/1/2`) 대 `ln -sfn` 과 `mv -T`, `copytruncate` 에서 `O_APPEND` 없음(`00 00 00 00 00 72 65 71 32 0a`, 10B) 대 있음(`72 65 71 32 0a`, 5B)을 직접 확인.
+- **독립 사실 재대조**: 별도 `research` 에이전트가 34개 파일(한영 본문 10편, 퀴즈 20문항, 장면 5개, `MiniFs`, `linux-inode-links.group.ts`, `linux-path-resolution` 갱신 링크)과 38건 이상 1차 출처(man7.org 26쪽, Linux Kernel v6.12 문서 `ext4/{directory,inodes,ifork}.html`·소스 `fs/d_path.c`·`fs/overlayfs/inode.c`, GNU coreutils v9.7 `force-link.c`, Vim `options.txt`, Microsoft Learn 7쪽)를 원문 대조. 필수 수정 5건(Vim 태그 404 `v9.1.0` -> `v9.1.0000`, `fs.protected_symlinks=1` 디렉터리 주인 예외와 한영 일치, 좁은 화면 `Pill`/`Block` 폭 단축, `열므로` -> `여므로`, `rename(2) 으로`·`/proc/.../fd/3 으로`·`dl/` 받침 조사 통일)과 정밀도 다듬기 6건(`fs.protected_hardlinks=1` 비일반·setgid 실행 보강, GNU `grep -r` 인자 예외, NTFS 추가 1,023개/총 1,024항목, 장면 1 `B500`~`B503`·여유 줄 범례, `MiniFs` `#13`/`#14` 연동 및 `wire0Broken`·`Cross` 정리, `20 GiB`·`0 blk`·`copytruncate` 16진 바이트 한영 일치)을 모두 반영. 스크린샷 육안 검수에서 잡은 모바일 두 장면(`hard-links-and-link-count`, `symbolic-links-and-traps`) 화살표-라벨 스침을 직선 화살표와 하단 라벨로 다듬고 재촬영해 확인.
+- **옛 파일 정리**: `src/animations/inode-links/`, `src/content/os/linux-inode-links.{ko.mdx,en.mdx,quiz.ts}`, `DESIGN.md` 의 옛 `OS-020` 장면 줄 삭제. 이웃 레슨 `src/content/os/linux-path-resolution.{ko,en}.mdx` 링크를 `/learn/os/linux/filesystem/inode-links/` 로 갱신. `src/content/catalog.test.ts`, `src/lib/home-table.test.ts`, `e2e/smoke.spec.ts` 를 새 묶음 구조에 맞게 갱신하고 옛 주소 시험에 `/learn/os/linux-inode-links/` 추가. `domain-contract.md` 의 `OS-020` 과 `CASE-280 ~ 284` 갱신.
+- **검증**: `npm run format` 뒤 최종 `scripts/light.sh npm run verify` 통과(typecheck, lint, format:check, Vitest 268파일 2,187건, 훅 31건, 정적 빌드 637쪽). WSL 의 Docker Desktop 이 꺼져 있어 `npm run docker:up`(http://localhost:8084)은 건너뛰고, 빌드된 `out/` 을 `deploy/nginx.conf` 규칙의 로컬 정적 서버로 띄워 검증: (1) 새 장면 5개 `e2e/stage.spec.ts` **10/10 통과(10.3초)** 및 모바일 수정 2장면 재검증 **4/4 통과(5.8초)**, (2) 최종 `E2E_WORKERS=3 E2E_SLUGS="os/inode-and-directory-table,os/hard-links-and-link-count,os/unlink-and-deleted-open-files,os/symbolic-links-and-traps,os/rename-atomic-replace-and-logrotate,os/linux-path-resolution" scripts/light.sh npm run e2e:changed` **176 통과, 10 건너뜀, 실패 0(2.9분)** (새 5편과 이웃 1편 `stage.spec.ts` 12/12, 637쪽 전체 HTML 정적 검사, 홈/탐색/옛 주소/스모크 포함). `test-results/screens/{desktop,mobile}-home.png`(`레슨 223개`), `/learn/os/linux-inode-links/` 묶음 쪽, 새 장면 5개 데스크톱/모바일 스크린샷과 재촬영 4장을 육안 확인.
+- **다음**: 3차 운영체제 열셋째 묶음 **리눅스 권한**(`linux-permissions`, v1.35.0, `plans/0006` 4절대로 처음부터 언어 없이 설계).
 
 ## 2026-12-23 - 파일 서술자와 파이프를 언어 없는 작은 레슨 다섯 편으로 나눔 (v1.33.0, MINOR: 새 레슨 공개)
 
