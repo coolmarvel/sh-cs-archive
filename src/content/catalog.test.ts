@@ -184,6 +184,10 @@ describe("catalog", () => {
       "systemd-stopping-services",
       "systemd-service-programs",
       "systemd-journal",
+      "crontab-five-fields",
+      "cron-day-fields",
+      "crontab-files-and-users",
+      "cron-job-environment",
       "cron-timers",
     ]);
     expect(sectionLessons(findSection("os", [])!).length).toBe(

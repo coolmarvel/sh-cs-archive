@@ -1,0 +1,100 @@
+import { CronJobEnvironmentScene } from "@/animations/cron-job-environment/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { CRON_JOB_ENVIRONMENT_QUIZ } from "./cron-job-environment.quiz";
+
+In your own kitchen, "pass me the knife" is enough, because everybody knows where it is. To a first-time guest you have to say "the knife in the second drawer below the sink".
+
+That is also why a command that works in a terminal ends with `not found` under cron. A terminal has an **environment** that was set up when you logged in. cron starts commands **without logging in**, so it knows nothing about it.
+
+## At a glance
+
+- cron does not go through a login shell. Nothing from `~/.profile` or `~/.bashrc` is there.
+- Write commands with their absolute path, or put a `PATH=` line at the top of the table.
+- A `%` in the command column is a newline. Write `\%` for the character itself.
+
+## Watch it work
+
+In the first scenario, the card in the middle is the `PATH` the command received, and the three boxes below are directories on disk. A directory that is not in `PATH` has a dashed outline. The second scenario shows how the text of the command column reaches the shell.
+
+<CronJobEnvironmentScene />
+
+Four things to look for:
+
+- PATH, [step 3](?s=0&step=3#anim-1): the file is still there, but not in a place that is searched.
+- PATH, [step 4](?s=0&step=4#anim-1): with an absolute path there is no search at all.
+- PATH, [step 6](?s=0&step=6#anim-1): a `$PATH` written into the table stays as plain text.
+- % is a newline, [step 2](?s=1&step=2#anim-1): the command is cut at `%`, which makes it a syntax error.
+
+## cron provides only a few things
+
+| Variable | Value |
+|---|---|
+| `SHELL` | `/bin/sh`; the table can change it |
+| `HOME` | the home directory of the account; the command starts there |
+| `LOGNAME` | the account name; it cannot be changed |
+| `PATH` | unless you set it, `/usr/bin:/bin` on Debian, and a longer value set by the system on Ubuntu |
+
+Either way, directories added in `~/.profile` or `~/.bashrc` are missing. The surest way to learn what your cron provides is to print it. Add this line for a moment, then remove it.
+
+```text
+* * * * * env | sort > /tmp/cron-env.txt
+```
+
+On Ubuntu 26.04 the result was this, and nothing more:
+
+```text
+HOME=/home/app
+LANG=C.UTF-8
+LOGNAME=app
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin
+PWD=/home/app
+SHELL=/bin/sh
+```
+
+> Since 2021, Ubuntu's cron has been changed to pass on the system's `PATH`. In this it differs from Debian's cron.
+
+## Three ways to fix it
+
+| Way | How it looks | Good for |
+|---|---|---|
+| absolute path | `0 2 * * * /opt/tool/bin/report` | a single command |
+| `PATH=` at the top of the table | `PATH=/opt/tool/bin:/usr/bin:/bin` | several lines using the same directories |
+| a script file | `0 2 * * * /opt/app/nightly.sh` | long commands or many variables |
+
+When you write `PATH=`, list **all** the directories. crontab does not expand `$PATH` or `~` inside a value. With `PATH=/opt/tool/bin:$PATH`, `/usr/bin` is missing, and even basic commands such as `date` are not found.
+
+The third way is the easiest to live with. The script sets the variables it needs, so it behaves the same from a terminal and from cron.
+
+## The shell is different too
+
+The shell in your terminal is usually bash, but cron uses `/bin/sh`. On Debian and Ubuntu, `/bin/sh` is a smaller shell called dash. Syntax that only bash has fails there.
+
+```text
+/bin/sh: 1: [[: not found
+/bin/sh: 1: source: not found
+```
+
+Put `SHELL=/bin/bash` at the top of the table, or move the commands into a script whose first line is `#!/bin/bash`.
+
+## % is a newline
+
+cron does not hand the command column to the shell as it is. **Only the part before the first `%` is the command.** The rest is sent to the command as its standard input, and any further `%` becomes a newline. It is an old rule, made for giving a command several lines of input.
+
+| In the command column | What happened |
+|---|---|
+| `cat > /tmp/a.txt %first%second` | the file holds two lines, `first` and `second` |
+| `echo $(date +%F) > /tmp/b.txt` | the command is cut at `echo $(date +` and ends with an error |
+| `echo $(date +\%F) > /tmp/b.txt` | today's date is written, as intended |
+
+You will meet this most often in file names that contain a date. If a line uses `date`, look at the `%` first. Inside a script file, `%` can be written as usual.
+
+## Check yourself
+
+<Quiz questions={CRON_JOB_ENVIRONMENT_QUIZ} />
+
+## Sources
+
+- Debian manual [crontab(5)](https://manpages.debian.org/trixie/cron/crontab.5.en.html). The variables cron sets, no substitution inside values, `%` and standard input. This manual gives `SHELL` as `/usr/bin/sh`; the source and our observation give `/bin/sh`.
+- Debian cron source [entry.c](https://sources.debian.org/src/cron/3.0pl1-197/entry.c/), [do_command.c](https://sources.debian.org/src/cron/3.0pl1-197/do_command.c/) and [pathnames.h](https://sources.debian.org/src/cron/3.0pl1-197/pathnames.h/). The default `PATH` and shell, starting in the home directory, and the code that cuts at `%`.
+- Ubuntu's [change log](https://changelogs.ubuntu.com/changelogs/pool/main/c/cron/cron_3.0pl1-200ubuntu1/changelog) for cron. `-P`, which passes on `PATH`, is switched on by default (since 3.0pl1-136ubuntu2).
+- POSIX.1-2024 [crontab](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/crontab.html). The rule for `%`.

@@ -1,0 +1,96 @@
+import { CrontabFilesAndUsersScene } from "@/animations/crontab-files-and-users/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { CRONTAB_FILES_AND_USERS_QUIZ } from "./crontab-files-and-users.quiz";
+
+At work there is your own notebook, and there is the shared schedule on the wall. What you write in your notebook is, of course, done by you. On the shared schedule you also have to write **who is to do it**.
+
+cron's tables are divided the same way. A **personal table**, which every user can have, holds only times and commands. A **system table** under `/etc` also says which user runs the command. Miss that difference and a job quietly disappears.
+
+## At a glance
+
+- A personal table is edited with `crontab -e`. Its commands run as the owner of the table.
+- `/etc/crontab` and the files in `/etc/cron.d/` have one more column after the time: the **user**.
+- cron reads changed tables again every minute. There is no need to restart it after an edit.
+
+## Watch it work
+
+In the first scenario, three tables are on the left, and on the right you see who runs the command of each line. The second one puts the table on disk next to the table cron holds in memory.
+
+<CrontabFilesAndUsersScene />
+
+Four things to look for:
+
+- Three places, [step 2](?s=0&step=2#anim-1): a system table has one more column, which says `root`.
+- Three places, [step 4](?s=0&step=4#anim-1): without the user column, the command is read as a user name.
+- Three places, [step 5](?s=0&step=5#anim-1): one dot in the file name, and the file is not read. Nothing is logged.
+- After an edit, [step 2](?s=1&step=2#anim-1): the table is read again by itself in the next minute.
+
+## The three places compared
+
+| Place | How to edit | Runs as | Shape of a line |
+|---|---|---|---|
+| personal table | `crontab -e` | the owner of the table | five time fields, command |
+| `/etc/crontab` | root, with an editor | the user named in the line | five time fields, user, command |
+| files in `/etc/cron.d/` | root, with an editor, or a package being installed | the user named in the line | five time fields, user, command |
+
+Three commands handle the personal table.
+
+| Command | What it does |
+|---|---|
+| `crontab -e` | opens it in an editor and checks the lines once you have saved and left |
+| `crontab -l` | shows the current table |
+| `crontab -r` | **removes the whole table** without asking |
+
+On the keyboard, `-r` is right next to `-e`. Write `crontab -ri` to be asked first. The tables are stored in `/var/spool/cron/crontabs/` under the account name, but those files are not meant to be edited directly.
+
+## Why a file under /etc is ignored
+
+`crontab -e` stops a wrong line before it is saved. Files under `/etc` are changed directly in an editor, so **nothing stops you**. cron simply drops them when it reads them.
+
+| Reason | What cron does | Log |
+|---|---|---|
+| the name has a character other than letters, digits, `_` and `-` | does not read it | **nothing** |
+| the owner is not root, or others may write to it | does not read it | yes |
+| a single line is wrong | drops the **whole file** | yes |
+| the last line does not end with a newline | drops the whole file | yes |
+
+The third row is the nasty one. If a file has ten lines and one of them is wrong, none of the ten will run. A missing user column leaves the entry below in the log. If the command is a single word on the last line of the file, it says `bad command` instead of `bad username`.
+
+```text
+Error: bad username; while reading /etc/cron.d/report
+(*system*report) ERROR (Syntax error, this crontab file will be ignored)
+```
+
+Read the log with `journalctl -u cron`. After changing a file in `/etc/cron.d`, always look a minute later.
+
+> The rule about names belongs to the cron of Debian and Ubuntu. Names such as `backup.sh` and `report.cron` all fall under it.
+
+## Once a day: just drop it into a directory
+
+If the exact time does not matter, you do not need a line in a table. Put an executable script into `/etc/cron.daily/` and it runs once a day. There are also `cron.hourly`, `cron.weekly` and `cron.monthly`.
+
+cron does not read these directories itself. `/etc/crontab` comes with a line that says "every morning, run the scripts of this directory one after another". The tool that does it, `run-parts`, **skips names with a dot** as well. Name the script `backup`, not `backup.sh`.
+
+> On a computer with anacron, such as an Ubuntu desktop, this line does nothing and anacron runs the same directory once a day instead. It is made for computers that are not always on.
+
+## Where to put a job
+
+| What you want | Where it belongs |
+|---|---|
+| a personal job under your own account | `crontab -e` |
+| a job of a program installed on a server, or one that several people maintain | one file in `/etc/cron.d/` |
+| something once a day, at any time | `/etc/cron.daily/` |
+
+A file in `/etc/cron.d` tells you by its name what the job belongs to, and removing the job means removing one file. A job in a personal table stays unseen until somebody looks into that account.
+
+## Check yourself
+
+<Quiz questions={CRONTAB_FILES_AND_USERS_QUIZ} />
+
+## Sources
+
+- Debian manual [cron(8)](https://manpages.debian.org/trixie/cron/cron.8.en.html). The three places, owner, mode and name rules for `/etc/cron.d`, checking for changes every minute, `cron.daily` and `run-parts`.
+- Debian manual [crontab(1)](https://manpages.debian.org/trixie/cron/crontab.1.en.html). `-e`, `-l`, `-r`, `-i`, and where the tables are stored.
+- Debian manual [crontab(5)](https://manpages.debian.org/trixie/cron/crontab.5.en.html). The user column of system tables and the example `/etc/crontab`.
+- Debian manual [run-parts(8)](https://manpages.debian.org/trixie/debianutils/run-parts.8.en.html). Only executable files, and the limit on characters in names.
+- Debian cron source [database.c](https://sources.debian.org/src/cron/3.0pl1-197/database.c/) and [user.c](https://sources.debian.org/src/cron/3.0pl1-197/user.c/). When a file is skipped and what is logged; one wrong line drops the file.
