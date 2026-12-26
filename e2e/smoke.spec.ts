@@ -2018,60 +2018,6 @@ test("BFS lesson in English", async ({ page }) => {
   await expect(player.getByRole("img", { name: "done 7" })).toBeVisible();
 });
 
-test("윈도우 레슨: 같은 폴더에서 cmd, PowerShell, CreateProcess 가 서로 다른 tool 을 고르는 재생기, 퀴즈 (CASE-037)", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/os/windows-env-path/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "윈도우 환경 변수와 PATH" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", { name: "tool 하나를 찾는 세 가지 순서 (예시 폴더)" });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  // 명령 프롬프트: 현재 디렉터리에서 .BAT 까지 붙여 보고 멈춘다
-  await slider.fill("1");
-  await expect(player.getByRole("img", { name: "cmd: C:\\lab\\cur hit" })).toBeVisible();
-  await snap(page, "winpath-player", testInfo.project.name);
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "run C:\\lab\\cur\\tool.bat" })).toBeVisible();
-  // 빈 폴더에서: 폴더를 먼저 고르므로 p3 의 tool.com 이 아니라 p2 의 tool.bat
-  await player.getByRole("radio", { name: "cmd, 빈 폴더에서", exact: true }).click();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "run C:\\lab\\p2\\tool.bat" })).toBeVisible();
-  // PowerShell: 현재 디렉터리는 건너뛴다
-  await player.getByRole("radio", { name: "PowerShell", exact: true }).click();
-  await slider.fill("2");
-  await expect(player.getByRole("img", { name: "ps: C:\\lab\\cur skip" })).toBeVisible();
-  await expect(player.getByText(".\\tool")).toBeVisible();
-  // CreateProcess: .exe 하나만 붙여 p3 의 tool.exe
-  await player.getByRole("radio", { name: "CreateProcess", exact: true }).click();
-  await slider.fill("2");
-  await expect(player.getByText("tool.bat 파일이 있지만")).toBeVisible();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "run C:\\lab\\p3\\tool.exe" })).toBeVisible();
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: "현재 디렉터리의 tool.bat" }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("Windows PATH lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/os/windows-env-path/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Windows environment variables and PATH" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "Three search orders for one name, tool (example folders)",
-  });
-  await player.getByRole("radio", { name: "CreateProcess", exact: true }).click();
-  const slider = player.getByRole("slider", { name: "Position" });
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "run C:\\lab\\p3\\tool.exe" })).toBeVisible();
-});
-
 test("데이터베이스 레슨: 중첩 루프 INNER, LEFT, 해시 조인 재생기와 NULL 비교, 퀴즈 (CASE-034, CASE-035, CASE-036)", async ({
   page,
 }, testInfo) => {
@@ -2135,16 +2081,12 @@ test("SQL join lesson in English", async ({ page }) => {
   await expect(player.getByRole("img", { name: "get 10 Dev" })).toBeVisible();
 });
 
-test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면의 넓은 배치는 넓은 화면 1.2배 이상)", async ({
-  page,
-  isMobile,
-}) => {
+test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽)", async ({ page, isMobile }) => {
   const allLegacyScalePaths = [
     "/learn/os/windows-registry/",
     "/learn/db/isolation-levels/",
     "/learn/os/windows-services/",
     "/learn/db/mvcc-snapshots/",
-    "/learn/os/windows-env-path/",
     "/learn/db/locks-deadlock/",
     "/learn/db/wal-crash-recovery/",
     "/learn/dsa/hash-table/",
@@ -2185,16 +2127,6 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
       expect(m.scale, path).toBeGreaterThanOrEqual(isMobile ? 0.95 : 1);
       expect(m.scrolls, path).toBe(false);
     }
-  }
-  // 660 장면(윈도우 PATH)의 넓은 배치는 넓은 화면에서 1.2배 이상 (DESIGN.md 17.4)
-  if (!isMobile) {
-    await page.goto("/learn/os/windows-env-path/");
-    const svg = page.locator("figure.anim .anim__body--single svg.stage-only-wide").first();
-    await svg.scrollIntoViewIfNeeded();
-    const scale = await svg.evaluate(
-      (el) => el.getBoundingClientRect().width / (el as SVGSVGElement).viewBox.baseVal.width,
-    );
-    expect(scale, "/learn/os/windows-env-path/").toBeGreaterThanOrEqual(1.2);
   }
   // 코드 패널 옆 장면도 1배 아래로 줄지 않는다 (BFS 가 240px 상한에 걸려 0.8배였던 일)
   await page.goto("/learn/dsa/bfs/");
@@ -2455,8 +2387,6 @@ test("스페이스바: 재생기에 초점이 있으면 재생/일시정지, 밖
 const SCENE_PAGES = [
   "/learn/dsa/bfs/",
   "/en/learn/dsa/bfs/",
-  "/learn/os/windows-env-path/",
-  "/en/learn/os/windows-env-path/",
   "/learn/db/sql-join/",
   "/en/learn/db/sql-join/",
   "/learn/dsa/dfs/",
@@ -2572,7 +2502,7 @@ for (const path of TARGET_SCENE_PAGES) {
                   }
                   // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                   for (const t of svg.querySelectorAll(
-                    ".stage-pdu-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-path-chip-label, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-dl-code, .stage-ipf-cell, .stage-pg-cell, .stage-ht-key, .stage-pr-bit, .stage-bs-value",
+                    ".stage-pdu-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-svc-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-dl-code, .stage-ipf-cell, .stage-pg-cell, .stage-ht-key, .stage-pr-bit, .stage-bs-value",
                   )) {
                     const rect = t.previousElementSibling;
                     if (!(rect instanceof SVGRectElement)) continue;
@@ -2802,6 +2732,9 @@ test("옛 레슨 주소: 나누기 전 레슨과 뺀 레슨의 주소는 그 묶
   // 나누기 전의 윈도우 드라이브와 경로 (v1.42.0)
   await page.goto("/learn/os/windows-paths/");
   await expect(page.getByRole("heading", { level: 1, name: "드라이브와 경로" })).toBeVisible();
+  // 나누기 전의 윈도우 환경 변수와 PATH (v1.44.0)
+  await page.goto("/learn/os/windows-env-path/");
+  await expect(page.getByRole("heading", { level: 1, name: "환경 변수와 PATH" })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
