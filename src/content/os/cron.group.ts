@@ -7,8 +7,8 @@ export const cronGroup = (old: LessonEntry): GroupEntry =>
     "cron",
     { ko: "예약 작업: cron 과 timer", en: "Scheduled jobs: cron and timers" },
     {
-      ko: "crontab 의 다섯 칸, 일 칸과 요일 칸의 규칙, 표가 사는 세 곳과 사용자, cron 이 명령에 주는 환경",
-      en: "The five fields of a crontab line, how the two day fields combine, the three places for tables and their users, and the environment cron gives a command",
+      ko: "crontab 의 다섯 칸, 일 칸과 요일 칸의 규칙, 표가 사는 세 곳과 사용자, cron 이 주는 환경, 출력이 가는 곳, 겹쳐 도는 작업과 자물쇠, 시간대와 서머타임",
+      en: "The five fields of a crontab line, how the two day fields combine, the three places for tables and their users, the environment cron gives a command, where its output goes, overlapping runs and locks, time zones and clock changes",
     },
     [
       lesson({
@@ -125,6 +125,63 @@ export const cronGroup = (old: LessonEntry): GroupEntry =>
             "percent sign",
             "crontab",
           ],
+        },
+        status: "published",
+      }),
+      lesson({
+        slug: "cron-job-output",
+        title: {
+          ko: "출력은 어디로 가나: 메일과 버려짐",
+          en: "Where the output goes: mailed or thrown away",
+        },
+        summary: {
+          ko: "작업의 두 출력을 모아 보내는 메일, 메일 프로그램이 없을 때 버려지는 출력, 파일과 저널로 남기는 법, 돌았는지와 성공했는지를 따로 확인하기",
+          en: "The mail that carries both outputs of a job, output thrown away when there is no mail program, keeping it in a file or the journal, and checking separately whether a job ran and whether it succeeded",
+        },
+        keywords: {
+          ko: ["MAILTO", "로그", "표준 출력", "표준 오류", "2>&1", "MTA", "systemd-cat", "종료 값"],
+          en: [
+            "MAILTO",
+            "log",
+            "standard output",
+            "standard error",
+            "2>&1",
+            "MTA",
+            "systemd-cat",
+            "exit status",
+          ],
+        },
+        status: "published",
+      }),
+      lesson({
+        slug: "cron-overlap-and-flock",
+        title: {
+          ko: "겹쳐 도는 작업과 flock: 하나만 돌게 하기",
+          en: "Overlapping runs and flock: only one at a time",
+        },
+        summary: {
+          ko: "앞의 실행을 기다리지 않는 cron, 겹치면 생기는 문제, 건너뛰는 flock -n 과 기다리는 flock, 표시 파일보다 나은 까닭",
+          en: "cron does not wait for the run before, what goes wrong when runs overlap, flock -n that skips and flock that waits, and why it beats a marker file",
+        },
+        keywords: {
+          ko: ["flock", "겹침", "중복 실행", "자물쇠", "잠금 파일", "동시 실행"],
+          en: ["flock", "overlap", "overlapping runs", "lock", "lock file", "run once"],
+        },
+        status: "published",
+      }),
+      lesson({
+        slug: "cron-timezone-and-dst",
+        title: {
+          ko: "cron 의 시간대와 서머타임: 서버의 시계 하나",
+          en: "Time zones and clock changes: cron goes by one clock",
+        },
+        summary: {
+          ko: "서버의 시간대 하나로 세는 cron, 9시간을 빼며 날짜와 요일이 바뀌는 함정, 시계가 앞으로 뛰는 밤과 뒤로 돌아가는 밤, UTC 로 두기",
+          en: "cron counts in the one time zone of the server, the trap of dates and weekdays that shift with it, the nights when the clock jumps ahead or goes back, and keeping servers on UTC",
+        },
+        keywords: {
+          ko: ["시간대", "타임존", "UTC", "서머타임", "TZ", "CRON_TZ", "timedatectl"],
+          en: ["time zone", "UTC", "daylight saving time", "DST", "TZ", "CRON_TZ", "timedatectl"],
         },
         status: "published",
       }),

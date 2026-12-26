@@ -40,19 +40,19 @@ describe("홈 표 줄 합치기", () => {
 
   it("묶음 페이지(depth 1): 리눅스 페이지의 단원은 파일 시스템, 입출력, 프로세스와 시그널, 시스템, 그 아래는 없다", () => {
     const linux = homeRows(sectionLessons(findSection("os", ["linux"])!), 1);
-    // 파일 시스템 16편 + 입출력 5편 + 프로세스와 시그널 15편(시그널 6 + fork 9) + 시스템 16편(systemd 11 + cron 5) = 52편
-    expect(linux).toHaveLength(52);
+    // 파일 시스템 16편 + 입출력 5편 + 프로세스와 시그널 15편(시그널 6 + fork 9) + 시스템 19편(systemd 11 + cron 8) = 55편
+    expect(linux).toHaveLength(55);
     expect(linux[0].unit?.title.ko).toBe("파일 시스템");
     expect(linux[0].rest.map((g) => g.title.ko)).toEqual(["리눅스 디렉터리와 마운트"]);
     expect(linux[5].rest.map((g) => g.title.ko)).toEqual(["리눅스 파일 권한과 umask"]);
     expect(linux[11].rest.map((g) => g.title.ko)).toEqual(["inode 와 링크"]);
     expect(linux.map((r) => r.unitSpan)).toEqual([
       16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 19, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     ]);
     expect(linux[16].unit?.title.ko).toBe("입출력");
     expect(linux[21].unit?.title.ko).toBe("프로세스와 시그널");
-    // 시스템 단원은 systemd 묶음 11편과 cron 묶음 5편
+    // 시스템 단원은 systemd 묶음 11편과 cron 묶음 8편
     expect(linux[36].unit?.title.ko).toBe("시스템");
     expect(linux[36].rest.map((g) => g.title.ko)).toEqual(["systemd 와 유닛"]);
     expect(linux[47].rest.map((g) => g.title.ko)).toEqual(["예약 작업: cron 과 timer"]);

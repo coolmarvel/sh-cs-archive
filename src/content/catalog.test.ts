@@ -188,6 +188,9 @@ describe("catalog", () => {
       "cron-day-fields",
       "crontab-files-and-users",
       "cron-job-environment",
+      "cron-job-output",
+      "cron-overlap-and-flock",
+      "cron-timezone-and-dst",
       "cron-timers",
     ]);
     expect(sectionLessons(findSection("os", [])!).length).toBe(

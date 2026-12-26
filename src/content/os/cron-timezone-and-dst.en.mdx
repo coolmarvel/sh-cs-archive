@@ -1,0 +1,88 @@
+import { CronTimezoneAndDstScene } from "@/animations/cron-timezone-and-dst/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { CRON_TIMEZONE_AND_DST_QUIZ } from "./cron-timezone-and-dst.quiz";
+
+Write "call me at nine" to a friend abroad, and the friend will call at nine by **their own clock**, even if it is evening where you are.
+
+The times in a crontab are read by the server's clock, too. Servers are often set to UTC. If you want nine in the morning in Seoul and write `0 9 * * *`, the job runs at six in the evening in Seoul.
+
+## At a glance
+
+- cron counts in one time zone, the server's. A `TZ` line in the table does not move the run.
+- If the server is on UTC, subtract nine hours from the time in Seoul. The date and the weekday may change with it.
+- When daylight saving time moves the clock by an hour, a daily job is neither lost nor run twice.
+
+## Watch it work
+
+The first scenario puts the server's clock and the clock in Seoul side by side. The other two show nights on which the clock moves by an hour. The text below the time line is what the clock on the wall says. A box above the line is one run, and the text in it is the time the table asked for. An orange box was run late to make up for a lost time. A dashed box had the right time but was not run.
+
+<CronTimezoneAndDstScene />
+
+Four things to look for:
+
+- One time zone, [step 1](?s=0&step=1#anim-1): it runs when the server says nine. In Seoul it is evening.
+- One time zone, [step 2](?s=0&step=2#anim-1): `TZ` matters only to the command that is started.
+- The clock jumps ahead, [step 2](?s=1&step=2#anim-1): the job for 02:30, a time missing today, runs at 03:00.
+- The clock goes back, [step 3](?s=2&step=3#anim-1): at the second 01:30 the job is not run again.
+
+## Write the server's time
+
+cron uses the time zone set by the server's `/etc/localtime`. It cannot be different for each user. `timedatectl` shows the current setting.
+
+| Wanted in Seoul | In the table of a UTC server |
+|---|---|
+| every day 09:00 | `0 0 * * *` |
+| every day 03:00 | `0 18 * * *` (18:00 the day before) |
+| Monday 08:00 | `0 23 * * 0` (Sunday 23:00) |
+| the 1st of each month 00:00 | not possible with the five fields alone: it is 15:00 on the last day of the month before |
+
+The last two are the trap. Subtracting nine hours can take you into the day before, and then the weekday or day field has to change as well.
+
+If the arithmetic is a nuisance, you can change the server's time zone. That also changes the times of all other jobs and logs, so do it only on a server of your own.
+
+```text
+timedatectl set-timezone Asia/Seoul
+systemctl restart cron
+```
+
+The second line is for older versions. Debian's cron up to November 2022 did not notice by itself that the time zone had changed. The cron of Ubuntu 22.04 is one of them.
+
+> cronie, the cron of other distributions, lets each table choose its zone with `CRON_TZ`. The cron of Debian and Ubuntu does not have this.
+
+## The nights when the clock moves
+
+Korea has no daylight saving time today. But if a server is set to New York or Berlin, its clock jumps an hour ahead or goes an hour back twice a year.
+
+cron wakes up every minute and compares the time now with **the last minute whose jobs it has handled**. If the time now is more than a few minutes ahead of that mark, or behind it, cron takes it that the clock was changed. After a step back, the mark stays where it is until the clock has passed it again. That is how cron recognizes the second 01:30.
+
+| Change of the clock | A job at a fixed time, `30 2 * * *` | A job that starts with a star, `*/30 * * * *` |
+|---|---|---|
+| ahead, under 3 hours | the skipped run is made up at once | follows the new time; nothing is made up |
+| back, under 3 hours | not run again when the same time returns | follows the new time and runs that much more often |
+| more than 3 hours | counted from the new time | counted from the new time |
+
+What decides is **whether the minute or the hour field starts with `*`**. So the hourly `0 * * * *` and `@hourly` belong to the star jobs, too.
+
+## UTC is the better choice for a server
+
+On a server set to UTC there are no nights when the clock jumps. The logs of servers in several countries can be compared directly. In return, a person has to do the arithmetic. Leave the intended time in a comment, and the next reader will not be confused.
+
+```text
+# server is on UTC; Monday 08:00 in Seoul
+0 23 * * 0 /opt/app/weekly.sh
+```
+
+If you have to use a zone with daylight saving time, keep daily jobs away from the hours when its clock changes. In New York and Berlin that is between one and three in the morning.
+
+## Check yourself
+
+<Quiz questions={CRON_TIMEZONE_AND_DST_QUIZ} />
+
+## Sources
+
+- Debian manual, [crontab(5)](https://manpages.debian.org/trixie/cron/crontab.5.en.html): one time zone; `TZ` affects only the commands (LIMITATIONS).
+- Debian manual, [cron(8)](https://manpages.debian.org/trixie/cron/cron.8.en.html): `/etc/localtime`, how clock changes under three hours are handled, and the exception for jobs with a star.
+- Debian cron source, [cron.c](https://sources.debian.org/src/cron/3.0pl1-197/cron.c/): the main loop that compares with the last minute whose jobs were handled.
+- [Change log](https://changelogs.ubuntu.com/changelogs/pool/main/c/cron/cron_3.0pl1-200ubuntu1/changelog) of Ubuntu's cron: the time zone is now checked every time (3.0pl1-152).
+- Linux manual, [crontab(5), cronie](https://man7.org/linux/man-pages/man5/crontab.5.html): `CRON_TZ`.
+- NIST, [Daylight Saving Time Rules](https://www.nist.gov/pml/time-and-frequency-division/popular-links/daylight-saving-time-dst): the days and times of the change in the United States.

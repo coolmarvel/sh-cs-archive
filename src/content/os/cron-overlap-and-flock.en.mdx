@@ -1,0 +1,81 @@
+import { CronOverlapAndFlockScene } from "@/animations/cron-overlap-and-flock/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { CRON_OVERLAP_AND_FLOCK_QUIZ } from "./cron-overlap-and-flock.quiz";
+
+A bus leaves every five minutes, but one round takes seven. So there are two buses on the road. With buses that is fine. If two people change the same account book at the same time, the book ends up in a mess.
+
+cron is like the bus timetable. When the time comes it sends the next one off and **does not look whether the last one is back**. If only one may run at a time, the job itself has to take a lock. The command for this is `flock`.
+
+## At a glance
+
+- When the time comes, cron starts the job again, even if the last run has not finished.
+- `flock -n file command` ends at once if a run is already going on.
+- Without `-n` it waits. If the job always takes longer than the interval, the queue gets longer and longer.
+
+## Watch it work
+
+Time runs from left to right, and each row is one run. The vertical line is now. A green bar is a run that is alone, red bars overlap, and a grey bar is a finished run. A dashed box is the time spent waiting for the lock.
+
+<CronOverlapAndFlockScene />
+
+Four things to look for:
+
+- As it is, [step 1](?s=0&step=1#anim-1): the second run starts although the first is not done.
+- flock -n, [step 1](?s=1&step=1#anim-1): the second run does not get the lock and ends at once.
+- flock -n, [step 3](?s=1&step=3#anim-1): the third run starts on time.
+- Without -n, [step 4](?s=2&step=4#anim-1): the delays add up.
+
+## What is wrong with overlapping?
+
+A light job that only reads just gets a little slower. A job that **changes** something, or a heavy one, is another matter.
+
+| Job | When two runs overlap |
+|---|---|
+| writes a file | each may read or overwrite the other's half-written file |
+| works through waiting orders | the same order may be processed twice |
+| computes heavy totals | the runs slow each other down, and two become three, then four |
+
+The third case is the dangerous one. A job that usually needs three minutes one day takes more than five, and the overlapping begins. Overlapping runs slow each other down, and the slower they get, the more of them overlap.
+
+## Wrapping the job in flock
+
+```text
+*/5 * * * * flock -n /opt/app/report.lock /opt/app/report.sh
+```
+
+`flock` opens the first file, locks it, and then starts the command that follows. If the file does not exist, it is created, so the account that runs the job must be able to write there. Nothing is written into the file. It is only something for the runs to compete for.
+
+| Written as | If it is already locked | Good for |
+|---|---|---|
+| `flock -n` | ends at once with exit status 1 | jobs that may skip a turn |
+| `flock -w 60` | waits up to 60 seconds, then gives up | jobs that may be a little late |
+| `flock` | waits until the lock is free | jobs that must never be skipped and normally finish in time |
+
+A run skipped by `-n` says nothing. To notice it, choose an exit status that the job itself never uses, such as `-E 99`, and have a line written when it appears. By default cron does not record exit statuses.
+
+## When is the lock released?
+
+What counts for `flock` is not whether the file **exists**, but whether **a process has it open and locked**. When the process ends, the operating system closes the file and releases the lock with it. The same is true if the process dies suddenly.
+
+| | A marker file of your own | `flock` |
+|---|---|---|
+| "locked" means | the file exists | an open file carries a lock |
+| two arrive at once | both may see no file and go ahead | the operating system lets only one pass |
+| the job dies suddenly | the file stays and blocks every later run | released by itself |
+
+So it does no harm that the lock file stays on the disk. Do not delete it either. If you delete a file that somebody holds, the next run creates and locks a **new file** of the same name, and two run together after all. [A deleted file that is still open](/en/learn/os/unlink-and-deleted-open-files/) explains why.
+
+## Two things to watch
+
+- A process that the job leaves running in the background inherits the open file, and the lock lasts as long as that process lives. Write `flock -n -o` to keep it from inheriting the file.
+- A lock file on a server's own disk works only inside that server. With the same table on three servers, one run per server goes on, three in all.
+
+## Check yourself
+
+<Quiz questions={CRON_OVERLAP_AND_FLOCK_QUIZ} />
+
+## Sources
+
+- Linux manual, [flock(1)](https://man7.org/linux/man-pages/man1/flock.1.html): creates and locks the file, waits by default; `-n`, `-w`, `-E`, `-o` and the exit status.
+- Linux manual, [flock(2)](https://man7.org/linux/man-pages/man2/flock.2.html): the lock belongs to the open file and is released when every copy is closed.
+- Debian cron source, [cron.c](https://sources.debian.org/src/cron/3.0pl1-197/cron.c/) and [job.c](https://sources.debian.org/src/cron/3.0pl1-197/job.c/): lines that match are queued and all of them started; earlier runs are not checked.

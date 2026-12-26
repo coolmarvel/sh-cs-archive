@@ -1,0 +1,104 @@
+import { CronJobOutputScene } from "@/animations/cron-job-output/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { CRON_JOB_OUTPUT_QUIZ } from "./cron-job-output.quiz";
+
+A printer runs in an empty office. If the page has a name on it, it goes into that person's mailbox; if not, it goes into the bin. The next morning nobody can tell what was printed.
+
+A job that runs at two in the morning is in the same position. There is no screen to show an error on. cron collects the output and tries to send it by **mail**. If it cannot, it **throws the output away**. That is why the table should also say where the output goes.
+
+## At a glance
+
+- cron collects a job's standard output and standard error and mails both to the account the job runs as.
+- Without a program that sends mail, the output is thrown away. On Ubuntu you have to install such a program yourself.
+- With `>> file 2>&1`, both kinds of output stay in a file.
+
+## Watch it work
+
+At the top is the command as written in the table. The teal line is standard output, the red one is standard error. Follow the two from the job to the place where they end up. On a wide screen you also see the line that is left in the journal.
+
+<CronJobOutputScene />
+
+Four things to look for:
+
+- With no redirection, [step 2](?s=0&step=2#anim-1): a server with a mail program. Both lines are mailed.
+- With no redirection, [step 3](?s=0&step=3#anim-1): a server without one. Both lines are thrown away.
+- Into a file, [step 1](?s=1&step=1#anim-1): with `>>` alone, the error line is missing.
+- Into a file, [step 3](?s=1&step=3#anim-1): with `2>&1` added, both lines are kept.
+
+## Who gets the mail
+
+cron collects the output until the job has ended. If the job printed even one character, one mail is sent. If it printed nothing, there is no mail.
+
+| In the table | Who receives it |
+|---|---|
+| nothing | the account the job runs as; for a personal table, its owner |
+| `MAILTO=ops` | `ops` |
+| `MAILTO=""` | nobody; the output is thrown away |
+
+It is not cron that delivers the mail but another program, called an MTA (mail transfer agent). Without one, cron throws the output away and leaves a single line in the journal.
+
+```text
+(CRON) info (No MTA installed, discarding output)
+```
+
+All you learn is that the job printed something. What it printed is gone.
+
+## Into a file
+
+```text
+0 2 * * * /opt/app/report.sh >> /var/log/app/report.log 2>&1
+```
+
+| Piece | Meaning |
+|---|---|
+| `>> file` | append standard output to the end of the file; a single `>` starts the file anew each time |
+| `2>&1` | send standard error (2) to where standard output (1) goes at this moment |
+
+In the other order, `2>&1 >> file`, errors do not reach the file. [The order of redirections](/en/learn/os/redirection-order-and-2-to-1/) explains why.
+
+Three things to take care of:
+
+- Write the file with its absolute path. A relative path starts in the home directory.
+- The account that runs the job must be able to write there. If the file cannot be opened, the shell **does not start the command at all**.
+- The file keeps growing. Cut it with [logrotate](/en/learn/os/rename-atomic-replace-and-logrotate/).
+
+The second one is hard to find. If nobody has created the directory, the shell says so, but even this message goes to cron, and without a mail program it is thrown away, too.
+
+```text
+/bin/sh: 1: cannot create /var/log/app/report.log: Directory nonexistent
+```
+
+## Into the journal
+
+On a server that uses systemd, the [journal](/en/learn/os/systemd-journal/) can take the place of the file. Every line gets a time, and the journal removes old lines by itself.
+
+```text
+0 2 * * * systemd-cat -t report /opt/app/report.sh
+```
+
+`systemd-cat` connects both outputs of the command to the journal. To read them, use the name given with `-t`: `journalctl -t report`.
+
+## Did it run, and did it succeed?
+
+| Question | Where to look |
+|---|---|
+| Was it started? | the `CMD` line in `journalctl -u cron` |
+| What did it print? | the file or journal chosen above |
+| Did it succeed? | by default cron does not record it; the job has to |
+
+The `CMD` line only means that the command was **started**. A job that failed at once has the same line. If the script prints its exit status before it ends, you will find it later.
+
+A surer way is to turn this around. Let the job send a signal when it **succeeds**, and raise an alarm when the signal does not come in time. This also reveals the days on which the job was never started.
+
+## Check yourself
+
+<Quiz questions={CRON_JOB_OUTPUT_QUIZ} />
+
+## Sources
+
+- Debian manual, [crontab(5)](https://manpages.debian.org/trixie/cron/crontab.5.en.html): `MAILTO` and an empty `MAILTO`, the example `>> $HOME/tmp/out 2>&1`.
+- Debian manual, [cron(8)](https://manpages.debian.org/trixie/cron/cron.8.en.html): output is mailed; `-L` chooses what is logged, and the default is only the start of a job.
+- Debian cron source, [do_command.c](https://sources.debian.org/src/cron/3.0pl1-197/do_command.c/): both outputs are collected and sent after the job has ended; the log line when there is no MTA.
+- POSIX.1-2024, [Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html): a file that cannot be opened makes the redirection fail (2.7), and the shell reports the error (2.8.1).
+- Ubuntu package [cron](https://packages.ubuntu.com/noble/cron): a mail program is only suggested, not installed along with it.
+- Linux manual, [systemd-cat(1)](https://man7.org/linux/man-pages/man1/systemd-cat.1.html): connects both outputs of a command to the journal.

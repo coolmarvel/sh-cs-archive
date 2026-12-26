@@ -1,0 +1,104 @@
+import { CronJobOutputScene } from "@/animations/cron-job-output/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { CRON_JOB_OUTPUT_QUIZ } from "./cron-job-output.quiz";
+
+아무도 없는 사무실에서 프린터가 종이를 뽑습니다. 받을 사람이 정해져 있으면 우편함에 꽂히고, 아니면 휴지통으로 갑니다. 아침에 출근해서는 무엇이 찍혔는지 알 길이 없습니다.
+
+밤 2시에 도는 작업도 그렇습니다. 오류를 보여 줄 화면이 없습니다. cron 은 출력을 모아 **메일**로 보내려 하고, 보낼 수 없으면 **버립니다**. 그래서 출력이 갈 곳을 표에 함께 적어 둡니다.
+
+## 한눈에 보기
+
+- cron 은 작업의 표준 출력과 표준 오류를 모아, 작업을 돌린 계정에게 메일로 보낸다.
+- 메일을 보내는 프로그램이 없으면 출력을 버린다. 우분투에서는 그 프로그램을 따로 깔아야 한다.
+- `>> 파일 2>&1` 을 붙이면 두 출력이 모두 파일에 남는다.
+
+## 애니메이션으로 보기
+
+맨 위가 표에 적은 명령입니다. 청록 줄은 표준 출력, 빨간 줄은 표준 오류입니다. 두 줄이 작업에서 나와 어디에 닿는지를 따라갑니다. 넓은 화면에는 저널에 남는 줄도 함께 보입니다.
+
+<CronJobOutputScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 적지 않으면 [2단계](?s=0&step=2#anim-1): 메일 프로그램이 있는 서버. 두 줄이 함께 메일로 간다.
+- 적지 않으면 [3단계](?s=0&step=3#anim-1): 메일 프로그램이 없는 서버. 두 줄 다 버려진다.
+- 파일로 남기기 [1단계](?s=1&step=1#anim-1): `>>` 만 적으면 오류 줄이 빠진다.
+- 파일로 남기기 [3단계](?s=1&step=3#anim-1): `2>&1` 까지 적으면 둘 다 남는다.
+
+## 메일은 누구에게 가나
+
+cron 은 작업이 끝날 때까지 출력을 모읍니다. 한 글자라도 찍었으면 메일을 한 통 보내고, 아무것도 찍지 않았으면 보내지 않습니다.
+
+| 표에 적은 것 | 받는 사람 |
+|---|---|
+| 아무것도 안 적음 | 작업을 돌린 계정. 개인 표라면 표의 주인 |
+| `MAILTO=ops` | `ops` |
+| `MAILTO=""` | 아무도 받지 않는다. 출력은 버려진다 |
+
+메일을 실제로 나르는 것은 cron 이 아니라 다른 프로그램입니다. MTA(mail transfer agent)라고 부릅니다. 이것이 없으면 cron 은 출력을 버리고 저널에 한 줄만 남깁니다.
+
+```text
+(CRON) info (No MTA installed, discarding output)
+```
+
+작업이 무언가를 찍었다는 것만 알 수 있습니다. 무엇을 찍었는지는 사라졌습니다.
+
+## 파일로 남기기
+
+```text
+0 2 * * * /opt/app/report.sh >> /var/log/app/report.log 2>&1
+```
+
+| 조각 | 뜻 |
+|---|---|
+| `>> 파일` | 표준 출력을 파일 끝에 이어 적는다. `>` 하나면 돌 때마다 새로 쓴다 |
+| `2>&1` | 표준 오류(2)를 표준 출력(1)이 지금 가는 곳으로 보낸다 |
+
+차례를 바꾸어 `2>&1 >> 파일` 로 적으면 오류는 파일에 남지 않습니다. 까닭은 [리다이렉션의 차례](/learn/os/redirection-order-and-2-to-1/)에서 봅니다.
+
+세 가지를 함께 챙깁니다.
+
+- 파일은 절대 경로로 적는다. 상대 경로는 홈 디렉터리에서 시작한다.
+- 작업을 돌리는 계정이 쓸 수 있는 곳이어야 한다. 파일을 열지 못하면 셸은 **명령을 아예 띄우지 않는다**.
+- 파일은 계속 자란다. [logrotate](/learn/os/rename-atomic-replace-and-logrotate/) 로 잘라 낸다.
+
+둘째가 찾기 어려운 함정입니다. 디렉터리를 만들어 두지 않으면 셸이 이런 말을 남기는데, 이 말마저 cron 에게 갑니다. 메일 프로그램이 없으면 역시 버려집니다.
+
+```text
+/bin/sh: 1: cannot create /var/log/app/report.log: Directory nonexistent
+```
+
+## 저널로 보내기
+
+systemd 를 쓰는 서버라면 파일 대신 [저널](/learn/os/systemd-journal/)에 남길 수도 있습니다. 시각이 저절로 붙고, 오래된 줄도 저널이 알아서 지웁니다.
+
+```text
+0 2 * * * systemd-cat -t report /opt/app/report.sh
+```
+
+`systemd-cat` 은 뒤에 적은 명령의 두 출력을 모두 저널에 잇습니다. 볼 때는 `-t` 로 붙인 이름을 써서 `journalctl -t report` 로 봅니다.
+
+## 돌았나, 성공했나
+
+| 알고 싶은 것 | 보는 곳 |
+|---|---|
+| 띄우기는 했나 | `journalctl -u cron` 의 `CMD` 줄 |
+| 무엇을 찍었나 | 위에서 정한 파일이나 저널 |
+| 성공했나 | 기본 설정의 cron 은 적지 않는다. 작업이 스스로 남긴다 |
+
+`CMD` 줄은 명령을 **띄웠다**는 뜻일 뿐입니다. 시작하자마자 실패한 작업도 똑같이 적힙니다. 스크립트가 끝나기 전에 종료 값을 함께 찍어 두면 나중에 찾기 쉽습니다.
+
+더 확실한 방법은 거꾸로 하는 것입니다. 작업이 **성공했을 때** 신호를 보내게 하고, 제때 신호가 오지 않으면 알림을 받습니다. 작업이 아예 뜨지 않은 날도 이 방법으로는 드러납니다.
+
+## 확인 퀴즈
+
+<Quiz questions={CRON_JOB_OUTPUT_QUIZ} />
+
+## 출처
+
+- 데비안 매뉴얼 [crontab(5)](https://manpages.debian.org/trixie/cron/crontab.5.en.html). `MAILTO` 와 빈 `MAILTO`, `>> $HOME/tmp/out 2>&1` 의 예.
+- 데비안 매뉴얼 [cron(8)](https://manpages.debian.org/trixie/cron/cron.8.en.html). 출력을 메일로 보냄, 무엇을 기록할지 정하는 `-L` 과 기본값(시작만).
+- 데비안 cron 소스 [do_command.c](https://sources.debian.org/src/cron/3.0pl1-197/do_command.c/). 두 출력을 모아 작업이 끝난 뒤 보냄, MTA 가 없을 때의 기록.
+- POSIX.1-2024 [Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html). 파일을 열지 못하면 리다이렉션이 실패하고(2.7), 셸이 오류를 알림(2.8.1).
+- 우분투 꾸러미 [cron](https://packages.ubuntu.com/noble/cron). 메일 프로그램은 제안(suggests)일 뿐 함께 깔리지 않음.
+- 리눅스 매뉴얼 [systemd-cat(1)](https://man7.org/linux/man-pages/man1/systemd-cat.1.html). 명령의 두 출력을 저널에 이음.
