@@ -167,7 +167,7 @@ function buildFourStores(ko: boolean): Frame<VirtualFsState>[] {
         activeIdx: 3,
         fsType: "tmpfs",
         fsWhere: ko ? "휘발성 RAM (+스왑)" : "volatile RAM (+swap)",
-        fsBehavior: ko ? "빠른 임시 저장, 재부팅 삭제" : "fast RAM, wiped on boot",
+        fsBehavior: ko ? "빠르고, 재부팅하면 비워짐" : "fast RAM, wiped on boot",
         fsExample: "/run (PID, socket)",
         verdict: ko
           ? "/run (tmpfs): 디스크가 아닌 RAM 위의 파일 시스템"

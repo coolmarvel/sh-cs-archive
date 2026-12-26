@@ -2801,6 +2801,15 @@ test("갈피와 목차의 주제, 단원 이름을 눌러 그 아래 레슨 표�
   await crumbs.getByRole("link", { name: "리눅스", exact: true }).click();
   await expect(page).toHaveURL(/\/learn\/os\/linux\/$/);
   await expect(page.getByRole("heading", { level: 1, name: "리눅스" })).toBeVisible();
+  // 좁은 화면에서 링크 칸이 44px 로 높아져도 지금 페이지 이름은 같은 글자 줄에 선다
+  const tops = await crumbs.getByRole("listitem").evaluateAll((items) =>
+    items.map((li) => {
+      const text = document.createRange();
+      text.selectNodeContents(li.querySelector("a") ?? li);
+      return text.getBoundingClientRect().top;
+    }),
+  );
+  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
   // 묶음 페이지도 주제 페이지처럼 제목 아래 요약 한 줄
   await expect(page.locator(".page__lead")).toHaveText(
     "리눅스의 파일 시스템, 입출력, 프로세스, 서비스와 예약 작업",
@@ -2959,6 +2968,7 @@ test("전체 페이지 정적 HTML 검사: 쪽 목차와 절 제목 일치(CASE-
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "HTML 내용만 보므로 한 프로젝트면 된다");
+  test.slow(); // 모든 쪽을 받으므로 쪽 수만큼 늘어난다
   await page.goto("/");
   const pattern = `${GLUE_AFTER.source.slice(0, -1)}[ \\t]+(?:${PARTICLES.join("|")})(?=[\\s.,:;!?)\\]"']|$)`;
   // 그리지 않고 HTML 을 병렬 fetch + DOMParser 로 읽어 500여 쪽 전체를 수 초 안에 검사한다 (ADR-0017)
@@ -2972,7 +2982,8 @@ test("전체 페이지 정적 HTML 검사: 쪽 목차와 절 제목 일치(CASE-
         el?.closest("pre, svg, script, style, .sr-only, textarea");
 
       const inspect = async (path: string) => {
-        const html = await (await fetch(path)).text();
+        // 쪽마다 실린 스크립트 글(HTML 의 9할)은 볼 것이 없으므로 풀기 전에 덜어 낸다
+        const html = (await (await fetch(path)).text()).replace(/<script[\s\S]*?<\/script>/g, "");
         const doc = new DOMParser().parseFromString(html, "text/html");
         // CASE-331: 레슨 쪽 목차와 본문 절 제목 일치
         if (doc.querySelector(".lesson__body")) {
