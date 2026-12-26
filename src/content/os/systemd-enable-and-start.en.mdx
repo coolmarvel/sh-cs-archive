@@ -1,0 +1,96 @@
+import { SystemdEnableAndStartScene } from "@/animations/systemd-enable-and-start/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SYSTEMD_ENABLE_AND_START_QUIZ } from "./systemd-enable-and-start.quiz";
+
+Think of an alarm clock. One button makes it ring now, and another sets it to ring tomorrow morning. Setting it does not make it ring now, and trying it out now does not make it ring tomorrow.
+
+For a service, these two buttons are `systemctl start` and `systemctl enable`.
+
+## At a glance
+
+- `start` and `stop` begin and end the process **now**. They leave nothing on disk.
+- `enable` and `disable` create and remove a link that is looked at **during boot**. They do not touch what is running.
+- `mask` keeps a unit from being started in any way at all.
+
+## Watch it work
+
+On the left is the disk, which survives a power-off. On the right is memory, which does not. The box at the top is what has just been done.
+
+<SystemdEnableAndStartScene />
+
+Four places are worth a closer look.
+
+- start alone, [step 3](?s=0&step=3#anim-1): after switching the machine on again, app is not there. `start` was for this one time.
+- enable, [step 1](?s=1&step=1#anim-1): a link appears, and the right side is still empty.
+- enable, [step 5](?s=1&step=5#anim-1): the link is removed, and the running app carries on.
+- mask, [step 4](?s=2&step=4#anim-1): even a `start` typed by hand is refused.
+
+## enable creates a single link
+
+`enable` looks at the `[Install]` section of the unit file. If it says `WantedBy=multi-user.target`, a [symbolic link](/en/learn/os/symbolic-links-and-traps/) to the unit file is created in the directory named after that target.
+
+```text
+$ systemctl enable app.service
+Created symlink '/etc/systemd/system/multi-user.target.wants/app.service' -> '/etc/systemd/system/app.service'.
+$ systemctl is-enabled app.service
+enabled
+$ systemctl is-active app.service
+inactive
+```
+
+The service has been hooked in but not started, so the last line says `inactive`.
+
+`multi-user.target` is the name of the point in the boot where ordinary services gather. A link in its `.wants` directory makes `multi-user.target` **ask for app**, so app comes up during boot. That point is the subject of [Targets](/en/learn/os/systemd-targets/).
+
+> This is output from a container with systemd 259. The arrow is really a Unicode character and is written as `->` here.
+
+## Four combinations
+
+Whether it runs now and whether it starts at boot are **two separate questions**, so there are four answers.
+
+| | Running now | Stopped now |
+|---|---|---|
+| Starts at boot | An ordinary server | Hooked in, but never started |
+| Does not start at boot | Started, but never hooked in | A service that is not used |
+
+The most common accident is the one at the bottom left. A service that ran well for months is gone on the day of a reboot. For a new service it is safer to do both at once.
+
+```bash
+systemctl enable --now app.service    # hook it in and start it now
+systemctl disable --now app.service   # unhook it and stop it now
+```
+
+## mask: nobody can start it
+
+`disable` only takes the unit off the boot list. It still comes up when someone types `start`, when another unit asks for it with `Wants=`, or when a timer goes off.
+
+To really block it, use `mask`. It creates a link with the unit's name in `/etc/systemd/system` that points to the empty device `/dev/null`. This directory comes before the package's directory, so the unit file from the package is **hidden completely**.
+
+| | At boot | `start` by hand | Another unit asks for it |
+|---|---|---|---|
+| `disable` | Does not start | Starts | Starts |
+| `mask` | Does not start | Refused | Refused |
+
+`unmask` undoes it. A forgotten mask turns into a puzzling failure later, so write down why you did it.
+
+> If a unit file of your own is already in `/etc/systemd/system`, there is no room for the link and `mask` fails. Think of app.service in the scene as a file installed by a package.
+
+## What is-enabled says
+
+| Word | Meaning |
+|---|---|
+| `enabled` | It is hooked in to start at boot |
+| `disabled` | It has an `[Install]` section but is not hooked in |
+| `static` | It has no `[Install]` section, so it cannot be hooked in. It starts when another unit asks for it |
+| `masked` | It is blocked |
+
+`static` is not a fault. A service that a timer calls does not need `[Install]`. Then it is **the timer that you enable**, not the service. You can see such a pair in [cron and systemd timers](/en/learn/os/cron-timers/).
+
+## Check yourself
+
+<Quiz questions={SYSTEMD_ENABLE_AND_START_QUIZ} />
+
+## Sources
+
+- systemd manual [systemctl(1)](https://www.freedesktop.org/software/systemd/man/262/systemctl.html). `enable` creates links according to `[Install]` and does not start anything; enabling and starting are independent; `--now`; `disable`; `mask` links to `/dev/null` and fails if a file of that name is already in `/etc`; the words printed by `is-enabled`.
+- systemd manual [systemd.unit(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.unit.html). `WantedBy=` and the `.wants/` directory, and that a unit linked to `/dev/null` counts as masked.

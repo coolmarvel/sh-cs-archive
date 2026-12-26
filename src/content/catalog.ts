@@ -44,6 +44,7 @@ import { LINUX_PERMISSIONS_GROUP } from "./os/linux-permissions.group";
 import { LINUX_INODE_LINKS_GROUP } from "./os/linux-inode-links.group";
 import { LINUX_FD_PIPES_GROUP } from "./os/linux-fd-pipes.group";
 import { LINUX_SIGNALS_GROUP } from "./os/linux-signals.group";
+import { SYSTEMD_GROUP } from "./os/systemd.group";
 
 export type { CatalogNode, GroupEntry, LessonEntry, LessonStatus, Topic } from "./catalog-model";
 
@@ -143,82 +144,7 @@ export const TOPICS: readonly Topic[] = [
               en: "Running services and scheduled jobs with systemd and cron",
             },
             [
-              lesson({
-                slug: "systemd-units",
-                title: {
-                  ko: "systemd 와 유닛",
-                  en: "systemd and units",
-                },
-                summary: {
-                  ko: "PID 1 서비스 관리자, 유닛 파일과 드롭인, Type= 와 시작 완료, 요구와 순서를 따로 적는 의존, enable 과 target, ACTIVE 와 SUB 상태, Restart= 와 시작 횟수 제한, SIGTERM 에서 SIGKILL 까지의 멈춤과 cgroup, 자바 서비스와 SuccessExitStatus=143, journalctl",
-                  en: "The PID 1 service manager, unit files and drop-ins, Type= and when start-up completes, dependencies that separate requirement from ordering, enable and targets, ACTIVE and SUB states, Restart= and the start rate limit, stopping from SIGTERM to SIGKILL and cgroups, Java services and SuccessExitStatus=143, and journalctl",
-                },
-                keywords: {
-                  ko: [
-                    "systemd",
-                    "systemctl",
-                    "유닛",
-                    "유닛 파일",
-                    "서비스",
-                    "드롭인",
-                    "daemon-reload",
-                    "Type=exec",
-                    "Wants",
-                    "After",
-                    "Requires",
-                    "의존",
-                    "enable",
-                    "target",
-                    "런레벨",
-                    "multi-user.target",
-                    "network-online.target",
-                    "Restart",
-                    "RestartSec",
-                    "StartLimitBurst",
-                    "reset-failed",
-                    "TimeoutStopSec",
-                    "KillMode",
-                    "cgroup",
-                    "SuccessExitStatus",
-                    "143",
-                    "journalctl",
-                    "저널",
-                    "PID 1",
-                  ],
-                  en: [
-                    "systemd",
-                    "systemctl",
-                    "unit",
-                    "unit file",
-                    "service",
-                    "drop-in",
-                    "daemon-reload",
-                    "Type=exec",
-                    "Wants",
-                    "After",
-                    "Requires",
-                    "dependency",
-                    "enable",
-                    "target",
-                    "runlevel",
-                    "multi-user.target",
-                    "network-online.target",
-                    "Restart",
-                    "RestartSec",
-                    "StartLimitBurst",
-                    "reset-failed",
-                    "TimeoutStopSec",
-                    "KillMode",
-                    "cgroup",
-                    "SuccessExitStatus",
-                    "143",
-                    "journalctl",
-                    "journal",
-                    "PID 1",
-                  ],
-                },
-                status: "published",
-              }),
+              SYSTEMD_GROUP,
               lesson({
                 slug: "cron-timers",
                 title: {

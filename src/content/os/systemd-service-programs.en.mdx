@@ -1,0 +1,113 @@
+import { SystemdServiceProgramsScene } from "@/animations/systemd-service-programs/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SYSTEMD_SERVICE_PROGRAMS_QUIZ } from "./systemd-service-programs.quiz";
+
+On your last day at a job you hand over your work and write "left in good order" on the form. If you hand over everything but put an unknown number in the reason field, whoever reads only the form will think there was an accident.
+
+A service also leaves systemd a form when it ends: its exit value. Success or failure depends not on how well it tidied up but on **the value on the form**.
+
+## At a glance
+
+- Exit value 0 is a clean end. Simply dying from SIGTERM counts as clean too.
+- Any other exit value is a failure. A program that tidies up fully and then exits with 143 also ends up `failed`.
+- If that value is normal for the program, say so with `SuccessExitStatus=143`.
+
+## Watch it work
+
+The violet card holds two lines of the unit file, and the box beside it is the command that asked for the end. The four boxes below are, in order, the process, how it ended, systemd's verdict, and what follows.
+
+<SystemdServiceProgramsScene />
+
+Four places are worth a closer look.
+
+- Asked to stop, [step 3](?s=0&step=3#anim-1): the program did exactly the same as in the step before. The exit value alone makes it `failed`.
+- Asked to stop, [step 4](?s=0&step=4#anim-1): it died without tidying up, and that is clean, because SIGTERM is the very signal used to ask for a stop.
+- Killed from outside, [step 2](?s=1&step=2#anim-1): the `kill` was meant to switch it off, and the service comes back.
+- Killed from outside, [step 4](?s=1&step=4#anim-1): with 143 listed, the end is clean and the service stays down.
+
+## What counts as a clean end
+
+| How it ended | Verdict |
+|---|---|
+| Exit value 0 | Clean |
+| Killed by SIGHUP, SIGINT, SIGTERM or SIGPIPE | Clean |
+| A value listed in `SuccessExitStatus=` | Clean |
+| Any other exit value | Failure |
+| Killed by any other signal, such as SIGKILL or SIGSEGV | Failure |
+
+"Killed by SIGTERM" and "received SIGTERM and **ended by itself**" are different endings. The kernel reports the first to the parent as a signal number and the second as an exit value. A shell shows 143 for both, which is confusing. That story is told in [Signals and exit status](/en/learn/os/signal-exit-status-128/).
+
+> For a one-time service with `Type=oneshot`, the four signals do not count as clean either.
+
+## Experiment: all tidied up, and yet failed
+
+We ran a program as a service that tidies up on SIGTERM and then exits with 143, and stopped it. 143 is 128 plus 15, the number of SIGTERM.
+
+```text
+$ systemctl stop app.service; echo $?
+0
+$ systemctl is-failed app.service
+failed
+$ journalctl -u app
+  ...
+  app.service: Main process exited, code=exited, status=143/n/a
+  app.service: Failed with result 'exit-code'.
+```
+
+The stop command succeeded, but the service is `failed`. `code=exited` says that it ended by itself. If a signal such as SIGKILL had killed it, the line would say `code=killed`.
+
+After adding `SuccessExitStatus=143` in a [drop-in](/en/learn/os/systemd-drop-ins/) and doing the same again, the journal ended with `Deactivated successfully.` and the state was `inactive`.
+
+> The experiment was run in a container with systemd 259. Only the two journal lines that matter for the verdict are shown.
+
+## Use systemctl stop to switch it off
+
+`systemctl stop` is a request to systemd, so nothing is started again afterwards. With `kill` in a shell, the signal goes straight to the process. systemd does not know who sent it or why. It sees a service that **ended by itself** and follows `Restart=`.
+
+| `kill` on a service that exits with 143 | What followed |
+|---|---|
+| With `Restart=on-failure` only | Taken as a failure, and up again after about 0.14 seconds |
+| With `SuccessExitStatus=143` as well | Taken as a clean end, and it stayed down |
+
+## A service does not run in your shell's environment
+
+Many programs that work in a shell fail as a service, because they inherit a different environment.
+
+| | In a shell | As a service (nothing written) | Setting |
+|---|---|---|---|
+| User | You | root | `User=` |
+| Working directory | Where you are | `/` | `WorkingDirectory=` |
+| Environment variables | Whatever the shell exports | Nothing from your shell | `Environment=` |
+| Standard input | The terminal | Empty (`/dev/null`) | `StandardInput=` |
+| Standard output | The terminal | [The journal](/en/learn/os/systemd-journal/) | `StandardOutput=` |
+
+`PATH` is not your shell's value either but **a fixed list** such as `/usr/local/bin` and `/usr/bin`. Write the absolute path for programs installed elsewhere.
+
+> Do not put passwords into `Environment=`. Other users can read them by asking systemd. There is a separate way to pass them, `LoadCredential=`.
+
+## Numbers for services that never got started
+
+If the preparation fails before the program is even executed, systemd leaves an exit value in the 200s in its place.
+
+| status in the journal | What failed | Where to look |
+|---|---|---|
+| `200/CHDIR` | Changing to the working directory | `WorkingDirectory=` |
+| `203/EXEC` | Executing the file | The path in `ExecStart=` and its execute permission |
+| `216/GROUP`, `217/USER` | Finding the group or user | `Group=`, `User=` |
+
+## If you write a program to run as a service
+
+- Do not go into the background. Starting and watching is systemd's job.
+- On SIGTERM, tidy up and **exit with 0**. Then `SuccessExitStatus=` is not needed at all.
+- Exit with another value only after a real failure.
+- Write logs to standard error instead of opening a file.
+
+## Check yourself
+
+<Quiz questions={SYSTEMD_SERVICE_PROGRAMS_QUIZ} />
+
+## Sources
+
+- systemd manual [systemd.service(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.service.html). The definition of a clean exit, `SuccessExitStatus=`, and no restart after `systemctl stop`.
+- systemd manual [systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.exec.html). User, working directory, the fixed value of `PATH`, defaults for standard input and output, the warning about secrets in environment variables, and exit values in the 200s.
+- systemd manual [daemon(7)](https://www.freedesktop.org/software/systemd/man/262/daemon.html). What a new-style service program should do.

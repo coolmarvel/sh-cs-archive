@@ -1,13 +1,21 @@
 ---
 title: 체인지로그
 created: 2026-12-15
-updated: 2026-12-24
+updated: 2026-12-26
 domain: development
 ---
 
 # 체인지로그 (릴리스 단위)
 
 사람용 요약 - 릴리스(버전 승격, 배포) 단위로만 기록한다. 세부 이력은 `session-log.md`.
+
+## v1.37.0 (2026-12-26)
+
+- 운영체제 열다섯째 묶음: systemd 와 유닛을 언어 없는 작은 레슨 열한 편과 새 장면으로 나눴다. 자바와 스프링으로 풀던 서비스 이야기를 빼고, 어떤 프로그램에나 맞는 규칙으로 다시 썼다. systemd 262 의 매뉴얼과 소스를 다시 읽고 맞췄다.
+- 레슨: systemd 와 유닛 파일: 칸마다 쓰이는 때가 다르다 / 드롭인: 본 파일은 두고 한 줄만 덮는다 / 유닛의 상태: ACTIVE 와 SUB / Type=: 언제 시작을 마쳤다고 칠까 / Wants= 는 부르고 After= 는 줄을 세운다 / start 는 지금, enable 은 부팅 때 / target: 부팅이 맞춰 서는 지점 / 다시 띄우기: 10초에 다섯 번까지 / 멈추기: 부탁하고, 기다리고, 끝낸다 / 서비스로 도는 프로그램: 어떻게 끝나야 깨끗한가 / 저널: 한곳에 모으고 골라 본다.
+- 바로잡음: `systemctl cat` 은 systemd 가 읽어 쥔 내용이 아니라 디스크에 있는 파일을 보여 준다. 옛 레슨이 반대로 적었다. 지금 쥔 값은 `systemctl show` 로 본다.
+- 옛 주소 `/learn/os/systemd-units/` 는 묶음 쪽(`/learn/os/linux/system/systemd/`)을 보여 준다.
+- 개발: 윈도우에서도 같은 명령으로 검사한다. `scripts/light.sh` 가 윈도우를 알고, `npm run serve:out` 이 Docker 없이 http://localhost:8084 를 띄운다(ADR-0018). `scripts/preview-scene.mjs` 는 장면을 브라우저 없이 그림으로 보여 준다.
 
 ## v1.36.0 (2026-12-24)
 

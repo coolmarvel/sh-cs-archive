@@ -1,0 +1,103 @@
+import { SystemdDropInsScene } from "@/animations/systemd-drop-ins/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SYSTEMD_DROP_INS_QUIZ } from "./systemd-drop-ins.quiz";
+
+If you write notes into a library book, they are gone on the day the library replaces it with a new edition. Notes on sticky paper can simply be moved to the new book.
+
+In systemd the sticky note is a **drop-in**. The unit file installed by a package stays as it is, and only the lines you want to change go into another file.
+
+## At a glance
+
+- If you edit the unit file that a package installed, the next package update overwrites it.
+- A drop-in holds only the lines to change. It is read after the main file and **laid on top of it**.
+- systemd reads files into memory and works from there. After a change, `systemctl daemon-reload` makes it read them again.
+
+## Watch it work
+
+The two cards at the top are files on disk, and the one below is what systemd holds in memory. Orange marks a line that has just changed, and red marks a line that is not what you wanted.
+
+<SystemdDropInsScene />
+
+Four places are worth a closer look.
+
+- [Step 2](?step=2#anim-1): the line that was edited by hand disappears under the new version.
+- [Step 4](?step=4#anim-1): the files on disk have changed, but systemd still works with the old values.
+- [Step 6](?step=6#anim-1): only the line in the drop-in changes. `TimeoutStopSec=` is not in it, so it keeps the main file's value.
+- [Step 8](?step=8#anim-1): the main file changes once more, and your one line is still there.
+
+> The scene reloads separately after the package update to keep the two things apart. In practice the package's install script may do it for you.
+
+## Where unit files live
+
+systemd looks for unit files in a fixed list of directories. An administrator mostly deals with three of them.
+
+| Directory | Used by | If the same name exists elsewhere |
+|---|---|---|
+| `/etc/systemd/system` | The administrator | This one wins |
+| `/run/systemd/system` | Things created at run time. Gone after a reboot | Second |
+| `/usr/lib/systemd/system` | Packages | Third |
+
+When unit files with the same name exist in several places, only the first is used and the others are **hidden completely**. So there are two ways to change a package's settings.
+
+| Way | When it fits | After a package update |
+|---|---|---|
+| Override a few lines with a drop-in | Almost always | The other lines follow the new version |
+| Put a whole file with the same name in `/etc` | When a line has to go that a drop-in cannot remove | Your file is used, whatever the new version says |
+
+> The full list of directories is longer. It includes `/usr/local/lib/systemd/system` and places for units created at run time.
+
+## Rules for drop-ins
+
+To change `db.service`, put a file whose name ends in `.conf` into the directory `/etc/systemd/system/db.service.d/`. Write the section name as well.
+
+```ini
+# /etc/systemd/system/db.service.d/override.conf
+[Service]
+Restart=always
+```
+
+Several drop-ins are read **in order of file name**, and the value read last wins. How a line overrides depends on whether the setting holds one value or a list.
+
+| Setting | A line in a drop-in | To get rid of the main file's value |
+|---|---|---|
+| One value, like `Restart=` | Replaces it | Just write the new value |
+| A list, like `ExecStart=` | Adds to it | Clear it with an empty value, then write it again |
+| Dependencies, like `After=` and `Wants=` | Adds to it | Not possible with a drop-in |
+
+That is why a drop-in that changes the command has two lines. The first clears the main file's command, and the second puts in the new one.
+
+```ini
+[Service]
+ExecStart=
+ExecStart=/opt/app/server --port 9000
+```
+
+Without the first line there are two commands. A service that is not `Type=oneshot` must have exactly one, so it will not start.
+
+## Change, reload, check
+
+`systemctl edit db.service` is the easiest way. It opens the drop-in in an editor and **reloads as well** when you save and quit. If you created the file by hand, run `systemctl daemon-reload` yourself.
+
+| What you want to know or do | Command |
+|---|---|
+| The main file and drop-ins on disk | `systemctl cat db.service` |
+| The value systemd holds right now | `systemctl show -p Restart db.service` |
+| Remove the drop-ins and go back to the package's file | `systemctl revert db.service` |
+
+`cat` shows **the files on disk**. If you forgot to reload, `cat` shows the new value and `show` the old one. In that case `systemctl` warns that the file has changed on disk and tells you to run `daemon-reload`.
+
+Reloading does not touch a process that is already running. If you changed something that is used **when the process is started**, such as the command or the user, you also need `systemctl restart`.
+
+> `systemctl reload` is a different command with a similar name. It asks the service to read its own configuration again. `daemon-reload` makes systemd read the unit files again.
+
+## Check yourself
+
+<Quiz questions={SYSTEMD_DROP_INS_QUIZ} />
+
+## Sources
+
+- systemd manual [systemd.unit(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.unit.html). The directories and their precedence, drop-ins read after the main file in order of name, lists cleared and written again while dependencies can only be added, and the two ways to change a vendor's settings.
+- systemd manual [systemctl(1)](https://www.freedesktop.org/software/systemd/man/262/systemctl.html). `cat` shows files on disk, which may differ from what systemd knows; `edit` reloads when done; `revert`; the difference between `daemon-reload` and `reload`.
+- systemd manual [systemd.service(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.service.html). Exactly one `ExecStart=` unless the type is oneshot, and an empty value that resets the list.
+- The Debian packaging tool [debhelper, postinst-systemd-start](https://salsa.debian.org/debian/debhelper/-/blob/main/autoscripts/postinst-systemd-start). An example of an install script calling `daemon-reload`.
+- The version numbers and times in the scene are examples.

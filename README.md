@@ -14,6 +14,13 @@ npm run docker:up      # http://localhost:8084
 npm run docker:down
 ```
 
+Docker 없이 열기:
+
+```bash
+npm run build
+npm run serve:out      # http://localhost:8084, nginx 와 같은 규칙
+```
+
 개발 서버:
 
 ```bash

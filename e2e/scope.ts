@@ -93,9 +93,13 @@ function isSharedCodeChange(file: string, baseRef?: string): boolean {
     file.startsWith("docs/") ||
     file.startsWith("e2e/") ||
     file.startsWith(".vscode/") ||
+    // 도구 스크립트와 단위 시험은 사이트에 들어가지 않는다
+    file.startsWith("scripts/") ||
+    (file.startsWith("src/lib/") && file.endsWith(".test.ts")) ||
     file.startsWith("src/content/") ||
     file.startsWith("src/animations/") ||
     file === "DESIGN.md" ||
+    file === "README.md" ||
     file === "AGENTS.md" ||
     file === "CLAUDE.md" ||
     file === "package.json" ||

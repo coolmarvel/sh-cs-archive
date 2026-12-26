@@ -173,7 +173,17 @@ describe("catalog", () => {
       "shell-runs-a-command",
       "fork-in-threaded-programs",
       "vfork-posix-spawn-clone",
-      "systemd-units",
+      "systemd-and-unit-files",
+      "systemd-drop-ins",
+      "systemd-unit-states",
+      "systemd-service-type",
+      "systemd-wants-and-after",
+      "systemd-enable-and-start",
+      "systemd-targets",
+      "systemd-restart-limits",
+      "systemd-stopping-services",
+      "systemd-service-programs",
+      "systemd-journal",
       "cron-timers",
     ]);
     expect(sectionLessons(findSection("os", [])!).length).toBe(

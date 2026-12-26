@@ -1,7 +1,7 @@
 ---
 title: 큰 레슨 나누기와 새 장면
 created: 2026-12-17
-updated: 2026-12-24
+updated: 2026-12-26
 domain: content
 ---
 
@@ -54,7 +54,7 @@ domain: content
 - [x] inode 와 링크(v1.34.0, 언어 없이 설계): 이름은 파일 밖에: 디렉터리 표와 inode / 하드 링크: 같은 inode 에 이름 하나 더 / rm 이 지우는 것: unlink 와 열린 채 지운 파일 / 심볼릭 링크: 경로 파일, 매달린 링크, 끝 슬래시 함정 / 이름 바꾸기와 바꿔치기: rename, current 배포, 로그 교체
 - [x] 리눅스 권한(v1.35.0, 언어 없이 설계): ls -l 읽기와 9개 권한 비트 / 한 부류만 본다: 커널의 권한 검사 순서 / 디렉터리의 r, w, x 와 파일 삭제 권한 / 8진수 권한 계산과 기호 모드 chmod / umask: 빼기가 아니라 비트를 끄는 마스크 / 특수 비트: setuid, setgid, sticky 와 해제 함정
 - [x] 리눅스 시그널(v1.36.0, 언어 없이 설계): 시그널과 기본 동작: 잡을 수 없는 SIGKILL 과 SIGSTOP / kill 명령과 시그널 전달 권한: PID, -PGID, kill -0 / 작업 제어와 프로세스 그룹: Ctrl+C, Ctrl+Z, bg/fg, ps 상태 / 시그널 처리기와 안전성: async-signal-safe, 차단 합쳐짐, fork/exec / 점잖게 끝내기: SIGTERM, 유예, SIGKILL 과 컨테이너 PID 1 / 종료 상태와 128+N: 130, 137, 143 과 WIFSIGNALED 대 WIFEXITED
-- [ ] systemd: 유닛 파일 / Type= / 의존과 순서 / enable 과 start / 다시 시작 / 멈추기 / journalctl / 자바 서비스
+- [x] systemd 와 유닛(v1.37.0, 언어 없이 설계): systemd 와 유닛 파일: 칸마다 쓰이는 때가 다르다 / 드롭인: 본 파일은 두고 한 줄만 덮는다 / 유닛의 상태: ACTIVE 와 SUB / Type=: 언제 시작을 마쳤다고 칠까 / Wants= 는 부르고 After= 는 줄을 세운다 / start 는 지금, enable 은 부팅 때 / target: 부팅이 맞춰 서는 지점 / 다시 띄우기: 10초에 다섯 번까지 / 멈추기: 부탁하고, 기다리고, 끝낸다 / 서비스로 도는 프로그램: 어떻게 끝나야 깨끗한가 / 저널: 한곳에 모으고 골라 본다
 - [ ] cron 과 timer: 다섯 칸 / 작업의 환경 / 일과 요일 / 시간대 / timer 짝 / 놓친 실행 / 무엇을 고르나
 - [ ] 윈도우 경로: 드라이브마다 뿌리 / 경로의 모양 / 다듬기 / 이름 규칙 / MAX_PATH / System32 와 SysWOW64 / WSL
 - [ ] 윈도우 환경 변수: 사용자와 시스템 변수 / 열린 창에 안 보이는 까닭 / PATH 와 PATHEXT / 두 셸이 찾는 차례

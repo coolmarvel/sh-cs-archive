@@ -1111,84 +1111,6 @@ test("Merge sort and quick sort lesson in English", async ({ page }) => {
   await expect(player.locator(".anim__caption")).toContainText("place pivot 5b at index 2");
 });
 
-test("systemd 레슨: After= 를 기다리는 작업, 시작 횟수 제한, SuccessExitStatus=143 과 TimeoutStopSec", async ({
-  page,
-}, testInfo) => {
-  const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/learn/os/systemd-units/");
-  await expect(page.getByRole("heading", { level: 1, name: "systemd 와 유닛" })).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "systemd: 유닛의 상태와 저널 (systemctl, 예시 시각과 PID)",
-  });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  // 시작 순서: network-online.target 이 먼저 도달해도 app.service 는 postgresql.service 를 더 기다린다
-  await slider.fill("3");
-  await expect(
-    player.getByRole("img", {
-      name: "t=1.200; multi-user.target inactive (dead) job=start/waiting; network-online.target active (active); postgresql.service activating (start) job=start/running; redis.service active (running); app.service inactive (dead) job=start/waiting",
-    }),
-  ).toBeVisible();
-  await expect(player.locator(".stage-sd-cell--changed:visible")).toHaveCount(3);
-  await slider.fill("6");
-  await expect(
-    player.getByRole("img", {
-      name: "t=2.020; multi-user.target active (active); network-online.target active (active); postgresql.service active (running); redis.service active (running); app.service active (running)",
-    }),
-  ).toBeVisible();
-  await expect(player.locator(".anim__caption")).toContainText("이제 도달합니다");
-  await snap(page, "systemd-player", testInfo.project.name);
-  // 죽으면 다시: 10초 창 안 다섯 번째 시작 뒤 여섯 번째는 거절
-  await player.getByRole("radio", { name: "죽으면 다시", exact: true }).click();
-  await slider.fill("12");
-  await expect(
-    player.getByRole("img", {
-      name: "t=7.5; crash.service failed (failed) result=exit-code n=5; band ooooox",
-    }),
-  ).toBeVisible();
-  await expect(player.locator(".stage-sd-tick--refused:visible")).toHaveCount(1);
-  await expect(player.locator(".anim__caption")).toContainText("시작 제한에 걸립니다");
-  // 멈추기: TimeoutStopSec=3s 를 넘기면 SIGKILL, SuccessExitStatus= 가 없으면 143 이 실패
-  await player.getByRole("radio", { name: "멈추기", exact: true }).click();
-  await player.getByRole("radio", { name: "TimeoutStopSec=3s", exact: true }).click();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", {
-      name: "t=3.090; app.service failed (failed) result=timeout; timer 3.090/3s procs 0 hook killed",
-    }),
-  ).toBeVisible();
-  await expect(player.locator(".stage-sd-timer-fill--over:visible")).toHaveCount(1);
-  await player.getByRole("radio", { name: "없음", exact: true }).click();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", {
-      name: "t=0.512; app.service failed (failed) result=exit-code; timer 0.512/90s procs 0 hook done",
-    }),
-  ).toBeVisible();
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: "두 유닛이 순서 없이 동시에 시작한다", exact: true }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("systemd lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/os/systemd-units/");
-  await expect(page.getByRole("heading", { level: 1, name: "systemd and units" })).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "systemd: unit states and the journal (systemctl, example times and PIDs)",
-  });
-  await player.getByRole("radio", { name: "Restart on failure", exact: true }).click();
-  const slider = player.getByRole("slider", { name: "Position" });
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", { name: "t=9.5; crash.service active (running) pid=4326; band o" }),
-  ).toBeVisible();
-  await expect(player.locator(".anim__caption")).toContainText("opens a new 10-second window");
-});
-
 test("데이터베이스 레슨: 잠금 재생기의 기다리기, 교착 상태와 40P01, 같은 순서, 퀴즈 (CASE-105, CASE-106, CASE-107)", async ({
   page,
 }, testInfo) => {
@@ -2066,7 +1988,7 @@ test("긴 쪽 목차: 화면보다 길면 목록만 따로 스크롤하고, 본�
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "넓은 화면 전용");
   await page.setViewportSize({ width: 1920, height: 900 });
-  await page.goto("/learn/os/systemd-units/");
+  await page.goto("/learn/db/replication/");
   const toc = page.getByRole("navigation", { name: "이 페이지" });
   const list = toc.locator(".lesson-toc__tree");
   const main = page.locator("#main");
@@ -2330,7 +2252,6 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/db/mvcc-snapshots/",
     "/learn/os/windows-paths/",
     "/learn/os/windows-env-path/",
-    "/learn/os/systemd-units/",
     "/learn/db/locks-deadlock/",
     "/learn/os/cron-timers/",
     "/learn/db/wal-crash-recovery/",
@@ -2663,8 +2584,6 @@ const SCENE_PAGES = [
   "/en/learn/db/isolation-levels/",
   "/learn/db/btree-index/",
   "/en/learn/db/btree-index/",
-  "/learn/os/systemd-units/",
-  "/en/learn/os/systemd-units/",
   "/learn/db/locks-deadlock/",
   "/en/learn/db/locks-deadlock/",
   "/learn/os/windows-registry/",
@@ -2806,13 +2725,12 @@ test("목차 트리: 주제만 펼쳐 두고 지금 페이지까지 가는 길�
     if (isMobile) await page.getByRole("button", { name: "목차" }).click();
   };
   const tree = page.getByRole("list", { name: "레슨 목차" });
-  // 레슨 주소로 바로 열면 그 레슨까지 가는 길(운영체제 > 리눅스 > 시스템)만 펼쳐진다
-  await page.goto("/learn/os/systemd-units/");
+  // 레슨 주소로 바로 열면 그 레슨까지 가는 길(운영체제 > 리눅스 > 시스템 > systemd 와 유닛)만 펼쳐진다
+  const group = tree.getByRole("link", { name: "systemd 와 유닛", exact: true });
+  const lesson = tree.getByRole("link", { name: "드롭인: 본 파일은 두고 한 줄만 덮는다" });
+  await page.goto("/learn/os/systemd-drop-ins/");
   await openNav();
-  await expect(tree.getByRole("link", { name: "systemd 와 유닛" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  await expect(lesson).toHaveAttribute("aria-current", "page");
   await expect(tree.getByRole("button", { name: "윈도우 펼치기" })).toBeVisible();
   await expect(tree.getByText("프로세스 상태 전이")).toBeHidden();
 
@@ -2820,14 +2738,18 @@ test("목차 트리: 주제만 펼쳐 두고 지금 페이지까지 가는 길�
   await page.goto("/");
   await openNav();
   await expect(tree.getByRole("link", { name: "리눅스", exact: true })).toBeVisible();
-  await expect(tree.getByText("systemd 와 유닛")).toBeHidden();
-  // 가운데 단계(리눅스)를 펼치면 그 아래 묶음이 보이고, 맨 안쪽(시스템)을 펼쳐야 레슨이 보인다
+  await expect(group).toBeHidden();
+  // 가운데 단계(리눅스, 시스템)를 펼치면 그 아래 묶음이 보이고, 맨 안쪽 묶음을 펼쳐야 레슨이 보인다
   await tree.getByRole("button", { name: "리눅스 펼치기" }).click();
   await tree.getByRole("button", { name: "시스템 펼치기", exact: true }).click();
-  await expect(tree.getByText("systemd 와 유닛")).toBeVisible();
+  await expect(group).toBeVisible();
+  await expect(lesson).toBeHidden();
+  await tree.getByRole("button", { name: "systemd 와 유닛 펼치기" }).click();
+  await expect(lesson).toBeVisible();
   // 가운데 단계를 접으면 그 아래 묶음과 레슨이 함께 숨는다
   await tree.getByRole("button", { name: "리눅스 접기" }).click();
-  await expect(tree.getByText("systemd 와 유닛")).toBeHidden();
+  await expect(group).toBeHidden();
+  await expect(lesson).toBeHidden();
 
   // 길 밖에서 펼친 묶음(전송 계층)은 다른 레슨으로 가도 펼쳐져 있고, 새 레슨의 길(인터넷 계층)도 펼쳐진다
   await tree.getByRole("button", { name: "전송 계층 펼치기" }).click();
@@ -2975,6 +2897,9 @@ test("옛 레슨 주소: 나누기 전 레슨과 뺀 레슨의 주소는 그 묶
   await expect(
     page.getByRole("heading", { level: 1, name: "리눅스 프로세스와 시그널" }),
   ).toBeVisible();
+  // 나누기 전의 systemd 와 유닛 (v1.37.0)
+  await page.goto("/learn/os/systemd-units/");
+  await expect(page.getByRole("heading", { level: 1, name: "systemd 와 유닛" })).toBeVisible();
   expect(errors).toEqual([]);
 });
 

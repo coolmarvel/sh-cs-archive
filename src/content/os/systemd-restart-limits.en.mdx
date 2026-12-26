@@ -1,0 +1,113 @@
+import { SystemdRestartLimitsScene } from "@/animations/systemd-restart-limits/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SYSTEMD_RESTART_LIMITS_QUIZ } from "./systemd-restart-limits.quiz";
+
+When a car does not start, you turn the key once or twice more. Turning it a hundred times without a pause only drains the battery. After a few tries you have to stop and look for the cause.
+
+systemd does the same. It **starts a dead service again**, but **gives up** if there are too many starts in a short time.
+
+## At a glance
+
+- `Restart=on-failure` starts the service again after a failure. It is the recommended value for long-running services. Without it, nothing is restarted.
+- Before a restart, systemd rests for `RestartSec=`. The default is a very short 0.1 seconds.
+- By default there are at most **five starts in 10 seconds**. The sixth is refused, and the service stays `failed`.
+
+## Watch it work
+
+In the first scenario each cube is one start, and the axis below is time. The blue frame is a window of 10 seconds, and the five places at the top count the starts inside it. In the second scenario the length of a bar is the rest before a restart.
+
+<SystemdRestartLimitsScene />
+
+Four places are worth a closer look.
+
+- The limit, [step 4](?s=0&step=4#anim-1): the sixth start is refused. From here on nothing happens by itself.
+- The limit, [step 5](?s=0&step=5#anim-1): the cause is fixed and the start is still refused, because starts by hand are counted too.
+- The limit, [step 6](?s=0&step=6#anim-1): `reset-failed` clears the count.
+- Longer and longer rests, [step 5](?s=1&step=5#anim-1): with long rests, a 10-second window never fills up with five starts.
+
+## When a service is restarted
+
+`Restart=` decides by the way the service ended. These are the three common values.
+
+| How it ended | `no` (default) | `on-failure` | `always` |
+|---|---|---|---|
+| Cleanly | Leave it | Leave it | Restart |
+| Exit value other than 0 | Leave it | Restart | Restart |
+| A fatal signal or a timeout | Leave it | Restart | Restart |
+| Stopped with `systemctl stop` | Leave it | Leave it | Leave it |
+
+The last row matters. **What was stopped with `systemctl stop`** is not started again, even with `always`.
+
+> Which endings count as clean is covered in [What counts as a clean end](/en/learn/os/systemd-service-programs/). There are also the values `on-success`, `on-abnormal`, `on-abort` and `on-watchdog`.
+
+## The window that counts starts
+
+| Setting (`[Unit]` section) | Default | Meaning |
+|---|---|---|
+| `StartLimitIntervalSec=` | 10 seconds | The length of the window |
+| `StartLimitBurst=` | 5 | How many starts one window allows |
+
+The window opens at the first start. A start after the window has ended opens a new one, and the count begins again at one. What is counted is not failures but **starts**, no matter whether systemd or a person made them.
+
+We took a service that works for 0.3 seconds and ends with the exit value 1, gave it `Restart=on-failure` and `RestartSec=1`, and started it.
+
+```text
+12:58:55.516  Started crash.service
+12:58:55.823  crash.service: Main process exited, code=exited, status=1/FAILURE
+12:58:56.886  crash.service: Scheduled restart job, restart counter is at 1.
+12:58:56.943  Started crash.service
+  ...
+12:59:02.885  crash.service: Scheduled restart job, restart counter is at 5.
+12:59:02.885  crash.service: Start request repeated too quickly.
+12:59:02.885  Failed to start crash.service
+```
+
+The first start and four restarts, five in all, fit into 10 seconds. When the fifth restart was due, that is **the sixth start**, it was refused.
+
+> The experiment was run in a container with systemd 259. A few lines and the service descriptions are left out to make it easier to read.
+
+## What to do after a refusal
+
+`Start request repeated too quickly` in the journal is not the cause but the result. The reason for dying is in the lines above it. Go in this order.
+
+1. Find **why it died the first time** with `journalctl -u app`, and fix it.
+2. Clear the count with `systemctl reset-failed app`. Waiting until the window has passed also works.
+3. Start it with `systemctl start app`. From here on automatic restarts work again.
+
+Waiting alone does not bring it back. Once refused, a service stays stopped until something starts it.
+
+## When the rest is too short
+
+With the default of 0.1 seconds, a service that dies right after starting uses up its five starts in less than a second. The other server was only away for 30 seconds, and yet this one **stays down for good**.
+
+| What you want | What to write |
+|---|---|
+| Five starts never fit into one window | `RestartSec=5` |
+| Quick at first, then slower and slower | `RestartSteps=` and `RestartMaxDelaySec=` together |
+| No counting at all | `StartLimitIntervalSec=0` |
+
+The second row is the second scenario of the scene. It begins at 10 seconds, reaches 160 seconds in four steps, and stays there.
+
+```ini
+[Service]
+Restart=on-failure
+RestartSec=10s
+RestartSteps=4
+RestartMaxDelaySec=160s
+```
+
+With endless restarts **you may miss that something is broken**, because the state does not stay `failed`. Keep an eye on the number of automatic restarts with `systemctl show -p NRestarts app`.
+
+> `RestartSteps=` and `RestartMaxDelaySec=` exist since systemd 254, and one without the other has no effect.
+
+## Check yourself
+
+<Quiz questions={SYSTEMD_RESTART_LIMITS_QUIZ} />
+
+## Sources
+
+- systemd manual [systemd.service(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.service.html). The values and table of `Restart=`, no restart after `systemctl stop`, the advice to use `on-failure` for long-running services, `RestartSec=`, and the example for `RestartSteps=` and `RestartMaxDelaySec=`.
+- systemd manual [systemd.unit(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.unit.html). `StartLimitIntervalSec=` and `StartLimitBurst=`, manual starts being counted, and what happens after the limit is hit.
+- systemd manual [systemd-system.conf(5)](https://www.freedesktop.org/software/systemd/man/262/systemd-system.conf.html). The defaults of 10 seconds, 5 starts and 0.1 seconds.
+- systemd manual [systemctl(1)](https://www.freedesktop.org/software/systemd/man/262/systemctl.html). `reset-failed` clears the start count.
+- systemd 262 source [ratelimit.c](https://github.com/systemd/systemd/blob/v262/src/basic/ratelimit.c). The window opens at the first start and a new one opens only after it has ended.

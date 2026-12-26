@@ -1,7 +1,7 @@
 ---
 title: 에이전트 작업 계약
 created: 2026-12-15
-updated: 2026-12-22
+updated: 2026-12-26
 domain: development
 status: draft
 ---
@@ -21,7 +21,7 @@ status: draft
 | 리드 도구 및 버전 | Claude Code 2.1.347, 모델 claude-opus-5-5 (2026-12-15 킥오프) |
 | 구현 도구 및 버전 | 리드와 같음 (single) |
 | 빠른 검증 명령과 cwd | `npm run verify` (프로젝트 루트): typecheck, lint, format:check, Vitest, 훅 합성 검사, build |
-| 변경분 통합 검증 명령과 cwd | `npm run verify:changed` (루트): verify + `docker compose up -d --build` + `npm run e2e:changed` (ADR-0017, 레슨·장면만 바뀐 묶음 작업용. 공용 코드 변경 시 자동 full) |
+| 변경분 통합 검증 명령과 cwd | `npm run verify:changed` (루트): verify + `npm run e2e:changed`. 그 전에 `npm run docker:up` 이나 `npm run serve:out`(ADR-0018)으로 http://localhost:8084 를 띄운다 (ADR-0017, 레슨·장면만 바뀐 묶음 작업용. 공용 코드 변경 시 자동 full) |
 | 전체 통합 검증 명령과 cwd | `npm run verify:full` (루트): verify + `docker compose up -d --build` + `playwright test` 전체. e2e 대상은 `E2E_BASE_URL`, 기본 http://localhost:8084 |
 | 릴리스 검증과 산출물 | verify:full 통과 + `test-results/screens/` 의 desktop, mobile 스크린샷 육안 확인. 산출물은 Docker 컨테이너 `sh-cs-archive-web` (http://localhost:8084) |
 | 테스트 데이터와 외부 서비스 격리 | 외부 서비스 없음. 테스트 데이터는 코드 안의 합성 값 |
@@ -48,7 +48,8 @@ status: draft
 
 - 포트: 8084 = 이 프로젝트. 8080~8082 다른 서비스, 8083 sh-design-system 쇼케이스.
 - Playwright 브라우저: 패키지 버전이 바뀌면 `npx playwright install chromium` 이 필요하다 (1.66.0 은 chromium 1259).
-- Docker 는 Docker Desktop(WSL 통합)을 쓴다. 엔진이 꺼져 있으면 `docker compose` 가 실패하므로 먼저 켠다.
+- Docker 는 Docker Desktop 을 쓴다. 엔진은 WSL2 나 Hyper-V 가 있어야 켜진다. 꺼져 있으면 `docker compose` 가 실패하므로 `npm run serve:out` 으로 대신한다(ADR-0018).
+- 2026-12-24 부터 개발 PC 는 윈도우(`D:\develop`, Git Bash)다. 무거운 명령은 `bash scripts/light.sh <명령>` 으로 감싼다. 리눅스에서도 같은 명령이 돈다.
 
 ## 어댑터 기능 확인 (외부 에이전트 연결 시)
 

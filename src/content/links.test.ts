@@ -130,6 +130,7 @@ describe("단계 링크 (ADR-0010)", () => {
     expect(bad).toEqual([]);
   });
 
+  // 레슨마다 장면 기록을 하나씩 불러오므로 레슨 수만큼 길어진다. 낮은 우선순위(scripts/light.sh)에서도 기다리게 한다.
   it("장면 도구 레슨의 모든 단계 링크는 실제 시나리오와 단계 범위 안이다 (ADR-0010, ADR-0017)", async () => {
     const bad: string[] = [];
     let checked = 0;
@@ -172,5 +173,5 @@ describe("단계 링크 (ADR-0010)", () => {
     }
     expect(bad).toEqual([]);
     expect(checked).toBeGreaterThan(500);
-  });
+  }, 30_000);
 });

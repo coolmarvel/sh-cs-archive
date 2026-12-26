@@ -1,0 +1,101 @@
+import { SystemdServiceTypeScene } from "@/animations/systemd-service-type/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SYSTEMD_SERVICE_TYPE_QUIZ } from "./systemd-service-type.quiz";
+
+A friend says "I'm here". It may mean they have entered the car park, or taken a seat, or are ready to order. When the waiter should come over depends on which one it is.
+
+Services are the same. `Type=` decides how far a service must get before its **start counts as complete**. That point decides when the start command returns, and when the service next in line begins.
+
+## At a glance
+
+- `simple`: the start is complete once a process exists. It is reported as a success even if the program file is missing.
+- `exec`: the start is complete once the program has been executed. This is usually the better choice for a long-running service.
+- `notify`: the start is complete only when the program reports that it is ready.
+
+## Watch it work
+
+The three boxes at the top are the steps of a service coming up, and the violet mark is the point chosen by `Type=`. next.service below waits until app reaches that point, then starts and connects to app right away.
+
+<SystemdServiceTypeScene />
+
+Four places are worth a closer look.
+
+- simple, [step 2](?s=0&step=2#anim-1): the start command has already ended in success, and the program has not even been executed.
+- exec, [step 1](?s=1&step=1#anim-1): if the file is missing, the failure shows here, and the start command reports it.
+- exec, [step 4](?s=1&step=4#anim-1): executed is not the same as ready. app is up but cannot take connections yet.
+- notify, [step 3](?s=2&step=3#anim-1): only the program knows when it is ready, so the program says so itself.
+
+## Three steps of coming up
+
+1. systemd creates a process. At this moment it still runs a setup program of systemd.
+2. That process sets up the user and the working directory, then replaces itself with the program in `ExecStart=`.
+3. The program reads its settings and opens its port, and is ready to work.
+
+If the file is missing, or the user in `User=` does not exist, step 2 fails. `simple` has already reported success at step 1, so it misses such mistakes.
+
+systemd cannot see step 3. It happens inside the program, so systemd knows about it only if **the program says so**.
+
+> Why creating a process and switching to a program are two separate things is covered in [fork: one call, two returns](/en/learn/os/fork-returns-twice/).
+
+## Experiment: a file that does not exist
+
+We made two services whose `ExecStart=` names a missing file, and started them.
+
+```text
+$ systemctl start miss-simple.service; echo $?
+0
+$ systemctl start miss-exec.service; echo $?
+Job for miss-exec.service failed because the control process exited with error code.
+See "systemctl status miss-exec.service" and "journalctl -xeu miss-exec.service" for details.
+1
+```
+
+Both services ended up `failed`, and the journal says `status=203/EXEC`, meaning the program could not be executed. But **only the `exec` one made the start command fail**.
+
+A deployment script that looks only at the exit value would think the `simple` one came up fine. The manual, too, recommends `exec` for long-running services.
+
+> The experiment was run in a container with systemd 259.
+
+## Which value to choose
+
+| Type | The start is complete | Suitable for |
+|---|---|---|
+| `simple` | Right after the process is created | The default when nothing is written |
+| `exec` | After the program has been executed | Ordinary long-running programs |
+| `notify` | After the program sends `READY=1` | Servers that report their own readiness |
+| `oneshot` | After the process has ended | Jobs that run once and finish |
+| `dbus` | After a given D-Bus name has been taken | Services that receive work over D-Bus |
+| `forking` | After the first process ends, leaving a child | Old daemons that put themselves in the background. Discouraged |
+
+> `simple` is the default when only `ExecStart=` is given, `Type=` and `BusName=` are not, and no credentials are passed. There are also `notify-reload` and `idle`.
+
+## Saying "ready"
+
+With `Type=notify`, systemd passes the address of a socket in the environment variable `NOTIFY_SOCKET`. When the program is ready, it sends the text `READY=1` to that socket.
+
+| Program | How to send it |
+|---|---|
+| Written in C | The library function `sd_notify()` |
+| Shell script | The command `systemd-notify --ready` |
+| Anything else | Send it to the Unix socket directly. The protocol is public |
+
+By default **only messages from the main process** are accepted. If another process sends them, `NotifyAccess=` has to be widened. `systemd-notify` is a separate process too, so a script that does not run as root also needs `NotifyAccess=all`.
+
+If no message ever comes, the start counts as failed after `TimeoutStartSec=` (90 seconds by default) and the service is stopped.
+
+If you cannot change the program, put a short command into `ExecStartPost=` that checks until the port is open. The units in line start only after that command has finished too.
+
+> Waiting for readiness does not help when the other side dies later on. Connecting again after a broken connection is the program's own job.
+
+## Check yourself
+
+<Quiz questions={SYSTEMD_SERVICE_TYPE_QUIZ} />
+
+## Sources
+
+- systemd manual [systemd.service(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.service.html). When the start is complete for each `Type=`, `simple` reporting success even without the file or user, the recommendation of `exec` for long-running services, `NotifyAccess=`, `TimeoutStartSec=` and `ExecStartPost=`.
+- systemd manual [sd_notify(3)](https://www.freedesktop.org/software/systemd/man/262/sd_notify.html). `NOTIFY_SOCKET` and `READY=1`, and that the protocol may be implemented directly.
+- systemd manual [systemd-notify(1)](https://www.freedesktop.org/software/systemd/man/262/systemd-notify.html). The command for shell scripts, which can send with the PID of the calling shell only when it has the privileges.
+- systemd manual [systemd-system.conf(5)](https://www.freedesktop.org/software/systemd/man/262/systemd-system.conf.html). The default of 90 seconds for `TimeoutStartSec=`.
+- [NEWS](https://github.com/systemd/systemd/blob/v262/NEWS) of systemd 262. Since version 255 a new process goes through the setup program `systemd-executor` before it becomes the service's program.
+- systemd manual [systemd.unit(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.unit.html). What `After=` waits for includes `ExecStartPost=`.

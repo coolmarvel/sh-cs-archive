@@ -22,9 +22,9 @@
    팀 작업에서는 worker가 증거를 반환하고 리드만 통합 문서와 버전을 갱신한다. `docs/agent-workflow.md` 참고.
 2. 검증을 통과하기 전에는 커밋/산출물 전달을 하지 않는다:
    - 항상 `npm run verify` (typecheck, lint, format:check, Vitest, 훅 합성 검사, build)
-   - 레슨과 장면만 바꿨으면 `npm run verify:changed` (verify + Docker 갱신 + 변경분 e2e, ADR-0017). 공용 화면·CSS·부품·경로를 바꿨으면 `npm run verify:full` (전체 e2e)
+   - 레슨과 장면만 바꿨으면 `npm run verify:changed` (verify + 변경분 e2e, ADR-0017. 먼저 http://localhost:8084 를 띄워 둔다). 공용 화면·CSS·부품·경로를 바꿨으면 `npm run verify:full` (전체 e2e)
 3. 버전을 판단해 올린다 (아래 "버전 정책").
-4. 산출물 전달: `npm run docker:up` 으로 컨테이너를 갱신하고 http://localhost:8084 주소와
+4. 산출물 전달: `npm run docker:up`(Docker 가 꺼져 있으면 `npm run serve:out`, ADR-0018)으로 갱신하고 http://localhost:8084 주소와
    `test-results/screens/` 의 desktop, mobile 스크린샷을 직접 확인한 뒤 보고한다.
 5. 운영 배포: main 푸시가 곧 Vercel 운영 배포다(https://sh-cs-archive.coolmarvel.com, GitHub 연동, ADR-0013). 따로 배포 명령을 돌리지 않는다.
    검증을 통과하지 않은 커밋은 푸시하지 않는다. 방법과 되돌리기는 `docs/guides/deploy.md`.
@@ -79,9 +79,9 @@ algomaster.io 의 단계 재생 방식만 참고하고 내용은 모두 직접 �
 | `docs/session-log.md` | 세션별 진행 이력. **"언제 무슨 일" SSOT** (최신이 위) |
 | `docs/todo.md` | 미해결·향후 작업만 (P1~P4). 완료분은 session-log 로 |
 | `docs/changelog.md` | 릴리스 단위 사람용 요약 |
-| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로, 0004 묶음 페이지, 0005 줄바꿈, 0006 역슬래시 글리프, 0007 쪽 목차, 0008 좁은 장면 배치, 0009 터치 크기, 0010 단계 주소, 0011 재생기 전체 화면, 0012 목차 기본 펼침, 0013 Vercel 배포, 0014 정지 장면, 0015 같은 크기의 무대와 장면 도구, 0016 큰 레슨 나누기, 0017 e2e 단일 스윕과 변경분 검증 |
+| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로, 0004 묶음 페이지, 0005 줄바꿈, 0006 역슬래시 글리프, 0007 쪽 목차, 0008 좁은 장면 배치, 0009 터치 크기, 0010 단계 주소, 0011 재생기 전체 화면, 0012 목차 기본 펼침, 0013 Vercel 배포, 0014 정지 장면, 0015 같은 크기의 무대와 장면 도구, 0016 큰 레슨 나누기, 0017 e2e 단일 스윕과 변경분 검증, 0018 윈도우에서 Docker 와 WSL 없이 검사하기 |
 | `docs/plans/*.md` | 앞으로 만들 것 - 0001 MVP(M1, v1.0, 로드맵), 0002 참고 사이트 관찰, 0003 콘텐츠 로드맵(자율 확장 순서), 0004 레슨 가독성과 다듬기 차례, 0005 큰 레슨 나누기와 새 장면, 0006 레슨에서 언어와 프레임워크 빼기(지금 하는 일) |
-| `docs/guides/*.md` | 현재 구현된 동작·코드 위치 (기능별) - deploy(Vercel 운영, 로컬 Docker) |
+| `docs/guides/*.md` | 현재 구현된 동작·코드 위치 (기능별) - deploy(Vercel 운영, 로컬 Docker 와 serve:out) |
 | `docs/feedback-archive/` | 처리 완료한 사용자 피드백 보관소 |
 | `DESIGN.md` | 디자인 계약. 1~16절 sh-classic, 17절 프로젝트 규칙 |
 
@@ -90,11 +90,13 @@ algomaster.io 의 단계 재생 방식만 참고하고 내용은 모두 직접 �
 ```bash
 npm run dev            # 개발 서버 http://localhost:3000 (AGENTS.md 끝 Next.js 관리 블록을 다시 쓴다)
 npm run verify         # typecheck + lint + format:check + test + test:hooks + build (out/)
-npm run verify:changed # verify + docker:up + e2e:changed. 레슨·장면 묶음 작업용 (ADR-0017)
-npm run verify:full    # verify + docker:up + e2e 전체. 공용 UI·CSS·부품 변경 또는 전체 회귀 점검
-scripts/light.sh <명령> # 무거운 명령은 이것으로 감싼다: 코어 3개, 메모리 3GB, 낮은 우선순위 (사용자가 같은 PC 에서 일한다)
+npm run verify:changed # verify + e2e:changed. 레슨·장면 묶음 작업용 (ADR-0017)
+npm run verify:full    # verify + docker:up + e2e 전체. 공용 UI·CSS·부품 변경 또는 전체 회귀 점검 (Docker 가 꺼져 있으면 verify, serve:out, e2e 를 따로)
+bash scripts/light.sh <명령> # 무거운 명령은 이것으로 감싼다: 코어 3개, 낮은 우선순위, 리눅스에서는 메모리 3GB 까지 (사용자가 같은 PC 에서 일한다)
 npm run docker:up      # 정적 빌드 이미지로 http://localhost:8084 갱신 (docker compose up -d --build)
 npm run docker:down    # 컨테이너 내리기
+npm run serve:out      # Docker 없이 out/ 을 http://localhost:8084 에 띄운다. nginx.conf 와 같은 규칙 (ADR-0018)
+node scripts/preview-scene.mjs <slug> [ko|en] # 장면의 모든 단계를 브라우저 없이 그림으로 (test-results/preview/). 크기와 겹침도 어림해 본다
 npm run deploy:site    # 예비 경로: CLI 로 Vercel 운영 배포 (평소에는 main 푸시가 배포, ADR-0013)
 npm run e2e:changed    # 변경된 레슨·묶음·장면 + 공용 스모크 + 전체 HTML 정적 검사 (공용 코드 변경 시 자동 full, ADR-0017)
 npm run e2e            # 전체 Playwright desktop(1440x900) + mobile(Pixel 7), E2E_BASE_URL 기본 http://localhost:8084
@@ -149,6 +151,8 @@ e2e/smoke.spec.ts                       # Playwright 시나리오 (스크린샷 
 deploy/                                 # web.Dockerfile(node:24-slim 빌드 -> nginx), nginx.conf
 design-tokens/, sh-ds.json              # sh-design-system 산출물. 직접 고치지 않는다
 scripts/make-icons.mjs                  # icon.svg -> favicon.ico, apple-icon.png
+scripts/light.sh, serve-out.mjs         # 낮은 우선순위로 돌리기, Docker 없이 out/ 띄우기 (윈도우와 리눅스, ADR-0018)
+scripts/preview-scene.mjs               # 장면을 서버와 브라우저 없이 그려 보는 도구
 scripts/hooks/                          # env-guard, git-add-guard, format, test-hooks
 ```
 

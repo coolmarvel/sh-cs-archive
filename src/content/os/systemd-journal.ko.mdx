@@ -1,0 +1,99 @@
+import { SystemdJournalScene } from "@/animations/systemd-journal/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SYSTEMD_JOURNAL_QUIZ } from "./systemd-journal.quiz";
+
+건물 경비실에 장부가 한 권 있습니다. 누가 적든 같은 장부에 시간 순서대로 쌓이고, 줄마다 누가 언제 적었는지가 붙습니다. 그래서 나중에 "어젯밤 3층 일만" 골라 볼 수 있습니다.
+
+systemd 를 쓰는 리눅스에서는 **저널**이 이 장부이고, `journalctl` 이 골라 보는 도구입니다.
+
+## 한눈에 보기
+
+- 서비스가 표준 출력과 표준 오류에 쓴 글은 저널로 간다. 로그 파일을 따로 만들지 않아도 된다.
+- 줄마다 유닛, PID, 중요도, 시각이 함께 적힌다. 그래서 **조건으로 골라** 볼 수 있다.
+- 서비스가 그냥 찍은 줄의 중요도는 모두 `info` 다. 오류를 알리는 글도 그렇다.
+
+## 애니메이션으로 보기
+
+첫 시나리오에서는 위의 셋이 글을 쓰는 쪽이고, 아래의 표가 저널입니다. 둘째 시나리오에서는 위의 명령에 맞는 줄이 초록으로 켜지고 나머지는 흐려집니다. 부팅 칸의 0 은 이번 부팅, -1 은 그 전 부팅입니다.
+
+<SystemdJournalScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 모이기 [2단계](?s=0&step=2#anim-1): app 은 화면에 찍기만 했다. 시각과 유닛 이름은 저널이 붙인다.
+- 골라 보기 [1단계](?s=1&step=1#anim-1): `-u` 는 systemd 가 이 유닛에 대해 남긴 줄도 고른다.
+- 골라 보기 [3단계](?s=1&step=3#anim-1): 중요한 줄만 골랐더니 정작 원인을 적은 줄이 빠졌다.
+- 골라 보기 [4단계](?s=1&step=4#anim-1): 줄머리에 번호를 붙여 찍으면 그 중요도로 담긴다.
+
+## 자주 쓰는 조건
+
+| 옵션 | 고르는 것 |
+|---|---|
+| `-u app` | app 이 쓴 줄과 systemd 가 app 에 대해 남긴 줄 |
+| `-b` | 이번 부팅의 줄. `-b -1` 은 그 전 부팅 |
+| `-p warning` | 이 중요도와 그보다 중요한 줄 |
+| `--since "-10min"` | 이 시각 뒤의 줄 |
+| `-n 50` | 마지막 50줄 |
+| `-f` | 새 줄이 올 때마다 이어서 보여 준다 |
+| `-e` | 맨 끝에서부터 본다 |
+
+서로 다른 조건은 붙일수록 좁아집니다. `-u` 를 두 번 적으면 두 서비스의 줄이 함께 나옵니다. 서비스가 뜨지 않을 때는 먼저 이 한 줄이면 됩니다.
+
+```bash
+journalctl -u app -b -e
+```
+
+맨 끝에서 위로 읽어 올라가면 systemd 가 남긴 끝난 모습이 먼저 나오고, 그 바로 위에 **프로그램이 마지막으로 남긴 말**이 있습니다. 끝난 모습을 읽는 법은 [어떻게 끝나야 깨끗한가](/learn/os/systemd-service-programs/) 레슨에서 보았습니다.
+
+## 중요도가 뜻하는 것
+
+중요도는 0부터 7까지이고, **수가 작을수록 중요**합니다.
+
+| 수 | 이름 | 흔히 보는 줄 |
+|---|---|---|
+| 0, 1, 2 | `emerg`, `alert`, `crit` | 시스템을 못 쓰거나 당장 손써야 하는 고장 |
+| 3 | `err` | systemd 가 적은 "시작하지 못함" |
+| 4 | `warning` | systemd 가 적은 "실패로 끝남" |
+| 5 | `notice` | systemd 가 적은 "0 이 아닌 값으로 끝남" |
+| 6 | `info` | systemd 가 적은 "시작함", 서비스가 찍은 보통 글 |
+| 7 | `debug` | 개발할 때 보는 자세한 글 |
+
+서비스가 찍은 글은 표준 오류로 나왔어도 `info` 입니다. 저널은 글의 뜻을 읽지 않습니다. 그래서 `-p err` 로만 보면 **아무 문제가 없는 것처럼** 보일 수 있습니다.
+
+프로그램이 줄머리에 `<4>` 처럼 번호를 붙여 찍으면 그 중요도로 담기고, 번호는 떼어집니다. 셸 스크립트라면 이렇게 합니다.
+
+```bash
+echo "<4>disk 91% full" >&2
+```
+
+> 표준 오류에 쓸 때 `> /dev/stderr` 로 적으면 서비스에서는 실패합니다. 저널로 이어진 통로가 소켓이라 다시 열 수 없기 때문입니다. `>&2` 를 씁니다.
+
+## 저널은 어디에 남나
+
+| 저장하는 곳 | 재부팅하면 |
+|---|---|
+| `/run/log/journal` (메모리) | 사라진다 |
+| `/var/log/journal` (디스크) | 남는다 |
+
+어디에 둘지는 `journald.conf` 의 `Storage=` 가 정합니다. `auto` 라면 `/var/log/journal` 디렉터리가 있을 때만 디스크에 남깁니다. 기본값은 배포판마다 다릅니다.
+
+지난밤에 저절로 다시 켜진 까닭을 찾으려는데 `-b -1` 이 없다고 하면, 대개 저널이 **메모리에만** 있었던 것입니다. 남아 있는 부팅은 `journalctl --list-boots` 로 봅니다.
+
+> 한 서비스가 너무 많이 쏟아 내면 넘치는 줄은 버립니다. 기본은 30초에 10000줄이고, 저널을 둘 자리가 넉넉하면 서너 배까지 늘어납니다. 몇 줄을 버렸는지는 따로 적어 둡니다.
+
+## 누가 볼 수 있나
+
+보통 사용자는 자기 저널만 봅니다. 시스템 서비스의 저널까지 보려면 root 이거나 `systemd-journal`, `adm`, `wheel` 그룹에 들어 있어야 합니다. `journalctl -u app` 이 텅 비어 있으면 권한부터 살핍니다.
+
+## 확인 퀴즈
+
+<Quiz questions={SYSTEMD_JOURNAL_QUIZ} />
+
+## 출처
+
+- systemd 매뉴얼 [journalctl(1)](https://www.freedesktop.org/software/systemd/man/262/journalctl.html). `-u` 가 더하는 조건, `-b`, `-p` 와 중요도 0 ~ 7, `-n`, `-f`, `-e`, `--since`, `--list-boots`, 저널을 읽을 수 있는 그룹.
+- systemd 매뉴얼 [systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.exec.html). 표준 출력과 표준 오류의 기본은 저널, 중요도의 기본 `info` 와 줄머리 번호, `/dev/stderr` 를 다시 열 수 없음.
+- systemd 매뉴얼 [journald.conf(5)](https://www.freedesktop.org/software/systemd/man/262/journald.conf.html). `Storage=`, 서비스마다의 줄 수 제한과 자리에 따라 늘어나는 배수.
+- man7.org [syslog(3)](https://man7.org/linux/man-pages/man3/syslog.3.html). 중요도 이름의 뜻.
+- systemd 262 소스 [unit.c](https://github.com/systemd/systemd/blob/v262/src/core/unit.c), [job.c](https://github.com/systemd/systemd/blob/v262/src/core/job.c). systemd 가 남기는 줄의 중요도.
+- 장면의 줄은 예시입니다. systemd 가 남기는 글은 짧게 줄여 적었습니다.

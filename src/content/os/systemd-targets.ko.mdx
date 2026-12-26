@@ -1,0 +1,113 @@
+import { SystemdTargetsScene } from "@/animations/systemd-targets/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SYSTEMD_TARGETS_QUIZ } from "./systemd-targets.quiz";
+
+여럿이 여행을 떠날 때는 "8시에 로비에 다 모이면 버스에 탄다" 같은 지점을 정합니다. 로비가 하는 일은 없습니다. 저마다 준비가 끝나는 때가 달라서, 다 왔는지 맞춰 보는 자리일 뿐입니다.
+
+부팅에서는 **target** 이 이 자리입니다. target 유닛은 프로세스를 띄우지 않습니다. 거기 묶인 유닛들이 시작을 마쳤는지만 맞춥니다.
+
+## 한눈에 보기
+
+- target 은 유닛을 묶는 이름이자, 부팅이 차례로 지나는 지점이다.
+- 보통의 서비스는 적지 않아도 `basic.target` 뒤에 서고, `multi-user.target` 이 불러서 뜬다.
+- 시작하자마자 바깥에 접속해야 하는 서비스만 `network-online.target` 을 기다린다.
+
+## 애니메이션으로 보기
+
+세로 한 줄이 묶음 하나이고, 맨 아래가 그 묶음의 target 입니다. 묶음이 모두 시작을 마치면 target 이 보라색으로 켜지고 다음 묶음이 시작합니다.
+
+<SystemdTargetsScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 부팅의 지점들 [1단계](?s=0&step=1#anim-1): 한 묶음 안에서는 함께 시작한다. 순서를 적은 것끼리만 기다린다.
+- 부팅의 지점들 [7단계](?s=0&step=7#anim-1): report 가 실패했어도 `multi-user.target` 에 닿는다. 기다리는 것은 성공이 아니라 **시작하는 일의 끝**이다.
+- 네트워크 기다리기 [2단계](?s=1&step=2#anim-1): `network.target` 뒤에 섰는데도 주소가 없어 접속에 실패한다.
+- 네트워크 기다리기 [5단계](?s=1&step=5#anim-1): `network-online.target` 은 네트워크를 맡는 쪽이 이어졌다고 본 다음에 닿는다.
+
+## 부팅은 target 하나를 띄우는 일
+
+systemd 는 부팅 때 `default.target` 이라는 유닛 하나를 시작합니다. 이것은 별명이고, `multi-user.target` 이나 `graphical.target` 을 가리킵니다. 화면이 없는 서버도 배포판에 따라 `graphical.target` 일 수 있습니다. 그 길도 `multi-user.target` 을 지나가므로 서비스는 똑같이 뜹니다.
+
+나머지는 [부르기와 순서](/learn/os/systemd-wants-and-after/)가 해냅니다. `multi-user.target` 이 부르는 서비스들이 뜨고, 그 서비스들이 부르는 것이 또 뜹니다. [enable](/learn/os/systemd-enable-and-start/) 이 만드는 링크가 바로 이 부르기입니다.
+
+| target | 여기에 닿았다는 뜻 |
+|---|---|
+| `sysinit.target` | 로컬 디스크를 붙이고 장치를 맡는 서비스를 띄우는 기본 준비가 끝났다 |
+| `basic.target` | 접속을 받을 소켓까지 마련되어 보통의 서비스가 뜰 차례다 |
+| `multi-user.target` | 걸어 둔 서비스들의 시작이 끝났다. 서버의 평소 상태다 |
+| `graphical.target` | 여기에 화면 로그인까지 떴다 |
+| `rescue.target` | 고치려고 최소한만 띄웠다 |
+
+## 적지 않아도 붙는 순서
+
+보통의 서비스에는 systemd 가 기본 관계를 붙입니다. `sysinit.target` 을 요구하며 그 뒤에 서고, `basic.target` 뒤에도 섭니다. 그래서 유닛 파일에 아무 순서를 적지 않아도 로컬 디스크가 붙기 전에 뜨는 일이 없습니다.
+
+`nofail` 을 적은 디스크와 네트워크 디스크는 기다리지 않습니다. 그 안의 파일이 꼭 있어야 한다면 `RequiresMountsFor=/data` 처럼 경로를 적습니다. 그러면 그 경로가 붙은 뒤에 시작합니다.
+
+app.service 에 `Wants=` 로 db 와 cache 를, `After=` 로 db 만 적고 systemd 가 아는 관계를 물어보았습니다.
+
+```text
+$ systemctl show -p Requires,Wants,After,Before app.service
+Requires=sysinit.target system.slice
+Wants=db.service cache.service
+Before=shutdown.target
+After=db.service systemd-journald.socket basic.target system.slice sysinit.target
+```
+
+db 와 cache 말고는 모두 **systemd 가 붙인 것**입니다. `Before=shutdown.target` 은 컴퓨터를 끌 때 다 끝나기 전에 이 서비스를 먼저 멈추라는 뜻입니다.
+
+target 쪽에도 저절로 붙는 것이 있습니다. target 은 자기가 부른 유닛들의 뒤에 섭니다. 그래서 부른 것들의 시작이 모두 끝나야 닿습니다.
+
+> systemd 259 가 도는 컨테이너에서 받은 출력입니다.
+
+## 네트워크를 기다리는 target 은 둘
+
+| | `network.target` | `network-online.target` |
+|---|---|---|
+| 닿는 때 | 네트워크를 맡는 서비스가 떴을 때. 주소가 있는지는 모른다 | 네트워크를 맡는 쪽이 이어졌다고 볼 때. 대개 주소를 받은 때다 |
+| 누가 부르나 | 네트워크를 맡는 쪽 | 기다려야 하는 서비스가 직접 |
+| 부팅에 주는 영향 | 거의 없다 | 늦어질 수 있다 |
+
+`network.target` 은 켤 때보다 **끌 때** 쓸모가 있습니다. `After=network.target` 을 적어 두면 멈출 때는 거꾸로라, 네트워크가 내려가기 전에 서비스가 먼저 멈춥니다. 하던 통신을 마무리할 수 있습니다.
+
+시작하자마자 바깥에 접속해야 한다면 두 줄을 적습니다.
+
+```ini
+[Unit]
+Wants=network-online.target
+After=network-online.target
+```
+
+주소를 끝내 받지 못해도 부팅이 멈추지는 않습니다. 정해 둔 시간이 지나면 기다리기를 그만두고 `network-online.target` 에 닿습니다. 그러니 닿았다고 해서 네트워크가 꼭 되는 것은 아닙니다.
+
+접속을 **받기만 하는** 서버에는 대개 필요 없습니다. 바깥에 접속하는 프로그램이라도, 실패하면 조금 뒤 다시 해 보게 만드는 편이 낫습니다. 부팅 때 이어졌어도 나중에 끊어질 수 있기 때문입니다.
+
+> 다른 컴퓨터에 있는 db 는 유닛이 아니라서 `After=` 에 적을 수 없습니다. 네트워크가 이어졌다고 그 db 가 떠 있다는 보장도 없습니다.
+
+## 직접 보기
+
+```bash
+systemctl get-default                           # 부팅이 띄우는 target
+systemctl list-dependencies multi-user.target   # 이 target 이 부르는 유닛
+systemd-analyze critical-chain                  # 부팅을 붙잡은 순서 사슬
+```
+
+마지막 명령의 출력에서 `@` 뒤는 그 유닛이 뜨기 시작한 시각이고, `+` 뒤는 다 뜨기까지 걸린 시간입니다. `+` 가 없으면 `@` 뒤가 다 뜬 시각입니다.
+
+> 예전 유닉스는 부팅 상태를 runlevel 이라는 번호로 나눴습니다. 커널 명령줄에 적는 번호는 지금도 통해서 `3` 은 `multi-user.target`, `5` 는 `graphical.target`, `1` 은 `rescue.target` 으로 부팅합니다.
+
+## 확인 퀴즈
+
+<Quiz questions={SYSTEMD_TARGETS_QUIZ} />
+
+## 출처
+
+- systemd 매뉴얼 [systemd.target(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.target.html). 유닛을 묶고 맞춰 서는 지점, 자기가 부른 유닛 뒤에 저절로 섬.
+- systemd 매뉴얼 [systemd.special(7)](https://www.freedesktop.org/software/systemd/man/262/systemd.special.html). `default.target`, `sysinit.target`, `basic.target`, `multi-user.target`, `graphical.target`, `rescue.target`, `network.target`, `network-online.target`.
+- systemd 매뉴얼 [bootup(7)](https://www.freedesktop.org/software/systemd/man/262/bootup.html). 부팅이 지나는 지점의 순서.
+- systemd 매뉴얼 [systemd.service(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.service.html). 서비스에 기본으로 붙는 관계.
+- systemd 문서 [Running Services After the Network Is Up](https://systemd.io/NETWORK_ONLINE/). 두 target 의 차이, 끌 때의 쓸모, 다시 시도하는 프로그램을 권함.
+- systemd 매뉴얼 [systemd(1)](https://www.freedesktop.org/software/systemd/man/262/systemd.html), [systemd-analyze(1)](https://www.freedesktop.org/software/systemd/man/262/systemd-analyze.html). 커널 명령줄의 번호, `critical-chain` 명령.
+- systemd 매뉴얼 [systemd.mount(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.mount.html), [systemd.unit(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.unit.html), [systemd-networkd-wait-online(8)](https://www.freedesktop.org/software/systemd/man/262/systemd-networkd-wait-online.service.html). `nofail` 은 기다리지 않음, `RequiresMountsFor=`, 정해 둔 시간이 지나면 기다리기를 그만둠.
+- systemd 262 소스 [basic.target](https://github.com/systemd/systemd/blob/v262/units/basic.target), [graphical.target](https://github.com/systemd/systemd/blob/v262/units/graphical.target), [meson.build](https://github.com/systemd/systemd/blob/v262/units/meson.build), [analyze-critical-chain.c](https://github.com/systemd/systemd/blob/v262/src/analyze/analyze-critical-chain.c). `basic.target` 이 기다리는 것, `default.target` 의 처음 값은 `graphical.target`, `@` 와 `+` 의 뜻.

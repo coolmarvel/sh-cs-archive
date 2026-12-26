@@ -1,0 +1,113 @@
+import { SystemdTargetsScene } from "@/animations/systemd-targets/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SYSTEMD_TARGETS_QUIZ } from "./systemd-targets.quiz";
+
+When a group sets off on a trip, someone says "once everybody is in the lobby at eight, we get on the bus". The lobby does nothing. People are ready at different times, and it is simply the place to check that all have come.
+
+During boot, a **target** is that place. A target unit starts no process. It only lines things up: have the units grouped under it finished starting?
+
+## At a glance
+
+- A target is a name for a group of units, and a point the boot passes in order.
+- Ordinary services come after `basic.target` without saying so, and are started because `multi-user.target` asks for them.
+- Only a service that must connect to the outside as soon as it starts waits for `network-online.target`.
+
+## Watch it work
+
+Each column is one group, and its target is at the bottom. Once every unit in the group has finished starting, the target lights up in violet and the next group begins.
+
+<SystemdTargetsScene />
+
+Four places are worth a closer look.
+
+- Points of the boot, [step 1](?s=0&step=1#anim-1): within a group, units start together. Only units with an order between them wait.
+- Points of the boot, [step 7](?s=0&step=7#anim-1): report has failed, and `multi-user.target` is still reached. What counts is not success but **the end of starting**.
+- Waiting for the network, [step 2](?s=1&step=2#anim-1): the service comes after `network.target`, yet it has no address and cannot connect.
+- Waiting for the network, [step 5](?s=1&step=5#anim-1): `network-online.target` is reached only once the side that manages the network considers it up.
+
+## A boot starts one target
+
+At boot, systemd starts a single unit called `default.target`. It is an alias that points to `multi-user.target` or to `graphical.target`. On some distributions even a server without a screen has `graphical.target` here. That way leads through `multi-user.target` too, so the services come up just the same.
+
+[Invitations and order](/en/learn/os/systemd-wants-and-after/) do the rest. The services that `multi-user.target` asks for come up, and so does whatever they ask for. The link made by [enable](/en/learn/os/systemd-enable-and-start/) is exactly this kind of request.
+
+| Target | What it means to have reached it |
+|---|---|
+| `sysinit.target` | The basics are done: local disks attached, the device manager running |
+| `basic.target` | The sockets that accept connections are in place too, and ordinary services may begin |
+| `multi-user.target` | The enabled services have finished starting. A server's normal state |
+| `graphical.target` | A graphical login has been added to that |
+| `rescue.target` | Only the minimum is up, for repairs |
+
+## The order you get without writing it
+
+systemd gives ordinary services some default relations. They require `sysinit.target` and come after it, and they come after `basic.target` as well. So even with no order in the unit file, a service never starts before the local disks are attached.
+
+Disks marked `nofail` and network disks are not waited for. A service that cannot do without the files there names the path, as in `RequiresMountsFor=/data`. Then it starts only after that path has been mounted.
+
+We gave app.service a `Wants=` for db and cache and an `After=` for db only, then asked systemd what it knows.
+
+```text
+$ systemctl show -p Requires,Wants,After,Before app.service
+Requires=sysinit.target system.slice
+Wants=db.service cache.service
+Before=shutdown.target
+After=db.service systemd-journald.socket basic.target system.slice sysinit.target
+```
+
+Everything except db and cache **was added by systemd**. `Before=shutdown.target` means that at shutdown this service has to be stopped before the machine is done.
+
+Targets get something by default as well. A target comes after the units it asks for, so it is reached only when all of them have finished starting.
+
+> This is output from a container with systemd 259.
+
+## Two targets for the network
+
+| | `network.target` | `network-online.target` |
+|---|---|---|
+| Reached | When the service that manages the network is up. Whether there is an address is unknown | When the side that manages the network considers it up, usually once an address has been obtained |
+| Asked for by | The side that manages the network | The service that has to wait |
+| Effect on the boot | Hardly any | May delay it |
+
+`network.target` is more useful when **shutting down** than when starting. With `After=network.target` the reverse order applies at the end, so the service stops before the network goes away and can finish its conversations.
+
+If a service has to connect to the outside as soon as it starts, write two lines.
+
+```ini
+[Unit]
+Wants=network-online.target
+After=network-online.target
+```
+
+If no address ever comes, the boot does not hang. After a set time the wait is given up, and `network-online.target` is reached anyway. So having reached it does not guarantee that the network works.
+
+A server that **only accepts** connections usually does not need this. And even a program that connects out is better off trying again a little later after a failure, because a connection that was there at boot can still break.
+
+> A db on another computer is not a unit, so it cannot go into `After=`. Nor does a working network guarantee that the db is up.
+
+## Try it yourself
+
+```bash
+systemctl get-default                           # the target a boot starts
+systemctl list-dependencies multi-user.target   # units this target asks for
+systemd-analyze critical-chain                  # the chain that held up the boot
+```
+
+In the output of the last command, `@` is followed by the time at which the unit began to start, and `+` by how long that took. Without a `+`, the time after `@` is when the unit was up.
+
+> Older Unix systems numbered their boot states as runlevels. The numbers still work on the kernel command line: `3` boots into `multi-user.target`, `5` into `graphical.target` and `1` into `rescue.target`.
+
+## Check yourself
+
+<Quiz questions={SYSTEMD_TARGETS_QUIZ} />
+
+## Sources
+
+- systemd manual [systemd.target(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.target.html). Grouping units and synchronization points, and that a target is ordered after the units it asks for.
+- systemd manual [systemd.special(7)](https://www.freedesktop.org/software/systemd/man/262/systemd.special.html). `default.target`, `sysinit.target`, `basic.target`, `multi-user.target`, `graphical.target`, `rescue.target`, `network.target` and `network-online.target`.
+- systemd manual [bootup(7)](https://www.freedesktop.org/software/systemd/man/262/bootup.html). The order of the points a boot passes.
+- systemd manual [systemd.service(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.service.html). The default dependencies of a service.
+- systemd document [Running Services After the Network Is Up](https://systemd.io/NETWORK_ONLINE/). The difference between the two targets, the use at shutdown, and the advice to write programs that retry.
+- systemd manual [systemd(1)](https://www.freedesktop.org/software/systemd/man/262/systemd.html), [systemd-analyze(1)](https://www.freedesktop.org/software/systemd/man/262/systemd-analyze.html). Numbers on the kernel command line, and the command `critical-chain`.
+- systemd manual [systemd.mount(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.mount.html), [systemd.unit(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.unit.html), [systemd-networkd-wait-online(8)](https://www.freedesktop.org/software/systemd/man/262/systemd-networkd-wait-online.service.html). `nofail` mounts are not waited for, `RequiresMountsFor=`, and that the wait ends after a set time.
+- systemd 262 source [basic.target](https://github.com/systemd/systemd/blob/v262/units/basic.target), [graphical.target](https://github.com/systemd/systemd/blob/v262/units/graphical.target), [meson.build](https://github.com/systemd/systemd/blob/v262/units/meson.build), [analyze-critical-chain.c](https://github.com/systemd/systemd/blob/v262/src/analyze/analyze-critical-chain.c). What `basic.target` waits for, `graphical.target` as the first value of `default.target`, and the meaning of `@` and `+`.

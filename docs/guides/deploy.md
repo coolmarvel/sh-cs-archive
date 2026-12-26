@@ -1,6 +1,7 @@
 ---
 title: 배포 가이드 (Vercel 운영, 로컬 Docker)
 created: 2026-12-16
+updated: 2026-12-26
 status: current
 ---
 
@@ -63,3 +64,12 @@ npm run docker:down
 ```
 
 e2e 는 기본으로 이 주소를 본다(`E2E_BASE_URL` 기본값).
+
+## 로컬: Docker 없이
+
+```bash
+npm run build
+npm run serve:out     # out/ 을 http://localhost:8084 에 띄운다. 멈추려면 Ctrl+C
+```
+
+`scripts/serve-out.mjs` 는 `deploy/nginx.conf` 와 같은 규칙으로 답한다. nginx 설정을 바꾸면 이 파일도 함께 바꾼다(ADR-0018).

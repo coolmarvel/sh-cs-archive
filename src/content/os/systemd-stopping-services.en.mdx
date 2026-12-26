@@ -1,0 +1,101 @@
+import { SystemdStoppingServicesScene } from "@/animations/systemd-stopping-services/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SYSTEMD_STOPPING_SERVICES_QUIZ } from "./systemd-stopping-services.quiz";
+
+When a shop closes, it first announces "we are closing soon". Customers get time to pay, and only if someone is still there much later do the lights go out. Turning the lights off first would leave paying customers lost.
+
+systemd stops a service in the same way. It **asks** with SIGTERM, gives it time, and if something is still there it **ends** it with SIGKILL.
+
+## At a glance
+
+- SIGTERM comes first. The program receives it, tidies up its work and ends by itself.
+- systemd waits up to `TimeoutStopSec=`. The default is 90 seconds, and it does not wait longer than needed.
+- When the time is up, SIGKILL ends it. The tidying is cut off and the service stays `failed`.
+- The signals go not only to the main process but to **every process** that belongs to the service.
+
+## Watch it work
+
+The frame in the middle is the group of processes that belong to this service, its cgroup. The bar below shows how long systemd has waited, and next to it is the state at that moment.
+
+<SystemdStoppingServicesScene />
+
+Four places are worth a closer look.
+
+- In time, [step 2](?s=0&step=2#anim-1): SIGCONT follows right after SIGTERM. A process that was suspended has to wake up before it can tidy up.
+- In time, [step 4](?s=0&step=4#anim-1): only 5 of the 90 seconds were used. When the group is empty, it is over.
+- Too slow, [step 3](?s=1&step=3#anim-1): SIGKILL cuts off a process that was still tidying up.
+- KillMode=process, [step 3](?s=2&step=3#anim-1): when only the main process is stopped, its child is left running.
+
+## The order of stopping
+
+1. If there is a command in `ExecStop=`, run it first. If not, skip this.
+2. Send SIGTERM, and SIGCONT right after it.
+3. Wait up to `TimeoutStopSec=` until everything has ended.
+4. If processes are still there, send SIGKILL.
+
+A program can receive and handle SIGTERM. It cannot receive SIGKILL. That is why the request comes first and force comes last. What the program should do is covered in [Graceful shutdown](/en/learn/os/graceful-shutdown-and-pid1/).
+
+> `ExecStop=` is for programs that cannot be stopped with a signal. The command must not end before the program has stopped. If it only asks and returns, systemd immediately sends signals to whatever is left.
+
+## cgroup: a group that keeps track of children
+
+The kernel can put processes into groups called **cgroups**. systemd creates one group per service and puts the processes it launches in there.
+
+A child **inherits** its parent's group. Even a process whose parent died first, and which was handed over to PID 1, stays in the same group. So systemd knows which service it belongs to even when the tie between parent and child is cut.
+
+> Cutting that tie on purpose is shown in [The double fork and the process tree](/en/learn/os/double-fork-and-process-tree/). Even that does not change the group.
+
+## Who gets the signal: KillMode=
+
+| `KillMode=` | Receives SIGTERM | Receives the later SIGKILL |
+|---|---|---|
+| `control-group` (default) | The whole group | All that are left |
+| `mixed` | The main process only | All that are left |
+| `process` | The main process only | The main process only |
+
+`mixed` suits servers whose main process tidies up its children one after another. Once the main process has ended, any child that is left gets SIGKILL at once, even if time remains. `process` can leave children behind, and the manual advises against it.
+
+We gave a service with two processes `KillMode=process` and stopped it.
+
+```text
+$ systemctl status km-process.service
+     CGroup: /system.slice/km-process.service
+             |-614 sleep 1002
+             `-615 sleep 1001
+$ systemctl stop km-process.service
+$ ps -eo pid,ppid,args | grep "[s]leep 100"
+    615       1 sleep 1001
+```
+
+The main process 614 stopped, but **615 was left**. The journal also has a line that says `remains running after unit stopped`. With the default value, both were gone.
+
+The service is shown as stopped, and if that child still holds a file or a port, the next start fails in a puzzling way.
+
+## Allow more time than the tidying needs
+
+We gave `TimeoutStopSec=3` to a program that needs 10 seconds to tidy up after SIGTERM, and stopped it.
+
+```text
+12:58:41.888  Stopping hang.service
+12:58:44.973  hang.service: State 'stop-sigterm' timed out. Killing.
+12:58:44.978  hang.service: Main process exited, code=killed, status=9/KILL
+12:58:44.978  hang.service: Failed with result 'timeout'.
+```
+
+After 3 seconds it received SIGKILL, and the tidying was never finished. A file may be half written, or requests in progress may be lost.
+
+So this time should be **longer than the longest tidying** the program may need. If it is far too long, though, one program that never ends holds up the shutdown of the whole machine for just as long.
+
+> Both experiments were run in a container with systemd 259. Only the relevant journal lines were copied, without the service descriptions.
+
+## Check yourself
+
+<Quiz questions={SYSTEMD_STOPPING_SERVICES_QUIZ} />
+
+## Sources
+
+- systemd manual [systemd.kill(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.kill.html). The values of `KillMode=`, SIGCONT after SIGTERM, and SIGKILL when the time is up.
+- systemd manual [systemd.service(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.service.html). `ExecStop=` has to wait until the service has stopped; `TimeoutStopSec=`.
+- systemd manual [systemd-system.conf(5)](https://www.freedesktop.org/software/systemd/man/262/systemd-system.conf.html). The default of 90 seconds for stopping.
+- systemd manual [systemd(1)](https://www.freedesktop.org/software/systemd/man/262/systemd.html). Processes are tracked by putting them into the unit's cgroup.
+- Linux manual [cgroups(7)](https://man7.org/linux/man-pages/man7/cgroups.7.html). A child inherits its parent's cgroup.

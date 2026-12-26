@@ -1,7 +1,7 @@
 ---
 title: 세션 로그
 created: 2026-12-15
-updated: 2026-12-24
+updated: 2026-12-26
 domain: development
 ---
 
@@ -11,6 +11,18 @@ domain: development
 (커밋은 성긴 단위라 git history 를 이력 SSOT 로 삼지 않는다.)
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
+
+## 2026-12-26 - systemd 와 유닛을 언어 없는 작은 레슨 열한 편으로 나눔 (v1.37.0, MINOR: 새 레슨 공개)
+
+- **요청/피드백**: PC 를 포맷하고 개발 환경을 WSL 에서 윈도우(`D:\develop`, Git Bash)로 옮긴 뒤 첫 작업이다. 사용자 지시(2026-12-26): 작은 레슨 나누기를 목표로 잡고 계속 진행, `npm install` 도 에이전트가 하기, WSL 에서 돌던 것을 윈도우에서도 돌게 하되 서버가 우분투(Lightsail)인 것을 고려하기, 한 단계가 끝날 때마다 커밋과 푸시로 운영에 반영하기. 3차 운영체제 열다섯째 묶음 **systemd 와 유닛**(`systemd-units`)을 `plans/0006` 4절대로 자바와 스프링 없이 나눔.
+- **나눈 레슨 11편 (`src/content/os/systemd.group.ts`, id `systemd`, 옛 slug `systemd-units`, `os > linux > system`)**: 유닛 파일의 세 칸(`systemd-and-unit-files`), 드롭인(`systemd-drop-ins`), ACTIVE 와 SUB(`systemd-unit-states`), Type=(`systemd-service-type`), 부르기와 순서(`systemd-wants-and-after`), enable 과 start(`systemd-enable-and-start`), target(`systemd-targets`), 다시 띄우기와 횟수 제한(`systemd-restart-limits`), 멈추기(`systemd-stopping-services`), 서비스로 도는 프로그램(`systemd-service-programs`), 저널(`systemd-journal`). **30/54 완료**(작은 레슨 218편, 공개 레슨 총 **243개**). 옛 주소 `/learn/os/systemd-units/` 는 묶음 쪽(`/learn/os/linux/system/systemd/`)을 보여 준다.
+- **새 장면 11개**: `src/animations/systemd-*/{frames.ts,scene.tsx,frames.test.ts}`. 장면마다 규칙을 작은 모형으로 돌린다(유닛 파일 읽기, 본 파일과 드롭인 합치기, SUB 에서 ACTIVE 로 옮기는 표, 시작 횟수 창 `ratelimit_below`, 늘어나는 쉬는 시간, KillMode 별로 시그널을 받는 쪽, 끝난 모습의 판정, 저널 조건). `@/components/stage` 만 쓴다.
+- **사실 확인**: systemd 262 의 매뉴얼과 소스(`service.c`, `unit.c`, `job.c`, `ratelimit.c`)를 받아 읽고 맞춤. 옛 레슨의 틀린 문장 하나를 고침: `systemctl cat` 은 systemd 가 읽어 쥔 내용이 아니라 디스크의 파일이다(쥔 값은 `systemctl show`). 이 PC 에는 리눅스가 없어 새 실험은 하지 않았고, 옛 레슨 때의 관찰 기록(systemd 259)을 다시 읽어 옮김.
+- **독립 재대조**: 레슨을 쓰지 않은 에이전트 둘이 1~6편, 7~11편을 나눠 출처를 다시 받아 대조. 지적 20건을 원문에서 다시 확인하고 모두 고침. 틀린 것은 넷: 스스로 끝난 서비스는 남은 프로세스가 없으면 `deactivating` 을 거치지 않고 바로 `failed` 나 `inactive` 로 간다(`service.c` 의 `service_enter_signal`, 장면의 길도 새로 그림), 255 판부터 새 프로세스는 준비 프로그램을 거친다, `critical-chain` 의 `@` 는 `+` 가 있으면 뜨기 시작한 시각이다, `basic.target` 은 타이머를 기다리지 않는다(장면의 타이머를 소켓으로 바꿈). 나머지는 빠진 조건(`nofail`, `KillMode=mixed`, `NotifyAccess=all`, 우분투 서버의 `graphical.target` 등)과 출처.
+- **옛 파일 정리**: `src/animations/systemd/`, `src/content/os/systemd-units.{ko.mdx,en.mdx,quiz.ts}`, `globals.css` 의 `.stage-sd-*` 규칙(134줄), `DESIGN.md` 의 옛 장면 줄 삭제. `cron-timers`, `windows-services`, `double-fork-and-process-tree`, `graceful-shutdown-and-pid1`, `signal-exit-status-128` 의 링크를 새 레슨으로 바꿈. 긴 쪽 목차 시험(CASE-330)은 `/learn/db/replication/`(제목 72개, 끝 무렵에 나눔)으로, 목차 트리 시험은 `systemd-drop-ins` 로 옮기고, 옛 주소 시험에 `/learn/os/systemd-units/` 추가. `links.test.ts` 의 단계 링크 시험은 레슨마다 장면을 하나씩 읽어 느린 PC 에서 5초를 넘겨 제한을 30초로 늘림.
+- **윈도우에서 검사하기 (ADR-0018)**: `scripts/light.sh` 에 윈도우 갈래(코어 3개, 유휴 우선순위, npm 의 셸을 bash 로)를 더하고 리눅스 쪽은 그대로 둠. `scripts/serve-out.mjs`(`npm run serve:out`)가 `deploy/nginx.conf` 와 같은 규칙으로 `out/` 을 http://localhost:8084 에 띄움. 첫 e2e 에서 미리 읽기 파일의 404 로 화면 시험 66건이 실패해, 윈도우 빌드가 하위 폴더로 나눠 쓴 이름도 찾아 주게 고침(Next 16.5 의 내보내기가 역슬래시를 바꾸지 못함, 운영은 리눅스 빌드라 상관없음). `e2e/scope.ts` 는 도구 스크립트, 단위 시험, README 가 바뀐 것을 공용 화면 변경으로 치지 않음. `scripts/preview-scene.mjs` 는 장면의 모든 단계를 브라우저 없이 그림으로 그려 크기와 겹침을 어림함.
+- **검증**(윈도우에서 처음): `npm run verify` 통과(타입, 린트 오류 0, 서식, Vitest 289파일 2,296건, 훅 31건, 빌드). `npm run e2e:changed` 198건은 통과 190, 건너뜀 7, 실패 1(모바일에서 `systemd-unit-states` 의 `(stop-sigterm)` 이 상자를 넘침). 상자를 넓히고 다시 빌드해 두 장면의 `stage.spec.ts` 4건 통과. e2e 는 `serve:out`(8084)과 Playwright Chromium 으로 돌렸고 **Docker 는 돌리지 않았다**(엔진이 꺼짐, ADR-0018). 새 레슨 11편과 묶음 쪽을 데스크톱과 모바일로 찍어 눈으로 확인, 콘솔 오류 0. 이때 모바일 갈피의 마지막 칸이 위로 뜬 것을 찾아 다음 단계로 남김.
+- **다음**: 모바일 갈피 줄 맞춤과 전체 e2e(v1.37.1). 이어서 3차 운영체제 열여섯째 묶음 **cron 과 systemd timer**(`cron-timers`, 언어 없이 설계)를 서너 편씩 세 단계로 올림(v1.38.0 부터).
 
 ## 2026-12-24 - 리눅스 프로세스와 시그널을 언어 없는 작은 레슨 여섯 편으로 나눔 (v1.36.0, MINOR: 새 레슨 공개)
 

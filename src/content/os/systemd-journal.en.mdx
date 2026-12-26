@@ -1,0 +1,99 @@
+import { SystemdJournalScene } from "@/animations/systemd-journal/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SYSTEMD_JOURNAL_QUIZ } from "./systemd-journal.quiz";
+
+A building's guard room has one logbook. Whoever writes, it all goes into the same book in order of time, and every line says who wrote it and when. Later you can pick out "only the third floor, last night".
+
+On a Linux system with systemd, the **journal** is this logbook, and `journalctl` is the tool for picking.
+
+## At a glance
+
+- What a service writes to standard output and standard error goes to the journal. There is no need for a log file of its own.
+- Every line carries its unit, PID, priority and time, so you can **pick by conditions**.
+- Lines that a service simply prints all get the priority `info`, even when the text reports an error.
+
+## Watch it work
+
+In the first scenario, the three boxes at the top write, and the table below is the journal. In the second, the lines that match the command at the top turn green and the others fade. In the boot column, 0 is this boot and -1 the one before.
+
+<SystemdJournalScene />
+
+Four places are worth a closer look.
+
+- Collecting, [step 2](?s=0&step=2#anim-1): app only printed something. The journal adds the time and the unit name.
+- Picking, [step 1](?s=1&step=1#anim-1): `-u` also picks the lines that systemd wrote about this unit.
+- Picking, [step 3](?s=1&step=3#anim-1): with only the important lines left, the one that names the cause is missing.
+- Picking, [step 4](?s=1&step=4#anim-1): a number at the front of a printed line sets its priority.
+
+## Conditions you will use often
+
+| Option | What it picks |
+|---|---|
+| `-u app` | Lines written by app, and lines systemd wrote about app |
+| `-b` | Lines from this boot. `-b -1` is the boot before |
+| `-p warning` | This priority and anything more important |
+| `--since "-10min"` | Lines after this time |
+| `-n 50` | The last 50 lines |
+| `-f` | Keeps showing new lines as they come |
+| `-e` | Starts at the very end |
+
+Each different condition you add narrows the result, while a second `-u` adds the lines of another service. When a service does not come up, this one line is enough to begin with.
+
+```bash
+journalctl -u app -b -e
+```
+
+Reading upwards from the end, you first meet systemd's note on how the service ended, and just above it **the last words of the program**. How to read such an ending is covered in [What counts as a clean end](/en/learn/os/systemd-service-programs/).
+
+## What the priorities mean
+
+Priorities run from 0 to 7, and **a smaller number is more important**.
+
+| Number | Name | Lines you often see |
+|---|---|---|
+| 0, 1, 2 | `emerg`, `alert`, `crit` | Failures that make the system unusable or need action at once |
+| 3 | `err` | systemd noting "failed to start" |
+| 4 | `warning` | systemd noting "ended in failure" |
+| 5 | `notice` | systemd noting "ended with a value other than 0" |
+| 6 | `info` | systemd noting "started", and ordinary text printed by services |
+| 7 | `debug` | Details for developers |
+
+Text printed by a service is `info` even if it came through standard error. The journal does not read what the text means. So looking only at `-p err` can make it seem **as if nothing were wrong**.
+
+If the program puts a number such as `<4>` at the front of a line, the line is stored with that priority and the number is removed. In a shell script it looks like this.
+
+```bash
+echo "<4>disk 91% full" >&2
+```
+
+> Writing to standard error with `> /dev/stderr` fails in a service. The channel to the journal is a socket and cannot be opened again. Use `>&2`.
+
+## Where the journal is kept
+
+| Stored in | After a reboot |
+|---|---|
+| `/run/log/journal` (memory) | Gone |
+| `/var/log/journal` (disk) | Still there |
+
+`Storage=` in `journald.conf` decides which one. With `auto`, the journal goes to disk only if the directory `/var/log/journal` exists. The default differs between distributions.
+
+Suppose you want to know why the machine rebooted last night, and `-b -1` is not there. Then the journal was most likely kept **in memory only**. `journalctl --list-boots` shows which boots are still available.
+
+> If one service writes far too much, the excess is dropped. The default limit is 10000 lines in 30 seconds, and three to four times that when there is plenty of room for the journal. The number of dropped lines is noted.
+
+## Who may read it
+
+Ordinary users see only their own journal. To read the journal of system services you have to be root or a member of the group `systemd-journal`, `adm` or `wheel`. If `journalctl -u app` shows nothing at all, check your permissions first.
+
+## Check yourself
+
+<Quiz questions={SYSTEMD_JOURNAL_QUIZ} />
+
+## Sources
+
+- systemd manual [journalctl(1)](https://www.freedesktop.org/software/systemd/man/262/journalctl.html). The matches added by `-u`, `-b`, `-p` and priorities 0 to 7, `-n`, `-f`, `-e`, `--since`, `--list-boots`, and the groups that may read the journal.
+- systemd manual [systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.exec.html). Standard output and error go to the journal by default, the default priority `info` and the number at the front of a line, and why `/dev/stderr` cannot be opened again.
+- systemd manual [journald.conf(5)](https://www.freedesktop.org/software/systemd/man/262/journald.conf.html). `Storage=`, the limit on lines per service, and how it grows with the free space.
+- man7.org [syslog(3)](https://man7.org/linux/man-pages/man3/syslog.3.html). The meaning of the priority names.
+- systemd 262 source [unit.c](https://github.com/systemd/systemd/blob/v262/src/core/unit.c), [job.c](https://github.com/systemd/systemd/blob/v262/src/core/job.c). The priorities of the lines systemd writes.
+- The lines in the scene are examples. systemd's own texts are shortened.

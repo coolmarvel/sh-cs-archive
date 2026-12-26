@@ -1,0 +1,113 @@
+import { SystemdServiceProgramsScene } from "@/animations/systemd-service-programs/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SYSTEMD_SERVICE_PROGRAMS_QUIZ } from "./systemd-service-programs.quiz";
+
+일을 그만두는 날, 맡은 일을 다 넘기고 서류에 "정상 종료" 라고 적으면 잘 끝난 것입니다. 일을 다 넘겼어도 사유 칸에 뜻 모를 번호를 적으면, 서류만 본 사람은 사고가 난 줄 압니다.
+
+서비스도 끝나면서 systemd 에게 종이 한 장을 남깁니다. 바로 종료 값입니다. 정리를 얼마나 잘했는지가 아니라 **종이에 적힌 값**으로 성공과 실패가 갈립니다.
+
+## 한눈에 보기
+
+- 종료 값 0 은 깨끗한 끝이다. SIGTERM 에 그대로 죽은 것도 깨끗한 끝으로 친다.
+- 0 이 아닌 종료 값은 실패다. 정리를 다 마치고 143 으로 끝내는 프로그램도 `failed` 로 남는다.
+- 그 값이 정상이라면 `SuccessExitStatus=143` 이라고 알려 준다.
+
+## 애니메이션으로 보기
+
+보라색 카드는 유닛 파일의 두 줄이고, 그 곁의 상자는 끝내라고 한 명령입니다. 아래의 네 상자는 차례로 프로세스, 끝난 모습, systemd 의 판정, 그다음에 하는 일입니다.
+
+<SystemdServiceProgramsScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 멈추라고 했을 때 [3단계](?s=0&step=3#anim-1): 한 일은 앞 단계와 똑같다. 종료 값 하나 때문에 `failed` 가 된다.
+- 멈추라고 했을 때 [4단계](?s=0&step=4#anim-1): 정리도 없이 죽었는데 깨끗한 끝이다. 멈추라고 보낸 시그널이 SIGTERM 이기 때문이다.
+- 밖에서 kill 했을 때 [2단계](?s=1&step=2#anim-1): 끄려고 보낸 `kill` 인데 서비스가 다시 뜬다.
+- 밖에서 kill 했을 때 [4단계](?s=1&step=4#anim-1): 143 을 적어 두면 깨끗한 끝이라 멈춘 채로 있다.
+
+## 무엇이 깨끗한 끝인가
+
+| 끝난 모습 | 판정 |
+|---|---|
+| 종료 값 0 | 깨끗함 |
+| SIGHUP, SIGINT, SIGTERM, SIGPIPE 에 죽음 | 깨끗함 |
+| `SuccessExitStatus=` 에 적어 둔 값 | 깨끗함 |
+| 그 밖의 종료 값 | 실패 |
+| 그 밖의 시그널에 죽음(SIGKILL, SIGSEGV 따위) | 실패 |
+
+"SIGTERM 에 죽었다" 와 "SIGTERM 을 받고 **스스로 끝냈다**" 는 다른 끝입니다. 커널은 부모에게 앞은 시그널 번호로, 뒤는 종료 값으로 알려 줍니다. 셸은 둘 다 143 으로 보여 주어서 헷갈리기 쉽습니다. 그 얘기는 [시그널과 종료 상태](/learn/os/signal-exit-status-128/) 레슨에 있습니다.
+
+> 한 번 하고 끝나는 `Type=oneshot` 서비스에서는 네 시그널도 깨끗한 끝으로 치지 않습니다.
+
+## 실험: 정리를 마쳤는데 failed
+
+SIGTERM 을 받으면 정리를 끝내고 143 으로 나가는 프로그램을 서비스로 띄웠다가 멈춰 보았습니다. 143 은 128 에 SIGTERM 의 번호 15 를 더한 값입니다.
+
+```text
+$ systemctl stop app.service; echo $?
+0
+$ systemctl is-failed app.service
+failed
+$ journalctl -u app
+  ...
+  app.service: Main process exited, code=exited, status=143/n/a
+  app.service: Failed with result 'exit-code'.
+```
+
+멈추는 명령은 성공했는데 서비스는 `failed` 입니다. `code=exited` 가 스스로 끝냈다는 표시이고, SIGKILL 같은 시그널에 죽었다면 `code=killed` 라고 나옵니다.
+
+`SuccessExitStatus=143` 을 [드롭인](/learn/os/systemd-drop-ins/)으로 더하고 같은 일을 하니, 저널은 `Deactivated successfully.` 로 끝났고 상태는 `inactive` 였습니다.
+
+> systemd 259 가 도는 컨테이너에서 한 실험입니다. 저널에서 판정에 쓰인 두 줄만 옮겼습니다.
+
+## 끌 때는 systemctl stop
+
+`systemctl stop` 은 systemd 에게 하는 말이라, 끝난 다음 다시 띄우지 않습니다. 셸에서 `kill` 을 치면 시그널은 프로세스로 바로 갑니다. systemd 는 누가 왜 보냈는지 모르고, **저절로 끝난 것**으로 보아 `Restart=` 를 따릅니다.
+
+| 143 으로 끝나는 서비스에 `kill` | 그다음 |
+|---|---|
+| `Restart=on-failure` 만 있을 때 | 실패로 보고 약 0.14초 뒤 다시 떴다 |
+| `SuccessExitStatus=143` 도 있을 때 | 깨끗한 끝으로 보고 그대로 멈췄다 |
+
+## 서비스가 도는 환경은 셸과 다르다
+
+셸에서는 잘 되던 프로그램이 서비스로는 실패하는 일이 많습니다. 물려받는 환경이 다르기 때문입니다.
+
+| | 셸에서 | 서비스로 (적지 않았을 때) | 바꾸는 설정 |
+|---|---|---|---|
+| 사용자 | 나 | root | `User=` |
+| 작업 디렉터리 | 지금 있는 곳 | `/` | `WorkingDirectory=` |
+| 환경 변수 | 셸이 내보낸 것 | 셸의 것은 하나도 없다 | `Environment=` |
+| 표준 입력 | 터미널 | 비어 있다(`/dev/null`) | `StandardInput=` |
+| 표준 출력 | 터미널 | [저널](/learn/os/systemd-journal/) | `StandardOutput=` |
+
+`PATH` 도 셸의 값이 아니라 `/usr/local/bin`, `/usr/bin` 같은 **정해진 목록**입니다. 그 밖의 곳에 깐 프로그램은 절대 경로로 적습니다.
+
+> 비밀번호는 `Environment=` 에 적지 않습니다. 다른 사용자도 systemd 에게 물어 읽을 수 있습니다. `LoadCredential=` 로 넘기는 길이 따로 있습니다.
+
+## 시작도 못 했을 때의 번호
+
+프로그램이 실행되기도 전에 준비에서 실패하면 systemd 가 200번대 종료 값을 대신 남깁니다.
+
+| 저널의 status | 실패한 일 | 살펴볼 곳 |
+|---|---|---|
+| `200/CHDIR` | 작업 디렉터리로 가지 못함 | `WorkingDirectory=` |
+| `203/EXEC` | 파일을 실행하지 못함 | `ExecStart=` 의 경로와 실행 권한 |
+| `216/GROUP`, `217/USER` | 그룹이나 사용자를 찾지 못함 | `Group=`, `User=` |
+
+## 서비스로 돌 프로그램을 만든다면
+
+- 스스로 뒤로 숨지 않는다. 띄우고 지켜보는 일은 systemd 가 한다.
+- SIGTERM 을 받으면 정리하고 **0 으로 끝낸다**. 그러면 `SuccessExitStatus=` 도 필요 없다.
+- 정말 실패했을 때만 0 이 아닌 값으로 끝낸다.
+- 로그는 파일을 열지 말고 표준 오류에 쓴다.
+
+## 확인 퀴즈
+
+<Quiz questions={SYSTEMD_SERVICE_PROGRAMS_QUIZ} />
+
+## 출처
+
+- systemd 매뉴얼 [systemd.service(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.service.html). 깨끗한 끝의 정의, `SuccessExitStatus=`, `systemctl stop` 은 다시 띄우지 않음.
+- systemd 매뉴얼 [systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.exec.html). 사용자, 작업 디렉터리, `PATH` 의 고정값, 표준 입출력의 기본, 환경 변수에 비밀을 두지 말 것, 200번대 종료 값.
+- systemd 매뉴얼 [daemon(7)](https://www.freedesktop.org/software/systemd/man/262/daemon.html). 새 방식의 서비스 프로그램이 지킬 것.

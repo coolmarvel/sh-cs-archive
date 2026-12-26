@@ -8,7 +8,7 @@
 ## 이 프로젝트가 무엇인가
 
 CS(운영체제, 네트워크, 자료구조와 알고리즘, 데이터베이스) 개념을 글, 단계별 애니메이션, 퀴즈로 공부하는 개인 학습 사이트.
-로그인과 저장이 없는 정적 사이트이고 로컬 Docker(nginx, http://localhost:8084)로 연다.
+로그인과 저장이 없는 정적 사이트이고 로컬 Docker(nginx, http://localhost:8084)로 연다. Docker 가 없으면 `npm run serve:out`.
 스택: Next.js 16 App Router 정적 내보내기 + MDX + TypeScript, SVG + Motion 애니메이션, Shiki, sh-design-system(classic 라이트,
 맑은 고딕, 굵게 없음) + Tailwind 4, Vitest, Playwright(desktop, mobile), npm. 근거: `docs/brief.md`, `docs/adr/0002-stack.md`.
 

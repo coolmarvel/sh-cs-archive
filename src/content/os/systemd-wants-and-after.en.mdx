@@ -1,0 +1,101 @@
+import { SystemdWantsAndAfterScene } from "@/animations/systemd-wants-and-after/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SYSTEMD_WANTS_AND_AFTER_QUIZ } from "./systemd-wants-and-after.quiz";
+
+Inviting a friend to dinner is one thing. Waiting until the friend arrives before you start eating is another. You can invite someone and eat first, and you can say you will wait for someone you never invited.
+
+It is the same between units. There is an **invitation**, "start this one too", and there is an **order**, who goes first. In systemd these are `Wants=` and `After=`.
+
+## At a glance
+
+- `Wants=db`: when this unit is started, start db too. It says nothing about order, so both start **at the same time**.
+- `After=db`: when both are starting, wait until db's start is complete. It does not start db.
+- So you usually write both. When stopping, the order is reversed by itself.
+
+## Watch it work
+
+The three boxes show how far each unit has got, and the violet card at the top holds the lines written in app.service. app connects to db as soon as it is up. A green arrow is a connection that works, a red one is refused.
+
+<SystemdWantsAndAfterScene />
+
+Four places are worth a closer look.
+
+- Only one of them, [step 2](?s=0&step=2#anim-1): with the order alone, db is never started.
+- Only one of them, [step 5](?s=0&step=5#anim-1): with the invitation alone, both start together and app is up first.
+- Both, [step 1](?s=1&step=1#anim-1): app waits for its turn while db is starting.
+- If db fails, [step 6](?s=2&step=6#anim-1): with `Requires=` and `After=` together, app does not start without db.
+
+## The two lines never do each other's job
+
+This is what happens when app is started.
+
+| Written | Is db started too? | Does app wait for db? |
+|---|---|---|
+| `After=db` only | No | Only if db happens to be starting as well |
+| `Wants=db` only | Yes | No |
+| Both | Yes | Yes |
+
+There are cases where `After=` alone is right: db may or may not be there, and **if it is, you want to come after it**.
+
+> The order can also be written from the other side. `After=db` in app and `Before=app` in db mean the same.
+
+## What it waits for
+
+`After=` waits until the other unit's **start is complete**. Success or failure, the turn passes on once the starting is over. Which moment counts as complete is decided by the other unit's [Type=](/en/learn/os/systemd-service-type/).
+
+We gave app the lines `Wants=db.service cache.service` and `After=db.service` and started it. db was made to take 2 seconds to start.
+
+```text
+12:57:53.571  Starting cache.service
+12:57:53.572  Starting db.service
+12:57:53.594  Started cache.service
+12:57:55.601  Started db.service
+12:57:55.602  Starting app.service
+12:57:55.622  Started app.service
+```
+
+cache and db started at the same moment. app waited **only for db's 2 seconds**, because only db was named in the order.
+
+> The experiment was run in a container with systemd 259. Only the times and unit names were copied from the journal.
+
+## If the other one fails
+
+Invitations come in different strengths. In all three rows below, `After=` is written as well.
+
+| Setting | The other one fails to start | The other one stops while running |
+|---|---|---|
+| `Wants=` | Start anyway | Keep running |
+| `Requires=` | Do not start | Stop too if someone stopped it on purpose |
+| `BindsTo=` | Do not start | Stop too, even if it died by itself |
+
+The manual advises `Wants=` where possible. If a brief failure over there keeps you from starting, a small fault spreads. A program that simply connects again a little later when db is missing is sturdier.
+
+> With `Requires=` but no `After=`, both start at the same time. If the other one then fails, this one has already started.
+
+## Stopping goes the other way
+
+When the machine shuts down, an app with `After=db` **stops before** db. It can still write its last values to db while finishing. Two units without an order also stop at the same time.
+
+## Checking what you wrote
+
+A typo in `After=` goes unnoticed. Naming a unit that does not exist, such as `After=dbb.service`, is not an error. It becomes an order with nothing to apply to.
+
+We tried `systemd-analyze verify`, which checks unit files. It caught a nonsense value in `Restart=` but said nothing about the typo in `After=`. So look at the relations systemd knows.
+
+```bash
+systemctl show -p Wants,Requires,After app.service
+systemctl list-dependencies app.service           # units it starts along with it
+systemctl list-dependencies --after app.service   # units that start before it
+```
+
+You will see units you never wrote down. systemd adds some default relations to ordinary services. That story continues in [Targets](/en/learn/os/systemd-targets/).
+
+## Check yourself
+
+<Quiz questions={SYSTEMD_WANTS_AND_AFTER_QUIZ} />
+
+## Sources
+
+- systemd manual [systemd.unit(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.unit.html). The meaning of `Wants=`, `Requires=`, `BindsTo=`, `After=` and `Before=`; requirement and order are independent, and without an order units start and stop simultaneously; the reverse order when stopping; the advice to use `Wants=`.
+- systemd manual [systemctl(1)](https://www.freedesktop.org/software/systemd/man/262/systemctl.html). `list-dependencies` and `--after`.
+- systemd manual [systemd-analyze(1)](https://www.freedesktop.org/software/systemd/man/262/systemd-analyze.html). `verify`.
