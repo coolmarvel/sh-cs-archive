@@ -15,7 +15,7 @@ domain: development
 M1 순서와 상세는 `plans/0001-mvp.md`.
 
 - [ ] 레슨에서 자바와 특정 언어, 프레임워크 빼기 - `plans/0006-no-language-lessons.md` (사용자 지시 2026-12-21). CPU 스케줄링 묶음은 v1.25.0, 자바 전용 레슨 일곱 편 빼기는 v1.25.1, 작은 레슨 94편 고치기는 v1.25.2 에서 끝. 남은 일: 아직 나누지 않은 큰 레슨은 나눌 때 언어 없이 쓴다(plans/0005 와 함께)
-- [ ] 공개한 레슨을 모두 작은 레슨과 새 장면으로 나누기 - `plans/0005-small-lessons.md` (31/54 완료, 작은 레슨 234편: 네트워크 15묶음 + 운영체제 프로세스 상태 전이, fork, exec, wait, CPU 스케줄링, 경쟁 상태와 뮤텍스, 세마포어와 생산자 소비자, 교착 상태, 페이징과 주소 변환, 페이지 교체, 메모리 매핑, 리눅스 디렉터리와 마운트, 파일 서술자와 파이프, inode 와 링크, 리눅스 파일 권한과 umask, 리눅스 프로세스와 시그널, systemd 와 유닛, cron 과 systemd timer 끝. 윈도우 경로는 1단계 네 편까지. 다음 3차 운영체제 나머지 4편(윈도우 경로 2단계, 환경 변수, 레지스트리, 서비스) -> 자료구조와 알고리즘 10편 -> 데이터베이스 9편)
+- [ ] 공개한 레슨을 모두 작은 레슨과 새 장면으로 나누기 - `plans/0005-small-lessons.md` (32/54 완료, 작은 레슨 238편: 네트워크 15묶음 + 운영체제 프로세스 상태 전이, fork, exec, wait, CPU 스케줄링, 경쟁 상태와 뮤텍스, 세마포어와 생산자 소비자, 교착 상태, 페이징과 주소 변환, 페이지 교체, 메모리 매핑, 리눅스 디렉터리와 마운트, 파일 서술자와 파이프, inode 와 링크, 리눅스 파일 권한과 umask, 리눅스 프로세스와 시그널, systemd 와 유닛, cron 과 systemd timer, 윈도우 경로 끝. 다음 3차 운영체제 나머지 3편(환경 변수, 레지스트리, 서비스) -> 자료구조와 알고리즘 10편 -> 데이터베이스 9편)
 - [ ] 재생기 직접 입력, 시나리오 프리셋 (전체 화면은 v0.41.0) - `src/components/player/step-player.tsx`
 
 ## P2 - 가까운 로드맵
@@ -53,4 +53,5 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 - [ ] 푸시 때 시험 돌리기: Vercel 은 빌드만 하고 Vitest, Playwright 는 돌리지 않는다. 푸시 전 로컬 검증으로 충분한지, GitHub Actions 로 `npm run verify` 를 돌릴지 - `docs/adr/0013-vercel-deploy.md`
 - [ ] systemd 레슨에서 문서로만 확인한 것을 실제 기계에서 관찰하기: `network-online.target` 이 부팅을 늦추는 정도, `Type=notify`, `RestartSteps=` 의 쉬는 시간. 지금 PC 에는 리눅스가 없다(WSL 꺼짐) - `src/content/os/systemd-targets.*.mdx`, `systemd-service-type.*.mdx`, `systemd-restart-limits.*.mdx`
+- [ ] 윈도우 경로 레슨에서 문서로만 확인한 것을 실제 기계에서 보기: WSL 의 `/mnt/c` 와 `\\wsl$`(속도, `chmod`, 대소문자), 탐색기가 긴 경로를 여는지, ARM 윈도우의 `PROCESSOR_ARCHITECTURE` - `src/content/os/wsl-file-systems.*.mdx`, `windows-long-paths.*.mdx`, `system32-and-syswow64.*.mdx`
 - [ ] MVCC 장면에 셋째 트랜잭션 시나리오: 지금 세 시나리오는 T1 이 T2 보다 늦게 xid 를 받아 늘 스냅숏 xmax 이상이라, 진행 중 목록(xip)이 차는 판정(`xmin-in-xip`, `xmax-in-xip`)이 나오지 않는다. 먼저 xid 를 받은 T3 가 돌고 있는 동안 T2 가 스냅숏을 찍는 순서를 더하면 보인다 - `src/animations/mvcc/frames.ts`

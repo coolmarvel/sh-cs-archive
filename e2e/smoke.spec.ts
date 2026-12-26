@@ -472,48 +472,26 @@ test("Operating systems lesson in English", async ({ page }) => {
   await expect(quiz.getByTestId("quiz-score")).toHaveText("1 correct, 1 / 4 answered");
 });
 
-test("운영체제 레슨: 윈도우 드라이브와 경로 정규화 재생기, 퀴즈 (CASE-023)", async ({
+test("윈도우 경로 레슨의 역슬래시는 원 표시가 아니라 역슬래시 모양이다 (ADR-0006, CASE-023)", async ({
   page,
-}, testInfo) => {
+}) => {
   const errors = trackErrors(page);
-  await page.goto("/learn/os/windows-paths/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "윈도우 드라이브와 경로" }),
-  ).toBeVisible();
-
-  const norm = page.getByRole("figure", { name: "윈도우 경로 정규화 다섯 단계 (예시 시스템)" });
-  await norm.scrollIntoViewIfNeeded();
-  const slider = norm.getByRole("slider", { name: "진행 위치" });
-  // 드라이브 상대: 2단계에서 프로세스 현재 디렉터리가 아니라 D: 의 마지막 현재 디렉터리가 붙는다
-  await norm.getByRole("radio", { name: "D:파일" }).click();
-  await slider.fill("2");
-  await expect(
-    norm.getByRole("img", { name: "현재 디렉터리 붙이기: D:\\data\\report.txt" }),
-  ).toBeVisible();
-  // 상대 경로: 끝까지 가면 C: 가 볼륨 장치 이름으로 바뀐다
-  await norm.getByRole("radio", { name: "상대 경로" }).click();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    norm.getByRole("img", {
-      name: "볼륨 찾기: \\Device\\HarddiskVolume3\\Users\\Public\\notes.txt",
-    }),
-  ).toBeVisible();
-  await snap(page, "windows-player", testInfo.project.name);
-  // \\?\ 는 2-5단계를 건너뛰어 끝 마침표가 남는다
-  await norm.getByRole("radio", { name: "\\\\?\\" }).click();
-  await slider.fill("2");
-  await expect(norm.getByRole("img", { name: /: \\\\\?\\C:\\temp\\hidden\.$/ })).toBeVisible();
-
-  // 탑재된 폴더: C: 볼륨의 \Mnt\DDrive 아래는 D: 볼륨에서 찾는다
-  const mounted = page.getByRole("figure", { name: "탑재된 폴더를 지나는 경로" });
-  await mounted.scrollIntoViewIfNeeded();
-  const mountedSlider = mounted.getByRole("slider", { name: "진행 위치" });
-  await mountedSlider.fill(String(await mountedSlider.getAttribute("max")));
-  await expect(
-    mounted.getByRole("img", { name: "볼륨 찾기: \\Device\\HarddiskVolume4\\photos\\cat.jpg" }),
-  ).toBeVisible();
-
-  // 역슬래시는 ₩ 가 아니라 역슬래시 모양으로 (ADR-0006): 한 글자 글꼴이 실제로 쓰였다
+  await page.goto("/learn/os/windows-path-kinds/");
+  // 고정폭이 아닌 글자에 역슬래시가 있어야(퀴즈 보기의 경로) 한 글자 글꼴이 쓰인다
+  const plain = await page.evaluate(() => {
+    const walker = document.createTreeWalker(
+      document.querySelector("article") ?? document.body,
+      NodeFilter.SHOW_TEXT,
+    );
+    let n = 0;
+    while (walker.nextNode()) {
+      const el = walker.currentNode.parentElement;
+      if (!el || !walker.currentNode.textContent?.includes("\\")) continue;
+      if (getComputedStyle(el).fontFamily.replace(/"/g, "").startsWith("sh-backslash")) n++;
+    }
+    return n;
+  });
+  expect(plain).toBeGreaterThan(0);
   const backslashFont = await page.evaluate(async () => {
     await document.fonts.ready;
     return [...document.fonts]
@@ -521,27 +499,7 @@ test("운영체제 레슨: 윈도우 드라이브와 경로 정규화 재생기,
       .map((f) => f.status);
   });
   expect(backslashFont).toContain("loaded");
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: "D:\\data\\report.txt" }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
   expect(errors).toEqual([]);
-});
-
-test("Windows lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/os/windows-paths/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Windows drives and paths" }),
-  ).toBeVisible();
-  const norm = page.getByRole("figure", {
-    name: "The five steps of Windows path normalization (example system)",
-  });
-  await norm.getByRole("radio", { name: "UNC" }).click();
-  await norm.getByRole("slider", { name: "Position" }).fill("4");
-  await expect(
-    norm.getByRole("img", { name: "Evaluate . and ..: \\\\server\\share\\x.txt" }),
-  ).toBeVisible();
 });
 
 test("자료구조 레슨: BFS 재생기의 큐와 배열, 꺼낼 때 표시하는 실수, 격자 미로, 퀴즈 (CASE-007, CASE-032, CASE-033)", async ({
@@ -2186,7 +2144,6 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽, 688 장면�
     "/learn/db/isolation-levels/",
     "/learn/os/windows-services/",
     "/learn/db/mvcc-snapshots/",
-    "/learn/os/windows-paths/",
     "/learn/os/windows-env-path/",
     "/learn/db/locks-deadlock/",
     "/learn/db/wal-crash-recovery/",
@@ -2273,11 +2230,8 @@ test("단계 주소: 시나리오와 단계를 주소로 열고, 복사 단추�
   await expect(groups.nth(1).getByRole("radio").nth(1)).toHaveAttribute("aria-checked", "true");
   await expect(iso.getByTestId("step-counter")).toHaveText(/^단계 2 \/ /);
 
-  // 한 쪽에 재생기가 둘: 둘째 재생기만 옮긴다
-  await page.goto("/learn/os/windows-paths/?step=2#anim-2");
-  await expect(page.locator("figure.anim#anim-2").getByTestId("step-counter")).toHaveText(
-    /^단계 2 \/ /,
-  );
+  // 쪽에 없는 재생기를 가리키면 있는 재생기를 옮기지 않는다
+  await page.goto("/learn/os/cron-day-fields/?step=2#anim-2");
   await expect(page.locator("figure.anim#anim-1").getByTestId("step-counter")).toHaveText(
     /^단계 0 \/ /,
   );
@@ -2499,8 +2453,6 @@ test("스페이스바: 재생기에 초점이 있으면 재생/일시정지, 밖
 
 // 두 언어 모두: 영어 문구가 더 길어 넘치는 일이 있었다. 경로마다 테스트 하나(레슨이 늘어 한 테스트로는 90초를 넘었다, v0.9.0)
 const SCENE_PAGES = [
-  "/learn/os/windows-paths/",
-  "/en/learn/os/windows-paths/",
   "/learn/dsa/bfs/",
   "/en/learn/dsa/bfs/",
   "/learn/os/windows-env-path/",
@@ -2847,6 +2799,9 @@ test("옛 레슨 주소: 나누기 전 레슨과 뺀 레슨의 주소는 그 묶
   await expect(
     page.getByRole("heading", { level: 1, name: "예약 작업: cron 과 timer" }),
   ).toBeVisible();
+  // 나누기 전의 윈도우 드라이브와 경로 (v1.42.0)
+  await page.goto("/learn/os/windows-paths/");
+  await expect(page.getByRole("heading", { level: 1, name: "드라이브와 경로" })).toBeVisible();
   expect(errors).toEqual([]);
 });
 

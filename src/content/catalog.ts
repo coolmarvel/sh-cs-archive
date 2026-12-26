@@ -46,7 +46,7 @@ import { LINUX_FD_PIPES_GROUP } from "./os/linux-fd-pipes.group";
 import { LINUX_SIGNALS_GROUP } from "./os/linux-signals.group";
 import { SYSTEMD_GROUP } from "./os/systemd.group";
 import { CRON_GROUP } from "./os/cron.group";
-import { windowsPathsGroup } from "./os/windows-paths.group";
+import { WINDOWS_PATHS_GROUP } from "./os/windows-paths.group";
 
 export type { CatalogNode, GroupEntry, LessonEntry, LessonStatus, Topic } from "./catalog-model";
 
@@ -157,47 +157,7 @@ export const TOPICS: readonly Topic[] = [
           en: "Windows drives and paths, environment variables, the registry and services",
         },
         [
-          windowsPathsGroup(
-            lesson({
-              slug: "windows-paths",
-              title: { ko: "윈도우 드라이브와 경로", en: "Windows drives and paths" },
-              summary: {
-                ko: "드라이브 문자, 역슬래시 경로, 주요 폴더, 리눅스와 다른 점",
-                en: "Drive letters, backslash paths, key folders, and how they differ from Linux",
-              },
-              keywords: {
-                ko: [
-                  "윈도우",
-                  "드라이브",
-                  "드라이브 문자",
-                  "C:",
-                  "경로",
-                  "역슬래시",
-                  "UNC",
-                  "Program Files",
-                  "System32",
-                  "Users",
-                  "NTFS",
-                  "탑재된 폴더",
-                ],
-                en: [
-                  "Windows",
-                  "drive",
-                  "drive letter",
-                  "C:",
-                  "path",
-                  "backslash",
-                  "UNC",
-                  "Program Files",
-                  "System32",
-                  "Users",
-                  "NTFS",
-                  "mounted folder",
-                ],
-              },
-              status: "published",
-            }),
-          ),
+          WINDOWS_PATHS_GROUP,
           group(
             "shell",
             { ko: "셸과 실행", en: "Shells and running programs" },
