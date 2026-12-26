@@ -81,6 +81,7 @@ status: active
 | cron 과 timer(v1.38.0 ~ v1.40.0, 끝) | 스프링 `@Scheduled` | 뺀다 |
 | 윈도우 경로(v1.41.0 ~ v1.42.0, 끝) | 자바 `File`, `Path` | 뺀다 |
 | 윈도우 환경 변수(v1.43.0 ~ v1.44.0, 끝) | 자바 `System.getenv`, `ProcessBuilder` | 뺀다. 프로그램이 프로그램을 띄우는 기능(`CreateProcess`)으로 설명 |
+| 윈도우 레지스트리(v1.45.0 부터) | 자바 `Preferences` | 뺀다. 도구(`reg`, 편집기)로 읽고 쓰는 것으로 설명 |
 | 윈도우 서비스 | 자바 서비스 | 뺀다 |
 | 배열과 연결 리스트 | ArrayDeque | 원형 버퍼 |
 | 이진 탐색 | 자바 라이브러리 | 뺀다 |
