@@ -1,0 +1,122 @@
+import { SystemdTimerPairScene } from "@/animations/systemd-timer-pair/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SYSTEMD_TIMER_PAIR_QUIZ } from "./systemd-timer-pair.quiz";
+
+An alarm clock does not make breakfast. It only rings when the time comes; breakfast is made by the person who gets up.
+
+systemd keeps the two apart as well. A **timer** unit knows only when to ring, and the work is done by a **service** unit. What was one line in a crontab becomes two files. In return, a scheduled job gets everything a service has.
+
+## At a glance
+
+- The `.timer` file says when, the `.service` file says what. Having the same name makes them a pair.
+- What you switch on is the timer. Starting the service runs the job now, without waiting for the time.
+- If the service is still running, no second one is started. The output stays in the journal.
+
+## Watch it work
+
+In the first scenario the violet file is the timer and the teal one is the service. The long box next to each file is the state of that unit right now, and at the bottom are the current time and the next time the timer fires. In the second scenario the upper row holds the times at which the timer is due, and the bars below are the runs of the service. Orange means due, but not started yet.
+
+<SystemdTimerPairScene />
+
+Four things to look for:
+
+- A pair of files, [step 1](?s=0&step=1#anim-1): the timer is on, and the service is still off.
+- A pair of files, [step 3](?s=0&step=3#anim-1): the next time is set after the work is done.
+- Running late, [step 1](?s=1&step=1#anim-1): the time has come, but no second run is started.
+- Running late, [step 4](?s=1&step=4#anim-1): two times that went by are merged into one run.
+
+## Writing the two files
+
+```ini
+# /etc/systemd/system/backup.service
+[Unit]
+Description=Nightly backup
+
+[Service]
+Type=oneshot
+ExecStart=/opt/backup/run.sh
+```
+
+```ini
+# /etc/systemd/system/backup.timer
+[Unit]
+Description=Run the backup every night
+
+[Timer]
+OnCalendar=*-*-* 02:00
+
+[Install]
+WantedBy=timers.target
+```
+
+| Line | Meaning |
+|---|---|
+| `Type=oneshot` | a job that runs once and ends; until it is done, the unit counts as [still starting](/en/learn/os/systemd-service-type/) |
+| `OnCalendar=` | when to fire; here every night at two |
+| `WantedBy=timers.target` | asks for this timer to be switched on at boot |
+
+`backup.timer` starts `backup.service`, the service of the same name. To start a unit with another name, write `Unit=` in the `[Timer]` section. The service needs no `[Install]` section, because it is called by the timer and not at boot.
+
+## Switching it on and checking
+
+```text
+systemctl daemon-reload
+systemctl enable --now backup.timer
+systemctl list-timers
+```
+
+The last command lists the active timers, the next one to fire first. On a Friday evening around six it looks like this.
+
+```text
+NEXT                        LEFT LAST PASSED UNIT         ACTIVATES
+Sat 2026-12-19 02:00:00 UTC   8h -         - backup.timer backup.service
+```
+
+| Column | Meaning |
+|---|---|
+| `NEXT`, `LEFT` | the next time it fires and the time left until then |
+| `LAST`, `PASSED` | the last time it fired and the time since then; usually `-` if it has not fired since boot |
+| `ACTIVATES` | the unit it starts |
+
+This list tells you whether the job is really scheduled. A common mistake is to switch on `backup.service` instead. Then the backup runs once, right now, and `backup.timer` does not appear in the list.
+
+## What a service gives you
+
+| | A job of cron | A service started by a timer |
+|---|---|---|
+| Output | [mailed or thrown away](/en/learn/os/cron-job-output/) | kept in the journal: `journalctl -u backup` |
+| Did it succeed? | not recorded by default | `systemctl status backup` shows the exit status |
+| Who runs it? | the owner of the table or the user column | `User=`; root if there is none |
+| Trying it now | typed in a terminal, in a different environment | `systemctl start backup`, with the same settings as at night |
+
+The last row is especially useful. A command that works in the terminal but fails only at night can be caught beforehand.
+
+> A service does not go through a login shell either. What you wrote into `.profile` is missing here, too. Write commands with their absolute paths.
+
+## No overlapping
+
+All a timer ever says is "start". A service that is already running is not started again but left alone. So there is never more than one run of this service, even without a lock. Typing `run.sh` into a terminal yourself is not prevented, though.
+
+| Started every 5 minutes, takes 7 | Result |
+|---|---|
+| cron | [two runs overlap](/en/learn/os/cron-overlap-and-flock/) |
+| cron with `flock -n` | the second run is skipped |
+| cron with `flock` | the queue gets longer and longer |
+| timer | it starts again as soon as it ends; the times that went by are merged into one run |
+
+If you do not want it to run without a break, make the interval longer. Since systemd 257 you can also write `DeferReactivation=true` next to `OnCalendar=`. Then the timer waits for the first due time after the end.
+
+> A service with `RemainAfterExit=yes` stays active after its work is done. Under a repeating timer it runs once and then never again.
+
+## Check yourself
+
+<Quiz questions={SYSTEMD_TIMER_PAIR_QUIZ} />
+
+## Sources
+
+- systemd manual, [systemd.timer(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.timer.html): starts the service of the same name, leaves an active unit alone, does not suit `RemainAfterExit=yes`; `Unit=` and `DeferReactivation=`.
+- systemd manual, [systemd.special(7)](https://www.freedesktop.org/software/systemd/man/262/systemd.special.html): `timers.target` collects the timers to be active after boot.
+- systemd manual, [systemctl(1)](https://www.freedesktop.org/software/systemd/man/262/systemctl.html): the order and the columns of `list-timers`.
+- systemd 262 source, [timer.c](https://github.com/systemd/systemd/blob/v262/src/core/timer.c): after the service has ended, the next time is computed from the last start.
+- systemd manual, [systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.exec.html): output goes to the journal by default, and without `User=` the service runs as root.
+- Debian, [cron(8)](https://manpages.debian.org/trixie/cron/cron.8.en.html): by default only the start of a job is logged.

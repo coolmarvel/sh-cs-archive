@@ -1,0 +1,110 @@
+import { TimerMissedRunsScene } from "@/animations/timer-missed-runs/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TIMER_MISSED_RUNS_QUIZ } from "./timer-missed-runs.quiz";
+
+사흘 집을 비웠다 돌아오니 신문이 쌓여 있습니다. 세 부를 차례로 다 읽는 사람은 드뭅니다. 맨 위의 한 부만 읽고, 내일부터 다시 제때 읽습니다.
+
+서버가 꺼져 있는 동안 지나간 예약도 비슷합니다. cron 은 쌓인 신문을 그냥 버립니다. systemd timer 에 `Persistent=true` 를 적으면 켜질 때 **딱 한 번** 따라잡습니다.
+
+## 한눈에 보기
+
+- 꺼져 있던 서버에서는 아무것도 돌지 못한다. cron 도, 보통 timer 도 놓친 실행을 되살리지 않는다.
+- `Persistent=true` 는 마지막으로 띄운 때를 디스크에 적어 둔다. 켜질 때 지나간 때가 있으면 바로 한 번 띄운다.
+- 잠들었다 깨는 것은 다르다. `OnCalendar=` 으로 건 timer 는 `Persistent=` 이 없어도 한 번 따라잡는다.
+
+## 애니메이션으로 보기
+
+줄 하나가 같은 작업을 거는 방법 하나입니다. 가로가 시간이고, 아래의 주황 표시가 지금입니다. 초록 상자는 제때 돈 실행, 주황 상자는 뒤늦게 따라잡은 실행, X 는 놓친 때입니다. 가운데 칸은 서버가 꺼져 있거나 노트북이 잠든 동안입니다.
+
+<TimerMissedRunsScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 꺼져 있던 동안 [3단계](?s=0&step=3#anim-1): 켜지자마자 디스크에 남은 때를 읽는다.
+- 꺼져 있던 동안 [4단계](?s=0&step=4#anim-1): 이틀을 놓쳤어도 한 번만 돈다.
+- 꺼져 있던 동안 [5단계](?s=0&step=5#anim-1): 다음 날부터는 셋이 다시 똑같다.
+- 잠들어 있던 동안 [3단계](?s=1&step=3#anim-1): 깨어나자 둘 다 따라잡는다.
+
+## Persistent= 한 줄
+
+```ini
+[Timer]
+OnCalendar=*-*-* 03:00
+Persistent=true
+```
+
+기본값은 false 입니다. `OnCalendar=` 로 정한 timer 에만 뜻이 있습니다.
+
+timer 는 서비스를 띄울 때마다 빈 파일 하나의 수정 시각을 바꿔 둡니다. 이 파일이 "마지막으로 띄운 때" 입니다. 손으로 시작한 것은 적지 않습니다.
+
+```text
+/var/lib/systemd/timers/stamp-report.timer
+```
+
+timer 가 켜질 때 하는 셈은 단순합니다.
+
+1. 마지막으로 띄운 때를 읽는다.
+2. 그 바로 다음 때를 달력 식에서 찾는다.
+3. 그때가 이미 지났으면 바로 띄우고, 아니면 기다린다.
+
+"다음 때" 하나만 보기 때문에 몇 번을 놓쳤든 한 번만 돕니다. 처음 켜는 timer 는 파일이 없으니 지금을 적어 두고 기다립니다. 켜자마자 돌지 않습니다.
+
+> timer 를 아주 없앨 때는 먼저 멈추고 `systemctl clean --what=state report.timer` 로 이 파일을 지운 다음에 유닛 파일을 지웁니다. 남겨 두면 훗날 같은 이름의 timer 가 이 때부터 셈합니다.
+
+## 무엇이 놓친 실행을 따라잡나
+
+표의 timer 는 `OnCalendar=` 으로 때를 정한 것입니다. [지난 시간으로 재는 timer](/learn/os/monotonic-timers/)는 잠든 동안 대개 시계도 함께 멈추므로, 깨어나서 남은 만큼을 마저 잽니다.
+
+| | 꺼져 있던 동안 | 잠들어 있던 동안 |
+|---|---|---|
+| cron | 놓친다 | 3시간 넘게 잤으면 놓친다 |
+| timer | 놓친다 | 깨어나면 한 번 |
+| timer 와 `Persistent=true` | 켜지면 한 번 | 깨어나면 한 번 |
+
+잠든 컴퓨터는 메모리를 그대로 지킵니다. timer 는 기다리던 때를 잊지 않았으니, 깨어나서 시계를 보고 늦었음을 압니다. 꺼진 컴퓨터는 메모리를 잃으므로 디스크에 적어 둔 것만 남습니다.
+
+데비안의 cron 은 조건이 더 있습니다. 잠든 시간이 3시간까지면 `0 3 * * *` 처럼 분과 시를 숫자로 정한 작업만 깨어나서 돌립니다. 분이나 시가 [`*` 로 시작하는 작업](/learn/os/cron-timezone-and-dst/)은 5분만 넘게 자도 그사이 것을 놓칩니다.
+
+> 데비안과 우분투에서 `/etc/cron.daily`, `cron.weekly`, `cron.monthly` 에 둔 작업은 anacron 을 깔면 따라잡습니다. anacron 도 마지막으로 돌린 날짜를 파일에 적어 둡니다. 기본 설정에서는 배터리로 도는 동안 쉽니다. crontab 에 직접 적은 줄은 여전히 놓칩니다.
+
+## 켜지자마자 돌아도 되는 일인가
+
+따라잡은 실행은 정한 시각이 아니라 **서버가 켜진 때** 돕니다. 새벽 3시에 돌라고 둔 무거운 백업이 아침 8시, 사람들이 일을 시작할 때 돌 수 있습니다.
+
+| 작업 | `Persistent=true` |
+|---|---|
+| 백업, 인증서 갱신, 오래된 파일 지우기 | 어울린다. 늦더라도 하는 편이 낫다 |
+| 아침 9시의 알림, 정각의 집계 | 어울리지 않는다. 때를 놓치면 뜻이 없다 |
+
+여러 작업이 켜지자마자 한꺼번에 도는 것이 걱정이면 [RandomizedDelaySec=](/learn/os/timer-accuracy-and-delay/) 를 함께 적어 흩어 놓습니다. 따라잡는 실행에도 통합니다.
+
+## 멈췄다 켤 때도 돌 수 있다
+
+점검하느라 `systemctl stop report.timer` 로 timer 만 멈췄다가 다시 켤 때가 있습니다. 멈춘 사이에 때가 지나갔다면 **켜는 순간 한 번 돕니다**. 요즘 systemd 에서 enable 해 둔 timer 라면 `Persistent=true` 가 없어도 그렇습니다.
+
+systemd 는 아무도 가리키지 않는 멈춘 유닛을 메모리에서 치웁니다. 하지만 enable 해 둔 timer 는 `timers.target` 이 가리키고 있어 그대로 남고, 마지막으로 띄운 때도 함께 남습니다.
+
+| systemd | enable 해 둔 timer 를 `Persistent=` 없이 멈췄다 켜면 |
+|---|---|
+| 259 | 그사이 지나간 때가 있을 때만 바로 한 번 돈다 |
+| 254 에서 258 까지, 252.11 부터의 252 | 지나간 때가 없어도 바로 돌 수 있다 |
+| 249 (우분투 22.04) | 다음 때를 기다린다 |
+
+가운데 줄은 버그입니다. 업스트림이 259 에서 고치면서 258.1 과 257.10 에도 넣었고, 우분투 24.04 와 데비안 13 도 고친 것을 받았습니다. 데비안 12 에는 없습니다.
+
+버전마다 다르니 기억할 것은 하나입니다. timer 를 다시 켜기 전에 **그 작업이 지금 돌아도 되는지** 먼저 봅니다.
+
+> 이 표는 소스와 업스트림 이슈에서 확인했습니다. 버전마다 직접 실험한 것은 아닙니다. 배포판은 2026년 12월에 본 것입니다.
+
+## 확인 퀴즈
+
+<Quiz questions={TIMER_MISSED_RUNS_QUIZ} />
+
+## 출처
+
+- systemd 매뉴얼 [systemd.timer(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.timer.html). `Persistent=` 의 뜻과 기본값, 달력 timer 에만 통함, 잠들었다 깨면 한 번만 띄움, `RandomizedDelaySec=` 가 따라잡는 실행에도 걸림.
+- systemd 262 소스 [timer.c](https://github.com/systemd/systemd/blob/v262/src/core/timer.c). 기록 파일의 자리, 마지막으로 띄운 때에서 다음 때를 셈함, 기록이 없으면 지금을 적음. [249 의 같은 파일](https://github.com/systemd/systemd/blob/v249/src/core/timer.c)은 켤 때 지금부터 셈함.
+- systemd 이슈 [31231](https://github.com/systemd/systemd/issues/31231) 과 고친 커밋 [3fc44a0](https://github.com/systemd/systemd/commit/3fc44a0f6841). 멈췄다 켜면 바로 돌던 버그.
+- 우분투 [systemd 255.4-1ubuntu8.18 변경 기록](https://changelogs.ubuntu.com/changelogs/pool/main/s/systemd/systemd_255.4-1ubuntu8.18/changelog). 24.04 는 255.4-1ubuntu8.15 에서 같은 것을 고침. 데비안 13 은 [257.13](https://metadata.ftp-master.debian.org/changelogs/main/s/systemd/systemd_257.13-1~deb13u1_changelog) 을 받음.
+- 데비안 cron 소스 [cron.c](https://sources.debian.org/src/cron/3.0pl1-197/cron.c/). 시계가 5분 넘게 앞으로 뛰면 분과 시를 정한 작업만 되살리고, 3시간을 넘으면 모두 건너뜀.
+- 데비안 매뉴얼 [anacron(8)](https://manpages.debian.org/trixie/anacron/anacron.8.en.html). 돌린 날짜를 적어 두고 놓친 작업을 따라잡음, 배터리로 도는 동안 쉼. [cron(8)](https://manpages.debian.org/trixie/cron/cron.8.en.html). anacron 을 깔면 하루, 일주일, 한 달에 한 번의 작업을 그쪽에 맡김.

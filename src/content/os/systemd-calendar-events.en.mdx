@@ -1,0 +1,114 @@
+import { SystemdCalendarEventsScene } from "@/animations/systemd-calendar-events/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SYSTEMD_CALENDAR_EVENTS_QUIZ } from "./systemd-calendar-events.quiz";
+
+An invitation says "Friday, 15 January, noon". Everyone thinks of the one day on which both the date and the weekday fit. Nobody would read it as "come on any 15th, or on any Friday".
+
+systemd reads a calendar expression like an invitation. If you write a weekday and a date, the timer fires only on days that match **both**. That is the biggest difference from [day and weekday in a crontab](/en/learn/os/cron-day-fields/), where one match is enough.
+
+## At a glance
+
+- The order is weekday, year-month-day, hour:minute:second. The weekday and the seconds may be left out.
+- Everything you write must match. If you need an "or", add another `OnCalendar=` line.
+- After writing an expression, let `systemd-analyze calendar` show you the next time.
+
+## Watch it work
+
+In the first scenario the upper row holds the five fields of a crontab line, and the middle row the three places they move to. Orange is what is being moved now, grey is what has been moved. At the bottom is the answer of the command that checks the expression.
+
+The other two scenarios show a calendar month. Teal days are picked by the weekday, violet ones by the date, orange ones by both. Green days are those on which the timer fires.
+
+<SystemdCalendarEventsScene />
+
+Four things to look for:
+
+- From crontab, [step 2](?s=0&step=2#anim-1): the biggest unit comes first, and there is a year, which a crontab does not have.
+- Both must match, [step 2](?s=1&step=2#anim-1): in a month without a common day the timer does not fire at all.
+- First and last days, [step 1](?s=2&step=1#anim-1): because both must match, only the first Friday is left.
+- First and last days, [step 4](?s=2&step=4#anim-1): the same expression finds the 29th in a leap year.
+
+## Writing an expression
+
+| Sign | Meaning | Example |
+|---|---|---|
+| `*` | anything | `*-*-*` is every day |
+| `,` | a list | `Mon,Thu` |
+| `..` | a range | `Mon..Fri`, `09..17` |
+| `/` | from this value on, in steps of | `00/15` is 0, 15, 30, 45 |
+| `~` | counting from the end of the month | `*-*~01` is the last day |
+
+Weekdays are written as English names. Nobody has to remember whether Sunday is 0 or 7, as with the numbers in a crontab. Without a date the expression means every day, and without a time it means midnight.
+
+| Wanted | crontab | OnCalendar |
+|---|---|---|
+| weekdays, 9 to 17 o'clock, every 15 minutes | `*/15 9-17 * * 1-5` | `Mon..Fri *-*-* 09..17:00/15` |
+| the 1st and 15th of every month, noon | `0 12 1,15 * *` | `*-*-01,15 12:00` |
+| every 15 minutes | `*/15 * * * *` | `*:00/15` |
+| the first Friday of every month, noon | [check the weekday in the command](/en/learn/os/cron-day-fields/) | `Fri *-*-01..07 12:00` |
+| the last day of every month, 23:00 | check in the command whether tomorrow is the 1st | `*-*~01 23:00` |
+
+## Shorthands: weekly means Monday
+
+| Shorthand | Written out |
+|---|---|
+| `hourly` | `*-*-* *:00:00` |
+| `daily` | `*-*-* 00:00:00` |
+| `weekly` | `Mon *-*-* 00:00:00` |
+| `monthly` | `*-*-01 00:00:00` |
+| `yearly` | `*-01-01 00:00:00` |
+
+`@weekly` in a crontab is midnight on Sunday, but `weekly` in systemd is midnight on Monday. Copy the name alone and the job moves by a day. To keep Sunday, write `Sun *-*-* 00:00`.
+
+## The command that checks it
+
+```text
+$ systemd-analyze calendar --iterations=5 --base-time='2026-12-18 17:47 UTC' 'Mon..Fri *-*-* 09..17:00/15'
+  Original form: Mon..Fri *-*-* 09..17:00/15
+Normalized form: Mon..Fri *-*-* 09..17:00/15:00
+    Next elapse: Mon 2026-12-21 09:00:00 UTC
+   Iteration #2: Mon 2026-12-21 09:15:00 UTC
+   Iteration #3: Mon 2026-12-21 09:30:00 UTC
+   Iteration #4: Mon 2026-12-21 09:45:00 UTC
+   Iteration #5: Mon 2026-12-21 10:00:00 UTC
+```
+
+| Line or option | Meaning |
+|---|---|
+| `Normalized form` | the expression as systemd understood it, with the parts you left out filled in |
+| `Next elapse` | the next time it fires |
+| `--iterations=5` | show the first five times |
+| `--base-time=` | count from this moment instead of now |
+
+Given a crontab line as it is, the command refuses: `Failed to parse calendar specification '*/15 9-17 * * 1-5': Invalid argument`. So you learn before switching the timer on whether an expression is wrong or means something else.
+
+> This is the output of systemd 259 in an experiment. The `From now` lines, which say how long that is from now, were removed.
+
+## "Or", and time zones
+
+If a job should run every Friday and also on the 1st of every month, use two lines. The timer fires when any of them is due. If the 1st is a Friday, both lines name the same moment and it fires once.
+
+```ini
+[Timer]
+OnCalendar=Fri *-*-* 12:00
+OnCalendar=*-*-01 12:00
+```
+
+A time zone may stand at the end of the expression. Without one, the zone of the server counts.
+
+```ini
+OnCalendar=*-*~01 23:00 Asia/Seoul
+```
+
+Even on a server whose clock is on UTC, this fires at 23:00 on the last day of the month in Seoul. systemd does the arithmetic [you had to do by hand for cron](/en/learn/os/cron-timezone-and-dst/), and the date and the weekday are those of Seoul as well.
+
+## Check yourself
+
+<Quiz questions={SYSTEMD_CALENDAR_EVENTS_QUIZ} />
+
+## Sources
+
+- systemd manual, [systemd.time(7)](https://www.freedesktop.org/software/systemd/man/262/systemd.time.html): the order, the signs, `~`, the defaults for parts left out, the shorthands, time zones, and the advice to check with the command.
+- systemd manual, [systemd.timer(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.timer.html): with several `OnCalendar=` lines the timer fires whenever any of them is due.
+- systemd manual, [systemd-analyze(1)](https://www.freedesktop.org/software/systemd/man/262/systemd-analyze.html): the `calendar` command with `--iterations=` and `--base-time=`.
+- systemd 262 source, [calendarspec.c](https://github.com/systemd/systemd/blob/v262/src/shared/calendarspec.c) and [timer.c](https://github.com/systemd/systemd/blob/v262/src/core/timer.c): weekday and date must both match, and the earliest of several lines is taken.
+- Debian, [crontab(5)](https://manpages.debian.org/trixie/cron/crontab.5.en.html): `@weekly` is midnight on Sunday.

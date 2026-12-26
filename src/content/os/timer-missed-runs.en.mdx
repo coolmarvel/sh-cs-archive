@@ -1,0 +1,110 @@
+import { TimerMissedRunsScene } from "@/animations/timer-missed-runs/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TIMER_MISSED_RUNS_QUIZ } from "./timer-missed-runs.quiz";
+
+You come home after three days and find a pile of newspapers. Hardly anyone reads all three in turn. You read the one on top, and from tomorrow on you read each paper on its day again.
+
+Scheduled runs that went by while a server was off are much the same. cron throws the whole pile away. A systemd timer with `Persistent=true` catches up **exactly once** when the server is back.
+
+## At a glance
+
+- On a server that is off, nothing can run. Neither cron nor an ordinary timer brings a missed run back.
+- `Persistent=true` saves the last start on disk. If a due time has passed when the server comes back, the job runs once, right away.
+- Waking from sleep is different. Then a timer with `OnCalendar=` catches up once, even without `Persistent=`.
+
+## Watch it work
+
+Each row is one way of setting up the same job. Time runs from left to right, and the orange marker at the bottom is now. Green boxes ran on time, orange boxes caught up later, and an X is a time that was missed. The area in the middle is the time during which the server is off or the laptop asleep.
+
+<TimerMissedRunsScene />
+
+Four things to look for:
+
+- Switched off, [step 3](?s=0&step=3#anim-1): the server is back, and the saved time is read from disk.
+- Switched off, [step 4](?s=0&step=4#anim-1): two days were missed, but it runs only once.
+- Switched off, [step 5](?s=0&step=5#anim-1): from the next day on, all three are the same again.
+- Asleep, [step 3](?s=1&step=3#anim-1): on waking, both catch up.
+
+## One line: Persistent=
+
+```ini
+[Timer]
+OnCalendar=*-*-* 03:00
+Persistent=true
+```
+
+The default is false. The setting only matters for timers defined with `OnCalendar=`.
+
+Each time it starts the service, the timer updates the modification time of an empty file. That file is the "last start". Runs that you start by hand are not recorded.
+
+```text
+/var/lib/systemd/timers/stamp-report.timer
+```
+
+What a timer does when it is switched on is simple.
+
+1. Read the time of the last start.
+2. Find the next time after it in the calendar expression.
+3. If that time has passed, start the service now; if not, wait.
+
+It looks at only one "next time", so there is one run however many were missed. A timer that is switched on for the first time has no file. It writes down the present time and waits; it does not fire at once.
+
+> When you remove a timer for good, stop it and delete this file with `systemctl clean --what=state report.timer` before you delete the unit files. If it stays, a later timer of the same name counts from it.
+
+## Who catches up on missed runs?
+
+The timers in this table are set with `OnCalendar=`. For [timers that measure elapsed time](/en/learn/os/monotonic-timers/), the clock usually stops during sleep, too, and after waking they measure what is left.
+
+| | While switched off | While asleep |
+|---|---|---|
+| cron | missed | missed after more than three hours of sleep |
+| timer | missed | once, on waking |
+| timer with `Persistent=true` | once, when back on | once, on waking |
+
+A sleeping computer keeps its memory. The timer has not forgotten what it was waiting for, so on waking it looks at the clock and knows that it is late. A computer that was off has lost its memory; only what is on disk is left.
+
+Debian's cron has one more condition. After up to three hours of sleep it still runs, on waking, the jobs whose minute and hour are given as numbers, such as `0 3 * * *`. A job whose minute or hour [starts with `*`](/en/learn/os/cron-timezone-and-dst/) loses the runs in between as soon as the sleep lasts more than five minutes.
+
+> On Debian and Ubuntu, jobs in `/etc/cron.daily`, `cron.weekly` and `cron.monthly` are caught up if anacron is installed. It, too, saves the date of the last run in a file. By default it rests while a laptop runs on battery. Lines written into a crontab are still missed.
+
+## Is it all right to run at once?
+
+A run that catches up does not start at the time you chose but **when the server comes back**. The heavy backup meant for three in the morning may start at eight, just when people begin to work.
+
+| Job | `Persistent=true` |
+|---|---|
+| backup, certificate renewal, deleting old files | suits it; late is better than never |
+| a reminder at nine, figures taken on the hour | does not suit it; pointless once the time has passed |
+
+If you worry about many jobs starting at once after boot, add [RandomizedDelaySec=](/en/learn/os/timer-accuracy-and-delay/) to spread them out. It applies to these runs, too.
+
+## Stopping and starting a timer
+
+For some maintenance you may stop just the timer with `systemctl stop report.timer` and start it again later. If a due time passed in between, it **runs once the moment you start it**. In current systemd, an enabled timer does so even without `Persistent=true`.
+
+systemd clears a stopped unit from memory when nothing refers to it. An enabled timer, however, is referred to by `timers.target`. So it stays in memory, and with it the time of its last start.
+
+| systemd | An enabled timer without `Persistent=`, stopped and started |
+|---|---|
+| 259 | runs once right away, but only if a due time passed in between |
+| 254 to 258, and 252 from 252.11 on | may run right away even if no due time passed |
+| 249 (Ubuntu 22.04) | waits for the next due time |
+
+The middle row is a bug. It was fixed upstream in 259, and also in 258.1 and 257.10. Ubuntu 24.04 and Debian 13 have received the fix, Debian 12 has not.
+
+Since versions differ, remember one thing: before starting a timer again, check **whether the job may run right now**.
+
+> This table comes from the source code and an upstream issue. We did not try out every version. The distributions are as of December 2026.
+
+## Check yourself
+
+<Quiz questions={TIMER_MISSED_RUNS_QUIZ} />
+
+## Sources
+
+- systemd manual, [systemd.timer(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.timer.html): the meaning and default of `Persistent=`, only for calendar timers; one activation after sleep; `RandomizedDelaySec=` also applies when catching up.
+- systemd 262 source, [timer.c](https://github.com/systemd/systemd/blob/v262/src/core/timer.c): where the file is kept, the next time computed from the last start, the present time saved if there is no file. [The same file in 249](https://github.com/systemd/systemd/blob/v249/src/core/timer.c) counts from the present when the timer is started.
+- systemd issue [31231](https://github.com/systemd/systemd/issues/31231) and the commit that fixed it, [3fc44a0](https://github.com/systemd/systemd/commit/3fc44a0f6841): timers that ran at once after a restart.
+- Ubuntu, [changelog of systemd 255.4-1ubuntu8.18](https://changelogs.ubuntu.com/changelogs/pool/main/s/systemd/systemd_255.4-1ubuntu8.18/changelog): 24.04 got the same fix in 255.4-1ubuntu8.15. Debian 13 received [257.13](https://metadata.ftp-master.debian.org/changelogs/main/s/systemd/systemd_257.13-1~deb13u1_changelog).
+- Debian cron source, [cron.c](https://sources.debian.org/src/cron/3.0pl1-197/cron.c/): if the clock jumps ahead by more than five minutes, only jobs with a fixed minute and hour are made up for; beyond three hours everything in between is skipped.
+- Debian, [anacron(8)](https://manpages.debian.org/trixie/anacron/anacron.8.en.html): saves the date of each run, catches up on missed jobs, and rests on battery power. [cron(8)](https://manpages.debian.org/trixie/cron/cron.8.en.html): with anacron installed, the daily, weekly and monthly jobs are left to it.

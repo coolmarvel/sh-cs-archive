@@ -45,7 +45,7 @@ import { LINUX_INODE_LINKS_GROUP } from "./os/linux-inode-links.group";
 import { LINUX_FD_PIPES_GROUP } from "./os/linux-fd-pipes.group";
 import { LINUX_SIGNALS_GROUP } from "./os/linux-signals.group";
 import { SYSTEMD_GROUP } from "./os/systemd.group";
-import { cronGroup } from "./os/cron.group";
+import { CRON_GROUP } from "./os/cron.group";
 
 export type { CatalogNode, GroupEntry, LessonEntry, LessonStatus, Topic } from "./catalog-model";
 
@@ -144,80 +144,7 @@ export const TOPICS: readonly Topic[] = [
               ko: "systemd 와 cron 으로 서비스와 예약 작업 돌리기",
               en: "Running services and scheduled jobs with systemd and cron",
             },
-            [
-              SYSTEMD_GROUP,
-              cronGroup(
-                lesson({
-                  slug: "cron-timers",
-                  title: {
-                    ko: "cron 과 systemd timer",
-                    en: "cron and systemd timers",
-                  },
-                  summary: {
-                    ko: "crontab 다섯 칸과 다음 실행 시각 구하기, 사용자 crontab 과 /etc/cron.d, cron 이 주는 작은 환경과 % 와 버려지는 출력, 일과 요일 두 칸의 OR 규칙, 시간대와 서머타임, systemd timer 의 OnCalendar= 와 systemd-analyze calendar, Persistent= 로 꺼진 동안 따라잡기, AccuracySec= 와 RandomizedDelaySec=, OnBootSec= 단조 timer, 스프링 @Scheduled 의 여섯 칸과 fixedRate, fixedDelay",
-                    en: "The five crontab fields and working out the next run, user crontabs and /etc/cron.d, the small environment cron gives a job, % and discarded output, the OR rule for the two day fields, time zones and daylight saving time, systemd timers with OnCalendar= and systemd-analyze calendar, catching up with Persistent=, AccuracySec= and RandomizedDelaySec=, monotonic OnBootSec= timers, and Spring @Scheduled's six fields, fixedRate and fixedDelay",
-                  },
-                  keywords: {
-                    ko: [
-                      "cron",
-                      "crontab",
-                      "크론",
-                      "예약 작업",
-                      "스케줄링",
-                      "/etc/cron.d",
-                      "@reboot",
-                      "MAILTO",
-                      "systemd timer",
-                      "타이머",
-                      "OnCalendar",
-                      "systemd-analyze calendar",
-                      "Persistent",
-                      "AccuracySec",
-                      "RandomizedDelaySec",
-                      "OnBootSec",
-                      "OnUnitActiveSec",
-                      "list-timers",
-                      "systemd-run",
-                      "서머타임",
-                      "anacron",
-                      "flock",
-                      "@Scheduled",
-                      "fixedRate",
-                      "fixedDelay",
-                      "ScheduledExecutorService",
-                    ],
-                    en: [
-                      "cron",
-                      "crontab",
-                      "scheduled job",
-                      "scheduling",
-                      "/etc/cron.d",
-                      "@reboot",
-                      "MAILTO",
-                      "systemd timer",
-                      "timer",
-                      "OnCalendar",
-                      "systemd-analyze calendar",
-                      "Persistent",
-                      "AccuracySec",
-                      "RandomizedDelaySec",
-                      "OnBootSec",
-                      "OnUnitActiveSec",
-                      "list-timers",
-                      "systemd-run",
-                      "daylight saving time",
-                      "anacron",
-                      "flock",
-                      "@Scheduled",
-                      "fixedRate",
-                      "fixedDelay",
-                      "ScheduledExecutorService",
-                    ],
-                  },
-                  status: "published",
-                }),
-              ),
-            ],
+            [SYSTEMD_GROUP, CRON_GROUP],
           ),
         ],
       ),

@@ -1,0 +1,109 @@
+import { MonotonicTimersScene } from "@/animations/monotonic-timers/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { MONOTONIC_TIMERS_QUIZ } from "./monotonic-timers.quiz";
+
+라면을 끓이면서 "7시 3분에 불을 끈다" 고 정하지 않습니다. 물이 끓은 때부터 3분을 잽니다. 몇 시에 끓기 시작했든 3분이면 됩니다.
+
+timer 도 그렇게 걸 수 있습니다. "부팅하고 10분 뒤", "지난번에 끝나고 30분 뒤" 처럼 **어떤 일이 있은 때부터** 잽니다. 벽시계도 시간대도 보지 않습니다. 매뉴얼은 이런 timer 를 단조 timer(monotonic timer)라고 부릅니다.
+
+## 한눈에 보기
+
+- `OnBootSec=` 은 부팅한 때부터, `OnUnitActiveSec=` 은 서비스가 마지막으로 시작한 때부터, `OnUnitInactiveSec=` 은 끝난 때부터 잰다.
+- 되풀이하는 timer 에는 첫 시작을 맡을 줄도 함께 적는다.
+- 한 번만 돌릴 일은 파일 없이 `systemd-run --on-active=5min` 으로 건다.
+
+## 애니메이션으로 보기
+
+가로가 부팅한 뒤로 지난 분입니다. 번호 상자는 서비스의 실행 한 번이고, 한 번에 10분 걸립니다. 초록은 지금 도는 것, 청록은 손으로 시작한 것입니다.
+
+그 위의 화살표가 재고 있는 구간입니다. 왼쪽 끝이 재기 시작한 때, 화살촉이 울릴 때입니다. 보라 상자는 timer 에 적은 설정이고, 그 가운데 주황 줄이 지금 재는 설정입니다.
+
+<MonotonicTimersScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 시작부터 재기 [2단계](?s=0&step=2#anim-1): 재기 시작하는 곳이 부팅에서 지난번 시작으로 옮겨 간다.
+- 끝부터 재기 [1단계](?s=1&step=1#anim-1): 이번에는 화살표가 실행의 끝에서 시작한다.
+- 첫 시작이 없으면 [1단계](?s=2&step=1#anim-1): 잴 곳이 없어 언제까지나 조용하다.
+- 첫 시작이 없으면 [3단계](?s=2&step=3#anim-1): `OnBootSec=` 이 첫 시작을 맡는다.
+
+## 무엇에서부터 재나
+
+| 설정 | 재기 시작하는 때 |
+|---|---|
+| `OnBootSec=` | 컴퓨터가 부팅한 때 |
+| `OnStartupSec=` | systemd 가 시작한 때. 사용자마다 따로 도는 systemd 에서 쓸모 있다 |
+| `OnActiveSec=` | 이 timer 를 켠 때 |
+| `OnUnitActiveSec=` | 서비스가 마지막으로 시작한 때 |
+| `OnUnitInactiveSec=` | 서비스가 마지막으로 끝난 때 |
+
+위의 셋은 한 번 울리면 그만입니다. 되풀이를 만드는 것은 아래의 둘인데, 서비스가 한 번이라도 시작한 뒤에야 잴 곳이 생깁니다. 그래서 둘을 짝지어 적습니다.
+
+```ini
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=30min
+```
+
+시간은 `30s`, `10min`, `1h 30min` 처럼 적습니다. 단위를 빼면 초입니다. 일이 간격보다 오래 걸려도 겹치지 않고, 끝나자마자 다시 시작합니다. 언제나 쉬는 시간을 두고 싶으면 끝부터 재는 `OnUnitInactiveSec=` 이 알맞습니다.
+
+이 timer 에도 [1분의 여유](/learn/os/timer-accuracy-and-delay/)가 기본으로 걸립니다. 30분이라고 적으면 30분에서 31분 사이에 울립니다. 되풀이할 때는 늦어진 시작에서 다시 재므로 조금씩 더 밀립니다. 초까지 맞추려면 `AccuracySec=1s` 를 함께 적습니다.
+
+> 부팅하고 한참 지난 서버에서 `OnBootSec=10min` 인 timer 를 처음 켜면 **그 자리에서 한 번 돕니다**. 잰 때가 이미 지났기 때문입니다. 지금 돌아도 되는 일인지 보고 켭니다.
+
+## 달력 식과 무엇이 다른가
+
+| | `OnCalendar=*:00/30` | `OnUnitActiveSec=30min` |
+|---|---|---|
+| 도는 때 | 매시 정각과 30분 | 지난번 시작에서 30분 뒤. 서버마다 다르다 |
+| 시계를 고치면 | 고친 시계를 따른다 | 상관없다 |
+| 컴퓨터가 잠든 시간 | 흐른 것으로 친다 | 대개 세지 않는다 |
+| 서버를 껐다 켜면 | `Persistent=true` 면 따라잡는다 | 처음부터 다시 잰다 |
+
+보고서처럼 **몇 시**가 중요하면 달력 식을, 상태 확인처럼 **얼마나 자주**가 중요하면 지난 시간을 씁니다.
+
+## 파일 없이 한 번만: systemd-run
+
+5분 뒤에 딱 한 번 돌릴 일에 파일 둘을 만들 필요는 없습니다. `systemd-run` 은 그 자리에서 쓰고 버릴 timer 와 서비스를 만듭니다.
+
+```text
+$ systemd-run --on-active=5min --unit=hello /bin/echo hello
+Running timer as unit: hello.timer
+Will run service as unit: hello.service
+```
+
+| 적는 것 | 뜻 |
+|---|---|
+| `--on-active=5min` | 지금부터 5분 뒤. 1분까지 더 늦을 수 있다 |
+| `--timer-property=AccuracySec=1s` | 그 여유를 1초로 줄인다 |
+| `--on-calendar='2026-12-31 23:00'` | 달력 식으로 정한 때 |
+| `--unit=hello` | 붙일 이름. `journalctl -u hello` 로 출력을 본다 |
+
+띄우는 것은 systemd 라서 터미널을 닫아도 돕니다. 다시 부팅하면 사라집니다.
+
+## cron 과 timer, 무엇을 고르나
+
+| | cron | systemd timer |
+|---|---|---|
+| 적는 곳 | 한 줄 | [파일 둘](/learn/os/systemd-timer-pair/) |
+| 날짜와 요일 | [하나만 맞아도 돈다](/learn/os/cron-day-fields/) | [둘 다 맞아야 돈다](/learn/os/systemd-calendar-events/) |
+| 꺼져 있던 동안 | 놓친다 | [`Persistent=true` 면 한 번](/learn/os/timer-missed-runs/) |
+| 앞의 실행이 안 끝났으면 | [또 띄운다](/learn/os/cron-overlap-and-flock/) | 띄우지 않는다 |
+| 출력 | [메일로 가거나 버려진다](/learn/os/cron-job-output/) | 저널에 남는다 |
+| 시간대 | 데비안에서는 서버의 시간대 하나 | 식마다 정할 수 있다 |
+| 지난 시간으로 재기 | `@reboot` 뿐 | `OnBootSec=` 과 그 형제들 |
+| 걸린 것 모두 보기 | 표가 사는 곳을 하나씩 | `systemctl list-timers`. 사용자의 것은 `--user` |
+
+- systemd 로 서비스를 돌리는 서버라면 timer 쪽이 챙길 것이 적다. 놓친 실행, 겹침, 출력을 따로 다루지 않아도 된다.
+- systemd 가 없는 컨테이너나 다른 유닉스, 한 줄이면 되는 가벼운 일이라면 cron 이 간단하다.
+
+## 확인 퀴즈
+
+<Quiz questions={MONOTONIC_TIMERS_QUIZ} />
+
+## 출처
+
+- systemd 매뉴얼 [systemd.timer(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.timer.html). 다섯 설정이 재기 시작하는 때, 섞어 쓰기, `OnBootSec=` 이 이미 지났으면 바로 울림, 잠든 동안 멈추는 시계, 여기에도 걸리는 `AccuracySec=`.
+- systemd 매뉴얼 [systemd.time(7)](https://www.freedesktop.org/software/systemd/man/262/systemd.time.html). 시간을 적는 법과 단위.
+- systemd 매뉴얼 [systemd-run(1)](https://www.freedesktop.org/software/systemd/man/262/systemd-run.html). `--on-active=`, `--on-calendar=`, `--unit=`, `--timer-property=`.
+- systemd 262 소스 [timer.c](https://github.com/systemd/systemd/blob/v262/src/core/timer.c). 서비스가 시작한 적이 없으면 잴 곳이 없어 넘어감, 한 번만 쓰는 설정.

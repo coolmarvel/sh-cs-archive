@@ -1,0 +1,95 @@
+import { TimerAccuracyAndDelayScene } from "@/animations/timer-accuracy-and-delay/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TIMER_ACCURACY_AND_DELAY_QUIZ } from "./timer-accuracy-and-delay.quiz";
+
+A lift that leaves as soon as one person steps in goes up and down hundreds of times a day. If the doors stay open a little longer and the next people get in too, one ride will do. The first person is a little late in return.
+
+The canteen at lunchtime is the opposite. The trouble there is that everybody comes at twelve, so departments are given different times on purpose. A timer that fires later than you asked has the same two reasons. One delay is for **gathering**, the other for **spreading out**.
+
+## At a glance
+
+- A timer fires at some moment within a minute after the time you set. By default, systemd gathers the timers of one server so that they fire together.
+- Only for a timer that must not be late, cut the allowance, for example with `AccuracySec=1s`.
+- If the trouble is that many servers start at once, spread them out with `RandomizedDelaySec=`.
+
+## Watch it work
+
+In the first scenario the blue boxes are the times set for three timers. A dashed box is the time during which a timer may fire, and a numbered box is when it really fired: green on time, orange late. The orange bars on the line are the moments at which the CPU wakes up.
+
+The second scenario is a night on which four servers send their backups to the same storage. The dashed boxes are delays added on purpose. The number at the top right says how many servers were sending together at the busiest moment.
+
+<TimerAccuracyAndDelayScene />
+
+Four things to look for:
+
+- Waking up once, [step 1](?s=0&step=1#anim-1): nothing was configured, and still each timer has a minute to spare.
+- Waking up once, [step 3](?s=0&step=3#anim-1): the CPU wakes once and all three fire.
+- Spreading out, [step 1](?s=1&step=1#anim-1): the crowd of four is spread out.
+- Spreading out, [step 4](?s=1&step=4#anim-1): each server has a fixed delay of its own, so the second day looks the same.
+
+## A minute to spare: AccuracySec=
+
+A CPU with nothing to do goes to sleep. Waking it for one timer and again ten seconds later for another costs power. So within the allowance, from the time you set until `AccuracySec=` later, systemd picks a spot that its timers **share**, and wakes up there.
+
+The spot is chosen at random at boot. The timers of one server share it, and another server has another one. It is the **latest** moment. If systemd wakes earlier for some other reason, timers that are already due fire right then.
+
+In the following experiment a timer meant to fire every 20 seconds (`OnCalendar=*:*:00/20`) was left with the default. The seconds differ because systemd was also woken by other things.
+
+| Actually ran at | Compared with the time set |
+|---|---|
+| 16:18:20.967 | within a second |
+| 16:18:58.402 | 18 seconds late |
+| 16:19:13.986 | 14 seconds late |
+| 16:20:07.242 | 47 seconds late; three due times merged into one run |
+
+The last row shows that the default does not suit a timer that fires more often than once a minute. Give it a smaller allowance.
+
+| Job | What to write |
+|---|---|
+| a nightly backup or clean-up that may be a minute late | nothing |
+| must be on time to the second, or runs more than once a minute | `AccuracySec=1s` |
+| as exact as possible | `AccuracySec=1us` |
+
+> The experiment was made with systemd 259. With `AccuracySec=1s`, the same timer always ran within a second.
+
+## Spreading out on purpose: RandomizedDelaySec=
+
+```ini
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=10min
+AccuracySec=1us
+```
+
+The start is delayed by a time drawn evenly between 0 and the value given. Each server draws for itself, and draws again every time. In an experiment with `RandomizedDelaySec=2min` on a timer that fires every five minutes, the delays were 16, 25, 44 and 26 seconds.
+
+The third line is the companion the manual recommends. Without it, systemd takes the scattered times of one server and gathers them again, at one spot per minute.
+
+| What to write | The delay | Suits |
+|---|---|---|
+| `RandomizedDelaySec=10min` | drawn anew every time | jobs that just must not crowd together |
+| plus `FixedRandomDelay=true` | always the same for each server and timer | jobs whose time you want to know beforehand |
+
+It is a draw, so by chance three or four may still overlap on some days. The scene shows days that are easy to read. The longer the delay is compared with the length of the job, the less they overlap.
+
+> Since systemd 258 there is also `RandomizedOffsetSec=`. It moves the calendar times of each server by a fixed amount and keeps them across reboots. The manual recommends it when many machines call on the same place.
+
+## They pull in opposite directions
+
+| | `AccuracySec=` | `RandomizedDelaySec=` |
+|---|---|---|
+| Purpose | gather the timers of one server | spread out many servers or many timers |
+| Default | 1 minute | 0, no spreading |
+| A smaller value means | more exact, more wake-ups | more crowding |
+
+Debian's cron has neither. It wakes once a minute, when the minute changes, and starts every job of that minute. To spread the load, write a different minute into the table of each server.
+
+## Check yourself
+
+<Quiz questions={TIMER_ACCURACY_AND_DELAY_QUIZ} />
+
+## Sources
+
+- systemd manual, [systemd.timer(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.timer.html): the default of `AccuracySec=` and why timers are gathered, `RandomizedDelaySec=`, `FixedRandomDelay=`, `RandomizedOffsetSec=`, and the advice to use `AccuracySec=1us` when spreading out.
+- systemd 262 source, [sd-event.c](https://github.com/systemd/systemd/blob/v262/src/libsystemd/sd-event/sd-event.c): the spot in each minute comes from the boot ID; with a short allowance, spots every 10 seconds, 1 second and 0.25 seconds are tried; after every wake-up all timers that are due fire.
+- Debian, [cron(8)](https://manpages.debian.org/trixie/cron/cron.8.en.html): wakes up every minute.

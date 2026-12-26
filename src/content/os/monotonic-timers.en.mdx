@@ -1,0 +1,109 @@
+import { MonotonicTimersScene } from "@/animations/monotonic-timers/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { MONOTONIC_TIMERS_QUIZ } from "./monotonic-timers.quiz";
+
+When you cook noodles, you do not decide to turn off the stove "at 7:03". You measure three minutes from the moment the water boils. Whenever that was, three minutes will do.
+
+A timer can be set in the same way: "ten minutes after boot", "thirty minutes after the last run ended". It measures **from the moment something happened** and looks neither at the wall clock nor at a time zone. The manual calls these monotonic timers.
+
+## At a glance
+
+- `OnBootSec=` measures from the boot, `OnUnitActiveSec=` from the last start of the service, and `OnUnitInactiveSec=` from its end.
+- A repeating timer also needs a line that takes care of the first start.
+- For something that should run just once, use `systemd-run --on-active=5min`, without any file.
+
+## Watch it work
+
+Time runs from left to right, in minutes since the boot. A numbered box is one run of the service, which takes ten minutes. Green is running now, teal was started by hand.
+
+The arrow above shows what is being measured: it begins where the measuring began, and its head is the moment the timer fires. The violet box holds the settings of the timer. The orange line in it is the one that is measuring now.
+
+<MonotonicTimersScene />
+
+Four things to look for:
+
+- From the start, [step 2](?s=0&step=2#anim-1): the starting point moves from the boot to the last start.
+- From the end, [step 1](?s=1&step=1#anim-1): now the arrow begins at the end of the run.
+- No first run, [step 1](?s=2&step=1#anim-1): there is nothing to measure from, so it stays quiet for ever.
+- No first run, [step 3](?s=2&step=3#anim-1): `OnBootSec=` takes care of the first start.
+
+## Measuring from where?
+
+| Setting | Measures from |
+|---|---|
+| `OnBootSec=` | the boot of the computer |
+| `OnStartupSec=` | the start of systemd; useful for the systemd that runs separately for each user |
+| `OnActiveSec=` | the moment this timer was switched on |
+| `OnUnitActiveSec=` | the last start of the service |
+| `OnUnitInactiveSec=` | the last end of the service |
+
+The first three fire once and are done. The last two make a timer repeat, but they have a starting point only after the service has run at least once. That is why the two kinds are used together.
+
+```ini
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=30min
+```
+
+Write times like `30s`, `10min` or `1h 30min`; without a unit they are seconds. If a job takes longer than the interval, runs still do not overlap; the next one starts as soon as the first ends. If there should always be a rest in between, `OnUnitInactiveSec=`, which measures from the end, is the right one.
+
+These timers, too, have [a minute to spare](/en/learn/os/timer-accuracy-and-delay/) by default: 30 minutes means anything from 30 to 31. A repeating timer measures again from the delayed start, so it drifts a little further each time. If seconds matter, add `AccuracySec=1s`.
+
+> Switch on a timer with `OnBootSec=10min` for the first time on a server that booted long ago, and it **runs once on the spot**, because the moment has already passed. Check first whether the job may run now.
+
+## How is this different from a calendar expression?
+
+| | `OnCalendar=*:00/30` | `OnUnitActiveSec=30min` |
+|---|---|---|
+| It runs | on the hour and at half past | 30 minutes after the last start, different on each server |
+| If the clock is corrected | it follows the corrected clock | no effect |
+| Time the computer spends asleep | counts as passed | usually not counted |
+| After a power-off | catches up with `Persistent=true` | starts measuring afresh |
+
+If it matters **at what time** something runs, like a report, use a calendar expression. If it matters **how often**, like a health check, measure elapsed time.
+
+## Just once, without a file: systemd-run
+
+Something that should run exactly once, five minutes from now, does not deserve two files. `systemd-run` makes a timer and a service on the spot, to be thrown away afterwards.
+
+```text
+$ systemd-run --on-active=5min --unit=hello /bin/echo hello
+Running timer as unit: hello.timer
+Will run service as unit: hello.service
+```
+
+| What to write | Meaning |
+|---|---|
+| `--on-active=5min` | five minutes from now, or up to a minute later |
+| `--timer-property=AccuracySec=1s` | cuts that allowance to one second |
+| `--on-calendar='2026-12-31 23:00'` | a time given as a calendar expression |
+| `--unit=hello` | the name; read the output with `journalctl -u hello` |
+
+systemd starts the command, so it runs even if you close the terminal. After a reboot it is gone.
+
+## cron or a timer?
+
+| | cron | systemd timer |
+|---|---|---|
+| Where it is written | one line | [two files](/en/learn/os/systemd-timer-pair/) |
+| Date and weekday | [one match is enough](/en/learn/os/cron-day-fields/) | [both must match](/en/learn/os/systemd-calendar-events/) |
+| While switched off | missed | [once, with `Persistent=true`](/en/learn/os/timer-missed-runs/) |
+| If the run before has not ended | [starts another one](/en/learn/os/cron-overlap-and-flock/) | does not start one |
+| Output | [mailed or thrown away](/en/learn/os/cron-job-output/) | kept in the journal |
+| Time zone | on Debian, the one of the server | can be set for each expression |
+| Measuring elapsed time | only `@reboot` | `OnBootSec=` and its relatives |
+| Seeing everything scheduled | the places for tables, one by one | `systemctl list-timers`; with `--user` for those of a user |
+
+- On a server that runs its services with systemd, a timer leaves you less to look after: missed runs, overlap and output need no extra work.
+- In a container without systemd, on another Unix, or for a light job that fits on one line, cron is simpler.
+
+## Check yourself
+
+<Quiz questions={MONOTONIC_TIMERS_QUIZ} />
+
+## Sources
+
+- systemd manual, [systemd.timer(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.timer.html): where the five settings measure from, combining them, `OnBootSec=` firing at once if it has already passed, the clock that pauses during sleep, `AccuracySec=` applying here as well.
+- systemd manual, [systemd.time(7)](https://www.freedesktop.org/software/systemd/man/262/systemd.time.html): how to write time spans, and their units.
+- systemd manual, [systemd-run(1)](https://www.freedesktop.org/software/systemd/man/262/systemd-run.html): `--on-active=`, `--on-calendar=`, `--unit=`, `--timer-property=`.
+- systemd 262 source, [timer.c](https://github.com/systemd/systemd/blob/v262/src/core/timer.c): skipped without a starting point if the service has never run; settings used only once.

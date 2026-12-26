@@ -6,7 +6,7 @@ describe("레슨 글의 단계 링크", () => {
     for (const href of ["?s=1&step=5#anim-1", "?step=0#anim-2", "#anim-3", "?s=0-1#anim-12"])
       expect(isStepHref(href), href).toBe(true);
     for (const href of [
-      "/learn/os/cron-timers/?s=1&step=3#anim-1",
+      "/learn/os/cron-day-fields/?s=1&step=3#anim-1",
       "https://example.com/?s=1#anim-1",
       "#heading",
       "?s=1&step=5",
@@ -65,7 +65,7 @@ describe("단계 주소 조립", () => {
       { figure: 5, choices: [0, 3], step: 0 },
       { figure: 2, choices: [], step: 7 },
     ]) {
-      const url = new URL(formatStepLink(link), "http://localhost/learn/os/cron-timers/");
+      const url = new URL(formatStepLink(link), "http://localhost/learn/os/cron-day-fields/");
       expect(parseStepLink(url.search, url.hash)).toEqual(link);
     }
   });

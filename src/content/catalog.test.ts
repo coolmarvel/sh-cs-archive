@@ -191,7 +191,11 @@ describe("catalog", () => {
       "cron-job-output",
       "cron-overlap-and-flock",
       "cron-timezone-and-dst",
-      "cron-timers",
+      "systemd-timer-pair",
+      "systemd-calendar-events",
+      "timer-missed-runs",
+      "timer-accuracy-and-delay",
+      "monotonic-timers",
     ]);
     expect(sectionLessons(findSection("os", [])!).length).toBe(
       allLessons().filter((r) => r.topic.id === "os").length,
