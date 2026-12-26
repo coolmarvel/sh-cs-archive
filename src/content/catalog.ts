@@ -47,6 +47,7 @@ import { LINUX_SIGNALS_GROUP } from "./os/linux-signals.group";
 import { SYSTEMD_GROUP } from "./os/systemd.group";
 import { CRON_GROUP } from "./os/cron.group";
 import { WINDOWS_PATHS_GROUP } from "./os/windows-paths.group";
+import { windowsEnvGroup } from "./os/windows-env.group";
 
 export type { CatalogNode, GroupEntry, LessonEntry, LessonStatus, Topic } from "./catalog-model";
 
@@ -158,65 +159,57 @@ export const TOPICS: readonly Topic[] = [
         },
         [
           WINDOWS_PATHS_GROUP,
-          group(
-            "shell",
-            { ko: "셸과 실행", en: "Shells and running programs" },
-            {
-              ko: "환경 변수와 PATH 로 프로그램을 찾는 과정",
-              en: "Environment variables and how PATH finds a program",
-            },
-            [
-              lesson({
-                slug: "windows-env-path",
-                title: {
-                  ko: "윈도우 환경 변수와 PATH",
-                  en: "Windows environment variables and PATH",
-                },
-                summary: {
-                  ko: "프로세스마다 가진 환경 블록과 상속, 사용자와 시스템 변수, cmd, PowerShell, CreateProcess 가 실행 파일을 찾는 순서",
-                  en: "Per-process environment blocks and inheritance, user and system variables, and how cmd, PowerShell and CreateProcess find a program",
-                },
-                keywords: {
-                  ko: [
-                    "환경 변수",
-                    "PATH",
-                    "PATHEXT",
-                    "set",
-                    "setx",
-                    "where",
-                    "명령 프롬프트",
-                    "cmd",
-                    "PowerShell",
-                    "CreateProcess",
-                    "ProcessBuilder",
-                    "레지스트리",
-                    "환경 블록",
-                    "현재 디렉터리",
-                    "실행 파일 찾기",
-                    "Get-Command",
-                  ],
-                  en: [
-                    "environment variable",
-                    "PATH",
-                    "PATHEXT",
-                    "set",
-                    "setx",
-                    "where",
-                    "Command Prompt",
-                    "cmd",
-                    "PowerShell",
-                    "CreateProcess",
-                    "ProcessBuilder",
-                    "registry",
-                    "environment block",
-                    "current directory",
-                    "executable search",
-                    "Get-Command",
-                  ],
-                },
-                status: "published",
-              }),
-            ],
+          windowsEnvGroup(
+            lesson({
+              slug: "windows-env-path",
+              title: {
+                ko: "윈도우 환경 변수와 PATH",
+                en: "Windows environment variables and PATH",
+              },
+              summary: {
+                ko: "프로세스마다 가진 환경 블록과 상속, 사용자와 시스템 변수, cmd, PowerShell, CreateProcess 가 실행 파일을 찾는 순서",
+                en: "Per-process environment blocks and inheritance, user and system variables, and how cmd, PowerShell and CreateProcess find a program",
+              },
+              keywords: {
+                ko: [
+                  "환경 변수",
+                  "PATH",
+                  "PATHEXT",
+                  "set",
+                  "setx",
+                  "where",
+                  "명령 프롬프트",
+                  "cmd",
+                  "PowerShell",
+                  "CreateProcess",
+                  "ProcessBuilder",
+                  "레지스트리",
+                  "환경 블록",
+                  "현재 디렉터리",
+                  "실행 파일 찾기",
+                  "Get-Command",
+                ],
+                en: [
+                  "environment variable",
+                  "PATH",
+                  "PATHEXT",
+                  "set",
+                  "setx",
+                  "where",
+                  "Command Prompt",
+                  "cmd",
+                  "PowerShell",
+                  "CreateProcess",
+                  "ProcessBuilder",
+                  "registry",
+                  "environment block",
+                  "current directory",
+                  "executable search",
+                  "Get-Command",
+                ],
+              },
+              status: "published",
+            }),
           ),
           group(
             "system",

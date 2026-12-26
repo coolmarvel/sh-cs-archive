@@ -80,6 +80,7 @@ status: active
 | systemd(v1.37.0, 끝) | 자바 서비스 | 서비스로 도는 프로그램: 어떻게 끝나야 깨끗한가 |
 | cron 과 timer(v1.38.0 ~ v1.40.0, 끝) | 스프링 `@Scheduled` | 뺀다 |
 | 윈도우 경로(v1.41.0 ~ v1.42.0, 끝) | 자바 `File`, `Path` | 뺀다 |
+| 윈도우 환경 변수(v1.43.0 부터) | 자바 `System.getenv`, `ProcessBuilder` | 뺀다. 프로그램이 프로그램을 띄우는 기능(`CreateProcess`)으로 설명 |
 | 윈도우 서비스 | 자바 서비스 | 뺀다 |
 | 배열과 연결 리스트 | ArrayDeque | 원형 버퍼 |
 | 이진 탐색 | 자바 라이브러리 | 뺀다 |
