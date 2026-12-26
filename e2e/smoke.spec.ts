@@ -322,6 +322,51 @@ test("검색 결과는 위아래 화살표로 옮겨 다니고 검색칸의 Ente
   await expect(page).toHaveURL(/\/learn\/os\/linux\/$/);
 });
 
+test("검색 목록은 검색칸에 들어갈 때 받고, 못 받으면 다음 입력 때 다시 받는다 (ADR-0019)", async ({
+  page,
+  isMobile,
+}) => {
+  const asked: string[] = [];
+  let serve: "fail" | "wait" | "pass" = "fail";
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route("**/search/*.json", async (route) => {
+    asked.push(new URL(route.request().url()).pathname);
+    if (serve === "fail") return route.abort();
+    if (serve === "wait") await held;
+    return route.continue();
+  });
+  await page.goto("/en/learn/start/how-to-read/");
+  // 찾기 전에는 받지 않고, 쪽에도 실려 있지 않다(목록 끝 레슨의 절로 확인)
+  expect(asked).toEqual([]);
+  const list: { sections: { id: string }[] }[] = await (
+    await page.request.get("/search/en.json")
+  ).json();
+  const far = list.at(-1)!.sections[0].id;
+  expect(await (await page.request.get(page.url())).text()).not.toContain(far);
+
+  if (isMobile) await page.getByRole("button", { name: "Contents" }).click();
+  const nav = page.getByRole("complementary");
+  const box = nav.getByRole("searchbox");
+  await box.fill("linu");
+  await expect(nav.getByRole("status")).toContainText("could not be loaded");
+  serve = "wait";
+  await box.fill("linux");
+  await expect(nav.getByRole("status")).toHaveText("Loading the search list.");
+  // 목록이 오기 전에 누른 아래 화살표는 결과가 나오면 듣는다
+  await box.press("ArrowDown");
+  release();
+  serve = "pass";
+  const links = nav.getByRole("list").getByRole("link");
+  await expect(links.first()).toBeFocused();
+  await expect(links.first()).toHaveAttribute("href", "/en/learn/os/linux/");
+  const times = asked.length;
+  await box.fill("tcp");
+  await expect(links.first()).toContainText(/tcp/i);
+  expect(asked.length).toBe(times);
+  expect(new Set(asked)).toEqual(new Set(["/search/en.json"]));
+});
+
 test("언어 전환: 같은 페이지의 영어와 한국어를 오간다", async ({ page }, testInfo) => {
   const errors = trackErrors(page);
   await page.goto(LESSON);

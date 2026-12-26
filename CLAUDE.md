@@ -79,7 +79,7 @@ algomaster.io 의 단계 재생 방식만 참고하고 내용은 모두 직접 �
 | `docs/session-log.md` | 세션별 진행 이력. **"언제 무슨 일" SSOT** (최신이 위) |
 | `docs/todo.md` | 미해결·향후 작업만 (P1~P4). 완료분은 session-log 로 |
 | `docs/changelog.md` | 릴리스 단위 사람용 요약 |
-| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로, 0004 묶음 페이지, 0005 줄바꿈, 0006 역슬래시 글리프, 0007 쪽 목차, 0008 좁은 장면 배치, 0009 터치 크기, 0010 단계 주소, 0011 재생기 전체 화면, 0012 목차 기본 펼침, 0013 Vercel 배포, 0014 정지 장면, 0015 같은 크기의 무대와 장면 도구, 0016 큰 레슨 나누기, 0017 e2e 단일 스윕과 변경분 검증, 0018 윈도우에서 Docker 와 WSL 없이 검사하기 |
+| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로, 0004 묶음 페이지, 0005 줄바꿈, 0006 역슬래시 글리프, 0007 쪽 목차, 0008 좁은 장면 배치, 0009 터치 크기, 0010 단계 주소, 0011 재생기 전체 화면, 0012 목차 기본 펼침, 0013 Vercel 배포, 0014 정지 장면, 0015 같은 크기의 무대와 장면 도구, 0016 큰 레슨 나누기, 0017 e2e 단일 스윕과 변경분 검증, 0018 윈도우에서 Docker 와 WSL 없이 검사하기, 0019 검색 색인을 파일 하나로 |
 | `docs/plans/*.md` | 앞으로 만들 것 - 0001 MVP(M1, v1.0, 로드맵), 0002 참고 사이트 관찰, 0003 콘텐츠 로드맵(자율 확장 순서), 0004 레슨 가독성과 다듬기 차례, 0005 큰 레슨 나누기와 새 장면, 0006 레슨에서 언어와 프레임워크 빼기(지금 하는 일) |
 | `docs/guides/*.md` | 현재 구현된 동작·코드 위치 (기능별) - deploy(Vercel 운영, 로컬 Docker 와 serve:out) |
 | `docs/feedback-archive/` | 처리 완료한 사용자 피드백 보관소 |
@@ -114,12 +114,13 @@ src/
 │   ├── (en)/layout.tsx                 # 영어 루트 레이아웃 (html lang=en)
 │   ├── (en)/en/page.tsx, (en)/en/learn/[topic]/page.tsx, (en)/en/learn/[topic]/[...path]/page.tsx
 │   ├── icon.svg, favicon.ico, apple-icon.png   # 탭 아이콘. 원본은 icon.svg, 나머지는 scripts/make-icons.mjs 가 만든다 (DESIGN.md 17.11)
+│   ├── search/[file]/route.ts          # 검색 색인 파일 /search/ko.json, /search/en.json (빌드 때 만든다, ADR-0019)
 │   ├── global-not-found.tsx            # 두 언어 404 (out/404.html, 실험 기능 experimental.globalNotFound)
 │   └── globals.css                     # 토큰·부품 CSS import + 프로젝트 화면 규칙 (DESIGN.md 17절)
 ├── components/
 │   ├── pages/                          # RootDocument(html 골격), HomePage, LearnPage(주소 해석: 레슨 또는 묶음), LessonPage(MDX 동적 import, 이전/다음), SectionPage(주제, 묶음 표), CatalogTable(레슨 표 공용), Crumbs(갈피)
 │   ├── player/                         # StepPlayer(조작 줄, 상태 줄, 키보드, 주소 복사, 전체 화면), step-link-dom(단계 주소 적용), step-still(글 옆 정지 장면, ADR-0014), CodePanel, 아이콘
-│   ├── shell/                          # AppShell(메뉴바, 상태 줄, 검색 색인 생성), SiteNav(검색칸 + 여러 단계 목차 트리, 주제만 펼치고 지금 길을 펼침, 좁은 화면 서랍), NavSplitter(목차 폭 끌기), LanguageSwitch
+│   ├── shell/                          # AppShell(메뉴바, 상태 줄, 목차 마디 만들기), SiteNav(검색칸 + 여러 단계 목차 트리, 검색 색인은 검색칸에 들어갈 때 받음, 주제만 펼치고 지금 길을 펼침, 좁은 화면 서랍), NavSplitter(목차 폭 끌기), LanguageSwitch
 │   ├── stage/                          # 장면 도구(ADR-0015): stage(캔버스 둘), actors(입체 상자, 선, 눈금), devices(장치 그림), boards(표), scene-player, tone(색의 뜻), motion(시간)
 │   ├── quiz/quiz.tsx                   # 확인 퀴즈 (데이터는 레슨 옆 <slug>.quiz.ts)
 │   └── mdx/                            # code-block(Shiki, 빌드 시 HTML), external-link(바깥 링크: 글자 + 사이트 칩 + 새 탭), lesson-table(표, "A -> B" 열 정렬), step-link(글 안의 단계 링크 [5단계](?s=1&step=5#anim-1), ADR-0010)
@@ -135,7 +136,7 @@ src/
 ├── lib/
 │   ├── i18n/                           # config(언어, 주소 변환), messages(화면 틀 문구 ko/en), locale-context(useLocale, useMessages)
 │   ├── home-table.ts                   # 레슨 표 줄 합치기(주제, 단원 rowspan)
-│   ├── search.ts                       # 목차 검색 (정규화: 공백·대소문자·하이픈 무시, 제목 > 키워드 > 절 > 요약)
+│   ├── search.ts                       # 목차 검색 (정규화: 공백·대소문자·하이픈 무시, 제목 > 키워드 > 절 > 요약). search-docs.ts 는 색인 파일 받기 (ADR-0019)
 │   ├── heading.ts                      # 절 제목 앵커 id 규칙 (MDX h2/h3 와 outline 이 함께 쓴다)
 │   ├── keep-words.tsx                  # 줄바꿈 다듬기: 하이픈, 슬래시, 괄호가 든 짧은 조각을 span.nobr 로, 긴 코드 한 줄은 점 뒤 wbr (ADR-0005)
 │   ├── quiz.ts                         # 퀴즈 채점, 문항 데이터 검사
@@ -176,6 +177,7 @@ scripts/hooks/                          # env-guard, git-add-guard, format, test
 - `@next/mdx` 는 frontmatter 를 지원하지 않는다. 레슨 메타데이터는 `catalog.ts` 에만 둔다.
 - 루트 레이아웃이 언어별로 둘이다. 새 페이지는 `(ko)` 와 `(en)/en` 양쪽에 route 파일을 두고 내용은 `components/pages/` 공용 부품으로 (ADR-0003). `app/layout.tsx`, `app/not-found.tsx` 를 다시 만들지 않는다.
 - 함수가 든 문구 객체(messages)는 서버에서 클라이언트 부품 props 로 넘길 수 없다. 클라이언트는 `useMessages()` 로 직접 읽는다.
+- 레이아웃에서 클라이언트 부품에 넘긴 props 는 **모든 쪽의 HTML 에 통째로** 적힌다. 레슨 수만큼 커지는 자료(검색 색인 등)는 넘기지 말고 파일로 내보내 받는다(ADR-0019. 색인을 넘기던 때 한 쪽이 432KB, 전체가 324MB 였다).
 - 화면 틀은 100dvh 이고 본문 칸만 스크롤한다. `position: absolute` 요소(예: `.sr-only`)는 반드시 기준 상자(position: relative) 안에 둔다. 아니면 페이지 전체 기준으로 놓여 문서가 세로로 늘어난다(2026-12-15 바깥 링크 사고, e2e 가 검사).
 - 레슨 출처는 날것 주소 대신 `[글자](주소)` 로 쓴다. MDX 의 바깥 링크는 자동으로 사이트 칩 + 새 탭이 된다.
 - Turbopack 에서는 remark/rehype 플러그인을 문자열 이름으로만 넘길 수 있다 (`next.config.ts`).

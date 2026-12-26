@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { isExpanded, pathKeys, toggled, type TreeShape, type Toggles } from "./nav-tree";
 
-const lesson = (key: string, href: string): TreeShape => ({ kind: "lesson", key, href });
+const lesson = (href: string): TreeShape => ({ kind: "lesson", href });
 const group = (key: string, href: string, children: TreeShape[]): TreeShape => ({
   kind: "group",
   key,
@@ -14,11 +14,11 @@ const group = (key: string, href: string, children: TreeShape[]): TreeShape => (
 const TREE = [
   group("os", "/learn/os/", [
     group("os/linux", "/learn/os/linux/", [
-      group("os/linux/fs", "/learn/os/linux/fs/", [lesson("dirs", "/learn/os/dirs/")]),
+      group("os/linux/fs", "/learn/os/linux/fs/", [lesson("/learn/os/dirs/")]),
     ]),
-    group("os/windows", "/learn/os/windows/", [lesson("paths", "/learn/os/paths/")]),
+    group("os/windows", "/learn/os/windows/", [lesson("/learn/os/paths/")]),
   ]),
-  group("network", "/learn/network/", [lesson("ip", "/learn/network/ip/")]),
+  group("network", "/learn/network/", [lesson("/learn/network/ip/")]),
 ];
 
 describe("pathKeys", () => {

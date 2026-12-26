@@ -2,13 +2,10 @@
 // 사용자가 상자를 누른 묶음은 그 뜻을 따른다. 다만 지금 페이지의 길에 든 묶음을 접은 뜻은 그 페이지에서만 지키고,
 // 다른 페이지로 가면 새 길이 다시 펼쳐진다. 자바로 치면 "기본값을 계산하는 메서드 + 사용자가 덮어쓴 값을 담은 Map" 이다.
 
-/** 트리 마디의 모양 (목차 부품의 NavNode 가 이 모양을 따른다) */
-export interface TreeShape {
-  kind: "group" | "lesson";
-  key: string;
-  href: string;
-  children?: readonly TreeShape[];
-}
+/** 트리 마디의 모양 (목차 부품의 NavNode 가 이 모양을 따른다). 접고 펼치는 묶음만 key 가 있다 */
+export type TreeShape =
+  | { kind: "group"; key: string; href: string; children: readonly TreeShape[] }
+  | { kind: "lesson"; href: string };
 
 /** 사용자가 누른 상자: 펼쳤는지, 어느 페이지에서 눌렀는지 */
 export type Toggles = Readonly<Record<string, { open: boolean; at: string }>>;
@@ -22,7 +19,8 @@ export function pathKeys(nodes: readonly TreeShape[], pathname: string): Set<str
       if (node.kind === "group") out.add(node.key);
       return true;
     }
-    return (node.children ?? []).some((child) => walk(child, [...trail, node.key]));
+    if (node.kind === "lesson") return false;
+    return node.children.some((child) => walk(child, [...trail, node.key]));
   };
   nodes.some((node) => walk(node, []));
   return out;

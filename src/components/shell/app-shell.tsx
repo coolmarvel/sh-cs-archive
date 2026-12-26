@@ -1,5 +1,5 @@
 // 데스크톱 업무 프로그램 골격: 메뉴바 + (목차 | 본문) + 상태 줄. DESIGN.md 16절 "Do" 첫 항목.
-// 언어별 루트 레이아웃이 locale 을 넘긴다. 목차와 검색 색인은 빌드할 때 여기서 만든다.
+// 언어별 루트 레이아웃이 locale 을 넘긴다. 목차는 빌드할 때 여기서 만들어 쪽마다 싣고, 검색 색인은 따로 받는다(ADR-0019).
 import Link from "next/link";
 import type { ReactNode } from "react";
 import {
@@ -12,7 +12,6 @@ import {
   type GroupEntry,
   type Topic,
 } from "@/content/catalog";
-import { buildSearchIndex } from "@/content/search-index";
 import { withLocale, type Locale } from "@/lib/i18n/config";
 import { getMessages } from "@/lib/i18n/messages";
 import { LanguageSwitch } from "./language-switch";
@@ -26,10 +25,9 @@ function navNodes(locale: Locale): NavNode[] {
     if (node.kind === "lesson")
       return {
         kind: "lesson",
-        key: `${parent}/${node.slug}`,
         title: node.title[locale],
         href: lessonHref(locale, topic.id, node.slug),
-        published: node.status === "published",
+        ...(node.status === "planned" ? { planned: true } : null),
       };
     const path = [...groups, node];
     return {
@@ -71,7 +69,7 @@ export function AppShell({ locale, children }: { locale: Locale; children: React
             <NavToggle />
           </div>
         </header>
-        <SiteNav nodes={navNodes(locale)} docs={buildSearchIndex(locale)} />
+        <SiteNav nodes={navNodes(locale)} />
         <NavSplitter />
         <main id="main" className="shell__main sh-scroll">
           {children}

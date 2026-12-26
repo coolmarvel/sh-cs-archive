@@ -3,6 +3,7 @@
 // 왼쪽 목차(클래식 연결선 트리)와 위쪽 검색칸, 좁은 화면용 [목차] 버튼.
 // 넓은 화면에서는 목차가 늘 보이고, 좁은 화면에서는 버튼으로 연다. 두 부품은 NavStateProvider 로 상태를 나눈다.
 // 검색어가 있으면 트리 대신 검색 결과를 보여 준다. 검색 규칙은 src/lib/search.ts.
+// 검색 색인은 검색칸에 처음 들어갈 때 받는다(src/lib/search-docs.ts, ADR-0019).
 // 트리는 주제만 펼치고 그 아래는 지금 페이지까지 가는 길만 펼친다. 펼침 규칙은 src/lib/nav-tree.ts (ADR-0012).
 // 키보드: 검색칸에서 아래 화살표는 첫 결과로, 결과에서 위아래 화살표는 이웃 결과로(준비 중 결과는 건너뜀),
 // 첫 결과에서 위 화살표와 결과에서 Esc 는 검색칸으로, 검색칸의 Enter 는 첫 결과를 연다.
@@ -17,15 +18,16 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useMessages } from "@/lib/i18n/locale-context";
+import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { searchDocs, type HitKind, type SearchDoc } from "@/lib/search";
+import { loadSearchDocs } from "@/lib/search-docs";
 import { keepText } from "@/lib/keep-words";
 import { isExpanded, pathKeys, toggled, type Toggles } from "@/lib/nav-tree";
 
 /** 목차 트리 마디. 주제와 묶음은 group(이름은 그 페이지 링크), 레슨은 lesson. 묶음은 몇 단계든 중첩된다 */
 export type NavNode =
   | { kind: "group"; key: string; title: string; href: string; children: NavNode[] }
-  | { kind: "lesson"; key: string; title: string; href: string; published: boolean };
+  | { kind: "lesson"; title: string; href: string; planned?: boolean };
 
 interface NavState {
   open: boolean;
@@ -96,7 +98,11 @@ function TreeNode({
     return (
       <li>
         <div className="sh-tree__row">
-          {node.published ? (
+          {node.planned ? (
+            <span className="sh-tree__label nav-link--planned" title={m.nav.planned}>
+              {keepText(node.title)}
+            </span>
+          ) : (
             <Link
               href={node.href}
               className="sh-tree__label nav-link"
@@ -106,10 +112,6 @@ function TreeNode({
             >
               {keepText(node.title)}
             </Link>
-          ) : (
-            <span className="sh-tree__label nav-link--planned" title={m.nav.planned}>
-              {keepText(node.title)}
-            </span>
           )}
         </div>
       </li>
@@ -141,7 +143,7 @@ function TreeNode({
         <ul>
           {node.children.map((child) => (
             <TreeNode
-              key={child.key}
+              key={child.href}
               node={child}
               depth={depth + 1}
               pathname={pathname}
@@ -161,15 +163,42 @@ function hitLinks(list: HTMLUListElement | null): HTMLAnchorElement[] {
   return list ? [...list.querySelectorAll<HTMLAnchorElement>("a.search__hit")] : [];
 }
 
-export function SiteNav({ nodes, docs }: { nodes: NavNode[]; docs: SearchDoc[] }) {
+/** 검색칸에서 아래 화살표를 누르면 첫 결과로 가고(focus), Enter 를 누르면 연다(open) */
+function toFirstHit(list: HTMLUListElement | null, how: "focus" | "open") {
+  const first = hitLinks(list)[0];
+  if (how === "focus") first?.focus();
+  else first?.click();
+}
+
+export function SiteNav({ nodes }: { nodes: NavNode[] }) {
   const pathname = usePathname();
+  const locale = useLocale();
   const m = useMessages();
   const { open, setOpen } = useNavState();
   const [toggles, setToggles] = useState<Toggles>({});
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
-  const hits = useMemo(() => searchDocs(docs, query), [docs, query]);
+  const [docs, setDocs] = useState<SearchDoc[] | "loading" | "failed">("loading");
+  const ready = Array.isArray(docs);
+  const hits = useMemo(() => (Array.isArray(docs) ? searchDocs(docs, query) : []), [docs, query]);
+  /** 색인이 오기 전에 누른 키. 결과가 그려지면 그때 한다 */
+  const early = useRef<"focus" | "open" | null>(null);
+
+  const wantDocs = () => {
+    if (ready) return;
+    setDocs("loading");
+    loadSearchDocs(locale).then(setDocs, () => {
+      early.current = null;
+      setDocs("failed");
+    });
+  };
+  useEffect(() => {
+    const how = early.current;
+    if (!ready || !how) return;
+    early.current = null;
+    if (document.activeElement === inputRef.current) toFirstHit(listRef.current, how);
+  }, [ready]);
 
   // "/" 키로 검색칸에 들어간다 (입력 중일 때는 가로채지 않는다)
   useEffect(() => {
@@ -215,18 +244,22 @@ export function SiteNav({ nodes, docs }: { nodes: NavNode[]; docs: SearchDoc[] }
           aria-label={m.search.label}
           title={m.search.hint}
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onFocus={wantDocs}
+          onChange={(event) => {
+            early.current = null;
+            setQuery(event.target.value);
+            wantDocs();
+          }}
           onKeyDown={(event) => {
-            if (event.key === "Escape") setQuery("");
-            const first = hitLinks(listRef.current)[0];
-            if (!first) return;
-            if (event.key === "ArrowDown") {
-              event.preventDefault();
-              first.focus();
-            } else if (event.key === "Enter") {
-              event.preventDefault();
-              first.click();
+            if (event.key === "Escape") {
+              early.current = null;
+              setQuery("");
             }
+            const how = event.key === "ArrowDown" ? "focus" : event.key === "Enter" ? "open" : null;
+            if (!how || !query.trim()) return;
+            event.preventDefault();
+            if (ready) toFirstHit(listRef.current, how);
+            else early.current = how;
           }}
         />
       </div>
@@ -234,7 +267,13 @@ export function SiteNav({ nodes, docs }: { nodes: NavNode[]; docs: SearchDoc[] }
         {query.trim() ? (
           <div className="search">
             <p className="search__count" role="status">
-              {hits.length > 0 ? m.search.count(hits.length) : m.search.noResults}
+              {docs === "loading"
+                ? m.search.loading
+                : docs === "failed"
+                  ? m.search.failed
+                  : hits.length > 0
+                    ? m.search.count(hits.length)
+                    : m.search.noResults}
             </p>
             <ul
               ref={listRef}
@@ -292,7 +331,7 @@ export function SiteNav({ nodes, docs }: { nodes: NavNode[]; docs: SearchDoc[] }
           <ul className="sh-tree" aria-label={m.nav.treeLabel}>
             {nodes.map((node) => (
               <TreeNode
-                key={node.key}
+                key={node.href}
                 node={node}
                 depth={0}
                 pathname={pathname}

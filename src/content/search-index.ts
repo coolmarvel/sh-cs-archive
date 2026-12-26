@@ -1,4 +1,4 @@
-// 목차 검색 색인: 주제와 묶음 페이지(레슨 목록) 다음에 레슨. 빌드 때 서버에서 만들어 목차 부품에 넘긴다.
+// 목차 검색 색인: 주제와 묶음 페이지(레슨 목록) 다음에 레슨. 빌드 때 언어마다 파일 하나로 내보낸다(app/search, ADR-0019).
 // 레슨의 절 제목은 MDX 에서 뽑는다(outline.ts).
 import type { Locale } from "@/lib/i18n/config";
 import type { SearchDoc } from "@/lib/search";
