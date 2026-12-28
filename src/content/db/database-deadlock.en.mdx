@@ -1,0 +1,104 @@
+import { DatabaseDeadlockScene } from "@/animations/database-deadlock/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DATABASE_DEADLOCK_QUIZ } from "./database-deadlock.quiz";
+
+Two cars enter a bridge from opposite ends, and the bridge is only wide enough for one. In the middle they face each other, and each waits for the other to give way. The road only opens when one of them backs out.
+
+The same happens to two transactions when each holds a row and waits for the other's row. This is a **deadlock**. A database notices it by itself and **rolls one of them back** to let the other go on.
+
+## At a glance
+
+- If two transactions wait for each other's rows, neither ever finishes. The same goes for three or four that wait in a cycle.
+- The database follows who waits for whom, finds the cycle, and ends one of them with an error.
+- The one rolled back **starts again from the beginning**. Sending only the failed statement again is wrong.
+- If everyone who changes several rows takes them in the **same order**, no cycle can form.
+
+## Watch it work
+
+In the first two scenarios each lane is one account row. On the left are the row and its committed balance, in the middle is the one holding it, and on the right (below, on a narrow screen) is the line of those waiting. What the holder "wrote" is a balance not committed yet, and the +30 of one that waits is the amount it wants to add.
+
+In the third scenario each box is a transaction, and an arrow goes from the one that waits to the one in its way. All three show what happens in PostgreSQL. In MySQL a different one is rolled back, as you will see below.
+
+Green is a committed balance or a finished transaction. Orange holds rows and is working. Red is waiting or has been rolled back. Dashed outlines are empty places. A gray arrow was drawn in an earlier step, and a gray box has been rolled back and has not started again yet.
+
+<DatabaseDeadlockScene />
+
+Four places are worth a look.
+
+- Opposite order, [step 4](?s=0&step=4#anim-1): each holds one row and waits for the other's. Both only did their job, and the road is blocked.
+- Opposite order, [step 6](?s=0&step=6#anim-1): as soon as one backs out, the other moves.
+- Same order, [step 2](?s=1&step=2#anim-1): T2 waits without holding anything, so it cannot get in T1's way.
+- A cycle of three, [step 3](?s=2&step=3#anim-1): it need not be two. If the arrows lead back to where they started, it is a deadlock.
+
+## When it is noticed
+
+| | PostgreSQL | MySQL (InnoDB) |
+|---|---|---|
+| Looks for a cycle | after waiting for a lock for 1 second | as soon as a cycle forms |
+| Error number | `40P01` | `1213` |
+| From the cycle to the error | little more than a second at most | at once |
+
+PostgreSQL holds back for a second because looking for a cycle is not cheap. Most waits are over soon, so it only looks when one has lasted longer than a second (`deadlock_timeout`).
+
+You cannot count on which one is rolled back. In PostgreSQL it is the one that reaches its second of waiting and finds the cycle. When T2 in the scene began to wait more than a second after T1, T2 was rolled back instead of T1.
+
+MySQL picks the one that has changed and locked fewer rows, and on a tie the one that closed the cycle. The two transfers in the scene are tied, so in MySQL it was not T1 but T2, which had begun to wait later. In the third scenario it was T3.
+
+So **every** transaction that changes several rows should be ready to start again.
+
+## Start again from the beginning
+
+The transaction that was rolled back did nothing wrong. The timing was bad, and starting over from `BEGIN` usually just works. How often to try again, and how, is covered in [retrying transactions](/en/learn/db/retry-transactions/).
+
+Do not send **only the failed statement** again. In MySQL we ran the two transfers of the scene but let T2 wait first, so T1, which had already taken 30 from A, got `1213` when it tried to add 30 to B. When we then sent just the statement for B again, it went through without an error.
+
+But by then the 30 taken from A had already been rolled back. Once T2 was done too, the two accounts together held **230** instead of 200.
+
+PostgreSQL prevents this. Until the transaction is rolled back, it turns down every further statement with error `25P02`.
+
+## Take rows in the same order
+
+For a cycle to form, someone has to hold a later row while waiting for an earlier one. If everyone starts with the earlier one, nobody ever does. For accounts, agree to take the row with the smaller number first.
+
+```sql
+BEGIN;
+SELECT id FROM accounts WHERE id IN (7, 3) ORDER BY id FOR UPDATE;
+UPDATE accounts SET balance = balance - 30 WHERE id = 7;
+UPDATE accounts SET balance = balance + 30 WHERE id = 3;
+COMMIT;
+```
+
+Once all the rows are held, the `UPDATE` statements can come in any order. Take them with `FOR UPDATE` from the start. Going [from a shared lock to an exclusive one](/en/learn/db/shared-and-exclusive-locks/) can deadlock on a single row.
+
+## One statement takes its rows one by one too
+
+A statement that changes many rows does not get hold of them all at once. It takes each row as it comes to it. We let two statements change the same 60,000 rows in **opposite directions**, each following a different index. In both databases one of them ended in a deadlock, three times out of three.
+
+Taking the rows in order of number first helps here as well. But the two databases differ in when that order is settled.
+
+- PostgreSQL sorts by `ORDER BY id` **first** and then takes the rows in that order. There was no deadlock in three runs.
+- MySQL takes rows as it comes to them along the index, and sorts afterwards. With each statement on its own index, `ORDER BY id` did not prevent the deadlock. With both reading along the primary key, there was none.
+
+## How this differs from threads
+
+When [two threads wait for each other](/en/learn/os/opposite-lock-order/) in an operating system, usually nobody comes to the rescue. There is no way to undo what a thread has done halfway.
+
+A transaction is [done completely or not at all](/en/learn/db/transaction-all-or-nothing/). That is what lets a database push one of them back without worry. What the two have in common is how a cycle is spotted, by [following the arrows](/en/learn/os/wait-for-graph/), and how it is prevented, by [agreeing on an order](/en/learn/os/lock-ordering/).
+
+## Making it rare
+
+- Take several rows in an agreed order. With several tables, agree on the order of the tables too.
+- Keep transactions [short](/en/learn/db/row-locks/). The less time rows are held, the less often two transactions meet.
+- Hold only the rows you change. The next lesson, on [gap locks](/en/learn/db/gap-and-next-key-locks/), shows how in MySQL a missing index makes a statement hold rows that have nothing to do with it.
+- It can still happen, so keep the retry in place.
+
+## Check yourself
+
+<Quiz questions={DATABASE_DEADLOCK_QUIZ} />
+
+## Sources
+
+- [Explicit Locking (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/explicit-locking.html): aborting one transaction to resolve it, not relying on which one, and the advice to use a consistent order
+- [Lock Management (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/runtime-config-locks.html): the default of `deadlock_timeout` and why the check does not run at once
+- [lock0wait.cc](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/lock/lock0wait.cc) and [trx0trx.h](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/include/trx0trx.h) (MySQL 8.4 source): how InnoDB picks the one to roll back
+- The amounts and errors of the two transfers, the waiting times, and the runs over 60,000 rows come from our own sessions on PostgreSQL 19.0 and MySQL 8.4.13.

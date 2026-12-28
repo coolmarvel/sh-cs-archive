@@ -2,7 +2,7 @@
 
 // 색인은 따로 적어 둔 찾아보기 (DB-003). 왼쪽 색인은 손님 번호 차례, 오른쪽 표는 들어온 차례다.
 // 파랑이 지금 짚은 항목과 읽는 페이지, 초록이 찾던 것, 주황이 찾는 번호보다 커서 멈춘 항목, 보라가 찾는 것과 새 주문, 점선이 빈자리다.
-import { Block, Pill, Say, ScenePlayer, Wire, Zone, spread } from "@/components/stage";
+import { Block, Pill, Say, ScenePlayer, Wire, Zone } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
 import { useLocale } from "@/lib/i18n/locale-context";
 import { byId, placeOf, placeText, tablePages } from "../pages-and-full-scan/orders";

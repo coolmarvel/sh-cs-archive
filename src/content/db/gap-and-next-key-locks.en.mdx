@@ -1,0 +1,106 @@
+import { GapAndNextKeyLocksScene } from "@/animations/gap-and-next-key-locks/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { GAP_AND_NEXT_KEY_LOCKS_QUIZ } from "./gap-and-next-key-locks.quiz";
+
+The booking sheet for a meeting room shows nothing at 10. Between seeing that and writing your name there, somebody else may write theirs at 10 first. A booking that is on the sheet can be held. For **a booking that does not exist yet**, there is nothing to hold.
+
+InnoDB, the default storage engine of MySQL, locks the **gap** between two rows in this case. This lesson is about what happens at `REPEATABLE READ`, the default level of MySQL.
+
+## At a glance
+
+- A **gap lock** covers the space between two rows of an index, so that no new row can enter there.
+- A **next-key lock** covers a row together with the gap right before it. It is what InnoDB usually takes when it reads through a range.
+- What gets locked are the rows and gaps of the index, so often more is locked than the range that was asked for.
+- Without an index that the condition can use, every row and every gap of the table is locked.
+
+## Watch it work
+
+At the top is T1 and what it does. The row in the middle holds the bookings in order, with the hour in large type and the booking number below it. The spaces between them and at both ends are the gaps.
+
+Below stand other transactions that want to work in the meantime, and their arrows point to the place they want to change or fill. A new booking is not drawn in the row. It only says "goes in".
+
+Green is a booking that is not locked, and a dashed outline is a gap that is not locked. Orange is T1 with the rows and gaps it has locked. Red waits, and blue got its work done without waiting. Gray is T1 before it starts or after it has ended.
+
+<GapAndNextKeyLocksScene />
+
+Four places are worth a look.
+
+- Locking an empty hour, [step 2](?s=0&step=2#anim-1): no row was found, and still something is locked. It is the gap where 10 would go.
+- Locking a range, [step 2](?s=1&step=2#anim-1): the question only went up to 12, and the row at 14 is locked too.
+- Locking a range, [step 3](?s=1&step=3#anim-1): 13 lies outside the range that was asked for, and it cannot go in.
+- Without an index, [step 2](?s=2&step=2#anim-1): one booking is to change, and the whole table is locked.
+
+## Why lock the gaps
+
+If a new booking slips in while you read the bookings and decide, the decision no longer fits. However firmly you hold the rows that exist, that does not keep out new ones, the [phantoms](/en/learn/db/read-committed/). With the gaps locked, no new row appears in that range until T1 ends.
+
+Those who wait do not wait forever. After 50 seconds by default (`innodb_lock_wait_timeout`) they give up with error `1205` ([retrying transactions](/en/learn/db/retry-transactions/)).
+
+PostgreSQL does not lock gaps. Send it the same statement, and the one adding a booking at 10 does not wait. Instead, at the `SERIALIZABLE` level it finds two decisions that do not fit together and rolls one of them back ([SERIALIZABLE](/en/learn/db/serializable/)).
+
+## What gets locked
+
+The bookings are at 9, 11 and 14, and there is an ordinary index on the hour. We tried to add a booking at each hour and to lock each row.
+
+| What T1 read with `FOR UPDATE` | Rows locked | Hours that cannot be added |
+|---|---|---|
+| 10 (does not exist) | none | 9, 10 |
+| 11 (exists) | 11 | 9 to 13 |
+| 10 to 12 | 11, 14 | 9 to 13 |
+| 20 (does not exist, past the end) | none | 14 and everything after it |
+
+Reading one row that exists locks the gaps on both sides of it too. Several bookings may share an hour, so it blocks the places before and after, where another 11 could go.
+
+Why can 9 not be added when T1 only read 10? It is because of the order in the index. Entries with the same hour are placed by booking number. A new 9 has a larger number, so it has to go after the old 9, and that is inside the locked gap.
+
+The booking at 14, which was locked along with 10 to 12, is locked only in the index on the hour. Finding it by its booking number and changing another column did not wait.
+
+## Naming one exact value leaves the gaps open
+
+We put a unique index (`UNIQUE`) on the hour, so that no two bookings can share one, and tried again. Reading 11, which **exists**, locked only the row at 11, and bookings at 10 and 12 went in at once. Reading one row by its primary key did the same.
+
+No second row with that value can come in, so there is no reason to block the gaps. But reading 10, which **does not exist**, locks the gap even with a unique index. There is no row to lock.
+
+## Two can lock the same gap
+
+A gap lock only stops what enters the gap. That is a new row, and also a booking that moves there, for example when 14 is changed to 10. Gap locks do not get in each other's way, so two transactions can lock the same gap together.
+
+So this is what happens when two of them "see that 10 is free, then add it" at the same time. Both read the missing 10 with `FOR UPDATE` and lock the same gap. Both then try to add a row and wait for the other's gap lock, and one of them ends with a [deadlock](/en/learn/db/database-deadlock/) error.
+
+The double booking was prevented, but the one that got the error has to start again.
+
+## When all you want is no duplicates
+
+If what you want is "only one booking at 10", put `UNIQUE` on the hour and add the booking without checking first. When two add the same 10, the second one waits. It gets an error saying the value already exists if the first commits, and goes in if the first rolls back. PostgreSQL does exactly the same.
+
+Why not check first? For the reason we just saw. With `UNIQUE` in place and a look with `FOR UPDATE` before adding, one of the two still ended in a deadlock.
+
+Some people lower the level to `READ COMMITTED` because gap locks get in the way. Every hour that was blocked in the table above then goes in.
+
+The price is that when two of them saw no booking at 10 and added one, there were **two** bookings at 10. Leave it to `UNIQUE` to keep duplicates out.
+
+## Without an index everything is locked
+
+`UPDATE` and `DELETE` also lock what they read while looking for the rows to change. With no index on the hour they read the table [from beginning to end](/en/learn/db/pages-and-full-scan/). So while one booking changes, nobody can change another row or add a new one.
+
+| While the booking at 11 is being changed | No index | Index |
+|---|---|---|
+| Change the booking at 9 | waits | works |
+| Add a booking at 20 | waits | works |
+| A plain `SELECT` | works | works |
+
+An `UPDATE` that matched no row at all stopped everyone just the same. What gets locked is not the rows that change, but the rows that are **read**.
+
+PostgreSQL holds only the rows that match, even when it reads the whole table. In the same situation, changing other rows and adding new ones all worked.
+
+In MySQL, make sure there is an [index](/en/learn/db/index-as-a-lookup/) on the columns in the conditions of `UPDATE` and `DELETE`, and that it is really used. Even with an index, a condition that [computes on the column](/en/learn/db/conditions-an-index-can-use/), such as `hour + 0 = 11`, could not use it, and the whole table was locked. The statement is then not just slow but stops everyone else as well.
+
+## Check yourself
+
+<Quiz questions={GAP_AND_NEXT_KEY_LOCKS_QUIZ} />
+
+## Sources
+
+- [lock0lock.h (MySQL 8.4 source)](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/include/lock0lock.h): next-key locks, locks on just the gap and locks on just the row, and that a search by a unique value locks only the row
+- [Transaction Isolation (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/transaction-iso.html): that PostgreSQL at `SERIALIZABLE` finds conflicts without blocking anyone
+- What waits and what works was tried hour by hour and row by row in several sessions on MySQL 8.4.13. The comparisons were checked on PostgreSQL 19.0.

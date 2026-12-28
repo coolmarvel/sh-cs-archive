@@ -572,113 +572,6 @@ test("MVCC lesson in English", async ({ page }) => {
   await expect(player.locator(".anim__caption")).toContainText("pg_xact says aborted");
 });
 
-test("데이터베이스 레슨: 잠금 재생기의 기다리기, 교착 상태와 40P01, 같은 순서, 퀴즈 (CASE-105, CASE-106, CASE-107)", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/db/locks-deadlock/");
-  await expect(page.getByRole("heading", { level: 1, name: "잠금과 교착 상태" })).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "행 잠금과 교착 상태: 두 트랜잭션과 accounts 의 두 행 (예시 시각)",
-  });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  const errorText = async () =>
-    (await player.locator(".stage-locks-err-text:visible").allTextContents())
-      .join(" ")
-      .replace(/\s+/g, " ");
-  // 기다리기: T2 의 FOR UPDATE 는 T1 을 기다리고, 1초 뒤 검사는 고리를 찾지 못한다
-  await expect(async () => {
-    await slider.fill("4");
-    await expect(
-      player.getByRole("img", {
-        name: "t=1; T1 active next=3; T2 waiting next=2; id1=100 lock=T1 wait=T2; id2=100; graph T2>T1",
-      }),
-    ).toBeVisible({ timeout: 1000 });
-  }).toPass();
-  await slider.fill("6");
-  await expect(
-    player.getByRole("img", {
-      name: "t=2; T1 active next=4; T2 waiting next=2; id1=100 draft=T1:150 lock=T1 wait=T2; id2=100; graph T2>T1; check T2 none",
-    }),
-  ).toBeVisible();
-  await expect(player.locator(".stage-iso-chip-label:visible")).toContainText([
-    "id 1 기다림 1.0 s",
-    "고리 없음",
-  ]);
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", {
-      name: "t=3; T1 committed next=-; T2 committed next=-; id1=180; id2=100; graph -",
-    }),
-  ).toBeVisible();
-  // 교착 상태: 2.5초에 고리가 생기고, 먼저 기다린 T1 이 3초에 검사해 40P01 로 중단된다
-  await player.getByRole("radio", { name: "교착 상태" }).click();
-  await slider.fill("6");
-  await expect(
-    player.getByRole("img", {
-      name: "t=2.5; T1 waiting next=3; T2 waiting next=3; id1=100 draft=T1:70 lock=T1 wait=T2; id2=100 draft=T2:50 lock=T2 wait=T1; graph T1>T2,T2>T1 cycle",
-    }),
-  ).toBeVisible();
-  await expect(player.locator(".stage-locks-err-empty:visible")).toHaveText("오류 없음");
-  await slider.fill("7");
-  await expect(player.getByRole("img", { name: /check T1 found; T1 40P01$/ })).toBeVisible();
-  await expect(player.locator(".stage-locks-val:visible").first()).toHaveText("ERROR 40P01");
-  await expect(player.locator(".stage-locks-err-text:visible").first()).toHaveText(
-    "ERROR:  deadlock detected",
-  );
-  expect(await errorText()).toContain(
-    "DETAIL: Process 4101 waits for ShareLock on transaction 752; blocked by process 4102. Process 4102 waits for ShareLock on transaction 751; blocked by process 4101.",
-  );
-  await snap(page, "locks-player", testInfo.project.name);
-  await slider.fill("8");
-  await expect(player.locator(".stage-locks-val:visible").first()).toHaveText("ROLLBACK");
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", {
-      name: "t=3; T1 aborted next=-; T2 committed next=-; id1=150; id2=50; graph -",
-    }),
-  ).toBeVisible();
-  // 같은 순서: T2 는 아무것도 쥐지 않은 채 첫 행에서 기다리므로 고리가 생기지 않는다
-  await player.getByRole("radio", { name: "같은 순서" }).click();
-  await slider.fill("5");
-  await expect(
-    player.getByRole("img", {
-      name: "t=2; T1 active next=3; T2 waiting next=2; id1=100 draft=T1:70 lock=T1 wait=T2; id2=100; graph T2>T1; check T2 none",
-    }),
-  ).toBeVisible();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", {
-      name: "t=2; T1 committed next=-; T2 committed next=-; id1=120; id2=80; graph -",
-    }),
-  ).toBeVisible();
-  await expect(player.locator(".stage-locks-err-empty:visible")).toHaveText("오류 없음");
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: /곧바로 100 을 받는다/ }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("Locks and deadlocks lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/db/locks-deadlock/");
-  await expect(page.getByRole("heading", { level: 1, name: "Locks and deadlocks" })).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "Row locks and deadlock: two transactions and two rows of accounts (example times)",
-  });
-  await player.getByRole("radio", { name: "Deadlock" }).click();
-  const slider = player.getByRole("slider", { name: "Position" });
-  await slider.fill("7");
-  await expect(player.getByRole("img", { name: /check T1 found; T1 40P01$/ })).toBeVisible();
-  await expect(player.locator(".stage-iso-chip-label:visible")).toContainText([
-    "aborted",
-    "active",
-    "cycle found",
-  ]);
-});
-
 test("데이터베이스 레슨: WAL 재생기의 커밋과 체크포인트, 장애 뒤 다시 하기, 기다리지 않는 커밋, 퀴즈 (CASE-123, CASE-124, CASE-125)", async ({
   page,
 }, testInfo) => {
@@ -1048,7 +941,6 @@ test("긴 쪽 목차: 화면보다 길면 목록만 따로 스크롤하고, 본�
 test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽)", async ({ page, isMobile }) => {
   const allLegacyScalePaths = [
     "/learn/db/mvcc-snapshots/",
-    "/learn/db/locks-deadlock/",
     "/learn/db/wal-crash-recovery/",
     "/learn/db/normalization/",
     "/learn/db/replication/",
@@ -1343,8 +1235,6 @@ test("스페이스바: 재생기에 초점이 있으면 재생/일시정지, 밖
 
 // 두 언어 모두: 영어 문구가 더 길어 넘치는 일이 있었다. 경로마다 테스트 하나(레슨이 늘어 한 테스트로는 90초를 넘었다, v0.9.0)
 const SCENE_PAGES = [
-  "/learn/db/locks-deadlock/",
-  "/en/learn/db/locks-deadlock/",
   "/learn/db/mvcc-snapshots/",
   "/en/learn/db/mvcc-snapshots/",
   "/learn/db/wal-crash-recovery/",
@@ -1428,7 +1318,7 @@ for (const path of TARGET_SCENE_PAGES) {
                   }
                   // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                   for (const t of svg.querySelectorAll(
-                    ".stage-pdu-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-mvcc-chip-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-dl-code, .stage-ipf-cell, .stage-pg-cell, .stage-pr-bit",
+                    ".stage-pdu-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-mvcc-chip-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-dl-code, .stage-ipf-cell, .stage-pg-cell, .stage-pr-bit",
                   )) {
                     const rect = t.previousElementSibling;
                     if (!(rect instanceof SVGRectElement)) continue;

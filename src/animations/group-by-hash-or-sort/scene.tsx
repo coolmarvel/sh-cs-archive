@@ -5,13 +5,7 @@ import { Block, Pill, Say, ScenePlayer, spread } from "@/components/stage";
 import type { BoardRow, StageView } from "@/components/stage";
 import { useLocale } from "@/lib/i18n/locale-context";
 import { ORDERS, type Order } from "@/animations/join-pairs-rows/shop";
-import {
-  drawTable,
-  link,
-  rowsHeight,
-  tableBox,
-  type Table,
-} from "@/animations/join-pairs-rows/shop-actors";
+import { drawTable, link, rowsHeight, type Table } from "@/animations/join-pairs-rows/shop-actors";
 import {
   IN_ORDER,
   TIMES,

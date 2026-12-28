@@ -1,5 +1,5 @@
 // 묶기의 뜻을 그대로 하는 작은 모형 (DB-002). 이름표가 같은 줄끼리 한 무리에 담고, 무리마다 값 하나를 낸다.
-import { ORDERS, type Order } from "@/animations/join-pairs-rows/shop";
+import { type Order } from "@/animations/join-pairs-rows/shop";
 
 /** 이름표에 들어갈 수 있는 값. NULL 은 null */
 export type Key = string | number | boolean | null;

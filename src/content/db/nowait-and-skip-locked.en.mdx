@@ -1,0 +1,111 @@
+import { NowaitAndSkipLockedScene } from "@/animations/nowait-and-skip-locked/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { NOWAIT_AND_SKIP_LOCKED_QUIZ } from "./nowait-and-skip-locked.quiz";
+
+At the laundromat, machine 1 is running. You can wait for it to finish, use machine 2, which is free, or go home and come back later.
+
+A query that meets a row somebody already holds has the same three choices. If you write nothing, it **waits**. With `SKIP LOCKED` it **goes on to the next row**, and with `NOWAIT` it **gives up at once**.
+
+## At a glance
+
+- Plain `FOR UPDATE` waits until the row is released.
+- `NOWAIT` gives an error at once instead of waiting. It suits a screen with a person in front of it.
+- `SKIP LOCKED` acts as if the held row were not there and looks for the next one. It suits several workers sharing a list of jobs.
+- A query that skips has not seen everything. Do not use it for totals or listings.
+
+## Watch it work
+
+The top row shows the jobs (seats, in the third scenario), and the two rows below are the workers (the transactions that book a seat, in the third scenario). One that holds something stands right under it, and those that wait or are idle stand lower down. The words at the bottom are what the `SELECT` ends with.
+
+Blue is a job nobody holds yet. Orange is a held job and the worker holding it, and green is a finished job. Red is a worker that waits or got an error, and gray is an idle one. The mark "skipped" appears on the jobs that the worker who just moved has passed over.
+
+This is what happens in PostgreSQL. MySQL does the same as long as there is no index on `state`.
+
+<NowaitAndSkipLockedScene />
+
+Four places are worth a look.
+
+- Waiting in line, [step 3](?s=0&step=3#anim-1): three jobs are left, and two workers get nothing done. They all look for the same first job.
+- Skipping, [step 3](?s=1&step=3#anim-1): all three sent the same query, and each got a different job.
+- Skipping, [step 6](?s=1&step=6#anim-1): a job that was rolled back is new again, and the next worker to look picks it up.
+- Giving up at once, [step 2](?s=2&step=2#anim-1): the error is the answer. The program can decide right away what to do next.
+
+## Choosing among the three
+
+| What the `SELECT` ends with | When it meets a held row | When it fits |
+|---|---|---|
+| `FOR UPDATE` | waits until it is released | it has to be this row |
+| `FOR UPDATE NOWAIT` | gives an error at once | it has to be this row, but nobody should be kept waiting |
+| `FOR UPDATE SKIP LOCKED` | leaves it out and looks for the next | any one row will do |
+
+You cannot add these words to an `UPDATE`. Both databases answered with a syntax error. Take the row with a `SELECT` first, and then change it.
+
+## Sharing out the jobs
+
+Every worker that sends mails repeats this transaction, and takes one mail at a time.
+
+```sql
+BEGIN;
+SELECT id FROM mails WHERE state = 'new'
+ORDER BY id LIMIT 1
+FOR UPDATE SKIP LOCKED;
+-- send the mail here
+-- 2 is the id returned above
+UPDATE mails SET state = 'done' WHERE id = 2;
+COMMIT;
+```
+
+If a worker crashes along the way, its connection closes and the transaction is rolled back. We cut a connection that was holding a job, and the next worker got the same job at once. Nobody has to go looking for lost jobs.
+
+But if the server loses power or the network breaks, the job stays held until the database notices that the connection is gone.
+
+In [retrying transactions](/en/learn/db/retry-transactions/) the mail to be sent was written into a table and committed, and another program sent it. This worker is that program, and it sends **before** the commit on purpose. If it committed 'done' first and then crashed before sending, nobody would ever send that mail.
+
+But **a mail that has gone out does not come back**. If the worker crashes after sending and before `COMMIT`, the next one sends the same mail again. Make the job safe to do twice, or send a number along that lets the receiver recognize a repeat.
+
+On MySQL there is one more thing to watch. With an index on `state` and at the default level, three workers got different jobs and still ran into each other's [gap locks](/en/learn/db/gap-and-next-key-locks/) in the final `UPDATE`. There were up to six deadlocks in 100 jobs, and none at `READ COMMITTED`.
+
+## If the job takes long
+
+Holding the row for the whole job keeps the transaction open just as long. For a long job, write down that it is taken, **commit right away**, and then do the work. In PostgreSQL one statement is enough.
+
+```sql
+UPDATE mails SET state = 'taken', taken_at = now()
+WHERE id = (SELECT id FROM mails WHERE state = 'new'
+            ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
+RETURNING id;
+```
+
+This time nothing is released by itself when a worker crashes. We cut the connection after taking a job, and the job stayed at 'taken'. So something else has to put jobs back to 'new' when their `taken_at` is too old.
+
+Set that limit generously. If the worker is not dead but only slow, putting its job back means that two of them do the same job.
+
+| | Work while holding the row | Mark it taken, then work |
+|---|---|---|
+| Transaction | open until the job is done | opened briefly to take the job and to finish it |
+| If the worker crashes | released by itself | somebody has to find old ones and put them back |
+| Fits | short jobs | long jobs |
+
+## After giving up
+
+PostgreSQL gives error `55P03` and turns down every further statement of that transaction until it is rolled back. MySQL gives error `3572`, but only that statement fails. Either way, if nothing was done before it, send `ROLLBACK` and tell the customer.
+
+If a short wait is fine, set a limit. In PostgreSQL we wrote `SET LOCAL lock_timeout = '500ms'` and read a held row. It waited for half a second and ended with the same `55P03`. The lesson on [table locks](/en/learn/db/table-locks/) uses this setting for a whole table.
+
+MySQL has a limit from the start. After waiting for 50 seconds by default (`innodb_lock_wait_timeout`) it gives error `1205`.
+
+## Queries that must not skip
+
+Three accounts held 100 each, and somebody else was holding one of the rows. Reading the rows with `SKIP LOCKED` and adding them up gave **200**, not 300, with no error and nothing to show that a row was missing. Put right on a query that computes the sum, it gave 200 in MySQL as well, and an error in PostgreSQL.
+
+The order is not kept either. In the scene, mail 2 was finished after mail 3. If one job has to be done before the next can start, `SKIP LOCKED` alone is not enough.
+
+## Check yourself
+
+<Quiz questions={NOWAIT_AND_SKIP_LOCKED_QUIZ} />
+
+## Sources
+
+- [SELECT (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/sql-select.html): what `NOWAIT` and `SKIP LOCKED` do, and that skipping gives an inconsistent view, so it only suits tables that work like a queue
+- [Client Connection Defaults (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/runtime-config-client.html): `lock_timeout`
+- Which jobs the three workers got, what happened when a connection was cut, the error numbers, and the total with a row skipped come from our own sessions on PostgreSQL 19.0. The jobs (without an index on `state`), the error numbers and the deadlocks with an index were checked on MySQL 8.4.13.

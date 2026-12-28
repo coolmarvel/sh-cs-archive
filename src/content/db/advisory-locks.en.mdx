@@ -1,0 +1,94 @@
+import { AdvisoryLocksScene } from "@/animations/advisory-locks/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ADVISORY_LOCKS_QUIZ } from "./advisory-locks.quiz";
+
+A sign on the door of a meeting room says "in use". The sign does not lock the door. It works because everyone has **agreed** to look at the sign before going in.
+
+A database has such signs too. This is a lock on **a name**, not on a table or a row. PostgreSQL calls it an **advisory lock**, and MySQL also has locks that you take by name.
+
+## At a glance
+
+- Only the one who takes the name first does the work. Use it when the same program runs on several servers and just one of them should do a job.
+- The name is not a row of any table. It cannot stop anyone who works without asking for it.
+- If the holder crashes and its connection closes, the name is freed by itself.
+- A name tied to a connection is not freed by `COMMIT`. Give it back when you are done.
+
+## Watch it work
+
+On the left and right are two servers running the same program. At the top is the database with the name in it, and at the bottom is the inbox where reports arrive. A line between a server and the database is a connection that asks for the name or holds it.
+
+A dashed line with a cross is a broken connection, and a green arrow to the inbox is a report being sent. A dashed box says that no name is used at all.
+
+Gray is a server at rest or a name nobody has. Blue is a server that works without asking for a name. Orange is a name somebody has and the server that has it, and green is a report that arrived. Red is a server that was told no, a server that crashed, or a report that arrived a second time.
+
+<AdvisoryLocksScene />
+
+Four places are worth a look.
+
+- If both do it, [step 3](?s=0&step=3#anim-1): both did exactly what they were told, and there are two reports.
+- Taking the name first, [step 2](?s=1&step=2#anim-1): B does not wait. It learns at once that somebody else is on it and that there is nothing for it to do.
+- If the holder dies, [step 2](?s=2&step=2#anim-1): it is the database that frees the name, not A.
+- If the holder dies, [step 3](?s=2&step=3#anim-1): B only asks the same question again, and this time it gets the name.
+
+## Taking it and giving it back
+
+| What you want | PostgreSQL | MySQL |
+|---|---|---|
+| Take it if it is free, or be told no at once | `pg_try_advisory_lock(42)` | `GET_LOCK('nightly-report', 0)` |
+| Wait until you get it | `pg_advisory_lock(42)` | `GET_LOCK('nightly-report', -1)` |
+| Give it back | `pg_advisory_unlock(42)` | `RELEASE_LOCK('nightly-report')` |
+| What the first one answers | `t` or `f` | `1` or `0` |
+
+You call all of them with `SELECT`. PostgreSQL takes a **number** instead of a name. Keep a list in one place in the program that says which number stands for which job.
+
+`pg_advisory_lock`, the one that waits, returns nothing. If it comes back, you have the lock.
+
+Different numbers or names have nothing to do with each other. With 42 taken by somebody else, 43 could still be taken at once. With a separate name for each customer or shop, work for different customers can go on side by side.
+
+## When it is freed
+
+PostgreSQL has two kinds, one tied to the connection and one tied to the transaction. The functions with `xact` in their names are the ones tied to the transaction. The locks of MySQL are tied to the connection.
+
+| What happens | `pg_advisory_lock`, `GET_LOCK` | `pg_advisory_xact_lock` |
+|---|---|---|
+| You call the function that gives it back | freed | there is no such function |
+| `COMMIT` or `ROLLBACK` | still held | freed |
+| The connection closes | freed | freed |
+
+The kind tied to the connection stays even when an error leads to a rollback. If the same connection took it twice, it has to give it back twice.
+
+When only the program dies, the operating system closes the connection, and the name was freed at once. It is different when the server loses power or the network breaks. The database hears nothing, and the name stays taken until it finds out by itself that the connection is gone.
+
+Take care in programs where many requests **share a few connections**. If a connection goes back to the pool without giving back the name, the connection is still open, and so the name is still taken.
+
+## How it differs from a note in a table
+
+You could also write "in progress" in a table and commit it. But if the server doing the work crashes, the note stays, and nobody can do the job until somebody removes it. A named lock is freed by the database when the connection closes.
+
+Holding a row with `FOR UPDATE` is also undone by itself after a crash. But the transaction has to stay open for as long as the work takes. A name tied to the connection can be held **without an open transaction**, and that suits long jobs.
+
+## It is only an agreement
+
+The name does not block a single row. If just one program sends the report without asking for the name, nothing can stop it. That is why it is called "advisory".
+
+Having the name does not guarantee that the job is done **only once** either.
+
+- B's clock is behind, so it asks only after A has finished and given the name back. Then B gets the name too.
+- A crashes right after it has sent the report. Then B takes over and sends it again.
+- A is fine and only its connection breaks. Then B gets the name while A is still working.
+
+So once you have the name, check in a table whether today's report has gone out, and record it after sending. The name keeps two from doing it **at the same time**, and the record keeps a finished job from being done **again**.
+
+The second and third cases remain. If the holder crashes after sending but before recording it, or loses its connection in the middle of the work, the next one sends the report again. So make the job [safe to do twice](/en/learn/db/nowait-and-skip-locked/), or send a number along that lets the receiver recognize a repeat.
+
+## Check yourself
+
+<Quiz questions={ADVISORY_LOCKS_QUIZ} />
+
+## Sources
+
+- [Explicit Locking (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/explicit-locking.html): that it is up to the program to respect advisory locks, the two kinds tied to a session or a transaction, and how they differ from a flag in a table
+- [System Administration Functions (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/functions-admin.html): the functions for advisory locks
+- [Connections and Authentication (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/runtime-config-connection.html): the settings that find broken connections, such as `tcp_keepalives_idle`, and their defaults
+- [item_func.cc (MySQL 8.4 source)](https://github.com/mysql/mysql-server/blob/8.4/sql/item_func.cc): `GET_LOCK` and `RELEASE_LOCK`, and freeing all of them when the connection ends
+- The answers when taking a name or being told no, that it stays after `COMMIT` and `ROLLBACK`, taking it twice, taking over when a connection closes, and the name staying taken when the news of a break is held back come from our own sessions on PostgreSQL 19.0 and MySQL 8.4.13.
