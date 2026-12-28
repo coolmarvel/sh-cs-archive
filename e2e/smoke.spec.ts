@@ -502,76 +502,6 @@ test("윈도우 경로 레슨의 역슬래시는 원 표시가 아니라 역슬�
   expect(errors).toEqual([]);
 });
 
-test("MVCC 레슨: RC 는 150 으로 바뀌고 RR 은 100 을 지키며, VACUUM 은 T2 가 끝난 뒤에야 lp1 을 치운다", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/db/mvcc-snapshots/");
-  await expect(page.getByRole("heading", { level: 1, name: "MVCC 와 스냅숏" })).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "MVCC: 행 버전의 xmin, xmax 와 T2 스냅숏의 판정 (PostgreSQL, 예시 xid)",
-  });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  // 갱신 읽기, READ COMMITTED: T1 의 UPDATE 는 옛 버전 두 칸과 새 버전 네 칸을 바꾸고, T2 는 문장 사이라 스냅숏이 없다
-  await slider.fill("2");
-  await expect(
-    player.getByRole("img", { name: "lp1 600/601 100, lp2 601/0 150 | - | -" }),
-  ).toBeVisible();
-  await expect(player.locator(".stage-mvcc-cell--changed:visible")).toHaveCount(6);
-  await expect(player.locator(".stage-mvcc-chip--changed:visible")).toHaveCount(1);
-  await snap(page, "mvcc-player", testInfo.project.name);
-  await slider.fill("5");
-  await expect(
-    player.getByRole("img", {
-      name: "lp1 600/601 100 hidden, lp2 601/0 150 visible | 602:602: | read 150",
-    }),
-  ).toBeVisible();
-  // REPEATABLE READ: 같은 단계에서 처음 스냅숏으로 100
-  await player.getByRole("radio", { name: "REPEATABLE READ", exact: true }).click();
-  await slider.fill("5");
-  await expect(
-    player.getByRole("img", {
-      name: "lp1 600/601 100 visible, lp2 601/0 150 hidden | 601:601: | read 100",
-    }),
-  ).toBeVisible();
-  // 청소: T2 가 끝난 뒤의 VACUUM 이 lp1 을 redirect 로
-  await player.getByRole("radio", { name: "청소", exact: true }).click();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", {
-      name: "lp1 redirect lp2, lp2 601/0 150 | - | vacuum 602 removed 1 kept 0",
-    }),
-  ).toBeVisible();
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1
-    .getByRole("radio", {
-      name: "보인다. 753 은 스냅숏의 xmax 이상이라 아직 안 끝난 것으로 판정되므로",
-      exact: true,
-    })
-    .check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("MVCC lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/db/mvcc-snapshots/");
-  await expect(page.getByRole("heading", { level: 1, name: "MVCC and snapshots" })).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "MVCC: row versions' xmin and xmax and what T2's snapshot sees (PostgreSQL, example xids)",
-  });
-  await player.getByRole("radio", { name: "Rolled-back update", exact: true }).click();
-  await player.getByRole("slider", { name: "Position" }).fill("4");
-  await expect(
-    player.getByRole("img", {
-      name: "lp1 600/601 100 visible, lp2 601/0 999 hidden | 602:602: | read 100",
-    }),
-  ).toBeVisible();
-  await expect(player.locator(".anim__caption")).toContainText("pg_xact says aborted");
-});
-
 test("데이터베이스 레슨: WAL 재생기의 커밋과 체크포인트, 장애 뒤 다시 하기, 기다리지 않는 커밋, 퀴즈 (CASE-123, CASE-124, CASE-125)", async ({
   page,
 }, testInfo) => {
@@ -940,7 +870,6 @@ test("긴 쪽 목차: 화면보다 길면 목록만 따로 스크롤하고, 본�
 
 test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽)", async ({ page, isMobile }) => {
   const allLegacyScalePaths = [
-    "/learn/db/mvcc-snapshots/",
     "/learn/db/wal-crash-recovery/",
     "/learn/db/normalization/",
     "/learn/db/replication/",
@@ -1003,14 +932,6 @@ test("단계 주소: 시나리오와 단계를 주소로 열고, 복사 단추�
   // 시나리오를 바꿔 재생기가 다시 마운트되어도 주소를 또 적용하지 않는다
   await cron.getByRole("radio").first().click();
   await expect(cron.getByTestId("step-counter")).toHaveText(/^단계 0 \/ /);
-
-  // 옵션 묶음 둘: MVCC 장면의 첫 시나리오, 둘째 수준(REPEATABLE READ)
-  await page.goto("/learn/db/mvcc-snapshots/?s=0-1&step=2#anim-1");
-  const mvcc = page.locator("figure.anim#anim-1");
-  const groups = mvcc.getByRole("radiogroup");
-  await expect(groups.nth(0).getByRole("radio").nth(0)).toHaveAttribute("aria-checked", "true");
-  await expect(groups.nth(1).getByRole("radio").nth(1)).toHaveAttribute("aria-checked", "true");
-  await expect(mvcc.getByTestId("step-counter")).toHaveText(/^단계 2 \/ /);
 
   // 쪽에 없는 재생기를 가리키면 있는 재생기를 옮기지 않는다
   await page.goto("/learn/os/cron-day-fields/?step=2#anim-2");
@@ -1235,8 +1156,6 @@ test("스페이스바: 재생기에 초점이 있으면 재생/일시정지, 밖
 
 // 두 언어 모두: 영어 문구가 더 길어 넘치는 일이 있었다. 경로마다 테스트 하나(레슨이 늘어 한 테스트로는 90초를 넘었다, v0.9.0)
 const SCENE_PAGES = [
-  "/learn/db/mvcc-snapshots/",
-  "/en/learn/db/mvcc-snapshots/",
   "/learn/db/wal-crash-recovery/",
   "/en/learn/db/wal-crash-recovery/",
   "/learn/db/normalization/",
@@ -1318,7 +1237,7 @@ for (const path of TARGET_SCENE_PAGES) {
                   }
                   // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                   for (const t of svg.querySelectorAll(
-                    ".stage-pdu-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-mvcc-chip-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-dl-code, .stage-ipf-cell, .stage-pg-cell, .stage-pr-bit",
+                    ".stage-pdu-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-dl-code, .stage-ipf-cell, .stage-pg-cell, .stage-pr-bit",
                   )) {
                     const rect = t.previousElementSibling;
                     if (!(rect instanceof SVGRectElement)) continue;

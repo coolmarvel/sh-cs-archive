@@ -1,0 +1,132 @@
+import { VacuumScene } from "@/animations/vacuum/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { VACUUM_QUIZ } from "./vacuum.quiz";
+
+Imagine a notice board where notices go up but never come down. Only a few of them still matter, but the old ones cover the whole board. A new notice needs a second board, and anyone looking for something has to go through both.
+
+Left alone, a table in PostgreSQL easily ends up like this, because every update [leaves the old version in its place](/en/learn/db/row-versions/).
+
+A version that nobody can see any more is called a **dead version**. Clearing them away to free their places is called cleaning, or vacuuming, and the command is `VACUUM`.
+
+## At a glance
+
+- If dead versions are not cleared away, the table grows while its number of rows stays the same.
+- `VACUUM` frees the places of dead versions, and later versions go into those places.
+- Cleaning usually does not make the file smaller. Only empty pages at the very end are cut off.
+- PostgreSQL picks the tables that have changed a lot and cleans them by itself. Leave this feature on.
+
+## Watch it work
+
+The three compartments side by side are the pages that make up the file of a table, and each box inside is one version. A page holds four versions. The box at the top says what has just been done, and the line at the bottom counts the pages and the versions.
+
+Green is the current version, orange a version that has just been written, and faded gray a dead one. A small dashed outline is a free place, and a large one is a page the file does not have. Blue is the work being done and the pages it went through.
+
+<VacuumScene />
+
+Four places are worth a look.
+
+- Without cleaning, [step 2](?s=0&step=2#anim-1): there are still four rows, but the file has three pages.
+- Cleaning in between, [step 2](?s=1&step=2#anim-1): after the cleaning the file still has two pages. It just has free places inside.
+- Cleaning in between, [step 3](?s=1&step=3#anim-1): the new versions go into the free places, and the file does not grow any more.
+- When the file shrinks, [step 4](?s=2&step=4#anim-1): only the empty page at the very end is cut off. The empty page in front stays.
+
+## Measured
+
+We updated every row of a table with 100,000 rows again and again. One copy was left alone, and the other was cleaned with `VACUUM` after each update.
+
+| Updates | Left alone | Cleaned after each update |
+|---|---|---|
+| 0 | 24 MB | 24 MB |
+| 1 | 47 MB | 47 MB |
+| 2 | 71 MB | 47 MB |
+| 5 | 142 MB | 47 MB |
+
+Even the cleaned table grew to twice its size. When one statement updates every row, the old versions have to stay until all the new ones are written. From then on, the freed places are used in turn.
+
+Updating rows one at a time, here and there, does not make a table grow this much. After 50,000 such updates on a table with 10,000 rows, and without any cleaning, it had gone from 304 pages to just 323. A query that comes to a nearly full page tidies it, as the lesson on [HOT](/en/learn/db/hot-update/) explains.
+
+A swollen table is a burden for reads, too. Counting the rows before and after the five updates gives the same answer, 100,000, but the pages read went up from 3,031 to 18,179.
+
+## Making the file smaller
+
+Freeing places usually leaves the size of the file as it is. We deleted rows from a table of 3,031 pages and ran `VACUUM`. The result depended on where the rows had been.
+
+| Where the deleted rows were | Pages after cleaning |
+|---|---|
+| the first half of the file | 3,031 |
+| the last quarter of the file | 2,273 |
+| everywhere | 0 |
+
+A few empty pages at the end are not always cut off. It is done when there are at least 1,000 of them, or a sixteenth of the table, and when nobody else is using the table, so that it can be locked for a moment.
+
+If new rows are going to fill the space, it can stay as it is. If you have deleted a lot and the table will not grow again, there are commands that copy only the remaining rows into a new file.
+
+We updated every row of a 600,000-row table once, which doubled its size, and then tried the commands one by one. Meanwhile another connection kept sending a `SELECT` for a single row.
+
+| Command | Pages of the table | Longest wait of a `SELECT` |
+|---|---|---|
+| `VACUUM` | 36,364, unchanged | 0.001 s |
+| `VACUUM FULL` | from 36,364 to 18,182 | 4.3 s |
+| `REPACK` | from 36,364 to 18,182 | 4.5 s |
+| `REPACK (CONCURRENTLY)` | from 36,364 to 18,240 | 0.01 s |
+
+`VACUUM FULL` and `REPACK` [hold the table alone](/en/learn/db/table-locks/) until they are done. Even reads had to wait for as long as the command ran.
+
+`REPACK` is a new command in PostgreSQL 19. With `CONCURRENTLY`, it holds the table alone only for a moment, while it swaps in the new file. A table without a primary key first needs a unique index to stand in for it, chosen with `REPLICA IDENTITY`.
+
+None of the three can throw away the old file before the new one is complete. So the disk needs enough free space for the new table and its new indexes as well.
+
+For a table that is emptied completely from time to time, `TRUNCATE` is better than deleting all rows and cleaning up. It empties the file at once.
+
+`TRUNCATE` and `REPACK (CONCURRENTLY)` call for some care. To a transaction that holds a snapshot from before the command and has not read this table yet, the table then looks **empty**. If an open transaction has already read the table, the command waits for it, and later reads line up behind the command.
+
+## Cleaning that runs on its own
+
+PostgreSQL has a worker that goes round the tables and cleans them. It is called **autovacuum** and is turned on by default. It counts the dead versions that have piled up in each table, and once they pass a threshold, it cleans that table.
+
+The default threshold is **50 + 20% of the rows**, which is 2,050 for ten thousand rows. Whether a table has passed it is checked about once a minute.
+
+We took two tables of ten thousand rows and updated 2,040 rows in one and 2,060 in the other. The second was cleaned after 39 seconds. The first was still untouched after three minutes.
+
+Cleaning can also come when there are few dead versions: when many new rows have been added, or when [very old numbers](/en/learn/db/transaction-id-wraparound/) are left in the table.
+
+Because the threshold is a percentage, a larger table is cleaned less often. With 100 million rows, about 20 million dead versions have to pile up first. For a large table with many updates, lower the percentage.
+
+```sql
+ALTER TABLE orders SET (autovacuum_vacuum_scale_factor = 0.02);
+```
+
+Turning it off because it runs at busy times only lets dead versions pile up into a much bigger job later. The PostgreSQL documentation, too, calls it unwise to turn it off unless the workload is extremely predictable.
+
+## What else it does
+
+`VACUUM` does more than clear away dead versions.
+
+- **Old index entries.** It removes the entries of an [index](/en/learn/db/what-an-index-costs/) that pointed to the cleared versions. If there are very few, it leaves them for a later run.
+- **Marking pages visible to everyone.** Only with this mark can a query be answered [from an index, without going to the table](/en/learn/db/covering-index/).
+- **Freezing.** It marks very old versions so that their numbers no longer have to be compared. This is a precaution for the day when [the transaction numbers have gone all the way round](/en/learn/db/transaction-id-wraparound/).
+
+If a table keeps growing even though it is being cleaned, somebody can often still see the old versions. See [a transaction left open](/en/learn/db/old-snapshots-block-cleanup/).
+
+## Where MySQL cleans
+
+MySQL (InnoDB) changes rows in place, so a table does not swell like this. After updating 100,000 rows five times, the file of the table was still 32 MB.
+
+Instead, it has to clear away the old values in the [undo log](/en/learn/db/undo-log/) and the rows that are only marked as deleted. A worker in the background does this, and the job is called **purge**.
+
+Deleted rows leave free space in the file here as well. After the last half of the rows was deleted, the file was still 32 MB, and only the free space inside had grown, from 4 MB to 15 MB.
+
+## Check yourself
+
+<Quiz questions={VACUUM_QUIZ} />
+
+## Sources
+
+- [Routine Vacuuming (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/routine-vacuuming.html): making space reusable as opposed to rewriting the file, the threshold of autovacuum, the advice not to turn it off, and `TRUNCATE`
+- [REPACK (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/sql-repack.html): how long the table is held alone, the tables `CONCURRENTLY` cannot be used on, the empty table seen through an older snapshot, and the extra disk space
+- [Caveats (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/mvcc-caveats.html): why the empty table is only seen by transactions that have not read the table yet
+- [Vacuuming settings (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-vacuum.html): the defaults of 50 and 0.2 and of checking once a minute, and setting them for a single table
+- [vacuumlazy.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/access/heap/vacuumlazy.c): when the end of the file is cut off
+- [trx0purge.cc (MySQL 8.4 source)](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/trx/trx0purge.cc): a worker in the background clears the undo log
+- [row0purge.cc (MySQL 8.4 source)](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/row/row0purge.cc): removing the rows marked as deleted
+- We measured the sizes and times on PostgreSQL 19.0 and MySQL 8.4.13. Except when watching it work, autovacuum was turned off. Every row carries a note of 200 characters. The waiting times are the median of three runs.

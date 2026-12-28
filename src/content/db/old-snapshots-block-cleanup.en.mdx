@@ -1,0 +1,137 @@
+import { OldSnapshotsBlockCleanupScene } from "@/animations/old-snapshots-block-cleanup/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { OLD_SNAPSHOTS_BLOCK_CLEANUP_QUIZ } from "./old-snapshots-block-cleanup.quiz";
+
+A library has a rule. Find the oldest newspaper that somebody still has open on a table, and throw away only the papers from before that day.
+
+One day somebody goes home and leaves the paper of the 1st lying open. From then on the papers pile up. Nobody is reading them, and still none of them can be thrown away.
+
+[Cleaning](/en/learn/db/vacuum/) in PostgreSQL gets stuck in the same way. While one transaction stays open and holds on to an old [snapshot](/en/learn/db/which-version-is-visible/), versions deleted since then are kept, even if nobody can see them.
+
+## At a glance
+
+- Of the deleted versions, cleaning only clears those that were deleted **before** the oldest snapshot.
+- If one transaction stays open for a long time and keeps its snapshot, versions deleted after that are kept, even in tables the transaction never read.
+- At the default level, a transaction that has finished reading and is idle does not get in the way. If it has written anything or locked a row, it does.
+- To guard against transactions left open by mistake, set a time limit.
+
+## Watch it work
+
+From left to right are the transaction numbers in order, and each bar is one version of A. A bar starts at the number that added the version and ends at the number that deleted it. A bar that reaches the right edge is the current version.
+
+The vertical line is the limit for cleaning, and the label below it says what holds it there. Cleaning only clears **bars that end to the left of the line**. An orange line is held by T3, and a blue one is where it stands when nobody is in the way.
+
+A green bar is a version somebody can see, an orange bar one that has just been written, and a faded gray bar one that nobody can see. A bar that nobody can see but that is still there after the cleaning gets a red "kept", and a cleared one leaves a dashed outline.
+
+A number that has been used is gray, one not used yet is a dashed outline, and one that is still running is orange. At the top, T3 is orange while it holds the line, and the cleaning is blue only in the steps where it runs.
+
+<OldSnapshotsBlockCleanupScene />
+
+Four places are worth a look.
+
+- Reading, then staying open, [step 3](?s=0&step=3#anim-1): nobody can see 80 or 60, and still they cannot be cleared.
+- Reading, then staying open, [step 5](?s=0&step=5#anim-1): once T3 has finished, the very same cleaning clears all three.
+- A new snapshot each time, [step 3](?s=1&step=3#anim-1): the transaction is open, but it has let go of its snapshot, so it is not in the way.
+- Writing, then staying open, [step 2](?s=2&step=2#anim-1): even without a snapshot, a number that has not committed holds the line.
+
+## Why the versions in between are kept, too
+
+In the scene, the only version T3 can see is 100. The versions 80 and 60 came after its snapshot and have already been deleted. Clearing them would make no difference to anyone.
+
+But PostgreSQL does not check each version against each snapshot. It settles on **one** number, the oldest, and only asks whether a version was deleted before it.
+
+That is simple, and it never clears a version that somebody can still see. The price is that it also keeps some that could go.
+
+Versions written by a transaction that was rolled back are different. Nobody else could ever see them, so they are cleared even while an old snapshot is held.
+
+## Measured
+
+We updated and cleaned a table with 100,000 rows once, which left it with 6,061 pages. Then we updated every row and ran `VACUUM`, four times in a row. Meanwhile another connection had touched a completely unrelated table once and was idle in an open transaction.
+
+| The idle transaction | Pages of the table |
+|---|---|
+| none | 6,061, unchanged |
+| has read another table at the default level | 6,061, unchanged |
+| has read another table under `REPEATABLE READ` | from 6,061 to 15,152 |
+| has added a row to another table at the default level | from 6,061 to 15,152 |
+| has read a row of another table with `FOR UPDATE` at the default level | from 6,061 to 15,152 |
+
+When we ended the idle transaction and cleaned again, 400,000 dead versions were cleared at once. But the file kept its 15,152 pages. A short blockage leaves a mark that lasts.
+
+## Finding out who is in the way
+
+`VACUUM (VERBOSE)` tells you that it was held back. This line is from the experiment above.
+
+```text
+tuples: 0 removed, 500000 remain, 400000 are dead but not yet removable
+```
+
+It means that 400,000 deleted versions cannot be cleared yet. To find out who is holding on, look at `pg_stat_activity`.
+
+```sql
+SELECT pid, datname, state, xact_start, backend_xid, backend_xmin, query
+FROM pg_stat_activity
+WHERE (backend_xid IS NOT NULL OR backend_xmin IS NOT NULL)
+  AND pid <> pg_backend_pid()
+ORDER BY xact_start;
+```
+
+| Column | Meaning |
+|---|---|
+| `backend_xmin` | the limit held by the snapshot it is using |
+| `backend_xid` | a number it was given and has not finished with |
+| `state` | `idle in transaction` means it is idle with a transaction open |
+
+If an old `idle in transaction` is at the top, it is often the culprit. To be sure, compare the numbers. `VACUUM (VERBOSE)` also prints the current limit as `removable cutoff`, and whoever has that number as `backend_xmin` or `backend_xid` is the one in the way.
+
+You end it in the same way as in [who is blocking](/en/learn/db/who-is-blocking/).
+
+If the state is `active` and the start was long ago, it is a long query. Even at the default level, a query holds its snapshot while it runs, so it is in the way until it ends. The same goes for an idle transaction with an open cursor, which hands out a result bit by bit.
+
+A transaction that is not on this list can still cause trouble. One that has finished reading at the default level and is idle does not hold back cleaning, but it keeps its [table locks](/en/learn/db/table-locks/) on the tables it has read until it ends.
+
+## Other things that get in the way
+
+- **Transactions that are only prepared.** Someone ran `PREPARE TRANSACTION` and never finished it. It stays even after the connection is gone, and `pg_prepared_xacts` shows it.
+- **Abandoned replication slots.** The slot of a standby that has been away for a long time may hold on to an old number. Look at `xmin` in `pg_replication_slots`. `catalog_xmin` holds back the cleaning of the system tables.
+- **Long queries on a standby.** With `hot_standby_feedback` turned on, queries on a [standby](/en/learn/db/replication/) hold back cleaning on the primary as well.
+
+A transaction left open in **another database** of the same server did not hold back the cleaning of an ordinary table if it had only read. If it had written anything, it did, for as long as a query was running in our own database. The snapshot of that query also holds on to the number that has not finished yet.
+
+## Setting a limit
+
+| Setting | What it measures |
+|---|---|
+| `idle_in_transaction_session_timeout` | time spent idle with a transaction open |
+| `transaction_timeout` | all the time since the transaction was opened |
+
+Both are 0 by default, which means no limit. We set each of them to one second and stayed idle for longer, and both times the connection was closed. Give connections that run long reports a generous limit of their own.
+
+In a program, the first rule is not to wait for an answer from outside while a transaction is open. Do things that may take long, such as a payment or a file upload, outside the transaction.
+
+## Old values pile up in MySQL, too
+
+In MySQL (InnoDB) it is the [undo log](/en/learn/db/undo-log/) that piles up, not the table. We ran 30,000 small transactions that each updated one row, and looked at how many transactions had an undo log that was not tidied away yet.
+
+| A read left open | Transactions left |
+|---|---|
+| no | a few hundred at most |
+| yes | about 30,000 |
+
+Once the open read had ended, the number fell to almost 0 within a few seconds. `SHOW ENGINE INNODB STATUS` shows it as `History list length`. It does not count rows: one transaction that updated 100,000 rows added only 1.
+
+The default level of MySQL is `REPEATABLE READ`. So with the default settings, reading a table once and staying open is enough to get in the way.
+
+## Check yourself
+
+<Quiz questions={OLD_SNAPSHOTS_BLOCK_CLEANUP_QUIZ} />
+
+## Sources
+
+- [Routine Vacuuming (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/routine-vacuuming.html): versions that somebody may still see are not cleared, and how to find prepared transactions, long transactions and replication slots
+- [pg_stat_activity (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/monitoring-stats.html): the meaning of `backend_xid`, `backend_xmin` and `state`
+- [Client Connection Defaults (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-client.html): the two time limits and their defaults, and the note that an open transaction holds back cleaning
+- [Replication settings (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-replication.html): `hot_standby_feedback` can make tables on the primary swell
+- [trx0purge.cc (MySQL 8.4 source)](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/trx/trx0purge.cc): only the undo log from before the oldest read is cleared
+- [trx0sys.h (MySQL 8.4 source)](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/include/trx0sys.h): `History list length` counts the undo logs of committed transactions
+- We obtained the page counts, the message, the closed connections and the number of transactions left on PostgreSQL 19.0 and MySQL 8.4.13. Autovacuum was turned off in PostgreSQL.

@@ -1,0 +1,133 @@
+import { TransactionIdWraparoundScene } from "@/animations/transaction-id-wraparound/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TRANSACTION_ID_WRAPAROUND_QUIZ } from "./transaction-id-wraparound.quiz";
+
+Under a wall clock hangs a note: "I was here at 11". It has no date, so you read it as the nearest 11 o'clock.
+
+At 3 o'clock, that was four hours ago. But once it is 6 o'clock, the same note reads as if it were about five hours from now.
+
+Transaction numbers in PostgreSQL go round like a clock. So very old rows get a mark saying that their number does not have to be compared any more. This is called **freezing**.
+
+## At a glance
+
+- PostgreSQL has about 4.3 billion transaction numbers. After the last one, it starts again from the beginning.
+- The half turn behind the current number counts as the past, and the half turn ahead as the future.
+- After half a turn, about 2.1 billion numbers, a row that is not frozen belongs to the future and becomes invisible.
+- `VACUUM` prevents this by freezing old rows. If freezing falls too far behind, PostgreSQL refuses writes.
+
+## Watch it work
+
+The first two scenarios show a ring of only 16 numbers. The current number is at the top, the past is on the left and the future on the right, and every number used turns the ring counterclockwise. In the middle are the rows of the table.
+
+Orange is the current number, gray a number already used, and a dashed outline on the ring a number of the future. Green is a visible row and the number that added it, and red a row that is not visible and its number. In the first step, past and future are not told apart yet, so everything but the current number is gray.
+
+A dark box is the mark of a frozen row. Without the mark, its place is an empty dashed outline. The number of a frozen row fades, because it is not compared.
+
+The bar in the third scenario is drawn to scale. Blue is a cleaning that freezes, orange a warning and red a refusal. Green is an ordinary age, and reads and writes that work without trouble.
+
+<TransactionIdWraparoundScene />
+
+Four places are worth a look.
+
+- Without freezing, [step 4](?s=0&step=4#anim-1): the 5 is at the very end of the past. A is still visible.
+- Without freezing, [step 5](?s=0&step=5#anim-1): just one more number was used, and A is no longer visible.
+- With freezing, [step 3](?s=1&step=3#anim-1): the 5 has crossed into the future, but the frozen A is visible.
+- The guard rails, [step 4](?s=2&step=4#anim-1): reads work, and writes are refused.
+
+## How numbers are compared
+
+To pick a version with a [snapshot](/en/learn/db/which-version-is-visible/), PostgreSQL has to know which number came first. On a ring, the size of a number does not tell. If the current number in the scene is 2, then 12 is not a number still to come. It was used six numbers ago.
+
+PostgreSQL works out the difference of two numbers in 32 bits and looks at its sign. Seen from any number, the 2.1 billion behind it are the past and the 2.1 billion ahead of it the future.
+
+In reality, the numbers 0, 1 and 2 are set aside for other uses. After a full turn, counting goes on from 3.
+
+## Forcing half a turn
+
+On a test server, we moved the counter for the numbers forward. There were two tables with five rows each, and only one of them had been frozen.
+
+| Numbers since the rows were added | Table not frozen | Frozen table |
+|---|---|---|
+| 1,000 short of half a turn | 5 rows | 5 rows |
+| 1,000 past half a turn | **0 rows** | 5 rows |
+
+The file of the table with 0 rows still had its 8 KB. The rows had not been deleted. Nobody could see them any more.
+
+In practice it does not come to this, because the guard rails described below step in first. Our experiment jumped over those as well.
+
+If you ask a frozen row for its `xmin`, you still get the number that added it. The number is not changed. Only a mark is added.
+
+## When rows are frozen
+
+When [`VACUUM`](/en/learn/db/vacuum/) comes across a row that was added more than 50 million numbers ago, it freezes the row. The transaction that added it must have committed, and everybody must be able to see the row.
+
+An ordinary cleaning skips pages with nothing to clear, so old rows can be left over. That is why PostgreSQL notes the oldest number not yet frozen for every table.
+
+Once its age is past 150 million, the next cleaning goes through the skipped pages as well and freezes them. If none comes along before the age reaches 200 million, PostgreSQL starts this cleaning by itself.
+
+This cleaning runs even if autovacuum is turned off. On a server where it was off, we moved the age past 200 million. The cleaning started soon after, and the list of connections (`pg_stat_activity`) showed this.
+
+```text
+autovacuum: VACUUM public.t (to prevent wraparound)
+```
+
+How soon the 200 million are reached depends on the number of transactions that write. Transactions that only read use no numbers.
+
+| Writing transactions | To 200 million | To half a turn |
+|---|---|---|
+| 100 per second | 23 days | 249 days |
+| 1,000 per second | 2.3 days | 25 days |
+| 10,000 per second | 5.6 hours | 2.5 days |
+
+## Looking at the age
+
+```sql
+SELECT oid::regclass AS name, age(relfrozenxid)
+FROM pg_class
+WHERE relkind IN ('r', 'm', 't')
+ORDER BY 2 DESC
+LIMIT 5;
+```
+
+`r` is a table, `m` a view whose result is stored, and `t` a table that holds long values separately (TOAST). Each of them has an age of its own. The query covers only the database you are connected to. This one covers the whole server.
+
+```sql
+SELECT datname, age(datfrozenxid) FROM pg_database;
+```
+
+On a busy server, it is normal for the age to climb to around 200 million and drop, again and again. If it goes far beyond 200 million and keeps climbing, freezing is blocked or cannot keep up.
+
+What gets in the way is the same as [what holds back cleaning](/en/learn/db/old-snapshots-block-cleanup/). While somebody holds on to an old snapshot or number, rows added after it cannot be frozen.
+
+## When writes are refused
+
+With 100 million numbers left (40 million up to PostgreSQL 18), every new number comes with a warning. With 3 million left, PostgreSQL refuses with this error.
+
+```text
+ERROR:  database is not accepting commands that assign new transaction IDs
+        to avoid wraparound data loss in database "postgres"
+```
+
+It is better to stop writing than to lose rows. The refusal applies to every database on the server. `SELECT` and `VACUUM` still work, so leave the server running and go through these steps.
+
+1. Find and clear up prepared transactions, transactions left open for long, and replication slots that are no longer used.
+2. In the database named in the error, run a plain `VACUUM` as a superuser. `VACUUM FULL` and `VACUUM (ANALYZE)` need a new number, so they are refused. `VACUUM (FREEZE)` works, but it does more than is needed.
+3. Once writes work again, find out why autovacuum fell behind, and fix that.
+
+## MySQL has numbers to spare
+
+MySQL (InnoDB) stores transaction numbers in 6 bytes. That makes about 281 trillion, so even at 10,000 per second a full turn takes some 890 years. There is no such thing as freezing there.
+
+## Check yourself
+
+<Quiz questions={TRANSACTION_ID_WRAPAROUND_QUIZ} />
+
+## Sources
+
+- [Routine Vacuuming (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/routine-vacuuming.html): how numbers are compared and frozen, the thresholds of 200 million, 100 million and 3 million, and the steps to take when writes are refused
+- [Vacuuming settings (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-vacuum.html): the defaults of 50 million for `vacuum_freeze_min_age`, 150 million for `vacuum_freeze_table_age` and 200 million for `autovacuum_freeze_max_age`
+- [Release 19 (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/release-19.html): the warning now comes at 100 million instead of 40 million
+- [varsup.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/access/transam/varsup.c): how the limits for warning and refusing are worked out
+- [transam.h (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/include/access/transam.h): the numbers 0, 1 and 2 that are set aside
+- [data0type.h (MySQL 8.4 source)](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/include/data0type.h): transaction numbers of 6 bytes
+- We checked the vanished rows, the cleaning that runs even when turned off, the warning and the refusal by moving the numbers on a separate PostgreSQL 19.0 server. The days in the table are calculated.

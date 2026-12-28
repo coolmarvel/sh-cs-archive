@@ -1,0 +1,138 @@
+import { HotUpdateScene } from "@/animations/hot-update/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { HOT_UPDATE_QUIZ } from "./hot-update.quiz";
+
+The index of a book says "violet: page 41". When the text on page 41 is revised, the new text can go into the margin of the same page, with a note next to the old one: "see below". The index does not have to change.
+
+It is different if the new text went to page 88, or if the flower was given a new name. Then the index needs a new entry, too.
+
+Every time PostgreSQL updates a row, it writes [a new version in a new place](/en/learn/db/row-versions/), and indexes point to places. If the new version fits on the same page, the old place can lead on to the new one, and the indexes are left alone. This shortcut is called **HOT**, for heap-only tuple.
+
+## At a glance
+
+- If the changed column is in no index and the new version fits on the **same page**, the indexes are not touched.
+- The indexes keep pointing to the first slot, and from there the way leads on to the new version.
+- The dead versions in between do not have to wait for VACUUM. When a page is short of space, an ordinary query that comes to read it clears them.
+- If either condition fails, every index gets a new entry.
+
+## Watch it work
+
+The table holds posts with an id, a title and a view count. On a wide screen, the page of the table is on the left and the two indexes are on the right. With two pages, the indexes are in the middle. On a narrow screen, the indexes are on top.
+
+The slots are numbered across the pages. Page 1 has slots 1 to 4, and page 2 has slots 5 to 8.
+
+Green is the current version. Orange is a version or an index entry that has just been written. Faded gray is an old version, and bright gray is another post, or an old version the reader is passing through. A dark box says which slot to go to, and a dashed outline is a free slot.
+
+Blue is an index entry and the work being done. A bent arrow inside a page leads from an old slot to a new one. On a wide screen, arrows also show which slot each index entry points to.
+
+The way a reader takes flows as blue arrows. The index entries of the other posts are not drawn.
+
+<HotUpdateScene />
+
+Four places are worth a look.
+
+- A column with no index, [step 1](?s=0&step=1#anim-1): a new version has been written, and the two indexes are the same as before.
+- A column with no index, [step 5](?s=0&step=5#anim-1): a reader has tidied the page. Slot 1 keeps only a pointer, and the indexes still point to slot 1.
+- A column with an index, [step 3](?s=1&step=3#anim-1): the id has not changed, and still the index on the id gets a new entry.
+- No room on the page, [step 2](?s=2&step=2#anim-1): only the view count changed, and both indexes had to be written.
+
+## Both conditions have to hold
+
+| The changed column | Room on the same page | New index entries |
+|---|---|---|
+| is in no index | yes | none (HOT) |
+| is in no index | no | one in every index |
+| is in an index | yes or no | one in every index |
+
+A [partial index](/en/learn/db/when-an-index-loses/) holds only the rows that meet its condition, so it gets no entry for any other row.
+
+Why does the index on the id get an entry when the id is the same? Because an index entry points to a **place**, not to a post. Unless the old place leads on to the new one, a reader who comes by the id has no way to reach the new version.
+
+There is also a reason why the old version does not lead on when the title has changed. A reader who looks for "Spring" would end up at a post called "Summer".
+
+## What counts as being in an index
+
+A column counts if the index uses it in any way. In a table with plenty of room on every page, we updated 200 rows and counted how many of the updates were HOT.
+
+| What was updated | HOT |
+|---|---|
+| a column that is in no index | 200 |
+| an indexed column, set to the same value again | 200 |
+| a column used only in the `WHERE` condition of a partial index | 0 |
+| a column kept in the `INCLUDE` list of an index | 0 |
+| a column with a `BRIN` index | 200 |
+
+The second line is good to know. Many programs send all columns with every update, changed or not. As long as the bytes are the same as the stored ones, the shortcut is not lost.
+
+Long values are different. A value that is stored compressed or out of line counts as changed, even if the same value is sent again. When we wrote the same text of 2,380 characters again into a column with an index, not one of 200 updates was HOT.
+
+`BRIN`, in the last line, has no entry for each row. It only stores a summary for a group of pages. At most the summary has to change, and that is why it is an exception.
+
+## Measured
+
+In a table with 50 posts, we raised the view count of one post 10,000 times. There were indexes on the id and the title.
+
+| | No index on the view count | An index on the view count as well |
+|---|---|---|
+| Updates that were HOT | 10,000 | 0 |
+| Size of the table | 1 page | 35 pages |
+| Size of the index on the view count | none | 30 pages |
+| Written to the log | 1.1 MB | 3.1 MB |
+
+If you create an index on the view count to list popular posts faster, this is how much heavier the work becomes that is done on every view.
+
+## Tidying up without waiting for VACUUM
+
+The indexes point only to the first slot. Nothing outside the page points to the versions that follow it. So they can be cleared inside the page, right away, without searching the indexes.
+
+This happens when somebody reads a page that is short of space. With the default settings, that means less than 10% of it is free, or a new version found no room there and went to another page. Reading with `SELECT` can trigger it, and so can reading to find the row to update.
+
+After an update that is not HOT, index entries still point to the old version. So a reader can clear its contents, but the slot has to stay until VACUUM. A page has at most 291 slots, and that is why the table with an index on the view count grew to 35 pages.
+
+If somebody is holding on to [an old snapshot](/en/learn/db/old-snapshots-block-cleanup/), this is held back as well. We repeated the 10,000 updates with one snapshot open, and the table that had stayed at 1 page grew to 55. It was the same with a transaction that had written something and stayed open, even one in another database of the same server.
+
+## Leaving room on the page
+
+`fillfactor` decides how full a page may get when rows are added. The default is 100, which means completely full. At 90, about 10% of each page is kept free for updates.
+
+```sql
+ALTER TABLE post SET (fillfactor = 90);
+```
+
+In a table with 100,000 rows, we updated 1,000 rows at a time, 100 times, picking them at random each time.
+
+| `fillfactor` | Share of HOT updates | Pages of the table |
+|---|---|---|
+| 100 | 92.5% | from 2,127 to 2,287 |
+| 90 | almost 100% | from 2,380 to 2,381 |
+
+At 90, the table is 12% larger from the start, but it hardly grew. Even at 100 most updates are HOT, because rows that move to another page leave room behind, and the next updates use it.
+
+The setting applies to rows added from now on. It does not make room on pages that are already full. There has to be room for at least one new version, so a table with wide rows may need an even lower value.
+
+## How many updates are HOT
+
+```sql
+SELECT n_tup_upd, n_tup_hot_upd, n_tup_newpage_upd
+FROM pg_stat_user_tables
+WHERE relname = 'post';
+```
+
+These are the updates, how many of them were HOT, and how many new versions went to another page.
+
+If far fewer updates went to another page than were not HOT, some index is using the changed column. If the two are about the same, there is not enough room. But updating an indexed column on full pages looks the same, so first check whether an index uses the column.
+
+An index in MySQL (InnoDB) stores the primary key instead of a place, so it needs no such shortcut. Only the indexes that contain the changed column are written. The lesson on [what an index costs](/en/learn/db/what-an-index-costs/) compares the two.
+
+## Check yourself
+
+<Quiz questions={HOT_UPDATE_QUIZ} />
+
+## Sources
+
+- [Heap-Only Tuples (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/storage-hot.html): the two conditions and the exception of `BRIN`, the pointer left in the first slot, and clearing by `SELECT`
+- [README.HOT (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/access/heap/README.HOT): how the old place leads on, that columns in index expressions and conditions count as well, that values are compared byte by byte, and that an old version that is not HOT leaves its slot behind
+- [pruneheap.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/access/heap/pruneheap.c): when a read tidies a page (less free space than `fillfactor` leaves or than 10%, whichever is larger, or an update that found no room)
+- [CREATE TABLE (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/sql-createtable.html): the meaning of `fillfactor` and its default
+- [Cumulative Statistics (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/monitoring-stats.html): `n_tup_hot_upd` and `n_tup_newpage_upd`
+- We measured the counts and sizes on PostgreSQL 19.0 with autovacuum turned off.
