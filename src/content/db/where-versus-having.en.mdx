@@ -1,0 +1,92 @@
+import { WhereVersusHavingScene } from "@/animations/where-versus-having/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WHERE_VERSUS_HAVING_QUIZ } from "./where-versus-having.quiz";
+
+"Only count orders priced 5 or more." "Only show me customers who ordered at least twice." Both ask us to filter. But the first can be done before the slips are sorted into piles, and the second cannot be done until every pile has been counted.
+
+That is why there are two places to filter. **`WHERE`** asks each row before grouping, and **`HAVING`** asks each group after [grouping](/en/learn/db/group-by-piles/).
+
+## At a glance
+
+- `WHERE` filters rows, and `HAVING` filters groups.
+- Rows dropped by `WHERE` are neither counted nor added, so the values of a group change, and a group that loses all its rows does not appear at all.
+- How many there are and what they add up to is only known after grouping. Conditions like that go in `HAVING`.
+- A condition that one row can answer goes in `WHERE`.
+
+## Watch it work
+
+At the top are the conditions. Below them, a small box is one order and a large box is a group (a pile). The place at the bottom of a group is its count.
+
+Orange is the condition being asked now, and dark blue one that has not been asked yet or has been already. Green is a row that passed and the count of a group, and red a row that was dropped and the count of a group that was dropped. Teal is a row lying in a group, gray a row that has been neither asked nor grouped yet, and a dashed outline an empty place. Whatever has been dropped is dimmed.
+
+<WhereVersusHavingScene />
+
+Four places are worth a look.
+
+- Before grouping, [step 3](?s=0&step=3#anim-1): customer 1 has two orders but shows up with one. That is not a mistake. It counts only the orders priced 5 or more.
+- After grouping, [step 2](?s=1&step=2#anim-1): only now, with the counting done, can we ask "are there two or more?"
+- After grouping, [step 3](?s=1&step=3#anim-1): groups are dropped whole, and the rows inside go with them.
+- Both together, [step 3](?s=2&step=3#anim-1): without the `WHERE`, customer 1 would have stayed. What was filtered early changed the answer later.
+
+## How to write it
+
+```sql
+SELECT customer_id, count(*)
+FROM orders
+WHERE price >= 5
+GROUP BY customer_id
+HAVING count(*) >= 2;
+```
+
+Read it as "customers who placed two or more orders priced 5 or more". Logically, `WHERE`, `GROUP BY` and `HAVING` happen in the order they are written. The answer is the same as filtering the rows, grouping them, and then filtering the groups.
+
+## Which place is right?
+
+| Condition | Where it goes | Why |
+|---|---|---|
+| `price >= 5` | `WHERE` | one row is enough to tell |
+| `count(*) >= 2` | `HAVING` | the whole group has to be counted |
+| `customer_id = 1` | `WHERE` | it is the grouped column, so the answer is the same either way, but filtering first leaves fewer rows to group |
+
+Swap the first two conditions, and PostgreSQL reports an error. With `count(*)` in `WHERE`, it says that aggregate functions are not allowed there. Nothing has been grouped yet, so there is no group to count.
+
+Writing `price >= 5` in `HAVING` is an error too. A group may have several prices, so the column [does not come down to one value per group](/en/learn/db/one-value-per-group/). SQLite accepts it and compares the price of some arbitrary row in the group, which is more dangerous than an error.
+
+## Filter the grouped column first
+
+Write `customer_id = 1` in `HAVING`, and it means: group all customers, then throw away all groups but one. In `WHERE`, only the rows of customer 1 get grouped. The answer is the same, with less work.
+
+PostgreSQL moves a condition like this forward on its own, even if you write it in `HAVING`. In the plan, it is attached to the step that reads the table (`Seq Scan`).
+
+```text
+GroupAggregate
+  ->  Seq Scan on orders
+        Filter: (customer_id = 1)
+```
+
+Writing it in `WHERE` is still better. It tells the reader at once that this condition filters rows.
+
+## The filtered count next to the full count
+
+"How many of all the orders are priced 5 or more?" cannot be answered with a single `WHERE`. Once we have filtered, the rows for the full count are gone. Instead, keep every row and attach the condition to the counting.
+
+```sql
+SELECT customer_id,
+       count(*) AS all_orders,
+       count(*) FILTER (WHERE price >= 5) AS big_orders
+FROM orders
+GROUP BY customer_id;
+```
+
+For customer 1 this gives 2 and 1: of two orders, one is priced 5 or more. Where `FILTER` is not supported, write `count(CASE WHEN price >= 5 THEN 1 END)`.
+
+## Check yourself
+
+<Quiz questions={WHERE_VERSUS_HAVING_QUIZ} />
+
+## Sources
+
+- [Aggregate Functions (PostgreSQL 19 tutorial)](https://www.postgresql.org/docs/19/tutorial-agg.html): `WHERE` selects rows before grouping and `HAVING` selects groups afterwards, a condition without an aggregate is better in `WHERE`, and `FILTER`
+- [SELECT (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/sql-select.html#SQL-HAVING): which columns `HAVING` may mention
+- [SELECT (SQLite documentation)](https://www.sqlite.org/lang_select.html): `HAVING` is evaluated once per group, and the group is discarded if it is false
+- The results, the errors and the plan come from running the examples in PostgreSQL 19.0. SQLite 3.49.1 gives the same results.

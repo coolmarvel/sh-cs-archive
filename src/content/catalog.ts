@@ -61,6 +61,7 @@ import { BFS_GROUP } from "./dsa/bfs.group";
 import { DFS_GROUP } from "./dsa/dfs.group";
 import { DP_GROUP } from "./dsa/dp.group";
 import { JOINS_GROUP } from "./db/joins.group";
+import { GROUP_BY_GROUP } from "./db/group-by.group";
 
 export type { CatalogNode, GroupEntry, LessonEntry, LessonStatus, Topic } from "./catalog-model";
 
@@ -291,61 +292,7 @@ export const TOPICS: readonly Topic[] = [
         },
         [
           JOINS_GROUP,
-          lesson({
-            slug: "sql-group-by",
-            title: { ko: "SQL GROUP BY 와 집계", en: "SQL GROUP BY and aggregates" },
-            summary: {
-              ko: "집계 함수와 NULL, GROUP BY 가 행을 묶는 법, SELECT 에 쓸 수 있는 열, WHERE 와 HAVING 의 시점, 절의 처리 순서, 정렬과 해시로 묶기",
-              en: "Aggregates and NULL, how GROUP BY groups rows, which columns SELECT may use, when WHERE and HAVING filter, clause order, and sort versus hash grouping",
-            },
-            keywords: {
-              ko: [
-                "SQL",
-                "GROUP BY",
-                "그룹화",
-                "집계",
-                "집계 함수",
-                "count",
-                "sum",
-                "avg",
-                "HAVING",
-                "WHERE",
-                "NULL",
-                "DISTINCT",
-                "FILTER",
-                "실행 순서",
-                "bare column",
-                "함수적 종속",
-                "해시 집계",
-                "HashAggregate",
-                "EXPLAIN",
-                "JDBC",
-              ],
-              en: [
-                "SQL",
-                "GROUP BY",
-                "grouping",
-                "aggregate",
-                "aggregate function",
-                "count",
-                "sum",
-                "avg",
-                "HAVING",
-                "WHERE",
-                "NULL",
-                "DISTINCT",
-                "FILTER",
-                "logical order",
-                "bare column",
-                "functional dependency",
-                "hash aggregate",
-                "HashAggregate",
-                "EXPLAIN",
-                "JDBC",
-              ],
-            },
-            status: "published",
-          }),
+          GROUP_BY_GROUP,
           lesson({
             slug: "btree-index",
             title: { ko: "인덱스와 B-트리", en: "Indexes and B-trees" },

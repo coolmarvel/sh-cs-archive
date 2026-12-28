@@ -1,0 +1,108 @@
+import { OneValuePerGroupScene } from "@/animations/one-value-per-group/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ONE_VALUE_PER_GROUP_QUIZ } from "./one-value-per-group.quiz";
+
+손님별 합계를 적은 종이에 '주문 이름' 칸을 하나 더 그렸습니다. 준호의 줄에는 B 라고 적으면 되는데, 민지의 줄에서 손이 멈춥니다. A 와 C 가운데 무엇을 적어야 할까요.
+
+데이터베이스도 같은 자리에서 멈춥니다. [같은 값끼리 묶은](/learn/db/group-by-piles/) 뒤에는 무리마다 한 줄이 나오니, 칸에도 값이 하나씩만 들어갑니다. 하나로 정해지지 않는 열을 적으면 PostgreSQL 은 오류를 냅니다.
+
+## 한눈에 보기
+
+- 묶은 질의의 `SELECT` 에는 무리마다 값이 하나로 정해지는 것만 적는다.
+- 묶은 열, 집계 함수, 묶은 기본 키에 딸린 열이 그렇다.
+- `max` 같은 집계는 열마다 따로 고른다. 나란히 적으면 없는 줄이 나올 수 있다.
+- 무리에서 줄 하나를 통째로 고르려면 고른 값으로 그 줄을 다시 찾는다.
+
+## 애니메이션으로 보기
+
+작은 상자는 주문 한 줄, 그것을 담은 큰 상자는 무리이고, 무리의 맨 밑 칸이 결과에 적는 값입니다. 둘째 시나리오의 작은 상자는 손님과 이어진 주문입니다. 맨 위의 점선은 묶이기 전에 있던 자리입니다.
+
+청록은 무리에 담긴 줄, 초록은 적을 수 있는 값, 빨강은 정할 수 없거나 틀리거나 거절된 값과 그 까닭이 된 줄입니다. 파랑은 지금 눈여겨볼 줄, 회색은 아직 묶지 않은 줄, 함께 거절된 값, 우연히 맞은 값입니다. 흐린 줄은 고르지 않은 줄, 점선은 빈자리입니다.
+
+<OneValuePerGroupScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 주문 이름도 적으면 [3단계](?s=0&step=3#anim-1): 2번과 NULL 무리는 하나로 정해진다. 그래도 질의 전체가 거절된다. 무리를 보기 전에 열만 보고 정하기 때문이다.
+- 기본 키로 묶으면 [1단계](?s=1&step=1#anim-1): 1번 무리에 이름이 두 번 적혀 있지만 둘 다 민지다. 다를 수가 없다.
+- 가장 비싼 주문은 [2단계](?s=2&step=2#anim-1): C 는 이름 가운데 가장 뒤의 것이고 5 는 값 가운데 가장 큰 것이다. 서로 다른 줄에서 왔다.
+- 가장 비싼 주문은 [3단계](?s=2&step=3#anim-1): 값을 먼저 정하고 그 값의 줄을 찾으니 이름과 값이 한 줄에서 나온다.
+
+## 오류를 읽는 법
+
+```sql
+SELECT customer_id, id, sum(price)
+FROM orders
+GROUP BY customer_id;
+```
+
+```text
+ERROR:  column "orders.id" must appear in the GROUP BY clause or be used in an aggregate function
+```
+
+`id` 를 `GROUP BY` 에 적거나 집계 함수 안에 넣으라는 말입니다. 줄을 읽기 전에 내는 오류라, 손님마다 주문이 하나뿐이어도 똑같이 나옵니다.
+
+두 방법은 뜻이 전혀 다릅니다. `GROUP BY` 에 더하면 주문마다 한 무리가 되어 손님별 합계가 사라집니다. 오류를 없애려고 아무 쪽이나 고르지 말고, 그 칸에서 무엇을 보고 싶은지부터 정합니다.
+
+## 여러 값을 하나로 줄이기
+
+| 보고 싶은 것 | 적는 것 | 1번 무리에서 |
+|---|---|---|
+| 몇 건인지 | `count(*)` | 2 |
+| 모두 얼마인지 | `sum(price)` | 9 |
+| 이름을 모두 | `string_agg(id, ', ' ORDER BY id)` | A, C |
+| 아무 이름이나 하나 | `any_value(id)` | A 또는 C |
+
+`any_value` 는 빈칸이 아닌 값이면 어느 것이든 상관없다고 분명히 적는 함수입니다. PostgreSQL 에는 16 부터 있고 SQLite 3.49.1 에는 없습니다.
+
+## 기본 키로 묶으면 되는 까닭
+
+```sql
+SELECT c.id, c.name, sum(o.price)
+FROM customers c
+JOIN orders o ON o.customer_id = c.id
+GROUP BY c.id;
+```
+
+`c.id` 는 손님 표의 기본 키입니다. 기본 키는 줄마다 다른 값이라, 번호가 같으면 같은 손님의 줄이고 이름도 하나입니다. PostgreSQL 은 이것을 알고 `GROUP BY c.id` 만 적어도 `c.name` 을 받아 줍니다. 민지 9, 준호 7 이 나옵니다.
+
+다만 표의 기본 키를 `GROUP BY` 에 적었을 때만 알아봅니다. 주문 표의 `o.customer_id` 로 묶으면 값이 똑같은데도 거절합니다. `GROUP BY c.id` 로 바꾸거나 `GROUP BY o.customer_id, c.name` 처럼 이름도 적으면 됩니다.
+
+기본 키로 묶어도 받아 주지 않는 데이터베이스도 있습니다. SQL Server 가 그렇습니다. 옮겨 쓸 질의라면 이름도 `GROUP BY` 에 적어 둡니다.
+
+## 거절하지 않는 데이터베이스
+
+SQLite 는 오류를 내지 않고 무리 가운데 어느 한 줄의 값을 적습니다. 어느 줄인지는 정해져 있지 않습니다. 질의에 `max` 나 `min` 이 딱 하나 있으면 그 값이 나온 줄에서 가져온다는 예외가 있을 뿐입니다.
+
+편해 보이지만 틀린 답이 조용히 나올 수 있습니다. 다른 데이터베이스로 옮기면 대개 오류가 납니다.
+
+## 가장 비싼 주문을 통째로
+
+손님마다 가장 큰 값을 먼저 구하고, 그 표를 주문 표와 다시 잇습니다.
+
+```sql
+SELECT o.customer_id, o.id, o.price
+FROM orders o
+JOIN (
+  SELECT customer_id, max(price) AS top
+  FROM orders
+  GROUP BY customer_id
+) t ON t.customer_id = o.customer_id AND t.top = o.price;
+```
+
+민지의 A 5, 준호의 B 7 이 나옵니다. 가장 비싼 주문이 둘이면 둘 다 나옵니다. 비회원의 D 는 빠지는데, 번호가 NULL 이라 '같다' 로 이을 수 없어서입니다. 비회원도 보려면 번호를 `IS NOT DISTINCT FROM` 으로 견줍니다. NULL 끼리도 같다고 보는 비교입니다.
+
+## 확인 퀴즈
+
+<Quiz questions={ONE_VALUE_PER_GROUP_QUIZ} />
+
+## 출처
+
+- [SELECT (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/sql-select.html#SQL-GROUPBY): 묶지 않은 열은 집계 안에서만 쓸 수 있고 기본 키로 묶었을 때는 괜찮다는 것, 그 까닭
+- [Table Expressions (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/queries-table-expressions.html#QUERIES-GROUP): 기본 키로 묶으면 이름과 값을 정하는 데 모호함이 없다는 것
+- [Aggregate Functions (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/functions-aggregate.html): `string_agg`, 그리고 빈칸이 아닌 값 하나를 내는 `any_value`
+- [Release 16 (PostgreSQL 문서)](https://www.postgresql.org/docs/16/release-16.html): `any_value` 가 16 에서 더해졌다는 것
+- [Comparison Functions and Operators (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/functions-comparison.html): `IS NOT DISTINCT FROM` 은 NULL 끼리도 같다고 본다는 것
+- [GROUP BY (SQL Server 문서)](https://learn.microsoft.com/en-us/sql/t-sql/queries/select-group-by-transact-sql): 집계 밖에 적은 열은 모두 `GROUP BY` 에 적어야 한다는 것
+- [SELECT (SQLite 문서)](https://www.sqlite.org/lang_select.html#bareagg): 묶지 않은 열에 어느 한 줄의 값을 적는다는 것과 `min`, `max` 의 예외
+- 예의 결과와 오류는 PostgreSQL 19.0 과 SQLite 3.49.1 에서 직접 돌려 확인했습니다.

@@ -1,0 +1,108 @@
+import { OneValuePerGroupScene } from "@/animations/one-value-per-group/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ONE_VALUE_PER_GROUP_QUIZ } from "./one-value-per-group.quiz";
+
+On the sheet with the total for each customer, we draw one more column: "order". For Jon we write B. Then we get to Mia, and the pen stops. Should it say A or C?
+
+A database gets stuck in the same place. After [grouping](/en/learn/db/group-by-piles/), each group gives one row, so each column has room for one value. Ask for a column that does not come down to one value, and PostgreSQL reports an error.
+
+## At a glance
+
+- In a grouped query, `SELECT` can only list things that have a single value per group.
+- Those are the grouped columns, aggregate functions, and columns that belong to a grouped primary key.
+- Aggregates like `max` choose separately for each column. Side by side, they can describe a row that does not exist.
+- To pick a whole row out of a group, choose the value first and then look up the row that has it.
+
+## Watch it work
+
+A small box is one order, the large box around it is a group (a pile), and the place at the bottom of a group is what goes into the result. In the second scenario, the small boxes are orders joined with their customers. The dashed outlines at the top are where the orders were before grouping.
+
+Teal is a row lying in a group, green a value that can be written, and red a value that cannot be decided, is wrong, or was refused, along with the rows that caused it. Blue is a row to look at now. Gray is a row that is not grouped yet, a value refused along with the others, or a value that is right only by luck. A dimmed row was not picked, and a dashed outline is an empty place.
+
+<OneValuePerGroupScene />
+
+Four places are worth a look.
+
+- Asking for the order, [step 3](?s=0&step=3#anim-1): groups 2 and NULL do come down to one. The whole query is refused all the same, because the decision is made from the columns, before any group is looked at.
+- By the primary key, [step 1](?s=1&step=1#anim-1): group 1 has the name twice, and both times it is Mia. It could not be anything else.
+- The priciest order, [step 2](?s=2&step=2#anim-1): C is the last of the names, and 5 is the largest of the prices. They come from different rows.
+- The priciest order, [step 3](?s=2&step=3#anim-1): we settle on the price first and then find its row, so the name and the price come from the same row.
+
+## Reading the error
+
+```sql
+SELECT customer_id, id, sum(price)
+FROM orders
+GROUP BY customer_id;
+```
+
+```text
+ERROR:  column "orders.id" must appear in the GROUP BY clause or be used in an aggregate function
+```
+
+It tells us to put `id` in the `GROUP BY` or inside an aggregate function. The error comes before any row is read, so you get it even if every customer has just one order.
+
+The two ways out mean very different things. Add it to the `GROUP BY`, and every order becomes its own group, so the totals per customer are gone. Do not pick one just to silence the error. First decide what you want to see in that column.
+
+## Bringing many values down to one
+
+| What you want to see | What to write | For group 1 |
+|---|---|---|
+| how many there are | `count(*)` | 2 |
+| how much they come to | `sum(price)` | 9 |
+| all the names | `string_agg(id, ', ' ORDER BY id)` | A, C |
+| any one of the names | `any_value(id)` | A or C |
+
+`any_value` says openly that any value will do, as long as it is not blank. PostgreSQL has had it since version 16, and SQLite 3.49.1 does not have it.
+
+## Why grouping by the primary key is enough
+
+```sql
+SELECT c.id, c.name, sum(o.price)
+FROM customers c
+JOIN orders o ON o.customer_id = c.id
+GROUP BY c.id;
+```
+
+Here `c.id` is the primary key of the customer table. A primary key is different in every row, so the same number means the same customer, and with it the same name. PostgreSQL knows this, and accepts `c.name` with nothing more than `GROUP BY c.id`. The result is 9 for Mia and 7 for Jon.
+
+It only recognizes this when the primary key of the table is listed in the `GROUP BY`, though. Group by `o.customer_id` from the order table, and it refuses, even though the values are the same. Change it to `GROUP BY c.id`, or list the name as well, as in `GROUP BY o.customer_id, c.name`.
+
+Some databases, SQL Server among them, do not accept the name even for a primary key. If the query has to run elsewhere, list the name in the `GROUP BY` too.
+
+## A database that does not refuse
+
+SQLite reports no error. It writes the value from some row of the group, and which row that is, is not defined. The one exception: if the query has exactly one `max` or `min`, the value is taken from the row where that was found.
+
+It looks handy, but a wrong answer can slip by in silence. Move the query to another database, and it will usually be an error.
+
+## The priciest order as a whole row
+
+Work out the largest price for each customer first, and then join that table with the orders again.
+
+```sql
+SELECT o.customer_id, o.id, o.price
+FROM orders o
+JOIN (
+  SELECT customer_id, max(price) AS top
+  FROM orders
+  GROUP BY customer_id
+) t ON t.customer_id = o.customer_id AND t.top = o.price;
+```
+
+This gives A at 5 for Mia and B at 7 for Jon. If two orders tie for the largest price, both come out. Order D, from the guest, is missing: its number is NULL, which can never be "equal" in a join. To see guests too, compare the numbers with `IS NOT DISTINCT FROM`, which treats two NULLs as equal.
+
+## Check yourself
+
+<Quiz questions={ONE_VALUE_PER_GROUP_QUIZ} />
+
+## Sources
+
+- [SELECT (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/sql-select.html#SQL-GROUPBY): an ungrouped column is only allowed inside an aggregate or when the primary key is grouped, and why
+- [Table Expressions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/queries-table-expressions.html#QUERIES-GROUP): grouping by the primary key leaves no ambiguity about the name and the price
+- [Aggregate Functions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/functions-aggregate.html): `string_agg`, and `any_value`, which gives one of the values that are not blank
+- [Release 16 (PostgreSQL documentation)](https://www.postgresql.org/docs/16/release-16.html): `any_value` was added in version 16
+- [Comparison Functions and Operators (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/functions-comparison.html): `IS NOT DISTINCT FROM` treats two NULLs as equal
+- [GROUP BY (SQL Server documentation)](https://learn.microsoft.com/en-us/sql/t-sql/queries/select-group-by-transact-sql): every column used outside an aggregate has to be listed in the `GROUP BY`
+- [SELECT (SQLite documentation)](https://www.sqlite.org/lang_select.html#bareagg): an ungrouped column takes its value from some row, and the exception for `min` and `max`
+- The results and the errors were checked by running the examples in PostgreSQL 19.0 and SQLite 3.49.1.

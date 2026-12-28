@@ -1,0 +1,92 @@
+import { WhereVersusHavingScene } from "@/animations/where-versus-having/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WHERE_VERSUS_HAVING_QUIZ } from "./where-versus-having.quiz";
+
+"값이 5 이상인 주문만 세어 줘" 와 "두 번 이상 주문한 손님만 보여 줘". 둘 다 거르는 일입니다. 그런데 앞의 것은 전표를 나눠 쌓기 전에도 할 수 있고, 뒤의 것은 다 쌓아 세어 보기 전에는 할 수 없습니다.
+
+그래서 거르는 자리가 둘입니다. **`WHERE`** 는 묶기 전에 줄마다 묻고, **`HAVING`** 은 [묶은](/learn/db/group-by-piles/) 뒤에 무리마다 묻습니다.
+
+## 한눈에 보기
+
+- `WHERE` 는 줄을 거르고 `HAVING` 은 무리를 거른다.
+- `WHERE` 에서 빠진 줄은 세지도 더하지도 않는다. 그래서 무리의 값이 달라지고, 줄이 모두 빠진 무리는 아예 나오지 않는다.
+- 몇 건인지, 합계가 얼마인지는 묶어 봐야 안다. 그런 조건은 `HAVING` 에 적는다.
+- 줄 하나만 보고 답할 수 있는 조건은 `WHERE` 에 적는다.
+
+## 애니메이션으로 보기
+
+맨 위가 조건, 그 아래 작은 상자가 주문 한 줄, 큰 상자가 무리입니다. 무리의 맨 밑 칸은 센 값입니다.
+
+주황은 지금 묻는 조건, 남색은 아직 묻지 않았거나 이미 물은 조건입니다. 초록은 조건을 지난 줄과 무리마다 센 값, 빨강은 빠진 줄과 빠진 무리의 값입니다. 청록은 무리에 담긴 줄, 회색은 아직 묻지도 묶지도 않은 줄, 점선은 빈자리입니다. 빠진 것은 흐려집니다.
+
+<WhereVersusHavingScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 묶기 전에 거르면 [3단계](?s=0&step=3#anim-1): 1번은 주문이 둘인데 한 건으로 나왔다. 틀린 것이 아니라 5 이상인 주문만 센 값이다.
+- 묶은 뒤에 거르면 [2단계](?s=1&step=2#anim-1): 세기를 마친 이때에야 '두 건 이상인가' 를 물을 수 있다.
+- 묶은 뒤에 거르면 [3단계](?s=1&step=3#anim-1): 빠질 때는 무리가 통째로 빠진다. 그 안의 줄도 함께 사라진다.
+- 둘을 함께 쓰면 [3단계](?s=2&step=3#anim-1): 1번은 `WHERE` 가 없었으면 남았을 손님이다. 앞에서 거른 것이 뒤의 답을 바꿨다.
+
+## 적는 법
+
+```sql
+SELECT customer_id, count(*)
+FROM orders
+WHERE price >= 5
+GROUP BY customer_id
+HAVING count(*) >= 2;
+```
+
+'값이 5 이상인 주문을 두 번 이상 한 손님' 이라고 읽습니다. 뜻은 적힌 차례대로입니다. 줄을 거르고, 묶고, 무리를 거른 것과 같은 답이 나옵니다.
+
+## 어디에 적을까
+
+| 조건 | 적는 곳 | 까닭 |
+|---|---|---|
+| `price >= 5` | `WHERE` | 줄 하나만 보면 안다 |
+| `count(*) >= 2` | `HAVING` | 무리를 다 세어야 안다 |
+| `customer_id = 1` | `WHERE` | 묶은 열이라 어느 쪽이든 답은 같다. 먼저 거르면 묶을 줄이 준다 |
+
+앞의 두 조건은 자리를 바꿔 적으면 PostgreSQL 이 오류를 냅니다. `WHERE` 에 `count(*)` 를 적으면 집계 함수를 쓸 수 없는 곳이라고 합니다. 아직 묶기 전이라 셀 무리가 없습니다.
+
+`HAVING` 에 `price >= 5` 를 적어도 오류입니다. 한 무리에 값이 여럿일 수 있어 [무리마다 하나로 정해지지 않습니다](/learn/db/one-value-per-group/). SQLite 는 이것을 받아 주고 무리 가운데 아무 줄이나 골라 견줍니다. 오류가 나는 것보다 위험합니다.
+
+## 묶은 열의 조건은 먼저
+
+`customer_id = 1` 을 `HAVING` 에 적으면 뜻으로는 모든 손님을 묶은 다음 한 무리만 남기고 나머지를 버립니다. `WHERE` 에 적으면 1번의 줄만 묶습니다. 답은 같고 일은 적습니다.
+
+PostgreSQL 은 이런 조건을 `HAVING` 에 적어도 스스로 앞으로 옮깁니다. 실행 계획을 보면 표를 읽는 단계(`Seq Scan`)에 조건이 붙어 있습니다.
+
+```text
+GroupAggregate
+  ->  Seq Scan on orders
+        Filter: (customer_id = 1)
+```
+
+그래도 `WHERE` 에 적는 편이 낫습니다. 읽는 사람에게 '줄을 거르는 조건' 이라고 바로 알려 줍니다.
+
+## 거른 수와 전체 수를 함께 보려면
+
+'전체 몇 건 가운데 5 이상이 몇 건' 은 `WHERE` 하나로는 낼 수 없습니다. 거르고 나면 전체를 셀 줄이 남아 있지 않습니다. 이럴 때는 줄을 빼지 않고, 셀 때만 조건을 붙입니다.
+
+```sql
+SELECT customer_id,
+       count(*) AS all_orders,
+       count(*) FILTER (WHERE price >= 5) AS big_orders
+FROM orders
+GROUP BY customer_id;
+```
+
+1번 손님은 2 와 1 이 나옵니다. 두 건 가운데 한 건이 5 이상이라는 뜻입니다. `FILTER` 를 받지 않는 데이터베이스에서는 `count(CASE WHEN price >= 5 THEN 1 END)` 로 적습니다.
+
+## 확인 퀴즈
+
+<Quiz questions={WHERE_VERSUS_HAVING_QUIZ} />
+
+## 출처
+
+- [Aggregate Functions (PostgreSQL 19 튜토리얼)](https://www.postgresql.org/docs/19/tutorial-agg.html): `WHERE` 는 묶기 전의 줄을, `HAVING` 은 묶은 뒤의 무리를 고른다는 것, 집계가 없는 조건은 `WHERE` 가 낫다는 것, `FILTER`
+- [SELECT (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/sql-select.html#SQL-HAVING): `HAVING` 에 적을 수 있는 열
+- [SELECT (SQLite 문서)](https://www.sqlite.org/lang_select.html): `HAVING` 은 무리마다 한 번 묻고 거짓이면 무리를 버린다는 것
+- 예의 결과와 오류와 실행 계획은 PostgreSQL 19.0 에서 직접 돌려 확인했습니다. 결과는 SQLite 3.49.1 에서도 같습니다.
