@@ -1,0 +1,127 @@
+import { UpdateAnomaliesScene } from "@/animations/update-anomalies/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { UPDATE_ANOMALIES_QUIZ } from "./update-anomalies.quiz";
+
+Say you keep a friend's address in a notebook, in a calendar and in a parcel app. When the friend moves, all three have to be changed. Miss one, and later on you cannot tell which address is right.
+
+The same thing happens in tables. When one table mixes several stories, the same fact is repeated in many rows, and changing, deleting and inserting each go wrong in their own way. These troubles are called **anomalies**.
+
+## At a glance
+
+- Update anomaly: change only some of the repeats, and the table contradicts itself.
+- Delete anomaly: when a row goes, other facts that were written only in that row go with it.
+- Insert anomaly: as long as something that belongs in the row is missing, what we do know cannot be written down.
+- There is one cause: facts about different things share a row. Split the table in the right place, and all three disappear.
+
+## Watch it work
+
+One box is one cell of a table. In the first two scenarios, the right side (below on a narrow screen) shows a question put to the table, and its answer.
+
+Violet marks the same fact written again and again, orange a cell that has just been changed or added. Red is a value that disagrees, a row being deleted or refused, or a wrong answer. Green is a right value or answer, or a row that has come through safely.
+
+Blue is the row we are looking at, and gray is every other cell. In the last scenario, blue is what the row says about the order, and teal what it says about the customer. A dashed outline is a blank or the place of a deleted row, and a cross marks a row the table refused.
+
+<UpdateAnomaliesScene />
+
+Four places are worth a look.
+
+- Change one row, [step 2](?s=0&step=2#anim-1): the change is wrong, and yet there is no error. To the database it is an ordinary update.
+- Delete and insert, [step 2](?s=1&step=2#anim-1): Jon had a single order, so the city was written in that row and nowhere else.
+- Delete and insert, [step 5](?s=1&step=5#anim-1): fill the blank with a made-up number and the table accepts it, but now the number of orders is wrong.
+- Split in two, [step 1](?s=2&step=1#anim-1): four city cells become two. Mia's three cells were saying the same thing over and over.
+
+## An order sheet in one table
+
+```sql
+CREATE TABLE order_sheet (
+  order_no int PRIMARY KEY,
+  item     text,
+  customer text,
+  city     text   -- where the customer lives now
+);
+```
+
+| order_no | item | customer | city |
+|---|---|---|---|
+| 1 | pen | Mia | Seoul |
+| 2 | cup | Jon | Busan |
+| 3 | bag | Mia | Seoul |
+| 4 | pen | Mia | Seoul |
+
+We assume that no two customers share a name. A name then points at one customer.
+
+Everything we need is in one row, so it is easy to read. The trouble is `city`. The value is a fact about the customer, not about the order, and yet there is one place for it per order.
+
+## Changing: only some of it changes
+
+Mia has moved to Jeju. Suppose we look at the last order alone and change it like this.
+
+```sql
+UPDATE order_sheet SET city = 'Jeju' WHERE order_no = 4;
+SELECT DISTINCT customer, city FROM order_sheet WHERE customer = 'Mia';
+```
+
+```text
+ customer | city
+----------+-------
+ Mia      | Jeju
+ Mia      | Seoul
+```
+
+With `WHERE customer = 'Mia'`, all three rows change together, and that is right. But every program that changes this table has to keep to that condition, always. The rule "a customer has one city" is not written in the table, so when somebody breaks it, the database does not know.
+
+## Deleting: other facts go too
+
+Jon cancels, and that was Jon's only order. The row is deleted.
+
+```sql
+DELETE FROM order_sheet WHERE order_no = 2;
+SELECT city FROM order_sheet WHERE customer = 'Jon';   -- 0 rows
+```
+
+Only the order was meant to go, but the fact that Jon lives in Busan is gone as well. In this table, a customer exists only as long as there is an order.
+
+## Inserting: what we know has no place
+
+Sue signs up. We know that Sue lives in Daegu, but there is no order yet.
+
+```text
+INSERT INTO order_sheet (customer, city) VALUES ('Sue', 'Daegu');
+ERROR:  null value in column "order_no" of relation "order_sheet" violates not-null constraint
+```
+
+A primary key cannot be blank. With a made-up number 0, the row does get in. But then every query that counts orders has to leave that row out, and a query that forgets to do so quietly gives a wrong answer.
+
+## With the table split in two
+
+We move the city to a customer table, and keep only who bought it in the order table. The name can be the key here, because we assumed that no two customers share one. What to use in practice is the subject of [a later lesson](/en/learn/db/natural-and-surrogate-keys/).
+
+```sql
+CREATE TABLE customers (name text PRIMARY KEY, city text);
+CREATE TABLE orders (
+  order_no int PRIMARY KEY,
+  item     text,
+  customer text REFERENCES customers   -- only names that are in customers
+);
+```
+
+Now Mia's city is one cell. Delete an order and the customer stays, and a customer without an order can be written down. To see it all in one row as before, [join](/en/learn/db/join-pairs-rows/) the two tables.
+
+## What looks repeated but is not a copy
+
+If each order notes the price that was paid, the same number may show up many times. Those are not copies. Raise the price of the pen tomorrow, and what was paid yesterday has to stay as it is.
+
+One question tells them apart: **if another cell changes, does this cell have to change with it?** If so, it is a copy. If not, it is a record of what was true at the time.
+
+> A [lost update](/en/learn/db/lost-update/) and [write skew](/en/learn/db/write-skew/) are called anomalies too. Those happen when several transactions run together. The three on this page happen even with a single user, because they come from the shape of the table.
+
+## Check yourself
+
+<Quiz questions={UPDATE_ANOMALIES_QUIZ} />
+
+## Sources
+
+- [Further Normalization of the Data Base Relational Model (E. F. Codd, IBM RJ909, 1971)](https://forum.thethirdmanifesto.com/wp-content/uploads/asgarosforum/987737/00-efc-further-normalization.pdf): a table that repeats the city of a supplier for every part, the trouble with changing and deleting, and that splitting it in two removes the trouble while a join gives the original table back (pages 5 to 7)
+- [Foundations of Databases (Abiteboul, Hull, Vianu, 1995)](http://webdam.inria.fr/Alice/pdfs/all.pdf): the names insertion, deletion and modification anomaly (the last is what we call the update anomaly), and redundancy as their cause (page 162)
+- [Constraints (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/ddl-constraints.html#DDL-CONSTRAINTS-PRIMARY-KEYS): that a primary key cannot be null
+- We ran the examples on PostgreSQL 19.0 to check the results and the error.

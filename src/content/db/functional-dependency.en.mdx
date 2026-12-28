@@ -1,0 +1,97 @@
+import { FunctionalDependencyScene } from "@/animations/functional-dependency/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { FUNCTIONAL_DEPENDENCY_QUIZ } from "./functional-dependency.quiz";
+
+Give an employee number, and there is exactly one name to go with it. The other way around, a name may go with more than one number, because two employees can have the same name.
+
+When equal values on the left always mean equal values on the right, the right side is **functionally dependent** on the left, and we write `number -> name`. It is this arrow that tells us where to split a table.
+
+## At a glance
+
+- `X -> Y` is a rule: rows with the same X have the same Y. Both X and Y can be one column or several.
+- It has a direction. `customer -> city` can be right while `city -> customer` is wrong.
+- The rows we have can only show that a rule is wrong. Whether it is right depends on how the business works.
+- If the left side is not a key, the value on the right may be repeated in many rows. That is where to split.
+
+## Watch it work
+
+The two boxes with an arrow at the top are the rule we want to check. Below, on the left, are the rows to read, and on the right are our notes. Each time a value turns up for the first time in front of the arrow, we note down the value that came with it behind the arrow.
+
+Blue is the row being read and the note it is compared with, orange a note just written, and teal one written earlier. Green is a row we have passed, or a rule that no row disagrees with so far. Red marks two values that differ, and red with a cross is a broken rule.
+
+Gray is a row not read yet, or a cell the rule is not about. Dark blue is a rule without an answer so far. A dashed arrow is a rule without an answer yet, or a broken one.
+
+<FunctionalDependencyScene />
+
+Four places are worth a look.
+
+- Customer and city, [step 3](?s=0&step=3#anim-1): only when the same customer comes up again is there something to compare. A new customer is just noted down.
+- Item and price, [step 2](?s=1&step=2#anim-1): the pen is the same, the price is not. One row that disagrees breaks the rule.
+- Item and price, [step 4](?s=1&step=4#anim-1): an order number never comes up twice, so nothing can disagree.
+- Right by chance, [step 2](?s=2&step=2#anim-1): a rule that fit four rows breaks on the fifth.
+
+## The rules of the order sheet
+
+Let us say the [order sheet from the previous lesson](/en/learn/db/update-anomalies/) also notes the price that was paid (`paid`).
+
+| Rule | Meaning |
+|---|---|
+| `order_no -> item, customer, paid` | each order has one item, one customer and one price paid |
+| `customer -> city` | each customer lives in one city now (assuming no two customers share a name) |
+
+There is no `item -> paid`. A pen went for 2 once, and for 3 another time. The price paid is a fact about the order, not about the item.
+
+Put the two rules together, and `order_no -> city` follows. Know the order and you know the customer, and know the customer and you know the city.
+
+## If the left side is not a key, the right side repeats
+
+An order number is different in every row. So a fact like "the customer of order 1 is Mia" is written once. A customer can appear in many rows, and so the fact "Mia lives in Seoul" is written again every time Mia comes up.
+
+What a primary key enforces are the rules that start from the key. It refuses an order number that is already there, but it does not stop us from writing different cities in two of Mia's rows. **Move the city into a table where the customer is the key**, and the primary key enforces this rule as well.
+
+## Finding the rows that disagree, in SQL
+
+[Group](/en/learn/db/group-by-piles/) by the left side, and count how many different values the right side has. Two or more means the rows disagree.
+
+```sql
+SELECT customer, array_agg(DISTINCT city) AS cities
+FROM order_sheet
+GROUP BY customer
+HAVING count(DISTINCT city) > 1;
+```
+
+On the original sheet this gives 0 rows. After only one of Mia's rows has been changed to Jeju, it gives `Mia | {Jeju,Seoul}`. Run it before splitting a table that has been in use for long, and it finds the places that already disagree.
+
+The query has a hole. `count(DISTINCT city)` [does not count NULL](/en/learn/db/count-star-or-column/), so if one of Mia's rows says Seoul and another is NULL, it counts one. To catch groups that are only partly blank as well, add a condition.
+
+```sql
+HAVING count(DISTINCT city) > 1
+    OR count(city) NOT IN (0, count(*));
+```
+
+`count(city)` is the number of rows where the city is not blank. If that is neither 0 (all blank) nor the number of rows (none blank), the group is partly blank.
+
+Rows whose customer is NULL end up in one group as well. We do not know who they are, so if that group shows up, it does not count as a disagreement.
+
+## Data cannot prove a rule
+
+In the four rows of the sheet, `city -> customer` does not fail either. Seoul is always Mia, and Busan is Jon. One order from Una, who lives in Seoul, and it breaks.
+
+So when the query above gives 0 rows, it only means that no row disagrees so far. Whether the rule is right is a question for somebody who knows the business: "Can two customers live in the same city?"
+
+## When a column changes its meaning, the arrow changes
+
+If `city` is where the customer **lives now**, `customer -> city` is right. If a column of the same name is the city **this order was sent to**, it is another matter. Mia may send every order somewhere else, and only `order_no -> city` is left.
+
+In the second case the city belongs in the order table, and moving it to the customer table would be wrong. Before writing down the rules, it helps to write the meaning of each column in one sentence.
+
+## Check yourself
+
+<Quiz questions={FUNCTIONAL_DEPENDENCY_QUIZ} />
+
+## Sources
+
+- [Further Normalization of the Data Base Relational Model (E. F. Codd, IBM RJ909, 1971)](https://forum.thethirdmanifesto.com/wp-content/uploads/asgarosforum/987737/00-efc-further-normalization.pdf): what functional dependence means and how it is written, that it has to hold at every instant of time, and that two dependences together give a new one (pages 2 and 3)
+- [Constraints (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/ddl-constraints.html#DDL-CONSTRAINTS-PRIMARY-KEYS): that a primary key keeps the values unique
+- [Aggregate Functions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/functions-aggregate.html): `array_agg`, and that `count` does not count NULL
+- We ran the examples on PostgreSQL 19.0 to check the results.

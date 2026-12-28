@@ -1,0 +1,119 @@
+import { NaturalAndSurrogateKeysScene } from "@/animations/natural-and-surrogate-keys/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { NATURAL_AND_SURROGATE_KEYS_QUIZ } from "./natural-and-surrogate-keys.quiz";
+
+Say we have decided to go by phone numbers for our customers. The phone number is on the order slips, on the delivery notes and in the support records. When a customer gets a new number, we have to find every one of those places and change it.
+
+Had we given out member numbers from the start and gone by those, there would be one place to change: the member list. Using a value that was already there as the key, like the phone number, makes it a **natural key**. Using a value we made up, without a meaning, like the member number, makes it a **surrogate key**.
+
+## At a glance
+
+- The value of a key is also written in the other tables that point at the row. When the key changes, every one of those places has to change.
+- A surrogate key has no meaning, so there is no reason to change it. The database hands out the numbers.
+- In return, it does not stop the same customer from being entered twice. A column that must not repeat needs a unique constraint of its own.
+- If the value is short and does not change, a natural key is fine too.
+
+## Watch it work
+
+A column with a violet heading is one whose values cannot repeat. In the first two scenarios, the customer table is on the left and the order table on the right (above and below on a narrow screen). Phone numbers are cut down to four digits.
+
+Blue is a key that points at Mia, and orange a cell that has just changed or come in. Red is an order that lost its owner, a customer entered twice, or a row that was refused. Gray is every other cell. The violet pill is a promise that was added.
+
+<NaturalAndSurrogateKeysScene />
+
+Four places are worth a look.
+
+- Phone as the key, [step 2](?s=0&step=2#anim-1): change only the customer table, and three orders point at a number that does not exist.
+- Phone as the key, [step 3](?s=0&step=3#anim-1): this is changing every place where a value was repeated. It has the same root as the [update anomaly](/en/learn/db/update-anomalies/).
+- A number of its own, [step 2](?s=1&step=2#anim-1): the phone number is in one place, so one cell will do.
+- Only the number, [step 1](?s=2&step=1#anim-1): the new number 3 is not a repeat, so the primary key has no reason to stop this row.
+
+## When a natural key changes
+
+```sql
+CREATE TABLE customers (phone text PRIMARY KEY, name text);
+CREATE TABLE orders (
+  order_no int PRIMARY KEY,
+  phone    text REFERENCES customers
+);
+```
+
+`REFERENCES` is a promise (a foreign key): a phone number in an order must exist in the customer table. With that promise in place, orders cannot lose their owner as in step 2 of the scene. If we try to change a key that orders point at, PostgreSQL refuses.
+
+```text
+UPDATE customers SET phone = '3333' WHERE phone = '1111';
+ERROR:  update or delete on table "customers" violates foreign key constraint "orders_phone_fkey" on table "orders"
+```
+
+Written as `REFERENCES customers ON UPDATE CASCADE`, the database changes the rows that point at it as well. Nothing gets forgotten any more, but the work does not get smaller. We changed one phone number that 100,000 orders pointed at.
+
+| What the orders hold | Orders changed | [Log](/en/learn/db/write-ahead-log/) added |
+|---|---|---|
+| the phone number | 100,000 rows | about 30 MB |
+| the customer number | 0 rows | under 1 KB |
+
+## The database hands out the numbers
+
+```sql
+CREATE TABLE customers (
+  id    bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  phone text NOT NULL UNIQUE,
+  name  text
+);
+```
+
+Insert without giving an `id`, and a number is assigned. Gaps between the numbers are not a fault.
+
+After 1 and 2, we inserted a phone number that was already there and were refused. The next customer got 4, because the refused row had already taken 3.
+
+When several servers have to make up numbers without asking each other, UUIDs are used. With 128 bits, a repeat is very unlikely.
+
+In PostgreSQL, `gen_random_uuid()` makes them at random, and `uuidv7()`, added in version 18, starts them with the time. Random keys [go into any leaf of the index](/en/learn/db/page-split/), and that makes the index bigger than keys made in order of time. A UUID takes 16 bytes, so either way the index is bigger than one on 8-byte numbers.
+
+## What a surrogate key does not stop
+
+If `UNIQUE` is left out on `phone`, `1111 Mia` can be entered twice. As in the scene, the numbers are 1 and 3, so to the primary key nothing repeats. From then on, some orders go to 1 and some to 3.
+
+Using a surrogate key does not make the original key go away. There is just one more [candidate key](/en/learn/db/candidate-keys/). If a phone number still belongs to one customer only, write that promise into the table too.
+
+```text
+ERROR:  duplicate key value violates unique constraint "customers_phone_key"
+```
+
+If the customer is already in there twice, the order of the steps matters. Move the orders of number 3 to number 1, delete row 3, and then add `UNIQUE`. As long as the repeat is there, adding `UNIQUE` is itself refused.
+
+## Which one to choose
+
+| | Natural key | Surrogate key |
+|---|---|---|
+| What it is | a value that was already there: a phone number, a country code | a number without a meaning |
+| When the value changes | every row pointing at it changes too | there is no reason to change it |
+| Looking at the pointing table alone | you see what it is, if the value is a telling one like `KR` | you have to join to see |
+| When the same thing comes again | the key stops it | only a separate unique constraint stops it |
+
+Country codes like `KR` and `US` are short and hardly ever change, so they make good natural keys. For a value that may change some day, such as a phone number, an email address or the name of an item, use a surrogate key together with a unique constraint.
+
+## In MySQL, the length of the key counts too
+
+InnoDB, the default storage engine of MySQL, writes [the value of the primary key](/en/learn/db/index-as-a-lookup/) into every entry of the other indexes. So a long primary key makes all the other indexes of that table bigger. Here is the size of an index on the city number, for 200,000 customers.
+
+| Primary key | Size of the index on the city number |
+|---|---|
+| an 8-byte number | 4.5 MB |
+| a 29-character email | 9.5 MB |
+
+An index in PostgreSQL holds the place of the row instead of the value of the primary key. So in the same experiment, the two indexes come out the same size.
+
+## Check yourself
+
+<Quiz questions={NATURAL_AND_SURROGATE_KEYS_QUIZ} />
+
+## Sources
+
+- [Constraints (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/ddl-constraints.html#DDL-CONSTRAINTS-FK): what happens by default when the key of a referenced row changes, `ON UPDATE CASCADE`, and unique constraints
+- [Identity Columns (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/ddl-identity-columns.html): columns whose numbers are assigned automatically
+- [Sequence Manipulation Functions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/functions-sequence.html): that a number once handed out is not taken back even if it goes unused, so there can be gaps
+- [UUID Functions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/functions-uuid.html), [UUID Type (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/datatype-uuid.html): `gen_random_uuid()` and `uuidv7()`, and that a UUID has 128 bits
+- [Release 18 (PostgreSQL documentation)](https://www.postgresql.org/docs/18/release-18.html): that `uuidv7()` was added in version 18
+- [Clustered Indexes (Use The Index, Luke)](https://use-the-index-luke.com/sql/clustering/index-organized-clustered-index): that where the table is kept in primary key order, as in InnoDB, other indexes hold the key instead of a place
+- We checked the results and the errors on PostgreSQL 19.0. For the phone number, the amount of log was measured with an index on the phone number of the orders: 35 MB right after a checkpoint, and 28 MB for another change after that. The figure for the customer number is for another change, too. Right after a checkpoint, the changed pages are [logged whole](/en/learn/db/torn-page/), and it came to about 30 KB with 100,000 customers. The index sizes were measured on PostgreSQL 19.0 and MySQL 8.4.13.
