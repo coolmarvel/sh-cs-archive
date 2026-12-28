@@ -993,7 +993,7 @@ test("normalization lesson in English", async ({ page }) => {
 test("코드 패널이 있던 장면의 정지 그림은 480 을 넘게 커지지 않고 가로 스크롤도 없다 (ADR-0014)", async ({
   page,
 }) => {
-  await page.goto("/learn/db/sql-join/");
+  await page.goto("/learn/db/sql-group-by/");
   const stills = page.locator("figure.still--code");
   expect(await stills.count()).toBeGreaterThan(0);
   for (const still of await stills.all()) {
@@ -1250,69 +1250,6 @@ test("GROUP BY lesson in English", async ({ page }) => {
   ).toBeVisible();
 });
 
-test("데이터베이스 레슨: 중첩 루프 INNER, LEFT, 해시 조인 재생기와 NULL 비교, 퀴즈 (CASE-034, CASE-035, CASE-036)", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/db/sql-join/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "SQL 조인: 행이 짝지어지는 방법" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "조인: 직원과 부서의 행을 짝짓기 (예시 테이블)",
-  });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  // Choi 의 dept_id 는 NULL: 비교는 알 수 없음이고 결과에 넣지 않는다
-  await slider.fill("10");
-  await expect(player.getByRole("img", { name: "Choi Dev unknown" })).toBeVisible();
-  await expect(player.getByText("NULL = 10, 알 수 없음")).toBeVisible();
-  await expect(player.locator(".anim__code [aria-current=step]")).toContainText(
-    "e.deptId() != null",
-  );
-  await snap(page, "join-player", testInfo.project.name);
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", { name: "result Kim Dev, Lee Sales, Park Dev" }),
-  ).toBeVisible();
-  // LEFT JOIN: Choi 의 안쪽 훑기가 끝나면 NULL 로 채운 행
-  await player.getByRole("radio", { name: "LEFT JOIN", exact: true }).click();
-  await slider.fill("13");
-  await expect(player.getByRole("img", { name: "Choi NULL fill" })).toBeVisible();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", { name: "result Kim Dev, Lee Sales, Park Dev, Choi NULL" }),
-  ).toBeVisible();
-  // 해시 조인: 키가 NULL 이면 찾지 않는다, 결과는 INNER 와 같다
-  await player.getByRole("radio", { name: "해시 조인", exact: true }).click();
-  await slider.fill("7");
-  await expect(player.getByRole("img", { name: "skip Choi" })).toBeVisible();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", { name: "result Kim Dev, Lee Sales, Park Dev" }),
-  ).toBeVisible();
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: "3행" }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("SQL join lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/db/sql-join/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "SQL joins: how rows are paired" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "A join pairs employee and department rows (example tables)",
-  });
-  await player.getByRole("radio", { name: "Hash join", exact: true }).click();
-  const slider = player.getByRole("slider", { name: "Position" });
-  await slider.fill("4");
-  await expect(player.getByRole("img", { name: "get 10 Dev" })).toBeVisible();
-});
-
 test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽)", async ({ page, isMobile }) => {
   const allLegacyScalePaths = [
     "/learn/db/isolation-levels/",
@@ -1357,14 +1294,14 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽)", async ({ 
     }
   }
   // 코드 패널 옆 장면도 1배 아래로 줄지 않는다 (옛 BFS 장면이 240px 상한에 걸려 0.8배였던 일)
-  await page.goto("/learn/db/sql-join/");
+  await page.goto("/learn/db/sql-group-by/");
   const svg = page.locator("figure.anim svg.stage-svg").first();
   await svg.scrollIntoViewIfNeeded();
   const scale = await svg.evaluate(
     (el) => el.getBoundingClientRect().width / (el as SVGSVGElement).viewBox.baseVal.width,
   );
   // 휴대폰은 폭에 맞춰 조금 줄 수 있다(400 단위 장면, 칸 386px)
-  expect(scale, "/learn/db/sql-join/").toBeGreaterThanOrEqual(isMobile ? 0.9 : 0.99);
+  expect(scale, "/learn/db/sql-group-by/").toBeGreaterThanOrEqual(isMobile ? 0.9 : 0.99);
 });
 
 test("단계 주소: 시나리오와 단계를 주소로 열고, 복사 단추가 지금 단계 주소를 만든다 (ADR-0010)", async ({
@@ -1613,8 +1550,6 @@ test("스페이스바: 재생기에 초점이 있으면 재생/일시정지, 밖
 
 // 두 언어 모두: 영어 문구가 더 길어 넘치는 일이 있었다. 경로마다 테스트 하나(레슨이 늘어 한 테스트로는 90초를 넘었다, v0.9.0)
 const SCENE_PAGES = [
-  "/learn/db/sql-join/",
-  "/en/learn/db/sql-join/",
   "/learn/db/sql-group-by/",
   "/en/learn/db/sql-group-by/",
   "/learn/db/isolation-levels/",

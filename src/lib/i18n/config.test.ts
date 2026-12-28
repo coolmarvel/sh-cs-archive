@@ -17,8 +17,8 @@ describe("i18n config", () => {
   });
 
   it("같은 페이지의 다른 언어 주소로 바꾼다", () => {
-    expect(switchLocalePath("/learn/db/sql-join/", "en")).toBe("/en/learn/db/sql-join/");
-    expect(switchLocalePath("/en/learn/db/sql-join/", "ko")).toBe("/learn/db/sql-join/");
+    expect(switchLocalePath("/learn/db/hash-join/", "en")).toBe("/en/learn/db/hash-join/");
+    expect(switchLocalePath("/en/learn/db/hash-join/", "ko")).toBe("/learn/db/hash-join/");
     expect(switchLocalePath("/en/", "ko")).toBe("/");
     expect(switchLocalePath("/en", "ko")).toBe("/");
     expect(switchLocalePath("/", "en")).toBe("/en/");

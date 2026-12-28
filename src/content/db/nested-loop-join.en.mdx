@@ -1,0 +1,81 @@
+import { NestedLoopJoinScene } from "@/animations/nested-loop-join/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { NESTED_LOOP_JOIN_QUIZ } from "./nested-loop-join.quiz";
+
+We take one delivery slip, look the customer up in the book, and write down the name. Then we take the next slip. With only a few slips, it is hard to find a simpler or a faster way.
+
+A join means [making every pair and filtering them](/en/learn/db/join-pairs-rows/), but a database has several ways to do the actual work. The simplest is just this: take one row at a time and search the other table. It is called a **nested loop join**.
+
+## At a glance
+
+- Take one row of the outer table and look for its partners in the inner table. Repeat this for every outer row.
+- If we scan the whole inner table each time, the number of comparisons is one row count times the other.
+- With an index on the inner table, one lookup per outer row is enough.
+- So it suits a join with few outer rows and an index on the inner table.
+
+## Watch it work
+
+The table we take rows from is the outer one, and the table we search is the inner one. Order D has no customer number (NULL).
+
+Blue is the row in hand, green a row with a partner, and gray a row that does not match or has not been looked at yet. Red is an order without a partner, purple the index and the tables searched through one, and orange the number of times we did the work. Dimmed rows were not read for this order, and a dotted outline is a place still undecided.
+
+<NestedLoopJoinScene />
+
+Four places are worth a look.
+
+- Scan them all, [step 4](?s=0&step=4#anim-1): D has no partner, and still it took all three comparisons. We only know there is none once we have seen everything.
+- Use an index, [step 1](?s=1&step=1#anim-1): the rows of Jon and Sue were not read. The index gave us the place of Mia's row and nothing else.
+- Use an index, [step 3](?s=1&step=3#anim-1): the number is 1, the same as for A, and yet we asked again. Nobody wrote down the earlier answer.
+- Which one goes outside, [step 3](?s=2&step=3#anim-1): the answer is the same either way, but it takes ten lookups or 100,000.
+
+## Three ways to search the inner table
+
+| Way | What happens for each outer row | When it suits |
+|---|---|---|
+| Scan it all | Read the inner table from start to end | The inner table has a few rows, or the condition cannot use an index |
+| Use an index | Ask the index, and read only the rows it points to | There is an index on the column we join on |
+| Reuse an answer | If the number came up before, take the saved answer | The same numbers keep coming back |
+
+The last one saves the work we saw in the second scenario, where C asked for number 1 again. PostgreSQL does this by itself when it looks worthwhile, and the plan then says `Memoize`.
+
+## How slow is it without an index?
+
+We joined 1,000 orders with 100,000 customers.
+
+| Index on the customer number | The work | Time |
+|---|---|---|
+| Yes | 1,000 lookups | 0.002 s |
+| Not allowed to use it | 1,000 x 100,000 = 100 million comparisons | 6 s |
+
+SQLite does all its joins as nested loops. If no index helps and it expects many lookups, it may build an index of its own that lasts for that one query.
+
+## What it does better than the others
+
+There is nothing to prepare, so the first pair can go out as soon as it is found. We joined a million orders with 100,000 customers and asked for the first ten rows only. The nested loop took 0.001 seconds. A [hash join](/en/learn/db/hash-join/) has to build its table first, and took 0.02. A [merge join](/en/learn/db/merge-join/) is just as quick with its first rows if both tables can be read in order.
+
+It also takes any condition. The two rows are compared directly, so "at least" works as well as "equal". A hash join needs a column that is compared with "equal". In PostgreSQL, so does a merge join. There is one exception: PostgreSQL cannot run a [`FULL JOIN`](/en/learn/db/outer-join-keeps-rows/), which keeps the rows of both sides, as a nested loop.
+
+## Spotting it in a plan
+
+Put `EXPLAIN ANALYZE` in front of a query, and PostgreSQL runs it and shows how the work was done. This is a join of ten orders with their customers. We left out the conditions, the times and the guesses in the first parentheses.
+
+```text
+Nested Loop (actual rows=10.00 loops=1)
+  ->  Index Scan using orders_pkey on orders o (actual rows=10.00 loops=1)
+  ->  Index Scan using customers_pkey on customers c (actual rows=1.00 loops=10)
+```
+
+Of the two indented lines, the upper one is the outer table and the lower one the inner table. `loops=10` says the inner table was searched ten times, and `rows=1.00` that each search gave one row on average. If `loops` runs into the hundreds of thousands, it is worth asking whether this is the right method.
+
+## Check yourself
+
+<Quiz questions={NESTED_LOOP_JOIN_QUIZ} />
+
+## Sources
+
+- [Planner/Optimizer (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/planner-optimizer.html): the inner table is scanned once for every outer row, and with an index scan this can be a good strategy
+- [Using EXPLAIN (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/using-explain.html): telling outer from inner, and what `loops` and `rows` mean
+- [Query Planning (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-query.html): `Memoize`, which keeps the answers already found
+- [Query Optimizer Overview (SQLite documentation)](https://www.sqlite.org/optoverview.html): joins as nested loops, and automatic indexes that last for one query
+- [Nested loop join (Wikipedia)](https://en.wikipedia.org/wiki/Nested_loop_join): the two loops, and the variation that uses an index
+- We ran the examples on PostgreSQL 19.0 to get the results, times and plans. The times are the best of several runs with one worker and the tables already in memory. The 1,000 orders with an index took 1.6 ms, and the first ten rows 1.1 ms and 18.1 ms.

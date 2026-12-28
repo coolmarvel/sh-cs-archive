@@ -1,0 +1,101 @@
+import { ChoosingAJoinScene } from "@/animations/choosing-a-join/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { CHOOSING_A_JOIN_QUIZ } from "./choosing-a-join.quiz";
+
+With three slips, we search the customer book three times. With 30,000, we first sort the book into drawers. People look at how thick the stack of slips is and then pick a way.
+
+A database does the same. The query only says `JOIN`, and a database that has all three picks between a [nested loop](/en/learn/db/nested-loop-join/), a [hash join](/en/learn/db/hash-join/) and a [merge join](/en/learn/db/merge-join/). But it does not measure the stack. It guesses. When the guess is wrong, work that could be done in 0.003 seconds may take 12.
+
+## At a glance
+
+- Which method is fastest depends on the number of rows to join. For a few rows it is a nested loop, for many it is usually a hash join.
+- The database guesses the number of rows from statistics, works out a cost for each method, and picks the lowest.
+- If the guess is far off, the choice is likely to be wrong too. Stale statistics are a common reason.
+- When a join is slow, use `EXPLAIN ANALYZE` and compare the guessed row counts with the real ones first.
+
+## Watch it work
+
+The bars are times. Compare their lengths only within a step. Green is the fastest method, or the one that was chosen. Gray is the others, dimmed once they are passed over.
+
+Purple is statistics, orange the number of orders or a guessed number of rows, blue the real number of rows, dark blue a label, and a dotted outline something not known yet. In the third scenario the method chosen from stale statistics is gray, and the long time it led to is red. The method chosen from new statistics and its time are green.
+
+<ChoosingAJoinScene />
+
+Four places are worth a look.
+
+- How many rows, [step 1](?s=0&step=1#anim-1): even for ten orders, the hash join reads all 100,000 customers.
+- How many rows, [step 3](?s=0&step=3#anim-1): the three were close at 10,000. At a million, the slowest takes four times as long as the fastest. The nested loop has the orders outside here.
+- Choosing without trying, [step 3](?s=1&step=3#anim-1): the choice is simply the lowest cost. Nobody knows the time yet.
+- When the guess is wrong, [step 2](?s=2&step=2#anim-1): for one row each, as guessed, a nested loop would have been right. The mistake is the guess, not the method.
+
+## The three methods side by side
+
+| | Nested loop | Hash join | Merge join |
+|---|---|---|---|
+| What it does | Searches the other table once per row | Puts one side, usually the smaller, into a hash table and asks it | Puts both in order and moves along them |
+| Work up front | None | Building the hash table | Sorting. None if the rows come in order |
+| Condition (PostgreSQL) | Any, but no `FULL JOIN` | Needs an "equal" | Needs an "equal" |
+| Suits | A few outer rows and an index on the inner table | Joining many rows | Rows that come in order, or a result wanted in that order |
+
+## Timing them for different row counts
+
+We joined orders with 100,000 customers and measured the time. The last column is what the database used when we left the choice to it.
+
+| Orders | Nested loop | Hash join | Merge join | Chosen |
+|---|---|---|---|---|
+| 10 | 0.03 ms | 17 ms | 11 ms | Nested loop |
+| 1,000 | 1.6 ms | 17 ms | 13 ms | Hash join |
+| 10,000 | 25 ms | 21 ms | 18 ms | Hash join |
+| 100,000 | 202 ms | 54 ms | 83 ms | Hash join |
+| 1,000,000 | 1,607 ms | 396 ms | 784 ms | Hash join |
+
+The time of the nested loop grows along with the number of orders. The hash join needs about 17 ms up front to store all the customers, but grows slowly after that. For 1,000 orders the database picked a method ten times slower than the best. The last section explains why.
+
+These times are for customers stored in order of number, with the orders outside in the nested loop and the customers stored in the hash table. Change that, and the ranking changes. With the customers stored in mixed order, the merge join took 45 ms for 10,000 orders and came last. With the customers outside, the nested loop needed only 0.81 s for a million.
+
+## How to see that a guess was wrong
+
+Putting `EXPLAIN ANALYZE` in front of the query from the third scenario gives this. The first pair of parentheses is the guess, the second is what happened. We left out the conditions, the widths, the times and the counting step on top.
+
+```text
+Nested Loop  (cost=0.85..12.90 rows=1) (actual rows=1023.00 loops=1)
+  Rows Removed by Join Filter: 99998977
+  ->  Index Scan ... on day_orders o  (cost=0.42..4.44 rows=1) (actual rows=10000.00 loops=1)
+  ->  Index Scan ... on day_calls p  (cost=0.42..8.44 rows=1) (actual rows=10000.00 loops=10000)
+```
+
+Where the guess said `rows=1`, there were `rows=10000.00`, off by a factor of ten thousand. The inner side was read ten thousand times over (`loops=10000`), and nearly a hundred million rows were compared and thrown away.
+
+The `cost` is not a time. It is a score for comparing methods with each other, so it cannot be compared with the time of another query or another computer.
+
+## Why guesses go wrong
+
+- **The statistics are stale.** When many rows of a table change, PostgreSQL collects new statistics by itself. By default that is when the rows changed since the last time exceed 10% of the table plus 50. If 10,000 of today's rows arrive in a table of a million, that is only 1%, and nothing happens yet. We can collect them right away with `ANALYZE table_name`.
+- **The conditions depend on each other.** Unless told otherwise, PostgreSQL treats conditions as unrelated and multiplies them. Once the district is known, so is the city, and yet it guessed 26 rows for "district 7 of city 7". There are 500. We created statistics that say the two columns are related (`CREATE STATISTICS`), collected them with `ANALYZE`, and the guess became about 500.
+
+The third scenario guessed a single row because its table has only 100 days. The statistics list every one of them, and today was not on the list. In a table with more days than the statistics can list, the guess would be an average day, and not this far off.
+
+## With more than two tables
+
+With three tables, the database also has to pick which two to join first. Plain joins give the same result in any order, so an order that shrinks the rows early is best. The database picks the order by cost as well, so most of the time the order we write in SQL does not matter.
+
+The number of possible orders explodes as tables are added. So once more than eight tables are linked with `JOIN`, PostgreSQL partly keeps to the order as written. For tables listed with commas it goes through nearly every order up to eleven tables, and from twelve on it only looks at promising ones.
+
+## The choice is not always the fastest
+
+A cost is a guess too, and can be wrong. For 1,000 orders in the table above, the database picked the hash join, but the nested loop was ten times as fast. By default, PostgreSQL takes reading here and there in a table to cost four times as much as reading straight on. This time the tables were all in memory, and it was not that expensive.
+
+With that factor (`random_page_cost`) lowered from 4 to 1.1, the database picked the nested loop. Correcting what the guess is based on is better than forcing a method. A forced method may well be wrong again once the row counts change. This setting affects every query, though, so test it on many queries, not just one.
+
+## Check yourself
+
+<Quiz questions={CHOOSING_A_JOIN_QUIZ} />
+
+## Sources
+
+- [Planner/Optimizer (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/planner-optimizer.html): the cost of the possible plans is estimated and the cheapest one is chosen
+- [Using EXPLAIN (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/using-explain.html): costs are in arbitrary units, not time, and the thing to check is whether guessed row counts are close to the real ones
+- [Statistics Used by the Planner (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/planner-stats.html): statistics and `ANALYZE`, treating conditions as unrelated, and `CREATE STATISTICS`
+- [Routine Vacuuming (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/routine-vacuuming.html): when statistics are collected again automatically
+- [Query Planning (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-query.html): `join_collapse_limit` 8 and `geqo_threshold` 12, and `random_page_cost` 4, to be lowered when all the data is in memory
+- We ran everything on PostgreSQL 19.0 to get the times, costs and plans. The queries read the price of each order and the name of its customer, with the tables already in memory, a single worker, and only one method allowed at a time. From 10,000 orders on, the nested loop reused saved answers (`Memoize`). The times are the best of fifteen runs (seven for a million orders); the 12 seconds were measured once.

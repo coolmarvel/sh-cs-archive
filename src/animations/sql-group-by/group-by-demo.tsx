@@ -1,9 +1,8 @@
 "use client";
 
 // GROUP BY 장면 (DB-002). 코드 패널(엔진이 하는 일을 자바로) 옆에 직원 표, 무리 표(해시 표 또는 누적값),
-// 결과 표, 판정 칸. 표 칸과 머리글은 조인 장면 부품(Cell, Head)과 stage-join-* 를 그대로 쓴다.
+// 결과 표, 판정 칸. 표 칸과 머리글은 table-parts 의 Cell, Head 와 stage-join-* 를 쓴다.
 import { useMemo, useState } from "react";
-import { Cell, Head } from "@/animations/sql-join/join-demo";
 import { StepPlayer } from "@/components/player/step-player";
 import { useStillChoice } from "@/components/player/still-context";
 import type { Locale } from "@/lib/i18n/config";
@@ -40,6 +39,7 @@ import {
   resultTop,
   rowTop,
 } from "./layout";
+import { Cell, Head } from "./table-parts";
 
 export const SCENE_TEXT = {
   ko: {
