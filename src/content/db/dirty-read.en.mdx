@@ -1,0 +1,83 @@
+import { DirtyReadScene } from "@/animations/dirty-read/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DIRTY_READ_QUIZ } from "./dirty-read.quiz";
+
+You peek at a mark your teacher has written on the score sheet in pencil, and you tell everyone at home. Then the teacher notices that it belongs in the next box and rubs it out. The mark you reported was never real at any moment.
+
+The same thing can happen in a database when you read a value that another transaction has changed but **not committed yet**. This is called a **dirty read**.
+
+## At a glance
+
+- A dirty read is reading a value that another transaction has not committed. If that transaction rolls back, you have trusted a value that never existed.
+- Unless you ask for something else, PostgreSQL, MySQL, SQL Server, Oracle and SQLite only show committed values.
+- There are two ways to prevent it: make the reader wait until the writer is done, or show the old, committed value.
+- A **dirty write**, overwriting a value that is not committed, is blocked even at the weakest setting.
+
+## Watch it work
+
+From the left (from the top, on a narrow screen) you see transaction T1, the database and transaction T2. The box of T1 holds the value that T1 has changed but not committed, and the middle holds the committed value. The box of T2 holds the value T2 has read, or the one it wants to write.
+
+A blue border marks the side that has just acted. Violet is an uncommitted value, green a committed value and a decision that turned out right. Orange is a value that has been read, the arrows, a value that has just been committed, and the sign that a row is held.
+
+Red is the cross where a change was undone, a value that turned out never to exist together with the decision that trusted it, and waiting. Blue text is a decision that has just been made, and a dashed outline is an empty place or a value not written yet.
+
+<DirtyReadScene />
+
+Four places are worth a look.
+
+- Reading a draft, [step 2](?s=0&step=2#anim-1): the arrow does not come from the committed 100 but from T1's 999.
+- Reading a draft, [step 4](?s=0&step=4#anim-1): T1 has rolled back, but the 999 that T2 read and the decision it made do not go back.
+- Committed only, [step 2](?s=1&step=2#anim-1): with 999 right next to it, T2 still gets 100. It did not have to wait, either.
+- Writing over it, [step 2](?s=2&step=2#anim-1): unlike the read in the scenario before, a write has to wait.
+
+## You have to ask for it
+
+The setting that decides how much transactions running at the same time see of each other's changes is the **isolation level**. The weakest level is called `READ UNCOMMITTED`: even what is not committed can be read. This is what happens when you ask for it.
+
+| Database | If you ask for nothing | If you ask for `READ UNCOMMITTED` |
+|---|---|---|
+| PostgreSQL 19 | committed values only | still committed values only |
+| MySQL 8.4 | committed values only | uncommitted values too |
+| SQL Server | committed values only | uncommitted values too |
+| Oracle | committed values only | never allows a dirty read, whatever you ask |
+
+PostgreSQL accepts the name, but then behaves exactly like `READ COMMITTED`, one level up.
+
+## Two ways to prevent it
+
+The first is to **make the reader wait**. The writer locks the row, and the reader stops until the lock is released. This is how SQL Server works by default.
+
+The second is to **show the old value**. When a row is changed, the old committed value is not thrown away but kept for readers. So a plain `SELECT` and a write do not wait for each other.
+
+PostgreSQL, Oracle and MySQL's InnoDB do this, and so does "Committed only" in the scene. How the old value is kept is the subject of [the MVCC lesson](/en/learn/db/mvcc-snapshots/).
+
+## Why a dirty write is always blocked
+
+Unlike a read, a write cannot be solved by showing an old value. Let someone overwrite an uncommitted value, and two things break.
+
+- **It can no longer be undone.** Say T1 changed 100 to 999, T2 changed that to 130, and now T1 rolls back. Putting 100 back wipes out T2's 130 as well. Leave it alone, and if T2 rolls back later, the value to go back to is 999, which has already been thrown away.
+- **Pairs fall apart.** Suppose x and y must always be equal. T1 sets both to 1 and T2 sets both to 2. If their steps interleave, x can end up as 2 and y as 1, even though each of them followed the rule.
+
+So in PostgreSQL and MySQL the writer holds on to the row (locks it) until it is finished, and any later write has to wait. In MySQL, the second `UPDATE` waited even when both sides ran at `READ UNCOMMITTED`. Unless told otherwise, SQLite does not wait but returns an error at once.
+
+Holding a row like this is covered in detail in [the lesson on locks](/en/learn/db/locks-deadlock/).
+
+## When people still ask for it
+
+In a database where reads wait for locks, it is a way to see a rough number without waiting, such as about how many rows have arrived in a big table so far. In a database that shows old values, reads do not wait anyway, so there is no reason to ask for it to avoid waiting.
+
+Either way, never read a value like this when it feeds a decision, such as money or stock.
+
+## Check yourself
+
+<Quiz questions={DIRTY_READ_QUIZ} />
+
+## Sources
+
+- [A Critique of ANSI SQL Isolation Levels (Berenson et al., 1995)](https://arxiv.org/abs/cs/0701157): what a dirty write is, and the two reasons why every level should block it
+- [Transaction Isolation (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/transaction-iso.html): what a dirty read is, and `READ UNCOMMITTED` behaving like `READ COMMITTED`
+- [SET TRANSACTION ISOLATION LEVEL (SQL Server documentation)](https://learn.microsoft.com/en-us/sql/t-sql/statements/set-transaction-isolation-level-transact-sql): the default level, waiting on locks, and dirty reads under `READ UNCOMMITTED`
+- [Data Concurrency and Consistency (Oracle documentation)](https://docs.oracle.com/en/database/oracle/oracle-database/23/cncpt/data-concurrency-and-consistency.html): dirty reads are never permitted
+- [Isolation In SQLite (SQLite documentation)](https://www.sqlite.org/isolation.html): uncommitted changes are invisible to other connections, except when connections share a cache and `read_uncommitted` is turned on
+- [Transaction (SQLite documentation)](https://www.sqlite.org/lang_transaction.html): a write ends in an error while another connection is writing
+- The behavior of PostgreSQL 19.0 and MySQL 8.4.13 comes from opening two connections and running the steps of the scene.

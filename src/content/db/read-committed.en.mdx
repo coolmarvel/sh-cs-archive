@@ -1,0 +1,79 @@
+import { ReadCommittedScene } from "@/animations/read-committed/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { READ_COMMITTED_QUIZ } from "./read-committed.quiz";
+
+You count the pupils scattered over a playground by taking photos. You photograph the left half and count, and a little later you photograph the right half and count. If one pupil walked from left to right in between, that pupil is counted twice. Neither photo is wrong, and yet the total is.
+
+Many databases, too, take a picture of everything committed up to one moment and read from that. The picture is called a **snapshot**. `READ COMMITTED`, the default level of PostgreSQL, takes a new snapshot **for every statement**.
+
+## At a glance
+
+- In PostgreSQL, `READ COMMITTED` takes a new snapshot when a statement starts, and a plain `SELECT` reads only from it.
+- Within one `SELECT` everything fits together. The next statement may get a different answer.
+- Three kinds of mismatch in reads follow from this: nonrepeatable reads, read skew and phantoms.
+- When values have to fit together, ask for them in one statement.
+
+## Watch it work
+
+On the left (on top, on a narrow screen) is T1, the reader. The snapshot taken by the current statement is at the top (on the left), and the answers received so far are at the bottom (on the right). The middle holds the committed values, and on the right (at the bottom) are the uncommitted changes of T2, the writer.
+
+A blue border marks the side that has just acted. Green is a committed value, violet an uncommitted change, and gray an answer received earlier. Orange is a new snapshot, a new answer, a value that has just been committed, and the arrows. Red is an answer that differs from the earlier one, or a total that cannot be right, and a dashed outline is an empty place. The number in an empty place says which statement's answer goes there.
+
+<ReadCommittedScene />
+
+Four places are worth a look.
+
+- One row, three times, [step 3](?s=0&step=3#anim-1): T2 has already changed the row but not committed, so even a new snapshot shows 100.
+- One row, three times, [step 5](?s=0&step=5#anim-1): the snapshot taken after the commit holds 150. The same question got a different answer.
+- Adding two accounts, [step 4](?s=1&step=4#anim-1): 50 and 90 are both real values, but from different moments, so the total comes to 140.
+- Counting rows, [step 4](?s=2&step=4#anim-1): the first two rows have not changed, and yet the count has.
+
+## A single read does not waver
+
+In PostgreSQL, what others commit while a `SELECT` is running is invisible to it. It only reads the state at the moment it started.
+
+We had a `SELECT` read X and Y with a one-second pause for each row, and meanwhile moved 40 from X to Y and committed. The answer was 50 and 50.
+
+One thing looks like an exception. Changes made by your own transaction are visible to you even before you commit.
+
+The real exception is a statement that changes or locks rows. If an `UPDATE` had to wait for a row that someone else was holding, it works on the newly committed value of that row, not on the one in the snapshot. The last section of [the lesson on lost updates](/en/learn/db/lost-update/) makes use of this.
+
+## Names for the three mismatches
+
+| Name | What does not match | Scenario in the scene |
+|---|---|---|
+| nonrepeatable read | a row read again has been changed or deleted | One row, three times |
+| read skew | values that belong together were read at different moments | Adding two accounts |
+| phantom read | the same condition now matches a different set of rows | Counting rows |
+
+There is a reason why phantoms have a name of their own. Nobody changed the two rows that were read first. So even if you locked every row you had read, that would not stop a new row from coming in.
+
+## Ask in one statement
+
+When values have to fit together, the simplest way is to ask for them in one statement.
+
+```sql
+SELECT sum(balance) FROM accounts WHERE id IN ('X', 'Y');
+```
+
+In a database that uses snapshots, both rows are read from the same one, so the total is always 100. If you need several statements, move up to [REPEATABLE READ](/en/learn/db/repeatable-read/), which uses one snapshot to the end.
+
+## Small differences between databases
+
+`READ COMMITTED` is the default level in PostgreSQL, Oracle and SQL Server. The default in MySQL is `REPEATABLE READ`, one level up. Oracle, like PostgreSQL, reads the state of a single moment for each statement.
+
+SQL Server, with its default settings, does not use a snapshot but locks each row briefly while reading it. It releases the lock on one row before moving on to the next, so there is no promise that a statement sees a single moment. Even the total above, asked for in one statement, can come out wrong.
+
+Turn on the setting called `READ_COMMITTED_SNAPSHOT`, and SQL Server uses a snapshot for every statement as well.
+
+## Check yourself
+
+<Quiz questions={READ_COMMITTED_QUIZ} />
+
+## Sources
+
+- [Transaction Isolation (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/transaction-iso.html): a `SELECT` sees a snapshot as of its start, an `UPDATE` that had to wait works on the newly committed row, two `SELECT`s may give different answers, and what nonrepeatable reads and phantoms are
+- [A Critique of ANSI SQL Isolation Levels (Berenson et al., 1995)](https://arxiv.org/abs/cs/0701157): what read skew is
+- [Data Concurrency and Consistency (Oracle documentation)](https://docs.oracle.com/en/database/oracle/oracle-database/23/cncpt/data-concurrency-and-consistency.html): the default level, and each statement reading the values of one point in time
+- [SET TRANSACTION ISOLATION LEVEL (SQL Server documentation)](https://learn.microsoft.com/en-us/sql/t-sql/statements/set-transaction-isolation-level-transact-sql): locks during a read, `READ_COMMITTED_SNAPSHOT`, and new rows coming in even when the rows read are locked
+- The three scenarios of the scene and the slow statement were run in PostgreSQL 19.0 over two connections. MySQL 8.4.13 gave the same answers for the three scenarios once it was set to `READ COMMITTED`.

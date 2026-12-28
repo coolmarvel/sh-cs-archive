@@ -1,0 +1,84 @@
+import { RepeatableReadScene } from "@/animations/repeatable-read/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { REPEATABLE_READ_QUIZ } from "./repeatable-read.quiz";
+
+움직이는 학생을 세다가 합이 틀렸다면, 운동장 전체를 한 장에 찍어 두고 그 사진만 보며 세면 됩니다. 세는 동안 학생들이 뛰어다녀도 사진 속 학생은 움직이지 않습니다.
+
+[앞 레슨](/learn/db/read-committed/)의 `READ COMMITTED` 는 문장마다 사진을 새로 찍었습니다. PostgreSQL 의 `REPEATABLE READ` 는 처음 찍은 스냅숏 한 장을 **트랜잭션이 끝날 때까지** 씁니다.
+
+## 한눈에 보기
+
+- PostgreSQL 은 처음 찍은 스냅숏 하나를 트랜잭션이 끝날 때까지 쓴다. 문장이 여럿이어도 모두 거기서 읽는다.
+- 같은 것을 다시 물으면 같은 답이 나오고, 여러 문장의 답이 서로 맞는다.
+- 대신 그사이 남이 확정한 값은 보이지 않는다. 지금 값이 아니라 그때 값이다.
+- PostgreSQL 이 스냅숏을 찍는 때는 `BEGIN` 이 아니라 그 뒤의 첫 문장이다.
+
+## 애니메이션으로 보기
+
+자리와 색은 앞 레슨과 같습니다. 왼쪽(좁은 화면에서는 위)이 읽는 쪽 T1 의 스냅숏과 답, 가운데가 확정된 값, 오른쪽(아래)이 고치는 쪽 T2 의 확정하지 않은 변경입니다.
+
+새 색이 하나 있습니다. 청록은 T1 이 계속 들고 있는 스냅숏입니다.
+
+주황은 새로 찍은 스냅숏과 새로 받은 답, 방금 확정된 값과 화살표입니다. 회색은 앞서 받은 답, 초록은 확정된 값과 맞는 합, 보라는 확정하지 않은 변경입니다. 파란 테두리는 이번에 움직인 쪽, 점선은 빈자리이고, 그 안의 숫자는 몇째 문장의 답이 놓일 곳인지입니다.
+
+<RepeatableReadScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 같은 줄을 세 번 [5단계](?s=0&step=5#anim-1): 데이터베이스에는 150 이 있지만 T1 의 답은 여전히 100 이다.
+- 같은 줄을 세 번 [7단계](?s=0&step=7#anim-1): 트랜잭션을 끝내고 새로 열어야 150 이 보인다.
+- 두 계좌의 합 [4단계](?s=1&step=4#anim-1): 첫 문장은 X 만 물었지만 스냅숏에는 Y 도 찍혀 있었다. 그래서 합이 맞는다.
+- 언제 찍나 [4단계](?s=2&step=4#anim-1): `BEGIN` 뒤에 확정된 111 이 보인다. 찍은 것은 첫 `SELECT` 다.
+
+## 적는 법
+
+```sql
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT balance FROM accounts WHERE id = 'X';
+SELECT balance FROM accounts WHERE id = 'Y';
+COMMIT;
+```
+
+PostgreSQL 의 문법입니다. MySQL 은 `REPEATABLE READ` 가 기본이라 `START TRANSACTION` 만 보내도 비슷하게 움직입니다.
+
+다만 MySQL 이 스냅숏을 찍는 때는 첫 문장이 아니라 **표를 읽는 첫 보통 `SELECT`** 입니다. 바로 찍고 싶으면 `START TRANSACTION WITH CONSISTENT SNAPSHOT` 을 보냅니다.
+
+## 어디에 쓰나
+
+문장 여럿의 답이 **같은 순간**의 것이어야 할 때입니다.
+
+- **보고서.** 지역별 매출과 전체 매출을 따로 물어도 더하면 맞는다.
+- **통째로 내보내기.** PostgreSQL 의 내보내기 도구 `pg_dump` 는 `REPEATABLE READ` 로 읽는다. 표를 하나씩 옮기는 동안 주문이 들어와도, 옮겨 적은 표끼리는 앞뒤가 맞는다.
+
+PostgreSQL 에서 읽기만 하는 `REPEATABLE READ` 트랜잭션은 남이 줄을 고쳤다는 까닭으로 실패하지 않습니다.
+
+다만 너무 오래 열어 두지는 않습니다. 누군가 옛 스냅숏을 보고 있으면 옛 값을 치우지 못해 쌓입니다. 이 이야기는 [MVCC 레슨](/learn/db/mvcc-snapshots/)에 있습니다.
+
+## 이름이 같아도 같지 않다
+
+SQL 표준은 이 수준에서 더티 읽기와 반복 불가능한 읽기를 막으라고 할 뿐, 팬텀은 나와도 된다고 합니다. 데이터베이스는 저마다 다른 방법으로 그 약속을 지킵니다.
+
+| 데이터베이스 | 읽은 줄이 바뀌지 않는 까닭 | 팬텀 |
+|---|---|---|
+| PostgreSQL 19 | 처음 찍은 스냅숏에서 읽는다 | 나오지 않는다 |
+| MySQL 8.4 | 처음 찍은 스냅숏에서 읽는다 | 보통 `SELECT` 만 하면 나오지 않는다 |
+| SQL Server | 읽은 줄을 끝까지 잠근다 | 나올 수 있다 |
+
+MySQL 에서는 조심할 것이 둘 있습니다.
+
+하나는 잠그는 읽기입니다. `SELECT` 끝에 `FOR SHARE` 를 붙이면 줄을 잠그면서, 스냅숏이 아니라 **지금 확정된 값**을 읽습니다. A 를 100 으로 읽은 트랜잭션에서 `FOR SHARE` 로 읽으면 150 이 나오고, 보통 `SELECT` 로 다시 읽으면 또 100 입니다.
+
+다른 하나는 고치기입니다. 작업이 2건이던 트랜잭션에서, 남이 한 줄을 넣어 확정한 뒤 모든 줄을 고치는 `UPDATE` 를 보내고 다시 세니 3건이었습니다. 제가 고친 줄은 제 눈에 보이기 때문입니다.
+
+PostgreSQL 에서는 같은 순서로 해도 새 줄은 고쳐지지 않고 2건 그대로입니다.
+
+## 확인 퀴즈
+
+<Quiz questions={REPEATABLE_READ_QUIZ} />
+
+## 출처
+
+- [Transaction Isolation (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/transaction-iso.html): 첫 문장이 시작할 때의 스냅숏을 본다는 것, 표준은 허용하는 팬텀도 나오지 않는다는 것, 읽기만 하면 실패하지 않는다는 것
+- [SET TRANSACTION ISOLATION LEVEL (SQL Server 문서)](https://learn.microsoft.com/en-us/sql/t-sql/statements/set-transaction-isolation-level-transact-sql): 읽은 줄을 끝까지 잠그지만 새 줄은 들어올 수 있다는 것
+- [pg_dump (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/app-pgdump.html): 남이 쓰는 동안에도 앞뒤가 맞게 내보낸다는 것. 수준은 `pg_dump` 를 돌리고 서버의 기록에서 확인했습니다.
+- 장면의 세 시나리오는 PostgreSQL 19.0 에, MySQL 의 동작은 8.4.13 에 접속 둘을 열어 직접 돌려 본 결과입니다.

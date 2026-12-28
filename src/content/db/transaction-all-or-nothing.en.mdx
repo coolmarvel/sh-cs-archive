@@ -1,0 +1,98 @@
+import { TransactionAllOrNothingScene } from "@/animations/transaction-all-or-nothing/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TRANSACTION_ALL_OR_NOTHING_QUIZ } from "./transaction-all-or-nothing.quiz";
+
+You and a friend agree to swap cards. If you hand yours over and your friend simply walks away, you have not swapped anything, you have just lost a card. A swap has only two proper outcomes: both cards changed hands, or neither did.
+
+A bank transfer is the same. Taking money from the sender and adding it to the receiver are two statements, and if only one of them happens, money vanishes or appears. A group of statements that happens **either completely or not at all** is a **transaction**.
+
+## At a glance
+
+- A transaction opens with `BEGIN` and becomes final with `COMMIT`. Send `ROLLBACK`, and none of it ever happened.
+- With default settings, changes that are not committed are invisible to other connections (other users or programs connected to the database). After the commit, they all appear at once.
+- If the connection breaks halfway, uncommitted changes are thrown away.
+- In many databases, a statement outside a group is a transaction of its own and is committed as soon as it succeeds.
+
+## Watch it work
+
+On the left (on top, on a narrow screen) are the lines to send to the database. The two areas beside them (below) are the accounts and the total, as seen by the mover and by other connections.
+
+Blue is the line just sent, dark blue a line sent earlier, and gray one not sent yet, or a total that still comes to 100. Green is a committed value, violet a change that is not committed yet and the total at that moment, and orange a value that has just been changed by a commit, with its arrow.
+
+Red is a broken connection and a total that falls short. A line that never got sent is dimmed, and a dashed outline is an empty place. A colored border marks the area to watch right now.
+
+<TransactionAllOrNothingScene />
+
+Four places are worth a look.
+
+- Not grouped, [step 3](?s=0&step=3#anim-1): the second statement never arrived, and that alone made 40 disappear. The database had no idea that the two belonged together.
+- Grouped, then cut, [step 2](?s=1&step=2#anim-1): the mover sees 10, other connections 50. Before the commit, the two sides see different values.
+- Grouped, then cut, [step 4](?s=1&step=4#anim-1): nobody asked for a rollback. The missing `COMMIT` is enough to undo everything.
+- To the end, [step 4](?s=2&step=4#anim-1): 10 and 90 show up together. Other connections never saw a moment when the total was 60.
+
+## How to write it
+
+```sql
+BEGIN;
+UPDATE accounts SET balance = balance - 40 WHERE id = 'X';
+UPDATE accounts SET balance = balance + 40 WHERE id = 'Y';
+COMMIT;
+```
+
+This is how it looks in PostgreSQL, MySQL and SQLite. SQL Server opens with `BEGIN TRANSACTION`, and PostgreSQL and MySQL also accept `START TRANSACTION`.
+
+To give up halfway, send `ROLLBACK` instead of `COMMIT`. All the data changed since `BEGIN` goes back to what it was. The few things that do not come back are covered below.
+
+Without `BEGIN`, a single statement is the transaction. If it succeeds, it is committed right away, and if it fails, only what that statement did is undone. This is called **autocommit**, and it is the default in PostgreSQL, MySQL, SQL Server and SQLite.
+
+Oracle is different. Even without `BEGIN`, a transaction opens at the first statement, and normally nothing is final until you send `COMMIT`. The library your program uses may also send `BEGIN` and `COMMIT` on its own, so check its documentation.
+
+All or nothing also holds for a single statement. An `UPDATE` that touches 1,000 rows changes all 1,000 of them or none.
+
+## When a statement ends in an error
+
+Now add a rule that a balance may not go below 0, and try to move 80. We add 80 to Y first and then take 80 from X. But X only holds 50, so the second statement ends in an error. Ignore that error and send `COMMIT`, and the outcome depends on the database.
+
+| Database | Statements sent after the error | What `COMMIT` does |
+|---|---|---|
+| PostgreSQL 19 | all refused | rolls back: X 50, Y 50 |
+| MySQL 8.4 | accepted | commits the first statement alone: X 50, Y 130 |
+| SQLite 3.49 | accepted | commits the first statement alone: X 50, Y 130 |
+
+80 has appeared out of nowhere. Grouping the statements is not the whole job. Sending `ROLLBACK` after an error is up to the program.
+
+## Four letters: ACID
+
+The four properties a transaction must have go by their initials, ACID. Shortened from the PostgreSQL glossary, they are:
+
+| Letter | Name | Meaning |
+|---|---|---|
+| A | atomicity | everything is completed, or nothing is done |
+| C | consistency | committed data always obeys the rules that were set |
+| I | isolation | nothing is visible to other transactions before the commit |
+| D | durability | what was committed stays, even if the server suddenly dies |
+
+The scene in this lesson shows A and I. How strictly to keep I is a choice, and that story continues from [the next lesson](/en/learn/db/dirty-read/) on. How D is kept is in [the WAL lesson](/en/learn/db/wal-crash-recovery/).
+
+## What does not come back
+
+What `ROLLBACK` undoes is the data in the database. If you sent an email along the way, or called the payment server of another company, that is not undone. It is safer to do anything that reaches the outside world after the commit.
+
+The same goes for a sequence, which hands out numbers in order. So that transactions never wait for each other over a number, PostgreSQL does not reuse one that was taken by a transaction that later rolled back. If there are gaps here and there in your order numbers, nothing is broken.
+
+Statements that create or alter a table differ from one database to another. When MySQL or Oracle receives one, it commits everything done so far on its own, and a later `ROLLBACK` cannot bring it back. PostgreSQL undoes even the creation of a table.
+
+## Check yourself
+
+<Quiz questions={TRANSACTION_ALL_OR_NOTHING_QUIZ} />
+
+## Sources
+
+- [Transactions (PostgreSQL 19 tutorial)](https://www.postgresql.org/docs/19/tutorial-transactions.html): all or nothing, and changes staying invisible to other transactions until they all appear at once, and libraries that send `BEGIN` and `COMMIT` on their own
+- [BEGIN (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/sql-begin.html): without `BEGIN`, each statement is committed by itself
+- [Transactions (Oracle documentation)](https://docs.oracle.com/en/database/oracle/oracle-database/23/cncpt/transactions.html): a transaction opens at the first statement, and statements that create or alter a table commit before and after themselves
+- [BEGIN TRANSACTION (SQL Server documentation)](https://learn.microsoft.com/en-us/sql/t-sql/language-elements/begin-transaction-transact-sql): the opening statement in SQL Server
+- [SET IMPLICIT_TRANSACTIONS (SQL Server documentation)](https://learn.microsoft.com/en-us/sql/t-sql/statements/set-implicit-transactions-transact-sql): autocommit is the default
+- [Glossary (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/glossary.html): the four ACID properties
+- [Sequence Manipulation Functions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/functions-sequence.html): a number that was handed out is not reused after a rollback
+- What is left after a broken connection was checked in PostgreSQL 19.0 and MySQL 8.4.13 by killing the connected program between the two statements. `ROLLBACK` after creating a table was run in the same two, and what happens after an error in those two and in SQLite 3.49.1.

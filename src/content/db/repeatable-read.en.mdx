@@ -1,0 +1,84 @@
+import { RepeatableReadScene } from "@/animations/repeatable-read/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { REPEATABLE_READ_QUIZ } from "./repeatable-read.quiz";
+
+If counting moving pupils gave you a wrong total, take one photo of the whole playground and count from that. The pupils may run around while you count, but the ones in the photo stay where they are.
+
+In [the previous lesson](/en/learn/db/read-committed/), `READ COMMITTED` took a new photo for every statement. `REPEATABLE READ` in PostgreSQL takes one snapshot at the start and uses it **until the transaction ends**.
+
+## At a glance
+
+- PostgreSQL uses its first snapshot until the transaction ends. However many statements there are, they all read from it.
+- Ask the same thing again and you get the same answer, and the answers of several statements fit together.
+- In return, values that others commit in the meantime stay invisible. You see the value as it was then, not as it is now.
+- PostgreSQL takes the snapshot not at `BEGIN` but at the first statement after it.
+
+## Watch it work
+
+Places and colors are the same as in the previous lesson. On the left (on top, on a narrow screen) are the snapshot and the answers of T1, the reader. The middle holds the committed values, and on the right (at the bottom) are the uncommitted changes of T2, the writer.
+
+There is one new color. Teal is the snapshot that T1 keeps holding.
+
+Orange is a new snapshot, a new answer, a value that has just been committed, and the arrows. Gray is an answer received earlier, green a committed value or a total that fits, and violet an uncommitted change. A blue border marks the side that has just acted. A dashed outline is an empty place, and the number in it says which statement's answer goes there.
+
+<RepeatableReadScene />
+
+Four places are worth a look.
+
+- One row, three times, [step 5](?s=0&step=5#anim-1): the database holds 150, but T1 still gets 100.
+- One row, three times, [step 7](?s=0&step=7#anim-1): only after ending the transaction and opening a new one does 150 appear.
+- Adding two accounts, [step 4](?s=1&step=4#anim-1): the first statement asked only for X, but Y was in the picture too. That is why the total fits.
+- When is it taken? [step 4](?s=2&step=4#anim-1): the 111 committed after `BEGIN` is visible. It was the first `SELECT` that took the picture.
+
+## How to write it
+
+```sql
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT balance FROM accounts WHERE id = 'X';
+SELECT balance FROM accounts WHERE id = 'Y';
+COMMIT;
+```
+
+This is the PostgreSQL syntax. In MySQL, `REPEATABLE READ` is the default, so a plain `START TRANSACTION` behaves much the same way.
+
+MySQL, however, takes the snapshot not at the first statement but at **the first plain `SELECT` that reads a table**. To take it at once, send `START TRANSACTION WITH CONSISTENT SNAPSHOT`.
+
+## Where it helps
+
+Whenever the answers of several statements must come from **the same moment**.
+
+- **Reports.** Ask for sales by region and for total sales separately, and they still add up.
+- **Exports.** PostgreSQL's export tool `pg_dump` reads at `REPEATABLE READ`. Orders may come in while it copies one table after another, but the copied tables still fit together.
+
+In PostgreSQL, a `REPEATABLE READ` transaction that only reads never fails because others have changed rows.
+
+Just do not keep it open for too long: as long as someone is looking at an old snapshot, old values cannot be cleared away and pile up. That story is in [the MVCC lesson](/en/learn/db/mvcc-snapshots/).
+
+## Same name, not the same thing
+
+At this level, the SQL standard only asks for dirty reads and nonrepeatable reads to be prevented; phantoms are allowed. Each database keeps that promise in its own way.
+
+| Database | Why the rows you read do not change | Phantoms |
+|---|---|---|
+| PostgreSQL 19 | reads from the first snapshot | do not appear |
+| MySQL 8.4 | reads from the first snapshot | do not appear as long as you only use plain `SELECT` |
+| SQL Server | locks the rows it has read until the end | may appear |
+
+There are two things to watch out for in MySQL.
+
+One is reading with locks. Add `FOR SHARE` to the end of a `SELECT` to lock the rows while reading, and it reads not the snapshot but **the values committed right now**. In a transaction that has read 100 for A, `FOR SHARE` returns 150, and a plain `SELECT` afterwards returns 100 again.
+
+The other is changing rows. A transaction had counted 2 tasks, someone else inserted a row and committed, and then the transaction sent an `UPDATE` for all rows. Counting again gave 3, because a transaction can see the rows it has changed itself.
+
+In PostgreSQL, the same steps leave the new row untouched, and the count stays at 2.
+
+## Check yourself
+
+<Quiz questions={REPEATABLE_READ_QUIZ} />
+
+## Sources
+
+- [Transaction Isolation (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/transaction-iso.html): the snapshot is as of the start of the first statement, phantoms do not appear although the standard would allow them, and read-only transactions do not fail
+- [SET TRANSACTION ISOLATION LEVEL (SQL Server documentation)](https://learn.microsoft.com/en-us/sql/t-sql/statements/set-transaction-isolation-level-transact-sql): rows that were read stay locked to the end, but new rows can come in
+- [pg_dump (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/app-pgdump.html): it makes a consistent export even while others are using the database. The level was confirmed by running `pg_dump` and reading the server's log.
+- The three scenarios of the scene were run in PostgreSQL 19.0, and the MySQL behavior in 8.4.13, each over two connections.

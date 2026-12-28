@@ -1,0 +1,86 @@
+import { LostUpdateScene } from "@/animations/lost-update/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { LOST_UPDATE_QUIZ } from "./lost-update.quiz";
+
+The board says that 100 has been collected. One person has brought 50 and another 30. Both look at the 100 and do the sum at their desks. Then one of them changes the board to 150, and the other wipes that out and writes 130. The 50 is gone, and both think they have done their part.
+
+In a database, too, when **reading, adding and writing** overlap, the result of whoever wrote first can disappear. This is a **lost update**.
+
+## At a glance
+
+- If two transactions read the same value and each writes back its own sum, only the later write remains.
+- There is no error, so nobody notices until the accounts are checked.
+- With their default levels, neither PostgreSQL nor MySQL prevents it.
+- `REPEATABLE READ` in PostgreSQL stops the late one with an error. The program then has to start over, **beginning with the read**.
+
+## Watch it work
+
+On the left (on top, on a narrow screen) is T1, putting in 50. On the right (at the bottom) is T2, putting in 30. The middle holds the committed A in the database. On either side, the upper (left) box is the value that was read, and the lower (right) box is that value plus the money to put in.
+
+The first scenario is what happens at the default levels of PostgreSQL and MySQL, the second at `REPEATABLE READ` in PostgreSQL.
+
+A blue border marks the side that has just acted, and green is a committed value or a correct result. Gray is a value read earlier or a sum not written yet, and violet a value that is written but not committed.
+
+Orange is a value just read or committed, the arrows, and the sign that a row is held. Red is waiting, failure and lost money, and a dashed outline is an empty place. What is finished fades.
+
+<LostUpdateScene />
+
+Four places are worth a look.
+
+- Read, add, write, [step 2](?s=0&step=2#anim-1): both are holding 100. This is where it already starts to go wrong.
+- Read, add, write, [step 6](?s=0&step=6#anim-1): A is 150, but T2 writes the 130 it worked out before it had to wait.
+- The late one fails, [step 6](?s=1&step=6#anim-1): same order, same statements, but this time there is an error, `40001`.
+- The late one fails, [step 7](?s=1&step=7#anim-1): reading again gives 150. The sum is done anew as well, 150 + 30.
+
+## It waited, so why is it lost?
+
+T2 patiently waited until T1 was finished. But when its turn came, the database simply ran the statement it had been given:
+
+```sql
+UPDATE accounts SET balance = 130 WHERE id = 'A';
+```
+
+Only the program knows that 130 came from adding 30 to 100. Nor do the default levels of PostgreSQL and MySQL check whether the row has changed since T2 read it. Holding the row from the write on only [puts the writes in order](/en/learn/db/dirty-read/), so that nobody overwrites an uncommitted value.
+
+It can happen wherever there is a gap between reading and writing: taking one item out of stock, raising a view counter, or opening a document, editing it and saving the whole thing.
+
+## Same order, different endings
+
+These are the results of running the steps of the scene in two databases.
+
+| Database and level | T2's write after waiting | Value left in A |
+|---|---|---|
+| PostgreSQL 19, `READ COMMITTED` (default) | succeeds | 130 |
+| PostgreSQL 19, `REPEATABLE READ` | error `40001` | 150 |
+| MySQL 8.4, `READ COMMITTED` | succeeds | 130 |
+| MySQL 8.4, `REPEATABLE READ` (default) | succeeds | 130 |
+
+Two levels share the name `REPEATABLE READ`, and yet they end differently. In MySQL, reads show the 100 of the first snapshot, but a write simply goes to the row as it is committed now. PostgreSQL refuses to write to a row that has changed since the snapshot was taken.
+
+## An error is the better outcome
+
+130 is wrong without anyone knowing. Here, `40001` says "this has changed since you read it, so try again", and the program knows that T2's 30 has not gone in yet.
+
+To try again, roll back and start **from the read**. When we only sent the old 130 again in a new transaction, it went through without an error and A became 130. That repeats the very mistake that had just been caught.
+
+## Leave the sum to the database
+
+When the sum is as simple as this deposit, you can skip the read and finish in one statement.
+
+```sql
+UPDATE accounts SET balance = balance + 30 WHERE id = 'A';
+```
+
+If T1 is holding the row, this waits, then adds 30 to the newly committed 150 and gets 180. Both PostgreSQL and MySQL do this at their default levels, so there is no need to move up. If you have moved up to `REPEATABLE READ` in PostgreSQL, even this statement can end in `40001`.
+
+What to do when the program really has to do the sum is explained in [the lesson on isolation levels](/en/learn/db/isolation-levels/).
+
+## Check yourself
+
+<Quiz questions={LOST_UPDATE_QUIZ} />
+
+## Sources
+
+- [A Critique of ANSI SQL Isolation Levels (Berenson et al., 1995)](https://arxiv.org/abs/cs/0701157): what a lost update is
+- [Transaction Isolation (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/transaction-iso.html): an `UPDATE` at `READ COMMITTED` waits and then continues from the new value; at `REPEATABLE READ` it ends in an error and the transaction has to be retried from the beginning
+- The table and the result of retrying come from running the steps over two connections in PostgreSQL 19.0 and MySQL 8.4.13.
