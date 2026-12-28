@@ -1,0 +1,131 @@
+import { DenormalizationScene } from "@/animations/denormalization/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { DENORMALIZATION_QUIZ } from "./denormalization.quiz";
+
+Every subway station has a route map on the wall, so nobody has to visit the head office to see the original. In return, when a new station opens, every one of those maps has to be replaced. If that is nobody's job, some station will keep an old map.
+
+In a database, too, we sometimes leave a copy on purpose so that reading is fast. It is not that we do not know how to split the table. We know, and we keep the copy anyway. This is called **denormalization**.
+
+## At a glance
+
+- Denormalization: leaving a copy on purpose, only where there is a reason, in tables that have no repeats.
+- Reading gets faster, and every change now has to fix the copy as well.
+- Measure first. A join of a few rows is cheap. What costs is reading every row.
+- Give each copy someone who keeps it right. The database is the least likely to forget.
+
+## Watch it work
+
+In the first scenario, the order items are on the left, and on the right is the order table that will hold the total. Columns with a violet heading are keys. Blue is a cell being added up, teal is a copy that was just stored, and orange is a cell just changed. A dashed outline has not been written yet, and the pill below is what the lines add up to right now.
+
+In the second, the two boxes at the top are two transactions working at the same time, and the one that is writing is blue. The pills below them give their state. Violet is a value that is not committed yet, the arrow goes from the lines that were added up to the total, and a faded line was not seen when adding up.
+
+In both, red is a wrong total, green is a value that is right or committed, and gray is everything else. In the last scenario, blue is the single sheet and teal the three tables. For each job, the larger bar is drawn full, and the pill at the bottom is the time to read totals that were stored on their own.
+
+<DenormalizationScene />
+
+Four places are worth a look.
+
+- Writing the total down, [step 3](?s=0&step=3#anim-1): the total comes from the lines. So when the two differ, it is the total that is wrong.
+- Two at the same time, [step 3](?s=1&step=3#anim-1): T2 waits before it writes, but the lines it adds up are the ones it saw before the wait.
+- Two at the same time, [step 5](?s=1&step=5#anim-1): adding starts from the 7 that is there after the wait. The share of T1 is not lost.
+- What splitting costs, [step 2](?s=2&step=2#anim-1): the bar is more than twice as long, but both run in less than 0.03 ms.
+
+## What does a join cost?
+
+We wrote down a million order lines in two ways: in one sheet that repeats even the name and the city of the customer, and in three tables for order items, orders and customers. There are 200,000 orders and 10,000 customers, and everything was measured on this PC.
+
+| | One sheet | Three tables |
+|---|---|---|
+| Size without indexes | 73 MB | 50 MB |
+| Rows to change when one customer moves | 100 | 1 |
+| Reading one order | 0.012 ms | 0.026 ms |
+| Adding up everything by city | 185 ms | 445 ms |
+
+To read one order, an [index](/en/learn/db/index-as-a-lookup/) finds the few rows to join. Nobody will notice that difference. It only shows when all of the million rows are joined.
+
+Even then, putting everything back into one sheet only takes us from 445 ms to 185 ms. With the twenty totals by city stored on their own, reading them took 0.01 ms. So storing an **answer** you need often is usually better than merging the tables again.
+
+## Who keeps it right?
+
+Once you decide to keep a copy, give someone the job of keeping it right. The higher in this table, the less there is to forget.
+
+| Who does it | When the copy is right | Fits |
+|---|---|---|
+| A generated column | Always | A value from the same row: quantity times price |
+| `ON UPDATE CASCADE` on a foreign key | Always | A copy of the columns pointed to: [teacher and subject](/en/learn/db/boyce-codd-normal-form/) |
+| A trigger | Always, if written correctly | A value from rows of another table: the total of an order |
+| A materialized view | At the moment it is refreshed | A total that may be a little late: sales by city |
+| The application | Only for changes made through it | When nobody changes the data any other way |
+
+A **generated column** is filled in by the database with a value computed from other columns of the same row. A **trigger** is something the database does by itself when a row changes. A **materialized view** stores the answer of a query like a table and brings it up to date when told to.
+
+```sql
+ALTER TABLE order_lines
+  ADD COLUMN amount int GENERATED ALWAYS AS (qty * paid) STORED;
+
+CREATE MATERIALIZED VIEW city_totals AS
+SELECT city, sum(qty * paid) AS total
+FROM order_lines
+JOIN orders USING (order_no)
+JOIN customers ON name = customer
+GROUP BY city;
+
+REFRESH MATERIALIZED VIEW city_totals;   -- until this runs, it shows the old answer
+```
+
+## Two changes at the same time
+
+The statement that corrects the total of an order can be written in two ways. We have just added a pen, paid 2, to order 3.
+
+```sql
+-- add it all up again
+UPDATE orders
+SET total = (SELECT coalesce(sum(qty * paid), 0)   -- 0 if there are no lines
+             FROM order_lines WHERE order_no = 3)
+WHERE order_no = 3;
+
+-- add only the difference
+UPDATE orders SET total = total + 2 WHERE order_no = 3;
+```
+
+At [READ COMMITTED](/en/learn/db/read-committed/), the default level in PostgreSQL, an `UPDATE` that meets a row another transaction has changed but not yet committed waits for it to end. If it commits, the `UPDATE` changes the **new value** of that row.
+
+But it reads all other rows as they were when the statement began. That is why adding it all up again misses the cup of T1.
+
+Adding the difference starts from the new value, 7, so it is right. In return, you have to add or subtract the difference not only for new lines, but also for changed and deleted ones.
+
+If you would rather add it all up again, [lock the order](/en/learn/db/prevent-lost-update/) before you insert the line, and do the adding in a statement of its own after that. With a foreign key on the table, inserting first and then locking with `FOR UPDATE` can end in a [deadlock](/en/learn/db/database-deadlock/), with each side waiting for the other.
+
+## Finding totals that are wrong
+
+The lines are the original, and the total comes from them. So you can compare the two at any time and build the total again.
+
+```sql
+SELECT o.order_no, o.total, coalesce(sum(l.qty * l.paid), 0) AS real_total
+FROM orders o
+LEFT JOIN order_lines l USING (order_no)
+GROUP BY o.order_no
+HAVING o.total IS DISTINCT FROM coalesce(sum(l.qty * l.paid), 0);
+```
+
+`IS DISTINCT FROM` is a `<>` that compares [blanks](/en/learn/db/null-in-comparisons/) like any other value. It also finds the orders whose total is still blank.
+
+## Before you keep a copy
+
+1. Measure whether the join is really what is slow. Sometimes one index is all it takes.
+2. Check that the value is read often and changed rarely.
+3. Decide which one is the original. It is a copy only if it can be built again from the original.
+4. Along with it, set up someone who keeps it right and a query that finds what is wrong.
+
+If a value has to stay the same even when the original changes, it is not a copy. That kind of value is the topic of [the next lesson](/en/learn/db/history-is-not-a-copy/).
+
+## Check yourself
+
+<Quiz questions={DENORMALIZATION_QUIZ} />
+
+## Sources
+
+- [Transaction Isolation (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/transaction-iso.html#XACT-READ-COMMITTED): after a wait, `UPDATE` sees the row it changes in its new form and other rows as they were at the start
+- [Generated Columns](https://www.postgresql.org/docs/19/ddl-generated-columns.html), [Materialized Views](https://www.postgresql.org/docs/19/rules-materializedviews.html) (PostgreSQL 19 documentation): a generated column only sees its own row, a materialized view is not always current
+- [Trigger Functions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/plpgsql-trigger.html): an example of a trigger that keeps a table of totals, adding the difference on insert, update and delete
+- The times and row counts were measured on PostgreSQL 19.0 with one process per statement (parallel query and JIT off). They are the median of seven runs, or of thirty-five for the short ones. They are execution times only: planning, about 0.03 ms and 0.11 ms for reading one order, is not included. The two transactions were checked with two connections.

@@ -1,0 +1,136 @@
+import { HistoryIsNotACopyScene } from "@/animations/history-is-not-a-copy/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { HISTORY_IS_NOT_A_COPY_QUIZ } from "./history-is-not-a-copy.quiz";
+
+A restaurant raises the price of its noodles. The menu gets a new number, but nobody tracks down last month's receipts to change them. The price on a receipt was not copied from the menu. It is the money that was paid that day.
+
+After learning normalization, we want to delete one of the two whenever the same value sits in two places. Some of them must stay, though: the ones that hold not the value now, but the value then. That is **history**.
+
+## At a glance
+
+- The value now and the value then are two different facts, even when the numbers are equal.
+- One question tells them apart. If the original changes, does this have to change with it? If not, it is not a copy.
+- Write the value down when it happens. Once it is overwritten, the table alone cannot bring it back.
+- If you also need to know from when to when a value held, write a period for each value and keep the periods from overlapping.
+
+## Watch it work
+
+The first two scenarios have three tables: the order items, the products with the price they sell for now, and the total of each order, worked out with one of the two prices. Violet headings are the key columns. Faded totals are the answer from before the price changed.
+
+In the last scenario, the line runs from January to August 2026. Each box is the period of one price, and the number in it is that price. The label above is the day we ask about.
+
+Blue is a cell we are looking at, or the period that has the day we asked about, and orange was just changed or added. Green is a cell that is right because it stayed the same, and gray is everything else. Red is a total that differs from what was paid, the cell that caused it, or a period that was refused.
+
+<HistoryIsNotACopyScene />
+
+Four places are worth a look.
+
+- With the price of today, [step 3](?s=0&step=3#anim-1): the arithmetic is not wrong. The price now is all that the product table knows.
+- With the price paid, [step 1](?s=1&step=1#anim-1): two numbers that were equal a moment ago part ways here. They were different facts all along.
+- With dates, [step 2](?s=2&step=2#anim-1): one period ends and the next begins on the same day, and that day still belongs only to the later one.
+- With dates, [step 4](?s=2&step=4#anim-1): the 3 is neither deleted nor overwritten. We only write down when it ended.
+
+## Adding up with the price of today
+
+The product table, `products`, has the `name` of each product and the `price` it sells for now. The table of order items, `order_lines`, has the order number, the item and the quantity, and we are deciding whether to add the price `paid`.
+
+```sql
+-- with the price of today: raise the price of a pen, and old totals change too
+SELECT order_no, sum(qty * price) AS total
+FROM order_lines JOIN products ON name = item
+GROUP BY order_no;
+
+-- with the price paid: raise the price of a pen, and nothing changes
+SELECT order_no, sum(qty * paid) AS total
+FROM order_lines
+GROUP BY order_no;
+```
+
+When the price of a pen goes from 2 to 3, the answer of the first query goes from 11 and 10 to 13 and 15. There is no error. Last month's sales are simply different today.
+
+## The same number, another fact
+
+With the price paid written down, the 2 of the pen is in two tables and looks like a copy. Let us ask [the question from before](/en/learn/db/update-anomalies/). When the price in the product table goes up, the price paid in an old order must not, so it is not a copy.
+
+| Cell | The question it answers | When it changes |
+|---|---|---|
+| Price in the product table | What does it sell for now? | When we raise or lower the price |
+| Price paid in an order | What was paid at the time? | Only to correct a mistake |
+
+The [rules](/en/learn/db/functional-dependency/) say the same. The same pen was sold for 2 in one order and for 3 in another, so `item -> paid` is not a rule. What determines the price paid is `(order_no, item)`, the whole key, so it does not break [third normal form](/en/learn/db/third-normal-form/).
+
+As long as the price has never gone up, the rows alone cannot tell the two apart. What decides is the meaning of the column, not the numbers in it today.
+
+## What counts as history?
+
+| What we wrote down | If the original changes | So |
+|---|---|---|
+| The price paid in an order | It has to stay | History. Write it in the order |
+| The address a parcel was sent to | It has to stay | History. Write it in the order |
+| The phone number to call a customer | It has to change too | A copy. Keep it only in the customer table and join |
+| The total of an order, added up from its lines | It has to change too | A copy. To keep one, decide [who keeps it right](/en/learn/db/denormalization/) |
+
+History has to be written when it happens. If the statement that adds the order also takes along the price of that moment, nothing is forgotten.
+
+```sql
+INSERT INTO order_lines (order_no, item, qty, paid)
+SELECT 3, name, 1, price FROM products WHERE name = 'pen';
+```
+
+If you add the column later, leave it blank for the old orders. Fill in the price of today, and money that was never paid will look as if it had been, with no way to tell it from the real thing. Fill it in only from a record kept elsewhere, such as a receipt.
+
+Keep in mind that `sum` skips blank cells without a word. Treat the total of an order with even one blank as unknown.
+
+## From when to when?
+
+The price paid only tells us about what was sold. If no pen was sold on February 10, we do not know its price on that day. If you need to answer that as well, write a period for each price. In PostgreSQL, it looks like this.
+
+```sql
+CREATE EXTENSION btree_gist;   -- lets the item be compared along with the period
+CREATE TABLE prices (
+  item  text,
+  price int NOT NULL,
+  valid daterange,                             -- from when to when
+  PRIMARY KEY (item, valid WITHOUT OVERLAPS)   -- periods of the same item cannot overlap
+);
+INSERT INTO prices VALUES
+  ('pen', 2, '[2026-01-01,2026-03-01)'),
+  ('pen', 3, '[2026-03-01,)');
+
+SELECT price FROM prices
+WHERE item = 'pen' AND valid @> DATE '2026-02-10';   -- 2
+```
+
+`[` includes the day next to it, and `)` leaves it out. So the two periods meet on March 1, and that day still has one price. With nothing after the comma, the period has no end. `@>` asks whether the day is in the period.
+
+The table turns away a period that overlaps. `WITHOUT OVERLAPS` has been there since PostgreSQL 18. In earlier versions, an `EXCLUDE` constraint does the same.
+
+```sql
+INSERT INTO prices VALUES ('pen', 5, '[2026-02-15,2026-04-01)');
+-- ERROR:  conflicting key value violates exclusion constraint "prices_pkey"
+```
+
+To raise the price, close the period that has no end and open a new one. The table prevents overlaps, but not days without a price. So put both in one transaction, and it can never stop after just closing the old one.
+
+```sql
+BEGIN;
+UPDATE prices
+SET valid = daterange(lower(valid), DATE '2026-06-01')   -- same start, up to but not including June 1
+WHERE item = 'pen' AND upper_inf(valid);                 -- only the period with no end
+INSERT INTO prices VALUES ('pen', 4, '[2026-06-01,)');
+COMMIT;
+```
+
+Even with this table, the price paid is still written in the order. The table of periods only knows what the price was supposed to be. With a discount or a mistake at the till, the money that was paid is a different number.
+
+## Check yourself
+
+<Quiz questions={HISTORY_IS_NOT_A_COPY_QUIZ} />
+
+## Sources
+
+- [Further Normalization of the Data Base Relational Model (E. F. Codd, IBM RJ909, 1971)](https://forum.thethirdmanifesto.com/wp-content/uploads/asgarosforum/987737/00-efc-further-normalization.pdf): a functional dependency has to hold at every moment, not just in the rows of today (page 2)
+- [Temporal features in SQL:2011 (K. Kulkarni, J.-E. Michels, SIGMOD Record 41(3), 2012)](https://sigmodrecord.org/publications/sigmodRecord/1209/pdfs/07.industry.kulkarni.pdf): periods that include their start and leave out their end (page 35), and primary keys whose periods do not overlap (page 37)
+- [Range Types](https://www.postgresql.org/docs/19/rangetypes.html), [CREATE TABLE](https://www.postgresql.org/docs/19/sql-createtable.html), [btree_gist](https://www.postgresql.org/docs/19/btree-gist.html) (PostgreSQL 19 documentation): `daterange` and the meaning of its brackets, what `WITHOUT OVERLAPS` does, and the same constraint written with `EXCLUDE`
+- [PostgreSQL 18 Release Notes](https://www.postgresql.org/docs/18/release-18.html): the version that added `WITHOUT OVERLAPS`
+- We ran the examples on PostgreSQL 19.0 to check the results and the error. The `DETAIL` line of the error is left out.

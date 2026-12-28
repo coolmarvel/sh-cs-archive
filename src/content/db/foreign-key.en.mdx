@@ -1,0 +1,134 @@
+import { ForeignKeyScene } from "@/animations/foreign-key/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { FOREIGN_KEY_QUIZ } from "./foreign-key.quiz";
+
+A cookbook says, "For the sauce, see page 48." If page 48 has been torn out, you cannot make the dish. And the book will not warn you that the page is gone.
+
+Splitting tables creates this kind of "see page so-and-so". An order holds only the number of the customer, and the name and the city are looked up in the customer table. The rule by which the database makes sure that the row pointed to is always there is a **foreign key**.
+
+## At a glance
+
+- Foreign key: a rule that the values of this column must exist in that table. A statement that breaks it is refused.
+- It guards both sides. It stops a number that is not there, and it stops deleting a row that something points to.
+- You can decide what happens to the rows that point to a deleted row. The usual choices are to refuse, to delete them too, or to leave a blank.
+- A blank (`NULL`) is not checked. If the value has to be there, add `NOT NULL` as well.
+
+## Watch it work
+
+In the first two scenarios, the orders are on the left and the customers on the right, and an arrow goes from each order to its customer. The pill at the bottom says whether there is a foreign key and what was declared for deletes. Columns with a violet heading are primary keys.
+
+Blue is the customer we are looking at and the cells that point to it, red is a number with nowhere to go, whose arrow breaks off, and anything refused, and orange is a cell just changed. If adding or deleting a row is refused, that row also gets a cross. A dashed outline is a deleted row or a blanked cell, and gray is everything else.
+
+In the last scenario, the small cells are the rows of the order table, and the blue ones were read. The box just below the customer being deleted (to its right on a narrow screen) is the index on the customer number. A dashed outline means there is none, and teal means there is one.
+
+The pill is what the search found, and the bars show the time it takes to delete one customer.
+
+<ForeignKeyScene />
+
+Four places are worth a look.
+
+- A number that is not there, [step 2](?s=0&step=2#anim-1): a foreign key also checks the rows that are already there. It cannot be added until the wrong one is corrected.
+- Deleting the row it points to, [step 1](?s=1&step=1#anim-1): adding an order is not the only thing it guards. It also guards the row that is pointed to.
+- Deleting the row it points to, [step 4](?s=1&step=4#anim-1): leaving a blank saves the order but loses whose it was.
+- The search behind it, [step 1](?s=2&step=1#anim-1): this customer has no orders. Even so, finding that out means reading all of them.
+
+## The table that points and the table pointed to
+
+In this lesson, the key of a customer is a [number](/en/learn/db/natural-and-surrogate-keys/), and orders hold that number.
+
+```sql
+CREATE TABLE customers (id int PRIMARY KEY, name text NOT NULL);
+CREATE TABLE orders (
+  order_no    int PRIMARY KEY,
+  customer_id int NOT NULL,
+  FOREIGN KEY (customer_id) REFERENCES customers (id)
+);
+INSERT INTO customers VALUES (1, 'Mia'), (2, 'Jon');
+INSERT INTO orders VALUES (1, 1), (2, 2), (3, 1);
+```
+
+A foreign key can only point to columns that never repeat in the other table, that is, to a primary key or to columns with a unique constraint or a unique index. On the pointing side, repeats are fine, because one customer can place many orders.
+
+```text
+INSERT INTO orders VALUES (4, 9);
+ERROR:  insert or update on table "orders" violates foreign key constraint "orders_customer_id_fkey"
+DETAIL:  Key (customer_id)=(9) is not present in table "customers".
+
+DELETE FROM customers WHERE id = 1;
+ERROR:  update or delete on table "customers" violates foreign key constraint "orders_customer_id_fkey" on table "orders"
+DETAIL:  Key (id)=(1) is still referenced from table "orders".
+```
+
+When everything that is pointed to is there, we speak of **referential integrity**. It must also hold if another connection deletes the customer at the very moment an order goes in. So until the transaction that added the order ends, the [row of the customer is held](/en/learn/db/shared-and-exclusive-locks/): nobody can delete it or change its number.
+
+## What should happen on a delete
+
+You write it after the foreign key, with `ON DELETE`. The same choices exist for changing the number, with `ON UPDATE`.
+
+| What you write | When the customer is deleted | Fits |
+|---|---|---|
+| Nothing (`NO ACTION`) | It is refused if there are orders | Two separate things: customers and orders |
+| `RESTRICT` | The same, and the check cannot be put off until later | The same |
+| `CASCADE` | The rows that point to it are deleted too | One is part of the other: an order and its lines |
+| `SET NULL` | The cells that point to it are blanked | Something optional: a product and its manager |
+
+PostgreSQL also has the rarer `SET DEFAULT`, which writes the default value of the column.
+
+If yet another table points to those rows with `CASCADE`, the delete goes on to that table too. You cannot see how far a single statement will reach, so use it only where one thing really is part of the other.
+
+## A blank is not checked
+
+If the pointing cell is `NULL`, the foreign key lets it through. That makes it possible to write "no manager yet", but a value you simply forgot gets through as well. Every order must have a customer, which is why the table above also says `NOT NULL`.
+
+`SET NULL` does not suit such a table. The cell cannot be blank, so deleting the customer ends in an error. The scene, where the cell does go blank, shows a table without `NOT NULL`.
+
+If the foreign key is a pair of columns, one blank is enough to get through, unless you say otherwise. The other column can then hold a value that does not exist, so put `NOT NULL` on both.
+
+## The index on the pointing side
+
+Before a customer is deleted, the database has to check that there are no orders left. Yet PostgreSQL does not create an [index on the pointing column](/en/learn/db/index-as-a-lookup/) when you add a foreign key. MySQL does.
+
+With a million orders, we deleted customers who had none. These times are from this PC, so compare the ratio, not the numbers.
+
+| Index on `orders (customer_id)` | Time to delete one customer |
+|---|---|
+| No | about 47 ms |
+| Yes | about 0.05 ms |
+
+For a thousand customers, that works out to 47 seconds against 0.05. If you never delete customers or change their numbers, and never look up orders by customer, you can do without the index.
+
+## Adding one to a table that is already wrong
+
+A table that was used without a foreign key may hold rows that point to nothing. They are easy to miss, because an inner join drops them without a word. So look for them first.
+
+```sql
+SELECT order_no, customer_id
+FROM orders o
+WHERE customer_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM customers c WHERE c.id = o.customer_id);
+```
+
+There is no need to wait until all of them are corrected. In PostgreSQL, `NOT VALID` leaves the old rows alone, but from then on checks every new row and every change to a customer number. Deleting a customer that an order points to is refused from then on, too.
+
+```sql
+-- to continue from the example above, first drop its constraint:
+-- ALTER TABLE orders DROP CONSTRAINT orders_customer_id_fkey;
+ALTER TABLE orders
+  ADD CONSTRAINT orders_customer_id_fkey
+  FOREIGN KEY (customer_id) REFERENCES customers (id) NOT VALID;
+-- once the wrong rows are corrected
+ALTER TABLE orders VALIDATE CONSTRAINT orders_customer_id_fkey;
+```
+
+`VALIDATE` fails while a wrong row is left. On a large table, doing it in two steps also means that [writers are not kept waiting for long](/en/learn/db/table-locks/).
+
+## Check yourself
+
+<Quiz questions={FOREIGN_KEY_QUIZ} />
+
+## Sources
+
+- [Constraints (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/ddl-constraints.html#DDL-CONSTRAINTS-FK): referential integrity, the columns that can be pointed to, what happens on a delete and which relationship it fits, `NULL` not being checked, no index being created
+- [ALTER TABLE (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/sql-altertable.html): `NOT VALID` and `VALIDATE CONSTRAINT`
+- [ri_triggers.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/utils/adt/ri_triggers.c): the check that holds the referenced row with `FOR KEY SHARE` when a row is added
+- The error messages and the times were checked directly on PostgreSQL 19.0. For the times, 50 customers were deleted at once, three times without the index and three times with it in turn, and the time was divided by 50. That MySQL creates the index was checked on 8.4.13.
