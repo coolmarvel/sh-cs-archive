@@ -60,6 +60,7 @@ import { SORTING_GROUP } from "./dsa/sorting.group";
 import { BFS_GROUP } from "./dsa/bfs.group";
 import { DFS_GROUP } from "./dsa/dfs.group";
 import { DP_GROUP } from "./dsa/dp.group";
+import { JOINS_GROUP } from "./db/joins.group";
 
 export type { CatalogNode, GroupEntry, LessonEntry, LessonStatus, Topic } from "./catalog-model";
 
@@ -289,63 +290,7 @@ export const TOPICS: readonly Topic[] = [
           en: "How queries work: joins, aggregation and indexes",
         },
         [
-          lesson({
-            slug: "sql-join",
-            title: { ko: "SQL 조인: 행이 짝지어지는 방법", en: "SQL joins: how rows are paired" },
-            summary: {
-              ko: "두 테이블의 행을 조건으로 짝짓는 법, INNER 와 OUTER 의 차이, ON 과 WHERE 의 함정, NULL, 중첩 루프와 해시 조인",
-              en: "Pairing rows of two tables by a condition: INNER vs OUTER, the ON versus WHERE trap, NULL, and nested loop and hash joins",
-            },
-            keywords: {
-              ko: [
-                "SQL",
-                "조인",
-                "JOIN",
-                "INNER JOIN",
-                "LEFT JOIN",
-                "RIGHT JOIN",
-                "FULL JOIN",
-                "외부 조인",
-                "내부 조인",
-                "Nested Loop",
-                "중첩 루프",
-                "해시 조인",
-                "병합 조인",
-                "NULL",
-                "실행 계획",
-                "ON",
-                "WHERE",
-                "NATURAL JOIN",
-                "USING",
-                "count",
-                "EXPLAIN",
-                "JDBC",
-              ],
-              en: [
-                "SQL",
-                "join",
-                "INNER JOIN",
-                "LEFT JOIN",
-                "RIGHT JOIN",
-                "FULL JOIN",
-                "outer join",
-                "inner join",
-                "nested loop",
-                "hash join",
-                "merge join",
-                "NULL",
-                "query plan",
-                "ON",
-                "WHERE",
-                "NATURAL JOIN",
-                "USING",
-                "count",
-                "EXPLAIN",
-                "JDBC",
-              ],
-            },
-            status: "published",
-          }),
+          JOINS_GROUP,
           lesson({
             slug: "sql-group-by",
             title: { ko: "SQL GROUP BY 와 집계", en: "SQL GROUP BY and aggregates" },

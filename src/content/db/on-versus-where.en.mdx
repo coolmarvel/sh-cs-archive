@@ -1,0 +1,80 @@
+import { OnVersusWhereScene } from "@/animations/on-versus-where/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ON_VERSUS_WHERE_QUIZ } from "./on-versus-where.quiz";
+
+We want a list of all customers, with their delivery orders beside them if they have any. So we write a [`LEFT JOIN`](/en/learn/db/outer-join-keeps-rows/) and put the condition "delivery" at the end. And every customer without a delivery order disappears.
+
+The condition was right. The **place** was wrong. A condition in `ON` and a condition in `WHERE` are asked at different times.
+
+## At a glance
+
+- `ON` is asked while pairing. If it is not true, there is no pair, but the left row of a `LEFT JOIN` stays.
+- `WHERE` is asked after everything is joined. Rows for which it is not true go.
+- A row without a partner has NULLs on the right. Compare them with `=` or `<` in `WHERE`, and the answer is unknown, so the row goes.
+- In an ordinary join, which keeps only the pairs, the result is the same either way.
+
+## Watch it work
+
+The two boxes at the top are `ON` and `WHERE`. The orange one is where we added the condition.
+
+Green is a row with a partner, or true. Gray is a row that made no pair, or false. Purple is a row without a partner, filled with NULL, or unknown. A dotted outline is an empty cell.
+
+<OnVersusWhereScene />
+
+Four places are worth a look.
+
+- In ON, [step 2](?s=0&step=2#anim-1): Jon does have an order, the pickup B. It made no pair because it is not a delivery, but Jon stays.
+- In WHERE, [step 2](?s=1&step=2#anim-1): Jon's row is false and Sue's is unknown. The reasons differ, but both go.
+- A left-side condition, [step 1](?s=2&step=1#anim-1): we only wanted customer 1, yet Jon and Sue are still there.
+- A left-side condition, [step 3](?s=2&step=3#anim-1): move the same condition to `WHERE`, and we get what we wanted.
+
+## The order in which things are asked
+
+```sql
+SELECT c.name, o.id
+FROM customers c
+LEFT JOIN orders o
+  ON o.customer_id = c.id AND o.delivery;
+```
+
+`o.delivery` is a column that is true for a delivery and false for a pickup.
+
+Read a query with a `LEFT JOIN` in this order.
+
+1. Make the pairs for which `ON` is true.
+2. Add each left row that has no pair at all, filled with NULL.
+3. Keep only the rows for which `WHERE` is true.
+
+A condition in `ON` comes before step 2. Customers who fail it are brought back in step 2. A condition in `WHERE` comes after step 2, and it filters the rows we took the trouble to add just like any others.
+
+## Where to put it
+
+| What we want to do | Where it goes |
+|---|---|
+| Keep the left rows, and choose which right rows to attach | `ON` |
+| Remove left rows | `WHERE` |
+| See only the rows without a partner | `o.id IS NULL` in `WHERE` |
+
+If we write `LEFT JOIN` but compare a column of the right table with `=` or `<` in `WHERE`, all the rows without a partner go. It is as if we had written plain `JOIN`. PostgreSQL notices this, and actually runs it as an ordinary join.
+
+They can stay if the question can be true for NULL, as with `IS NULL` or [`IS DISTINCT FROM`](/en/learn/db/null-in-comparisons/).
+
+## A fix that fails again
+
+To bring the lost customers back, some people add "NULL is fine too" to the `WHERE`.
+
+```sql
+WHERE o.delivery OR o.id IS NULL
+```
+
+Sue comes back, but Jon does not. Jon had a partner, the pickup B, so no row filled with NULL was ever added for Jon. The right fix is to move the condition to `ON`.
+
+## Check yourself
+
+<Quiz questions={ON_VERSUS_WHERE_QUIZ} />
+
+## Sources
+
+- [Table Expressions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/queries-table-expressions.html): a condition in `ON` is processed before the join, one in `WHERE` after it, with an example
+- [SELECT (SQLite documentation)](https://www.sqlite.org/lang_select.html): the extra rows of an outer join are added after `ON` and before `WHERE`
+- We ran the examples on PostgreSQL 19.0 and SQLite 3.49.1 to check the results. The query plan of PostgreSQL 19.0 showed that it becomes an ordinary join.

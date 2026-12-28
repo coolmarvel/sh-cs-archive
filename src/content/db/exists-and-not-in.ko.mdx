@@ -1,0 +1,84 @@
+import { ExistsAndNotInScene } from "@/animations/exists-and-not-in/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { EXISTS_AND_NOT_IN_QUIZ } from "./exists-and-not-in.quiz";
+
+손님 명부에서 한 번이라도 주문한 사람에게 표시를 합니다. 주문 전표를 넘기다 그 손님의 것이 하나 나오면 표시하고 다음 손님으로 갑니다. 몇 건인지는 묻지 않았으니 끝까지 셀 필요가 없습니다.
+
+`EXISTS` 가 이런 물음입니다. 거꾸로 '한 번도 주문하지 않은 손님' 을 찾을 때 `NOT IN` 을 쓰기도 하는데, 목록에 NULL 이 하나만 끼어도 답이 통째로 사라집니다.
+
+## 한눈에 보기
+
+- `EXISTS` 는 맞는 줄이 하나라도 있는지만 묻는다. 여럿이어도 결과에는 한 번만 나온다.
+- `NOT EXISTS` 는 맞는 줄이 하나도 없는 것을 고른다.
+- `NOT IN` 은 하나하나와 다른지 묻고 `AND` 로 잇는 것과 같다. 목록에 NULL 이 있으면 참이 될 수 없다.
+- 없는 것을 찾을 때는 `NOT EXISTS` 를 쓰는 편이 안전하다.
+
+## 애니메이션으로 보기
+
+주황 상자가 지금 던진 물음입니다. 파랑은 지금 묻는 손님, 초록은 참과 결과에 남은 손님, 빨강은 빠진 손님입니다. 회색은 거짓이거나 짝이 없거나 아직 보지 않은 줄, 보라는 모름, 남색은 견주는 식과 손님입니다. 점선은 빈칸, 흐린 줄은 볼 필요가 없던 줄입니다.
+
+<ExistsAndNotInScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 하나라도 있으면 [2단계](?s=0&step=2#anim-1): A 하나로 답이 정해졌다. 민지의 다른 주문 C 는 보지도 않았다.
+- 하나도 없으면 [3단계](?s=1&step=3#anim-1): D 는 모름이다. 참이 아니니 '맞는 주문' 으로 치지 않는다.
+- NOT IN 에 NULL 이 끼면 [2단계](?s=2&step=2#anim-1): 참 셋에 모름 하나를 `AND` 로 이었더니 전체가 모름이 됐다.
+- NOT IN 에 NULL 이 끼면 [3단계](?s=2&step=3#anim-1): 오류는 없다. 결과가 비었을 뿐이라 정말 아무도 없는 것처럼 보인다.
+
+## SQL 로 쓰면
+
+```sql
+SELECT c.name
+FROM customers c
+WHERE NOT EXISTS (SELECT 1 FROM orders o
+                  WHERE o.customer_id = c.id);
+```
+
+괄호 안의 질의는 줄이 나오는지만 봅니다. 무슨 값을 내는지는 상관없어서 흔히 `SELECT 1` 이라고 적습니다. 앞의 `NOT` 을 떼면 주문한 적이 있는 손님이 나옵니다.
+
+같은 물음을 여러 방법으로 쓸 수 있습니다.
+
+| 방법 | 있는 것 고르기 | 없는 것 고르기 |
+|---|---|---|
+| `EXISTS` | `EXISTS (...)` | `NOT EXISTS (...)` |
+| `IN` | `id IN (...)` | `id NOT IN (...)`. NULL 이 끼면 0줄 |
+| 조인 | `JOIN` 뒤에 `DISTINCT c.id, c.name` 으로 겹친 손님을 하나로 | `LEFT JOIN` 뒤에 [`IS NULL`](/learn/db/outer-join-keeps-rows/) |
+
+`IN` 은 NULL 이 끼어도 괜찮습니다. 하나라도 같으면 참이고, 같은 것이 없을 때의 모름은 거짓처럼 빠지니 결과가 같습니다. 뒤집어 묻는 `NOT IN` 에서만 탈이 납니다.
+
+## 한쪽 줄만 남기는 조인
+
+`EXISTS` 와 `NOT EXISTS` 는 두 표를 견주지만 결과에는 한쪽 표의 줄만 남습니다. 짝이 있는 줄만 남기는 것을 세미 조인(semijoin), 짝이 없는 줄만 남기는 것을 안티 조인(antijoin)이라고 합니다. PostgreSQL 이 보여 주는 실행 계획에도 이 이름이 나옵니다.
+
+## NOT IN 은 느려지기도 한다
+
+NULL 이 있을 수 있다는 것만으로도 느려질 때가 있습니다. PostgreSQL 에 손님 10만 명과 주문 20만 건을 넣고, 한 번도 주문하지 않은 손님을 세어 보았습니다. 세 번 모두 적힌 값이 같고 NULL 은 하나도 없습니다.
+
+묻는 방법과, 주문의 손님 번호 열에 '비어 있을 수 없다'(`NOT NULL`)고 적어 두었는지만 다릅니다.
+
+| 물음 | 손님 번호 열 | 걸린 시간 |
+|---|---|---|
+| `NOT EXISTS` | 비어 있을 수 있음 | 0.05초 |
+| `NOT IN` | 비어 있을 수 없음 | 0.05초 |
+| `NOT IN` | 비어 있을 수 있음 | 5분 38초 |
+
+NULL 이 있을 수 있으면 PostgreSQL 은 `NOT IN` 을 안티 조인으로 바꾸지 못합니다. 목록이 메모리에 들어갈 만큼 작으면 [해시 표](/learn/dsa/hash-table-slots/)에 담아 빨리 묻지만, 크면 손님마다 목록을 처음부터 훑습니다. 여기서는 주문 15만 건과 16만 건 사이에서 갈렸습니다.
+
+비어 있을 수 없는 열이면 안티 조인으로 바꾸는데, 이것은 PostgreSQL 19 부터입니다. 그 전 판에서는 가운데 줄도 느릴 수 있습니다.
+
+주문이 10만 건일 때는 0.03초였습니다. 적은 자료로 시험할 때는 멀쩡하다가 자료가 늘면 갑자기 느려지는 까닭입니다.
+
+그래도 `NOT IN` 이 늘 나쁜 것은 아닙니다. 묻는 열에도 목록에도 NULL 이 있을 수 없으면 뜻이 어긋나지 않습니다. 손님 번호로 `id NOT IN (3, 5)` 라고 묻는 것이 그렇습니다.
+
+## 확인 퀴즈
+
+<Quiz questions={EXISTS_AND_NOT_IN_QUIZ} />
+
+## 출처
+
+- [Subquery Expressions (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/functions-subquery.html): `EXISTS` 는 줄이 하나라도 나오는지만 본다, NULL 이 낀 `NOT IN` 은 참이 아니라 NULL
+- [Release 19 (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/release-19.html): NULL 이 없으면 `NOT IN` 도 안티 조인으로 바꾼다. 19 에서 새로 생겼다
+- [Don't Do This (PostgreSQL 위키)](https://wiki.postgresql.org/wiki/Don%27t_Do_This#Don.27t_use_NOT_IN): `NOT IN` 대신 `NOT EXISTS` 를 권하는 두 가지 까닭
+- [Join, 관계 대수 (영어 위키백과)](https://en.wikipedia.org/wiki/Join_(relational_algebra)): 세미 조인과 안티 조인
+- 예의 결과는 PostgreSQL 19.0 과 SQLite 3.49.1 에서, 시간과 실행 계획은 PostgreSQL 19.0 에서 직접 돌려 확인했습니다. 시간은 작업 메모리(`work_mem`)를 기본값 4MB 로 두고 일꾼 하나로, 표를 메모리에 올린 뒤 쟀습니다. 0.05초와 0.03초는 다섯 번 가운데 가장 빠른 값, 5분 38초는 한 번 잰 값입니다.

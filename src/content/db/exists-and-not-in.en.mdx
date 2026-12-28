@@ -1,0 +1,84 @@
+import { ExistsAndNotInScene } from "@/animations/exists-and-not-in/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { EXISTS_AND_NOT_IN_QUIZ } from "./exists-and-not-in.quiz";
+
+We go through the customer book and mark everyone who has ever ordered. We leaf through the order slips, and as soon as one belongs to the customer, we make the mark and move on. Nobody asked how many there are, so there is no need to count to the end.
+
+That is the question `EXISTS` asks. For the opposite, "customers who have never ordered", some people use `NOT IN`. But a single NULL in the list makes the whole answer disappear.
+
+## At a glance
+
+- `EXISTS` only asks whether there is at least one matching row. Even if there are several, the customer appears once.
+- `NOT EXISTS` picks the ones without a single matching row.
+- `NOT IN` is the same as asking "different?" for each value, joined by `AND`. With a NULL in the list, it can never be true.
+- To find what is missing, `NOT EXISTS` is the safer choice.
+
+## Watch it work
+
+The orange box is the question being asked. Blue is the customer we are asking about, green is true, or a customer who stays in the result, and red a customer who is left out. Gray is false, or a row that has no partner or was not looked at yet. Purple is unknown, dark blue a comparison or a customer, and a dotted outline an empty cell. Dimmed rows are those we had no need to look at.
+
+<ExistsAndNotInScene />
+
+Four places are worth a look.
+
+- At least one, [step 2](?s=0&step=2#anim-1): A alone settles it. Mia's other order, C, was not even looked at.
+- None at all, [step 3](?s=1&step=3#anim-1): D is unknown. That is not true, so it does not count as a matching order.
+- NOT IN with a NULL, [step 2](?s=2&step=2#anim-1): three times true and one unknown, joined by `AND`, make the whole thing unknown.
+- NOT IN with a NULL, [step 3](?s=2&step=3#anim-1): there is no error. The result is just empty, as if there really were nobody.
+
+## In SQL
+
+```sql
+SELECT c.name
+FROM customers c
+WHERE NOT EXISTS (SELECT 1 FROM orders o
+                  WHERE o.customer_id = c.id);
+```
+
+All that matters about the query in parentheses is whether it gives any rows. The values in them do not matter, so people often write `SELECT 1`. Without the `NOT`, we get the customers who have ordered.
+
+The same question can be written in several ways.
+
+| Way | Pick those that have one | Pick those that have none |
+|---|---|---|
+| `EXISTS` | `EXISTS (...)` | `NOT EXISTS (...)` |
+| `IN` | `id IN (...)` | `id NOT IN (...)`. No rows if there is a NULL |
+| Join | `JOIN`, then merge repeated customers with `DISTINCT c.id, c.name` | `LEFT JOIN`, then [`IS NULL`](/en/learn/db/outer-join-keeps-rows/) |
+
+`IN` is fine with a NULL. One equal value makes it true, and when there is none, unknown is dropped just like false, so the result is the same. Only the reversed question, `NOT IN`, gets into trouble.
+
+## Joins that keep one side only
+
+`EXISTS` and `NOT EXISTS` compare two tables, but only rows of one of them end up in the result. Keeping the rows that have a partner is called a semijoin, and keeping those that have none an antijoin. The query plans that PostgreSQL shows use these names too.
+
+## NOT IN can be slow as well
+
+Sometimes the mere possibility of a NULL makes a query slow. We gave PostgreSQL 100,000 customers and 200,000 orders and counted the customers without a single order. The values were the same all three times, with no NULL anywhere.
+
+Only two things differ: how we ask, and whether the customer number in the orders was declared `NOT NULL`, that is, never empty.
+
+| Question | Customer number | Time |
+|---|---|---|
+| `NOT EXISTS` | may be empty | 0.05 s |
+| `NOT IN` | never empty | 0.05 s |
+| `NOT IN` | may be empty | 5 min 38 s |
+
+If there could be a NULL, PostgreSQL cannot turn `NOT IN` into an antijoin. A list small enough for memory goes into a [hash table](/en/learn/dsa/hash-table-slots/) and is quick to ask. A larger one is read from the start for every customer. Here the turning point was between 150,000 and 160,000 orders.
+
+With a column that is never empty, it can. But that is new in PostgreSQL 19. In older versions the middle row can be slow as well.
+
+With 100,000 orders it took 0.03 seconds. That is how a query can look fine in a small test and then suddenly slow down as the data grows.
+
+That does not make `NOT IN` bad in every case. If neither the column we ask about nor the list can hold a NULL, it means what we expect. Asking `id NOT IN (3, 5)` about the customer number is one such case.
+
+## Check yourself
+
+<Quiz questions={EXISTS_AND_NOT_IN_QUIZ} />
+
+## Sources
+
+- [Subquery Expressions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/functions-subquery.html): `EXISTS` only looks at whether any row is returned, and `NOT IN` with a NULL is NULL, not true
+- [Release 19 (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/release-19.html): `NOT IN` is turned into an antijoin too when there are no NULLs, which is new in 19
+- [Don't Do This (PostgreSQL wiki)](https://wiki.postgresql.org/wiki/Don%27t_Do_This#Don.27t_use_NOT_IN): two reasons to prefer `NOT EXISTS` to `NOT IN`
+- [Join, relational algebra (Wikipedia)](https://en.wikipedia.org/wiki/Join_(relational_algebra)): semijoins and antijoins
+- We ran the examples on PostgreSQL 19.0 and SQLite 3.49.1 to check the results. The times and query plans are from PostgreSQL 19.0. For the times, working memory (`work_mem`) was at its default of 4 MB, with a single worker and the tables already in memory. The 0.05 and 0.03 seconds are the best of five runs; the 5 min 38 s was measured once.
