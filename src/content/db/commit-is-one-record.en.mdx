@@ -1,0 +1,88 @@
+import { CommitIsOneRecordScene } from "@/animations/commit-is-one-record/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { COMMIT_IS_ONE_RECORD_QUIZ } from "./commit-is-one-record.quiz";
+
+A hundred sheets of paper all say "request no. 12". When the request is approved, nobody goes through the hundred sheets with a stamp. It is enough to write "approved" once, next to number 12 in the ledger.
+
+A commit in a database works like this. A [version](/en/learn/db/row-versions/) carries only the number of a transaction, and how that number ended is written in a ledger of its own. So even after a million rows were changed, a commit changes one entry.
+
+## At a glance
+
+- A version carries only a number. How each number ended is kept in a **status table**.
+- A commit changes one entry in the status table. It does not go looking for the rows that were changed.
+- A rollback is one entry, too. The rows it wrote are still there, but nobody can see them.
+- The first reader marks the result on the row. So even a plain `SELECT` can change a page.
+
+## Watch it work
+
+On the left (on top, on a narrow screen) is one page of a table, and at the top right (bottom left) is the status table. The remaining box is the transaction at work. This is what happens in PostgreSQL. The number of the deleter is left out, because it is not used here.
+
+In the status table, green means committed, orange means running and red means rolled back. On the page, a green row is visible to the reader and a faded one is not.
+
+Blue is the reader and the number it looks up, and a dashed outline is a mark that is still empty. On a wide screen, the arrow points to what is being read or changed.
+
+<CommitIsOneRecordScene />
+
+Four places are worth a look.
+
+- A commit, [step 2](?s=0&step=2#anim-1): the only thing that changes is the entry of 12. The four rows stay as they are.
+- A rollback, [step 1](?s=1&step=1#anim-1): a rollback is one entry as well. It does not delete the rows.
+- A rollback, [step 2](?s=1&step=2#anim-1): the rows are on the page, and T2 sees none of them.
+- The first reader, [step 3](?s=2&step=3#anim-1): T2 only reads, and it changes the contents of the page.
+
+## Two bits for each number
+
+PostgreSQL keeps the statuses in a place called `pg_xact`, in the order of the numbers. Two bits per number are enough to tell running, committed and rolled back apart. One 8 KB page holds 32,768 numbers.
+
+You can ask how a recent number ended. The number here is the one from the scene.
+
+```sql
+SELECT pg_xact_status('12');   -- committed
+```
+
+The answer is `in progress` while it is running and `aborted` if it was rolled back. Each savepoint that is followed by a write takes one more number, so the commit changes that many more entries.
+
+## The rows are the same before and after a commit
+
+We added 100,000 rows and compared all 443 pages of the table right before and right after the commit. **Not a single byte was different.**
+
+What a commit waits for is something else: writing the record "12 has committed" to the log and getting it onto the disk. The lesson on [crashes and recovery](/en/learn/db/wal-crash-recovery/) explains why a commit survives a sudden power cut.
+
+## Reading alone can change a page
+
+Looking up the status table for every row would be slow. So whoever looks it up first marks the row as "committed" or "rolled back", and later readers only check the mark. These marks are called **hint bits**.
+
+We added 100,000 rows, had them written to disk and ran the same `SELECT count(*)` twice.
+
+| Run | Pages read | Pages changed |
+|---|---|---|
+| first | 443 | 443 |
+| second | 443 | 0 |
+
+The changed pages have to be written to disk again later. That is one reason why the first read after a large insert or update can be surprisingly heavy. When we ran `VACUUM` right after the insert, even the first `SELECT` changed no pages.
+
+In PostgreSQL 19, the same read may also note that a page is [visible to everyone](/en/learn/db/covering-index/). The numbers above count only the pages of the table.
+
+## After a sudden power cut
+
+A number that was running is left without a commit record. PostgreSQL treats a number that is neither committed nor running **as rolled back**. Nobody has to find and delete the half-finished rows. They are simply not visible.
+
+We shut the server down abruptly while it was adding 100,000 rows and started it again. The status of that number was `aborted`, and not one of the rows was visible.
+
+## The cleaning up is still to come
+
+A rollback is over quickly, but in return the invisible rows take up space. When we added 100,000 rows and rolled back, the file of the table still had its 443 pages.
+
+Some databases write the old values somewhere else and put them back one by one in a rollback. The lesson on [undo logs](/en/learn/db/undo-log/) compares the two.
+
+## Check yourself
+
+<Quiz questions={COMMIT_IS_ONE_RECORD_QUIZ} />
+
+## Sources
+
+- [Database File Layout (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/storage-file-layout.html): transaction statuses are kept in `pg_xact`
+- [Routine Vacuuming (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/routine-vacuuming.html): a status takes two bits per number
+- [System Information Functions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/functions-info.html): the three answers of `pg_xact_status`
+- [heapam_visibility.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/access/heap/heapam_visibility.c): when rows are marked, and the rule that a number neither committed nor running has aborted or crashed
+- The bytes of the pages, the number of changed pages and the status after the sudden shutdown come from PostgreSQL 19.0, with automatic cleaning turned off.

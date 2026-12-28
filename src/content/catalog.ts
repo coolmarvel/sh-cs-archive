@@ -64,6 +64,7 @@ import { JOINS_GROUP } from "./db/joins.group";
 import { GROUP_BY_GROUP } from "./db/group-by.group";
 import { INDEXES_GROUP } from "./db/indexes.group";
 import { ISOLATION_GROUP } from "./db/isolation.group";
+import { MVCC_GROUP } from "./db/mvcc.group";
 import { LOCKS_GROUP } from "./db/locks.group";
 
 export type { CatalogNode, GroupEntry, LessonEntry, LessonStatus, Topic } from "./catalog-model";
@@ -395,57 +396,7 @@ export const TOPICS: readonly Topic[] = [
           ko: "동시에 도는 트랜잭션을 떼어 놓는 법: 격리 수준, MVCC, 잠금",
           en: "Keeping concurrent transactions apart: isolation levels, MVCC and locks",
         },
-        [
-          ISOLATION_GROUP,
-          lesson({
-            slug: "mvcc-snapshots",
-            title: { ko: "MVCC 와 스냅숏", en: "MVCC and snapshots" },
-            summary: {
-              ko: "PostgreSQL 이 행을 제자리에서 고치지 않고 버전을 더 쓰는 방식, xmin 과 xmax, 스냅숏의 판정 규칙, VACUUM 과 긴 트랜잭션, HOT, 트랜잭션 ID 의 한 바퀴와 얼리기, 그리고 언두 로그를 쓰는 InnoDB 와의 차이",
-              en: "How PostgreSQL writes new row versions instead of changing rows in place: xmin and xmax, the snapshot visibility rule, VACUUM and long transactions, HOT, transaction ID wraparound and freezing, and how InnoDB's undo logs differ",
-            },
-            keywords: {
-              ko: [
-                "MVCC",
-                "다중 버전",
-                "스냅숏",
-                "xmin",
-                "xmax",
-                "ctid",
-                "트랜잭션 ID",
-                "VACUUM",
-                "autovacuum",
-                "죽은 튜플",
-                "HOT",
-                "얼리기",
-                "wraparound",
-                "pg_xact",
-                "힌트 비트",
-                "언두 로그",
-              ],
-              en: [
-                "MVCC",
-                "multiversion",
-                "snapshot",
-                "xmin",
-                "xmax",
-                "ctid",
-                "transaction ID",
-                "VACUUM",
-                "autovacuum",
-                "dead tuple",
-                "HOT",
-                "freeze",
-                "wraparound",
-                "pg_xact",
-                "hint bits",
-                "undo log",
-              ],
-            },
-            status: "published",
-          }),
-          LOCKS_GROUP,
-        ],
+        [ISOLATION_GROUP, MVCC_GROUP, LOCKS_GROUP],
       ),
       group(
         "recovery",

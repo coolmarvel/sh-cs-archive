@@ -1,0 +1,96 @@
+import { WhichVersionIsVisibleScene } from "@/animations/which-version-is-visible/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WHICH_VERSION_IS_VISIBLE_QUIZ } from "./which-version-is-visible.quiz";
+
+개표소마다 '끝남' 이나 '세는 중' 이라고 적힌 상황판을 밤 9시에 사진으로 찍어 둡니다. 이 사진을 든 사람은 '끝남' 인 곳의 결과만 믿습니다. 세는 중이던 곳은 나중에 끝나더라도 사진으로는 알 수 없습니다.
+
+데이터베이스의 **스냅숏**(snapshot)이 이런 사진입니다. 표의 값을 베껴 두는 것이 아니라, 그 순간 어느 트랜잭션이 끝났는지를 적어 둡니다. 한 줄에 [버전](/learn/db/row-versions/)이 여럿일 때 이 사진을 보고 하나를 고릅니다.
+
+## 한눈에 보기
+
+- 스냅숏은 표의 사본이 아니다. 찍은 순간 **누가 끝났고 누가 하는 중인지** 적은 것이다.
+- 넣은 쪽이 확정했고, 지운 쪽이 없거나 끝나지 않았거나 되돌렸으면 그 버전이 보인다.
+- 찍을 때 끝나지 않은 일은, 나중에 확정해도 그 스냅숏으로는 보이지 않는다.
+- PostgreSQL 에서는 격리 수준이 달라도 고르는 규칙이 같다. 스냅숏을 **언제 새로 찍는지**가 다르다.
+
+## 애니메이션으로 보기
+
+왼쪽(좁은 화면에서는 위)이 표의 한 페이지이고, 오른쪽(아래)이 번호마다의 지금 상태와 T3 이 찍어 둔 스냅숏입니다. 버전에 적힌 번호 둘을 스냅숏과 상태에서 찾아, 보일지 말지 정합니다. PostgreSQL 에서 일어나는 일입니다.
+
+스냅숏에서 청록은 끝남, 주황은 하는 중, 점선은 아직 쓰이지 않은 번호입니다. 살피는 버전의 번호 칸도 같은 색으로 바뀝니다. 지금의 상태에서는 초록이 확정입니다.
+
+페이지에서 초록은 보이는 버전, 흐려진 것은 보이지 않는 버전입니다. 점선은 빈자리나 지운 쪽이 없는 칸입니다.
+
+<WhichVersionIsVisibleScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 스냅숏으로 고르기 [3단계](?s=0&step=3#anim-1): 지운 번호가 적혀 있어도 그 12번은 하는 중이다. 그래서 B 100 이 보인다.
+- 스냅숏으로 고르기 [4단계](?s=0&step=4#anim-1): B 80 은 표에 이미 쓰여 있지만, T3 에게는 없는 것과 같다.
+- 그 뒤에 확정하면 [1단계](?s=1&step=1#anim-1): 12번이 확정해도 스냅숏에는 하는 중으로 남아 있다.
+- 늦게 온 번호 [2단계](?s=2&step=2#anim-1): 찍을 때 없던 번호는, 지금 확정했더라도 끝나지 않은 것으로 친다.
+
+## 고르는 규칙
+
+| 넣은 쪽 | 지운 쪽 | 이 버전은 |
+|---|---|---|
+| 확정 | 없음 | 보인다 |
+| 확정 | 하는 중이거나 되돌림 | 보인다 |
+| 확정 | 확정 | 보이지 않는다 |
+| 하는 중이거나 되돌림 | 무엇이든 | 보이지 않는다 |
+
+여기서 '하는 중' 은 **스냅숏을 찍을 때** 끝나지 않았다는 뜻입니다. 끝났다고 적혀 있으면 확정인지 되돌림인지는 [상태를 적어 둔 곳](/learn/db/commit-is-one-record/)에서 찾습니다. 한 번 끝난 트랜잭션의 상태는 바뀌지 않으니 언제 찾아도 같습니다.
+
+예외는 **내가 한 일**입니다. 같은 트랜잭션의 앞 문장에서 넣거나 지운 것은 확정하기 전이라도 바로 칩니다.
+
+## 스냅숏에 적히는 셋
+
+PostgreSQL 은 물어보면 스냅숏을 보여 줍니다. 장면의 첫 시나리오와 같은 순간에 물어본 답입니다. 번호는 장면에 맞춰 바꿨습니다.
+
+```sql
+SELECT pg_current_snapshot();   -- 12:14:12
+```
+
+| 자리 | 값 | 뜻 |
+|---|---|---|
+| 첫째 | 12 | 이보다 작은 번호는 모두 끝났다 |
+| 둘째 | 14 | 이 번호부터는 아직 끝난 적이 없다 |
+| 셋째 | 12 | 그 사이에서 아직 하는 중인 번호들 |
+
+셋째가 필요한 까닭은 **번호의 차례와 끝나는 차례가 다르기** 때문입니다. 장면에서는 13번이 12번보다 먼저 끝났습니다. '13번까지 끝났다' 고만 적으면, 하는 중인 12번의 값까지 보게 됩니다.
+
+표가 아무리 커도 이런 번호 몇 개만 적힙니다. 하는 중인 트랜잭션이 많을 때만 셋째가 길어집니다. MySQL(InnoDB)의 스냅숏에도 같은 셋이 적힙니다.
+
+## 번호는 처음 쓸 때 받는다
+
+PostgreSQL 의 트랜잭션은 `BEGIN` 이 아니라 처음 쓸 때 번호를 받습니다. 그래서 읽기만 하는 T3 에게는 번호가 없습니다.
+
+T1 이 먼저 `BEGIN` 을 보내고 읽기만 하는 사이에, T2 가 줄을 먼저 고쳐 보았습니다. 이어서 T1 도 고치니, 먼저 시작한 T1 의 번호가 T2 의 번호보다 컸습니다.
+
+## 수준마다 다른 것은 찍는 때
+
+PostgreSQL 에서는 이렇습니다.
+
+| 수준 | 스냅숏을 찍는 때 | 12번이 확정한 뒤 B 를 읽으면 |
+|---|---|---|
+| `READ COMMITTED` | 문장마다 | 80 |
+| `REPEATABLE READ` | 트랜잭션의 첫 문장에서 한 번 | 100 |
+
+스냅숏을 물어보아도 그렇습니다. 12번이 확정한 뒤 `READ COMMITTED` 의 답은 14 보다 작은 번호가 모두 끝났다는 뜻의 `14:14:` 로 바뀌었고, `REPEATABLE READ` 의 답은 `12:14:12` 그대로였습니다.
+
+MySQL 의 `REPEATABLE READ` 는 트랜잭션의 첫 문장이 아니라, 표를 읽는 첫 보통 `SELECT` 에서 스냅숏을 찍습니다.
+
+두 수준에서 무엇이 달라지는지는 [READ COMMITTED](/learn/db/read-committed/) 와 [REPEATABLE READ](/learn/db/repeatable-read/) 레슨에 있습니다.
+
+## 확인 퀴즈
+
+<Quiz questions={WHICH_VERSION_IS_VISIBLE_QUIZ} />
+
+## 출처
+
+- [System Information Functions (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/functions-info.html): 스냅숏에 적히는 셋의 뜻과 `pg_current_snapshot`
+- [Transactions and Identifiers (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/transaction-id.html): 번호를 처음 쓸 때 차례로 받는다는 것, 시작한 차례와 다를 수 있다는 것
+- [Transaction Isolation (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/transaction-iso.html): 수준마다 스냅숏을 찍는 때
+- [heapam_visibility.c (PostgreSQL 19 소스)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/access/heap/heapam_visibility.c): 넣은 쪽과 지운 쪽을 차례로 보아 버전이 보이는지 정하는 규칙
+- [read0types.h (MySQL 8.4 소스)](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/include/read0types.h): InnoDB 의 스냅숏에 적히는 것
+- 보이는 값, 스냅숏의 값, 번호를 받는 때는 PostgreSQL 19.0 에 접속을 여럿 열어 직접 돌려 본 것입니다.

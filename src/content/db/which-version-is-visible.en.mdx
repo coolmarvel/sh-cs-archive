@@ -1,0 +1,96 @@
+import { WhichVersionIsVisibleScene } from "@/animations/which-version-is-visible/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WHICH_VERSION_IS_VISIBLE_QUIZ } from "./which-version-is-visible.quiz";
+
+On election night, at 9 o'clock, you take a photo of the board that says "done" or "counting" next to each polling station. Whoever holds this photo trusts only the stations marked "done". The others may finish later, but the photo will not show it.
+
+A **snapshot** in a database is a photo like this. It does not copy the values in the table. It notes which transactions were done at that moment. When a row has several [versions](/en/learn/db/row-versions/), the snapshot is used to pick one.
+
+## At a glance
+
+- A snapshot is not a copy of the table. It notes **who was done and who was still running** at the moment it was taken.
+- A version is visible if the one that added it has committed, and nobody has deleted it, or the deleter is not done or was rolled back.
+- Whatever was still unfinished when the snapshot was taken stays invisible to that snapshot, even if it commits later.
+- In PostgreSQL, the rule for picking a version is the same at every isolation level. What differs is **when a new snapshot is taken**.
+
+## Watch it work
+
+On the left (on top, on a narrow screen) is one page of a table. On the right (below) are the status of each number right now and the snapshot T3 has taken. The two numbers on a version are looked up in the snapshot and among the statuses to decide whether it is visible. This is what happens in PostgreSQL.
+
+In the snapshot, teal means done, orange means running, and a dashed outline is a number not used yet. The numbers on the version being looked at take on the same colors. In the status right now, green means committed.
+
+On the page, green is a visible version and a faded one is not visible. A dashed outline is an empty place, or a version nobody has deleted.
+
+<WhichVersionIsVisibleScene />
+
+Four places are worth a look.
+
+- Choosing with a snapshot, [step 3](?s=0&step=3#anim-1): there is a deleter on it, but that 12 is still running. So B 100 is visible.
+- Choosing with a snapshot, [step 4](?s=0&step=4#anim-1): B 80 is already written in the table, and for T3 it might as well not be there.
+- A commit afterwards, [step 1](?s=1&step=1#anim-1): 12 commits, but in the snapshot it is still marked as running.
+- A number that came later, [step 2](?s=2&step=2#anim-1): a number that did not exist when the snapshot was taken counts as not done, even though it has committed by now.
+
+## The rule
+
+| Added by | Deleted by | This version is |
+|---|---|---|
+| committed | nobody | visible |
+| committed | running or rolled back | visible |
+| committed | committed | not visible |
+| running or rolled back | anything | not visible |
+
+"Running" here means not done **when the snapshot was taken**. If the snapshot says that a transaction was done, [the place where statuses are kept](/en/learn/db/commit-is-one-record/) tells whether it committed or rolled back. Once a transaction is done its status never changes, so it does not matter when you look.
+
+The exception is **your own work**. Whatever an earlier statement of the same transaction has added or deleted counts right away, even before the commit.
+
+## The three things in a snapshot
+
+PostgreSQL shows you the snapshot if you ask. This is the answer at the same moment as in the first scenario. The numbers are replaced to match the scene.
+
+```sql
+SELECT pg_current_snapshot();   -- 12:14:12
+```
+
+| Position | Value | Meaning |
+|---|---|---|
+| first | 12 | all numbers below this are done |
+| second | 14 | none of the numbers from here on had finished yet |
+| third | 12 | the numbers in between that are still running |
+
+The third part is needed because **transactions do not finish in the order of their numbers**. In the scene, 13 was done before 12. If the snapshot only said "done up to 13", you would also see the value written by 12, which is still running.
+
+However big the table is, only a few numbers like these are noted down. Only the third part grows, when many transactions are running. A snapshot in MySQL (InnoDB) holds the same three things.
+
+## Numbers are given on the first write
+
+A transaction in PostgreSQL gets its number when it first writes something, not at `BEGIN`. That is why T3, which only reads, has no number.
+
+We had T1 send `BEGIN` first and only read, while T2 went ahead and changed a row. When T1 then made a change as well, its number was higher than T2's, although it had started first.
+
+## Levels differ in when the snapshot is taken
+
+This is how PostgreSQL does it.
+
+| Level | When a snapshot is taken | Reading B after 12 has committed |
+|---|---|---|
+| `READ COMMITTED` | for every statement | 80 |
+| `REPEATABLE READ` | once, at the first statement of the transaction | 100 |
+
+Asking for the snapshot shows it, too. After 12 had committed, the answer at `READ COMMITTED` changed to `14:14:`, which means that every number below 14 is done. At `REPEATABLE READ` it was still `12:14:12`.
+
+`REPEATABLE READ` in MySQL takes its snapshot not at the first statement of the transaction, but at the first plain `SELECT` that reads a table.
+
+What this means for each level is in the lessons on [READ COMMITTED](/en/learn/db/read-committed/) and [REPEATABLE READ](/en/learn/db/repeatable-read/).
+
+## Check yourself
+
+<Quiz questions={WHICH_VERSION_IS_VISIBLE_QUIZ} />
+
+## Sources
+
+- [System Information Functions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/functions-info.html): the meaning of the three parts of a snapshot, and `pg_current_snapshot`
+- [Transactions and Identifiers (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/transaction-id.html): numbers are given in order on the first write, which may differ from the order of starting
+- [Transaction Isolation (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/transaction-iso.html): when each level takes its snapshot
+- [heapam_visibility.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/access/heap/heapam_visibility.c): the rule that looks first at the inserter and then at the deleter
+- [read0types.h (MySQL 8.4 source)](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/include/read0types.h): what InnoDB keeps in a snapshot
+- The visible values, the contents of the snapshots and the moment a number is given come from running this over several connections in PostgreSQL 19.0.

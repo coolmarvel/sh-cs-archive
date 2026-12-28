@@ -1,0 +1,93 @@
+import { RowVersionsScene } from "@/animations/row-versions/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ROW_VERSIONS_QUIZ } from "./row-versions.quiz";
+
+Imagine a ledger where nobody uses an eraser. To change an entry, you mark the old line "deleted by 12" and write a new line in an empty space. Even while a change is being made, everyone else can go on reading the old line.
+
+This is how PostgreSQL changes a row. One row ends up with several **versions**, and each version carries the number of the transaction that added it and of the one that deleted it. Every transaction that writes gets such a number, one after another.
+
+Keeping several versions so that reads and writes do not block each other is called **MVCC** (multiversion concurrency control).
+
+## At a glance
+
+- An update does not overwrite. It writes its number on the old version as the deleter, and puts a new version in an empty space.
+- A delete only writes the number of the deleter. The version stays where it is.
+- Neither a commit nor a rollback touches the versions. Only the **status** of that transaction changes.
+- Because the old version is still there, reads and writes do not wait for each other.
+
+## Watch it work
+
+In the middle is one page of a table, and each horizontal line is one version, with its value, the number that added it and the number that deleted it. T1 on the left makes changes, T2 on the right reads, and below is the status of each transaction.
+
+Orange is what has just been written, and a transaction that is still running. Green is the version that was read, and a commit, and red is a rollback. A dashed outline is an empty place or a field with nothing in it yet, and a faded version is one that nobody can see anymore.
+
+On a wide screen, an arrow connects a transaction with the version it writes or reads. This is what happens in PostgreSQL.
+
+<RowVersionsScene />
+
+Four places are worth a look.
+
+- An update, [step 3](?s=0&step=3#anim-1): number 12 is still running. T2 does not wait, and reads 100 from the old version.
+- An update, [step 4](?s=0&step=4#anim-1): a commit changes a single status. The two versions stay as they are.
+- A delete, [step 4](?s=1&step=4#anim-1): there is no A anymore, and yet the version is still in its place.
+- A rollback, [step 2](?s=2&step=2#anim-1): 100 is visible although a deleter is written on it, because that deleter was rolled back.
+
+## Looking at the hidden columns
+
+PostgreSQL keeps the number that added a version in a hidden column called `xmin`, and the number that deleted it in `xmax`. `SELECT *` leaves them out, but they appear if you name them.
+
+```sql
+SELECT xmin, xmax, ctid, balance FROM accounts WHERE id = 'A';
+```
+
+T2, reading at the default isolation level, sent this statement three times while T1 was changing A. `ctid` is where the version is: the number of the page and its place within the page. The transaction numbers are replaced to match the scene.
+
+| When | `xmin` | `xmax` | `ctid` | `balance` |
+|---|---|---|---|---|
+| Before the change | 11 | 0 | (0,1) | 100 |
+| T1 has changed it but not committed | 11 | 12 | (0,1) | 100 |
+| After T1 has committed | 12 | 0 | (0,2) | 70 |
+
+An `xmax` of 0 means that nobody has deleted the version. If you can see a row and it is not 0, the deleter usually has not committed yet or was rolled back.
+
+Merely holding a row uses this field as well. When you read with `FOR UPDATE`, your number goes into `xmax`, along with a mark saying that the row is held and not deleted. That is why [row locks](/en/learn/db/row-locks/) usually do not show up in the list of locks: they are written on the rows.
+
+## Who waits for whom
+
+| What came first | What comes next | The one that comes next |
+|---|---|---|
+| A change, not committed yet | Reading the same row with a plain `SELECT` | does not wait, and sees the old version |
+| A plain `SELECT`, with the transaction still open | Changing the same row | does not wait, and writes a new version |
+| A change, not committed yet | Changing the same row | waits |
+
+We had T2 read 60 at [REPEATABLE READ](/en/learn/db/repeatable-read/), and then had T1 change that row to 50 and even delete it. T1 never had to wait, and every time T2 read the row again, it was still 60.
+
+With several versions around, something has to decide who sees which. That rule is the subject of [snapshots](/en/learn/db/which-version-is-visible/).
+
+## What it costs
+
+Changing a single column still writes the whole row again (except for very long values that are stored elsewhere). And the old versions go on taking up space. This is what we saw with a table of 100,000 rows.
+
+| What was done, in order | Size of the table |
+|---|---|
+| Added 100,000 rows | 24 MB |
+| Changed the balance of every row once | 47 MB |
+| Changed them again and rolled back | 71 MB |
+| Deleted them all | 71 MB |
+
+After the delete, a count says 0 rows, but the table is still 71 MB. PostgreSQL clears away versions that nobody can see at some later time. We had turned automatic cleaning (autovacuum) off for this measurement.
+
+Not every database works this way. MySQL (InnoDB) changes the row in place and writes the old value somewhere else. The lesson on [undo logs](/en/learn/db/undo-log/) compares the two.
+
+## Check yourself
+
+<Quiz questions={ROW_VERSIONS_QUIZ} />
+
+## Sources
+
+- [Concurrency Control: Introduction (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/mvcc-intro.html): reading never blocks writing, and writing never blocks reading
+- [System Columns (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/ddl-system-columns.html): the meaning of `xmin`, `xmax` and `ctid`, and when a visible row has a nonzero `xmax`
+- [README.tuplock (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/access/heap/README.tuplock): locking a row also writes the number into `xmax`
+- [TOAST (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/storage-toast.html): long values stored elsewhere are kept as they are if they were not changed
+- [Routine Vacuuming (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/routine-vacuuming.html): versions that are no longer needed take up space until they are cleared away later
+- The hidden columns, the absence of waiting and the table sizes come from running this in PostgreSQL 19.0. The table has a number, a balance and a note of 200 characters.
