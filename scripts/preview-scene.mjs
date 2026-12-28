@@ -1,6 +1,7 @@
 // 장면 미리 보기: 개발 서버도 브라우저도 없이 장면의 모든 단계를 그림 한 장에 모아 그린다.
 //   node scripts/preview-scene.mjs <slug> [ko|en] [시나리오 번호]
 //   -> test-results/preview/<slug>-<ko|en>-<번호>-wide.png, -narrow.png 와 어림 검사 결과
+//   SCENE_DIR=<폴더> 를 주면 src/animations 대신 그 폴더의 <slug>/ 를 그린다 (저장소에 넣기 전의 초안)
 // 사용자가 같은 PC 에서 일하므로(CLAUDE.md) 쓰는 동안의 눈 확인은 이것으로 하고, 마지막 검사는 e2e/stage.spec.ts 가
 // 진짜 브라우저로 한다. 글자 폭은 어림이고 번짐과 흐림은 브라우저와 조금 다르다.
 // rolldown, sharp, postcss 는 vitest 와 next 가 데려오는 것을 쓴다.
@@ -18,6 +19,7 @@ if (!slug) {
 }
 const root = process.cwd();
 const src = join(root, "src");
+const scenes = process.env.SCENE_DIR ?? join(src, "animations");
 
 // ---- 1. 장면을 묶는다. ScenePlayer 만 "고른 단계 하나를 그리는 것" 으로 바꿔치기한다 (자바의 테스트 대역)
 const VIRTUAL = {
@@ -41,7 +43,7 @@ const VIRTUAL = {
 const bundle = await rolldown({
   input: "virtual:entry",
   platform: "node",
-  resolve: { alias: { "@": src } },
+  resolve: { alias: { [`@/animations/${slug}`]: join(scenes, slug), "@": src } },
   external: (id) =>
     !id.startsWith(".") && !id.startsWith("@/") && !id.startsWith("virtual:") && !isAbsolute(id),
   plugins: [
@@ -143,6 +145,7 @@ const SHAPE = new Set(
     " ",
   ),
 );
+/** 글자 폭의 어림(em). 고정폭 0.586 은 브라우저에서 잰 Cascadia Mono 의 값이다. 작게 잡으면 넘침을 놓친다 */
 function units(text, mono) {
   let n = 0;
   for (const ch of text) {
@@ -151,7 +154,7 @@ function units(text, mono) {
       c >= 0x1100 && (c <= 0x11ff || (c >= 0x2e80 && c <= 0xffdc))
         ? 0.94
         : mono
-          ? 0.56
+          ? 0.586
           : ch === " "
             ? 0.32
             : 0.54;
@@ -274,7 +277,9 @@ function audit(list, vb, where, all) {
     const own = a.block?.classes.includes("st-block")
       ? faces.find((f) => f.block === a.block)
       : null;
-    if (own && (a.l < own.l - 1 || a.r > own.r + 1)) problems.add(`${where}: 상자 넘침 ${a.text}`);
+    // e2e/stage.spec.ts 의 허용(0.5)보다 조금 엄하게 본다
+    if (own && (a.l < own.l - 0.3 || a.r > own.r + 0.3))
+      problems.add(`${where}: 상자 넘침 ${a.text}`);
     for (const b of texts.slice(i + 1)) {
       const x = Math.min(a.r, b.r) - Math.max(a.l, b.l);
       const y = Math.min(a.b, b.b) - Math.max(a.t, b.t);

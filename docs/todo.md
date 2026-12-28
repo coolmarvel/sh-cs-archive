@@ -15,7 +15,7 @@ domain: development
 M1 순서와 상세는 `plans/0001-mvp.md`.
 
 - [ ] 레슨에서 자바와 특정 언어, 프레임워크 빼기 - `plans/0006-no-language-lessons.md` (사용자 지시 2026-12-21). CPU 스케줄링 묶음은 v1.25.0, 자바 전용 레슨 일곱 편 빼기는 v1.25.1, 작은 레슨 94편 고치기는 v1.25.2 에서 끝. 남은 일: 아직 나누지 않은 큰 레슨은 나눌 때 언어 없이 쓴다(plans/0005 와 함께)
-- [ ] 공개한 레슨을 모두 작은 레슨과 새 장면으로 나누기 - `plans/0005-small-lessons.md` (34/54 완료, 작은 레슨 256편: 네트워크 15묶음 + 운영체제 프로세스 상태 전이, fork, exec, wait, CPU 스케줄링, 경쟁 상태와 뮤텍스, 세마포어와 생산자 소비자, 교착 상태, 페이징과 주소 변환, 페이지 교체, 메모리 매핑, 리눅스 디렉터리와 마운트, 파일 서술자와 파이프, inode 와 링크, 리눅스 파일 권한과 umask, 리눅스 프로세스와 시그널, systemd 와 유닛, cron 과 systemd timer, 윈도우 경로, 윈도우 환경 변수, 윈도우 레지스트리 끝. 서비스는 1단계 네 편까지. 다음 3차 운영체제 나머지 1편(서비스 2단계) -> 자료구조와 알고리즘 10편 -> 데이터베이스 9편)
+- [ ] 공개한 레슨을 모두 작은 레슨과 새 장면으로 나누기 - `plans/0005-small-lessons.md` (35/54 완료, 작은 레슨 260편: 네트워크 15묶음 + 운영체제 프로세스 상태 전이, fork, exec, wait, CPU 스케줄링, 경쟁 상태와 뮤텍스, 세마포어와 생산자 소비자, 교착 상태, 페이징과 주소 변환, 페이지 교체, 메모리 매핑, 리눅스 디렉터리와 마운트, 파일 서술자와 파이프, inode 와 링크, 리눅스 파일 권한과 umask, 리눅스 프로세스와 시그널, systemd 와 유닛, cron 과 systemd timer, 윈도우 경로, 윈도우 환경 변수, 윈도우 레지스트리, 윈도우 서비스 끝. 다음 4차 자료구조와 알고리즘 10편(배열과 연결 리스트부터) -> 데이터베이스 9편)
 - [ ] 재생기 직접 입력, 시나리오 프리셋 (전체 화면은 v0.41.0) - `src/components/player/step-player.tsx`
 
 ## P2 - 가까운 로드맵
@@ -34,7 +34,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 - [ ] iOS Safari 는 글자 16px 미만 입력칸에 초점이 가면 화면을 확대한다(검색칸 13px). 실기기 확인 뒤 터치 화면에서만 입력 글자를 16px 로 할지 결정 - ADR-0009, `globals.css` `(pointer: coarse)`
 
 - [ ] 라우팅 표 레슨: 영어판 윈도우의 `route print` 열 이름("On-link")은 관찰하지 않았다. 영어 쪽에는 한국어 출력을 그대로 보이고 풀어 적었다. 영어 윈도우가 있는 곳에서 확인 - `src/content/network/routing-table.en.mdx`
-- [ ] 윈도우 서비스 레슨: 영어 윈도우의 `sc.exe`, `tasklist` 출력 이름표는 관찰하지 못해 영어판은 번역한 이름표를 보인다(본문에 적힘). 실제 서비스를 시작, 멈춤, 비정상 종료시키지 않아 장면의 검사점, 대기 힌트, PID 는 예시 값. procrun, winsw 는 실행 못 함(자바 코드는 v0.27.1 에서 두 스레드로 대신 확인). `sc qc` 와 `sc query` 의 종류 값이 다른 까닭은 문서에서 찾지 못함 - `src/content/os/windows-services.*.mdx`
+- [ ] 윈도우 서비스 묶음: 사용자의 PC 라 서비스를 만들거나 시작하거나 멈추거나 죽여 보지 않고 문서와 읽기 명령으로만 확인했다. 시험용 윈도우가 생기면 직접 볼 것: SCM 이 시작하다 멎은 서비스를 끝내는지(7022 뒤), `오류로 중지된 경우 작업 사용` 이 다시 시작한 다음부터 듣는지, 도메인에서 컴퓨터 계정이 서버에 보이는 모습, 7031 과 7038 과 7041 의 실제 기록, 윈도우 11 의 같은 화면 - `src/content/os/windows-service-*.mdx`, `src/content/os/windows-session-0.*.mdx`, `src/content/os/windows-svchost.*.mdx`
 - [ ] ICMP 레슨: 윈도우 `ping /i`, `ping /f /l`, `tracert` 는 실행하지 않고 마이크로소프트 문서로만 적었고, ICMPv6 절은 관찰 없이 RFC 만 근거다. `traceroute -T` 는 루트로만 돌렸다. 윈도우와 IPv6 가 되는 곳에서 확인 - `src/content/network/icmp-echo-and-ping.ko.mdx`, `icmp-traceroute.ko.mdx`, `icmp-pmtud.ko.mdx`, `icmp-blackhole-and-v6.ko.mdx`
 - [ ] 잠금 레슨: MySQL 오류 `3572` 의 문구와 "`tuple` 잠금은 그 행을 기다리는 줄의 맨 앞" 이라는 풀이는 관찰로만 확인했다(본문에 그렇게 적음). PostgreSQL 소스 `heapam.c` 의 튜플 잠금 주석과 MySQL 오류 참조의 `ER_LOCK_NOWAIT` 항목을 원문으로 대조하면 확인으로 바꿀 수 있다. 장면의 좁은 배치 오류 상자는 다섯 줄 자리를 늘 비워 두어 오류 없는 단계에서 아래가 비어 보인다
 - [ ] DNS 레슨: 이 기기에 `dig` 가 없어 본문의 dig 명령은 출력 없이 실었고, `nslookup`, `ipconfig /displaydns` 의 영어판 이름표는 관찰하지 못했다(본문에 적힘). 장면의 com 서버 a.gtld-servers.net 192.5.6.30 은 실제 값(`dig +trace` 와 맞춰 보라고)이라 바뀌면 고칠 것 - `src/content/network/recursive-and-iterative.*.mdx`, `src/content/network/os-stub-resolver.*.mdx`, `src/animations/recursive-and-iterative/scene.tsx`

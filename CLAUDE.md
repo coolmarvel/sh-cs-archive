@@ -96,7 +96,7 @@ bash scripts/light.sh <명령> # 무거운 명령은 이것으로 감싼다: 코
 npm run docker:up      # 정적 빌드 이미지로 http://localhost:8084 갱신 (docker compose up -d --build)
 npm run docker:down    # 컨테이너 내리기
 npm run serve:out      # Docker 없이 out/ 을 http://localhost:8084 에 띄운다. nginx.conf 와 같은 규칙 (ADR-0018)
-node scripts/preview-scene.mjs <slug> [ko|en] # 장면의 모든 단계를 브라우저 없이 그림으로 (test-results/preview/). 크기와 겹침도 어림해 본다
+node scripts/preview-scene.mjs <slug> [ko|en] # 장면의 모든 단계를 브라우저 없이 그림으로 (test-results/preview/). 크기와 겹침도 어림해 본다. 앞에 SCENE_DIR=<폴더> 를 주면 저장소에 넣기 전의 초안 장면을 그린다
 npm run deploy:site    # 예비 경로: CLI 로 Vercel 운영 배포 (평소에는 main 푸시가 배포, ADR-0013)
 npm run e2e:changed    # 변경된 레슨·묶음·장면 + 공용 스모크 + 전체 HTML 정적 검사 (공용 코드 변경 시 자동 full, ADR-0017)
 npm run e2e            # 전체 Playwright desktop(1440x900) + mobile(Pixel 7), E2E_BASE_URL 기본 http://localhost:8084

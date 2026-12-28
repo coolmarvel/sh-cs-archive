@@ -50,7 +50,7 @@ const CELL: Record<Mark, string> = {
   copy: "stage-join-cell stage-arp-cell--broadcast",
   now: "stage-join-cell stage-join-cell--outer",
   changed: "stage-join-cell stage-join-cell--inner",
-  bad: "stage-join-cell stage-svc-cell--reason",
+  bad: "stage-join-cell stage-join-cell--reason",
   gone: "stage-gb-cell--dropped",
   new: "stage-join-cell stage-join-cell--new",
 };
