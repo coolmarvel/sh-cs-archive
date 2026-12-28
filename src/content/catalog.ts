@@ -52,6 +52,7 @@ import { WINDOWS_REGISTRY_GROUP } from "./os/windows-registry.group";
 import { WINDOWS_SERVICES_GROUP } from "./os/windows-services.group";
 import { ARRAYS_AND_LISTS_GROUP } from "./dsa/arrays-and-lists.group";
 import { BINARY_SEARCH_GROUP } from "./dsa/binary-search.group";
+import { BINARY_SEARCH_TREE_GROUP } from "./dsa/binary-search-tree.group";
 
 export type { CatalogNode, GroupEntry, LessonEntry, LessonStatus, Topic } from "./catalog-model";
 
@@ -390,43 +391,7 @@ export const TOPICS: readonly Topic[] = [
             },
             status: "published",
           }),
-          lesson({
-            slug: "binary-search-tree",
-            title: { ko: "이진 탐색 트리와 균형", en: "Binary search trees and balance" },
-            summary: {
-              ko: "찾기와 넣기, 자식 수에 따른 지우기, 중위 순회, 정렬된 입력이 만드는 한 줄 나무, 회전과 레드블랙 트리, TreeMap 의 이웃 찾기와 구간, 비교가 0 이면 같은 키",
-              en: "Finding and inserting, deletion by number of children, in-order walks, the chain that sorted input builds, rotations and red-black trees, neighbors and ranges in TreeMap, and why comparing to 0 means the same key",
-            },
-            keywords: {
-              ko: [
-                "이진 탐색 트리",
-                "이진 검색 트리",
-                "균형 트리",
-                "레드블랙 트리",
-                "회전",
-                "중위 순회",
-                "후속자",
-                "트리맵",
-                "트리셋",
-              ],
-              en: [
-                "BST",
-                "binary search tree",
-                "red-black tree",
-                "AVL tree",
-                "rotation",
-                "in-order traversal",
-                "successor",
-                "TreeMap",
-                "TreeSet",
-                "floorKey",
-                "ceilingKey",
-                "subMap",
-                "NavigableMap",
-              ],
-            },
-            status: "published",
-          }),
+          BINARY_SEARCH_TREE_GROUP,
         ],
       ),
       group(
