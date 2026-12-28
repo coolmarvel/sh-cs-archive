@@ -1,0 +1,85 @@
+import { WriteSkewScene } from "@/animations/write-skew/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WRITE_SKEW_QUIZ } from "./write-skew.quiz";
+
+집에 한 명은 꼭 남기로 한 두 식구가 있습니다. 서로 방에 있는 것을 보고 '한 명은 남으니 나가도 되겠다' 하며 저마다 나갑니다. 둘 다 규칙을 지켰는데 집이 비었습니다.
+
+데이터베이스에서도 겹쳐 도는 트랜잭션들이 여러 줄을 보고 판단한 다음 **서로 다른 줄**을 고치면 같은 일이 생길 수 있습니다. 이것이 **쓰기 스큐**(write skew)입니다.
+
+## 한눈에 보기
+
+- 둘이 같은 줄들을 읽고 저마다 다른 줄을 고치면, 따로 보면 맞는데 합치면 규칙이 깨질 수 있다.
+- 고치는 줄이 달라 부딪치지 않으므로, PostgreSQL 과 MySQL 에서는 `REPEATABLE READ` 로도 막지 못한다.
+- 판단에 쓴 줄을 `FOR UPDATE` 로 붙들며 읽으면, 늦은 쪽이 기다렸다가 새로 센다.
+- 아직 없는 줄은 PostgreSQL 에서 붙들 수 없다. 그런 규칙은 `UNIQUE` 나 `SERIALIZABLE` 에 맡긴다.
+
+## 애니메이션으로 보기
+
+왼쪽(좁은 화면에서는 위)이 T1, 오른쪽(아래)이 T2, 가운데가 확정된 표입니다. 양쪽의 위 칸(왼쪽 칸)은 센 수, 아래 칸(오른쪽 칸)은 고치거나 넣을 줄입니다.
+
+첫 시나리오는 PostgreSQL 과 MySQL 의 `READ COMMITTED` 에서도, `REPEATABLE READ` 에서도 똑같이 일어납니다. 뒤의 둘은 PostgreSQL 의 기본 수준에서 돌린 것입니다.
+
+파란 테두리는 이번에 움직인 쪽입니다. 초록은 당직인 줄과 확정된 예약과 지켜진 규칙과 빠지지 않기로 한 결정, 회색은 쉼인 줄과 세어 둔 수와 아직 기다리는 변경, 보라는 확정하지 않은 변경입니다.
+
+주황은 방금 센 수와 방금 확정한 줄, 화살표, 줄을 붙들거나 먼저 넣은 쪽의 표시입니다. 빨강은 기다림과 오류와 깨진 규칙, 점선은 빈자리입니다. 끝난 일은 흐려집니다.
+
+<WriteSkewScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 저마다 세고 빠지면 [4단계](?s=0&step=4#anim-1): 둘 다 확정하기 전인데 아무도 기다리지 않는다. 고치는 줄이 서로 다르다.
+- 저마다 세고 빠지면 [6단계](?s=0&step=6#anim-1): 오류가 하나도 없는데 당직이 0명이다.
+- 읽은 줄을 붙들면 [5단계](?s=1&step=5#anim-1): 기다린 뒤에 세니 1명이다. 판단이 달라진다.
+- 붙들 줄이 없으면 [6단계](?s=2&step=6#anim-1): 둘째 예약을 막은 것은 프로그램이 아니라 `UNIQUE` 규칙이다.
+
+## 갱신 손실과 다른 점
+
+| | [갱신 손실](/learn/db/lost-update/) | 쓰기 스큐 |
+|---|---|---|
+| 고치는 줄 | 같은 줄 | 서로 다른 줄 |
+| 망가지는 것 | 먼저 쓴 값이 사라진다 | 여러 줄에 걸친 규칙이 깨진다 |
+| PostgreSQL 의 `REPEATABLE READ` | 늦은 쪽이 오류 `40001` | 둘 다 확정된다 |
+
+PostgreSQL 이 `REPEATABLE READ` 에서 살피는 것은 **고치려는 줄**이 스냅숏 뒤에 바뀌었는지입니다. kim 의 줄과 lee 의 줄은 저마다 한 번씩만 고쳐졌으니 걸릴 것이 없습니다. 달라진 것은 **판단할 때 읽은 줄**인데, 그것은 살피지 않습니다.
+
+## 어디에서 생기나
+
+여러 줄을 보고 정하는 규칙이면 어디서나 생길 수 있습니다.
+
+- 계좌 둘의 합이 0 아래로 가면 안 된다. 둘이 저마다 합을 보고 서로 다른 계좌에서 뺀다.
+- 회의실은 같은 시간에 예약을 하나만 받는다. 둘이 저마다 비었는지 보고 예약을 넣는다.
+- 같은 이름으로 가입할 수 없다. 둘이 저마다 없는 이름인지 보고 가입한다.
+
+줄 하나 안의 규칙이면 `CHECK` 로 막지만, PostgreSQL 의 `CHECK` 는 다른 줄을 보는 규칙을 지원하지 않습니다.
+
+## 읽은 줄을 붙든다
+
+```sql
+BEGIN;
+SELECT name FROM doctors WHERE on_call FOR UPDATE;
+-- 받은 줄이 2줄 이상일 때만 보낸다
+UPDATE doctors SET on_call = false WHERE name = 'kim';
+COMMIT;
+```
+
+PostgreSQL 에서는 한 `SELECT` 에 `count(*)` 와 `FOR UPDATE` 를 나란히 쓸 수 없어, 여기서는 줄을 받아 프로그램이 셉니다. 기본 수준에서 늦은 쪽은 기다렸다가 지금 당직인 lee 한 줄만 받습니다.
+
+수준에 따라 끝이 조금 다릅니다. PostgreSQL 의 `REPEATABLE READ` 에서는 기다린 뒤에 `40001` 이 나고, MySQL 은 `REPEATABLE READ` 에서도 lee 한 줄을 돌려주었습니다.
+
+## 없는 줄은 어떻게 붙드나
+
+예약이 없는 10시를 `FOR UPDATE` 로 읽으면, PostgreSQL 은 받은 줄이 없으니 붙드는 것도 없습니다. `UNIQUE` 없이 돌려 보니 같은 10시에 예약이 두 건 들어갔습니다.
+
+MySQL 의 `REPEATABLE READ` 는 줄이 들어갈 **틈**을 붙듭니다. 그런데 틈은 둘이 함께 붙들 수 있어서, 둘 다 붙든 채 넣으려다 서로 기다리게 되고 한쪽이 교착 상태 오류로 끝났습니다. 예약은 한 건만 남았습니다.
+
+가장 든든한 것은 규칙을 데이터베이스에 적어 두는 것입니다. 방과 시간에 `UNIQUE` 를 걸면 프로그램이 미리 보지 않아도 둘째 줄은 들어가지 못합니다. 이렇게 적을 수 없는 규칙이라면 [SERIALIZABLE](/learn/db/serializable/) 로 올립니다.
+
+## 확인 퀴즈
+
+<Quiz questions={WRITE_SKEW_QUIZ} />
+
+## 출처
+
+- [A Critique of ANSI SQL Isolation Levels (Berenson 외, 1995)](https://arxiv.org/abs/cs/0701157): 쓰기 스큐의 뜻, 두 계좌의 합을 지키는 예
+- [Constraints (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/ddl-constraints.html): `CHECK` 가 다른 줄을 보는 규칙을 지원하지 않고, 여러 줄에 걸친 규칙은 `UNIQUE` 등으로 적으라는 것
+- 당직과 회의실의 결과는 PostgreSQL 19.0 과 MySQL 8.4.13 에 접속 둘을 열어 직접 돌려 본 것입니다.

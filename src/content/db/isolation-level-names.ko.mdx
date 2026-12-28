@@ -1,0 +1,103 @@
+import { IsolationLevelNamesScene } from "@/animations/isolation-level-names/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ISOLATION_LEVEL_NAMES_QUIZ } from "./isolation-level-names.quiz";
+
+두 산의 등산로에 똑같이 '쉬움' 이라고 적혀 있습니다. 가파른 계단이 없다는 약속은 같지만, 걸어 보면 한쪽은 난간까지 있고 다른 쪽은 난간이 없습니다. 이름은 **적어도 이만큼** 이라는 약속이지, 같은 길이라는 뜻이 아닙니다.
+
+격리 수준의 이름도 그렇습니다. SQL 표준은 수준마다 적어도 막아야 할 것을 적어 두었고, 실제로 어디까지 막는지는 데이터베이스마다 다릅니다.
+
+## 한눈에 보기
+
+- 표준의 수준은 넷이다. `READ UNCOMMITTED`, `READ COMMITTED`, `REPEATABLE READ`, `SERIALIZABLE`.
+- 표준의 표는 최소한의 약속이다. 더 막아도 표준을 지킨 것이다.
+- 갱신 손실과 쓰기 스큐는 그 표에 없다. 이름만 보고는 막아 주는지 알 수 없다.
+- `REPEATABLE READ` 라는 같은 이름으로 PostgreSQL 은 갱신 손실을 막고 MySQL 은 막지 않는다.
+
+## 애니메이션으로 보기
+
+구역 하나가 수준 하나이고, 그 안의 칸이 현상입니다. 막는 현상이 이어지면 막대 하나로 그립니다. 앞의 두 시나리오는 위에서 아래로 갈수록 강한 수준입니다. 셋째는 두 데이터베이스의 수준을 섞어 놓은 것이고, 맨 아래 `SERIALIZABLE` 은 둘 다의 결과입니다.
+
+파란 테두리는 이번에 보는 수준입니다. 초록은 막는 현상, 둘째 시나리오의 청록은 표준이 시킨 것보다 더 막는 현상입니다. 빨강은 돌려 보니 실제로 생기는 현상이고, 점선은 막으라고 하지 않았거나 아직 보지 않은 현상입니다.
+
+<IsolationLevelNamesScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 표준의 표 [3단계](?s=0&step=3#anim-1): 표준은 `REPEATABLE READ` 에 팬텀이 나와도 된다고 한다.
+- PostgreSQL 이 막는 것 [3단계](?s=1&step=3#anim-1): `REPEATABLE READ` 의 청록 칸이 표준보다 더 막는 팬텀이다.
+- PostgreSQL 이 막는 것 [4단계](?s=1&step=4#anim-1): 표의 세 현상만으로는 두 수준이 갈리지 않는다. 갈리는 곳은 표 밖에 있다.
+- 표에 없는 두 현상 [3단계](?s=2&step=3#anim-1): 바로 위 구역과 수준의 이름은 같은데 색이 다르다.
+
+## 표가 말하지 않는 것
+
+표준은 네 이름을 정하면서 [더티 읽기](/learn/db/dirty-read/), [반복 불가능한 읽기, 팬텀](/learn/db/read-committed/) 세 현상만 들었습니다. 1995년에 나온 논문 하나가 이 표의 빈틈을 짚었습니다.
+
+- **더티 쓰기가 없다.** 어느 수준에서나 막아야 하는데 표에 적혀 있지 않다.
+- **두 가지로 읽힌다.** 현상을 말로만 풀어 두어, 어디까지를 그 현상으로 볼지 읽는 사람마다 다르다.
+- **빠진 현상이 있다.** [갱신 손실](/learn/db/lost-update/)과 [쓰기 스큐](/learn/db/write-skew/)가 그렇다.
+
+그래서 세 현상을 모두 막아도 `SERIALIZABLE` 은 아닐 수 있습니다. 표준도 이 수준만은 [하나씩 돌린 것과 같아야 한다](/learn/db/serializable/)고 따로 적었습니다.
+
+## 돌려 보면
+
+다섯 현상을 두 데이터베이스에서 수준마다 직접 일으켜 본 결과입니다. '세 읽기' 는 더티 읽기, 반복 불가능한 읽기, 팬텀입니다.
+
+| 데이터베이스와 수준 | 세 읽기 | 갱신 손실 | 쓰기 스큐 |
+|---|---|---|---|
+| PostgreSQL 19 `READ COMMITTED`(기본) | 더티 읽기만 막는다 | 생긴다 | 생긴다 |
+| PostgreSQL 19 `REPEATABLE READ` | 셋 다 막는다 | 오류 `40001` | 생긴다 |
+| PostgreSQL 19 `SERIALIZABLE` | 셋 다 막는다 | 오류 `40001` | 오류 `40001` |
+| MySQL 8.4 `READ COMMITTED` | 더티 읽기만 막는다 | 생긴다 | 생긴다 |
+| MySQL 8.4 `REPEATABLE READ`(기본) | 보통 `SELECT` 만 하면 셋 다 막는다 | 생긴다 | 생긴다 |
+| MySQL 8.4 `SERIALIZABLE` | 셋 다 막는다 | 오류 `1213` | 오류 `1213` |
+
+`READ UNCOMMITTED` 를 청하면 PostgreSQL 은 `READ COMMITTED` 와 똑같고, MySQL 은 다섯이 모두 생깁니다.
+
+## 스냅숏 격리라는 다섯째 이름
+
+PostgreSQL 의 `REPEATABLE READ` 는 **스냅숏 격리**(snapshot isolation)라는 방식입니다. 처음 찍은 스냅숏에서 읽고, 그 뒤에 바뀐 줄을 고치려 하면 실패시킵니다. 표준의 네 이름에는 없는 방식이라 데이터베이스마다 붙인 이름이 다릅니다.
+
+- SQL Server 에는 `SNAPSHOT` 이라는 수준이 따로 있다.
+- Oracle 은 `SERIALIZABLE` 이라고 부른다. 그래서 이 이름으로도 쓰기 스큐는 막지 못한다.
+- PostgreSQL 도 9.1 판 전에는 `SERIALIZABLE` 이라고 불렀다.
+
+표준의 수준들과 한 줄로 세울 수도 없습니다. 읽은 줄을 끝까지 잠그는 `REPEATABLE READ` 는 쓰기 스큐를 막고 팬텀을 남기는데, 스냅숏 격리는 거꾸로입니다.
+
+기본 수준은 PostgreSQL, Oracle, SQL Server 가 `READ COMMITTED`, MySQL 이 `REPEATABLE READ` 입니다. SQLite 는 쓰기를 한 번에 하나씩만 받아서, 특별한 설정을 켜지 않으면 늘 하나씩 돌린 것과 같습니다.
+
+## 수준을 정하는 법
+
+```sql
+-- PostgreSQL
+BEGIN ISOLATION LEVEL SERIALIZABLE;
+
+-- MySQL
+SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;
+START TRANSACTION;
+```
+
+두 방법 모두 트랜잭션 하나에만 듭니다. 이미 돌고 있는 트랜잭션의 수준은 두 데이터베이스 모두 바꾸지 못합니다. `SET TRANSACTION` 을 PostgreSQL 에서는 첫 질의 뒤에, MySQL 에서는 트랜잭션을 연 뒤에 보내면 오류가 납니다.
+
+MySQL 에서 접속의 기본을 바꾸는 `SET SESSION TRANSACTION` 은 오류 없이 지나가지만, 다음 트랜잭션부터 듭니다.
+
+## 무엇을 고를까
+
+- **한 문장이나 `UNIQUE` 로 되는 일**은 기본 수준에 두고 [문장 하나](/learn/db/prevent-lost-update/)나 [UNIQUE](/learn/db/write-skew/)로 막는다.
+- **여러 문장이 같은 순간을 보아야 하면** 스냅숏을 끝까지 쓰는 수준으로 읽는다. PostgreSQL 과 MySQL 에서는 [REPEATABLE READ](/learn/db/repeatable-read/) 다.
+- **여러 줄에 걸친 규칙을 지켜야 하면** 읽은 줄을 붙들거나, 진짜 `SERIALIZABLE` 을 쓰고 [다시 하는 코드](/learn/db/retry-transactions/)를 붙인다.
+
+어느 쪽이든 이름을 믿지 말고, 걱정되는 순서를 접속 둘로 직접 돌려 봅니다. 터미널 창 둘에서 저마다 데이터베이스에 접속하고, 문장을 하나씩 번갈아 보내면 됩니다.
+
+## 확인 퀴즈
+
+<Quiz questions={ISOLATION_LEVEL_NAMES_QUIZ} />
+
+## 출처
+
+- [Transaction Isolation (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/transaction-iso.html): 표준의 표와 PostgreSQL 이 더 막는 것, `REPEATABLE READ` 가 스냅숏 격리라는 것, 9.1 판 전의 이름
+- [A Critique of ANSI SQL Isolation Levels (Berenson 외, 1995)](https://arxiv.org/abs/cs/0701157): 표의 빈틈, 스냅숏 격리의 뜻, 잠그는 `REPEATABLE READ` 와 견줄 수 없다는 것
+- [Serializable Snapshot Isolation in PostgreSQL (Ports, Grittner, 2012)](https://arxiv.org/abs/1208.4179): Oracle 의 `SERIALIZABLE` 이 스냅숏 격리라는 것
+- [Data Concurrency and Consistency (Oracle 문서)](https://docs.oracle.com/en/database/oracle/oracle-database/23/cncpt/data-concurrency-and-consistency.html): 기본 수준, `SERIALIZABLE` 이 시작할 때의 모습을 읽고 그 뒤에 바뀐 줄을 고치면 실패한다는 것
+- [SET TRANSACTION ISOLATION LEVEL (SQL Server 문서)](https://learn.microsoft.com/en-us/sql/t-sql/statements/set-transaction-isolation-level-transact-sql): 기본 수준과 `SNAPSHOT`
+- [Isolation In SQLite (SQLite 문서)](https://www.sqlite.org/isolation.html): 쓰기를 한 번에 하나씩 한다는 것
+- 표의 결과와 수준을 바꿀 때의 오류는 PostgreSQL 19.0 과 MySQL 8.4.13 에 접속 둘을 열어 직접 돌려 본 것입니다.

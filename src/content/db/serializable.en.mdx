@@ -1,0 +1,88 @@
+import { SerializableScene } from "@/animations/serializable/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SERIALIZABLE_QUIZ } from "./serializable.quiz";
+
+Two cooks work in one kitchen at the same time. The owner does not care who picked up a knife when. It is fine as long as the meal on the table is one that could also have come out if the cooks had gone in one after the other. The owner does not even ask who would have gone first.
+
+`SERIALIZABLE` is a level like that. However much transactions overlap, it promises that the committed result is **the same as running them one at a time, in some order**.
+
+## At a glance
+
+- The committed result is one that could also have come from running the transactions one at a time. It does not say in which order.
+- When things are heading for an ending that no such run could give, as with [write skew](/en/learn/db/write-skew/), one side is made to fail.
+- PostgreSQL makes nobody wait because of a read. It watches, and undoes one. MySQL holds even the rows that were read.
+- So you always need code that starts over from the top after a failure.
+
+## Watch it work
+
+The first scenario shows, from the top, T1 then T2, T2 then T1, and both overlapping at a weaker level. In each lane, from the left, are the first transaction, the second transaction, and who is on call at the end.
+
+In the other two scenarios, T1 is on the left (on top, on a narrow screen), T2 is on the right (at the bottom), and the committed on-call table is in the middle.
+
+A blue border marks the side that has just acted. Green is a row that is on call, or a rule that has been kept. Gray is a row that is off, an earlier count, a finished transaction, or a change that is still waiting. Violet is a change that is not committed.
+
+Orange is a transaction just finished, a count just made, a row just committed, the arrows, and who holds the rows. Teal is who has read the table, and who would have to come first.
+
+Red is waiting, an error, orders that contradict each other, or a broken rule. A dashed outline is an empty place. What is over fades.
+
+<SerializableScene />
+
+Four places are worth a look.
+
+- One at a time, [step 6](?s=0&step=6#anim-1): either lee is left or kim is left. No order ends with 0.
+- Watch, then undo one, [step 4](?s=1&step=4#anim-1): each would have to come after the other. There is no such order.
+- Watch, then undo one, [step 6](?s=1&step=6#anim-1): the change itself succeeded, but the `COMMIT` fails.
+- Hold what you read, [step 4](?s=2&step=4#anim-1): when they would wait for each other's rows, the database breaks the deadlock by failing one of them.
+
+## There is only one promise
+
+This is not a list of things that must not happen. The one sentence about running one at a time already covers dirty reads, phantoms and write skew.
+
+That leaves you with less to think about. If a transaction **is right when it runs alone**, then however it overlaps with other `SERIALIZABLE` transactions, it is either right or it fails. It is never committed with a wrong result.
+
+There is also something it does not promise. The transaction that started first, or committed first, does not have to come first in that order.
+
+## Watching and holding
+
+| | PostgreSQL 19 | MySQL 8.4 |
+|---|---|---|
+| On a read | notes what has been read | holds the rows, together with other readers |
+| When someone wants to change such a row | does not make them wait, but works out the order | makes them wait |
+| One is made to fail when | there may be no order that fits | they wait for each other |
+| Error | `40001` | `1213` (its SQLSTATE is `40001`) |
+
+The method in PostgreSQL is called **Serializable Snapshot Isolation** (SSI). It keeps one snapshot to the end, just like `REPEATABLE READ`, and adds the watching. It has worked this way since version 9.1.
+
+The notes show up in `pg_locks` under the name `SIReadLock`. The name says lock, but it makes nobody wait.
+
+It is different when two transactions **change the same row**. In PostgreSQL, too, the late one then waits and gets `40001`, just as at `REPEATABLE READ`.
+
+MySQL holds the rows it reads only inside a transaction that you opened. A `SELECT` sent on its own neither held anything nor waited. SQL Server is closer to MySQL. It locks the range that was read, so that nobody can change those rows or add new ones until the end.
+
+There are also databases whose `SERIALIZABLE` does not keep this promise. Oracle is one of them, and [isolation level names](/en/learn/db/isolation-level-names/) explains why.
+
+## Some failures are unfair
+
+PostgreSQL does not work out in full whether something has really gone wrong. If it looks dangerous, one is undone. In a table without an index, we let T1 read and change only row 1, and T2 only row 2, and T2 ended in `40001`. Finding the row meant scanning the whole table, and so it was noted as **having read the whole table**.
+
+It is not fixed when the failure comes, either. In the scene it was the `COMMIT` that failed. When we changed the order so that T2 sent its `UPDATE` after T1 had committed, that `UPDATE` failed.
+
+## Rules for using it
+
+- **Run everything at this level.** When only T2 was switched to `REPEATABLE READ`, both committed and nobody was on call, in PostgreSQL as well as in MySQL.
+- **Trust nothing before the commit.** In PostgreSQL, values read by a transaction that fails later may not be right.
+- **Open read-only work with `READ ONLY`. Whatever you do, keep it short, and do not leave a transaction open and idle.** PostgreSQL then has less to watch.
+- **After `40001`, [start over from the top](/en/learn/db/retry-transactions/).**
+
+Watching has a cost, and so does repeating what has failed. The defaults in PostgreSQL and MySQL are weaker levels, so you have to ask for this one.
+
+## Check yourself
+
+<Quiz questions={SERIALIZABLE_QUIZ} />
+
+## Sources
+
+- [Transaction Isolation (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/transaction-iso.html): the same as running one at a time, watching and then failing one, `SIReadLock`, a full scan being noted as reading the whole table, and the rules to keep
+- [Serializable Snapshot Isolation in PostgreSQL (Ports, Grittner, 2012)](https://arxiv.org/abs/1208.4179): the method added in version 9.1, and `SERIALIZABLE` in Oracle not keeping this promise
+- [SET TRANSACTION ISOLATION LEVEL (SQL Server documentation)](https://learn.microsoft.com/en-us/sql/t-sql/statements/set-transaction-isolation-level-transact-sql): locking the range that was read
+- The results in the scene and the text come from running the steps over two connections in PostgreSQL 19.0 and MySQL 8.4.13.

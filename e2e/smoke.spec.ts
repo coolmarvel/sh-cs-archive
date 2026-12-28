@@ -502,74 +502,6 @@ test("윈도우 경로 레슨의 역슬래시는 원 표시가 아니라 역슬�
   expect(errors).toEqual([]);
 });
 
-test("격리 수준 레슨: 다시 읽기, 갱신 손실의 40001 과 다시 하기, 당직 두 명", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/db/isolation-levels/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "격리 수준과 이상 현상" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "격리 수준: 두 트랜잭션이 같은 행을 만날 때 (PostgreSQL 에서 본 결과)",
-  });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  // 다시 읽기 READ COMMITTED: 세 번째 읽기는 150
-  await slider.fill("5");
-  await expect(
-    player.getByRole("img", { name: "A=150 | T1 active T2 committed | T1 SELECT A > 150" }),
-  ).toBeVisible();
-  // 갱신 손실 REPEATABLE READ: 깨어난 UPDATE 가 40001
-  await player.getByRole("radio", { name: "갱신 손실", exact: true }).click();
-  await player.getByRole("radio", { name: "REPEATABLE READ", exact: true }).click();
-  await slider.fill("6");
-  await expect(
-    player.getByRole("img", { name: "A=150 | T1 committed T2 aborted | T2 (UPDATE) > 40001" }),
-  ).toBeVisible();
-  await expect(player.locator(".stage-iso-chip--error:visible")).toHaveCount(1);
-  await snap(page, "isolation-player", testInfo.project.name);
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", { name: "A=180 | T1 committed T2 committed | T2 COMMIT > COMMIT" }),
-  ).toBeVisible();
-  // 당직 두 명: REPEATABLE READ 는 둘 다 빠진다
-  await player.getByRole("radio", { name: "당직 두 명", exact: true }).click();
-  await player.getByRole("radio", { name: "REPEATABLE READ", exact: true }).click();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", {
-      name: "kim=off lee=off | T1 committed T2 committed | T2 COMMIT > COMMIT",
-    }),
-  ).toBeVisible();
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: "130", exact: true }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("Isolation levels lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/db/isolation-levels/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Isolation levels and anomalies" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "Isolation levels: two transactions meet on the same rows (as observed in PostgreSQL)",
-  });
-  await player.getByRole("radio", { name: "Two doctors on call", exact: true }).click();
-  await player.getByRole("radio", { name: "SERIALIZABLE", exact: true }).click();
-  const slider = player.getByRole("slider", { name: "Position" });
-  await slider.fill("6");
-  await expect(
-    player.getByRole("img", {
-      name: "kim=off lee=on | T1 committed T2 aborted | T2 COMMIT > 40001",
-    }),
-  ).toBeVisible();
-  await expect(player.locator(".anim__caption")).toContainText("read/write dependencies");
-});
-
 test("데이터베이스 레슨: B+트리 인덱스 재생기의 찾기, 범위 읽기, 넣기와 쪼개기, 퀴즈 (CASE-053, CASE-054, CASE-055)", async ({
   page,
 }, testInfo) => {
@@ -1194,7 +1126,6 @@ test("긴 쪽 목차: 화면보다 길면 목록만 따로 스크롤하고, 본�
 
 test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽)", async ({ page, isMobile }) => {
   const allLegacyScalePaths = [
-    "/learn/db/isolation-levels/",
     "/learn/db/mvcc-snapshots/",
     "/learn/db/locks-deadlock/",
     "/learn/db/wal-crash-recovery/",
@@ -1261,13 +1192,13 @@ test("단계 주소: 시나리오와 단계를 주소로 열고, 복사 단추�
   await cron.getByRole("radio").first().click();
   await expect(cron.getByTestId("step-counter")).toHaveText(/^단계 0 \/ /);
 
-  // 옵션 묶음 둘: 격리 수준 장면
-  await page.goto("/learn/db/isolation-levels/?s=1-1&step=2#anim-1");
-  const iso = page.locator("figure.anim#anim-1");
-  const groups = iso.getByRole("radiogroup");
-  await expect(groups.nth(0).getByRole("radio").nth(1)).toHaveAttribute("aria-checked", "true");
+  // 옵션 묶음 둘: MVCC 장면의 첫 시나리오, 둘째 수준(REPEATABLE READ)
+  await page.goto("/learn/db/mvcc-snapshots/?s=0-1&step=2#anim-1");
+  const mvcc = page.locator("figure.anim#anim-1");
+  const groups = mvcc.getByRole("radiogroup");
+  await expect(groups.nth(0).getByRole("radio").nth(0)).toHaveAttribute("aria-checked", "true");
   await expect(groups.nth(1).getByRole("radio").nth(1)).toHaveAttribute("aria-checked", "true");
-  await expect(iso.getByTestId("step-counter")).toHaveText(/^단계 2 \/ /);
+  await expect(mvcc.getByTestId("step-counter")).toHaveText(/^단계 2 \/ /);
 
   // 쪽에 없는 재생기를 가리키면 있는 재생기를 옮기지 않는다
   await page.goto("/learn/os/cron-day-fields/?step=2#anim-2");
@@ -1492,8 +1423,6 @@ test("스페이스바: 재생기에 초점이 있으면 재생/일시정지, 밖
 
 // 두 언어 모두: 영어 문구가 더 길어 넘치는 일이 있었다. 경로마다 테스트 하나(레슨이 늘어 한 테스트로는 90초를 넘었다, v0.9.0)
 const SCENE_PAGES = [
-  "/learn/db/isolation-levels/",
-  "/en/learn/db/isolation-levels/",
   "/learn/db/btree-index/",
   "/en/learn/db/btree-index/",
   "/learn/db/locks-deadlock/",

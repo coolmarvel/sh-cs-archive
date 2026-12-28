@@ -1,0 +1,85 @@
+import { WriteSkewScene } from "@/animations/write-skew/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WRITE_SKEW_QUIZ } from "./write-skew.quiz";
+
+Two people living together have agreed that one of them always stays at home. Each sees the other in the next room, thinks "one of us is staying, so I can go out", and leaves. Both have kept to the rule, and the house is empty.
+
+The same can happen in a database when overlapping transactions look at several rows, decide, and then change **different rows**. This is **write skew**.
+
+## At a glance
+
+- If two transactions read the same rows and each changes a different one, each is right on its own, and yet together they can break a rule.
+- They change different rows and never clash, so in PostgreSQL and MySQL even `REPEATABLE READ` does not prevent it.
+- If you hold the rows behind the decision by reading them with `FOR UPDATE`, the late one waits and counts anew.
+- In PostgreSQL you cannot hold a row that does not exist yet. Leave such rules to `UNIQUE` or `SERIALIZABLE`.
+
+## Watch it work
+
+On the left (on top, on a narrow screen) is T1, on the right (at the bottom) is T2, and in the middle is the committed table. On either side, the upper (left) box is the count, and the lower (right) box is the row to change or add.
+
+The first scenario happens in the same way at `READ COMMITTED` and at `REPEATABLE READ`, in both PostgreSQL and MySQL. The other two were run at PostgreSQL's default level.
+
+A blue border marks the side that has just acted. Green is a row that is on call, a committed booking, a rule that has been kept, or the decision to stay. Gray is a row that is off, a count made earlier, or a change that is still waiting. Violet is a change that is not committed.
+
+Orange is a count just made, a row just committed, the arrows, and the sign for who holds the rows or was first. Red is waiting, an error or a broken rule, and a dashed outline is an empty place. What is finished fades.
+
+<WriteSkewScene />
+
+Four places are worth a look.
+
+- Both count, both leave, [step 4](?s=0&step=4#anim-1): neither has committed yet, and still nobody waits. They are changing different rows.
+- Both count, both leave, [step 6](?s=0&step=6#anim-1): there is not a single error, and nobody is on call.
+- Hold the rows you read, [step 5](?s=1&step=5#anim-1): counting after the wait gives 1. The decision changes.
+- No row to hold, [step 6](?s=2&step=6#anim-1): it is not the program but the `UNIQUE` rule that has kept the second booking out.
+
+## How it differs from a lost update
+
+| | [Lost update](/en/learn/db/lost-update/) | Write skew |
+|---|---|---|
+| Rows changed | the same row | different rows |
+| What goes wrong | the value written first is gone | a rule across several rows is broken |
+| `REPEATABLE READ` in PostgreSQL | the late one gets error `40001` | both commit |
+
+What PostgreSQL checks at `REPEATABLE READ` is whether **the row to be changed** has changed since the snapshot. kim's row and lee's row were each changed only once, so there is nothing to catch. What did change were **the rows read for the decision**, and those are not checked.
+
+## Where it happens
+
+It can happen with any rule that depends on several rows.
+
+- Two accounts together must not fall below 0. Two transactions each look at the total and take money from different accounts.
+- A room takes only one booking at a time. Two people each see that it is free and add a booking.
+- A user name can only be taken once. Two people each see that a name is free and sign up with it.
+
+A rule within one row can be enforced with `CHECK`, but `CHECK` in PostgreSQL does not support rules that look at other rows.
+
+## Hold the rows you read
+
+```sql
+BEGIN;
+SELECT name FROM doctors WHERE on_call FOR UPDATE;
+-- send this only if two or more rows came back
+UPDATE doctors SET on_call = false WHERE name = 'kim';
+COMMIT;
+```
+
+PostgreSQL does not allow `count(*)` and `FOR UPDATE` side by side in one `SELECT`, so here the program fetches the rows and counts them. At the default level, the late one waits and then gets only one row, lee, who is still on call.
+
+The ending depends a little on the level. At `REPEATABLE READ` in PostgreSQL the late one gets `40001` after waiting, while MySQL returned the one row of lee even at `REPEATABLE READ`.
+
+## Holding a row that is not there
+
+If you read the empty 10 o'clock slot with `FOR UPDATE`, PostgreSQL finds no row and so holds nothing. When we ran it without `UNIQUE`, two bookings went in for the same 10 o'clock.
+
+`REPEATABLE READ` in MySQL holds the **gap** where the row would go. But two transactions can hold the same gap together. Both held it, both tried to insert, each waited for the other, and one of them ended in a deadlock error. Only one booking was left.
+
+The safest way is to write the rule into the database. With `UNIQUE` on the room and the hour, a second row cannot go in, even if no program looks first. If a rule cannot be written like this, move up to [SERIALIZABLE](/en/learn/db/serializable/).
+
+## Check yourself
+
+<Quiz questions={WRITE_SKEW_QUIZ} />
+
+## Sources
+
+- [A Critique of ANSI SQL Isolation Levels (Berenson et al., 1995)](https://arxiv.org/abs/cs/0701157): what write skew is, and the example of keeping the sum of two accounts
+- [Constraints (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/ddl-constraints.html): `CHECK` does not support rules that look at other rows, and rules across rows should be written with `UNIQUE` and the like
+- The results for the on-call table and the meeting room come from running the steps over two connections in PostgreSQL 19.0 and MySQL 8.4.13.

@@ -1,0 +1,98 @@
+import { PreventLostUpdateScene } from "@/animations/prevent-lost-update/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { PREVENT_LOST_UPDATE_QUIZ } from "./prevent-lost-update.quiz";
+
+Suppose two people are editing one document. They will not wipe out each other's work if they only say what to change and leave it to one person, if nobody else can open it while one of them is editing, or if they check on saving whether it is still as it was when they opened it.
+
+The ways to prevent a [lost update](/en/learn/db/lost-update/) in a database are the same three. You **remove the gap** between reading and writing, **hold the row during the gap**, or **check when you write**.
+
+## At a glance
+
+- If the sum is simple, leave it to one statement, such as `balance = balance + 30`.
+- If the program has to do the sum, hold the row while reading, with `SELECT ... FOR UPDATE`.
+- If it takes a long time, keep a version column and check on writing that the version is still the one you read. If no row was changed, read again.
+- The promise to hold or to check only works if **everyone** who changes the row keeps it.
+
+## Watch it work
+
+On the left (on top, on a narrow screen) is T1, putting in 50. On the right (at the bottom) is T2, putting in 30. The database is in the middle. In the first scenario, either side has a statement to send, and the sum is done in the middle. In the other two, the upper (left) box on either side is the value that was read, and the lower (right) box is the value to write. All three show what happens at PostgreSQL's default level.
+
+A blue border marks the side that has just acted, and a blue box is a statement that has been sent. Green is a committed value or a correct result. Gray is a statement not sent yet, a value read earlier, or a sum not written yet. Violet is a value that is not committed, and the number of rows changed so far.
+
+Orange is a value just read or committed, the arrows, and the sign that a row is held. Red is waiting, or a value that could not be written, and a dashed outline is an empty place. What is finished fades.
+
+<PreventLostUpdateScene />
+
+Four places are worth a look.
+
+- Let one statement add, [step 4](?s=0&step=4#anim-1): the sum is done after the wait, so it is 150 + 30. No result was worked out in advance.
+- Hold the row while reading, [step 2](?s=1&step=2#anim-1): T2 already waits at the read. It never gets hold of the old 100.
+- Check the version, [step 5](?s=2&step=5#anim-1): this is not an error but "0 rows changed". A program that does not look at this number never learns that it failed.
+- Check the version, [step 6](?s=2&step=6#anim-1): reading again gives 150 and version 2. The sum is done anew as well.
+
+## Leave it to one statement
+
+When one statement reads, adds and writes, and the sum uses **the current value of the row being changed** (`balance = balance + 30`), there is no gap to slip into. You can add a condition, too. Here, two people want to buy the last item.
+
+```sql
+UPDATE items SET stock = stock - 1 WHERE id = 7 AND stock >= 1;
+```
+
+The late one waits and then **checks the condition again on the newly committed row**. The stock is already 0, so 0 rows are changed, and the stock never goes below zero. That is what happened when we ran it at the default levels of PostgreSQL and MySQL. The program looks at the number of changed rows and says "sold out".
+
+PostgreSQL only checks again the rows **it had picked at the start**, though. Suppose two rows have 9 and 10 views, and someone is raising both by 1 when you ask to delete the row with 10. Nothing is deleted. The row that had 10 now has 11 and no longer fits, and the row that now has 10 was not picked at the start.
+
+PostgreSQL does not read a value again, either, if another `SELECT` inside the same statement fetched it. With `SET balance = (SELECT balance ...) + 30`, it still used the old 100 after waiting, and the balance ended up as 130.
+
+## Hold it while reading
+
+```sql
+BEGIN;
+SELECT balance FROM accounts WHERE id = 'A' FOR UPDATE;
+-- the program works out the new value
+UPDATE accounts SET balance = 180 WHERE id = 'A';
+COMMIT;
+```
+
+There are three rules to keep.
+
+- **Put it in a transaction.** Otherwise the `SELECT` is committed as soon as it ends, and the row is free again.
+- **Everyone reads this way.** If one side reads with a plain `SELECT`, it does not wait and gets 100. When we ran it like that in PostgreSQL, A ended up as 130 again.
+- **Keep it short.** While you hold the row, everyone who wants to change it is waiting.
+
+## Check the version
+
+If a person opens a document and edits it for ten minutes, you cannot hold the row all that time. The read and the write become separate transactions. So you remember the version you read, and make it a condition when you write.
+
+```sql
+UPDATE documents SET body = 'new text', version = 4
+ WHERE id = 7 AND version = 3;
+```
+
+As long as everyone raises the version at every change, 1 row changed means that nobody has touched it in the meantime. 0 rows changed means that someone else has changed or deleted it first.
+
+Expecting no clash and checking later is called **optimistic locking**. Holding the row first, as with `FOR UPDATE`, is called **pessimistic locking**.
+
+If you get 0 rows, read again **in a new transaction**. At the default level of MySQL, reading again in the same transaction still gave 100 and version 1, from the first [snapshot](/en/learn/db/repeatable-read/).
+
+At `REPEATABLE READ` in PostgreSQL you may get the error `40001` instead of 0 rows. That happens if the read and the write are in one transaction, or if they are separate but the two writing transactions overlap.
+
+## Which one to choose
+
+| Way | Good when | Watch out for |
+|---|---|---|
+| One statement | the sum can be written in SQL | if there is a condition, look at the number of changed rows |
+| `FOR UPDATE` | the sum is complicated but quick | everyone holds while reading, and keeps it short |
+| Version column | the write comes long after the read | raise the version at every change, and try again after 0 rows |
+
+In PostgreSQL you can also move **everyone** who reads the row and writes a sum based on it up to `REPEATABLE READ`, and let the late one fail. If only one side moves up, the side left at the default level can still overwrite without an error. Whoever fails needs [code that starts over from the top](/en/learn/db/retry-transactions/).
+
+## Check yourself
+
+<Quiz questions={PREVENT_LOST_UPDATE_QUIZ} />
+
+## Sources
+
+- [Transaction Isolation (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/transaction-iso.html): an `UPDATE` checks its condition again after waiting, and the example with 9 and 10 views
+- [Explicit Locking (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/explicit-locking.html): rows read with `FOR UPDATE` cannot be changed or held by others until the transaction ends
+- The results for the stock, `FOR UPDATE` and the version column come from running the steps over two connections in PostgreSQL 19.0 and MySQL 8.4.13.

@@ -1,0 +1,85 @@
+import { RetryTransactionsScene } from "@/animations/retry-transactions/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { RETRY_TRANSACTIONS_QUIZ } from "./retry-transactions.quiz";
+
+You are following directions, and halfway there a message says that the road is closed. You do not follow the same directions once more. You look at the roads **as they are now** and plan the route **from the beginning**.
+
+It is the same when a database returns the error `40001`. Nothing is broken. It means "look at things as they are now, and start over from the top".
+
+## At a glance
+
+- `40001` means that transactions overlapped, the result could have gone wrong, and yours was undone. Trying again may well work.
+- Trying again means starting from the read and the decision. If you only resend the change, the very mistake that was prevented can happen after all.
+- Set a limit on the number of attempts, and rest longer after each failure.
+- Do things that reach the outside world, such as sending an email or taking a payment, **after** the commit.
+
+## Watch it work
+
+The first two scenarios were run at `SERIALIZABLE` in PostgreSQL, and begin at the moment T1 has committed. T1 is on the left (on top, on a narrow screen), T2 is on the right (at the bottom), and the committed on-call table is in the middle.
+
+The third shows four attempts from top to bottom, and the bars on the right are the rests that follow them.
+
+A blue border marks the side that has just acted. Green is a row that is on call, the decision to stay, a rule that has been kept, or an attempt that committed. Gray is a row that is off, an earlier count, an earlier rest, or the mark for the limit. Violet is a change that is not committed.
+
+Orange is a count just made, a row just committed, the arrows, and the rest being taken now. Red is an error or a broken rule, and a dashed outline is an empty place or an attempt not made yet. What is finished fades.
+
+<RetryTransactionsScene />
+
+Four places are worth a look.
+
+- Send only the change again, [step 2](?s=0&step=2#anim-1): the count of 2 is an old answer, read in the transaction that was undone.
+- Send only the change again, [step 3](?s=0&step=3#anim-1): even at `SERIALIZABLE` there is no error, and nobody is on call. This time the database does not know what T2 was relying on.
+- Start over, [step 2](?s=1&step=2#anim-1): counting again gives 1. This time there is nothing left to send.
+- What if it fails again? [step 4](?s=2&step=4#anim-1): the second rest is twice as long as the first.
+
+## Why the database does not do it for you
+
+All the database knows is the statements it was given. The decision "take one off if there are two or more" lives inside the program. Running the same statements again leads to the first scenario of the scene.
+
+That is why PostgreSQL offers no automatic retry. To be right, the **whole** transaction has to be done again, including everything that decides which statements to send and which values to write.
+
+## Errors worth trying again after
+
+| Error | Meaning | If you try again |
+|---|---|---|
+| PostgreSQL `40001` | serialization failure | it may work |
+| PostgreSQL `40P01`, MySQL `1213` | a deadlock, and your side was undone | it may work |
+| MySQL `1205` | waited too long for a row | it may work, but send `ROLLBACK` first |
+| PostgreSQL `23505`, MySQL `1062` | stopped by `UNIQUE` | depends on the reason |
+| syntax errors, input that breaks a `CHECK` rule | what was sent is itself wrong | the same every time until you correct it |
+
+Be careful with `1205`. With its default settings, MySQL undoes only the statement that was waiting and leaves the transaction open. When we sent `COMMIT` anyway, the changes made before it were committed on their own.
+
+With `UNIQUE`, look at the reason. If two transactions both picked "the highest number plus 1" for a new row, read again and pick anew. If someone wants to sign up with a name that is already taken, trying again changes nothing.
+
+Tell errors apart by their **code**, not by their text. The same `40001` comes with different wording from case to case.
+
+## How to try again
+
+1. Wrap one whole attempt: open the transaction, read, decide, write and commit.
+2. If the error is worth another try, roll back, rest for a moment and go back to 1. Throw away every value you have read from the database.
+3. When the limit is reached, stop and report the failure. If it is very busy, even many attempts may fail.
+
+Make the length of each rest **random**, for example any value between 0 and the length planned for this round. If several transactions fail together and all rest for the same time, they will all come back at once.
+
+## Things that must not happen twice
+
+If you send an email inside the transaction, it goes out again with every attempt. Rolling back [does not bring an email back](/en/learn/db/transaction-all-or-nothing/). So send it after the commit. If the two must go together, write the email to be sent as a row in a table, commit it along with the rest, and let another program send whatever it finds there.
+
+The connection may also break after you have sent `COMMIT` and before the answer arrives. You cannot tell whether it was committed, and simply trying again may put the money in twice.
+
+For such cases, give every request a number before the first attempt, and write it, along with the deposit, into a table with a `UNIQUE` rule. Every new attempt uses **the same number**. If the number is refused, the deposit is already in, so do not add it again, and report success.
+
+When we ran the same request twice in PostgreSQL, the second one was stopped at the number and undone as a whole, and the balance went up only once.
+
+After a duplicate error like this, MySQL undoes only that one statement and leaves the transaction open. When we went on with the deposit after the number had been refused and sent `COMMIT`, the balance went up again. If the number is refused, you have to send `ROLLBACK`.
+
+## Check yourself
+
+<Quiz questions={RETRY_TRANSACTIONS_QUIZ} />
+
+## Sources
+
+- [Serialization Failure Handling (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/mvcc-serialization-failure-handling.html): the code is always `40001`, there is no automatic retry because the whole transaction has to be done again, when to retry after deadlocks and `UNIQUE` errors, and that it may take several attempts
+- [Exponential Backoff And Jitter (AWS)](https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/): why rests get longer and why they are random
+- The first two scenarios and the results for `1205` and the request number come from running them in PostgreSQL 19.0 and MySQL 8.4.13.

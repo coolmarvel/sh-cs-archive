@@ -1,0 +1,103 @@
+import { IsolationLevelNamesScene } from "@/animations/isolation-level-names/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ISOLATION_LEVEL_NAMES_QUIZ } from "./isolation-level-names.quiz";
+
+Trails on two mountains are both marked "easy". The promise that there are no steep steps is the same, but when you walk them, one has a handrail as well and the other does not. The name promises **at least this much**. It does not say that the trails are alike.
+
+The names of the isolation levels are the same. For each level, the SQL standard wrote down what has to be stopped at the very least. How much is really stopped differs from one database to another.
+
+## At a glance
+
+- The standard has four levels: `READ UNCOMMITTED`, `READ COMMITTED`, `REPEATABLE READ` and `SERIALIZABLE`.
+- The standard's table is a minimum. Stopping more is still following the standard.
+- The lost update and write skew are not in that table. The name alone does not tell you whether they are stopped.
+- Under the same name, `REPEATABLE READ`, PostgreSQL stops the lost update and MySQL does not.
+
+## Watch it work
+
+Each area is one level, and the boxes in it are the problems. Problems next to each other that are stopped are drawn as one bar. In the first two scenarios, the levels get stronger from top to bottom. The third mixes levels from two databases, and `SERIALIZABLE` at the bottom is the result for both.
+
+A blue border marks the level being looked at. Green is a problem that is stopped, and teal, in the second scenario, one that is stopped although the standard does not ask for it. Red is a problem that really happens when you run it, and a dashed outline is one that need not be stopped or has not been looked at yet.
+
+<IsolationLevelNamesScene />
+
+Four places are worth a look.
+
+- The standard's table, [step 3](?s=0&step=3#anim-1): the standard says that phantoms may appear at `REPEATABLE READ`.
+- What PostgreSQL stops, [step 3](?s=1&step=3#anim-1): the teal box at `REPEATABLE READ` is the phantom, stopped beyond what the standard asks for.
+- What PostgreSQL stops, [step 4](?s=1&step=4#anim-1): the three problems of the table do not tell the two levels apart. The difference lies outside the table.
+- Two that are not in the table, [step 3](?s=2&step=3#anim-1): the level has the same name as in the area just above it, and yet the colors differ.
+
+## What the table leaves out
+
+When the standard set the four names, it only listed three problems: [dirty reads](/en/learn/db/dirty-read/), and [nonrepeatable reads and phantoms](/en/learn/db/read-committed/). A paper from 1995 pointed out the gaps in this table.
+
+- **Dirty writes are missing.** They have to be stopped at every level, but the table does not say so.
+- **It can be read in two ways.** The problems are only described in words, so readers disagree about what counts as one.
+- **Some problems are not there at all.** The [lost update](/en/learn/db/lost-update/) and [write skew](/en/learn/db/write-skew/) are two of them.
+
+So a level that stops all three may still not be `SERIALIZABLE`. For this level alone, the standard also states that the result has to be [the same as running one at a time](/en/learn/db/serializable/).
+
+## What happens when you run it
+
+We provoked all five problems at each level of two databases. "The three reads" are dirty reads, nonrepeatable reads and phantoms.
+
+| Database and level | The three reads | Lost update | Write skew |
+|---|---|---|---|
+| PostgreSQL 19 `READ COMMITTED` (default) | stops only dirty reads | happens | happens |
+| PostgreSQL 19 `REPEATABLE READ` | stops all three | error `40001` | happens |
+| PostgreSQL 19 `SERIALIZABLE` | stops all three | error `40001` | error `40001` |
+| MySQL 8.4 `READ COMMITTED` | stops only dirty reads | happens | happens |
+| MySQL 8.4 `REPEATABLE READ` (default) | stops all three as long as you only use plain `SELECT` | happens | happens |
+| MySQL 8.4 `SERIALIZABLE` | stops all three | error `1213` | error `1213` |
+
+Ask for `READ UNCOMMITTED`, and PostgreSQL behaves exactly as at `READ COMMITTED`, while in MySQL all five happen.
+
+## Snapshot isolation, a fifth name
+
+`REPEATABLE READ` in PostgreSQL is a method called **snapshot isolation**. It reads from the first snapshot, and an attempt to change a row that has changed since then fails. None of the standard's four names covers this method, so each database has given it its own.
+
+- SQL Server has a separate level called `SNAPSHOT`.
+- Oracle calls it `SERIALIZABLE`. Under that name, write skew is still not stopped.
+- PostgreSQL, too, called it `SERIALIZABLE` before version 9.1.
+
+Nor can it be lined up with the levels of the standard. A `REPEATABLE READ` that locks the rows it reads until the end stops write skew and leaves phantoms. With snapshot isolation it is the other way round.
+
+The default level is `READ COMMITTED` in PostgreSQL, Oracle and SQL Server, and `REPEATABLE READ` in MySQL. SQLite accepts only one writer at a time, so unless a special setting is turned on, the result is always the same as running one at a time.
+
+## How to set the level
+
+```sql
+-- PostgreSQL
+BEGIN ISOLATION LEVEL SERIALIZABLE;
+
+-- MySQL
+SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;
+START TRANSACTION;
+```
+
+Both of these apply to a single transaction. In neither database can you change the level of a transaction that is already running. `SET TRANSACTION` gives an error after the first query in PostgreSQL, and after opening the transaction in MySQL.
+
+`SET SESSION TRANSACTION`, which changes the default of a connection in MySQL, gives no error, but it only takes effect from the next transaction.
+
+## Which one to choose
+
+- **If one statement or `UNIQUE` can do it**, stay at the default level and prevent it with [one statement](/en/learn/db/prevent-lost-update/) or with [UNIQUE](/en/learn/db/write-skew/).
+- **If several statements have to see the same moment**, read at a level that keeps one snapshot to the end. In PostgreSQL and MySQL that is [REPEATABLE READ](/en/learn/db/repeatable-read/).
+- **If a rule covers several rows**, hold the rows you read, or use a real `SERIALIZABLE` together with [code that tries again](/en/learn/db/retry-transactions/).
+
+Whichever you choose, do not trust the name. Open two connections and run the order of steps that worries you. Two terminal windows, each connected to the database, are enough: send the statements in turn, one at a time.
+
+## Check yourself
+
+<Quiz questions={ISOLATION_LEVEL_NAMES_QUIZ} />
+
+## Sources
+
+- [Transaction Isolation (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/transaction-iso.html): the standard's table and what PostgreSQL stops beyond it, `REPEATABLE READ` being snapshot isolation, and the name before version 9.1
+- [A Critique of ANSI SQL Isolation Levels (Berenson et al., 1995)](https://arxiv.org/abs/cs/0701157): the gaps in the table, what snapshot isolation is, and why it cannot be ranked against a locking `REPEATABLE READ`
+- [Serializable Snapshot Isolation in PostgreSQL (Ports, Grittner, 2012)](https://arxiv.org/abs/1208.4179): `SERIALIZABLE` in Oracle being snapshot isolation
+- [Data Concurrency and Consistency (Oracle documentation)](https://docs.oracle.com/en/database/oracle/oracle-database/23/cncpt/data-concurrency-and-consistency.html): the default level, and `SERIALIZABLE` reading the state at its start and failing on rows changed since
+- [SET TRANSACTION ISOLATION LEVEL (SQL Server documentation)](https://learn.microsoft.com/en-us/sql/t-sql/statements/set-transaction-isolation-level-transact-sql): the default level and `SNAPSHOT`
+- [Isolation In SQLite (SQLite documentation)](https://www.sqlite.org/isolation.html): writing one at a time
+- The results in the table and the errors on changing the level come from running them over two connections in PostgreSQL 19.0 and MySQL 8.4.13.
