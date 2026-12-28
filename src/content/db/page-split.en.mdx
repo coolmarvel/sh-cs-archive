@@ -1,0 +1,84 @@
+import { PageSplitScene } from "@/animations/page-split/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { PAGE_SPLIT_QUIZ } from "./page-split.quiz";
+
+A binder filed in alphabetical order is full, and a sheet arrives that belongs in the middle. You fetch another binder, move the second half into it, and add a line for the new binder to the guide on the drawer. The other binders are not touched.
+
+A [B-tree](/en/learn/db/b-tree-levels/) grows in the same way. The order has to be kept, so a new entry can only go into one particular leaf. If that leaf is full, it is divided in two. This is a **page split**.
+
+## At a glance
+
+- To insert, you go down just as in a search. If the leaf has room, that one page is all that changes.
+- If the leaf is full, it is split in two, and the page above gets a slot that points to the new leaf.
+- If the page above is full too, it is split as well. When the top page splits, there is one more level.
+- The tree grows upward, so all the leaves are always on the same level.
+
+## Watch it work
+
+The leaves are at the bottom, and above them are the pages that show the way. We decided that a leaf holds up to three entries and an upper page up to four slots. Real pages hold hundreds.
+
+"Pages written" counts the pages that were changed or created this time, leaving out the change to the link in the neighboring leaf.
+
+Violet is the new order and a page that was just created, blue a page read on the way down, red a page that overflows, and green a page that was changed. Teal is a slot in an upper page, gray an entry that was there before, and a dashed outline an empty slot. At the end of the third scenario, blue marks the leaves, all on the same level.
+
+<PageSplitScene />
+
+Four places are worth a look.
+
+- Room to spare, [step 3](?s=0&step=3#anim-1): one leaf is the only page that changed. The page above stayed as it was.
+- A full leaf, [step 3](?s=1&step=3#anim-1): both halves now have an empty slot. For a while, new entries can go in without a split.
+- A full leaf, [step 4](?s=1&step=4#anim-1): only with a slot in the page above can you get from the top to the new leaf.
+- Full to the top, [step 4](?s=2&step=4#anim-1): there is one more level, and still all the leaves are at the same height.
+
+## A tree that grows upward
+
+A [binary search tree](/en/learn/dsa/tree-height/) hangs each new value at the bottom, so depending on the order of inserting, one side can grow long. In a B-tree, a new level only ever appears at the top. When it does, every leaf gets one level deeper at the same time.
+
+That happens rarely. Built in one go, an index on integers has three levels at 105,000 rows, and still three at ten million.
+
+## How often does a page split?
+
+In PostgreSQL we inserted a million integers in shuffled order. That made 3,752 leaves, so there was a split about once in 267 inserts. All the others changed one leaf and were done.
+
+A split changes about four pages: the two halves, the page above, and the next leaf, whose link has to point to a new neighbor. But it is so rare that on average it adds little to the cost of an insert.
+
+## The order of inserting changes the size
+
+We inserted the same million integers in two different orders, into an empty table that already had the index.
+
+| Order | Leaves | How full they are | Size of the index | Time |
+|---|---|---|---|---|
+| smallest first | 2,733 | 90% | 21 MB | 2.2 s |
+| shuffled | 3,752 | 66% | 29 MB | 3.6 s |
+
+Numbers that keep growing always go into the rightmost leaf. PostgreSQL does not split that one in half. Nothing more will come into the leaves on the left, so it leaves them about 90% full and moves on to a new leaf.
+
+Shuffled numbers go into any leaf, and leaves split in half all over the place. This is why random numbers used as a key make an index larger and inserting slower.
+
+## PostgreSQL does not join leaves again
+
+Next, we deleted nine out of ten of the million integers, evenly.
+
+| What was done | Leaves | How full they are | Size of the index |
+|---|---|---|---|
+| before deleting | 2,733 | 90% | 21 MB |
+| 90% deleted, evenly, then `VACUUM` | 2,733 | 9% | 21 MB |
+| rebuilt with `REINDEX` | 274 | 90% | 2.2 MB |
+
+PostgreSQL takes out and reuses **only leaves without a single entry**. A leaf with a few entries left is not joined with its neighbor. After many deletes of this kind, the index only gets smaller when it is rebuilt.
+
+MySQL's InnoDB joins neighboring leaves in this case. With 100,000 rows, deleting nine out of ten in the same way took an index from 90 leaves to 9.
+
+In PostgreSQL, `REINDEX` blocks writing to the table until it is done, and nearly all queries that read the table have to wait as well. To rebuild while the table is in use, run `REINDEX INDEX CONCURRENTLY`.
+
+## Check yourself
+
+<Quiz questions={PAGE_SPLIT_QUIZ} />
+
+## Sources
+
+- [B-Tree Indexes (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/btree.html): an overflowing leaf is split and the page above gets a new slot, and a split at the top adds a level
+- [CREATE INDEX (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/sql-createindex.html): the default `fillfactor` of 90, and that leaves are filled that far when building and when extending at the right end
+- [Routine Reindexing (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/routine-reindex.html): only completely empty pages are reused, and a page with a few entries left stays as it is
+- [REINDEX (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/sql-reindex.html): what it blocks, and `CONCURRENTLY`
+- We measured the leaves, how full they are and the sizes ourselves on PostgreSQL 19.0 with `pageinspect`, and saw with `pg_walinspect` which pages a split changes. A single statement inserted the million integers into an empty table that already had the index. The times are the best of three runs with the whole index in memory. The leaves of InnoDB come from the statistics table of MySQL 8.4.13, `mysql.innodb_index_stats`.

@@ -1,0 +1,93 @@
+import { PagesAndFullScanScene } from "@/animations/pages-and-full-scan/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { PAGES_AND_FULL_SCAN_QUIZ } from "./pages-and-full-scan.quiz";
+
+주문서를 들어온 차례대로 꽂아 둔 서류철이 있습니다. 한 손님의 주문서를 모두 꺼내려면 첫 장부터 끝 장까지 넘겨 봐야 합니다. 어디에 꽂았는지 적어 둔 곳이 없기 때문입니다.
+
+데이터베이스의 표도 이런 서류철과 같습니다. 찾아갈 다른 길이 없으면 표를 처음부터 끝까지 읽습니다. 이것이 **전체 스캔(full scan)** 이고, 얼마나 읽었는지는 **페이지(page)** 의 수로 셉니다.
+
+## 한눈에 보기
+
+- 표의 줄은 크기가 같은 페이지에 나뉘어 담겨 있다. 디스크에서는 페이지를 통째로 읽는다.
+- 어디 있는지 모르면 모든 페이지를 읽는다. 찾는 줄이 하나도 없어도 그렇다.
+- 줄이 열 배가 되면 읽을 페이지도 열 배쯤 된다.
+
+## 애니메이션으로 보기
+
+주문 열두 건이 들어온 차례대로 네 페이지에 담겨 있습니다. 줄마다 주문 번호와 손님 번호가 적혀 있습니다. 둘째 시나리오는 위가 디스크, 아래가 메모리이고, 셋째는 진짜 표를 재어 본 막대입니다.
+
+보라는 찾는 것, 파랑은 지금 읽는 페이지와 줄과 읽은 페이지 수, 초록은 찾은 줄입니다. 회색은 아직 고르지 않은 줄, 흐린 것은 읽고 버린 줄, 남색은 디스크에 있는 페이지, 주황은 마지막 합계입니다.
+
+셋째 시나리오에서는 파랑이 표의 크기, 초록이 필요한 페이지입니다. 12페이지는 너무 짧아 막대가 거의 보이지 않습니다.
+
+<PagesAndFullScanScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 모두 읽기 [2단계](?s=0&step=2#anim-1): 하나를 찾았는데도 멈추지 못한다. 뒤에 또 있을지 모른다.
+- 모두 읽기 [5단계](?s=0&step=5#anim-1): 두 줄을 얻으려고 네 페이지를 모두 읽었다.
+- 페이지 단위 [3단계](?s=1&step=3#anim-1): 같은 페이지에 있는 줄은 디스크에 다시 가지 않고 얻는다.
+- 줄이 늘면 [3단계](?s=2&step=3#anim-1): 필요한 것은 많아야 12페이지인데 11,364페이지를 읽게 된다.
+
+## 왜 페이지째로 읽을까
+
+디스크에서 한 바이트만 달라고 해도, 장치는 그 바이트가 든 덩어리를 통째로 내줍니다. 그래서 데이터베이스도 표를 크기가 같은 페이지로 나눠 두고, 페이지 하나를 읽고 쓰는 단위로 삼습니다.
+
+| 데이터베이스 | 페이지의 기본 크기 |
+|---|---|
+| PostgreSQL | 8,192바이트 |
+| MySQL | 16,384바이트 |
+| SQLite | 4,096바이트 |
+
+한 페이지에 몇 줄이 들어가는지는 줄의 길이에 달렸습니다. 장면의 진짜 표는 한 페이지에 88줄씩 들어가 10만 줄이 1,137페이지였습니다. 메모를 40자에서 400자로 늘리자 한 페이지에 18줄만 들어가, 같은 10만 줄이 5,556페이지가 되었습니다.
+
+## 메모리에 있어도 읽는 일은 남는다
+
+읽은 페이지는 메모리에 남겨 두고 다음에 다시 씁니다. PostgreSQL 에서 `EXPLAIN (ANALYZE, BUFFERS)` 를 붙이면 몇 페이지를 어디에서 얻었는지 보여 줍니다.
+
+```text
+Seq Scan on orders (actual rows=12.00 loops=1)
+  Filter: (customer_id = 777)
+  Rows Removed by Filter: 999988
+  Buffers: shared hit=11364
+```
+
+`Seq Scan` 이 전체 스캔입니다. `shared hit` 은 메모리에 있던 페이지이고, 없어서 가져온 페이지는 `read` 로 따로 셉니다. 여기서는 모두 메모리에 있었지만, 12줄을 얻으려고 99만 9,988줄을 읽고 버린 일은 그대로입니다.
+
+## 하나만 찾으면 멈출까
+
+한 줄이면 된다고 `LIMIT 1` 을 붙이면, 찾는 순간 멈춥니다. 777번 손님의 첫 주문은 앞에서 2,373번째 페이지에 있어, 표의 처음부터 읽으면 그 뒤의 페이지는 볼 필요가 없습니다.
+
+그런데 주문이 없는 손님이면 `LIMIT 1` 을 붙여도 11,364페이지를 모두 읽습니다. **없다는 답은 끝까지 읽어야** 나오기 때문입니다.
+
+## PostgreSQL 은 지워도 읽을 페이지가 줄지 않는다
+
+PostgreSQL 에서는 줄을 골고루 지워도 페이지에 빈자리가 생길 뿐, 페이지가 없어지지는 않습니다. 10만 줄 가운데 열에 아홉을 지워 보았습니다.
+
+| 한 일 | 남은 줄 | 전체 스캔이 읽는 페이지 |
+|---|---|---|
+| 지우기 전 | 100,000 | 1,137 |
+| 골고루 90% 를 지움 | 10,000 | 1,137 |
+| `VACUUM FULL` 로 새로 씀 | 10,000 | 114 |
+
+빈자리는 버려지지 않습니다. `VACUUM` 이 치워 두면 새 줄이 그 자리를 씁니다. 표를 새로 쓰는 `VACUUM FULL` 은 끝날 때까지 읽기도 쓰기도 막으므로, 꼭 필요할 때만 합니다.
+
+## 전체 스캔이 나쁜 것만은 아니다
+
+- **표가 몇 페이지뿐일 때.** 다른 길을 찾는 것보다 그냥 다 읽는 편이 빠르다.
+- **줄 대부분이 필요할 때.** 한 해의 합계처럼 어차피 거의 다 읽어야 하는 일이 있다.
+
+문제는 큰 표에서 몇 줄만 필요할 때입니다. 그럴 때는 읽을 페이지를 미리 알려 주는 [색인](/learn/db/index-as-a-lookup/)을 만듭니다.
+
+## 확인 퀴즈
+
+<Quiz questions={PAGES_AND_FULL_SCAN_QUIZ} />
+
+## 출처
+
+- [Database Page Layout (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/storage-page-layout.html): 표와 색인이 크기가 같은 페이지(보통 8kB)의 배열이라는 것
+- [Using EXPLAIN (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/using-explain.html): `Seq Scan`, `Rows Removed by Filter`, `Buffers` 의 `hit` 과 `read`
+- [Routine Vacuuming (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/routine-vacuuming.html): `VACUUM` 은 자리를 다시 쓰게 하고 `VACUUM FULL` 은 새로 쓴다는 것, 막는 것의 차이
+- [PRAGMA page_size (SQLite 문서)](https://www.sqlite.org/pragma.html#pragma_page_size): 기본 크기 4,096바이트
+- [External Memory Searching (Open Data Structures)](https://opendatastructures.org/ods-cpp/14_External_Memory_Searchin.html): 장치가 한 바이트를 읽어도 덩어리를 통째로 내준다는 것
+- 페이지 수와 실행 계획은 PostgreSQL 19.0 에서 직접 재었습니다. 표는 100만 줄이고, 손님 번호는 1 ~ 10만에서 무작위로 골랐습니다. MySQL 의 페이지 크기는 8.4.13 의 설정값을 읽은 것입니다.

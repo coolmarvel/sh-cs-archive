@@ -1,0 +1,96 @@
+import { RangeAndOrderScene } from "@/animations/range-and-order/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { RANGE_AND_ORDER_QUIZ } from "./range-and-order.quiz";
+
+If you want every word from "bean" to "beet" in the index of a book, you only have to find "bean". From there you read down the list and stop once you are past "beet".
+
+The leaves of a [B-tree](/en/learn/db/b-tree-levels/) are read the same way. They are linked side by side, so once the starting point is found, the rest comes out in order. That is why an index is useful not only for finding one number, but also when you ask for a **range** or want the rows **in order**.
+
+## At a glance
+
+- The leaves are linked in the order of the numbers and can be followed in both directions.
+- For a range, you go down only once, to where it starts. From there you read sideways and stop when you leave the range.
+- If you ask for the same order as the index, nothing has to be sorted. If you need only a few rows, only that much is read.
+
+## Watch it work
+
+The first two scenarios show an index. From the top there are the top page, the middle pages and the leaves, and the lines below the leaves lead to the next leaf. In the third there is no index: the five pages of the table are above, and the four spots below them are for the answer.
+
+Violet is what we are looking for, blue the pages that were read and the way we came, green a number we obtained, and teal the slots of the upper pages. Gray is a number we did not take, a faded one was read and thrown away, and orange is the number outside the range where we stop, and the final total.
+
+<RangeAndOrderScene />
+
+Four places are worth a look.
+
+- From 18 to 28, [step 2](?s=0&step=2#anim-1): moving to the next leaf did not mean going back up. Only one more page was read.
+- From 18 to 28, [step 3](?s=0&step=3#anim-1): we stopped on seeing 30. Everything is in order, so there is no need to look further.
+- The top four, [step 3](?s=1&step=3#anim-1): it was over as soon as there were four. Nothing was ever sorted.
+- Without an index, [step 2](?s=2&step=2#anim-1): the first answer can only be given after all five pages have been read.
+
+## Conditions that ask for a range
+
+If a condition has a start or an end, the leaves can be read sideways. `>`, `>=`, `<`, `<=` and `BETWEEN` are like that. A period of time is a range too.
+
+```sql
+SELECT * FROM orders WHERE customer_id BETWEEN 100 AND 199;
+SELECT * FROM orders WHERE ordered_on >= '2025-05-01' AND ordered_on < '2025-06-01';
+```
+
+After going down once, you only turn from leaf to leaf, so how much of the index is read depends on how wide the range is. When we asked for order numbers only (`SELECT id`), 1,000 consecutive ones took 5 index pages and 10,000 took 30.
+
+## The more scattered the rows, the more the table costs
+
+If you also ask for columns that are not in the index, every entry leads to a page of the table. We measured two ranges of about 1,000 rows each out of a million, with `SELECT *`.
+
+| Range | Rows returned | Pages read |
+|---|---|---|
+| 1,000 consecutive order numbers | 1,000 | 18 |
+| customers 100 to 199 | 1,012 | 965 |
+
+Order numbers follow the order in which the rows came in, so consecutive numbers sit on neighboring pages of the table. The orders of a customer are scattered all over it, which took nearly one page per row. The index is in order, but the table is not.
+
+## Sorted without sorting
+
+If `ORDER BY` asks for the order of the index, reading the leaves already gives the answer in order. For the largest first, they are read backward from the right end. The plan in PostgreSQL then says `Index Scan Backward`.
+
+| Query | Index | Pages read |
+|---|---|---|
+| `ORDER BY id DESC LIMIT 10` | yes | 4 |
+| `ORDER BY amount DESC LIMIT 10` | no | 11,364 |
+| `max(id)` | yes | 4 |
+| `max(amount)` | no | 11,364 |
+
+The largest value is the same kind of question. With an index it is a single entry at the right end. Without one, the whole table has to be read.
+
+It is a different story when nearly the whole table is needed. For all million rows in customer order, the index leads to a page of the table about a million times, while reading the whole table takes 11,364 pages. If the pages have to come from disk, reading everything and sorting is likely to be faster.
+
+## Showing the next page of a list
+
+Lists that show ten rows at a time often use `OFFSET` to skip ahead. But `OFFSET` cannot jump over the earlier rows. It **reads them and throws them away**, so the further you go, the slower it gets.
+
+```sql
+SELECT * FROM orders ORDER BY id LIMIT 10 OFFSET 900000;     -- 12,690 pages
+SELECT * FROM orders WHERE id > 900000 ORDER BY id LIMIT 10; -- 4 pages
+```
+
+If you remember the last number shown and ask for what comes after it, the index leads straight to that place, however far into the list it is. In this table the order numbers have no gaps, so both queries return the same rows.
+
+In return, you cannot jump to a part of the list whose starting number you do not know. This suits a "next" button, but not a "go to page 37".
+
+## Some indexes have no order
+
+There are also hash indexes, which scramble a value to decide where it goes. Such an index can only find values that are equal. Neighboring numbers are not in neighboring places, so it cannot be used for a range or for an order.
+
+That a B-tree serves equality, ranges and order alike is a big reason why it is the default.
+
+## Check yourself
+
+<Quiz questions={RANGE_AND_ORDER_QUIZ} />
+
+## Sources
+
+- [Indexes and ORDER BY (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/indexes-ordering.html): using the order of an index instead of sorting, reading it in both directions, getting just the first few rows at once, and that a sort is likely to be faster for a large part of the table
+- [B-Tree Indexes (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/btree.html): the pages of each level are linked on both sides
+- [Index Types (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/indexes-types.html): the comparisons a B-tree handles, and that a hash index handles only equality
+- [LIMIT and OFFSET (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/queries-limit.html): skipped rows still have to be computed by the server
+- We measured the page counts ourselves on PostgreSQL 19.0 with a table of a million rows. There is one index on order numbers and one on customer numbers, and none on the amount. The consecutive order numbers start at 500,001. When only order numbers are asked for, the plan shows one page more, for looking at the marks that tell whether the table can be skipped.

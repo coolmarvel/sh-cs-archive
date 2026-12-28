@@ -1,0 +1,93 @@
+import { IndexAsALookupScene } from "@/animations/index-as-a-lookup/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { INDEX_AS_A_LOOKUP_QUIZ } from "./index-as-a-lookup.quiz";
+
+To find the dishes with eggplant in a thick cookbook, you do not leaf through it from page one. You turn to the index at the back. The words are in alphabetical order with page numbers beside them, so you only open those pages.
+
+An **index** in a database is just that. The table stays as it is, and the values of one column are written down separately, each with the place where its row is.
+
+## At a glance
+
+- Every entry of an index has **a value and the place of its row**. The entries are kept in the order of the values.
+- Once the index has given the places, only those pages of the table are read.
+- Because the order is kept, a look at the next entry is enough to know that there are no more.
+- In return, every new row has to be written into the index as well.
+
+## Watch it work
+
+The index is on the left, the table on the right. The index is in the order of customer numbers, and the table in the order the rows came in. A `(2,1)` in the index means page 2 of the table, the first row on it.
+
+Violet is the number we are looking for, or a new order. Blue is the entry we point at and the page being read, and green is an entry or a row that was found. Gray is what has not been looked at yet, orange is the entry past our number where we stop and the answer that there is none, and a dashed outline is a free spot. A faded row is on a page that was not read.
+
+<IndexAsALookupScene />
+
+Four places are worth a look.
+
+- Finding 25, [step 2](?s=0&step=2#anim-1): only page 2, named by the index, has been read. Page 1 was skipped.
+- Finding 25, [step 4](?s=0&step=4#anim-1): the next entry is 30, so there is no more 25. We know that without reading more of the table.
+- A new order, [step 2](?s=1&step=2#anim-1): in the table it went into a free spot, but in the index it has to be put in its proper place.
+- 26 is not there, [step 3](?s=2&step=3#anim-1): the index alone gave the answer that there is none. Not one page of the table was read.
+
+## Create the index, leave the query alone
+
+You create an index by giving it a name, a table and a column. The query does not change. Whether to use the index is up to the database.
+
+```sql
+CREATE INDEX orders_customer ON orders (customer_id);
+
+SELECT * FROM orders WHERE customer_id = 777;
+```
+
+This is how much the query read in a table of a million orders. With the index it was three pages of the index and twelve of the table.
+
+| | Without the index | With the index |
+|---|---|---|
+| pages read | 11,364 | 15 |
+| rows read and thrown away | 999,988 | 0 |
+| rows returned | 12 | 12 |
+
+## What does a place look like?
+
+PostgreSQL writes down which page of the table it is, and which row on that page. You can see it in `ctid`, a hidden column that every row has.
+
+For the first order of customer 777 it was `(2372,78)`. Pages are counted from 0, so this is the 2,373rd page. The scene counts from 1 to keep things simple.
+
+The place changes when the row is changed. One row was at `(2889,82)` before an update and at `(11363,57)` after it. So when a program needs to remember a row, it uses the primary key and not the place.
+
+InnoDB, the default storage engine of MySQL, writes down **the value of the primary key** instead of a place. The table is kept in primary key order, so that value is used to look the row up in it. That is why a query that searches by customer number and asks only for the primary key (`SELECT id`) is answered from the index on customer numbers alone.
+
+## Indexes that create themselves
+
+| Rule | PostgreSQL | MySQL |
+|---|---|---|
+| `PRIMARY KEY` | yes | yes |
+| `UNIQUE` | yes | yes |
+| a foreign key column (`FOREIGN KEY`) | no | yes |
+
+The first two rules are enforced with an index, because every insert has to check whether the value is already there. Since that index exists, there is no need to create another on the same column.
+
+MySQL 8.4 silently ignores a bare `REFERENCES` next to a column. Neither the foreign key nor the index is created, so you have to write it as `FOREIGN KEY`.
+
+If you declare a foreign key in PostgreSQL, it is usually a good idea to create the index on its column yourself. In another table, with 200,000 orders and no such index, we deleted one customer who had no orders. All 200,000 rows were read to see whether any order was left.
+
+## No help with another column
+
+An index on customer numbers is in the order of customer numbers and nothing else. It does not help to find the orders with an amount of 500, and the whole table is read. In the same way, an alphabetical index cannot tell you which dishes take ten minutes.
+
+That does not mean every column should have an index. This table takes 89 MB and the index on customer numbers 9 MB, and every new row puts an entry into each index. Pick the columns you search by often.
+
+## How do you search a large index?
+
+The index in the scene has twelve entries, few enough to take in at a glance. The index on customer numbers over a million rows has 1,136 pages of its own. That three of them were enough is explained in the next lesson, on [B-trees](/en/learn/db/b-tree-levels/).
+
+## Check yourself
+
+<Quiz questions={INDEX_AS_A_LOOKUP_QUIZ} />
+
+## Sources
+
+- [Introduction to Indexes (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/indexes-intro.html): the comparison with the index of a book, `CREATE INDEX`, and the cost of keeping an index in step with the table
+- [System Columns (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/ddl-system-columns.html): `ctid` is the place of a row and changes when the row is updated
+- [Unique Indexes](https://www.postgresql.org/docs/19/indexes-unique.html), [Constraints](https://www.postgresql.org/docs/19/ddl-constraints.html) (PostgreSQL 19 docs): the indexes created by `PRIMARY KEY` and `UNIQUE`, and that a foreign key column is often worth an index of your own
+- [Clustered Indexes (Use The Index, Luke)](https://use-the-index-luke.com/sql/clustering/index-organized-clustered-index): in tables kept in primary key order, as in MySQL's InnoDB, other indexes hold the key value instead of a place
+- We checked the page counts, the places and the rows read by the delete on PostgreSQL 19.0, and the automatic indexes and the plan for `SELECT id` on MySQL 8.4.13. PostgreSQL writes a repeated customer number once and lists the places together. The index on order numbers, which are all different, took 21 MB.

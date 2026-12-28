@@ -1,0 +1,93 @@
+import { PagesAndFullScanScene } from "@/animations/pages-and-full-scan/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { PAGES_AND_FULL_SCAN_QUIZ } from "./pages-and-full-scan.quiz";
+
+Picture a binder of order slips, filed in the order they came in. To pull out every slip of one customer, you have to leaf through it from the first to the last, because nowhere does it say where they are.
+
+A table in a database is like that binder. If there is no other way to get to the rows, the table is read from beginning to end. This is a **full scan**, and how much was read is counted in **pages**.
+
+## At a glance
+
+- The rows of a table are spread over pages of equal size. From disk, a page is read as a whole.
+- If nobody knows where the rows are, every page is read, even if not a single row matches.
+- With ten times the rows, there are about ten times as many pages to read.
+
+## Watch it work
+
+Twelve orders sit on four pages, in the order they came in. Each row shows an order number and a customer number. In the second scenario the disk is at the top and the memory below it, and the third shows bars measured from a real table.
+
+Violet is what we are looking for. Blue is the page and the rows being read, and the number of pages read. Green is a row that was found. Gray is a row not picked yet, a faded row was read and thrown away, dark blue is a page on disk, and orange is the final total.
+
+In the third scenario, blue is the size of the table and green the pages we need. The 12 pages are so few that their bar can hardly be seen.
+
+<PagesAndFullScanScene />
+
+Four places are worth a look.
+
+- Reading it all, [step 2](?s=0&step=2#anim-1): one row is found, and still the reading cannot stop. There may be more.
+- Reading it all, [step 5](?s=0&step=5#anim-1): all four pages were read to get two rows.
+- A page at a time, [step 3](?s=1&step=3#anim-1): a row on the same page is obtained without another trip to the disk.
+- As rows grow, [step 3](?s=2&step=3#anim-1): at most 12 pages are needed, and 11,364 would be read.
+
+## Why read whole pages?
+
+Ask a disk for a single byte, and the device still hands over the whole block that holds it. So a database, too, divides a table into pages of equal size and uses one page as its unit of reading and writing.
+
+| Database | Default page size |
+|---|---|
+| PostgreSQL | 8,192 bytes |
+| MySQL | 16,384 bytes |
+| SQLite | 4,096 bytes |
+
+How many rows fit on a page depends on how long they are. The real table in the scene has 88 rows on a page, so 100,000 rows took 1,137 pages. When we made the note in each row 400 characters long instead of 40, only 18 rows fit on a page, and the same 100,000 rows took 5,556 pages.
+
+## In memory, the reading still has to be done
+
+Pages that have been read stay in memory and are used again next time. In PostgreSQL, `EXPLAIN (ANALYZE, BUFFERS)` shows how many pages came from where.
+
+```text
+Seq Scan on orders (actual rows=12.00 loops=1)
+  Filter: (customer_id = 777)
+  Rows Removed by Filter: 999988
+  Buffers: shared hit=11364
+```
+
+`Seq Scan` is a full scan. `shared hit` counts the pages that were in memory, and pages that had to be fetched are counted separately as `read`. Here everything was in memory, and yet 999,988 rows were read and thrown away to get 12.
+
+## Does it stop at the first match?
+
+If one row is enough and you say so with `LIMIT 1`, the reading stops as soon as a row is found. The first order of customer 777 is on the 2,373rd page, so when reading from the start of the table, nothing after that page is needed.
+
+For a customer without any orders, however, all 11,364 pages are read even with `LIMIT 1`. **To answer that there is none, you have to read to the end.**
+
+## In PostgreSQL, deleting rows does not mean fewer pages to read
+
+In PostgreSQL, deleting rows evenly only leaves free spots on the pages. The pages themselves do not go away. We deleted nine out of ten of 100,000 rows.
+
+| What was done | Rows left | Pages read by a full scan |
+|---|---|---|
+| before deleting | 100,000 | 1,137 |
+| 90% deleted, evenly | 10,000 | 1,137 |
+| rewritten with `VACUUM FULL` | 10,000 | 114 |
+
+The free spots are not wasted. Once `VACUUM` has cleaned them up, new rows use them. `VACUUM FULL` writes the table anew and blocks both reading and writing until it is done, so keep it for when you really need it.
+
+## A full scan is not always bad
+
+- **When the table has only a few pages.** Reading all of it is faster than taking another route.
+- **When most of the rows are needed.** Some work, such as a yearly total, has to read nearly everything anyway.
+
+The trouble starts when you need a few rows out of a large table. For that you create an [index](/en/learn/db/index-as-a-lookup/), which tells you which pages to read.
+
+## Check yourself
+
+<Quiz questions={PAGES_AND_FULL_SCAN_QUIZ} />
+
+## Sources
+
+- [Database Page Layout (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/storage-page-layout.html): tables and indexes are arrays of pages of a fixed size, usually 8 kB
+- [Using EXPLAIN (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/using-explain.html): `Seq Scan`, `Rows Removed by Filter`, and `hit` and `read` under `Buffers`
+- [Routine Vacuuming (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/routine-vacuuming.html): `VACUUM` makes space reusable while `VACUUM FULL` rewrites the table, and what each of them blocks
+- [PRAGMA page_size (SQLite docs)](https://www.sqlite.org/pragma.html#pragma_page_size): the default of 4,096 bytes
+- [External Memory Searching (Open Data Structures)](https://opendatastructures.org/ods-cpp/14_External_Memory_Searchin.html): a device hands over a whole block even for a single byte
+- We measured the page counts and the plan ourselves on PostgreSQL 19.0. The table has a million rows, with customer numbers picked at random from 1 to 100,000. The page size of MySQL is the setting read from version 8.4.13.
