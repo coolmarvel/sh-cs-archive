@@ -1,0 +1,102 @@
+import { WhoIsBlockingScene } from "@/animations/who-is-blocking/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WHO_IS_BLOCKING_QUIZ } from "./who-is-blocking.quiz";
+
+You are stuck in a traffic jam. What blocks you is the car in front, but that car is standing still as well. The one to honk at is not the driver ahead of you. It is whoever parked at the very front and walked away.
+
+It is the same when a database seems to have stopped. One wait hangs on another. **Follow the blockers to the end** and you find the one that waits for nobody: the root.
+
+## At a glance
+
+- Go from whoever waits to whoever blocks. If the blocker is waiting too, go one further.
+- The root is often not busy at all. It is a transaction that made a change and **rests** without committing.
+- In PostgreSQL, `pg_blocking_pids` and `pg_stat_activity` show who blocks and what they are doing.
+- Canceling a statement does not free a resting transaction. You have to disconnect it.
+
+## Watch it work
+
+Each horizontal box is one row. On the left is the row, next to it is whoever holds it and what they are doing, and at the far right (below, on a narrow screen) is the waiting line. T2 holds B while waiting for A, so it appears in both boxes.
+
+Green is a row, orange is a transaction that holds a row, red is one that waits, and a dashed outline is an empty place. The raised, glowing box is the one being looked at. On the pills, blue marks the root, and red is the result of canceling a statement or cutting a connection.
+
+<WhoIsBlockingScene />
+
+Four places are worth a look.
+
+- Following the chain, [step 2](?s=0&step=2#anim-1): T2, the blocker, is waiting as well. Stop here and you blame the wrong one.
+- Following the chain, [step 4](?s=0&step=4#anim-1): the root is not the one hard at work, but the one at rest.
+- Cutting the middle, [step 3](?s=1&step=3#anim-1): the root is still there, so a line forms at A again.
+- Cutting the root, [step 1](?s=2&step=1#anim-1): canceling the statement changes nothing. There is no statement running.
+
+## Ask who is blocking
+
+```sql
+SELECT pid, state, wait_event_type, pg_blocking_pids(pid) AS blocked_by,
+       now() - xact_start AS open_for, left(query, 80) AS query
+FROM pg_stat_activity
+WHERE state <> 'idle';
+```
+
+`pg_stat_activity` has a row for each connection, and `pid` is the number of the connection. `open_for` says how long its transaction has been open.
+
+We set up the first picture of the scene and looked at it. Here the numbers are replaced by names, the statements are shortened, and the `open_for` column and the connection that asked are left out.
+
+| Who | `state` | `wait_event_type` | `blocked_by` | `query` |
+|---|---|---|---|---|
+| T1 | `idle in transaction` | `Client` | nobody | `UPDATE ... 'A'` |
+| T2 | `active` | `Lock` | T1 | `UPDATE ... 'A'` |
+| T3 | `active` | `Lock` | T2 | `UPDATE ... 'B'` |
+| T4 | `active` | `Lock` | T3 | `UPDATE ... 'B'` |
+
+The root is the one whose own `blocked_by` is empty while its name appears in someone else's. Here it is T1.
+
+## What is easy to misread
+
+- `active` together with `Lock` means that the statement has started but is standing still, waiting for a lock.
+- The blocker of T4 is not T2, which holds B, but T3, which is **waiting in front**. Here only the first in line, T3, waits for the holder, and those behind it wait for everyone ahead of them. With one more waiting for B, its `blocked_by` would show both T3 and T4.
+- `idle in transaction` means that a transaction is open and **waiting for its next statement**. What `query` shows is not a running statement but the last one that finished.
+- That last statement need not be the one that took the row. If a `SELECT` was sent after the update, you see the `SELECT`.
+- Plain `idle` means resting without a transaction, so it holds no rows and no tables.
+- `pg_locks`, the list of all locks, shows table locks, but usually not the rows that are held. One that waits for a row is shown as waiting for the transaction that holds the row to end.
+
+## Cancel or disconnect
+
+| | `pg_cancel_backend(pid)` | `pg_terminate_backend(pid)` |
+|---|---|---|
+| What it does | cancels the running statement | cuts the connection |
+| If a statement is running or waiting | the statement ends in an error, and the transaction lets go of its rows too (if it set a savepoint, only those held since then) | the transaction is rolled back and its rows are let go |
+| If the transaction is resting | nothing changes | the transaction is rolled back and its rows are let go |
+
+Before you cut a connection, look at what it was doing. Everything it has not committed is lost, and a long job has to start all over again.
+
+If you cut T2 in the middle, T3 and T4 are freed, but the root stays. If you cut T1, T2 gets to finish its work as well.
+
+## Keep it from coming back
+
+Cutting a connection only puts out the fire. What needs fixing is the program that leaves a transaction open and resting. These are common reasons.
+
+- It waits for an outside service to answer while the transaction is open.
+- It gives up because of an error of its own, and leaves the connection as it is without a `ROLLBACK`.
+- Someone types `BEGIN` and an `UPDATE` in a tool and forgets to commit.
+
+When it is an SQL statement that fails, databases differ. PostgreSQL, unless a savepoint was set, lets go of the rows even before the `ROLLBACK`. In MySQL, the rows were still held after a duplicate-key error.
+
+You can also put up a safety net. In PostgreSQL, `idle_in_transaction_session_timeout` cuts connections that rest in an open transaction for longer than the time you set.
+
+The default is 0, which means off. With a limit of 1 second, the connection was cut after a second, and the one waiting got the row at once.
+
+PostgreSQL 19 also writes to the server log when a connection has waited for a lock for longer than `deadlock_timeout`, one second by default (`log_lock_waits`). That log is where to look for a jam that is already over.
+
+## Check yourself
+
+<Quiz questions={WHO_IS_BLOCKING_QUIZ} />
+
+## Sources
+
+- [System Information Functions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/functions-info.html): `pg_blocking_pids` returns both those who hold a clashing lock and those who wait ahead
+- [The Cumulative Statistics System (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/monitoring-stats.html): the columns of `pg_stat_activity` and the values of `state`
+- [pg_locks (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/view-pg-locks.html): rows that are held usually do not appear, and one that waits appears as waiting for a transaction ID
+- [System Administration Functions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/functions-admin.html): `pg_cancel_backend` and `pg_terminate_backend`
+- [Client Connection Defaults (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-client.html): `idle_in_transaction_session_timeout`
+- [Error Reporting and Logging (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-logging.html): `log_lock_waits` and its default
+- The values in the table and the results of canceling, disconnecting and the time limit come from running the steps over several connections in PostgreSQL 19.0. What stays held after an error was also checked in MySQL 8.4.13.

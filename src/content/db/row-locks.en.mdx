@@ -1,0 +1,98 @@
+import { RowLocksScene } from "@/animations/row-locks/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ROW_LOCKS_QUIZ } from "./row-locks.quiz";
+
+Picture a ledger of which there is only one. While someone has taken it away to make a change, anyone else who wants to make a change waits for it to come back. Those who only want to look can use the last copy pinned to the wall.
+
+In a database, **every single row** is such a ledger. Whoever changes a row holds it, and the next one who wants to change the same row waits. This is a **row lock**.
+
+## At a glance
+
+- Changing a row means holding it, and it is let go when the **transaction ends**, not when the statement ends.
+- The next transaction that wants to change the same row waits. One that changes a different row usually does not.
+- At the default isolation levels of PostgreSQL and MySQL, a plain `SELECT` neither holds rows nor waits for them.
+- How long others wait is decided by the transaction that holds the row. So keep it short.
+
+## Watch it work
+
+Each horizontal box is one row. On the left is the row with its committed value, next to it is whoever holds it, and at the far right (below, on a narrow screen) is the waiting line, with the first to arrive on the left. This is what happens at PostgreSQL's default level.
+
+Green is a committed value. Orange is the transaction that holds the row, with the value it has written but not committed. Red is a transaction that waits, with the amount it wants to add or take. Blue is a value read without holding the row, and a dashed outline is an empty place.
+
+<RowLocksScene />
+
+Four places are worth a look.
+
+- Two writers, one row, [step 2](?s=0&step=2#anim-1): T1 holds the row, and still the read goes through. What it sees is the committed 100.
+- Two writers, one row, [step 6](?s=0&step=6#anim-1): after the wait, T2 works from the newly committed 70.
+- Four in a line, [step 5](?s=1&step=5#anim-1): when the one in front is done, they do not all move at once. One takes the row, and the others keep waiting.
+- Rolling back, [step 5](?s=2&step=5#anim-1): the two rows it was holding are let go at the same moment.
+
+## When a row is let go
+
+| What happens | The rows held |
+|---|---|
+| The `UPDATE` statement ends | Still held |
+| `COMMIT` | All let go. The written values are committed |
+| `ROLLBACK`, or the database notices that the connection is gone | All let go. The written values are thrown away |
+| `ROLLBACK TO SAVEPOINT` | PostgreSQL lets go only of the rows held since that savepoint. MySQL keeps them |
+
+A savepoint is a bookmark inside a transaction. You can roll back to it and keep everything done before it.
+
+There is a reason for not letting go as soon as the statement ends. If someone else could write over a value that is not committed, a rollback would no longer know what to go back to. To prevent a [dirty write](/en/learn/db/dirty-read/), the row has to be held to the end.
+
+We killed the program that was holding a row while a second connection was waiting for it. The database noticed the broken connection and rolled back, and the one waiting went straight on, added 50 to the original 100 and wrote 150.
+
+It noticed at once because the connection was resting. When we killed the program in the middle of a statement, the row was let go only after that statement had ended.
+
+## Who waits, and who does not
+
+T1 has changed row A and has not committed yet. This is what happens to T2 at the default levels of PostgreSQL and MySQL.
+
+| What T2 wants to do | T2 |
+|---|---|
+| Read A with a plain `SELECT` | does not wait, and sees the committed value |
+| Change or delete A | waits |
+| Read A with `SELECT ... FOR UPDATE` | waits |
+| Change B (looked up by its primary key) | does not wait |
+
+MySQL (InnoDB) adds one condition. When a row is looked up through a column without an index, the default level also holds **the other rows it scanned** on the way. When we ran it, changing B had to wait as well, while in PostgreSQL it did not.
+
+Readers do not wait because the database shows them **the value from before the change**. There are databases and settings that make readers wait too, as we saw in [dirty reads](/en/learn/db/dirty-read/).
+
+## After the wait
+
+At PostgreSQL's default level, an `UPDATE` that has waited reads **the newly committed row** again. That is why `balance = balance + 50` adds 50 to 70.
+
+If the transaction in front rolled back, the sum starts from the original 100. If the row has been deleted, or no longer matches the condition, 0 rows are changed.
+
+At `REPEATABLE READ` it is different. When the transaction in front has changed the row and commits, PostgreSQL ends the one that waited with error `40001`. The lesson on [lost updates](/en/learn/db/lost-update/) explains why.
+
+## Who decides the order
+
+PostgreSQL lets only one at a time take the row, but it **does not promise the order of arrival**. When we sent the four transactions of the scene over and over in PostgreSQL 19, T4 got ahead of T3 about four times in ten.
+
+Once the transaction in front has changed the row and committed, all the others wait for **the same next holder**. When that one is done, they wake up together, and whoever is quickest takes the row.
+
+MySQL (InnoDB) has a rule of its own. Among those waiting, it gives more weight to **a transaction that is blocking many others** and lets it go first, because that sets more of them free.
+
+## Hold rows briefly
+
+We had T1 change a row and then do something that takes 3 seconds before closing its transaction. T2 came 0.1 seconds later, and its `UPDATE`, normally a matter of milliseconds, took **2.9 seconds**. With the 3-second job moved in front of `BEGIN`, T2's `UPDATE` was done in 3 milliseconds.
+
+- Call outside services and wait for people's input outside the transaction.
+- If you change several rows, change the one that everybody wants **last** where you can.
+- If every order updates a single row with "today's total", the orders stand in a single line. Even if each holds it for only 5 milliseconds, there can be no more than 200 orders a second.
+
+## Check yourself
+
+<Quiz questions={ROW_LOCKS_QUIZ} />
+
+## Sources
+
+- [Explicit Locking (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/explicit-locking.html): row locks block only writers and lockers of the same row, and are released at the end of the transaction or on a rollback to a savepoint
+- [Transaction Isolation (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/transaction-iso.html): an `UPDATE` at the default level checks its condition again on the new row after waiting, and the error at `REPEATABLE READ`
+- [README.tuplock (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/access/heap/README.tuplock): how those who wait are put in line
+- [heapam_handler.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/access/heap/heapam_handler.c): once the one in front has changed the row and committed, each of the others waits directly for the next transaction to end
+- [lock0lock.h (MySQL 8.4 source)](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/include/lock0lock.h): how InnoDB favors transactions that block many others
+- The values at each step and the waiting times come from running this over several connections in PostgreSQL 19.0, and who waits, along with the difference in savepoints, was also checked in MySQL 8.4.13. The order in which they got the row was counted in PostgreSQL over 460 runs.

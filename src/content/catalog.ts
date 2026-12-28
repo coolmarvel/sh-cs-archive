@@ -64,6 +64,7 @@ import { JOINS_GROUP } from "./db/joins.group";
 import { GROUP_BY_GROUP } from "./db/group-by.group";
 import { INDEXES_GROUP } from "./db/indexes.group";
 import { ISOLATION_GROUP } from "./db/isolation.group";
+import { LOCKS_GROUP } from "./db/locks.group";
 
 export type { CatalogNode, GroupEntry, LessonEntry, LessonStatus, Topic } from "./catalog-model";
 
@@ -443,56 +444,7 @@ export const TOPICS: readonly Topic[] = [
             },
             status: "published",
           }),
-          lesson({
-            slug: "locks-deadlock",
-            title: { ko: "잠금과 교착 상태", en: "Locks and deadlocks" },
-            summary: {
-              ko: "PostgreSQL 의 행 잠금 네 가지와 표 잠금, ALTER TABLE 이 줄을 세우는 까닭, pg_locks 와 pg_stat_activity 로 기다림 보기, lock_timeout, NOWAIT, SKIP LOCKED, 교착 상태를 1초 뒤에 찾아 40P01 로 푸는 과정과 같은 순서로 막기, 그리고 JDBC, 스프링, JPA 에서 다시 하기",
-              en: "PostgreSQL's four row locks and table locks, why ALTER TABLE makes everyone queue, seeing waits in pg_locks and pg_stat_activity, lock_timeout, NOWAIT and SKIP LOCKED, how deadlocks are found after one second and broken with 40P01, preventing them with a consistent order, and retrying from JDBC, Spring and JPA",
-            },
-            keywords: {
-              ko: [
-                "잠금",
-                "행 잠금",
-                "표 잠금",
-                "교착 상태",
-                "데드락",
-                "FOR UPDATE",
-                "FOR NO KEY UPDATE",
-                "FOR SHARE",
-                "SKIP LOCKED",
-                "NOWAIT",
-                "lock_timeout",
-                "deadlock_timeout",
-                "40P01",
-                "pg_locks",
-                "대기 그래프",
-                "비관적 잠금",
-                "낙관적 잠금",
-                "Retryable",
-              ],
-              en: [
-                "lock",
-                "row lock",
-                "table lock",
-                "deadlock",
-                "FOR UPDATE",
-                "FOR NO KEY UPDATE",
-                "FOR SHARE",
-                "SKIP LOCKED",
-                "NOWAIT",
-                "lock_timeout",
-                "deadlock_timeout",
-                "40P01",
-                "pg_locks",
-                "wait-for graph",
-                "pessimistic locking",
-                "optimistic locking",
-                "Retryable",
-              ],
-            },
-            status: "published",
-          }),
+          LOCKS_GROUP,
         ],
       ),
       group(

@@ -1,0 +1,100 @@
+import { SharedAndExclusiveLocksScene } from "@/animations/shared-and-exclusive-locks/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SHARED_AND_EXCLUSIVE_LOCKS_QUIZ } from "./shared-and-exclusive-locks.quiz";
+
+Many people can look at a painting in a museum together. But to take it down and restore it, nobody may be standing in front. Visitors do not get in each other's way, while restoring cannot be shared with anyone.
+
+There are two ways to hold a row, just like this. To only **stop others from changing it**, you hold it together with others. To **change it yourself**, you hold it alone.
+
+## At a glance
+
+- Many can hold a **shared lock** together. Only one can hold an **exclusive lock**.
+- If a row you read must stay as it is to the end, read it with `FOR SHARE`. If you will change it after reading, read it with `FOR UPDATE` from the start.
+- When a row is added to a table with a foreign key, PostgreSQL and MySQL also put a shared lock on the row it points to.
+- If two transactions share a row and both go on to change it, they wait for each other until one of them ends in an error.
+
+## Watch it work
+
+On the left is the row, next to it is whoever holds it, and at the far right (below, on a narrow screen) is the waiting line. There are two places for holding, so those who can share stand side by side, and one that waits for a stronger lock while holding one appears in both places. This is what happens in PostgreSQL.
+
+Green is the row with its committed value, teal is a transaction that shares the row, and orange is one that holds it to change or delete it. Red is a transaction that waits, or an error. Blue says that something finished without waiting, and a dashed outline is an empty place.
+
+<SharedAndExclusiveLocksScene />
+
+Four places are worth a look.
+
+- Holding together, [step 2](?s=0&step=2#anim-1): T2 does not wait. Shared locks do not clash with each other.
+- Holding together, [step 4](?s=0&step=4#anim-1): T1 is done, and T3 still waits. Everyone who holds the row has to be done.
+- A foreign key check, [step 2](?s=1&step=2#anim-1): the customer is held, and still the points change. Only the customer number is being protected.
+- Both try to update, [step 4](?s=2&step=4#anim-1): neither lets go of what it has, and each only waits for the other to let go.
+
+## Which pairs clash
+
+| Lock already held | A shared lock is wanted | An exclusive lock is wanted |
+|---|---|---|
+| none | taken at once | taken at once |
+| shared | held together | waits |
+| exclusive | waits | waits |
+
+A plain `SELECT` is not in this table. At the default levels of PostgreSQL and MySQL it does not want any row lock, so it has nothing to clash with.
+
+## When to share
+
+Say you read the price of a product while taking an order, and then add the order with that price. With a plain `SELECT`, someone else can change the price and commit after you have read it and before you add the order.
+
+```sql
+BEGIN;
+SELECT price FROM products WHERE id = 5 FOR SHARE;
+INSERT INTO orders (product_id, price) VALUES (5, 30);
+COMMIT;
+```
+
+Read with `FOR SHARE`, the price stays the same until this transaction ends. Other customers who order the same product do not wait. With `FOR UPDATE`, all orders for that product would have stood in a single line.
+
+## PostgreSQL has four strengths
+
+PostgreSQL splits shared and exclusive into two each. So, unlike in the table above, the weakest shared lock and an ordinary `UPDATE` can be held together. They get stronger from top to bottom.
+
+| Strength | Taken automatically by | Can be held together with |
+|---|---|---|
+| `FOR KEY SHARE` | foreign key checks | all but `FOR UPDATE` |
+| `FOR SHARE` | nothing, you write it yourself | `FOR KEY SHARE`, `FOR SHARE` |
+| `FOR NO KEY UPDATE` | an ordinary `UPDATE` | `FOR KEY SHARE` |
+| `FOR UPDATE` | `DELETE`, an `UPDATE` that changes a key | nothing |
+
+A key here is a column that a foreign key can point to, which means one with a `PRIMARY KEY` or `UNIQUE` on it. For other columns, such as a balance or points, the weaker `FOR NO KEY UPDATE` is enough.
+
+## The row a foreign key holds
+
+If someone deleted the customer while an order was being added, the order would point to a customer who does not exist. So when an order is added, PostgreSQL and MySQL **find the customer's row and hold it**. You get this lock without ever asking for it.
+
+PostgreSQL holds it with the weakest strength, `FOR KEY SHARE`. The customer must not be deleted or get another number, and nothing more, so an `UPDATE` of the points goes through.
+
+MySQL (InnoDB) uses an ordinary shared lock. While there was an order that had not been committed, **even an `UPDATE` of the points had to wait**.
+
+The difference shows when two transactions overlap that each add an order and then raise that customer's points. In PostgreSQL the later one waited briefly and finished. In MySQL both shared the customer's row, waited for each other, and one ended with error `1213`.
+
+When we updated the points **first** and then added the order, there was no error. The two stand in a single line from the start.
+
+## To change a row, hold it alone from the start
+
+Moving from sharing a row to holding it alone is risky. If two transactions do it, each waits for the other to let go, and nobody does. This is a **deadlock**, and it ends only when the database rolls one of them back.
+
+Read a row that you may change with `FOR UPDATE` from the start. Then the later one waits at the read, holding nothing, and gets the new value when the first one is done.
+
+## The one who wants to change it may be passed over
+
+T1 held A with `FOR SHARE`, T2 was waiting to change it, and then T3 came to read it with `FOR SHARE`. In PostgreSQL 19, T3 **went past the waiting T2** and got the row at once. In MySQL 8.4, T3 lined up behind T2.
+
+So in PostgreSQL, if there is always someone reading with `FOR SHARE`, the one who wants to change the row may wait for a long time. Keep shared locks short as well.
+
+## Check yourself
+
+<Quiz questions={SHARED_AND_EXCLUSIVE_LOCKS_QUIZ} />
+
+## Sources
+
+- [Explicit Locking (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/explicit-locking.html): the four strengths of row locks, which statements take them, and which pairs clash (table 13.3)
+- [README.tuplock (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/access/heap/README.tuplock): `FOR KEY SHARE` is just strong enough for foreign key checks
+- [ri_triggers.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/utils/adt/ri_triggers.c): the check that holds the referenced row with `FOR KEY SHARE` when a row is added
+- The foreign key locks, the deadlocks and the passing over come from running the steps over several connections in PostgreSQL 19.0 and MySQL 8.4.13.

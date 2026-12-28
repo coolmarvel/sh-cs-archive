@@ -1,0 +1,86 @@
+import { TableLocksScene } from "@/animations/table-locks/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TABLE_LOCKS_QUIZ } from "./table-locks.quiz";
+
+In a library, people who read books and people who stick notes in them can all be there together. But to rebuild the shelves, everyone has to leave. While the staff wait at the door for the last visitor, those who arrive later line up behind them.
+
+Tables have locks like this too. Apart from holding single rows, every statement takes a **lock on the whole table**. Most of the time nothing clashes and you never notice, until the day you change the shape of the table.
+
+## At a glance
+
+- Reads and updates each take a weak lock on the table and keep it until the transaction ends. They do not clash with each other.
+- `ALTER TABLE` usually holds the table **alone**. It clashes even with reads.
+- Reads that come after a waiting `ALTER TABLE` line up behind it. So one short change can bring a whole table to a stop.
+- To change a busy table, put a limit on the wait, and try again if it fails.
+
+## Watch it work
+
+On the left is the table, next to it is whoever holds its lock, and at the far right (below, on a narrow screen) is the waiting line, with the first in line on the left. This is what happens in PostgreSQL.
+
+Green is the table. Teal is a read or an update, which do not clash with each other. Orange is adding a column, which holds the table alone, or building an index, which keeps updates out. Red is a transaction that waits, or one that gave up when its time ran out, and a dashed outline is an empty place.
+
+<TableLocksScene />
+
+Four places are worth a look.
+
+- Adding a column, [step 2](?s=0&step=2#anim-1): a read and an update hold the table together. This is why nothing happens on an ordinary day.
+- Adding a column, [step 4](?s=0&step=4#anim-1): T4 does not clash with T1, and still it waits, because of T3 in front of it.
+- With a time limit, [step 4](?s=1&step=4#anim-1): as soon as T3 gives up, the read behind it goes through.
+- Building an index, [step 3](?s=2&step=3#anim-1): the read went through, but the update stops.
+
+## The table lock each statement takes
+
+PostgreSQL has eight kinds of table lock. These are the ones you meet most often.
+
+| What is done | Table lock | What others cannot do meanwhile |
+|---|---|---|
+| `SELECT` | `ACCESS SHARE` | changes that hold the table alone |
+| `INSERT`, `UPDATE`, `DELETE` | `ROW EXCLUSIVE` | the above, and building an index |
+| `CREATE INDEX` | `SHARE` | changes that hold the table alone, and updates |
+| most `ALTER TABLE`, `DROP TABLE`, `TRUNCATE` | `ACCESS EXCLUSIVE` | everything, reads included |
+
+Only `ACCESS EXCLUSIVE`, at the bottom, blocks a plain `SELECT`. Not every `ALTER TABLE` takes it, though. Changing the statistics setting of a column, for example, blocks neither reads nor writes.
+
+## Why the line stops everyone behind
+
+T4's read does not clash with T1's read. It waits all the same, because PostgreSQL compares a new request not only with **those who hold the lock** but also with **those already waiting**.
+
+What if later requests could go past? On a table that is always being read, `ALTER TABLE` might never get its turn. The price of keeping the order is that a single one in front stops everyone behind it that clashes with it.
+
+MySQL behaved the same way. While one transaction rested after reading the table, `ALTER TABLE` waited, and a `SELECT` that came later was stuck as well. MySQL calls this a **metadata lock**.
+
+## Put a limit on the wait
+
+In PostgreSQL and MySQL, waiting for a table lock has no end or a very distant one. `lock_timeout` in PostgreSQL is 0 by default, which means waiting forever. `lock_wait_timeout`, the limit MySQL puts on waiting for a table lock, is one year by default.
+
+So when you change a busy table, set a short limit for that connection only.
+
+```sql
+SET lock_timeout = '1s';
+ALTER TABLE accounts ADD COLUMN note text;
+```
+
+If the lock cannot be had within a second, the statement ends with error `55P03`, and those behind it are free again. Wait a moment and send it again. When we ran this, the `SELECT` behind it had its answer after one second.
+
+If it still does not work, find whoever is resting with a transaction open, and close it. [Who is blocking](/en/learn/db/who-is-blocking/) shows how to find them.
+
+## The lock should be held briefly, too
+
+Once the lock is there, how long it is held depends on the work. This is how it goes in PostgreSQL.
+
+- **Adding a column** does not rewrite the table if the default is a fixed value or there is none, so it is quick even on a large table.
+- **Changing the type of a column** often rewrites the whole table and its indexes. Even reads are blocked meanwhile.
+- **Adding a `CHECK` or a foreign key** looks at every existing row. If you first add the rule with `NOT VALID` and leave the checking to `VALIDATE CONSTRAINT`, the checking does not block updates.
+- **Building an index** with `CONCURRENTLY` does not block updates. We saw what that costs in [what an index costs](/en/learn/db/what-an-index-costs/).
+
+## Check yourself
+
+<Quiz questions={TABLE_LOCKS_QUIZ} />
+
+## Sources
+
+- [Explicit Locking (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/explicit-locking.html): the eight modes of table locks, which statements take them, which pairs clash (table 13.2), and that only `ACCESS EXCLUSIVE` blocks a `SELECT`
+- [ALTER TABLE (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/sql-altertable.html): the lock each form takes, changes that rewrite the table, `NOT VALID` and `VALIDATE CONSTRAINT`
+- [Client Connection Defaults (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-client.html): what `lock_timeout` means, and its default
+- [README of the lock manager (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/storage/lmgr/README): the rule that a new request is also compared with waiting requests
+- The waiting line and the time limit come from running the steps over three connections each in PostgreSQL 19.0 and MySQL 8.4.13.
