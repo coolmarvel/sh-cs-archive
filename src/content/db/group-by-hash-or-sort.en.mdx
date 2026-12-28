@@ -1,0 +1,101 @@
+import { GroupByHashOrSortScene } from "@/animations/group-by-hash-or-sort/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { GROUP_BY_HASH_OR_SORT_QUIZ } from "./group-by-hash-or-sort.quiz";
+
+There are two ways to get a total for each customer out of a stack of order slips. One is to keep a sheet with a line per customer, and correct that customer's line with every slip we turn over. The other is to put the slips in order of customer first. Slips of the same customer then lie together, and we close a total whenever the customer changes.
+
+[`GROUP BY`](/en/learn/db/group-by-piles/) works in these two ways as well. The first is **hashing**, the second **sorting**. The query does not say which. A database that has both chooses by itself.
+
+## At a glance
+
+- Hashing keeps one row per group in a table and updates it. Nothing has to be sorted, but the table grows with the number of groups.
+- Sorting brings equal values together and works out one group at a time. Only one sum has to be held, but the rows must be put in order first.
+- With few groups, hashing is faster than sorting. With so many that the table outgrows memory, sorting can win.
+- A different way can give a different order of rows. If you need an order, write `ORDER BY`.
+
+## Watch it work
+
+On the left are the orders, on the right the sums we hold and the rows sent out. In the last scenario, the bars are the time it took.
+
+Blue is the order being read. Orange is a sum that has just changed, and the number of groups. Teal is any other sum we hold. Green is a row that was sent out, and the faster way. Gray is an order not read yet, and the slower way. Dark blue is the name of a way. A dimmed row is an order we are done with, and a dashed outline is an empty place or a time not shown yet.
+
+<GroupByHashOrSortScene />
+
+Four places are worth a look.
+
+- By hashing, [step 3](?s=0&step=3#anim-1): three orders have been read, and the table has two rows. It grows with the number of groups, not the number of orders.
+- By sorting, [step 1](?s=1&step=1#anim-1): equal numbers are neighbors now. From here on, we only have to ask whether the number is the same as in the row before.
+- By sorting, [step 4](?s=1&step=4#anim-1): the number changed, and the answer for customer 1 went out at once. There is no reason to hold it any longer. Still, putting rows in order takes reading them all first, so even the first answer comes early only when an index supplies the order.
+- Groups and time, [step 3](?s=2&step=3#anim-1): when every row is a group of its own, the table needs a million rows too. What hashing used to save is gone.
+
+## The names in a query plan
+
+```text
+HashAggregate
+  Group Key: customer_id
+  ->  Seq Scan on orders
+```
+
+```text
+GroupAggregate
+  Group Key: customer_id
+  ->  Sort
+        Sort Key: customer_id
+        ->  Seq Scan on orders
+```
+
+Put `EXPLAIN` in front of a query, and PostgreSQL shows which way it chose. The first plan is hashing, the second sorting, with costs and guessed row counts left out. `GroupAggregate` groups neighbors in rows that arrive in order, and putting them in order is the job of the `Sort` below it.
+
+SQLite puts the rows in order with a temporary [B-tree](/en/learn/db/btree-index/), or uses an index. If the plan says `USE TEMP B-TREE FOR GROUP BY`, it is the former.
+
+## The number of groups, and memory
+
+We grouped a million orders in three ways, asked for a count and a sum of each group, and timed it. Grouping by the customer number modulo 10 gives 10 groups, by the customer number 100,000 (99,993, to be exact), and by the order number a million.
+
+| Number of groups | Hashing | Sorting |
+|---|---|---|
+| 10 | 156 ms | 343 ms |
+| 100,000 | 272 ms | 415 ms |
+| 1,000,000 | 686 ms | 564 ms |
+
+Once a hash table reaches its limit, PostgreSQL takes no new groups into it. With the default settings that is 8 MB. The table for 100,000 groups took 7.5 MB and only just fit. With a million groups, rows of any new group were written to disk from then on, and grouped later.
+
+Sorting may use up to 4 MB, and it went to disk all three times. Raise the working memory to 256 MB, so that both stay in memory, and a million groups take about the same either way: 508 ms and 503 ms.
+
+## When an index supplies the order
+
+If there is an index in order of customer number, and the price is stored in it too, there is nothing to sort and no table to keep. We read the index in order and group neighbors. For 100,000 groups this was the fastest of all, at 121 ms.
+
+In PostgreSQL, this holds for a table whose rows have not been changed lately. With many fresh changes, it has to visit the order table to check whether those rows may be shown yet, and that is slower.
+
+Without the price in the index, every row means a trip to the order table to fetch it. That took 643 ms, the slowest of all. So a database may leave an index unused even though it is there.
+
+If we only want the ten groups with the smallest numbers (`ORDER BY customer_id LIMIT 10`), the gap is wider still. Reading the index in order stops after 80 rows and takes 0.03 ms.
+
+## Which one gets chosen
+
+As when it [chooses a join](/en/learn/db/choosing-a-join/), PostgreSQL guesses the number of groups from its statistics and takes the way with the lower cost. A cost is a guess, and not always a good one. For the 100,000 groups above it chose hashing, even with an index that held the price. The costs, 31,760 against 34,418, favored hashing. The times, 272 ms against 121 ms, favored the index.
+
+Where the orders always sit in memory, such a guess can be corrected by lowering the cost of reading from scattered places (`random_page_cost`). When we lowered it from the default of 4 to 1.1, PostgreSQL chose the index.
+
+## Do not rely on the order
+
+In PostgreSQL, the four orders came out as NULL, 2, 1 when grouped by hashing, and as 1, 2, NULL when sorted. The first scenario shows the table in the order it was filled, but a real hash table keeps no such order.
+
+As the data grows or the statistics change, the choice may change as well. If a result that came out in order until yesterday is jumbled today, nothing is broken.
+
+If you need an order, write `ORDER BY`. If the rows were sorted for grouping and you want them by that same column, they are not sorted again.
+
+## Check yourself
+
+<Quiz questions={GROUP_BY_HASH_OR_SORT_QUIZ} />
+
+## Sources
+
+- [nodeAgg.c (PostgreSQL 19.0 source)](https://github.com/postgres/postgres/blob/REL_19_0/src/backend/executor/nodeAgg.c): when the hash table outgrows memory, only groups already in it go on, and rows of new groups are written to disk and grouped later
+- [Resource Consumption (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-resource.html): `work_mem`, 4 MB of working memory, and `hash_mem_multiplier`, 2, which allows a hash table twice as much
+- [Query Planning (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-query.html): `enable_hashagg` and `enable_sort`, used to rule out one way at a time for the timing, and lowering `random_page_cost` when all data is in memory
+- [Index-Only Scans and Covering Indexes (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/indexes-index-only-scans.html): with all needed columns in the index, the table does not have to be visited, except to check rows changed recently
+- [Sorting Rows (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/queries-order.html): without `ORDER BY`, the order is not specified
+- [EXPLAIN QUERY PLAN (SQLite documentation)](https://www.sqlite.org/eqp.html): a temporary B-tree or an index is used for `GROUP BY`
+- The times are the fastest of five runs each (three for the index without the price) in PostgreSQL 19.0, with the table already in memory and a single worker. The plans and the order of the results come from running the queries as well.

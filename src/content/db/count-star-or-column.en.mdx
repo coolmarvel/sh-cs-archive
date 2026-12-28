@@ -1,0 +1,91 @@
+import { CountStarOrColumnScene } from "@/animations/count-star-or-column/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { COUNT_STAR_OR_COLUMN_QUIZ } from "./count-star-or-column.quiz";
+
+Take the contact list of a club. How many lines are on it? How many people gave a phone number? How many different numbers are there? All three ask "how many?", and the answers differ. Some people leave the number blank, and people who live together may give the same one.
+
+`count` counts three things as well. Mix them up, and the query runs without an error. Only the number is wrong.
+
+## At a glance
+
+- `count(*)` counts rows, `count(column)` counts the values in that column that are not blank (NULL), and `count(DISTINCT column)` counts different values.
+- False and 0 are values, not blanks, so they are counted.
+- To count only what matches a condition, add `FILTER`, or use `CASE` to turn the rest into blanks.
+- After an outer join, a row without a partner is still a row. Count with the primary key of the other table.
+
+## Watch it work
+
+The first two scenarios show the orders and the counts. The third shows customers joined with their orders, grouped by customer. Order D from the guest has no customer to join, so it is not in the third.
+
+Blue is a row that was counted, green an answer that fits the question, and red a row that was skipped or a wrong answer. Violet is a value equal to one already counted. Gray is a row not counted yet, teal a row lying in a group, and a dashed outline an empty place.
+
+<CountStarOrColumnScene />
+
+Four places are worth a look.
+
+- Three ways to count, [step 3](?s=0&step=3#anim-1): C is left out because its 1 has been counted, and D because it is blank. The reasons differ.
+- Only the matching ones, [step 1](?s=1&step=1#anim-1): all four rows are blue. `count` does not look at true or false, only at whether there is a value.
+- Only the matching ones, [step 3](?s=1&step=3#anim-1): the counting is the same as before. We only turned the rows we do not want into blanks.
+- No orders at all, [step 2](?s=2&step=2#anim-1): Sue's row was made up by the join and filled with blanks. It is not an order, so the answer is wrong.
+
+## Start from the question
+
+| Question | What to write | Answer in the example |
+|---|---|---|
+| How many orders are there? | `count(*)` | 4 |
+| How many orders came from members? | `count(customer_id)` | 3 |
+| How many members ordered? | `count(DISTINCT customer_id)` | 2 |
+
+All three are right answers, to different questions. If a column has no blanks, `count(column)` gives the same as `count(*)`. If you mean to count rows, `count(*)` says so more clearly to the reader.
+
+`count(1)` is the same as `count(*)` too, because every row has the value 1. When PostgreSQL 19 plans a query, it simply turns `count(1)` into `count(*)`.
+
+Counting different values takes longer, because we have to know whether a value has been counted already. On a million orders, without an index, `count(*)` took 43 ms and `count(DISTINCT customer_id)` 247 ms. PostgreSQL [put the numbers in order](/en/learn/db/group-by-hash-or-sort/) and only counted one that differed from the one before it.
+
+## Counting only what matches
+
+```sql
+SELECT count(*) AS all_orders,
+       count(*) FILTER (WHERE delivery) AS deliveries,
+       count(CASE WHEN delivery THEN 1 END) AS same_thing
+FROM orders;
+```
+
+This gives 4, 2, 2. When `CASE` has no `ELSE`, everything else becomes NULL. This way also works in databases that do not know `FILTER`.
+
+There are two common mistakes.
+
+- `count(CASE WHEN delivery THEN 1 ELSE 0 END)` gives 4. A 0 is a value, so it is counted.
+- `count(delivery)` gives 4 too. False is a value.
+
+If you want to write the 0, add instead of counting: `sum(CASE WHEN delivery THEN 1 ELSE 0 END)` gives 2. But when there are no rows to look at, `count` gives 0 and [`sum` gives NULL](/en/learn/db/aggregate-functions/).
+
+## Counting after an outer join
+
+```sql
+SELECT c.name, count(*) AS n_rows, count(o.id) AS n_orders
+FROM customers c
+LEFT JOIN orders o ON o.customer_id = c.id
+GROUP BY c.id;
+```
+
+| Customer | `n_rows` | `n_orders` |
+|---|---|---|
+| Mia | 2 | 2 |
+| Jon | 1 | 1 |
+| Sue | 1 | 0 |
+
+An [outer join](/en/learn/db/outer-join-keeps-rows/) keeps a customer without a partner as one row and fills the order side with blanks. Only by skipping those blanks do we get 0.
+
+The column we count must never be blank when there is a partner. The primary key of the order table is a good choice. Count with a column like the rating, which some orders do not have, and even a customer with orders may come out as 0.
+
+## Check yourself
+
+<Quiz questions={COUNT_STAR_OR_COLUMN_QUIZ} />
+
+## Sources
+
+- [Aggregate Functions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/functions-aggregate.html): `count(*)` is the number of rows, and `count(column)` the number of rows where that value is not NULL
+- [Aggregate Expressions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/sql-expressions.html#SYNTAX-AGGREGATES): aggregates with `DISTINCT` and `FILTER`
+- [Conditional Expressions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/functions-conditional.html#FUNCTIONS-CASE): without an `ELSE` and with no condition true, `CASE` is NULL
+- The results and the plan were checked by running the examples in PostgreSQL 19.0. The times are the fastest of five runs, with the table already in memory and a single worker.

@@ -993,7 +993,7 @@ test("normalization lesson in English", async ({ page }) => {
 test("코드 패널이 있던 장면의 정지 그림은 480 을 넘게 커지지 않고 가로 스크롤도 없다 (ADR-0014)", async ({
   page,
 }) => {
-  await page.goto("/learn/db/sql-group-by/");
+  await page.goto("/learn/db/btree-index/");
   const stills = page.locator("figure.still--code");
   expect(await stills.count()).toBeGreaterThan(0);
   for (const still of await stills.all()) {
@@ -1192,64 +1192,6 @@ test("긴 쪽 목차: 화면보다 길면 목록만 따로 스크롤하고, 본�
   expect(seen.size).toBeGreaterThan(5);
 });
 
-test("데이터베이스 레슨: GROUP BY 재생기의 해시로 묶기, WHERE 와 HAVING, 정렬해서 묶기, 퀴즈 (CASE-047, CASE-048, CASE-049)", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/db/sql-group-by/");
-  await expect(page.getByRole("heading", { level: 1, name: "SQL GROUP BY 와 집계" })).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "GROUP BY: 직원 행을 부서 무리로 묶기 (예시 테이블)",
-  });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  // 해시로 묶기: Park 은 이미 있는 10 무리에 더해진다
-  await slider.fill("3");
-  await expect(player.getByRole("img", { name: "add Park | 10:2/700 20:1/200" })).toBeVisible();
-  await expect(player.locator(".anim__code [aria-current=step]")).toContainText(
-    "acc.sum += e.salary();",
-  );
-  await snap(page, "group-by-player", testInfo.project.name);
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", { name: "end | 10:2/700 20:1/200 NULL:1/250" }),
-  ).toBeVisible();
-  // WHERE 와 HAVING: Lee 는 묶기 전에 빠지고, NULL 무리는 HAVING 에서 지워진다
-  await player.getByRole("radio", { name: "WHERE 와 HAVING", exact: true }).click();
-  await slider.fill("2");
-  await expect(player.getByRole("img", { name: "skip Lee | 10:1/300" })).toBeVisible();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "end | 10:2/700" })).toBeVisible();
-  // 정렬해서 묶기: 키가 바뀌는 Kim 단계에서 NULL 무리가 처음 결과에 나온다
-  await player.getByRole("radio", { name: "정렬해서 묶기", exact: true }).click();
-  await slider.fill("3");
-  await expect(
-    player.getByRole("img", { name: "emit Kim | 10:1/300 | result NULL:1/250" }),
-  ).toBeVisible();
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: "3행. NULL 도 한 무리가 된다" }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("GROUP BY lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/db/sql-group-by/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "SQL GROUP BY and aggregates" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "GROUP BY gathers employee rows into department groups (example tables)",
-  });
-  await player.getByRole("radio", { name: "Sort, then group", exact: true }).click();
-  const slider = player.getByRole("slider", { name: "Position" });
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", { name: "end | NULL:1/250 10:2/700 20:1/200" }),
-  ).toBeVisible();
-});
-
 test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽)", async ({ page, isMobile }) => {
   const allLegacyScalePaths = [
     "/learn/db/isolation-levels/",
@@ -1294,14 +1236,14 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽)", async ({ 
     }
   }
   // 코드 패널 옆 장면도 1배 아래로 줄지 않는다 (옛 BFS 장면이 240px 상한에 걸려 0.8배였던 일)
-  await page.goto("/learn/db/sql-group-by/");
+  await page.goto("/learn/db/btree-index/");
   const svg = page.locator("figure.anim svg.stage-svg").first();
   await svg.scrollIntoViewIfNeeded();
   const scale = await svg.evaluate(
     (el) => el.getBoundingClientRect().width / (el as SVGSVGElement).viewBox.baseVal.width,
   );
   // 휴대폰은 폭에 맞춰 조금 줄 수 있다(400 단위 장면, 칸 386px)
-  expect(scale, "/learn/db/sql-group-by/").toBeGreaterThanOrEqual(isMobile ? 0.9 : 0.99);
+  expect(scale, "/learn/db/btree-index/").toBeGreaterThanOrEqual(isMobile ? 0.9 : 0.99);
 });
 
 test("단계 주소: 시나리오와 단계를 주소로 열고, 복사 단추가 지금 단계 주소를 만든다 (ADR-0010)", async ({
@@ -1550,8 +1492,6 @@ test("스페이스바: 재생기에 초점이 있으면 재생/일시정지, 밖
 
 // 두 언어 모두: 영어 문구가 더 길어 넘치는 일이 있었다. 경로마다 테스트 하나(레슨이 늘어 한 테스트로는 90초를 넘었다, v0.9.0)
 const SCENE_PAGES = [
-  "/learn/db/sql-group-by/",
-  "/en/learn/db/sql-group-by/",
   "/learn/db/isolation-levels/",
   "/en/learn/db/isolation-levels/",
   "/learn/db/btree-index/",

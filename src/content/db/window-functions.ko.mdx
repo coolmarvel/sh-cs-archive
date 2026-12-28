@@ -1,0 +1,107 @@
+import { WindowFunctionsScene } from "@/animations/window-functions/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WINDOW_FUNCTIONS_QUIZ } from "./window-functions.quiz";
+
+성적표에는 내 점수 옆에 반 평균과 등수가 함께 적혀 있습니다. 반 평균을 내려면 모두의 점수를 봐야 합니다. 그렇다고 내 줄이 반 평균 한 줄로 바뀌지는 않습니다.
+
+[GROUP BY](/learn/db/group-by-piles/) 는 무리를 한 줄로 접어 버립니다. 줄을 그대로 두고 곁의 줄까지 내다보며 셈하려면 **윈도 함수**(window function)를 씁니다. 창문(window)으로 이웃을 내다본다고 생각하면 됩니다.
+
+## 한눈에 보기
+
+- 윈도 함수는 줄을 줄이지 않는다. 셈한 값을 줄마다 곁에 적는다.
+- `OVER` 안의 `PARTITION BY` 는 어느 줄끼리 볼지, `ORDER BY` 는 어떤 차례로 볼지 정한다.
+- `sum` 의 `OVER` 안에 `ORDER BY` 를 적으면 처음부터 지금 줄까지 쌓인 합이 된다.
+- `SELECT` 때 셈하므로 `WHERE` 에는 적을 수 없다. 그 값으로 거르려면 질의를 한 번 감싼다.
+
+## 애니메이션으로 보기
+
+앞의 두 시나리오는 주문 표에 칸이 하나 붙는 그림이고, 셋째는 주문을 손님별로 나눠 세운 그림입니다. 이름 옆의 `#1` 은 매긴 번호입니다.
+
+주황은 지금 하는 셈과 그 줄, 파랑은 그 줄이 내다보는 다른 줄, 초록은 다 된 줄과 결과입니다. 남색은 견주려고 남겨 둔 결과, 빨강은 버리는 줄, 청록은 무리에 담긴 줄입니다. 회색은 아직 셈하지 않은 줄, 점선은 빈자리이고, 버린 줄은 흐려집니다.
+
+<WindowFunctionsScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- GROUP BY 와 견주면 [3단계](?s=0&step=3#anim-1): C 는 A 의 답에 쓰였을 뿐 제자리에 그대로 있다.
+- GROUP BY 와 견주면 [4단계](?s=0&step=4#anim-1): A 와 C 에 같은 9 가 두 번 적혔다. 이 열을 다시 더하면 두 번 센다.
+- 쌓아 가며 더하기 [3단계](?s=1&step=3#anim-1): 앞에서 낸 합에 이어 더한다. 줄마다 처음부터 다시 더하지 않아도 된다.
+- 무리마다 맨 위 하나 [2단계](?s=2&step=2#anim-1): 번호는 무리마다 1 부터다. `PARTITION BY` 로 나눈 벽을 넘지 않는다.
+
+## 적는 법
+
+```sql
+SELECT id, price,
+       sum(price) OVER (PARTITION BY customer_id) AS customer_total,
+       sum(price) OVER (ORDER BY id) AS running_total
+FROM orders
+ORDER BY id;
+```
+
+| 주문 | 값 | `customer_total` | `running_total` |
+|---|---|---|---|
+| A | 5 | 9 | 5 |
+| B | 7 | 7 | 12 |
+| C | 4 | 9 | 16 |
+| D | 6 | 6 | 22 |
+
+`OVER ()` 처럼 비워 두면 `WHERE` 를 지난 모든 줄을 봅니다. `price * 100.0 / sum(price) OVER ()` 는 그 값이 전체 합계의 몇 퍼센트인지입니다. `PARTITION BY` 와 `ORDER BY` 를 함께 적으면 무리마다 처음부터 따로 쌓습니다.
+
+`OVER` 안의 `ORDER BY` 는 셈하는 차례일 뿐 결과를 늘어놓는 차례가 아닙니다. 결과의 차례는 맨 끝의 `ORDER BY` 로 따로 정합니다.
+
+## 차례가 같은 줄은 함께 더한다
+
+쌓인 합을 `OVER (ORDER BY customer_id)` 로 내면 PostgreSQL 에서는 이렇게 됩니다. A 와 C 는 손님 번호가 똑같이 1 입니다.
+
+| 주문 | 손님 | 값 | 쌓인 합 |
+|---|---|---|---|
+| A | 1 | 5 | 9 |
+| C | 1 | 4 | 9 |
+| B | 2 | 7 | 16 |
+| D | NULL | 6 | 22 |
+
+A 가 5 가 아니라 9 입니다. 차례가 같은 줄은 누가 먼저인지 알 수 없으니 한꺼번에 더하는 것이 기본입니다. 한 줄씩 쌓이게 하려면 `ORDER BY customer_id, id` 처럼 겹치지 않는 열을 더 적습니다.
+
+## 번호를 매기는 셋
+
+값이 7, 5, 5, 4 일 때 큰 차례로 매긴 번호입니다.
+
+| 값 | `row_number()` | `rank()` | `dense_rank()` |
+|---|---|---|---|
+| 7 | 1 | 1 | 1 |
+| 5 | 2 | 2 | 2 |
+| 5 | 3 | 2 | 2 |
+| 4 | 4 | 4 | 3 |
+
+값이 같을 때만 갈립니다. `row_number` 는 그래도 다른 번호를 줍니다. `rank` 는 같은 등수를 주고 그다음 등수를 비웁니다. 2등이 둘이면 3등이 없습니다. `dense_rank` 는 비우지 않습니다.
+
+## 무리마다 하나 고르기
+
+```sql
+SELECT id, customer_id, price
+FROM (
+  SELECT id, customer_id, price,
+         row_number() OVER (PARTITION BY customer_id ORDER BY price DESC) AS n
+  FROM orders
+) t
+WHERE n = 1;
+```
+
+번호는 안쪽 질의의 `SELECT` 에서 생기니 바깥의 `WHERE` 에서 거릅니다. [일하는 차례](/learn/db/select-clause-order/)로 보면 당연한 일입니다. `QUALIFY` 로 바로 거르게 해 주는 데이터베이스도 있지만 PostgreSQL 에는 없습니다.
+
+[다시 잇는 방법](/learn/db/one-value-per-group/)과 다른 점이 둘 있습니다. `PARTITION BY` 도 NULL 끼리는 한 무리로 보아 비회원의 D 가 나옵니다. 그리고 값이 같은 주문이 둘이어도 하나만 남깁니다. 둘 다 보려면 `rank()` 를 쓰고, 하나만 남길 때는 `ORDER BY price DESC, id` 처럼 어느 것인지까지 정해 둡니다.
+
+값이 비어 있을 수 있는 열이면 `ORDER BY price DESC NULLS LAST` 라고 적습니다. PostgreSQL 은 큰 차례로 세울 때 NULL 을 맨 앞에 놓아, 그냥 두면 빈 값이 1번이 됩니다.
+
+## 확인 퀴즈
+
+<Quiz questions={WINDOW_FUNCTIONS_QUIZ} />
+
+## 출처
+
+- [Window Functions (PostgreSQL 19 튜토리얼)](https://www.postgresql.org/docs/19/tutorial-window.html): 줄을 한 줄로 접지 않는다는 것, `PARTITION BY` 와 `ORDER BY`, `SELECT` 와 `ORDER BY` 에만 적을 수 있다는 것, 감싸서 거르기
+- [Sorting Rows (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/queries-order.html): 큰 차례로 세우면 NULL 이 맨 앞이라는 것
+- [QUALIFY Clause (DuckDB 2.0 문서)](https://duckdb.org/docs/2.0/sql/query_syntax/qualify): 감싸지 않고 윈도 함수의 값으로 거르는 데이터베이스의 예
+- [Window Functions (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/functions-window.html): `row_number`, `rank`, `dense_rank`
+- [Window Function Calls (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS): 처음부터 지금 줄과 차례가 같은 마지막 줄까지 보는 것이 기본이라는 것
+- 예의 결과는 PostgreSQL 19.0 에서 직접 돌려 확인했습니다. SQLite 3.49.1 도 같은데, NULL 을 맨 앞에 놓아 손님 번호 차례의 쌓인 합만 다릅니다.

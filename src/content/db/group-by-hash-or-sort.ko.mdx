@@ -1,0 +1,101 @@
+import { GroupByHashOrSortScene } from "@/animations/group-by-hash-or-sort/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { GROUP_BY_HASH_OR_SORT_QUIZ } from "./group-by-hash-or-sort.quiz";
+
+전표 더미에서 손님별 합계를 내는 길이 둘 있습니다. 하나는 종이에 손님마다 한 줄씩 적어 두고, 전표를 넘길 때마다 그 손님의 줄을 고치는 것입니다. 다른 하나는 전표를 손님 차례로 먼저 세우는 것입니다. 그러면 같은 손님이 붙어 있으니, 손님이 바뀔 때마다 합계를 마무리하면 됩니다.
+
+[`GROUP BY`](/learn/db/group-by-piles/) 도 이 두 방법으로 합니다. 앞의 것이 **해시(hash)**, 뒤의 것이 **정렬(sort)** 입니다. 질의에는 어느 쪽인지 적지 않습니다. 둘 다 갖춘 데이터베이스는 스스로 고릅니다.
+
+## 한눈에 보기
+
+- 해시로 묶기는 무리마다 한 줄씩 표에 두고 고쳐 간다. 줄을 세울 필요가 없는 대신, 표가 무리의 수만큼 커진다.
+- 정렬해서 묶기는 같은 값을 이웃으로 모은 다음 한 무리씩 셈한다. 합계는 하나만 들고 있으면 되지만, 먼저 줄을 세워야 한다.
+- 무리가 적으면 해시가 정렬보다 빠르다. 표가 메모리를 넘칠 만큼 무리가 많으면 정렬이 앞설 수 있다.
+- 방법이 다르면 결과의 차례도 달라질 수 있다. 차례가 필요하면 `ORDER BY` 를 적는다.
+
+## 애니메이션으로 보기
+
+왼쪽은 주문 표, 오른쪽은 들고 있는 합계와 내보낸 줄입니다. 마지막 시나리오의 막대는 걸린 시간입니다.
+
+파랑은 지금 읽는 주문, 주황은 방금 바뀐 합계와 무리의 수, 청록은 들고 있는 다른 합계입니다. 초록은 내보낸 줄과 더 빠른 쪽, 회색은 아직 읽지 않은 주문과 더 느린 쪽, 남색은 방법의 이름입니다. 흐린 줄은 다 읽은 주문, 점선은 빈자리와 아직 보이지 않은 시간입니다.
+
+<GroupByHashOrSortScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 해시로 묶기 [3단계](?s=0&step=3#anim-1): 주문을 셋 읽었는데 표는 두 줄이다. 표는 주문이 아니라 무리의 수만큼 커진다.
+- 정렬해서 묶기 [1단계](?s=1&step=1#anim-1): 같은 번호가 이웃이 됐다. 이제는 바로 앞줄과 번호가 같은지만 보면 된다.
+- 정렬해서 묶기 [4단계](?s=1&step=4#anim-1): 번호가 바뀌자 1번의 답이 바로 나갔다. 더 들고 있을 까닭이 없어서다. 그래도 세우려면 먼저 다 읽어야 하니, 첫 답까지 일찍 나오는 것은 색인이 차례를 대 줄 때뿐이다.
+- 무리의 수와 시간 [3단계](?s=2&step=3#anim-1): 줄마다 무리가 다르면 표에도 100만 줄이 있어야 한다. 해시가 아끼던 것이 없어졌다.
+
+## 실행 계획에 나오는 이름
+
+```text
+HashAggregate
+  Group Key: customer_id
+  ->  Seq Scan on orders
+```
+
+```text
+GroupAggregate
+  Group Key: customer_id
+  ->  Sort
+        Sort Key: customer_id
+        ->  Seq Scan on orders
+```
+
+PostgreSQL 에서 질의 앞에 `EXPLAIN` 을 붙이면 고른 방법이 나옵니다. 위가 해시, 아래가 정렬이고, 비용과 어림한 줄 수는 덜어 냈습니다. `GroupAggregate` 는 차례대로 들어온 줄을 이웃끼리 묶는 일이고, 세우는 일은 그 아래의 `Sort` 가 합니다.
+
+SQLite 는 임시 [B-트리](/learn/db/btree-index/)로 차례를 맞추거나 색인을 씁니다. 실행 계획에 `USE TEMP B-TREE FOR GROUP BY` 라고 나오면 앞의 경우입니다.
+
+## 무리의 수와 메모리
+
+주문 100만 건을 세 가지로 묶어, 무리마다 건수와 합계를 함께 내며 쟀습니다. 손님 번호를 10으로 나눈 나머지로 묶으면 10무리, 손님 번호로 묶으면 10만 무리(정확히는 99,993), 주문 번호로 묶으면 100만 무리입니다.
+
+| 무리의 수 | 해시 | 정렬 |
+|---|---|---|
+| 10 | 156ms | 343ms |
+| 10만 | 272ms | 415ms |
+| 100만 | 686ms | 564ms |
+
+PostgreSQL 은 해시 표가 한도에 이르면 새 무리를 더 받지 않습니다. 기본 설정에서는 8MB 입니다. 10만 무리의 표는 7.5MB 로 간신히 들어갔습니다. 100만 무리에서는 그때부터 새 무리의 줄을 디스크에 적어 두었다가 나중에 묶었습니다.
+
+정렬은 메모리를 4MB 까지 쓰고, 세 번 모두 디스크를 썼습니다. 작업 메모리를 256MB 로 늘려 둘 다 메모리 안에서 끝나게 하면, 100만 무리도 508ms 와 503ms 로 비슷해집니다.
+
+## 색인이 차례를 대 주면
+
+손님 번호 차례로 놓인 색인이 있고 그 안에 값까지 들어 있으면, 줄을 세울 일도 표를 둘 일도 없습니다. 색인을 차례대로 읽으며 이웃끼리 묶기만 하면 됩니다. 10만 무리가 121ms 로 가장 빨랐습니다.
+
+PostgreSQL 에서는 줄을 고친 지 오래된 표라야 이렇습니다. 방금 고친 줄이 많으면, 그 줄을 지금 보여 줘도 되는지 주문 표까지 찾아가 확인하느라 느려집니다.
+
+색인에 값이 없으면 줄마다 주문 표로 가서 값을 찾아와야 합니다. 이때는 643ms 로 가장 느렸습니다. 그래서 색인이 있어도 데이터베이스가 쓰지 않을 때가 있습니다.
+
+번호가 작은 무리 열 개만 볼 때(`ORDER BY customer_id LIMIT 10`)는 차이가 더 큽니다. 색인을 차례대로 읽으면 80줄만 보고 멈춰 0.03ms 에 끝납니다.
+
+## 어느 쪽을 고를지
+
+PostgreSQL 은 [조인 방법을 고를 때](/learn/db/choosing-a-join/)처럼 통계로 무리의 수를 어림하고, 비용이 적은 쪽을 고릅니다. 비용은 어림이라 늘 맞지는 않습니다. 위의 10만 무리에서는 값까지 담은 색인이 있는데도 해시를 골랐습니다. 비용은 31,760 대 34,418 로 해시가 적었지만, 시간은 272ms 대 121ms 로 색인 쪽이 짧았습니다.
+
+주문 표가 늘 메모리에 있는 곳이라면, 여기저기 옮겨 다니며 읽는 비용(`random_page_cost`)을 낮춰 이런 어림을 고칠 수 있습니다. 기본값 4 를 1.1 로 낮추자 색인을 골랐습니다.
+
+## 결과의 차례에 기대지 않기
+
+앞의 주문 넷을 PostgreSQL 에서 해시로 묶으면 NULL, 2, 1 차례로, 정렬해서 묶으면 1, 2, NULL 차례로 나왔습니다. 첫 시나리오는 담은 차례로 그렸을 뿐이고, 실제 해시 표에는 그런 차례가 없습니다.
+
+자료가 늘거나 통계가 바뀌면 고르는 방법도 바뀔 수 있습니다. 어제까지 번호 차례로 나오던 결과가 오늘 뒤섞여도 고장이 아닙니다.
+
+차례가 필요하면 `ORDER BY` 를 적습니다. 정렬해서 묶었고 같은 열의 차례를 바란다면 한 번 더 세우지 않습니다.
+
+## 확인 퀴즈
+
+<Quiz questions={GROUP_BY_HASH_OR_SORT_QUIZ} />
+
+## 출처
+
+- [nodeAgg.c (PostgreSQL 19.0 소스)](https://github.com/postgres/postgres/blob/REL_19_0/src/backend/executor/nodeAgg.c): 해시 표가 메모리를 넘치면 이미 있는 무리만 더하고, 새 무리의 줄은 디스크에 적었다가 나중에 묶는다는 것
+- [Resource Consumption (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/runtime-config-resource.html): 작업 메모리 `work_mem` 4MB 와, 해시 표에는 그 두 배를 허락하는 `hash_mem_multiplier` 2
+- [Query Planning (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/runtime-config-query.html): 방법을 하나씩 막고 재는 데 쓴 `enable_hashagg` 와 `enable_sort`, 자료가 모두 메모리에 있으면 `random_page_cost` 를 낮춰도 된다는 것
+- [Index-Only Scans and Covering Indexes (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/indexes-index-only-scans.html): 필요한 열을 색인에 함께 담으면 표를 찾아가지 않아도 되고, 최근에 고친 줄은 그래도 찾아가 확인한다는 것
+- [Sorting Rows (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/queries-order.html): `ORDER BY` 가 없으면 차례가 정해져 있지 않다는 것
+- [EXPLAIN QUERY PLAN (SQLite 문서)](https://www.sqlite.org/eqp.html): `GROUP BY` 에 임시 B-트리나 색인을 쓴다는 것
+- 시간은 PostgreSQL 19.0 에서 표를 메모리에 올린 뒤 일꾼 하나로 다섯 번씩(값이 없는 색인은 세 번) 재어 가장 빠른 값을 적었습니다. 실행 계획과 결과의 차례도 직접 돌려 확인했습니다.

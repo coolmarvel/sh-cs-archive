@@ -1,0 +1,93 @@
+import { SelectClauseOrderScene } from "@/animations/select-clause-order/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SELECT_CLAUSE_ORDER_QUIZ } from "./select-clause-order.quiz";
+
+"Bring me three ripe ones. From the fruit shop. Apples." Handed a note like this, nobody acts on it in the order it is written. You go to the shop, find the apples, pick out the ripe ones, and only then count to three.
+
+A query is that kind of note. We write `SELECT`, what we want to see, at the very front, but logically it comes late. Once you know the order, two puzzles clear up together: why you cannot use the name you just made, and why `LIMIT` keeps the wrong rows.
+
+## At a glance
+
+- Logically, the order of work is `FROM`, `WHERE`, `GROUP BY`, `HAVING`, `SELECT`, `ORDER BY`, `LIMIT`.
+- A name made in `SELECT` cannot be used in `WHERE` or `HAVING`, which come earlier. That is so in PostgreSQL, though some databases allow it.
+- `LIMIT` comes last. Without `ORDER BY`, nothing says which rows are kept.
+- This order decides the answer. As long as the answer is the same, a database takes a faster road.
+
+## Watch it work
+
+In the first two scenarios, the clauses of the query are on the left (on top, on a narrow screen), with a number for when each one runs. On the right (below) is the table after that clause in the first, and the name or calculation the clause wants to use in the second. The third shows four orders in a line.
+
+Orange is the clause running now, and green a finished clause, the row that made it to the end, and a name or calculation we can use. Gray is a clause that has not run yet and rows not lined up yet, and blue a row we have now. Red is a row being dropped, a name that does not exist yet, and the clause that uses it.
+
+Violet marks where a name comes into being, and rows left to luck. A row cut off by `LIMIT` is dimmed, and a dashed outline is an empty place.
+
+<SelectClauseOrderScene />
+
+Four places are worth a look.
+
+- Following a query, [step 5](?s=0&step=5#anim-1): `SELECT`, written first, only runs now. The four clauses before it did their work without knowing the name total.
+- When a name exists, [step 1](?s=1&step=1#anim-1): `HAVING` is fourth, and the name is made fifth.
+- When a name exists, [step 3](?s=1&step=3#anim-1): `ORDER BY` is sixth, so it can use the name.
+- LIMIT comes last, [step 3](?s=2&step=3#anim-1): A at 5 took the place of D at 6. These are not the two priciest, just two.
+
+## Reading with the numbers added
+
+```sql
+SELECT customer_id, sum(price) AS total  -- 5
+FROM orders                              -- 1
+WHERE customer_id IS NOT NULL            -- 2
+GROUP BY customer_id                     -- 3
+HAVING sum(price) >= 8                   -- 4
+ORDER BY total DESC                      -- 6
+LIMIT 1;                                 -- 7
+```
+
+Move `SELECT`, and everything else runs in the order it is written. When you read someone else's query, starting at `FROM` makes it easier to follow what is dropped and when.
+
+`DISTINCT` removes duplicate rows after `SELECT` and before `ORDER BY`. [Window functions](/en/learn/db/window-functions/) are worked out during `SELECT`, so they cannot be written in `WHERE`.
+
+## Where can you use the name?
+
+| Clause | Can PostgreSQL use the new name here? | Why |
+|---|---|---|
+| `WHERE`, `HAVING` | no | the name has not been made yet, so write out the calculation; an aggregate can only go in `HAVING` |
+| `ORDER BY` | yes | the name exists by now, but only on its own: `total + 1` is an error |
+| `GROUP BY` | yes | it comes earlier in the order, but PostgreSQL accepts more here than the standard asks for; a name for an aggregate, like `total`, is not allowed |
+
+SQLite accepts new names in `WHERE` and `HAVING` too, though a name for an aggregate, like `total`, is still an error in `WHERE`. Databases differ here, so in a query that has to run in several of them, writing out the calculation is safer.
+
+If the calculation is long and you do not want to write it twice, wrap the query. The inner query sits in the `FROM`, so by the time the outer `WHERE` looks, the name is there.
+
+```sql
+SELECT *
+FROM (SELECT id, price * 2 AS twice FROM orders) t
+WHERE twice > 10;
+```
+
+## LIMIT and equal values
+
+Even with `ORDER BY price DESC LIMIT 2`, if several orders tie for second place, nothing says which of them is kept. The same query may give different rows today and tomorrow.
+
+Adding a column without duplicates settles it. With `ORDER BY price DESC, id LIMIT 2`, a tie goes to the order whose `id` comes first. This matters most when a list is shown page by page.
+
+## In practice, the order changes
+
+If a table holds a million orders and we ask `SELECT * FROM orders LIMIT 2`, is the whole table read before two rows are picked? Here is the plan PostgreSQL shows with `EXPLAIN ANALYZE`, with costs and times left out.
+
+```text
+Limit (actual rows=2.00 loops=1)
+  ->  Seq Scan on orders (actual rows=2.00 loops=1)
+```
+
+It took two rows from the table and stopped. As long as the answer does not change, a database cuts work, moves it forward, or skips it. The order above is an agreement on what the answer is. How to get there quickly is up to the database.
+
+## Check yourself
+
+<Quiz questions={SELECT_CLAUSE_ORDER_QUIZ} />
+
+## Sources
+
+- [SELECT (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/sql-select.html): the order in which clauses are processed, and output names being usable only in `ORDER BY` and `GROUP BY`
+- [LIMIT and OFFSET (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/queries-limit.html): unless `ORDER BY` fixes a unique order, you cannot tell which rows come out
+- [Window Functions (PostgreSQL 19 tutorial)](https://www.postgresql.org/docs/19/tutorial-window.html): why window functions cannot be written in `WHERE`, `GROUP BY` or `HAVING`
+- The results, the errors and the plan come from running the examples in PostgreSQL 19.0 and SQLite 3.49.1.

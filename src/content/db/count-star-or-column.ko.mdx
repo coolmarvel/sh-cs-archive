@@ -1,0 +1,91 @@
+import { CountStarOrColumnScene } from "@/animations/count-star-or-column/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { COUNT_STAR_OR_COLUMN_QUIZ } from "./count-star-or-column.quiz";
+
+모임의 연락처 명단이 있습니다. 몇 줄이 적혀 있나, 전화번호를 적은 사람은 몇인가, 서로 다른 번호는 몇 개인가. 모두 '몇이야?' 라고 묻지만 답은 다릅니다. 번호를 비워 둔 사람도 있고, 한 집에서 같은 번호를 적기도 하니까요.
+
+`count` 도 세 가지를 셉니다. 어느 것을 세는지 헷갈리면 질의는 오류 없이 돌고 숫자만 틀립니다.
+
+## 한눈에 보기
+
+- `count(*)` 는 줄을, `count(열)` 은 그 열에서 빈칸(NULL)이 아닌 값을, `count(DISTINCT 열)` 은 서로 다른 값을 센다.
+- 거짓과 0 은 빈칸이 아니라 값이다. 그래서 세어진다.
+- 조건에 맞는 것만 세려면 `FILTER` 를 붙이거나, `CASE` 로 나머지를 빈칸으로 만든다.
+- 외부 조인 뒤에는 짝이 없는 줄도 한 줄이다. 건수는 상대편 표의 기본 키로 센다.
+
+## 애니메이션으로 보기
+
+앞의 두 시나리오는 주문 표와 센 값이고, 셋째는 손님과 주문을 이은 줄을 손님별로 묶은 그림입니다. 비회원의 D 는 이을 손님이 없어 셋째에는 나오지 않습니다.
+
+파랑은 센 줄, 초록은 묻는 것에 맞는 답, 빨강은 건너뛴 줄과 틀린 답입니다. 보라는 앞에서 이미 센 것과 같은 값입니다. 회색은 아직 세지 않은 줄, 청록은 무리에 담긴 줄, 점선은 빈자리입니다.
+
+<CountStarOrColumnScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 셋이 세는 것 [3단계](?s=0&step=3#anim-1): C 는 이미 센 1 이라서, D 는 빈칸이라서 빠진다. 까닭이 다르다.
+- 조건에 맞는 것만 [1단계](?s=1&step=1#anim-1): 네 줄이 모두 파랗다. `count` 는 참인지 거짓인지가 아니라 값이 있는지만 본다.
+- 조건에 맞는 것만 [3단계](?s=1&step=3#anim-1): 세는 법은 그대로다. 세지 않을 줄을 빈칸으로 바꿨을 뿐이다.
+- 주문이 없는 손님 [2단계](?s=2&step=2#anim-1): 서연의 줄은 이을 때 빈칸을 채워 만든 줄이다. 주문이 아니라서 틀린 답이 된다.
+
+## 무엇을 묻는지부터
+
+| 질문 | 적는 것 | 예의 답 |
+|---|---|---|
+| 주문은 몇 건인가 | `count(*)` | 4 |
+| 회원이 한 주문은 몇 건인가 | `count(customer_id)` | 3 |
+| 주문한 회원은 몇 명인가 | `count(DISTINCT customer_id)` | 2 |
+
+셋 다 맞는 답이고 묻는 것이 다릅니다. 빈칸이 하나도 없는 열이면 `count(열)` 의 답은 `count(*)` 와 같습니다. 줄을 세려는 뜻이라면 `count(*)` 라고 적는 편이 읽는 사람에게 분명합니다.
+
+`count(1)` 도 `count(*)` 와 같습니다. 줄마다 1 이라는 값이 있으니까요. PostgreSQL 19 는 실행 계획을 짤 때 `count(1)` 을 아예 `count(*)` 로 바꿔 놓습니다.
+
+서로 다른 값을 세는 일은 더 걸립니다. 이미 센 값인지 알아야 하기 때문입니다. 주문 100만 건을 색인 없이 재니 `count(*)` 는 43ms, `count(DISTINCT customer_id)` 는 247ms 였습니다. PostgreSQL 은 번호를 [차례로 세워](/learn/db/group-by-hash-or-sort/) 바로 앞의 것과 다를 때만 셌습니다.
+
+## 조건에 맞는 것만 세기
+
+```sql
+SELECT count(*) AS all_orders,
+       count(*) FILTER (WHERE delivery) AS deliveries,
+       count(CASE WHEN delivery THEN 1 END) AS same_thing
+FROM orders;
+```
+
+4, 2, 2 가 나옵니다. `CASE` 에 `ELSE` 를 적지 않으면 나머지는 NULL 이 됩니다. `FILTER` 를 모르는 데이터베이스에서도 이 방법은 통합니다.
+
+흔한 실수가 둘 있습니다.
+
+- `count(CASE WHEN delivery THEN 1 ELSE 0 END)` 는 4 다. 0 도 값이라 세어진다.
+- `count(delivery)` 도 4 다. 거짓도 값이다.
+
+0 을 적고 싶다면 세지 말고 더합니다. `sum(CASE WHEN delivery THEN 1 ELSE 0 END)` 는 2 입니다. 다만 볼 줄이 하나도 없으면 `count` 는 0 이고 [`sum` 은 NULL](/learn/db/aggregate-functions/) 입니다.
+
+## 외부 조인 뒤에 세기
+
+```sql
+SELECT c.name, count(*) AS n_rows, count(o.id) AS n_orders
+FROM customers c
+LEFT JOIN orders o ON o.customer_id = c.id
+GROUP BY c.id;
+```
+
+| 손님 | `n_rows` | `n_orders` |
+|---|---|---|
+| 민지 | 2 | 2 |
+| 준호 | 1 | 1 |
+| 서연 | 1 | 0 |
+
+[외부 조인](/learn/db/outer-join-keeps-rows/)은 짝이 없는 손님도 한 줄로 남기고 주문 쪽을 빈칸으로 채웁니다. 그 빈칸을 건너뛰어야 0 이 나옵니다.
+
+세는 열은 짝이 있을 때 결코 비지 않는 것이어야 합니다. 주문 표의 기본 키가 알맞습니다. 별점처럼 안 매긴 주문이 있는 열로 세면, 주문이 있는 손님도 0건으로 나올 수 있습니다.
+
+## 확인 퀴즈
+
+<Quiz questions={COUNT_STAR_OR_COLUMN_QUIZ} />
+
+## 출처
+
+- [Aggregate Functions (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/functions-aggregate.html): `count(*)` 는 줄의 수, `count(열)` 은 그 값이 NULL 이 아닌 줄의 수
+- [Aggregate Expressions (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/sql-expressions.html#SYNTAX-AGGREGATES): `DISTINCT` 와 `FILTER` 를 붙인 집계
+- [Conditional Expressions (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/functions-conditional.html#FUNCTIONS-CASE): `ELSE` 가 없고 맞는 조건도 없으면 `CASE` 의 값은 NULL
+- 예의 결과와 실행 계획은 PostgreSQL 19.0 에서 직접 돌려 확인했습니다. 시간은 표를 메모리에 올린 뒤 일꾼 하나로 다섯 번 재어 가장 빠른 값입니다.

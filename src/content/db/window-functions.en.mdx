@@ -1,0 +1,107 @@
+import { WindowFunctionsScene } from "@/animations/window-functions/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WINDOW_FUNCTIONS_QUIZ } from "./window-functions.quiz";
+
+A school report shows the class average and your place right next to your own score. Working out the average means looking at everyone's scores. Even so, your line is not replaced by a single line for the class.
+
+[GROUP BY](/en/learn/db/group-by-piles/) folds each group into one row. To keep the rows and still look at the ones around them, we use a **window function**. Think of a row looking out of a window at its neighbors.
+
+## At a glance
+
+- A window function does not reduce the number of rows. It writes the value it worked out next to each row.
+- Inside `OVER`, `PARTITION BY` decides which rows look at each other, and `ORDER BY` in what order.
+- With an `ORDER BY` inside the `OVER` of a `sum`, we get a running total, from the start to the current row.
+- It is worked out during `SELECT`, so it cannot be written in `WHERE`. To filter by its value, wrap the query.
+
+## Watch it work
+
+In the first two scenarios, the orders gain one more column. In the third, the orders are split up by customer and lined up. The `#1` next to a name is the number it was given.
+
+Orange is the calculation being done now and its row, blue another row it looks at, and green a finished row or result. Dark blue is a result kept for comparison, red a row being thrown away, and teal a row lying in a group. Gray is a row not worked out yet, a dashed outline an empty place, and a row thrown away is dimmed.
+
+<WindowFunctionsScene />
+
+Four places are worth a look.
+
+- Next to GROUP BY, [step 3](?s=0&step=3#anim-1): C only helped with the answer for A. It stays right where it was.
+- Next to GROUP BY, [step 4](?s=0&step=4#anim-1): the same 9 is written twice, for A and for C. Add this column up again, and you count it twice.
+- A running total, [step 3](?s=1&step=3#anim-1): we add to the sum we already have. There is no need to start over for every row.
+- The top of each group, [step 2](?s=2&step=2#anim-1): numbers start at 1 in every group. They do not cross the walls set up by `PARTITION BY`.
+
+## How to write it
+
+```sql
+SELECT id, price,
+       sum(price) OVER (PARTITION BY customer_id) AS customer_total,
+       sum(price) OVER (ORDER BY id) AS running_total
+FROM orders
+ORDER BY id;
+```
+
+| Order | Price | `customer_total` | `running_total` |
+|---|---|---|---|
+| A | 5 | 9 | 5 |
+| B | 7 | 7 | 12 |
+| C | 4 | 9 | 16 |
+| D | 6 | 6 | 22 |
+
+Left empty, as in `OVER ()`, it looks at all rows that got past `WHERE`. `price * 100.0 / sum(price) OVER ()` is the price as a percentage of the total. With both `PARTITION BY` and `ORDER BY`, each group gets a running total of its own.
+
+The `ORDER BY` inside `OVER` is only the order for working things out, not the order of the result. For that, write a separate `ORDER BY` at the end.
+
+## Rows that tie are added together
+
+Here is the running total with `OVER (ORDER BY customer_id)` in PostgreSQL. A and C have the same customer number, 1.
+
+| Order | Customer | Price | Running total |
+|---|---|---|---|
+| A | 1 | 5 | 9 |
+| C | 1 | 4 | 9 |
+| B | 2 | 7 | 16 |
+| D | NULL | 6 | 22 |
+
+A shows 9, not 5. When rows tie, there is no telling which comes first, so by default they are added all at once. To add one row at a time, list a column without duplicates as well: `ORDER BY customer_id, id`.
+
+## Three ways to number
+
+For the values 7, 5, 5 and 4, numbered from the largest:
+
+| Value | `row_number()` | `rank()` | `dense_rank()` |
+|---|---|---|---|
+| 7 | 1 | 1 | 1 |
+| 5 | 2 | 2 | 2 |
+| 5 | 3 | 2 | 2 |
+| 4 | 4 | 4 | 3 |
+
+They only differ when values tie. `row_number` hands out different numbers anyway. `rank` gives both the same place and leaves a gap after them: with two in second place, nobody is third. `dense_rank` leaves no gap.
+
+## Picking one from each group
+
+```sql
+SELECT id, customer_id, price
+FROM (
+  SELECT id, customer_id, price,
+         row_number() OVER (PARTITION BY customer_id ORDER BY price DESC) AS n
+  FROM orders
+) t
+WHERE n = 1;
+```
+
+The number is made in the `SELECT` of the inner query, so we filter by it in the outer `WHERE`. Seen from the [order of work](/en/learn/db/select-clause-order/), it could not be otherwise. Some databases can filter directly with `QUALIFY`, but PostgreSQL cannot.
+
+There are two differences from [joining back](/en/learn/db/one-value-per-group/). `PARTITION BY` puts NULLs in the same group too, so order D from the guest does appear. And if two orders tie, only one is kept. To see both, use `rank()`. To keep one, settle which one it is, as in `ORDER BY price DESC, id`.
+
+If the column can be blank, write `ORDER BY price DESC NULLS LAST`. When sorting from the largest, PostgreSQL puts NULL first, so a blank would otherwise become number 1.
+
+## Check yourself
+
+<Quiz questions={WINDOW_FUNCTIONS_QUIZ} />
+
+## Sources
+
+- [Window Functions (PostgreSQL 19 tutorial)](https://www.postgresql.org/docs/19/tutorial-window.html): rows are not folded into one, `PARTITION BY` and `ORDER BY`, only allowed in `SELECT` and `ORDER BY`, and filtering by wrapping the query
+- [Sorting Rows (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/queries-order.html): NULL comes first when sorting from the largest
+- [QUALIFY Clause (DuckDB 2.0 documentation)](https://duckdb.org/docs/2.0/sql/query_syntax/qualify): an example of a database that filters by a window function without wrapping
+- [Window Functions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/functions-window.html): `row_number`, `rank` and `dense_rank`
+- [Window Function Calls (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS): by default, a row looks from the start up to the last row that ties with it
+- The results were checked by running the examples in PostgreSQL 19.0. SQLite 3.49.1 agrees, except for the running total by customer number, since it puts NULL first.
