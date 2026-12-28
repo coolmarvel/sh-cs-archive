@@ -1,0 +1,125 @@
+import { WindowsServiceStatesScene } from "@/animations/windows-service-states/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WINDOWS_SERVICE_STATES_QUIZ } from "./windows-service-states.quiz";
+
+A courier is out on the road, and there is a blackboard in the office. The courier calls in: "I have left", "I have arrived", and the office changes what is on the board. A customer who asks is told what the board says. If the courier falls asleep at the roadside, the board still says "on the way".
+
+"Running" in the services window is such a board. Windows has not looked into the program. It repeats what the service **has reported about itself**. The office that writes it down is the SCM of the [previous lesson](/en/learn/os/windows-service-and-scm/).
+
+## At a glance
+
+- The state of a service is what the service reported to the SCM. Without a report it does not change.
+- The answer "started" does not mean that the service is ready. Wait at least until the state is RUNNING.
+- When starting or stopping takes long, the service raises its checkpoint to say **I am still at it**.
+- A service can be RUNNING and still do no work.
+
+## Watch it work
+
+On one side is the table of the SCM, on the other the service program. The arrow is what was said in this step: purple is a report of the service, and orange is what the SCM passes on. In the table, orange rows are the ones that changed in this step. The red label shows how long the SCM has waited and the number that is left in the end.
+
+The program is green while it works, blue while it prepares or cleans up, and red when it has frozen. A dotted box means that there is no process.
+
+| Row | Meaning |
+|---|---|
+| state | How far the service has come |
+| checkpoint | A number that goes up by one with every bit of progress while starting or stopping |
+| wait hint | How long it will take until the next report |
+| accepts | The requests the service says it can take now |
+
+Checkpoint 0 and a wait hint of 2 seconds are the real defaults the SCM puts in right after the start. The later values 1, 5 seconds and 3 seconds are examples.
+
+<WindowsServiceStatesScene />
+
+Four places are worth a look.
+
+- From start to stop, [step 1](?s=0&step=1#anim-1): the program has not said a word yet. The SCM filled in the table.
+- From start to stop, [step 4](?s=0&step=4#anim-1): the request to stop has been passed on, but the table has not changed. Only a report of the service changes it.
+- When reports stop, [step 1](?s=1&step=1#anim-1): the program is frozen, and the table **still says RUNNING**.
+- When reports stop, [step 5](?s=1&step=5#anim-1): if a service freezes while starting, the SCM notices after some time.
+
+## There are seven states
+
+The scene showed four of them. The other three are for pausing, which means resting for a while and then going on.
+
+| State | Number | Meaning |
+|---|---|---|
+| `STOPPED` | 1 | Not running |
+| `START_PENDING` | 2 | Starting |
+| `STOP_PENDING` | 3 | Stopping. Only STOPPED can follow |
+| `RUNNING` | 4 | Running |
+| `CONTINUE_PENDING` | 5 | Going on after a pause |
+| `PAUSE_PENDING` | 6 | About to pause |
+| `PAUSED` | 7 | Paused |
+
+A name with `PENDING` in it means that something is not finished yet. Only services that say they accept it can be paused.
+
+## If you trust the answer "started"
+
+When you ask for a service to be started, the SCM answers with success as soon as the program **begins** its work. It does not wait until the preparation is done. `sc.exe start` returns with this answer, while `Start-Service` in PowerShell waits until the state is RUNNING.
+
+RUNNING does not always mean ready either. Some services report RUNNING first and prepare the rest afterwards. That is why a script that starts a database service and connects right away fails now and then. So check for RUNNING, and if connecting still fails, try again a little later.
+
+## When it takes long: checkpoint and wait hint
+
+Some services need minutes to get ready. Seen from the SCM, a service that takes long and one that has frozen are equally silent. The checkpoint tells them apart.
+
+1. With the wait hint, the service says how long it will take until the next report.
+2. Before that time is over, it raises the checkpoint by one and reports again.
+3. If a service that is starting sends no new report for 80 seconds plus the last wait hint, the SCM takes it for frozen and writes to the event log.
+
+The entry for a service that froze while starting has number 7022. The documentation says that the SCM stops the service at this point. Still, if a service stays in "starting" for long, look for this entry first.
+
+The checkpoint should go up only when there has been real progress. If the work has frozen and another thread keeps raising the checkpoint on time, the SCM never finds out. The documentation calls this a common bug.
+
+## The way of a request to stop
+
+The Stop button in the services window does not switch the service off. It sends a request by way of the SCM.
+
+1. The tool sends the request to the SCM.
+2. The SCM looks at the state and at what the service accepts. It passes the request on or refuses it.
+3. The service starts to clean up and reports STOP_PENDING, and STOPPED when it is done.
+
+A request to start can be refused as well. Each reason has its own number.
+
+| Number | Meaning |
+|---|---|
+| 1052 | The service has not said that it accepts this request |
+| 1056 | A start was requested, but it is already running |
+| 1061 | It cannot take requests at this moment, because it is still starting or already stopping |
+| 1062 | A stop was requested, but it is not running |
+
+A stop is also refused while another running service relies on this one. That is the subject of [dependencies](/en/learn/os/windows-service-dependencies/).
+
+What a service accepts is shown in brackets by `sc.exe query`. This is `Spooler`, which takes care of printing.
+
+```text
+STATE              : 4  RUNNING
+                        (STOPPABLE, NOT_PAUSABLE, IGNORES_SHUTDOWN)
+```
+
+It accepts a stop, it does not accept a pause, and it does not want to be told when the computer shuts down.
+
+## RUNNING, but no work is done
+
+RUNNING is the record of one sentence: "I am ready." If the program freezes later, no report comes to correct it. Often the freeze shows only when somebody asks the service to stop. Either no answer comes and the result is 1053, or it answers and never gets past STOP_PENDING.
+
+So do not look at the state alone when you check whether a service is alive. Let it do its work. If it is a web service, fetch a page; if it prints, print a page.
+
+> It is different when the process dies altogether. The SCM started that process, so it notices and writes STOPPED. The number in this case is 1067.
+
+## Check yourself
+
+<Quiz questions={WINDOWS_SERVICE_STATES_QUIZ} />
+
+## Sources
+
+- [Service State Transitions (Microsoft Learn)](https://learn.microsoft.com/en-us/windows/win32/services/service-status-transitions)
+- [SERVICE_STATUS structure (Microsoft Learn)](https://learn.microsoft.com/en-us/windows/win32/api/winsvc/ns-winsvc-service_status)
+- [Service Startup (Microsoft Learn)](https://learn.microsoft.com/en-us/windows/win32/services/service-startup)
+- [Service ServiceMain Function (Microsoft Learn)](https://learn.microsoft.com/en-us/windows/win32/services/service-servicemain-function)
+- [Event ID 7022, Service Start Operations (Microsoft Learn)](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2008-R2-and-2008/dd349362(v=ws.10))
+- [StartServiceW function (Microsoft Learn)](https://learn.microsoft.com/en-us/windows/win32/api/winsvc/nf-winsvc-startservicew)
+- [SetServiceStatus function (Microsoft Learn)](https://learn.microsoft.com/en-us/windows/win32/api/winsvc/nf-winsvc-setservicestatus)
+- [ControlService function (Microsoft Learn)](https://learn.microsoft.com/en-us/windows/win32/api/winsvc/nf-winsvc-controlservice)
+- [Service Control Handler Function (Microsoft Learn)](https://learn.microsoft.com/en-us/windows/win32/services/service-control-handler-function)
+- [System Error Codes 1000-1299 (Microsoft Learn)](https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--1000-1299-)

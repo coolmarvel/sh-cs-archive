@@ -1,0 +1,93 @@
+import { WindowsServiceDependenciesScene } from "@/animations/windows-service-dependencies/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WINDOWS_SERVICE_DEPENDENCIES_QUIZ } from "./windows-service-dependencies.quiz";
+
+A lift needs power. So when a building opens, the power room is switched on first, and when it closes, the lift is stopped before the power goes off. The order for closing is the reverse of the order for opening.
+
+Services rely on each other too. Some can work only if another service is already running. When this is written down for a service, it is called a **dependency**.
+
+## At a glance
+
+- A service can name the services that must run before it. The SCM starts those first.
+- Starting goes from the bottom to the top, and stopping goes **the other way**.
+- While a running service relies on it, a service cannot be stopped: the request is refused with 1051.
+- When the computer is fully shut down or restarted, this order is not kept.
+
+## Watch it work
+
+`Report`, `Web` and `DB` are made-up services. A grey arrow going down means "needs". The orange box is the request that has just come in, and the small labels give the order in which services were started or stopped.
+
+A green service is running, a dotted one is stopped, a blue one is cleaning up, and a red one has failed or was refused.
+
+<WindowsServiceDependenciesScene />
+
+Four places are worth a look.
+
+- Starting, [step 2](?s=0&step=2#anim-1): the request was for `Report`, but `DB` starts first.
+- Starting, [step 5](?s=0&step=5#anim-1): if `DB` alone cannot start, the two above it cannot start either.
+- Stopping, [step 1](?s=1&step=1#anim-1): a stop of `DB` was requested, and **nothing stops**.
+- Shutting down, [step 2](?s=2&step=2#anim-1): `DB` at the bottom may be the first to end.
+
+## Asking in both directions
+
+What I rely on and what relies on me are shown by different commands. These are the answers of Windows 10 for `LanmanWorkstation`, the service that connects to shared folders.
+
+| What you want to know | Command | Answer |
+|---|---|---|
+| What must run before it | `sc.exe qc LanmanWorkstation` | `Bowser`, `MRxSmb20`, `NSI` |
+| What relies on it | `sc.exe enumdepend LanmanWorkstation` | `SessionEnv`, `Netlogon`, `Browser` |
+
+The answer differs a little between computers. `Browser` exists only where the old SMB1 feature is installed. `Bowser` and `MRxSmb20` are not services but drivers. Drivers can be named as well. In the services window the **Dependencies** tab of the properties shows both directions.
+
+## Starting
+
+The SCM goes down from the requested service and starts first what has to run first. A service whose start type is manual is started along with the rest. If one of them cannot start, the requested service fails with 1068.
+
+The text of 1068 says only that a dependency service or group failed to start, not which one. The name is in the System log of the Event Viewer. Number 7001 gives the name of the service that could not start and the reason. If the reason is this sentence again, look for the 7001 entry of that service.
+
+## Stopping: it depends on the tool
+
+The SCM only refuses. It does not stop the others for you. Stopping from the top is left to the tool, and tools differ.
+
+| Tool | If a running service relies on it |
+|---|---|
+| `sc.exe stop` | Sends the request and nothing more. Refused with 1051 |
+| Services window | Shows the services that would stop too, and asks |
+| `net stop` | Lists the services that would stop too, and asks |
+| `Stop-Service` | Does not stop it. With `-Force` it stops them all |
+
+Services that were stopped along the way do not come back by themselves. If you stop `DB` and then start it, only `DB` starts. **Restart** in the services window and `Restart-Service -Force` do start the others again. In all other cases, note down what was running before you stop anything, and start it again afterwards.
+
+## Shutting down the computer
+
+By default the SCM does not look at dependencies. It tells the services that want to know about the shutdown, in the order in which they are registered. In the scene all three want to know.
+
+It does not wait long either. The documentation says about 20 seconds, but the Windows 10 computer we looked at was set to 5 seconds. The value is `WaitToKillServiceTimeout` in the registry key `HKLM\SYSTEM\CurrentControlSet\Control`.
+
+So a service is built to survive when something it relies on is gone first. It does not leave all saving to the shutdown. What matters is saved along the way.
+
+> On Windows 10 and 11, **Shut down** usually does not stop the services. With Fast Startup on, the memory they live in is saved to a file and brought back at the next start. What this section describes happens at a **Restart** or a full shutdown.
+
+## What a dependency cannot do
+
+Only services and drivers on **the same computer** can be named. If the database is on another computer, there is nothing to write down.
+
+Even on the same computer, the promise ends at "running". If `DB` [reports RUNNING](/en/learn/os/windows-service-states/) before it is ready, `Web` starts right away and cannot connect.
+
+So `Web` is made to try again after a while instead of giving up and ending. Then it also survives when `DB` crashes and comes back.
+
+## Check yourself
+
+<Quiz questions={WINDOWS_SERVICE_DEPENDENCIES_QUIZ} />
+
+## Sources
+
+- [Automatically Starting Services (Microsoft Learn)](https://learn.microsoft.com/en-us/windows/win32/services/automatically-starting-services)
+- [CreateServiceW function (Microsoft Learn)](https://learn.microsoft.com/en-us/windows/win32/api/winsvc/nf-winsvc-createservicew)
+- [Stopping a Service (Microsoft Learn)](https://learn.microsoft.com/en-us/windows/win32/services/stopping-a-service)
+- [EnumDependentServicesW function (Microsoft Learn)](https://learn.microsoft.com/en-us/windows/win32/api/winsvc/nf-winsvc-enumdependentservicesw)
+- [Service Control Handler Function (Microsoft Learn)](https://learn.microsoft.com/en-us/windows/win32/services/service-control-handler-function)
+- [Event ID 7001, Service Start Operations (Microsoft Learn)](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2008-r2-and-2008/cc756332(v=ws.10))
+- [System power states (Microsoft Learn)](https://learn.microsoft.com/en-us/windows/win32/power/system-power-states)
+- [Stop-Service (Microsoft Learn)](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/stop-service)
+- [System Error Codes 1000-1299 (Microsoft Learn)](https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--1000-1299-)
