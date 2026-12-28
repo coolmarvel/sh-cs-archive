@@ -1,4 +1,4 @@
-// DFS 장면의 배치 값(viewBox 단위). 그래프 자리, 표 열은 BFS 장면(`@/animations/bfs/layout`)과 같고
+// 옛 DFS 장면의 배치 값(viewBox 단위). 이제 옛 다익스트라 장면만 쓴다. 그래프 자리, 표 열은 옛 BFS 장면(`@/animations/bfs/layout`)과 같고
 // 띠는 이름이 더 긴 만큼("call stack", "path deque") 표 열에 맞춰 오른쪽에서 시작한다.
 
 export const VIEW_W = 400;

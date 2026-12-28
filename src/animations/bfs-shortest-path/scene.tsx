@@ -67,7 +67,8 @@ function draw(s: PathState, v: StageView, ko: boolean) {
           }
           const child = s.from[a] === b ? a : s.from[b] === a ? b : null;
           const fresh = child !== null && s.added.includes(child);
-          return { tone: fresh ? "focus" : child ? "done" : "idle", on: fresh };
+          // 선은 켜진 때만 색이 보인다. 적어 둔 것이 이루는 나무를 초록으로 남긴다
+          return { tone: fresh ? "focus" : child ? "done" : "idle", on: child !== null };
         },
       })}
       {withPath ? (

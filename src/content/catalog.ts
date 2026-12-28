@@ -57,6 +57,7 @@ import { HEAP_GROUP } from "./dsa/heap.group";
 import { HASH_TABLE_GROUP } from "./dsa/hash-table.group";
 import { SORTING_GROUP } from "./dsa/sorting.group";
 import { BFS_GROUP } from "./dsa/bfs.group";
+import { DFS_GROUP } from "./dsa/dfs.group";
 
 export type { CatalogNode, GroupEntry, LessonEntry, LessonStatus, Topic } from "./catalog-model";
 
@@ -267,55 +268,7 @@ export const TOPICS: readonly Topic[] = [
         },
         [
           BFS_GROUP,
-          lesson({
-            slug: "dfs",
-            title: { ko: "깊이 우선 탐색(DFS)", en: "Depth-first search (DFS)" },
-            summary: {
-              ko: "한 갈래를 끝까지 파고드는 그래프 탐색, 호출 스택과 ArrayDeque 스택, 반복문의 순서와 표시 시점, 가장 짧지 않은 길, 연결 요소",
-              en: "Graph search that follows one branch to the end: the call stack versus an ArrayDeque stack, order and marking in the loop version, paths that are not shortest, and connected components",
-            },
-            keywords: {
-              ko: [
-                "DFS",
-                "깊이 우선 탐색",
-                "그래프",
-                "스택",
-                "재귀",
-                "호출 스택",
-                "백트래킹",
-                "방문",
-                "edgeTo",
-                "전위 순서",
-                "후위 순서",
-                "위상 정렬",
-                "연결 요소",
-                "StackOverflowError",
-                "ArrayDeque",
-                "BFS",
-                "인접 리스트",
-              ],
-              en: [
-                "DFS",
-                "depth-first search",
-                "graph",
-                "stack",
-                "recursion",
-                "call stack",
-                "backtracking",
-                "visited",
-                "edgeTo",
-                "preorder",
-                "postorder",
-                "topological sort",
-                "connected components",
-                "StackOverflowError",
-                "ArrayDeque",
-                "BFS",
-                "adjacency list",
-              ],
-            },
-            status: "published",
-          }),
+          DFS_GROUP,
           lesson({
             slug: "dijkstra",
             title: { ko: "다익스트라 최단 경로", en: "Dijkstra's shortest paths" },

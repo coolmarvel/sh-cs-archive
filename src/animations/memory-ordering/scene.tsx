@@ -123,7 +123,7 @@ function actors(s: MoState, v: StageView, ko: boolean) {
           from={{ x: xs[0] + cardW / 2 + 4, y: rowY(2) }}
           to={{ x: xs[1] - cardW / 2 - 4, y: rowY(0) }}
           tone="violet"
-          active={s.cpus[1].at === 0}
+          active
           arrow
         />
       ) : null}

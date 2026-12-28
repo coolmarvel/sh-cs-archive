@@ -179,7 +179,7 @@ function exitActors(s: DeathState, v: StageView, ko: boolean) {
           ]}
           to={{ x: right + v.pick(12, 6), y: lineY(3) }}
           tone="focus"
-          active={s.line === 1}
+          active
           arrow
         />
       ) : null}

@@ -502,58 +502,6 @@ test("윈도우 경로 레슨의 역슬래시는 원 표시가 아니라 역슬�
   expect(errors).toEqual([]);
 });
 
-test("자료구조 레슨: DFS 재생기의 호출 스택, 스택 반복문의 덮어쓰기, BFS 와 길 비교, 퀴즈 (CASE-038, CASE-039, CASE-040)", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/dsa/dfs/");
-  await expect(page.getByRole("heading", { level: 1, name: "깊이 우선 탐색(DFS)" })).toBeVisible();
-  const player = page.getByRole("figure", { name: "DFS: 한 갈래를 끝까지 가고 돌아온다" });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  // 재귀: 호출 스택이 가장 깊을 때 A B D C
-  await slider.fill("6");
-  await expect(player.getByRole("img", { name: "visit C | A B D C" })).toBeVisible();
-  await expect(player.locator(".anim__code [aria-current=step]")).toContainText(
-    "marked[v] = true;",
-  );
-  await snap(page, "dfs-player", testInfo.project.name);
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "end A B D C E post C E D B A" })).toBeVisible();
-  // 스택 반복문: B 가 또 쌓이며 edgeTo[B] 를 덮어쓴다
-  await player.getByRole("radio", { name: "스택 반복문", exact: true }).click();
-  await slider.fill("7");
-  await expect(player.getByRole("img", { name: "push B over | B B" })).toBeVisible();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "end A C D E B" })).toBeVisible();
-  // 길 비교: DFS 는 A B D C, BFS 는 A C
-  await player.getByRole("radio", { name: "길 비교", exact: true }).click();
-  await slider.fill("4");
-  await expect(player.getByRole("img", { name: "walk | A B D C" })).toBeVisible();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "end path A C" })).toBeVisible();
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: "A, B, D, C, E" }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("DFS lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/dsa/dfs/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Depth-first search (DFS)" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "DFS: follow one branch to the end, then back up",
-  });
-  await player.getByRole("radio", { name: "Stack loop", exact: true }).click();
-  const slider = player.getByRole("slider", { name: "Position" });
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "end A C D E B" })).toBeVisible();
-});
-
 test("자료구조 레슨: 다익스트라 재생기의 우선순위 큐와 낡은 항목, BFS 와 길 비교, 음수 간선, 퀴즈 (CASE-050, CASE-051, CASE-052)", async ({
   page,
 }, testInfo) => {
@@ -1241,7 +1189,7 @@ test("넓은 화면의 레슨 오른쪽 쪽 목차: 왼쪽 목차 | 본문 | 쪽
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "넓은 화면 전용");
-  await page.goto("/learn/dsa/dfs/");
+  await page.goto("/learn/network/os-stub-resolver/");
   const toc = page.getByRole("navigation", { name: "이 페이지" });
   // 1440 폭은 본문 칸이 1240px 보다 좁아 숨긴다
   await expect(toc).toBeHidden();
@@ -1528,14 +1476,14 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽)", async ({ 
     }
   }
   // 코드 패널 옆 장면도 1배 아래로 줄지 않는다 (옛 BFS 장면이 240px 상한에 걸려 0.8배였던 일)
-  await page.goto("/learn/dsa/dfs/");
+  await page.goto("/learn/dsa/dijkstra/");
   const svg = page.locator("figure.anim svg.stage-svg").first();
   await svg.scrollIntoViewIfNeeded();
   const scale = await svg.evaluate(
     (el) => el.getBoundingClientRect().width / (el as SVGSVGElement).viewBox.baseVal.width,
   );
   // 휴대폰은 폭에 맞춰 조금 줄 수 있다(400 단위 장면, 칸 386px)
-  expect(scale, "/learn/dsa/dfs/").toBeGreaterThanOrEqual(isMobile ? 0.9 : 0.99);
+  expect(scale, "/learn/dsa/dijkstra/").toBeGreaterThanOrEqual(isMobile ? 0.9 : 0.99);
 });
 
 test("단계 주소: 시나리오와 단계를 주소로 열고, 복사 단추가 지금 단계 주소를 만든다 (ADR-0010)", async ({
@@ -1786,8 +1734,6 @@ test("스페이스바: 재생기에 초점이 있으면 재생/일시정지, 밖
 const SCENE_PAGES = [
   "/learn/db/sql-join/",
   "/en/learn/db/sql-join/",
-  "/learn/dsa/dfs/",
-  "/en/learn/dsa/dfs/",
   "/learn/db/sql-group-by/",
   "/en/learn/db/sql-group-by/",
   "/learn/dsa/dijkstra/",
