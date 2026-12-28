@@ -1,0 +1,172 @@
+// 넣기 (DSA-004). 맨 끝에 붙이고, 부모보다 작은 동안 바꿔 올린다. 견주는 단계와 바꾼 단계를 나누어 보인다.
+import type { Locale } from "@/lib/i18n/config";
+import type { Scenario } from "@/components/stage/scenario";
+import type { Frame } from "@/lib/player/player";
+import { itemsOf, keysOf, parentOf, push, type Item } from "../heap-in-an-array/heap";
+
+export const START = [1, 3, 2, 7, 4, 5] as const;
+export const BIG = [2, 5, 3, 9, 6, 4, 8, 12, 10, 7, 11, 15, 13, 14] as const;
+
+export interface PushState {
+  items: readonly Item[];
+  /** 아직 밖에 있는 새 값 */
+  waiting: Item | null;
+  /** 새 값이 있는 칸 */
+  at: number | null;
+  /** 견주는 부모 칸 */
+  other: number | null;
+  /** 새 값이 지나온 칸 */
+  path: readonly number[];
+  looked: number;
+  moved: number;
+  done: boolean;
+}
+
+export function scenarios(locale: Locale): Scenario<PushState>[] {
+  const ko = locale === "ko";
+  const f = (items: readonly Item[], s: Partial<PushState>, caption: string): Frame<PushState> => ({
+    state: {
+      items: [...items],
+      waiting: null,
+      at: null,
+      other: null,
+      path: [],
+      looked: 0,
+      moved: 0,
+      done: false,
+      ...s,
+    },
+    caption,
+  });
+  const start = itemsOf(START);
+  const zero: Item = { id: "new", key: 0 };
+  const climbed = [...start];
+  const up = push(climbed, zero);
+  const eight: Item = { id: "new", key: 8 };
+  const stayed = [...start];
+  const stop = push(stayed, eight);
+  const big = itemsOf(BIG);
+  const one: Item = { id: "new", key: 1 };
+  const tall = [...big];
+  const far = push(tall, one);
+  const last = big.length;
+  const way = [last, ...far.map((l) => l.other)];
+  return [
+    {
+      label: ko ? "맨 위까지" : "Up to the top",
+      frames: [
+        f(
+          start,
+          { waiting: zero },
+          ko
+            ? "여섯 값이 든 힙에 0 을 넣습니다. 다음 빈 칸은 6번입니다."
+            : "A heap of six values. We put in a 0. The next free cell is number 6.",
+        ),
+        f(
+          [...start, zero],
+          { at: 6 },
+          ko
+            ? "맨 끝에 붙입니다. 다른 데 끼우면 뒤의 값을 모두 밀어야 합니다."
+            : "It goes to the very end. Anywhere else, all the values behind it would have to shift.",
+        ),
+        f(
+          [...start, zero],
+          { at: 6, other: 2, looked: 1 },
+          ko
+            ? "6번의 부모는 2번입니다. 0 이 2 보다 작으니 규칙에 어긋납니다."
+            : "The parent of number 6 is number 2. The 0 is smaller than the 2, against the rule.",
+        ),
+        f(
+          up[0].after,
+          { at: 2, path: [6], looked: 1, moved: 1 },
+          ko
+            ? "둘을 바꿉니다. 0 이 한 층 올라갔습니다."
+            : "The two swap. The 0 is one level higher.",
+        ),
+        f(
+          up[0].after,
+          { at: 2, other: 0, path: [6], looked: 2, moved: 1 },
+          ko
+            ? "새 부모는 맨 위의 1 입니다. 0 이 또 작습니다."
+            : "The new parent is the 1 at the top. The 0 is smaller again.",
+        ),
+        f(
+          up[1].after,
+          { at: 0, path: [6, 2], looked: 2, moved: 2, done: true },
+          ko
+            ? "바꾸고 나니 맨 위입니다. 두 번 견주고 두 번 바꿔 끝났습니다."
+            : "One more swap, and it is at the top. Two comparisons and two swaps did it.",
+        ),
+      ],
+    },
+    {
+      label: ko ? "바로 멈추기" : "Stopping at once",
+      frames: [
+        f(
+          start,
+          { waiting: eight },
+          ko ? "같은 힙에 이번에는 8 을 넣습니다." : "The same heap, and this time an 8 goes in.",
+        ),
+        f(
+          stayed,
+          { at: 6 },
+          ko ? "역시 맨 끝인 6번에 붙입니다." : "Again it is added at the end, as number 6.",
+        ),
+        f(
+          stayed,
+          { at: 6, other: 2, looked: stop.length },
+          ko
+            ? "부모인 2번의 2 보다 큽니다. 규칙에 맞으니 올라갈 일이 없습니다."
+            : "It is larger than its parent, the 2 at number 2. The rule holds, so it does not move up.",
+        ),
+        f(
+          stayed,
+          { at: 6, looked: stop.length, done: true },
+          ko
+            ? "그 위는 볼 것도 없습니다. 2 의 위에는 2 보다 큰 값이 없기 때문입니다."
+            : "No need to look further up. Nothing above the 2 is larger than the 2.",
+        ),
+      ],
+    },
+    {
+      label: ko ? "길 하나만" : "Just one path",
+      frames: [
+        f(
+          big,
+          { waiting: one },
+          ko
+            ? "값이 열넷인 힙에 1 을 넣습니다. 다음 빈 칸은 14번입니다."
+            : "A heap of fourteen values. A 1 goes in, and the next free cell is number 14.",
+        ),
+        f(
+          [...big, one],
+          { at: last, path: way.slice(1) },
+          ko
+            ? "견줄 상대는 맨 위까지 가는 길에 있는 6번, 2번, 0번뿐입니다."
+            : "It can meet only the values on its way to the top: numbers 6, 2 and 0.",
+        ),
+        f(
+          far[1].after,
+          { at: 2, path: [14, 6], looked: 2, moved: 2 },
+          ko
+            ? "8 과 바꾸고 3 과 바꿨습니다. 나머지 값은 쳐다보지도 않았습니다."
+            : "It has swapped with the 8 and the 3. The other values were not even looked at.",
+        ),
+        f(
+          far[2].after,
+          { at: 0, path: [14, 6, 2], looked: 3, moved: 3, done: true },
+          ko
+            ? "2 와도 바꿔 맨 위입니다. 열넷 가운데 셋만 견줬습니다."
+            : "It swaps with the 2 and is at the top. Of fourteen values, it met just three.",
+        ),
+      ],
+    },
+  ];
+}
+
+export function describe(s: PushState): string {
+  const w = s.waiting ? `, ${s.waiting.key} waiting` : "";
+  const at = s.at === null ? "" : `, new value at ${s.at}`;
+  const other = s.other === null ? "" : `, compared with parent ${parentOf(s.at ?? 0)}`;
+  return `heap ${keysOf(s.items).join(" ")}${w}${at}${other}, ${s.looked} comparisons, ${s.moved} swaps`;
+}

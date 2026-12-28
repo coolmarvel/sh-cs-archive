@@ -53,6 +53,7 @@ import { WINDOWS_SERVICES_GROUP } from "./os/windows-services.group";
 import { ARRAYS_AND_LISTS_GROUP } from "./dsa/arrays-and-lists.group";
 import { BINARY_SEARCH_GROUP } from "./dsa/binary-search.group";
 import { BINARY_SEARCH_TREE_GROUP } from "./dsa/binary-search-tree.group";
+import { HEAP_GROUP } from "./dsa/heap.group";
 
 export type { CatalogNode, GroupEntry, LessonEntry, LessonStatus, Topic } from "./catalog-model";
 
@@ -247,71 +248,7 @@ export const TOPICS: readonly Topic[] = [
         },
         [
           ARRAYS_AND_LISTS_GROUP,
-          lesson({
-            slug: "heap",
-            title: { ko: "힙과 우선순위 큐", en: "Heaps and priority queues" },
-            summary: {
-              ko: "배열에 담은 완전 이진 트리와 인덱스 계산, 위로 올리기와 아래로 내리기, 선형 시간 힙 만들기, 자바 PriorityQueue 의 속과 함정, 힙 정렬과 가장 큰 k 개",
-              en: "A complete binary tree in an array and its index arithmetic, sifting up and down, building a heap in linear time, what is inside Java's PriorityQueue and its traps, heap sort and the k largest",
-            },
-            keywords: {
-              ko: [
-                "힙",
-                "이진 힙",
-                "우선순위 큐",
-                "PriorityQueue",
-                "최소 힙",
-                "최대 힙",
-                "완전 이진 트리",
-                "힙 조건",
-                "siftUp",
-                "siftDown",
-                "위로 올리기",
-                "아래로 내리기",
-                "swim",
-                "sink",
-                "heapify",
-                "힙 만들기",
-                "힙 정렬",
-                "heapsort",
-                "top-k",
-                "가장 큰 k 개",
-                "Comparator",
-                "reverseOrder",
-                "O(log n)",
-                "offer",
-                "poll",
-              ],
-              en: [
-                "heap",
-                "binary heap",
-                "priority queue",
-                "PriorityQueue",
-                "min-heap",
-                "max-heap",
-                "complete binary tree",
-                "heap property",
-                "siftUp",
-                "siftDown",
-                "sift up",
-                "sift down",
-                "swim",
-                "sink",
-                "heapify",
-                "build heap",
-                "heap sort",
-                "heapsort",
-                "top-k",
-                "k largest",
-                "Comparator",
-                "reverseOrder",
-                "O(log n)",
-                "offer",
-                "poll",
-              ],
-            },
-            status: "published",
-          }),
+          HEAP_GROUP,
           lesson({
             slug: "hash-table",
             title: { ko: "해시 테이블과 충돌 처리", en: "Hash tables and collisions" },
