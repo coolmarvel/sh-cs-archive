@@ -1,0 +1,133 @@
+import { LosslessSplitScene } from "@/animations/lossless-split/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { LOSSLESS_SPLIT_QUIZ } from "./lossless-split.quiz";
+
+주소록을 두 장에 나눠 적는다고 해 봅시다. 한 장에는 이름과 동네를, 다른 장에는 동네와 전화번호를 적었습니다. 버린 것은 하나도 없지만, 한 동네에 두 사람이 살면 어느 번호가 누구의 것인지 알 수 없습니다.
+
+표를 나눌 때도 어느 열을 양쪽에 남기느냐가 중요합니다. 나눈 표를 다시 이으면 언제나 처음의 표가 그대로 나오는 나누기를 **무손실 분해**라고 부릅니다.
+
+## 한눈에 보기
+
+- 무손실 분해: 다시 이으면 언제나 처음의 줄이 그대로 나온다. 빠진 줄도, 없던 줄도 없다.
+- 잘못 나누면 줄이 오히려 늘어난다. 없던 줄이 섞여 어느 것이 참인지 알 수 없게 된다.
+- 둘로 나눌 때 볼 것은 하나다. 양쪽에 남긴 열이 한쪽 표의 슈퍼키인가?
+- 종속 보존은 또 다른 물음이다. 나눈 뒤에도 규칙을 표 하나씩만 보고 지킬 수 있는가?
+
+## 애니메이션으로 보기
+
+나눈 두 표는 왼쪽(좁은 화면은 위)에 있고, 다시 이은 결과는 오른쪽(아래)의 네모 안에 나옵니다. 세 시나리오는 같은 표를 나누되 양쪽에 남기는 열이 다릅니다. 나눈 표에서 똑같은 줄은 하나로 합칩니다.
+
+머리글이 보라인 열이 그 표의 키입니다. 파랑은 지금 잇는 줄, 초록은 처음에 있던 줄, 빨강은 없던 줄이거나 서로 어긋난 칸, 주황은 방금 고친 칸입니다. 보라 칸은 양쪽에 남긴 열이면서 그 표의 키인 칸입니다.
+
+회색은 나머지 칸입니다. 도시로 나누는 시나리오의 마지막에 결과가 모두 회색이 되는 것은, 이은 결과만 봐서는 어느 줄이 참인지 알 수 없다는 뜻입니다.
+
+<LosslessSplitScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 도시로 나누면 [3단계](?s=0&step=3#anim-1): 1번 주문의 도시는 서울인데 서울에 사는 손님이 둘이다. 조인은 둘 다 짝으로 친다.
+- 도시로 나누면 [5단계](?s=0&step=5#anim-1): 줄은 늘었는데 답할 수 있는 것은 줄었다.
+- 손님으로 나누면 [4단계](?s=1&step=4#anim-1): 오른쪽 표에 손님마다 한 줄뿐이라, 주문 하나에 이어질 짝도 하나뿐이다.
+- 주문으로 나누면 [4단계](?s=2&step=4#anim-1): 다시 이을 수 있다고 해서 규칙까지 지켜지는 것은 아니다.
+
+## 도시로 나누면 없던 주문이 생긴다
+
+주문 넷이 든 표(`orders`)입니다. 이름이 같은 손님은 없고, 도시는 손님이 지금 사는 곳이라고 치겠습니다. 그래서 규칙은 `order_no -> customer` 와 `customer -> city` 둘입니다.
+
+| order_no | customer | city |
+|---|---|---|
+| 1 | 민지 | 서울 |
+| 2 | 준호 | 부산 |
+| 3 | 민지 | 서울 |
+| 4 | 유나 | 서울 |
+
+도시를 양쪽에 남겨 둘로 나누고, 도시가 같은 줄끼리 이어 봅니다.
+
+```sql
+CREATE TABLE order_city    AS SELECT DISTINCT order_no, city FROM orders;
+CREATE TABLE customer_city AS SELECT DISTINCT customer, city FROM orders;
+
+SELECT order_no, customer, city
+FROM order_city JOIN customer_city USING (city)
+ORDER BY order_no, customer;
+```
+
+```text
+ order_no | customer | city
+----------+----------+------
+        1 | 민지     | 서울
+        1 | 유나     | 서울
+        2 | 준호     | 부산
+        3 | 민지     | 서울
+        3 | 유나     | 서울
+        4 | 민지     | 서울
+        4 | 유나     | 서울
+```
+
+네 줄이 일곱 줄이 되었습니다. [짝이 여럿이면 조인이 줄을 늘리기](/learn/db/joins-multiply-rows/) 때문입니다. 1번과 3번의 유나, 4번의 민지는 없던 주문입니다.
+
+처음의 네 줄은 모두 들어 있습니다. 그런데도 정보를 잃었다고 말합니다. 거짓 줄과 섞여 있어서, 1번이 누구의 주문이냐는 물음에 이제 답할 수 없습니다.
+
+## 양쪽에 남긴 열이 키인가
+
+이번에는 손님을 양쪽에 남겨 `(order_no, customer)` 와 `(customer, city)` 로 나눕니다. 뒤의 것은 앞에서 만든 표이고, 거기에 기본 키를 겁니다.
+
+```sql
+CREATE TABLE order_customer AS SELECT DISTINCT order_no, customer FROM orders;
+ALTER TABLE customer_city ADD PRIMARY KEY (customer);   -- 손님마다 한 줄
+```
+
+`customer` 는 둘째 표의 키라서 주문마다 짝이 많아야 하나입니다. 처음의 줄을 나눈 것이니 그 하나는 반드시 있습니다. 그래서 줄이 늘지도 줄지도 않습니다.
+
+둘로 나눌 때의 기준은 이것입니다. **양쪽에 남긴 열이 두 표 가운데 하나의 [슈퍼키](/learn/db/candidate-keys/)이면 언제나 처음의 표로 돌아옵니다.** 셋 이상으로 나눌 때는 둘로 나누기를 거듭하면서, 그때마다 같은 것을 물으면 됩니다.
+
+지금 든 줄로 이어 보고 맞았다고 안심할 수는 없습니다. 4번 주문이 들어오기 전에는 서울 손님이 민지 하나라서, 도시로 나눠도 처음의 세 줄이 그대로 나옵니다. 우연히 맞은 것이라 유나가 들어오는 순간 틀어집니다.
+
+> 양쪽에 남긴 열이 NULL 인 줄은 [무엇과도 같다고 나오지 않아](/learn/db/null-in-comparisons/) 이은 결과에서 빠집니다. 이 레슨에서는 빈칸도, 똑같은 줄도 없다고 치겠습니다.
+
+## 나눈 뒤에도 규칙을 지킬 수 있나
+
+주문 번호를 양쪽에 남겨도 무손실입니다. `(order_no, customer)` 와 `(order_no, city)` 모두 `order_no` 가 키이기 때문입니다. 그런데 `customer -> city` 라는 규칙의 두 열이 서로 다른 표로 흩어졌습니다.
+
+그래서 3번의 도시만 제주로 고쳐도 어느 표도 막지 않습니다. 두 표를 이어 봐야 민지의 도시가 둘인 것이 보입니다. 손님으로 나눈 쪽에서는 `customer` 가 기본 키라서 표가 막아 줍니다.
+
+```text
+INSERT INTO customer_city VALUES ('민지', '제주');
+ERROR:  duplicate key value violates unique constraint "customer_city_pkey"
+```
+
+모든 규칙을 표 하나씩만 보고 지킬 수 있게 나누는 것을 **종속 보존**이라고 부릅니다. 두 열이 다른 표에 있어도, 표마다 지키는 규칙에서 저절로 나오면 지켜진 것으로 칩니다. 손님으로 나눈 쪽의 `order_no -> city` 가 그렇습니다.
+
+| 양쪽에 남긴 열 | 다시 이으면 | 한 표만 봐서는 못 지키는 규칙 |
+|---|---|---|
+| `city` | 없던 줄이 셋 | `order_no -> customer` |
+| `customer` | 그대로 | 없음 |
+| `order_no` | 그대로 | `customer -> city` |
+
+무손실은 꼭 지키고 종속 보존은 되도록 지킵니다. 제3정규형까지는 둘을 함께 지키는 나누기가 언제나 있다는 것이 증명되어 있습니다.
+
+## 나눈 뒤에 견주어 보기
+
+표를 실제로 나눌 때는 옛 표를 지우기 전에 이은 결과와 견주어 봅니다. `EXCEPT` 는 앞에는 있고 뒤에는 없는 줄을 고릅니다.
+
+```sql
+CREATE VIEW orders_again AS
+SELECT order_no, customer, city
+FROM order_customer JOIN customer_city USING (customer);
+
+SELECT * FROM orders EXCEPT SELECT * FROM orders_again;   -- 사라진 줄
+SELECT * FROM orders_again EXCEPT SELECT * FROM orders;   -- 없던 줄
+```
+
+두 질의가 모두 0줄이면 지금 든 줄은 그대로 돌아온 것입니다. 앞으로도 그럴지는 위의 기준으로 따집니다. `EXCEPT` 는 똑같은 줄을 하나로 치니, 키가 없어 똑같은 줄이 여럿인 표라면 `EXCEPT ALL` 을 씁니다.
+
+## 확인 퀴즈
+
+<Quiz questions={LOSSLESS_SPLIT_QUIZ} />
+
+## 출처
+
+- [Foundations of Databases (Abiteboul, Hull, Vianu, 1995)](http://webdam.inria.fr/Alice/pdfs/all.pdf): 둘로 나눌 때의 기준과 처음의 줄은 언제나 들어 있다는 것(164쪽), 무손실 조인과 종속 보존의 뜻(253 ~ 254쪽), 둘을 함께 지키며 제3정규형으로 나누는 방법이 언제나 있다는 것(정리 11.2.14, 258쪽)
+- [Further Normalization of the Data Base Relational Model (E. F. Codd, IBM RJ909, 1971)](https://forum.thethirdmanifesto.com/wp-content/uploads/asgarosforum/987737/00-efc-further-normalization.pdf): 나눈 두 표를 이으면 처음의 표가 나오니 잃은 것이 없다는 설명 (7쪽)
+- [Combining Queries (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/queries-union.html): `EXCEPT` 와 `EXCEPT ALL`
+- 예의 결과와 오류는 PostgreSQL 19.0 에서 직접 돌려 확인했습니다.

@@ -1,0 +1,127 @@
+import { FirstNormalFormScene } from "@/animations/first-normal-form/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { FIRST_NORMAL_FORM_QUIZ } from "./first-normal-form.quiz";
+
+Say you send a shopping list as one text message: "milk, eggs, milk bread". A reader sees the commas and picks out three things. But search the message for "milk" and the milk bread matches too, and to drop the eggs you have to write the message all over again.
+
+A cell of a table works the same way. String several things together, and to the table it is one long piece of text, so it cannot tell apart the things inside. That is why we put just one value in every cell, and such a table is in **first normal form** (1NF).
+
+## At a glance
+
+- First normal form: every cell holds one value. A list does not go into a single cell.
+- With values joined by commas, finding, removing or counting one of them turns into cutting and pasting text.
+- With more columns, such as `item1` and `item2`, every search has to ask about all of them, and an order with more items than columns does not fit.
+- For several values, add rows. The key then has two columns, order and item.
+
+## Watch it work
+
+On the left (on top on a narrow screen) is the order sheet. On the right (below) is a question put to it, with the order numbers that came back. The three scenarios write the same orders in three different ways.
+
+Blue marks cells that matched a search, or the cell we are looking at. Green is a right match, red one that is wrong or was missed, and orange a cell that has just been added. Gray is every other cell.
+
+A dashed outline is a blank, or the place of a deleted row. A question mark in the answer means that we have not asked yet.
+
+<FirstNormalFormScene />
+
+Four places are worth a look.
+
+- Joined by commas, [step 2](?s=0&step=2#anim-1): a wrong order is in the answer, and there is no error. The database looked for the letters, just as it was told.
+- More columns, [step 3](?s=1&step=3#anim-1): the old query still runs after a column is added. That makes it easy to miss that the answer is short.
+- More rows, [step 1](?s=2&step=1#anim-1): orders 1 and 3 take two rows each. The order number alone no longer identifies one row.
+- More rows, [step 4](?s=2&step=4#anim-1): with a comma list, we would have to read the cell, edit the text and write all of it back.
+
+## A list joined by commas
+
+To keep one row per order, this table has the items strung together in one cell. We look for the orders with a pen. `LIKE '%pen%'` picks the cells that contain the letters "pen", whatever comes before or after them.
+
+```text
+SELECT * FROM basket WHERE items LIKE '%pen%';
+ order_no |  items
+----------+----------
+        1 | pen, cup
+        2 | pencil
+        3 | bag, pen
+```
+
+There is no pen in order 2. Putting matching commas around the whole cell and searching for `, pen,` would avoid the pencil.
+
+But then everybody has to write commas and blanks in exactly the same way. If somebody leaves out the blank, as in `bag,pen`, that order disappears from the answer.
+
+| What we want to do | One cell, with commas | One row per item |
+|---|---|---|
+| Find the orders with a pen | also matches the pencil | exact, with `item = 'pen'` |
+| Count by item | the text has to be cut up first | `GROUP BY item` |
+| Remove one item | write the whole cell again | delete one row |
+| Keep out unknown items | a foreign key cannot do it | a foreign key does it |
+| Keep out the same item twice | a primary key cannot do it | the primary key does it |
+
+## More columns bring other trouble
+
+With columns such as `item1` and `item2`, each cell does hold one value. Taken literally, that could be called first normal form. It does beat a list: the pencil no longer matches, and each column can have a foreign key.
+
+But one kind of thing is now scattered over several columns, and that brings trouble of its own. The cup could be in any of them, so we have to ask about them all.
+
+```sql
+SELECT order_no FROM basket_columns
+WHERE item1 = 'cup' OR item2 = 'cup';   -- once item3 exists, this has to change
+```
+
+An order with a single item leaves the other cells blank, and an order with more items than columns does not fit until the table is changed. Write the same item in both `item1` and `item2`, and the table does not notice.
+
+## For several values, add rows
+
+```sql
+CREATE TABLE order_lines (
+  order_no int,
+  item     text REFERENCES products,   -- only names that are in the product table
+  PRIMARY KEY (order_no, item)         -- one row per item in an order
+);
+```
+
+`products` is a table whose primary key is the item name. The cells of `basket`, with their commas, are cut up and moved over. In PostgreSQL, `string_to_table` splits a text and returns one row per piece, and `trim` takes off the blanks around it.
+
+```sql
+INSERT INTO order_lines
+SELECT order_no, trim(x) FROM basket, string_to_table(items, ',') AS x;
+```
+
+A row now means "one item in one order", so the [key](/en/learn/db/candidate-keys/) has two columns as well. The table itself now turns away an item that is already there, or one that is not in the product table.
+
+```text
+INSERT INTO order_lines VALUES (1, 'pen');   -- already there
+ERROR:  duplicate key value violates unique constraint "order_lines_pkey"
+
+INSERT INTO order_lines VALUES (1, 'pne');   -- a typing mistake
+ERROR:  insert or update on table "order_lines" violates foreign key constraint "order_lines_item_fkey"
+```
+
+To show the items on one line, join them while reading, with `string_agg(item, ', ')`. The way a thing is stored and the way it is shown do not have to match. The order in which the items were first written is not kept, so if it matters, add a column for it.
+
+## What counts as a value that cannot be split
+
+The 1970 paper gave the name normalization to turning tables into ones that hold only values that cannot be broken down further. Yet a date can be broken into year, month and day, and a name into letters. Nobody splits a date column in three because of that.
+
+This question helps more in practice: **will we ever search for, change, or join on just a part of this value?** If so, split it. If it is always handled whole, treat it as one value.
+
+An address that is only printed on a parcel can stay in one cell. If customers have to be counted by city, the city gets a column of its own.
+
+> This question is not the definition from the paper. It is a rule of thumb that this lesson recommends.
+
+## What about array and JSON columns
+
+PostgreSQL has array columns, which hold several values. `'pen' = ANY (items)` compares the values in the array one by one, so it does not pick the pencil. That beats a comma list, but the values inside an array cannot have a foreign key, and `{pen,pen}` goes in without complaint.
+
+> The PostgreSQL documentation also says that searching for specific array elements can be a sign of a badly designed database, and suggests considering a separate table with a row for each element.
+
+A `jsonb` column suits values that are read and written whole, such as specifications that look different for every product. Unless you add a check of your own, nothing guards the names inside it. A row that says `colour` instead of `color` goes in, and is silently left out when you search for `color`.
+
+## Check yourself
+
+<Quiz questions={FIRST_NORMAL_FORM_QUIZ} />
+
+## Sources
+
+- [A Relational Model of Data for Large Shared Data Banks (E. F. Codd, Communications of the ACM, 1970)](https://www.seas.upenn.edu/~zives/03f/cis550/codd.pdf): values that cannot be broken down (page 380), and how a table inside a cell is unfolded into rows that inherit the key of the table above (page 381)
+- [Foundations of Databases (Abiteboul, Hull, Vianu, 1995)](http://webdam.inria.fr/Alice/pdfs/all.pdf): the definition that a table is in first normal form if every column holds values that cannot be broken down (page 265)
+- PostgreSQL 19 documentation: [LIKE](https://www.postgresql.org/docs/19/functions-matching.html#FUNCTIONS-LIKE), [string_to_table](https://www.postgresql.org/docs/19/functions-string.html), [searching in arrays](https://www.postgresql.org/docs/19/arrays.html#ARRAYS-SEARCHING), [designing JSON documents](https://www.postgresql.org/docs/19/datatype-json.html#JSON-DOC-DESIGN)
+- We ran the examples on PostgreSQL 19.0 to check the results and the errors.

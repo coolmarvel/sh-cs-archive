@@ -1,0 +1,133 @@
+import { LosslessSplitScene } from "@/animations/lossless-split/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { LOSSLESS_SPLIT_QUIZ } from "./lossless-split.quiz";
+
+Say you copy your address book onto two sheets. One has names and neighborhoods, the other neighborhoods and phone numbers. Nothing was thrown away. And yet, if two people live in the same neighborhood, you can no longer tell whose number is whose.
+
+When a table is split, it matters just as much which column stays in both parts. A split is called **lossless** when joining the parts always gives the original table back.
+
+## At a glance
+
+- Lossless split: a join always gives back exactly the original rows. No row is missing, and no row is new.
+- A bad split makes rows appear rather than disappear. Rows that never existed are mixed in, and we cannot tell which ones are true.
+- For a split in two there is one thing to check. Is the column kept in both parts a superkey of one of them?
+- Dependency preservation is a different question. After the split, can the rules still be checked one table at a time?
+
+## Watch it work
+
+The two parts are on the left (on top on a narrow screen), and the box on the right (below) shows them joined again. All three scenarios split the same table, but each keeps a different column in both parts. Equal rows in a part are merged into one.
+
+Columns with a violet heading are the key of that table. Blue marks the rows being joined, green the rows that were there from the start, and orange a cell that has just been changed. Red is a row that never existed, or cells that contradict each other. A violet cell belongs to the column that was kept in both parts and is the key of its table.
+
+Gray is every other cell. When the whole result turns gray at the end of the scenario that cuts on the city, it means that the joined result alone does not tell which rows are true.
+
+<LosslessSplitScene />
+
+Four places are worth a look.
+
+- Cut on the city, [step 3](?s=0&step=3#anim-1): the city of order 1 is Seoul, and two customers live in Seoul. The join counts both as a match.
+- Cut on the city, [step 5](?s=0&step=5#anim-1): there are more rows, and fewer questions that we can answer.
+- Cut on the customer, [step 4](?s=1&step=4#anim-1): the table on the right has just one row per customer, so each order finds just one match.
+- Cut on the order, [step 4](?s=2&step=4#anim-1): being able to join the parts again does not mean that the rules are still kept.
+
+## Cut on the city, and new orders appear
+
+This is a table (`orders`) of four orders. We assume that no two customers share a name, and that the city is where the customer lives now. So there are two rules: `order_no -> customer` and `customer -> city`.
+
+| order_no | customer | city |
+|---|---|---|
+| 1 | Mia | Seoul |
+| 2 | Jon | Busan |
+| 3 | Mia | Seoul |
+| 4 | Una | Seoul |
+
+We split it in two with the city in both parts, and then join rows that have the same city.
+
+```sql
+CREATE TABLE order_city    AS SELECT DISTINCT order_no, city FROM orders;
+CREATE TABLE customer_city AS SELECT DISTINCT customer, city FROM orders;
+
+SELECT order_no, customer, city
+FROM order_city JOIN customer_city USING (city)
+ORDER BY order_no, customer;
+```
+
+```text
+ order_no | customer | city
+----------+----------+-------
+        1 | Mia      | Seoul
+        1 | Una      | Seoul
+        2 | Jon      | Busan
+        3 | Mia      | Seoul
+        3 | Una      | Seoul
+        4 | Mia      | Seoul
+        4 | Una      | Seoul
+```
+
+Four rows have become seven, because [a join adds rows when there are several matches](/en/learn/db/joins-multiply-rows/). Una with orders 1 and 3, and Mia with order 4, are orders that never existed.
+
+All four original rows are in there. Still, we say that information was lost. The true rows are mixed with false ones, so the question of who placed order 1 can no longer be answered.
+
+## Is the column in both parts a key?
+
+This time the customer stays in both parts: `(order_no, customer)` and `(customer, city)`. The second is the table we made above, and we give it a primary key.
+
+```sql
+CREATE TABLE order_customer AS SELECT DISTINCT order_no, customer FROM orders;
+ALTER TABLE customer_city ADD PRIMARY KEY (customer);   -- one row per customer
+```
+
+`customer` is the key of the second table, so an order has one match at most. Both parts were cut from the same rows, so that one match is always there. No rows are added, and none go missing.
+
+For a split in two, this is the test. **If the column kept in both parts is a [superkey](/en/learn/db/candidate-keys/) of one of the two, a join always gives the original table back.** To split into three or more, split in two again and again, and ask the same question each time.
+
+It is not enough to join the rows we have today and find that they match. Before order 4 came in, Mia was the only customer in Seoul, so even the cut on the city gives back exactly the three rows we had. That is luck, and it runs out the moment Una arrives.
+
+> A row where the column kept in both parts is NULL [never compares as equal to anything](/en/learn/db/null-in-comparisons/), so it drops out of the join. In this lesson we assume that there are no blanks and no two equal rows.
+
+## Can the rules still be kept after the split?
+
+Keeping the order number in both parts is lossless too, because `order_no` is the key of both `(order_no, customer)` and `(order_no, city)`. But the two columns of the rule `customer -> city` have ended up in different tables.
+
+So we can change the city of order 3 alone to Jeju, and neither table objects. Only a join shows that Mia now has two cities. With the cut on the customer, the table itself stops this, because `customer` is its primary key.
+
+```text
+INSERT INTO customer_city VALUES ('Mia', 'Jeju');
+ERROR:  duplicate key value violates unique constraint "customer_city_pkey"
+```
+
+A split after which every rule can be checked one table at a time is called **dependency preserving**. A rule whose columns are in different tables still counts as kept if it follows from the rules that the tables do check. In the cut on the customer, `order_no -> city` is one.
+
+| Kept in both parts | Joined again | Rule that no single table can check |
+|---|---|---|
+| `city` | three new rows | `order_no -> customer` |
+| `customer` | as before | none |
+| `order_no` | as before | `customer -> city` |
+
+A split must be lossless, and it should preserve the dependencies if possible. It has been proved that up to third normal form there is always a split that does both.
+
+## Comparing after the split
+
+When you split a real table, compare it with the joined parts before you drop the old one. `EXCEPT` picks the rows that are in the first query but not in the second.
+
+```sql
+CREATE VIEW orders_again AS
+SELECT order_no, customer, city
+FROM order_customer JOIN customer_city USING (customer);
+
+SELECT * FROM orders EXCEPT SELECT * FROM orders_again;   -- rows that went missing
+SELECT * FROM orders_again EXCEPT SELECT * FROM orders;   -- rows that are new
+```
+
+If both queries return 0 rows, the rows we have today have come back unchanged. Whether that will stay so is a matter for the test above. `EXCEPT` treats equal rows as one, so for a table without a key, where equal rows can occur, use `EXCEPT ALL`.
+
+## Check yourself
+
+<Quiz questions={LOSSLESS_SPLIT_QUIZ} />
+
+## Sources
+
+- [Foundations of Databases (Abiteboul, Hull, Vianu, 1995)](http://webdam.inria.fr/Alice/pdfs/all.pdf): the test for a split in two, and that the original rows are always there (page 164), what lossless join and dependency preserving mean (pages 253 to 254), and that a split into third normal form with both properties always exists (Theorem 11.2.14, page 258)
+- [Further Normalization of the Data Base Relational Model (E. F. Codd, IBM RJ909, 1971)](https://forum.thethirdmanifesto.com/wp-content/uploads/asgarosforum/987737/00-efc-further-normalization.pdf): that nothing essential is lost, because joining the two parts gives the original table back (page 7)
+- [Combining Queries (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/queries-union.html): `EXCEPT` and `EXCEPT ALL`
+- We ran the examples on PostgreSQL 19.0 to check the results and the error.
