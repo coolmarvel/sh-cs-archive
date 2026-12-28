@@ -54,6 +54,7 @@ import { ARRAYS_AND_LISTS_GROUP } from "./dsa/arrays-and-lists.group";
 import { BINARY_SEARCH_GROUP } from "./dsa/binary-search.group";
 import { BINARY_SEARCH_TREE_GROUP } from "./dsa/binary-search-tree.group";
 import { HEAP_GROUP } from "./dsa/heap.group";
+import { SHORTEST_PATHS_GROUP } from "./dsa/shortest-paths.group";
 import { HASH_TABLE_GROUP } from "./dsa/hash-table.group";
 import { SORTING_GROUP } from "./dsa/sorting.group";
 import { BFS_GROUP } from "./dsa/bfs.group";
@@ -266,59 +267,7 @@ export const TOPICS: readonly Topic[] = [
           ko: "점과 선으로 옮긴 관계를 따라가는 탐색과 가장 짧은 길",
           en: "Searching along relations drawn as dots and lines, and finding shortest paths",
         },
-        [
-          BFS_GROUP,
-          DFS_GROUP,
-          lesson({
-            slug: "dijkstra",
-            title: { ko: "다익스트라 최단 경로", en: "Dijkstra's shortest paths" },
-            summary: {
-              ko: "간선에 무게가 붙은 그래프의 최단 경로, 완화와 distTo, PriorityQueue 와 낡은 항목, 가장 가까운 정점부터 확정하는 이유, 음수 간선에서 틀리는 까닭",
-              en: "Shortest paths when edges have weights: relaxation and distTo, PriorityQueue and stale entries, why the nearest vertex can be settled first, and why negative edges break it",
-            },
-            keywords: {
-              ko: [
-                "다익스트라",
-                "Dijkstra",
-                "최단 경로",
-                "무게",
-                "가중치",
-                "완화",
-                "distTo",
-                "edgeTo",
-                "우선순위 큐",
-                "PriorityQueue",
-                "힙",
-                "낡은 항목",
-                "음수 간선",
-                "벨만-포드",
-                "OSPF",
-                "BFS",
-                "그래프",
-              ],
-              en: [
-                "Dijkstra",
-                "shortest path",
-                "weighted graph",
-                "edge weight",
-                "relaxation",
-                "distTo",
-                "edgeTo",
-                "priority queue",
-                "PriorityQueue",
-                "heap",
-                "stale entry",
-                "lazy Dijkstra",
-                "negative edge",
-                "Bellman-Ford",
-                "OSPF",
-                "BFS",
-                "graph",
-              ],
-            },
-            status: "published",
-          }),
-        ],
+        [BFS_GROUP, DFS_GROUP, SHORTEST_PATHS_GROUP],
       ),
       group(
         "dp",

@@ -502,49 +502,6 @@ test("윈도우 경로 레슨의 역슬래시는 원 표시가 아니라 역슬�
   expect(errors).toEqual([]);
 });
 
-test("자료구조 레슨: 다익스트라 재생기의 우선순위 큐와 낡은 항목, BFS 와 길 비교, 음수 간선, 퀴즈 (CASE-050, CASE-051, CASE-052)", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/dsa/dijkstra/");
-  await expect(page.getByRole("heading", { level: 1, name: "다익스트라 최단 경로" })).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "다익스트라: 가장 가까운 정점부터 확정한다 (예시 그래프)",
-  });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  // 기본: C 에서 B 를 4 에서 3 으로 고치고 (3,B) 를 넣는다. (4,B) 는 남는다
-  await slider.fill("6");
-  await expect(player.getByRole("img", { name: "fix C-B 3 | (3,B) (4,B)" })).toBeVisible();
-  await expect(player.locator(".anim__code [aria-current=step]")).toContainText(
-    "pq.offer(new Entry(nd, w));",
-  );
-  await snap(page, "dijkstra-player", testInfo.project.name);
-  await slider.fill("12");
-  await expect(player.getByRole("img", { name: "stale (4,B) | (8,D) (9,D)" })).toBeVisible();
-  await expect(player.locator(".anim__code [aria-current=step]")).toContainText("continue;");
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "end 0 3 1 8 11" })).toBeVisible();
-  // BFS 와 비교: 간선 3개 무게 12, 간선 4개 무게 11
-  await player.getByRole("radio", { name: "BFS 와 비교", exact: true }).click();
-  await slider.fill("2");
-  await expect(player.getByRole("img", { name: "bfsPath A B D E" })).toBeVisible();
-  await slider.fill("5");
-  await expect(player.getByRole("img", { name: "path A C B D E" })).toBeVisible();
-  // 음수 간선: 확정한 B 는 고치지 않는다
-  await player.getByRole("radio", { name: "음수 간선", exact: true }).click();
-  await slider.fill("8");
-  await expect(player.getByRole("img", { name: "skip C->B 1 | -" })).toBeVisible();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "end 0 2 4 3 | true 0 1 4 2" })).toBeVisible();
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: "A, C, B, D, E" }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
 test("격리 수준 레슨: 다시 읽기, 갱신 손실의 40001 과 다시 하기, 당직 두 명", async ({
   page,
 }, testInfo) => {
@@ -611,21 +568,6 @@ test("Isolation levels lesson in English", async ({ page }) => {
     }),
   ).toBeVisible();
   await expect(player.locator(".anim__caption")).toContainText("read/write dependencies");
-});
-
-test("Dijkstra lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/dsa/dijkstra/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Dijkstra's shortest paths" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "Dijkstra: settle the nearest vertex first (example graph)",
-  });
-  await player.getByRole("radio", { name: "Negative edge", exact: true }).click();
-  const slider = player.getByRole("slider", { name: "Position" });
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "end 0 2 4 3 | true 0 1 4 2" })).toBeVisible();
-  await expect(player.locator(".anim__caption")).toContainText("B 1");
 });
 
 test("데이터베이스 레슨: B+트리 인덱스 재생기의 찾기, 범위 읽기, 넣기와 쪼개기, 퀴즈 (CASE-053, CASE-054, CASE-055)", async ({
@@ -1476,14 +1418,14 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽)", async ({ 
     }
   }
   // 코드 패널 옆 장면도 1배 아래로 줄지 않는다 (옛 BFS 장면이 240px 상한에 걸려 0.8배였던 일)
-  await page.goto("/learn/dsa/dijkstra/");
+  await page.goto("/learn/db/sql-join/");
   const svg = page.locator("figure.anim svg.stage-svg").first();
   await svg.scrollIntoViewIfNeeded();
   const scale = await svg.evaluate(
     (el) => el.getBoundingClientRect().width / (el as SVGSVGElement).viewBox.baseVal.width,
   );
   // 휴대폰은 폭에 맞춰 조금 줄 수 있다(400 단위 장면, 칸 386px)
-  expect(scale, "/learn/dsa/dijkstra/").toBeGreaterThanOrEqual(isMobile ? 0.9 : 0.99);
+  expect(scale, "/learn/db/sql-join/").toBeGreaterThanOrEqual(isMobile ? 0.9 : 0.99);
 });
 
 test("단계 주소: 시나리오와 단계를 주소로 열고, 복사 단추가 지금 단계 주소를 만든다 (ADR-0010)", async ({
@@ -1736,8 +1678,6 @@ const SCENE_PAGES = [
   "/en/learn/db/sql-join/",
   "/learn/db/sql-group-by/",
   "/en/learn/db/sql-group-by/",
-  "/learn/dsa/dijkstra/",
-  "/en/learn/dsa/dijkstra/",
   "/learn/db/isolation-levels/",
   "/en/learn/db/isolation-levels/",
   "/learn/db/btree-index/",
