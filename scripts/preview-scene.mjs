@@ -59,7 +59,8 @@ const bundle = await rolldown({
 });
 const cache = join(root, "node_modules", ".cache", "scene-preview");
 mkdirSync(cache, { recursive: true });
-const file = join(cache, `${slug}.mjs`);
+// 두 언어를 나란히 그려도 서로의 파일을 읽지 않게 이름에 언어를 넣는다
+const file = join(cache, `${slug}-${locale}.mjs`);
 writeFileSync(file, (await bundle.generate({ format: "esm" })).output[0].code);
 const { draw, scenarios } = await import(`${pathToFileURL(file)}?t=${Date.now()}`);
 
