@@ -1,0 +1,118 @@
+import { CheckpointScene } from "@/animations/checkpoint/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { CHECKPOINT_QUIZ } from "./checkpoint.quiz";
+
+A shop writes every sale on a slip and brings its books up to date later. If the slips just pile up, and one day nobody remembers how far the books have got, all of them have to be gone through again, from the very first one.
+
+So now and then it brings the books fully up to date and puts a marker into the pile: copied up to here. Next time it starts at the marker, and the slips before it can be thrown away.
+
+When a database does this, it is called a **checkpoint**.
+
+## At a glance
+
+- A checkpoint writes the changed pages that were only in memory to disk, and notes from which point in the [log](/en/learn/db/write-ahead-log/) recovery has to start.
+- That point is where the checkpoint started, not where it ended.
+- The log before that point is not needed for recovery. Its files are deleted or reused for new log.
+- With few checkpoints, recovery takes longer. With many, more is written all the time.
+
+## Watch it work
+
+In the first two scenarios, memory is on top and the disk is below. The log lies on the shelf under the pages on disk. We assume that it is flushed at every commit, so only the log on disk is drawn.
+
+Orange is a page that is only in memory. Green is a new page on disk, and log that recovery needs. Gray is a page in memory that is the same on disk, a page on disk that still has the old value, and log that is no longer needed. A blue arrow shows what is being written.
+
+The green marker under the shelf is the "redo from" point stored on disk. The orange marker above the shelf is the point the checkpoint noted when it started. The pill in memory says how far the checkpoint has got: gray is not started, blue is running, and green is finished.
+
+In the third scenario, each box is one log record, and its letter is the page that the record changed. A dashed outline is a change that has not come yet. A blue frame means that a checkpoint has just been done there.
+
+<CheckpointScene />
+
+Four places are worth a look.
+
+- One checkpoint, [step 4](?s=0&step=4#anim-1): "redo from" moves, and the three records before it turn gray.
+- Changes meanwhile, [step 3](?s=1&step=3#anim-1): it moves to the point noted at the start, not to the end of the log.
+- Changes meanwhile, [step 4](?s=1&step=4#anim-1): C on disk has the old value. That is fine, because the record that changed C comes after "redo from".
+- Often or seldom, [step 5](?s=2&step=5#anim-1): the changes are the same, but the top wrote six pages and the bottom three.
+
+## The three things it does
+
+1. It notes where the log ends right now.
+2. It writes every changed page that was only in memory at that moment to disk.
+3. It adds a checkpoint record to the log and makes the point it noted the new "redo from".
+
+In step 2, PostgreSQL also writes out the [status table](/en/learn/db/commit-is-one-record/), which says who has committed. So commits stay, even though recovery does not read the commit records before "redo from" again.
+
+The "redo from" point is kept in a small file called `pg_control`. That is the file it looks at first after a crash. While the server is running, you can ask for it in SQL.
+
+```sql
+SELECT redo_lsn, checkpoint_lsn FROM pg_control_checkpoint();
+```
+
+`redo_lsn` is "redo from", and `checkpoint_lsn` is where the checkpoint record lies. Both are [LSNs](/en/learn/db/log-sequence-number/).
+
+## Where it started, not where it ended
+
+The database does not stop working while pages are being written. We ran a checkpoint in PostgreSQL while eight connections kept changing rows and committing. It was done in 0.2 to 0.3 seconds, and in that time the log grew by about **5 MB**.
+
+Pages that changed meanwhile may not have been written by this checkpoint. Redoing from where it ended would miss those changes. Redoing from where it started misses nothing.
+
+In return, recovery will sometimes come across records of changes that are already on disk. [The next lesson](/en/learn/db/crash-recovery/) shows why that does no harm.
+
+## When it happens
+
+PostgreSQL runs a checkpoint on its own, whichever of these two comes first.
+
+| Setting | Default | A checkpoint starts when |
+|---|---|---|
+| `checkpoint_timeout` | 5 minutes | this much time has passed since the last one started. It is skipped if nothing has been logged since |
+| `max_wal_size` | 1 GB | the log that has piled up is about to exceed this size |
+
+A checkpoint that starts on its own does not write all pages in one go. To avoid slowing everything else down, by default it spreads the writes over 90% of the time between two checkpoints (`checkpoint_completion_target`).
+
+You can also ask for one right away with the `CHECKPOINT` statement. A server that is shut down properly does a last one as well.
+
+## Often or seldom
+
+In a PostgreSQL table of 100,000 rows, we changed one row and committed, 20,000 times. Nine times out of ten the row was one of the first 1,000 in the table, which lie next to each other. Only the distance between checkpoints was different.
+
+| Checkpoint | Pages written | Log added | Log to redo after a crash (at worst) |
+|---|---|---|---|
+| after every 1,000 | 3,323 | 29.9 MB | 2.0 MB |
+| after every 5,000 | 2,440 | 23.0 MB | 6.6 MB |
+| once, after all 20,000 | 1,327 | 14.1 MB | 14.1 MB |
+
+With many checkpoints, a page that keeps changing is written again each time. With few, many changes go down in one write, but there is more log waiting to be redone after a crash.
+
+Many checkpoints also make the log grow. With default settings, PostgreSQL puts the whole page into the log when it changes for the first time after a checkpoint. The lesson on [torn pages](/en/learn/db/torn-page/) explains why.
+
+If the log fills up so fast that checkpoints are less than 30 seconds apart (the default limit), the server log says `checkpoints are occurring too frequently`. If you see that often, raise `max_wal_size`.
+
+## Log files that are done with
+
+Log files before "redo from" are deleted, or renamed so that new log can go into them. If `wal_keep_size` is set, that much of them is kept.
+
+They are kept if somebody still needs them: when archiving of the log has fallen behind, or when a [standby](/en/learn/db/replication/) that uses a replication slot has not fetched them yet. If log files pile up without end, look there first.
+
+## In other databases
+
+MySQL (InnoDB) does not write everything at one set time. Once enough changed pages or enough log has piled up, it writes a few pages at a time, those that changed longest ago first.
+
+So its "redo from" follows the page that has been waiting longest to be written. You can see it as `Last checkpoint at` in `SHOW ENGINE INNODB STATUS`.
+
+In the WAL mode of SQLite, a checkpoint means moving the pages from the log into the data file. Unless you set something else, it happens when the log reaches 1,000 pages.
+
+## Check yourself
+
+<Quiz questions={CHECKPOINT_QUIZ} />
+
+## Sources
+
+- [WAL Configuration (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/wal-configuration.html): what a checkpoint does, when it starts, frequent against rare checkpoints, and what happens to old log files
+- [Write Ahead Log settings (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-wal.html): what the three settings mean, and their defaults
+- [pg_control.h (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/include/catalog/pg_control.h): the redo point in `pg_control` is the position at which the checkpoint began
+- [checkpointer.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/postmaster/checkpointer.c): counting the time from the start, and the message about checkpoints that come too often
+- [xlog.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/access/transam/xlog.c): that commit records before the redo point are not replayed, so the status table is written out too
+- [log0chkp.cc (MySQL 8.4 source)](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/log/log0chkp.cc): the checkpoint position depends on the page that changed first
+- [buf0flu.cc (MySQL 8.4 source)](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/buf/buf0flu.cc): writing pages according to how many have changed and how much log has piled up
+- [Write-Ahead Logging (SQLite documentation)](https://www.sqlite.org/wal.html): checkpoints that move the log into the data file, and the 1,000 pages
+- The pages written and the log sizes come from PostgreSQL 19.0, with `CHECKPOINT` run by hand.

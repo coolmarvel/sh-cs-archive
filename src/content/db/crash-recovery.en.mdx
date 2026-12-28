@@ -1,0 +1,127 @@
+import { CrashRecoveryScene } from "@/animations/crash-recovery/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { CRASH_RECOVERY_QUIZ } from "./crash-recovery.quiz";
+
+You are making a stew from a cookbook when an urgent call takes you away. When you come back, you no longer know how far you had got, so you start again at the line with the bookmark.
+
+At the line that says to add salt, you taste first. If the salt is already in, you skip the line. Add it twice and the stew is ruined.
+
+A database that went down without warning finds its way back like this, by following its log. That is called **crash recovery**.
+
+## At a glance
+
+- After a crash, the records in the log are redone in order, from the ["redo from"](/en/learn/db/checkpoint/) point to the end of the log.
+- The LSN stamped on a page shows which records are already in it, and those are skipped. So the result is the same no matter how often redo runs.
+- Everything is redone, without asking who committed. Only then does the work of transactions that had not committed before the crash count for nothing.
+- How long it takes depends on how many records there are to redo.
+
+## Watch it work
+
+In the first scenario, memory is on top and the disk is below, with the log on the shelf under the pages. The second has two pages on top and, below, two log records that hold only what changed. The third puts PostgreSQL and InnoDB side by side.
+
+The pills say what is known so far. Their colors have nothing to do with those of the boxes. In the first scenario, those on the right in memory are the commit records found in the log.
+
+Blue is the record being read and, in the second scenario, also the frame of the page it points to. Orange is new and only in memory. Green is new and on disk, and log that has not been read yet. Gray is old, and records that have been read.
+
+Red is memory without power and, in the third scenario, the value that T2 left behind. A dashed outline is an empty place. A faded box is a value that readers skip.
+
+In the first scenario, the blue arrow is a page being read from disk into memory. The third one has an arrow only on a wide screen: the old value being put back in its place.
+
+<CrashRecoveryScene />
+
+Four places are worth a look.
+
+- Redo, [step 5](?s=0&step=5#anim-1): nobody knows yet whether T2 committed, but C=50 is redone all the same.
+- Already on disk, [step 2](?s=1&step=2#anim-1): the stamped LSN equals the end of the record. The change is already in, so it is skipped.
+- Already on disk, [step 4](?s=1&step=4#anim-1): after adding the book, the LSN changes too. If the record comes up again, the book is not added twice.
+- Never committed, [step 3](?s=2&step=3#anim-1): two different ways, and both show 100.
+
+## What it leaves in the server log
+
+One transaction had changed accounts A and B and committed. Another had changed C and had not committed, and a third had changed D and committed.
+
+Then we killed PostgreSQL and started it again, and the server log had these lines. We left out the times and the other lines.
+
+```text
+database system was not properly shut down; automatic recovery in progress
+redo starts at 0/0186D8E0
+invalid record length at 0/0186DC08: expected at least 24, got 0
+redo done at 0/0186DBE0
+database system is ready to accept connections
+```
+
+The position after `redo starts at` was exactly the "redo from" point we had looked up before the crash. After the restart, A, B and D had their new values, and C had its old one.
+
+A server that is shut down properly does a last checkpoint, so there is nothing to redo. When we stopped and started it that way, the lines that begin with `redo` did not appear.
+
+## How it knows what to skip
+
+Every page is [stamped](/en/learn/db/log-sequence-number/) with the position where the last record that changed it ends. PostgreSQL compares this with the end of the record that is about to be redone.
+
+| LSN stamped on the page | Meaning | What is done |
+|---|---|---|
+| smaller than the end of the record | the change is not in there yet | redo it, and stamp the end of the record |
+| equal or larger | the change is already in there | skip it |
+
+A record that contains a whole page is an exception. It replaces the page, and nothing is compared. The lesson on [torn pages](/en/learn/db/torn-page/) explains why whole pages are logged.
+
+A second crash in the middle of recovery does no harm. The next recovery starts at the same "redo from" point.
+
+A page that has a whole copy in the log is replaced by it, and everything after that is redone. On any other page, records that are already in are skipped. Either way, the result is the same.
+
+## Why uncommitted changes are redone too
+
+A log record is written for a page that has all earlier records in it. "Put a row into the third slot" only fits if the first two slots are taken. Redo just the committed records and the page looks different, so later records no longer fit.
+
+Uncommitted changes may also be on disk already. When a page is written, the database does not check whether the change has been committed, only whether its log went first.
+
+So recovery first brings back everything that is in the log. Undoing comes after that.
+
+## Where the log ends
+
+A record that was being written at the moment of the crash may be only half there. That is why every record carries a **checksum**, a number worked out from its contents. If it comes out differently when the record is read, the record is damaged.
+
+The first record that does not match is taken as the end of the log. The `invalid record length` in the server log above does not mean damage either. It means that the log ended there.
+
+If the commit record is whole and lies before that, the transaction stays. With default settings, a commit is only confirmed once that record is on disk. So as long as the storage device really flushes when it is told to, and the log is not damaged, every confirmed commit is still there.
+
+## Two ways to undo
+
+| | PostgreSQL | MySQL (InnoDB) |
+|---|---|---|
+| Where the old value is | in the [old version](/en/learn/db/row-versions/) kept in the same table | in the [undo log](/en/learn/db/undo-log/) |
+| What is done | nothing is changed, and readers skip it | the old value is put back |
+| Time it takes | no extra time | longer the more rows were changed |
+| What is left behind | dead versions, removed by [vacuum](/en/learn/db/vacuum/) | nothing, once it is done |
+
+We tried this with a transaction that was cut off after changing 300,000 rows. InnoDB began to accept connections before it had finished undoing them, and a reader in the meantime saw the old values. A connection that wanted to change a row not put back yet had to wait.
+
+## How long it takes
+
+In a PostgreSQL table with a million rows, we kept picking a row at random, changing it and committing, and then killed the server. Only the number of changes after the last checkpoint was different.
+
+| Changes after the checkpoint | Log to redo | Time for redo |
+|---|---|---|
+| 100,000 | 130 MB | 0.6 s |
+| 400,000 | 180 MB | 1.7 s |
+| 1,200,000 | 320 MB | 4.6 s |
+
+The time grew with the number of changes. The log did not grow as fast, because in all three cases about 110 MB of it were copies of whole pages.
+
+We only killed the server, so the pages were still in the memory of the operating system. After a power cut they have to be read from disk again, which can take longer.
+
+To recover faster, run checkpoints more often. The price is that more is written all the time.
+
+## Check yourself
+
+<Quiz questions={CRASH_RECOVERY_QUIZ} />
+
+## Sources
+
+- [WAL Configuration (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/wal-configuration.html): recovery starts at the redo point of the latest checkpoint
+- [transam/README (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/access/transam/README): the LSN of a page tells whether a change is already in it
+- [heapam_visibility.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/access/heap/heapam_visibility.c): a transaction that is neither running nor committed has aborted or crashed
+- [Reliability (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/wal-reliability.html): every log record has a checksum that is checked during recovery
+- [log0recv.cc (MySQL 8.4 source)](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/log/log0recv.cc): InnoDB compares with the LSN of the page as well before it redoes a change
+- [xlogutils.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/access/transam/xlogutils.c): a record with a whole page replaces it, and all others are compared with the LSN of the page
+- The server log and the recovered values come from PostgreSQL 19.0 and MySQL 8.4, killed and started again. The times are medians of three runs of PostgreSQL on the NVMe SSD of a Windows PC.

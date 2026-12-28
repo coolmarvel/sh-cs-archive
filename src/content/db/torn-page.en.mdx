@@ -1,0 +1,120 @@
+import { TornPageScene } from "@/animations/torn-page/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TORN_PAGE_QUIZ } from "./torn-page.quiz";
+
+A bus timetable on a notice board comes in two sheets, one above the other. The top sheet has the title "December", and the bottom sheet has the times. Someone came to put up the new one, replaced the top sheet, and was called away.
+
+People who walk past read the title and trust that these are the December times. But the bottom sheet is still the one from November.
+
+A page on disk can be left half changed in the same way. That is called a **torn page**.
+
+## At a glance
+
+- A storage device writes a page in several pieces. If the power goes out in the middle, the page may be left partly new and partly old.
+- A log that only says what was changed cannot repair such a page. There has to be a whole copy of it somewhere.
+- By default, PostgreSQL puts the whole page into the log when it is changed for the first time after a [checkpoint](/en/learn/db/checkpoint/).
+- By default, MySQL (InnoDB) writes a changed page to a spare place first, and only then to its own place.
+
+## Watch it work
+
+Memory is on top and the disk is below. A page is drawn as two pieces. The front half has the [LSN](/en/learn/db/log-sequence-number/), the back half has the value of B.
+
+In the first two scenarios, the log is to the right of the page on a wide screen and below it on a narrow one. In the third, the disk has the page's own place and a spare place, and the log is just one small box.
+
+The first scenario is drawn as if there were no copy of the page and no check for damage.
+
+Orange is the new page in memory. Green is new and on disk. Gray is old, and a record that has already been redone. Red is memory without power, a page whose halves do not match, and a value that has been lost. A dashed outline is an empty place.
+
+The blue box is the record that is about to be redone, and a blue arrow shows a page being written. The two dark boxes in the log are the front half and the back half of a page that was logged as a whole.
+
+The small text on a record, such as "ends at 1144", is the position where the record ends. It is only redone if the LSN of the page is lower.
+
+The pill at the top right says how recovery turned out. The recovered page is in memory. The torn one on disk is replaced when that page is written out later.
+
+<TornPageScene />
+
+Four places are worth a look.
+
+- Half written, [step 2](?s=0&step=2#anim-1): the front half has the new LSN 1144, and the back half has the old value 100.
+- Half written, [step 3](?s=0&step=3#anim-1): going by the LSN, this record is already in the page. So it is skipped, and the 130 is lost.
+- Log the whole page, [step 3](?s=1&step=3#anim-1): the torn page is not looked at. The copy in the log replaces it.
+- Write it twice, [step 3](?s=2&step=3#anim-1): if the power goes out while the spare place is being written, the old page is still whole in its own place.
+
+## Why only half of it gets written
+
+A storage device writes in small units called sectors. With sectors of 512 bytes, an 8 KB page of PostgreSQL takes 16 of them. A page of InnoDB has 16 KB by default, so it takes 32.
+
+If the power goes out during the write, some sectors may be new and others old. The same can happen when the operating system crashes.
+
+## Why the log cannot repair it
+
+Usually the log only says which place on the page was changed, and how. That was written with a whole page in mind, so it does not fit a page that is half one and half the other. If it is redone all the same, this is what happens.
+
+| What is left | What redo does |
+|---|---|
+| only the front is new | the LSN is new, so the record seems to be in already and is [skipped](/en/learn/db/crash-recovery/). The change in the back half is lost |
+| only the back is new | the LSN is old, so the record is redone. It is applied where the page is already new, and nothing guarantees that the result is right |
+
+By default, PostgreSQL keeps a [checksum](/en/learn/db/crash-recovery/) on every page. If it does not match when the page is read, the server stops before any of this can happen. But it cannot repair the page.
+
+## PostgreSQL: the whole page goes into the log
+
+When a page is changed for the first time after a checkpoint has started, PostgreSQL puts the whole page into the log. From the second time on, it only logs the change. The setting for this is `full_page_writes`, and it is on by default.
+
+Once is enough. Recovery starts at the "redo from" point of the checkpoint, so the first record it meets for this page has a whole copy. The copy replaces the page, and redo carries on with the next record.
+
+And what if the log itself is torn? A record that is only half there does not match its checksum and is thrown away. A page is only written after its log is on disk, so the change in that record cannot have reached the page on disk yet.
+
+## How much the log grows
+
+We took a table with 200,000 rows and three indexes. Right after a checkpoint we added 1,000 rows, with a commit after each one. In two of the indexes the values were scattered, so more than 500 pages changed. Of the 4.3 MB of log, **4.0 MB** were copies of pages.
+
+In a table where the values went up in order and landed on the same few pages, the copies took less than 0.1 MB.
+
+With more time between checkpoints, fewer pages are changed for the first time, so there are fewer copies. With `wal_compression` the copies are compressed. In return, compressing and unpacking them takes CPU time.
+
+In the experiment of the [checkpoint lesson](/en/learn/db/checkpoint/), a checkpoint after every 1,000 changes made 29.9 MB of log. With compression it was 10.6 MB with `lz4` and 7.4 MB with `zstd`. The table repeats the same letter over and over, so it compresses better than most.
+
+## InnoDB: a spare place first
+
+When InnoDB writes a changed page to disk, it first writes it to a file whose name ends in `.dblwr`. Only when that is done does it write the page to its own place. This is called **doublewrite**.
+
+Whichever of the two is cut off, the other one is whole.
+
+| Power goes out while writing to | The page in its own place | How it is recovered |
+|---|---|---|
+| the spare place | the old page, whole | the log is redone |
+| its own place | torn | the spare copy replaces it |
+
+Twice as much is written. But when pages are written out in the background, many of them go side by side, so it does not take twice as many writes. When we had 1,610 changed pages written out this way, the spare place took only 13 writes.
+
+## Tearing a page on purpose
+
+We killed the server, made one page in the data file half new and half old, and started the server again. We tried it both ways, with only the front half new and with only the back half new.
+
+| Settings | After the restart |
+|---|---|
+| PostgreSQL, defaults | all values are right |
+| PostgreSQL, `full_page_writes` off | the server does not start. It says the checksum of the page does not match |
+| PostgreSQL, checksums off as well | it starts without any error. But with only the front half new, committed changes were gone. With only the back half new, a page that had been through `VACUUM` after a delete showed the wrong rows |
+| MySQL (InnoDB), defaults | all values are right |
+| MySQL (InnoDB), doublewrite off | the server does not start. It says you may have to recover from a backup |
+
+The checksum of a page only notices the damage. To repair it, there has to be a whole copy.
+
+## Where you can turn it off
+
+Some file systems, such as ZFS, make sure that a page is never written by halves. There you can turn `full_page_writes` off. Without such a guarantee, leave it on.
+
+## Check yourself
+
+<Quiz questions={TORN_PAGE_QUIZ} />
+
+## Sources
+
+- [Reliability (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/wal-reliability.html): an 8 KB page is 16 sectors, only some of them may be written, checksums in the log, and ZFS
+- [Write Ahead Log settings (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-wal.html): what `full_page_writes` and `wal_compression` mean, their defaults, and fewer copies with checkpoints further apart
+- [Data Checksums (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/checksums.html): page checksums are on by default and verified on every read
+- [xlogutils.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/access/transam/xlogutils.c): a record with a copy replaces the page without looking at its LSN
+- [buf0dblwr.cc (MySQL 8.4 source)](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/buf/buf0dblwr.cc): doublewrite, and how pages are recovered from it
+- The log sizes, the number of writes and the torn pages come from our own runs of PostgreSQL 19.0 and MySQL 8.4.

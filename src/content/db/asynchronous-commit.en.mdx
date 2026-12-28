@@ -1,0 +1,129 @@
+import { AsynchronousCommitScene } from "@/animations/asynchronous-commit/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { ASYNCHRONOUS_COMMIT_QUIZ } from "./asynchronous-commit.quiz";
+
+In a restaurant, a waiter takes your order, puts the slip in the kitchen, and comes back to say "your order is in". You trust that and wait.
+
+On a busy day the waiter just scribbles it on a notepad, says "your order is in" right away, and takes a few slips to the kitchen together. That is much faster. But if the notepad gets lost before then, orders disappear that you were told were in.
+
+A database can do the same. Saying "committed" without waiting for the log to reach the disk is called an **asynchronous commit**.
+
+## At a glance
+
+- Normally the database says "committed" only after the commit record has been [flushed](/en/learn/db/write-and-flush/) to disk.
+- An asynchronous commit only adds the record to the log in memory and answers at once. The log is flushed a little later, for several commits together.
+- If the server goes down in between, commits that have been confirmed may be lost. But what remains is still consistent.
+- Turning flushing off altogether is something else. It can damage the data beyond repair.
+
+## Watch it work
+
+In the first two scenarios, from top to bottom, are the transactions that commit, the log in memory, and the log on disk. In the third, the memory of the operating system is on top and the storage device below, each with the log and two pages.
+
+In the third, accounts A and B had 100 each, and T1 has moved 30 from A to B and committed.
+
+Orange is a transaction waiting for its answer, or something that is only in memory. Green is a transaction that has its answer, or something new on disk. Gray is a transaction that got no answer, an old value, or a page in memory that is the same on disk.
+
+Red is memory without power, a transaction that was confirmed and is gone, and values that contradict each other. A dashed outline is a transaction that has not come yet, or an empty place. A blue arrow is the way down to disk.
+
+<AsynchronousCommitScene />
+
+Four places are worth a look.
+
+- Wait for it, [step 4](?s=0&step=4#anim-1): T2, which is gone, never got an answer. T1, which did, is still there.
+- Do not wait, [step 1](?s=1&step=1#anim-1): T1 and T2 already have their answers, and only now do their records go to disk.
+- Do not wait, [step 4](?s=1&step=4#anim-1): T3 and T4 had their answers, and they are gone.
+- No flushing at all, [step 3](?s=2&step=3#anim-1): A has its old value and B its new one. Without a log, nothing can make them match.
+
+## How much faster it is
+
+In PostgreSQL, we kept changing one row and committing without a pause, each time a random one of 100,000 rows.
+
+| Connections committing at once | Commits per second when waiting | Without waiting |
+|---|---|---|
+| 1 | 1,800 | 14,000 |
+| 16 | 16,000 | 114,000 |
+| 64 | 51,000 | 94,000 |
+
+With one connection, the time for a commit dropped from 0.56 ms to 0.07 ms. Most of that time had been spent waiting for the log to be flushed.
+
+With 64 connections the difference shrinks to about double. Those that wait [share their flushes](/en/learn/db/group-commit/), so they did three times as much as with 16. Those that do not wait were already using nearly all of the CPU with 16 connections and could not go any faster.
+
+## What you can lose
+
+In PostgreSQL, a background process flushes the log every `wal_writer_delay`, 200 milliseconds by default. When the server is busy it flushes full log pages first, so it can take up to three times as long. Commits confirmed during that time are the ones you can lose.
+
+We had one connection commit without a pause and then killed the PostgreSQL processes. With default settings, every confirmed commit was still there.
+
+With asynchronous commits, between 78 and 3,308 out of about 20,000 were gone. Their records were still only in the memory of PostgreSQL.
+
+The reverse is not true: a commit that got no answer may still be there. That happens when the server goes down after the flush but before the answer.
+
+## Why nothing contradicts itself
+
+The log goes to disk from front to back. So what gets lost is always at the very end.
+
+If a transaction worked with the result of an earlier commit, its record comes after that one in the log. It cannot happen that the earlier one is lost and the later one stays.
+
+The rule that the log goes [before the pages](/en/learn/db/write-ahead-log/) still holds as well. After recovery, the data looks just as if the lost transactions had been rolled back.
+
+## One transaction at a time
+
+In PostgreSQL you can commit a single transaction asynchronously.
+
+```sql
+BEGIN;
+SET LOCAL synchronous_commit TO OFF;
+INSERT INTO visit_log (page, visited_at) VALUES ('/home', now());
+COMMIT;
+```
+
+| What it does | What to choose |
+|---|---|
+| things like a log of visits, where a few may be missing | asynchronous commit |
+| intermediate results that you can produce again | asynchronous commit |
+| orders or payments, where the next step relies on the answer | wait (the default) |
+| things you cannot take back, such as handing out cash | wait (the default) |
+
+When a commit that waits comes along, the records of asynchronous commits before it go down with it, because [the log is one continuous sequence](/en/learn/db/group-commit/).
+
+## Not the same as no flushing
+
+PostgreSQL also has a setting called `fsync`. Turn it off, and the server never asks for a flush at all.
+
+| | `synchronous_commit = off` | `fsync = off` |
+|---|---|---|
+| Set for | each transaction | the whole server |
+| Flushing the log | a little later | never |
+| Order in which things are saved | the log before the pages | whatever the operating system does |
+| In a power cut | the most recent commits may be lost | the data may be damaged beyond repair |
+
+If speed is the reason, the documentation says that in many situations asynchronous commit alone gives you much of the benefit. Leave `fsync` on unless you can create the whole database again.
+
+## The three choices in InnoDB
+
+In MySQL (InnoDB), you choose with `innodb_flush_log_at_trx_commit`.
+
+| Value | What a commit does | When a confirmed commit can be lost |
+|---|---|---|
+| 1 (default) | writes and flushes the log | never, as long as the device does what a [flush](/en/learn/db/write-and-flush/) asks for |
+| 2 | only writes it. It is flushed about once a second | in a power cut or when the operating system crashes |
+| 0 | neither writes nor flushes. A background thread writes the log soon after and flushes it about once a second | even if just the database program dies |
+
+We had one connection commit without a pause and killed only the server program. With 1 and 2, every confirmed commit was still there. With 0, about 100 out of some 20,000 were gone: those that had not been written yet. We did not try a crash of the whole operating system.
+
+## Not the same as sharing a flush
+
+[Group commit](/en/learn/db/group-commit/) also flushes the records of many together, but the answer comes after the flush. So no confirmed commit is lost. An asynchronous commit answers first.
+
+## Check yourself
+
+<Quiz questions={ASYNCHRONOUS_COMMIT_QUIZ} />
+
+## Sources
+
+- [Asynchronous Commit (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/wal-async-commit.html): commits can be lost for up to three times `wal_writer_delay`, why there is loss but no inconsistency, what not to use it for, and how it differs from turning `fsync` off
+- [Write Ahead Log settings (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-wal.html): what `synchronous_commit`, `fsync` and `wal_writer_delay` mean, and their defaults
+- [ha_innodb.cc (MySQL 8.4 source)](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/handler/ha_innodb.cc): what the three values of `innodb_flush_log_at_trx_commit` do
+- [log0write.cc (MySQL 8.4 source)](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/log/log0write.cc): the thread that writes the log does so right away whatever the value is, and only the one that flushes it waits for about a second
+- The commits per second and the times are medians of three runs of PostgreSQL 19.0 on the NVMe SSD of a Windows PC, with `fdatasync` as the method for flushing the log. This is the experiment of the group commit lesson, measured separately, so the numbers differ a little.
+- The numbers of lost commits come from killing PostgreSQL 19.0 and MySQL 8.4. They differ each time.
