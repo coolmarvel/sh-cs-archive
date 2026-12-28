@@ -87,6 +87,7 @@ export type DeliverOutcome =
  */
 export function canSetDisposition(
   sig: SignalName,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- 무엇으로 바꾸려 하든 결과가 같음을 보이려고 받는다
   _disp: Disposition,
 ): { ok: boolean; errno: "EINVAL" | null } {
   if (!SIGNALS[sig].catchable) {

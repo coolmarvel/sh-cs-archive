@@ -51,7 +51,7 @@ function draw(s: OrderState, v: StageView, ko: boolean) {
       )}
       {asking
         ? null
-        : columns.map((id, i) => (
+        : columns.map((id) => (
             <Block
               key={`slot${id}`}
               x={place(id, 0).x}
