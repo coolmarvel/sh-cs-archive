@@ -502,45 +502,6 @@ test("윈도우 경로 레슨의 역슬래시는 원 표시가 아니라 역슬�
   expect(errors).toEqual([]);
 });
 
-test("자료구조 레슨: BFS 재생기의 큐와 배열, 꺼낼 때 표시하는 실수, 격자 미로, 퀴즈 (CASE-007, CASE-032, CASE-033)", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/dsa/bfs/");
-  await expect(page.getByRole("heading", { level: 1, name: "너비 우선 탐색(BFS)" })).toBeVisible();
-  const player = page.getByRole("figure", { name: "BFS: 큐에서 꺼낸 순서가 거리 순서" });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  // C 를 꺼냈을 때 D 는 이미 표시되어 다시 넣지 않는다
-  await slider.fill("9");
-  await expect(player.getByRole("img", { name: "C | D" })).toBeVisible();
-  await expect(player.getByText("이웃 D 는 이미 방문 표시가 있다")).toBeVisible();
-  await expect(player.locator(".anim__code [aria-current=step]")).toContainText("if (!marked[w])");
-  await snap(page, "bfs-player", testInfo.project.name);
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "order A B C D E" })).toBeVisible();
-  // 꺼낼 때 표시하면 D 가 큐에 두 번
-  await player.getByRole("radio", { name: "꺼낼 때 표시하면" }).click();
-  await slider.fill("9");
-  await expect(player.getByRole("img", { name: "C | D D" })).toBeVisible();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "order A B C D D E E" })).toBeVisible();
-  // 격자 미로: G 까지 7걸음
-  await player.getByRole("radio", { name: "격자 미로" }).click();
-  const max = Number(await slider.getAttribute("max"));
-  await slider.fill(String(max - 1));
-  await expect(
-    player.getByRole("img", { name: "path 0,0 0,1 0,2 0,3 1,3 2,3 2,4 3,4" }),
-  ).toBeVisible();
-  await expect(player.getByText("최단 경로 7걸음")).toBeVisible();
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: "A, B, C, D, E" }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
 test("자료구조 레슨: DFS 재생기의 호출 스택, 스택 반복문의 덮어쓰기, BFS 와 길 비교, 퀴즈 (CASE-038, CASE-039, CASE-040)", async ({
   page,
 }, testInfo) => {
@@ -1460,20 +1421,6 @@ test("GROUP BY lesson in English", async ({ page }) => {
   ).toBeVisible();
 });
 
-test("BFS lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/dsa/bfs/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Breadth-first search (BFS)" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "BFS: the queue hands out vertices in order of distance",
-  });
-  await player.getByRole("radio", { name: "Grid maze" }).click();
-  const slider = player.getByRole("slider", { name: "Position" });
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "done 7" })).toBeVisible();
-});
-
 test("데이터베이스 레슨: 중첩 루프 INNER, LEFT, 해시 조인 재생기와 NULL 비교, 퀴즈 (CASE-034, CASE-035, CASE-036)", async ({
   page,
 }, testInfo) => {
@@ -1580,15 +1527,15 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽)", async ({ 
       expect(m.scrolls, path).toBe(false);
     }
   }
-  // 코드 패널 옆 장면도 1배 아래로 줄지 않는다 (BFS 가 240px 상한에 걸려 0.8배였던 일)
-  await page.goto("/learn/dsa/bfs/");
+  // 코드 패널 옆 장면도 1배 아래로 줄지 않는다 (옛 BFS 장면이 240px 상한에 걸려 0.8배였던 일)
+  await page.goto("/learn/dsa/dfs/");
   const svg = page.locator("figure.anim svg.stage-svg").first();
   await svg.scrollIntoViewIfNeeded();
   const scale = await svg.evaluate(
     (el) => el.getBoundingClientRect().width / (el as SVGSVGElement).viewBox.baseVal.width,
   );
   // 휴대폰은 폭에 맞춰 조금 줄 수 있다(400 단위 장면, 칸 386px)
-  expect(scale, "/learn/dsa/bfs/").toBeGreaterThanOrEqual(isMobile ? 0.9 : 0.99);
+  expect(scale, "/learn/dsa/dfs/").toBeGreaterThanOrEqual(isMobile ? 0.9 : 0.99);
 });
 
 test("단계 주소: 시나리오와 단계를 주소로 열고, 복사 단추가 지금 단계 주소를 만든다 (ADR-0010)", async ({
@@ -1837,8 +1784,6 @@ test("스페이스바: 재생기에 초점이 있으면 재생/일시정지, 밖
 
 // 두 언어 모두: 영어 문구가 더 길어 넘치는 일이 있었다. 경로마다 테스트 하나(레슨이 늘어 한 테스트로는 90초를 넘었다, v0.9.0)
 const SCENE_PAGES = [
-  "/learn/dsa/bfs/",
-  "/en/learn/dsa/bfs/",
   "/learn/db/sql-join/",
   "/en/learn/db/sql-join/",
   "/learn/dsa/dfs/",

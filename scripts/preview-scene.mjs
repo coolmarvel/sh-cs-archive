@@ -360,7 +360,8 @@ for (const [s, scenario] of scenarios(locale).entries()) {
       .png()
       .toFile(png);
     const box = all[kind];
-    const edge = kind === "narrow" ? 6 : 30;
+    // 브라우저가 잰 값은 소수점이 조금 어긋난다. 기준에 딱 맞닿은 것도 미리 잡는다
+    const edge = (kind === "narrow" ? 6 : 30) + 0.5;
     const where = `시나리오 ${s} ${kind}`;
     if (box.l < edge || box.r > w - edge || box.t < edge || box.b > h - edge)
       problems.add(

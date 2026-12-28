@@ -11,7 +11,6 @@ import {
   gridAdjacency,
   isWall,
 } from "./frames";
-import { SCENE_TEXT, stageLabel } from "./bfs-demo";
 import {
   GRAPH_H,
   GRID_CELL,
@@ -30,10 +29,6 @@ import {
   GRAPH_QUEUE_Y,
   QUEUE_H,
 } from "./layout";
-
-/** 글자 폭 어림: 한글은 글자 크기만큼, 나머지는 0.6 배 */
-const textW = (s: string, px: number) =>
-  [...s].reduce((w, c) => w + (/[ㄱ-힣]/.test(c) ? px : px * 0.6), 0);
 
 describe("CASE-007 BFS 기본: 간선 A-B, A-C, B-D, C-D, D-E, 시작 A", () => {
   const frames = bfsFrames("basic", "ko");
@@ -73,7 +68,6 @@ describe("CASE-007 BFS 기본: 간선 A-B, A-C, B-D, C-D, D-E, 시작 A", () => 
     const lines = new Set(frames.map((f) => f.line));
     expect([...lines].sort((a, b) => a! - b!)).toEqual([4, 6, 8, 12, 16]);
     for (const f of frames) expect(f.line!).toBeLessThanOrEqual(CODE.length);
-    expect(stageLabel(last)).toBe("order A B C D E");
   });
 });
 
@@ -140,10 +134,5 @@ describe("BFS 장면 배치", () => {
     expect(GRAPH_QUEUE_Y + QUEUE_H + 16).toBeLessThan(TABLE_Y);
     expect(GRID_X + GRID_COLS * GRID_CELL).toBeLessThan(LEGEND_X - 12);
     expect(GRID_Y + GRID_ROWS * GRID_CELL).toBeLessThan(GRID_QUEUE_Y - 8);
-    for (const loc of ["ko", "en"] as const) {
-      const t = SCENE_TEXT[loc];
-      for (const s of [t.start + " (0,0)", t.goal + " (3,4)", t.wall, t.number, t.pathLen(7)])
-        expect(LEGEND_X + textW(s, 12)).toBeLessThan(VIEW_W - 4);
-    }
   });
 });

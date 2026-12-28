@@ -56,6 +56,7 @@ import { BINARY_SEARCH_TREE_GROUP } from "./dsa/binary-search-tree.group";
 import { HEAP_GROUP } from "./dsa/heap.group";
 import { HASH_TABLE_GROUP } from "./dsa/hash-table.group";
 import { SORTING_GROUP } from "./dsa/sorting.group";
+import { BFS_GROUP } from "./dsa/bfs.group";
 
 export type { CatalogNode, GroupEntry, LessonEntry, LessonStatus, Topic } from "./catalog-model";
 
@@ -261,59 +262,11 @@ export const TOPICS: readonly Topic[] = [
         "graph",
         { ko: "그래프", en: "Graphs" },
         {
-          ko: "정점과 간선을 따라가는 탐색과 최단 경로",
-          en: "Searching along vertices and edges, and shortest paths",
+          ko: "점과 선으로 옮긴 관계를 따라가는 탐색과 가장 짧은 길",
+          en: "Searching along relations drawn as dots and lines, and finding shortest paths",
         },
         [
-          lesson({
-            slug: "bfs",
-            title: { ko: "너비 우선 탐색(BFS)", en: "Breadth-first search (BFS)" },
-            summary: {
-              ko: "큐로 가까운 겹부터 넓혀 가는 그래프 탐색, 넣을 때 표시하는 이유, 가장 적은 간선 수의 길과 edgeTo",
-              en: "Graph search that widens layer by layer with a queue, why to mark on enqueue, and fewest-edge paths with edgeTo",
-            },
-            keywords: {
-              ko: [
-                "BFS",
-                "너비 우선 탐색",
-                "그래프",
-                "큐",
-                "방문",
-                "최단 경로",
-                "인접 리스트",
-                "레벨",
-                "거리",
-                "탐색",
-                "인접 행렬",
-                "edgeTo",
-                "distTo",
-                "미로",
-                "격자",
-                "DFS",
-                "ArrayDeque",
-              ],
-              en: [
-                "BFS",
-                "breadth-first search",
-                "graph",
-                "queue",
-                "visited",
-                "shortest path",
-                "adjacency list",
-                "level",
-                "distance",
-                "traversal",
-                "adjacency matrix",
-                "edgeTo",
-                "distTo",
-                "maze",
-                "grid",
-                "DFS",
-                "ArrayDeque",
-              ],
-            },
-            status: "published",
-          }),
+          BFS_GROUP,
           lesson({
             slug: "dfs",
             title: { ko: "깊이 우선 탐색(DFS)", en: "Depth-first search (DFS)" },
