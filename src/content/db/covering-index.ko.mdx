@@ -1,0 +1,106 @@
+import { CoveringIndexScene } from "@/animations/covering-index/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { COVERING_INDEX_QUIZ } from "./covering-index.quiz";
+
+도서관의 목록 카드에 책 이름과 서가 번호만 있다면, 지은이를 알려고 서가까지 가서 책을 꺼내야 합니다. 카드에 지은이도 적혀 있다면 카드만 보고 답할 수 있습니다.
+
+[색인](/learn/db/index-as-a-lookup/)도 그렇습니다. 보통은 색인에서 자리를 알아낸 다음 표로 가지만, 질의가 쓰는 열이 모두 색인에 있으면 표에 갈 까닭이 없습니다. 이런 색인을 그 질의의 **덮는 색인(covering index)** 이라고 합니다.
+
+## 한눈에 보기
+
+- 질의에 나오는 열이 모두 색인에 있으면 표에 가지 않고 답할 수 있다.
+- 찾는 줄이 표 곳곳에 흩어져 있을수록 아끼는 것이 많다.
+- PostgreSQL 은 방금 바뀐 페이지의 줄이면 표에 가서 확인한다.
+- 그 대신 색인이 커지고, 담은 열을 고칠 때도 색인을 함께 고친다.
+
+## 애니메이션으로 보기
+
+왼쪽이 색인, 오른쪽이 표입니다. 앞의 레슨과 같은 주문이고, 이번에는 표의 줄에 금액도 적었습니다. 25번 손님의 금액을 더하는 일을 세 번 하며, 색인의 위쪽 층은 그리지 않았습니다.
+
+보라는 묻는 것, 파랑은 지금 보는 항목과 읽는 페이지, 초록은 얻은 금액입니다. 셋째 시나리오의 청록은 '모두에게 보임' 표시이고, 주황은 마지막에 센 표의 페이지 수입니다.
+
+첫 시나리오의 초록 화살표는 지금 표로 가는 길, 회색 화살표는 다녀온 길입니다. 셋째에서 표의 줄이 파랑이면 보여도 되는 줄인지 확인하는 중입니다. 마지막 단계에서 흐려지는 것은 읽지 않은 페이지입니다.
+
+<CoveringIndexScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 자리만 있으면 [4단계](?s=0&step=4#anim-1): 금액 둘을 얻으려고 표를 두 페이지 읽었다.
+- 금액까지 있으면 [1단계](?s=1&step=1#anim-1): 찾은 항목에 금액이 적혀 있어 그대로 더한다.
+- 금액까지 있으면 [3단계](?s=1&step=3#anim-1): 합은 같은데 표는 한 페이지도 읽지 않았다.
+- 방금 고쳤다면 [3단계](?s=2&step=3#anim-1): 표시가 없는 페이지의 줄은 표에 가서 확인하고, 금액은 색인의 것을 쓴다.
+
+## 답에 필요한 열을 함께 담는다
+
+찾는 데 쓰는 열은 괄호 안에, 답에만 필요한 열은 `INCLUDE` 에 적습니다. `INCLUDE` 의 열은 잎에만 담기고, 항목의 차례를 정하지 않습니다.
+
+```sql
+CREATE INDEX orders_customer_amount
+ON orders (customer_id) INCLUDE (amount);
+```
+
+`INCLUDE` 가 없는 데이터베이스에서는 `(customer_id, amount)` 처럼 뒤의 열로 적습니다. 이때는 금액도 차례에 들어가지만, 표에 가지 않는 것은 같습니다.
+
+주문 100만 줄에서 손님 100명의 금액을 더해 보았습니다. 맞는 줄은 1,012개입니다.
+
+| 색인에 있는 것 | 색인에서 | 표에서 | 모두 |
+|---|---|---|---|
+| 손님 번호 | 4페이지 | 961페이지 | 965페이지 |
+| 손님 번호와 금액 | 6페이지 | 없음 | 7페이지 |
+
+줄이 흩어져 있어서 표에 가면 줄마다 거의 한 페이지씩 읽습니다. 둘째 줄의 남은 한 페이지는 뒤에 나올 표시를 본 것입니다.
+
+## 열 하나만 빠져도 표로 간다
+
+`SELECT *` 는 모든 열을 달라는 말이라 거의 덮이지 않습니다. 금액까지 담은 색인이 있어도 `SELECT *` 로 물으니 967페이지를 읽었습니다. 필요한 열만 적는 버릇이 여기서 도움이 됩니다.
+
+조건에만 나오는 열도 마찬가지입니다. 금액의 합을 묻더라도 '5월의 주문만' 이라는 조건을 붙이면, 날짜를 보려고 표에 가야 합니다.
+
+반대로 아무 열도 달라지 않으면 쉽게 덮입니다. 손님 100명의 주문이 몇 건인지 세는 일은 손님 번호만 있는 색인으로도 5페이지면 됩니다.
+
+## '모두에게 보임' 표시
+
+PostgreSQL 은 줄을 고칠 때 옛것을 바로 지우지 않습니다. 그래서 색인의 항목만 보고는 그 줄이 지금 내게 보여야 하는 줄인지 알 수 없습니다.
+
+그 대신 표의 페이지마다 '이 페이지의 줄은 모두에게 보인다' 는 표시를 **가시성 맵(visibility map)** 에 따로 모아 둡니다. 표시가 있으면 표에 가지 않습니다. 없으면 표에 가서 확인하는데, 값은 그때도 색인의 것을 씁니다.
+
+표시는 그 페이지에 줄을 넣거나 고치거나 지우면 사라지고, 나중에 `VACUUM` 이 다시 붙입니다. PostgreSQL 19 부터는 새 줄만 들어온 페이지처럼 치울 것이 없으면, 그 페이지를 읽는 보통의 질의도 표시를 붙일 수 있습니다.
+
+앞의 표에서 다른 손님들의 줄 1만 개, 곧 1%를 고친 다음 같은 합을 물었습니다. 고친 줄이 표 곳곳에 있어 페이지 열에 여섯이 표시를 잃었고, 7페이지이던 것이 590페이지 남짓이 되었습니다. `VACUUM` 을 하자 다시 7페이지였습니다.
+
+그래서 끊임없이 고치는 표에서는 열을 더 담아도 이득이 작습니다.
+
+## 실행 계획에 나오는 이름
+
+덮였는지는 실행 계획을 보면 압니다. 데이터베이스마다 말이 다릅니다.
+
+| 데이터베이스 | 덮였을 때 나오는 말 |
+|---|---|
+| PostgreSQL | `Index Only Scan` |
+| MySQL(InnoDB) | `Using index` |
+| SQLite | `USING COVERING INDEX` |
+
+MySQL 의 InnoDB 는 다른 색인의 항목에 자리 대신 기본 키를 적습니다. SQLite 도 기본 키가 `INTEGER PRIMARY KEY` 이면 그렇습니다. 그래서 손님 번호의 색인만 있어도, 손님 번호로 찾아 기본 키인 주문 번호를 묻는 질의는 덮입니다.
+
+InnoDB 도 확인하러 갈 때가 있습니다. 먼저 시작한 트랜잭션이 방금 바뀐 색인 페이지를 읽으면, 보여도 되는 줄인지 기본 키의 색인까지 가서 확인합니다. 그때도 실행 계획의 말은 `Using index` 그대로입니다.
+
+## 얼마나 담을까
+
+금액 하나를 담자 색인이 1,136페이지에서 2,749페이지로 커졌습니다. PostgreSQL 은 같은 번호가 되풀이되면 번호를 한 번만 적고 자리를 묶어 두는데, `INCLUDE` 가 있는 색인에서는 그렇게 하지 않기 때문입니다.
+
+먼저 찾는 열로 색인을 만들고, 자주 돌면서 여러 줄을 읽는 질의에만 열을 더하는 것이 좋습니다. 한 줄만 찾는 질의라면 아끼는 것은 표의 한 페이지뿐입니다.
+
+## 확인 퀴즈
+
+<Quiz questions={COVERING_INDEX_QUIZ} />
+
+## 출처
+
+- [Index-Only Scans and Covering Indexes (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/indexes-index-only-scans.html): 열이 모두 색인에 있어야 한다는 것, `INCLUDE`, 표시를 보는 까닭, 자주 바뀌는 표에서는 이득이 작다는 것
+- [Routine Vacuuming (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/routine-vacuuming.html): `VACUUM` 이 표시를 붙이는 일
+- [PostgreSQL 19 의 바뀐 점](https://www.postgresql.org/docs/19/release-19.html): 표를 읽는 질의도 표시를 붙일 수 있게 된 것
+- [nodeIndexonlyscan.c (PostgreSQL 19 소스)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/executor/nodeIndexonlyscan.c): 표에 가서 확인하더라도 값은 색인의 것을 쓴다는 것
+- [B-Tree Indexes (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/btree.html): 같은 값 묶기와, `INCLUDE` 색인에서는 하지 않는다는 것
+- [The SQLite Query Optimizer Overview](https://www.sqlite.org/optoverview.html): SQLite 의 덮는 색인
+- [Index-Only Scan (Use The Index, Luke)](https://use-the-index-luke.com/sql/clustering/index-only-scan-covering-index): 흩어진 정도와 줄 수에 따라 달라지는 이득, 먼저 조건으로 색인을 만들라는 조언
+- 페이지 수는 PostgreSQL 19.0, 실행 계획의 말은 거기에 MySQL 8.4.13(InnoDB)과 SQLite 3.49.1 을 더해 직접 확인했습니다. 손님 100명은 100번부터 199번까지입니다. InnoDB 가 기본 키의 색인까지 가는 것은 읽은 페이지의 수로 확인했습니다.

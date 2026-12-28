@@ -1,0 +1,96 @@
+import { MulticolumnIndexScene } from "@/animations/multicolumn-index/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { MULTICOLUMN_INDEX_QUIZ } from "./multicolumn-index.quiz";
+
+A phone book is in order of the last name, and for the same last name, in order of the first name. Finding every Smith is quick, and so is finding Mia Smith. But to find every Mia without knowing the last name, you have to go through the whole book.
+
+An index on two columns is such a phone book. The first column decides the order, and the second only orders the entries whose first column is the same. So **which column comes first** decides what the index is good for.
+
+## At a glance
+
+- An index on (customer, day) is in order of the customer, and for the same customer, in order of the day.
+- If you know the first column, what you want sits together. If you do not, it is scattered.
+- Put the column you compare with "equals" first, and the column you ask a range of after it.
+
+## Watch it work
+
+There are four leaves with three entries each, and every entry has a customer number and a day. The upper pages and the places of the rows are left out. In the third scenario, the day is written first.
+
+Teal is the order of the index and the entries that show it, violet is what we ask for, and blue is the leaf and the entries being read. Green is an answer, dimmed is an entry read and thrown away, and orange is the entry past the range where we stop, and the final count.
+
+<MulticolumnIndexScene />
+
+Four places are worth a look.
+
+- Asking for both, [step 1](?s=0&step=1#anim-1): the days are in order only among the entries of the same customer.
+- Asking for both, [step 4](?s=0&step=4#anim-1): the answers sit side by side, so we looked at only three entries.
+- Only the day, [step 5](?s=1&step=5#anim-1): day 5 is in a different spot for every customer, so all the leaves were read.
+- The other order, [step 5](?s=2&step=5#anim-1): with the day first, other customers sit between the entries of 25, and the same answer took seven entries.
+
+## The order you write is the order of the index
+
+Inside the parentheses, write the column that comes first in front. `(shop, day)` and `(day, shop)` are two different indexes.
+
+```sql
+CREATE INDEX sales_shop_day ON sales (shop, day);
+```
+
+We compared the two on a million rows: 100 shops selling for 1,000 days. The queries only counted rows, so the table was not visited. Either index has 1,136 pages in all. A page that is read again counts again.
+
+| What we ask | Matching rows | (shop, day) | (day, shop) |
+|---|---|---|---|
+| shop 7 on May 10 | 10 | 4 pages | 4 pages |
+| shop 7 over 100 days | 980 | 5 pages | 301 pages |
+| every shop on May 10 | 1,014 | 307 pages | 5 pages |
+
+When both columns are compared with "equals", it does not matter which one is first: what we want sits in one spot. The difference appears when there is a range, or when one column is missing.
+
+## Equals first, range after
+
+Look again at shop 7 over 100 days. With the shop first, the days of shop 7 sit in a row, so one trip down leads to all of them.
+
+With the day first, the entries of 99 other shops come in between on every single day. To skip them, PostgreSQL went down to shop 7 again for each day, 100 times in all. Three levels, 100 times, makes 300 pages.
+
+Reading straight through everything in between, as in the third scenario, takes 117 pages. But then 100,000 entries have to be looked at one by one. Either way, it is nowhere near 5 pages.
+
+As a rule: the leading columns compared with "equals", plus the one column right after them, narrow down what is read. A condition on a column further back can still filter inside the index, but it does not always make the part to be read any smaller.
+
+## With the right order, no sorting
+
+What if we want the ten latest sales of shop 7? Within shop 7 the entries are already in order of the day, so it is enough to read ten of them backward from the end.
+
+```sql
+SELECT * FROM sales WHERE shop = 7 ORDER BY day DESC LIMIT 10;
+```
+
+That took 13 pages, table included. With one index on the shop and another on the day, it took 593.
+
+## When the first column is unknown
+
+PostgreSQL **skipped** through the index in the same way to find every shop on May 10. It goes down once for each value of the first column: shop 1 on May 10, shop 2 on May 10, and so on. So it made 307 page reads instead of going through all 1,136 pages.
+
+The query plan says it searched 102 times: once for each of the 100 shops, and twice more to learn the first shop and to see that there are no others.
+
+PostgreSQL has had this method, the skip scan, since version 18, and MySQL and SQLite have it too. It helps when the first column has only a few different values. With tens of thousands of values, such as customer numbers, nearly the whole index or the table gets read instead.
+
+If you often ask for the day alone, you need another index with the day first.
+
+## How many indexes?
+
+An index on (shop, day) also serves queries that ask only for the shop, because the shop comes first. So a separate index on (shop) is usually not needed.
+
+With two indexes on one column each, PostgreSQL can still combine the places found in both. For shop 7 on May 10, that took 24 pages including the table, and 13 with (shop, day). If you always ask for both columns together, one index with both is the better choice.
+
+## Check yourself
+
+<Quiz questions={MULTICOLUMN_INDEX_QUIZ} />
+
+## Sources
+
+- [Multicolumn Indexes (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/indexes-multicolumn.html): most efficient with conditions on the leading columns, the rule about equality and the first inequality, and the skip scan
+- [Combining Multiple Indexes (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/indexes-bitmap-scans.html): combining the places found in two indexes, and that one index on both columns is typically more efficient
+- [PostgreSQL 18 release notes](https://www.postgresql.org/docs/18/release-18.html): skip scans of B-tree indexes
+- [The SQLite Query Optimizer Overview](https://www.sqlite.org/optoverview.html): the skip scan in SQLite
+- [Concatenated Indexes (Use The Index, Luke)](https://use-the-index-luke.com/sql/where-clause/the-equals-operator/concatenated-keys): the comparison with a phone book, and choosing the order of the columns
+- We measured the pages and the number of searches ourselves on PostgreSQL 19.0. The first table uses `count(*)`, the other queries `SELECT *`. The numbers for `count(*)` include one page of marks that say whether the table can be skipped. The 100 days are May 1 to August 8, 2025.
+- The two numbers from skipping (301 and 307) are from the second run on a connection. The first run adds a few pages read while getting ready. That MySQL 8.4.13 skips as well was confirmed with its query plan.

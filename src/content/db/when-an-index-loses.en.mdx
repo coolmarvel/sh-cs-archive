@@ -1,0 +1,106 @@
+import { WhenAnIndexLosesScene } from "@/animations/when-an-index-loses/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WHEN_AN_INDEX_LOSES_QUIZ } from "./when-an-index-loses.quiz";
+
+To find the dishes with eggplant in a thick cookbook, the index at the back is quick. For the dishes with salt, it lists hundreds of pages, and you would be leafing back and forth forever. You are better off turning the pages one by one from the start.
+
+A database does the same sum. If it reads the whole table even though there is an [index](/en/learn/db/index-as-a-lookup/), nothing is broken. More often than not, it has estimated that this is cheaper.
+
+## At a glance
+
+- Following an index entry by entry means a trip to the table for every row. If the rows are scattered, the same pages are read again and again.
+- If the places are collected first and read in page order, each page is read only once.
+- When you need many rows and they are scattered, reading the whole table without the index is faster.
+- The database chooses a method by estimating, based on statistics.
+
+## Watch it work
+
+In the first two scenarios the index is on the left and the table on the right. We look up the eight orders of customers 12 to 36 in two different ways. The third shows bars of the time three methods took in a table of a million rows, as we asked for more and more customers.
+
+Violet is what we ask for, teal the entries we picked, and blue the entry and the page being read. Green is a row we got and its entry, a gray line is a trip already made, and orange is the number of reads at the end. In the third scenario, green is the fastest method and blue the other two.
+
+<WhenAnIndexLosesScene />
+
+Four places are worth a look.
+
+- One by one, [step 5](?s=0&step=5#anim-1): we go back to page 4, which was read before.
+- One by one, [step 9](?s=0&step=9#anim-1): eight page reads. The table has only four pages, so reading all of it would have taken four.
+- Collect first, [step 2](?s=1&step=2#anim-1): the two rows on page 1 are fetched in one go.
+- A million rows, [step 3](?s=2&step=3#anim-1): when half of the rows are picked by customer, not using the index is the fastest.
+
+## The more scattered the rows, the sooner it loses
+
+In a million orders, we made the database follow the index entry by entry and counted how often a page was read. The whole table has 11,364 pages.
+
+| Rows picked | By customer number | By order number |
+|---|---|---|
+| 10,000 | 10,111 reads | 144 reads |
+| 100,000 | 100,033 reads | 1,413 reads |
+| 500,000 | 499,521 reads | 7,051 reads |
+
+The orders of a customer are scattered all over the table, so there is almost one read per row. Picking 100,000 rows already takes as many reads as going through the whole table about nine times.
+
+Order numbers follow the order in which the rows came in. Neighboring numbers are on neighboring pages, so even for half of the rows the index reads less. This is why there is no single percentage from which an index loses.
+
+## Collecting the places first
+
+PostgreSQL has a third method for the ground in between. It collects all the places from the index and then reads the table in page order. The query plan shows it with the word `Bitmap`.
+
+```text
+Bitmap Heap Scan on orders
+  Recheck Cond: (customer_id <= 10000)
+  ->  Bitmap Index Scan on orders_customer
+        Index Cond: (customer_id <= 10000)
+```
+
+The same 100,000 rows took 11,477 reads. In return, the order of the index is lost. If you ask for the rows in order of the customer number, they have to be sorted again.
+
+`Recheck Cond` matters when the memory for the places runs out. Then only the pages are noted, not the rows, and the condition is checked again while the pages are read.
+
+## It estimates, it does not try
+
+The database does not try all three methods. From **statistics**, made by sampling a few rows of the table, it estimates how many rows will come out, works out a cost for each method, and takes the cheapest. This is what PostgreSQL estimated and chose.
+
+| Customers asked for | Estimated rows | Actual rows | Method chosen |
+|---|---|---|---|
+| number 777 | 11 | 12 | collect first |
+| up to 10,000 | 102,261 | 99,956 | collect first |
+| up to 50,000 | 499,991 | 499,160 | full scan |
+
+The cost is an estimate, not a measured time, so the choice is not always the fastest. For customer 777, following the index one by one was in fact slightly faster.
+
+With outdated statistics, it may choose the wrong method. We added 100,000 orders of one new customer and asked for them right away, and the estimate was 12 rows. After `ANALYZE` had made new statistics, it was 100,027.
+
+PostgreSQL also renews its statistics by itself when many rows have changed. But that does not happen at once, so it is a good idea to run `ANALYZE` yourself after adding a lot of rows.
+
+## Small tables and rare values
+
+In a table of a single page, PostgreSQL did not use the index even to find one row. Reading all of it is just one page anyway. MySQL and SQLite did use it on a table of the same size.
+
+So a tiny practice table cannot tell you what will happen on a big one.
+
+For a column with only two values, "waiting" and "done", it depends on which one you look for. In a table with 1% waiting, PostgreSQL chose a full scan for "done" and the index for "waiting".
+
+If you only ever look for the rare one, you can build a **partial index**, which holds just those rows. PostgreSQL and SQLite have it, MySQL does not. Over a million jobs, an index on the status column took 849 pages, and the one below took 30.
+
+```sql
+CREATE INDEX jobs_waiting ON jobs (id) WHERE status = 'waiting';
+```
+
+The query has to say `status = 'waiting'` too, or this index cannot be used.
+
+## Check yourself
+
+<Quiz questions={WHEN_AN_INDEX_LOSES_QUIZ} />
+
+## Sources
+
+- [Using EXPLAIN (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/using-explain.html): fetching rows separately costs more than reading them in sequence, and why `Bitmap Heap Scan` puts the places in page order, and that statistics come from sampled rows, so they differ a little each time
+- [Combining Multiple Indexes (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/indexes-bitmap-scans.html): collecting loses the order of the index, so a separate sort is needed
+- [tidbitmap.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/nodes/tidbitmap.c): with too many places, only the pages are noted and the condition is checked again
+- [Statistics Used by the Planner (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/planner-stats.html): estimating the number of rows from statistics
+- [Routine Vacuuming (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/routine-vacuuming.html): `ANALYZE` makes the statistics, and also runs by itself after enough changes
+- [Examining Index Usage (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/indexes-examine.html): do not test with very small tables
+- [Partial Indexes (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/indexes-partial.html): an index that holds only the rows matching a condition
+- We measured the reads, the estimates and the times ourselves on PostgreSQL 19.0. The reads and the times are for a query that adds up the amounts, the estimates for `SELECT *`. The tiny table and the partial index were also tried on MySQL 8.4.13 and SQLite 3.49.1.
+- The reads include the pages of the index. The times are for one process with the table and the index all in memory; when pages have to come from disk, going one by one is at an even greater disadvantage.

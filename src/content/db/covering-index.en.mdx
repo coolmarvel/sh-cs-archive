@@ -1,0 +1,106 @@
+import { CoveringIndexScene } from "@/animations/covering-index/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { COVERING_INDEX_QUIZ } from "./covering-index.quiz";
+
+If a library card shows only the title and the shelf number, you have to walk to the shelf and take out the book to learn who wrote it. If the author is on the card too, the card alone gives you the answer.
+
+An [index](/en/learn/db/index-as-a-lookup/) works the same way. Normally the index gives the place and we go on to the table, but if every column the query uses is in the index, there is no reason to visit the table. Such an index is called a **covering index** for that query.
+
+## At a glance
+
+- If every column in the query is in the index, the query can be answered without the table.
+- The more the matching rows are scattered over the table, the more you save.
+- PostgreSQL goes to the table to check a row whose page was changed just now.
+- In return, the index grows, and changing an added column means changing the index too.
+
+## Watch it work
+
+The index is on the left and the table on the right. These are the same orders as in the earlier lessons, and this time the rows of the table show the amount too. Three times we add up the amounts of customer 25. The upper levels of the index are left out.
+
+Violet is what we ask for, blue is the entry we look at and the page being read, and green is an amount we got. The teal in the third scenario is the "visible to all" mark, and orange is the number of table pages counted at the end.
+
+In the first scenario, a green arrow is the trip to the table being made now, and a gray one is a trip already made. In the third, a blue row in the table is being checked to see if we may see it. Pages that fade in the last step were not read.
+
+<CoveringIndexScene />
+
+Four places are worth a look.
+
+- Places only, [step 4](?s=0&step=4#anim-1): two amounts took two pages of the table.
+- With the amount, [step 1](?s=1&step=1#anim-1): the entry we found holds the amount, so we just add it.
+- With the amount, [step 3](?s=1&step=3#anim-1): the total is the same, and not one page of the table was read.
+- Just changed, [step 3](?s=2&step=3#anim-1): for a row on a page without a mark, we go to the table to check, and the amount still comes from the index.
+
+## Keep the columns of the answer in the index
+
+The columns used for searching go inside the parentheses, and the columns needed only for the answer go into `INCLUDE`. Columns in `INCLUDE` are stored only in the leaves and do not decide the order of the entries.
+
+```sql
+CREATE INDEX orders_customer_amount
+ON orders (customer_id) INCLUDE (amount);
+```
+
+In a database without `INCLUDE`, write the amount as a later column, as in `(customer_id, amount)`. Then the amount becomes part of the order as well, but the table is skipped all the same.
+
+We added up the amounts of 100 customers in a million orders. There are 1,012 matching rows.
+
+| What the index holds | From the index | From the table | In all |
+|---|---|---|---|
+| customer number | 4 pages | 961 pages | 965 pages |
+| customer number and amount | 6 pages | none | 7 pages |
+
+The rows are scattered, so going to the table costs almost one page per row. The one page left over in the second line is for looking at the marks, which come up below.
+
+## One missing column sends us to the table
+
+`SELECT *` asks for every column, so it is hardly ever covered. Even with the amount in the index, asking with `SELECT *` took 967 pages. This is where the habit of naming only the columns you need pays off.
+
+The same goes for a column that appears only in a condition. Even if you just want the total, adding "only the orders of May" means going to the table to look at the date.
+
+On the other hand, a query that asks for no column at all is easily covered. Counting the orders of the 100 customers takes 5 pages, with an index on nothing but the customer number.
+
+## The "visible to all" mark
+
+When PostgreSQL changes a row, it does not remove the old version right away. So an index entry alone does not tell whether its row is one you should see now.
+
+Instead, it keeps a separate mark for each page of the table in the **visibility map**, saying "every row on this page is visible to all". If the mark is there, the table is not visited. If not, the row is checked in the table, but the value still comes from the index.
+
+Adding, changing or deleting a row on the page removes the mark, and later `VACUUM` puts it back. Since PostgreSQL 19, an ordinary query that reads the page can put it back too if there is nothing to clean up, for example when rows were only added.
+
+In the same table, we changed 10,000 rows of other customers, or 1%, and asked for the same total again. The changed rows were all over the table, so six pages out of ten lost their mark, and 7 pages became about 590. After a `VACUUM`, it was 7 pages again.
+
+So in a table that changes all the time, adding columns to an index gains little.
+
+## What the query plan calls it
+
+The query plan tells you whether a query was covered. Each database has its own words for it.
+
+| Database | Words shown when covered |
+|---|---|
+| PostgreSQL | `Index Only Scan` |
+| MySQL (InnoDB) | `Using index` |
+| SQLite | `USING COVERING INDEX` |
+
+MySQL's InnoDB writes the primary key, instead of a place, in the entries of its other indexes. So does SQLite, if the primary key is an `INTEGER PRIMARY KEY`. That is why an index on the customer number alone already covers a query that searches by customer and asks for the order number, the primary key.
+
+InnoDB sometimes has to check as well. When a transaction that began earlier reads an index page that has just changed, it goes on to the index of the primary key to see which rows it may see. The query plan still says `Using index`.
+
+## How much to add
+
+Adding just the amount made the index grow from 1,136 to 2,749 pages. When the same number repeats, PostgreSQL normally writes it once and lists the places together, but it does not do so in an index with `INCLUDE`.
+
+It is best to build the index for searching first, and to add columns only for queries that run often and read many rows. For a query that finds a single row, all you save is one page of the table.
+
+## Check yourself
+
+<Quiz questions={COVERING_INDEX_QUIZ} />
+
+## Sources
+
+- [Index-Only Scans and Covering Indexes (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/indexes-index-only-scans.html): every column has to be in the index, `INCLUDE`, why the marks are checked, and little gain in tables that change a lot
+- [Routine Vacuuming (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/routine-vacuuming.html): how `VACUUM` puts the marks back
+- [PostgreSQL 19 release notes](https://www.postgresql.org/docs/19/release-19.html): queries that read a table can now set the marks too
+- [nodeIndexonlyscan.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/executor/nodeIndexonlyscan.c): even after checking in the table, the value comes from the index
+- [B-Tree Indexes (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/btree.html): keeping equal values together, and that `INCLUDE` indexes never do so
+- [The SQLite Query Optimizer Overview](https://www.sqlite.org/optoverview.html): covering indexes in SQLite
+- [Index-Only Scan (Use The Index, Luke)](https://use-the-index-luke.com/sql/clustering/index-only-scan-covering-index): how the gain depends on scatter and on the number of rows, and the advice to index for the conditions first
+- We counted the pages ourselves on PostgreSQL 19.0, and checked the words in the query plans there and on MySQL 8.4.13 (InnoDB) and SQLite 3.49.1. The 100 customers are numbers 100 to 199. That InnoDB goes on to the primary key was confirmed by the number of pages it read.

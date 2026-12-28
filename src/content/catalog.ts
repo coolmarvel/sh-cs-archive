@@ -281,7 +281,7 @@ export const TOPICS: readonly Topic[] = [
     id: "db",
     title: { ko: "데이터베이스", en: "Databases" },
     summary: {
-      ko: "SQL 실행, 조인, 인덱스, 설계, 트랜잭션",
+      ko: "SQL 실행, 조인, 색인, 설계, 트랜잭션",
       en: "SQL execution, joins, indexes, design, transactions",
     },
     children: [
@@ -289,7 +289,7 @@ export const TOPICS: readonly Topic[] = [
         "sql",
         { ko: "SQL", en: "SQL" },
         {
-          ko: "조인, 집계, 인덱스로 보는 질의의 동작",
+          ko: "조인, 집계, 색인으로 보는 질의의 동작",
           en: "How queries work: joins, aggregation and indexes",
         },
         [JOINS_GROUP, GROUP_BY_GROUP, INDEXES_GROUP],

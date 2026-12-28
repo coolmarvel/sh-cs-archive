@@ -1,0 +1,111 @@
+import { WhatAnIndexCostsScene } from "@/animations/what-an-index-costs/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WHAT_AN_INDEX_COSTS_QUIZ } from "./what-an-index-costs.quiz";
+
+책의 찾아보기는 책을 찍을 때 한 번 만들면 끝입니다. 하지만 날마다 내용이 더해지고 고쳐지는 책이라면 그때마다 찾아보기도 고쳐야 합니다. 찾아보기가 셋이면 세 곳을 고칩니다.
+
+데이터베이스의 표가 그런 책입니다. [색인](/learn/db/index-as-a-lookup/)은 찾는 일을 빠르게 하는 대신 쓰는 일을 느리게 합니다. 그래서 열마다 만들지 않고, 필요한 것만 골라서 만듭니다.
+
+## 한눈에 보기
+
+- 줄을 하나 넣으면 표에 한 번, 색인마다 한 번씩 적는다. 색인이 셋이면 네 곳이다.
+- 줄을 고칠 때 어느 색인까지 고치는지는 데이터베이스마다 다르다.
+- 새 표에 많은 줄을 넣을 때는, 줄을 먼저 넣고 색인을 나중에 만드는 편이 빠르다.
+- 쓰이지 않는 색인에도 비용이 든다. 찾아서 지운다.
+
+## 애니메이션으로 보기
+
+앞의 두 시나리오는 왼쪽(좁은 화면에서는 위)이 표의 두 페이지, 오른쪽(아래)이 손님, 날짜, 금액의 색인입니다. 색인의 항목은 값과 자리이고, 값이 같으면 자리의 차례로 놓입니다.
+
+셋째는 색인의 수만 바꿔 가며 잰 시간이고, 막대가 길수록 오래 걸린 것입니다.
+
+보라는 새로 적은 줄과 항목, 파란 테두리는 지금 쓰는 곳입니다. 청록은 고치기 전의 줄과 그 항목인데, 새것이 적히면 흐려집니다. 점선은 빈자리, 주황은 마지막에 센 수입니다.
+
+<WhatAnIndexCostsScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 줄을 넣으면 [5단계](?s=0&step=5#anim-1): 줄은 하나인데 네 곳에 적었다. 끼워진 자리도 색인마다 다르다.
+- 줄을 고치면 [1단계](?s=1&step=1#anim-1): PostgreSQL 은 고친 줄을 다른 자리에 새로 적는다.
+- 줄을 고치면 [3단계](?s=1&step=3#anim-1): 손님 번호는 그대로인데도 그 색인에 새 항목이 들어간다.
+- 10만 줄을 넣으면 [4단계](?s=2&step=4#anim-1): 색인이 다섯이면 하나도 없을 때의 열다섯 배쯤 걸린다.
+
+## 표에 적기는 쉽고 색인에 적기는 어렵다
+
+PostgreSQL 의 표에는 정해진 차례가 없어서, 빈자리가 있는 페이지면 어디든 적을 수 있습니다. 색인에는 제자리가 있습니다. 맨 위 페이지에서 내려가 맞는 잎을 찾아 끼우고, 잎이 꽉 찼으면 [둘로 나눕니다](/learn/db/page-split/).
+
+그래서 손님 번호의 색인 하나만 있어도 넣는 시간이 다섯 배쯤이 되었습니다. 들어온 차례와 같은 주문 번호의 색인이라면 두 배 남짓입니다.
+
+자리도 차지합니다. 색인 다섯을 만들어 둔 채 80만 줄까지 늘리자 표는 71MB, 색인은 모두 98MB 였습니다.
+
+## 고칠 때는 데이터베이스마다 다르다
+
+PostgreSQL 에서는 고친 줄의 자리가 바뀝니다. 그래서 고치지 않은 열의 색인에도 새 항목이 들어갈 수 있습니다. 색인이 셋인 표에서 1,000줄을 고치고, 색인에 새로 적은 항목을 세었습니다.
+
+| 고친 열 | 같은 페이지의 빈자리 | 색인에 새로 적은 항목 |
+|---|---|---|
+| 금액(색인이 있다) | 있다 | 3,000 |
+| 메모(색인이 없다) | 없다 | 3,000 |
+| 메모(색인이 없다) | 있다 | 0 |
+
+마지막 줄은 **HOT(heap-only tuple)** 이라는 지름길입니다. 고친 열이 어느 색인에도 없고 새 줄이 같은 페이지에 들어가면, 색인은 그대로 두고 옛 자리에서 새 자리로 이어 줍니다.
+
+자주 고치는 열에 색인을 만들면 이 지름길을 잃습니다. 다른 색인의 `INCLUDE` 에 담기만 해도 그렇습니다.
+
+MySQL(InnoDB)의 색인은 자리 대신 기본 키를 적으므로, 고친 열이 든 색인만 바뀝니다. 메모만 고칠 때, 바뀐 내용을 먼저 적어 두는 로그의 양은 색인이 셋인 표와 없는 표가 거의 같았습니다.
+
+## 한꺼번에 넣을 때는 색인을 나중에
+
+빈 표에 100만 줄을 넣고 색인 셋을 갖추는 일을 두 가지 차례로 해 보았습니다.
+
+| 차례 | 걸린 시간 |
+|---|---|
+| 색인을 만들어 두고 줄을 넣는다 | 8.4초 |
+| 줄을 다 넣고 색인을 만든다 | 3.0초 |
+
+색인을 나중에 만들면 값을 모두 모아 한 번에 정렬한 다음, 잎을 앞에서부터 차례로 채웁니다. 한 줄마다 제자리를 찾아 내려가지 않아도 됩니다.
+
+이미 쓰고 있는 표에서 색인을 지웠다가 다시 만드는 일은 조심해야 합니다. 그동안 그 색인으로 찾던 질의가 느려지고, `UNIQUE` 색인이면 같은 값이 들어오는 것을 막지 못합니다.
+
+## 쓰고 있는 표에 색인 만들기
+
+PostgreSQL 의 `CREATE INDEX` 는 끝날 때까지 그 표에 쓰는 일을 막습니다. 읽기는 막지 않습니다. 쓰기도 막지 않으려면 `CONCURRENTLY` 를 붙입니다.
+
+```sql
+CREATE INDEX CONCURRENTLY orders_amount ON orders (amount);
+```
+
+표를 두 번 읽고, 먼저 시작한 트랜잭션이 끝나기를 기다리므로 대개 더 오래 걸립니다. 도중에 실패하면, 찾는 데는 못 쓰면서 쓸 때마다 고쳐지는 색인이 남으니 지우고 다시 만듭니다.
+
+MySQL(InnoDB)은 보통의 색인을 만드는 동안 따로 말하지 않아도 쓰기를 받았습니다.
+
+## 쓰이지 않는 색인 찾기
+
+PostgreSQL 은 색인마다 찾는 데 쓰인 횟수를 세어 둡니다.
+
+```sql
+SELECT relname, indexrelname, idx_scan
+FROM pg_stat_user_indexes
+ORDER BY idx_scan;
+```
+
+0 이라고 바로 지우지는 않습니다. 한 달에 한 번 도는 일에 쓰일 수도 있습니다.
+
+`PRIMARY KEY` 와 `UNIQUE` 의 색인은 찾는 데 쓰이지 않아도 규칙을 지킵니다. 같은 값이 들어오는 것을 막아 냈을 때도 이 횟수는 0 그대로였습니다.
+
+(손님)의 색인과 (손님, 금액)의 색인처럼 [앞의 열이 같은 것](/learn/db/multicolumn-index/)도 살펴봅니다. 뒤의 것이 앞의 것이 하던 일까지 할 때가 많습니다.
+
+## 확인 퀴즈
+
+<Quiz questions={WHAT_AN_INDEX_COSTS_QUIZ} />
+
+## 출처
+
+- [Introduction to Indexes (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/indexes-intro.html): 표가 바뀔 때마다 색인도 맞춰야 하니 거의 쓰이지 않는 색인은 지우라는 것
+- [Heap-Only Tuples (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/storage-hot.html): 색인에 새 항목이 필요 없는 두 조건
+- [Populating a Database (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/populate.html): 줄을 넣은 다음 색인을 만드는 편이 빠르다는 것, 색인을 지웠을 때 잃는 것
+- [CREATE INDEX (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/sql-createindex.html): 쓰기를 막는 것과 `CONCURRENTLY`, 실패하면 남는 색인
+- [nbtsort.c (PostgreSQL 19 소스)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/access/nbtree/nbtsort.c): 값을 정렬해 잎을 차례로 채우며 색인을 짓는다는 것
+- [The Cumulative Statistics System (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/monitoring-stats.html): `pg_stat_user_indexes` 의 `idx_scan`
+- [Insert](https://use-the-index-luke.com/sql/dml/insert), [Update](https://use-the-index-luke.com/sql/dml/update)(Use The Index, Luke): 색인의 수만큼 넣는 비용이 늘어난다는 것, 고친 열이 든 색인만 바꾸는 데이터베이스
+- 시간과 크기, 새로 적은 항목은 PostgreSQL 19.0 에서 직접 재었습니다. 한 문장으로 넣었고, 10만 줄은 표를 새로 지어 가며 다섯 번(주문 번호의 색인은 세 번), 100만 줄은 세 번 재어 가운데 값을 적었습니다. InnoDB 는 MySQL 8.4.13 에서 로그가 늘어난 양과, 색인을 만드는 동안 다른 접속의 `UPDATE` 가 끝나는지로 확인했습니다.

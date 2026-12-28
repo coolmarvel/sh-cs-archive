@@ -1,0 +1,111 @@
+import { WhatAnIndexCostsScene } from "@/animations/what-an-index-costs/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WHAT_AN_INDEX_COSTS_QUIZ } from "./what-an-index-costs.quiz";
+
+The index of a book is made once, when the book is printed. But if something were added to the book or changed in it every day, the index would have to be corrected each time. With three indexes, that means correcting three places.
+
+A database table is such a book. An [index](/en/learn/db/index-as-a-lookup/) makes searching faster and, in return, writing slower. So you do not build one for every column. You choose the ones you need.
+
+## At a glance
+
+- Adding one row means writing once in the table and once in every index. With three indexes, that is four places.
+- Which indexes have to change along with a row differs from database to database.
+- To put many rows into a new table, it is faster to add the rows first and build the indexes afterwards.
+- Even an index nobody uses costs something. Find it and drop it.
+
+## Watch it work
+
+In the first two scenarios the two pages of the table are on the left (on top on a narrow screen), and the indexes on customers, days and amounts are on the right (below). An index entry is a value and a place, and equal values are in order of the place.
+
+The third shows the time we measured with different numbers of indexes; a longer bar took longer.
+
+Violet is the row and the entries newly written, and a blue border marks the place being written now. Teal is the row before the change and its entries, and it fades once the new one is written. A dashed outline is free space, and orange is the count at the end.
+
+<WhatAnIndexCostsScene />
+
+Four places are worth a look.
+
+- Adding a row, [step 5](?s=0&step=5#anim-1): one row, but four places were written. The spot is different in each index, too.
+- Changing a row, [step 1](?s=1&step=1#anim-1): PostgreSQL writes the changed row anew in another place.
+- Changing a row, [step 3](?s=1&step=3#anim-1): the customer number is the same, and still its index gets a new entry.
+- Adding 100,000 rows, [step 4](?s=2&step=4#anim-1): with five indexes it takes about fifteen times as long as with none.
+
+## Writing to the table is easy, writing to an index is not
+
+A table in PostgreSQL has no fixed order, so a row can go into any page that has room. In an index, every entry has its place. The database goes down from the top page to the right leaf, puts the entry in, and [splits the leaf](/en/learn/db/page-split/) if it is full.
+
+So even a single index, on the customer number, made adding rows take almost five times as long. An index on the order number, which follows the order of arrival, made it a little over twice as long.
+
+Indexes take up space, too. With five indexes in place and the table grown to 800,000 rows, the table took 71 MB and the indexes 98 MB.
+
+## Changing a row differs from database to database
+
+In PostgreSQL, the place of a changed row is a new one. So even the index on a column that did not change may get a new entry. We changed 1,000 rows of a table with three indexes and counted the entries newly written.
+
+| Column changed | Room on the same page | Entries newly written |
+|---|---|---|
+| amount (indexed) | yes | 3,000 |
+| memo (not indexed) | no | 3,000 |
+| memo (not indexed) | yes | 0 |
+
+The last row is a shortcut called **HOT (heap-only tuple)**. If none of the changed columns is in any index and the new row fits on the same page, the indexes are left alone, and the old place leads on to the new one.
+
+If you index a column that changes often, you lose this shortcut. Merely adding it to the `INCLUDE` of another index is enough to lose it.
+
+An index in MySQL (InnoDB) holds the primary key instead of the place, so only the indexes containing the changed column are touched. When only the memo was changed, the amount written to the log, where changes are recorded first, was nearly the same for a table with three indexes and a table without any.
+
+## Loading a lot: build the indexes afterwards
+
+We filled an empty table with a million rows and gave it three indexes, in two different orders.
+
+| Order | Time |
+|---|---|
+| build the indexes, then add the rows | 8.4 s |
+| add all the rows, then build the indexes | 3.0 s |
+
+If an index is built afterwards, all the values are collected and sorted in one go, and the leaves are filled one after another from the front. There is no need to go down to the right place for every single row.
+
+Be careful about dropping an index and building it again on a table that is already in use. Meanwhile, the queries that searched with it are slow, and if it was a `UNIQUE` index, nothing keeps duplicates out.
+
+## Building an index on a table in use
+
+In PostgreSQL, `CREATE INDEX` blocks writing to the table until it is done. Reading is not blocked. To keep writing possible as well, add `CONCURRENTLY`.
+
+```sql
+CREATE INDEX CONCURRENTLY orders_amount ON orders (amount);
+```
+
+This usually takes longer, because it reads the table twice and waits for transactions that started earlier. If it fails halfway, it leaves an index that cannot be searched but is still updated on every write, so drop it before trying again.
+
+MySQL (InnoDB) accepted writes while it built an ordinary index, without being told to.
+
+## Finding indexes nobody uses
+
+PostgreSQL counts, for each index, how often it was used for searching.
+
+```sql
+SELECT relname, indexrelname, idx_scan
+FROM pg_stat_user_indexes
+ORDER BY idx_scan;
+```
+
+A 0 is no reason to drop it right away. It may be needed for a job that runs once a month.
+
+The indexes of `PRIMARY KEY` and `UNIQUE` enforce a rule even if nobody searches with them. When one of them had just kept a duplicate out, this count was still 0.
+
+Also look at indexes that [begin with the same column](/en/learn/db/multicolumn-index/), such as one on (customer) and one on (customer, amount). The second can often do the work of the first.
+
+## Check yourself
+
+<Quiz questions={WHAT_AN_INDEX_COSTS_QUIZ} />
+
+## Sources
+
+- [Introduction to Indexes (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/indexes-intro.html): indexes have to be kept in step with the table, so those that are hardly ever used should be removed
+- [Heap-Only Tuples (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/storage-hot.html): the two conditions under which no new index entries are needed
+- [Populating a Database (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/populate.html): building indexes after loading is faster, and what you lose while an index is dropped
+- [CREATE INDEX (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/sql-createindex.html): blocking writes, `CONCURRENTLY`, and the index left behind after a failure
+- [nbtsort.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/access/nbtree/nbtsort.c): an index is built by sorting the values and filling the leaves in order
+- [The Cumulative Statistics System (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/monitoring-stats.html): `idx_scan` in `pg_stat_user_indexes`
+- [Insert](https://use-the-index-luke.com/sql/dml/insert), [Update](https://use-the-index-luke.com/sql/dml/update) (Use The Index, Luke): the cost of adding rows grows with the number of indexes, and databases that change only the indexes containing the changed column
+- We measured the times, the sizes and the new entries ourselves on PostgreSQL 19.0. The rows were added in a single statement, and the times are the median of five runs for 100,000 rows (three for the index on the order number), each on a newly built table, and of three runs for a million. For InnoDB, we used MySQL 8.4.13 and looked at how much the log grew, and at whether another connection's `UPDATE` finished while an index was being built.

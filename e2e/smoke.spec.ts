@@ -502,69 +502,6 @@ test("윈도우 경로 레슨의 역슬래시는 원 표시가 아니라 역슬�
   expect(errors).toEqual([]);
 });
 
-test("데이터베이스 레슨: B+트리 인덱스 재생기의 찾기, 범위 읽기, 넣기와 쪼개기, 퀴즈 (CASE-053, CASE-054, CASE-055)", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/db/btree-index/");
-  await expect(page.getByRole("heading", { level: 1, name: "인덱스와 B-트리" })).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "B+트리 인덱스: 찾기, 범위 읽기, 넣기와 쪼개기 (예시 트리)",
-  });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  // 찾기: 뿌리에서 30 앞에 멈추고 셋째 잎으로
-  await slider.fill("3");
-  await expect(player.getByRole("img", { name: "compare 30 | reads 1 | -" })).toBeVisible();
-  await expect(player.locator(".anim__code [aria-current=step]")).toContainText("x >= n.key(i)");
-  await snap(page, "btree-player", testInfo.project.name);
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "end | reads 2 | 25" })).toBeVisible();
-  // 범위 읽기: 잎 링크로 옆 잎을 읽는다
-  await player.getByRole("radio", { name: "범위 읽기", exact: true }).click();
-  await slider.fill("5");
-  await expect(player.getByRole("img", { name: "next [21 25] | reads 3 | 18" })).toBeVisible();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "end | reads 4 | 18 21 25 30" })).toBeVisible();
-  // 넣기와 쪼개기: 뿌리가 넘쳐 쪼개지고 높이 3
-  await player.getByRole("radio", { name: "넣기와 쪼개기", exact: true }).click();
-  await slider.fill("8");
-  await expect(
-    player.getByRole("img", {
-      name: "insert | [12 21 30 36] / [3 7] [12 18] [21 25 27] [30 34] [36 40]",
-    }),
-  ).toBeVisible();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", {
-      name: "end | [30] / [12 21] [36] / [3 7] [12 18] [21 25 27] [30 34] [36 40]",
-    }),
-  ).toBeVisible();
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1
-    .getByRole("radio", {
-      name: "노드 하나가 페이지 하나라서 키를 수백 개 담으므로, 한 단계 내려갈 때마다 후보가 수백분의 1로 줄어든다",
-    })
-    .check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("B-tree index lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/db/btree-index/");
-  await expect(page.getByRole("heading", { level: 1, name: "Indexes and B-trees" })).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "B+tree index: search, range scan, insert and split (example tree)",
-  });
-  await player.getByRole("radio", { name: "Range scan", exact: true }).click();
-  const slider = player.getByRole("slider", { name: "Position" });
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "end | reads 4 | 18 21 25 30" })).toBeVisible();
-  await expect(player.locator(".anim__caption")).toContainText("18, 21, 25, 30");
-});
-
 test("MVCC 레슨: RC 는 150 으로 바뀌고 RR 은 100 을 지키며, VACUUM 은 T2 가 끝난 뒤에야 lp1 을 치운다", async ({
   page,
 }, testInfo) => {
@@ -922,22 +859,6 @@ test("normalization lesson in English", async ({ page }) => {
   await expect(player.getByRole("img", { name: /^lossy join-good: .*equal 4; / })).toBeVisible();
 });
 
-test("코드 패널이 있던 장면의 정지 그림은 480 을 넘게 커지지 않고 가로 스크롤도 없다 (ADR-0014)", async ({
-  page,
-}) => {
-  await page.goto("/learn/db/btree-index/");
-  const stills = page.locator("figure.still--code");
-  expect(await stills.count()).toBeGreaterThan(0);
-  for (const still of await stills.all()) {
-    const size = await still.locator(".anim__scene").evaluate((el) => ({
-      over: el.scrollWidth - el.clientWidth,
-      width: el.clientWidth,
-    }));
-    expect(size.over).toBeLessThanOrEqual(0);
-    expect(size.width).toBeLessThanOrEqual(480);
-  }
-});
-
 test("데이터베이스 레슨: 복제와 WAL 보내기 재생기의 비동기, 동기 커밋 단계, 멈춘 대기 서버, 승격, 퀴즈 (CASE-170, CASE-171, CASE-172, CASE-173)", async ({
   page,
 }, testInfo) => {
@@ -1167,14 +1088,13 @@ test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽)", async ({ 
     }
   }
   // 코드 패널 옆 장면도 1배 아래로 줄지 않는다 (옛 BFS 장면이 240px 상한에 걸려 0.8배였던 일)
-  await page.goto("/learn/db/btree-index/");
+  await page.goto(LESSON);
   const svg = page.locator("figure.anim svg.stage-svg").first();
   await svg.scrollIntoViewIfNeeded();
   const scale = await svg.evaluate(
     (el) => el.getBoundingClientRect().width / (el as SVGSVGElement).viewBox.baseVal.width,
   );
-  // 휴대폰은 폭에 맞춰 조금 줄 수 있다(400 단위 장면, 칸 386px)
-  expect(scale, "/learn/db/btree-index/").toBeGreaterThanOrEqual(isMobile ? 0.9 : 0.99);
+  expect(scale, LESSON).toBeGreaterThanOrEqual(1);
 });
 
 test("단계 주소: 시나리오와 단계를 주소로 열고, 복사 단추가 지금 단계 주소를 만든다 (ADR-0010)", async ({
@@ -1423,8 +1343,6 @@ test("스페이스바: 재생기에 초점이 있으면 재생/일시정지, 밖
 
 // 두 언어 모두: 영어 문구가 더 길어 넘치는 일이 있었다. 경로마다 테스트 하나(레슨이 늘어 한 테스트로는 90초를 넘었다, v0.9.0)
 const SCENE_PAGES = [
-  "/learn/db/btree-index/",
-  "/en/learn/db/btree-index/",
   "/learn/db/locks-deadlock/",
   "/en/learn/db/locks-deadlock/",
   "/learn/db/mvcc-snapshots/",
@@ -1510,7 +1428,7 @@ for (const path of TARGET_SCENE_PAGES) {
                   }
                   // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                   for (const t of svg.querySelectorAll(
-                    ".stage-pdu-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-mvcc-chip-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-dl-code, .stage-ipf-cell, .stage-pg-cell, .stage-pr-bit",
+                    ".stage-pdu-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-mvcc-chip-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-dl-code, .stage-ipf-cell, .stage-pg-cell, .stage-pr-bit",
                   )) {
                     const rect = t.previousElementSibling;
                     if (!(rect instanceof SVGRectElement)) continue;

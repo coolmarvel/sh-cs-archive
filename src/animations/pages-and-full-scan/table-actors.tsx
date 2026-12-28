@@ -44,6 +44,8 @@ export function tablePage(p: {
   lift?: (o: Order) => boolean;
   dim?: (o: Order) => boolean;
   after?: number;
+  /** 줄에 적을 글자. 없으면 주문 번호와 손님 번호 */
+  text?: (o: Order) => string;
 }) {
   const m = p.size;
   const side = m.side ?? 0;
@@ -82,7 +84,7 @@ export function tablePage(p: {
           depth={m.rowH * 0.16}
           size={m.text}
           mono={false}
-          label={o ? rowText(o, p.ko) : undefined}
+          label={o ? (p.text?.(o) ?? rowText(o, p.ko)) : undefined}
           tone={o ? (p.tone?.(o) ?? "idle") : "ghost"}
           lift={o ? p.lift?.(o) : false}
           dim={o ? p.dim?.(o) : false}

@@ -1,0 +1,116 @@
+import { ConditionsAnIndexCanUseScene } from "@/animations/conditions-an-index-can-use/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { CONDITIONS_AN_INDEX_CAN_USE_QUIZ } from "./conditions-an-index-can-use.quiz";
+
+In a paper dictionary, the words that begin with "be" are quickly found. But to collect every word that ends with "ing", you have to go from the first page to the last. A dictionary is in order from the first letter on.
+
+An [index](/en/learn/db/index-as-a-lookup/), too, can only search in the order of the values it holds. So even if you ask for the same thing, the way you write the condition decides whether the index is used or the whole table is read.
+
+## At a glance
+
+- An index is in order of the values just as they are in the column. If you compute on the column or wrap it in a function, that order is of no use.
+- Do the computing on the value you compare with, not on the column. Ask for a day as a range with a start and an end.
+- For text, you have to know the beginning. If you only know the end or the middle, everything is read.
+- If you must search by a computed value, build an index on that value.
+
+## Watch it work
+
+There are four leaves with three entries each. The first two scenarios show an index on names, the third an index on dates. The upper pages and the places of the rows are left out.
+
+Teal is the order of the index, violet is what we ask for, and blue is the leaf being read. Green is an entry we found, a faded one was read and thrown away, and orange is the entry past our range where we stop, and the number of leaves at the end.
+
+Late in the third scenario, a date stands next to the month, as in `05: 2024-05`. It is there so that you can recognize the order. A real index holds only the month and the place.
+
+<ConditionsAnIndexCanUseScene />
+
+Four places are worth a look.
+
+- By the first letters, [step 3](?s=0&step=3#anim-1): names with the same first letters sit together, and one leaf was enough.
+- By the last letter, [step 5](?s=1&step=5#anim-1): last letters are scattered, so all four leaves were read.
+- By month, [step 1](?s=2&step=1#anim-1): even with an index on the date, each May is far from the next.
+- By month, [step 4](?s=2&step=4#anim-1): in an index in order of the month, two leaves are enough.
+
+Where the order of the index is of no use, the pictures show every leaf of the index being read. A real database usually leaves the index alone in such a case and reads the whole table.
+
+## Leave the column alone, compute on the value
+
+In a table of 200,000 members, 1,870 pages in all, we built an index on the points and wrote the same condition in several ways.
+
+| Condition | Pages read |
+|---|---|
+| `point = 300` | 202 |
+| `point = 100 + 200` | 202 |
+| `point - 200 = 100` | 1,870 |
+| `point + 0 = 300` | 1,870 |
+
+The index has the order of `point`, not the order of `point - 200`. To a person these conditions are the same, but the database did not solve them for the column. The `100 + 200` on the value side only has to be computed once, before the search.
+
+Something similar happens when the types differ. In PostgreSQL, asking for an integer column with `point = 300.0` read 1,870 pages, because the column was converted to a decimal for comparing. In MySQL it happened when a phone number stored as text was asked for as a number, without quotes.
+
+## Ask for a day as a range
+
+You often see conditions that take just the date out of a column with a time. We looked for the 1,440 members who joined on May 10 in two ways.
+
+```sql
+WHERE joined_at::date = '2024-05-10'                         -- 1,870 pages
+WHERE joined_at >= '2024-05-10' AND joined_at < '2024-05-11' -- 21 pages
+```
+
+Write the end as **earlier than 00:00 of the next day**. With `BETWEEN '2024-05-10' AND '2024-05-11'`, a member who joined at exactly 00:00 on the 11th slips in, and you get 1,441.
+
+## Text is searched from the front
+
+In `LIKE 'User0007%'` the beginning is fixed, so it works like a [range](/en/learn/db/range-and-order/). It read 5 pages to find 100 members. For `LIKE '%777@example.com'` there is no telling where to start, and the whole table was read.
+
+In PostgreSQL, the rule that puts text in order matters as well. If the collation of the database is not `C`, an ordinary index is not used for searching by the first letters. In that case, build a separate index that compares character by character.
+
+```sql
+CREATE INDEX members_email_pattern ON members (email text_pattern_ops);
+```
+
+`LIKE` in SQLite ignores the difference between upper and lower case, so it only uses an index built with `COLLATE NOCASE`.
+
+If you often search by the end of a text, build an index on the text written backward. That is an expression index, which comes next. The search then goes by the first letters again.
+
+For the middle of a text you need another kind of index. `pg_trgm` in PostgreSQL stores the text in pieces of three letters. Ordinary full-text search looks for whole words, which is a different job.
+
+## Building an index on a computed value
+
+Sometimes you have to wrap the column, for example to ignore the difference between upper and lower case. Then build the index on the wrapped value. This is called an **expression index**.
+
+```sql
+CREATE INDEX members_lower_email ON members (lower(email));
+
+SELECT * FROM members WHERE lower(email) = 'user000777@example.com';
+```
+
+What took 1,870 pages now took 4. The query has to use **exactly the same expression**. An index on `joined_at::date` was not used when we asked with `date_trunc('day', joined_at)`, even though it means the same.
+
+MySQL wants one more pair of parentheses around the expression: `((lower(email)))`. Its default collation ignores case, though, so for this job the column does not have to be wrapped at all.
+
+## "Or" and "not"
+
+| Condition | Pages read | Why |
+|---|---|---|
+| `point IN (300, 700)` | 404 | two searches are enough |
+| `point = 300 OR id = 7` | 1,870 | there is no index on the id, so everything has to be read anyway |
+| `point <> 300` | 1,870 | almost every row matches |
+
+With conditions joined by "or", both sides need an index for it to help. "Not equal" usually matches so many rows that it becomes a case [where the index loses](/en/learn/db/when-an-index-loses/).
+
+On top of that, a B-tree in PostgreSQL cannot be searched by "not equal". The whole table was read even when only 1% of the rows matched. In such a case, name the value you want with "equals", as in `status = 'waiting'`.
+
+## Check yourself
+
+<Quiz questions={CONDITIONS_AN_INDEX_CAN_USE_QUIZ} />
+
+## Sources
+
+- [Index Types (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/indexes-types.html): the comparisons a B-tree is used for, and `LIKE` with a fixed beginning
+- [Operator Classes and Operator Families (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/indexes-opclass.html): `text_pattern_ops` for when the collation is not `C`
+- [Indexes on Expressions (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/indexes-expressional.html): indexes on expressions such as `lower(email)`
+- [Combining Multiple Indexes (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/indexes-bitmap-scans.html): answering conditions joined by "or" with several indexes
+- [pg_trgm (PostgreSQL 19 docs)](https://www.postgresql.org/docs/19/pgtrgm.html): an index that stores pieces of three letters and can search by the middle of a text
+- [The SQLite Query Optimizer Overview](https://www.sqlite.org/optoverview.html): when `LIKE` uses an index in SQLite
+- [LIKE performance tuning (Use The Index, Luke)](https://use-the-index-luke.com/sql/where-clause/searching-for-ranges/like-performance-tuning): only the characters before the first `%` narrow the range
+- We counted the pages ourselves on PostgreSQL 19.0 with the collation `C`, always asking for `SELECT *`. That computing on a column rules out its index was also confirmed with the query plans of MySQL 8.4.13 and SQLite 3.49.1.
