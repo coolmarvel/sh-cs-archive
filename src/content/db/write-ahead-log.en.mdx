@@ -1,0 +1,111 @@
+import { WriteAheadLogScene } from "@/animations/write-ahead-log/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WRITE_AHEAD_LOG_QUIZ } from "./write-ahead-log.quiz";
+
+If a shop looked up and updated the sales book, the stock book and the customer book for every single sale, the line at the counter would never end. So it writes each sale on a slip, one after another, and brings the books up to date when things are quiet.
+
+If the lights go out in the middle of that, no harm is done. Going through the slips again puts the books right.
+
+The slips of a database are its **log**. It is called **WAL**, a write-ahead log, because the log goes to disk ahead of the changed [pages](/en/learn/db/pages-and-full-scan/).
+
+## At a glance
+
+- A database notes every change in a log, in order, and a [commit](/en/learn/db/transaction-all-or-nothing/) only [flushes](/en/learn/db/write-and-flush/) the log.
+- The changed pages stay in memory and go to disk later. So a committed value may not be in the data file yet.
+- There is one rule. Before a page is written to the data file, the log of the changes to that page must already have been flushed.
+- After a crash, the changes are made again by following the log.
+
+## Watch it work
+
+Memory is on top and the disk is below. On a wide screen the pages are on the left and the shelf on the right is the log. On a narrow screen the shelf under the pages is the log. The first scenario pretends that there is no log.
+
+Orange is only in memory and would be lost in a power cut. Green is new and on disk. Gray is a page that is the same in memory and on disk, or a page on disk that still has the old value. Red is memory that has lost power, and pages that contradict each other.
+
+The pills at the top are transactions, blue while running and green once committed. On a wide screen, a blue arrow shows what is being flushed.
+
+`A=70` in the log is the record "A was changed to 70". In the last scenario, a record shows the place that changed on top and the book below. Once flushed, a record is only drawn on the disk side.
+
+<WriteAheadLogScene />
+
+Four places are worth a look.
+
+- Flush the pages, [step 3](?s=0&step=3#anim-1): A goes down again right after it was flushed. Two commits took four writes.
+- Flush the log, [step 3](?s=1&step=3#anim-1): two commits took two writes, both at the end of the log, side by side.
+- Flush the log, [step 4](?s=1&step=4#anim-1): both have committed, and the pages on disk still say 100.
+- Out of order, [step 3](?s=2&step=3#anim-1): the index has the book, the table does not, and nothing is left in the log.
+
+## Why the log is lighter
+
+| | Flushing the pages | Flushing the log |
+|---|---|---|
+| Where it writes | here and there in tables and indexes | in one place, the end of the log |
+| What has to be saved | every changed page as a whole | only what changed |
+| Changing the same page again | the whole page again | one more record |
+
+We added one row to a PostgreSQL table with three indexes. It changed one page of the table and one page of each index, **32 KB** in all. The log took **312 bytes**.
+
+The log file is written in units of 8 KB as well, so committing these 312 bytes really writes **8 KB, once**. That is still lighter than 32 KB in four places. When several transactions commit at once, they may even share the same 8 KB.
+
+That is the figure for pages that had been changed a moment before. Now and then a whole page goes into the log, which takes far more. A later lesson explains when and why.
+
+## What the log says
+
+The log does not hold SQL statements. It says which place on which page was changed, and how. Looked at with `pg_waldump`, the 312 bytes above turned out to be five records.
+
+| Record | Meaning | Bytes taken |
+|---|---|---|
+| `INSERT` | this row was added to page 1372 of the table | 80 |
+| `INSERT_LEAF` | an entry was added to page 550 of the first index | 64 |
+| `INSERT_LEAF` | an entry was added to page 6 of the second index | 64 |
+| `INSERT_LEAF` | an entry was added to page 12 of the third index | 64 |
+| `COMMIT` | this transaction has committed | 40 |
+
+Recovery does not run the statements again either. It finds the page named in the record and changes it as the record says.
+
+## A committed value may not be in the file yet
+
+We changed a row, committed, and read the data file of the table right away. `SELECT` showed the new value, but **the file only had the old one**. The new value was on the page in memory and in the log.
+
+That is why copying the data files of a running server does not give you a backup. Committed values may be missing, and the pages were written at different times.
+
+## Why the order matters
+
+Adding one row changes a page of the table and a page of the index. The two go to disk at different times, so a crash in between can leave only one of them new.
+
+If the log is already on disk, that is fine. Redoing the change on the page that fell behind makes the two agree again. If a page went first, there is nothing to repair the other one from.
+
+The database keeps to this order with a number stamped on every page. That is [the next lesson](/en/learn/db/log-sequence-number/).
+
+## Tables without a log
+
+In PostgreSQL you can create a table that writes no log.
+
+```sql
+CREATE UNLOGGED TABLE visit_today (page text, visitor int);
+```
+
+Adding 100,000 rows wrote 6.4 MB of log for an ordinary table and next to nothing for this one. In return, after we killed the server and started it again, the ordinary table still had its 100,000 rows and this one had **0 rows**.
+
+There is nothing to recover it from, so it is emptied rather than left in an unknown state. Use it only for intermediate results that you can produce again.
+
+## In other databases
+
+MySQL (InnoDB) works the same way and calls this log the **redo log**.
+
+The default in SQLite is the other way round. It copies the old pages to another file and changes the data file directly. After a rollback or a crash, the copies are put back.
+
+If you choose the WAL mode of SQLite, the data file is left alone and the changed pages are appended to a log. They are moved into the data file later.
+
+## Check yourself
+
+<Quiz questions={WRITE_AHEAD_LOG_QUIZ} />
+
+## Sources
+
+- [Write-Ahead Logging (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/wal-intro.html): the rule that data files are written only after the log has been flushed, and why flushing only the log, written in sequence, is cheap
+- [xlog.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/access/transam/xlog.c): the log file is written in whole pages of 8 KB, too
+- [transam/README (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/access/transam/README): a log record holds one change to a page or a small group of pages
+- [File System Level Backup (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/backup-file.html): the server must be shut down before its files can be copied into a usable backup
+- [CREATE TABLE (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/sql-createtable.html): an `UNLOGGED` table writes no log and is emptied after a crash
+- [Write-Ahead Logging (SQLite documentation)](https://www.sqlite.org/wal.html): the difference between the rollback journal and WAL mode
+- The changed pages, the bytes of log, the value in the data file and the row counts after the server was killed come from PostgreSQL 19.0.

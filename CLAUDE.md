@@ -145,6 +145,7 @@ src/
 │   └── player/player.ts                # Frame<S>, 재생 상태 reducer (순수 함수, 자바의 상태 머신 클래스 역할). step-link.ts 는 단계 주소 해석과 조립 (ADR-0010)
 ├── animations/<slug>/                  # frames.ts(scenarios, describe) + frames.test.ts + scene.tsx(장면 도구). <name>-demo.tsx 는 옛 장면
 ├── animations/scenes.test.ts           # 모든 새 장면의 공통 규칙(단계 수, 설명 길이, 두 언어)
+├── animations/scene-keys.test.tsx      # 한 단계 안에서 같은 key 를 쓰는 물건이 없는지 (겹치면 단계를 넘길 때 앞의 물건이 남는다)
 └── mdx-components.tsx                  # MDX 요소 대응: pre -> CodeBlock, table -> sh-table, h2/h3 -> 앵커 id
 e2e/scope.ts                            # e2e 실행 범위 결정(full / changed, 공용 코드 변경 시 자동 full, ADR-0017)
 e2e/stage.spec.ts                       # 모든 새 장면의 크기, 겹침, 넘침, 가운데 놓임을 재는 검사. e2e/test.ts 는 함께 쓰는 test

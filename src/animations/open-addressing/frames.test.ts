@@ -74,7 +74,8 @@ suite("열린 주소법 (CASE-572)", () => {
           flat = add(flat, entryOf(w, hash(w)));
           inside.add(w);
         }
-        for (const x of words) expect(look(flat, x, hash(x)).found).toBe(inside.has(x));
+        // expect 는 느려서 32만 번 부르면 바쁜 PC 에서 제한 시간을 넘는다. 어긋난 열쇠를 모아 한 번만 견준다
+        expect(words.filter((x) => look(flat, x, hash(x)).found !== inside.has(x))).toEqual([]);
       }
     }
   });

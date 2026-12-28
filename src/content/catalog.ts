@@ -66,6 +66,7 @@ import { INDEXES_GROUP } from "./db/indexes.group";
 import { ISOLATION_GROUP } from "./db/isolation.group";
 import { MVCC_GROUP } from "./db/mvcc.group";
 import { LOCKS_GROUP } from "./db/locks.group";
+import { WAL_GROUP } from "./db/wal.group";
 
 export type { CatalogNode, GroupEntry, LessonEntry, LessonStatus, Topic } from "./catalog-model";
 
@@ -406,57 +407,7 @@ export const TOPICS: readonly Topic[] = [
           en: "Why committed data survives a crash: WAL, checkpoints and redo",
         },
         [
-          lesson({
-            slug: "wal-crash-recovery",
-            title: { ko: "WAL 과 장애 복구", en: "WAL and crash recovery" },
-            summary: {
-              ko: "커밋이 WAL 을 디스크에 내린 뒤에야 답하는 까닭, insert, write, flush 위치와 LSN, 나중에 쓰는 더러운 페이지와 체크포인트, kill -9 뒤 REDO 위치부터 다시 하기, 찢어진 페이지와 full_page_writes, 잃을 수 있지만 깨지지 않는 synchronous_commit = off, 위험한 fsync = off, 자바의 flush 와 force, InnoDB 의 리두 로그와 doublewrite",
-              en: "Why a commit answers only after WAL reaches disk, insert, write and flush locations and LSNs, dirty pages written later and checkpoints, redo from the REDO point after kill -9, torn pages and full_page_writes, synchronous_commit = off which can lose but never corrupt, the danger of fsync = off, Java's flush and force, and InnoDB's redo log and doublewrite buffer",
-            },
-            keywords: {
-              ko: [
-                "WAL",
-                "로그 선행 기록",
-                "장애 복구",
-                "지속성",
-                "LSN",
-                "fsync",
-                "체크포인트",
-                "REDO",
-                "더러운 페이지",
-                "공유 버퍼",
-                "full_page_writes",
-                "찢어진 페이지",
-                "synchronous_commit",
-                "비동기 커밋",
-                "pg_waldump",
-                "pg_controldata",
-                "리두 로그",
-                "doublewrite",
-              ],
-              en: [
-                "WAL",
-                "write-ahead log",
-                "crash recovery",
-                "durability",
-                "LSN",
-                "fsync",
-                "checkpoint",
-                "REDO",
-                "dirty page",
-                "shared buffers",
-                "full_page_writes",
-                "torn page",
-                "synchronous_commit",
-                "asynchronous commit",
-                "pg_waldump",
-                "pg_controldata",
-                "redo log",
-                "doublewrite",
-              ],
-            },
-            status: "published",
-          }),
+          WAL_GROUP,
           lesson({
             slug: "replication",
             title: { ko: "복제와 WAL 보내기", en: "Replication and WAL shipping" },

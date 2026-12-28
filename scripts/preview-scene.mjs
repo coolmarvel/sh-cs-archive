@@ -24,11 +24,16 @@ const scenes = process.env.SCENE_DIR ?? join(src, "animations");
 // ---- 1. 장면을 묶는다. ScenePlayer 만 "고른 단계 하나를 그리는 것" 으로 바꿔치기한다 (자바의 테스트 대역)
 const VIRTUAL = {
   "virtual:kit": `export * from "@/components/stage/index"; export { ScenePlayer } from "virtual:player";`,
-  "virtual:player": `import { Stage } from "@/components/stage/stage";
+  "virtual:player": `import { Stage, flattenActors } from "@/components/stage/stage";
     export function ScenePlayer({ scenarios, describe, children }) {
-      const { s, i } = globalThis.__preview;
+      const { s, i, twins } = globalThis.__preview;
       const { state } = scenarios[s].frames[i];
-      return <Stage label={describe(state)}>{(view) => children(state, view)}</Stage>;
+      return <Stage label={describe(state)}>{(view) => {
+        const drawn = children(state, view);
+        const keys = flattenActors(drawn).map((actor) => actor.key);
+        for (const key of keys) if (keys.indexOf(key) !== keys.lastIndexOf(key)) twins.add(key);
+        return drawn;
+      }}</Stage>;
     }`,
   "virtual:entry": `import { renderToStaticMarkup } from "react-dom/server";
     import { LocaleProvider } from "@/lib/i18n/locale-context";
@@ -36,7 +41,7 @@ const VIRTUAL = {
     export { scenarios } from "@/animations/${slug}/frames";
     const Scene = Object.values(scene).find((v) => typeof v === "function");
     export function draw(locale, s, i) {
-      globalThis.__preview = { s, i };
+      globalThis.__preview = { s, i, twins: new Set() };
       return renderToStaticMarkup(<LocaleProvider locale={locale}><Scene /></LocaleProvider>);
     }`,
 };
@@ -264,7 +269,7 @@ function write(el, env, at, list) {
   return `<${el.tag}${text}>${inside}</${el.tag}>`;
 }
 
-// ---- 4. 어림 검사: 작은 글자, 그림 밖, 글자끼리 겹침, 상자 넘침, 가운데 놓임
+// ---- 4. 어림 검사: 작은 글자, 그림 밖, 글자끼리 겹침, 상자 넘침, 가운데 놓임. key 가 겹치는 물건은 5에서 본다
 const problems = new Set();
 function audit(list, vb, where, all) {
   const texts = list.filter((o) => o.kind === "text");
@@ -321,8 +326,12 @@ for (const [s, scenario] of scenarios(locale).entries()) {
     wide: { l: Infinity, r: -Infinity, t: Infinity, b: -Infinity },
     narrow: { l: Infinity, r: -Infinity, t: Infinity, b: -Infinity },
   };
-  for (const [i, frame] of scenario.frames.entries())
-    for (const svg of parse(draw(locale, s, i))) {
+  for (const [i, frame] of scenario.frames.entries()) {
+    const drawing = parse(draw(locale, s, i));
+    // 단계를 넘길 때 앞의 물건이 남아 겹친다. 단계마다 새로 그린 이 그림에는 보이지 않는다
+    for (const key of globalThis.__preview.twins)
+      problems.add(`시나리오 ${s} 단계 ${i}: 같은 key 를 둘이 씀 ${key}`);
+    for (const svg of drawing) {
       const [, , w, h] = svg.attrs.viewBox.split(" ").map(Number);
       const kind = w < 600 ? "narrow" : "wide";
       const list = [];
@@ -332,6 +341,7 @@ for (const [s, scenario] of scenarios(locale).entries()) {
       audit(list, { w, h }, `시나리오 ${s} 단계 ${i} ${kind}`, all[kind]);
       cells[kind].push({ w, h, inner, caption: `${i}. ${frame.caption}` });
     }
+  }
   for (const [kind, k, columns] of [
     ["wide", 0.66, 2],
     ["narrow", 0.8, 4],

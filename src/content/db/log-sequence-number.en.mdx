@@ -1,0 +1,133 @@
+import { LogSequenceNumberScene } from "@/animations/log-sequence-number/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { LOG_SEQUENCE_NUMBER_QUIZ } from "./log-sequence-number.quiz";
+
+Suppose you keep a diary on a scroll that never ends. It has no page numbers, so you say where an entry is by its distance from the beginning, in centimeters.
+
+That number only ever grows. Compare two of them and you know which entry came first. Subtract one from the other and you know how much was written in between.
+
+The log of a database gives positions in the same way, only in bytes instead of centimeters. Such a position is called an **LSN**, a log sequence number.
+
+## At a glance
+
+- An LSN says how many bytes from the beginning of the [log](/en/learn/db/write-ahead-log/) a place is. It grows with every record.
+- A commit is done once the log has been flushed up to the end of its own record.
+- Every page is stamped with the LSN of the last record that changed it. Until the log has been flushed up to there, the page is not written to disk.
+- Subtract one LSN from another and you get a number of bytes.
+
+## Watch it work
+
+The band at the top is the log, and the numbers below it are positions. The marker above the band shows how far records have been added, and the marker below it how far the log has been flushed to disk.
+
+At the bottom of the first scenario is the difference between the two. At the bottom of the second one are two pages, each with its copy in memory on top and its copy on disk below. That scenario starts when the log has been flushed up to 1072.
+
+Orange is only in memory, green is on disk, and gray is a page in memory that is the same on disk. A dashed outline is the empty place for the next records, or a page on disk that still has the old value. A blue arrow is something about to go to disk.
+
+The markers and number boxes for the positions are orange for insert and green for flush. A difference of 0 is gray.
+
+The pill at the top is a transaction, blue while making changes, orange while waiting and green once committed. In the second scenario, the pill says whether that page may be written now.
+
+<LogSequenceNumberScene />
+
+Four places are worth a look.
+
+- Adding records, [step 2](?s=0&step=2#anim-1): two changes have been made, and the flush position has not moved. 144 bytes are only in memory.
+- Adding records, [step 4](?s=0&step=4#anim-1): the flush position reaches the end of the commit record, and T1 gets its answer.
+- Writing a page, [step 1](?s=1&step=1#anim-1): A is stamped 1072, and the log is on disk up to there. It may be written.
+- Writing a page, [step 3](?s=1&step=3#anim-1): B is stamped 1144, and the log is not there yet. The log goes first.
+
+## Asking for three positions
+
+PostgreSQL can tell you three different positions.
+
+| Function | Meaning |
+|---|---|
+| `pg_current_wal_insert_lsn()` | insert position: records have been added to the log in memory up to here |
+| `pg_current_wal_lsn()` | [write](/en/learn/db/write-and-flush/) position: handed to the operating system up to here |
+| `pg_current_wal_flush_lsn()` | flush position: on the storage device up to here |
+
+We changed two accounts, committed, and asked at every step.
+
+| When | Insert position | Write and flush positions |
+|---|---|---|
+| before the changes | `0/018A0C30` | `0/018A0C30` |
+| after changing A | `0/018A0C78` | `0/018A0C30` |
+| after changing B | `0/018A0CC0` | `0/018A0C30` |
+| after the commit | `0/018A0CE8` | `0/018A0CE8` |
+
+During the changes only the insert position moves, and at the commit all three are equal again.
+
+In a transaction that changes a lot, the other two follow even before the commit, because a process in the background keeps flushing the pages of the log that are full. And when another transaction commits in the meantime, every record in front of its commit record goes down as well, including those of this transaction.
+
+## How to read `0/018A0C30`
+
+An LSN is a single 64-bit number. Because it is long, it is written as two halves in hexadecimal with a slash in between.
+
+The `0` is the upper half and `018A0C30` the lower half. In decimal, that is 25,824,304. Up to version 18, PostgreSQL drops the leading zeros of the lower half and shows `0/18A0C30`.
+
+You hardly ever have to work it out by hand. The database subtracts for you.
+
+```sql
+SELECT '0/018A0CE8'::pg_lsn - '0/018A0C30'::pg_lsn;
+```
+
+The answer is 184: two changes with a record of 72 bytes each, and a commit record of 40 bytes.
+
+## The LSN on a page
+
+A PostgreSQL page starts with the position where the last record that changed it ends. The `pageinspect` extension, an add-on that only superusers can use, shows it.
+
+```sql
+SELECT lsn FROM page_header(get_raw_page('account', 0));
+```
+
+In the experiment above, both accounts were on the same page. When we asked after the commit, the page in memory was stamped `0/018A0CC0`, the end of the record that changed B.
+
+When we read the data file itself, it still had an older position, `0/018A0A08`. The page had not been written yet.
+
+Before a page is written to disk, this number is compared with the flush position. If the flush position has not got that far, the log is flushed first. There is no need to look up which records changed the page. Comparing a single number is enough.
+
+## The names of the log files
+
+The log is one long sequence, but on disk it is cut into files, 16 MB each by default. The LSN also tells you which file it is.
+
+```sql
+SELECT pg_walfile_name('0/018A0C30');
+```
+
+The answer is `000000010000000000000001`. Read it in groups of eight digits.
+
+| Digits | Meaning |
+|---|---|
+| `00000001` | the timeline, which goes up when you recover from a backup and its archived log, or when a standby becomes the new primary |
+| `00000000` | the upper half of the LSN |
+| `00000001` | the lower half of the LSN without its last six digits, padded with zeros in front |
+
+Six hexadecimal digits can name 16,777,216 places, which is exactly 16 MB. So the six digits that were left off are the place inside that file.
+
+## What it is used for
+
+| Task | What the LSN tells |
+|---|---|
+| committing | is the log on disk up to my record? |
+| writing a page | is the log on disk up to the record that changed this page? |
+| recovering | does this page already contain the change of this record? |
+| [replication](/en/learn/db/replication/) | how many bytes is the standby behind? |
+
+The LSN of MySQL (InnoDB) means the same and is written in decimal. In the `LOG` section of `SHOW ENGINE INNODB STATUS` you find the insert position (`Log sequence number`) and the flush position (`Log flushed up to`).
+
+## Check yourself
+
+<Quiz questions={LOG_SEQUENCE_NUMBER_QUIZ} />
+
+## Sources
+
+- [WAL Internals (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/wal-internals.html): an LSN is a byte position in the log, and the 16 MB files and their names
+- [pg_lsn Type (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/datatype-pg-lsn.html): a 64-bit number written as two hexadecimal numbers, and subtraction
+- [System Administration Functions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/functions-admin.html): the functions for the three positions, and `pg_walfile_name`
+- [transam/README (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/access/transam/README): a page is written only after the log has been flushed up to its LSN, and how recovery compares them
+- [xlog.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/access/transam/xlog.c): the background process that flushes full pages of the log
+- [pg_lsn.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/utils/adt/pg_lsn.c): the lower half is padded to eight digits. The same file of version 18 does not pad it
+- [pageinspect (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/pageinspect.html): the function that reads the start of a page, and that only superusers can use it
+- [Continuous Archiving (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/continuous-archiving.html): the timeline at the start of the file name
+- We saw the positions and the bytes on PostgreSQL 19.0, and checked the InnoDB names on MySQL 8.4.

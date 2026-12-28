@@ -1,0 +1,102 @@
+import { GroupCommitScene } from "@/animations/group-commit/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { GROUP_COMMIT_QUIZ } from "./group-commit.quiz";
+
+The elevator has just left the ground floor. Until it comes back down, more and more people gather in front of it. It then carries everybody who has been waiting, all in one trip.
+
+One trip per person would have taken far longer. Flushing the log for a commit works the same way: commits ride together. This is called **group commit**.
+
+## At a glance
+
+- When the log is [flushed](/en/learn/db/write-and-flush/), every record added up to then goes down, no matter whose it is.
+- Commits that gather while one flush is running are all finished by the next one. This happens without any setting.
+- So when many connections commit at the same time, there are far more commits than flushes.
+- With a single connection there is nobody to share the ride with. To add a lot of rows, put many of them into one transaction.
+
+## Watch it work
+
+From top to bottom are the transactions that want to commit, the log in memory, and the log on disk. The numbers at the very top are the commits finished so far and the flushes, including the one in progress.
+
+Orange is waiting, blue is the one doing the flush and the records going down, and green is a transaction that has its answer or a record on disk. A dashed outline is a transaction that has not arrived yet.
+
+The blue frame shows which records go down in one flush, and the arrow is their way to disk.
+
+<GroupCommitScene />
+
+Four places are worth a look.
+
+- One by one, [step 4](?s=0&step=4#anim-1): three commits took three flushes.
+- All at once, [step 1](?s=1&step=1#anim-1): they are too late for the flush that has already left, so they wait.
+- All at once, [step 3](?s=1&step=3#anim-1): T2 flushes, and the records of T3 and T4 go down with its own.
+- Wait a little, [step 3](?s=2&step=3#anim-1): three commits, one flush. In return, T1 got its answer later.
+
+## Why flushing for others is fine
+
+The log is one continuous sequence. Flushing it up to some [position](/en/learn/db/log-sequence-number/) means flushing every record before that as well. Flush up to the record that was added last, and all the others come along.
+
+A transaction only needs its own record to be on disk. It does not matter who put it there. So sharing a flush does not weaken what "committed" means.
+
+## They gather by themselves
+
+In PostgreSQL, a connection that commits flushes the log itself, and only one connection can do so at a time. The others wait until it is done.
+
+When a waiting connection wakes up, it first checks whether somebody else has already flushed its record. If so, it answers right away. If not, one of them steps forward and flushes everything that has been added by then.
+
+So the busier it gets, the more goes down in one flush. And the longer a storage device takes for a flush, the more gathers in the meantime.
+
+MySQL (InnoDB) has a separate thread that flushes the log. A commit waits for the news that the flush has got to its position. Many commits still share one flush.
+
+## Adding connections
+
+With `pgbench`, a tool that comes with PostgreSQL, several connections kept changing one row and committing, over and over without a pause. Each time the row was picked at random from 100,000.
+
+| Connections committing at once | Commits per second | Flushes per second | Commits per flush |
+|---|---|---|---|
+| 1 | 1,800 | 1,800 | 1 |
+| 4 | 4,400 | 2,200 | 2 |
+| 16 | 16,000 | 2,000 | 8 |
+| 64 | 53,000 | 1,700 | 31 |
+
+The number of flushes hardly differs, yet 64 connections commit about thirty times as much as one.
+
+Each flush carries about half of the connections. While one half is being flushed, the other half adds its records and waits for the next turn.
+
+## With just one connection
+
+There are no other commits to share a flush with, so each commit takes one. If one connection has a lot of rows to add, put many of them into one transaction to have fewer commits.
+
+| How 1,000 rows are added | Time taken | Flushes | Log added |
+|---|---|---|---|
+| a commit after each row | 470 ms | 1,000 | 104 KB |
+| all in one transaction | about 10 ms | 1 | 64 KB |
+
+Both times the rows were added by a loop inside the server. If a program sends the statements one by one, the round trips come on top. Even on the same PC, the single transaction then took 40 to 70 ms.
+
+The log file is written in units of 8 KB, so committing after each row writes the last 8 KB again and again. What really went to the file was 8.3 MB against 74 KB, a much bigger difference than in the log added.
+
+In return, if something fails halfway, all rows of the batch are rolled back. Very large batches also keep the transaction [open for long](/en/learn/db/old-snapshots-block-cleanup/), so choose a moderate size.
+
+## Waiting a little on purpose
+
+If you set `commit_delay` in PostgreSQL, whoever is about to flush the log pauses for that long first, in the hope that more commits will gather. The default is 0, which means no waiting.
+
+When nobody else comes, waiting only delays the answer. So it only waits while at least `commit_siblings` other transactions are running, 5 by default. The scene makes do with three.
+
+In our experiment it did harm. With 64 connections and a wait of one millisecond, each flush carried 63 commits instead of 31, but the commits per second dropped from roughly 50,000 to roughly 4,000. A flush only takes half a millisecond here, and when asked to pause for one, Windows rested for about 15.
+
+With many connections, what gathers by itself is often enough. But the harm here came from Windows resting longer than asked, so another operating system may give a different result.
+
+If you want to try it, the documentation suggests starting with half the time of one flush and measuring with your real workload.
+
+## Check yourself
+
+<Quiz questions={GROUP_COMMIT_QUIZ} />
+
+## Sources
+
+- [WAL Configuration (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/wal-configuration.html): commits that wait for the previous flush are grouped even with `commit_delay` at 0, and a value to start with
+- [Write-Ahead Logging (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/wal-intro.html): one flush of the log can commit many transactions
+- [Write Ahead Log settings (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-wal.html): what `commit_delay` and `commit_siblings` mean, and their defaults
+- [xlog.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/access/transam/xlog.c): a waiting connection first checks whether its record has been flushed already, a flush takes along everything added so far, and the log file is written in units of 8 KB
+- [log0write.cc (MySQL 8.4 source)](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/log/log0write.cc): the thread that flushes the log, and those who wait for it
+- The counts, times and log sizes come from PostgreSQL 19.0 on the NVMe SSD of a Windows PC. They are the median of three to five runs, with `fdatasync` as the method for flushing the log.

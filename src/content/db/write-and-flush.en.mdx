@@ -1,0 +1,101 @@
+import { WriteAndFlushScene } from "@/animations/write-and-flush/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WRITE_AND_FLUSH_QUIZ } from "./write-and-flush.quiz";
+
+Leave a letter at the front desk of an office building, and you hear "got it" right away. But the letter is still in the building. If the desk catches fire that night, the letter is gone as well.
+
+If the letter really has to arrive, you wait until you are told that the post office has it. Putting something into a file also takes two steps. Here we call the first one a **write** and the second one a **flush**.
+
+## At a glance
+
+- When you write to a file, the text first goes into the memory of the operating system. The answer "written" means that it got that far.
+- Sending it on to the storage device and waiting until that is done is a **flush**. Only after this answer can you count on it surviving a power cut.
+- If only the program dies, what it has already written stays. The operating system flushes it later.
+- A flush is much slower than a write. So when you write in many small pieces, speed depends on how often you flush.
+
+## Watch it work
+
+From top to bottom are the memory of the program, the memory of the operating system, and the storage device. The box is "order 7", which should be kept in a file.
+
+An orange box is only in memory and would be lost in a power cut. A green box is on the storage device, and a gray one is a copy of something that is on the storage device as well. A dashed outline is an empty place, and a red area is one that is off.
+
+The pill at the top is what the program knows right now. Blue is the answer "written", orange means waiting, green is the answer "flushed" or "in the file", and red is "not in the file".
+
+A blue arrow is the way down, and a green arrow is the way back up when the file is read again.
+
+<WriteAndFlushScene />
+
+Four places are worth a look.
+
+- Write only, [step 1](?s=0&step=1#anim-1): the answer "written" has come, and the storage device is still empty.
+- Write only, [step 3](?s=0&step=3#anim-1): after the restart it is not in the file, even though the answer had come.
+- Write, then flush, [step 2](?s=1&step=2#anim-1): the answer only comes once the storage device has it.
+- Only the program dies, [step 1](?s=2&step=1#anim-1): the program is dead, and the copy it handed to the system is still there.
+
+## Why it is not saved right away
+
+Storage is much slower than memory. So the operating system collects writes in its own memory and flushes them later. If the same place was changed several times, only the last version has to go down.
+
+The parts that have not been flushed yet are called [dirty pages](/en/learn/os/dirty-pages-and-reclaim/). When to flush them is up to the operating system. By default, Linux wakes up every 5 seconds and flushes what was changed more than 30 seconds ago.
+
+So if you only write, you can lose about the last 30 seconds.
+
+It is different when just the program dies. We killed a program that had handed text to the system but never flushed it, opened the file, and the text was there. But if a library was still collecting text in the program's own memory, that part dies with the program.
+
+## How much slower is it?
+
+We appended 100 bytes to a file 1,000 times.
+
+| Method | Time taken |
+|---|---|
+| 1,000 writes, no flush | 2.1 ms |
+| a flush after each write | 490 ms |
+| 1,000 writes, then one flush | 2.4 ms |
+
+Flushing after each write was about two hundred times slower. But collecting everything and flushing once hardly differs from not flushing at all. When you write many small pieces like this, the time depends on **how often you flush** rather than on how much you write.
+
+Collecting has its price, too. If the power goes out before the flush, you can lose everything collected so far.
+
+## What a flush is called
+
+A flush is something you ask the operating system for, and the name varies.
+
+| Name | What it flushes |
+|---|---|
+| `fsync` | the contents of the file and also its details, such as its size and the time of the last change |
+| `fdatasync` | the contents and only those details that are needed to read them back |
+| `FlushFileBuffers` | everything that is buffered for the file, on Windows |
+
+On Linux there is one more thing to do for a new file. The name of a file is kept in its directory, so the directory has to be flushed as well for the name to survive.
+
+## Storage devices have memory, too
+
+Hard disks and SSDs have a small memory of their own and keep what they receive there for a moment. A power cut empties it as well. So a flush also tells the device to write out what is still in there.
+
+Some devices do not do as they are told. According to the PostgreSQL documentation, many SSDs behave like that by default, and it names a tool for testing this. There are also devices with a battery that protects this memory during a power cut.
+
+## When a flush fails
+
+A flush can fail as well. If you call it again and hear "success", that is no reason to relax. Depending on the operating system, the contents that failed may already have been dropped from memory.
+
+So with default settings, when PostgreSQL fails to flush a data file, it does not try again. It stops itself and then recovers from the log it keeps separately.
+
+## When to say "saved"
+
+If you answer after the write, you are fast, but you may lose something you have confirmed. If you answer after the flush, you are slower, but what you confirmed stays.
+
+When a database says that a transaction has committed, it normally means the second. To do that without being slow, it has to choose well what to flush. That is [the next lesson](/en/learn/db/write-ahead-log/).
+
+## Check yourself
+
+<Quiz questions={WRITE_AND_FLUSH_QUIZ} />
+
+## Sources
+
+- [write(2) (Linux manual)](https://man7.org/linux/man-pages/man2/write.2.html): a successful write does not mean that the data is on disk
+- [fsync(2) (Linux manual)](https://man7.org/linux/man-pages/man2/fsync.2.html): waiting until the device reports that it is done and flushing the cache inside the device, the difference from `fdatasync`, and flushing the directory as well
+- [/proc/sys/vm (Linux 6.12 kernel documentation)](https://www.kernel.org/doc/html/v6.12/admin-guide/sysctl/vm.html) and [page-writeback.c (Linux 6.12 source)](https://github.com/torvalds/linux/blob/v6.12/mm/page-writeback.c): how often Linux flushes in the background, and the defaults
+- [FlushFileBuffers (Microsoft documentation)](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-flushfilebuffers): the flush of Windows
+- [Reliability (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/wal-reliability.html): caches inside the device, SSDs that do not honor a flush, and devices with a battery
+- [Error Handling (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-error-handling.html): why it is dangerous to retry after a failed flush, and why PostgreSQL stops
+- We measured the times on the NVMe SSD of a Windows PC. They are the median of five runs.

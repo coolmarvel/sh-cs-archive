@@ -947,8 +947,8 @@ PACS 뷰어, 메신저 PC 판)의 문법을 지금 기술로 다시 만든다.
 - 물건은 입체다: 빛은 왼쪽 위, 두께는 오른쪽 위. 상자는 앞면, 윗면, 옆면 셋이고 지금 보는 것은 떠오른다(`lift`). 받침 그림자는 아래 하나.
 - 색은 뜻이다(`tone.ts`, 값은 `stage.css` 의 `--tone-*`): idle 아직, active 지금, done 끝남, focus 가리키거나 바뀐 값, danger 막히거나 버려짐, violet 과 teal 두 무리, dark 배경 물건, ghost 빈 자리. 물건 위 글자와 무대 위 글자의 대비는 4.5 이상(`stage-kit.test.ts`).
 - 주인공 하나, 한꺼번에 아홉 개 안팎. 모퉁이에 범례, 시각, 명령 줄을 두지 않는다. 글자 대신 물건(장치, 상자, 줄, 쌓음, 나무, 자물쇠, 눈금)으로 보인다.
-- 같은 물건은 같은 `key`. 장면마다 CSS 를 더하지 않고, 모자란 것은 도구에 같은 모양으로 더한다.
-- 검사: `e2e/stage.spec.ts`(크기, 겹침, 넘침, 글자 크기, 가운데, 설명 줄 수)와 `src/animations/scenes.test.ts`(단계 수, 설명 길이, 두 언어). 둘 다 `scene.tsx` 가 있는 폴더를 저절로 찾는다.
+- 같은 물건은 같은 `key`, 다른 물건은 다른 `key`. 장면마다 CSS 를 더하지 않고, 모자란 것은 도구에 같은 모양으로 더한다.
+- 검사: `e2e/stage.spec.ts`(크기, 겹침, 넘침, 글자 크기, 가운데, 설명 줄 수), `src/animations/scenes.test.ts`(단계 수, 설명 길이, 두 언어), `src/animations/scene-keys.test.tsx`(한 단계 안에서 겹친 `key`). 모두 `scene.tsx` 가 있는 폴더를 저절로 찾는다.
 
 #### 옛 장면 (`plans/0005-small-lessons.md` 차례로 바뀌고, 바뀌면 그 줄을 지운다)
 
