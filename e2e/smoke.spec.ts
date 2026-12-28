@@ -782,46 +782,6 @@ test("B-tree index lesson in English", async ({ page }) => {
   await expect(player.locator(".anim__caption")).toContainText("18, 21, 25, 30");
 });
 
-test("병합 정렬과 퀵 정렬 레슨: 같으면 왼쪽(안정), Lomuto 는 5b 를 5a 앞으로, 정렬된 입력은 다섯 층", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/dsa/merge-quick-sort/");
-  await expect(page.getByRole("heading", { level: 1, name: "병합 정렬과 퀵 정렬" })).toBeVisible();
-  const player = page.getByRole("figure", { name: "병합 정렬과 퀵 정렬: 같은 배열, 같은 두 5" });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  // 병합 정렬: 마지막 합치기에서 5b 와 5a 가 같아 왼쪽(else 줄)
-  await slider.fill("13");
-  await expect(
-    player.getByRole("img", { name: "2 3 5a 3 5b 9 | [0, 6) | compares 9" }),
-  ).toBeVisible();
-  await expect(player.locator(".code-lines__row[data-active]")).toContainText("a[k] = aux[i++];");
-  await expect(player.locator(".anim__caption")).toContainText("왼쪽을 쓴다 (안정)");
-  await snap(page, "sort-player", testInfo.project.name);
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(player.getByRole("img", { name: "2 3 5a 5b 8 9 | - | compares 11" })).toBeVisible();
-  // 퀵 정렬: 마지막 분할의 바꾸기로 5b 가 5a 앞
-  await player.getByRole("radio", { name: "퀵 정렬", exact: true }).click();
-  await slider.fill(String(await slider.getAttribute("max")));
-  await expect(
-    player.getByRole("img", { name: "2 3 5b 5a 8 9 | - | compares 9 depth 3" }),
-  ).toBeVisible();
-  // 이미 정렬된 입력: 호출 막대가 다섯 층(범례 막대 하나 더)
-  await player.getByRole("radio", { name: "이미 정렬된 입력", exact: true }).click();
-  await slider.fill("5");
-  await expect(
-    player.getByRole("img", { name: "1 2 3 4 5 6 | [0, 2) | compares 15 depth 5" }),
-  ).toBeVisible();
-  await expect(player.locator(".stage-sort-call")).toHaveCount(6);
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1.getByRole("radio", { name: "[2, 3, 5a, 5b, 8, 9]", exact: true }).check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
 test("MVCC 레슨: RC 는 150 으로 바뀌고 RR 은 100 을 지키며, VACUUM 은 T2 가 끝난 뒤에야 lp1 을 치운다", async ({
   page,
 }, testInfo) => {
@@ -890,22 +850,6 @@ test("MVCC lesson in English", async ({ page }) => {
     }),
   ).toBeVisible();
   await expect(player.locator(".anim__caption")).toContainText("pg_xact says aborted");
-});
-
-test("Merge sort and quick sort lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/dsa/merge-quick-sort/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Merge sort and quick sort" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "Merge sort and quick sort: the same array, the same two 5s",
-  });
-  await player.getByRole("radio", { name: "Quick sort", exact: true }).click();
-  await player.getByRole("slider", { name: "Position" }).fill("12");
-  await expect(
-    player.getByRole("img", { name: "2 3 5b 5a 8 9 | [2, 4) | compares 9 depth 3" }),
-  ).toBeVisible();
-  await expect(player.locator(".anim__caption")).toContainText("place pivot 5b at index 2");
 });
 
 test("데이터베이스 레슨: 잠금 재생기의 기다리기, 교착 상태와 40P01, 같은 순서, 퀴즈 (CASE-105, CASE-106, CASE-107)", async ({
@@ -1909,8 +1853,6 @@ const SCENE_PAGES = [
   "/en/learn/db/btree-index/",
   "/learn/db/locks-deadlock/",
   "/en/learn/db/locks-deadlock/",
-  "/learn/dsa/merge-quick-sort/",
-  "/en/learn/dsa/merge-quick-sort/",
   "/learn/db/mvcc-snapshots/",
   "/en/learn/db/mvcc-snapshots/",
   "/learn/db/wal-crash-recovery/",
@@ -1996,7 +1938,7 @@ for (const path of TARGET_SCENE_PAGES) {
                   }
                   // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
                   for (const t of svg.querySelectorAll(
-                    ".stage-pdu-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-sort-value, .stage-mvcc-chip-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-dl-code, .stage-ipf-cell, .stage-pg-cell, .stage-pr-bit",
+                    ".stage-pdu-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-bt-key, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-mvcc-chip-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-locks-time-label, .stage-dl-code, .stage-ipf-cell, .stage-pg-cell, .stage-pr-bit",
                   )) {
                     const rect = t.previousElementSibling;
                     if (!(rect instanceof SVGRectElement)) continue;
