@@ -100,6 +100,7 @@ status: draft
 | CASE-003 | 정상 | 재생기 마지막 단계에서 재생 | 단계 0 부터 자동 진행, 마지막에서 정지 | PLAYER-002 | `src/lib/player/player.test.ts`, e2e |
 | CASE-004 | 경계 | 프레임 1개뿐인 애니메이션에서 재생 | 재생하지 않음 | PLAYER-002 | `src/lib/player/player.test.ts` |
 | CASE-005 | 실패 | 목록에 없는 주소 `/learn/nope/missing/` | 404 화면(한국어 + 영어 안내), 상태 코드 404 | ADR-0002 결정 2, ADR-0003 | `e2e/smoke.spec.ts` |
+| CASE-703 | 실패 | 배포가 바뀌는 순간처럼 화면 파일이 잠깐 없음, 계속 없음, 스크립트가 던진 오류 | 잠깐이면 아무것도 누르지 않아도 쪽을 한 번 다시 열어 단추가 듣는다. 계속 없으면 한 번만 다시 열고 글은 그대로 읽힌다. 스크립트가 멈추면 두 언어 안내와 새로고침 단추 | ADR-0020 | `e2e/recover.spec.ts`, `src/lib/recover-files.test.ts` |
 | CASE-006 | 정상 | TCP, 클라이언트 ISN 1000, 서버 ISN 5000 | SYN seq=1000, SYN-ACK seq=5000 ack=1001, ACK seq=1001 ack=5001 | NET-001 | CASE-066 으로 구현 |
 | CASE-007 | 정상 | 너비 우선 탐색 기본: 일곱 곳 A ~ G 와 선 여덟, 시작 A, 이웃은 이름 차례 | 꺼낸 차례 A B C D E F G, 거리 0 1 1 2 2 2 3, 곳마다 한 번만 줄에 섬, 온 곳을 되짚으면 A B E G. 옛 큰 레슨의 사례를 새 장면이 이음(그래프는 새 장면의 것) | DSA-001 | `src/animations/bfs-ring-by-ring/frames.test.ts`, `src/animations/bfs-shortest-path/frames.test.ts`, 퀴즈 |
 | CASE-008 | 정상 | (대체됨) users, orders 예시 | 직원과 부서 예시(CASE-034, CASE-035)로 바꿨다가 v1.60.0 부터 주문과 손님 예시가 이음 | DB-001 | CASE-618 참고 |

@@ -905,7 +905,8 @@ test("옛 장면 레슨의 단계 링크는 있는 재생기, 시나리오, 단�
     }
   }
   expect(bad).toEqual([]);
-  if (E2E_SCOPE.mode === "full") expect(checked).toBeGreaterThan(100);
+  // 남은 옛 장면 레슨은 둘이고 단계 링크는 그중 replication 에만 있다. 선택자가 어긋나 하나도 못 보는 일만 막는다
+  if (E2E_SCOPE.mode === "full") expect(checked).toBeGreaterThan(0);
 });
 test("재생기에 초점이 있는 동안만 상태 줄에 키 안내가 보이고, 터치 화면에서는 보이지 않는다", async ({
   page,

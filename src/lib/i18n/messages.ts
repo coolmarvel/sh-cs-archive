@@ -56,6 +56,12 @@ const ko = {
     lead: "주소가 바뀌었거나 아직 준비 중인 레슨입니다. 목차에서 다시 골라 주세요.",
     home: "홈으로",
   },
+  broken: {
+    title: "화면을 불러오지 못했습니다",
+    lead: "새 버전이 막 올라왔거나 네트워크가 잠깐 끊긴 것일 수 있습니다. 보통은 몇 초 안에 저절로 다시 열립니다. 그대로라면 새로고침을 눌러 주세요.",
+    reload: "새로고침",
+    home: "홈으로",
+  },
   player: {
     controls: "재생 조작",
     first: "처음으로",
@@ -168,6 +174,12 @@ const en: Messages = {
   notFound: {
     title: "Page not found",
     lead: "The address may have changed, or the lesson is not ready yet. Pick one from the contents.",
+    home: "Go home",
+  },
+  broken: {
+    title: "This page could not be loaded",
+    lead: "A new version may have just gone up, or the network may have dropped for a moment. The page usually opens again by itself within a few seconds. If it does not, reload it.",
+    reload: "Reload",
     home: "Go home",
   },
   player: {

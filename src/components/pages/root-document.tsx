@@ -6,6 +6,7 @@ import { AppShell } from "@/components/shell/app-shell";
 import type { Locale } from "@/lib/i18n/config";
 import { LocaleProvider } from "@/lib/i18n/locale-context";
 import { getMessages } from "@/lib/i18n/messages";
+import { RECOVER_SCRIPT } from "@/lib/recover-files";
 
 export function rootMetadata(locale: Locale): Metadata {
   const m = getMessages(locale);
@@ -24,6 +25,10 @@ export const rootViewport: Viewport = {
 export function RootDocument({ locale, children }: { locale: Locale; children: ReactNode }) {
   return (
     <html lang={locale}>
+      {/* eslint-disable-next-line @next/next/no-head-element -- next/head 는 옛 pages 라우터의 것이다 */}
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: RECOVER_SCRIPT }} />
+      </head>
       <body className="sh-root">
         <LocaleProvider locale={locale}>
           <AppShell locale={locale}>{children}</AppShell>

@@ -1,7 +1,7 @@
 ---
 title: 배포 가이드 (Vercel 운영, 로컬 Docker)
 created: 2026-12-16
-updated: 2026-12-26
+updated: 2026-12-29
 status: current
 ---
 
@@ -13,7 +13,7 @@ status: current
 
 - 운영 주소: https://sh-cs-archive.coolmarvel.com (Vercel 프로젝트 `sh-cs-archive`). https://sh-cs-archive.vercel.app 도 같은 배포를 연다
 - 도메인: 사용자가 Lightsail DNS 에 `sh-cs-archive` CNAME 을 Vercel 이 준 `vercel-dns-017.com` 아래 이름으로 걸었다(2026-12-16). 인증서는 Vercel 이 발급하고 갱신한다. sh-web-editor 와 sh-design-system 도 같은 방식
-- 설정 파일: `vercel.json`(빌드 `npm run build`, 출력 `out`, 끝 슬래시, 보안 머리글, 정적 파일 캐시), `.vercelignore`(업로드에서 뺄 것, 모두 `/` 루트 기준), `package.json` 의 `engines.node` `24.x`
+- 설정 파일: `vercel.json`(빌드 `npm run build`, 출력 `out`, 끝 슬래시, 보안 머리글. 캐시 규칙은 두지 않는다, ADR-0020), `.vercelignore`(업로드에서 뺄 것, 모두 `/` 루트 기준), `package.json` 의 `engines.node` `24.x`
 
 ### 평소: 푸시가 곧 배포
 
@@ -46,8 +46,17 @@ B=https://sh-cs-archive.coolmarvel.com
 curl -s -o /dev/null -w "%{http_code}\n" $B/                 # 200
 curl -s -o /dev/null -w "%{http_code} %{redirect_url}\n" $B/learn/os   # 308 -> /learn/os/
 curl -sI $B/ | grep -i "server\|nosniff\|referrer"            # server: Vercel
+curl -sI $B/_next/static/chunks/none.js | grep -i cache-control   # 없는 파일: max-age=0. immutable 이면 안 된다
 E2E_BASE_URL=$B npx playwright test -g "<시험 이름>"            # e2e 를 운영 주소에
 ```
+
+### 쪽은 200 인데 화면이 안 뜰 때
+
+"화면을 불러오지 못했습니다" 나 "This page couldn't load" 는 서버가 아니라 브라우저 안의 스크립트가 멈춘 것이다. `curl` 의 200 만으로 멀쩡하다고 보지 않는다.
+
+1. 배포가 바뀌는 몇 초 동안 생긴 것이면 쪽이 저절로 다시 열린다(ADR-0020). 그대로면 새로고침, 그래도 안 되면 강력 새로고침(Ctrl+Shift+R)을 한다.
+2. 강력 새로고침에서만 풀리면 브라우저가 옛 답을 기억한 것이다. 위의 캐시 머리글을 확인한다.
+3. 강력 새로고침으로도 안 풀리면 코드의 오류다. 개발자 도구의 콘솔에서 첫 오류를 본다.
 
 ### 처음 한 번 (이미 함, 다시 할 때만)
 

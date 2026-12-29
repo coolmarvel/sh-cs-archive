@@ -79,7 +79,7 @@ algomaster.io 의 단계 재생 방식만 참고하고 내용은 모두 직접 �
 | `docs/session-log.md` | 세션별 진행 이력. **"언제 무슨 일" SSOT** (최신이 위) |
 | `docs/todo.md` | 미해결·향후 작업만 (P1~P4). 완료분은 session-log 로 |
 | `docs/changelog.md` | 릴리스 단위 사람용 요약 |
-| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로, 0004 묶음 페이지, 0005 줄바꿈, 0006 역슬래시 글리프, 0007 쪽 목차, 0008 좁은 장면 배치, 0009 터치 크기, 0010 단계 주소, 0011 재생기 전체 화면, 0012 목차 기본 펼침, 0013 Vercel 배포, 0014 정지 장면, 0015 같은 크기의 무대와 장면 도구, 0016 큰 레슨 나누기, 0017 e2e 단일 스윕과 변경분 검증, 0018 윈도우에서 Docker 와 WSL 없이 검사하기, 0019 검색 색인을 파일 하나로 |
+| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로, 0004 묶음 페이지, 0005 줄바꿈, 0006 역슬래시 글리프, 0007 쪽 목차, 0008 좁은 장면 배치, 0009 터치 크기, 0010 단계 주소, 0011 재생기 전체 화면, 0012 목차 기본 펼침, 0013 Vercel 배포, 0014 정지 장면, 0015 같은 크기의 무대와 장면 도구, 0016 큰 레슨 나누기, 0017 e2e 단일 스윕과 변경분 검증, 0018 윈도우에서 Docker 와 WSL 없이 검사하기, 0019 검색 색인을 파일 하나로, 0020 배포가 바뀌는 순간에 멈춘 화면을 저절로 되살리기 |
 | `docs/plans/*.md` | 앞으로 만들 것 - 0001 MVP(M1, v1.0, 로드맵), 0002 참고 사이트 관찰, 0003 콘텐츠 로드맵(자율 확장 순서), 0004 레슨 가독성과 다듬기 차례, 0005 큰 레슨 나누기와 새 장면, 0006 레슨에서 언어와 프레임워크 빼기(지금 하는 일) |
 | `docs/guides/*.md` | 현재 구현된 동작·코드 위치 (기능별) - deploy(Vercel 운영, 로컬 Docker 와 serve:out) |
 | `docs/feedback-archive/` | 처리 완료한 사용자 피드백 보관소 |
@@ -116,9 +116,10 @@ src/
 │   ├── icon.svg, favicon.ico, apple-icon.png   # 탭 아이콘. 원본은 icon.svg, 나머지는 scripts/make-icons.mjs 가 만든다 (DESIGN.md 17.11)
 │   ├── search/[file]/route.ts          # 검색 색인 파일 /search/ko.json, /search/en.json (빌드 때 만든다, ADR-0019)
 │   ├── global-not-found.tsx            # 두 언어 404 (out/404.html, 실험 기능 experimental.globalNotFound)
+│   ├── global-error.tsx                # 화면 스크립트가 멈췄을 때의 두 언어 안내 (ADR-0020)
 │   └── globals.css                     # 토큰·부품 CSS import + 프로젝트 화면 규칙 (DESIGN.md 17절)
 ├── components/
-│   ├── pages/                          # RootDocument(html 골격), HomePage, LearnPage(주소 해석: 레슨 또는 묶음), LessonPage(MDX 동적 import, 이전/다음), SectionPage(주제, 묶음 표), CatalogTable(레슨 표 공용), Crumbs(갈피)
+│   ├── pages/                          # RootDocument(html 골격), NoticeDocument(404 와 오류 화면), HomePage, LearnPage(주소 해석: 레슨 또는 묶음), LessonPage(MDX 동적 import, 이전/다음), SectionPage(주제, 묶음 표), CatalogTable(레슨 표 공용), Crumbs(갈피)
 │   ├── player/                         # StepPlayer(조작 줄, 상태 줄, 키보드, 주소 복사, 전체 화면), step-link-dom(단계 주소 적용), step-still(글 옆 정지 장면, ADR-0014), CodePanel, 아이콘
 │   ├── shell/                          # AppShell(메뉴바, 상태 줄, 목차 마디 만들기), SiteNav(검색칸 + 여러 단계 목차 트리, 검색 색인은 검색칸에 들어갈 때 받음, 주제만 펼치고 지금 길을 펼침, 좁은 화면 서랍), NavSplitter(목차 폭 끌기), LanguageSwitch
 │   ├── stage/                          # 장면 도구(ADR-0015): stage(캔버스 둘), actors(입체 상자, 선, 눈금), devices(장치 그림), boards(표), scene-player, tone(색의 뜻), motion(시간)
@@ -137,6 +138,7 @@ src/
 │   ├── i18n/                           # config(언어, 주소 변환), messages(화면 틀 문구 ko/en), locale-context(useLocale, useMessages)
 │   ├── home-table.ts                   # 레슨 표 줄 합치기(주제, 단원 rowspan)
 │   ├── search.ts                       # 목차 검색 (정규화: 공백·대소문자·하이픈 무시, 제목 > 키워드 > 절 > 요약). search-docs.ts 는 색인 파일 받기 (ADR-0019)
+│   ├── recover-files.ts                # 화면 파일을 못 받으면 다시 받아 쪽을 한 번 다시 여는 <head> 스크립트 (ADR-0020)
 │   ├── heading.ts                      # 절 제목 앵커 id 규칙 (MDX h2/h3 와 outline 이 함께 쓴다)
 │   ├── keep-words.tsx                  # 줄바꿈 다듬기: 하이픈, 슬래시, 괄호가 든 짧은 조각을 span.nobr 로, 긴 코드 한 줄은 점 뒤 wbr (ADR-0005)
 │   ├── quiz.ts                         # 퀴즈 채점, 문항 데이터 검사
@@ -182,6 +184,8 @@ scripts/hooks/                          # env-guard, git-add-guard, format, test
 - 화면 틀은 100dvh 이고 본문 칸만 스크롤한다. `position: absolute` 요소(예: `.sr-only`)는 반드시 기준 상자(position: relative) 안에 둔다. 아니면 페이지 전체 기준으로 놓여 문서가 세로로 늘어난다(2026-12-15 바깥 링크 사고, e2e 가 검사).
 - 레슨 출처는 날것 주소 대신 `[글자](주소)` 로 쓴다. MDX 의 바깥 링크는 자동으로 사이트 칩 + 새 탭이 된다.
 - Turbopack 에서는 remark/rehype 플러그인을 문자열 이름으로만 넘길 수 있다 (`next.config.ts`).
+- `vercel.json` 의 `headers` 는 상태 코드를 가리지 않아 404 에도 붙는다. `/_next/static/` 에 `immutable` 이나 긴 `max-age` 를 두지 않는다. 배포가 바뀌는 순간의 404 를 브라우저가 1년 기억해, 모든 쪽이 강력 새로고침 전까지 열리지 않았다(v1.77.1, ADR-0020. `recover-files.test.ts` 가 막는다).
+- 쪽이 200 이라고 열리는 것이 아니다. 접근이 안 된다는 피드백은 `curl` 이 아니라 브라우저(Playwright)로 확인한다.
 - `output: "export"`: cookies, headers, rewrites, redirects, Server Actions, ISR, 이미지 최적화를 쓸 수 없다. 새 동적 경로는 `generateStaticParams` + `dynamicParams = false`.
 - 레슨 글 CSS 는 class 없는 요소에만 걸린다. MDX 에 넣는 부품은 class 를 가진 요소로 만든다 (킥오프 때 코드 줄과 단계 설명에 글 여백이 샌 사고).
 - 단계 링크 `[n단계](?s=X&step=n#anim-k)`: `s` 는 시나리오 단추 차례로 0부터, `step` 은 진행 막대 값(0부터, "단계 n / N" 의 n), `#anim-k` 는 1부터. 포크의 프레임 기록은 1부터 번호를 매기기도 하니 진행 막대 값으로 대조한다(v0.44.0 사고). e2e 가 범위를, `links.test.ts` 가 두 언어의 차례를 검사한다.

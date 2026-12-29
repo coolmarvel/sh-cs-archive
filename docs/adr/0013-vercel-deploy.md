@@ -19,7 +19,7 @@ Accepted (2026-12-16, 사용자 지시: "vercel에 배포해줄래? ... 다음�
 ## 결정
 
 1. Vercel 프로젝트 `sh-cs-archive`, 운영 주소 https://sh-cs-archive.vercel.app . GitHub 저장소 `coolmarvel/sh-cs-archive` 를 연결해 main 푸시마다 Vercel 이 원격으로 빌드해 운영에 올린다.
-2. `vercel.json`: `framework: null`, `npm ci --no-audit --no-fund`, `npm run build`, 출력 `out`, `trailingSlash: true`(nginx 의 끝 슬래시 넘김과 같음, 확장자 있는 파일은 넘기지 않음), 모든 경로에 `X-Content-Type-Options: nosniff` 와 `Referrer-Policy: strict-origin-when-cross-origin`, `/_next/static/` 에 1년 immutable 캐시(nginx 와 같음). 404 는 `out/404.html` 을 Vercel 이 자동으로 쓴다.
+2. `vercel.json`: `framework: null`, `npm ci --no-audit --no-fund`, `npm run build`, 출력 `out`, `trailingSlash: true`(nginx 의 끝 슬래시 넘김과 같음, 확장자 있는 파일은 넘기지 않음), 모든 경로에 `X-Content-Type-Options: nosniff` 와 `Referrer-Policy: strict-origin-when-cross-origin`, `/_next/static/` 에 1년 immutable 캐시(nginx 와 같음. **2026-12-29 에 뺐다**: Vercel 은 404 에도 붙여서 없던 파일이 1년 기억된다, ADR-0020). 404 는 `out/404.html` 을 Vercel 이 자동으로 쓴다.
 3. `package.json` 의 `engines.node` 를 `24.x` 로 고정한다. `>=24` 는 Vercel 에서 가장 새 주 버전인 26.x 로 빌드되어 Docker 의 node:24-slim 과 달라진다.
 4. `.vercelignore` 는 `.dockerignore` 와 같은 범위를 모두 `/` 루트 기준으로 적는다. `.vercel/` 는 git 에서 뺀다. `vercel link` 가 `.gitignore` 끝에 덧붙인 `.vercel`, `.env*` 는 되돌린다(`.env*` 가 `!.env.example` 예외를 덮는다).
 5. 에이전트의 평소 흐름은 바뀌지 않는다: 검증 통과 뒤 커밋, 푸시. 푸시가 곧 운영 배포이므로 검증을 통과하지 않은 커밋은 푸시하지 않는다는 규칙이 운영 품질을 지킨다. `npm run deploy:site` 는 CLI 의 `deploy --prod` 로, Git 연동이 막혔을 때의 예비 경로다.
