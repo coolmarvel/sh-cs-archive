@@ -1,0 +1,121 @@
+import { StreamingReplicationScene } from "@/animations/streaming-replication/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { STREAMING_REPLICATION_QUIZ } from "./streaming-replication.quiz";
+
+If there is only one ledger, the day you lose it you lose every record. So you keep a phone line open to a colleague in another building, and each time you write a line you read it out. The colleague writes the same line into their own ledger.
+
+When database servers do this, it is called **replication**. This lesson looks at **streaming replication** in PostgreSQL, where the [log](/en/learn/db/write-ahead-log/) flows to another server as it is written.
+
+## At a glance
+
+- The server that takes the writes is the **primary**. A server that receives its log and follows along exactly is a **standby**.
+- A standby does the same redo as a server [recovering from a crash](/en/learn/db/crash-recovery/), except that it never finishes.
+- A standby starts from a copy of the primary's files. The log makes up for whatever changed during the copying.
+- A standby only takes reads. It also follows a delete made by mistake, so it does not replace a backup.
+
+## Watch it work
+
+In the first two scenarios the primary is at the top and the standby at the bottom. In each of them, the data pages are on the left and the log is on the right. In the third, an app on the left is connected to both servers on the right.
+
+The color of a log record says how far it has got. Orange is only on the primary, blue has been received by the standby, and green has been redone there. A blue arrow is something crossing over.
+
+On the left, green is a page with committed data, and violet a page with a change that is not committed yet. In the first scenario, the gray box is what a read on that server returns. In the second all pages are gray, a dashed outline is a place that is still empty, and red is a sum that does not add up.
+
+In the third, a line at the app is green for a write, blue for the answer to a read, and red for a write that was refused. The blue arrow between the servers is the log crossing over.
+
+<StreamingReplicationScene />
+
+Four places are worth a look.
+
+- The log crosses, [step 3](?s=0&step=3#anim-1): the standby has only received the records. A read still gets the old value.
+- The log crosses, [step 4](?s=0&step=4#anim-1): the page already says 70, but a read gets 100. The commit record has not been redone yet.
+- Starting from a copy, [step 3](?s=1&step=3#anim-1): the two pages were copied at different moments, so the sum is off. In [step 5](?s=1&step=5#anim-1) the log puts it right.
+- Reads and writes, [step 4](?s=2&step=4#anim-1): the standby refuses a write.
+
+## It sends the log, not the statements
+
+Why not send the statement itself and run it again on the other side? If it contains `random()` or `now()`, the two servers end up with different values.
+
+The log does not hold statements. It says how the pages were changed. We added a row with `random()` and `now()` on the primary, and on the standby we read exactly the same values.
+
+The price is that it is all or nothing. You cannot pick one table or one database, and both servers need the same major version of PostgreSQL, such as 19. In another version a page may be laid out differently.
+
+## Three processes hand it on
+
+| Process | Where it is | What it does |
+|---|---|---|
+| walsender | On the primary, one for each standby | Sends the log, as far as it has been flushed to disk |
+| walreceiver | On the standby | Writes what it receives to files and flushes them to disk |
+| startup | On the standby | Redoes what was received, in order |
+
+There is a reason why the walsender only sends log that has been [flushed](/en/learn/db/write-and-flush/) to disk. If it sent more and the primary then went down, a change that is gone from the primary would live on in the standby.
+
+The startup process is the very one that does the [recovery](/en/learn/db/crash-recovery/) when a server is started. Normally it finishes its work and goes away. On a standby it keeps waiting for the next record.
+
+## It starts from a copy
+
+The log says which page to change and how. So the pages have to be there first. A new standby starts from a copy of all the files of the primary, and this copy is called a **base backup**.
+
+```bash
+pg_basebackup -h primary.example -U replicator -D /data/standby -R -C -S standby1
+```
+
+| Option | What it does |
+|---|---|
+| `-R` | Creates an empty file named `standby.signal`, which makes the server start as a standby, and notes how to connect to the primary |
+| `-C -S standby1` | Creates a [slot](/en/learn/db/replication-slot/) on the primary, so that it keeps the log this standby has not received yet |
+
+The user given with `-U` needs the `REPLICATION` privilege (a superuser does not need it separately). All data passes through the log, so give it only to a user you trust.
+
+The primary does not stop while it is being copied. Each file is copied at a different moment, so the copy by itself does not add up. It becomes correct only when all the log from the start to the end of the copying has been redone, and from then on the standby takes reads.
+
+## What a standby accepts and refuses
+
+A standby that takes reads is called a **hot standby**. In PostgreSQL that is the default. We sent a few things to one.
+
+| What we sent | What the standby said |
+|---|---|
+| `SELECT` | Works. It returns the data as far as it has been redone |
+| `INSERT`, `UPDATE`, `DELETE` | Refused |
+| `SELECT ... FOR UPDATE` | Refused. [Locking a row](/en/learn/db/row-versions/) also means writing to the row |
+| `CREATE TEMP TABLE` | Refused. Not even a temporary table is allowed |
+| `CREATE INDEX` | Refused. A standby cannot have an index of its own |
+
+```text
+ERROR:  cannot execute INSERT in a read-only transaction
+```
+
+If you need an index, create it on the primary. It then crosses over in the log.
+
+## What it is good for
+
+| Use | Keep in mind |
+|---|---|
+| Taking over when the primary is lost | Commits that had not crossed over yet can be lost |
+| Sharing the reads | The data on a standby is [a little late](/en/learn/db/replication-lag/), so [what you just wrote](/en/learn/db/read-your-writes/) may not be there |
+| Reports that run for a long time | They no longer burden the primary. If one runs so long that it holds up the redo, the standby may cancel it |
+
+Writes are not shared. Every standby redoes every change in the log. If a server is struggling with writes, adding standbys does not make its share any smaller.
+
+## It is not a backup
+
+A delete made by mistake is in the log too, and it crosses over like everything else. We deleted 1,000 rows on the primary, and about a millisecond later they were gone from the standby.
+
+To go back to the time before the delete, you need a copy that was put aside earlier and the log written since then.
+
+> You can also make one standby redo everything a few hours late on purpose (`recovery_min_apply_delay`). That buys time to notice a mistake. Keep a separate backup all the same.
+
+## Check yourself
+
+<Quiz questions={STREAMING_REPLICATION_QUIZ} />
+
+## Sources
+
+- [Log-Shipping Standby Servers (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/warm-standby.html): streaming replication, walsender and walreceiver, and the need for the same major version
+- [Hot Standby (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/hot-standby.html): which commands a standby accepts and refuses, that it takes connections once its data is consistent, and that a query holding up the redo may be canceled
+- [pg_basebackup (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/app-pgbasebackup.html): `-R`, `-C`, `-S`, and that it always copies the whole server
+- [Continuous Archiving (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/continuous-archiving.html): why the log can correct what changed during the copying, and how to go back to an earlier time
+- [Comparison of Different Solutions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/different-replication-solutions.html): sending statements gives functions such as `random()` a different value on each server
+- [Replication settings (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-replication.html): `hot_standby` and `recovery_min_apply_delay`
+- [walsender.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/replication/walsender.c): why it sends nothing beyond what has been flushed to disk
+- The answers and errors of the standby, the values that crossed over, and an uncommitted change being present in a page of the standby were checked directly on two PostgreSQL 19.0 servers on one PC.

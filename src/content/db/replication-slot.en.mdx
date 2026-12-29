@@ -1,0 +1,122 @@
+import { ReplicationSlotScene } from "@/animations/replication-slot/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { REPLICATION_SLOT_QUIZ } from "./replication-slot.quiz";
+
+A club keeps weekly magazines in its room and throws out the issues that have been read. Then one member comes back from a long vacation, and the issues they had not read yet are gone.
+
+So everyone puts in a bookmark to show how far they have read, and no issue after a bookmark is thrown out. Now the bookmark of a member who has left becomes the problem. If nobody takes it out, the magazines pile up to the ceiling.
+
+The log files of a primary are just like that. The bookmark kept for each [standby](/en/learn/db/streaming-replication/) is called a **replication slot**.
+
+## At a glance
+
+- After a [checkpoint](/en/learn/db/checkpoint/), the primary removes the log files a recovery would no longer need, or renames them to use them again.
+- If a file is removed before the standby has received it, the standby cannot pick up where it was. It has to be made again from a fresh copy.
+- A slot is a note on the primary of how far a standby has received the log. Nothing after that point is removed.
+- By default there is no limit. A single abandoned slot can fill the disk and stop the primary.
+
+## Watch it work
+
+At the top are the log files that are still on the primary, and at the bottom is the standby. Each file is 16 MB, and a higher number is newer.
+
+A blue file is being written now, a green one has been fully received by the standby, and an orange one has not. A dashed outline is a file that was removed.
+
+The teal marker above the files is where a recovery would start, and the violet marker below them is the slot. The box in the standby is the file it receives next, gray when the standby is off. A blue arrow means it is receiving that file or asking for it.
+
+Red is a standby that cannot resume, an amount over the limit, or a slot that was invalidated.
+
+<ReplicationSlotScene />
+
+Four places are worth a look.
+
+- Without a slot, [step 3](?s=0&step=3#anim-1): what the primary does not need for its own recovery is removed, whether the standby has it or not.
+- With a slot, [step 2](?s=1&step=2#anim-1): the same checkpoint has passed, but everything from file 3 on is still there.
+- It never comes back, [step 2](?s=2&step=2#anim-1): six files have piled up. With no limit this goes on until the disk is full.
+- It never comes back, [step 3](?s=2&step=3#anim-1): the slot is invalidated and the files are removed. This protects the primary and gives up on the standby.
+
+## Without a slot
+
+We stopped the standby, wrote 24 MB of log on the primary, ran a checkpoint, and started the standby again. Lines like this kept appearing in its server log (with the beginning left out, and one line split in two).
+
+```text
+FATAL:  could not receive data from WAL stream:
+        ERROR:  requested WAL segment 000000010000000000000003 has already been removed
+```
+
+The standby went on answering reads after that. It looks healthy, but its data has stopped at the moment it went down.
+
+On the primary, `pg_stat_replication` lists only the standbys that are connected. So also check whether a row that should be there is missing.
+
+## Three ways to keep the log
+
+| Way | How much it keeps | What to worry about |
+|---|---|---|
+| Replication slot | Until the standby has received it | It grows without end if the standby never comes back |
+| `wal_keep_size` | Always a fixed amount | Not enough if more log than that is written while the standby is away |
+| Storing the log somewhere else | All of it | The place where it is stored needs care of its own |
+
+With `wal_keep_size` at 256 MB, a standby that was off while 200 MB was written caught up even without a slot. In return, the primary always keeps that much, even when nothing is wrong.
+
+## How much a slot holds
+
+This time we stopped a standby that has a slot and wrote 200 MB of log on the primary. We had lowered `max_wal_size` to 64 MB.
+
+| When | Log files left on the primary |
+|---|---|
+| While both were running | 2 files, 32 MB |
+| Standby off, after writing 200 MB | 13 files, 208 MB |
+| Standby back and caught up, after a checkpoint | 4 files, 64 MB |
+
+When the standby came back, it received and redid everything it had missed in about a second. No new copy was needed.
+
+## Set a limit
+
+When the log fills up the disk, PostgreSQL shuts down. Committed data is not lost, but the server cannot be used until you make room. A standby that was meant to help with reads has then stopped the primary.
+
+`max_slot_wal_keep_size` limits how much a slot may hold. **The default, -1, means no limit.** We set it to 64 MB and kept writing log with the standby off.
+
+| Log held by the slot | `wal_status` | Meaning |
+|---|---|---|
+| 62 MB | `reserved` | Within `max_wal_size`, and everything is still there |
+| 93 MB | `unreserved` | Over the limit. The next checkpoint may remove some of it |
+| After the next checkpoint | `lost` | Files it needs are gone. This slot can no longer be used |
+
+In the test before, without a limit, it was `extended`. That means over `max_wal_size`, but with everything still there, and it goes on growing in this state until the disk is full.
+
+Files are handled whole, 16 MB at a time, so the cut is not exactly at the limit. A standby started after that got the error `can no longer access replication slot "standby1"` and had to be made again from a copy.
+
+Since PostgreSQL 18, slots that have been idle for a long time can be invalidated as well (`idle_replication_slot_timeout`). This is off by default too.
+
+## Finding abandoned slots
+
+```sql
+SELECT slot_name, active, inactive_since, wal_status,
+       pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) AS held
+FROM pg_replication_slots
+ORDER BY restart_lsn;
+```
+
+A slot whose `active` is `f` and whose `held` keeps growing is dangerous. If its standby will be back, wait for it. If the server is gone for good, drop the slot.
+
+```sql
+SELECT pg_drop_replication_slot('standby1');
+```
+
+A slot that became `lost`, by going over the limit or by being idle for too long, does not go away by itself either. It stays in the list until you drop it like this.
+
+A slot that a standby is using cannot be dropped (`replication slot "standby1" is active for PID ...`), so there is less risk of dropping the wrong one. But the slot of a standby that is only off for a while is dropped without a word.
+
+When you retire a standby, make dropping its slot on the primary one of the steps. Deleting the server does not make the slot go away.
+
+## Check yourself
+
+<Quiz questions={REPLICATION_SLOT_QUIZ} />
+
+## Sources
+
+- [Log-Shipping Standby Servers (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/warm-standby.html): a standby must be copied again if log it needs was removed, and slots compared with `wal_keep_size` and an archive
+- [pg_replication_slots (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/view-pg-replication-slots.html): `restart_lsn`, `wal_status` and `inactive_since`
+- [Replication settings (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-replication.html): `max_slot_wal_keep_size`, `wal_keep_size`, `idle_replication_slot_timeout` and their defaults
+- [Continuous Archiving (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/continuous-archiving.html): the server shuts down when the log fills up the disk
+- [PostgreSQL 18 release notes](https://www.postgresql.org/docs/18/release-18.html): the version that added invalidating idle slots
+- The number and size of the files, the errors and `wal_status` were checked directly on two PostgreSQL 19.0 servers on one PC. We did not try filling up a disk.

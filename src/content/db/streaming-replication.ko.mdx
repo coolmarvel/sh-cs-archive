@@ -1,0 +1,121 @@
+import { StreamingReplicationScene } from "@/animations/streaming-replication/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { STREAMING_REPLICATION_QUIZ } from "./streaming-replication.quiz";
+
+장부를 한 권만 쓰면, 그 장부를 잃는 날 모든 기록을 잃습니다. 그래서 다른 건물의 동료와 전화를 이어 두고, 한 줄을 적을 때마다 그 줄을 불러 줍니다. 동료는 듣는 대로 자기 장부에 똑같이 적습니다.
+
+데이터베이스 서버끼리 이렇게 하는 것을 **복제**(replication)라고 합니다. 이 레슨은 PostgreSQL 이 [로그](/learn/db/write-ahead-log/)를 쓰는 대로 다른 서버에 흘려보내는 **스트리밍 복제**(streaming replication)를 봅니다.
+
+## 한눈에 보기
+
+- 쓰기를 받는 서버를 **주 서버**(primary), 그 로그를 받아 똑같이 따라 하는 서버를 **대기 서버**(standby)라고 한다.
+- 대기 서버는 [꺼진 서버를 되살릴 때](/learn/db/crash-recovery/)의 다시 하기를 끝내지 않고 계속한다.
+- 대기 서버는 주 서버의 파일을 베낀 사본에서 시작한다. 베끼는 사이에 바뀐 것은 로그가 메운다.
+- 대기 서버는 읽기만 받는다. 실수로 지운 것도 따라 지우므로 백업을 대신하지는 못한다.
+
+## 애니메이션으로 보기
+
+첫째와 둘째 시나리오는 위가 주 서버, 아래가 대기 서버입니다. 저마다 왼쪽이 데이터 페이지, 오른쪽이 로그입니다. 셋째 시나리오는 왼쪽의 앱이 오른쪽의 두 서버에 이어져 있습니다.
+
+로그의 색은 기록이 어디까지 갔는지를 말합니다. 주황은 주 서버에만 있는 것, 파랑은 대기 서버가 받은 것, 초록은 대기 서버가 다시 한 것입니다. 파란 화살표는 건너가는 길입니다.
+
+왼쪽의 초록은 확정된 페이지, 보라는 확정하지 않은 변경이 든 페이지입니다. 첫째의 회색 상자는 그 서버에서 읽으면 나오는 값입니다. 둘째에서는 페이지를 모두 회색으로 그리고, 점선은 아직 빈자리, 빨강은 어긋난 합입니다.
+
+셋째에서 앱에 붙은 선은 초록이 쓰기, 파랑이 읽기의 답, 빨강이 거절된 쓰기입니다. 두 서버 사이의 파란 화살표는 건너가는 로그입니다.
+
+<StreamingReplicationScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 로그가 건너간다 [3단계](?s=0&step=3#anim-1): 대기 서버가 받기만 한 때다. 읽으면 아직 옛 값이다.
+- 로그가 건너간다 [4단계](?s=0&step=4#anim-1): 페이지는 이미 70인데 읽으면 100이다. 확정 기록을 아직 다시 하지 않았다.
+- 사본에서 시작한다 [3단계](?s=1&step=3#anim-1): 베낀 때가 서로 달라 합이 어긋난다. [5단계](?s=1&step=5#anim-1)에서 로그가 맞춘다.
+- 읽기와 쓰기 [4단계](?s=2&step=4#anim-1): 대기 서버는 쓰기를 거절한다.
+
+## 문장이 아니라 로그를 보낸다
+
+고친 문장을 그대로 보내 저쪽에서도 돌리면 안 될까요? `random()` 이나 `now()` 가 든 문장이라면 두 서버의 값이 달라집니다.
+
+로그에는 문장이 아니라 문장이 페이지를 어떻게 고쳤는지가 적혀 있습니다. 주 서버에서 `random()` 과 `now()` 로 넣은 줄을 대기 서버에서 읽어 보니 값이 똑같았습니다.
+
+그 대신 통째로 따라 합니다. 표 하나나 데이터베이스 하나만 고를 수 없고, 두 서버의 PostgreSQL 은 큰 판 번호(19 같은)가 같아야 합니다. 판이 다르면 페이지의 꼴이 다를 수 있기 때문입니다.
+
+## 세 프로세스가 이어 받는다
+
+| 프로세스 | 어디에 있나 | 하는 일 |
+|---|---|---|
+| walsender | 주 서버. 대기 서버마다 하나 | 디스크에 내려간 데까지의 로그를 보낸다 |
+| walreceiver | 대기 서버 | 받은 로그를 파일에 쓰고 디스크에 내린다 |
+| startup | 대기 서버 | 받은 로그를 차례로 다시 한다 |
+
+walsender 가 디스크에 [내려간](/learn/db/write-and-flush/) 로그까지만 보내는 데에는 까닭이 있습니다. 내려가지 않은 것을 보냈다가 주 서버가 꺼지면, 주 서버에서는 사라진 변경이 대기 서버에만 남습니다.
+
+startup 은 서버를 켤 때 [되살리기](/learn/db/crash-recovery/)를 맡는 바로 그 프로세스입니다. 보통은 할 일을 마치고 사라지지만, 대기 서버에서는 다음 기록을 계속 기다립니다.
+
+## 시작은 베낀 사본에서
+
+로그는 어느 페이지를 어떻게 고치라는 말입니다. 그래서 고칠 페이지가 먼저 있어야 합니다. 새 대기 서버는 주 서버의 파일을 통째로 베낀 사본에서 시작하고, 이 사본을 **기본 백업**(base backup)이라고 합니다.
+
+```bash
+pg_basebackup -h primary.example -U replicator -D /data/standby -R -C -S standby1
+```
+
+| 옵션 | 하는 일 |
+|---|---|
+| `-R` | 대기 서버로 켜지게 하는 빈 파일 `standby.signal` 을 만들고, 주 서버에 붙는 설정을 적어 둔다 |
+| `-C -S standby1` | 이 대기 서버가 아직 받지 않은 로그를 지우지 않도록 주 서버에 [슬롯](/learn/db/replication-slot/)을 만든다 |
+
+`-U` 로 적은 사용자에게는 `REPLICATION` 권한이 있어야 합니다(슈퍼유저라면 따로 없어도 됩니다). 로그에는 모든 데이터가 지나가므로 믿을 수 있는 사용자에게만 줍니다.
+
+베끼는 동안에도 주 서버는 쉬지 않습니다. 파일마다 베낀 때가 달라서 사본만으로는 앞뒤가 맞지 않습니다. 베끼기 시작한 때부터 끝난 때까지의 로그를 모두 다시 해야 비로소 맞는 데이터가 되고, 대기 서버는 그때부터 읽기를 받습니다.
+
+## 대기 서버가 받는 일과 거절하는 일
+
+읽기를 받는 대기 서버를 **hot standby** 라고 합니다. PostgreSQL 에서는 이것이 기본입니다. 대기 서버에 이것저것 보내 보았습니다.
+
+| 보낸 일 | 대기 서버의 답 |
+|---|---|
+| `SELECT` | 된다. 다시 한 곳까지의 값이 나온다 |
+| `INSERT`, `UPDATE`, `DELETE` | 거절 |
+| `SELECT ... FOR UPDATE` | 거절. [줄을 잠그는 일](/learn/db/row-versions/)도 줄에 적는 일이다 |
+| `CREATE TEMP TABLE` | 거절. 임시 표도 만들 수 없다 |
+| `CREATE INDEX` | 거절. 대기 서버에만 색인을 더 둘 수 없다 |
+
+```text
+ERROR:  cannot execute INSERT in a read-only transaction
+```
+
+색인이 필요하면 주 서버에 만듭니다. 그러면 로그를 타고 건너옵니다.
+
+## 어디에 쓰나
+
+| 쓰는 곳 | 알아 둘 것 |
+|---|---|
+| 주 서버를 잃었을 때 대신 세우기 | 아직 건너가지 못한 확정은 잃을 수 있다 |
+| 읽기를 나누어 받기 | 대기 서버의 값은 [조금 늦다](/learn/db/replication-lag/). [방금 쓴 값](/learn/db/read-your-writes/)이 안 보일 수 있다 |
+| 오래 걸리는 집계 | 주 서버의 일을 덜어 준다. 너무 길어져 다시 하기를 막으면 대기 서버가 그 질의를 취소할 수 있다 |
+
+쓰기는 나뉘지 않습니다. 로그에 적힌 변경은 대기 서버마다 빠짐없이 다시 합니다. 쓰기가 많아 힘든 서버라면 대기 서버를 늘려도 쓰기의 몫은 줄지 않습니다.
+
+## 백업이 아니다
+
+실수로 지운 것도 로그에 적혀 그대로 건너갑니다. 주 서버에서 1,000줄을 지우자 1밀리초쯤 뒤에는 대기 서버에서도 사라졌습니다.
+
+지우기 전으로 돌아가려면 그 전에 떼어 둔 사본과 그 뒤의 로그가 따로 있어야 합니다.
+
+> 대기 서버 하나를 일부러 몇 시간 늦게 다시 하게 할 수도 있습니다(`recovery_min_apply_delay`). 실수를 알아챌 시간을 버는 것이고, 백업은 그래도 따로 둡니다.
+
+## 확인 퀴즈
+
+<Quiz questions={STREAMING_REPLICATION_QUIZ} />
+
+## 출처
+
+- [Log-Shipping Standby Servers (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/warm-standby.html): 스트리밍 복제, walsender 와 walreceiver, 큰 판 번호가 같아야 한다는 것
+- [Hot Standby (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/hot-standby.html): 대기 서버가 받는 명령과 거절하는 명령, 맞는 데이터가 된 뒤에 접속을 받는다는 것, 다시 하기를 막는 질의는 취소될 수 있다는 것
+- [pg_basebackup (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/app-pgbasebackup.html): `-R`, `-C`, `-S` 와 서버를 통째로 베낀다는 것
+- [Continuous Archiving (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/continuous-archiving.html): 베끼는 사이의 어긋남을 로그가 맞추는 까닭, 앞의 때로 돌아가는 법
+- [Comparison of Different Solutions (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/different-replication-solutions.html): 문장을 보내면 `random()` 같은 함수의 값이 서버마다 달라진다는 것
+- [Replication 설정 (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/runtime-config-replication.html): `hot_standby`, `recovery_min_apply_delay`
+- [walsender.c (PostgreSQL 19 소스)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/replication/walsender.c): 디스크에 내려간 로그까지만 보내는 까닭
+- 대기 서버의 답과 오류, 건너간 값, 확정 전의 변경이 대기 서버의 페이지에 들어 있는 것은 한 PC 에 띄운 PostgreSQL 19.0 두 대에서 직접 확인한 것입니다.

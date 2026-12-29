@@ -1,0 +1,122 @@
+import { ReplicationSlotScene } from "@/animations/replication-slot/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { REPLICATION_SLOT_QUIZ } from "./replication-slot.quiz";
+
+동아리방에 주간지를 모아 두고, 다 읽은 호는 내다 버립니다. 그런데 한 사람이 긴 휴가를 다녀오니 아직 못 읽은 호가 이미 버려지고 없습니다.
+
+그래서 저마다 어디까지 읽었는지 책갈피를 꽂아 두고, 책갈피보다 뒤의 호는 버리지 않기로 합니다. 이번에는 그만둔 사람의 책갈피가 문제입니다. 아무도 빼지 않으면 주간지가 천장까지 쌓입니다.
+
+주 서버의 로그 파일도 똑같습니다. [대기 서버](/learn/db/streaming-replication/)마다 꽂아 둔 책갈피를 **복제 슬롯**(replication slot)이라고 합니다.
+
+## 한눈에 보기
+
+- 주 서버는 [체크포인트](/learn/db/checkpoint/)가 끝나면 되살릴 때 쓸 일이 없는 로그 파일을 지우거나, 이름을 바꿔 다시 쓴다.
+- 대기 서버가 아직 받지 못한 파일이 지워지면 이어 받을 수 없다. 사본부터 다시 만들어야 한다.
+- 슬롯은 대기 서버가 어디까지 받았는지를 주 서버가 적어 둔 것이다. 그 뒤의 파일은 지우지 않는다.
+- 기본 설정에는 한도가 없다. 버려진 슬롯 하나가 디스크를 채워 주 서버를 멈출 수 있다.
+
+## 애니메이션으로 보기
+
+위가 주 서버에 남아 있는 로그 파일, 아래가 대기 서버입니다. 파일 하나는 16MB 이고, 번호가 클수록 새것입니다.
+
+파일의 파랑은 지금 쓰는 것, 초록은 대기 서버가 다 받은 것, 주황은 아직 다 받지 못한 것입니다. 점선은 지운 자리입니다.
+
+파일 위의 청록 표지는 되살리기를 시작할 곳, 아래의 보라 표지는 슬롯입니다. 대기 서버의 상자는 다음에 받을 파일이고 꺼져 있으면 회색입니다. 파란 화살표는 그 파일을 받거나 달라고 하는 것입니다.
+
+빨강은 이어 받지 못하는 것, 한도를 넘은 것, 못 쓰게 된 슬롯입니다.
+
+<ReplicationSlotScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 슬롯이 없으면 [3단계](?s=0&step=3#anim-1): 주 서버가 되살아나는 데 쓸 일이 없으면, 대기 서버가 받았든 말든 지운다.
+- 슬롯이 있으면 [2단계](?s=1&step=2#anim-1): 똑같이 체크포인트가 지났는데 3번부터는 남아 있다.
+- 돌아오지 않으면 [2단계](?s=2&step=2#anim-1): 여섯 개가 쌓였다. 한도가 없다면 디스크가 찰 때까지 는다.
+- 돌아오지 않으면 [3단계](?s=2&step=3#anim-1): 슬롯을 못 쓰게 만들고 파일을 지운다. 주 서버를 지키는 대신 대기 서버를 포기한 것이다.
+
+## 슬롯이 없으면
+
+대기 서버를 끄고, 주 서버에서 로그를 24MB 쓰고 체크포인트를 돌린 뒤, 대기 서버를 다시 켰습니다. 대기 서버의 서버 로그에 이런 줄이 되풀이됐습니다(앞부분은 줄였고, 한 줄을 둘로 나눴습니다).
+
+```text
+FATAL:  could not receive data from WAL stream:
+        ERROR:  requested WAL segment 000000010000000000000003 has already been removed
+```
+
+이 대기 서버는 그 뒤로도 읽기를 계속 받았습니다. 겉으로는 멀쩡한데 값은 꺼지던 때에 멈춰 있습니다.
+
+주 서버의 `pg_stat_replication` 에는 붙어 있는 대기 서버만 나옵니다. 있어야 할 줄이 없는지도 함께 살펴야 합니다.
+
+## 로그를 남기는 세 방법
+
+| 방법 | 남기는 양 | 걱정할 것 |
+|---|---|---|
+| 복제 슬롯 | 대기 서버가 받을 때까지 | 대기 서버가 돌아오지 않으면 끝없이 는다 |
+| `wal_keep_size` | 늘 정해 둔 만큼 | 꺼져 있는 동안 로그가 그보다 많이 쌓이면 모자란다 |
+| 로그를 다른 곳에 보관하기 | 모두 | 보관하는 곳을 따로 돌봐야 한다 |
+
+`wal_keep_size` 를 256MB 로 두자, 200MB 를 쓰는 동안 꺼져 있던 대기 서버가 슬롯 없이도 따라잡았습니다. 그 대신 주 서버는 아무 일이 없어도 늘 그만큼을 남겨 둡니다.
+
+## 슬롯이 붙잡는 양
+
+이번에는 슬롯이 있는 대기 서버를 끄고 주 서버에서 로그를 200MB 썼습니다. `max_wal_size` 는 64MB 로 줄여 두었습니다.
+
+| 때 | 주 서버에 남은 로그 파일 |
+|---|---|
+| 둘 다 돌고 있을 때 | 2개, 32MB |
+| 대기 서버를 끄고 200MB 를 쓴 뒤 | 13개, 208MB |
+| 대기 서버가 돌아와 따라잡고, 체크포인트가 지난 뒤 | 4개, 64MB |
+
+돌아온 대기 서버는 밀린 로그를 1초쯤 만에 모두 받아 다시 했습니다. 사본을 새로 만들 필요가 없었습니다.
+
+## 한도를 둔다
+
+로그가 디스크를 다 채우면 PostgreSQL 은 멈춥니다. 확정한 데이터를 잃지는 않지만, 자리를 만들어 줄 때까지 쓸 수 없습니다. 읽기를 도우려고 둔 대기 서버 하나가 주 서버를 멈추는 셈입니다.
+
+`max_slot_wal_keep_size` 로 슬롯이 붙잡을 한도를 정합니다. **기본값 -1 은 한도가 없다는 뜻입니다.** 64MB 로 정하고 대기 서버를 끈 채 로그를 계속 썼습니다.
+
+| 슬롯이 붙잡은 로그 | `wal_status` | 뜻 |
+|---|---|---|
+| 62MB | `reserved` | `max_wal_size` 안이고 모두 남아 있다 |
+| 93MB | `unreserved` | 한도를 넘었다. 다음 체크포인트에 지워질 수 있다 |
+| 다음 체크포인트가 지난 뒤 | `lost` | 필요한 파일이 지워졌다. 이 슬롯은 더 쓸 수 없다 |
+
+한도를 두지 않은 앞의 실험에서는 `extended` 였습니다. `max_wal_size` 를 넘었지만 모두 남아 있다는 뜻이고, 이 상태로 디스크가 찰 때까지 늡니다.
+
+파일을 16MB 씩 통째로 다루므로 한도를 딱 맞춰 끊지는 않습니다. 그 뒤에 켠 대기 서버는 `can no longer access replication slot "standby1"` 이라는 오류를 받았고, 사본부터 다시 만들어야 했습니다.
+
+PostgreSQL 18부터는 오래 쉰 슬롯을 못 쓰게 만들 수도 있습니다(`idle_replication_slot_timeout`). 이것도 기본은 꺼져 있습니다.
+
+## 버려진 슬롯 찾기
+
+```sql
+SELECT slot_name, active, inactive_since, wal_status,
+       pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) AS held
+FROM pg_replication_slots
+ORDER BY restart_lsn;
+```
+
+`active` 가 `f` 이고 `held` 가 계속 커지는 슬롯이 위험합니다. 그 대기 서버가 돌아올 것이라면 기다리고, 없앤 서버라면 슬롯을 지웁니다.
+
+```sql
+SELECT pg_drop_replication_slot('standby1');
+```
+
+한도를 넘었거나 오래 쉬어 `lost` 가 된 슬롯도 저절로 사라지지 않고 목록에 남습니다. 이것도 이렇게 지웁니다.
+
+대기 서버가 쓰고 있는 슬롯은 지울 수 없으니(`replication slot "standby1" is active for PID ...`) 엉뚱한 것을 지울 걱정은 덜합니다. 하지만 잠시 꺼 둔 대기 서버의 슬롯은 그대로 지워집니다.
+
+대기 서버를 없앨 때는 주 서버의 슬롯도 함께 지우는 것을 차례에 넣어 둡니다. 서버를 지워도 슬롯은 저절로 사라지지 않습니다.
+
+## 확인 퀴즈
+
+<Quiz questions={REPLICATION_SLOT_QUIZ} />
+
+## 출처
+
+- [Log-Shipping Standby Servers (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/warm-standby.html): 받지 못한 로그가 지워지면 새로 베껴야 한다는 것, 슬롯과 `wal_keep_size` 와 보관의 비교
+- [pg_replication_slots (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/view-pg-replication-slots.html): `restart_lsn`, `wal_status`, `inactive_since` 의 뜻
+- [Replication 설정 (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/runtime-config-replication.html): `max_slot_wal_keep_size`, `wal_keep_size`, `idle_replication_slot_timeout` 의 뜻과 기본값
+- [Continuous Archiving (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/continuous-archiving.html): 로그가 디스크를 채우면 서버가 멈춘다는 것
+- [PostgreSQL 18 릴리스 노트](https://www.postgresql.org/docs/18/release-18.html): 오래 쉰 슬롯을 못 쓰게 만드는 설정이 더해진 판
+- 파일 수, 크기, 오류, `wal_status` 는 한 PC 에 띄운 PostgreSQL 19.0 두 대에서 직접 확인한 것입니다. 디스크가 가득 차는 경우는 해 보지 않았습니다.

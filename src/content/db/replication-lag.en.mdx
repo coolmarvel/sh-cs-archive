@@ -1,0 +1,129 @@
+import { ReplicationLagScene } from "@/animations/replication-lag/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { REPLICATION_LAG_QUIZ } from "./replication-lag.quiz";
+
+An interpreter who translates a speech as it is given is always a few words behind the speaker. When the speaker goes faster, or a difficult sentence comes up, the distance grows. The audience hears only as far as the interpreter has got.
+
+A [standby](/en/learn/db/streaming-replication/) is a little behind the primary in the same way. This distance is called **replication lag**. How large it is, and where it builds up, can be measured with [positions in the log](/en/learn/db/log-sequence-number/).
+
+## At a glance
+
+- The log passes through four positions in order: sent, written, flushed, replayed.
+- A read on the standby sees only what has been **replayed**.
+- Subtract two positions and you know how many bytes lie between them. Which gap is wide tells you where to look.
+- Lag measured as time is easy to misread when the primary is quiet or something is stuck.
+
+## Watch it work
+
+The upper box is the primary and the lower box the standby. At the very top is the primary's log. Below it, four bars show how far the log has got. The primary knows what it has sent. The other three are what the standby reports.
+
+A green bar has reached the end of the log, an orange one is behind, and a blue one has moved in this step. A block of the log is green once the standby has replayed it, and orange until then. A cross marks where something is stuck, and a red box is a server that is off.
+
+Each block of the log is one commit: a change record of 72 bytes and a commit record of 40, 112 bytes in all.
+
+<ReplicationLagScene />
+
+Four places are worth a look.
+
+- Four positions, [step 2](?s=0&step=2#anim-1): sent does not mean received.
+- Four positions, [step 4](?s=0&step=4#anim-1): the records are on the standby's disk, but a read still gets 100.
+- Replay falls behind, [step 3](?s=1&step=3#anim-1): it is 224 bytes behind, but the whole log is on the standby's disk.
+- The network is stuck, [step 3](?s=2&step=3#anim-1): again 224 bytes, but this time the standby does not have them. If the primary is lost now, they go with it.
+
+## The four positions
+
+On the primary, `pg_stat_replication` has one row for each standby, and the four positions are in it.
+
+| Name | Column | Meaning |
+|---|---|---|
+| Sent | `sent_lsn` | How far the primary has put the log on the connection |
+| Written | `write_lsn` | How far the standby has written what it received to a file. It may still be [only in the memory of the operating system](/en/learn/db/write-and-flush/) |
+| Flushed | `flush_lsn` | How far it is on the standby's disk |
+| Replayed | `replay_lsn` | How far it has been redone in the standby's data |
+
+The last three are what the standby reported. It reports each time its written or flushed position changes, and when it has replayed everything it received. So the replayed position may be shown slightly behind where it really is.
+
+Even when nothing changes, it reports every 10 seconds (the default of `wal_receiver_status_interval`).
+
+## Measuring in bytes
+
+```sql
+SELECT application_name, state,
+       pg_wal_lsn_diff(pg_current_wal_lsn(), sent_lsn) AS not_sent,
+       pg_wal_lsn_diff(sent_lsn, flush_lsn)            AS not_flushed,
+       pg_wal_lsn_diff(flush_lsn, replay_lsn)          AS not_replayed
+FROM pg_stat_replication;
+```
+
+We ran two PostgreSQL servers, blocked one place at a time on purpose, and then changed one row and committed.
+
+| What was blocked | `not_sent` | `not_flushed` | `not_replayed` | A read on the standby |
+|---|---|---|---|---|
+| Nothing | 0 | 0 | 0 | New value |
+| The replay | 0 | 0 | 112 | Old value |
+| The network | 0 | 112 | 0 | Old value |
+
+Even with the network blocked, `not_sent` is 0, because all the primary knows is what it has put on the connection. Once a few MB of log have piled up behind the block, the connection has no room for more, and `not_sent` grows too.
+
+If no news arrives for one minute (the default of `wal_sender_timeout`), the primary closes the connection, and the whole row disappears.
+
+## The wide gap is where to look
+
+| The wide gap | Look here first |
+|---|---|
+| Between the end of the log and sent | The primary is busy, or the connection is stuck and takes no more |
+| Between sent and flushed | The network is slow, or the standby is busy |
+| Between flushed and replayed | The replay cannot keep up with what arrives, or a query is holding it up |
+
+On the primary, many connections make changes at the same time. On the standby, a single process redoes them. So when a lot is written on the primary, the third gap tends to open up.
+
+A long query on the standby can hold up the replay as well. By default the replay waits for it for up to 30 seconds (`max_standby_streaming_delay`).
+
+## Be careful with time
+
+`write_lag`, `flush_lag` and `replay_lag` say how long it took for recent log to reach that position and for the news of it to come back to the primary. The clock starts when the primary has flushed the log to its own disk.
+
+When the network is stuck, no news comes back. The gap in bytes kept growing, while these three columns stayed at what had been measured before.
+
+Once the standby has caught up and nothing new is written, these columns turn empty (`NULL`) after a short while. That does not mean something is broken.
+
+You can also measure on the standby. `now() - pg_last_xact_replay_timestamp()` tells how long ago the last transaction it replayed was committed or rolled back. When the primary is quiet, this happens.
+
+| Since the last commit on the primary | Bytes behind | This value |
+|---|---|---|
+| 0.3 s | 0 | 0.3 s |
+| 2.3 s | 0 | 2.3 s |
+| 5.3 s | 0 | 5.3 s |
+
+The standby has caught up, and still the time keeps growing. It is not late. It just has nothing new to do. So read the time together with the bytes.
+
+> This subtracts a moment noted by the clock of the primary from the clock of the standby. If the two clocks disagree, the result is off by that much.
+
+## How far behind is normal
+
+We ran both servers on one PC and had 1 and then 8 connections commit small transactions without a pause. Meanwhile, 50 times a second, we changed one other row and measured the time from its commit until it was visible on the standby.
+
+| | 1 connection | 8 connections |
+|---|---|---|
+| Commits per second | 1,600 | 6,900 |
+| Time until visible (median) | 0.2 ms | 0.5 ms |
+| Took more than 10 ms | 2% | 21% |
+| Longest | 28 ms | 345 ms |
+
+With one connection it is mostly below one millisecond. With eight, half of the commits were still quick, but one in five took more than 10 ms. There was hardly any network in between here, so with servers further apart it would be more.
+
+With eight connections we also kept looking at the `replay_lag` column, and it was above 10 ms only 9% of the time. It changes only when news comes back, so while the standby is behind it still shows the small value from before. Watching only this column makes the lag look smaller than it is.
+
+Do not think of the lag as zero. Think of it as small when it is quiet, and uneven when a lot is being written. That is why [what you just wrote may not be there](/en/learn/db/read-your-writes/).
+
+## Check yourself
+
+<Quiz questions={REPLICATION_LAG_QUIZ} />
+
+## Sources
+
+- [The Cumulative Statistics System (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/monitoring-stats.html): the four positions and the three times in `pg_stat_replication`
+- [Log-Shipping Standby Servers (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/warm-standby.html): what each wide gap points to
+- [Replication settings (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-replication.html): when a standby reports its positions (`wal_receiver_status_interval`), when the connection is closed (`wal_sender_timeout`), and how long the replay waits for a query (`max_standby_streaming_delay`)
+- [System Administration Functions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/functions-admin.html): `pg_wal_lsn_diff` and `pg_last_xact_replay_timestamp`
+- The bytes and times were measured directly on two PostgreSQL 19.0 servers on one PC. The replay was stopped with `pg_wal_replay_pause()`. The network was blocked by a relay between the two servers that kept taking data without passing it on (for the few MB, it did not even take the data). The load came from `pgbench`, and the last table gives the medians of three runs.

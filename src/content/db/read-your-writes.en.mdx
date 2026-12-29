@@ -1,0 +1,129 @@
+import { ReadYourWritesScene } from "@/animations/read-your-writes/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { READ_YOUR_WRITES_QUIZ } from "./read-your-writes.quiz";
+
+You post a message on a board. The page says "posted", you go back to the list, and your message is not there. You think it failed and post it again, and now the same message shows up twice.
+
+The message was safely stored on the primary. The list was just read from a standby that was [a little behind](/en/learn/db/replication-lag/). The promise that after you write something, you see it, is called **read your writes**.
+
+## At a glance
+
+- Even after you are told that a write is committed, reading from a [standby](/en/learn/db/streaming-replication/) right away can give the old value.
+- The easiest way out is to send the reads of someone who has just written to the primary for a while.
+- A more exact way is to carry a position in the log along, and to read only after the standby has replayed up to it.
+- With several standbys, you can also see an old value after a new one. A different promise rules that out.
+
+## Watch it work
+
+The app is on the left, and the servers are on the right, one above the other. In each server, the value of A is on the left and a position in the log on the right. On the primary it is the end of the log, on a standby how far the log has been replayed.
+
+A block in a server is green if it is the newest and orange if it is behind. The violet box above the app is the position the app holds, and the box below it is the last value it read, green if new and red if old.
+
+The labels between the app and a server are what was sent and what came back. Orange is a request to wait, and a blue arrow between the two servers is the log crossing over.
+
+<ReadYourWritesScene />
+
+Four places are worth a look.
+
+- Reading right away, [step 2](?s=0&step=2#anim-1): the app has been told that the change is committed, and still it gets 100.
+- Carrying the position, [step 2](?s=1&step=2#anim-1): the value on the standby is still old. The app does not read it but waits first.
+- Carrying the position, [step 4](?s=1&step=4#anim-1): it reads after the replay has reached the position it carried, and gets 70.
+- Two standbys, [step 2](?s=2&step=2#anim-1): after 70 comes 100.
+
+## Is it enough to wait a moment?
+
+We ran two PostgreSQL servers on one PC. Every 5 ms we committed something on the primary and then read it from the standby, taking turns between four ways of reading, and counted how often the value was old (medians of three runs).
+
+| From the commit to the read | Quiet | With 8 other connections writing without a pause |
+|---|---|---|
+| Right away | 84% | 90% |
+| 2 ms | 0% | 25% |
+| 10 ms | 0% | 20% |
+| After waiting for the position | 0% | 0% |
+
+When it is quiet, a short wait is enough. But when a lot is being written, one in five values is old even after 10 ms. Waiting for a fixed time is not a promise.
+
+## Which way to choose
+
+| Way | What gets slower | What to worry about |
+|---|---|---|
+| Someone who has just written reads from the primary for a while | Nothing | The primary gets more reads. If the lag grows longer than that time, the old value shows |
+| Carry the position, wait, then read | The reads of someone who has just written | The app has to carry the position around |
+| The commit waits until the standby has replayed it | Every write that commits this way | If the standby stops, writes may stop too |
+
+If someone else's message shows up one second late, usually nobody notices. If your own message is missing, you notice at once. The first two treat only the person who has just written differently, so they do not slow down the writes.
+
+## Carrying the position and waiting
+
+```sql
+-- on the primary: after the commit, ask how far the log has been flushed to disk
+UPDATE accounts SET balance = 70 WHERE name = 'A';
+SELECT pg_current_wal_flush_lsn();   -- 0/0C000108
+
+-- on the standby: wait until it has replayed up to there, then read
+WAIT FOR LSN '0/0C000108' WITH (TIMEOUT '500ms', NO_THROW);   -- success
+SELECT balance FROM accounts WHERE name = 'A';                -- 70
+```
+
+| Answer | Meaning | What to do |
+|---|---|---|
+| `success` | It has replayed up to that position | Read here |
+| `timeout` | It did not get there in time | Read from the primary |
+| `not in recovery` | This server is not a standby. It may have become the primary in the meantime | Check again which server is the primary |
+
+`NO_THROW` asks for the last two as answers instead of errors. Without it, both end in an error.
+
+`WAIT FOR LSN` is new in PostgreSQL 19. In earlier versions, keep asking whether `pg_last_wal_replay_lsn()` has reached the position.
+
+In the test above, waiting like this took about 0.2 ms when quiet. When busy it was uneven. Half of the waits took less than 1 ms, but one in five took more than 10 ms, and the longest took more than 0.3 seconds.
+
+Always set a timeout. Without one, a read waits forever while the standby is stuck.
+
+> With [asynchronous commits](/en/learn/db/asynchronous-commit/), your commit may not have been flushed yet when you get your answer. In that case carry `pg_current_wal_insert_lsn()` instead, and allow a longer timeout. The wait then includes the flush of your commit, which took 0.2 to 0.4 seconds when we tried it.
+
+## Inside a transaction, wait first
+
+In a `REPEATABLE READ` transaction, we read once and then tried to wait. It ended in an error.
+
+```text
+ERROR:  WAIT cannot be executed while the current transaction holds a snapshot
+```
+
+A [snapshot](/en/learn/db/which-version-is-visible/) that has already been taken can hold up the replay, and this rules out that the two end up waiting for each other. Even if you could wait, that snapshot would not show the new value.
+
+At the default level, `READ COMMITTED`, it is more confusing. If you read a table first and then wait, you get `success` when the standby has already caught up, and an error only when it is behind. A test while things are quiet does not reveal it.
+
+```text
+ERROR:  cannot wait for a standby LSN while holding locks
+```
+
+At any level, wait right after `BEGIN`, and read after that.
+
+## Not going backward is another promise
+
+With two standbys, something odd can happen even if you have not written anything. We paused the replay on one of them and read from the two in turn: 50, 70, 50, 70. The new value is 50, and 70 is the one before it.
+
+| Promise | Meaning | How to keep it |
+|---|---|---|
+| Read your writes | After you write, you see what you wrote | Carry the position from after the write, and wait |
+| Monotonic reads | You never see anything older than what you have already seen | Send all reads of one person to one server, or carry the position from after the read, and wait |
+
+Sending everything to one server is only enough while that server keeps running. We crashed a standby, started it again and read at once: a value that had been 400 came back as 35, and 0.3 seconds later it was 400 again. A standby takes reads even while it is still redoing the log it had missed.
+
+To keep things from going backward then too, or when someone moves to another server, use the position. **After** reading from a standby, ask it for `pg_last_wal_replay_lsn()`, and wait for that position before the next read. If you ask before reading, you miss what was replayed in between.
+
+Both are promises to one person. They say nothing about when other people see what you wrote.
+
+## Check yourself
+
+<Quiz questions={READ_YOUR_WRITES_QUIZ} />
+
+## Sources
+
+- [WAIT (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/sql-wait.html): the three answers of `WAIT FOR LSN`, the timeout, `NO_THROW`, why it cannot wait while holding a snapshot or locks, and an example of reading your own write
+- [Log-Shipping Standby Servers (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/warm-standby.html): making a commit wait for the replay on a standby and that it can hang, and carrying a position to wait for
+- [PostgreSQL 19 release notes](https://www.postgresql.org/docs/19/release-19.html): the version that added `WAIT`
+- [Hot Standby (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/hot-standby.html): two servers asked at the same time may give different answers, and a standby takes reads as soon as it has redone enough to be consistent
+- [System Administration Functions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/functions-admin.html): `pg_current_wal_flush_lsn`, `pg_current_wal_insert_lsn` and `pg_last_wal_replay_lsn`
+- [Read Your Writes (Jepsen)](https://jepsen.io/consistency/models/read-your-writes), [Monotonic Reads (Jepsen)](https://jepsen.io/consistency/models/monotonic-reads): what the two promises mean, and that they hold for one person only
+- The share of old values, the waiting times and the errors were checked directly on two or three PostgreSQL 19.0 servers on one PC. The standby was crashed after 400 MB of log had piled up. There was hardly any network in between, so with servers further apart the old value stays visible longer.
