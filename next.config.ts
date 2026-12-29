@@ -3,8 +3,13 @@ import createMDX from "@next/mdx";
 
 // 정적 내보내기(out/)를 nginx 로 서빙한다. 서버 기능(쿠키, Server Actions, 동적 라우트 폴백)은 쓰지 않는다.
 // cacheComponents, partialPrefetching 은 output: "export" 와 함께 쓸 수 없어 끈다 (Next 16.5 static-exports 문서).
+// 작업 컨테이너에서는 out/ 이 Docker 볼륨이라 통째로 지우고 다시 만들 수 없다. 빌드 결과를 그 안의 폴더(SITE_DIR)에 쓴다 (ADR-0021).
+// next typegen 까지 이 값을 보면 타입 파일의 자리와 tsconfig.json 이 바뀌므로 next build 에서만 쓴다.
+const siteDir = process.argv.includes("build") ? process.env.SITE_DIR : undefined;
+
 const nextConfig: NextConfig = {
   output: "export",
+  ...(siteDir ? { distDir: siteDir } : {}),
   trailingSlash: true,
   pageExtensions: ["ts", "tsx", "md", "mdx"],
   images: { unoptimized: true },

@@ -3,7 +3,6 @@
 // 모든 애니메이션이 함께 쓰는 단계 재생기.
 // 화면 틀(제목 띠, 도구모음, 상태 줄)은 sh-classic 부품 그대로, 움직임은 무대(.anim__stage) 안에서만 허용한다.
 import {
-  useContext,
   useEffect,
   useReducer,
   useRef,
@@ -25,8 +24,6 @@ import {
   type PlaybackSpeed,
 } from "@/lib/player/player";
 import { useMessages } from "@/lib/i18n/locale-context";
-import { StepLink } from "@/components/mdx/step-link";
-import { CodePanel } from "./code-panel";
 import {
   IconExitFullscreen,
   IconFirst,
@@ -41,61 +38,25 @@ import { keepText } from "@/lib/keep-words";
 import { formatStepLink } from "@/lib/player/step-link";
 import {
   applyStepLink,
-  currentChoices,
+  currentScenario,
   figureNumber,
   markApplied,
   registerSeeker,
 } from "./step-link-dom";
-import { StillContext, type Still } from "./still-context";
 
 export interface StepPlayerProps<S> {
   title: string;
   frames: readonly Frame<S>[];
   /** 현재 단계의 장면. 무대 안에 그린다 */
   renderStage: (frame: Frame<S>) => ReactNode;
-  /** 코드 패널 줄 목록. 주면 Frame.line 을 강조한다 */
-  code?: readonly string[];
-  /** 입력 선택 같은 보조 조작. 제목 띠 아래 옵션 줄에 놓인다 */
+  /** 시나리오 고르기 같은 보조 조작. 제목 띠 아래 옵션 줄에 놓인다 */
   options?: ReactNode;
 }
 
 /** 바뀌지 않는 브라우저 값(요소 전체 화면 지원)을 읽을 때 쓰는 빈 구독. 서버 렌더는 false, 브라우저는 실제 값 */
 const noSubscribe = () => () => undefined;
 
-export function StepPlayer<S>(props: StepPlayerProps<S>) {
-  const still = useContext(StillContext);
-  return still ? <StillFigure still={still} {...props} /> : <LivePlayer {...props} />;
-}
-
-/** 레슨 글 옆의 정지 장면 (step-still.tsx): 조작 줄 없이 그 단계의 장면과 설명, 재생기로 가는 링크만 */
-function StillFigure<S>({
-  still,
-  frames,
-  renderStage,
-  code,
-}: StepPlayerProps<S> & { still: Still }) {
-  const m = useMessages().player;
-  const frame = frames[still.step];
-  if (!frame) throw new Error(`정지 장면의 단계가 범위를 넘는다: ${still.href}`);
-  return (
-    <figure className={code ? "still still--code" : "still"} aria-label={still.caption}>
-      <div className="anim__body anim__body--single">
-        <div className="anim__stage">
-          <div className="anim__scene">
-            <CalmContext.Provider value={true}>
-              <MotionConfig reducedMotion="always">{renderStage(frame)}</MotionConfig>
-            </CalmContext.Provider>
-          </div>
-        </div>
-      </div>
-      <figcaption className="still__caption">
-        {keepText(still.caption)} <StepLink href={still.href}>{m.openStep(still.step)}</StepLink>
-      </figcaption>
-    </figure>
-  );
-}
-
-function LivePlayer<S>({ title, frames, renderStage, code, options }: StepPlayerProps<S>) {
+export function StepPlayer<S>({ title, frames, renderStage, options }: StepPlayerProps<S>) {
   const m = useMessages().player;
   const [player, dispatch] = useReducer(playerReducer, frames.length, initPlayer);
   const last = lastIndex(player);
@@ -186,7 +147,7 @@ function LivePlayer<S>({ title, frames, renderStage, code, options }: StepPlayer
     const index = player.index;
     const tail = formatStepLink({
       figure: figureNumber(fig),
-      choices: currentChoices(fig),
+      scenario: currentScenario(fig),
       step: index,
     });
     window.history.replaceState(null, "", window.location.pathname + tail);
@@ -233,10 +194,8 @@ function LivePlayer<S>({ title, frames, renderStage, code, options }: StepPlayer
       {options ? (
         <div className="sh-toolbar sh-toolbar--option anim__options">{options}</div>
       ) : null}
-      <div className={code ? "anim__body" : "anim__body anim__body--single"}>
-        {code ? <CodePanel lines={code} active={frame.line} /> : null}
+      <div className="anim__body">
         <div className="anim__stage" onPointerDown={onStagePointerDown}>
-          {/* 장면 칸: 좁은 화면에서 그림이 너무 작아지지 않게 이 칸만 가로로 스크롤한다 */}
           <div className="anim__scene">
             <CalmContext.Provider value={calm}>
               <MotionConfig reducedMotion="user">{renderStage(frame)}</MotionConfig>

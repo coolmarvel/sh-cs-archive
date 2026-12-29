@@ -7,16 +7,18 @@ CS 개념(운영체제, 네트워크, 자료구조와 알고리즘, 데이터베
 
 ## 열기
 
-Docker 로 열기:
+Docker 의 작업 컨테이너로 열기(빌드와 검사도 이 안에서 돌립니다):
 
 ```bash
-npm run docker:up      # http://localhost:8084
+npm run docker:up                    # 켜기. 처음에는 이미지와 의존성을 받습니다
+npm run docker:run -- npm run build  # 빌드하면 http://localhost:8084 에 보입니다
 npm run docker:down
 ```
 
 Docker 없이 열기:
 
 ```bash
+npm install
 npm run build
 npm run serve:out      # http://localhost:8084, nginx 와 같은 규칙
 ```
@@ -31,18 +33,20 @@ npm run dev            # http://localhost:3000
 ## 검증
 
 ```bash
+npm run docker:run -- npm run verify:full   # 아래 명령을 작업 컨테이너 안에서 돌리기
+
 npm run verify         # 타입 검사, 린트, 포맷 검사, 단위 테스트, 훅 검사, 정적 빌드
-npm run verify:full    # verify + Docker 갱신 + Playwright(데스크톱, 모바일)
+npm run verify:full    # verify + Playwright(데스크톱, 모바일)
 ```
 
-e2e 를 처음 돌릴 때는 `npx playwright install chromium` 이 필요합니다.
+Docker 없이 e2e 를 처음 돌릴 때는 `npx playwright install chromium` 이 필요합니다.
 
 ## 구성
 
 - Next.js 16 App Router 정적 내보내기, MDX, TypeScript
 - SVG + Motion 단계 애니메이션, Shiki 코드 강조
 - sh-design-system (classic 라이트, 맑은 고딕)
-- Vitest, Playwright, nginx(Docker)
+- Vitest, Playwright, Docker(작업 컨테이너, nginx 이미지)
 
 설계 문서는 `docs/` 에 있습니다: 브리프 `docs/brief.md`, 스택 결정 `docs/adr/0002-stack.md`, 계획 `docs/plans/0001-mvp.md`.
 

@@ -9,14 +9,16 @@ import { GLUE_AFTER, NBSP, PARTICLE_TOKEN } from "./particles";
 /**
  * 브라우저가 그 앞뒤에서 줄을 바꿀 수 있는 글자. U+2010(하이픈), U+20A9(₩, 한국어 글꼴의 역슬래시 표기 C:₩Users).
  * 둘째 줄은 word-break: keep-all 에서도 한글과 붙으면 줄을 바꾸는 기호다(Chromium 에서 B*트리 가 B* / 트리
- * 로 갈라진 2026-12-15 사고 뒤 기호마다 재어 더함). 문장 부호(. , : ; ! ?)는 뒤에 공백이 오므로 넣지 않는다
+ * 로 갈라진 2026-12-15 사고 뒤 기호마다 재어 더함). 문장 부호(. , : ; ! ?)는 뒤에 공백이 오므로 넣지 않는다.
+ * 조각 가운데 낀 쌍점과 물음표, 느낌표는 아래에서 따로 본다
  */
 const BREAKABLE = /[-‐/\\()[\]{}|₩]|[*#&<=>@^_~+%$`]/;
 /**
- * 조각 가운데의 쌍점. 문장 끝 쌍점(예:)은 뒤에 공백이 오지만 "시:분:초" 처럼 글자 사이에 끼면 Chromium 이
- * 쌍점 뒤 한글 앞에서 줄을 바꾼다(2026-12-16 cron 레슨 820px 사고). 숫자 사이(12:00)는 원래 붙지만 함께 묶어도 해가 없다
+ * 조각 가운데의 쌍점, 물음표, 느낌표. 문장 끝 쌍점(예:)은 뒤에 공백이 오지만 "시:분:초" 처럼 글자 사이에 끼면 Chromium 이
+ * 쌍점 뒤 한글 앞에서 줄을 바꾼다(2026-12-16 cron 레슨 820px 사고). 물음표도 NUL.a?b 가 NUL.a? / b 로 갈라졌다
+ * (2026-12-29 리눅스 컨테이너의 820px). 숫자 사이(12:00)는 원래 붙지만 함께 묶어도 해가 없다
  */
-const INNER_COLON = /\S:\S/;
+const INNER_MARK = /\S[:?!]\S/;
 /** 한 덩어리로 묶을 최대 폭(한글, 한자는 2, 나머지 1). 32 단위는 본문 15px 에서 약 260px */
 export const MAX_KEEP_UNITS = 32;
 /**
@@ -42,7 +44,7 @@ function tailUnits(node: ReactNode): number {
 /** 이 조각을 한 덩어리로 묶어야 하나 */
 export function needsKeep(token: string): boolean {
   return (
-    (BREAKABLE.test(token) || INNER_COLON.test(token)) &&
+    (BREAKABLE.test(token) || INNER_MARK.test(token)) &&
     !/\s/.test(token) &&
     units(token) <= MAX_KEEP_UNITS
   );

@@ -7,7 +7,7 @@
 import { figureId, parseStepLink } from "@/lib/player/step-link";
 
 const FIGURES = "figure.anim";
-const GROUPS = ".anim__options [role=radiogroup]";
+const RADIOS = ".anim__options [role=radio]";
 
 /** figure -> 그 재생기의 seek. 재생기가 마운트될 때 등록하고 내려갈 때 지운다 */
 const seekers = new Map<HTMLElement, (index: number) => void>();
@@ -48,15 +48,14 @@ export function figureNumber(fig: HTMLElement): number {
   return Array.from(document.querySelectorAll(FIGURES)).indexOf(fig) + 1;
 }
 
-/** 옵션 줄의 radiogroup 마다 지금 고른 칸 번호 */
-export function currentChoices(fig: HTMLElement): number[] {
-  return Array.from(fig.querySelectorAll(GROUPS)).map((group) => {
-    const radios = Array.from(group.querySelectorAll("[role=radio]"));
-    return Math.max(
-      0,
-      radios.findIndex((r) => r.getAttribute("aria-checked") === "true"),
-    );
-  });
+/** 지금 고른 시나리오의 칸 번호. 시나리오가 하나뿐이라 단추가 없으면 null */
+export function currentScenario(fig: HTMLElement): number | null {
+  const radios = Array.from(fig.querySelectorAll(RADIOS));
+  if (radios.length === 0) return null;
+  return Math.max(
+    0,
+    radios.findIndex((r) => r.getAttribute("aria-checked") === "true"),
+  );
 }
 
 /** 복사 단추가 주소를 바꾼 뒤 부른다. 바뀐 주소를 다시 적용하지 않게 */
@@ -86,11 +85,9 @@ export async function applyStepLink(from: HTMLElement, force = false): Promise<v
     root.querySelectorAll<HTMLElement>(FIGURES)[link.figure - 1] as HTMLElement | undefined;
   // 한 쪽의 재생기들이 모두 마운트될 때까지 잠깐 기다린다
   for (let i = 0; i < 10 && !find(); i++) await nextFrame();
-  for (let g = 0; g < link.choices.length; g++) {
+  if (link.scenario !== null) {
     for (let tries = 0; tries < 4; tries++) {
-      const radio = find()
-        ?.querySelectorAll(GROUPS)
-        [g]?.querySelectorAll<HTMLElement>("[role=radio]")[link.choices[g]];
+      const radio = find()?.querySelectorAll<HTMLElement>(RADIOS)[link.scenario];
       if (!radio || radio.getAttribute("aria-checked") === "true") break;
       radio.click();
       await nextFrame();

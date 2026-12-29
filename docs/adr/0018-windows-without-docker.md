@@ -1,11 +1,13 @@
 ---
 title: ADR-0018 윈도우에서 Docker 와 WSL 없이 검사하기
 created: 2026-12-26
-updated: 2026-12-28
+updated: 2026-12-29
 status: accepted
 ---
 
 # ADR-0018: 윈도우에서 Docker 와 WSL 없이 검사하기
+
+> 2026-12-29 부터 이 PC 에서는 작업 컨테이너 안에서 돌린다(ADR-0021). 아래는 Docker 가 없는 PC 에서 쓰는 방법으로 남는다.
 
 ## 배경
 

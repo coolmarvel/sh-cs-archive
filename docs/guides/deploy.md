@@ -1,5 +1,5 @@
 ---
-title: 배포 가이드 (Vercel 운영, 로컬 Docker)
+title: 배포 가이드 (Vercel 운영, 로컬 작업 컨테이너)
 created: 2026-12-16
 updated: 2026-12-29
 status: current
@@ -65,18 +65,23 @@ E2E_BASE_URL=$B npx playwright test -g "<시험 이름>"            # e2e 를 �
 3. 에이전트: `npx -y vercel@latest link --yes --project sh-cs-archive`. 저장소에 GitHub 원격이 있으면 이때 Git 연동도 함께 된다. 안 되었으면 `npx -y vercel@latest git connect`.
 4. `link` 가 `.gitignore` 끝에 덧붙인 `.vercel`, `.env*` 는 되돌린다(이 저장소는 `/.vercel/` 와 `.env.*` 규칙이 이미 있다). `link` 가 만든 `.env.local` 은 VERCEL_OIDC_TOKEN 을 담고 `.env.*` 로 git 에서 빠지고 `.vercelignore` 로 업로드에서도 빠진다.
 
-## 로컬: Docker
+## 로컬: 작업 컨테이너
 
 ```bash
-npm run docker:up     # 정적 빌드 이미지로 http://localhost:8084 (nginx)
+npm run docker:up                          # 켜기
+npm run docker:run -- npm run build        # 빌드. 끝나면 http://localhost:8084 가 새것이다
+npm run docker:run -- npm run verify:full  # 전체 검증
 npm run docker:down
 ```
 
-e2e 는 기본으로 이 주소를 본다(`E2E_BASE_URL` 기본값).
+빌드, 시험, 서버가 모두 이 컨테이너 안에서 돈다(ADR-0021). e2e 는 기본으로 이 주소를 본다(`E2E_BASE_URL` 기본값).
+
+nginx 로 띄운 모습을 볼 때는 작업 컨테이너를 내리고 `docker compose --profile nginx up -d --build web` 을 쓴다. 같은 포트를 쓴다.
 
 ## 로컬: Docker 없이
 
 ```bash
+npm install
 npm run build
 npm run serve:out     # out/ 을 http://localhost:8084 에 띄운다. 멈추려면 Ctrl+C
 ```

@@ -1,11 +1,12 @@
-// 빌드한 정적 사이트(out/)를 http://localhost:8084 에 띄운다. Docker 가 없는 PC 에서 `npm run docker:up` 대신 쓴다 (ADR-0018).
+// 빌드한 정적 사이트(out/)를 http://localhost:8084 에 띄운다. 작업 컨테이너가 켜질 때 이것을 돌린다 (ADR-0021).
+// Docker 가 없는 PC 에서는 직접 돌린다 (ADR-0018).
 // 응답 규칙은 deploy/nginx.conf 와 같다: 파일 -> 디렉터리 -> .html 차례로 찾고, 없으면 404.html.
 // 쓰기: npm run build 다음에 npm run serve:out (다른 포트는 PORT=8090). 멈추기: Ctrl+C.
 import { createReadStream, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 
-const ROOT = resolve(import.meta.dirname, "..", "out");
+const ROOT = resolve(import.meta.dirname, "..", process.env.SITE_DIR ?? "out");
 const PORT = Number(process.env.PORT ?? 8084);
 const TYPES = {
   ".css": "text/css",
@@ -92,12 +93,14 @@ if (kind(join(ROOT, "index.html")) !== "file") {
   console.error("out/ 이 없습니다. 먼저 npm run build 를 돌립니다.");
   process.exit(1);
 }
-// 이 PC 에서만 열리게 루프백 주소 둘에 건다. localhost 는 브라우저마다 어느 쪽을 먼저 부를지 다르다
-for (const host of ["127.0.0.1", "::1"]) {
+// 이 PC 에서만 열리게 루프백 주소 둘에 건다. localhost 는 브라우저마다 어느 쪽을 먼저 부를지 다르다.
+// 컨테이너 안에서는 HOST=0.0.0.0 으로 건다. 밖으로는 docker-compose.yml 이 127.0.0.1 에만 내보낸다
+const HOSTS = process.env.HOST ? [process.env.HOST] : ["127.0.0.1", "::1"];
+for (const host of HOSTS) {
   createServer(handle)
     .on("error", (e) => {
       console.error(`${host}:${PORT} 에 띄우지 못했습니다: ${e.message}`);
-      if (host === "127.0.0.1") process.exit(1);
+      if (host === HOSTS[0]) process.exit(1);
     })
     .listen(PORT, host);
 }

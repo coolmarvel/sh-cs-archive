@@ -20,12 +20,12 @@
 1. 코드를 바꾸면 **같은 작업 단위에** `docs/current-state.md`·`docs/session-log.md`(최상단 블록 추가)·`docs/todo.md`
    (+릴리스급이면 `docs/changelog.md`)를 갱신한다. 문서 규칙은 `docs/writing-guide.md`.
    팀 작업에서는 worker가 증거를 반환하고 리드만 통합 문서와 버전을 갱신한다. `docs/agent-workflow.md` 참고.
-2. 검증을 통과하기 전에는 커밋/산출물 전달을 하지 않는다:
+2. 검증을 통과하기 전에는 커밋/산출물 전달을 하지 않는다. 검증은 모두 작업 컨테이너 안에서 돌린다(`npm run docker:up` 으로 켜고 `npm run docker:run -- <명령>`, ADR-0021):
    - 항상 `npm run verify` (typecheck, lint, format:check, Vitest, 훅 합성 검사, build)
-   - 레슨과 장면만 바꿨으면 `npm run verify:changed` (verify + 변경분 e2e, ADR-0017. 먼저 http://localhost:8084 를 띄워 둔다). 공용 화면·CSS·부품·경로를 바꿨으면 `npm run verify:full` (전체 e2e)
+   - 레슨과 장면만 바꿨으면 `npm run verify:changed` (verify + 변경분 e2e, ADR-0017). 공용 화면·CSS·부품·경로를 바꿨으면 `npm run verify:full` (전체 e2e)
 3. 버전을 판단해 올린다 (아래 "버전 정책").
-4. 산출물 전달: `npm run docker:up`(Docker 가 꺼져 있으면 `npm run serve:out`, ADR-0018)으로 갱신하고 http://localhost:8084 주소와
-   `test-results/screens/` 의 desktop, mobile 스크린샷을 직접 확인한 뒤 보고한다.
+4. 산출물 전달: 컨테이너에서 빌드하면 http://localhost:8084 가 바로 새것이다. 그 주소와 `test-results/screens/` 의 desktop, mobile
+   스크린샷(`docker compose cp dev:/repo/test-results/screens <폴더>` 로 꺼냄)을 직접 확인한 뒤 보고한다.
 5. 운영 배포: main 푸시가 곧 Vercel 운영 배포다(https://sh-cs-archive.coolmarvel.com, GitHub 연동, ADR-0013). 따로 배포 명령을 돌리지 않는다.
    검증을 통과하지 않은 커밋은 푸시하지 않는다. 방법과 되돌리기는 `docs/guides/deploy.md`.
 
@@ -65,7 +65,7 @@ type: `feat` `fix` `refactor` `chore` `docs` `style` `test` `perf` `ci` `build` 
 본인(이성현)이 CS 지식을 공부하려고 만드는 개인 학습 아카이브. 운영체제, 네트워크, 자료구조와 알고리즘,
 데이터베이스 개념을 레슨 글로 읽고, 값이 한 단계씩 바뀌는 애니메이션을 넘겨 보고, 퀴즈로 확인한다.
 algomaster.io 의 단계 재생 방식만 참고하고 내용은 모두 직접 만든다. 로그인과 저장이 없는 정적 사이트이고
-로컬에서는 Docker 의 nginx 로 http://localhost:8084 에서 열고, 운영 주소는 Vercel 의 https://sh-cs-archive.coolmarvel.com 이다(https://sh-cs-archive.vercel.app 도 같은 배포). 상세는 `docs/brief.md`, 스택 근거는 `docs/adr/0002-stack.md`.
+로컬에서는 Docker 의 작업 컨테이너가 http://localhost:8084 에 띄우고, 운영 주소는 Vercel 의 https://sh-cs-archive.coolmarvel.com 이다(https://sh-cs-archive.vercel.app 도 같은 배포). 상세는 `docs/brief.md`, 스택 근거는 `docs/adr/0002-stack.md`.
 
 ## 문서 인덱스 (docs/)
 
@@ -79,29 +79,32 @@ algomaster.io 의 단계 재생 방식만 참고하고 내용은 모두 직접 �
 | `docs/session-log.md` | 세션별 진행 이력. **"언제 무슨 일" SSOT** (최신이 위) |
 | `docs/todo.md` | 미해결·향후 작업만 (P1~P4). 완료분은 session-log 로 |
 | `docs/changelog.md` | 릴리스 단위 사람용 요약 |
-| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로, 0004 묶음 페이지, 0005 줄바꿈, 0006 역슬래시 글리프, 0007 쪽 목차, 0008 좁은 장면 배치, 0009 터치 크기, 0010 단계 주소, 0011 재생기 전체 화면, 0012 목차 기본 펼침, 0013 Vercel 배포, 0014 정지 장면, 0015 같은 크기의 무대와 장면 도구, 0016 큰 레슨 나누기, 0017 e2e 단일 스윕과 변경분 검증, 0018 윈도우에서 Docker 와 WSL 없이 검사하기, 0019 검색 색인을 파일 하나로, 0020 배포가 바뀌는 순간에 멈춘 화면을 저절로 되살리기 |
-| `docs/plans/*.md` | 앞으로 만들 것 - 0001 MVP(M1, v1.0, 로드맵), 0002 참고 사이트 관찰, 0003 콘텐츠 로드맵(자율 확장 순서), 0004 레슨 가독성과 다듬기 차례, 0005 큰 레슨 나누기와 새 장면, 0006 레슨에서 언어와 프레임워크 빼기(지금 하는 일), 0007 장면의 그림 품질 다시 세우기(다음 일, v2.0.0 부터) |
-| `docs/guides/*.md` | 현재 구현된 동작·코드 위치 (기능별) - deploy(Vercel 운영, 로컬 Docker 와 serve:out) |
+| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로, 0004 묶음 페이지, 0005 줄바꿈, 0006 역슬래시 글리프, 0007 쪽 목차, 0008 좁은 장면 배치, 0009 터치 크기, 0010 단계 주소, 0011 재생기 전체 화면, 0012 목차 기본 펼침, 0013 Vercel 배포, 0014 정지 장면(v1.79.1 에서 뺌), 0015 같은 크기의 무대와 장면 도구, 0016 큰 레슨 나누기, 0017 e2e 단일 스윕과 변경분 검증, 0018 윈도우에서 Docker 와 WSL 없이 검사하기(Docker 가 없는 PC 용), 0019 검색 색인을 파일 하나로, 0020 배포가 바뀌는 순간에 멈춘 화면을 저절로 되살리기, 0021 개발과 검사를 작업 컨테이너 안에서 돌리기 |
+| `docs/plans/*.md` | 앞으로 만들 것 - 0001 MVP(M1, v1.0, 로드맵), 0002 참고 사이트 관찰, 0003 콘텐츠 로드맵(자율 확장 순서), 0004 레슨 가독성과 다듬기 차례, 0005 큰 레슨 나누기와 새 장면(끝남), 0006 레슨에서 언어와 프레임워크 빼기(끝남), 0007 장면의 그림 품질 다시 세우기(지금 하는 일, v2.0.0 부터) |
+| `docs/guides/*.md` | 현재 구현된 동작·코드 위치 (기능별) - deploy(Vercel 운영, 로컬의 작업 컨테이너와 serve:out) |
 | `docs/feedback-archive/` | 처리 완료한 사용자 피드백 보관소 |
 | `DESIGN.md` | 디자인 계약. 1~16절 sh-classic, 17절 프로젝트 규칙 |
 
 ## 자주 쓰는 명령
 
 ```bash
+# 작업 컨테이너 (ADR-0021). 아래 명령은 모두 이 안에서 돌린다: npm run docker:run -- npm run verify
+npm run docker:up      # 컨테이너 켜기. 의존성을 맞추고 빌드한 것을 http://localhost:8084 에 띄운다
+npm run docker:run -- <명령> # 컨테이너 안에서 명령 하나 (코어 넷, 메모리 4GB 까지)
+npm run docker:down    # 컨테이너 내리기 (볼륨은 남는다)
+
 npm run dev            # 개발 서버 http://localhost:3000 (AGENTS.md 끝 Next.js 관리 블록을 다시 쓴다)
 npm run verify         # typecheck + lint + format:check + test + test:hooks + build (out/)
 npm run verify:changed # verify + e2e:changed. 레슨·장면 묶음 작업용 (ADR-0017)
-npm run verify:full    # verify + docker:up + e2e 전체. 공용 UI·CSS·부품 변경 또는 전체 회귀 점검 (Docker 가 꺼져 있으면 verify, serve:out, e2e 를 따로)
-bash scripts/light.sh <명령> # 무거운 명령은 이것으로 감싼다: 코어 3개, 낮은 우선순위, 리눅스에서는 메모리 3GB 까지 (사용자가 같은 PC 에서 일한다)
-npm run docker:up      # 정적 빌드 이미지로 http://localhost:8084 갱신 (docker compose up -d --build)
-npm run docker:down    # 컨테이너 내리기
-npm run serve:out      # Docker 없이 out/ 을 http://localhost:8084 에 띄운다. nginx.conf 와 같은 규칙 (ADR-0018)
+npm run verify:full    # verify + e2e 전체. 공용 UI·CSS·부품 변경 또는 전체 회귀 점검
+bash scripts/light.sh <명령> # Docker 가 없는 PC 에서 무거운 명령을 감싼다: 코어 3개, 낮은 우선순위, 리눅스에서는 메모리 3GB 까지 (ADR-0018)
+npm run serve:out      # 빌드한 것을 http://localhost:8084 에 띄운다. 작업 컨테이너가 켜질 때 저절로 돌린다. nginx.conf 와 같은 규칙
 node scripts/preview-scene.mjs <slug> [ko|en] # 장면의 모든 단계를 브라우저 없이 그림으로 (test-results/preview/). 크기와 겹침도 어림해 본다. 앞에 SCENE_DIR=<폴더> 를 주면 저장소에 넣기 전의 초안 장면을 그린다. PREVIEW_OUT=<폴더> 를 주면 그림을 그 폴더에 남긴다(e2e 가 도는 동안에는 test-results/ 가 비워지므로 이것을 쓴다)
 npm run deploy:site    # 예비 경로: CLI 로 Vercel 운영 배포 (평소에는 main 푸시가 배포, ADR-0013)
 npm run e2e:changed    # 변경된 레슨·묶음·장면 + 공용 스모크 + 전체 HTML 정적 검사 (공용 코드 변경 시 자동 full, ADR-0017)
 npm run e2e            # 전체 Playwright desktop(1440x900) + mobile(Pixel 7), E2E_BASE_URL 기본 http://localhost:8084
 npm run format         # Prettier 쓰기 (md, mdx 는 제외)
-npx playwright install chromium   # @playwright/test 버전을 바꾼 뒤
+npx playwright install chromium   # Docker 가 없는 PC 에서 @playwright/test 버전을 바꾼 뒤. 컨테이너는 deploy/dev.Dockerfile 의 태그를 같은 판으로
 ```
 
 ## 코드 지도 (수정 시 어디를 보나)
@@ -120,7 +123,7 @@ src/
 │   └── globals.css                     # 토큰·부품 CSS import + 프로젝트 화면 규칙 (DESIGN.md 17절)
 ├── components/
 │   ├── pages/                          # RootDocument(html 골격), NoticeDocument(404 와 오류 화면), HomePage, LearnPage(주소 해석: 레슨 또는 묶음), LessonPage(MDX 동적 import, 이전/다음), SectionPage(주제, 묶음 표), CatalogTable(레슨 표 공용), Crumbs(갈피)
-│   ├── player/                         # StepPlayer(조작 줄, 상태 줄, 키보드, 주소 복사, 전체 화면), step-link-dom(단계 주소 적용), step-still(글 옆 정지 장면, ADR-0014), CodePanel, 아이콘
+│   ├── player/                         # StepPlayer(조작 줄, 상태 줄, 키보드, 주소 복사, 전체 화면), step-link-dom(단계 주소 적용), 아이콘
 │   ├── shell/                          # AppShell(메뉴바, 상태 줄, 목차 마디 만들기), SiteNav(검색칸 + 여러 단계 목차 트리, 검색 색인은 검색칸에 들어갈 때 받음, 주제만 펼치고 지금 길을 펼침, 좁은 화면 서랍), NavSplitter(목차 폭 끌기), LanguageSwitch
 │   ├── stage/                          # 장면 도구(ADR-0015): stage(캔버스 둘), actors(입체 상자, 선, 눈금), devices(장치 그림), boards(표), scene-player, tone(색의 뜻), motion(시간)
 │   ├── quiz/quiz.tsx                   # 확인 퀴즈 (데이터는 레슨 옆 <slug>.quiz.ts)
@@ -145,17 +148,17 @@ src/
 │   ├── nav-width.ts                    # 목차 폭 범위 (상한 = 창 폭 - 본문 열 폭, 200~480)
 │   ├── nav-tree.ts                     # 목차 펼침 규칙 (주제만 펼침, 지금 길 펼침, 누른 상자 기억, ADR-0012)
 │   └── player/player.ts                # Frame<S>, 재생 상태 reducer (순수 함수, 자바의 상태 머신 클래스 역할). step-link.ts 는 단계 주소 해석과 조립 (ADR-0010)
-├── animations/<slug>/                  # frames.ts(scenarios, describe) + frames.test.ts + scene.tsx(장면 도구). <name>-demo.tsx 는 옛 장면
+├── animations/<slug>/                  # frames.ts(scenarios, describe) + frames.test.ts + scene.tsx(장면 도구)
 ├── animations/scenes.test.ts           # 모든 새 장면의 공통 규칙(단계 수, 설명 길이, 두 언어)
 ├── animations/scene-keys.test.tsx      # 한 단계 안에서 같은 key 를 쓰는 물건이 없는지 (겹치면 단계를 넘길 때 앞의 물건이 남는다)
 └── mdx-components.tsx                  # MDX 요소 대응: pre -> CodeBlock, table -> sh-table, h2/h3 -> 앵커 id
 e2e/scope.ts                            # e2e 실행 범위 결정(full / changed, 공용 코드 변경 시 자동 full, ADR-0017)
 e2e/stage.spec.ts                       # 모든 새 장면의 크기, 겹침, 넘침, 가운데 놓임을 재는 검사. e2e/test.ts 는 함께 쓰는 test
 e2e/smoke.spec.ts                       # Playwright 시나리오 (스크린샷 test-results/screens/)
-deploy/                                 # web.Dockerfile(node:24-slim 빌드 -> nginx), nginx.conf
+docker-compose.yml, deploy/             # 작업 컨테이너 dev(dev.Dockerfile, dev-start.sh, ADR-0021), 평소에 끄는 nginx 이미지 web(web.Dockerfile, nginx.conf)
 design-tokens/, sh-ds.json              # sh-design-system 산출물. 직접 고치지 않는다
 scripts/make-icons.mjs                  # icon.svg -> favicon.ico, apple-icon.png
-scripts/light.sh, serve-out.mjs         # 낮은 우선순위로 돌리기, Docker 없이 out/ 띄우기 (윈도우와 리눅스, ADR-0018)
+scripts/serve-out.mjs, light.sh         # 빌드한 것을 8084 에 띄우기(컨테이너도 씀), Docker 없는 PC 에서 낮은 우선순위로 돌리기 (ADR-0018)
 scripts/preview-scene.mjs               # 장면을 서버와 브라우저 없이 그려 보는 도구
 scripts/hooks/                          # env-guard, git-add-guard, format, test-hooks
 ```
@@ -189,16 +192,17 @@ scripts/hooks/                          # env-guard, git-add-guard, format, test
 - `output: "export"`: cookies, headers, rewrites, redirects, Server Actions, ISR, 이미지 최적화를 쓸 수 없다. 새 동적 경로는 `generateStaticParams` + `dynamicParams = false`.
 - 레슨 글 CSS 는 class 없는 요소에만 걸린다. MDX 에 넣는 부품은 class 를 가진 요소로 만든다 (킥오프 때 코드 줄과 단계 설명에 글 여백이 샌 사고).
 - 단계 링크 `[n단계](?s=X&step=n#anim-k)`: `s` 는 시나리오 단추 차례로 0부터, `step` 은 진행 막대 값(0부터, "단계 n / N" 의 n), `#anim-k` 는 1부터. 포크의 프레임 기록은 1부터 번호를 매기기도 하니 진행 막대 값으로 대조한다(v0.44.0 사고). e2e 가 범위를, `links.test.ts` 가 두 언어의 차례를 검사한다.
-- 사용자가 같은 PC 에서 일한다(요청 2026-12-17). 빌드, 시험, 개발 서버는 `scripts/light.sh` 로 감싸 한 번에 하나만 돌리고, 브라우저는 3개까지(`E2E_WORKERS`), 개발 서버를 띄우는 에이전트는 한 번에 하나만.
+- 사용자가 같은 PC 에서 일한다(요청 2026-12-17). 빌드, 시험, 개발 서버는 작업 컨테이너 안에서(코어 넷까지, ADR-0021) 한 번에 하나만 돌리고, 브라우저는 3개까지(`E2E_WORKERS`), 개발 서버를 띄우는 에이전트는 한 번에 하나만.
 - `npm run verify:full` 이 도는 동안 다른 `npx playwright test` 를 돌리지 않는다. 새 실행이 `test-results/` 를 비워 돌던 실행의 추적 파일이 사라지고 엉뚱한 시험이 ENOENT 로 실패한다(v0.45.0). 한 시험만 보려면 전체 실행 전후에.
-- `verify:full` 이 도는 동안 `src/content` 의 MDX 를 더하거나 지우지 않는다. `e2e/stage.spec.ts` 는 일꾼을 다시 띄울 때 MDX 를 다시 훑어 장면 목록을 만들므로, 실행 중에 레슨 파일이 바뀌면 시험 목록이 어긋나 남은 시험이 0ms 로 실패한다(v1.25.0). 글자만 고치는 것은 컨테이너가 이미 지어져 괜찮다.
+- `verify:full` 이 도는 동안 `src/content` 의 MDX 를 더하거나 지우지 않는다. `e2e/stage.spec.ts` 는 일꾼을 다시 띄울 때 MDX 를 다시 훑어 장면 목록을 만들므로, 실행 중에 레슨 파일이 바뀌면 시험 목록이 어긋나 남은 시험이 0ms 로 실패한다(v1.25.0). 글자만 고치는 것은 괜찮다(빌드한 것을 보므로). 도는 동안 다시 빌드하지도 않는다. 같은 `out/site` 를 갈아 끼운다.
 - 굵게 금지: 400 넘는 font-weight 를 쓰지 않는다. e2e 가 페이지 전체를 검사한다.
 - 줄바꿈: sh-classic 의 `overflow-wrap: anywhere` 를 되살리지 않는다(표 칸에서 단어가 갈라진다). 글자를 그리는 새 부품은 `keepText`/`keepWords`(공백 없는 긴 코드 한 줄은 `keepCode`) 를 거친다. 영문, 코드 뒤 띄어 쓴 조사도 이 함수가 줄바꿈 없는 공백으로 붙인다(e2e CASE-028). e2e 가 모든 페이지에서 갈라진 조각을 찾는다(ADR-0005).
 - 언어 표시 없는 코드 블록은 `pre.code-block--plain` 하나로 그려진다. `.code-block pre` 규칙만 고치면 이 블록에 안 걸린다.
 - Tailwind preflight 가 링크 색과 밑줄을 지운다. 링크 스타일은 `globals.css` 에서 명시한다.
 - `next dev` 는 `AGENTS.md` 끝 관리 블록을 다시 쓴다. 지우지 말고 바뀌면 그대로 커밋한다.
 - oh-my-design `install-skills --all` 은 `.claude/settings.json` 을 덮어써 Remote Control 차단 키를 지운다. 스킬은 `--skills <이름> --skills-only` 로만 더한다.
-- nginx 는 컨테이너 안 포트 80 에서 돈다. `absolute_redirect off` 를 지우면 끝 슬래시 리다이렉트가 호스트 포트(8084)를 잃는다.
+- nginx 이미지(`web`, 평소에는 끔)는 컨테이너 안 포트 80 에서 돈다. `absolute_redirect off` 를 지우면 끝 슬래시 리다이렉트가 호스트 포트(8084)를 잃는다.
+- 작업 컨테이너에서 저장소는 `/repo` 다. `/app` 에 연결하면 Next 의 린트 규칙이 모든 파일을 `app/` 폴더로 안다. 빌드 결과는 `out/site` 에 생긴다(볼륨인 `out/` 은 지울 수 없어 `next build` 가 EBUSY 로 멈춘다, ADR-0021).
 
 ## 디자인 시스템 (sh-design-system + oh-my-design)
 

@@ -1,9 +1,9 @@
 ---
 title: 레슨에서 언어와 프레임워크 빼기
 created: 2026-12-21
-updated: 2026-12-28
+updated: 2026-12-29
 domain: content
-status: active
+status: done
 ---
 
 # 0006 레슨에서 언어와 프레임워크 빼기

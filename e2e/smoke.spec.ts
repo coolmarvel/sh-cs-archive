@@ -153,10 +153,10 @@ test("홈은 주제 표와 공개 레슨 링크를 보여 준다", async ({ page
   expect(errors).toEqual([]);
 });
 
-test("단계 재생기: 넘기기, 키보드, 이동, 재생, 입력 바꾸기", async ({ page }, testInfo) => {
+test("단계 재생기: 넘기기, 키보드, 이동, 재생, 시나리오 바꾸기", async ({ page }, testInfo) => {
   const errors = trackErrors(page);
   await page.goto(LESSON);
-  const player = page.getByRole("figure", { name: "배열의 합 구하기" });
+  const player = page.getByRole("figure", { name: "수를 차례로 더하기" });
   const counter = player.getByTestId("step-counter");
   await player.scrollIntoViewIfNeeded();
   await expect(counter).toHaveText("단계 0 / 6");
@@ -165,8 +165,7 @@ test("단계 재생기: 넘기기, 키보드, 이동, 재생, 입력 바꾸기",
   const next = player.getByRole("button", { name: "다음 단계" });
   for (let i = 0; i < 3; i++) await next.click();
   await expect(counter).toHaveText("단계 3 / 6");
-  await expect(player.getByText("a[2] = 4 을 더해 sum 은 8")).toBeVisible();
-  await expect(player.locator('[aria-current="step"]')).toContainText("sum += a[i];");
+  await expect(player.getByText("3번째 수 4를 더합니다. 합은 8입니다.")).toBeVisible();
   await snap(page, "player-step3", testInfo.project.name);
 
   await next.focus();
@@ -177,7 +176,7 @@ test("단계 재생기: 넘기기, 키보드, 이동, 재생, 입력 바꾸기",
 
   await player.getByRole("slider", { name: "진행 위치" }).fill("6");
   await expect(counter).toHaveText("단계 6 / 6");
-  await expect(player.getByText("반복이 끝나 합계 14 을 돌려준다")).toBeVisible();
+  await expect(player.getByText("수 5개를 모두 더했습니다. 답은 14입니다.")).toBeVisible();
 
   // 끝에서 재생하면 처음부터 다시 자동으로 넘어간다
   await player.getByRole("combobox", { name: "재생 속도" }).selectOption("2");
@@ -186,9 +185,9 @@ test("단계 재생기: 넘기기, 키보드, 이동, 재생, 입력 바꾸기",
   await expect(counter).toHaveText("단계 2 / 6", { timeout: 5_000 });
   await player.getByRole("button", { name: "일시정지" }).click();
 
-  // 입력을 바꾸면 단계 수가 바뀌고 처음으로 돌아간다
-  await player.getByRole("radio", { name: "입력 2" }).click();
-  await expect(counter).toHaveText("단계 0 / 5");
+  // 시나리오를 바꾸면 단계 수가 바뀌고 처음으로 돌아간다
+  await player.getByRole("radio", { name: "음수가 섞이면" }).click();
+  await expect(counter).toHaveText("단계 0 / 4");
   expect(errors).toEqual([]);
 });
 
@@ -371,10 +370,13 @@ test("언어 전환: 같은 페이지의 영어와 한국어를 오간다", asyn
   await expect(
     page.getByRole("heading", { level: 1, name: "How to read this archive" }),
   ).toBeVisible();
-  const player = page.getByRole("figure", { name: "Sum of an array" });
+  const player = page.getByRole("figure", { name: "Adding numbers one by one" });
   await expect(player.getByTestId("step-counter")).toHaveText("Step 0 / 6");
   await player.getByRole("button", { name: "Next step" }).click();
-  await expect(player.getByText("Add a[0] = 3, so sum is 3")).toBeVisible();
+  const added = "Add number 1, which is 3. The sum is now 3.";
+  await expect(player.getByText(added)).toBeVisible();
+  // 그림의 이름도 영어다 (한국어 쪽은 장면을 말로 옮긴 글)
+  await expect(player.getByRole("img", { name: added })).toBeVisible();
   await snap(page, "lesson-en", testInfo.project.name);
 
   await page.getByTestId("language-switch").click();
@@ -622,17 +624,6 @@ test("긴 쪽 목차: 화면보다 길면 목록만 따로 스크롤하고, 본�
   }
   expect(seen.has(last)).toBe(true);
   expect(seen.size).toBeGreaterThan(5);
-});
-
-test("코드 패널 옆 장면은 줄어들지 않는다", async ({ page }) => {
-  // 1배 아래로 줄지 않는다 (옛 BFS 장면이 240px 상한에 걸려 0.8배였던 일)
-  await page.goto(LESSON);
-  const svg = page.locator("figure.anim svg.stage-svg").first();
-  await svg.scrollIntoViewIfNeeded();
-  const scale = await svg.evaluate(
-    (el) => el.getBoundingClientRect().width / (el as SVGSVGElement).viewBox.baseVal.width,
-  );
-  expect(scale, LESSON).toBeGreaterThanOrEqual(1);
 });
 
 test("단계 주소: 시나리오와 단계를 주소로 열고, 복사 단추가 지금 단계 주소를 만든다 (ADR-0010)", async ({
@@ -1232,7 +1223,8 @@ test("작은 레슨 영어 쪽: 갈피, 재생기, 퀴즈 (CASE-014)", async ({ 
     await player.getByRole("slider", { name: "Position" }).fill("3");
     await expect(player.getByTestId("step-counter")).toHaveText("Step 3 / 8", { timeout: 1000 });
   }).toPass();
-  await expect(player.getByRole("img")).toHaveAccessibleName(/ETH IP TCP DATA FCS/);
+  // 영어 쪽 그림의 이름은 그 단계의 설명이다 (한국어 쪽은 장면을 말로 옮긴 글)
+  await expect(player.getByRole("img")).toHaveAccessibleName(/adds an Ethernet header in front/);
   const quiz = page.getByRole("region", { name: "Check quiz" });
   const q1 = quiz.getByRole("group", { name: "Question 1 / 4" });
   await q1.getByRole("radio").first().check();

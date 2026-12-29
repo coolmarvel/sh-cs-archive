@@ -1,7 +1,41 @@
-# 로컬 확인용: http://localhost:8084 (8080~8083 은 다른 서비스가 쓰고 있다, docs/agent-workflow.md)
+# 이 PC 의 Docker 에서 도는 것 (ADR-0021). 주소는 http://localhost:8084 (8080~8083 은 다른 서비스가 쓴다, docs/agent-workflow.md)
 name: sh-cs-archive
 services:
+  # 작업 컨테이너: 빌드, 시험, 서버를 모두 이 안에서 돌린다.
+  #   npm run docker:up                      켜기 (의존성 설치, out/ 을 8084 에 띄우기)
+  #   npm run docker:run -- npm run verify   안에서 명령 하나 돌리기
+  # 소스는 이 폴더를 그대로 연결하고, 파일이 많이 생기는 폴더는 Docker 볼륨에 둔다 (빠르고, 윈도우 백신이 하나씩 훑지 않는다)
+  dev:
+    build:
+      context: .
+      dockerfile: deploy/dev.Dockerfile
+    image: sh-cs-archive-dev:local
+    container_name: sh-cs-archive-dev
+    init: true
+    # 크로미움은 공유 메모리가 작으면 멈춘다 (Playwright 의 Docker 문서)
+    ipc: host
+    # 같은 PC 를 쓰는 사람을 위한 상한: 코어 넷. 안에서 뜨는 프로세스가 모두 이 안에 묶인다.
+    # cpus 로 몫만 줄이면 도구들이 코어를 16개로 보고 일꾼을 그만큼 띄워 메모리가 모자란다. 코어 번호로 묶으면 넷으로 본다
+    cpuset: ${DEV_CPUSET:-0-3}
+    environment:
+      HOST: 0.0.0.0
+      # out/ 은 볼륨이라 지울 수 없어, 빌드 결과를 그 안의 폴더에 쓴다 (next.config.ts, scripts/serve-out.mjs)
+      SITE_DIR: out/site
+    ports:
+      - "127.0.0.1:8084:8084"
+    volumes:
+      # /app 에 연결하면 Next 의 린트 규칙이 모든 파일을 app/ 폴더로 안다
+      - .:/repo
+      - node-modules:/repo/node_modules
+      - next:/repo/.next
+      - out:/repo/out
+      - test-results:/repo/test-results
+      # 화면 글꼴(맑은 고딕, Consolas)은 윈도우의 것을 읽기만 한다. 없으면 글자 폭이 달라져 넘침 검사가 틀린다
+      - ${DEV_FONTS:-C:/Windows/Fonts}:/usr/share/fonts/windows:ro
+  # nginx 로 띄우는 정적 이미지. 평소에는 켜지 않는다. 같은 포트를 쓰므로 dev 를 내리고 켠다:
+  #   docker compose --profile nginx up -d --build web
   web:
+    profiles: ["nginx"]
     build:
       context: .
       dockerfile: deploy/web.Dockerfile
@@ -10,3 +44,8 @@ services:
     ports:
       - "8084:80"
     restart: unless-stopped
+volumes:
+  node-modules:
+  next:
+  out:
+  test-results:

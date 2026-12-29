@@ -16,7 +16,7 @@ function notice(locale: Locale, home: string) {
       <>
         <button type="button" className="sh-btn" onClick={() => window.location.reload()}>
           {reload}
-        </button>{" "}
+        </button>
         {/* 라우터도 멈춘 뒤라 Link 가 아니라 쪽 전체를 새로 여는 링크를 쓴다 */}
         <a href={home} className="sh-btn">
           {label}

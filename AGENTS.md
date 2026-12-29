@@ -8,7 +8,7 @@
 ## 이 프로젝트가 무엇인가
 
 CS(운영체제, 네트워크, 자료구조와 알고리즘, 데이터베이스) 개념을 글, 단계별 애니메이션, 퀴즈로 공부하는 개인 학습 사이트.
-로그인과 저장이 없는 정적 사이트이고 로컬 Docker(nginx, http://localhost:8084)로 연다. Docker 가 없으면 `npm run serve:out`.
+로그인과 저장이 없는 정적 사이트이고 로컬에서는 Docker 의 작업 컨테이너가 http://localhost:8084 에 띄운다(ADR-0021). Docker 가 없으면 `npm run serve:out`.
 스택: Next.js 16 App Router 정적 내보내기 + MDX + TypeScript, SVG + Motion 애니메이션, Shiki, sh-design-system(classic 라이트,
 맑은 고딕, 굵게 없음) + Tailwind 4, Vitest, Playwright(desktop, mobile), npm. 근거: `docs/brief.md`, `docs/adr/0002-stack.md`.
 
@@ -16,7 +16,7 @@ CS(운영체제, 네트워크, 자료구조와 알고리즘, 데이터베이스)
 
 1. **작업 전에 읽는다**: `docs/current-state.md`, `docs/todo.md`, session-log 최신 1~2개 블록, 작업 관련 계획 순서로. 전체 과거 이력은 필요할 때 검색한다.
 2. **코드를 바꾸면 같은 작업 단위에 문서를 갱신한다**: current-state + session-log 최상단 블록 + todo. 팀에서는 리드만 통합 문서를 갱신하고 worker는 결과를 반환한다. 규칙은 `docs/writing-guide.md`와 `docs/agent-workflow.md`.
-3. **검증 없이 전달하지 않는다**: `npm run verify` 통과가 커밋의 전제. 화면·경로·레슨 변경은 `npm run verify:full`(Docker + e2e)까지.
+3. **검증 없이 전달하지 않는다**: `npm run verify` 통과가 커밋의 전제. 화면·경로·레슨 변경은 `npm run verify:full`(verify + e2e)까지. 빌드와 검사는 작업 컨테이너 안에서 돌린다: `npm run docker:up`, `npm run docker:run -- <명령>`.
 4. **`.env` 를 직접 수정하지 않는다.** `.env.example` 수정 또는 사용자에게 요청.
 5. **`git add -A` / `git add .` 금지.** 파일을 지정해서 stage 한다. 검증 통과 후 에이전트가 커밋하고 origin 이 있으면 푸시한다(사용자 위임). 원격 저장소 생성 같은 외부 리소스 생성은 사용자 확인 후. 로컬 git identity 를 설정하지 않는다.
 6. **스택·구조 변경은 ADR 로**: 구조적 결정은 `docs/adr/NNNN-*.md` 에 근거와 함께 기록한다.

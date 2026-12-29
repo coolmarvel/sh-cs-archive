@@ -1,7 +1,7 @@
 ---
 title: 에이전트 작업 계약
 created: 2026-12-15
-updated: 2026-12-26
+updated: 2026-12-29
 domain: development
 status: draft
 ---
@@ -20,10 +20,11 @@ status: draft
 | 실행 방식 | 대화형 |
 | 리드 도구 및 버전 | Claude Code 2.1.347, 모델 claude-opus-5-5 (2026-12-15 킥오프) |
 | 구현 도구 및 버전 | 리드와 같음 (single) |
+| 검사를 돌리는 곳 | 작업 컨테이너 `sh-cs-archive-dev` (ADR-0021). `npm run docker:up` 으로 켜고 `npm run docker:run -- <명령>` 으로 돌린다. 아래 명령은 모두 그 안에서 |
 | 빠른 검증 명령과 cwd | `npm run verify` (프로젝트 루트): typecheck, lint, format:check, Vitest, 훅 합성 검사, build |
-| 변경분 통합 검증 명령과 cwd | `npm run verify:changed` (루트): verify + `npm run e2e:changed`. 그 전에 `npm run docker:up` 이나 `npm run serve:out`(ADR-0018)으로 http://localhost:8084 를 띄운다 (ADR-0017, 레슨·장면만 바뀐 묶음 작업용. 공용 코드 변경 시 자동 full) |
-| 전체 통합 검증 명령과 cwd | `npm run verify:full` (루트): verify + `docker compose up -d --build` + `playwright test` 전체. e2e 대상은 `E2E_BASE_URL`, 기본 http://localhost:8084 |
-| 릴리스 검증과 산출물 | verify:full 통과 + `test-results/screens/` 의 desktop, mobile 스크린샷 육안 확인. 산출물은 Docker 컨테이너 `sh-cs-archive-web` (http://localhost:8084) |
+| 변경분 통합 검증 명령과 cwd | `npm run verify:changed` (루트): verify + `npm run e2e:changed` (ADR-0017, 레슨·장면만 바뀐 묶음 작업용. 공용 코드 변경 시 자동 full) |
+| 전체 통합 검증 명령과 cwd | `npm run verify:full` (루트): verify + `playwright test` 전체. e2e 대상은 `E2E_BASE_URL`, 기본 http://localhost:8084 |
+| 릴리스 검증과 산출물 | verify:full 통과 + `test-results/screens/` 의 desktop, mobile 스크린샷 육안 확인(`docker compose cp dev:/repo/test-results/screens <폴더>`). 산출물은 작업 컨테이너가 띄운 http://localhost:8084 |
 | 테스트 데이터와 외부 서비스 격리 | 외부 서비스 없음. 테스트 데이터는 코드 안의 합성 값 |
 | 허용 수정 경로 | 과제 카드에서 지정. `design-tokens/`, `.claude/data/`, `.claude/skills/` 는 도구 산출물이라 직접 고치지 않는다 |
 | 동시 worker / 재시도 상한 | not-applicable (single) |
@@ -47,9 +48,9 @@ status: draft
 ## 환경 메모
 
 - 포트: 8084 = 이 프로젝트. 8080~8082 다른 서비스, 8083 sh-design-system 쇼케이스.
-- Playwright 브라우저: 패키지 버전이 바뀌면 `npx playwright install chromium` 이 필요하다 (1.66.0 은 chromium 1259).
-- Docker 는 Docker Desktop 을 쓴다. 엔진은 WSL2 나 Hyper-V 가 있어야 켜진다. 꺼져 있으면 `docker compose` 가 실패하므로 `npm run serve:out` 으로 대신한다(ADR-0018).
-- 2026-12-24 부터 개발 PC 는 윈도우(`D:\develop`, Git Bash)다. 무거운 명령은 `bash scripts/light.sh <명령>` 으로 감싼다. 리눅스에서도 같은 명령이 돈다.
+- Playwright 브라우저: 작업 컨테이너의 이미지에 들어 있다. 패키지 버전을 바꾸면 `deploy/dev.Dockerfile` 의 태그도 같은 판으로 바꾼다 (1.66.0 은 chromium 1259).
+- Docker 는 Docker Desktop 을 쓴다(WSL 없이 `docker-vmm` 엔진). 메모리 상한은 4GB 다(사용자가 정함, 2026-12-29). 상한을 바꾸거나 Docker Desktop 을 끄는 일은 사용자에게 먼저 묻는다.
+- 2026-12-24 부터 개발 PC 는 윈도우(`D:\develop`, Git Bash)다. Docker 가 없는 PC 에서는 무거운 명령을 `bash scripts/light.sh <명령>` 으로 감싸고 `npm run serve:out` 으로 띄운다(ADR-0018).
 
 ## 어댑터 기능 확인 (외부 에이전트 연결 시)
 

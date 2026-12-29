@@ -8,8 +8,6 @@ export interface Frame<S> {
   state: S;
   /** 무대 아래에 보여 줄 한 줄 설명 */
   caption: string;
-  /** 코드 패널에서 강조할 줄 번호 (1부터). 없으면 강조하지 않는다 */
-  line?: number;
 }
 
 export const SPEEDS = [0.5, 1, 1.5, 2] as const;

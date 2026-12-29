@@ -14,14 +14,13 @@ domain: development
 
 M1 순서와 상세는 `plans/0001-mvp.md`.
 
-- [ ] 레슨에서 자바와 특정 언어, 프레임워크 빼기 - `plans/0006-no-language-lessons.md` (사용자 지시 2026-12-21). CPU 스케줄링 묶음은 v1.25.0, 자바 전용 레슨 일곱 편 빼기는 v1.25.1, 작은 레슨 94편 고치기는 v1.25.2 에서 끝. 큰 레슨은 v1.79.0 까지 모두 언어 없이 나눴다. 남은 일: '이 아카이브 읽는 법' 의 코드 예(`src/animations/array-sum/`)
-- [ ] 나누기의 마무리 - `plans/0005-small-lessons.md` "마무리". 54편은 v1.79.0 에서 모두 나눴다(작은 레슨 424편). 남은 일: 옛 방식 초안 둘(VLAN 과 스패닝 트리, 주소창의 URL)을 새 장면과 작은 레슨으로, 쓰는 곳이 없어진 정지 장면(`src/components/player/step-still.tsx`)과 옛 장면 CSS 빼기, 코드 패널을 쓰는 하나뿐인 장면 '이 아카이브 읽는 법' 의 배열 합을 새 장면으로
-- [ ] **모든 장면의 그림을 다시 만들기** - `plans/0007-scene-quality.md` (사용자 피드백 2026-12-29, 스크린샷 11장은 `feedback/`). 작은 레슨 나누기를 마친 바로 다음에, 새 주제보다 먼저 한다. v2.0.0 부터
+- [ ] **모든 장면의 그림을 다시 만들고 가볍게 하기** - `plans/0007-scene-quality.md` (사용자 피드백 2026-12-29, 스크린샷 11장은 `feedback/`). 새 주제보다 먼저 한다. v2.0.0 부터
 - [ ] 재생기 직접 입력, 시나리오 프리셋 (전체 화면은 v0.41.0) - `src/components/player/step-player.tsx`
 
 ## P2 - 가까운 로드맵
 
 
+- [ ] 옛 방식 초안 둘(VLAN 과 스패닝 트리, 주소창의 URL. 저장소 밖)을 새 그림의 장면과 작은 레슨으로 - `plans/0005-small-lessons.md` "마무리"
 - [ ] 콘텐츠 확장은 `plans/0003-content-roadmap.md` 순서로 (소챕터마다 커밋, 푸시). 사용자 확인(2026-12-21): 레슨 나누기(P1)를 모두 마친 뒤(그 사이에 장면 다시 만들기 P1 을 먼저 한다), 아직 만들지 않은 항목을 나누기 때와 같은 작은 레슨 묶음과 새 장면으로 만든다
 
 - [ ] 갤러리 화면 (주제별 애니메이션 목록)
@@ -37,7 +36,6 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 - [ ] 라우팅 표 레슨: 영어판 윈도우의 `route print` 열 이름("On-link")은 관찰하지 않았다. 영어 쪽에는 한국어 출력을 그대로 보이고 풀어 적었다. 영어 윈도우가 있는 곳에서 확인 - `src/content/network/routing-table.en.mdx`
 - [ ] 윈도우 서비스 묶음: 사용자의 PC 라 서비스를 만들거나 시작하거나 멈추거나 죽여 보지 않고 문서와 읽기 명령으로만 확인했다. 시험용 윈도우가 생기면 직접 볼 것: SCM 이 시작하다 멎은 서비스를 끝내는지(7022 뒤), `오류로 중지된 경우 작업 사용` 이 다시 시작한 다음부터 듣는지, 도메인에서 컴퓨터 계정이 서버에 보이는 모습, 7031 과 7038 과 7041 의 실제 기록, 윈도우 11 의 같은 화면 - `src/content/os/windows-service-*.mdx`, `src/content/os/windows-session-0.*.mdx`, `src/content/os/windows-svchost.*.mdx`
 - [ ] ICMP 레슨: 윈도우 `ping /i`, `ping /f /l`, `tracert` 는 실행하지 않고 마이크로소프트 문서로만 적었고, ICMPv6 절은 관찰 없이 RFC 만 근거다. `traceroute -T` 는 루트로만 돌렸다. 윈도우와 IPv6 가 되는 곳에서 확인 - `src/content/network/icmp-echo-and-ping.ko.mdx`, `icmp-traceroute.ko.mdx`, `icmp-pmtud.ko.mdx`, `icmp-blackhole-and-v6.ko.mdx`
-- [ ] 장면의 무대 설명(`aria-label`)이 영어 쪽에서도 한국어다: `describe(state)` 가 언어를 받지 않는다(`src/components/stage/scene-player.tsx`). 영어에서는 단계 설명글을 쓰는 식으로 공용 부품에서 고친다. 공용 부품이라 전체 e2e 가 필요하니 나누기를 마친 뒤에 한다(2026-12-29 재대조에서 나옴)
 - [ ] DNS 레슨: 이 기기에 `dig` 가 없어 본문의 dig 명령은 출력 없이 실었고, `nslookup`, `ipconfig /displaydns` 의 영어판 이름표는 관찰하지 못했다(본문에 적힘). 장면의 com 서버 a.gtld-servers.net 192.5.6.30 은 실제 값(`dig +trace` 와 맞춰 보라고)이라 바뀌면 고칠 것 - `src/content/network/recursive-and-iterative.*.mdx`, `src/content/network/os-stub-resolver.*.mdx`, `src/animations/recursive-and-iterative/scene.tsx`
 - [ ] `global-not-found` 는 Next 실험 기능. Next 를 올릴 때 404.html 생성과 e2e `없는 주소는 두 언어 404 화면` 을 다시 확인 - ADR-0003
 - [ ] CPU 스케줄링 묶음: 윈도우 장면은 마이크로소프트 문서의 규칙을 옮긴 모형이고 윈도우에서 재지 않았다. 부스트 크기는 문서에 없어 +2 를 예로 썼다(본문에 적힘). 윈도우가 있는 곳에서 `SetThreadPriority` 와 부스트를 관찰하면 확인으로 바꿀 수 있다 - `src/animations/windows-thread-priority/model.ts`

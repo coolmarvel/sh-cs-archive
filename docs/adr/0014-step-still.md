@@ -1,14 +1,16 @@
 ---
 title: ADR-0014 레슨 글 옆의 정지 장면
 created: 2026-12-16
-status: accepted
+status: deprecated
 ---
 
 # ADR-0014: 글 옆 그림은 재생기의 한 단계를 그대로 그린다
 
 ## 상태
 
-Accepted (2026-12-16, 에이전트 판단. 가독성 참고 `plans/0004-readability.md`)
+Deprecated (2026-12-29, v1.79.1). 큰 레슨을 작은 레슨으로 나누면서(ADR-0016) 설명 바로 위에 장면이 있게 되어 쓰는 레슨이 없어졌다. 부품(`step-still.tsx`, `still-context.ts`)과 CSS 를 지웠다. 글에서 어느 단계를 가리킬 때는 단계 링크(ADR-0010)를 쓴다.
+
+2026-12-16 에는 Accepted 였다(에이전트 판단. 가독성 참고 `plans/0004-readability.md`).
 
 ## 맥락
 

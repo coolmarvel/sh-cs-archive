@@ -1,38 +1,32 @@
-import { describe, expect, it } from "vitest";
-import { ARRAY_SUM_CODE, arraySumFrames } from "./frames";
+import { describe as suite, expect, it } from "vitest";
+import { FIVE, WITH_NEGATIVE, describe, scenarios, sumFrames } from "./frames";
 
-describe("arraySumFrames", () => {
-  it("시작, 칸마다 한 단계, 끝 단계를 만든다", () => {
-    const frames = arraySumFrames([3, 1, 4]);
-    expect(frames).toHaveLength(5);
-    expect(frames.map((f) => f.state.sum)).toEqual([0, 3, 4, 8, 8]);
-    expect(frames.map((f) => f.state.index)).toEqual([null, 0, 1, 2, null]);
-    expect(frames.at(-1)?.state.done).toBe(true);
+suite("수를 차례로 더하기 (CASE-001, CASE-002)", () => {
+  it("시작, 수마다 한 단계, 끝 단계를 만들고 합이 하나씩 쌓인다", () => {
+    const frames = sumFrames(FIVE, "ko");
+    expect(frames.map((f) => f.state.sum)).toEqual([0, 3, 4, 8, 9, 14, 14]);
+    expect(frames.map((f) => f.state.at)).toEqual([null, 0, 1, 2, 3, 4, null]);
+    expect(frames.map((f) => f.state.added)).toEqual([0, 1, 2, 3, 4, 5, 5]);
+    expect(frames[3].caption).toBe("3번째 수 4를 더합니다. 합은 8입니다.");
   });
 
-  it("빈 배열이면 시작과 끝 두 단계, 합계 0", () => {
-    const frames = arraySumFrames([]);
+  it("수가 하나도 없으면 시작과 끝 두 단계이고 합은 0이다", () => {
+    const frames = sumFrames([], "ko");
     expect(frames).toHaveLength(2);
-    expect(frames.at(-1)?.state).toMatchObject({ sum: 0, done: true });
+    expect(frames.at(-1)!.state).toMatchObject({ added: 0, sum: 0 });
   });
 
-  it("음수도 그대로 더한다", () => {
-    expect(arraySumFrames([10, -4, 6]).at(-1)?.state.sum).toBe(12);
+  it("음수를 더하면 합이 줄어든다", () => {
+    const frames = sumFrames(WITH_NEGATIVE, "ko");
+    expect(frames.map((f) => f.state.sum)).toEqual([0, 10, 6, 12, 12]);
+    expect(frames[2].caption).toContain("줄어듭니다");
   });
 
-  it("강조 줄 번호는 코드 범위 안에 있다", () => {
-    for (const frame of arraySumFrames([1, 2])) {
-      expect(frame.line).toBeGreaterThanOrEqual(1);
-      expect(frame.line).toBeLessThanOrEqual(ARRAY_SUM_CODE.length);
-    }
-  });
-});
-
-describe("arraySumFrames 영어 설명", () => {
-  it("값은 같고 설명만 영어로 바뀐다", () => {
-    const ko = arraySumFrames([3, 1], "ko");
-    const en = arraySumFrames([3, 1], "en");
-    expect(en.map((f) => f.state)).toEqual(ko.map((f) => f.state));
-    expect(en[1].caption).toBe("Add a[0] = 3, so sum is 3");
+  it("두 언어의 값은 같고 설명만 다르다", () => {
+    const [ko, en] = [scenarios("ko"), scenarios("en")];
+    expect(en.map((s) => s.frames.map((f) => f.state))).toEqual(
+      ko.map((s) => s.frames.map((f) => f.state)),
+    );
+    expect(describe(ko[0].frames[3].state)).toBe("수 3, 1, [4], 1, 5 가운데 3개를 더함, 합 8");
   });
 });
