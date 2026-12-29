@@ -35,7 +35,7 @@
 
 - **PATCH**: 이미 공개한 레슨, 애니메이션, 화면 기능의 수정과 다듬기(피드백 반영 포함), 문서만 바뀐 커밋. +1.
 - **MINOR**: 새 레슨(소챕터)을 공개하거나 새 화면 기능(예: 갤러리, 오른쪽 쪽 목차, 단계 주소 공유)을 완성했을 때. PATCH 는 0 으로.
-- **MAJOR**: 1.0.0 은 사용자가 2026-12-16 첫 Vercel 운영 배포와 함께 선언했다. 레슨 규칙 confirmed 는 사용자가 에이전트에게 맡겨(2026-12-16) v1.0.2 에서 모두 마쳤다. 1.x.x 에서는 주소 구조처럼 기존 링크가 깨지는 변경만 MAJOR. MINOR, PATCH 는 위 기준대로 에이전트가 올린다.
+- **MAJOR**: 1.0.0 은 사용자가 2026-12-16 첫 Vercel 운영 배포와 함께 선언했다. 레슨 규칙 confirmed 는 사용자가 에이전트에게 맡겨(2026-12-16) v1.0.2 에서 모두 마쳤다. 1.x.x 에서는 주소 구조처럼 기존 링크가 깨지는 변경만 MAJOR. **2.0.0 은 사용자가 선언했다**(2026-12-29): 작은 레슨 나누기를 마친 다음의 첫 판(모든 장면의 그림을 다시 만들기, `docs/plans/0007-scene-quality.md`)부터 2.0.0 이다. MINOR, PATCH 는 위 기준대로 에이전트가 올린다.
 - 한 커밋에 새 레슨과 수정이 섞이면 큰 쪽(MINOR)을 따른다. 판단 근거를 session-log 블록 제목의 버전 옆에 남긴다.
 
 버전 위치: `package.json` 의 `version`.
@@ -80,7 +80,7 @@ algomaster.io 의 단계 재생 방식만 참고하고 내용은 모두 직접 �
 | `docs/todo.md` | 미해결·향후 작업만 (P1~P4). 완료분은 session-log 로 |
 | `docs/changelog.md` | 릴리스 단위 사람용 요약 |
 | `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로, 0004 묶음 페이지, 0005 줄바꿈, 0006 역슬래시 글리프, 0007 쪽 목차, 0008 좁은 장면 배치, 0009 터치 크기, 0010 단계 주소, 0011 재생기 전체 화면, 0012 목차 기본 펼침, 0013 Vercel 배포, 0014 정지 장면, 0015 같은 크기의 무대와 장면 도구, 0016 큰 레슨 나누기, 0017 e2e 단일 스윕과 변경분 검증, 0018 윈도우에서 Docker 와 WSL 없이 검사하기, 0019 검색 색인을 파일 하나로, 0020 배포가 바뀌는 순간에 멈춘 화면을 저절로 되살리기 |
-| `docs/plans/*.md` | 앞으로 만들 것 - 0001 MVP(M1, v1.0, 로드맵), 0002 참고 사이트 관찰, 0003 콘텐츠 로드맵(자율 확장 순서), 0004 레슨 가독성과 다듬기 차례, 0005 큰 레슨 나누기와 새 장면, 0006 레슨에서 언어와 프레임워크 빼기(지금 하는 일) |
+| `docs/plans/*.md` | 앞으로 만들 것 - 0001 MVP(M1, v1.0, 로드맵), 0002 참고 사이트 관찰, 0003 콘텐츠 로드맵(자율 확장 순서), 0004 레슨 가독성과 다듬기 차례, 0005 큰 레슨 나누기와 새 장면, 0006 레슨에서 언어와 프레임워크 빼기(지금 하는 일), 0007 장면의 그림 품질 다시 세우기(다음 일, v2.0.0 부터) |
 | `docs/guides/*.md` | 현재 구현된 동작·코드 위치 (기능별) - deploy(Vercel 운영, 로컬 Docker 와 serve:out) |
 | `docs/feedback-archive/` | 처리 완료한 사용자 피드백 보관소 |
 | `DESIGN.md` | 디자인 계약. 1~16절 sh-classic, 17절 프로젝트 규칙 |
@@ -96,7 +96,7 @@ bash scripts/light.sh <명령> # 무거운 명령은 이것으로 감싼다: 코
 npm run docker:up      # 정적 빌드 이미지로 http://localhost:8084 갱신 (docker compose up -d --build)
 npm run docker:down    # 컨테이너 내리기
 npm run serve:out      # Docker 없이 out/ 을 http://localhost:8084 에 띄운다. nginx.conf 와 같은 규칙 (ADR-0018)
-node scripts/preview-scene.mjs <slug> [ko|en] # 장면의 모든 단계를 브라우저 없이 그림으로 (test-results/preview/). 크기와 겹침도 어림해 본다. 앞에 SCENE_DIR=<폴더> 를 주면 저장소에 넣기 전의 초안 장면을 그린다
+node scripts/preview-scene.mjs <slug> [ko|en] # 장면의 모든 단계를 브라우저 없이 그림으로 (test-results/preview/). 크기와 겹침도 어림해 본다. 앞에 SCENE_DIR=<폴더> 를 주면 저장소에 넣기 전의 초안 장면을 그린다. PREVIEW_OUT=<폴더> 를 주면 그림을 그 폴더에 남긴다(e2e 가 도는 동안에는 test-results/ 가 비워지므로 이것을 쓴다)
 npm run deploy:site    # 예비 경로: CLI 로 Vercel 운영 배포 (평소에는 main 푸시가 배포, ADR-0013)
 npm run e2e:changed    # 변경된 레슨·묶음·장면 + 공용 스모크 + 전체 HTML 정적 검사 (공용 코드 변경 시 자동 full, ADR-0017)
 npm run e2e            # 전체 Playwright desktop(1440x900) + mobile(Pixel 7), E2E_BASE_URL 기본 http://localhost:8084

@@ -1,0 +1,130 @@
+import { WhenASyncStandbyStopsScene } from "@/animations/when-a-sync-standby-stops/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WHEN_A_SYNC_STANDBY_STOPS_QUIZ } from "./when-a-sync-standby-stops.quiz";
+
+두 사람이 모두 서명해야 나가는 서류가 있습니다. 한 사람이 자리를 비우면 서류는 책상에 쌓입니다. 잘못된 것은 없지만, 아무것도 나가지 않습니다.
+
+서명할 수 있는 사람을 셋으로 늘리고 '그 가운데 둘이면 된다' 고 정해 두면, 한 사람이 쉬어도 서류가 나갑니다.
+
+[동기 복제](/learn/db/synchronous-replication/)의 대기 서버도 이렇게 서명하는 사람입니다. 답할 대기 서버가 없으면 주 서버가 멀쩡해도 확정이 끝나지 않습니다.
+
+## 한눈에 보기
+
+- 동기 대기 서버가 하나뿐인데 멈추면, 쓰기는 확정에서 멈춘다. 읽기는 그대로 된다.
+- 대기 서버가 돌아와 밀린 로그를 받으면, 기다리던 확정이 모두 끝난다.
+- 기다림을 취소하면 오류가 아니라 경고가 나온다. **이미 주 서버에는 확정됐고**, 대기 서버에는 없을 수 있다.
+- 대기 서버를 여럿 두고 그 가운데 몇의 답이면 되게 하면, 하나가 멈춰도 쓰기가 이어진다.
+
+## 애니메이션으로 보기
+
+위의 칸이 주 서버, 아래 칸이 동기 대기 서버입니다. 셋째 시나리오에서는 대기 서버가 둘입니다. 빨간 칸은 꺼진 서버입니다.
+
+로그의 상자 하나가 확정 하나입니다. 주황은 주 서버에만 있는 것, 파랑은 대기 서버가 받고 있는 것, 초록은 필요한 만큼의 대기 서버가 디스크에 내린 것입니다. 파란 화살표는 건너가는 로그, 초록 화살표는 디스크에 내렸다는 답입니다.
+
+상자 위의 알약은 확정을 부탁한 쪽이 받은 답입니다. 빨간 알약은 기다림이 취소되어 경고를 받은 것입니다. 왼쪽의 회색 상자는 다른 접속이 A 를 읽으면 나오는 값이고, 빨강이 되면 남이 이미 본 값을 잃은 것입니다.
+
+<WhenASyncStandbyStopsScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 하나뿐이면 [3단계](?s=0&step=3#anim-1): 서로 다른 줄을 고친 둘이 똑같이 확정에서 멈춘다.
+- 기다림을 취소하면 [1단계](?s=1&step=1#anim-1): 취소했는데 되돌아가지 않는다. 오히려 남에게 보이기 시작한다.
+- 기다림을 취소하면 [3단계](?s=1&step=3#anim-1): 남이 이미 읽은 50이 없어졌다.
+- 둘 가운데 하나면 되면 [3단계](?s=2&step=3#anim-1): 대기 서버 하나가 꺼졌는데 쓰기가 이어진다.
+
+## 멈춘 동안 되는 일과 안 되는 일
+
+| 하려는 일 | 답할 대기 서버가 없는 동안 |
+|---|---|
+| 읽기 | 된다. 기다리는 확정은 보이지 않고 그 앞의 값이 나온다 |
+| 되돌리기 | 된다 |
+| 줄을 고치기 | 된다. 다만 확정에서 기다리는 트랜잭션이 고친 줄이면 그 [잠금](/learn/db/row-locks/)에서 멈춘다 |
+| 고친 것을 확정하기 | 끝나지 않는다 |
+| `synchronous_commit` 을 `local` 로 두고 확정하기 | 된다 |
+
+주 서버에서 보면 기다리는 까닭이 나옵니다.
+
+```sql
+SELECT pid, wait_event_type, wait_event, query
+FROM pg_stat_activity WHERE wait_event = 'SyncRep';
+```
+
+`statement_timeout` 을 1초로 두고 해 보아도 이 기다림은 끊기지 않았습니다. 앱이 기다리다 못해 접속을 끊어도, 서버에서는 그 확정이 계속 기다립니다. 잠금도 그대로 쥐고 있습니다.
+
+## 취소는 되돌리기가 아니다
+
+기다리는 확정을 다른 접속에서 `pg_cancel_backend` 로 취소하면, 기다리던 접속에 이런 경고가 옵니다.
+
+```text
+WARNING:  canceling wait for synchronous replication due to user request
+DETAIL:  The transaction has already committed locally, but might not have been replicated to the standby.
+```
+
+오류가 아니라 경고라서, 경고를 살피지 않는 앱은 여느 확정과 똑같이 여깁니다. 그 순간부터 다른 접속에도 보입니다. 대기 서버에는 없을지도 모르는 값입니다.
+
+기다리는 동안 주 서버가 다시 시작해도 비슷합니다. 주 서버의 디스크에는 확정 기록이 있으므로, 되살아난 뒤에는 확정된 것으로 보입니다.
+
+그러니 답을 받지 못한 확정은 됐는지 안 됐는지 알 수 없습니다. 같은 일을 다시 보내기 전에 [이미 됐는지부터](/learn/db/retry-transactions/) 확인합니다.
+
+## 풀어 주는 길
+
+1. 대기 서버를 되살립니다. 밀린 로그를 받고 나면 기다리던 확정이 저절로 끝납니다.
+2. 곧 돌아올 수 없으면 `synchronous_standby_names` 에서 그 이름을 빼고 설정을 다시 읽힙니다.
+
+```sql
+ALTER SYSTEM SET synchronous_standby_names = '';
+SELECT pg_reload_conf();
+```
+
+비우고 나니 기다리던 확정이 경고 없이 곧바로 끝났습니다. 대신 그때부터는 비동기 복제입니다. 주 서버를 잃으면 확정했다고 답한 것도 사라질 수 있습니다.
+
+대기 서버가 돌아온 뒤 `postgresql.conf` 에 적었던 이름을 되살리려면, `ALTER SYSTEM RESET synchronous_standby_names;` 를 하고 설정을 다시 읽힙니다. `ALTER SYSTEM` 으로 비운 값이 그 파일보다 앞서서, 파일에 이름을 다시 적는 것만으로는 켜지지 않습니다.
+
+## 여럿 가운데 몇: `FIRST` 와 `ANY`
+
+처음부터 멈추지 않게 하려면 대기 서버를 필요한 수보다 많이 둡니다. 고르는 방법은 둘입니다.
+
+| 쓰는 법 | 기다리는 답 |
+|---|---|
+| `FIRST 1 (s1, s2)` | 앞에 적은 s1. s1 이 끊기면 그때부터 s2 |
+| `ANY 1 (s1, s2)` | s1 과 s2 가운데 먼저 온 것 |
+| `ANY 2 (s1, s2, s3)` | 셋 가운데 먼저 온 둘 |
+
+s1 이 전원이 나가거나 네트워크가 끊겨 소식 없이 멈추면, 주 서버는 `wal_sender_timeout`(기본 1분)이 지나서야 그것을 압니다. 그동안 `FIRST` 의 확정은 기다리고, `ANY` 의 확정은 s2 의 답으로 이어집니다.
+
+이 값을 4초로 줄이고 s1 로 가는 길을 막아 보았습니다. `FIRST 1 (s1, s2)` 의 확정은 4.0초가 걸렸고, `ANY 1 (s1, s2)` 의 확정은 1밀리초쯤 만에 끝났습니다.
+
+가까운 s1(한쪽 5밀리초)과 먼 s2(한쪽 20밀리초)를 두고 확정 하나에 걸린 시간을 쟀습니다. 20번씩 잰 것의 가운데 값입니다.
+
+| 설정 | 걸린 시간 | 까닭 |
+|---|---|---|
+| `FIRST 1 (s1, s2)` | 11.0밀리초 | s1 을 기다린다 |
+| `FIRST 1 (s2, s1)` | 41.5밀리초 | 앞에 적은 s2 를 기다린다 |
+| `ANY 1 (s2, s1)` | 11.0밀리초 | 먼저 답한 쪽은 s1 이다 |
+| `ANY 2 (s2, s1)` | 41.5밀리초 | 둘 다 있어야 한다 |
+
+`FIRST` 는 앞에 적은 서버가 붙어 있는 동안 그 서버에 꼭 있습니다. `ANY` 는 필요한 수보다 많이 적어 두면 느려진 서버 하나에 끌려가지 않습니다. 대신 확정마다 답한 서버가 다를 수 있어서, 주 서버를 잃으면 가장 멀리 받은 대기 서버를 골라야 합니다.
+
+지금 누구를 기다리는지는 `pg_stat_replication` 의 `sync_state` 에 나옵니다.
+
+| 값 | 뜻 |
+|---|---|
+| `sync` | 지금 이 서버의 답을 기다린다 |
+| `potential` | 앞의 서버가 끊기면 이 서버가 대신한다 |
+| `quorum` | `ANY` 의 후보다 |
+| `async` | 기다리지 않는다 |
+
+> 돌아온 대기 서버는 밀린 로그를 다 받을 때까지 동기 대기 서버로 치지 않습니다. 오래 꺼져 있었다면 그만큼 더 걸립니다.
+
+## 확인 퀴즈
+
+<Quiz questions={WHEN_A_SYNC_STANDBY_STOPS_QUIZ} />
+
+## 출처
+
+- [Log-Shipping Standby Servers (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/warm-standby.html): 26.2.8 절의 끝나지 않을 수 있는 확정, 기다릴 서버를 줄이라는 권고, 주 서버가 다시 시작한 뒤의 확정, `FIRST` 와 `ANY`, 따라잡을 때까지 동기가 되지 못한다는 것
+- [Replication 설정 (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/runtime-config-replication.html): `synchronous_standby_names` 를 쓰는 법, `wal_sender_timeout` 의 뜻과 기본값
+- [Setting Parameters (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/config-setting.html): `ALTER SYSTEM` 으로 적은 값이 `postgresql.conf` 보다 앞선다는 것
+- [The Cumulative Statistics System (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/monitoring-stats.html): `sync_state` 의 네 값과 `SyncRep`
+- [syncrep.c (PostgreSQL 19 소스)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/replication/syncrep.c): 기다림을 취소하면 오류를 낼 수 없어 경고로 알린다는 것
+- 되는 일과 안 되는 일, 경고, 걸린 시간은 한 PC 에 띄운 PostgreSQL 19.0 세 대에서 직접 해 본 것입니다. 길은 서버 사이의 중계 프로그램으로 늦추거나 막았습니다.

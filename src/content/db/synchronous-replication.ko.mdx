@@ -1,0 +1,122 @@
+import { SynchronousReplicationScene } from "@/animations/synchronous-replication/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SYNCHRONOUS_REPLICATION_QUIZ } from "./synchronous-replication.quiz";
+
+본점과 지점이 예약 장부를 똑같이 적어 둡니다. 본점은 전화로 예약을 받아 제 장부에 적고, '예약됐습니다' 하고 끊은 뒤에 지점에 알립니다. 알리기 전에 본점에 불이 나면 그 예약은 아무 데도 없습니다.
+
+손님을 잠깐 기다리게 하고 지점에서 '저희도 적었습니다' 하는 말을 들은 뒤에 답하면 그런 일이 없습니다. 대신 통화가 그만큼 길어집니다.
+
+[스트리밍 복제](/learn/db/streaming-replication/)의 확정도 둘 가운데 하나로 할 수 있습니다. 기본은 앞의 것이고, 뒤의 것이 **동기 복제**(synchronous replication)입니다.
+
+## 한눈에 보기
+
+- 기본은 주 서버의 디스크에만 내려가면 확정했다고 답한다. 건너가지 못한 확정은 주 서버를 잃을 때 함께 사라진다.
+- 동기 복제는 대기 서버의 디스크에도 내려갔다는 소식을 듣고 나서 확정했다고 답한다.
+- 그 값은 시간이다. 쓰기를 확정할 때마다 두 서버 사이를 적어도 한 번 오간다.
+- 어디까지 기다릴지는 `synchronous_commit` 으로, 트랜잭션마다 고를 수 있다.
+
+## 애니메이션으로 보기
+
+앞의 두 시나리오에서 위의 칸은 주 서버, 아래 칸은 대기 서버입니다. 로그에 놓인 상자 하나가 확정 하나이고, 주 서버의 상자 위에 있는 알약은 확정을 부탁한 쪽이 받은 답입니다.
+
+상자가 주황이면 주 서버에만 있는 것, 파랑이면 대기 서버가 받고 있는 것, 초록이면 대기 서버의 디스크에도 있는 것입니다. 파란 화살표는 건너가는 로그, 초록 화살표는 디스크에 내렸다는 답입니다.
+
+맨 왼쪽의 회색 상자는 그 서버에서 읽으면 나오는 값입니다. 이 상자가 빨강이면 답한 값을 잃은 것이고, 빨간 칸은 꺼진 서버입니다.
+
+셋째 시나리오에서는 보라가 확정 기록입니다. 이름이 적힌 다섯 상자는 그 기록이 차례로 닿는 자리입니다. 대기 서버의 '메모리' 는 그 서버의 운영체제가 쥔 메모리입니다.
+
+알약은 거기까지만 기다리는 설정입니다. 파랑은 지금 닿은 자리, 초록은 지나온 자리와 이미 답한 설정입니다.
+
+<SynchronousReplicationScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 기다리지 않으면 [3단계](?s=0&step=3#anim-1): 대기 서버는 멀쩡한데, 확정했다고 답한 70이 없다.
+- 기다리면 [1단계](?s=1&step=1#anim-1): 주 서버의 디스크에 있는데도 답하지 않는다. 다른 접속이 읽어도 아직 100이다.
+- 기다리면 [3단계](?s=1&step=3#anim-1): 확정했다는 답이 나갔는데, 대기 서버에서 읽으면 아직 100이다.
+- 어디까지 기다릴까 [5단계](?s=2&step=5#anim-1): 시간이 크게 뛰는 자리는 네트워크를 건너는 한 곳이다.
+
+## 켜는 법
+
+주 서버의 설정에 기다릴 대기 서버의 이름을 적고, `SELECT pg_reload_conf();` 로 설정을 다시 읽힙니다. `synchronous_commit` 의 기본값이 `on` 이라서, 그때부터 쓰기의 확정은 모두 그 서버를 기다립니다.
+
+```ini
+# 주 서버의 postgresql.conf
+synchronous_standby_names = 's1'
+```
+
+이름은 대기 서버가 접속할 때 밝힌 것입니다. 대기 서버의 `primary_conninfo` 에 `application_name` 을 적지 않았으면 `cluster_name` 이, 그것도 없으면 `walreceiver` 가 이름이 됩니다.
+
+`pg_basebackup` 으로 [사본](/learn/db/streaming-replication/)을 뜨면 설정 파일도 함께 베껴질 수 있습니다. 주 서버의 `cluster_name` 이 `primary` 였던 실험에서는 대기 서버의 이름도 `primary` 로 나왔습니다. 적기 전에 주 서버에서 확인합니다.
+
+```sql
+SELECT application_name, state, sync_state FROM pg_stat_replication;
+```
+
+> 적은 이름과 맞는 대기 서버가 하나도 붙어 있지 않으면, 답할 서버가 없어서 쓰기의 확정이 끝나지 않습니다.
+
+## 어디까지 기다릴까
+
+| `synchronous_commit` | 확정했다고 답하는 때 | 답한 확정을 잃을 수 있는 때 |
+|---|---|---|
+| `off` | 주 서버의 디스크에 [내리기도 전](/learn/db/asynchronous-commit/) | 주 서버가 갑자기 멈출 때 |
+| `local` | 주 서버의 디스크에 내린 뒤 | 주 서버를 잃을 때 |
+| `remote_write` | 대기 서버가 받아 제 운영체제에 넘긴 뒤 | 주 서버를 잃고 대기 서버의 운영체제도 함께 멈출 때 |
+| `on` (기본) | 대기 서버의 디스크에도 내린 뒤 | 두 서버의 디스크를 모두 잃을 때 |
+| `remote_apply` | 대기 서버가 내리고 다시 하기까지 한 뒤 | 위와 같다. 게다가 대기 서버에서 읽어도 보인다 |
+
+뒤의 셋은 기다릴 대기 서버가 적혀 있을 때만 뜻이 있습니다. `synchronous_standby_names` 가 비어 있으면 셋 모두 `local` 과 같습니다.
+
+## 확정이 얼마나 느려지나
+
+두 서버 사이의 길을 일부러 늦추면서, 줄 하나를 고쳐 확정하는 데 걸린 시간을 쟀습니다. 20번씩 세 차례 잰 것의 가운데 값입니다.
+
+| 한쪽으로 가는 시간 | `local` | `on` |
+|---|---|---|
+| 0 (한 PC 안) | 0.3밀리초 | 0.4밀리초 |
+| 5밀리초 | 0.2밀리초 | 11.4밀리초 |
+| 20밀리초 | 0.3밀리초 | 41.5밀리초 |
+
+로그가 가는 시간과 답이 오는 시간이 거의 전부입니다. 디스크가 아무리 빨라도 이것은 줄지 않습니다. 그래서 동기 대기 서버는 가까운 곳에 둡니다.
+
+기다리는 동안 CPU 를 쓰지는 않습니다. 하지만 [잡은 잠금](/learn/db/row-locks/)은 그대로 쥐고 있어서, 같은 줄을 고치려는 다음 트랜잭션도 그만큼 더 기다립니다.
+
+읽기만 한 트랜잭션과 되돌리기는 기다리지 않습니다. 트랜잭션 안에서 줄을 몇 개 고치든, 기다리는 것은 마지막 확정 한 번입니다.
+
+## 트랜잭션마다 고른다
+
+모든 쓰기가 똑같이 중요하지는 않습니다. 주문은 기다리게 두고, 몇 개 빠져도 되는 방문 기록만 기다리지 않게 할 수 있습니다.
+
+```sql
+BEGIN;
+SET LOCAL synchronous_commit = 'local';
+INSERT INTO visit_log (page, visited_at) VALUES ('/home', now());
+COMMIT;
+```
+
+`SET LOCAL` 로 바꾼 값은 이 트랜잭션에서만 쓰이고, 끝나면 앞의 값으로 돌아갑니다.
+
+## 동기라고 바로 보이는 것은 아니다
+
+`on` 이 기다리는 것은 대기 서버의 디스크까지입니다. [다시 하기](/learn/db/replication-lag/)는 그 뒤의 일이라, 확정했다는 답을 받자마자 대기 서버에서 읽으면 옛 값이 나올 수 있습니다.
+
+대기 서버의 다시 하기를 0.1초 늦춰 두고 40번씩 해 보았습니다.
+
+| | 확정 바로 뒤에 대기 서버에서 읽은 옛 값 | 확정 하나에 걸린 시간 |
+|---|---|---|
+| `on` | 40번 모두 | 1밀리초도 안 됨 |
+| `remote_apply` | 0번 | 0.1초 남짓 |
+
+방금 쓴 값을 읽는 것만이 목적이라면, 모든 확정을 늦추기보다 [읽는 쪽이 기다리는 편](/learn/db/read-your-writes/)이 쌉니다.
+
+## 확인 퀴즈
+
+<Quiz questions={SYNCHRONOUS_REPLICATION_QUIZ} />
+
+## 출처
+
+- [Log-Shipping Standby Servers (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/warm-standby.html): 26.2.8 절의 비동기 기본값과 잃을 수 있는 양, 확정이 기다리는 것, 왕복 시간이 가장 짧은 기다림이라는 것, 읽기와 되돌리기는 기다리지 않는다는 것, 잠금을 쥐고 있다는 것
+- [Write Ahead Log 설정 (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/runtime-config-wal.html): `synchronous_commit` 의 다섯 값과 표 19.1, 대기 서버의 이름이 비어 있을 때의 뜻
+- [Replication 설정 (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/runtime-config-replication.html): `synchronous_standby_names` 와 대기 서버의 이름이 정해지는 차례
+- [pg_basebackup](https://www.postgresql.org/docs/19/app-pgbasebackup.html), [SET (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/sql-set.html): 사본에 설정 파일이 함께 들어간다는 것, `SET LOCAL` 이 트랜잭션이 끝날 때까지만 간다는 것
+- 시간과 옛 값의 횟수, 사본의 이름은 한 PC 에 띄운 PostgreSQL 19.0 두 대에서 직접 잰 것입니다. 길은 두 서버 사이의 중계 프로그램으로 늦췄고, 다시 하기는 `recovery_min_apply_delay` 로 늦췄습니다.

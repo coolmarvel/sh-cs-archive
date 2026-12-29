@@ -1,0 +1,130 @@
+import { WhenASyncStandbyStopsScene } from "@/animations/when-a-sync-standby-stops/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { WHEN_A_SYNC_STANDBY_STOPS_QUIZ } from "./when-a-sync-standby-stops.quiz";
+
+Some papers may only go out with two signatures. When one of the two people is away, the papers pile up on the desk. Nothing is wrong with them, but nothing goes out either.
+
+If three people are allowed to sign and "any two of them" is enough, the papers still go out when one of them is on leave.
+
+A standby in [synchronous replication](/en/learn/db/synchronous-replication/) is a person who signs. With no standby to answer, commits do not finish, even though the primary is fine.
+
+## At a glance
+
+- When there is only one synchronous standby and it stops, writes get stuck at the commit. Reads go on as usual.
+- Once the standby is back and has received the log it missed, all the waiting commits finish.
+- Canceling the wait gives a warning, not an error. The transaction **has already committed on the primary**, and the standby may not have it.
+- With several standbys, of which only some have to answer, writes go on when one of them stops.
+
+## Watch it work
+
+The upper area is the primary and the lower one the synchronous standby. The third scenario has two standbys. A red area is a server that is off.
+
+Each box in the log is one commit. Orange is only on the primary, blue is being received by the standby, and green is on the disks of as many standbys as needed. A blue arrow is log crossing over, and a green arrow is the answer that it has been flushed.
+
+The pill above a box is the answer given to whoever asked for the commit. A red pill means the wait was canceled and a warning came back. The gray box on the left is what another connection gets when it reads A. When it turns red, a value that others have already seen has been lost.
+
+<WhenASyncStandbyStopsScene />
+
+Four places are worth a look.
+
+- Only one, [step 3](?s=0&step=3#anim-1): the two changed different rows, and both get stuck at the commit.
+- Canceling the wait, [step 1](?s=1&step=1#anim-1): canceling does not undo anything. On the contrary, others start to see the value.
+- Canceling the wait, [step 3](?s=1&step=3#anim-1): the 50 that others have already read is gone.
+- Any one of two, [step 3](?s=2&step=3#anim-1): one standby is off, and writes go on.
+
+## What works in the meantime
+
+| What you do | While no standby is there to answer |
+|---|---|
+| Read | Works. A waiting commit is not visible, and you get the value before it |
+| Roll back | Works |
+| Change a row | Works, unless a transaction that is waiting in its commit has changed that row. Then you are stuck on its [lock](/en/learn/db/row-locks/) |
+| Commit the change | Never finishes |
+| Commit with `synchronous_commit` set to `local` | Works |
+
+The primary shows what they are waiting for.
+
+```sql
+SELECT pid, wait_event_type, wait_event, query
+FROM pg_stat_activity WHERE wait_event = 'SyncRep';
+```
+
+A `statement_timeout` of 1 second did not end this wait when we tried it. If the app loses patience and closes its connection, the commit keeps waiting on the server. It keeps its locks too.
+
+## A cancel is not a rollback
+
+If another connection cancels the waiting commit with `pg_cancel_backend`, the waiting connection gets this warning.
+
+```text
+WARNING:  canceling wait for synchronous replication due to user request
+DETAIL:  The transaction has already committed locally, but might not have been replicated to the standby.
+```
+
+It is a warning, not an error, so an app that does not look at warnings takes it for an ordinary commit. From that moment other connections see it as well. The standby may not have that value at all.
+
+It is much the same when the primary restarts during the wait. The commit record is on the primary's disk, so after recovery the transaction counts as committed.
+
+So when a commit got no answer, you cannot tell whether it happened. Before sending the same work again, [check whether it is already done](/en/learn/db/retry-transactions/).
+
+## Ways to release the waiting commits
+
+1. Bring the standby back. Once it has received the log it missed, the waiting commits finish by themselves.
+2. If it cannot be back soon, take its name out of `synchronous_standby_names` and reload the settings.
+
+```sql
+ALTER SYSTEM SET synchronous_standby_names = '';
+SELECT pg_reload_conf();
+```
+
+When we emptied it, the waiting commits finished right away, with no warning. From then on, though, replication is asynchronous. If the primary is lost, confirmed commits can be lost too.
+
+When the standby is back and you want the name from `postgresql.conf` again, run `ALTER SYSTEM RESET synchronous_standby_names;` and reload. The value emptied with `ALTER SYSTEM` wins over that file, so writing the name into the file again does not turn it back on.
+
+## Some of several: `FIRST` and `ANY`
+
+To avoid the stop in the first place, have more standbys than you need answers. There are two ways to choose among them.
+
+| Setting | Which answer it waits for |
+|---|---|
+| `FIRST 1 (s1, s2)` | The one of s1, which is named first. If s1 disconnects, s2 from then on |
+| `ANY 1 (s1, s2)` | Whichever of s1 and s2 answers first |
+| `ANY 2 (s1, s2, s3)` | The first two of the three |
+
+If s1 goes silent, because its power or the network fails, the primary only notices after `wal_sender_timeout`, 1 minute by default. Until then, commits with `FIRST` wait, while commits with `ANY` go on with the answer from s2.
+
+We lowered this value to 4 seconds and blocked the path to s1. A commit with `FIRST 1 (s1, s2)` took 4.0 seconds, and one with `ANY 1 (s1, s2)` about 1 ms.
+
+With s1 close by (5 ms one way) and s2 far away (20 ms one way), we measured the time for one commit. Each figure is the median of 20 commits.
+
+| Setting | Time | Reason |
+|---|---|---|
+| `FIRST 1 (s1, s2)` | 11.0 ms | It waits for s1 |
+| `FIRST 1 (s2, s1)` | 41.5 ms | It waits for s2, which is named first |
+| `ANY 1 (s2, s1)` | 11.0 ms | s1 is the first to answer |
+| `ANY 2 (s2, s1)` | 41.5 ms | Both have to answer |
+
+With `FIRST`, the server named first is sure to have everything as long as it stays connected. With `ANY`, one slow server does not hold you back if you name more servers than you need answers from. In return, a different server may have answered each commit, so when the primary is lost you have to pick the standby that has received the most.
+
+Which servers are being waited for right now is in the `sync_state` column of `pg_stat_replication`.
+
+| Value | Meaning |
+|---|---|
+| `sync` | Commits wait for the answer of this server |
+| `potential` | This server takes over if one before it disconnects |
+| `quorum` | A candidate for `ANY` |
+| `async` | Not waited for |
+
+> A standby that comes back does not count as synchronous until it has received all the log it missed. The longer it was off, the longer that takes.
+
+## Check yourself
+
+<Quiz questions={WHEN_A_SYNC_STANDBY_STOPS_QUIZ} />
+
+## Sources
+
+- [Log-Shipping Standby Servers (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/warm-standby.html): section 26.2.8, on commits that may never finish, the advice to wait for fewer servers, commits after a restart of the primary, `FIRST` and `ANY`, and that a standby has to catch up before it can be synchronous
+- [Replication settings (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-replication.html): how to write `synchronous_standby_names`, and the meaning and default of `wal_sender_timeout`
+- [Setting Parameters (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/config-setting.html): that a value set with `ALTER SYSTEM` wins over `postgresql.conf`
+- [The Cumulative Statistics System (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/monitoring-stats.html): the four values of `sync_state`, and `SyncRep`
+- [syncrep.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/replication/syncrep.c): that a canceled wait can only be reported as a warning, not as an error
+- What works and what does not, the warning, and the times come from three PostgreSQL 19.0 servers on one PC. A relay between the servers slowed down or blocked the paths.

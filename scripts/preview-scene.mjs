@@ -2,6 +2,7 @@
 //   node scripts/preview-scene.mjs <slug> [ko|en] [시나리오 번호]
 //   -> test-results/preview/<slug>-<ko|en>-<번호>-wide.png, -narrow.png 와 어림 검사 결과
 //   SCENE_DIR=<폴더> 를 주면 src/animations 대신 그 폴더의 <slug>/ 를 그린다 (저장소에 넣기 전의 초안)
+//   PREVIEW_OUT=<폴더> 를 주면 그림을 그 폴더에 쓴다 (e2e 가 도는 동안에는 test-results/ 를 건드리지 않는다)
 // 사용자가 같은 PC 에서 일하므로(CLAUDE.md) 쓰는 동안의 눈 확인은 이것으로 하고, 마지막 검사는 e2e/stage.spec.ts 가
 // 진짜 브라우저로 한다. 글자 폭은 어림이고 번짐과 흐림은 브라우저와 조금 다르다.
 // rolldown, sharp, postcss 는 vitest 와 next 가 데려오는 것을 쓴다.
@@ -308,7 +309,7 @@ function audit(list, vb, where, all) {
 }
 
 // ---- 5. 단계마다 그려 한 장에 붙인다
-const out = join(root, "test-results", "preview");
+const out = process.env.PREVIEW_OUT ?? join(root, "test-results", "preview");
 mkdirSync(out, { recursive: true });
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 function wrap(text, room) {

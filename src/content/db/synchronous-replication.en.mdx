@@ -1,0 +1,122 @@
+import { SynchronousReplicationScene } from "@/animations/synchronous-replication/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { SYNCHRONOUS_REPLICATION_QUIZ } from "./synchronous-replication.quiz";
+
+A main shop and its branch keep the same book of reservations. The main shop takes a reservation by phone, writes it in its own book, says "you're booked", hangs up, and then tells the branch. If the main shop burns down before that, the reservation is nowhere.
+
+If the main shop asks the caller to hold and answers only after the branch has said "we have it too", that cannot happen. The price is a longer call.
+
+A commit with [streaming replication](/en/learn/db/streaming-replication/) can work either way. The first is the default. The second is called **synchronous replication**.
+
+## At a glance
+
+- By default, a commit is confirmed once it is on the primary's disk. A commit that has not crossed yet is lost along with the primary.
+- With synchronous replication, a commit is confirmed only after the news that it is on the standby's disk as well.
+- The price is time. Every commit that writes needs at least one round trip between the two servers.
+- `synchronous_commit` sets how far to wait, and it can be chosen for each transaction.
+
+## Watch it work
+
+In the first two scenarios, the upper area is the primary and the lower one the standby. Each box in the log is one commit, and the pill above a box on the primary is the answer given to whoever asked for the commit.
+
+An orange box is only on the primary, a blue one is being received by the standby, and a green one is on the standby's disk as well. A blue arrow is log crossing over, and a green arrow is the answer that it has been flushed.
+
+The gray box on the far left is what a read on that server gets. When it turns red, a value that was confirmed has been lost. A red area is a server that is off.
+
+In the third scenario, violet is the commit record. The five boxes with names are the places it reaches one after another. On the standby, 'memory' is the memory of its operating system.
+
+Each pill is the setting that waits only that far. Blue is the place it has just reached, and green is a place it has passed or a setting that has already answered.
+
+<SynchronousReplicationScene />
+
+Four places are worth a look.
+
+- Not waiting, [step 3](?s=0&step=3#anim-1): the standby is fine, but the 70 that was confirmed is not there.
+- Waiting, [step 1](?s=1&step=1#anim-1): it is on the primary's disk, and still there is no answer. Other connections still read 100.
+- Waiting, [step 3](?s=1&step=3#anim-1): the commit has been confirmed, and yet a read on the standby still gets 100.
+- How far to wait, [step 5](?s=2&step=5#anim-1): the time jumps in just one place, where the network is crossed.
+
+## Turning it on
+
+Name the standby to wait for in the settings of the primary, and have the settings read again with `SELECT pg_reload_conf();`. Since `synchronous_commit` is `on` by default, every commit that writes waits for that server from then on.
+
+```ini
+# postgresql.conf on the primary
+synchronous_standby_names = 's1'
+```
+
+The name is the one the standby gives when it connects. If its `primary_conninfo` has no `application_name`, the name is its `cluster_name`, and without that it is `walreceiver`.
+
+When you make [the copy](/en/learn/db/streaming-replication/) with `pg_basebackup`, the configuration files may be copied along. In an experiment where the primary had `cluster_name` set to `primary`, the standby showed up as `primary` too. Check on the primary before you write the name down.
+
+```sql
+SELECT application_name, state, sync_state FROM pg_stat_replication;
+```
+
+> If no connected standby matches the names, there is no server to answer, and commits that write never finish.
+
+## How far to wait
+
+| `synchronous_commit` | When a commit is confirmed | When a confirmed commit can be lost |
+|---|---|---|
+| `off` | [Even before](/en/learn/db/asynchronous-commit/) it is flushed to the primary's disk | When the primary stops suddenly |
+| `local` | Once it is flushed to the primary's disk | When the primary is lost |
+| `remote_write` | Once the standby has received it and handed it to its operating system | When the primary is lost and the standby's operating system stops as well |
+| `on` (default) | Once it is flushed to the standby's disk as well | When the disks of both servers are lost |
+| `remote_apply` | Once the standby has flushed and replayed it | Same as above, and a read on the standby sees it too |
+
+The last three only mean something if there is a standby to wait for. When `synchronous_standby_names` is empty, all three are the same as `local`.
+
+## How much slower a commit gets
+
+We slowed down the path between the two servers on purpose and measured the time to change one row and commit. Each figure is the median of three rounds of 20 commits.
+
+| Time for one way | `local` | `on` |
+|---|---|---|
+| 0 (within one PC) | 0.3 ms | 0.4 ms |
+| 5 ms | 0.2 ms | 11.4 ms |
+| 20 ms | 0.3 ms | 41.5 ms |
+
+Nearly all of it is the log going over and the answer coming back. No disk, however fast, makes that shorter. That is why a synchronous standby is placed close by.
+
+Waiting uses no CPU. But the transaction keeps [the locks it holds](/en/learn/db/row-locks/), so the next transaction that wants to change the same row waits that much longer too.
+
+Transactions that only read do not wait, and neither do rollbacks. However many rows a transaction changes, it waits once, for the commit at the end.
+
+## Choosing for each transaction
+
+Not every write matters equally. You can let orders wait and turn the wait off only for the visit log, where a few missing rows do no harm.
+
+```sql
+BEGIN;
+SET LOCAL synchronous_commit = 'local';
+INSERT INTO visit_log (page, visited_at) VALUES ('/home', now());
+COMMIT;
+```
+
+A value set with `SET LOCAL` applies only to this transaction and goes back to what it was when the transaction ends.
+
+## Synchronous does not mean visible at once
+
+`on` waits for the standby's disk. [Replay](/en/learn/db/replication-lag/) comes after that, so a read on the standby right after the commit is confirmed can still get the old value.
+
+We delayed replay on the standby by 0.1 seconds and tried it 40 times each.
+
+| | Old values read on the standby right after the commit | Time for one commit |
+|---|---|---|
+| `on` | All 40 | Less than 1 ms |
+| `remote_apply` | 0 | A little over 0.1 s |
+
+If all you want is to read what you just wrote, it is cheaper to [let the reader wait](/en/learn/db/read-your-writes/) than to slow down every commit.
+
+## Check yourself
+
+<Quiz questions={SYNCHRONOUS_REPLICATION_QUIZ} />
+
+## Sources
+
+- [Log-Shipping Standby Servers (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/warm-standby.html): section 26.2.8, on the asynchronous default and how much can be lost, what a commit waits for, the round trip as the shortest wait, that reads and rollbacks do not wait, and that locks are held
+- [Write Ahead Log settings (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-wal.html): the five values of `synchronous_commit`, table 19.1, and what they mean when no standby is named
+- [Replication settings (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-replication.html): `synchronous_standby_names` and how the name of a standby is decided
+- [pg_basebackup](https://www.postgresql.org/docs/19/app-pgbasebackup.html), [SET (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/sql-set.html): that a copy includes the configuration files, and that `SET LOCAL` lasts only until the end of the transaction
+- The times, the counts of old values and the name of the copy were measured on two PostgreSQL 19.0 servers on one PC. A relay between the two servers slowed down the path, and `recovery_min_apply_delay` delayed replay.

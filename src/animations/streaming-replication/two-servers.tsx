@@ -34,7 +34,7 @@ export interface ServerView {
 
 export function twoServers(v: StageView, slots: number) {
   const left = v.pick(278, 108);
-  const right = v.pick(906, 380);
+  const right = v.pick(906, 372);
   const step = (right - left) / slots;
   const y = { primary: v.pick(140, 112), standby: v.pick(400, 348) };
   return {

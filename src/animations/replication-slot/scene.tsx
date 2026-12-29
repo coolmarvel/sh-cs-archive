@@ -18,8 +18,9 @@ import { useLocale } from "@/lib/i18n/locale-context";
 import { FILE_MB, SLOTS, describe, scenarios, type SlotState } from "./frames";
 
 function draw(s: SlotState, v: StageView, ko: boolean) {
-  const step = v.pick(104, 45);
-  const left = v.cx - (step * SLOTS) / 2;
+  const step = v.pick(104, 44);
+  const mid = v.cx - v.pick(0, 6);
+  const left = mid - (step * SLOTS) / 2;
   const at = (n: number) => left + step * (n - 0.5);
   const zone = {
     primary: { y: v.pick(181, 148), h: v.pick(282, 262) },
@@ -62,7 +63,7 @@ function draw(s: SlotState, v: StageView, ko: boolean) {
       size={v.pick(18, 13)}
       label={ko ? "대기 서버" : "standby"}
     />,
-    <Shelf key="shelf" x={v.cx} y={y + box.h / 2 + 5} w={step * SLOTS + v.pick(8, 4)} />,
+    <Shelf key="shelf" x={mid} y={y + box.h / 2 + 5} w={step * SLOTS + v.pick(8, 4)} />,
     ...Array.from({ length: SLOTS }, (_, i) => i + 1).map((n) =>
       n > s.last ? null : n < s.first ? (
         <Block

@@ -1,0 +1,125 @@
+import { StandbyQueryConflictsScene } from "@/animations/standby-query-conflicts/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { STANDBY_QUERY_CONFLICTS_QUIZ } from "./standby-query-conflicts.quiz";
+
+The main library takes an outdated edition off its shelves and tells the branch to do the same. At the branch, someone happens to be reading that very book. The main library does not know.
+
+If the branch does as told, the reader loses the book. If it waits until the reader has finished, every instruction that arrived later has to wait too.
+
+The same thing happens on [a standby](/en/learn/db/streaming-replication/). It has to redo what the primary has already done, and a query running there is in the way. This is called a **query conflict**.
+
+## At a glance
+
+- A standby cannot refuse what the primary has written. When it clashes with a running query, the standby waits a little and, at a limit, **cancels the query**.
+- The most common cause is cleanup. The primary does not know about the queries on the standby and clears old versions.
+- With a long limit the queries survive, but the whole standby falls behind in the meantime.
+- `hot_standby_feedback` prevents most of the conflicts caused by cleanup. In return, tables on the primary grow.
+
+## Watch it work
+
+The upper area is the primary and the lower one the standby. Each has a table with the versions of row A, and the boxes on the shelf are the log. In the table, teal is the current value or a newly added column, gray is an old version, and a dashed outline is a place that has been cleared.
+
+Violet is the long query running on the standby, and the arrow from its side points to the version it reads. The query turns red when it is canceled and green when it runs to the end. A violet box in the primary's area means that the standby has told it about that query.
+
+In the standby's log, green is a record that has been replayed, orange is one held up by the query, and blue is one waiting behind it. Everything in the primary's log is gray, and a blue arrow is log crossing over.
+
+<StandbyQueryConflictsScene />
+
+Four places are worth a look.
+
+- A long query, [step 2](?s=0&step=2#anim-1): it has been cleared on the primary, but the query on the standby is still reading that version.
+- A long query, [step 4](?s=0&step=4#anim-1): even B=90, which has nothing to do with the query, is held up.
+- Telling the primary, [step 1](?s=1&step=1#anim-1): the old version stays on the primary as well.
+- Changing the table, [step 2](?s=2&step=2#anim-1): the primary has been told, and still replay stops.
+
+## What the canceled query gets
+
+```text
+ERROR:  canceling statement due to conflict with recovery
+DETAIL:  User query might have needed to see row versions that must be removed.
+```
+
+The error code is 40001, the same as for [the errors you can simply retry](/en/learn/db/retry-transactions/). Start over in a new transaction. You can do that right away.
+
+The DETAIL depends on the cause. After a clash with a lock on a whole table, it says `User was holding a relation lock for too long.`
+
+A connection that sits idle in an open transaction can be in the way too. There is no query to give an error to, so the connection is closed.
+
+An idle connection keeps the locks on the tables it has read until its transaction ends, so it clashes when the primary locks one of them as a whole. If it has finished reading, it clashes with cleanup only at [`REPEATABLE READ`](/en/learn/db/repeatable-read/).
+
+## The limit is not a timeout for queries
+
+The limit is `max_standby_streaming_delay` on the standby, 30 seconds by default. As the name says, it is **how long the replay of received log may be put off**. It is not how long a query may run.
+
+A query that is in nobody's way can run longer than the limit and is not canceled. With a limit of 1 second, a query of 4 seconds ran to the end although another connection changed 100 rows of that table once in the meantime.
+
+But if a table is changed all the time, a query easily clashes with [the cleanup that happens by itself](/en/learn/db/hot-update/). When we kept changing rows without a pause, the same query was canceled after about 2 seconds. On such a server, the limit works much like a timeout for queries.
+
+If an earlier query has used up the limit, a later one gets less time. We set the limit to 5 seconds and, while two queries were reading two different tables, added a column to both tables on the primary. We did that in one transaction, so both records came over together.
+
+| Query | When it got in the way | Outcome |
+|---|---|---|
+| The first | At 0 s | Ran to its end at 3.4 s |
+| The second | At 3.4 s, when the first ended | Canceled at 5.0 s, less than 2 seconds later |
+
+When we changed the two tables separately and the records came apart, the second query sometimes ran until 8.4 s. If the standby has caught up with everything before a record, the limit is counted anew.
+
+## Choosing the limit
+
+| What the standby is for | Limit | Price |
+|---|---|---|
+| Taking over when the primary is lost | Short | Long queries are often canceled |
+| Running long reports | Long, or no limit at all (`-1`) | While a long query holds up replay, other connections read old values too |
+
+If you want both, it is better to have two standbys, one for each job.
+
+## What can clash
+
+These are the common ones.
+
+| What happened on the primary | What it clashes with | `pg_stat_database_conflicts` |
+|---|---|---|
+| [VACUUM](/en/learn/db/vacuum/) or the like cleared old versions | Queries in the same database that started before the row was changed or deleted | `confl_snapshot` |
+| [The whole table was locked](/en/learn/db/table-locks/), as by `ALTER TABLE` or `TRUNCATE` | Queries reading that table | `confl_lock` |
+| A database was dropped | Connections to it, which are closed at once without waiting for the limit | Not counted |
+
+Cleanup can cancel a query that **never reads that table**. The server cannot know which rows a query will still read, so it only looks at when the query started. That is what "might have needed" in the error means.
+
+Just inserting rows, or changing and deleting them once, does not clash with anything, because the old versions [are still there](/en/learn/db/row-versions/). The clash comes when they are cleared.
+
+That also happens without VACUUM. When the primary [tidies up old versions](/en/learn/db/hot-update/) in a page while it reads or looks for the row to change, it writes the same kind of record. We only changed or deleted rows over and over, with no VACUUM at all, and the query on the standby was canceled.
+
+There can be a clash even with no old version to clear. When VACUUM runs on a table that only has new rows, it gives their pages [the 'visible to everyone' mark](/en/learn/db/covering-index/). That record clashes with queries that started before the rows were inserted.
+
+The number of canceled queries is kept for each cause in `pg_stat_database_conflicts` on the standby.
+
+## Telling the primary: `hot_standby_feedback`
+
+When this is on, the standby tells the primary how far back its running queries need to see, about once every 10 seconds with default settings. VACUUM on the primary then leaves the old versions that those queries might look at.
+
+We deleted 500 rows and ran VACUUM. A query on the standby had been running since before the delete.
+
+| | VACUUM on the primary | The query on the standby |
+|---|---|---|
+| Off (default) | Cleared 500 rows | Canceled at the limit |
+| On | Left 500 rows | Ran to the end |
+
+Some conflicts remain. When VACUUM cuts [empty pages off the end of a table](/en/learn/db/vacuum/), it locks the whole table for a moment and clashes with the queries reading it. With `vacuum_truncate` turned off for that table, the same query ran to the end.
+
+It is the primary that pays. A query that runs for six hours on the standby makes old versions pile up just as if [it had run on the primary for six hours](/en/learn/db/old-snapshots-block-cleanup/), also in tables it does not read.
+
+> When the standby is disconnected, the feedback stops. Together with a [replication slot](/en/learn/db/replication-slot/), the old versions are kept during that time as well. If the standby never comes back, cleanup stays blocked until you drop the slot.
+
+## Check yourself
+
+<Quiz questions={STANDBY_QUERY_CONFLICTS_QUIZ} />
+
+## Sources
+
+- [Hot Standby (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/hot-standby.html): section 26.4.2, on the kinds of conflict, canceling past the limit, counting the limit from the receipt of the log, limits for different uses, tables that are changed all the time, VACUUM with nothing to clear, closing idle connections, and retrying right away
+- [Replication settings (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-replication.html): the meaning and defaults of `max_standby_streaming_delay` and `hot_standby_feedback`
+- [Log-Shipping Standby Servers (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/warm-standby.html): section 26.2.6, on there being no protection while disconnected without a slot
+- [The Cumulative Statistics System (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/monitoring-stats.html): the columns of `pg_stat_database_conflicts`
+- [Vacuuming settings (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-vacuum.html): `vacuum_truncate`, and the lock taken to cut off the end of a table
+- [procarray.c](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/storage/ipc/procarray.c), [pgstat_database.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/utils/activity/pgstat_database.c): that connections in the way of cleanup are picked only by database and snapshot, and that conflicts of a dropped database are not counted
+- The errors, the times, the number of rows left, and what clashes and what does not come from two PostgreSQL 19.0 servers on one PC.
