@@ -5,7 +5,7 @@ import { test } from "./test";
 // 화면 사진은 test-results/screens/<프로젝트>-<이름>.png 로 남겨 사람이 눈으로도 확인한다.
 
 import { findSection, lessonHref, publishedLessons, sectionLessons } from "../src/content/catalog";
-import { ALL_SITE_PAGES, E2E_SCOPE, usesStageKit } from "./scope";
+import { ALL_SITE_PAGES, E2E_SCOPE } from "./scope";
 
 /** 묶음 아래 레슨 수 (레슨을 더할 때마다 기대값을 고치지 않도록 목록에서 센다) */
 const lessonCount = (topic: string, groups: string[] = []) =>
@@ -16,11 +16,6 @@ const LESSON = "/learn/start/how-to-read/";
 const ALL_PAGES = ALL_SITE_PAGES;
 const TARGET_PAGES = E2E_SCOPE.pages;
 const TARGET_LESSONS = E2E_SCOPE.lessons;
-
-const lessonKeyFromPath = (path: string): string | null => {
-  const m = /^\/(?:en\/)?learn\/([^/]+)\/([^/]+)\/$/.exec(path);
-  return m ? `${m[1]}/${m[2]}` : null;
-};
 
 /** 페이지 경로를 주제별 묶음으로 나눠 병렬 일꾼이 고르게 맡게 한다 (ADR-0017) */
 const pageBucket = (path: string): string => {
@@ -502,66 +497,6 @@ test("윈도우 경로 레슨의 역슬래시는 원 표시가 아니라 역슬�
   expect(errors).toEqual([]);
 });
 
-test("데이터베이스 레슨: 복제와 WAL 보내기 재생기의 비동기, 동기 커밋 단계, 멈춘 대기 서버, 승격, 퀴즈 (CASE-170, CASE-171, CASE-172, CASE-173)", async ({
-  page,
-}, testInfo) => {
-  const errors = trackErrors(page);
-  await page.goto("/learn/db/replication/");
-  await expect(page.getByRole("heading", { level: 1, name: "복제와 WAL 보내기" })).toBeVisible();
-  const player = page.getByRole("figure", {
-    name: "복제와 WAL 보내기: 비동기, 동기 커밋 단계, 멈춘 대기 서버와 슬롯, 승격과 타임라인 (PostgreSQL 19, 실험의 LSN)",
-  });
-  await player.scrollIntoViewIfNeeded();
-  const slider = player.getByRole("slider", { name: "진행 위치" });
-  const chip = (label: string) =>
-    player.locator(".stage-iso-chip-label:visible", { hasText: new RegExp(`^${label}$`) });
-  // 비동기: 두 서버가 같은 위치에서 시작한다
-  await expect(
-    player.getByRole("img", {
-      name: "primary primary tl1 insert 0/0304E970 flush 0/0304E970 rows 1=100; standby1 standby tl1 write 0/0304E970 flush 0/0304E970 replay 0/0304E970 rows 1=100; repl streaming async sent 0/0304E970 write 0/0304E970 flush 0/0304E970 replay 0/0304E970; slot active restart 0/0304E970 retained 0 bytes",
-    }),
-  ).toBeVisible();
-  await snap(page, "replication-player", testInfo.project.name);
-
-  // 동기 커밋 단계: remote_apply 커밋이 SyncRep 을 기다린다
-  await player.getByRole("radio", { name: "동기 커밋 단계" }).click();
-  await slider.fill("1");
-  await expect(chip("기다림")).toHaveCount(1);
-
-  // 동기 대기 서버가 멈추면: 기다리던 커밋을 취소하면 WARNING
-  await player.getByRole("radio", { name: "동기 대기 서버가 멈추면" }).click();
-  await slider.fill("3");
-  await expect(chip("WARNING")).toHaveCount(1);
-
-  // 승격과 타임라인: 옛 주 서버는 새 타임라인을 따라가지 못한다
-  await player.getByRole("radio", { name: "승격과 타임라인" }).click();
-  await slider.fill("8");
-  await expect(chip("따라가지 못함")).toHaveCount(1);
-
-  const quiz = page.getByRole("region", { name: "확인 퀴즈" });
-  const q1 = quiz.getByRole("group", { name: "문제 1 / 6" });
-  await q1
-    .getByRole("radio", {
-      name: /^100\.\sCOMMIT\s기록을\s받아\s내렸지만\s아직\s다시\s하지\s않아\s질의에\s보이지\s않는다$/,
-    })
-    .check();
-  await expect(q1.getByRole("status")).toContainText("맞았습니다.");
-  expect(errors).toEqual([]);
-});
-
-test("Replication lesson in English", async ({ page }) => {
-  await page.goto("/en/learn/db/replication/");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Replication and WAL shipping" }),
-  ).toBeVisible();
-  const player = page.getByRole("figure", { name: /^Replication and WAL shipping: / });
-  await player.getByRole("radio", { name: "Promotion and timelines" }).click();
-  await player.getByRole("slider", { name: "Position" }).fill("8");
-  await expect(
-    player.locator(".stage-iso-chip-label:visible", { hasText: /^cannot follow$/ }),
-  ).toHaveCount(1);
-});
-
 test("넓은 화면의 레슨 오른쪽 쪽 목차: 왼쪽 목차 | 본문 | 쪽 목차 세 영역, 트리, 한 줄 줄임과 한 줄 말풍선, 지금 절, 보통 폭에서는 숨김 (CASE-045)", async ({
   page,
 }, testInfo) => {
@@ -623,8 +558,9 @@ test("긴 쪽 목차: 화면보다 길면 목록만 따로 스크롤하고, 본�
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "넓은 화면 전용");
-  await page.setViewportSize({ width: 1920, height: 900 });
-  await page.goto("/learn/db/replication/");
+  // 레슨을 잘게 나눈 뒤로 절이 많은 쪽도 제목이 열두 개라, 창을 낮춰 목록이 넘치게 한다
+  await page.setViewportSize({ width: 1920, height: 300 });
+  await page.goto("/learn/network/os-stub-resolver/");
   const toc = page.getByRole("navigation", { name: "이 페이지" });
   const list = toc.locator(".lesson-toc__tree");
   const main = page.locator("#main");
@@ -688,43 +624,8 @@ test("긴 쪽 목차: 화면보다 길면 목록만 따로 스크롤하고, 본�
   expect(seen.size).toBeGreaterThan(5);
 });
 
-test("장면은 줄어들지 않는다 (두 배치는 보이는 쪽)", async ({ page, isMobile }) => {
-  const allLegacyScalePaths = ["/learn/db/replication/"];
-  const paths =
-    E2E_SCOPE.mode === "full"
-      ? allLegacyScalePaths
-      : allLegacyScalePaths.filter((p) => {
-          const k = lessonKeyFromPath(p);
-          return k !== null && E2E_SCOPE.lessonKeys.has(k);
-        });
-  test.skip(paths.length === 0, "변경된 옛 장면 레슨이 없어 생략 (ADR-0017)");
-  // 쪽 수가 34개를 넘어 기본 30초를 넘겼다(v0.45.0). 쪽마다 1초 남짓
-  test.setTimeout(30_000 + paths.length * 4_000);
-  // 두 배치 장면(ADR-0008): 보이는 쪽만 잰다. 휴대폰은 좁은 배치(400)가 0.95배 이상, 가로 스크롤 없음
-  for (const path of paths) {
-    await page.goto(path);
-    // 재생기와 정지 장면을 모두 잰다. 첫 장면만 재면 정지 장면이 앞에 와서 재생기를 놓친다(v1.4.0)
-    await expect(page.locator("figure.anim .anim__scene").first()).toBeVisible();
-    const scenes = await page.locator(".anim__body--single .anim__scene").evaluateAll((els) =>
-      els.map((el) => {
-        const svg = [...el.querySelectorAll<SVGSVGElement>("svg.stage-svg")].find(
-          (s) => s.getBoundingClientRect().width > 0,
-        )!;
-        return {
-          narrow: svg.classList.contains("stage-only-narrow"),
-          scale: svg.getBoundingClientRect().width / svg.viewBox.baseVal.width,
-          scrolls: el.scrollWidth > el.clientWidth,
-        };
-      }),
-    );
-    expect(scenes.length, path).toBeGreaterThan(0);
-    for (const m of scenes) {
-      expect(m.narrow, path).toBe(isMobile);
-      expect(m.scale, path).toBeGreaterThanOrEqual(isMobile ? 0.95 : 1);
-      expect(m.scrolls, path).toBe(false);
-    }
-  }
-  // 코드 패널 옆 장면도 1배 아래로 줄지 않는다 (옛 BFS 장면이 240px 상한에 걸려 0.8배였던 일)
+test("코드 패널 옆 장면은 줄어들지 않는다", async ({ page }) => {
+  // 1배 아래로 줄지 않는다 (옛 BFS 장면이 240px 상한에 걸려 0.8배였던 일)
   await page.goto(LESSON);
   const svg = page.locator("figure.anim svg.stage-svg").first();
   await svg.scrollIntoViewIfNeeded();
@@ -848,66 +749,6 @@ test("레슨 글의 바로 가기 링크는 같은 쪽 재생기를 그 단계�
   expect(errors).toEqual([]);
 });
 
-test("옛 장면 레슨의 단계 링크는 있는 재생기, 시나리오, 단계를 가리킨다 (ADR-0010, ADR-0017)", async ({
-  page,
-}, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "주소와 재생기 범위만 보므로 한 프로젝트면 된다");
-  // 장면 도구 레슨(155+편)의 단계 링크 범위는 src/content/links.test.ts(Vitest)가 전수 검사한다.
-  // 여기서는 아직 장면 도구로 옮기지 않은 옛 장면 레슨만 브라우저로 확인한다.
-  const legacyLessons = TARGET_LESSONS.filter(
-    ({ topic, lesson }) => !usesStageKit(topic.id, lesson.slug),
-  );
-  test.skip(legacyLessons.length === 0, "변경된 옛 장면 레슨이 없어 생략 (ADR-0017)");
-  test.setTimeout(60_000 + legacyLessons.length * 2 * 4_000);
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  const bad: string[] = [];
-  let checked = 0;
-  for (const { topic, lesson } of legacyLessons) {
-    for (const locale of ["ko", "en"] as const) {
-      const path = lessonHref(locale, topic.id, lesson.slug);
-      await page.goto(path);
-      const hrefs = await page
-        .locator("a[data-step-link]")
-        .evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? ""));
-      // 같은 재생기, 같은 시나리오를 가리키는 링크는 한 번만 눌러 마지막 단계를 읽는다.
-      // 링크마다 누르면 링크 수만큼 다시 그려 느렸다. 값이 글자면 그 까닭(재생기 없음, 칸 없음)
-      const lastStep = new Map<string, number | string>();
-      const readLast = async (k: number, s: string | null): Promise<number | string> => {
-        const fig = page.locator("figure.anim").nth(k - 1);
-        if (k < 1 || (await fig.count()) === 0) return "재생기 없음";
-        if (s !== null) {
-          for (const [g, c] of s.split("-").map(Number).entries()) {
-            const radios = fig.getByRole("radiogroup").nth(g).getByRole("radio");
-            const n = await radios.count();
-            if (c >= n) return `묶음 ${g} 의 칸 ${c} 없음(${n}칸)`;
-            await radios.nth(c).click();
-          }
-        }
-        return Number(await fig.getByRole("slider").getAttribute("max"));
-      };
-      for (const href of hrefs) {
-        checked++;
-        const at = href.indexOf("#");
-        const k = Number(/^#anim-(\d+)$/.exec(href.slice(at))?.[1] ?? 0);
-        const params = new URLSearchParams(href.slice(0, at));
-        const s = params.get("s");
-        const key = `${k}|${s ?? ""}`;
-        if (!lastStep.has(key)) lastStep.set(key, await readLast(k, s));
-        const last = lastStep.get(key)!;
-        if (typeof last === "string") {
-          bad.push(`${path} ${href}: ${last}`);
-          continue;
-        }
-        const step = params.get("step");
-        if (step !== null && Number(step) > last)
-          bad.push(`${path} ${href}: 단계 ${step}, 마지막 ${last}`);
-      }
-    }
-  }
-  expect(bad).toEqual([]);
-  // 남은 옛 장면 레슨은 둘이고 단계 링크는 그중 replication 에만 있다. 선택자가 어긋나 하나도 못 보는 일만 막는다
-  if (E2E_SCOPE.mode === "full") expect(checked).toBeGreaterThan(0);
-});
 test("재생기에 초점이 있는 동안만 상태 줄에 키 안내가 보이고, 터치 화면에서는 보이지 않는다", async ({
   page,
   isMobile,
@@ -970,112 +811,6 @@ test("스페이스바: 재생기에 초점이 있으면 재생/일시정지, 밖
   await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBeGreaterThan(before);
   await expect(status).toHaveText("정지");
 });
-
-// 두 언어 모두: 영어 문구가 더 길어 넘치는 일이 있었다. 경로마다 테스트 하나(레슨이 늘어 한 테스트로는 90초를 넘었다, v0.9.0)
-const SCENE_PAGES = ["/learn/db/replication/", "/en/learn/db/replication/"];
-
-const TARGET_SCENE_PAGES =
-  E2E_SCOPE.mode === "full"
-    ? SCENE_PAGES
-    : SCENE_PAGES.filter((p) => {
-        const k = lessonKeyFromPath(p);
-        return k !== null && E2E_SCOPE.lessonKeys.has(k);
-      });
-
-for (const path of TARGET_SCENE_PAGES) {
-  test(`재생기 장면의 글자는 어느 단계에서도 서로 겹치거나 그림 밖으로 나가지 않는다 ${path}`, async ({
-    page,
-  }) => {
-    test.slow();
-    // 움직임 줄이기: Motion 이 바로 끝 위치로 그려서 단계마다 기다릴 필요가 없다
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    {
-      await page.goto(path);
-      const players = page.locator("figure.anim");
-      for (let p = 0; p < (await players.count()); p++) {
-        const player = players.nth(p);
-        // 재생기 제목이 잘리지 않는다(좁은 화면에서는 줄을 바꾼다)
-        const caption = await player
-          .locator("figcaption")
-          .evaluate((c) => ({ scroll: c.scrollWidth, client: c.clientWidth }));
-        expect(caption.scroll, `${path} 재생기 ${p} 제목`).toBeLessThanOrEqual(caption.client + 1);
-        // 옵션 줄(시나리오 단추)이 재생기 폭을 넘지 않는다
-        const fig = (await player.boundingBox())!;
-        for (const seg of await player.locator(".anim__options .sh-segment button").all()) {
-          const b = (await seg.boundingBox())!;
-          expect(b.x + b.width, `${path} 재생기 ${p} 시나리오 단추`).toBeLessThanOrEqual(
-            fig.x + fig.width + 0.5,
-          );
-        }
-        // 선택 줄이 둘이면(시나리오와 격리 수준) 모든 짝을 돈다. 둘째 줄의 단추 수는 첫째 줄의 선택에 따라 바뀔 수 있다(MVCC)
-        const groups = player.locator(".anim__options [role=radiogroup]");
-        const groupCount = await groups.count();
-        const outer = groups.nth(0).getByRole("radio");
-        const outerCount = groupCount > 0 ? await outer.count() : 1;
-        for (let s = 0; s < outerCount; s++) {
-          if (groupCount > 0) await outer.nth(s).click();
-          const inner = groups.nth(1).getByRole("radio");
-          const innerCount = groupCount > 1 ? await inner.count() : 1;
-          for (let v = 0; v < innerCount; v++) {
-            if (groupCount > 1) await inner.nth(v).click();
-            const slider = player.getByRole("slider");
-            const last = Number(await slider.getAttribute("max"));
-            for (let i = 0; i <= last; i++) {
-              await slider.fill(String(i));
-              // 넓은 배치와 좁은 배치를 함께 그리는 장면은 보이는 쪽만 잰다
-              const problems = await player
-                .locator("svg.stage-svg:visible")
-                .first()
-                .evaluate(async (svg) => {
-                  // Motion 은 움직임 줄이기에서도 새 위치를 다음 그림 틀에 놓는다. 두 틀을 기다린 뒤 잰다(휴대폰에서 옛 위치를 잰 일)
-                  await new Promise((done) =>
-                    requestAnimationFrame(() => requestAnimationFrame(done)),
-                  );
-                  const box = svg.getBoundingClientRect();
-                  const texts = [...svg.querySelectorAll("text")]
-                    .map((t) => ({ text: t.textContent ?? "", r: t.getBoundingClientRect() }))
-                    .filter((t) => t.text.trim() !== "" && t.r.width > 0);
-                  const out: string[] = [];
-                  for (const t of texts) {
-                    if (
-                      t.r.left < box.left - 1 ||
-                      t.r.right > box.right + 1 ||
-                      t.r.top < box.top - 1 ||
-                      t.r.bottom > box.bottom + 1
-                    )
-                      out.push(`밖: ${t.text}`);
-                  }
-                  // 상자 안 글자(PDU 조각, 프로세스 표, 말풍선, 글자 -> 바이트 표)는 바로 앞 형제 rect 안에 들어가야 한다
-                  for (const t of svg.querySelectorAll(
-                    ".stage-pdu-label, .stage-callout-label, .stage-strip-label, .stage-chip-label, .stage-command-label, .stage-pkt-label, .stage-byte-label, .stage-field-name, .stage-field-value, .stage-chip-pkt-label, .stage-node-label, .stage-perm-step-label, .stage-perm-char, .stage-bit-label, .stage-bfs-qlabel, .stage-bfs-tvalue, .stage-join-value, .stage-join-head-label, .stage-fd-label, .stage-dj-weight, .stage-sig-chip-label, .stage-sig-badge-label, .stage-reg-bits-label, .stage-heap-chip-label, .stage-iso-chip-label, .stage-sd-cell-text, .stage-sd-state-label, .stage-sd-proc-label, .stage-race-status-label, .stage-race-slot-label, .stage-race-value, .stage-icmp-drop-label, .stage-dl-code, .stage-ipf-cell, .stage-pg-cell, .stage-pr-bit",
-                  )) {
-                    const rect = t.previousElementSibling;
-                    if (!(rect instanceof SVGRectElement)) continue;
-                    const tr = t.getBoundingClientRect();
-                    const rr = rect.getBoundingClientRect();
-                    if (tr.left < rr.left - 0.5 || tr.right > rr.right + 0.5)
-                      out.push(`상자 넘침: ${t.textContent}`);
-                  }
-                  for (let a = 0; a < texts.length; a++)
-                    for (let b = a + 1; b < texts.length; b++) {
-                      const x =
-                        Math.min(texts[a].r.right, texts[b].r.right) -
-                        Math.max(texts[a].r.left, texts[b].r.left);
-                      const y =
-                        Math.min(texts[a].r.bottom, texts[b].r.bottom) -
-                        Math.max(texts[a].r.top, texts[b].r.top);
-                      if (x > 2 && y > 2) out.push(`겹침: ${texts[a].text} / ${texts[b].text}`);
-                    }
-                  return out;
-                });
-              expect(problems, `${path} 재생기 ${p} 시나리오 ${s}-${v} 단계 ${i}`).toEqual([]);
-            }
-          }
-        }
-      }
-    }
-  });
-}
 
 test("목차 트리: 주제만 펼쳐 두고 지금 페이지까지 가는 길을 펼치며, 묶음마다 여러 단계로 접고 펼친다 (ADR-0012)", async ({
   page,
@@ -1285,6 +1020,9 @@ test("옛 레슨 주소: 나누기 전 레슨과 뺀 레슨의 주소는 그 묶
   await expect(
     page.getByRole("heading", { level: 1, name: "레지스트리", exact: true }),
   ).toBeVisible();
+  // 나누기 전의 복제와 WAL 보내기 (v1.79.0). 묶음의 id 와 옛 레슨의 slug 가 같다
+  await page.goto("/learn/db/replication/");
+  await expect(page.getByRole("heading", { level: 1, name: "복제", exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
 

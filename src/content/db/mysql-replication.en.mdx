@@ -1,0 +1,150 @@
+import { MysqlReplicationScene } from "@/animations/mysql-replication/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { MYSQL_REPLICATION_QUIZ } from "./mysql-replication.quiz";
+
+The main shop writes down each day's business twice. One is a note to itself, so that it can restore its own books after a power cut. The other is a journal, written separately to be sent to the branch.
+
+After sending the journal, it sometimes waits for the branch to answer "written down". But if no answer comes for ten seconds, the main shop stops waiting and tells the customer that all is done.
+
+This is how replication works in MySQL. The separate journal is the **binary log**, and waiting for the answer is called **semisynchronous replication**.
+
+## At a glance
+
+- There is a separate log for replication. The redo log is for the server's own recovery, and what crosses is the binary log.
+- By default, the binary log holds changes to rows and the commands that alter tables. The replica writes them to its relay log and then applies them to its own tables.
+- By default it is asynchronous. With semisynchronous replication, a commit waits until one replica answers that it has written the change.
+- If no answer comes for ten seconds, the source switches to asynchronous and reports the commit as done. The replica may not have that commit.
+
+## Watch it work
+
+The sending side is at the top and the receiving side at the bottom. MySQL calls them the source and the replica. A red area is a server that is off.
+
+On the left is the table of accounts, showing what a read gets right now. Orange is a row committed on that server, green is a row changed by a record that crossed, and gray is a row that stayed as it was. A dashed cell is an empty note, and the column with the violet name is the key that identifies a row.
+
+The gray box is a record in the redo log, and violet boxes are records in the binary log and the relay log. A violet arrow is a record crossing, and a green arrow is the answer coming back. A cross on a red arrow means that nothing can cross, and a red box is a record that the replica does not have although the app was told it is committed.
+
+In the second and third scenarios, the pill is what the app that asked for the commit is hearing right now, and the bar is how long it has been waiting. The bar turns red when it reaches the limit.
+
+<MysqlReplicationScene />
+
+Four places are worth a look.
+
+- The binary log crosses, [step 2](?s=0&step=2#anim-1): the redo log and the binary log are written separately.
+- Waiting for an answer, [step 1](?s=1&step=1#anim-1): the change is in the binary log, but another connection still reads the old value.
+- No answer comes, [step 2](?s=2&step=2#anim-1): after ten seconds it stops waiting and tells the app that the commit is done.
+- No answer comes, [step 3](?s=2&step=3#anim-1): two commits that the app was told about exist only on the source.
+
+## The log is written twice
+
+| | Redo log | Binary log |
+|---|---|---|
+| Written by | The storage engine, InnoDB | The server above the storage engine |
+| What it holds | Changes to pages | Changes to rows, and commands that alter tables |
+| Used for | [Recovery after a crash](/en/learn/db/crash-recovery/) | Replication, and redoing the changes made since a backup |
+
+Decoded with `mysqlbinlog -v`, the binary log looks like this. `@1` and `@2` are the first and the second column, and both the row before the change and the row after it are there.
+
+```text
+### UPDATE `shop`.`accounts`
+### WHERE
+###   @1=1
+###   @2=100
+### SET
+###   @1=1
+###   @2=70
+```
+
+A command that adds a column is written as the statement itself, and it crosses. Unlike with [logical replication](/en/learn/db/logical-replication/) in PostgreSQL, you do not have to run it on the receiving side yourself.
+
+## Turning it on
+
+```sql
+-- on the source
+CREATE USER repl IDENTIFIED BY '...';
+GRANT REPLICATION SLAVE ON *.* TO repl;
+
+-- on the replica
+CHANGE REPLICATION SOURCE TO
+  SOURCE_HOST = 'source.example', SOURCE_USER = 'repl', SOURCE_PASSWORD = '...',
+  SOURCE_SSL = 1, SOURCE_AUTO_POSITION = 1;
+START REPLICA;
+```
+
+- Give each server a different `server_id`. The default is 1 everywhere.
+- To use `SOURCE_AUTO_POSITION`, turn on `gtid_mode` and `enforce_gtid_consistency` on both servers. The servers then agree on what has been received by the number that each transaction carries (GTID). Even with the same contents, positions in the log differ from server to server.
+- `SOURCE_SSL = 1` makes the connection encrypted. The default authentication does not take a password over an unencrypted connection. When we left it out, the replica could not connect (error 2061).
+- If the source already has data, first build the replica from a copy of it.
+
+## The replica takes writes too
+
+Unless you prevent it, the replica takes writes as well. So a conflict stops it, as in logical replication. The two differ when a row is missing.
+
+| The change that arrives | On the receiving side | MySQL | PostgreSQL logical replication |
+|---|---|---|---|
+| Insert a row | A row with the same key is already there | Stops (error 1062) | Stops |
+| Update a row | The row is not there | Stops (error 1032) | Skips it |
+
+When it stops, `Replica_SQL_Running` in `SHOW REPLICA STATUS` becomes `No`. Receiving (`Replica_IO_Running`) goes on, so the relay log just keeps growing.
+
+Turn on `super_read_only` on the replica. Replication goes on as before, and other writes are refused. With `read_only` alone, a user with administrator privileges can still write.
+
+## Semisynchronous: waiting until it is written there
+
+By default it is asynchronous: once the log is flushed to its own disk, the source answers without waiting for the replica. For semisynchronous replication, install one plugin on each server (`rpl_semi_sync_source` and `rpl_semi_sync_replica`) and turn them on.
+
+If replication is already running, restart the receiving part on the replica after that, with `STOP REPLICA IO_THREAD; START REPLICA IO_THREAD;`. Otherwise the replica stays connected asynchronously.
+
+We slowed the network down by 5 ms each way and measured how long a commit took. The table shows the middle value of five commits.
+
+| Kind | Time for a commit |
+|---|---|
+| Asynchronous | 1.7 ms |
+| Semisynchronous | 12.6 ms |
+
+The answer means that the change is **written to the relay log**. Two things have not happened yet.
+
+- It has not been applied to the table. A read on the replica right after the answer can still get the old value.
+- It has not been flushed to disk. With the default setting (`sync_relay_log` 10000), the relay log is flushed once every ten thousand records. While the replica answered 30 commits, it did not flush even once. This is similar to [`remote_write`](/en/learn/db/synchronous-replication/) in PostgreSQL.
+
+With several replicas, one answer is enough by default (`rpl_semi_sync_source_wait_for_replica_count`). So if the source is lost, you have to move over to the replica that has received the most.
+
+## After ten seconds it goes back to asynchronous
+
+| | PostgreSQL synchronous replication | MySQL semisynchronous replication |
+|---|---|---|
+| If no answer comes | [Waits forever](/en/learn/db/when-a-sync-standby-stops/) | Switches to asynchronous after ten seconds and answers |
+| As a result | Writes stop | Writes go on, and the promise of two copies is broken |
+
+The limit is `rpl_semi_sync_source_timeout`. The app does not notice the switch to asynchronous. Watch whether `Rpl_semi_sync_source_status` is `OFF`, and whether `Timeout waiting for reply of binlog` appears in the server log.
+
+When the replica comes back with semisynchronous replication turned on and has received everything it missed, the source returns to semisynchronous by itself. If it had missed nothing, that happens after one more commit has gone through without waiting.
+
+## What another connection reads during the wait
+
+| `rpl_semi_sync_source_wait_point` | Where it waits | What another connection reads |
+|---|---|---|
+| `AFTER_SYNC` (default) | Before the commit in the storage engine | The old value |
+| `AFTER_COMMIT` | After the commit in the storage engine | The new value |
+
+With `AFTER_COMMIT`, a value that others have already seen can disappear. If the source is lost during the wait, the replica may not have that value.
+
+## Do not reuse a lost server as it is
+
+We killed the source while a commit was waiting for its answer. The app got an error saying that the connection was lost, and the replica did not have the change.
+
+But when we started the killed server again, the change was **committed** there, because it was already in the binary log.
+
+If you had moved over to the replica and started writing there in the meantime, the two servers would have diverged. It is the same story as the [old primary](/en/learn/db/timelines-and-rewind/) in PostgreSQL. Attach the server again with a fresh copy.
+
+## Check yourself
+
+<Quiz questions={MYSQL_REPLICATION_QUIZ} />
+
+## Sources
+
+- [sys_vars.cc (MySQL 8.4 source)](https://github.com/mysql/mysql-server/blob/8.4/sql/sys_vars.cc): the defaults of `binlog_format`, `sync_relay_log`, `read_only`, `super_read_only` and `server_id`
+- [binlog.cc (MySQL 8.4 source)](https://github.com/mysql/mysql-server/blob/8.4/sql/binlog.cc): the order of writing and flushing the binary log, waiting for the answer, and committing in the storage engine
+- [rpl_replica.cc (MySQL 8.4 source)](https://github.com/mysql/mysql-server/blob/8.4/sql/rpl_replica.cc): the semisynchronous answer comes after the record is written to the relay log
+- [semisync_source_plugin.cc (MySQL 8.4 source)](https://github.com/mysql/mysql-server/blob/8.4/plugin/semisync/semisync_source_plugin.cc): the limit of ten seconds, and `AFTER_SYNC` being the default
+- [semisync_source.cc (MySQL 8.4 source)](https://github.com/mysql/mysql-server/blob/8.4/plugin/semisync/semisync_source.cc): switching off when the limit passes, and on again when the replica has caught up, and waiting for one answer by default
+- The contents of the logs, the backup brought up to date with the binary log, the times, the number of flushes, the errors, the values read during the wait and the result of the restart are from two MySQL 8.4.13 servers running on one PC.

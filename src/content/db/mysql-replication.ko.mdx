@@ -1,0 +1,150 @@
+import { MysqlReplicationScene } from "@/animations/mysql-replication/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { MYSQL_REPLICATION_QUIZ } from "./mysql-replication.quiz";
+
+본점은 그날 일을 두 곳에 적습니다. 하나는 정전이 나도 제 장부를 되살리려는 메모이고, 하나는 지점에 보내려고 따로 적는 일지입니다.
+
+일지를 보내고 나면 지점이 '받아 적었습니다' 라고 답하기를 기다리기도 합니다. 그런데 답이 10초나 없으면, 본점은 그만 기다리고 손님에게 됐다고 말합니다.
+
+MySQL 의 복제가 이렇게 움직입니다. 따로 적는 일지가 **바이너리 로그**(binary log)이고, 답을 기다리는 방식을 **반동기 복제**(semisynchronous replication)라고 합니다.
+
+## 한눈에 보기
+
+- 복제에 쓰는 로그가 따로 있다. 리두 로그는 자기를 되살리는 데 쓰고, 건너가는 것은 바이너리 로그다.
+- 바이너리 로그에는 기본 설정에서 줄의 변경과 표를 바꾸는 명령이 적힌다. 받는 쪽은 이것을 릴레이 로그에 적어 두고 자기 표에 반영한다.
+- 기본은 비동기다. 반동기를 켜면 받는 쪽 하나가 적었다고 답할 때까지 확정이 기다린다.
+- 답이 10초 동안 없으면 비동기로 바꾸고 확정했다고 답한다. 그 확정은 받는 쪽에 없을 수 있다.
+
+## 애니메이션으로 보기
+
+위가 보내는 쪽, 아래가 받는 쪽입니다. MySQL 은 이 둘을 소스(source)와 레플리카(replica)라고 부릅니다. 빨간 칸은 꺼진 서버입니다.
+
+왼쪽은 계좌 표이고, 지금 읽으면 나오는 값이 적혀 있습니다. 주황은 그 서버에서 확정한 줄, 초록은 건너온 기록으로 고친 줄, 회색은 그대로인 줄입니다. 점선 칸은 비어 있는 메모이고, 이름이 보라색인 열은 줄을 찾는 키입니다.
+
+회색 상자는 리두 로그, 보라 상자는 바이너리 로그와 릴레이 로그의 기록입니다. 보라 화살표는 건너가는 기록, 초록 화살표는 돌아오는 답입니다. 빨간 화살표의 가위표는 건너가지 못한다는 뜻이고, 빨간 상자는 앱에 확정했다고 답했지만 받는 쪽에는 없는 기록입니다.
+
+둘째와 셋째 시나리오에서 알약은 확정을 부탁한 앱이 지금 듣고 있는 답이고, 막대는 기다린 시간입니다. 막대가 한도에 닿으면 빨강이 됩니다.
+
+<MysqlReplicationScene />
+
+눈여겨볼 곳은 넷입니다.
+
+- 바이너리 로그가 건너간다 [2단계](?s=0&step=2#anim-1): 리두 로그와 바이너리 로그에 따로 적는다.
+- 답을 기다리면 [1단계](?s=1&step=1#anim-1): 바이너리 로그에는 적었지만, 다른 접속이 읽으면 아직 옛 값이다.
+- 답이 오지 않으면 [2단계](?s=2&step=2#anim-1): 10초 만에 그만 기다리고 앱에 확정했다고 답한다.
+- 답이 오지 않으면 [3단계](?s=2&step=3#anim-1): 앱에 답까지 한 확정 둘이 보내는 쪽에만 있다.
+
+## 로그를 두 번 적는다
+
+| | 리두 로그 | 바이너리 로그 |
+|---|---|---|
+| 적는 곳 | 저장 엔진 InnoDB | 저장 엔진 위의 서버 |
+| 적히는 것 | 페이지의 변경 | 줄의 변경, 표를 바꾸는 명령 |
+| 쓰는 일 | [꺼졌다 켜질 때 되살리기](/learn/db/crash-recovery/) | 복제, 백업 뒤의 변경을 다시 하기 |
+
+바이너리 로그를 `mysqlbinlog -v` 로 풀면 이렇게 보입니다. `@1`, `@2` 는 첫째 열과 둘째 열이고, 고치기 전의 줄과 고친 뒤의 줄이 함께 있습니다.
+
+```text
+### UPDATE `shop`.`accounts`
+### WHERE
+###   @1=1
+###   @2=100
+### SET
+###   @1=1
+###   @2=70
+```
+
+표에 열을 더하는 명령은 문장 그대로 적혀 건너갑니다. PostgreSQL 의 [논리 복제](/learn/db/logical-replication/)와 달리, 받는 쪽에서 따로 돌리지 않아도 됩니다.
+
+## 켜는 법
+
+```sql
+-- 보내는 쪽
+CREATE USER repl IDENTIFIED BY '...';
+GRANT REPLICATION SLAVE ON *.* TO repl;
+
+-- 받는 쪽
+CHANGE REPLICATION SOURCE TO
+  SOURCE_HOST = 'source.example', SOURCE_USER = 'repl', SOURCE_PASSWORD = '...',
+  SOURCE_SSL = 1, SOURCE_AUTO_POSITION = 1;
+START REPLICA;
+```
+
+- `server_id` 는 서버마다 다르게 둔다. 기본값은 어디서나 1이다.
+- `SOURCE_AUTO_POSITION` 을 쓰려면 두 서버에 `gtid_mode` 와 `enforce_gtid_consistency` 를 켠다. 트랜잭션마다 붙는 번호(GTID)로 어디까지 받았는지를 맞추는 것이다. 같은 내용이라도 로그의 위치는 서버마다 다르다.
+- `SOURCE_SSL = 1` 은 암호화해서 붙는다는 뜻이다. 기본 인증 방식은 암호화하지 않은 접속으로 비밀번호를 받지 않아, 이것을 빼고 해 보니 오류 2061로 붙지 못했다.
+- 이미 데이터가 있는 서버라면, 먼저 그 사본으로 받는 쪽을 만든다.
+
+## 받는 쪽도 쓰기를 받는다
+
+따로 막지 않으면 받는 쪽도 쓰기를 받습니다. 그래서 논리 복제처럼 부딪치면 멈춥니다. 없는 줄에서는 둘이 다르게 움직입니다.
+
+| 건너온 변경 | 받는 쪽의 모습 | MySQL | PostgreSQL 논리 복제 |
+|---|---|---|---|
+| 줄 넣기 | 같은 키의 줄이 이미 있다 | 멈춘다(오류 1062) | 멈춘다 |
+| 줄 고치기 | 그 줄이 없다 | 멈춘다(오류 1032) | 건너뛴다 |
+
+멈추면 `SHOW REPLICA STATUS` 의 `Replica_SQL_Running` 이 `No` 가 됩니다. 받아 적는 일(`Replica_IO_Running`)은 이어지므로 릴레이 로그만 쌓입니다.
+
+받는 쪽에는 `super_read_only` 를 켜 둡니다. 복제는 그대로 되고 다른 쓰기는 거절됩니다. `read_only` 만 켜면 관리자 권한이 있는 사용자는 여전히 쓸 수 있습니다.
+
+## 반동기: 적었다는 답까지 기다린다
+
+기본은 비동기라, 보내는 쪽은 로그를 자기 디스크에 내리면 받는 쪽을 기다리지 않고 답합니다. 반동기는 두 서버에 플러그인(`rpl_semi_sync_source`, `rpl_semi_sync_replica`)을 하나씩 깔고 켭니다.
+
+이미 돌고 있는 복제라면, 켠 뒤에 받는 쪽에서 `STOP REPLICA IO_THREAD; START REPLICA IO_THREAD;` 로 받는 일을 다시 시작합니다. 그러지 않으면 비동기로 붙은 채로 남습니다.
+
+가는 길과 오는 길을 5밀리초씩 늦추고 확정에 걸린 시간을 쟀습니다. 다섯 번 재어 가운데 값을 적었습니다.
+
+| 방식 | 확정에 걸린 시간 |
+|---|---|
+| 비동기 | 1.7밀리초 |
+| 반동기 | 12.6밀리초 |
+
+이 답은 **릴레이 로그에 적었다**는 뜻입니다. 두 가지는 아직 아닙니다.
+
+- 표에 반영하지 않았다. 답을 듣고 바로 받는 쪽에서 읽으면 옛 값이 나올 수 있다.
+- 디스크에 내리지 않았다. 기본 설정(`sync_relay_log` 10000)에서는 기록을 만 번 적을 때마다 내린다. 확정 30번에 답하는 동안 내린 일이 한 번도 없었다. PostgreSQL 의 [`remote_write`](/learn/db/synchronous-replication/)와 비슷하다.
+
+받는 쪽이 여럿이면 기본으로 하나만 답하면 됩니다(`rpl_semi_sync_source_wait_for_replica_count`). 그래서 보내는 쪽을 잃으면, 가장 많이 받은 쪽을 골라 옮겨야 합니다.
+
+## 10초가 지나면 비동기로 돌아간다
+
+| | PostgreSQL 동기 복제 | MySQL 반동기 복제 |
+|---|---|---|
+| 답이 오지 않으면 | [끝없이 기다린다](/learn/db/when-a-sync-standby-stops/) | 10초 뒤 비동기로 바꾸고 답한다 |
+| 그래서 | 쓰기가 멈춘다 | 쓰기는 이어지고, 두 곳에 있다는 약속이 깨진다 |
+
+한도는 `rpl_semi_sync_source_timeout` 입니다. 앱은 비동기로 바뀐 것을 모릅니다. `Rpl_semi_sync_source_status` 가 `OFF` 인지, 서버 로그에 `Timeout waiting for reply of binlog` 가 남는지 지켜봅니다.
+
+받는 쪽이 반동기를 켠 채 돌아와 밀린 것을 다 받으면, 저절로 다시 반동기가 됩니다. 밀린 것이 없었다면 확정 하나가 기다리지 않고 지나간 다음부터입니다.
+
+## 기다리는 동안 다른 접속이 읽으면
+
+| `rpl_semi_sync_source_wait_point` | 기다리는 자리 | 다른 접속이 읽는 값 |
+|---|---|---|
+| `AFTER_SYNC` (기본) | 저장 엔진에서 확정하기 전 | 옛 값 |
+| `AFTER_COMMIT` | 저장 엔진에서 확정한 뒤 | 새 값 |
+
+`AFTER_COMMIT` 이면 남이 이미 본 값이 사라질 수 있습니다. 기다리는 동안 보내는 쪽을 잃으면, 받는 쪽에는 그 값이 없을 수 있기 때문입니다.
+
+## 잃었던 서버를 그대로 다시 쓰지 않는다
+
+답을 기다리는 동안 보내는 쪽을 강제로 껐습니다. 앱은 접속이 끊겼다는 오류를 받았고, 받는 쪽에는 그 변경이 없었습니다.
+
+그런데 껐던 서버를 다시 켜니 그 변경이 **확정되어** 있었습니다. 바이너리 로그에 이미 적혀 있었기 때문입니다.
+
+그 사이 받는 쪽으로 옮겨 쓰기 시작했다면 두 서버는 갈라진 것입니다. PostgreSQL 의 [옛 주 서버](/learn/db/timelines-and-rewind/)와 같은 이야기입니다. 새로 뜬 사본으로 다시 붙입니다.
+
+## 확인 퀴즈
+
+<Quiz questions={MYSQL_REPLICATION_QUIZ} />
+
+## 출처
+
+- [sys_vars.cc (MySQL 8.4 소스)](https://github.com/mysql/mysql-server/blob/8.4/sql/sys_vars.cc): `binlog_format`, `sync_relay_log`, `read_only`, `super_read_only`, `server_id` 의 기본값
+- [binlog.cc (MySQL 8.4 소스)](https://github.com/mysql/mysql-server/blob/8.4/sql/binlog.cc): 바이너리 로그를 적고 내린 다음, 답을 기다리고, 저장 엔진에서 확정하는 차례
+- [rpl_replica.cc (MySQL 8.4 소스)](https://github.com/mysql/mysql-server/blob/8.4/sql/rpl_replica.cc): 받은 기록을 릴레이 로그에 적은 뒤에 반동기의 답을 부르는 차례
+- [semisync_source_plugin.cc (MySQL 8.4 소스)](https://github.com/mysql/mysql-server/blob/8.4/plugin/semisync/semisync_source_plugin.cc): 한도 10초와 `AFTER_SYNC` 가 기본이라는 것
+- [semisync_source.cc (MySQL 8.4 소스)](https://github.com/mysql/mysql-server/blob/8.4/plugin/semisync/semisync_source.cc): 한도가 지나면 끄고, 따라잡으면 다시 켜는 일, 기다릴 답이 기본으로 하나라는 것
+- 로그에 적힌 것, 백업에 바이너리 로그를 이어 다시 한 것, 걸린 시간, 내린 횟수, 오류, 기다리는 동안 읽은 값, 껐다 켠 결과는 한 PC 에 띄운 MySQL 8.4.13 두 대에서 직접 해 본 것입니다.

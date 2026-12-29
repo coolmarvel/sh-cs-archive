@@ -1,0 +1,156 @@
+import { LogicalReplicationScene } from "@/animations/logical-replication/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { LOGICAL_REPLICATION_QUIZ } from "./logical-replication.quiz";
+
+Two branches of a company keep the same address book. If one of them reports each change as "overwrite the second line on page 3 like this", the other book has to be identical down to the page breaks.
+
+If it reports "change Kim's phone number to this", the pages may differ. All the other side has to do is find Kim, so it is fine if that book has an extra column for notes, or lists only some of the people.
+
+[Streaming replication](/en/learn/db/streaming-replication/) is the first way, so the two servers have to be identical as a whole. Sending only **which row changed, and how**, like the second way, is called **logical replication**.
+
+## At a glance
+
+- Logical replication decodes the log and sends only the changes to rows. You can pick the tables, and the two servers may be of different major versions.
+- The subscriber is an ordinary server. It can have indexes of its own, and it takes writes.
+- So there can be conflicts. If a row with the same key is already there, replication stops, and no later change arrives until you resolve it.
+- Commands that create or alter tables do not cross. You run them on each side yourself.
+
+## Watch it work
+
+The publisher is at the top and the subscriber at the bottom. On the left is the table of accounts, and on the right are the changes to be sent and the changes that have crossed.
+
+In the table, orange is a row written directly on that server, green is a row written by a change that crossed, and gray is a row that stayed as it was. A dashed cell is an empty note. The column with the violet name is the key that identifies a row.
+
+On the right, a gray box is a record in the log, and a violet box is the row change decoded from it. It crosses along the violet arrow. A red box with a cross is a change that cannot get into the subscriber and is stuck.
+
+<LogicalReplicationScene />
+
+Four places are worth a look.
+
+- Row changes only, [step 2](?s=0&step=2#anim-1): the log has a page and a slot in it, but what will be sent is "set account 1 to 70".
+- Writes on both sides, [step 2](?s=1&step=2#anim-1): the subscriber already has an account 3, so replication stops.
+- Writes on both sides, [step 3](?s=1&step=3#anim-1): even the change to account 1, which conflicts with nothing, waits behind it.
+- A new column, [step 2](?s=2&step=2#anim-1): a column arrives that the subscriber does not have, and replication stops.
+
+## Compared with streaming replication
+
+| | Streaming replication | Logical replication |
+|---|---|---|
+| What is sent | The log of changes to pages, as it is | Changes to rows |
+| Picking | Not possible. The whole server | Table by table, and also by row and by column |
+| Major version | Has to be the same on both servers | May differ |
+| The receiving side | Takes only reads | Takes writes too, and can have more indexes |
+| Commands that alter tables | Cross as well | Do not cross |
+| Good for | Being ready to lose the primary | Moving to a new major version, collecting some tables elsewhere |
+
+## Turning it on
+
+The publisher says which tables it offers (a publication), and the subscriber subscribes to them (a subscription).
+
+```sql
+-- on the publisher
+CREATE PUBLICATION shop FOR TABLE accounts;
+
+-- on the subscriber: the table has to exist first
+CREATE TABLE accounts (id int PRIMARY KEY, balance int);
+CREATE SUBSCRIPTION shop
+  CONNECTION 'host=publisher.example dbname=postgres user=replicator'
+  PUBLICATION shop;
+```
+
+Creating the subscription creates a [slot](/en/learn/db/replication-slot/) on the publisher. The rows that are already there are copied as a whole first, and from then on the changes arrive. The user `replicator` needs the `REPLICATION` privilege and permission to read the table.
+
+> In PostgreSQL 19 this works right away with the default settings. Up to version 18 you had to set `wal_level` to `logical` on the publisher and restart it.
+
+## Decoding the log into row changes
+
+A record in the log speaks of things like "the third slot on page 0". Account 1 is the first row, and yet it says the third slot, because PostgreSQL writes an updated row [as a new version into a free place](/en/learn/db/row-versions/).
+
+The publisher translates this record into words with the names of tables and columns (logical decoding). This is what `test_decoding`, a plugin that comes along for testing, made of one change. The transaction numbers are left out.
+
+```text
+BEGIN
+table public.accounts: UPDATE: id[integer]:1 balance[integer]:70
+COMMIT
+```
+
+- Only transactions that committed take effect on the subscriber. Nothing remains of one that was rolled back.
+- If one statement changes five rows, there are five changes. It is not the statement that is sent.
+- The place of a row may differ. A row on page 0 of the publisher was updated correctly although it was on page 1 of the subscriber.
+
+## Updates and deletes need a key
+
+To find the row it has to change, the subscriber needs values that differ from row to row. They are called the **replica identity**, and by default that is the [primary key](/en/learn/db/candidate-keys/). We published a table without a key and then tried to update it.
+
+```text
+ERROR:  cannot update table "notes" because it does not have a replica identity and publishes updates
+HINT:  To enable updating the table, set REPLICA IDENTITY using ALTER TABLE.
+```
+
+The error appears on the **publisher**, not on the subscriber. An `UPDATE` that used to work is refused as soon as the table is published. Inserts work even without a key.
+
+The table on the subscriber needs the same key as well. If only the publisher has it, it is now the subscriber that cannot find the row, and replication stops.
+
+For a table that cannot have a key, `REPLICA IDENTITY FULL` uses the whole row as the key. Without a suitable index on the subscriber, finding the row then takes long, so use it only when there is no other way.
+
+## A conflict stops it
+
+| The change that arrives | On the subscriber | Result |
+|---|---|---|
+| Insert a row | A row with the same key is already there | **Stops** |
+| Update or delete a row | The row is not there | Noted in the server log and skipped |
+| Update a row | The row was changed on the subscriber | Overwrites it. With the default settings, not even the server log mentions it |
+| A row with an unknown column | The table does not have that column | **Stops**, even if the column is empty |
+
+When it stops, the error keeps appearing in the subscriber's server log. Until you resolve it, none of the later changes arrive through this subscription.
+
+```text
+ERROR:  conflict detected on relation "public.accounts": conflict=insert_exists
+```
+
+The lines that follow the error also say where the transaction that is stuck ends (`finished at`). That position is what you give when you skip it.
+
+| How to resolve it | After that |
+|---|---|
+| Delete that row on the subscriber. Changing only its values does not help | It goes on from the change that was stuck. The two tables are the same again |
+| Skip the transaction that is stuck (`ALTER SUBSCRIPTION ... SKIP`) | That whole transaction is left out. It goes on with two tables that differ |
+
+While it is stopped, the slot on the publisher keeps holding on to the log. If nobody notices, [the publisher's disk fills up](/en/learn/db/replication-slot/). If the subscriber is used only for reading, such conflicts hardly ever happen.
+
+## What does not cross
+
+| Does not cross | What to do |
+|---|---|
+| Commands that create or alter tables | Run them on both sides. When adding a column, add it **on the subscriber first** |
+| Tables that are not published | Add them to the publication, create them on the subscriber, and then run `ALTER SUBSCRIPTION ... REFRESH PUBLICATION` there |
+| The current value of a sequence that hands out numbers | Bring it up to date before you start writing to the subscriber |
+| Views and large objects | Create the views on the subscriber as well. Keep what you would put in a large object in an ordinary table |
+
+The third is easy to miss. After three rows had arrived in a table that numbers its rows by itself, we inserted a new row on the subscriber.
+
+```text
+ERROR:  duplicate key value violates unique constraint "orders_pkey"
+DETAIL:  Key (id)=(1) already exists.
+```
+
+Rows 1, 2 and 3 had crossed, but the subscriber's sequence was still about to hand out 1. Be sure to bring it up to date when you move over to the subscriber for a new major version. Look up the largest number in the table, and set the sequence with `setval`.
+
+If the publisher is version 19 or later too, there is another way. Publish the sequences as well (`CREATE PUBLICATION ... FOR ALL SEQUENCES`), subscribe to them, and run `ALTER SUBSCRIPTION ... REFRESH SEQUENCES`. If only tables are published, that command changes nothing, and it reports no error either.
+
+## Check yourself
+
+<Quiz questions={LOGICAL_REPLICATION_QUIZ} />
+
+## Sources
+
+- [Logical Replication (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/logical-replication.html): changes are sent by the key that identifies a row, the initial copy, replication between different major versions, and the subscriber being an ordinary server
+- [Publication (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/logical-replication-publication.html): replica identity, updates and deletes on a table without a key failing on the publisher, the key the subscriber needs as well, and the advice to use `REPLICA IDENTITY FULL` only when there is no other way
+- [Row Filters](https://www.postgresql.org/docs/19/logical-replication-row-filter.html), [Column Lists (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/logical-replication-col-lists.html): choosing which rows and columns to send
+- [Subscription (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/logical-replication-subscription.html): the slot is created automatically, and the tables have to exist on the subscriber
+- [Conflicts (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/logical-replication-conflicts.html): the kinds of conflicts and their results, and the two ways to resolve them
+- [Restrictions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/logical-replication-restrictions.html): what does not cross, and the advice to add columns on the subscriber first
+- [Replicating Sequences (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/logical-replication-sequences.html): publishing and synchronizing sequences, and that the publisher has to be version 19 or later
+- [Security (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/logical-replication-security.html): the privileges the connecting user needs
+- [Logical Decoding Concepts (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/logicaldecoding-explanation.html): decoding the log
+- [PostgreSQL 19 release notes](https://www.postgresql.org/docs/19/release-19.html): the version that turns it on when needed even if `wal_level` is `replica`
+- The decoded changes, the results and errors of the conflicts, and what is said about keys and sequences were tried out on two PostgreSQL 19.0 servers running on one PC. Replication between different major versions was not tried.

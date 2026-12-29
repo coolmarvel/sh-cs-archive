@@ -1,0 +1,155 @@
+import { TimelinesAndRewindScene } from "@/animations/timelines-and-rewind/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { TIMELINES_AND_REWIND_QUIZ } from "./timelines-and-rewind.quiz";
+
+Two people carry on writing the same story. Up to chapter 2 the text is identical, but from chapter 3 on each has written something different. Both call it "chapter 3", so the number alone does not tell you whose story it is.
+
+A person who has only got as far as chapter 2 can go on with either chapter 3. A person who has already written a chapter 3, and now wants to switch to the other story, first has to tear out that chapter.
+
+After a [promotion](/en/learn/db/promotion/) this happens to the log. PostgreSQL gives each branch of the log a **timeline** number. Tearing out the old part and joining the other branch is called **rewinding**.
+
+## At a glance
+
+- Every promotion starts a new timeline. The same position on a different timeline is a different record.
+- A standby that has received no more than the log before the split follows the new primary as soon as it is pointed at it.
+- A server that went past the split cannot follow. That is usually the case for an old primary that was lost suddenly. Rewind it with `pg_rewind`, or take a new copy.
+- Rewinding removes the commits that exist only on that server.
+
+## Watch it work
+
+The two areas, one above the other, are two servers, and each holds its log. Records at the same position in the log line up vertically. A red area is a server that is off.
+
+Blue boxes are orders written on timeline 1, and violet boxes are orders on timeline 2. The red dashed vertical line is where the log splits, and a cross means that two things do not fit together.
+
+An arrow between the servers is something crossing. Blue and violet are the log of that timeline, teal is the history file, and orange is pages.
+
+In the third scenario, the pages of the two servers face each other in the middle. "page 3: 4", or "pg 3: 4" on a narrow screen, means that page 3 holds order 4. Orange marks the pages to be replaced with those of the new primary, and the teal dashed vertical line is the checkpoint that rewinding goes back to.
+
+<TimelinesAndRewindScene />
+
+Four places are worth a look.
+
+- Where it splits, [step 3](?s=0&step=3#anim-1): in the same place of the log, one server has order 3 and the other has order 4.
+- Before the split, [step 3](?s=1&step=3#anim-1): the standby receives timeline 1 and switches to timeline 2 at the split.
+- Rewinding, [step 2](?s=2&step=2#anim-1): page 2, which changed before the split, is collected as well, because the redo goes back to the checkpoint.
+- Rewinding, [step 3](?s=2&step=3#anim-1): order 3, which only the old primary had, disappears.
+
+## Where the number is written
+
+The name of a log file has 24 hexadecimal digits. The first eight are the timeline, and the other sixteen say [which part of the log it is](/en/learn/db/log-sequence-number/). This is from the `pg_wal` folder of a promoted server.
+
+```text
+000000010000000000000004   timeline 1
+000000020000000000000004   timeline 2, the same part of the log
+00000002.history           the history file of timeline 2
+```
+
+The history file says where the split was.
+
+```text
+1	0/04004900	no recovery target specified
+```
+
+It means that the log followed timeline 1 up to 0/04004900 and split off there. The last part is where the reason goes. Here it says that no stopping point had been set, so the log was followed to its end.
+
+So when you compare two positions in the log, check that the timeline is the same as well. `WAIT FOR LSN`, which waits so that you can [read what you just wrote](/en/learn/db/read-your-writes/), compares only positions. If a promotion comes in between, another standby that now follows the promoted server can answer `success` although it does not have your write.
+
+## Before the split, a standby just follows
+
+If you promoted one of two standbys, the other one has to be pointed at the new primary. Change where it connects, and have it read its settings again.
+
+```sql
+-- on the new primary: only if the remaining standby uses a slot
+SELECT pg_create_physical_replication_slot('s2');
+
+-- on the remaining standby
+ALTER SYSTEM SET primary_conninfo = 'host=new-primary user=replicator application_name=s2';
+SELECT pg_reload_conf();
+```
+
+The [slot](/en/learn/db/replication-slot/) a standby uses exists only on the primary and does not cross to the server that gets promoted. So if the standby has a `primary_slot_name`, create one with the same name first. When we left that out, the standby just kept logging `replication slot "s2" does not exist` and never connected.
+
+Without slots, the standby caught up within 0.2 seconds. Its messages show the switch (a few lines are left out).
+
+```text
+LOG:  fetching timeline history file for timeline 2 from primary server
+LOG:  started streaming WAL from primary at 0/04000000 on timeline 1
+DETAIL:  End of WAL reached on timeline 1 at 0/04004900.
+LOG:  new target timeline is 2
+LOG:  restarted WAL streaming at 0/04000000 on timeline 2
+```
+
+`recovery_target_timeline` is `latest` by default, so the standby finds its way to the newest timeline by itself.
+
+## Past the split, nothing connects
+
+A primary that was lost suddenly is likely to have records that never crossed. Even a single one means that it went past the split. We turned such an old primary into a standby and pointed it at the new primary as it was.
+
+```text
+LOG:  new timeline 2 forked off current database system timeline 1 before current recovery point 0/09005438
+```
+
+It kept repeating messages like this one, and the log did not go on. Yet **it answered reads as if nothing were wrong**. Order 3, which the new primary does not have, showed up, and new orders never arrived.
+
+So after pointing a server at the new primary, always check on the new primary. Do not look just once, but a few times.
+
+```sql
+SELECT application_name, state, replay_lsn FROM pg_stat_replication;
+```
+
+The `state` of a server that follows stays at `streaming`, and its `replay_lsn` moves on with every new write. This one was almost always at `startup`, because it reconnected every few seconds, and showed `streaming` only for an instant.
+
+> In a [planned switch](/en/learn/db/promotion/) the primary is shut down first and sends the remaining log. If all of it has crossed, nothing went past the split, so the old primary follows without rewinding.
+
+## What `pg_rewind` does
+
+Shut the old primary down, and run this on that server.
+
+```bash
+pg_rewind -D /var/lib/postgresql/data -R \
+  --source-server='host=new-primary user=postgres dbname=postgres'
+```
+
+`-R` asks it to create `standby.signal` after the rewind and to write down the settings for connecting to the new primary. These are the steps.
+
+1. It compares the histories of the two servers to find the split, and then the last [checkpoint](/en/learn/db/checkpoint/) before it.
+2. It reads the old primary's log from that checkpoint on, and collects the pages that were changed.
+3. It replaces those pages with the ones from the new primary. Everything else, such as the log written since the split and the settings files, is copied whole.
+4. When the server is started, it [redoes](/en/learn/db/crash-recovery/) the new primary's log from the checkpoint, and that makes the data correct.
+
+Pages that were not changed in that time are not copied. On a server where a new copy takes 500 MB, rewinding copied 35 MB. Of that, 32 MB were two log files, and only three pages were replaced.
+
+| What has to be there | If it is missing |
+|---|---|
+| Page checksums (the default for servers created with 18 or later) or `wal_log_hints = on` | It refuses at once. Take a new copy |
+| The old primary's log since the checkpoint before the split | It stops because a log file is missing. Put that file back and run it again |
+
+With the first, even a page that was changed in a trivial way leaves a trace in the log. Only then can all the pages to replace be found from the log alone. `full_page_writes` has to be on as well, which it is by default.
+
+The second gets in the way where you do not expect it. If the server was lost suddenly, `pg_rewind` first runs crash recovery on it, and old log files can be removed at that point. When we tried it, even a server that had never been started again failed because a log file could not be opened.
+
+Once we put that file back from the `pg_wal` folder of a copy made earlier, the rewind worked. If you keep an archive of the log, `-c` fetches the file from there. When the old primary had a slot, or a generous [`wal_keep_size`](/en/learn/db/replication-slot/), the file was still there and the rewind worked right away.
+
+Rewinding also replaces the settings files with those of the new primary. Before you start the server, look at the port and `primary_conninfo` again, and check whether the `primary_slot_name` that the new primary used as a standby came along. If a rewind fails while it is replacing pages, do not use that folder, and take a new copy.
+
+## What to save before rewinding
+
+Rewinding removes the commits that exist only on the old primary. The app was told that they had committed, so you have to look for anything that must not be thrown away, such as payments.
+
+So before rewinding, copy the whole data folder. The commits that will disappear stay in that copy, and it is also where you can get back a log file that was removed.
+
+To search, start the copy somewhere the apps cannot reach. Put that off until the rewind is done, because the copy too can remove old log files the moment it starts.
+
+## Check yourself
+
+<Quiz questions={TIMELINES_AND_REWIND_QUIZ} />
+
+## Sources
+
+- [Continuous Archiving and PITR (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/continuous-archiving.html): section 25.3.6 on timelines, the first eight digits of a log file name, and history files
+- [Log-Shipping Standby Servers (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/warm-standby.html): with `recovery_target_timeline` set to `latest`, a standby goes on to follow a server that was promoted
+- [pg_rewind (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/app-pgrewind.html): only changed pages are copied, the steps, the settings and the log it needs, crash recovery being run first on a server that was not shut down cleanly, and the warnings about failures and settings files
+- [Write Ahead Log settings (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-wal.html): `wal_log_hints` and page checksums put even trivial changes in the log
+- [WAIT (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/sql-wait.html): it compares only positions, not timelines
+- [PostgreSQL 18 release notes](https://www.postgresql.org/docs/18/release-18.html): the version that turned page checksums on by default for new servers
+- The file names, the messages and the amounts copied are from two or three PostgreSQL 19.0 servers running on one PC. The amounts were measured while rewinding with `wal_keep_size` set to 128 MB.

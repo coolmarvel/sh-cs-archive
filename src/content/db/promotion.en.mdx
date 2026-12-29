@@ -1,0 +1,152 @@
+import { PromotionScene } from "@/animations/promotion/scene";
+import { Quiz } from "@/components/quiz/quiz";
+import { PROMOTION_QUIZ } from "./promotion.quiz";
+
+The manager of a shop suddenly cannot come in. The assistant who has been copying the order book takes the orders from now on. The two books are almost the same, so the customers only had to wait a moment.
+
+There are two things to watch out for. The last orders the manager took may not have been copied yet. And if the manager comes back unannounced and starts taking orders as before, the shop has two different books.
+
+When a [standby](/en/learn/db/streaming-replication/) takes over the place of the primary, that is called **promotion**. Doing it because the primary is lost is a failover. Trading places on purpose is a switchover.
+
+## At a glance
+
+- A standby that is promoted replays all the log it has received, and then becomes a server that takes writes.
+- Commits that had not crossed are not on the new primary. With asynchronous replication you lose as much as the standby was behind.
+- The old primary knows nothing of the promotion. If it comes back on, both servers take writes, so **make sure the old primary is off first**.
+- In a planned switch, shut the primary down properly first. It sends the rest of the log to the connected standby before it ends, so if you check that everything has arrived before you promote, no commit is lost.
+
+## Watch it work
+
+On the left is the app, and on the right are the two servers, one above the other. Each box on a server is one order that has been committed.
+
+Green is an order that both servers have, and orange is one that only one server has. Red is an order that is lost, or that the servers disagree on. A red area is a server that is off, and the boxes in it are faded. A blue area is the server that was promoted.
+
+The blue arrow from the app points at the server that takes its orders now. A red dashed line with a cross means that no order can go in. The blue arrow between the servers is the log crossing.
+
+<PromotionScene />
+
+Four places are worth a look.
+
+- Losing the primary, [step 5](?s=0&step=5#anim-1): order 3, which had been confirmed, is not on the new primary.
+- The old one returns, [step 2](?s=1&step=2#anim-1): each server takes an order and commits it.
+- A planned switch, [step 1](?s=2&step=1#anim-1): order 3 crosses before the primary goes off.
+- A planned switch, [step 4](?s=2&step=4#anim-1): order 4 is all the old primary has to receive.
+
+## What happens in a promotion
+
+In PostgreSQL you call one function on the standby. Running `pg_ctl promote` on the command line of that server does the same.
+
+```sql
+SELECT pg_promote();   -- t
+```
+
+1. The standby stops trying to get more log from the primary, and replays what it has to the end. If you keep an archive of the log, it replays what is there as well.
+2. It raises a number called the [timeline](/en/learn/db/timelines-and-rewind/) by one and starts writing its own log.
+3. It takes writes.
+
+With a small database it was done within 0.2 seconds. If a lot of log is waiting to be replayed, it takes that much longer. If it is not finished after 60 seconds, the function returns `f`.
+
+Connections that are open on the standby are not cut. They can go straight on to write.
+
+After a promotion there is one standby fewer. If it was the only one, nobody is left to take over, so soon [turn the old primary into a standby](/en/learn/db/timelines-and-rewind/) or build a new one.
+
+## Who decides
+
+PostgreSQL does not promote a standby by itself. Noticing that the primary has failed and telling the standby is left to outside tools or to people.
+
+A standby cannot be sure that the primary has failed. When no log arrives, these three can look exactly the same to it.
+
+| What really happened | If you promote now |
+|---|---|
+| The primary is off | It is the right thing to do |
+| The primary is fine, and only the path between the two is cut | There are two primaries |
+| The primary is so busy that its answers are late | There are two primaries |
+
+So either a third server is asked as well before the decision, or a person checks and then promotes.
+
+## What is lost
+
+With asynchronous replication you lose [as much as the standby was behind](/en/learn/db/replication-lag/). With [synchronous replication](/en/learn/db/synchronous-replication/) at its default setting (`synchronous_commit` is `on`), a commit that was confirmed is on the disk of the standby that answered.
+
+If there are several standbys, promote the one that has received the most. Ask each of them how far it has got, and compare.
+
+```sql
+SELECT greatest(pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn());   -- 0/0A000188
+```
+
+The first is the position received, the second the position replayed. We take the larger of the two because, after a restart, a standby can report a received position that is lower than it really is. On a standby that only reads an archive of the log, it can even be empty.
+
+Promoting one that has received less loses more commits. On top of that, a server that has received more [cannot follow the new primary](/en/learn/db/timelines-and-rewind/).
+
+## Never two primaries
+
+When the old primary comes back on, it still takes itself for the primary. Started as it was after a promotion, it accepted writes without any warning. The tables on the two servers came to differ like this.
+
+| | Rows in the table |
+|---|---|
+| The old primary | 1, 2, 3, 5 |
+| The new primary | 1, 2, 4 |
+
+Ending up with two primaries like this is called a **split brain**. All of these were confirmed, so whichever side you throw away, somebody who trusted the answer loses out. That is why the order of the steps matters.
+
+1. Make sure the old primary can never take another write. Turn off its power, or take it off the network.
+2. Promote the standby.
+3. Point the app at the new primary.
+
+The first step is called **fencing**. It is also known as STONITH (Shoot The Other Node In The Head), since the most common way is to cut the power.
+
+If there already are two primaries, take the old one away from the apps first, then pick out the commits that exist only there and enter them on the new primary again.
+
+## How the app finds the new primary
+
+| Method | Good to know |
+|---|---|
+| Move the IP address to the new primary | The app's settings stay the same. As a rule both servers have to be on the same network |
+| Change the address that the name points to | The app's settings stay the same. The change [takes time to spread](/en/learn/network/dns-ttl-and-cache/) |
+| List several servers and connect to the one that takes writes | The connection library has to know how to do it |
+
+A PostgreSQL connection string can do the third.
+
+```text
+host=server-a,server-b dbname=shop target_session_attrs=read-write
+```
+
+The servers are tried in the order they are listed, and one that does not take writes is passed over. With the standby listed first, the connection went to the primary listed after it.
+
+But it only looks at whether a server takes writes, not at which one is the real primary. When both servers were taking writes, the connection went to the old primary, which was listed first.
+
+## A planned switch
+
+When a server needs maintenance, you make the two trade places on purpose. Then it is possible not to lose a single commit.
+
+1. Check that the standby is connected and following: in `pg_stat_replication` on the primary, its `state` is `streaming`. The primary does not wait for a standby that is disconnected.
+2. Shut the primary down properly (`pg_ctl stop -m fast`). It stops taking writes, waits until the standby has received the rest of the log, and then ends.
+3. Check that the standby has received everything. The position it has received must be larger than the `Latest checkpoint location` that `pg_controldata` shows for the stopped primary.
+4. Promote the standby and point the app at it.
+5. Put an empty file called `standby.signal` in the data folder of the old primary, write the new primary into `primary_conninfo`, and start it.
+
+We tried this with the path between the servers slowed down by 0.5 seconds each way. The shutdown began while a row that had just been committed was still on its way. When it was complete 1.1 seconds later, the standby had the row too. The old primary followed on as soon as it was started.
+
+Still, do not skip the third step. If the connected standby gives no sign of life for a minute (`wal_sender_timeout`), the primary shuts down without having sent the rest of the log. Since version 19 there is also a setting that cuts this wait shorter (`wal_sender_shutdown_timeout`).
+
+We tried it with the path blocked and the limit lowered to 4 seconds. The row committed last had not crossed, yet the primary reported a clean shutdown. Only comparing the two positions showed that something was missing.
+
+If the standby was using a slot, create a new one on the new primary and drop the one left on the old primary. A [slot](/en/learn/db/replication-slot/) that nobody uses goes on holding the log without end, even after the old primary has become a standby.
+
+> The documentation says that switching regularly is useful. It is also a way to check in advance that a failover will work when you really need it.
+
+## Check yourself
+
+<Quiz questions={PROMOTION_QUIZ} />
+
+## Sources
+
+- [Failover (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/warm-standby-failover.html): PostgreSQL does not detect a failure and promote by itself, there has to be a way to tell the old primary (STONITH), a third server, what to do after a failover, and that switching regularly is useful
+- [Log-Shipping Standby Servers (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/warm-standby.html): section 26.2.2 on replaying the log at hand and in the archive without trying to connect to the primary, and section 26.2.8 on the loss being proportional to the lag and on the shutdown waiting only for connected standbys
+- [walsender.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_STABLE/src/backend/replication/walsender.c): when the primary is shut down, all the remaining log is sent, and the sender ends only after the standby has received it. Even then the connection is cut when the limit passes
+- [Hot Standby (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/hot-standby.html): connections stay open through a promotion, and can then write
+- [System Administration Functions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/functions-admin.html): `pg_promote()` waits up to 60 seconds, and the position received is empty on a standby that has not started streaming
+- [Replication settings (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-replication.html): the default of one minute for `wal_sender_timeout`, and `wal_sender_shutdown_timeout`
+- [Fencing (Pacemaker documentation)](https://clusterlabs.org/projects/pacemaker/doc/3.0/Pacemaker_Explained/html/fencing.html): what fencing and STONITH mean, and that cutting the power is the most common way
+- [Database Connection Control Functions (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/libpq-connect.html): how to list several servers, and `target_session_attrs`
+- The time taken, the tables that came to differ and the result of the switch were tried out on two PostgreSQL 19.0 servers running on one PC. The path was slowed down and blocked by a relay program between the two.
