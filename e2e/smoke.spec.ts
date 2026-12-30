@@ -971,9 +971,9 @@ test("갈피와 목차의 주제, 단원 이름을 눌러 그 아래 레슨 표�
     }),
   );
   expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
-  // 묶음 페이지도 주제 페이지처럼 제목 아래 요약 한 줄
+  // 묶음 페이지도 주제 페이지처럼 제목 아래 요약 한 줄. 문장은 단원이 늘 때마다 바뀌므로 목록에서 읽는다
   await expect(page.locator(".page__lead")).toHaveText(
-    "리눅스의 파일 시스템, 입출력, 프로세스, 서비스와 예약 작업",
+    findSection("os", ["linux"])!.groups.at(-1)!.summary.ko,
   );
   await expect(
     page.getByText(`레슨 ${lessonCount("os", ["linux"])}개`, { exact: true }),

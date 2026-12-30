@@ -1,0 +1,100 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { ARGUMENT_LIST_TOO_LONG_QUIZ } from "./argument-list-too-long.quiz";
+
+A lift can carry only so much weight, and your boxes share it with the bags of whoever rides along. With too much on board the doors do not close and the lift does not leave. The way out is to make several trips.
+
+Type `rm *.txt` in a folder with 200,000 files and you get `Argument list too long`. It is not that `rm` could not delete them. The load was so big that `rm` **never even set off**.
+
+## At a glance
+
+- The star (`*`) is expanded into names by **the shell**, not by `rm`. With 200,000 files there are 200,000 arguments.
+- The arguments and the environment handed to a new program **share one space**, usually 2,097,152 bytes (2 MiB).
+- If it overflows, the kernel refuses, and in bash the exit code is 126. The program does not start.
+- Split it up with `find ... -delete` or `find ... -print0 | xargs -0 rm`.
+
+## Watch it work
+
+The outlined box is the space for handing over, and its width stands for bytes (each scene has its own scale). Blue is file names, violet is the environment, and red has spilled over. What finally went in is green.
+
+All file names have 14 characters, like `log-000001.txt`. In the second scene `find` puts `./` in front, which makes 16. In the first two scenes we counted with an empty environment.
+
+<Scene of="argument-list-too-long" />
+
+Four spots to watch.
+
+- [Step 3](?s=0&step=3#anim-1): it is the kernel that refuses, and the shell that writes the message.
+- [Step 4](?s=0&step=4#anim-1): a built-in command does not use this space.
+- [Step 1](?s=1&step=1#anim-1): `xargs` collects 128 KiB at a time, not counting addresses, and starts `rm`.
+- [Step 2](?s=2&step=2#anim-1): with a large environment, names that used to fit spill over.
+
+## How big the space is
+
+| What | Size |
+|---|---|
+| The space for handing over | A quarter of the stack limit. That is usually 8 MiB, so 2 MiB |
+| With a larger stack limit | Up to 6 MiB |
+| One piece of text (one argument, one variable) | Up to 131,071 bytes |
+| What one name takes up | Its bytes + 1 for the end mark + 8 for the address |
+| The program itself | 23 bytes to write down `/usr/bin/rm` and `rm` |
+
+`getconf ARG_MAX` tells you the limit for the current shell. English letters and digits are 1 byte each, so a 14-character name takes 23 bytes, and a little over 91,000 is the end. We measured it with an empty environment, and up to 91,179 went through.
+
+Other scripts take more: a Korean letter is 3 bytes. Names of 14 characters with two Korean letters took 27 bytes each, and only 77,671 of them fit.
+
+Beyond this space [execve](/en/learn/os/exec-replaces-program/) fails. Not one line of `rm` has run, so not one file has been deleted.
+
+```text
+bash: /usr/bin/rm: Argument list too long
+```
+
+This message and the exit code are up to the shell. bash and dash returned 126, zsh 127.
+
+## Ways to split it up
+
+This is how long it took to delete 50,000 such files in bash. The first two rows are the middle of three runs; the last was measured once.
+
+| What we typed | Time | Times `rm` was started |
+|---|---|---|
+| `find . -name '*.txt' -delete` | 0.32 s | 0 |
+| `find . -name '*.txt' -print0 \| xargs -0 rm` | 0.35 s | 7 |
+| `for f in *.txt; do rm "$f"; done` | 37.3 s | 50,000 |
+
+The `'*.txt'` given to `find` is in quotes, so the shell does not expand it, and `find` compares the names one by one while it reads the folder. It deletes more than `rm *.txt` does, though.
+
+- It goes down into subfolders. For this folder only, put `-maxdepth 1` before `-name`.
+- It also matches hidden files, whose names start with a dot. To leave them out, write `-name '[!.]*.txt'`.
+- `-delete` also removes empty folders with a matching name. For files only, add `-type f`.
+
+So before deleting, run it without `-delete` and look at what comes out.
+
+`-print0` and `-0` belong together: names are separated by a zero byte instead of a line break. Without them, `my file.txt` is read as two names, `my` and `file.txt`.
+
+The last row does work. `for` is part of the shell's grammar and has nothing to do with this limit, and `rm` gets just one name each time. It is slow because a program is started 50,000 times.
+
+## Built-in commands are fine
+
+`echo *.txt` printed all 200,000 names. It is [a command inside the shell](/en/learn/os/what-the-shell-runs/), so nothing has to be handed to a new program. `ls` is a program file, so `ls *.txt` fails just like `rm`.
+
+So `ls *.txt | xargs ...` is not the answer when you want to send names through a pipe. Use `find`, or write `printf '%s\0' *.txt | xargs -0 ...`.
+
+## When the arguments are short
+
+The message speaks of arguments, but **a large environment** gives the same one. In such a shell neither `ls` nor `env` will start, so you measure the size inside the shell with a built-in.
+
+```bash
+x=$(export -p); echo ${#x}
+```
+
+The culprit is one of two things: the total is close to the limit of a little over two million, or **a single variable** is longer than 131,071 bytes. Even when the total is far below two million, one oversized variable is enough to block everything.
+
+Keep big values in a file and hand over only the place. Taking a name off the list with `export -n NAME` helps at once.
+
+## Check yourself
+
+<Quiz questions={ARGUMENT_LIST_TOO_LONG_QUIZ} />
+
+## Sources
+
+- Linux manual [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): "Limits on size of arguments and environment" and `E2BIG`. Linux 7.0 source [fs/exec.c](https://github.com/torvalds/linux/blob/v7.0/fs/exec.c#L398): `bprm_stack_limits`. The quarter, the 6 MiB, and that addresses count too.
+- Linux manual [xargs(1)](https://man7.org/linux/man-pages/man1/xargs.1.html): `-s` and `-0`. [find(1)](https://man7.org/linux/man-pages/man1/find.1.html): `-delete` and `-print0`.
+- The experiments ran in a Docker container (Ubuntu 26.04.1, Linux 7.0.14, bash 5.3.9, findutils 4.10).

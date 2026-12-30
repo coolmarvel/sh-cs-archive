@@ -1,0 +1,99 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { SHELL_STARTUP_FILES_QUIZ } from "./shell-startup-files.quiz";
+
+In the morning, someone arriving at work reads the notice board and then the notes on their own desk. Back from lunch, they look only at the desk. A visitor on a quick errand reads nothing at all, does the one thing asked for, and leaves.
+
+A shell too reads different files depending on **how it was started**. That is why something in `.bashrc` works in some cases and not in others.
+
+## At a glance
+
+- At login it reads `/etc/profile` and `~/.profile`. An interactive shell started inside another shell reads `~/.bashrc`.
+- The shell that runs a script reads nothing. It only inherits the environment of whoever started it.
+- Put **environment variables into `~/.profile`, aliases and functions into `~/.bashrc`**.
+- If there is a `~/.bash_profile`, `~/.profile` is not read.
+
+## Watch it work
+
+The left column holds the files read only at login, the right column those read when interactive. The upper ones are for everyone, the lower ones are mine. The numbers give the order of reading, and an arrow means that one file called the next.
+
+Blue is a file read to its end, orange one that was left at the top. At the bottom is what the shell ends up with: green came from reading a file, teal was inherited, and red is missing. A file shown in red is there but was not read.
+
+<Scene of="shell-startup-files" />
+
+Four spots to watch.
+
+- [Step 4](?s=0&step=4#anim-1): a login shell reads `~/.bashrc` only because `~/.profile` calls it.
+- [Step 3](?s=1&step=3#anim-1): in a script there are no aliases.
+- [Step 4](?s=1&step=4#anim-1): with ssh and a single command, there is neither `~/bin` nor the alias.
+- [Step 3](?s=2&step=3#anim-1): all that happened is one new file, and both things are gone.
+
+## Files read for each way
+
+We made four of Ubuntu's files leave a mark and started shells in several ways.
+
+| How it was started | Files read, in order |
+|---|---|
+| ssh login, `su - kim`, `bash -l` | `/etc/profile`, `~/.profile`, `~/.bashrc` |
+| `bash` in a terminal | `/etc/bash.bashrc`, `~/.bashrc` |
+| `./job.sh`, `bash -c '...'` | None |
+| `ssh server command` | `/etc/bash.bashrc`, `~/.bashrc`. Both are left at the top |
+
+If the first one is interactive, as it is when you log in with ssh, `/etc/profile` calls `/etc/bash.bashrc` as well. At login bash itself reads only `/etc/profile` and one file of yours; the others are called by **lines that Ubuntu put there**. In other distributions the links may look different.
+
+The table and the picture leave out two things.
+
+- `/etc/profile` also reads every `*.sh` file in `/etc/profile.d/`.
+- If the environment variable `BASH_ENV` names a file, a bash in the third row reads that file first. To begin with it is not set, and a script that starts with `#!/bin/sh` does not read it.
+
+> Whether a new window of a terminal app is a login shell depends on the app and its settings. `shopt login_shell` answers with `on` or `off`. On a Mac the default shell is zsh, so the files are different ones: `.zshrc` and `.zprofile`.
+
+## What goes where
+
+| What | Where | Why |
+|---|---|---|
+| `export PATH="$HOME/bin:$PATH"` | `~/.profile` | Set once, it is [passed down](/en/learn/os/env-copied-to-child/) from there |
+| Aliases, functions, the prompt | `~/.bashrc` | They are not passed down, so every shell has to read them |
+| Values for every user | `/etc/environment` | It is read not by a shell but by the programs behind logins, `su` and `sudo` (through a shared part called PAM) |
+
+`/etc/environment` is not a shell script. Write just `NAME=value`, one per line; if you write `$HOME`, it is not expanded and goes in as those very characters.
+
+A line that adds to the front of `PATH` does work in `~/.bashrc`. But each shell started inside a shell adds it once more, and the same directory ends up in the list several times.
+
+An edited file does nothing for a shell that is already running. For `~/.bashrc`, [read it with `. ~/.bashrc`](/en/learn/os/run-or-source/) or open a new shell; for `~/.profile`, log in again.
+
+Ubuntu's `~/.profile` adds `~/bin` to `PATH` **only if the folder exists**. If you have just created it, that too takes a new login.
+
+## When a command sent with ssh fails
+
+In Ubuntu `~/.bashrc` starts like this.
+
+```bash
+# If not running interactively, don't do anything
+case $- in
+    *i*) ;;
+      *) return;;
+esac
+```
+
+If the shell is not interactive, it turns back here, and nothing below takes effect. It is no login either, so there is no `~/bin` from `~/.profile`. In our experiment `ssh server backup` ended with `backup: command not found` and 127.
+
+A function worked when we wrote it above these lines, but **an alias failed even there**. A bash that is not interactive does not expand aliases at all.
+
+The clearest fix is to write out where it is, as in `ssh server '~/bin/backup'`. Without the quotes, [your own shell expands](/en/learn/os/env-across-sudo-and-ssh/) the `~` first. Starting a login shell with `ssh server 'bash -lc backup'` worked too.
+
+## When your settings suddenly vanish
+
+Of `~/.bash_profile`, `~/.bash_login` and `~/.profile`, bash reads **only the first one it finds**. If installation instructions tell you to type `echo ... >> ~/.bash_profile`, a file that did not exist is created. From then on `~/.profile` is no longer read.
+
+One line in that file, `. ~/.profile`, brings everything back. Check with `ls -a ~` whether the file is there.
+
+## Check yourself
+
+<Quiz questions={SHELL_STARTUP_FILES_QUIZ} />
+
+## Sources
+
+- Linux manual [bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html): `INVOCATION`. The files read at login, when interactive, for a script, and for a command sent with ssh.
+- Linux manual [pam_env(8)](https://man7.org/linux/man-pages/man8/pam_env.8.html). The PAM part that reads `/etc/environment`, and its syntax.
+- Ubuntu 26.04: `/etc/profile`, `/etc/bash.bashrc`, `/etc/skel/.profile` and `/etc/skel/.bashrc`. The lines that call one another and the ones that turn back at the top.
+- The experiments ran in a Docker container (Ubuntu 26.04.1, bash 5.3.9, OpenSSH 10.2). With ssh we connected to a server inside the same container.

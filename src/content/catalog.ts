@@ -48,6 +48,7 @@ import { LINUX_PERMISSIONS_GROUP } from "./os/linux-permissions.group";
 import { LINUX_INODE_LINKS_GROUP } from "./os/linux-inode-links.group";
 import { LINUX_FD_PIPES_GROUP } from "./os/linux-fd-pipes.group";
 import { LINUX_SIGNALS_GROUP } from "./os/linux-signals.group";
+import { LINUX_ENVIRONMENT_GROUP } from "./os/linux-environment.group";
 import { SYSTEMD_GROUP } from "./os/systemd.group";
 import { CRON_GROUP } from "./os/cron.group";
 import { WINDOWS_PATHS_GROUP } from "./os/windows-paths.group";
@@ -136,8 +137,8 @@ export const TOPICS: readonly Topic[] = [
         "linux",
         { ko: "리눅스", en: "Linux" },
         {
-          ko: "리눅스의 파일 시스템, 입출력, 프로세스, 서비스와 예약 작업",
-          en: "Linux file systems, I/O, processes, services and scheduled jobs",
+          ko: "리눅스의 파일 시스템, 입출력, 프로세스, 셸과 환경 변수, 서비스와 예약 작업",
+          en: "Linux file systems, I/O, processes, the shell and environment variables, services and scheduled jobs",
         },
         [
           group(
@@ -163,6 +164,15 @@ export const TOPICS: readonly Topic[] = [
               en: "Creating, stopping and ending processes, and signals",
             },
             [LINUX_SIGNALS_GROUP, FORK_GROUP],
+          ),
+          group(
+            "shell",
+            { ko: "셸", en: "The shell" },
+            {
+              ko: "셸이 명령을 찾아 띄우는 법과 프로그램에 건네는 환경 변수",
+              en: "How the shell finds and starts commands, and the environment variables it hands to programs",
+            },
+            [LINUX_ENVIRONMENT_GROUP],
           ),
           group(
             "system",

@@ -31,7 +31,7 @@ domain: content
 1. 네트워크 > 데이터 링크 계층 > 스위치의 VLAN(v2.1.0, 작은 레슨 4편)과 스패닝 트리(v2.2.0, 6편). 끝남
 2. 자료구조와 알고리즘 > 알고리즘 > 위상 정렬 (v1.57.0 에서 끝남, 작은 레슨 `topological-sort`)
 3. 네트워크 > 주소창에서 화면까지: "URL 에서 요청까지"(v2.3.0, 6편)와 "응답에서 화면까지"(v2.4.0, 7편). 끝남
-4. 운영체제 > 리눅스 > 환경 변수와 PATH 찾기, 이어서 사용자와 그룹과 sudo, apt 와 의존성
+4. 운영체제 > 리눅스 > 환경 변수와 PATH(v2.5.0, 8편)는 끝남. 이어서 사용자와 그룹과 sudo, apt 와 의존성
 5. 운영체제 > 윈도우 > NTFS 권한과 상속, 링크(바로 가기, 심볼릭 링크, 정션, 하드 링크)
 6. 네트워크 > 장비 > 라우터의 전달 과정과 L4 부하 분산, NAT 통과
 
@@ -49,7 +49,8 @@ domain: content
 - [x] 리눅스 > 프로세스와 시그널 > fork, exec, wait 와 프로세스 나무 (두 번 돌아오는 fork, 복사된 버퍼, exec 가 남기는 것, 상태 값과 매크로, 좀비와 입양, 이중 fork, 셸이 명령 하나를 돌리는 순서, posix_spawn 과 jspawnhelper, pstree, v1.4.0)
 - [x] 리눅스 > 프로세스와 시그널 > 리눅스 프로세스와 시그널 (fork, exec, wait, 좀비와 고아, 128+N, SIGTERM 과 SIGKILL, trap, 작업 제어, 점잖게 끝내기, 자바의 종료 훅. 만들기와 거두기, SIGTERM 과 SIGKILL, 고아 세 시나리오 장면, v0.18.0)
 - [x] 리눅스 > 입출력 > 파일 서술자, 리다이렉션, 파이프 (셸이 자식의 서술자 표를 고치는 시스템 호출 순서, 리다이렉션 순서 둘과 파이프 장면, v0.12.0)
-- [ ] 리눅스 > 셸 > 환경 변수와 PATH 찾기 (export, 자식 프로세스 상속, which)
+- [x] 리눅스 > 셸 > 환경 변수와 PATH 8편(태어날 때 받는 목록, 실행과 source, PATH 의 차례, 후보가 여럿일 때, 시작 파일, sudo 와 ssh, 비밀, 인자의 한도) v2.5.0
+- [ ] 리눅스 > 셸 > 따옴표와 낱말 나누기, 별표 펴기 (v2.5.0 을 만들며 찾은 빈 곳. 빈칸이 든 이름, `$x` 와 `"$x"`, 별표에 걸리는 것이 없을 때)
 - [x] 리눅스 > 시스템 > systemd 와 유닛 (유닛 파일과 드롭인, Type=, 요구와 순서, enable 과 target, ACTIVE 와 SUB, Restart= 와 시작 횟수 제한, 멈춤과 cgroup, 자바 서비스와 143, journalctl) v0.30.0
 - [x] 리눅스 > 시스템 > cron 과 systemd timer (crontab 다섯 칸과 다음 실행, 일과 요일의 OR 규칙, 작은 환경과 %, OnCalendar= 와 systemd-analyze calendar, Persistent= 로 놓친 실행 따라잡기, AccuracySec=, 단조 timer, 스프링 @Scheduled, v0.35.0)
 - [ ] 리눅스 > 사용자 > 사용자, 그룹, sudo (/etc/passwd, /etc/group)

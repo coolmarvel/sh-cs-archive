@@ -1,0 +1,79 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { ENV_COPIED_TO_CHILD_QUIZ } from "./env-copied-to-child.quiz";
+
+Suppose a child is moving out and you copy the family address book for them. You copy only the pages marked "may be taken along". If the child corrects a number in the new home, your book stays as it was, and a number you correct later is unknown to the child.
+
+A shell and the programs it starts are just like that. It is why a value set in the shell may not show up in a program, and why a value changed by a script never comes back.
+
+## At a glance
+
+- A shell has two kinds of variables: **shell variables** that only it knows, and **environment variables** that it hands to its children.
+- `export` puts a variable on the list to hand over. It does not send it anywhere at that moment.
+- When a program starts, it gets one copy of the list. From then on the two have nothing to do with each other.
+- `NAME=value command` adds the value only to the list which that command receives.
+
+## Watch it work
+
+On the left (at the top on a narrow screen) is the shell, on the right (below) the program it started. The top slot of the shell is for variables only it knows, and the two below are the list to hand over. The `COLOR` box has the color of its value.
+
+<Scene of="env-copied-to-child" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): a value that is not on the list does not go along.
+- [Step 5](?s=0&step=5#anim-1): the program changes its own copy, and the shell keeps its value.
+- [Step 6](?s=0&step=6#anim-1): the shell changes its value later, and a program already running does not notice.
+- [Step 1](?s=1&step=1#anim-1): a value written before the command goes to that program only.
+
+## Shell variables and environment variables
+
+| What you type | In the shell | In programs started afterward |
+|---|---|---|
+| `COLOR=blue` | Yes | No |
+| `export COLOR` | Yes | Yes |
+| `COLOR=blue ./app` | No | Only in `./app` |
+| `export -n COLOR` (bash) | Yes | No |
+| `unset COLOR` | No | No |
+
+Rows one and three are for a shell that has never used `COLOR`; the others are typed after row one.
+
+`set` prints all the variables the shell has (bash adds its functions), and `env` prints the list to hand over. In a fresh bash (`bash -c`) `set` gave 33 lines and `env` gave 6. Once a variable is on the list, changing its value changes the list as well, so there is no need to `export` it again.
+
+> Leave no spaces around the equals sign. With `COLOR = blue` the shell looks for a command called `COLOR` and ends with `command not found`.
+
+## The moment the list is handed over
+
+The call that starts a program is [execve](/en/learn/os/exec-replaces-program/), and it passes three things: the file to start, the list of arguments, and **the list of the environment**. This is `env -i COLOR=blue PATH=/usr/bin true` as seen by `strace -v`.
+
+```text
+execve("/usr/bin/true", ["true"], ["COLOR=blue", "PATH=/usr/bin"]) = 0
+```
+
+The kernel copies this text into the memory of the new program. The one who starts it decides what goes in, and the one who receives it changes only its own memory.
+
+So there is no command for changing the environment of a running program from outside. To make it see a new value, start it again. Windows [works the same way](/en/learn/os/windows-environment-block/).
+
+It also helps to know when the shell fills in a value. `COLOR=red echo $COLOR` prints an empty line. The shell replaces `$COLOR` with its own value **before** it starts the command, and the shell has no `COLOR`.
+
+## Seeing what a running program received
+
+```bash
+tr '\0' '\n' < /proc/4021/environ
+```
+
+`/proc/NUMBER/environ` is the list the program **received when it started**. Values it changed by itself later do not show up. In our experiment a shell that ran `export LATE=1` after it had started had `LATE` in `env` but not in this file.
+
+This is handy for checking whether a service started with the new settings. If you see an old value here, it has not been started again yet, or whoever started it again still holds the old value.
+
+For programs of other users, [only the owner and root](/en/learn/os/secrets-in-environment/) can look. Some services also write their title over this place: the file of `sshd` showed the title instead of the list.
+
+## Check yourself
+
+<Quiz questions={ENV_COPIED_TO_CHILD_QUIZ} />
+
+## Sources
+
+- Linux manual [environ(7)](https://man7.org/linux/man-pages/man7/environ.7.html). The form of the environment, what a child inherits, and `export`. [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html). The three things passed.
+- Linux manual [proc_pid_environ(5)](https://man7.org/linux/man-pages/man5/proc_pid_environ.5.html). That it is the list at the start and does not reflect later changes.
+- POSIX.1-2024 [Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html) sections 2.9.1 and 2.13. Values before a command, and the environment a command receives.
+- The experiments ran in a Docker container (Ubuntu 26.04.1, bash 5.3.9, Linux 7.0.14).

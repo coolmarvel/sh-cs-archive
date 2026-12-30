@@ -1,0 +1,95 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { ENV_ACROSS_SUDO_AND_SSH_QUIZ } from "./env-across-sudo-and-ssh.quiz";
+
+Before entering an operating room you take off what you wore and put on the clothes kept there. Only a few agreed things, such as glasses, may stay as they are, and you are given a new name tag. Whatever is in your pockets stays outside unless you mention it.
+
+Environment variables are sifted in the same way when they pass through a gate called `sudo` or `ssh`. An ordinary program [gets a copy of the whole list](/en/learn/os/env-copied-to-child/) of the shell, but these two have a gatekeeper.
+
+## At a glance
+
+- `sudo` builds a fresh environment. Most variables you set are left out, and in Ubuntu `PATH` and `HOME` get new values as well.
+- Over `ssh` only names that both sides allow get across (`TERM`, the kind of terminal, is the exception). In Ubuntu these are mainly `LANG` and names starting with `LC_`.
+- If one has to get across, name it: `sudo --preserve-env=TOKEN ./setup`.
+- **Your own shell reads the line first.** `$TOKEN` and `>` are dealt with before anything passes the gate.
+
+## Watch it work
+
+On the left are the variables of my shell, the column in the middle is the gate, and on the right is what the command receives. Green went through unchanged, orange got a new value, violet is newly made, and a cross marks what did not get across. The values of `PATH` are shortened.
+
+The third scene shows, from the top, the line typed, what sudo is given, and what comes out. Orange marks the words my shell handled itself.
+
+<Scene of="env-across-sudo-and-ssh" />
+
+Four spots to watch.
+
+- [Step 1](?s=0&step=1#anim-1): `TOKEN`, which I set, does not get through sudo.
+- [Step 3](?s=0&step=3#anim-1): `PATH` is replaced by a value the administrator has set.
+- [Step 1](?s=2&step=1#anim-1): `abc` is printed, but the variable did not cross.
+- [Step 3](?s=2&step=3#anim-1): `>` opens the file with my rights.
+
+## What sudo keeps
+
+| Variable | My shell | The command started with sudo |
+|---|---|---|
+| `TOKEN`, `EDITOR` | The value I set | None |
+| `LANG`, `LC_TIME`, `TZ` | The value I set | Unchanged (`LANG` and `LC_` are dropped if the value holds `/` or `%`) |
+| `PATH` | A value with `~/bin` in it | `secure_path` from `/etc/sudoers` |
+| `HOME` | `/home/kim` | `/root` |
+| `SUDO_USER`, `SUDO_UID` | None | `kim`, `1001` |
+
+The aim is that a program running as root is **not swayed by values someone else has set**. If my `PATH` went along, root might start a fake `ls` that I had put into `~/bin`.
+
+That is why `sudo report`, with `report` in `~/bin`, gives `command not found`. Write out the place, as in `sudo ~/bin/report`. To switch users, `su lee` keeps `TOKEN`, while `su - lee`, which logs in afresh, does not.
+
+## Naming what should go across
+
+```bash
+sudo --preserve-env=TOKEN ./setup
+```
+
+It worked for a user allowed to run every command (`ALL` in the place of the command). A user allowed only a few commands was refused with `not allowed to set the following environment variables: TOKEN`.
+
+`sudo TOKEN=abc ./setup` gets it across too, but then the value is in the arguments, where [anyone can see it](/en/learn/os/secrets-in-environment/).
+
+Avoid `sudo -E` too. It keeps almost everything except `PATH` and a list of names known to be dangerous. `sudo-rs`, the default in Ubuntu since 25.10, said that it does not support it and ignored it.
+
+## Over ssh, both sides have to allow it
+
+A variable of my shell gets across only if its name is listed **both** in `SendEnv` on the sending side and in `AcceptEnv` on the receiving side. In OpenSSH both are empty by default, and Ubuntu 26.04 has `LANG LC_* COLORTERM NO_COLOR` on both sides. `PATH` and `HOME` are decided by the computer on the far side.
+
+The exception is `TERM`, the kind of terminal: when you connect with a terminal, it always goes along without being listed. And a value listed only in `SendEnv` does travel to the server and is thrown away there, so do not list a secret.
+
+Sending language settings can have a side effect. If the server has no data for Korean and `LC_ALL=ko_KR.UTF-8` arrives, bash on the server warns each time it starts.
+
+```text
+bash: warning: setlocale: LC_ALL: cannot change locale (ko_KR.UTF-8): No such file or directory
+```
+
+Install that language on the server, or send another value, as in `LC_ALL=C.UTF-8 ssh server`, and the warning is gone.
+
+## Who reads it first
+
+| What you type | What happens |
+|---|---|
+| `sudo echo hi > /etc/motd` | Your shell opens the file: `Permission denied`, and sudo never even starts |
+| `ssh server echo ~` | Your shell expands it first, so the home folder of your own computer is printed |
+| `ssh server 'echo ~'` | It crosses as it is, and the home folder on the server is printed |
+
+Put **single quotes** around anything that should be expanded on the far side. To open a file as root, leave the opening to a program that runs as root.
+
+```bash
+echo hi | sudo tee /etc/motd
+```
+
+> `sudo cd /root` makes no sense either. `cd` is [built into the shell](/en/learn/os/what-the-shell-runs/), so there is no file to start. To do several things as root, start a shell with `sudo -i`.
+
+## Check yourself
+
+<Quiz questions={ENV_ACROSS_SUDO_AND_SSH_QUIZ} />
+
+## Sources
+
+- sudo manual [sudoers(5)](https://www.sudo.ws/docs/man/1.9.17/sudoers.man/): `env_reset`, `env_keep`, `env_check`, `secure_path` and `SETENV`. The [README](https://github.com/trifectatechfoundation/sudo-rs/blob/v0.2.13/README.md) of `sudo-rs` 0.2.13: `-E` is not supported.
+- Ubuntu Server documentation [sudo-rs](https://ubuntu.com/server/docs/reference/other-tools/sudo-rs/). That the default changed in 25.10.
+- Linux manual [ssh_config(5)](https://man7.org/linux/man-pages/man5/ssh_config.5.html): `SendEnv`. [sshd_config(5)](https://man7.org/linux/man-pages/man5/sshd_config.5.html): `AcceptEnv`. That `TERM` always goes along.
+- The experiments ran in a Docker container (Ubuntu 26.04.1, `sudo` 1.9.17p2 and `sudo-rs` 0.2.13, OpenSSH 10.2). Apart from `-E`, both kinds of sudo gave the same results for everything written above.

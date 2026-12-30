@@ -1,0 +1,82 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { PATH_LOOKUP_QUIZ } from "./path-lookup.quiz";
+
+Some people always look for their keys in the bag, then the coat, then the desk drawer, and stop where they find them. If they are in none of the three, "the keys are gone", even when they lie on the table right in front of them. The table is not on the list.
+
+This is how a shell finds a file when it hears only a name such as `ls`. The places to search and their order are kept in the environment variable **`PATH`**.
+
+## At a glance
+
+- For a bare name, the shell searches the directories in `PATH` from the front and starts the first executable file it finds.
+- It does not search the current folder. A name with a `/`, such as `./tool`, is not searched for but opened at that place.
+- If it is nowhere, the exit code is 127. If it is there but cannot be executed, it is 126 (in bash).
+- To add a place, write `PATH=new-place:$PATH`. Leave out `$PATH` and you overwrite the list.
+
+## Watch it work
+
+The column on the left holds the directories (the top one comes first), and on the right are the files inside. Dashed ones are directories not listed in `PATH`, and a cross marks a place that was searched in vain. Green is the file that starts, red one that could not be executed.
+
+<Scene of="path-lookup" />
+
+Four spots to watch.
+
+- [Step 4](?s=0&step=4#anim-1): when two places have it, the one listed first wins.
+- [Step 1](?s=1&step=1#anim-1): the file is in the current folder, and still there is no such command.
+- [Step 2](?s=2&step=2#anim-1): once `PATH` is overwritten, not even `ls` is found.
+- [Step 4](?s=2&step=4#anim-1): an empty entry means the current folder.
+
+## The shell does the searching
+
+With two places in `PATH`, we typed `only`, which exists in the second one, and watched bash with `strace` (repeated checks of the same file are left out, and everything from the third argument on is shortened to `...`).
+
+```text
+newfstatat(AT_FDCWD, "/tmp/p/a/only", ...) = -1 ENOENT (No such file or directory)
+newfstatat(AT_FDCWD, "/tmp/p/b/only", ...) = 0
+execve("/tmp/p/b/only", ["only"], ...) = 0
+```
+
+What the kernel receives is the **full path**, already found. [execve](/en/learn/os/exec-replaces-program/) knows nothing about `PATH`; the one who starts the program does the searching. So the same name may fail where `PATH` is shorter, as in [jobs run by cron](/en/learn/os/cron-job-environment/).
+
+## Not there, or not allowed
+
+| Situation | What bash says | Exit code |
+|---|---|---|
+| It is nowhere | `nope: command not found` | 127 |
+| It is there without execute permission | `Permission denied` | 126 |
+| You wrote a `/` and there is no such file | `No such file or directory` | 127 |
+
+A file without execute permission is passed over as if it had not been seen. If a later directory has an executable file of that name, that one starts, and only when there is none do you get `Permission denied`. dash ended with 127 even then, so do not decide on the reason from the number alone.
+
+## Adding to PATH
+
+```bash
+export PATH="$HOME/bin:$PATH"
+```
+
+In front, your own files win. At the end (`"$PATH:$HOME/bin"`) the old ones win. It applies only to this shell and the programs it starts from now on, so to have it always, write it into a [startup file](/en/learn/os/shell-startup-files/).
+
+| Mistake | What happens |
+|---|---|
+| `PATH=/opt/tool/bin` | The list is overwritten. Even `ls` gives `command not found` |
+| `PATH="~/bin:$PATH"` | A `~` inside quotes is not expanded. bash forgives it while searching, but dash, zsh and `env` did not find the file |
+| `PATH="$EXTRA:$PATH"` | If `EXTRA` is empty, there is an empty entry in front |
+
+If you have overwritten it, do not panic; open a new terminal window. A `bash` started from this shell inherits the overwritten value. The files are still there, so even now a full path such as `/usr/bin/ls` works.
+
+## Why the current folder is left out
+
+With an empty entry or a dot (`.`), the current folder is searched too. In our experiment we went to a folder with a fake `ls` in it and typed `ls` with `PATH=:/usr/bin:/bin`. The fake one started.
+
+At the end of the list the real `ls` wins, but a **mistyped name** such as `sl` is still looked up in the current folder. In a place like `/tmp`, where anyone may put files, that is dangerous enough. So for a file in the current folder we write `./tool` and say clearly what we mean.
+
+> The Windows command prompt does the opposite and looks in [the current folder first](/en/learn/os/windows-path-and-pathext/).
+
+## Check yourself
+
+<Quiz questions={PATH_LOOKUP_QUIZ} />
+
+## Sources
+
+- Linux manual [bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html): `PATH`, `COMMAND EXECUTION` and `EXIT STATUS`. The order of the search, 126 and 127, and empty entries. [exec(3)](https://man7.org/linux/man-pages/man3/exec.3.html): the search done by functions that take a bare name.
+- POSIX.1-2024 [Environment Variables](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap08.html) section 8.3. That a zero-length entry is a legacy way to say the current folder, and that a name with a `/` is not searched for.
+- The experiments ran in a Docker container (Ubuntu 26.04.1, bash 5.3.9, dash 0.5.12, zsh 5.9).
