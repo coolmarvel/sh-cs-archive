@@ -1,8 +1,7 @@
 "use client";
 
 // 퀵 정렬 (DSA-005). 주황이 기준, 초록이 제자리에 앉은 카드, 청록과 보라가 방금 갈린 두 무리, 회색이 아직 차례가 오지 않은 카드다.
-import { Pill, ScenePlayer, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Pill, scene, type StageView } from "@/components/stage";
 import { rowActors, type RowLook } from "../insertion-sort/card-actors";
 import { GROUP_TONE, groupNames } from "../quick-partition/group-actors";
 import { describe, scenarios, type QuickState } from "./frames";
@@ -39,16 +38,8 @@ function draw(s: QuickState, v: StageView, ko: boolean) {
   );
 }
 
-export function QuickSortScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "기준이 한 장씩 제자리에 앉기" : "Pivots taking their seats, one by one"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "기준이 한 장씩 제자리에 앉기", en: "Pivots taking their seats, one by one" },
+  { scenarios, describe },
+  draw,
+);

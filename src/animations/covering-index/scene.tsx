@@ -2,9 +2,8 @@
 
 // 덮는 색인 (DB-003). 왼쪽 색인은 손님 번호 차례, 오른쪽 표는 들어온 차례다.
 // 보라가 묻는 것, 파랑이 지금 보는 항목과 읽는 페이지, 초록이 얻은 금액(표의 줄이 파랑이면 확인만 하는 것), 청록이 '모두에게 보임' 표시, 주황이 마지막에 센 페이지 수다.
-import { Block, Pill, Say, ScenePlayer, Wire, Zone } from "@/components/stage";
+import { Block, Pill, Say, Wire, Zone, scene } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { byId, placeOf, placeText, tablePages } from "../pages-and-full-scan/orders";
 import { pageHeight, rowAt, tablePage, type PageSize } from "../pages-and-full-scan/table-actors";
 import {
@@ -147,7 +146,6 @@ function draw(s: CoverState, v: StageView, ko: boolean) {
             y={seatY(id)}
             w={cell(i).w}
             h={pitch - v.pick(6, 5)}
-            depth={v.pick(4, 3)}
             size={v.pick(16, 13)}
             tone={keys[i] === "amount" && from(id) === "index" ? "done" : tone(id)}
             lift={id === s.at}
@@ -180,7 +178,6 @@ function draw(s: CoverState, v: StageView, ko: boolean) {
           y={pageTop(i + 1) + pageHeight(size) / 2}
           w={v.pick(56, 34)}
           h={v.pick(34, 26)}
-          depth={v.pick(5, 3)}
           size={v.pick(16, 12.5)}
           mono={false}
           tone={flag ? "teal" : "ghost"}
@@ -208,16 +205,8 @@ function draw(s: CoverState, v: StageView, ko: boolean) {
   );
 }
 
-export function CoveringIndexScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "표에 가지 않고 답하는 색인" : "An index that answers without the table"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "표에 가지 않고 답하는 색인", en: "An index that answers without the table" },
+  { scenarios, describe },
+  draw,
+);

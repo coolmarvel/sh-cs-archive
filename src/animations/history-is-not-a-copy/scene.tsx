@@ -2,9 +2,8 @@
 
 // 이력은 사본이 아니다 (DB-009). 파랑이 지금 보는 칸과 물은 날이 든 기간, 주황이 방금 바꾸거나 넣은 것, 빨강이 틀린 합계와 거절된 기간,
 // 초록이 그대로여야 맞는 칸, 보라가 키인 열, 흐린 칸이 고치기 전에 받은 답이다.
-import { Block, Cross, Pointer, Say, ScenePlayer, Shelf } from "@/components/stage";
+import { Block, Cross, Pointer, SEAT, Say, Shelf, scene } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   drawTables,
   tableHeight,
@@ -129,7 +128,6 @@ function drawDates(s: DatesState, v: StageView, ko: boolean) {
       y={at}
       w={x(p.to) - x(p.from) - v.pick(6, 4)}
       h={h}
-      depth={v.pick(9, 7)}
       size={size}
       tone={tone}
       lift={tone === "active" || tone === "focus"}
@@ -147,7 +145,7 @@ function drawDates(s: DatesState, v: StageView, ko: boolean) {
         text={ko ? "펜의 값" : "the price of a pen"}
         size={v.pick(24, 17)}
       />
-      <Shelf key="shelf" x={v.cx} y={y + h / 2 + v.pick(12, 9)} w={wide + v.pick(20, 12)} />
+      <Shelf key="shelf" x={v.cx} y={y + h / 2 + SEAT} w={wide + v.pick(20, 12)} />
       {Array.from({ length: MONTHS }, (_, i) => (
         <Say
           key={`month-${i}`}
@@ -209,16 +207,8 @@ function drawDates(s: DatesState, v: StageView, ko: boolean) {
 const draw = (s: HistoryState, v: StageView, ko: boolean) =>
   s.kind === "dates" ? drawDates(s, v, ko) : drawSums(s, v, ko);
 
-export function HistoryIsNotACopyScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "그때의 값과 지금의 값" : "The value then and the value now"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "그때의 값과 지금의 값", en: "The value then and the value now" },
+  { scenarios, describe },
+  draw,
+);

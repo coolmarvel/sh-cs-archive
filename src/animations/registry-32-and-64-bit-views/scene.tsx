@@ -2,16 +2,7 @@
 
 // 32비트 보기와 64비트 보기 (OS-008). 첫 시나리오: 맨 위가 모두가 대는 이름, 왼쪽이 프로그램, 오른쪽이 실제 자리다.
 // 가운데의 리디렉터는 32비트 보기로 여는 길에만 끼어든다. 둘째 시나리오는 이름마다 32비트 프로그램이 닿는 곳을 적은 표다.
-import {
-  Block,
-  Board,
-  Cross,
-  ScenePlayer,
-  Wire,
-  type StageView,
-  type Tone,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Board, Cross, Wire, scene, type StageView, type Tone } from "@/components/stage";
 import {
   NAME,
   NAMES,
@@ -210,16 +201,8 @@ function Split({ s, v, ko }: { s: SplitState; v: StageView; ko: boolean }) {
   );
 }
 
-export function RegistryViewsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "같은 이름, 다른 자리" : "One name, two places"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "find" ? Find({ s, v, ko }) : Split({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "같은 이름, 다른 자리", en: "One name, two places" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "find" ? Find({ s, v, ko }) : Split({ s, v, ko })),
+);

@@ -1,8 +1,7 @@
 "use client";
 
 // 기준 고르기 (DSA-005). 층 그림의 색은 퀵 정렬 장면과 같다. 적어 두기 그림은 파랑이 먼저 하는 무리, 주황이 적어 둔 무리, 초록이 기준이다.
-import { Block, Pill, Say, ScenePlayer, Shelf, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, SEAT, Say, Shelf, scene, type StageView } from "@/components/stage";
 import { layerActors } from "../quick-sort/layer-actors";
 import { describe, scenarios, type PivotState } from "./frames";
 
@@ -36,6 +35,7 @@ function drawNotes(s: Notes, v: StageView, ko: boolean) {
         text={ko ? "지금 가르는 무리" : "group being split"}
         dim
       />
+      <Shelf key="groupShelf" x={left + 8 * unit} y={top + h / 2 + SEAT} w={16 * unit + 12} />
       <Block
         key="group"
         x={left + width / 2}
@@ -47,8 +47,7 @@ function drawNotes(s: Notes, v: StageView, ko: boolean) {
         label={String(s.group)}
         tone="idle"
       />
-      <Shelf key="groupShelf" x={left + 8 * unit} y={top + h / 2 + 9} w={16 * unit + 12} />
-      <Shelf key="partShelf" x={left + 8 * unit} y={base + 9} w={16 * unit + 12} />
+      <Shelf key="partShelf" x={left + 8 * unit} y={base + SEAT} w={16 * unit + 12} />
       {parts.map((p) => (
         <Block
           key={p.key}
@@ -57,7 +56,6 @@ function drawNotes(s: Notes, v: StageView, ko: boolean) {
           w={p.n * unit - 4}
           h={h}
           size={size}
-          depth={v.pick(9, 5)}
           mono
           label={String(p.n)}
           tone={p.first ? "active" : "focus"}
@@ -71,8 +69,7 @@ function drawNotes(s: Notes, v: StageView, ko: boolean) {
           y={below}
           w={unit - 4}
           h={h}
-          size={v.pick(20, 12)}
-          depth={v.pick(5, 3)}
+          size={v.pick(21, 15)}
           mono
           label="1"
           tone="done"
@@ -96,7 +93,7 @@ function drawNotes(s: Notes, v: StageView, ko: boolean) {
         text={ko ? "적어 둔 무리" : "noted down"}
         dim
       />
-      <Shelf key="notesShelf" x={stackX} y={base + 9} w={stackW + v.pick(24, 14)} />
+      <Shelf key="notesShelf" x={stackX} y={base + SEAT} w={stackW + v.pick(24, 14)} />
       {s.notes.map((n, i) => (
         <Block
           key={`note${i}`}
@@ -105,7 +102,6 @@ function drawNotes(s: Notes, v: StageView, ko: boolean) {
           w={stackW}
           h={v.pick(54, 44)}
           size={size}
-          depth={v.pick(9, 5)}
           mono
           label={String(n)}
           tone="focus"
@@ -135,22 +131,9 @@ function drawNotes(s: Notes, v: StageView, ko: boolean) {
   );
 }
 
-export function QuickSortPivotScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "기준을 고르는 법과 무리의 크기" : "How the pivot decides the sizes"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.view === "layers" ? (
-          <>{layerActors(v, ko, s.rows, s.total, s.sum)}</>
-        ) : (
-          drawNotes(s, v, ko)
-        )
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "기준을 고르는 법과 무리의 크기", en: "How the pivot decides the sizes" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.view === "layers" ? <>{layerActors(v, ko, s.rows, s.total, s.sum)}</> : drawNotes(s, v, ko),
+);

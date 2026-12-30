@@ -35,7 +35,7 @@ export function drawSeats(
       label={names[seat]}
       on={on[seat] !== undefined}
       tone={on[seat] ?? "idle"}
-      size={v.pick(17, 12.5)}
+      size={v.pick(18, 13)}
     />
   ));
 }

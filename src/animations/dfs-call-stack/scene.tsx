@@ -7,13 +7,13 @@ import {
   Gauge,
   Pill,
   Pointer,
+  SEAT,
   Say,
-  ScenePlayer,
   Shelf,
+  scene,
   spread,
   type StageView,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { mapPlace } from "../graph-dots-and-lines/graph-actors";
 import { mapActors } from "../dfs-one-way-down/path-actors";
 import { queueActors, slotAt } from "../bfs-ring-by-ring/queue-actors";
@@ -94,7 +94,7 @@ function drawNote(s: CallState, v: StageView, ko: boolean) {
         text={ko ? "B 의 부름이 보는 이웃" : "the neighbors that the call for B looks at"}
         dim
       />
-      <Shelf key="noteShelf" x={v.cx} y={top + h / 2 + v.pick(11, 9)} w={NOTE.length * step} />
+      <Shelf key="noteShelf" x={v.cx} y={top + h / 2 + SEAT} w={NOTE.length * step} />
       {NOTE.map((id, i) => (
         <Block
           key={`n${id}`}
@@ -102,7 +102,6 @@ function drawNote(s: CallState, v: StageView, ko: boolean) {
           y={top}
           w={w}
           h={h}
-          depth={v.pick(9, 6)}
           size={v.pick(28, 20)}
           label={id}
           tone={
@@ -161,7 +160,6 @@ function drawDeep(s: CallState, v: StageView, ko: boolean) {
         y={y - v.pick(134, 118)}
         w={v.pick(210, 146)}
         h={v.pick(72, 56)}
-        depth={v.pick(9, 6)}
         size={v.pick(30, 21)}
         label={n(s.calls)}
         tone={over ? "danger" : "active"}
@@ -198,22 +196,13 @@ function drawDeep(s: CallState, v: StageView, ko: boolean) {
   );
 }
 
-export function DfsCallStackScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "쌓이고 빠지는 부름" : "Calls piling up and going away"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.view === "calls"
-          ? drawCalls(s, v, ko)
-          : s.view === "note"
-            ? drawNote(s, v, ko)
-            : drawDeep(s, v, ko)
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "쌓이고 빠지는 부름", en: "Calls piling up and going away" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.view === "calls"
+      ? drawCalls(s, v, ko)
+      : s.view === "note"
+        ? drawNote(s, v, ko)
+        : drawDeep(s, v, ko),
+);

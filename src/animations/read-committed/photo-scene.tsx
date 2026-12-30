@@ -63,8 +63,7 @@ export function drawPhoto(s: PhotoState, v: StageView, ko: boolean) {
         y={answerY}
         w={wide}
         h={v.pick(50, 38)}
-        depth={v.pick(8, 6)}
-        size={v.pick(20, 14)}
+        size={v.pick(20, 15)}
         mono={s.kind !== "tasks"}
         tone={tone}
         lift={now}

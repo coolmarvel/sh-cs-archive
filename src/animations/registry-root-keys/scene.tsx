@@ -5,14 +5,13 @@
 import {
   Block,
   Cross,
-  ScenePlayer,
   Wire,
   Zone,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   ACCOUNTS,
   BRANCH,
@@ -98,7 +97,6 @@ function Names({ s, v, ko }: { s: NamesState; v: StageView; ko: boolean }) {
             y={top.y}
             w={top.w}
             h={top.h}
-            depth={v.pick(10, 5)}
             size={v.pick(24, 15)}
             label={r}
             sub={v.narrow ? undefined : FULL[r].replace("HKEY_", "")}
@@ -119,8 +117,7 @@ function Names({ s, v, ko }: { s: NamesState; v: StageView; ko: boolean }) {
             y={p.y}
             w={p.w}
             h={boxH}
-            depth={v.pick(10, 6)}
-            size={v.pick(18, 13)}
+            size={v.pick(21, 15)}
             label={p.label}
             sub={p.sub}
             tone={s.linked.includes(owner) ? "violet" : "dark"}
@@ -278,16 +275,8 @@ function Caller({ s, v, ko }: { s: CallerState; v: StageView; ko: boolean }) {
   );
 }
 
-export function RegistryRootKeysScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "이름이 가리키는 곳" : "Where the names point"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "names" ? Names({ s, v, ko }) : Caller({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "이름이 가리키는 곳", en: "Where the names point" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "names" ? Names({ s, v, ko }) : Caller({ s, v, ko })),
+);

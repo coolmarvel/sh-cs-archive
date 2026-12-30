@@ -2,9 +2,8 @@
 
 // 위가 하는 일, 가운데가 표의 파일을 이루는 페이지들이다. 초록이 지금의 버전, 주황이 방금 쓴 버전, 흐린 회색이 죽은 버전이다.
 // 작은 점선이 빈자리, 큰 점선이 파일에 없는 페이지, 파랑이 이번에 하는 일과 그 일이 훑은 페이지다 (DB-005).
-import { Block, Say, ScenePlayer, Zone, spread } from "@/components/stage";
+import { Block, Say, Zone, scene, spread } from "@/components/stage";
 import type { StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type VacuumState } from "./frames";
 import { SLOTS, count } from "./page-file";
 
@@ -36,7 +35,6 @@ function draw(s: VacuumState, v: StageView, ko: boolean) {
       y={v.pick(82, 60)}
       w={v.pick(330, 196)}
       h={v.pick(52, 42)}
-      depth={v.pick(9, 6)}
       mono={false}
       size={v.pick(21, 15)}
       tone={s.act === "none" ? "idle" : "active"}
@@ -81,7 +79,6 @@ function draw(s: VacuumState, v: StageView, ko: boolean) {
             y={y(k)}
             w={slot.w}
             h={slot.h}
-            depth={v.pick(8, 5)}
             mono={false}
             size={v.pick(22, 16)}
             tone={c.dead ? "idle" : s.fresh.includes(`${c.row} ${c.value}`) ? "focus" : "done"}
@@ -107,16 +104,8 @@ function draw(s: VacuumState, v: StageView, ko: boolean) {
   ];
 }
 
-export function VacuumScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "죽은 버전을 치우는 청소" : "Cleaning away dead versions"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "죽은 버전을 치우는 청소", en: "Cleaning away dead versions" },
+  { scenarios, describe },
+  draw,
+);

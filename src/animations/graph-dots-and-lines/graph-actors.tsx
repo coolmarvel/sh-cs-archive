@@ -1,4 +1,4 @@
-// 그래프 장면들이 함께 쓰는 그리기 (DSA-001). 점은 입체 상자, 선은 두 상자를 잇는 줄이다. 선을 먼저 그려 상자 뒤에 둔다.
+// 그래프 장면들이 함께 쓰는 그리기 (DSA-001). 점은 상자, 선은 두 상자를 잇는 줄이다. 선을 먼저 그려 상자 뒤에 둔다.
 import { Block, Wire, type Point, type StageView, type Tone } from "@/components/stage";
 import { lineId, type Id } from "./graph";
 
@@ -25,15 +25,11 @@ export interface GraphLook {
   line?: (a: Id, b: Id) => LineLook;
 }
 
-/** 상자 to 로 들어가는 선이 상자 가장자리에 닿는 자리. 입체 옆면만큼 조금 떨어뜨린다 */
-export function rim(from: Point, to: Point, w: number, h: number, gap: number): Point {
+/** 상자 to 로 들어가는 선이 상자 가장자리에 닿는 자리 */
+export function rim(from: Point, to: Point, w: number, h: number): Point {
   const dx = from.x - to.x;
   const dy = from.y - to.y;
-  const k = Math.min(
-    (w / 2 + gap) / Math.max(1, Math.abs(dx)),
-    (h / 2 + gap) / Math.max(1, Math.abs(dy)),
-    1,
-  );
+  const k = Math.min(w / 2 / Math.max(1, Math.abs(dx)), h / 2 / Math.max(1, Math.abs(dy)), 1);
   return { x: to.x + dx * k, y: to.y + dy * k };
 }
 
@@ -52,7 +48,8 @@ export function lineActor(
     <Wire
       key={key}
       from={p}
-      to={style.arrow ? rim(p, q, look.w, look.h, v.pick(12, 7)) : q}
+      to={q}
+      straight
       tone={style.tone ?? "idle"}
       active={style.on ?? false}
       dim={style.dim ?? false}
@@ -79,7 +76,6 @@ export function graphActors(
           y={p.y}
           w={look.w}
           h={look.h}
-          depth={v.pick(9, 5)}
           size={look.size ?? v.pick(26, 18)}
           label={id}
           sub={look.sub?.(id)}

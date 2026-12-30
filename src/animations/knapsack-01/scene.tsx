@@ -1,9 +1,8 @@
 "use client";
 
 // 넣거나 빼거나 (DSA-008). 주황이 방금 적은 칸, 파랑이 뺄 때 보는 칸, 보라가 넣을 때 보는 칸과 가방에 든 짐, 초록이 채워 둔 칸이다.
-import { Block, Board, Pill, ScenePlayer } from "@/components/stage";
+import { Block, Board, Pill, scene } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { ITEMS, LIMIT } from "./bag";
 import { VALUES, bagActors, bagPlace } from "./bag-actors";
 import {
@@ -60,7 +59,6 @@ function pack(s: Of<"pack">, v: StageView, ko: boolean) {
             y={inBag ? bagY : top}
             w={x.weight * unit - v.pick(10, 5)}
             h={h}
-            depth={v.pick(10, 6)}
             size={v.pick(25, 16)}
             mono={false}
             label={ko ? `${x.name}: 값 ${x.value}` : `${x.name}: ${x.value}`}
@@ -185,18 +183,9 @@ function size(s: Of<"size">, v: StageView, ko: boolean) {
   );
 }
 
-export function KnapsackScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "6kg 가방에 가장 값지게 담기" : "Packing the most value into 6 kg"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.view === "pack" ? pack(s, v, ko) : s.view === "table" ? table(s, v, ko) : size(s, v, ko)
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "6kg 가방에 가장 값지게 담기", en: "Packing the most value into 6 kg" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.view === "pack" ? pack(s, v, ko) : s.view === "table" ? table(s, v, ko) : size(s, v, ko),
+);

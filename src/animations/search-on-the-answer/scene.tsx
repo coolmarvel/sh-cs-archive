@@ -7,12 +7,11 @@ import {
   Pill,
   Pointer,
   Say,
-  ScenePlayer,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { DAYS, LOADS, describe, scenarios, type AnswerState } from "./frames";
 
 function draw(s: AnswerState, v: StageView, ko: boolean) {
@@ -71,7 +70,6 @@ function draw(s: AnswerState, v: StageView, ko: boolean) {
           x={x(value)}
           y={y}
           {...cell}
-          depth={v.pick(7, 3)}
           size={v.pick(22, 13)}
           label={String(value)}
           tone={tone(value)}
@@ -106,7 +104,6 @@ function draw(s: AnswerState, v: StageView, ko: boolean) {
               y={top + d * rowH}
               w={(s.mid ?? 0) * unit + v.pick(8, 6)}
               h={rowH - v.pick(8, 8)}
-              depth={0}
               tone="ghost"
             />
           ))
@@ -132,7 +129,6 @@ function draw(s: AnswerState, v: StageView, ko: boolean) {
               y={place[i].y}
               w={w * unit - v.pick(4, 3)}
               h={rowH - v.pick(18, 16)}
-              depth={v.pick(5, 3)}
               size={v.pick(18, 13)}
               label={String(w)}
               tone="violet"
@@ -161,16 +157,8 @@ function draw(s: AnswerState, v: StageView, ko: boolean) {
   );
 }
 
-export function SearchOnTheAnswerScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "안 되다가 되는 첫 값 찾기" : "Finding the first value that works"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "안 되다가 되는 첫 값 찾기", en: "Finding the first value that works" },
+  { scenarios, describe },
+  draw,
+);

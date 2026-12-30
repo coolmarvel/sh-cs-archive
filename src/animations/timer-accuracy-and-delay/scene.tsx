@@ -2,16 +2,7 @@
 
 // 늦게 울리는 timer (OS-012). 첫 시나리오: 한 줄이 timer 하나, 점선 칸이 울려도 되는 여유, 세로 줄이 깨어난 때다.
 // 둘째 시나리오: 한 줄이 서버 하나, 막대가 저장소로 백업을 보내는 동안이다.
-import {
-  Block,
-  Device,
-  Say,
-  ScenePlayer,
-  Wire,
-  type StageView,
-  type Tone,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Device, Say, Wire, scene, type StageView, type Tone } from "@/components/stage";
 import {
   DUE,
   LENGTH,
@@ -49,7 +40,7 @@ function Head({
       y={v.pick(88, 62)}
       w={v.pick(580, 232)}
       h={v.pick(76, 50)}
-      size={v.pick(22, 13)}
+      size={v.pick(22, 15)}
       label={setting}
       sub={note}
       tone="violet"
@@ -146,8 +137,7 @@ function Wake({ s, v, ko }: { s: WakeState; v: StageView; ko: boolean }) {
               from={{ x: x(due), y: lane(i) }}
               w={v.pick(44, 28)}
               h={v.pick(48, 34)}
-              depth={v.pick(8, 5)}
-              size={v.pick(18, 13)}
+              size={v.pick(19, 13.5)}
               mono={false}
               label={`${i + 1}`}
               tone={wake.at > due ? "focus" : "done"}
@@ -161,6 +151,7 @@ function Wake({ s, v, ko }: { s: WakeState; v: StageView; ko: boolean }) {
         from={{ x: x(0) - v.pick(20, 12), y: axis }}
         to={{ x: x(88), y: axis }}
         arrow
+        free
       />
       {(s.show === "windows" ? [] : wakes).map(({ at }) => (
         <Wire
@@ -169,6 +160,7 @@ function Wake({ s, v, ko }: { s: WakeState; v: StageView; ko: boolean }) {
           to={{ x: x(at), y: axis - v.pick(3, 2) }}
           tone="focus"
           active
+          free
         />
       ))}
       {[...new Set([0, 60, ...(s.show === "windows" ? [] : wakes.map((w) => w.at))])].map((t) => (
@@ -220,7 +212,7 @@ function Spread({ s, v, ko }: { s: SpreadState; v: StageView; ko: boolean }) {
           y={lane(i)}
           w={v.pick(210, 74)}
           h={v.pick(44, 36)}
-          size={v.pick(19, 13)}
+          size={v.pick(19, 14.5)}
           mono={false}
           label={ko ? `서버 ${i + 1}` : `server ${i + 1}`}
           tone="active"
@@ -242,8 +234,7 @@ function Spread({ s, v, ko }: { s: SpreadState; v: StageView; ko: boolean }) {
           y={lane(i)}
           w={LENGTH * px}
           h={v.pick(40, 32)}
-          depth={v.pick(8, 5)}
-          size={v.pick(17, 12.5)}
+          size={v.pick(17, 13)}
           mono={false}
           label={ko ? "백업" : "backup"}
           tone={peak === SERVERS ? "danger" : "done"}
@@ -255,6 +246,7 @@ function Spread({ s, v, ko }: { s: SpreadState; v: StageView; ko: boolean }) {
         from={{ x: x(0) - v.pick(20, 12), y: axis }}
         to={{ x: x(14) + v.pick(24, 8), y: axis }}
         arrow
+        free
       />
       {[0, 5, 10].map((t) => (
         <Say
@@ -280,16 +272,8 @@ function Spread({ s, v, ko }: { s: SpreadState; v: StageView; ko: boolean }) {
   );
 }
 
-export function TimerAccuracyAndDelayScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "timer 가 늦게 울리는 두 까닭" : "Two reasons why a timer fires late"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "wake" ? Wake({ s, v, ko }) : Spread({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "timer 가 늦게 울리는 두 까닭", en: "Two reasons why a timer fires late" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "wake" ? Wake({ s, v, ko }) : Spread({ s, v, ko })),
+);

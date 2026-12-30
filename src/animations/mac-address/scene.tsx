@@ -7,13 +7,12 @@ import {
   Device,
   Pointer,
   Say,
-  ScenePlayer,
   Wire,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   PART_OF,
   PCS,
@@ -83,7 +82,6 @@ function drawParts(s: PartsState, v: StageView, ko: boolean) {
           y={byteY}
           w={v.pick(112, 53)}
           h={v.pick(100, 56)}
-          depth={v.pick(14, 8)}
           tone={tone(i)}
           label={b}
           size={v.pick(40, 23)}
@@ -123,7 +121,6 @@ function drawParts(s: PartsState, v: StageView, ko: boolean) {
                 y={bitY}
                 w={v.pick(70, 39)}
                 h={v.pick(74, 46)}
-                depth={v.pick(11, 6)}
                 tone={other ? "violet" : lit ? "focus" : "active"}
                 label={bit}
                 size={v.pick(34, 21)}
@@ -162,9 +159,8 @@ function drawParts(s: PartsState, v: StageView, ko: boolean) {
               key={`strip-${seg.id}`}
               x={seg.x}
               y={stripY}
-              w={seg.bits * unit - v.pick(4, 2)}
+              w={seg.bits * unit - v.pick(4, 3)}
               h={v.pick(58, 40)}
-              depth={v.pick(8, 5)}
               tone={STRIP_TONE[seg.kind]}
               label={String(seg.bits)}
               size={v.pick(26, seg.bits === 2 ? 13 : 17)}
@@ -258,15 +254,7 @@ function drawReach(s: ReachState, v: StageView, ko: boolean) {
         label={s.mac}
         size={v.pick(42, 27)}
       />
-      <Block
-        key="plate"
-        x={v.cx}
-        y={bitY}
-        w={v.pick(520, 364)}
-        h={v.pick(84, 64)}
-        depth={v.pick(12, 8)}
-        tone="dark"
-      />
+      <Block key="plate" x={v.cx} y={bitY} w={v.pick(520, 364)} h={v.pick(84, 64)} tone="dark" />
       {bits.map((b, i) => (
         <Block
           key={b.id}
@@ -274,7 +262,6 @@ function drawReach(s: ReachState, v: StageView, ko: boolean) {
           y={bitY - 2}
           w={v.pick(224, 164)}
           h={v.pick(64, 48)}
-          depth={v.pick(8, 6)}
           tone={b.bit ? "focus" : "idle"}
           label={String(b.bit)}
           sub={b.name}
@@ -302,15 +289,8 @@ function drawReach(s: ReachState, v: StageView, ko: boolean) {
   );
 }
 
-export function MacAddressScene() {
-  const ko = useLocale() === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "MAC 주소 읽기: 48비트의 뜻" : "Reading a MAC address: what the 48 bits mean"}
-      scenarios={scenarios(ko ? "ko" : "en")}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "parts" ? drawParts(s, v, ko) : drawReach(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "MAC 주소 읽기: 48비트의 뜻", en: "Reading a MAC address: what the 48 bits mean" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "parts" ? drawParts(s, v, ko) : drawReach(s, v, ko)),
+);

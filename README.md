@@ -44,7 +44,7 @@ Docker 없이 e2e 를 처음 돌릴 때는 `npx playwright install chromium` 이
 ## 구성
 
 - Next.js 16 App Router 정적 내보내기, MDX, TypeScript
-- SVG + Motion 단계 애니메이션, Shiki 코드 강조
+- SVG 단계 애니메이션(CSS 전환, Web Animations), Shiki 코드 강조
 - sh-design-system (classic 라이트, 맑은 고딕)
 - Vitest, Playwright, Docker(작업 컨테이너, nginx 이미지)
 
@@ -53,7 +53,11 @@ Docker 없이 e2e 를 처음 돌릴 때는 `npx playwright install chromium` 이
 ## 라이선스
 
 이 저장소의 코드와 글은 이성현의 개인 저작물입니다(`LICENSE`, UNLICENSED). 오픈소스가 아닙니다.
-단, `.claude/skills/omd-*` 는 [oh-my-design](https://github.com/kwakseongjae/oh-my-design) 의 스킬로 MIT 라이선스를 따릅니다(`.claude/skills/LICENSE-oh-my-design.txt`).
+단, 다음은 저마다의 라이선스를 따릅니다.
+
+- `.claude/skills/omd-*`: [oh-my-design](https://github.com/kwakseongjae/oh-my-design) 의 스킬, MIT(`.claude/skills/LICENSE-oh-my-design.txt`)
+- 장면의 장비 그림(`src/components/stage/art.ts`): Nodo Icons, MIT(`public/licenses/nodo-icons.txt`)
+- 장면의 글꼴(`src/app/fonts/`): Pretendard 와 JetBrains Mono 를 줄인 것, SIL Open Font License 1.1(`public/licenses/pretendard.txt`, `jetbrains-mono.txt`)
 
 ## 저작자
 

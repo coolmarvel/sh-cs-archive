@@ -1,9 +1,7 @@
 "use client";
 
 // IP 헤더 체크섬: 위에는 헤더 조각 열 개, 아래에는 합의 비트를 나타내는 등 열여섯 개. 모두 켜지면 통과다.
-import { Block, Pill, Say, ScenePlayer, Zone, spread, type StageView } from "@/components/stage";
-import type { Locale } from "@/lib/i18n/config";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, Zone, scene, spread, type StageView } from "@/components/stage";
 import { hex } from "../ipv4-header/model";
 import { SUM_WORD, TTL_WORD, bits, describe, scenarios, type SumState } from "./frames";
 
@@ -14,8 +12,8 @@ const PLACE: Record<SumState["place"], { ko: string; en: string }> = {
   B: { ko: "B 가 받은 헤더", en: "The header B received" },
 };
 
-function draw(s: SumState, v: StageView, locale: Locale) {
-  const ko = locale === "ko";
+function draw(s: SumState, v: StageView, ko: boolean) {
+  const locale = ko ? "ko" : "en";
   const alone = s.sum === null;
   const cols = v.pick(10, 5);
   const top = alone ? v.pick(v.cy, v.cy) : v.pick(128, 118);
@@ -39,7 +37,6 @@ function draw(s: SumState, v: StageView, locale: Locale) {
           y={lampY[id]}
           w={lamp.w}
           h={lamp.h}
-          depth={v.pick(9, 5)}
           label={bit}
           size={v.pick(24, 14)}
           tone={
@@ -99,7 +96,6 @@ function draw(s: SumState, v: StageView, locale: Locale) {
             {...wordAt(i)}
             w={word.w}
             h={word.h}
-            depth={v.pick(11, 7)}
             label={hex(w, 4)}
             size={v.pick(24, 18)}
             tone={
@@ -162,19 +158,8 @@ function draw(s: SumState, v: StageView, locale: Locale) {
   );
 }
 
-export function IpChecksumScene() {
-  const locale = useLocale();
-  return (
-    <ScenePlayer
-      title={
-        locale === "ko"
-          ? "등 16개가 모두 켜지면 멀쩡한 헤더"
-          : "Sixteen lamps: all lit means a sound header"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, locale)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "등 16개가 모두 켜지면 멀쩡한 헤더", en: "Sixteen lamps: all lit means a sound header" },
+  { scenarios, describe },
+  draw,
+);

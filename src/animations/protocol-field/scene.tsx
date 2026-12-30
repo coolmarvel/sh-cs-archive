@@ -1,8 +1,7 @@
 "use client";
 
 // Protocol 칸: 위에 줄 선 패킷이 하나씩 가운데 IP 로 내려오고, 헤더의 번호가 켜지면 알맹이만 아래의 제자리로 떨어진다.
-import { Block, ScenePlayer, Wire, Zone, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Wire, Zone, scene, type StageView, type Tone } from "@/components/stage";
 import { HANDLERS, describe, handler, scenarios, type ProtocolState, type Upper } from "./frames";
 
 const TONE: Record<Upper, Tone> = { TCP: "active", UDP: "teal", ICMP: "violet" };
@@ -24,7 +23,7 @@ function draw(s: ProtocolState, v: StageView, ko: boolean) {
         <Wire
           key={`to${n}`}
           from={{ x: (lane(i) + lane(1)) / 2, y: ip.y + ip.h / 2 }}
-          to={{ x: lane(i), y: bin.y - bin.h / 2 - v.pick(8, 5) }}
+          to={{ x: lane(i), y: bin.y }}
           tone={TONE[name]}
           active={going === name}
         />
@@ -98,15 +97,8 @@ function draw(s: ProtocolState, v: StageView, ko: boolean) {
   );
 }
 
-export function ProtocolFieldScene() {
-  const ko = useLocale() === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "번호를 보고 넘길 곳을 고른다" : "One number decides who gets the data"}
-      scenarios={scenarios(ko ? "ko" : "en")}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "번호를 보고 넘길 곳을 고른다", en: "One number decides who gets the data" },
+  { scenarios, describe },
+  draw,
+);

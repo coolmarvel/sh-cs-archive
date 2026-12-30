@@ -4,15 +4,15 @@
 import {
   Block,
   Pill,
+  SEAT,
   Say,
-  ScenePlayer,
   Shelf,
+  scene,
   spread,
   type Point,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { graphActors } from "../graph-dots-and-lines/graph-actors";
 import type { Id } from "../graph-dots-and-lines/graph";
 import { gridActors } from "../bfs-on-a-grid/grid-actors";
@@ -168,7 +168,7 @@ function drawGrowth(s: PieceState, v: StageView, ko: boolean) {
         }
         dim
       />
-      <Shelf key="floor" x={v.cx} y={base + 6} w={GROWTH.length * step + v.pick(10, 4)} />
+      <Shelf key="floor" x={v.cx} y={base + SEAT} w={GROWTH.length * step + v.pick(10, 4)} />
       {GROWTH.map(([lines, big], i) => {
         const x = spread(v.cx, GROWTH.length, step, i);
         const h = Math.max(v.pick(8, 6), (big / DOTS) * tall);
@@ -181,7 +181,6 @@ function drawGrowth(s: PieceState, v: StageView, ko: boolean) {
             y={base - h / 2}
             w={w}
             h={h}
-            depth={v.pick(8, 5)}
             tone={now ? "active" : "idle"}
           />
         ) : null;
@@ -220,22 +219,13 @@ function drawGrowth(s: PieceState, v: StageView, ko: boolean) {
   );
 }
 
-export function ConnectedPiecesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "이어진 덩어리 세기" : "Counting connected pieces"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.view === "number"
-          ? drawNumbers(s, v, ko)
-          : s.view === "islands"
-            ? drawIslands(s, v, ko)
-            : drawGrowth(s, v, ko)
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "이어진 덩어리 세기", en: "Counting connected pieces" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.view === "number"
+      ? drawNumbers(s, v, ko)
+      : s.view === "islands"
+        ? drawIslands(s, v, ko)
+        : drawGrowth(s, v, ko),
+);

@@ -8,13 +8,12 @@ import {
   Card,
   Pill,
   Say,
-  ScenePlayer,
   Wire,
   cardHeight,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type RelockState, type Who } from "./frames";
 
 const WHO: readonly Who[] = ["T1", "T2"];
@@ -93,7 +92,6 @@ function actors(s: RelockState, v: StageView, ko: boolean) {
         title="m"
         size={cardSize}
         tone={s.owner ? "violet" : "dark"}
-        depth={v.pick(12, 8)}
       />
       {WHO.flatMap((w) => {
         const c = s.last[w];
@@ -105,7 +103,6 @@ function actors(s: RelockState, v: StageView, ko: boolean) {
             y={by}
             w={bw}
             h={bh}
-            depth={v.pick(12, 8)}
             tone={toneOf(w)}
             lift={s.turn === w}
             label={w}
@@ -131,16 +128,8 @@ function actors(s: RelockState, v: StageView, ko: boolean) {
   );
 }
 
-export function RecursiveMutexScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "같은 스레드가 다시 잠그면" : "When the owner locks again"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: RelockState, v) => actors(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "같은 스레드가 다시 잠그면", en: "When the owner locks again" },
+  { scenarios, describe },
+  actors,
+);

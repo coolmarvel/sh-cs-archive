@@ -1,8 +1,7 @@
 "use client";
 
 // 힙 정렬 (DSA-004). 초록이 정렬이 끝난 칸, 주황이 힙의 맨 위에 있는 가장 큰 값, 회색이 힙의 나머지다.
-import { Say, ScenePlayer, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Say, scene, type StageView, type Tone } from "@/components/stage";
 import { firstBroken, keysOf, larger } from "../heap-in-an-array/heap";
 import { heapActors, heapPlace } from "../heap-in-an-array/heap-actors";
 import { START, describe, scenarios, type SortState } from "./frames";
@@ -60,16 +59,8 @@ function draw(s: SortState, v: StageView, ko: boolean) {
   );
 }
 
-export function HeapSortScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "맨 위를 맨 뒤로 보내며 정렬하기" : "Sorting by sending the top to the back"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "맨 위를 맨 뒤로 보내며 정렬하기", en: "Sorting by sending the top to the back" },
+  { scenarios, describe },
+  draw,
+);

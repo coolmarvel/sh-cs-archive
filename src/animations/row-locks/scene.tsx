@@ -1,8 +1,7 @@
 "use client";
 
 // 초록이 확정된 값, 주황이 줄을 붙든 쪽, 빨강이 기다리는 쪽, 파랑이 붙들지 않고 읽은 값, 점선이 빈 자리다 (DB-006).
-import { ScenePlayer, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { scene, type StageView } from "@/components/stage";
 import { drawLanes, type Lane } from "./lanes";
 import { describe, scenarios, type RowState } from "./frames";
 
@@ -58,16 +57,8 @@ function draw(s: RowState, v: StageView, ko: boolean) {
   return drawLanes(v, lanes, { seats: 1, line: s.keys.length > 1 ? 2 : 3 }, ko);
 }
 
-export function RowLocksScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "줄 잠금: 같은 줄을 고치는 차례" : "Row locks: taking turns on one row"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "줄 잠금: 같은 줄을 고치는 차례", en: "Row locks: taking turns on one row" },
+  { scenarios, describe },
+  draw,
+);

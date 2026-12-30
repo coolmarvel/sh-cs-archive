@@ -40,6 +40,7 @@ export function clockActors(v: StageView, look: ClockLook, arrivals: readonly Ar
       to={{ x: x(look.now), y: high - h / 2 - v.pick(24, 18) }}
       tone={tone}
       active
+      free
     />,
     <Shelf key="clock" x={v.cx} y={look.y} w={(look.last + 1) * look.unit} />,
     ...Array.from({ length: look.last + 1 }, (_, i) => (
@@ -64,7 +65,7 @@ export function clockActors(v: StageView, look: ClockLook, arrivals: readonly Ar
     />,
     ...arrivals.flatMap((a) =>
       a.old !== null && a.old !== undefined
-        ? [<Block key={`old${a.id}`} x={x(a.old)} y={high} w={w} h={h} depth={0} tone="ghost" />]
+        ? [<Block key={`old${a.id}`} x={x(a.old)} y={high} w={w} h={h} tone="ghost" />]
         : [],
     ),
     ...arrivals.map((a) => (
@@ -74,7 +75,6 @@ export function clockActors(v: StageView, look: ClockLook, arrivals: readonly Ar
         y={a.landed ? low : high}
         w={w}
         h={h}
-        depth={v.pick(7, 3)}
         size={v.pick(25, 17)}
         label={a.id}
         tone={a.tone}

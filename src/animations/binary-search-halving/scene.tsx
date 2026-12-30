@@ -7,13 +7,12 @@ import {
   Pill,
   Pointer,
   Say,
-  ScenePlayer,
   Zone,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, left, scenarios, type HalvingState } from "./frames";
 
 function draw(s: HalvingState, v: StageView, ko: boolean) {
@@ -49,7 +48,6 @@ function draw(s: HalvingState, v: StageView, ko: boolean) {
         y={v.pick(92, 78)}
         w={v.pick(88, 58)}
         h={v.pick(62, 42)}
-        depth={v.pick(8, 5)}
         size={v.pick(28, 19)}
         label={String(s.key)}
         tone="violet"
@@ -83,7 +81,6 @@ function draw(s: HalvingState, v: StageView, ko: boolean) {
           x={x(i)}
           y={y}
           {...cell}
-          depth={many ? v.pick(7, 3) : v.pick(10, 6)}
           size={many ? v.pick(22, 13) : v.pick(28, 19)}
           label={String(value)}
           tone={tone(i)}
@@ -146,16 +143,8 @@ function draw(s: HalvingState, v: StageView, ko: boolean) {
   );
 }
 
-export function BinarySearchHalvingScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "가운데를 보고 반을 버리기" : "Look at the middle, throw away half"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "가운데를 보고 반을 버리기", en: "Look at the middle, throw away half" },
+  { scenarios, describe },
+  draw,
+);

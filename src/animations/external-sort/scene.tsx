@@ -3,14 +3,14 @@
 // 메모리보다 큰 줄 정렬하기 (DSA-005). 위아래 두 줄이 디스크, 가운데 네 칸이 메모리다. 주황이 메모리에 있는 카드, 초록이 정렬된 줄이다.
 import {
   Block,
+  SEAT,
   Say,
-  ScenePlayer,
   Shelf,
   Zone,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { nameOf, type Card } from "../insertion-sort/cards";
 import { PIECES, ROOM, WAYS, describe, roundsOf, scenarios, type ExternalState } from "./frames";
 
@@ -37,13 +37,14 @@ function drawDisk(s: Disk, v: StageView, ko: boolean) {
     const width = n * step + 2 * apart;
     return v.cx - width / 2 + step / 2 + i * step + Math.floor(i / ROOM) * apart;
   };
+  /** 줄을 가르기 전에는 가운데 선반이 양옆의 이음매를 덮어 하나로 보인다 */
   const shelves = (row: "source" | "target") =>
     [0, 1, 2].map((k) => (
       <Shelf
         key={`${row}${k}`}
         x={(x(row, k * ROOM) + x(row, k * ROOM + ROOM - 1)) / 2}
-        y={rows[row] + h / 2 + v.pick(9, 7)}
-        w={ROOM * step + (s.split === row ? v.pick(4, 1) : 2)}
+        y={rows[row] + h / 2 + SEAT}
+        w={ROOM * step + (s.split === row ? v.pick(4, 1) : k === 1 ? 18 : 2)}
       />
     ));
   /** 디스크의 카드. 조각으로 띄운 줄과 다 합친 줄은 정렬된 것이다 */
@@ -56,7 +57,6 @@ function drawDisk(s: Disk, v: StageView, ko: boolean) {
           y={rows[row]}
           w={w}
           h={h}
-          depth={v.pick(6, 3)}
           size={size}
           mono
           label={nameOf(c)}
@@ -94,15 +94,7 @@ function drawDisk(s: Disk, v: StageView, ko: boolean) {
       {name("memoryName", memY - v.pick(74, 60), ko ? "메모리 네 칸" : "memory: four cells")}
       {s.memory.map((c, i) =>
         c ? null : (
-          <Block
-            key={`slot${i}`}
-            x={memX(i)}
-            y={memY}
-            w={memW}
-            h={v.pick(66, 52)}
-            depth={0}
-            tone="ghost"
-          />
+          <Block key={`slot${i}`} x={memX(i)} y={memY} w={memW} h={v.pick(66, 52)} tone="ghost" />
         ),
       )}
       {name(
@@ -126,7 +118,6 @@ function drawDisk(s: Disk, v: StageView, ko: boolean) {
             y={memY}
             w={memW}
             h={v.pick(66, 52)}
-            depth={v.pick(8, 5)}
             size={v.pick(27, 18)}
             mono
             label={nameOf(c)}
@@ -141,7 +132,7 @@ function drawDisk(s: Disk, v: StageView, ko: boolean) {
 }
 
 function drawRounds(s: Rounds, v: StageView, ko: boolean) {
-  const cols = [v.cx - v.pick(290, 140), v.cx + v.pick(10, 0), v.cx + v.pick(300, 142)];
+  const cols = [-1, 0, 1].map((i) => v.cx + i * v.pick(294, 140));
   const widths = [v.pick(170, 84), v.pick(370, 180), v.pick(170, 84)];
   const h = v.pick(66, 52);
   const rowStep = v.pick(112, 94);
@@ -166,7 +157,7 @@ function drawRounds(s: Rounds, v: StageView, ko: boolean) {
         <Shelf
           key={`shelf${ways}`}
           x={(cols[0] - widths[0] / 2 + cols[2] + widths[2] / 2) / 2}
-          y={top + k * rowStep + h / 2 + 8}
+          y={top + k * rowStep + h / 2 + SEAT}
           w={cols[2] - cols[0] + widths[0] + v.pick(24, 8)}
         />
       ))}
@@ -184,7 +175,6 @@ function drawRounds(s: Rounds, v: StageView, ko: boolean) {
             y={top + k * rowStep}
             w={widths[i]}
             h={h}
-            depth={v.pick(8, 5)}
             size={v.pick(24, 15)}
             label={label}
             tone={i === 2 && s.stress ? tones[k] : i === 2 ? "active" : "idle"}
@@ -196,16 +186,8 @@ function drawRounds(s: Rounds, v: StageView, ko: boolean) {
   );
 }
 
-export function ExternalSortScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "메모리보다 큰 줄 정렬하기" : "Sorting more than fits in memory"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "disk" ? drawDisk(s, v, ko) : drawRounds(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "메모리보다 큰 줄 정렬하기", en: "Sorting more than fits in memory" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "disk" ? drawDisk(s, v, ko) : drawRounds(s, v, ko)),
+);

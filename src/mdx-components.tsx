@@ -3,6 +3,7 @@
 // 글자가 드는 요소는 keepWords 로 하이픈, 슬래시, 괄호가 든 짧은 조각이 두 줄로 갈라지지 않게 한다 (DESIGN.md 17.9).
 import { isValidElement, type ReactNode } from "react";
 import type { MDXComponents } from "mdx/types";
+import { Scene } from "@/animations/registry";
 import { CodeBlock } from "@/components/mdx/code-block";
 import { ExternalLink } from "@/components/mdx/external-link";
 import { LessonTable } from "@/components/mdx/lesson-table";
@@ -21,6 +22,8 @@ function nodeText(node: ReactNode): string {
 }
 
 const components: MDXComponents = {
+  // 장면: <Scene of="nat-translation" />. 그 쪽의 장면 파일만 받는다 (ADR-0022)
+  Scene,
   pre: (props) => <CodeBlock {...props} />,
   table: ({ children }) => <LessonTable>{children}</LessonTable>,
   // http(s) 로 시작하는 바깥 링크와 같은 쪽 재생기의 단계 링크(?s=..&step=..#anim-k, ADR-0010)만 바꾸고,

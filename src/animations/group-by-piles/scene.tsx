@@ -1,9 +1,8 @@
 "use client";
 
 // 같은 값끼리 한 무리에 담기 (DB-002). 파랑이 방금 담은 주문, 청록이 무리, 초록이 무리마다 나온 결과, 보라가 모름이다.
-import { Pill, ScenePlayer } from "@/components/stage";
+import { Pill, scene } from "@/components/stage";
 import type { StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { ORDERS, type Order } from "@/animations/join-pairs-rows/shop";
 import { GUESTS, byBoth, byCustomer, byHow, describe, scenarios, type PilesState } from "./frames";
 import { customerText, groupBy, sumPrice, type Group, type Key } from "./groups";
@@ -82,7 +81,7 @@ function guests(s: Of<"guests">, v: StageView, ko: boolean) {
       {s.step === "compare" ? (
         <Pill
           x={v.cx}
-          y={box.pileY}
+          y={box.rowY - box.itemH / 2 - v.pick(32, 22)}
           size={v.pick(20, 13)}
           text={ko ? "NULL = NULL 은 모름" : "NULL = NULL is unknown"}
           tone="violet"
@@ -131,22 +130,13 @@ function columns(s: Of<"columns">, v: StageView, ko: boolean) {
   });
 }
 
-export function GroupByPilesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "이름표가 같은 주문끼리 담기" : "Sorting orders into piles"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.view === "customer"
-          ? customer(s, v, ko)
-          : s.view === "guests"
-            ? guests(s, v, ko)
-            : columns(s, v, ko)
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "이름표가 같은 주문끼리 담기", en: "Sorting orders into piles" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.view === "customer"
+      ? customer(s, v, ko)
+      : s.view === "guests"
+        ? guests(s, v, ko)
+        : columns(s, v, ko),
+);

@@ -3,9 +3,8 @@
 // 쓰기 스큐 (DB-004). 당직 두 명의 그림은 oncall-scene.tsx, 회의실 예약은 여기서 같은 자리에 그린다.
 // 회의실의 색: 초록이 확정된 예약, 회색이 세어 둔 수, 보라가 확정 전에 넣은 줄, 주황이 방금 센 수와 방금 확정한 예약과 화살표와 먼저 넣은 쪽,
 // 빨강이 기다림과 오류, 점선이 빈 칸이다.
-import { Block, Pill, ScenePlayer, Wire } from "@/components/stage";
+import { Block, Pill, Wire, scene } from "@/components/stage";
 import type { StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { drawSeats, seats } from "../transaction-all-or-nothing/trio";
 import { describe, scenarios, type RoomState } from "./frames";
 import { drawCall, flow, places } from "./oncall-scene";
@@ -156,16 +155,8 @@ function drawRoom(s: RoomState, v: StageView, ko: boolean) {
   );
 }
 
-export function WriteSkewScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "저마다 지킨 규칙이 함께 깨진다" : "Each keeps the rule, together they break it"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "call" ? drawCall(s.call, v, ko) : drawRoom(s.room, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "저마다 지킨 규칙이 함께 깨진다", en: "Each keeps the rule, together they break it" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "call" ? drawCall(s.call, v, ko) : drawRoom(s.room, v, ko)),
+);

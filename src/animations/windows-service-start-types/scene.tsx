@@ -2,16 +2,7 @@
 
 // 서비스의 시작 유형 (OS-009). 첫 시나리오는 맨 위가 지금 일어난 일, 아래가 네 서비스의 표다.
 // 둘째 시나리오는 맨 위의 셋 가운데 하나가 SCM 을 거쳐 맨 아래의 수동 서비스를 깨운다.
-import {
-  Block,
-  Board,
-  ScenePlayer,
-  Wire,
-  spread,
-  type StageView,
-  type Tone,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Board, Wire, scene, spread, type StageView, type Tone } from "@/components/stage";
 import {
   DISABLED_ERROR,
   NAMES,
@@ -165,16 +156,8 @@ function Wake({ s, v, ko }: { s: WakeState; v: StageView; ko: boolean }) {
   );
 }
 
-export function WindowsServiceStartTypesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "시작 유형과 서비스가 뜨는 때" : "Start types and the moment a service starts"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "after" ? After({ s, v, ko }) : Wake({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "시작 유형과 서비스가 뜨는 때", en: "Start types and the moment a service starts" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "after" ? After({ s, v, ko }) : Wake({ s, v, ko })),
+);

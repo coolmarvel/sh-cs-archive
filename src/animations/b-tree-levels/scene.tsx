@@ -2,9 +2,8 @@
 
 // B-트리의 층 (DB-003). 위에서 아래로 맨 위 페이지, 가운데 페이지, 잎 페이지, 그리고 표다.
 // 파랑이 읽은 페이지와 내려온 길, 청록이 위 페이지의 '여기부터' 칸, 초록이 찾은 항목과 줄, 남색이 표의 페이지, 보라가 찾는 번호다.
-import { Block, Pill, Say, ScenePlayer, Wire, spread } from "@/components/stage";
+import { Block, Pill, Say, Wire, scene, spread } from "@/components/stage";
 import type { StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   MEASURED,
   TABLE_PAGES,
@@ -76,7 +75,6 @@ function find(s: Of<"find">, v: StageView, ko: boolean) {
             y={tableY}
             w={table.w}
             h={table.h}
-            depth={v.pick(8, 4)}
             size={v.pick(18, 12.5)}
             mono={false}
             tone={hit ? "done" : "dark"}
@@ -175,41 +173,18 @@ function size(s: Of<"size">, v: StageView, ko: boolean) {
               y={rowY(1)}
               w={w}
               h={h}
-              depth={v.pick(8, 5)}
               tone={s.walk && i === picked ? "active" : "teal"}
               lift={s.walk && i === picked}
               from={{ x: midX, y: rowY(0) }}
             />
           ))
         : null}
-      {s.shown > 2 ? (
-        <Block key="leaves" x={midX} y={rowY(2)} w={span} h={h} depth={v.pick(8, 5)} tone="idle" />
-      ) : null}
-      {s.shown > 3 ? (
-        <Block key="table" x={midX} y={rowY(3)} w={span} h={h} depth={v.pick(8, 5)} tone="dark" />
-      ) : null}
+      {s.shown > 2 ? <Block key="leaves" x={midX} y={rowY(2)} w={span} h={h} tone="idle" /> : null}
+      {s.shown > 3 ? <Block key="table" x={midX} y={rowY(3)} w={span} h={h} tone="dark" /> : null}
       {s.walk ? (
         <>
-          <Block
-            key="leaf"
-            x={slice.x}
-            y={rowY(2)}
-            w={slice.w}
-            h={h}
-            depth={v.pick(8, 5)}
-            tone="active"
-            lift
-          />
-          <Block
-            key="row"
-            x={slice.x}
-            y={rowY(3)}
-            w={slice.w}
-            h={h}
-            depth={v.pick(8, 5)}
-            tone="done"
-            lift
-          />
+          <Block key="leaf" x={slice.x} y={rowY(2)} w={slice.w} h={h} tone="active" lift />
+          <Block key="row" x={slice.x} y={rowY(3)} w={slice.w} h={h} tone="done" lift />
           {legs.map((l, i) => (
             <Wire
               key={`leg${i}`}
@@ -226,16 +201,8 @@ function size(s: Of<"size">, v: StageView, ko: boolean) {
   );
 }
 
-export function BTreeLevelsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "층마다 한 페이지씩 읽는 B-트리" : "A B-tree, read one page per level"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "find" ? find(s, v, ko) : size(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "층마다 한 페이지씩 읽는 B-트리", en: "A B-tree, read one page per level" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "find" ? find(s, v, ko) : size(s, v, ko)),
+);

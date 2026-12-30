@@ -2,9 +2,8 @@
 
 // 더티 읽기와 더티 쓰기 (DB-004). T1 과 T2 사이에 데이터베이스가 있다. 파란 구역이 이번에 움직인 쪽, 보라가 확정 전 값,
 // 초록이 확정된 값과 맞는 결정, 주황이 읽어 간 값과 화살표와 줄을 붙든 표시, 빨강이 버려진 값과 틀린 결정이다.
-import { Block, Cross, Pill, ScenePlayer, Wire } from "@/components/stage";
+import { Block, Cross, Pill, Wire, scene } from "@/components/stage";
 import type { Point, StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { drawSeats, seats } from "../transaction-all-or-nothing/trio";
 import { ASKED, OTHER, describe, scenarios, type DirtyState } from "./frames";
 
@@ -97,7 +96,9 @@ function draw(s: DirtyState, v: StageView, ko: boolean) {
       )}
       {slot("db", db, `A ${s.a}`, event === "commit" ? "focus" : "done", event === "commit")}
       {slot("t2", t2, mine.label, mine.tone, mine.lift)}
-      {event === "rollback" ? <Cross key="undo" x={t1.x} y={t1.y} r={v.pick(22, 17)} /> : null}
+      {event === "rollback" ? (
+        <Cross key="undo" x={t1.x + w / 2} y={t1.y - h / 2} r={v.pick(18, 13)} />
+      ) : null}
       {event === "read" && s.job === "dirty"
         ? wire(
             "dirty",
@@ -163,16 +164,8 @@ function draw(s: DirtyState, v: StageView, ko: boolean) {
   );
 }
 
-export function DirtyReadScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "확정 전 값을 읽기와 덮어쓰기" : "Reading and overwriting uncommitted values"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "확정 전 값을 읽기와 덮어쓰기", en: "Reading and overwriting uncommitted values" },
+  { scenarios, describe },
+  draw,
+);

@@ -71,7 +71,6 @@ export function treeActors(v: StageView, look: TreeLook) {
           y={p.y}
           w={look.w}
           h={look.h}
-          depth={v.pick(7, 4)}
           size={look.size}
           label={String(a.n)}
           sub={look.sub?.(a)}

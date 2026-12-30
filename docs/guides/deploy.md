@@ -1,7 +1,7 @@
 ---
 title: 배포 가이드 (Vercel 운영, 로컬 작업 컨테이너)
 created: 2026-12-16
-updated: 2026-12-29
+updated: 2026-12-30
 status: current
 ---
 
@@ -13,7 +13,7 @@ status: current
 
 - 운영 주소: https://sh-cs-archive.coolmarvel.com (Vercel 프로젝트 `sh-cs-archive`). https://sh-cs-archive.vercel.app 도 같은 배포를 연다
 - 도메인: 사용자가 Lightsail DNS 에 `sh-cs-archive` CNAME 을 Vercel 이 준 `vercel-dns-017.com` 아래 이름으로 걸었다(2026-12-16). 인증서는 Vercel 이 발급하고 갱신한다. sh-web-editor 와 sh-design-system 도 같은 방식
-- 설정 파일: `vercel.json`(빌드 `npm run build`, 출력 `out`, 끝 슬래시, 보안 머리글. 캐시 규칙은 두지 않는다, ADR-0020), `.vercelignore`(업로드에서 뺄 것, 모두 `/` 루트 기준), `package.json` 의 `engines.node` `24.x`
+- 설정 파일: `vercel.json`(빌드 `npm run build`, 출력 `out`, 끝 슬래시, 보안 머리글. 캐시 규칙은 두지 않는다, ADR-0020, 0023), `.vercelignore`(업로드에서 뺄 것, 모두 `/` 루트 기준), `package.json` 의 `engines.node` `24.x`
 
 ### 평소: 푸시가 곧 배포
 
@@ -46,7 +46,9 @@ B=https://sh-cs-archive.coolmarvel.com
 curl -s -o /dev/null -w "%{http_code}\n" $B/                 # 200
 curl -s -o /dev/null -w "%{http_code} %{redirect_url}\n" $B/learn/os   # 308 -> /learn/os/
 curl -sI $B/ | grep -i "server\|nosniff\|referrer"            # server: Vercel
-curl -sI $B/_next/static/chunks/none.js | grep -i cache-control   # 없는 파일: max-age=0. immutable 이면 안 된다
+F=$(curl -s $B/ | grep -oE '/_next/static/immutable/chunks/[^"]+\.js' | head -1)
+curl -sI $B$F | grep -i cache-control                              # 있는 파일: max-age=31536000, immutable
+curl -sI $B/_next/static/immutable/chunks/none.js | grep -i "^HTTP\|cache-control"   # 없는 파일: 404, max-age=0. immutable 이면 안 된다
 E2E_BASE_URL=$B npx playwright test -g "<시험 이름>"            # e2e 를 운영 주소에
 ```
 

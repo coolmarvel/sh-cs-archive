@@ -7,12 +7,11 @@ import {
   Pill,
   Pointer,
   Say,
-  ScenePlayer,
   Wire,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { BYTES, START, describe, scenarios, type LsnState } from "./frames";
 
 const TOTAL = BYTES.change * 2 + BYTES.commit;
@@ -76,7 +75,7 @@ function draw(s: LsnState, v: StageView, ko: boolean) {
             h={h}
             tone="ghost"
             mono={false}
-            size={v.pick(20, 13)}
+            size={v.pick(21, 15)}
             label={ko ? "여기부터 붙는다" : "new records go here"}
           />,
         ]
@@ -88,7 +87,6 @@ function draw(s: LsnState, v: StageView, ko: boolean) {
         y={tape}
         w={(p.to - p.from) * scale - 6}
         h={h}
-        depth={v.pick(10, 6)}
         size={v.pick(24, 16)}
         mono={p.kind === "change"}
         tone={p.onDisk ? "done" : "focus"}
@@ -131,7 +129,7 @@ function draw(s: LsnState, v: StageView, ko: boolean) {
       <Pill
         key="tx"
         x={v.cx}
-        y={v.pick(44, 26)}
+        y={v.pick(48, 26)}
         size={v.pick(19, 13)}
         text={status.text}
         tone={status.tone}
@@ -144,7 +142,6 @@ function draw(s: LsnState, v: StageView, ko: boolean) {
             x={pageX(i)}
             y={pageY.memory}
             {...page}
-            depth={v.pick(11, 7)}
             size={v.pick(24, 16)}
             tone={p.written ? "idle" : "focus"}
             lift={s.trying?.page === p.name}
@@ -157,7 +154,6 @@ function draw(s: LsnState, v: StageView, ko: boolean) {
               x={pageX(i)}
               y={pageY.disk}
               {...page}
-              depth={v.pick(11, 7)}
               size={v.pick(24, 16)}
               tone="done"
               from={{ x: pageX(i), y: pageY.memory }}
@@ -194,7 +190,6 @@ function draw(s: LsnState, v: StageView, ko: boolean) {
             y={low}
             w={v.pick(236, 100)}
             h={v.pick(96, 74)}
-            depth={v.pick(11, 7)}
             size={v.pick(34, 22)}
             tone={n.tone}
             label={String(n.n)}
@@ -220,16 +215,8 @@ function draw(s: LsnState, v: StageView, ko: boolean) {
   ];
 }
 
-export function LogSequenceNumberScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "로그의 위치 둘과 페이지에 찍힌 LSN" : "Two log positions and the LSN on a page"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "로그의 위치 둘과 페이지에 찍힌 LSN", en: "Two log positions and the LSN on a page" },
+  { scenarios, describe },
+  draw,
+);

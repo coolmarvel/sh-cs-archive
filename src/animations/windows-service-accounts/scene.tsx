@@ -2,8 +2,7 @@
 
 // 서비스의 계정 (OS-009). 첫 시나리오는 왼쪽이 내 로그온 세션, 오른쪽이 서비스의 로그온 세션이고 아래가 공유 폴더다.
 // 구역마다 여는 이름과 드라이브 문자의 표가 따로 있다. 둘째 시나리오는 위가 서비스와 바깥의 서버, 아래가 계정의 표다.
-import { Block, Board, Pill, ScenePlayer, Wire, Zone, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Board, Pill, Wire, Zone, scene, type StageView } from "@/components/stage";
 import {
   ACCOUNTS,
   ACCOUNT_NAMES,
@@ -201,16 +200,8 @@ function Accounts({ s, v, ko }: { s: AccountState; v: StageView; ko: boolean }) 
   );
 }
 
-export function WindowsServiceAccountsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "서비스는 누구로 도나" : "Who a service runs as"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "drive" ? Drive({ s, v, ko }) : Accounts({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "서비스는 누구로 도나", en: "Who a service runs as" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "drive" ? Drive({ s, v, ko }) : Accounts({ s, v, ko })),
+);

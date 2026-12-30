@@ -1,8 +1,7 @@
 "use client";
 
 // 넣기 (DSA-004). 보라가 새 값, 주황이 견주는 부모, 파랑이 지나온 길이다. 자리를 잡으면 새 값이 초록이 된다.
-import { Block, Pill, ScenePlayer, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, scene, type StageView, type Tone } from "@/components/stage";
 import { heapActors, heapPlace } from "../heap-in-an-array/heap-actors";
 import { BIG, START, describe, scenarios, type PushState } from "./frames";
 
@@ -43,7 +42,6 @@ function draw(s: PushState, v: StageView, ko: boolean) {
           y={headY + v.pick(12, 8)}
           w={place.node.w}
           h={place.node.h}
-          depth={v.pick(8, 5)}
           size={v.pick(25, 17)}
           label={String(s.waiting.key)}
           tone="violet"
@@ -62,16 +60,8 @@ function draw(s: PushState, v: StageView, ko: boolean) {
   );
 }
 
-export function HeapPushScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "끝에 붙이고 위로 올리기" : "Add at the end, then move up"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "끝에 붙이고 위로 올리기", en: "Add at the end, then move up" },
+  { scenarios, describe },
+  draw,
+);

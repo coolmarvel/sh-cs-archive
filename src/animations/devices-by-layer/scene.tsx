@@ -1,17 +1,7 @@
 "use client";
 
 // 장비는 몇 계층까지 보나: 장비 넷이 한 줄로 서 있고 그 위로 프레임이 지나간다. 장비가 연 상자만 밝다.
-import {
-  Block,
-  Device,
-  Pointer,
-  ScenePlayer,
-  Wire,
-  spread,
-  type StageView,
-} from "@/components/stage";
-import type { Locale } from "@/lib/i18n/config";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Device, Pointer, Wire, scene, spread, type StageView } from "@/components/stage";
 import { PART_TONE, partLabel, rowOffsets, type Part } from "../encapsulation/parts";
 import { DEVICES, PARTS, describe, scenarios, type Box, type PassState } from "./frames";
 
@@ -25,7 +15,8 @@ const NAMES: Record<Box["kind"], { ko: string; en: string }> = {
 const WIDE_W: Record<Part, number> = { ETH: 76, IP: 62, TCP: 70, UDP: 70, DATA: 98, FCS: 70 };
 const NARROW_W: Record<Part, number> = { ETH: 46, IP: 36, TCP: 46, UDP: 46, DATA: 60, FCS: 46 };
 
-function draw(s: PassState, v: StageView, locale: Locale) {
+function draw(s: PassState, v: StageView, ko: boolean) {
+  const locale = ko ? "ko" : "en";
   const W = v.pick(WIDE_W, NARROW_W);
   const offsets = rowOffsets(
     PARTS.map((p) => W[p]),
@@ -62,7 +53,7 @@ function draw(s: PassState, v: StageView, locale: Locale) {
           size={size}
           label={NAMES[d.kind][locale]}
           sub={
-            locale === "ko"
+            ko
               ? `${d.layer}계층${d.layer > 1 ? "까지" : ""}`
               : `${d.layer > 1 ? "up to " : "layer "}${d.layer}`
           }
@@ -82,7 +73,6 @@ function draw(s: PassState, v: StageView, locale: Locale) {
             y={y}
             w={W[p]}
             h={h}
-            depth={v.pick(13, 8)}
             label={partLabel(p)}
             size={v.pick(24, 15)}
             tone={hot ? "focus" : PART_TONE[p]}
@@ -107,19 +97,8 @@ function draw(s: PassState, v: StageView, locale: Locale) {
   );
 }
 
-export function DevicesByLayerScene() {
-  const locale = useLocale();
-  return (
-    <ScenePlayer
-      title={
-        locale === "ko"
-          ? "장비마다 여는 상자가 다르다"
-          : "Each device opens a different number of boxes"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, locale)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "장비마다 여는 상자가 다르다", en: "Each device opens a different number of boxes" },
+  { scenarios, describe },
+  draw,
+);

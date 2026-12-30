@@ -1,8 +1,7 @@
 "use client";
 
 // 차례로 돌기 (DSA-009). 파랑은 지금 보는 노드, 주황은 왼쪽이 끝나기를 기다리는 노드, 초록은 적힌 노드다.
-import { Block, Say, ScenePlayer, spread, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Say, scene, spread, type StageView } from "@/components/stage";
 import { nodeSize, treeActors, treePlace } from "../bst-find-and-insert/tree-actors";
 import { describe, scenarios, type OrderState } from "./frames";
 
@@ -52,15 +51,7 @@ function draw(s: OrderState, v: StageView, ko: boolean) {
       {asking
         ? null
         : columns.map((id) => (
-            <Block
-              key={`slot${id}`}
-              x={place(id, 0).x}
-              y={rowY}
-              w={w}
-              h={rowH}
-              depth={0}
-              tone="ghost"
-            />
+            <Block key={`slot${id}`} x={place(id, 0).x} y={rowY} w={w} h={rowH} tone="ghost" />
           ))}
       {s.out.map((key, i) => {
         const id = `n${key}`;
@@ -72,7 +63,6 @@ function draw(s: OrderState, v: StageView, ko: boolean) {
             y={rowY}
             w={w}
             h={rowH}
-            depth={v.pick(7, 4)}
             size={v.pick(23, 16)}
             label={String(key)}
             tone="done"
@@ -84,16 +74,8 @@ function draw(s: OrderState, v: StageView, ko: boolean) {
   );
 }
 
-export function TreeInOrderScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "왼쪽, 나, 오른쪽 차례로 돌기" : "Left, then me, then right"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "왼쪽, 나, 오른쪽 차례로 돌기", en: "Left, then me, then right" },
+  { scenarios, describe },
+  draw,
+);

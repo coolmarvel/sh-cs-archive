@@ -1,21 +1,11 @@
 "use client";
 
 // MAP_SHARED 와 MAP_PRIVATE: 공유와 개인 (레슨 shared-and-private-mappings).
-import {
-  Block,
-  Pill,
-  Say,
-  ScenePlayer,
-  Wire,
-  Zone,
-  spread,
-  type StageView,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, Wire, Zone, scene, spread, type StageView } from "@/components/stage";
 import { describe, scenarios, type SharedPrivateState } from "./frames";
 
 function actors(s: SharedPrivateState, v: StageView, ko: boolean) {
-  const pillSize = v.pick(16, 12);
+  const pillSize = v.pick(19, 13);
   const pillH = pillSize * 1.75;
 
   const zW = v.pick(840, 376);
@@ -83,12 +73,11 @@ function actors(s: SharedPrivateState, v: StageView, ko: boolean) {
         y={topBoxY}
         w={topW}
         h={nh}
-        depth={v.pick(8, 4)}
         tone={s.topLeftTone}
         lift={s.step === 1}
         label={s.topLeftTitle}
         sub={s.topLeftSub}
-        size={v.pick(16, 12)}
+        size={v.pick(21, 15)}
       />
       <Block
         key="b-tr"
@@ -96,12 +85,11 @@ function actors(s: SharedPrivateState, v: StageView, ko: boolean) {
         y={topBoxY}
         w={topW}
         h={nh}
-        depth={v.pick(8, 4)}
         tone={s.topRightTone}
         lift={s.step === 2 || s.step === 4}
         label={s.topRightTitle}
         sub={s.topRightSub}
-        size={v.pick(16, 12)}
+        size={v.pick(21, 15)}
       />
       <Zone key="z-bot" x={v.cx} y={botY} w={zW} h={botH} tone={s.verdictTone} on />
       <Say key="bot-lbl" x={v.cx} y={botLblY} size={v.pick(16, 13)} text={botZoneLabel} />
@@ -111,12 +99,11 @@ function actors(s: SharedPrivateState, v: StageView, ko: boolean) {
         y={botBoxY}
         w={botW}
         h={nh}
-        depth={v.pick(8, 4)}
         tone={s.f0Tone}
         lift={s.mode === "shared" && s.step >= 1}
         label={s.f0Label}
         sub={s.f0Sub}
-        size={v.pick(16, 12)}
+        size={v.pick(21, 15)}
       />
       <Block
         key="b-f1"
@@ -124,12 +111,11 @@ function actors(s: SharedPrivateState, v: StageView, ko: boolean) {
         y={botBoxY}
         w={botW}
         h={nh}
-        depth={v.pick(8, 4)}
         tone={s.f1Tone}
         lift={(s.mode === "shared" && s.step === 3) || (s.mode === "private" && s.step === 1)}
         label={s.f1Label}
         sub={s.f1Sub}
-        size={v.pick(16, 12)}
+        size={v.pick(21, 15)}
       />
       <Block
         key="b-f2"
@@ -137,12 +123,11 @@ function actors(s: SharedPrivateState, v: StageView, ko: boolean) {
         y={botBoxY}
         w={botW}
         h={nh}
-        depth={v.pick(8, 4)}
         tone={s.f2Tone}
         lift={s.mode === "private" && s.step >= 3}
         label={s.f2Label}
         sub={s.f2Sub}
-        size={v.pick(16, 12)}
+        size={v.pick(21, 15)}
       />
       <Wire
         key="w-left"
@@ -172,16 +157,8 @@ function actors(s: SharedPrivateState, v: StageView, ko: boolean) {
   );
 }
 
-export function SharedAndPrivateMappingsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "MAP_SHARED 와 MAP_PRIVATE 동작 비교" : "MAP_SHARED vs MAP_PRIVATE behavior"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(state, view) => actors(state, view, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "MAP_SHARED 와 MAP_PRIVATE 동작 비교", en: "MAP_SHARED vs MAP_PRIVATE behavior" },
+  { scenarios, describe },
+  actors,
+);

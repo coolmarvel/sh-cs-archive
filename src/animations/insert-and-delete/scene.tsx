@@ -2,8 +2,7 @@
 
 // 넣기와 빼기: 배열은 밀고, 연결 리스트는 잇는다 (DSA-010). 주황은 이번에 옮기거나 고친 것, 파랑은 지금 서 있는 노드다.
 // 목록의 노드는 끝까지 제자리에 있고 선만 바뀐다. 닿을 길이 없어진 노드는 빨간색이다.
-import { Block, Pill, Say, ScenePlayer, Wire, spread, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, Wire, scene, spread, type StageView } from "@/components/stage";
 import {
   LETTERS,
   NEW,
@@ -38,7 +37,7 @@ function drawShift(s: ShiftState, v: StageView, ko: boolean) {
         />
       ))}
       {s.cells.map((_, i) => (
-        <Block key={`slot${i}`} x={x(i)} y={y} {...cell} depth={0} tone="ghost" />
+        <Block key={`slot${i}`} x={x(i)} y={y} {...cell} tone="ghost" />
       ))}
       {items.map((item) => {
         const i = s.cells.indexOf(item);
@@ -49,7 +48,6 @@ function drawShift(s: ShiftState, v: StageView, ko: boolean) {
             x={out ? x(PLACE) : x(i)}
             y={out ? v.pick(130, 104) : y}
             {...cell}
-            depth={v.pick(12, 7)}
             size={v.pick(34, 22)}
             label={item}
             tone={item === NEW ? "violet" : s.now === item ? "focus" : "idle"}
@@ -178,16 +176,8 @@ function drawLink(s: LinkState, v: StageView, ko: boolean) {
 const draw = (s: EditState, v: StageView, ko: boolean) =>
   s.kind === "shift" ? drawShift(s, v, ko) : drawLink(s, v, ko);
 
-export function InsertAndDeleteScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "같은 자리에 넣는 두 가지 방법" : "Two ways to insert at the same place"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "같은 자리에 넣는 두 가지 방법", en: "Two ways to insert at the same place" },
+  { scenarios, describe },
+  draw,
+);

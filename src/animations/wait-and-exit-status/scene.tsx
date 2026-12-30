@@ -9,12 +9,12 @@ import {
   Card,
   Pill,
   Say,
-  ScenePlayer,
   Wire,
+  cardHeight,
+  scene,
   type CardRow,
   type StageView,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   WCOREDUMP,
   WEXITSTATUS,
@@ -92,8 +92,11 @@ function reapActors(s: Reap, v: StageView, ko: boolean) {
       {reaping ? (
         <Wire
           key={`reap${s.ret}`}
-          from={v.pick({ x: board.x - 190, y: board.y }, { x: board.x, y: board.y - 72 })}
-          to={v.pick({ x: card.x + cardW / 2 + 14, y: card.y }, { x: card.x, y: card.y + 62 })}
+          from={v.pick({ x: board.x - 175, y: board.y }, { x: board.x, y: board.y - 60 })}
+          to={v.pick(
+            { x: card.x + cardW / 2, y: card.y },
+            { x: card.x, y: card.y + cardHeight(rows.length, size, true) / 2 },
+          )}
           arrow
           active
         />
@@ -147,7 +150,7 @@ function bitsActors(s: Bits, v: StageView, ko: boolean) {
   const cells = [
     {
       key: "high",
-      x: v.pick(285, 88),
+      x: v.pick(285, 90),
       w: v.pick(290, 146),
       label: ko ? "비트 15 ~ 8" : "bits 15 to 8",
       sub: `${bin(high, 8)} = ${high}`,
@@ -155,7 +158,7 @@ function bitsActors(s: Bits, v: StageView, ko: boolean) {
     },
     {
       key: "core",
-      x: v.pick(520, 200),
+      x: v.pick(520, 205),
       w: v.pick(140, 60),
       label: ko ? "비트 7" : "bit 7",
       sub: String(core),
@@ -163,7 +166,7 @@ function bitsActors(s: Bits, v: StageView, ko: boolean) {
     },
     {
       key: "low",
-      x: v.pick(730, 312),
+      x: v.pick(730, 315),
       w: v.pick(240, 136),
       label: ko ? "비트 6 ~ 0" : "bits 6 to 0",
       sub: `${bin(low, 7)} = ${low}`,
@@ -249,7 +252,7 @@ function bitsActors(s: Bits, v: StageView, ko: boolean) {
           label={c.label}
           sub={c.sub}
           mono={false}
-          size={v.pick(21, 13)}
+          size={v.pick(21, 15)}
         />
       ))}
       <Card
@@ -265,16 +268,8 @@ function bitsActors(s: Bits, v: StageView, ko: boolean) {
   );
 }
 
-export function WaitAndExitStatusScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "waitpid 와 상태 값 16비트" : "waitpid and the 16-bit status"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: WaitState, v) => (s.mode === "reap" ? reapActors(s, v, ko) : bitsActors(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "waitpid 와 상태 값 16비트", en: "waitpid and the 16-bit status" },
+  { scenarios, describe },
+  (s: WaitState, v, ko) => (s.mode === "reap" ? reapActors(s, v, ko) : bitsActors(s, v, ko)),
+);

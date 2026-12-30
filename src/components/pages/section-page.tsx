@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { sectionCrumbs, sectionLessons, type SectionRef } from "@/content/catalog";
 import type { Locale } from "@/lib/i18n/config";
 import { getMessages } from "@/lib/i18n/messages";
+import { tableRows } from "@/lib/home-table";
 import { CatalogTable } from "./catalog-table";
 import { Crumbs } from "./crumbs";
 import { keepText } from "@/lib/keep-words";
@@ -37,7 +38,7 @@ export function SectionPage({ locale, section }: { locale: Locale; section: Sect
           {keepText((section.groups.at(-1)?.summary ?? section.topic.summary)[locale])}
         </p>
         <p className="section__count">{m.section.count(published, refs.length - published)}</p>
-        <CatalogTable locale={locale} refs={refs} depth={section.groups.length} />
+        <CatalogTable groups={tableRows(refs, section.groups.length, locale)} />
       </div>
     </>
   );

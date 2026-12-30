@@ -1,9 +1,8 @@
 "use client";
 
 // 조건을 ON 에 둘까 WHERE 에 둘까 (DB-001). 초록이 짝이 된 줄과 참, 회색이 거짓, 보라가 짝이 없어 NULL 을 채운 줄과 모름, 주황이 조건을 둔 곳이다.
-import { Block, Pill, ScenePlayer } from "@/components/stage";
+import { Block, Pill, pillSize, scene } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { CUSTOMERS, ORDERS, nameOf, truthWord } from "../join-pairs-rows/shop";
 import { drawTable, link, rowsHeight, tableBox, type Table } from "../join-pairs-rows/shop-actors";
 import { answer, ask, describe, joined, pairs, scenarios, type OnState } from "./frames";
@@ -24,7 +23,7 @@ function draw(s: OnState, v: StageView, ko: boolean) {
   const customers: Table = {
     key: "customers",
     title: ko ? "손님 표" : "customers",
-    x: v.pick(157, 74),
+    x: v.pick(145, 74),
     top,
     size,
     cols: [
@@ -40,7 +39,7 @@ function draw(s: OnState, v: StageView, ko: boolean) {
   const orders: Table = {
     key: "orders",
     title: ko ? "주문 표" : "orders",
-    x: v.pick(415, 286),
+    x: v.pick(403, 286),
     top,
     size,
     cols: [
@@ -63,7 +62,7 @@ function draw(s: OnState, v: StageView, ko: boolean) {
   const result: Table = {
     key: "result",
     title: ko ? "결과" : "result",
-    x: v.pick(698, v.cx - 14),
+    x: v.pick(686, v.cx - 14),
     top: v.pick(top, top + tall + 18),
     size,
     slots: 4,
@@ -112,8 +111,7 @@ function draw(s: OnState, v: StageView, ko: boolean) {
           y={top - barGap - bar / 2}
           w={p.on ? wide : thin}
           h={bar}
-          depth={v.pick(7, 4)}
-          size={v.pick(20, 13)}
+          size={v.pick(20, 14.5)}
           mono={false}
           label={p.text}
           tone={p.on ? "focus" : "dark"}
@@ -138,13 +136,15 @@ function draw(s: OnState, v: StageView, ko: boolean) {
       {judged
         ? rows.map((r, i) => {
             const t = ask(s.extra, r);
+            const text = truthWord(t, ko);
+            const letters = v.pick(18, 12.5);
             return (
               <Pill
                 key={`t${r.left!.id}-${r.right?.id}`}
-                x={box.right + v.pick(46, 40)}
+                x={box.right + v.pick(10, 8) + pillSize(text, letters, false).w / 2}
                 y={box.rowY(i)}
-                size={v.pick(16, 12)}
-                text={truthWord(t, ko)}
+                size={letters}
+                text={text}
                 tone={t === null ? "violet" : t ? "done" : "idle"}
               />
             );
@@ -154,16 +154,8 @@ function draw(s: OnState, v: StageView, ko: boolean) {
   );
 }
 
-export function OnVersusWhereScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "같은 조건을 다른 자리에" : "The same condition in two places"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "같은 조건을 다른 자리에", en: "The same condition in two places" },
+  { scenarios, describe },
+  draw,
+);

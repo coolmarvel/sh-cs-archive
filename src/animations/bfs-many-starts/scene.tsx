@@ -1,8 +1,7 @@
 "use client";
 
 // 여러 곳에서 한꺼번에 (DSA-001). 파랑이 약국, 주황이 방금 번졌거나 작아진 칸, 초록이 거리를 적은 칸이다. 구역을 볼 때는 약국마다 색이 다르다.
-import { Pill, ScenePlayer, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Pill, scene, type StageView, type Tone } from "@/components/stage";
 import type { Cell } from "../bfs-on-a-grid/grid";
 import { gridActors } from "../bfs-on-a-grid/grid-actors";
 import { ALL, SHOPS, TIED, TOWN, best, describe, scenarios, type TownState } from "./frames";
@@ -51,16 +50,8 @@ function draw(s: TownState, v: StageView, ko: boolean) {
   );
 }
 
-export function BfsManyStartsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "가장 가까운 약국까지 몇 걸음" : "Steps to the nearest pharmacy"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "가장 가까운 약국까지 몇 걸음", en: "Steps to the nearest pharmacy" },
+  { scenarios, describe },
+  draw,
+);

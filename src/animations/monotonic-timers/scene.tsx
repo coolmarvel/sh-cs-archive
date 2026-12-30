@@ -2,8 +2,7 @@
 
 // 지난 시간으로 재는 timer (OS-012). 가로가 부팅한 뒤로 지난 분이다. 막대 하나가 서비스의 실행 한 번이고,
 // 막대 위의 주황 화살표가 재는 구간이다. 왼쪽 끝이 재기 시작한 곳, 오른쪽 끝이 다음에 울릴 때다.
-import { Block, Card, Pointer, Say, ScenePlayer, Wire, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Card, Pointer, Say, Wire, scene, type StageView } from "@/components/stage";
 import {
   LENGTH,
   describe,
@@ -76,6 +75,7 @@ function Monotonic({ s, v, ko }: { s: MonotonicState; v: StageView; ko: boolean 
           arrow
           active={next !== null}
           tone="focus"
+          free
         />
       ) : null}
       {measure ? (
@@ -99,8 +99,7 @@ function Monotonic({ s, v, ko }: { s: MonotonicState; v: StageView; ko: boolean 
             from={{ x: x(run.from), y: lane }}
             w={w}
             h={v.pick(58, 46)}
-            depth={v.pick(8, 5)}
-            size={v.pick(20, 14)}
+            size={v.pick(21, 15)}
             mono={false}
             label={`${i + 1}`}
             tone={i === now ? "done" : run.why ? "idle" : "teal"}
@@ -113,6 +112,7 @@ function Monotonic({ s, v, ko }: { s: MonotonicState; v: StageView; ko: boolean 
         from={{ x: x(0) - v.pick(20, 12), y: axis }}
         to={{ x: x(107) + v.pick(20, 6), y: axis }}
         arrow
+        free
       />
       {TICKS.map((t) => (
         <Say
@@ -136,16 +136,8 @@ function Monotonic({ s, v, ko }: { s: MonotonicState; v: StageView; ko: boolean 
   );
 }
 
-export function MonotonicTimersScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "무엇에서부터 몇 분을 재나" : "Measuring minutes: from where?"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => Monotonic({ s, v, ko })}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "무엇에서부터 몇 분을 재나", en: "Measuring minutes: from where?" },
+  { scenarios, describe },
+  (s, v, ko) => Monotonic({ s, v, ko }),
+);

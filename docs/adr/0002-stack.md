@@ -23,7 +23,7 @@ Accepted (2026-12-15, 킥오프 위저드에서 사용자 선택)
 | 프레임워크 | Next.js App Router, `output: "export"` 정적 내보내기, Turbopack | 16.5.1 |
 | UI 런타임 | React | 19.3.1 |
 | 레슨 본문 | MDX (`@next/mdx`, `remark-gfm`) | 16.5.1, 4.0.1 |
-| 애니메이션 | SVG + Motion, 무대 안에서만 | motion 15.0.2 |
+| 애니메이션 | SVG + Motion, 무대 안에서만 (v2.0.0 에서 Motion 을 빼고 CSS 전환과 Web Animations 로 바꿈, ADR-0022) | motion 15.0.2 |
 | 코드 강조 | Shiki, 빌드할 때 정적 HTML 로 | 4.6.1 |
 | 스타일 | sh-design-system 토큰과 부품 CSS, Tailwind 4 는 토큰 브리지 | sh-ds 0.1.3, tailwindcss 4.3.3 |
 | 테스트 | Vitest(단위), Playwright(e2e, 데스크톱 1440x900 + Pixel 7) | 5.1.2, 1.66.0 |

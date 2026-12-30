@@ -79,7 +79,6 @@ export function leaves(p: {
             y={y}
             w={w}
             h={m.row}
-            depth={v.pick(7, 5)}
             size={v.pick(19, 14)}
             mono={p.mono ?? false}
             tone={e.tone}

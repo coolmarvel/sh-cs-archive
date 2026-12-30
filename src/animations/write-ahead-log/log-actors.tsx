@@ -1,5 +1,14 @@
 // 로그와 장애 복구 묶음의 장면들이 함께 쓰는 그림: 위의 메모리와 아래의 디스크, 페이지와 로그 (DB-007).
-import { Block, Say, Shelf, Zone, spread, type StageView, type Tone } from "@/components/stage";
+import {
+  Block,
+  Say,
+  SEAT,
+  Shelf,
+  Zone,
+  spread,
+  type StageView,
+  type Tone,
+} from "@/components/stage";
 
 /** 메모리와 디스크 두 층의 자리. 넓은 화면은 페이지가 왼쪽, 로그가 오른쪽이고 좁은 화면은 위아래다 */
 export function floors(v: StageView, logged: boolean, pages: number) {
@@ -23,7 +32,7 @@ export function floors(v: StageView, logged: boolean, pages: number) {
     recordX: (i: number) => v.pick(484, 48) + i * v.pick(76, 59),
     pageY: { memory: row(memory), disk: row(disk) },
     recordY: { memory: tape(memory), disk: tape(disk) },
-    shelf: { x: v.pick(674, 196), w: v.pick(456, 352), drop: v.pick(40, 30) },
+    shelf: { x: v.pick(674, 196), w: v.pick(456, 352), drop: record.h / 2 + SEAT },
   };
 }
 
@@ -112,7 +121,6 @@ export function drawPage(
       key={key}
       {...at}
       {...size}
-      depth={v.pick(12, 7)}
       size={v.pick(26, 18)}
       mono={look.mono ?? true}
       tone={look.tone}

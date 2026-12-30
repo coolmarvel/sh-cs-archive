@@ -8,14 +8,13 @@ import {
   Block,
   Pill,
   Say,
-  ScenePlayer,
   Wire,
   Zone,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type Act, type FutexState, type Who } from "./frames";
 
 const WHO: readonly Who[] = ["T1", "T2"];
@@ -174,7 +173,6 @@ function actors(s: FutexState, v: StageView, ko: boolean) {
         y={by}
         w={v.pick(150, 96)}
         h={bh}
-        depth={v.pick(12, 8)}
         tone={wordTone}
         lift={act !== null && act.kind !== "wait" && act.kind !== "wake"}
         label={String(s.word)}
@@ -203,7 +201,6 @@ function actors(s: FutexState, v: StageView, ko: boolean) {
             y={p.y}
             w={bw}
             h={bh}
-            depth={v.pick(12, 8)}
             tone={toneOf(w)}
             lift={s.turn === w}
             label={w}
@@ -229,16 +226,8 @@ function actors(s: FutexState, v: StageView, ko: boolean) {
   );
 }
 
-export function FutexScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "futex: 낱말 하나와 커널의 기다림 줄" : "futex: one word and a kernel wait queue"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: FutexState, v) => actors(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "futex: 낱말 하나와 커널의 기다림 줄", en: "futex: one word and a kernel wait queue" },
+  { scenarios, describe },
+  actors,
+);

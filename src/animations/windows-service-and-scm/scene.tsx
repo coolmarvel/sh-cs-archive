@@ -7,14 +7,13 @@ import {
   Cross,
   Gauge,
   Pill,
-  ScenePlayer,
   Wire,
   Zone,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   LIMIT,
   PHASES,
@@ -56,7 +55,7 @@ function Who({ s, v, ko }: { s: WhoState; v: StageView; ko: boolean }) {
           y={top}
           w={v.pick(190, 86)}
           h={v.pick(48, 40)}
-          size={v.pick(20, 13)}
+          size={v.pick(20, 15)}
           mono={false}
           label={phase[p]}
           tone={i === at ? "focus" : i < at ? "dark" : "idle"}
@@ -269,16 +268,8 @@ function Promised({ s, v, ko }: { s: PromiseState; v: StageView; ko: boolean }) 
   );
 }
 
-export function WindowsServiceAndScmScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "SCM 이 띄우는 서비스" : "Services started by the SCM"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "who" ? Who({ s, v, ko }) : Promised({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "SCM 이 띄우는 서비스", en: "Services started by the SCM" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "who" ? Who({ s, v, ko }) : Promised({ s, v, ko })),
+);

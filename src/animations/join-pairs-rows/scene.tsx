@@ -1,9 +1,8 @@
 "use client";
 
 // 조인은 짝짓기다 (DB-001). 파랑이 지금 보는 줄과 물어볼 짝, 초록이 짝이 된 줄과 참, 회색이 거짓, 보라가 모름, 빨강이 짝이 없어 빠진 줄, 주황이 방금 적은 결과다.
-import { Block, Pill, ScenePlayer, spread } from "@/components/stage";
+import { Block, Pill, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { GIFTS, describe, earns, scenarios, type PairState } from "./frames";
 import { CUSTOMERS, ORDERS, join, nameOf, sameCustomer, truthWord, type Truth } from "./shop";
 import { drawTable, link, rowsHeight, tableBox, type Table } from "./shop-actors";
@@ -90,7 +89,7 @@ function look(s: Of<"look">, v: StageView, ko: boolean) {
           key="none"
           x={(tableBox(orders).right + tableBox(customers).left) / 2 + v.pick(4, 3)}
           y={tableBox(orders).rowY(s.at)}
-          size={v.pick(17, 12)}
+          size={v.pick(18, 12.5)}
           text={ko ? "없음" : "none"}
           tone="danger"
         />
@@ -157,7 +156,6 @@ function grid(s: Of<"grid">, v: StageView, ko: boolean) {
           y={rowY(0)}
           w={w}
           h={h}
-          depth={v.pick(7, 4)}
           size={v.pick(22, 15)}
           mono={false}
           label={c.label}
@@ -172,7 +170,6 @@ function grid(s: Of<"grid">, v: StageView, ko: boolean) {
           y={rowY(r + 1)}
           w={headW}
           h={h}
-          depth={v.pick(7, 4)}
           size={v.pick(22, 15)}
           mono={false}
           label={o.id}
@@ -202,8 +199,7 @@ function grid(s: Of<"grid">, v: StageView, ko: boolean) {
               y={rowY(r + 1)}
               w={w}
               h={h}
-              depth={v.pick(7, 4)}
-              size={v.pick(20, 14)}
+              size={v.pick(21, 15)}
               mono={false}
               label={
                 !s.made || gone
@@ -232,16 +228,8 @@ function grid(s: Of<"grid">, v: StageView, ko: boolean) {
   );
 }
 
-export function JoinPairsRowsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "주문과 손님을 짝짓기" : "Pairing orders with customers"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "look" ? look(s, v, ko) : grid(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "주문과 손님을 짝짓기", en: "Pairing orders with customers" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "look" ? look(s, v, ko) : grid(s, v, ko)),
+);

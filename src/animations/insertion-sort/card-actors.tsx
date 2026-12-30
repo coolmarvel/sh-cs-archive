@@ -1,5 +1,5 @@
 // 정렬 장면들이 함께 쓰는 그리기 (DSA-005). 카드 한 줄과 받침판이다. 같은 카드는 같은 key 라서 자리를 옮기면 이어서 움직인다.
-import { Block, Shelf, type StageView, type Tone } from "@/components/stage";
+import { Block, SEAT, Shelf, type StageView, type Tone } from "@/components/stage";
 import { nameOf, type Card } from "./cards";
 
 export interface RowLook {
@@ -44,7 +44,7 @@ export function rowActors(
           <Shelf
             key={`${name}Shelf`}
             x={look.x}
-            y={look.y + look.h / 2 + v.pick(11, 9)}
+            y={look.y + look.h / 2 + SEAT}
             w={n * look.step + v.pick(18, 8)}
           />,
         ]),
@@ -56,7 +56,6 @@ export function rowActors(
           y={look.y}
           w={look.w}
           h={look.h}
-          depth={0}
           tone="ghost"
         />
       ),
@@ -69,7 +68,6 @@ export function rowActors(
           y={look.y}
           w={look.w}
           h={look.h}
-          depth={v.pick(9, 5)}
           size={size}
           mono={opts.mono ?? true}
           label={nameOf(c)}

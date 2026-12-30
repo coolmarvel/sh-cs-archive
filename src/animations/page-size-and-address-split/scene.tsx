@@ -3,12 +3,11 @@
 // 페이지 크기와 주소 나누기 (레슨 page-size-and-address-split).
 // 위: 가상 주소(VPN 36비트 + 위치 12비트). 가운데: 왼쪽 페이지 표 번역, 오른쪽 위치 직통 화살표.
 // 아래: 물리 주소(PFN + 위치 12비트) + 결과 알약.
-import { Block, Pill, Say, ScenePlayer, Wire, Zone, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, Wire, Zone, scene, type StageView } from "@/components/stage";
 import { describe, scenarios, type AddressSplitState } from "./frames";
 
 function actors(s: AddressSplitState, v: StageView, ko: boolean) {
-  const pillSize = v.pick(16, 12);
+  const pillSize = v.pick(19, 13);
   const pillH = pillSize * 1.75;
   const vaZoneW = v.pick(660, 368);
   const vaZoneH = v.pick(116, 98);
@@ -54,11 +53,10 @@ function actors(s: AddressSplitState, v: StageView, ko: boolean) {
         y={vaBoxY}
         w={leftW}
         h={boxH}
-        depth={v.pick(8, 5)}
         tone={s.vpnTone}
         label={s.vpn}
         sub={ko ? "가상 페이지 번호 (36비트)" : "VPN (36 bits)"}
-        size={v.pick(17, 13)}
+        size={v.pick(18, 14.5)}
       />
       <Block
         key="va-off"
@@ -66,25 +64,32 @@ function actors(s: AddressSplitState, v: StageView, ko: boolean) {
         y={vaBoxY}
         w={rightW}
         h={boxH}
-        depth={v.pick(8, 5)}
         tone={s.offTone}
         label={s.offset}
         sub={ko ? "위치 (아래 12비트)" : "Offset (12b)"}
-        size={v.pick(17, 13)}
+        size={v.pick(18, 14.5)}
       />
 
+      <Zone
+        key="pa-zone"
+        x={v.cx}
+        y={paY}
+        w={vaZoneW}
+        h={paZoneH}
+        tone={s.showPa ? "done" : "idle"}
+        on={s.showPa}
+      />
       <Block
         key="pt-box"
         x={leftX}
         y={midY}
         w={v.pick(310, 186)}
         h={v.pick(62, 50)}
-        depth={v.pick(8, 5)}
         tone={s.showTable ? s.tableTone : "ghost"}
         lift={s.showTable && !s.showPa}
         label={ko ? "페이지 표 번역" : "Page table lookup"}
         sub={s.tableNote}
-        size={v.pick(16, 12)}
+        size={v.pick(19, 15)}
       />
       <Wire
         key="w-vpn-pt"
@@ -119,15 +124,6 @@ function actors(s: AddressSplitState, v: StageView, ko: boolean) {
         anchor={v.narrow ? "middle" : "start"}
       />
 
-      <Zone
-        key="pa-zone"
-        x={v.cx}
-        y={paY}
-        w={vaZoneW}
-        h={paZoneH}
-        tone={s.showPa ? "done" : "idle"}
-        on={s.showPa}
-      />
       <Say
         key="pa-label"
         x={v.cx}
@@ -149,11 +145,10 @@ function actors(s: AddressSplitState, v: StageView, ko: boolean) {
         y={paBoxY}
         w={leftW}
         h={boxH}
-        depth={v.pick(8, 5)}
         tone={s.showPa ? s.pfnTone : "ghost"}
         label={s.showPa ? s.pfn : "?"}
         sub={ko ? "물리 프레임 번호 (PFN)" : "Physical frame (PFN)"}
-        size={v.pick(17, 13)}
+        size={v.pick(18, 14.5)}
       />
       <Block
         key="pa-off"
@@ -161,11 +156,10 @@ function actors(s: AddressSplitState, v: StageView, ko: boolean) {
         y={paBoxY}
         w={rightW}
         h={boxH}
-        depth={v.pick(8, 5)}
         tone={s.showPa ? s.offTone : "ghost"}
         label={s.showPa ? s.offset : "?"}
         sub={ko ? "같은 위치 (12비트)" : "Same (12b)"}
-        size={v.pick(17, 13)}
+        size={v.pick(18, 14.5)}
       />
 
       <Pill
@@ -180,16 +174,8 @@ function actors(s: AddressSplitState, v: StageView, ko: boolean) {
   );
 }
 
-export function PageSizeAndAddressSplitScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "페이지 크기와 주소 나누기" : "Page size and address splitting"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(state, view) => actors(state, view, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "페이지 크기와 주소 나누기", en: "Page size and address splitting" },
+  { scenarios, describe },
+  actors,
+);

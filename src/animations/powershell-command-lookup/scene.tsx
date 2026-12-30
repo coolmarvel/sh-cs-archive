@@ -2,8 +2,7 @@
 
 // PowerShell 이 명령을 찾는 차례 (OS-005). 네 칸을 왼쪽부터(좁은 화면은 위부터) 지나고, 아래 줄(좁은 화면은 오른쪽)에
 // 그 칸에서 찾은 것이 나온다. 둘째 시나리오에는 PowerShell 이 보지 않는 지금 폴더가 따로 놓인다.
-import { Block, Say, ScenePlayer, Wire, Zone, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Say, Wire, Zone, scene, type StageView, type Tone } from "@/components/stage";
 import { describe, KINDS, scenarios, type Kind, type LookupState } from "./frames";
 
 function Lookup({ s, v, ko }: { s: LookupState; v: StageView; ko: boolean }) {
@@ -65,8 +64,7 @@ function Lookup({ s, v, ko }: { s: LookupState; v: StageView; ko: boolean }) {
           {...at(i)}
           w={v.pick(176, 162)}
           h={v.pick(74, 46)}
-          depth={v.pick(9, 5)}
-          size={v.pick(21, 14)}
+          size={v.pick(21, 14.5)}
           mono={false}
           label={names[kind][0]}
           sub={names[kind][1]}
@@ -85,8 +83,7 @@ function Lookup({ s, v, ko }: { s: LookupState; v: StageView; ko: boolean }) {
             {...under(i)}
             w={v.pick(206, 186)}
             h={v.pick(58, 46)}
-            depth={v.pick(8, 5)}
-            size={v.pick(18, 13)}
+            size={v.pick(18, 14.5)}
             mono={Boolean(found ?? hidden)}
             label={found ?? hidden ?? (seen ? (ko ? "없음" : "none") : undefined)}
             sub={hidden ? (ko ? "가려짐" : "hidden") : undefined}
@@ -115,8 +112,7 @@ function Lookup({ s, v, ko }: { s: LookupState; v: StageView; ko: boolean }) {
             y={here.y + v.pick(16, 12)}
             w={v.pick(200, 140)}
             h={v.pick(54, 40)}
-            depth={v.pick(8, 5)}
-            size={v.pick(20, 14)}
+            size={v.pick(21, 15)}
             label="tool.bat"
             tone={s.here === "run" ? "done" : "idle"}
             lift={s.here === "run"}
@@ -143,16 +139,8 @@ function Lookup({ s, v, ko }: { s: LookupState; v: StageView; ko: boolean }) {
   );
 }
 
-export function PowershellCommandLookupScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "이름이 지나가는 네 칸" : "Four places a name goes through"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => Lookup({ s, v, ko })}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "이름이 지나가는 네 칸", en: "Four places a name goes through" },
+  { scenarios, describe },
+  (s, v, ko) => Lookup({ s, v, ko }),
+);

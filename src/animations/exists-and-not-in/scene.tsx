@@ -1,9 +1,8 @@
 "use client";
 
 // 있는지만 묻기 (DB-001). 파랑이 지금 묻는 손님, 초록이 참과 남은 손님, 회색이 거짓이거나 짝이 없거나 아직 보지 않은 줄, 보라가 모름, 빨강이 빠진 손님, 남색이 견주는 식과 손님, 주황이 지금 던진 물음이다.
-import { Block, Pill, ScenePlayer, Wire, spread } from "@/components/stage";
+import { Block, Pill, Wire, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   CUSTOMERS,
   ORDERS,
@@ -119,7 +118,6 @@ function scan(s: Of<"scan"> | Of<"join">, v: StageView, ko: boolean) {
         y={top - barGap - bar / 2}
         w={v.pick(400, 270)}
         h={bar}
-        depth={v.pick(7, 4)}
         size={v.pick(20, 14)}
         mono={false}
         label={text}
@@ -196,7 +194,6 @@ function list(s: Of<"list">, v: StageView, ko: boolean) {
         y={y(0) - v.pick(6, 4)}
         w={v.pick(460, 300)}
         h={h}
-        depth={v.pick(8, 5)}
         size={v.pick(24, 16)}
         label={`3 NOT IN (${listText(true)})`}
         tone="focus"
@@ -211,7 +208,6 @@ function list(s: Of<"list">, v: StageView, ko: boolean) {
             y={yy}
             w={w}
             h={h}
-            depth={v.pick(8, 5)}
             size={isAnd ? v.pick(21, 14) : v.pick(24, 16)}
             mono={!isAnd}
             label={c.on ? c.text : undefined}
@@ -233,7 +229,6 @@ function list(s: Of<"list">, v: StageView, ko: boolean) {
             y={yy}
             w={answerW}
             h={h}
-            depth={v.pick(8, 5)}
             size={v.pick(22, 15)}
             mono={false}
             label={c.on ? truthWord(c.answer, ko) : undefined}
@@ -265,7 +260,6 @@ function all(s: Of<"all">, v: StageView, ko: boolean) {
         y={y(0)}
         w={v.pick(520, 330)}
         h={h}
-        depth={v.pick(8, 5)}
         size={v.pick(24, 16)}
         mono={!ko}
         label={ko ? `번호 NOT IN (${listText(s.nulls)})` : `number NOT IN (${listText(s.nulls)})`}
@@ -281,7 +275,6 @@ function all(s: Of<"all">, v: StageView, ko: boolean) {
             y={y(i + 1)}
             w={cols[0]}
             h={h}
-            depth={v.pick(8, 5)}
             size={v.pick(23, 15)}
             mono={false}
             label={nameOf(c, ko)}
@@ -294,7 +287,6 @@ function all(s: Of<"all">, v: StageView, ko: boolean) {
             y={y(i + 1)}
             w={cols[1]}
             h={h}
-            depth={v.pick(8, 5)}
             size={v.pick(22, 15)}
             mono={false}
             label={truthWord(t, ko)}
@@ -306,7 +298,6 @@ function all(s: Of<"all">, v: StageView, ko: boolean) {
             y={y(i + 1)}
             w={cols[2]}
             h={h}
-            depth={v.pick(8, 5)}
             size={v.pick(22, 15)}
             mono={false}
             label={kept ? (ko ? "남는다" : "stays") : ko ? "빠진다" : "left out"}
@@ -327,18 +318,9 @@ function all(s: Of<"all">, v: StageView, ko: boolean) {
   );
 }
 
-export function ExistsAndNotInScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "맞는 주문이 있는지만 묻기" : "Only asking whether a match exists"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.view === "list" ? list(s, v, ko) : s.view === "all" ? all(s, v, ko) : scan(s, v, ko)
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "맞는 주문이 있는지만 묻기", en: "Only asking whether a match exists" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.view === "list" ? list(s, v, ko) : s.view === "all" ? all(s, v, ko) : scan(s, v, ko),
+);

@@ -8,12 +8,12 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
-import { MotionConfig, useReducedMotion } from "motion/react";
-import { CalmContext } from "@/components/stage/motion";
 import {
   SPEEDS,
   initPlayer,
@@ -36,21 +36,38 @@ import {
 } from "./icons";
 import { keepText } from "@/lib/keep-words";
 import { formatStepLink } from "@/lib/player/step-link";
-import {
-  applyStepLink,
-  currentScenario,
-  figureNumber,
-  markApplied,
-  registerSeeker,
-} from "./step-link-dom";
+import { applyStepLink, currentScenario, figureNumber, registerSeeker } from "./step-link-dom";
 
 export interface StepPlayerProps<S> {
   title: string;
+  /** 고른 시나리오의 단계들. 다른 배열이 오면 처음 단계로 간다 */
   frames: readonly Frame<S>[];
   /** 현재 단계의 장면. 무대 안에 그린다 */
   renderStage: (frame: Frame<S>) => ReactNode;
   /** 시나리오 고르기 같은 보조 조작. 제목 띠 아래 옵션 줄에 놓인다 */
   options?: ReactNode;
+}
+
+/** 무대가 눈에 보이나. 탭을 떠났거나 스크롤로 벗어나 있으면 false */
+function useInSight(ref: RefObject<HTMLElement | null>): boolean {
+  const [seen, setSeen] = useState(true);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let near = true;
+    const tell = () => setSeen(near && !document.hidden);
+    const watch = new IntersectionObserver((entries) => {
+      near = entries[entries.length - 1].isIntersecting;
+      tell();
+    });
+    watch.observe(el);
+    document.addEventListener("visibilitychange", tell);
+    return () => {
+      watch.disconnect();
+      document.removeEventListener("visibilitychange", tell);
+    };
+  }, [ref]);
+  return seen;
 }
 
 /** 바뀌지 않는 브라우저 값(요소 전체 화면 지원)을 읽을 때 쓰는 빈 구독. 서버 렌더는 false, 브라우저는 실제 값 */
@@ -59,13 +76,22 @@ const noSubscribe = () => () => undefined;
 export function StepPlayer<S>({ title, frames, renderStage, options }: StepPlayerProps<S>) {
   const m = useMessages().player;
   const [player, dispatch] = useReducer(playerReducer, frames.length, initPlayer);
+  // 시나리오를 바꿔도 재생기는 그대로 두고 단계만 갈아 끼운다. 새로 만들면 전체 화면이 풀리고 고른 속도와 초점을 잃는다
+  const [loaded, setLoaded] = useState(frames);
+  if (loaded !== frames) {
+    setLoaded(frames);
+    dispatch({ type: "load", total: frames.length });
+  }
   const last = lastIndex(player);
   const frame = frames[Math.min(player.index, frames.length - 1)];
-  const calm = useReducedMotion() === true;
   const dwellMs = stepIntervalMs(player.speed, frame?.caption);
   const figureRef = useRef<HTMLElement>(null);
+  const sceneRef = useRef<HTMLDivElement>(null);
+  // 보이지 않는 동안에는 단계를 넘기지 않고 기다렸다가 다시 보이면 이어 간다. 놓치는 단계가 없고 헛일도 하지 않는다
+  const inSight = useInSight(sceneRef);
+  const running = player.playing && inSight;
   // 복사 단추를 누른 단계. 그 단계에 머무는 동안만 상태 줄에 결과를 보인다
-  const [linkNote, setLinkNote] = useState<{ index: number; copied: boolean } | null>(null);
+  const [linkNote, setLinkNote] = useState<{ frame: Frame<S>; copied: boolean } | null>(null);
   // 전체 화면: 브라우저가 요소 전체 화면을 지원할 때만 단추를 보인다(아이폰 Safari 는 동영상만 지원)
   const canFullscreen = useSyncExternalStore(
     noSubscribe,
@@ -78,9 +104,8 @@ export function StepPlayer<S>({ title, frames, renderStage, options }: StepPlaye
   useEffect(() => {
     const fig = figureRef.current;
     if (!fig) return;
-    const unregister = registerSeeker(fig, (index) => dispatch({ type: "seek", index }));
+    registerSeeker(fig, (index) => dispatch({ type: "seek", index }));
     void applyStepLink(fig);
-    return unregister;
   }, []);
 
   useEffect(() => {
@@ -90,10 +115,10 @@ export function StepPlayer<S>({ title, frames, renderStage, options }: StepPlaye
   }, []);
 
   useEffect(() => {
-    if (!player.playing) return;
+    if (!running) return;
     const timer = window.setTimeout(() => dispatch({ type: "tick" }), dwellMs);
     return () => window.clearTimeout(timer);
-  }, [player.playing, player.index, dwellMs]);
+  }, [running, player.index, dwellMs]);
 
   if (!frame) return null;
 
@@ -128,7 +153,7 @@ export function StepPlayer<S>({ title, frames, renderStage, options }: StepPlaye
     event.preventDefault();
   };
 
-  const note = linkNote && linkNote.index === player.index && !player.playing ? linkNote : null;
+  const note = linkNote?.frame === frame && !player.playing ? linkNote : null;
   const status = note
     ? note.copied
       ? m.linkCopied
@@ -144,14 +169,12 @@ export function StepPlayer<S>({ title, frames, renderStage, options }: StepPlaye
   const onCopyLink = async () => {
     const fig = figureRef.current;
     if (!fig) return;
-    const index = player.index;
     const tail = formatStepLink({
       figure: figureNumber(fig),
       scenario: currentScenario(fig),
-      step: index,
+      step: player.index,
     });
     window.history.replaceState(null, "", window.location.pathname + tail);
-    markApplied(fig);
     let copied = false;
     try {
       await navigator.clipboard.writeText(window.location.href);
@@ -159,7 +182,7 @@ export function StepPlayer<S>({ title, frames, renderStage, options }: StepPlaye
     } catch {
       copied = false;
     }
-    setLinkNote({ index, copied });
+    setLinkNote({ frame, copied });
   };
 
   // 재생기 figure 하나를 전체 화면으로. 끝낼 때는 Esc, 단추, F. 들어간 뒤 초점을 재생기에 두어 키가 그대로 듣는다
@@ -196,12 +219,15 @@ export function StepPlayer<S>({ title, frames, renderStage, options }: StepPlaye
       ) : null}
       <div className="anim__body">
         <div className="anim__stage" onPointerDown={onStagePointerDown}>
-          <div className="anim__scene">
-            <CalmContext.Provider value={calm}>
-              <MotionConfig reducedMotion="user">{renderStage(frame)}</MotionConfig>
-            </CalmContext.Provider>
+          {/* 느리게 볼수록 장면의 움직임도 느려진다 (stage.css 의 --pace) */}
+          <div
+            ref={sceneRef}
+            className="anim__scene"
+            style={{ "--pace": 1 / player.speed } as CSSProperties}
+          >
+            {renderStage(frame)}
             {/* 재생 중에 이 단계가 얼마나 남았는지 보이는 가는 띠 */}
-            {player.playing ? (
+            {running ? (
               <span
                 key={player.index}
                 className="anim__dwell"

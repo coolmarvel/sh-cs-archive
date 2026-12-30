@@ -81,7 +81,6 @@ export function tablePage(p: {
           y={rowAt(m, p.top, i + 1)}
           w={m.w - side - m.rowH * 0.62}
           h={m.rowH}
-          depth={m.rowH * 0.16}
           size={m.text}
           mono={false}
           label={o ? (p.text?.(o) ?? rowText(o, p.ko)) : undefined}

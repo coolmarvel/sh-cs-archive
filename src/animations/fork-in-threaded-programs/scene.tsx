@@ -3,16 +3,7 @@
 // 스레드가 여럿일 때 fork 는 위험하다 (OS-019). 왼쪽(좁은 화면은 위) 구역이 부모, 오른쪽(아래) 구역이 자식이다.
 //   lock: 스레드 둘과 잠금 m. 자식 쪽에는 T2 자리가 점선(복사되지 않음)으로 남고, m 은 "T2 가 쥠" 그대로 복사된다.
 //   cloexec: 스레드 둘과 3번 서술자. 표시(close-on-exec)가 언제 붙느냐에 따라 exec 뒤 3번이 남거나 닫힌다.
-import {
-  Block,
-  Pill,
-  ScenePlayer,
-  Wire,
-  Zone,
-  type Point,
-  type StageView,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Wire, Zone, scene, type Point, type StageView } from "@/components/stage";
 import {
   describe,
   scenarios,
@@ -77,7 +68,7 @@ function lockActors(s: Lock, v: StageView, ko: boolean) {
         w={L.zoneW}
         h={L.zoneH}
         label={ko ? "부모 PID 100" : "Parent PID 100"}
-        size={v.pick(18, 12.5)}
+        size={v.pick(18, 13)}
         on={s.focus === "parent"}
       />
       <Block
@@ -132,7 +123,7 @@ function lockActors(s: Lock, v: StageView, ko: boolean) {
             w={L.zoneW}
             h={L.zoneH}
             label={ko ? "자식 PID 200" : "Child PID 200"}
-            size={v.pick(18, 12.5)}
+            size={v.pick(18, 13)}
             on={s.focus === "child"}
           />
           <Block
@@ -181,7 +172,7 @@ function lockActors(s: Lock, v: StageView, ko: boolean) {
           text="pthread_mutex_timedlock = ETIMEDOUT"
           mono
           tone="danger"
-          size={17}
+          size={v.pick(18, 17)}
         />
       ) : null}
     </>
@@ -221,7 +212,7 @@ function cloexecActors(s: Cloexec, v: StageView, ko: boolean) {
         w={L.zoneW}
         h={L.zoneH}
         label={ko ? "부모 PID 100 (server)" : "Parent PID 100 (server)"}
-        size={v.pick(18, 12.5)}
+        size={v.pick(18, 13)}
         on={s.busy !== null}
       />
       {(["T1", "T2"] as const).map((t) => (
@@ -268,7 +259,7 @@ function cloexecActors(s: Cloexec, v: StageView, ko: boolean) {
             w={L.zoneW}
             h={L.zoneH}
             label={ko ? `자식 PID 200 (${s.child.program})` : `Child PID 200 (${s.child.program})`}
-            size={v.pick(18, 12.5)}
+            size={v.pick(18, 13)}
             on={execd && !s.done}
           />
           <Block
@@ -322,16 +313,8 @@ function cloexecActors(s: Cloexec, v: StageView, ko: boolean) {
   );
 }
 
-export function ForkInThreadedProgramsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "스레드 둘인 프로세스가 fork 하면" : "When a two-thread process forks"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: ThreadState, v) => (s.mode === "lock" ? lockActors(s, v, ko) : cloexecActors(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "스레드 둘인 프로세스가 fork 하면", en: "When a two-thread process forks" },
+  { scenarios, describe },
+  (s: ThreadState, v, ko) => (s.mode === "lock" ? lockActors(s, v, ko) : cloexecActors(s, v, ko)),
+);

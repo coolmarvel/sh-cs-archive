@@ -2,9 +2,8 @@
 
 // 나누고 다시 잇기 (DB-009). 파랑이 지금 잇는 줄, 초록이 처음에 있던 줄, 빨강이 없던 줄과 어긋난 도시, 주황이 방금 고친 칸,
 // 보라가 키인 열이다. 회색 결과는 무엇이 참인지 알 수 없다는 뜻이다.
-import { ScenePlayer, Zone } from "@/components/stage";
+import { Zone, scene } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   cellAt,
   drawTables,
@@ -191,23 +190,15 @@ function draw(s: SplitState, v: StageView, ko: boolean) {
         y={v.pick(v.cy, jx.top + joined / 2)}
         w={wj + pad * 2}
         h={joined + pad * 2}
-        size={v.pick(18, 12)}
+        size={v.pick(18, 13)}
         label={s.view === "joined" ? undefined : ko ? "다시 이으면" : "the join goes here"}
       />
     </>
   );
 }
 
-export function LosslessSplitScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "나눈 표를 다시 이으면" : "Joining the parts again"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "나눈 표를 다시 이으면", en: "Joining the parts again" },
+  { scenarios, describe },
+  draw,
+);

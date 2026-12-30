@@ -7,13 +7,12 @@ import {
   Card,
   Cross,
   Device,
-  ScenePlayer,
   Wire,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { DIRS, DISK, describe, scenarios, type PathState, type PercentState } from "./frames";
 
 function Path({ s, v, ko }: { s: PathState; v: StageView; ko: boolean }) {
@@ -98,7 +97,7 @@ function Path({ s, v, ko }: { s: PathState; v: StageView; ko: boolean }) {
             y={y}
             w={w}
             h={h}
-            size={v.pick(20, 13)}
+            size={v.pick(21, 15)}
             label={dir}
             sub={DISK[dir].join(", ")}
             tone={tone}
@@ -120,7 +119,7 @@ function Path({ s, v, ko }: { s: PathState; v: StageView; ko: boolean }) {
         y={v.pick(462, 408)}
         w={v.pick(420, 300)}
         h={v.pick(50, 38)}
-        size={v.pick(19, 14)}
+        size={v.pick(20, 15)}
         label={
           !s.done
             ? ko
@@ -144,7 +143,8 @@ function Percent({ s, v, ko }: { s: PercentState; v: StageView; ko: boolean }) {
     { x: cutAt === null ? 480 : 316, w: cutAt === null ? 640 : 400 },
     { x: 200, w: 344 },
   );
-  const inputAt = v.pick({ x: 704, y, w: 270 }, { x: 200, y: 304, w: 344 });
+  // 좁은 화면에서는 셸로 가는 선이 왼쪽으로 지나갈 자리를 비운다
+  const inputAt = v.pick({ x: 704, y, w: 270 }, { x: 238, y: 304, w: 268 });
   return (
     <>
       <Block
@@ -153,7 +153,7 @@ function Percent({ s, v, ko }: { s: PercentState; v: StageView; ko: boolean }) {
         y={v.pick(104, 90)}
         w={v.pick(700, 356)}
         h={v.pick(76, 62)}
-        size={v.pick(23, 13)}
+        size={v.pick(23, 15)}
         label={s.text}
         sub={ko ? "crontab 의 명령 칸" : "the command column of the crontab"}
         tone="violet"
@@ -173,7 +173,7 @@ function Percent({ s, v, ko }: { s: PercentState; v: StageView; ko: boolean }) {
         y={y}
         w={command.w}
         h={v.pick(76, 56)}
-        size={v.pick(21, 13)}
+        size={v.pick(21, 15)}
         label={s.parts ? s.parts.command : "?"}
         sub={ko ? "셸이 받는 명령" : "the command the shell gets"}
         tone={!s.parts ? "ghost" : s.result === "error" ? "danger" : "active"}
@@ -195,7 +195,7 @@ function Percent({ s, v, ko }: { s: PercentState; v: StageView; ko: boolean }) {
           {...inputAt}
           h={v.pick(76, 50)}
           from={{ x: v.cx, y: v.pick(104, 90) }}
-          size={v.pick(21, 13)}
+          size={v.pick(21, 15)}
           label={cutAt}
           sub={ko ? "표준 입력" : "standard input"}
           tone="teal"
@@ -207,7 +207,7 @@ function Percent({ s, v, ko }: { s: PercentState; v: StageView; ko: boolean }) {
         y={v.pick(422, 392)}
         w={v.pick(560, 344)}
         h={v.pick(72, 54)}
-        size={v.pick(20, 13)}
+        size={v.pick(21, 15)}
         label={
           s.result === "none"
             ? "/bin/sh"
@@ -247,16 +247,8 @@ function Percent({ s, v, ko }: { s: PercentState; v: StageView; ko: boolean }) {
   );
 }
 
-export function CronJobEnvironmentScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "cron 이 명령에 주는 환경" : "The environment cron gives a command"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "path" ? Path({ s, v, ko }) : Percent({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "cron 이 명령에 주는 환경", en: "The environment cron gives a command" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "path" ? Path({ s, v, ko }) : Percent({ s, v, ko })),
+);

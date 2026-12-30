@@ -7,12 +7,11 @@ import {
   Pill,
   Pointer,
   Say,
-  ScenePlayer,
   Wire,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   comma,
   describe,
@@ -54,14 +53,13 @@ function draw(s: OverflowState, v: StageView, ko: boolean) {
           x={v.cx + (i ? 1 : -1) * v.pick(144, 84)}
           y={v.pick(92, 82)}
           {...box}
-          depth={v.pick(8, 5)}
           size={v.pick(24, 15)}
           label={comma(r[name])}
           sub={name}
           tone="violet"
         />
       ))}
-      <Wire key="line" from={{ x: leftX, y }} to={{ x: rightX, y }} tone="idle" />
+      <Wire key="line" from={{ x: leftX, y }} to={{ x: rightX, y }} tone="idle" free />
       <Wire
         key="loop"
         from={{ x: rightX, y: y + v.pick(44, 36) }}
@@ -74,6 +72,7 @@ function draw(s: OverflowState, v: StageView, ko: boolean) {
         active={went}
         dim={!went}
         arrow
+        free
       />
       {[min, 0, max].map((n) => (
         <Say
@@ -135,16 +134,8 @@ function draw(s: OverflowState, v: StageView, ko: boolean) {
   );
 }
 
-export function MidpointOverflowScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "정해진 크기를 넘은 합" : "A sum that does not fit"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "정해진 크기를 넘은 합", en: "A sum that does not fit" },
+  { scenarios, describe },
+  draw,
+);

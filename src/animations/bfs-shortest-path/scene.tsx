@@ -4,13 +4,13 @@
 import {
   Block,
   Pill,
+  SEAT,
   Say,
-  ScenePlayer,
   Shelf,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { MAP, type Id } from "../graph-dots-and-lines/graph";
 import { graphActors, mapPlace } from "../graph-dots-and-lines/graph-actors";
 import { describe, scenarios, type PathState } from "./frames";
@@ -76,7 +76,7 @@ function draw(s: PathState, v: StageView, ko: boolean) {
           <Shelf
             key="pathShelf"
             x={v.cx}
-            y={rowY + cardH / 2 + v.pick(11, 9)}
+            y={rowY + cardH / 2 + SEAT}
             w={s.length * step + v.pick(10, 4)}
           />
           {s.view === "ties" ? (
@@ -116,14 +116,13 @@ function draw(s: PathState, v: StageView, ko: boolean) {
                 y={rowY}
                 w={w}
                 h={cardH}
-                depth={v.pick(8, 5)}
                 size={v.pick(25, 17)}
                 label={id}
                 tone={s.view === "back" && s.at === id ? "active" : "done"}
                 from={at(id)}
               />
             ) : (
-              <Block key={`gap${i}`} x={x} y={rowY} w={w} h={cardH} depth={0} tone="ghost" />
+              <Block key={`gap${i}`} x={x} y={rowY} w={w} h={cardH} tone="ghost" />
             );
           })}
         </>
@@ -132,18 +131,8 @@ function draw(s: PathState, v: StageView, ko: boolean) {
   );
 }
 
-export function BfsShortestPathScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={
-        ko ? "온 곳을 적어 두고 거꾸로 따라가기" : "Note where you came from, then follow it back"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "온 곳을 적어 두고 거꾸로 따라가기", en: "Note where you came from, then follow it back" },
+  { scenarios, describe },
+  draw,
+);

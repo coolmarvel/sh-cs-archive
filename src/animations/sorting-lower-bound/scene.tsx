@@ -3,14 +3,14 @@
 // 견주는 정렬의 아래 한계 (DSA-005). 파랑이 물음, 초록이 답, 회색이 남은 차례다. 왼쪽이 예, 오른쪽이 아니오다.
 import {
   Block,
+  SEAT,
   Say,
-  ScenePlayer,
   Shelf,
   Wire,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   LEAVES,
   SPOTS,
@@ -78,8 +78,7 @@ function drawTree(s: TreeState, v: StageView, ko: boolean) {
           y={at(spot).y}
           w={w}
           h={h}
-          depth={0}
-          size={v.pick(19, 13)}
+          size={v.pick(21, 15)}
           label={ko ? `${spot.leaves.length}가지` : `${spot.leaves.length} left`}
           tone="ghost"
         />
@@ -96,7 +95,6 @@ function drawTree(s: TreeState, v: StageView, ko: boolean) {
             y={p.y}
             w={spot.leaf ? v.pick(104, 54) : w}
             h={h}
-            depth={v.pick(7, 4)}
             size={v.pick(21, spot.leaf ? 15 : 14)}
             label={spot.leaf ? spot.text.split("").join(" ") : spot.text}
             tone={tone(spot)}
@@ -163,7 +161,7 @@ function drawTable(s: TableState, v: StageView, ko: boolean) {
         <Shelf
           key={`shelf${k}`}
           x={v.cx}
-          y={top + k * rowStep + h / 2 + 8}
+          y={top + k * rowStep + h / 2 + SEAT}
           w={cols[2] - cols[0] + w + v.pick(24, 8)}
         />
       ))}
@@ -179,7 +177,6 @@ function drawTable(s: TableState, v: StageView, ko: boolean) {
             y={y}
             w={w}
             h={h}
-            depth={v.pick(8, 5)}
             size={v.pick(25, 17)}
             mono
             label={label}
@@ -191,16 +188,8 @@ function drawTable(s: TableState, v: StageView, ko: boolean) {
   );
 }
 
-export function SortingLowerBoundScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "몇 번을 물어야 차례를 알 수 있나" : "How many questions reveal the order"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "tree" ? drawTree(s, v, ko) : drawTable(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "몇 번을 물어야 차례를 알 수 있나", en: "How many questions reveal the order" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "tree" ? drawTree(s, v, ko) : drawTable(s, v, ko)),
+);

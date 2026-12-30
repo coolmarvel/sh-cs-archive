@@ -1,16 +1,7 @@
 "use client";
 
 // 들어갈 때와 나올 때 (DSA-002). 파랑이 지금 있는 폴더, 보라가 그 폴더를 품은 폴더, 초록이 다 보고 나온 폴더다.
-import {
-  Block,
-  Pill,
-  Say,
-  ScenePlayer,
-  type Point,
-  type StageView,
-  type Tone,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, scene, type Point, type StageView, type Tone } from "@/components/stage";
 import { graphActors } from "../graph-dots-and-lines/graph-actors";
 import type { Id } from "../graph-dots-and-lines/graph";
 import { onPath } from "../dfs-one-way-down/walk";
@@ -134,7 +125,6 @@ function drawBars(s: VisitState, v: StageView, ko: boolean) {
             y={top + DEPTH[id] * row}
             w={(b - a + 1) * unit - v.pick(12, 6)}
             h={h}
-            depth={v.pick(8, 5)}
             size={v.pick(24, 17)}
             label={id}
             sub={range(a, b, ko, v.narrow)}
@@ -185,16 +175,8 @@ function drawBars(s: VisitState, v: StageView, ko: boolean) {
   );
 }
 
-export function DfsEnterAndLeaveScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "들어갈 때와 나올 때" : "On the way in and on the way out"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "bars" ? drawBars(s, v, ko) : drawTree(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "들어갈 때와 나올 때", en: "On the way in and on the way out" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "bars" ? drawBars(s, v, ko) : drawTree(s, v, ko)),
+);

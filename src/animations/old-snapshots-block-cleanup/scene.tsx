@@ -3,9 +3,8 @@
 // 가로가 트랜잭션 번호의 차례이고, 막대 하나가 버전 하나다. 막대는 넣은 번호에서 시작해 지운 번호에서 끝난다.
 // 세로선이 청소의 기준이다. 선보다 왼쪽에서 끝난 막대만 치운다. 초록은 누군가 볼 수 있는 버전, 주황 막대는 방금 쓴 버전,
 // 흐린 회색은 아무에게도 보이지 않는 버전, 점선은 치운 자리다 (DB-005).
-import { Block, Pill, ScenePlayer, Wire, Zone } from "@/components/stage";
+import { Block, Pill, Wire, Zone, scene } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type HorizonState } from "./frames";
 
 const FIRST = 11;
@@ -67,7 +66,6 @@ function draw(s: HorizonState, v: StageView, ko: boolean) {
         y={tick.y}
         w={tick.w}
         h={tick.h}
-        depth={v.pick(7, 5)}
         size={v.pick(20, 14)}
         tone={tickTone(n)}
         label={String(n)}
@@ -79,7 +77,6 @@ function draw(s: HorizonState, v: StageView, ko: boolean) {
       y={box.y}
       w={box.w}
       h={box.h}
-      depth={v.pick(9, 6)}
       mono={false}
       size={v.pick(21, 15)}
       tone={holds ? "focus" : "idle"}
@@ -94,7 +91,6 @@ function draw(s: HorizonState, v: StageView, ko: boolean) {
       y={box.y}
       w={box.w}
       h={box.h}
-      depth={v.pick(9, 6)}
       mono={false}
       size={v.pick(21, 15)}
       tone={s.swept === null ? "idle" : "active"}
@@ -113,7 +109,7 @@ function draw(s: HorizonState, v: StageView, ko: boolean) {
       key="owner"
       x={line}
       y={zone.bottom - v.pick(26, 20)}
-      size={v.pick(16, 12)}
+      size={v.pick(18, 12.5)}
       tone={holds ? "focus" : "active"}
       text={owner}
     />,
@@ -130,7 +126,6 @@ function draw(s: HorizonState, v: StageView, ko: boolean) {
           y={y}
           w={end - left}
           h={bar.h}
-          depth={v.pick(7, 5)}
           size={x.cleared ? v.pick(16, 12) : v.pick(20, 14)}
           mono={false}
           tone={
@@ -150,7 +145,7 @@ function draw(s: HorizonState, v: StageView, ko: boolean) {
             key={`mark-${x.value}`}
             x={end + v.pick(62, 32)}
             y={y}
-            size={v.pick(16, 12)}
+            size={v.pick(18, 12.5)}
             tone="danger"
             text={ko ? "남음" : "kept"}
           />
@@ -160,16 +155,8 @@ function draw(s: HorizonState, v: StageView, ko: boolean) {
   ];
 }
 
-export function OldSnapshotsBlockCleanupScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "오래 열어 둔 트랜잭션과 청소" : "Cleaning and a transaction left open"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "오래 열어 둔 트랜잭션과 청소", en: "Cleaning and a transaction left open" },
+  { scenarios, describe },
+  draw,
+);

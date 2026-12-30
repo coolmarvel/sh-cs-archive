@@ -12,7 +12,7 @@ export function StepLink({ href, children }: { href: string; children: ReactNode
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
       return;
     e.preventDefault();
-    void followStepLink(href, e.currentTarget);
+    followStepLink(href);
   };
   return (
     <a href={href} data-step-link="" onClick={onClick}>

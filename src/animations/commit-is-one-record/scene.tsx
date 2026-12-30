@@ -2,8 +2,7 @@
 
 // 왼쪽(좁은 화면에서는 위)이 표의 한 페이지, 오른쪽 위(아래 왼쪽)가 상태표, 그 아래(아래 오른쪽)가 지금 일하는 쪽이다.
 // 초록이 확정과 보이는 줄, 주황이 하는 중, 빨강이 되돌림, 흐린 것이 보이지 않는 줄이다 (DB-005).
-import { Block, ScenePlayer, Wire, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Wire, scene, type StageView, type Tone } from "@/components/stage";
 import {
   FATE_TONE,
   drawPage,
@@ -19,6 +18,7 @@ function draw(s: RecordState, v: StageView, ko: boolean) {
     x: v.pick(278, 200),
     y: v.pick(296, 184),
     third: s.marks ? (ko ? "표시" : "mark") : null,
+    cell: v.pick(118, 76),
   };
   const L = pageLayout(v, shape);
   const table = {
@@ -124,7 +124,6 @@ function draw(s: RecordState, v: StageView, ko: boolean) {
     <Block
       key="actor"
       {...actor}
-      depth={v.pick(12, 7)}
       mono={false}
       size={v.pick(28, 19)}
       tone={actTone}
@@ -135,16 +134,8 @@ function draw(s: RecordState, v: StageView, ko: boolean) {
   ];
 }
 
-export function CommitIsOneRecordScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "상태표의 칸 하나로 끝나는 확정" : "A commit is one entry in the status table"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "상태표의 칸 하나로 끝나는 확정", en: "A commit is one entry in the status table" },
+  { scenarios, describe },
+  draw,
+);

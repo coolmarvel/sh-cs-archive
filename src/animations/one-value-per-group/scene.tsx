@@ -1,9 +1,8 @@
 "use client";
 
 // 무리마다 값이 하나여야 한다 (DB-002). 청록이 무리에 담긴 줄, 초록이 적을 수 있는 값, 빨강이 정할 수 없거나 틀린 값, 파랑이 지금 보는 줄이다.
-import { ScenePlayer } from "@/components/stage";
+import { scene } from "@/components/stage";
 import type { StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { ORDERS, nameOf, type Order } from "@/animations/join-pairs-rows/shop";
 import { customerText, groupBy, sumPrice } from "../group-by-piles/groups";
 import { drawPiles, type Item, type Pile } from "../group-by-piles/piles";
@@ -144,22 +143,9 @@ function top(s: Of<"top">, v: StageView, ko: boolean) {
   return drawPiles({ v, items, piles: piles(v, ko, foot) });
 }
 
-export function OneValuePerGroupScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "무리마다 한 줄, 칸마다 값 하나" : "One row per pile, one value per column"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.view === "name"
-          ? name(s, v, ko)
-          : s.view === "primary"
-            ? primary(s, v, ko)
-            : top(s, v, ko)
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "무리마다 한 줄, 칸마다 값 하나", en: "One row per pile, one value per column" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.view === "name" ? name(s, v, ko) : s.view === "primary" ? primary(s, v, ko) : top(s, v, ko),
+);

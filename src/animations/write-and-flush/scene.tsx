@@ -2,17 +2,7 @@
 
 // 위에서 아래로 프로그램의 메모리, 운영체제의 메모리, 저장 장치다.
 // 주황은 전원이 나가면 사라질 글, 초록은 저장 장치에 내려간 글, 회색은 이미 내려간 글의 복사본, 점선은 빈자리다 (DB-007).
-import {
-  Block,
-  Pill,
-  Say,
-  ScenePlayer,
-  Wire,
-  Zone,
-  type StageView,
-  type Tone,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, Wire, Zone, scene, type StageView, type Tone } from "@/components/stage";
 import { describe, scenarios, type FlushState, type Layer } from "./frames";
 
 const LAYERS: readonly Layer[] = ["program", "system", "disk"];
@@ -98,7 +88,6 @@ function draw(s: FlushState, v: StageView, ko: boolean) {
           y={row(l)}
           w={box.w}
           h={box.h}
-          depth={v.pick(11, 7)}
           size={v.pick(25, 17)}
           mono={false}
           tone={tone(l)}
@@ -152,16 +141,8 @@ function draw(s: FlushState, v: StageView, ko: boolean) {
   ];
 }
 
-export function WriteAndFlushScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "쓰기와 내리기가 닿는 곳" : "How far a write and a flush reach"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "쓰기와 내리기가 닿는 곳", en: "How far a write and a flush reach" },
+  { scenarios, describe },
+  draw,
+);

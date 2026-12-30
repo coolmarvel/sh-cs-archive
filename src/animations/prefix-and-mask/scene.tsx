@@ -7,12 +7,11 @@ import {
   Gauge,
   Pointer,
   Say,
-  ScenePlayer,
   Wire,
+  scene,
   spread,
   type StageView,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   ADDRESS,
   count,
@@ -40,7 +39,7 @@ function Boundary({
 }) {
   return (
     <>
-      <Wire key="divider" from={{ x, y }} to={{ x, y: to }} tone="focus" active />
+      <Wire key="divider" from={{ x, y }} to={{ x, y: to }} tone="focus" active free />
       <Pointer key="prefix" x={x} y={y} side="above" label={label} size={v.pick(26, 17)} />
     </>
   );
@@ -72,7 +71,6 @@ function Bytes({ s, v, ko }: { s: PrefixState; v: StageView; ko: boolean }) {
           y={rows.address}
           w={w}
           h={v.pick(96, 64)}
-          depth={v.pick(10, 6)}
           tone={tone(i)}
           label={value}
           size={v.pick(44, 24)}
@@ -89,7 +87,6 @@ function Bytes({ s, v, ko }: { s: PrefixState; v: StageView; ko: boolean }) {
                 y={rows.mask}
                 w={w}
                 h={v.pick(96, 64)}
-                depth={v.pick(10, 6)}
                 tone={tone(i)}
                 label={s.mask === "bits" ? (value === "255" ? "11111111" : "00000000") : value}
                 size={v.pick(44, 24)}
@@ -144,7 +141,6 @@ function Bits({ s, v, ko }: { s: PrefixState; v: StageView; ko: boolean }) {
             y={y}
             w={v.pick(68, 34)}
             h={v.pick(98, 54)}
-            depth={v.pick(10, 5)}
             tone={bit ? "teal" : "violet"}
             label={String(bit)}
             size={v.pick(46, 24)}
@@ -196,20 +192,11 @@ function Bits({ s, v, ko }: { s: PrefixState; v: StageView; ko: boolean }) {
   );
 }
 
-export function PrefixAndMaskScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={
-        ko
-          ? "경계를 옮기면 넷마스크와 주소 수가 바뀐다"
-          : "Slide the boundary: mask and size follow"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "bytes" ? Bytes({ s, v, ko }) : Bits({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  {
+    ko: "경계를 옮기면 넷마스크와 주소 수가 바뀐다",
+    en: "Slide the boundary: mask and size follow",
+  },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "bytes" ? Bytes({ s, v, ko }) : Bits({ s, v, ko })),
+);

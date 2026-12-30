@@ -1,8 +1,7 @@
 "use client";
 
 // TTL 로 길 찾기: 줄마다 탐침이 한 칸씩 더 가서 계단이 되고, 돌아온 주소가 왼쪽에 쌓여 tracert 의 출력이 된다.
-import { Block, Cross, Device, Say, ScenePlayer, Wire, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Cross, Device, Say, Wire, scene, type StageView } from "@/components/stage";
 import { PATH, describe, scenarios, type TraceState } from "./frames";
 
 function draw(s: TraceState, v: StageView, ko: boolean) {
@@ -71,15 +70,7 @@ function draw(s: TraceState, v: StageView, ko: boolean) {
       ))}
       {PATH.map((_, i) =>
         s.rows[i]?.answer ? null : (
-          <Block
-            key={`slot${i}`}
-            x={x(0)}
-            y={rowY(i)}
-            w={slot.w}
-            h={slot.h}
-            tone="ghost"
-            depth={0}
-          />
+          <Block key={`slot${i}`} x={x(0)} y={rowY(i)} w={slot.w} h={slot.h} tone="ghost" />
         ),
       )}
       {s.rows.map((r, i) => {
@@ -91,7 +82,6 @@ function draw(s: TraceState, v: StageView, ko: boolean) {
             {...at}
             w={slot.w}
             h={slot.h}
-            depth={v.pick(11, 7)}
             label={r.answer}
             size={star ? v.pick(32, 24) : v.pick(21, 13)}
             tone={star ? "idle" : "done"}
@@ -110,7 +100,6 @@ function draw(s: TraceState, v: StageView, ko: boolean) {
             y={rowY(i)}
             w={probe.w}
             h={probe.h}
-            depth={v.pick(11, 7)}
             label={reached ? v.pick(ko ? "도착" : "here", "B") : "0"}
             mono={!reached}
             size={reached ? v.pick(20, 17) : v.pick(25, 18)}
@@ -142,15 +131,8 @@ function draw(s: TraceState, v: StageView, ko: boolean) {
   );
 }
 
-export function TracertWithTtlScene() {
-  const ko = useLocale() === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "TTL 을 하나씩 늘려 길을 알아낸다" : "Raise the TTL one by one to map the path"}
-      scenarios={scenarios(ko ? "ko" : "en")}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "TTL 을 하나씩 늘려 길을 알아낸다", en: "Raise the TTL one by one to map the path" },
+  { scenarios, describe },
+  draw,
+);

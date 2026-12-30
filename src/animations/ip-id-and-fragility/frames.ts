@@ -1,4 +1,4 @@
-// 16비트 ID 고갈과 조각화의 약점(NET-012): RFC 4963 ID 겹침, RFC 6864 원자 데이터그램, RFC 8900 방화벽·ECMP.
+// 16비트 ID 고갈과 조각화의 약점(NET-012): RFC 4963 ID 겹침, RFC 6864 원자 데이터그램, RFC 8900 방화벽, ECMP.
 import type { Scenario } from "@/components/stage";
 import type { Locale } from "@/lib/i18n/config";
 
@@ -28,7 +28,7 @@ export function describe(s: FragileState): string {
     case "atomic":
       return "RFC 6864 원자 데이터그램(DF=1, MF=0, off=0)은 쪼개지지 않아 ID 가 0 이어도 무관";
     case "frag1-ports":
-      return "첫 조각(off 0)에만 TCP/UDP 출발·도착 포트 헤더가 들어 있음";
+      return "첫 조각(off 0)에만 TCP/UDP 출발, 도착 포트 헤더가 들어 있음";
     case "frag2-noports":
       return "둘째 조각(off > 0)에는 포트가 없고 IP 헤더 뒤 바로 페이로드가 이어짐";
     case "fw-dilemma":
@@ -92,7 +92,7 @@ export function scenarios(locale: Locale): readonly Scenario<FragileState>[] {
       frames: WRAP_FRAMES.map((f) => ({ state: f.state, caption: ko ? f.ko : f.en })),
     },
     {
-      label: ko ? "포트 실종과 방화벽·ECMP" : "Missing ports & ECMP",
+      label: ko ? "포트 실종과 방화벽, ECMP" : "Missing ports & ECMP",
       frames: FRAGILE_FRAMES.map((f) => ({ state: f.state, caption: ko ? f.ko : f.en })),
     },
   ];

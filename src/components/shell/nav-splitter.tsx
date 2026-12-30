@@ -13,7 +13,7 @@ import {
   type PointerEvent,
 } from "react";
 import { useMessages } from "@/lib/i18n/locale-context";
-import { NAV_DEFAULT, NAV_MAX, NAV_MIN, clampNavWidth, navBounds } from "@/lib/nav-width";
+import { NAV_DEFAULT, NAV_MAX, NAV_MIN, clampNavWidth, maxNavWidth } from "@/lib/nav-width";
 
 const STEP = 16;
 const STORAGE_KEY = "sh-cs-archive:nav-width";
@@ -25,24 +25,29 @@ function readingColumnWidth(): number {
   return Number.isFinite(px) ? px : 888;
 }
 
-function applyWidth(width: number) {
-  document.documentElement.style.setProperty("--app-nav-width", `${width}px`);
-}
-
 export function NavSplitter() {
   const m = useMessages();
   const [width, setWidth] = useState(NAV_DEFAULT);
   const [max, setMax] = useState(NAV_MAX);
   const [dragging, setDragging] = useState(false);
+  const barRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ startX: number; startWidth: number } | null>(null);
-  // 이벤트 처리기에서 읽는 최신 폭. 렌더 중에는 건드리지 않고 commit 에서만 바꾼다
+  // 이벤트 처리기에서 읽는 최신 폭과 상한. 렌더 중에는 건드리지 않는다
   const widthRef = useRef(NAV_DEFAULT);
+  const maxRef = useRef(NAV_MAX);
+
+  /** 상한을 잰다. 화면의 스타일을 읽는 일이라 끄는 동안에는 하지 않고 끌기 전에 한 번만 한다 */
+  const measure = useCallback(() => {
+    maxRef.current = maxNavWidth(window.innerWidth, readingColumnWidth());
+    setMax(maxRef.current);
+  }, []);
 
   const commit = useCallback((next: number, persist: boolean) => {
-    const clamped = clampNavWidth(next, window.innerWidth, readingColumnWidth());
+    const clamped = clampNavWidth(next, maxRef.current);
     widthRef.current = clamped;
     setWidth(clamped);
-    applyWidth(clamped);
+    // 화면 골격(.shell)만 쓰는 값이라 그 요소에만 적는다. 물려주지 않게 등록해 둔 변수다 (globals.css)
+    barRef.current?.parentElement?.style.setProperty("--app-nav-width", `${clamped}px`);
     if (persist) {
       try {
         window.localStorage.setItem(STORAGE_KEY, String(clamped));
@@ -61,17 +66,18 @@ export function NavSplitter() {
       saved = NAV_DEFAULT;
     }
     const fit = (w: number) => {
-      setMax(navBounds(window.innerWidth, readingColumnWidth()).max);
+      measure();
       commit(w, false);
     };
     fit(saved);
     const onResize = () => fit(drag.current?.startWidth ?? widthRef.current);
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, [commit]);
+  }, [commit, measure]);
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
+    measure();
     event.currentTarget.setPointerCapture(event.pointerId);
     drag.current = { startX: event.clientX, startWidth: widthRef.current };
     setDragging(true);
@@ -105,11 +111,13 @@ export function NavSplitter() {
               : null;
     if (next === null) return;
     event.preventDefault();
+    measure();
     commit(next, true);
   };
 
   return (
     <div
+      ref={barRef}
       className="shell__splitter"
       role="separator"
       aria-orientation="vertical"

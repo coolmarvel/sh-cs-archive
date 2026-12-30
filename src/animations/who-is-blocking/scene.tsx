@@ -1,8 +1,7 @@
 "use client";
 
-// 초록이 줄, 주황이 붙든 쪽, 빨강이 기다리는 쪽, 점선이 빈 자리다. 떠오른 상자가 지금 들여다보는 쪽이다 (DB-006).
-import { ScenePlayer, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+// 초록이 줄, 주황이 붙든 쪽, 빨강이 기다리는 쪽, 점선이 빈 자리다. 흰 테를 두른 상자가 지금 들여다보는 쪽이다 (DB-006).
+import { scene, type StageView } from "@/components/stage";
 import { drawLanes, type Lane } from "../row-locks/lanes";
 import { KEYS, describe, scenarios, type JamState, type Key, type Who } from "./frames";
 
@@ -69,16 +68,8 @@ function draw(s: JamState, v: StageView, ko: boolean) {
   return drawLanes(v, lanes, { seats: 1, line: 2, lineNameLeft: true }, ko);
 }
 
-export function WhoIsBlockingScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "막힌 쪽에서 뿌리까지 따라가기" : "From the stuck session to the root"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "막힌 쪽에서 뿌리까지 따라가기", en: "From the stuck session to the root" },
+  { scenarios, describe },
+  draw,
+);

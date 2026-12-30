@@ -1,8 +1,7 @@
 "use client";
 
 // 열린 주소법에서 지우기 (DSA-006). 주황이 들여다본 칸, 초록이 찾은 키, 파랑이 당긴 키, 빨강이 끊긴 길과 놓친 키다.
-import { ScenePlayer, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { scene, type StageView, type Tone } from "@/components/stage";
 import { sumOf } from "../hash-table-slots/hash";
 import { calcActors, shapeOf } from "../hash-table-slots/hash-actors";
 import { flatActors } from "../open-addressing/flat-actors";
@@ -69,16 +68,8 @@ function draw(s: DeleteState, v: StageView, ko: boolean) {
   );
 }
 
-export function HashDeleteScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "지운 자리를 어떻게 둘까" : "What to leave where a key was"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "지운 자리를 어떻게 둘까", en: "What to leave where a key was" },
+  { scenarios, describe },
+  draw,
+);

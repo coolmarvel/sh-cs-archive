@@ -6,13 +6,12 @@ import {
   Block,
   Board,
   Device,
-  ScenePlayer,
   Wire,
   Zone,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   TEXT,
   WANTED,
@@ -180,16 +179,8 @@ function Num({ s, v, ko }: { s: NumberState; v: StageView; ko: boolean }) {
   );
 }
 
-export function RegistryValueTypesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "종류가 정하는 것" : "What the type decides"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "text" ? Text({ s, v, ko }) : Num({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "종류가 정하는 것", en: "What the type decides" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "text" ? Text({ s, v, ko }) : Num({ s, v, ko })),
+);

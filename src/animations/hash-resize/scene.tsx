@@ -1,8 +1,7 @@
 "use client";
 
 // 늘리기 (DSA-006). 파랑이 이번에 옮긴 키, 보라가 새로 넣는 키, 초록이 찾은 키다. 8번부터는 옆 줄이라 여덟 칸 뒤가 바로 옆이다.
-import { Block, Pill, Say, ScenePlayer, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, scene, type StageView, type Tone } from "@/components/stage";
 import { cellAt, shapeOf, tableActors } from "../hash-table-slots/hash-actors";
 import { FILL, SEVENTH, describe, scenarios, type ResizeState } from "./frames";
 
@@ -33,7 +32,6 @@ function drawAll(s: ResizeState, v: StageView, ko: boolean) {
           y={y}
           w={shape.w}
           h={shape.h}
-          depth={v.pick(6, 4)}
           size={v.pick(21, 14)}
           label={SEVENTH}
           tone="violet"
@@ -115,16 +113,8 @@ function drawBit(s: ResizeState, v: StageView, ko: boolean) {
   );
 }
 
-export function HashResizeScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "칸을 늘려 다시 놓기" : "More cells, and everything placed again"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "all" ? drawAll(s, v, ko) : drawBit(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "칸을 늘려 다시 놓기", en: "More cells, and everything placed again" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "all" ? drawAll(s, v, ko) : drawBit(s, v, ko)),
+);

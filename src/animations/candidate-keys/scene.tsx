@@ -2,9 +2,8 @@
 
 // 규칙을 써서 아는 열을 늘려 가기 (DB-009). 보라가 처음부터 안다고 한 열과 키, 주황이 방금 알게 된 열, 초록이 알게 된 열, 회색이 모르는 열,
 // 파랑이 지금 쓰는 규칙, 남색이 쓰지 않는 규칙, 빨강이 쓸 수 없는 규칙과 끝내 모르는 열과 군더더기다.
-import { Block, Pill, Say, ScenePlayer, Shelf, spread } from "@/components/stage";
+import { Block, Pill, SEAT, Say, Shelf, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, tableOf, type Col, type KeyState } from "./frames";
 
 const NAMES: Record<Col, [string, string]> = {
@@ -48,9 +47,9 @@ function draw(s: KeyState, v: StageView, ko: boolean) {
   return (
     <>
       {label(top, ko ? "모르는 열" : "columns we do not know", "unknown")}
-      <Shelf key="top" x={v.cx} y={top + h / 2 + 5} w={shelf} />
+      <Shelf key="top" x={v.cx} y={top + h / 2 + SEAT} w={shelf} />
       {label(bottom, ko ? "아는 열" : "columns we know", "known")}
-      <Shelf key="bottom" x={v.cx} y={bottom + h / 2 + 5} w={shelf} />
+      <Shelf key="bottom" x={v.cx} y={bottom + h / 2 + SEAT} w={shelf} />
       {rules.map((r, i) => {
         const used = s.used.includes(i);
         const blocked = s.blocked.includes(i);
@@ -61,7 +60,6 @@ function draw(s: KeyState, v: StageView, ko: boolean) {
             y={v.pick(v.cy + 4, spread(v.cy + 2, rules.length, rh + 10, i))}
             w={rw}
             h={rh}
-            depth={v.pick(8, 6)}
             mono={false}
             size={v.pick(n > 3 ? 18 : 20, 14)}
             tone={used ? "active" : blocked ? "danger" : "dark"}
@@ -115,16 +113,8 @@ function draw(s: KeyState, v: StageView, ko: boolean) {
   );
 }
 
-export function CandidateKeysScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "어떤 열을 알면 줄 하나가 정해지나" : "Which columns identify one row?"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "어떤 열을 알면 줄 하나가 정해지나", en: "Which columns identify one row?" },
+  { scenarios, describe },
+  draw,
+);

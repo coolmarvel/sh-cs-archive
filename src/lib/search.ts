@@ -37,12 +37,20 @@ export function normalize(text: string): string {
   return text.toLowerCase().replace(/[\s\-_/.,()·:]/g, "");
 }
 
+/** 색인의 글을 다듬은 것. 한 글자 칠 때마다 수천 줄을 다시 다듬지 않게 기억한다 */
+const folded = new Map<string, string>();
+function fold(text: string): string {
+  let out = folded.get(text);
+  if (out === undefined) folded.set(text, (out = normalize(text)));
+  return out;
+}
+
 export function searchDocs(docs: readonly SearchDoc[], query: string, limit = 40): SearchHit[] {
   const q = normalize(query);
   if (!q) return [];
   const hits: SearchHit[] = [];
   docs.forEach((doc, d) => {
-    const matches = (text: string) => normalize(text).includes(q);
+    const matches = (text: string) => fold(text).includes(q);
     if (doc.page) {
       // 페이지는 자기 이름으로만: "운영체제" 로 찾을 때 그 아래 묶음 페이지가 모두 딸려 나오지 않게
       if (matches(doc.title))

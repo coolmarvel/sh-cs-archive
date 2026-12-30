@@ -2,19 +2,19 @@
 
 // 자원 할당 그래프와 기다림 그래프 (레슨 wait-for-graph).
 // 단일 자원 RAG -> WFG 축약, 고리 없는 사슬(T1 -> T2 -> T3), 다중 자원(R1 2개, R2 1개) 고리 해소를 그린다.
+import { Fragment } from "react";
 import {
   Block,
   Pill,
   Say,
-  ScenePlayer,
   Wire,
   Zone,
+  scene,
   spread,
   type Point,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type NodeId, type WaitGraphState } from "./frames";
 
 function edgeTone(
@@ -27,7 +27,7 @@ function edgeTone(
 }
 
 function actors(s: WaitGraphState, v: StageView, ko: boolean) {
-  const pillSize = v.pick(16, 12);
+  const pillSize = v.pick(19, 13);
   const pillH = pillSize * 1.75;
   const zoneW = v.pick(840, 376);
   const zoneH = v.pick(350, 326);
@@ -179,7 +179,6 @@ function actors(s: WaitGraphState, v: StageView, ko: boolean) {
             y={p.y}
             w={sz.w}
             h={sz.h}
-            depth={v.pick(8, 5)}
             tone={s.nodeTone[id]}
             label={labelOf(id)}
             sub={s.nodeSub[id]}
@@ -232,10 +231,10 @@ function actors(s: WaitGraphState, v: StageView, ko: boolean) {
           }
         }
         return (
-          <g key={`edge-${e.from}-${e.to}-${idx}`}>
+          <Fragment key={`edge-${e.from}-${e.to}-${idx}`}>
             <Wire from={a} to={b} tone={t} arrow broken={e.kind === "want"} />
             {showLabel && <Say x={lx} y={ly} text={edgeLabel} tone={t} size={v.pick(15, 12)} />}
-          </g>
+          </Fragment>
         );
       })}
       <Pill
@@ -250,16 +249,8 @@ function actors(s: WaitGraphState, v: StageView, ko: boolean) {
   );
 }
 
-export function WaitForGraphScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "자원 할당 그래프와 기다림 그래프" : "Resource allocation and wait-for graphs"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(state, view) => actors(state, view, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "자원 할당 그래프와 기다림 그래프", en: "Resource allocation and wait-for graphs" },
+  { scenarios, describe },
+  actors,
+);

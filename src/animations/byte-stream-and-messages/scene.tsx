@@ -7,12 +7,11 @@ import {
   Gauge,
   Pill,
   Say,
-  ScenePlayer,
   Wire,
+  scene,
   type Point,
   type StageView,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   TAGGED,
   WORD,
@@ -93,6 +92,7 @@ function Compare({ s, v, ko }: { s: CompareState; v: StageView; ko: boolean }) {
         to={{ x: road.x + v.pick(136, 90), y: road.y + h / 2 + v.pick(12, 9) }}
         tone="violet"
         active={s.writes > s.udp.length}
+        free
       />
       {[...WORD].map((ch, i) => {
         const done = s.tcp.length > 0;
@@ -109,7 +109,6 @@ function Compare({ s, v, ko }: { s: CompareState; v: StageView; ko: boolean }) {
             y={at.y}
             w={cell - 2}
             h={h}
-            depth={v.pick(10, 7)}
             tone={done ? "done" : "active"}
             label={ch}
             size={size}
@@ -127,7 +126,6 @@ function Compare({ s, v, ko }: { s: CompareState; v: StageView; ko: boolean }) {
             y={at.y}
             w={m.length * cell - 2}
             h={h}
-            depth={v.pick(10, 7)}
             tone={done ? "done" : "violet"}
             label={m}
             size={size}
@@ -142,7 +140,7 @@ function Compare({ s, v, ko }: { s: CompareState; v: StageView; ko: boolean }) {
           y={spot("tcp", 2).y + v.pick(64, 48)}
           text={nth(i)}
           tone="done"
-          size={v.pick(17, 13)}
+          size={v.pick(18, 13)}
           after={1}
         />
       ))}
@@ -153,7 +151,7 @@ function Compare({ s, v, ko }: { s: CompareState; v: StageView; ko: boolean }) {
           y={spot("udp", 2).y + v.pick(64, 48)}
           text={nth(i)}
           tone="done"
-          size={v.pick(17, 13)}
+          size={v.pick(18, 13)}
           after={1}
         />
       ))}
@@ -195,7 +193,7 @@ function Framed({ s, v, ko }: { s: FramedState; v: StageView; ko: boolean }) {
             key={`want-${i}`}
             x={cellX(v.cx, sizes, cell, gap, i)}
             y={y[2]}
-            w={cell - 6}
+            w={cell - 4}
             h={h}
             tone="ghost"
             label="?"
@@ -218,7 +216,6 @@ function Framed({ s, v, ko }: { s: FramedState; v: StageView; ko: boolean }) {
             y={at.y}
             w={cell - 4}
             h={h}
-            depth={v.pick(12, 8)}
             tone={c.length ? "focus" : taken ? "done" : "active"}
             label={c.text}
             size={v.pick(32, 22)}
@@ -231,21 +228,12 @@ function Framed({ s, v, ko }: { s: FramedState; v: StageView; ko: boolean }) {
   );
 }
 
-export function ByteStreamAndMessagesScene() {
-  const ko = useLocale() === "ko";
-  return (
-    <ScenePlayer
-      title={
-        ko
-          ? "TCP 는 이어진 바이트, UDP 는 낱개 봉투"
-          : "TCP: a line of bytes. UDP: separate envelopes"
-      }
-      scenarios={scenarios(ko ? "ko" : "en")}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.kind === "compare" ? <Compare s={s} v={v} ko={ko} /> : <Framed s={s} v={v} ko={ko} />
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  {
+    ko: "TCP 는 이어진 바이트, UDP 는 낱개 봉투",
+    en: "TCP: a line of bytes. UDP: separate envelopes",
+  },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.kind === "compare" ? <Compare s={s} v={v} ko={ko} /> : <Framed s={s} v={v} ko={ko} />,
+);

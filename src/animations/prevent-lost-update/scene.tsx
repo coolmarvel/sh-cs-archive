@@ -3,9 +3,8 @@
 // 갱신 손실을 막는 세 방법 (DB-004). T1 과 T2 사이에 데이터베이스가 있다. 쪽마다 위(좁은 화면은 왼쪽)가 읽은 값, 아래(오른쪽)가 쓸 값이다.
 // 파란 구역이 이번에 움직인 쪽, 파란 상자가 보낸 문장, 초록이 확정된 A 와 다 들어간 돈, 회색이 읽어 둔 값과 아직 쓰지 않은 셈과 보내기 전의 문장, 보라가 확정 전에 쓴 값과 고친 줄이 하나라는 표시,
 // 주황이 방금 읽거나 확정한 값과 화살표와 줄을 붙든 표시, 빨강이 기다림과 고친 줄이 없다는 표시다.
-import { Block, Card, Pill, ScenePlayer, Wire, cardHeight } from "@/components/stage";
+import { Block, Card, Pill, Wire, cardHeight, scene } from "@/components/stage";
 import type { Point, StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { BOTH, PUTS, type Who } from "../lost-update/deposit";
 import { drawSeats, seats } from "../transaction-all-or-nothing/trio";
 import type { FixState } from "./fix";
@@ -277,16 +276,8 @@ function draw(s: FixState, v: StageView, ko: boolean) {
   );
 }
 
-export function PreventLostUpdateScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "두 입금이 모두 들어가게 하는 세 방법" : "Three ways to get both deposits in"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "두 입금이 모두 들어가게 하는 세 방법", en: "Three ways to get both deposits in" },
+  { scenarios, describe },
+  draw,
+);

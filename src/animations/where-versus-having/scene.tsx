@@ -1,9 +1,8 @@
 "use client";
 
 // WHERE 와 HAVING (DB-002). 주황이 지금 묻는 조건, 초록이 지난 줄과 남은 무리, 빨강이 빠진 줄과 무리, 청록이 무리에 담긴 줄이다.
-import { Block, ScenePlayer } from "@/components/stage";
+import { Block, scene } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { ORDERS } from "@/animations/join-pairs-rows/shop";
 import { drawPiles, pileLayout, type Item, type Pile } from "../group-by-piles/piles";
 import { customerLabel, orderSub, totals } from "../group-by-piles/scene";
@@ -47,7 +46,6 @@ function clauses(s: FilterState, v: StageView, ko: boolean) {
       y={y}
       w={w}
       h={h}
-      depth={8}
       size={v.pick(20, 13)}
       mono={false}
       label={c.text}
@@ -98,16 +96,8 @@ function draw(s: FilterState, v: StageView, ko: boolean) {
   );
 }
 
-export function WhereVersusHavingScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "줄을 거르기와 무리를 거르기" : "Filtering rows, filtering piles"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "줄을 거르기와 무리를 거르기", en: "Filtering rows, filtering piles" },
+  { scenarios, describe },
+  draw,
+);

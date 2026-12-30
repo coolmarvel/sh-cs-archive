@@ -1,25 +1,24 @@
 "use client";
 
 // trylock 물러서기와 라이브락 (레슨 trylock-and-livelock).
-// 위 줄: T1 카드, 잠금 A/B 구역, T2 카드(좁은 화면은 T1/T2 나란히 + 아래 잠금 구역). 아래: 시각·재시도 카운터 + 결과 알약.
+// 위 줄: T1 카드, 잠금 A/B 구역, T2 카드(좁은 화면은 T1/T2 나란히 + 아래 잠금 구역). 아래: 시각, 재시도 카운터 + 결과 알약.
 import {
   Block,
   Card,
   Cross,
   Pill,
-  ScenePlayer,
   Zone,
   cardHeight,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type TrylockState } from "./frames";
 
 function actors(s: TrylockState, v: StageView, ko: boolean) {
-  const cardSize = v.pick(16, 12);
-  const pillSize = v.pick(16, 12);
+  const cardSize = v.pick(20, 14);
+  const pillSize = v.pick(19, 13);
   const pillH = pillSize * 1.75;
   const threadW = v.pick(262, 178);
   const threadH = cardHeight(2, cardSize, true);
@@ -83,9 +82,6 @@ function actors(s: TrylockState, v: StageView, ko: boolean) {
       {(["A", "B"] as const).map((lid, i) => {
         const own = lid === "A" ? s.ownerA : s.ownerB;
         const x = spread(lockPos.x, 2, lockGap, i);
-        const showX =
-          (lid === "A" && (s.ebusyOn === "T2" || s.ebusyOn === "both")) ||
-          (lid === "B" && s.ebusyOn === "both");
         return (
           <Block
             key={`lock-${lid}`}
@@ -93,30 +89,23 @@ function actors(s: TrylockState, v: StageView, ko: boolean) {
             y={lockY}
             w={lockW}
             h={lockH}
-            depth={v.pick(8, 5)}
             tone={lockTone(own)}
             lift={s.liftedLock === lid}
-            label={showX ? "" : lid}
-            sub={
-              showX
-                ? undefined
-                : own
-                  ? ko
-                    ? `주인 ${own}`
-                    : `own ${own}`
-                  : ko
-                    ? "비어 있음"
-                    : "free"
-            }
-            size={v.pick(18, 14)}
+            label={lid}
+            sub={own ? `${ko ? "주인" : "own"} ${own}` : ko ? "비어 있음" : "free"}
+            size={v.pick(20.5, 15)}
           />
         );
       })}
-      {(s.ebusyOn === "T2" || s.ebusyOn === "both") && (
-        <Cross key="cross-A" x={spread(lockPos.x, 2, lockGap, 0)} y={lockY} r={v.pick(16, 12)} />
-      )}
-      {s.ebusyOn === "both" && (
-        <Cross key="cross-B" x={spread(lockPos.x, 2, lockGap, 1)} y={lockY} r={v.pick(16, 12)} />
+      {(["A", "B"] as const).map((lid, i) =>
+        s.ebusyOn === "both" || (s.ebusyOn === "T2" && lid === "A") ? (
+          <Cross
+            key={`cross-${lid}`}
+            x={spread(lockPos.x, 2, lockGap, i) + lockW / 2 - v.pick(3, 2)}
+            y={lockY - lockH / 2 + v.pick(2, 1)}
+            r={v.pick(14, 10)}
+          />
+        ) : null,
       )}
       <Card
         key="card-T1"
@@ -124,7 +113,6 @@ function actors(s: TrylockState, v: StageView, ko: boolean) {
         y={t1Pos.y}
         w={threadW}
         size={cardSize}
-        depth={v.pick(10, 6)}
         tone={s.t1Tone}
         title={ko ? "스레드 T1" : "Thread T1"}
         rows={[
@@ -138,7 +126,6 @@ function actors(s: TrylockState, v: StageView, ko: boolean) {
         y={t2Pos.y}
         w={threadW}
         size={cardSize}
-        depth={v.pick(10, 6)}
         tone={s.t2Tone}
         title={ko ? "스레드 T2" : "Thread T2"}
         rows={[
@@ -152,10 +139,9 @@ function actors(s: TrylockState, v: StageView, ko: boolean) {
         y={statY}
         w={v.pick(204, 162)}
         h={statH}
-        depth={v.pick(6, 4)}
         tone="dark"
         label={ko ? `시각: ${s.timeMs} ms` : `Time: ${s.timeMs} ms`}
-        size={v.pick(16, 12)}
+        size={v.pick(21, 15)}
       />
       <Block
         key="stat-retry"
@@ -163,10 +149,9 @@ function actors(s: TrylockState, v: StageView, ko: boolean) {
         y={statY}
         w={v.pick(204, 162)}
         h={statH}
-        depth={v.pick(6, 4)}
         tone={s.retries >= 4 ? "danger" : s.retries > 0 ? "focus" : "dark"}
         label={ko ? `EBUSY 재시도: ${s.retries}회` : `EBUSY retries: ${s.retries}`}
-        size={v.pick(16, 12)}
+        size={v.pick(21, 15)}
       />
       <Pill
         key="verdict"
@@ -180,16 +165,8 @@ function actors(s: TrylockState, v: StageView, ko: boolean) {
   );
 }
 
-export function TrylockAndLivelockScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "trylock 물러서기와 라이브락" : "trylock back-off and livelock"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(state, view) => actors(state, view, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "trylock 물러서기와 라이브락", en: "trylock back-off and livelock" },
+  { scenarios, describe },
+  actors,
+);

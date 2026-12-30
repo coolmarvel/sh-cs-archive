@@ -1,9 +1,8 @@
 "use client";
 
 // 해시 조인 (DB-010). 청록이 해시 표를 만드는 손님, 파랑이 지금 묻는 주문, 초록이 짝이 된 줄, 회색이 아직 읽지 않은 줄, 빨강이 짝이 없어 빠진 주문, 보라가 NULL 을 채워 남긴 줄이다.
-import { Block, Pill, Say, ScenePlayer, Wire, Zone, spread } from "@/components/stage";
+import { Block, Pill, Say, Wire, Zone, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { CUSTOMERS, ORDERS, nameOf } from "../join-pairs-rows/shop";
 import { drawTable, rowsHeight, tableBox, type Table } from "../join-pairs-rows/shop-actors";
 import {
@@ -31,15 +30,23 @@ function table(s: Of<"table">, v: StageView, ko: boolean) {
   const asked = now ? probe(now, slots) : undefined;
   const met = matchedIds(s);
   const out = outRows(s);
-  const tall = rowsHeight(full ? 5 : 4, size);
+  const slotW = v.pick(170, 84);
+  const slotH = v.pick(54, 44);
+  const slotGap = v.pick(14, 8);
+  // 칸 줄은 표의 머리글 바로 밑에서 시작한다
+  const slotsTop = size * 1.75;
+  const tall = Math.max(
+    rowsHeight(full ? 5 : 4, size),
+    slotsTop + SLOTS * slotH + (SLOTS - 1) * slotGap,
+  );
   const bar = v.pick(30, 24);
-  const gap = v.pick(40, 34);
+  const gap = v.pick(32, 26);
   const top = v.cy - (tall + (full ? 0 : gap + bar)) / 2;
   const orders: Table = {
     key: "orders",
     title: ko ? "주문 표" : "orders",
     x: v.pick(158, 64),
-    top: full ? v.cy - rowsHeight(4, size) / 2 : top,
+    top,
     size,
     cols: [
       { label: ko ? "주문" : "order", w: v.pick(90, 46) },
@@ -95,12 +102,8 @@ function table(s: Of<"table">, v: StageView, ko: boolean) {
       };
   const a = tableBox(orders);
   const b = tableBox(right);
-  const slotW = v.pick(170, 84);
-  const slotH = v.pick(52, 38);
   const slotX = (a.right + b.left) / 2 + v.pick(2, 1);
-  const slotsTop = v.pick(54, 36);
-  const slotY = (i: number) =>
-    spread(top + tall / 2 + slotsTop / 2, SLOTS, slotH + v.pick(18, 12), i);
+  const slotY = (i: number) => top + slotsTop + slotH / 2 + i * (slotH + slotGap);
   return (
     <>
       {drawTable(orders)}
@@ -108,7 +111,7 @@ function table(s: Of<"table">, v: StageView, ko: boolean) {
       <Say
         key="slots"
         x={slotX}
-        y={slotY(0) - slotH / 2 - v.pick(26, 17)}
+        y={top + size * 0.6}
         size={v.pick(20, 13)}
         text={ko ? "해시 표(메모리)" : "hash table"}
         tone="teal"
@@ -125,7 +128,6 @@ function table(s: Of<"table">, v: StageView, ko: boolean) {
             y={slotY(i)}
             w={slotW}
             h={slotH}
-            depth={v.pick(7, 4)}
             size={v.pick(21, 13)}
             mono={false}
             label={c ? `${c.id} ${nameOf(c, ko)}` : undefined}
@@ -208,7 +210,6 @@ function table(s: Of<"table">, v: StageView, ko: boolean) {
 function pieces(s: Of<"pieces">, v: StageView, ko: boolean) {
   const box = v.pick(56, 42);
   const gapX = v.pick(16, 9);
-  const depth = v.pick(8, 5);
   const zoneW = v.pick(410, 366);
   const zoneH = v.pick(150, 104);
   const rowH = v.pick(64, 46);
@@ -295,7 +296,7 @@ function pieces(s: Of<"pieces">, v: StageView, ko: boolean) {
           y={topY}
           w={v.pick(420, 296)}
           h={box}
-          size={v.pick(19, 13)}
+          size={v.pick(21, 15)}
           mono={false}
           label={ko ? "다 읽음" : "all read"}
           tone="ghost"
@@ -308,7 +309,7 @@ function pieces(s: Of<"pieces">, v: StageView, ko: boolean) {
           y={lowY}
           w={v.pick(420, 296)}
           h={box}
-          size={v.pick(19, 13)}
+          size={v.pick(21, 15)}
           mono={false}
           label={ko ? "다 읽음" : "all read"}
           tone="ghost"
@@ -321,7 +322,6 @@ function pieces(s: Of<"pieces">, v: StageView, ko: boolean) {
             {...c.at}
             w={box}
             h={box}
-            depth={depth}
             size={v.pick(24, 17)}
             label={String(c.id)}
             tone={split && !c.inMemory ? "dark" : "teal"}
@@ -335,7 +335,6 @@ function pieces(s: Of<"pieces">, v: StageView, ko: boolean) {
             {...o.at}
             w={box}
             h={box}
-            depth={depth}
             size={v.pick(24, 17)}
             label={String(o.id)}
             tone={o.done ? "done" : asked ? "dark" : "active"}
@@ -347,18 +346,8 @@ function pieces(s: Of<"pieces">, v: StageView, ko: boolean) {
   );
 }
 
-export function HashJoinScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={
-        ko ? "해시 표를 만들고 한 칸씩 묻기" : "Build a hash table, then ask one slot at a time"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "table" ? table(s, v, ko) : pieces(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "해시 표를 만들고 한 칸씩 묻기", en: "Build a hash table, then ask one slot at a time" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "table" ? table(s, v, ko) : pieces(s, v, ko)),
+);

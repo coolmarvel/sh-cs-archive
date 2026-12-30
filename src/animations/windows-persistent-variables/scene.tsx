@@ -2,17 +2,7 @@
 
 // 저장된 환경 변수 (OS-005). 첫 시나리오는 왼쪽(좁은 화면은 위)에서 오른쪽으로 레지스트리, 탐색기, 창들이 놓이고,
 // 초록은 새 값을 가진 곳이다. 둘째는 두 목록을 한 목록으로 합친다.
-import {
-  Block,
-  Pill,
-  Say,
-  ScenePlayer,
-  Wire,
-  Zone,
-  type StageView,
-  type Tone,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, Wire, Zone, scene, type StageView, type Tone } from "@/components/stage";
 import {
   describe,
   HOLDERS,
@@ -92,7 +82,7 @@ function Route({ s, v, ko }: { s: RouteState; v: StageView; ko: boolean }) {
         y={v.pick(74, 48)}
         w={v.pick(520, 350)}
         h={v.pick(56, 42)}
-        size={v.pick(21, 14)}
+        size={v.pick(21, 15)}
         mono={/^(echo|setx) /.test(s.command)}
         label={s.command}
         tone="dark"
@@ -110,7 +100,7 @@ function Route({ s, v, ko }: { s: RouteState; v: StageView; ko: boolean }) {
             y={at.y}
             w={w}
             h={h}
-            size={v.pick(20, 14)}
+            size={v.pick(21, 15)}
             mono={false}
             label={names[who]}
             sub={has === undefined ? undefined : has ? VALUE : ko ? "없음" : "not there"}
@@ -182,7 +172,6 @@ function Merge({ s, v, ko }: { s: MergeState; v: StageView; ko: boolean }) {
               y={z.y + row(name)}
               w={v.pick(310, 268)}
               h={v.pick(48, 32)}
-              depth={v.pick(8, 5)}
               size={v.pick(19, 13.5)}
               label={name === "TEMP" ? z.vars.TEMP : z.vars.Path[0]}
               tone={loses ? "dark" : z.tone}
@@ -217,7 +206,6 @@ function Merge({ s, v, ko }: { s: MergeState; v: StageView; ko: boolean }) {
           y={result.y + v.pick(-30, -28)}
           w={v.pick(310, 232)}
           h={v.pick(48, 32)}
-          depth={v.pick(8, 5)}
           size={v.pick(19, 13.5)}
           label={all.TEMP}
           tone="focus"
@@ -234,7 +222,6 @@ function Merge({ s, v, ko }: { s: MergeState; v: StageView; ko: boolean }) {
               y={result.y + v.pick(44, 14 + i * 38)}
               w={v.pick(i ? 210 : 310, 232)}
               h={v.pick(48, 32)}
-              depth={v.pick(8, 5)}
               size={v.pick(19, 13.5)}
               label={folder}
               tone={i ? "focus" : "active"}
@@ -253,7 +240,7 @@ function Merge({ s, v, ko }: { s: MergeState; v: StageView; ko: boolean }) {
               y={result.y + v.pick(86, 14 + i * 38)}
               text={ko ? `${i + 1}번째` : i ? "2nd" : "1st"}
               tone={i ? "idle" : "done"}
-              size={v.pick(16, 12)}
+              size={v.pick(18, 12.5)}
             />
           ))
         : null}
@@ -261,16 +248,8 @@ function Merge({ s, v, ko }: { s: MergeState; v: StageView; ko: boolean }) {
   );
 }
 
-export function WindowsPersistentVariablesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "저장된 변수가 창에 닿기까지" : "How stored variables reach a window"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "route" ? Route({ s, v, ko }) : Merge({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "저장된 변수가 창에 닿기까지", en: "How stored variables reach a window" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "route" ? Route({ s, v, ko }) : Merge({ s, v, ko })),
+);

@@ -42,9 +42,9 @@ interface Cell {
 }
 
 export const cellSize = (v: StageView) => ({
-  w: v.pick(44, 21),
+  w: v.pick(44, 19.5),
   h: v.pick(44, 34),
-  gap: v.pick(5, 1.5),
+  gap: v.pick(5, 3),
   pad: v.pick(8, 3),
   text: v.pick(21, 13),
 });
@@ -93,7 +93,6 @@ export function treeActors(v: StageView, root: Page, look: TreeLook) {
   const places = placesOf(v, root, look);
   const levels = levelsOf(root);
   const pages = levels.flat();
-  const depth = v.pick(6, 3.5);
   const leaves = levels[levels.length - 1];
   return [
     ...pages.flatMap((p) =>
@@ -181,7 +180,6 @@ export function treeActors(v: StageView, root: Page, look: TreeLook) {
             y={at.y + v.pick(1, 0.5)}
             w={c.w}
             h={c.h}
-            depth={depth}
             size={c.text}
             label={cell.label}
             tone={cell.tone ?? (isLeaf(p) ? "idle" : "teal")}

@@ -86,7 +86,6 @@ export function heapActors(v: StageView, items: readonly Item[], look: HeapLook)
           y={p.y}
           w={w}
           h={h}
-          depth={v.pick(8, 5)}
           size={v.pick(25, 17)}
           label={item.label ?? String(item.key)}
           tone={look.tone(i)}
@@ -134,7 +133,6 @@ export function heapActors(v: StageView, items: readonly Item[], look: HeapLook)
           y={c.y}
           w={c.w}
           h={place.cellH}
-          depth={0}
           tone="ghost"
         />
       );
@@ -148,7 +146,6 @@ export function heapActors(v: StageView, items: readonly Item[], look: HeapLook)
           y={c.y}
           w={c.w}
           h={place.cellH}
-          depth={v.pick(7, 4)}
           size={v.pick(23, 16)}
           label={item.label ?? String(item.key)}
           tone={look.tone(i)}

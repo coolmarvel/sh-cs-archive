@@ -1,21 +1,11 @@
 "use client";
 
 // 나무 하나: 왜 리눅스에는 C: 드라이브가 없나 (레슨 single-root-tree).
-import {
-  Block,
-  Pill,
-  Say,
-  ScenePlayer,
-  Wire,
-  Zone,
-  spread,
-  type StageView,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, Wire, Zone, scene, spread, type StageView } from "@/components/stage";
 import { describe, scenarios, type SingleRootState } from "./frames";
 
 function actors(s: SingleRootState, v: StageView, ko: boolean) {
-  const pillSize = v.pick(16, 12);
+  const pillSize = v.pick(19, 13);
   const pillH = pillSize * 1.75;
 
   const zW = v.pick(840, 376);
@@ -29,9 +19,9 @@ function actors(s: SingleRootState, v: StageView, ko: boolean) {
   const botY = startY + topH + g1 + botH / 2;
   const pillY = startY + topH + g1 + botH + g2 + pillH / 2;
 
-  const tw = v.pick(280, 162);
+  const tw = v.pick(280, 154);
   const nh = v.pick(70, 58);
-  const tGap = v.pick(360, 186);
+  const tGap = v.pick(360, 196);
   const topBoxY = topY + v.pick(14, 14);
 
   const bw = v.pick(220, 108);
@@ -87,12 +77,11 @@ function actors(s: SingleRootState, v: StageView, ko: boolean) {
         y={topBoxY}
         w={tw}
         h={nh}
-        depth={v.pick(8, 4)}
         tone={s.topLeftTone}
         lift={s.step === 0 || s.step === 3}
         label={s.topLeft}
         sub={s.topLeftSub}
-        size={v.pick(16, 12)}
+        size={v.pick(21, 15)}
       />
       <Block
         key="b-tr"
@@ -100,12 +89,11 @@ function actors(s: SingleRootState, v: StageView, ko: boolean) {
         y={topBoxY}
         w={tw}
         h={nh}
-        depth={v.pick(8, 4)}
         tone={s.topRightTone}
         lift={s.step >= 1}
         label={s.topRight}
         sub={s.topRightSub}
-        size={v.pick(16, 12)}
+        size={v.pick(21, 15)}
       />
       {s.mode === "same-open" ? (
         <Wire
@@ -125,12 +113,11 @@ function actors(s: SingleRootState, v: StageView, ko: boolean) {
         y={botBoxY}
         w={bw}
         h={nh}
-        depth={v.pick(8, 4)}
         tone={s.b0Tone}
         lift={s.activeTarget === 0}
         label={s.b0}
         sub={s.b0Sub}
-        size={v.pick(16, 12)}
+        size={v.pick(21, 15)}
       />
       <Block
         key="b-1"
@@ -138,12 +125,11 @@ function actors(s: SingleRootState, v: StageView, ko: boolean) {
         y={botBoxY}
         w={bw}
         h={nh}
-        depth={v.pick(8, 4)}
         tone={s.b1Tone}
         lift={s.activeTarget === 1}
         label={s.b1}
         sub={s.b1Sub}
-        size={v.pick(16, 12)}
+        size={v.pick(21, 15)}
       />
       <Block
         key="b-2"
@@ -151,12 +137,11 @@ function actors(s: SingleRootState, v: StageView, ko: boolean) {
         y={botBoxY}
         w={bw}
         h={nh}
-        depth={v.pick(8, 4)}
         tone={s.b2Tone}
         lift={s.activeTarget === 2}
         label={s.b2}
         sub={s.b2Sub}
-        size={v.pick(16, 12)}
+        size={v.pick(21, 15)}
       />
       {s.mode === "one-tree" && s.step === 0 ? (
         <>
@@ -198,16 +183,8 @@ function actors(s: SingleRootState, v: StageView, ko: boolean) {
   );
 }
 
-export function SingleRootTreeScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "단일 루트 나무와 VFS 마운트 분기" : "Single root tree & VFS dispatch"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(state, view) => actors(state, view, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "단일 루트 나무와 VFS 마운트 분기", en: "Single root tree & VFS dispatch" },
+  { scenarios, describe },
+  actors,
+);

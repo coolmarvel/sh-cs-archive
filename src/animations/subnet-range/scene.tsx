@@ -6,24 +6,16 @@ import {
   Block,
   Device,
   Pill,
+  SEAT,
   Say,
-  ScenePlayer,
   Shelf,
   Wire,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
-import {
-  PREFIX,
-  describe,
-  scenarios,
-  type RangeState,
-  type Role,
-  type RowState,
-  type SieveState,
-} from "./frames";
+import { PREFIX, describe, scenarios, type Role, type RowState, type SieveState } from "./frames";
 
 function Sieve({ s, v, ko }: { s: SieveState; v: StageView; ko: boolean }) {
   const x = (j: number) => spread(v.cx, 8, v.pick(66, 42), j);
@@ -34,7 +26,7 @@ function Sieve({ s, v, ko }: { s: SieveState; v: StageView; ko: boolean }) {
     mask: v.pick(212, 168) + drop,
     out: v.pick(318, 262) + drop,
   };
-  const tile = { w: v.pick(54, 34), h: v.pick(68, 46), depth: v.pick(9, 5), size: v.pick(32, 22) };
+  const tile = { w: v.pick(54, 34), h: v.pick(68, 46), size: v.pick(32, 22) };
   const isNet = (j: number) => 24 + j < PREFIX;
   const value = (bits: readonly (number | null)[]) =>
     bits.some((b) => b === null) ? null : parseInt(bits.join(""), 2);
@@ -65,7 +57,6 @@ function Sieve({ s, v, ko }: { s: SieveState; v: StageView; ko: boolean }) {
             y={r.y}
             w={122}
             h={56}
-            depth={8}
             tone="dark"
             label={r.name}
             mono={false}
@@ -84,7 +75,6 @@ function Sieve({ s, v, ko }: { s: SieveState; v: StageView; ko: boolean }) {
                 y={r.y}
                 w={122}
                 h={68}
-                depth={9}
                 tone={r.id === "out" ? "focus" : "dark"}
                 label={String(r.value)}
                 size={38}
@@ -209,7 +199,7 @@ function Row({ s, v, ko }: { s: RowState; v: StageView; ko: boolean }) {
       <Shelf
         key={`shelf-${n}`}
         x={v.cx}
-        y={y + h / 2 + v.pick(12, 9)}
+        y={y + h / 2 + SEAT}
         w={pitch * (n - 1) + w + v.pick(44, 14)}
       />
       {s.counted && kind === "router" ? (
@@ -287,16 +277,8 @@ function Row({ s, v, ko }: { s: RowState; v: StageView; ko: boolean }) {
   );
 }
 
-export function SubnetRangeScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer<RangeState>
-      title={ko ? "서브넷의 첫 주소와 끝 주소" : "The first and last address of a subnet"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "sieve" ? Sieve({ s, v, ko }) : Row({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "서브넷의 첫 주소와 끝 주소", en: "The first and last address of a subnet" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "sieve" ? Sieve({ s, v, ko }) : Row({ s, v, ko })),
+);

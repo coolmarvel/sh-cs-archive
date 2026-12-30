@@ -2,6 +2,7 @@
 import type { Scenario } from "@/components/stage";
 import type { Locale } from "@/lib/i18n/config";
 import type { Frame } from "@/lib/player/player";
+import type { FourState } from "../linux-signals-and-defaults/four-boxes";
 import {
   applyExec,
   applyFork,
@@ -10,24 +11,9 @@ import {
   type SigProc,
 } from "../linux-signals-and-defaults/model";
 
-export interface HandlerState {
+export interface HandlerState extends FourState {
   mode: "safety" | "mask-exec";
   step: number;
-  topLLabel: string;
-  topLSub: string;
-  topLTone: "idle" | "active" | "done" | "focus" | "danger" | "dark";
-  topRLabel: string;
-  topRSub: string;
-  topRTone: "idle" | "active" | "done" | "focus" | "danger" | "dark";
-  botLLabel: string;
-  botLSub: string;
-  botLTone: "idle" | "active" | "done" | "focus" | "danger" | "dark";
-  botRLabel: string;
-  botRSub: string;
-  botRTone: "idle" | "active" | "done" | "focus" | "danger" | "dark";
-  rightBlocked: boolean;
-  verdict: string;
-  verdictTone: "idle" | "active" | "done" | "focus" | "danger" | "violet";
 }
 
 function buildSafety(ko: boolean): Frame<HandlerState>[] {

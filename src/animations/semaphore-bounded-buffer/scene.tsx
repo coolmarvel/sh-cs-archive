@@ -7,15 +7,15 @@ import {
   Block,
   Card,
   Pill,
-  ScenePlayer,
+  SEAT,
   Shelf,
   Zone,
   cardHeight,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type SemBufState, type SemName, type Status } from "./frames";
 
 const SEMS: readonly SemName[] = ["empty", "mutex", "full"];
@@ -46,12 +46,12 @@ function cardTone(st: Status, active: boolean, deadlock: boolean): Tone {
 function actors(s: SemBufState, v: StageView, ko: boolean) {
   const size = v.pick(16, 12);
   const semSize = v.pick(16, 12);
-  const pillSize = v.pick(16, 12);
+  const pillSize = v.pick(19, 13);
   const pillH = pillSize * 1.75;
   const threadW = v.pick(228, 182);
   const threadH = cardHeight(2, size, true);
   const bufW = v.pick(260, 376);
-  const bufH = v.pick(132, 86);
+  const bufH = v.pick(132, 92);
   const semW = v.pick(220, 120);
   const semH = cardHeight(2, semSize, true);
 
@@ -63,7 +63,7 @@ function actors(s: SemBufState, v: StageView, ko: boolean) {
   let semGap: number;
 
   if (v.narrow) {
-    const g = 14;
+    const g = 12;
     const total = threadH + g + bufH + g + semH + g + pillH;
     const top = (v.h - total) / 2;
     pPos = { x: v.cx - 96, y: top + threadH / 2 };
@@ -90,7 +90,7 @@ function actors(s: SemBufState, v: StageView, ko: boolean) {
   const slotW = v.pick(84, 72);
   const slotH = v.pick(54, 38);
   const slotGap = v.pick(104, 96);
-  const slotY = bufPos.y + v.pick(8, 6);
+  const slotY = bufPos.y + v.pick(8, 10);
 
   const botText = s.deadlock
     ? ko
@@ -112,7 +112,7 @@ function actors(s: SemBufState, v: StageView, ko: boolean) {
         tone={s.touchedSlot !== null ? "active" : "idle"}
         on={s.touchedSlot !== null}
       />
-      <Shelf key="shelf" x={bufPos.x} y={slotY + slotH / 2 + v.pick(9, 7)} w={v.pick(204, 186)} />
+      <Shelf key="shelf" x={bufPos.x} y={slotY + slotH / 2 + SEAT} w={v.pick(204, 186)} />
       {[0, 1].map((i) => {
         const val = s.buf[i];
         const x = spread(bufPos.x, 2, slotGap, i);
@@ -123,7 +123,6 @@ function actors(s: SemBufState, v: StageView, ko: boolean) {
             y={slotY}
             w={slotW}
             h={slotH}
-            depth={v.pick(9, 6)}
             tone={val === null ? "ghost" : s.touchedSlot === i ? "focus" : "teal"}
             lift={s.touchedSlot === i}
             label={val ?? ""}
@@ -137,7 +136,6 @@ function actors(s: SemBufState, v: StageView, ko: boolean) {
         y={pPos.y}
         w={threadW}
         size={size}
-        depth={v.pick(10, 6)}
         tone={cardTone(s.p.status, s.actor === "P", s.deadlock)}
         lift={s.actor === "P"}
         title={ko ? "생산자 P" : "Producer P"}
@@ -161,7 +159,6 @@ function actors(s: SemBufState, v: StageView, ko: boolean) {
         y={cPos.y}
         w={threadW}
         size={size}
-        depth={v.pick(10, 6)}
         tone={cardTone(s.c.status, s.actor === "C", s.deadlock)}
         lift={s.actor === "C"}
         title={ko ? "소비자 C" : "Consumer C"}
@@ -190,7 +187,6 @@ function actors(s: SemBufState, v: StageView, ko: boolean) {
             y={semY}
             w={semW}
             size={semSize}
-            depth={v.pick(10, 6)}
             tone={semTone}
             lift={changed}
             title={name}
@@ -221,16 +217,8 @@ function actors(s: SemBufState, v: StageView, ko: boolean) {
   );
 }
 
-export function SemaphoreBoundedBufferScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "세마포어 셋의 유한 버퍼" : "Bounded buffer with three semaphores"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: SemBufState, v) => actors(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "세마포어 셋의 유한 버퍼", en: "Bounded buffer with three semaphores" },
+  { scenarios, describe },
+  actors,
+);

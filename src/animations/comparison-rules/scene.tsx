@@ -4,13 +4,13 @@
 import {
   Block,
   Pill,
-  ScenePlayer,
+  SEAT,
   Shelf,
   Wire,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { nameOf } from "../insertion-sort/cards";
 import { describe, scenarios, type Link, type RuleState } from "./frames";
 
@@ -55,12 +55,7 @@ function draw(s: RuleState, v: StageView, ko: boolean) {
           />
         );
       })}
-      <Shelf
-        key="shelf"
-        x={v.cx}
-        y={y + h / 2 + v.pick(11, 9)}
-        w={(n - 1) * step + w + v.pick(30, 12)}
-      />
+      <Shelf key="shelf" x={v.cx} y={y + h / 2 + SEAT} w={(n - 1) * step + w + v.pick(30, 12)} />
       {s.line.map((c, i) => (
         <Block
           key={c.id}
@@ -96,16 +91,8 @@ function draw(s: RuleState, v: StageView, ko: boolean) {
   );
 }
 
-export function ComparisonRulesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "앞뒤를 정하는 규칙" : "Rules that decide who goes first"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "앞뒤를 정하는 규칙", en: "Rules that decide who goes first" },
+  { scenarios, describe },
+  draw,
+);

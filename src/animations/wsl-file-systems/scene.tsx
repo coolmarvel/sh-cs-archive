@@ -2,17 +2,7 @@
 
 // WSL 의 두 파일 나무 (OS-003). 넓은 화면은 왼쪽이 윈도우, 오른쪽이 리눅스, 좁은 화면은 위가 리눅스, 아래가 윈도우다.
 // 첫 시나리오에서만 가운데에 문(파일 서버)이 선다.
-import {
-  Block,
-  Device,
-  Pill,
-  Say,
-  ScenePlayer,
-  Wire,
-  Zone,
-  type StageView,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Device, Pill, Say, Wire, Zone, scene, type StageView } from "@/components/stage";
 import {
   crosses,
   describe,
@@ -103,7 +93,7 @@ function Gate({ s, v, ko }: { s: GateState; v: StageView; ko: boolean }) {
         y={v.pick(78, 40)}
         w={v.pick(600, 340)}
         h={v.pick(54, 36)}
-        size={v.pick(22, 14)}
+        size={v.pick(22, 14.5)}
         label={s.path ?? (ko ? "두 개의 파일 나무" : "two file trees")}
         mono={s.path !== null}
         tone={home ? tone(home) : "dark"}
@@ -118,7 +108,7 @@ function Gate({ s, v, ko }: { s: GateState; v: StageView; ko: boolean }) {
             y={at.y}
             w={v.pick(230, 138)}
             h={v.pick(66, 50)}
-            size={v.pick(20, 13.5)}
+            size={v.pick(21, 15)}
             mono={false}
             label={
               side === "windows"
@@ -163,7 +153,7 @@ function Gate({ s, v, ko }: { s: GateState; v: StageView; ko: boolean }) {
         y={gate.y}
         w={v.pick(112, 150)}
         h={v.pick(116, 34)}
-        size={v.pick(19, 13.5)}
+        size={v.pick(21, 13.5)}
         mono={false}
         label={ko ? "파일 서버" : "file server"}
         tone={far ? "violet" : "dark"}
@@ -384,22 +374,13 @@ function Rights({ s, v, ko }: { s: RightsState; v: StageView; ko: boolean }) {
   );
 }
 
-export function WslFileSystemsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "WSL 의 두 파일 나무" : "The two file trees of WSL"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.kind === "gate"
-          ? Gate({ s, v, ko })
-          : s.kind === "names"
-            ? Names({ s, v, ko })
-            : Rights({ s, v, ko })
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "WSL 의 두 파일 나무", en: "The two file trees of WSL" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.kind === "gate"
+      ? Gate({ s, v, ko })
+      : s.kind === "names"
+        ? Names({ s, v, ko })
+        : Rights({ s, v, ko }),
+);

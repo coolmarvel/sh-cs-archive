@@ -1,5 +1,5 @@
 // 가르기를 층으로 쌓아 보이는 그리기 (DSA-005). 퀵 정렬 장면들이 함께 쓴다. 카드의 칸은 층이 바뀌어도 그대로라서 앉은 기준이 세로로 이어진다.
-import { Block, Pill, Say, Shelf, type StageView } from "@/components/stage";
+import { Block, Pill, Say, SEAT, Shelf, type StageView } from "@/components/stage";
 import { nameOf } from "../insertion-sort/cards";
 import { GROUP_TONE } from "../quick-partition/group-actors";
 import type { LayerRow } from "./frames";
@@ -35,7 +35,7 @@ export function layerActors(
       <Shelf
         key={`shelf${k}`}
         x={x0}
-        y={y0 + k * rowStep + h / 2 + v.pick(8, 7)}
+        y={y0 + k * rowStep + h / 2 + SEAT}
         w={n * step + v.pick(10, 4)}
       />
     )),
@@ -50,7 +50,6 @@ export function layerActors(
             y={y0 + k * rowStep}
             w={w}
             h={h}
-            depth={v.pick(7, 4)}
             size={v.pick(24, 16)}
             mono
             label={nameOf(c)}

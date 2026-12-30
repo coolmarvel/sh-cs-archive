@@ -1,8 +1,7 @@
 "use client";
 
 // A* (DSA-003). 초록이 확정한 칸, 파랑이 이번에 확정한 칸, 보라가 값만 적은 칸, 주황이 찾은 길, 어두운 칸이 벽이다.
-import { Pill, ScenePlayer, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Pill, scene, type StageView, type Tone } from "@/components/stage";
 import { gridActors } from "../bfs-on-a-grid/grid-actors";
 import type { Cell } from "../bfs-on-a-grid/grid";
 import type { Id } from "../graph-dots-and-lines/graph";
@@ -140,16 +139,8 @@ function drawThree(s: AStarState, v: StageView, ko: boolean) {
   );
 }
 
-export function AStarScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "남은 어림을 더해 찾기" : "Searching with a guess of the rest"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "wrong" ? drawThree(s, v, ko) : drawField(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "남은 어림을 더해 찾기", en: "Searching with a guess of the rest" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "wrong" ? drawThree(s, v, ko) : drawField(s, v, ko)),
+);

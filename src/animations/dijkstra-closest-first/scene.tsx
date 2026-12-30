@@ -1,8 +1,7 @@
 "use client";
 
 // 가장 가까운 곳부터 확정한다 (DSA-003). 파랑이 이번에 확정한 곳, 초록이 확정한 곳, 주황이 이번에 적거나 고친 곳이다.
-import { Pill, Say, ScenePlayer, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Pill, Say, scene, type StageView, type Tone } from "@/components/stage";
 import type { Id } from "../graph-dots-and-lines/graph";
 import { TOWN_SIDE, roadActors, townPlace } from "../weighted-paths/road-actors";
 import { TOWN } from "../weighted-paths/roads";
@@ -104,16 +103,8 @@ function drawClock(s: ClosestState, v: StageView, ko: boolean) {
   );
 }
 
-export function DijkstraClosestFirstScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "가장 가까운 곳부터 확정하기" : "Settling the closest place first"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "clock" ? drawClock(s, v, ko) : drawMap(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "가장 가까운 곳부터 확정하기", en: "Settling the closest place first" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "clock" ? drawClock(s, v, ko) : drawMap(s, v, ko)),
+);

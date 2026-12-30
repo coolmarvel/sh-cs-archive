@@ -6,13 +6,12 @@ import {
   Card,
   Cross,
   Device,
-  ScenePlayer,
   Wire,
   Zone,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   GATES,
   UNITS,
@@ -39,7 +38,7 @@ function layout(v: StageView) {
   return {
     x: [v.pick(180, 70), v.pick(480, 200), v.pick(780, 330)],
     gateY: v.pick(436, 376),
-    gate: { w: v.pick(236, 116), h: v.pick(62, 50), size: v.pick(19, 13.5) },
+    gate: { w: v.pick(236, 100), h: v.pick(62, 50), size: v.pick(19, 13.5) },
   };
 }
 
@@ -94,7 +93,7 @@ function Boot({ s, v, ko }: { s: BootState; v: StageView; ko: boolean }) {
             y={v.pick(122, 84) + row * v.pick(94, 88)}
             w={v.pick(216, 108)}
             h={v.pick(66, 58)}
-            size={v.pick(19, 13)}
+            size={v.pick(20.5, 15)}
             label={u.name}
             sub={status[phase] ?? what[u.name] ?? (ko ? "기다림" : "waiting")}
             tone={TONE[phase]}
@@ -122,23 +121,31 @@ function Network({ s, v, ko }: { s: NetworkState; v: StageView; ko: boolean }) {
   const names = ["network.target", "network-online.target"] as const;
   const online = s.after === names[1];
   const mark = names.indexOf(s.after);
+  // 좁은 화면에서는 이름이 긴 둘째 관문이 더 넓다
+  const gates = v.pick(
+    [0, 1].map((g) => ({ x: x[g], w: gate.w })),
+    [
+      { x: 66, w: 104 },
+      { x: 222, w: 122 },
+    ],
+  );
   const appY = v.pick(330, 290);
   const low = v.pick(496, 428);
   return (
     <>
       <Wire
         key="gates"
-        from={{ x: x[0] + gate.w / 2 + 2, y: gateY }}
-        to={{ x: x[1] - gate.w / 2 - 2, y: gateY }}
+        from={{ x: gates[0].x + gates[0].w / 2, y: gateY }}
+        to={{ x: gates[1].x - gates[1].w / 2, y: gateY }}
         active={s.net === 2}
         tone="violet"
         arrow
       />
       <Wire
         key="after"
-        from={{ x: x[mark], y: gateY + gate.h / 2 + 4 }}
+        from={{ x: gates[mark].x, y: gateY + gate.h / 2 }}
         bend={[
-          { x: x[mark], y: low },
+          { x: gates[mark].x, y: low },
           { x: x[2], y: low },
         ]}
         to={{ x: x[2], y: appY + v.pick(44, 36) }}
@@ -175,7 +182,7 @@ function Network({ s, v, ko }: { s: NetworkState; v: StageView; ko: boolean }) {
         y={appY}
         w={v.pick(216, 112)}
         h={v.pick(76, 62)}
-        size={v.pick(19, 12.5)}
+        size={v.pick(21, 15)}
         label={ko ? "네트워크 관리" : v.narrow ? "net service" : "network service"}
         sub={s.net > 0 ? (ko ? "떴음" : "up") : ko ? "아직" : "not yet"}
         mono={false}
@@ -187,7 +194,7 @@ function Network({ s, v, ko }: { s: NetworkState; v: StageView; ko: boolean }) {
         y={appY}
         w={v.pick(216, 112)}
         h={v.pick(76, 62)}
-        size={v.pick(19, 13)}
+        size={v.pick(21, 15)}
         label={s.net === 2 ? "192.0.2.10" : ko ? "주소 없음" : "no address"}
         sub={s.net === 2 ? (ko ? "받은 주소" : "address") : undefined}
         mono={s.net === 2}
@@ -200,7 +207,7 @@ function Network({ s, v, ko }: { s: NetworkState; v: StageView; ko: boolean }) {
         y={appY}
         w={v.pick(216, 112)}
         h={v.pick(76, 62)}
-        size={v.pick(20, 13.5)}
+        size={v.pick(21, 15)}
         label="app.service"
         sub={
           ko
@@ -217,7 +224,7 @@ function Network({ s, v, ko }: { s: NetworkState; v: StageView; ko: boolean }) {
         y={v.pick(124, 156)}
         size={v.pick(92, 52)}
         label={ko ? "먼 컴퓨터의 db" : "db far away"}
-        labelSize={v.pick(17, 12)}
+        labelSize={v.pick(17, 12.5)}
         tone="idle"
       />
       {s.app === "failed" ? (
@@ -226,9 +233,9 @@ function Network({ s, v, ko }: { s: NetworkState; v: StageView; ko: boolean }) {
       {names.map((name, g) => (
         <Block
           key={name}
-          x={x[g]}
           y={gateY}
           {...gate}
+          {...gates[g]}
           {...gateName(v, name)}
           tone={g < s.net ? "violet" : "dark"}
           lift={g === mark && g < s.net && s.app === "waiting"}
@@ -238,16 +245,8 @@ function Network({ s, v, ko }: { s: NetworkState; v: StageView; ko: boolean }) {
   );
 }
 
-export function SystemdTargetsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "target: 부팅이 맞춰 서는 지점" : "Targets: the points a boot passes"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "boot" ? Boot({ s, v, ko }) : Network({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "target: 부팅이 맞춰 서는 지점", en: "Targets: the points a boot passes" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "boot" ? Boot({ s, v, ko }) : Network({ s, v, ko })),
+);

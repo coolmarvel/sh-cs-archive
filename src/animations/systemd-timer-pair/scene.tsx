@@ -2,8 +2,7 @@
 
 // timer 와 service 의 짝 (OS-012). 첫 시나리오: 왼쪽(좁은 화면은 위)이 timer, 오른쪽이 service 의 파일과 상태다.
 // 둘째 시나리오: 위 줄의 상자가 울릴 때, 아래 줄의 막대가 서비스의 실행이다.
-import { Block, Card, Device, Say, ScenePlayer, Wire, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Card, Device, Say, Wire, scene, type StageView } from "@/components/stage";
 import { at, read, type Minute } from "../crontab-five-fields/model";
 import {
   CALENDAR,
@@ -57,7 +56,7 @@ function Pair({ s, v, ko }: { s: PairState; v: StageView; ko: boolean }) {
       <Card
         key="service"
         x={service.x}
-        y={v.pick(126, 268)}
+        y={v.pick(126, 266)}
         w={w}
         size={size}
         title="backup.service"
@@ -72,7 +71,7 @@ function Pair({ s, v, ko }: { s: PairState; v: StageView; ko: boolean }) {
         {...timer}
         w={w}
         h={h}
-        size={v.pick(21, 14)}
+        size={v.pick(21, 14.5)}
         label={s.timer === "dead" ? "inactive (dead)" : `active (${s.timer})`}
         sub={v.narrow ? undefined : ko ? "timer 의 상태" : "state of the timer"}
         tone={s.timer === "dead" ? "idle" : fired ? "focus" : "active"}
@@ -83,7 +82,7 @@ function Pair({ s, v, ko }: { s: PairState; v: StageView; ko: boolean }) {
         {...service}
         w={w}
         h={h}
-        size={v.pick(21, 14)}
+        size={v.pick(21, 14.5)}
         label={s.service === "start" ? "activating (start)" : "inactive (dead)"}
         sub={v.narrow ? undefined : ko ? "서비스의 상태" : "state of the service"}
         tone={s.service === "start" ? "done" : "idle"}
@@ -103,10 +102,10 @@ function Pair({ s, v, ko }: { s: PairState; v: StageView; ko: boolean }) {
         <Block
           key="command"
           x={v.cx}
-          y={v.pick(352, 334)}
+          y={v.pick(352, 329)}
           w={v.pick(460, 330)}
           h={v.pick(48, 34)}
-          size={v.pick(20, 13)}
+          size={v.pick(20, 13.5)}
           label={s.command}
           tone="focus"
         />
@@ -172,7 +171,7 @@ function Busy({ s, v, ko }: { s: BusyState; v: StageView; ko: boolean }) {
         y={v.pick(102, 66)}
         w={v.pick(372, 168)}
         h={v.pick(78, 60)}
-        size={v.pick(22, 14)}
+        size={v.pick(22, 15)}
         label="report.timer"
         sub={ko ? "5분마다 울린다" : "fires every 5 min"}
         tone="violet"
@@ -183,7 +182,7 @@ function Busy({ s, v, ko }: { s: BusyState; v: StageView; ko: boolean }) {
         y={v.pick(102, 66)}
         w={v.pick(372, 168)}
         h={v.pick(78, 60)}
-        size={v.pick(22, 14)}
+        size={v.pick(22, 15)}
         label="report.service"
         sub={ko ? "한 번에 7분 걸린다" : "takes 7 min"}
         tone="teal"
@@ -213,7 +212,6 @@ function Busy({ s, v, ko }: { s: BusyState; v: StageView; ko: boolean }) {
               y={bell}
               w={v.pick(78, 42)}
               h={v.pick(44, 32)}
-              depth={v.pick(8, 5)}
               size={v.pick(18, 13)}
               mono={false}
               label={ko ? `${t}분` : `${t}`}
@@ -236,8 +234,7 @@ function Busy({ s, v, ko }: { s: BusyState; v: StageView; ko: boolean }) {
             from={{ x: spot(run.from), y: bar }}
             w={w}
             h={h}
-            depth={v.pick(8, 5)}
-            size={v.pick(20, 14)}
+            size={v.pick(21, 15)}
             mono={false}
             label={`${i + 1}`}
             tone={i === now ? "done" : "idle"}
@@ -250,6 +247,7 @@ function Busy({ s, v, ko }: { s: BusyState; v: StageView; ko: boolean }) {
         from={{ x: spot(0) - v.pick(30, 16), y: axis }}
         to={{ x: spot(END) + v.pick(24, 14), y: axis }}
         arrow
+        free
       />
       <Block
         key="now"
@@ -270,16 +268,8 @@ function Busy({ s, v, ko }: { s: BusyState; v: StageView; ko: boolean }) {
   );
 }
 
-export function SystemdTimerPairScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "timer 와 service 는 짝이다" : "A timer and its service"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "pair" ? Pair({ s, v, ko }) : Busy({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "timer 와 service 는 짝이다", en: "A timer and its service" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "pair" ? Pair({ s, v, ko }) : Busy({ s, v, ko })),
+);

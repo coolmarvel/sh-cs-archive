@@ -1,4 +1,4 @@
-// 장면 색의 뜻 (DESIGN.md 17.4). 색은 뜻으로만 고르고 값은 stage.css 의 --tone-* 이 정한다.
+// 장면 색의 뜻 (DESIGN.md 17.4). 색은 뜻으로만 고르고 값은 stage.css 의 .t-* 가 정한다.
 
 /**
  * idle 아직 안 본 것, active 지금 보는 것, done 끝난 것, focus 가리키는 것이나 바뀐 값, danger 막히거나 버려진 것,

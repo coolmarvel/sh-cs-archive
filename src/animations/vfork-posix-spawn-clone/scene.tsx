@@ -8,13 +8,12 @@ import {
   Block,
   Board,
   Pill,
-  ScenePlayer,
   Wire,
+  scene,
   type BoardRow,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type FlagName, type SpawnState } from "./frames";
 
 type Run = Extract<SpawnState, { mode: "copy" | "borrow" }>;
@@ -257,7 +256,7 @@ function flagsActors(s: Flags, v: StageView, ko: boolean) {
             lift
             label="kernel_clone"
             sub={ko ? "kernel/fork.c, 넷 모두 여기로" : "kernel/fork.c, all four land here"}
-            size={v.pick(21, 14)}
+            size={v.pick(21, 15)}
           />
         </>
       ) : null}
@@ -265,16 +264,8 @@ function flagsActors(s: Flags, v: StageView, ko: boolean) {
   );
 }
 
-export function VforkPosixSpawnCloneScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "자식을 만드는 세 길" : "Three ways to make a child"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: SpawnState, v) => (s.mode === "flags" ? flagsActors(s, v, ko) : runActors(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "자식을 만드는 세 길", en: "Three ways to make a child" },
+  { scenarios, describe },
+  (s: SpawnState, v, ko) => (s.mode === "flags" ? flagsActors(s, v, ko) : runActors(s, v, ko)),
+);

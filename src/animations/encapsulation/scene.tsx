@@ -1,9 +1,7 @@
 "use client";
 
 // 캡슐화: 왼쪽 PC 안에서 내려오며 싸이고, 아래 선을 건너, 오른쪽 서버 안에서 올라가며 풀린다. 가운데 판이 층이다.
-import { Block, ScenePlayer, Wire, Zone, type StageView } from "@/components/stage";
-import type { Locale } from "@/lib/i18n/config";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Wire, Zone, scene, type StageView } from "@/components/stage";
 import { LEVELS, describe, scenarios, type EncapState, type Level } from "./frames";
 import { PART_TONE, partLabel, rowOffsets, type Part } from "./parts";
 
@@ -14,10 +12,11 @@ const NAMES: Record<Level, { ko: string; en: string }> = {
   2: { ko: "데이터 링크", en: "Data link" },
 };
 
-const WIDE_W: Record<Part, number> = { ETH: 58, IP: 46, TCP: 54, UDP: 54, DATA: 104, FCS: 54 };
-const NARROW_W: Record<Part, number> = { ETH: 31, IP: 23, TCP: 31, UDP: 31, DATA: 45, FCS: 31 };
+const WIDE_W: Record<Part, number> = { ETH: 54, IP: 42, TCP: 52, UDP: 52, DATA: 92, FCS: 52 };
+const NARROW_W: Record<Part, number> = { ETH: 29, IP: 21, TCP: 29, UDP: 29, DATA: 42, FCS: 29 };
 
-function draw(s: EncapState, v: StageView, locale: Locale) {
+function draw(s: EncapState, v: StageView, ko: boolean) {
+  const locale = ko ? "ko" : "en";
   const W = v.pick(WIDE_W, NARROW_W);
   const sender = v.pick(226, 101);
   const receiver = v.pick(734, 299);
@@ -30,7 +29,7 @@ function draw(s: EncapState, v: StageView, locale: Locale) {
   const y = s.side === "wire" ? wireY : boxY(s.level);
   const offsets = rowOffsets(
     s.parts.map((p) => W[p]),
-    v.pick(4, 2),
+    v.pick(8, 4),
   );
   const landing = s.side === "receiver" && s.level === 2;
   const path =
@@ -55,7 +54,7 @@ function draw(s: EncapState, v: StageView, locale: Locale) {
         y={(zone.top + zone.bottom) / 2}
         w={zone.w}
         h={zone.bottom - zone.top}
-        label={locale === "ko" ? "보내는 PC" : "Sending PC"}
+        label={ko ? "보내는 PC" : "Sending PC"}
         size={v.pick(18, 14)}
         on={s.side === "sender"}
         tone="active"
@@ -66,7 +65,7 @@ function draw(s: EncapState, v: StageView, locale: Locale) {
         y={(zone.top + zone.bottom) / 2}
         w={zone.w}
         h={zone.bottom - zone.top}
-        label={locale === "ko" ? "받는 서버" : "Receiving server"}
+        label={ko ? "받는 서버" : "Receiving server"}
         size={v.pick(18, 14)}
         on={s.side === "receiver"}
         tone="active"
@@ -90,11 +89,10 @@ function draw(s: EncapState, v: StageView, locale: Locale) {
             y={level(n)}
             w={128}
             h={v.pick(52, 25)}
-            depth={v.pick(8, 6)}
             tone={on ? "active" : "dark"}
             lift={on}
             mono={false}
-            size={v.pick(18, 13)}
+            size={v.pick(21, 13)}
             label={`${n} ${NAMES[n][locale]}`}
           />
         );
@@ -109,9 +107,8 @@ function draw(s: EncapState, v: StageView, locale: Locale) {
             y={y}
             w={W[p]}
             h={v.pick(54, 32)}
-            depth={v.pick(11, 6)}
             label={partLabel(p)}
-            size={v.pick(20, 13)}
+            size={v.pick(21, 13)}
             tone={
               hot
                 ? "focus"
@@ -130,19 +127,11 @@ function draw(s: EncapState, v: StageView, locale: Locale) {
   );
 }
 
-export function EncapsulationScene() {
-  const locale = useLocale();
-  return (
-    <ScenePlayer
-      title={
-        locale === "ko"
-          ? "캡슐화: 내려가며 싸고 올라가며 푼다"
-          : "Encapsulation: wrap going down, unwrap going up"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, locale)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  {
+    ko: "캡슐화: 내려가며 싸고 올라가며 푼다",
+    en: "Encapsulation: wrap going down, unwrap going up",
+  },
+  { scenarios, describe },
+  draw,
+);

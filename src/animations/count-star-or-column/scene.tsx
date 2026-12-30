@@ -1,9 +1,8 @@
 "use client";
 
 // count 는 무엇을 세는가 (DB-002). 파랑이 세는 줄, 초록이 맞는 답, 빨강이 세지 않는 줄과 틀린 답, 보라가 앞에 나온 것과 같은 값이다.
-import { ScenePlayer } from "@/components/stage";
+import { scene } from "@/components/stage";
 import type { BoardRow, StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { ORDERS, nameOf, truthWord } from "@/animations/join-pairs-rows/shop";
 import { drawTable, rowsHeight, type Table } from "@/animations/join-pairs-rows/shop-actors";
 import { drawPiles, type Item, type Pile } from "../group-by-piles/piles";
@@ -49,7 +48,7 @@ function beside(
     key: "answers",
     title: ko ? "센 값" : "counts",
     x: v.pick(686, v.cx),
-    top: v.pick(top + (h - low) / 2, top + h + gap),
+    top: v.pick(top, top + h + gap),
     size,
     slots: 3,
     cols: [
@@ -187,18 +186,9 @@ function empty(s: Of<"empty">, v: StageView, ko: boolean) {
   return drawPiles({ v, items, piles, slots: 3 });
 }
 
-export function CountStarOrColumnScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "count 는 무엇을 세나" : "What does count count?"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.view === "three" ? three(s, v, ko) : s.view === "if" ? only(s, v, ko) : empty(s, v, ko)
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "count 는 무엇을 세나", en: "What does count count?" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.view === "three" ? three(s, v, ko) : s.view === "if" ? only(s, v, ko) : empty(s, v, ko),
+);

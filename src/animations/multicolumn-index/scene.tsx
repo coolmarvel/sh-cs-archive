@@ -3,9 +3,8 @@
 // 여러 열의 색인 (DB-003). 잎 넷에 항목이 셋씩 있고 항목마다 손님 번호와 날짜가 적혀 있다.
 // 보라가 묻는 것, 파랑이 지금 읽는 잎과 항목, 초록이 얻은 항목, 청록이 차례를 짚어 보이는 항목, 주황이 멈춘 항목,
 // 흐린 것이 읽고 버린 항목이다.
-import { Pill, ScenePlayer } from "@/components/stage";
+import { Pill, scene } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   ENTRIES,
   LEAVES,
@@ -133,16 +132,8 @@ function draw(s: MultiState, v: StageView, ko: boolean) {
   );
 }
 
-export function MulticolumnIndexScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "두 열로 차례를 세운 색인" : "An index in order of two columns"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "두 열로 차례를 세운 색인", en: "An index in order of two columns" },
+  { scenarios, describe },
+  draw,
+);

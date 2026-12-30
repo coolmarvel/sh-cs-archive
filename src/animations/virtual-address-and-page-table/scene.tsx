@@ -7,19 +7,18 @@ import {
   Card,
   Pill,
   Say,
-  ScenePlayer,
   Wire,
   Zone,
   cardHeight,
+  scene,
   spread,
   type StageView,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type VirtualAddrState } from "./frames";
 
 function actors(s: VirtualAddrState, v: StageView, ko: boolean) {
-  const cardSize = v.pick(16, 12);
-  const pillSize = v.pick(16, 12);
+  const cardSize = v.pick(20, 14);
+  const pillSize = v.pick(19, 13);
   const pillH = pillSize * 1.75;
   const cardW = v.pick(290, 174);
   const cardH = cardHeight(2, cardSize, true);
@@ -51,7 +50,6 @@ function actors(s: VirtualAddrState, v: StageView, ko: boolean) {
         y={row1Y}
         w={cardW}
         size={cardSize}
-        depth={v.pick(10, 6)}
         tone={s.procA.tone}
         lift={s.procA.lift}
         title={ko ? "프로세스 A (페이지 표)" : "Process A (page table)"}
@@ -66,7 +64,6 @@ function actors(s: VirtualAddrState, v: StageView, ko: boolean) {
         y={row1Y}
         w={cardW}
         size={cardSize}
-        depth={v.pick(10, 6)}
         tone={s.procB.tone}
         lift={s.procB.lift}
         title={ko ? "프로세스 B (페이지 표)" : "Process B (page table)"}
@@ -98,12 +95,11 @@ function actors(s: VirtualAddrState, v: StageView, ko: boolean) {
           y={frameY}
           w={frameW}
           h={frameH}
-          depth={v.pick(8, 5)}
           tone={f.tone}
           lift={f.lift}
           label={f.label}
           sub={f.sub}
-          size={v.pick(17, 13)}
+          size={v.pick(21, 15)}
         />
       ))}
       {s.arrows.map((ar) => {
@@ -133,16 +129,8 @@ function actors(s: VirtualAddrState, v: StageView, ko: boolean) {
   );
 }
 
-export function VirtualAddressAndPageTableScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "가상 주소와 페이지 표: 격리와 공유" : "Virtual addresses and page tables"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(state, view) => actors(state, view, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "가상 주소와 페이지 표: 격리와 공유", en: "Virtual addresses and page tables" },
+  { scenarios, describe },
+  actors,
+);

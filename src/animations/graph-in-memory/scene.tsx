@@ -5,13 +5,13 @@
 import {
   Block,
   Pill,
+  SEAT,
   Say,
-  ScenePlayer,
   Shelf,
+  scene,
   type Point,
   type StageView,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { SIZES, SMALL, describe, scenarios, type StoreState } from "./frames";
 import { joined, lineId, neighbors, type Graph, type Id } from "../graph-dots-and-lines/graph";
 import { graphActors } from "../graph-dots-and-lines/graph-actors";
@@ -75,7 +75,6 @@ function drawList(s: StoreState, v: StageView, ko: boolean) {
             y={y}
             w={cell}
             h={h}
-            depth={v.pick(8, 5)}
             size={v.pick(24, 17)}
             label={id}
             tone={reading ? "active" : "dark"}
@@ -88,7 +87,6 @@ function drawList(s: StoreState, v: StageView, ko: boolean) {
                 y={y}
                 w={cell}
                 h={h}
-                depth={v.pick(8, 5)}
                 size={v.pick(24, 17)}
                 label={near[i]}
                 tone={
@@ -109,7 +107,6 @@ function drawList(s: StoreState, v: StageView, ko: boolean) {
                 y={y}
                 w={cell}
                 h={h}
-                depth={0}
                 tone="ghost"
               />
             ),
@@ -158,7 +155,6 @@ function drawTable(s: StoreState, v: StageView, ko: boolean) {
           y={top + r * stepY}
           w={cell}
           h={h}
-          depth={v.pick(7, 4)}
           size={v.pick(24, 17)}
           label={a}
           tone={s.row === a ? "active" : "dark"}
@@ -174,7 +170,6 @@ function drawTable(s: StoreState, v: StageView, ko: boolean) {
               y={top + r * stepY}
               w={cell}
               h={h}
-              depth={v.pick(7, 4)}
               size={v.pick(23, 16)}
               label={one ? "1" : "0"}
               tone={
@@ -237,7 +232,7 @@ function drawSize(s: StoreState, v: StageView, ko: boolean) {
         <Shelf
           key={`shelf${k}`}
           x={v.cx}
-          y={top + k * rowStep + h / 2 + 8}
+          y={top + k * rowStep + h / 2 + SEAT}
           w={cols[2] - cols[0] + w + v.pick(24, 8)}
         />
       ))}
@@ -249,7 +244,6 @@ function drawSize(s: StoreState, v: StageView, ko: boolean) {
             y={top + k * rowStep}
             w={w}
             h={h}
-            depth={v.pick(8, 5)}
             size={v.pick(24, 15)}
             label={short(n)}
             tone={i === 0 ? "idle" : i === 1 ? "done" : k === 0 ? "focus" : "danger"}
@@ -260,22 +254,13 @@ function drawSize(s: StoreState, v: StageView, ko: boolean) {
   );
 }
 
-export function GraphInMemoryScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "같은 그래프를 담는 두 가지 방법" : "Two ways to store the same graph"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.view === "list"
-          ? drawList(s, v, ko)
-          : s.view === "table"
-            ? drawTable(s, v, ko)
-            : drawSize(s, v, ko)
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "같은 그래프를 담는 두 가지 방법", en: "Two ways to store the same graph" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.view === "list"
+      ? drawList(s, v, ko)
+      : s.view === "table"
+        ? drawTable(s, v, ko)
+        : drawSize(s, v, ko),
+);

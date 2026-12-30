@@ -339,7 +339,12 @@ function buildAtomicDeploy(ko: boolean): Frame<RenameReplaceState>[] {
           { id: "t2", label: "-", sub: ko ? "미전환" : "unchanged", tone: "ghost" },
         ],
         slotsBot: [
-          { id: "b0", label: "rel/1/ (2 추가!)", sub: "v=one, 2->rel/2", tone: "danger" },
+          {
+            id: "b0",
+            label: ko ? "rel/1/ (2 추가!)" : "rel/1/ (+ 2!)",
+            sub: "v=one, 2->rel/2",
+            tone: "danger",
+          },
           { id: "b1", label: "rel/2/", sub: "v=two", tone: "dark" },
         ],
         links: [

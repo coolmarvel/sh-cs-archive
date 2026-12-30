@@ -1,9 +1,8 @@
 "use client";
 
 // 여러 줄에서 값 하나 (DB-002). 파랑이 지금 읽는 줄, 초록이 읽은 줄과 맞는 답, 주황이 방금 바뀐 값, 빨강이 빠진 줄과 틀린 셈, 보라가 NULL 이다.
-import { Pill, ScenePlayer } from "@/components/stage";
+import { Pill, scene } from "@/components/stage";
 import type { BoardRow, StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { ORDERS } from "@/animations/join-pairs-rows/shop";
 import { drawTable, rowsHeight, type Table } from "@/animations/join-pairs-rows/shop-actors";
 import {
@@ -50,7 +49,7 @@ function pair(
     key: "result",
     title: right.title,
     x: v.pick(660, v.cx),
-    top: v.pick(top + note + (h - low) / 2, top + note + h + gap),
+    top: v.pick(top + note, top + note + h + gap),
     size,
     slots: right.slots,
     cols: [
@@ -203,18 +202,9 @@ function none(s: Of<"none">, v: StageView, ko: boolean) {
   );
 }
 
-export function AggregateFunctionsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "여러 줄을 값 하나로" : "Many rows, one value"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.view === "run" ? run(s, v, ko) : s.view === "blank" ? blank(s, v, ko) : none(s, v, ko)
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "여러 줄을 값 하나로", en: "Many rows, one value" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.view === "run" ? run(s, v, ko) : s.view === "blank" ? blank(s, v, ko) : none(s, v, ko),
+);

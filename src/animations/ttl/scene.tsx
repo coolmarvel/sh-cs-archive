@@ -1,8 +1,7 @@
 "use client";
 
 // TTL: 장비 다섯이 한 줄로 서 있고 그 위로 큰 숫자를 단 패킷이 지나간다. 아래 눈금이 남은 수명이다.
-import { Block, Cross, Device, Gauge, ScenePlayer, Wire, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Cross, Device, Gauge, Wire, scene, type StageView } from "@/components/stage";
 import { NODES, describe, scenarios, type Node, type TtlState } from "./frames";
 
 function draw(s: TtlState, v: StageView, ko: boolean) {
@@ -112,7 +111,6 @@ function draw(s: TtlState, v: StageView, ko: boolean) {
           y={packet.y}
           w={packet.w}
           h={packet.h}
-          depth={v.pick(16, 10)}
           tone={tone}
           label={String(s.ttl)}
           sub="TTL"
@@ -157,17 +155,8 @@ function draw(s: TtlState, v: StageView, ko: boolean) {
   );
 }
 
-export function TtlScene() {
-  const ko = useLocale() === "ko";
-  return (
-    <ScenePlayer
-      title={
-        ko ? "TTL: 라우터마다 하나씩 줄어드는 수명" : "TTL: a life that shrinks at every router"
-      }
-      scenarios={scenarios(ko ? "ko" : "en")}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "TTL: 라우터마다 하나씩 줄어드는 수명", en: "TTL: a life that shrinks at every router" },
+  { scenarios, describe },
+  draw,
+);

@@ -2,37 +2,31 @@
 
 // 원형 버퍼: 앞에서 빼도 밀지 않는 큐 (DSA-010). 위 이름표는 다음에 꺼낼 칸(앞), 아래 이름표는 다음에 넣을 칸(뒤)이다.
 // 칸 아래를 도는 선은 마지막 칸의 다음이 0번이라는 뜻이다. 번호가 돌아온 단계에서 빛난다.
-import {
-  Block,
-  Pill,
-  Pointer,
-  Say,
-  ScenePlayer,
-  Wire,
-  spread,
-  type StageView,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Pointer, Say, Wire, scene, spread, type StageView } from "@/components/stage";
 import { SLOTS, describe, scenarios, type RingState } from "./frames";
 
 function draw(s: RingState, v: StageView, ko: boolean) {
-  const gap = v.pick(122, 61);
+  const gap = v.pick(122, 56);
   const cell = { w: gap - v.pick(8, 5), h: v.pick(100, 62) };
   const y = v.pick(238, 196);
   const x = (i: number) => spread(v.cx, SLOTS, gap, i);
   const loop = y + cell.h / 2 + v.pick(150, 112);
   const under = y + cell.h / 2 + v.pick(20, 15);
+  /** 고리는 첫 칸과 마지막 칸의 바깥으로 돈다 */
+  const side = 2.5 * gap + cell.w / 2 + v.pick(34, 20);
   const same = s.puzzle;
   return (
     <>
       <Wire
         key="loop"
-        from={{ x: x(SLOTS - 1) + cell.w / 2 - v.pick(10, 6), y: under }}
+        from={{ x: x(SLOTS - 1), y }}
         bend={[
-          { x: x(SLOTS - 1) + cell.w / 2 - v.pick(10, 6), y: loop },
-          { x: x(0) - cell.w / 2 + v.pick(10, 6), y: loop },
+          { x: v.cx + side, y },
+          { x: v.cx + side, y: loop },
+          { x: v.cx - side, y: loop },
+          { x: v.cx - side, y },
         ]}
-        to={{ x: x(0) - cell.w / 2 + v.pick(10, 6), y: under }}
+        to={{ x: x(0), y }}
         tone={s.wrapped ? "active" : "idle"}
         active={s.wrapped}
         arrow
@@ -51,7 +45,6 @@ function draw(s: RingState, v: StageView, ko: boolean) {
           x={x(i)}
           y={y}
           {...cell}
-          depth={0}
           tone="ghost"
           label={s.cells[i] === null ? String(i) : undefined}
           size={v.pick(20, 14)}
@@ -64,7 +57,6 @@ function draw(s: RingState, v: StageView, ko: boolean) {
             x={x(i)}
             y={y}
             {...cell}
-            depth={v.pick(10, 6)}
             size={v.pick(34, 22)}
             label={c}
             sub={String(i)}
@@ -101,7 +93,6 @@ function draw(s: RingState, v: StageView, ko: boolean) {
           y={v.pick(94, 82)}
           w={cell.w * 0.8}
           h={cell.h * 0.72}
-          depth={v.pick(8, 5)}
           size={v.pick(26, 18)}
           label={s.out}
           from={{ x: x(s.touched[0]), y }}
@@ -130,16 +121,8 @@ function draw(s: RingState, v: StageView, ko: boolean) {
   );
 }
 
-export function CircularBufferScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "배열을 돌려 쓰는 큐" : "A queue that goes round an array"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "배열을 돌려 쓰는 큐", en: "A queue that goes round an array" },
+  { scenarios, describe },
+  draw,
+);

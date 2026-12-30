@@ -1,8 +1,7 @@
 "use client";
 
 // 섞어 쓰는 정렬 (DSA-005). 청록, 보라, 파랑이 찾은 줄, 주황이 거꾸로 내려가는 줄이다. 갈아타기에서는 파랑이 지금 무리를 맡은 정렬이다.
-import { Block, Pill, Say, ScenePlayer, Wire, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, Wire, scene, type StageView, type Tone } from "@/components/stage";
 import { rowActors, slotX, type RowLook } from "../insertion-sort/card-actors";
 import { cardsOf } from "../insertion-sort/cards";
 import {
@@ -179,16 +178,8 @@ function drawChoice(s: Choice, v: StageView, ko: boolean) {
   );
 }
 
-export function SortsCombinedScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "여러 정렬을 섞어 쓰기" : "Sorts that work together"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "runs" ? drawRuns(s, v, ko) : drawChoice(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "여러 정렬을 섞어 쓰기", en: "Sorts that work together" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "runs" ? drawRuns(s, v, ko) : drawChoice(s, v, ko)),
+);

@@ -1,9 +1,9 @@
 "use client";
 
 // 질의의 절은 적은 차례로 돌지 않는다 (DB-002). 주황이 지금 하는 절, 초록이 마친 절과 남은 줄, 빨강이 빠진 줄과 모르는 이름, 회색이 아직 하지 않은 절이다.
-import { Block, Pill, Say, ScenePlayer, spread } from "@/components/stage";
+import { Fragment } from "react";
+import { Block, Pill, Say, scene, spread } from "@/components/stage";
 import type { StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { ORDERS } from "@/animations/join-pairs-rows/shop";
 import { drawTable, rowsHeight, type Table } from "@/animations/join-pairs-rows/shop-actors";
 import {
@@ -50,15 +50,14 @@ function clauseList(v: StageView, x: number, top: number, lines: readonly Line[]
   return lines.map((l, i) => {
     const y = top + h / 2 + i * (h + gap);
     return (
-      <g key={l.clause}>
+      <Fragment key={l.clause}>
         <Block
           key={`c-${l.clause}`}
           x={x + v.pick(20, 12)}
           y={y}
           w={w}
           h={h}
-          depth={v.pick(8, 6)}
-          size={v.pick(19, 12.5)}
+          size={v.pick(21, 15)}
           mono={false}
           align="left"
           label={l.text}
@@ -75,7 +74,7 @@ function clauseList(v: StageView, x: number, top: number, lines: readonly Line[]
             tone={l.tone}
           />
         ) : null}
-      </g>
+      </Fragment>
     );
   });
 }
@@ -283,22 +282,9 @@ function limit(s: Of<"limit">, v: StageView, ko: boolean) {
   );
 }
 
-export function SelectClauseOrderScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "적은 차례와 일하는 차례" : "Written order, working order"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.view === "follow"
-          ? follow(s, v, ko)
-          : s.view === "name"
-            ? name(s, v, ko)
-            : limit(s, v, ko)
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "적은 차례와 일하는 차례", en: "Written order, working order" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.view === "follow" ? follow(s, v, ko) : s.view === "name" ? name(s, v, ko) : limit(s, v, ko),
+);

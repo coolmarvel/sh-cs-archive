@@ -6,13 +6,12 @@ import {
   Cross,
   Pill,
   Say,
-  ScenePlayer,
   Wire,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   ALLOWED,
   ASKED,
@@ -64,7 +63,6 @@ function Steps({ s, v, ko }: { s: StepsState; v: StageView; ko: boolean }) {
           y={v.pick(82, 54)}
           w={v.pick(84, 48)}
           h={v.pick(56, 38)}
-          depth={v.pick(9, 6)}
           size={v.pick(26, 18)}
           label={String(n)}
           tone={n === s.now ? "focus" : n < s.now ? "done" : "dark"}
@@ -86,7 +84,6 @@ function Steps({ s, v, ko }: { s: StepsState; v: StageView; ko: boolean }) {
           y={y}
           w={widths[i]}
           h={v.pick(66, 44)}
-          depth={v.pick(10, 6)}
           size={size}
           label={p.text}
           tone={p.mark ? PART_TONE[p.mark] : "dark"}
@@ -145,7 +142,6 @@ function Stack({ s, v, ko }: { s: StackState; v: StageView; ko: boolean }) {
             y={v.pick(84, 48)}
             w={widths[i]}
             h={v.pick(56, 38)}
-            depth={v.pick(9, 6)}
             size={size}
             label={word}
             tone={tone}
@@ -281,7 +277,7 @@ function Check({ s, v, ko }: { s: CheckState; v: StageView; ko: boolean }) {
         y={y(checkRow)}
         w={w}
         h={h}
-        size={v.pick(22, 14)}
+        size={v.pick(22, 15)}
         mono={false}
         label={ko ? `검사: ${ALLOWED} 로 시작하나` : `check: does it begin with ${ALLOWED}`}
         sub={
@@ -332,22 +328,13 @@ function Check({ s, v, ko }: { s: CheckState; v: StageView; ko: boolean }) {
   );
 }
 
-export function WindowsPathNormalizationScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "윈도우가 경로를 다듬는 법" : "How Windows tidies a path"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.kind === "steps"
-          ? Steps({ s, v, ko })
-          : s.kind === "stack"
-            ? Stack({ s, v, ko })
-            : Check({ s, v, ko })
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "윈도우가 경로를 다듬는 법", en: "How Windows tidies a path" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.kind === "steps"
+      ? Steps({ s, v, ko })
+      : s.kind === "stack"
+        ? Stack({ s, v, ko })
+        : Check({ s, v, ko }),
+);

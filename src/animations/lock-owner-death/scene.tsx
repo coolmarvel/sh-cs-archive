@@ -11,13 +11,12 @@ import {
   Gauge,
   Pill,
   Say,
-  ScenePlayer,
   Wire,
   cardHeight,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { EXIT_LINES, describe, scenarios, type DeathState, type Who } from "./frames";
 
 const WHO: readonly Who[] = ["T1", "T2"];
@@ -130,7 +129,7 @@ function exitActors(s: DeathState, v: StageView, ko: boolean) {
   const bh = v.pick(64, 46);
   const size = v.pick(22, 15);
   const callSize = v.pick(17, 12);
-  const pillSize = v.pick(16, 12);
+  const pillSize = v.pick(19, 13);
   const pillH = pillSize * 1.75;
   const g1 = v.pick(16, 10);
   const g2 = v.pick(10, 6);
@@ -160,8 +159,15 @@ function exitActors(s: DeathState, v: StageView, ko: boolean) {
           y={lineY(k)}
           w={lineW}
           h={lineH}
-          depth={v.pick(6, 4)}
-          tone={t1Line === k ? "active" : s.jumped && k === 2 ? "ghost" : "dark"}
+          tone={
+            s.summary && k === 3
+              ? "done"
+              : t1Line === k
+                ? "active"
+                : s.jumped && k === 2
+                  ? "ghost"
+                  : "dark"
+          }
           lift={t1Line === k}
           dim={s.jumped && k === 2}
           label={text}
@@ -190,7 +196,7 @@ function exitActors(s: DeathState, v: StageView, ko: boolean) {
           y={lineY(t1Line)}
           text="T1"
           tone={s.t1 === "done" ? "done" : "active"}
-          size={v.pick(16, 12)}
+          size={v.pick(18, 12.5)}
           mono
         />
       ) : null}
@@ -213,7 +219,6 @@ function exitActors(s: DeathState, v: StageView, ko: boolean) {
         title="m"
         size={cardSize}
         tone={s.owner ? "violet" : "dark"}
-        depth={v.pick(12, 8)}
       />
       <Block
         key="th-T2"
@@ -221,7 +226,6 @@ function exitActors(s: DeathState, v: StageView, ko: boolean) {
         y={by}
         w={bw}
         h={bh}
-        depth={v.pick(12, 8)}
         tone={threadTone(s, "T2")}
         lift={s.turn === "T2"}
         label="T2"
@@ -248,7 +252,7 @@ function holdActors(s: DeathState, v: StageView, ko: boolean) {
   const bh = v.pick(68, 48);
   const size = v.pick(22, 15);
   const callSize = v.pick(17, 12);
-  const pillSize = v.pick(16, 12);
+  const pillSize = v.pick(19, 13);
   const pillH = pillSize * 1.75;
   const gapCard = v.pick(56, 34);
   const g1 = v.pick(16, 10);
@@ -288,7 +292,6 @@ function holdActors(s: DeathState, v: StageView, ko: boolean) {
         title="m"
         size={cardSize}
         tone={s.owner ? "violet" : "dark"}
-        depth={v.pick(12, 8)}
       />
       <Block
         key="data"
@@ -296,12 +299,11 @@ function holdActors(s: DeathState, v: StageView, ko: boolean) {
         y={by}
         w={v.pick(160, 104)}
         h={bh}
-        depth={v.pick(12, 8)}
         tone={dataTone}
         lift={s.data === "fixed" && s.turn === "T2" && s.last.T2?.result === "EOWNERDEAD"}
         label={ko ? "자료" : "data"}
         sub={dataSub}
-        size={v.pick(20, 14)}
+        size={v.pick(21, 15)}
         mono={false}
       />
       {WHO.map((w) => (
@@ -311,7 +313,6 @@ function holdActors(s: DeathState, v: StageView, ko: boolean) {
           y={by}
           w={bw}
           h={bh}
-          depth={v.pick(12, 8)}
           tone={threadTone(s, w)}
           lift={s.turn === w && threadTone(s, w) !== "ghost"}
           label={w}
@@ -336,16 +337,8 @@ function holdActors(s: DeathState, v: StageView, ko: boolean) {
   );
 }
 
-export function LockOwnerDeathScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "잠금을 쥔 채 사라지면" : "When the owner disappears holding the lock"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: DeathState, v) => (s.mode === "exit" ? exitActors(s, v, ko) : holdActors(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "잠금을 쥔 채 사라지면", en: "When the owner disappears holding the lock" },
+  { scenarios, describe },
+  (s: DeathState, v, ko) => (s.mode === "exit" ? exitActors(s, v, ko) : holdActors(s, v, ko)),
+);

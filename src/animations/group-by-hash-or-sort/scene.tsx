@@ -1,9 +1,8 @@
 "use client";
 
 // 묶는 두 방법 (DB-002). 파랑이 지금 읽는 주문, 회색이 아직 읽지 않은 주문, 흐린 회색이 읽고 버린 주문, 청록이 들고 있는 합계, 주황이 방금 바뀐 합계와 무리의 수, 초록이 내보낸 줄과 가장 빠른 방법, 남색이 이름표, 점선이 빈자리다.
-import { Block, Pill, Say, ScenePlayer, spread } from "@/components/stage";
+import { Block, Pill, Say, scene, spread } from "@/components/stage";
 import type { BoardRow, StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { ORDERS, type Order } from "@/animations/join-pairs-rows/shop";
 import { drawTable, link, rowsHeight, type Table } from "@/animations/join-pairs-rows/shop-actors";
 import {
@@ -78,7 +77,7 @@ function hash(s: Of<"hash">, v: StageView, ko: boolean) {
     key: "totals",
     title: ko ? "메모리의 표" : "table in memory",
     x: v.pick(690, 302),
-    top: v.cy - rowsHeight(3, size) / 2,
+    top: v.cy - rowsHeight(4, size) / 2,
     size,
     slots: 3,
     cols: sumCols(v, ko),
@@ -184,8 +183,7 @@ function time(s: Of<"time">, v: StageView, ko: boolean) {
             y={y(i)}
             w={nameW}
             h={h}
-            depth={v.pick(8, 5)}
-            size={v.pick(21, 14)}
+            size={v.pick(21, 15)}
             mono={false}
             label={w === "hash" ? (ko ? "해시로" : "hashing") : ko ? "정렬해서" : "sorting"}
             tone="dark"
@@ -196,8 +194,7 @@ function time(s: Of<"time">, v: StageView, ko: boolean) {
             y={y(i)}
             w={len}
             h={h}
-            depth={v.pick(8, 5)}
-            size={v.pick(20, 14)}
+            size={v.pick(21, 15)}
             mono={false}
             label={t ? undefined : "?"}
             tone={t ? (w === best ? "done" : "idle") : "ghost"}
@@ -219,18 +216,9 @@ function time(s: Of<"time">, v: StageView, ko: boolean) {
   );
 }
 
-export function GroupByHashOrSortScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "주문 넷을 두 방법으로 묶기" : "Grouping four orders in two ways"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.view === "hash" ? hash(s, v, ko) : s.view === "sort" ? sort(s, v, ko) : time(s, v, ko)
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "주문 넷을 두 방법으로 묶기", en: "Grouping four orders in two ways" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.view === "hash" ? hash(s, v, ko) : s.view === "sort" ? sort(s, v, ko) : time(s, v, ko),
+);

@@ -6,13 +6,12 @@ import {
   Pill,
   Pointer,
   Say,
-  ScenePlayer,
   Wire,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { K, STREAM, describe, scenarios, type TopState } from "./frames";
 
 function draw(s: TopState, v: StageView, ko: boolean) {
@@ -51,7 +50,6 @@ function draw(s: TopState, v: StageView, ko: boolean) {
           y={rowY}
           w={step - v.pick(10, 5)}
           h={v.pick(54, 40)}
-          depth={v.pick(7, 4)}
           size={v.pick(24, 17)}
           label={String(value)}
           tone={i === s.now ? (s.verdict === "away" ? "danger" : "active") : "idle"}
@@ -69,16 +67,7 @@ function draw(s: TopState, v: StageView, ko: boolean) {
       ))}
       {Array.from({ length: K - s.heap.length }, (_, k) => {
         const p = spot[s.heap.length + k];
-        return (
-          <Block
-            key={`free${s.heap.length + k}`}
-            x={p.x}
-            y={p.y}
-            {...node}
-            depth={0}
-            tone="ghost"
-          />
-        );
+        return <Block key={`free${s.heap.length + k}`} x={p.x} y={p.y} {...node} tone="ghost" />;
       })}
       {s.heap.map((item, i) => (
         <Block
@@ -87,7 +76,6 @@ function draw(s: TopState, v: StageView, ko: boolean) {
           y={spot[i].y}
           {...node}
           from={{ x: rowX(Number(item.id.slice(1))), y: rowY }}
-          depth={v.pick(8, 5)}
           size={v.pick(26, 18)}
           label={String(item.key)}
           tone={heapTone(i)}
@@ -122,16 +110,8 @@ function draw(s: TopState, v: StageView, ko: boolean) {
   );
 }
 
-export function TopKScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "가장 큰 셋만 남기는 문지기" : "A gatekeeper for the largest three"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "가장 큰 셋만 남기는 문지기", en: "A gatekeeper for the largest three" },
+  { scenarios, describe },
+  draw,
+);

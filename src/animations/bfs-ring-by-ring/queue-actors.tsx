@@ -1,5 +1,5 @@
 // 너비 우선 탐색 장면들이 함께 쓰는 줄(큐) 그리기 (DSA-001). 왼쪽이 줄의 맨 앞이고, 새로 서는 것은 오른쪽 끝이다.
-import { Block, Say, Shelf, type Point, type StageView, type Tone } from "@/components/stage";
+import { Block, Say, SEAT, Shelf, type Point, type StageView, type Tone } from "@/components/stage";
 import type { Id } from "../graph-dots-and-lines/graph";
 
 export interface QueueItem {
@@ -33,7 +33,7 @@ export function queueActors(v: StageView, q: QueueLook, items: readonly QueueIte
     <Shelf
       key="queueShelf"
       x={q.x}
-      y={q.y + q.h / 2 + v.pick(11, 9)}
+      y={q.y + q.h / 2 + SEAT}
       w={q.slots * q.step + v.pick(18, 8)}
     />,
     <Say
@@ -46,17 +46,7 @@ export function queueActors(v: StageView, q: QueueLook, items: readonly QueueIte
     />,
     ...Array.from({ length: Math.max(0, q.slots - items.length) }, (_, k) => {
       const i = items.length + k;
-      return (
-        <Block
-          key={`queueSlot${i}`}
-          x={slotAt(q, i)}
-          y={q.y}
-          w={q.w}
-          h={q.h}
-          depth={0}
-          tone="ghost"
-        />
-      );
+      return <Block key={`queueSlot${i}`} x={slotAt(q, i)} y={q.y} w={q.w} h={q.h} tone="ghost" />;
     }),
     ...items.map((item, i) => (
       <Block
@@ -65,7 +55,6 @@ export function queueActors(v: StageView, q: QueueLook, items: readonly QueueIte
         y={q.y}
         w={q.w}
         h={q.h}
-        depth={v.pick(8, 5)}
         size={v.pick(24, 17)}
         label={item.id}
         sub={item.sub}

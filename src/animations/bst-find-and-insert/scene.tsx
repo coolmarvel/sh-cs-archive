@@ -1,8 +1,7 @@
 "use client";
 
 // 찾기와 넣기 (DSA-009). 보라는 찾거나 넣는 값, 파랑은 지금 견준 노드와 따라온 길, 흐린 것은 버린 쪽이다.
-import { Block, Pill, ScenePlayer, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, scene, type StageView } from "@/components/stage";
 import { describe, scenarios, type FindState } from "./frames";
 import { nodeSize, treeActors } from "./tree-actors";
 
@@ -51,7 +50,6 @@ function draw(s: FindState, v: StageView, ko: boolean) {
         y={start + head / 2}
         w={v.pick(200, 126)}
         h={head}
-        depth={v.pick(8, 5)}
         size={v.pick(24, 17)}
         label={compare}
         tone="violet"
@@ -91,16 +89,8 @@ function draw(s: FindState, v: StageView, ko: boolean) {
   );
 }
 
-export function BstFindAndInsertScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "견줄 때마다 한쪽을 버리는 나무" : "A tree that drops one side at every step"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "견줄 때마다 한쪽을 버리는 나무", en: "A tree that drops one side at every step" },
+  { scenarios, describe },
+  draw,
+);

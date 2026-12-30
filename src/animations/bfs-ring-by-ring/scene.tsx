@@ -1,8 +1,7 @@
 "use client";
 
 // 너비 우선 탐색 (DSA-001). 파랑은 지금 둘러보는 곳, 주황은 방금 찾아 줄에 선 곳, 초록은 찾은 곳이다. 상자 아래 숫자가 거리다.
-import { ScenePlayer, Zone, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Zone, scene, type StageView, type Tone } from "@/components/stage";
 import { MAP, type Id } from "../graph-dots-and-lines/graph";
 import { graphActors, mapPlace } from "../graph-dots-and-lines/graph-actors";
 import { describe, scenarios, type RingState } from "./frames";
@@ -94,16 +93,8 @@ function draw(s: RingState, v: StageView, ko: boolean) {
 /** 줄 속의 거리를 볼 때 겹마다 다른 색 */
 const RING_TONE: readonly Tone[] = ["idle", "teal", "violet", "focus"];
 
-export function BfsRingByRingScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "가까운 곳부터 한 겹씩" : "Nearest places first, one ring at a time"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "가까운 곳부터 한 겹씩", en: "Nearest places first, one ring at a time" },
+  { scenarios, describe },
+  draw,
+);

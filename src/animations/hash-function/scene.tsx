@@ -1,8 +1,7 @@
 "use client";
 
 // 해시 함수 (DSA-006). 보라가 표 밖의 키와 지금 계산하는 키, 주황이 계산, 빨강이 몰린 칸이다.
-import { Pill, ScenePlayer, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Pill, scene, type StageView } from "@/components/stage";
 import { calcActors, shapeOf, tableActors, waitingActors } from "../hash-table-slots/hash-actors";
 import { describe, scenarios, type FunctionState } from "./frames";
 
@@ -44,16 +43,8 @@ function draw(s: FunctionState, v: StageView, ko: boolean) {
   );
 }
 
-export function HashFunctionScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "같은 키, 다른 계산" : "Same keys, different calculations"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "같은 키, 다른 계산", en: "Same keys, different calculations" },
+  { scenarios, describe },
+  draw,
+);

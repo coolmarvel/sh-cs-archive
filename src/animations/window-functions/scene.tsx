@@ -1,9 +1,8 @@
 "use client";
 
 // 윈도 함수 (DB-002). 주황이 지금 셈하는 줄, 파랑이 함께 내다보는 줄, 초록이 셈을 마친 줄, 빨강이 버리는 줄, 청록이 무리에 담긴 줄이다.
-import { Pill, ScenePlayer } from "@/components/stage";
+import { Pill, scene } from "@/components/stage";
 import type { BoardRow, StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { ORDERS } from "@/animations/join-pairs-rows/shop";
 import { drawTable, rowsHeight, type Table } from "@/animations/join-pairs-rows/shop-actors";
 import { customerText, groupBy, sumPrice } from "../group-by-piles/groups";
@@ -71,7 +70,7 @@ function beside(s: Of<"beside">, v: StageView, ko: boolean) {
     key: "grouped",
     title: "GROUP BY",
     x: v.pick(712, v.cx),
-    top: v.pick(top + (h - low) / 2, top + h + gap),
+    top: v.pick(top, top + h + gap),
     size,
     slots: 3,
     cols: [
@@ -184,22 +183,13 @@ function topOne(s: Of<"top">, v: StageView, ko: boolean) {
   return drawPiles({ v, items, piles, slots: 3, foot: false });
 }
 
-export function WindowFunctionsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "줄을 남긴 채 셈하기" : "Working out values without losing rows"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.view === "beside"
-          ? beside(s, v, ko)
-          : s.view === "running"
-            ? pileUp(s, v, ko)
-            : topOne(s, v, ko)
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "줄을 남긴 채 셈하기", en: "Working out values without losing rows" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.view === "beside"
+      ? beside(s, v, ko)
+      : s.view === "running"
+        ? pileUp(s, v, ko)
+        : topOne(s, v, ko),
+);

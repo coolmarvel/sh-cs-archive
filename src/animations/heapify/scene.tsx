@@ -1,8 +1,7 @@
 "use client";
 
 // 한꺼번에 만들기 (DSA-004). 초록이 이미 힙인 칸, 보라가 이번에 움직인 값, 파랑이 그 값이 지나온 칸이다.
-import { Pill, ScenePlayer, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Pill, scene, type StageView, type Tone } from "@/components/stage";
 import { heapActors, heapPlace } from "../heap-in-an-array/heap-actors";
 import { describe, scenarios, type HeapifyState } from "./frames";
 
@@ -52,16 +51,8 @@ function draw(s: HeapifyState, v: StageView, ko: boolean) {
   );
 }
 
-export function HeapifyScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "일곱 값을 힙으로 만드는 두 길" : "Two ways to turn seven values into a heap"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "일곱 값을 힙으로 만드는 두 길", en: "Two ways to turn seven values into a heap" },
+  { scenarios, describe },
+  draw,
+);

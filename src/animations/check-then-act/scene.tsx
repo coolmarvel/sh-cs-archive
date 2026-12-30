@@ -8,13 +8,12 @@ import {
   Card,
   Device,
   Pill,
-  ScenePlayer,
   Wire,
   cardHeight,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   LISTING,
   PATH,
@@ -43,7 +42,7 @@ function cardTone(s: CtaState, p: P): Tone {
 }
 
 export function actors(s: CtaState, v: StageView, ko: boolean) {
-  const cardSize = v.pick(17, 13);
+  const cardSize = v.pick(20, 14);
   const cardW = v.pick(250, 184);
   const cardH = cardHeight(3, cardSize, true);
   const cardX = (p: P) => v.cx + (p === "P1" ? -1 : 1) * v.pick(305, 96);
@@ -57,15 +56,21 @@ export function actors(s: CtaState, v: StageView, ko: boolean) {
   const rowY = (i: number) => v.pick(324, 320) + i * v.pick(52, 38);
   const pillY = v.pick(452, 412);
   const actorOk = s.actor && s.p[s.actor].result !== "EEXIST";
+  /** 파일이 없을 때 그 자리를 보이는 점선 상자 */
+  const gone = { w: v.pick(120, 96), h: v.pick(96, 74) };
   const wire = s.actor
     ? (() => {
         const k = s.actor === "P1" ? -1 : 1;
         const card = v.narrow
           ? { x: cardX(s.actor) - k * cardW * 0.18, y: cardY + cardH / 2 + 6 }
           : { x: cardX(s.actor) - k * (cardW / 2 + 6), y: fileY };
+        const half =
+          s.file === null
+            ? { w: gone.w / 2, h: gone.h / 2 }
+            : { w: docSize * 0.5, h: docSize * 0.5 };
         const file = v.narrow
-          ? { x: fileX + k * docSize * 0.42, y: fileY - docSize * 0.3 }
-          : { x: fileX + k * docSize * 0.5, y: fileY };
+          ? { x: fileX + k * half.w * 0.6, y: fileY - half.h }
+          : { x: fileX + k * half.w, y: fileY };
         return { from: card, to: file };
       })()
     : null;
@@ -80,8 +85,7 @@ export function actors(s: CtaState, v: StageView, ko: boolean) {
           key="no-file"
           x={fileX}
           y={fileY}
-          w={v.pick(120, 96)}
-          h={v.pick(96, 74)}
+          {...gone}
           tone="ghost"
           label={PATH}
           sub={ko ? "없음" : "missing"}
@@ -152,7 +156,6 @@ export function actors(s: CtaState, v: StageView, ko: boolean) {
           y={rowY(i)}
           w={rowW}
           h={rowH}
-          depth={v.pick(7, 5)}
           tone={s.row === i ? "active" : "idle"}
           lift={s.row === i}
           label={line}
@@ -165,22 +168,14 @@ export function actors(s: CtaState, v: StageView, ko: boolean) {
         y={pillY}
         text={pillText}
         tone={n > 1 ? "danger" : s.summary ? "done" : "idle"}
-        size={v.pick(17, 12.5)}
+        size={v.pick(18, 12.5)}
       />
     </>
   );
 }
 
-export function CheckThenActScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "확인과 만들기 사이의 틈" : "The gap between check and create"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: CtaState, v) => actors(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "확인과 만들기 사이의 틈", en: "The gap between check and create" },
+  { scenarios, describe },
+  actors,
+);

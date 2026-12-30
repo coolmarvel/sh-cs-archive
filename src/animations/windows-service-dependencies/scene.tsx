@@ -2,8 +2,7 @@
 
 // 서비스의 의존 관계 (OS-009). 탑의 아래에 놓인 것이 먼저 떠야 하는 것이다. 회색 화살표는 "이것이 있어야 한다" 는 뜻이다.
 // 옆(좁은 화면은 위)의 상자는 지금 받은 요청이고, 알약의 숫자는 띄우거나 멈춘 차례다.
-import { Block, Pill, Say, ScenePlayer, Wire, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, Wire, scene, type StageView, type Tone } from "@/components/stage";
 import { NAMES, NEEDS, describe, scenarios, type Ask, type Cell, type DependState } from "./frames";
 
 const CELL_TONE: Record<Cell, Tone> = {
@@ -124,16 +123,8 @@ function draw(s: DependState, v: StageView, ko: boolean) {
   );
 }
 
-export function WindowsServiceDependenciesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "먼저 떠야 하는 서비스" : "Services that must run first"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "먼저 떠야 하는 서비스", en: "Services that must run first" },
+  { scenarios, describe },
+  draw,
+);

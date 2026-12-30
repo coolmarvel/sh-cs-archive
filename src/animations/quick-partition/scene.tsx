@@ -1,8 +1,7 @@
 "use client";
 
 // 기준으로 가르기 (DSA-005). 색은 group-actors 가 정한다. 회색은 아직 보지 않은 카드다.
-import { Pill, Pointer, ScenePlayer, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Pill, Pointer, scene, type StageView } from "@/components/stage";
 import { rowActors, slotX, type RowLook } from "../insertion-sort/card-actors";
 import { describe, scenarios, type PartitionState } from "./frames";
 import { GROUP_TONE, groupNames } from "./group-actors";
@@ -52,16 +51,8 @@ function draw(s: PartitionState, v: StageView, ko: boolean) {
   );
 }
 
-export function QuickPartitionScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "기준보다 작은 것과 큰 것으로 가르기" : "Splitting around a pivot"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "기준보다 작은 것과 큰 것으로 가르기", en: "Splitting around a pivot" },
+  { scenarios, describe },
+  draw,
+);

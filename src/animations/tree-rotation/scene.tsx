@@ -2,8 +2,7 @@
 
 // 회전 (DSA-009). 초록은 올라가는 노드, 주황은 내려가는 노드, 보라는 부모가 바뀌는 노드다.
 // 가로 자리는 값의 차례라 돌려도 바뀌지 않는다. 아래 줄이 그것을 보여 준다.
-import { Block, Pill, Say, ScenePlayer, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, scene, type StageView, type Tone } from "@/components/stage";
 import { treeActors, treePlace } from "../bst-find-and-insert/tree-actors";
 import { describe, scenarios, type RotationState } from "./frames";
 
@@ -54,7 +53,6 @@ function draw(s: RotationState, v: StageView, ko: boolean) {
           y={rowY}
           w={node.w}
           h={rowH}
-          depth={v.pick(6, 4)}
           size={v.pick(21, 15)}
           label={String(s.order[i])}
           tone={toneOf(id)}
@@ -64,16 +62,8 @@ function draw(s: RotationState, v: StageView, ko: boolean) {
   );
 }
 
-export function TreeRotationScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "차례를 지키며 모양만 바꾸기" : "Changing the shape, keeping the order"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "차례를 지키며 모양만 바꾸기", en: "Changing the shape, keeping the order" },
+  { scenarios, describe },
+  draw,
+);

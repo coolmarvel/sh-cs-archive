@@ -2,9 +2,8 @@
 
 // 알고 남기는 사본 (DB-009). 파랑이 더하는 칸과 움직이는 쪽, 청록이 적어 둔 사본, 주황이 방금 고친 칸, 빨강이 어긋난 합계,
 // 초록이 맞는 합계와 확정한 줄, 보라가 키인 열과 아직 확정하지 않은 것, 흐린 줄이 더하지 못한 줄이다.
-import { Block, Gauge, Pill, Say, ScenePlayer, Wire, spread } from "@/components/stage";
+import { Block, Gauge, Pill, Say, Wire, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   cellAt,
   drawTables,
@@ -164,7 +163,6 @@ function drawRace(s: RaceState, v: StageView, ko: boolean) {
             y={top + who.h / 2}
             w={who.w}
             h={who.h}
-            depth={v.pick(9, 7)}
             size={v.pick(22, 16)}
             mono={false}
             tone={s.status[t] === "writing" ? "active" : "idle"}
@@ -198,7 +196,6 @@ function drawRace(s: RaceState, v: StageView, ko: boolean) {
         y={total.y}
         w={box.w}
         h={box.h}
-        depth={v.pick(9, 7)}
         size={v.pick(34, 24)}
         tone={s.totalTone}
         label={String(s.total)}
@@ -253,7 +250,6 @@ function drawCost(s: CostState, v: StageView, ko: boolean) {
           y={top + v.pick(22, 16)}
           w={v.pick(200, 140)}
           h={v.pick(46, 32)}
-          depth={v.pick(8, 6)}
           size={v.pick(21, 15)}
           mono={false}
           tone={i ? "teal" : "active"}
@@ -306,16 +302,8 @@ const draw = (s: CopyLessonState, v: StageView, ko: boolean) =>
       ? drawRace(s, v, ko)
       : drawCost(s, v, ko);
 
-export function DenormalizationScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "알고 남기는 사본" : "Copies kept on purpose"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "알고 남기는 사본", en: "Copies kept on purpose" },
+  { scenarios, describe },
+  draw,
+);

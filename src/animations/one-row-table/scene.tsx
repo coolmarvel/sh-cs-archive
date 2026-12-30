@@ -1,9 +1,8 @@
 "use client";
 
 // 한 줄로 줄이기 (DSA-008). 회색이 옛 값, 초록이 이번 짐으로 고친 새 값, 주황이 방금 고친 칸, 보라가 그러려고 본 옛 값, 빨강이 거듭 넣은 탓에 틀린 것이다.
-import { Block, Pill, Say, ScenePlayer, spread } from "@/components/stage";
+import { Block, Pill, Say, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { hop } from "../bottom-up-table/scene";
 import { tableActors } from "../bottom-up-table/table-actors";
 import { ITEMS, LIMIT } from "../knapsack-01/bag";
@@ -109,7 +108,6 @@ function line(s: Of<"line">, v: StageView, ko: boolean) {
           y={y}
           w={w}
           h={h}
-          depth={v.pick(8, 5)}
           size={v.pick(30, 20)}
           label={String(value)}
           sub={`${room}kg`}
@@ -147,16 +145,8 @@ function line(s: Of<"line">, v: StageView, ko: boolean) {
   );
 }
 
-export function OneRowTableScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "표를 한 줄로 줄이기" : "Cutting the table down to one row"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "rows" ? rows(s, v, ko) : line(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "표를 한 줄로 줄이기", en: "Cutting the table down to one row" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "rows" ? rows(s, v, ko) : line(s, v, ko)),
+);

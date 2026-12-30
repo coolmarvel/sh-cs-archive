@@ -2,6 +2,7 @@
 import {
   Block,
   Pointer,
+  SEAT,
   Shelf,
   Zone,
   type Point,
@@ -13,17 +14,17 @@ import {
 const SLOTS = 6;
 
 export function tapeFloors(v: StageView) {
-  const left = v.pick(108, 57);
-  const step = v.pick(124, 48.5);
+  const left = v.pick(108, 46);
+  const step = v.pick(124, 56.5);
   return {
     memory: { y: v.pick(108, 68), h: v.pick(152, 112) },
     disk: { y: v.pick(351, 292), h: v.pick(310, 312) },
     w: v.pick(880, 376),
     pageX: (i: number) => v.pick(128, 58) + i * v.pick(130, 86),
     page: { w: v.pick(108, 72), h: v.pick(68, 50) },
-    at: { memory: v.pick(122, 84), disk: v.pick(272, 210) },
+    at: { memory: v.pick(122, 84), disk: v.pick(280, 210) },
     tape: v.pick(404, 344),
-    record: { w: v.pick(116, 45), h: v.pick(58, 46) },
+    record: { w: v.pick(116, 52), h: v.pick(58, 46) },
     /** 앞에서 n 개를 지난 자리 */
     edge: (n: number) => left + n * step,
     shelf: { x: left + (step * SLOTS) / 2, w: step * SLOTS + 8 },
@@ -58,7 +59,7 @@ export function drawTapeFloors(v: StageView, L: TapeFloors, ko: boolean, alive =
       size={size}
       label={ko ? "디스크" : "disk"}
     />,
-    <Shelf key="shelf" x={L.shelf.x} y={L.tape + L.record.h / 2 + 5} w={L.shelf.w} />,
+    <Shelf key="shelf" x={L.shelf.x} y={L.tape + L.record.h / 2 + SEAT} w={L.shelf.w} />,
   ];
 }
 
@@ -75,7 +76,6 @@ export function drawRecord(
       x={L.edge(id + 0.5)}
       y={L.tape}
       {...L.record}
-      depth={v.pick(9, 5)}
       size={v.pick(20, 13)}
       mono={look.mono}
       tone={look.tone}

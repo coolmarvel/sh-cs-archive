@@ -29,7 +29,7 @@ export function pileLayout(v: StageView, count: number, room: number, foot: bool
   const itemH = v.pick(60, 44);
   const gapY = v.pick(12, 8);
   const head = v.pick(54, 36);
-  const footH = foot ? v.pick(62, 44) + v.pick(14, 10) : 0;
+  const footH = foot ? v.pick(62, 44) + v.pick(14, 14) : 0;
   const pileH = head + room * (itemH + gapY) + footH + v.pick(6, 4);
   const between = v.pick(34, 22);
   const top = v.cy + dy - (itemH + between + pileH) / 2;
@@ -115,7 +115,6 @@ export function drawPiles({
             h={box.itemH}
             size={size}
             mono={false}
-            depth={8}
             label={it.label}
             sub={it.sub}
             tone={it.tone ?? rowTone}
@@ -135,7 +134,6 @@ export function drawPiles({
                 h={box.footH}
                 size={v.pick(22, 15)}
                 mono={false}
-                depth={8}
                 label={p.foot.label}
                 sub={p.foot.sub}
                 tone={p.foot.tone}

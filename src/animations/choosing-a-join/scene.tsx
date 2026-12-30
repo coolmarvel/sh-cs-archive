@@ -1,9 +1,8 @@
 "use client";
 
 // 조인 방법 고르기 (DB-010). 초록이 가장 빠르거나 고른 방법, 회색이 나머지, 보라가 통계, 주황이 주문 건수와 어림한 줄 수, 빨강이 틀린 어림 때문에 오래 걸린 시간, 파랑이 실제 줄 수, 남색이 이름표, 점선이 아직 모르는 칸이다.
-import { Block, Pill, Say, ScenePlayer, Wire, spread } from "@/components/stage";
+import { Block, Pill, Say, Wire, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   PLAN,
   STALE,
@@ -78,8 +77,7 @@ function race(s: Of<"race">, v: StageView, ko: boolean) {
             y={y(i)}
             w={nameW}
             h={h}
-            depth={v.pick(8, 5)}
-            size={v.pick(21, 14)}
+            size={v.pick(21, 15)}
             mono={false}
             label={wayName(w, ko)}
             tone="dark"
@@ -90,8 +88,7 @@ function race(s: Of<"race">, v: StageView, ko: boolean) {
             y={y(i)}
             w={len}
             h={h}
-            depth={v.pick(8, 5)}
-            size={v.pick(20, 14)}
+            size={v.pick(21, 15)}
             mono={false}
             label={t ? undefined : "?"}
             tone={t ? (w === best ? "done" : "idle") : "ghost"}
@@ -141,7 +138,6 @@ function plan(s: Of<"plan">, v: StageView, ko: boolean) {
         {...spots[0]}
         w={w}
         h={h}
-        depth={v.pick(9, 5)}
         size={v.pick(23, 16)}
         mono={false}
         label={ko ? "통계: 주문 100만 줄" : "stats: 1,000,000 orders"}
@@ -154,7 +150,6 @@ function plan(s: Of<"plan">, v: StageView, ko: boolean) {
         {...spots[1]}
         w={v.pick(220, 300)}
         h={h}
-        depth={v.pick(9, 5)}
         size={v.pick(23, 16)}
         mono={false}
         label={
@@ -199,8 +194,7 @@ function plan(s: Of<"plan">, v: StageView, ko: boolean) {
             {...at}
             w={costW}
             h={costH}
-            depth={v.pick(8, 5)}
-            size={v.pick(22, 14)}
+            size={v.pick(22, 15)}
             mono={false}
             label={s.step >= 2 ? wayName(x, ko) : "?"}
             sub={
@@ -271,8 +265,7 @@ function stale(s: Of<"stale">, v: StageView, ko: boolean) {
           y={y(0)}
           w={w}
           h={h}
-          depth={v.pick(8, 5)}
-          size={v.pick(21, 14)}
+          size={v.pick(21, 15)}
           mono={false}
           label={c.on ? c.text : "?"}
           tone={c.on ? "violet" : "ghost"}
@@ -285,8 +278,7 @@ function stale(s: Of<"stale">, v: StageView, ko: boolean) {
           y={y(i + 1)}
           w={labelW}
           h={h}
-          depth={v.pick(8, 5)}
-          size={v.pick(21, 14)}
+          size={v.pick(21, 15)}
           mono={false}
           label={r.label}
           tone="dark"
@@ -297,8 +289,7 @@ function stale(s: Of<"stale">, v: StageView, ko: boolean) {
           y={y(i + 1)}
           w={w}
           h={h}
-          depth={v.pick(8, 5)}
-          size={v.pick(21, 14)}
+          size={v.pick(21, 15)}
           mono={false}
           label={r.old}
           tone={r.old ? r.tone : "ghost"}
@@ -310,8 +301,7 @@ function stale(s: Of<"stale">, v: StageView, ko: boolean) {
           y={y(i + 1)}
           w={w}
           h={h}
-          depth={v.pick(8, 5)}
-          size={v.pick(21, 14)}
+          size={v.pick(21, 15)}
           mono={false}
           label={s.step === 3 ? r.fresh : undefined}
           tone={s.step === 3 ? (r.key === "guess" ? "focus" : "done") : "ghost"}
@@ -335,18 +325,9 @@ const guess = (n: number, ko: boolean) =>
     ? `${count(n, ko)}${n === 1 ? "" : " "}줄씩`
     : `${count(n, ko)} ${n === 1 ? "row each" : "rows each"}`;
 
-export function ChoosingAJoinScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "세 방법 가운데 고르기" : "Choosing one of three ways"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.view === "race" ? race(s, v, ko) : s.view === "plan" ? plan(s, v, ko) : stale(s, v, ko)
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "세 방법 가운데 고르기", en: "Choosing one of three ways" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.view === "race" ? race(s, v, ko) : s.view === "plan" ? plan(s, v, ko) : stale(s, v, ko),
+);

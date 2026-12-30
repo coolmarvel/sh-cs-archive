@@ -2,6 +2,7 @@
 import { allLessons } from "@/content/catalog";
 import type { Locale } from "@/lib/i18n/config";
 import { getMessages } from "@/lib/i18n/messages";
+import { tableRows } from "@/lib/home-table";
 import { CatalogTable } from "./catalog-table";
 
 export function HomePage({ locale }: { locale: Locale }) {
@@ -10,7 +11,7 @@ export function HomePage({ locale }: { locale: Locale }) {
     <div className="page">
       <h1 className="page__title">{m.home.title}</h1>
       <p className="page__lead">{m.home.lead}</p>
-      <CatalogTable locale={locale} refs={allLessons()} showTopic />
+      <CatalogTable groups={tableRows(allLessons(), 0, locale)} />
     </div>
   );
 }

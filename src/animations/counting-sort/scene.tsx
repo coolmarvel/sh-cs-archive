@@ -4,13 +4,13 @@
 import {
   Block,
   Pill,
+  SEAT,
   Say,
-  ScenePlayer,
   Shelf,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { rowActors, slotX, type RowLook } from "../insertion-sort/card-actors";
 import type { Card } from "../insertion-sort/cards";
 import { RANGES, cellsOf, describe, ones, scenarios, tens, type CountState } from "./frames";
@@ -54,7 +54,6 @@ function drawCount(s: Counting, v: StageView, ko: boolean) {
           y={v.cy - v.pick(14, 12)}
           w={v.pick(116, 74)}
           h={v.pick(56, 46)}
-          depth={v.pick(8, 5)}
           size={v.pick(25, 18)}
           mono
           label={s.cells ? String(s.cells[i]) : ""}
@@ -173,7 +172,7 @@ function drawRanges(s: Ranges, v: StageView, ko: boolean) {
         <Shelf
           key={`shelf${k}`}
           x={v.cx}
-          y={top + k * rowStep + h / 2 + 8}
+          y={top + k * rowStep + h / 2 + SEAT}
           w={cols[1] - cols[0] + w + v.pick(24, 8)}
         />
       ))}
@@ -197,7 +196,6 @@ function drawRanges(s: Ranges, v: StageView, ko: boolean) {
             y={top + k * rowStep}
             w={w}
             h={h}
-            depth={v.pick(8, 5)}
             size={v.pick(24, 16)}
             label={label}
             tone={i === 0 ? "idle" : tone}
@@ -208,22 +206,13 @@ function drawRanges(s: Ranges, v: StageView, ko: boolean) {
   );
 }
 
-export function CountingSortScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "견주지 않고 세어서 놓기" : "Counting instead of comparing"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.view === "count"
-          ? drawCount(s, v, ko)
-          : s.view === "digits"
-            ? drawDigits(s, v, ko)
-            : drawRanges(s, v, ko)
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "견주지 않고 세어서 놓기", en: "Counting instead of comparing" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.view === "count"
+      ? drawCount(s, v, ko)
+      : s.view === "digits"
+        ? drawDigits(s, v, ko)
+        : drawRanges(s, v, ko),
+);

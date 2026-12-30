@@ -6,13 +6,12 @@ import {
   Board,
   Device,
   Say,
-  ScenePlayer,
   Wire,
+  scene,
   type BoardRow,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   FOLDER,
   ODD,
@@ -60,7 +59,6 @@ function Files({
           y={v.pick(at.y + 92 + i * 62, at.y)}
           w={v.pick(220, 118)}
           h={v.pick(48, 42)}
-          depth={v.pick(8, 6)}
           size={v.pick(21, 15)}
           label={name}
           tone={name === hot ? "done" : "dark"}
@@ -142,7 +140,7 @@ function Gates({ s, v, ko }: { s: GatesState; v: StageView; ko: boolean }) {
         y={y}
         w={v.pick(390, 186)}
         h={v.pick(66, 46)}
-        size={v.pick(24, 14)}
+        size={v.pick(24, 15)}
         mono={false}
         label={end}
         tone={endTone}
@@ -283,16 +281,8 @@ function Skip({ s, v, ko }: { s: SkipState; v: StageView; ko: boolean }) {
   );
 }
 
-export function WindowsFileNamesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "이름이 파일이 되기까지" : "From a name to a file"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "gates" ? Gates({ s, v, ko }) : Skip({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "이름이 파일이 되기까지", en: "From a name to a file" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "gates" ? Gates({ s, v, ko }) : Skip({ s, v, ko })),
+);

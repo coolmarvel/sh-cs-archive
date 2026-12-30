@@ -3,9 +3,8 @@
 // 앞의 두 시나리오는 번호 16개의 고리다. 맨 위 주황이 지금 번호이고, 왼쪽 회색이 과거, 오른쪽 점선이 미래다.
 // 가운데는 표의 줄이다. 초록은 보이는 줄과 그 줄을 넣은 번호, 빨강은 안 보이는 줄과 그 번호, 어두운 칸은 얼림 표시다.
 // 셋째 시나리오의 막대는 실제 비율이다. 파랑은 청소, 주황은 경고, 빨강은 거절이다 (DB-005).
-import { Block, Gauge, Pill, Say, ScenePlayer, Wire, Zone } from "@/components/stage";
+import { Block, Gauge, Pill, Say, Wire, Zone, scene } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type AgeState, type RingState, type WrapState } from "./frames";
 import { FORCE, isPast, isVisible, LIMIT, offset, RING, STOP, WARN, YOUNG } from "./xid-ring";
 
@@ -58,7 +57,6 @@ function drawRing(s: RingState, v: StageView, ko: boolean) {
           y={p.y}
           w={v.pick(now ? 70 : 56, now ? 44 : 36)}
           h={v.pick(now ? 52 : 42, now ? 38 : 30)}
-          depth={v.pick(8, 5)}
           size={v.pick(21, 15)}
           tone={tone(n)}
           label={String(n)}
@@ -102,7 +100,7 @@ function drawRing(s: RingState, v: StageView, ko: boolean) {
       const y = top + i * pitch;
       const shown = isVisible(x, s.now);
       const tint: Tone = shown ? "done" : "danger";
-      const common = { y, h: cell.h, depth: v.pick(8, 5) };
+      const common = { y, h: cell.h };
       return [
         <Block
           key={`value-${x.name}`}
@@ -201,9 +199,8 @@ function drawAge(s: AgeState, v: StageView, ko: boolean) {
       y={v.pick(80, 56)}
       w={v.pick(330, 230)}
       h={v.pick(66, 52)}
-      depth={v.pick(9, 6)}
       mono={false}
-      size={v.pick(20, 15)}
+      size={v.pick(20.5, 15)}
       tone={s.alarm === "calm" ? (s.cleaning === "done" ? "active" : "idle") : fill}
       label={act}
       sub={age}
@@ -228,7 +225,7 @@ function drawAge(s: AgeState, v: StageView, ko: boolean) {
       const y1 = m.up ? bar.y - bar.h / 2 - v.pick(26, 24) : bar.y - bar.h / 2;
       const y2 = m.up ? bar.y + bar.h / 2 : bar.y + bar.h / 2 + v.pick(26, 24);
       return [
-        <Wire key={`mark-${m.n}`} from={{ x, y: y1 }} to={{ x, y: y2 }} tone="idle" />,
+        <Wire key={`mark-${m.n}`} from={{ x, y: y1 }} to={{ x, y: y2 }} tone="idle" free />,
         <Say
           key={`mark-text-${m.n}`}
           x={x + (m.end ? v.pick(4, 3) : v.pick(-4, -3))}
@@ -245,7 +242,6 @@ function drawAge(s: AgeState, v: StageView, ko: boolean) {
       y={door.y}
       w={door.w}
       h={door.h}
-      depth={v.pick(10, 6)}
       mono={false}
       size={v.pick(21, 16)}
       tone="done"
@@ -258,7 +254,6 @@ function drawAge(s: AgeState, v: StageView, ko: boolean) {
       y={door.y}
       w={door.w}
       h={door.h}
-      depth={v.pick(10, 6)}
       mono={false}
       size={v.pick(21, 16)}
       tone={s.alarm === "stop" ? "danger" : s.alarm === "warn" ? "focus" : "done"}
@@ -272,16 +267,8 @@ function drawAge(s: AgeState, v: StageView, ko: boolean) {
 const draw = (s: WrapState, v: StageView, ko: boolean) =>
   s.kind === "ring" ? drawRing(s, v, ko) : drawAge(s, v, ko);
 
-export function TransactionIdWraparoundScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "고리처럼 도는 번호와 얼리기" : "Numbers that go round, and freezing"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "고리처럼 도는 번호와 얼리기", en: "Numbers that go round, and freezing" },
+  { scenarios, describe },
+  draw,
+);

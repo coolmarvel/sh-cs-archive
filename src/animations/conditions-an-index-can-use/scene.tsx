@@ -2,9 +2,8 @@
 
 // 색인이 알아보는 조건 (DB-003). 잎 넷에 항목이 셋씩 차례대로 있다.
 // 청록이 색인의 차례, 보라가 묻는 것, 파랑이 지금 읽는 잎과 항목, 초록이 찾은 항목, 주황이 멈춘 항목, 흐린 것이 읽고 버린 항목이다.
-import { Pill, ScenePlayer } from "@/components/stage";
+import { Pill, scene } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { leafSize, leaves } from "../multicolumn-index/leaf-actors";
 import {
   LEAVES,
@@ -96,20 +95,11 @@ function draw(s: CondState, v: StageView, ko: boolean) {
   );
 }
 
-export function ConditionsAnIndexCanUseScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={
-        ko
-          ? "색인의 차례에서 이어진 것과 흩어진 것"
-          : "What sits together in an index, and what does not"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  {
+    ko: "색인의 차례에서 이어진 것과 흩어진 것",
+    en: "What sits together in an index, and what does not",
+  },
+  { scenarios, describe },
+  draw,
+);

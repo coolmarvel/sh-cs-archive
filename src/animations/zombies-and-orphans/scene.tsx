@@ -7,13 +7,12 @@ import {
   Block,
   Card,
   Pill,
-  ScenePlayer,
   Wire,
+  scene,
   spread,
   type Point,
   type StageView,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type Proc, type ZombieState } from "./frames";
 
 type Pile = Extract<ZombieState, { mode: "pile" }>;
@@ -74,13 +73,13 @@ function pileActors(s: Pile, v: StageView, ko: boolean) {
           label={`PID ${k.pid}`}
           sub={k.state === "zombie" ? (ko ? "좀비 (Z)" : "zombie (Z)") : ko ? "실행 중" : "running"}
           mono={false}
-          size={v.pick(21, 14)}
+          size={v.pick(21, 15)}
         />
       ))}
       {s.killed !== null ? (
         <Pill
           key="kill"
-          x={kidAt(s.kids.findIndex((k) => k.pid === s.killed)).x}
+          x={v.pick(kidAt(s.kids.findIndex((k) => k.pid === s.killed)).x, v.cx)}
           y={kidY + v.pick(80, 62)}
           text={ko ? `kill -9 ${s.killed}: 그대로` : `kill -9 ${s.killed}: no change`}
           tone="danger"
@@ -231,20 +230,11 @@ function orphanActors(s: Orphan, v: StageView, ko: boolean) {
   );
 }
 
-export function ZombiesAndOrphansScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={
-        ko
-          ? "좀비는 거둘 때까지, 고아는 입양된다"
-          : "Zombies wait to be reaped, orphans get adopted"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: ZombieState, v) => (s.mode === "pile" ? pileActors(s, v, ko) : orphanActors(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  {
+    ko: "좀비는 거둘 때까지, 고아는 입양된다",
+    en: "Zombies wait to be reaped, orphans get adopted",
+  },
+  { scenarios, describe },
+  (s: ZombieState, v, ko) => (s.mode === "pile" ? pileActors(s, v, ko) : orphanActors(s, v, ko)),
+);

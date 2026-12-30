@@ -7,12 +7,11 @@ import {
   Cross,
   Device,
   Pill,
-  ScenePlayer,
   Wire,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   COMMANDS,
   EXTENSIONS,
@@ -166,9 +165,9 @@ function Win({ s, v, ko }: { s: WinState; v: StageView; ko: boolean }) {
       <Pill
         key="first"
         x={v.cx}
-        y={v.pick(42, 30)}
+        y={v.pick(46, 30)}
         text={ko ? "위에 있는 것이 먼저" : "the upper one comes first"}
-        size={v.pick(17, 13)}
+        size={v.pick(18, 13)}
         tone="idle"
       />
       {PLACES.map((p, i) => {
@@ -256,16 +255,8 @@ function Win({ s, v, ko }: { s: WinState; v: StageView; ko: boolean }) {
   );
 }
 
-export function FileAssociationsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "더블클릭에서 프로그램까지" : "From a double-click to a program"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "chain" ? Chain({ s, v, ko }) : Win({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "더블클릭에서 프로그램까지", en: "From a double-click to a program" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "chain" ? Chain({ s, v, ko }) : Win({ s, v, ko })),
+);

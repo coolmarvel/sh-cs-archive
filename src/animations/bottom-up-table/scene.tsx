@@ -1,9 +1,8 @@
 "use client";
 
 // 작은 것부터 표 채우기 (DSA-008). 주황이 방금 채운 칸, 파랑이 그러려고 본 칸, 초록이 채워 둔 칸, 점선이 빈칸, 빨강이 틀린 답이다.
-import { Block, Pill, Say, ScenePlayer, Wire, spread } from "@/components/stage";
+import { Block, Pill, Say, Wire, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { TOP, ways } from "../repeated-subproblems/stairs";
 import { COLS, ROWS, describe, scenarios, type Spot, type TableState } from "./frames";
 import { tableActors, tablePlace } from "./table-actors";
@@ -67,7 +66,6 @@ function row(s: Of<"row"> | Of<"old">, v: StageView, ko: boolean) {
           y={y}
           w={w}
           h={h}
-          depth={v.pick(9, 5)}
           size={v.pick(32, 21)}
           label={n > filled ? "?" : String(ways(n))}
           sub={ko ? `${n}칸` : `for ${n}`}
@@ -128,7 +126,6 @@ function pair(s: Of<"pair">, v: StageView, ko: boolean) {
             y={y}
             w={w}
             h={h}
-            depth={v.pick(11, 6)}
             size={v.pick(38, 25)}
             label={empty ? "?" : String(ways(n))}
             sub={ko ? `${n}칸` : `for ${n}`}
@@ -168,8 +165,8 @@ function grid(s: Of<"grid">, v: StageView, ko: boolean) {
     cols: COLS,
     dx: v.pick(146, 88),
     dy: v.pick(104, 82),
-    w: v.pick(124, 74),
-    h: v.pick(84, 66),
+    w: v.pick(108, 62),
+    h: v.pick(70, 54),
   };
   const at = tablePlace(look);
   const has = (list: readonly Spot[], r: number, c: number) =>
@@ -243,18 +240,9 @@ function grid(s: Of<"grid">, v: StageView, ko: boolean) {
   );
 }
 
-export function BottomUpTableScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "작은 칸부터 채우는 표" : "A table filled from the small end"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.view === "grid" ? grid(s, v, ko) : s.view === "pair" ? pair(s, v, ko) : row(s, v, ko)
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "작은 칸부터 채우는 표", en: "A table filled from the small end" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.view === "grid" ? grid(s, v, ko) : s.view === "pair" ? pair(s, v, ko) : row(s, v, ko),
+);

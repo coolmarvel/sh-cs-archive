@@ -1,9 +1,8 @@
 "use client";
 
 // 조인하면 합계가 커지는 까닭 (DB-001). 파랑이 주문, 청록이 쿠폰, 초록이 이어진 줄과 맞는 합, 주황이 방금 생긴 줄, 빨강이 틀린 합이다.
-import { Pill, ScenePlayer } from "@/components/stage";
+import { Pill, scene } from "@/components/stage";
 import type { StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { CUSTOMERS, ORDERS, nameOf } from "../join-pairs-rows/shop";
 import { drawTable, link, rowsHeight, tableBox, type Table } from "../join-pairs-rows/shop-actors";
 import {
@@ -33,13 +32,12 @@ function pairs(s: Of<"pairs">, v: StageView, ko: boolean) {
   const foot = v.pick(70, 48);
   const total = v.pick(tall, small + 22 + tall) + foot;
   const top = v.cy - total / 2;
-  const midTop = v.pick(top + (tall - small) / 2, top);
   const price = ko ? "값" : "price";
   const orders: Table = {
     key: "orders",
     title: ko ? `${nameOf(who, ko)}의 주문` : `${nameOf(who, ko)}'s orders`,
     x: s.both ? v.pick(166, 92) : v.pick(220, v.cx),
-    top: midTop,
+    top,
     size,
     cols: [
       { label: ko ? "주문" : "order", w: v.pick(88, 60) },
@@ -56,7 +54,7 @@ function pairs(s: Of<"pairs">, v: StageView, ko: boolean) {
     key: "coupons",
     title: ko ? `${nameOf(who, ko)}의 쿠폰` : `${nameOf(who, ko)}'s coupons`,
     x: v.pick(430, 308),
-    top: midTop,
+    top,
     size,
     cols: [{ label: ko ? "쿠폰" : "coupon", w: v.pick(120, 96) }],
     rows: cards.map((k) => ({ key: k.id, cells: [k.id], tone: "teal" })),
@@ -232,8 +230,8 @@ function grouped(s: Of<"grouped">, v: StageView, ko: boolean) {
         lift: true,
       })),
     };
-    const s2 = { ...spent, top: top + (tall - short) / 2 };
-    const c2 = { ...count, top: top + (tall - short) / 2 };
+    const s2 = { ...spent, top };
+    const c2 = { ...count, top };
     return (
       <>
         {drawTable(s2)}
@@ -253,16 +251,8 @@ function grouped(s: Of<"grouped">, v: StageView, ko: boolean) {
   );
 }
 
-export function JoinsMultiplyRowsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "표를 더 이으면 합계가 달라진다" : "One more table, and the sum changes"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "pairs" ? pairs(s, v, ko) : grouped(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "표를 더 이으면 합계가 달라진다", en: "One more table, and the sum changes" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "pairs" ? pairs(s, v, ko) : grouped(s, v, ko)),
+);

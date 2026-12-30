@@ -7,23 +7,22 @@ import {
   Block,
   Card,
   Pill,
-  ScenePlayer,
   Wire,
   Zone,
   cardHeight,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type HugePageState } from "./frames";
 
 function actors(s: HugePageState, v: StageView, ko: boolean) {
-  const pillSize = v.pick(16, 12);
+  const pillSize = v.pick(19, 13);
   const pillH = pillSize * 1.75;
 
   if (s.mode === "tlb-reach") {
-    const cardSize = v.pick(16, 12);
+    const cardSize = v.pick(20, 14);
     const cardW = v.pick(360, 356);
     const cardH = cardHeight(3, cardSize, true);
     const g1 = v.pick(30, 14);
@@ -69,7 +68,6 @@ function actors(s: HugePageState, v: StageView, ko: boolean) {
           y={c1Pos.y}
           w={cardW}
           size={cardSize}
-          depth={v.pick(10, 6)}
           tone={t4k}
           lift={s.reachStage === 1}
           title={ko ? "512 MiB: 4 KiB 기본 페이지" : "512 MiB: 4 KiB pages"}
@@ -81,7 +79,6 @@ function actors(s: HugePageState, v: StageView, ko: boolean) {
           y={c2Pos.y}
           w={cardW}
           size={cardSize}
-          depth={v.pick(10, 6)}
           tone={t2m}
           lift={s.reachStage === 2}
           title={ko ? "512 MiB: 2 MiB THP 큰 페이지" : "512 MiB: 2 MiB THP"}
@@ -165,12 +162,11 @@ function actors(s: HugePageState, v: StageView, ko: boolean) {
           y={y1}
           w={nw4}
           h={nh}
-          depth={v.pick(7, 4)}
           tone={tone4(i)}
           lift={s.step4k === i && s.step4k > 0}
           label={b.label}
           sub={v.narrow && i < 4 ? undefined : b.sub}
-          size={v.pick(16, 12)}
+          size={v.pick(20, 15)}
         />
       ))}
       {!v.narrow &&
@@ -206,12 +202,11 @@ function actors(s: HugePageState, v: StageView, ko: boolean) {
           y={y2}
           w={nw2}
           h={nh}
-          depth={v.pick(7, 4)}
           tone={tone2(i)}
           lift={i === 2 && s.step2m >= 3}
           label={b.label}
           sub={b.sub}
-          size={v.pick(16, 12)}
+          size={v.pick(20, 15)}
         />
       ))}
       {!v.narrow &&
@@ -238,16 +233,8 @@ function actors(s: HugePageState, v: StageView, ko: boolean) {
   );
 }
 
-export function HugePagesAndThpScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "큰 페이지(2 MiB)와 TLB 범위" : "Huge pages (2 MiB) and TLB reach"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(state, view) => actors(state, view, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "큰 페이지(2 MiB)와 TLB 범위", en: "Huge pages (2 MiB) and TLB reach" },
+  { scenarios, describe },
+  actors,
+);

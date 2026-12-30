@@ -7,12 +7,11 @@ import {
   Cross,
   Pointer,
   Say,
-  ScenePlayer,
   Wire,
+  scene,
   spread,
   type StageView,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   BASE,
   CELL,
@@ -84,7 +83,6 @@ function drawCells(s: CellState, v: StageView, ko: boolean) {
             y={cell.y}
             w={cell.w}
             h={cell.h}
-            depth={v.pick(10, 6)}
             size={v.pick(28, 18)}
             label={String(value)}
             tone={
@@ -154,15 +152,15 @@ function drawWords(s: WordState, v: StageView, ko: boolean) {
     );
   }
   const gap = v.pick(150, 88);
-  const cell = { w: gap - 4, h: v.pick(80, 58), y: v.pick(172, 130) };
+  const cell = { w: gap - 4, h: v.pick(80, 58), y: v.pick(172, 160) };
   const x = (i: number) => spread(v.cx, WORDS.length, gap, i);
   // 낱말은 주소가 작은 것부터 왼쪽에 놓는다. 칸의 차례와 다르다
   const byAddress = [...WORDS].sort((a, b) => a.at - b.at);
   const spot = (at: number) => {
     const i = byAddress.findIndex((w) => w.at === at);
     return {
-      x: v.pick([176, 416, 610, 796], [86, 296, 104, 306])[i],
-      y: v.pick([400, 330, 410, 330], [272, 246, 372, 352])[i],
+      x: v.pick([176, 416, 610, 796], [86, 188, 262, 336])[i],
+      y: v.pick([345, 410, 410, 345][i], 366),
     };
   };
   const read = s.step !== "apart";
@@ -202,7 +200,6 @@ function drawWords(s: WordState, v: StageView, ko: boolean) {
           y={cell.y}
           w={cell.w}
           h={cell.h}
-          depth={v.pick(10, 6)}
           size={v.pick(26, 18)}
           label={String(w.at)}
           tone={read && i === WANTED ? (s.step === "cell" ? "focus" : "done") : "idle"}
@@ -217,9 +214,9 @@ function drawWords(s: WordState, v: StageView, ko: boolean) {
             key={w.word}
             x={at.x}
             y={at.y}
-            w={Math.max(v.pick(110, 78), w.word.length * v.pick(19, 12.5))}
+            w={Math.max(v.pick(110, 58), w.word.length * v.pick(19, 11.6))}
             h={v.pick(76, 54)}
-            size={v.pick(26, 17)}
+            size={v.pick(26, 16)}
             label={w.word}
             sub={String(w.at)}
             tone={here ? "done" : "dark"}
@@ -231,7 +228,7 @@ function drawWords(s: WordState, v: StageView, ko: boolean) {
       <Say
         key="base"
         x={v.cx}
-        y={v.pick(52, 34)}
+        y={v.pick(52, 64)}
         size={v.pick(20, 14)}
         text={
           s.step === "apart"
@@ -248,16 +245,8 @@ function drawWords(s: WordState, v: StageView, ko: boolean) {
 const draw = (s: ArrayState, v: StageView, ko: boolean) =>
   s.kind === "cells" ? drawCells(s, v, ko) : drawWords(s, v, ko);
 
-export function ArrayIndexScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "번호로 계산하는 배열의 자리" : "A place in an array, computed from its number"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "번호로 계산하는 배열의 자리", en: "A place in an array, computed from its number" },
+  { scenarios, describe },
+  draw,
+);

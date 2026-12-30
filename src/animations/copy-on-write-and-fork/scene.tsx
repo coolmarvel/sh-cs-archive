@@ -1,21 +1,11 @@
 "use client";
 
 // 쓰기 시 복사, 0 페이지, 그리고 fork (레슨 copy-on-write-and-fork).
-import {
-  Block,
-  Pill,
-  Say,
-  ScenePlayer,
-  Wire,
-  Zone,
-  spread,
-  type StageView,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, Wire, Zone, scene, spread, type StageView } from "@/components/stage";
 import { describe, scenarios, type CowForkState } from "./frames";
 
 function actors(s: CowForkState, v: StageView, ko: boolean) {
-  const pillSize = v.pick(16, 12);
+  const pillSize = v.pick(19, 13);
   const pillH = pillSize * 1.75;
 
   const zW = v.pick(840, 376);
@@ -65,12 +55,11 @@ function actors(s: CowForkState, v: StageView, ko: boolean) {
         y={topBoxY}
         w={topW}
         h={nh}
-        depth={v.pick(8, 4)}
         tone={s.parentTone}
         lift={s.parentTone === "done" || s.parentTone === "focus"}
         label={ko ? "부모 PTE 0" : "Parent PTE 0"}
         sub={s.parentSub}
-        size={v.pick(16, 12)}
+        size={v.pick(21, 15)}
       />
       <Block
         key="b-child"
@@ -78,13 +67,12 @@ function actors(s: CowForkState, v: StageView, ko: boolean) {
         y={topBoxY}
         w={topW}
         h={nh}
-        depth={v.pick(8, 4)}
         tone={s.childTone}
         dim={!s.childExists}
         lift={s.childTone === "violet" || (s.mode === "parent-first" && s.step === 3)}
         label={ko ? "자식 PTE 0" : "Child PTE 0"}
         sub={s.childSub}
-        size={v.pick(16, 12)}
+        size={v.pick(21, 15)}
       />
       <Zone key="z-frames" x={v.cx} y={botY} w={zW} h={botH} tone={s.verdictTone} on={s.step > 0} />
       <Say
@@ -104,12 +92,11 @@ function actors(s: CowForkState, v: StageView, ko: boolean) {
         y={botBoxY}
         w={botW}
         h={nh}
-        depth={v.pick(8, 4)}
         tone={s.zTone}
         lift={s.zTone === "active"}
         label={s.zLabel}
         sub={s.zSub}
-        size={v.pick(16, 12)}
+        size={v.pick(21, 15)}
       />
       <Block
         key="b-f0"
@@ -117,12 +104,11 @@ function actors(s: CowForkState, v: StageView, ko: boolean) {
         y={botBoxY}
         w={botW}
         h={nh}
-        depth={v.pick(8, 4)}
         tone={s.f0Tone}
         lift={s.f0Tone === "focus" || s.f0Tone === "done"}
         label={s.f0Label}
         sub={s.f0Sub}
-        size={v.pick(16, 12)}
+        size={v.pick(21, 15)}
       />
       <Block
         key="b-f1"
@@ -130,12 +116,11 @@ function actors(s: CowForkState, v: StageView, ko: boolean) {
         y={botBoxY}
         w={botW}
         h={nh}
-        depth={v.pick(8, 4)}
         tone={s.f1Tone}
         lift={s.f1Tone === "violet"}
         label={s.f1Label}
         sub={s.f1Sub}
-        size={v.pick(16, 12)}
+        size={v.pick(21, 15)}
       />
       {s.parentWire !== -1 ? (
         <Wire
@@ -169,16 +154,8 @@ function actors(s: CowForkState, v: StageView, ko: boolean) {
   );
 }
 
-export function CopyOnWriteAndForkScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "0 페이지, fork, 그리고 쓰기 시 복사" : "Zero page, fork, and copy-on-write"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(state, view) => actors(state, view, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "0 페이지, fork, 그리고 쓰기 시 복사", en: "Zero page, fork, and copy-on-write" },
+  { scenarios, describe },
+  actors,
+);

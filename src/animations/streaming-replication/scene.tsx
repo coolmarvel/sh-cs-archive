@@ -2,8 +2,7 @@
 
 // 위가 주 서버, 아래가 대기 서버다. 왼쪽이 페이지, 오른쪽이 로그다. 셋째 그림은 왼쪽의 앱이 두 서버에 붙어 있다.
 // 기록의 색: 주황은 주 서버에만 있는 것, 파랑은 대기 서버가 받은 것, 초록은 대기 서버가 다시 한 것 (DB-008).
-import { Block, Pill, ScenePlayer, Wire, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Wire, scene, type StageView } from "@/components/stage";
 import { appServers, drawApp, type LineLook } from "./app-servers";
 import { describe, scenarios, type AskState, type LogState, type StreamingState } from "./frames";
 import { drawServers, drawTapes, serverName, twoServers } from "./two-servers";
@@ -67,7 +66,7 @@ function drawAsk(s: AskState, v: StageView, ko: boolean) {
         key={`duty-${side.key}`}
         x={x[1]}
         y={L.inside(i)}
-        size={v.pick(20, 12)}
+        size={v.pick(20, 12.5)}
         text={side.duty}
         tone={i === 1 && refused ? "danger" : "idle"}
       />,
@@ -87,7 +86,7 @@ function drawAsk(s: AskState, v: StageView, ko: boolean) {
         key="ship-name"
         x={x[0] + v.pick(52, 34)}
         y={v.cy}
-        size={v.pick(18, 12)}
+        size={v.pick(18, 12.5)}
         text={ko ? "로그" : "log"}
         tone="active"
       />
@@ -95,18 +94,8 @@ function drawAsk(s: AskState, v: StageView, ko: boolean) {
   ];
 }
 
-export function StreamingReplicationScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={
-        ko ? "로그를 보내 다른 서버에서 다시 하기" : "Sending the log and redoing it elsewhere"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: StreamingState, v) => (s.kind === "log" ? drawLog(s, v, ko) : drawAsk(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "로그를 보내 다른 서버에서 다시 하기", en: "Sending the log and redoing it elsewhere" },
+  { scenarios, describe },
+  (s: StreamingState, v, ko) => (s.kind === "log" ? drawLog(s, v, ko) : drawAsk(s, v, ko)),
+);

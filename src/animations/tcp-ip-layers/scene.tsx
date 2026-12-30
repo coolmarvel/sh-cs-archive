@@ -1,17 +1,15 @@
 "use client";
 
 // TCP/IP 4계층과 OSI: 일곱 판이 네 번에 나눠 오른쪽으로 날아가 두꺼운 덩어리 넷이 된다. 왼쪽에는 점선 이름이 남는다.
-import { Block, Say, ScenePlayer, type StageView } from "@/components/stage";
-import type { Locale } from "@/lib/i18n/config";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Say, scene, type StageView } from "@/components/stage";
 import { LAYERS } from "../osi-seven-layers/frames";
 import { MERGES, describe, scenarios, type MergeState } from "./frames";
 
-function draw(s: MergeState, v: StageView, locale: Locale) {
+function draw(s: MergeState, v: StageView, ko: boolean) {
+  const locale = ko ? "ko" : "en";
   const w = v.pick(290, 176);
   const h = v.pick(47, 37);
   const pitch = v.pick(57, 46);
-  const depth = v.pick(14, 8);
   const size = v.pick(21, 15);
   const begun = s.now !== null || s.done.length > 0;
   const left = begun ? v.pick(288, 103) : v.cx;
@@ -36,7 +34,6 @@ function draw(s: MergeState, v: StageView, locale: Locale) {
             y={y(l.n)}
             w={w}
             h={h}
-            depth={called ? depth : 0}
             tone={called ? "focus" : "ghost"}
             lift={called}
             mono={false}
@@ -49,17 +46,13 @@ function draw(s: MergeState, v: StageView, locale: Locale) {
         const group = groupOf(l.n).id;
         if (s.done.includes(group)) return null;
         const flying = group === s.now;
-        // 떠오른 덩어리 뒤에 꼭 맞게 숨도록 같은 만큼 올라간다
-        const merged = (groupOf(l.n).from.length - 1) * pitch + h;
-        const rise = Math.min(8, merged * 0.08);
         return (
           <Block
             key={`slab${l.n}`}
             x={flying ? right : left}
-            y={y(l.n) - (flying ? rise : 0)}
+            y={y(l.n)}
             w={w}
             h={h}
-            depth={depth}
             tone={flying ? "active" : "idle"}
             mono={false}
             size={size}
@@ -78,7 +71,6 @@ function draw(s: MergeState, v: StageView, locale: Locale) {
             y={(top + bottom) / 2}
             w={w}
             h={bottom - top}
-            depth={depth}
             tone={m.id === s.now ? "active" : "done"}
             lift={m.id === s.now}
             mono={false}
@@ -92,19 +84,8 @@ function draw(s: MergeState, v: StageView, locale: Locale) {
   );
 }
 
-export function TcpIpLayersScene() {
-  const locale = useLocale();
-  return (
-    <ScenePlayer
-      title={
-        locale === "ko"
-          ? "OSI 일곱 층이 TCP/IP 네 층이 된다"
-          : "OSI's seven layers become TCP/IP's four"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, locale)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "OSI 일곱 층이 TCP/IP 네 층이 된다", en: "OSI's seven layers become TCP/IP's four" },
+  { scenarios, describe },
+  draw,
+);

@@ -5,14 +5,13 @@
 import {
   Block,
   Say,
-  ScenePlayer,
   Wire,
   Zone,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type GroupState } from "./frames";
 
 function draw(s: GroupState, v: StageView, ko: boolean) {
@@ -61,7 +60,7 @@ function draw(s: GroupState, v: StageView, ko: boolean) {
       x={v.cx}
       y={memory}
       {...zone}
-      size={v.pick(17, 12)}
+      size={v.pick(18, 13)}
       label={ko ? "메모리의 로그" : "the log in memory"}
     />,
     <Zone
@@ -69,7 +68,7 @@ function draw(s: GroupState, v: StageView, ko: boolean) {
       x={v.cx}
       y={disk}
       {...zone}
-      size={v.pick(17, 12)}
+      size={v.pick(18, 13)}
       label={ko ? "디스크의 로그" : "the log on disk"}
     />,
     inBatch.length ? (
@@ -98,7 +97,6 @@ function draw(s: GroupState, v: StageView, ko: boolean) {
           key={`tx-${t.who}`}
           x={x(i)}
           {...tx}
-          depth={v.pick(11, 7)}
           size={v.pick(26, 18)}
           mono={false}
           tone={tone(t)}
@@ -115,7 +113,6 @@ function draw(s: GroupState, v: StageView, ko: boolean) {
           x={x(i)}
           y={t.record === "disk" ? at(disk) : at(memory)}
           {...record}
-          depth={v.pick(9, 6)}
           size={v.pick(20, 13)}
           mono={false}
           tone={t.record === "disk" ? "done" : s.batch.includes(t.who) ? "active" : "focus"}
@@ -136,16 +133,8 @@ function draw(s: GroupState, v: StageView, ko: boolean) {
   ];
 }
 
-export function GroupCommitScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "한 번 내려 여럿을 확정하기" : "One flush for several commits"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "한 번 내려 여럿을 확정하기", en: "One flush for several commits" },
+  { scenarios, describe },
+  draw,
+);

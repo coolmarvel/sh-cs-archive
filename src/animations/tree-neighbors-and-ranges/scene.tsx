@@ -2,8 +2,7 @@
 
 // 이웃과 구간 (DSA-009). 파랑은 지금 견준 노드와 지나온 길, 청록은 작은 쪽 후보, 보라는 큰 쪽 후보,
 // 초록은 구간에서 찾은 값, 흐린 것은 건너뛴 쪽이다.
-import { Block, Say, ScenePlayer, spread, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Say, scene, spread, type StageView, type Tone } from "@/components/stage";
 import { nodeSize, treeActors } from "../bst-find-and-insert/tree-actors";
 import { ASK, RANGE, describe, scenarios, type NearState } from "./frames";
 
@@ -72,7 +71,6 @@ function draw(s: NearState, v: StageView, ko: boolean) {
           y={boxY}
           w={boxW}
           h={boxH}
-          depth={b.value === null ? 0 : v.pick(8, 5)}
           size={v.pick(28, 20)}
           label={b.value === null ? undefined : String(b.value)}
           tone={b.value === null ? "ghost" : b.tone}
@@ -94,16 +92,8 @@ function draw(s: NearState, v: StageView, ko: boolean) {
   );
 }
 
-export function TreeNeighborsAndRangesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "가까운 값과 구간 찾기" : "Finding neighbors and ranges"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "가까운 값과 구간 찾기", en: "Finding neighbors and ranges" },
+  { scenarios, describe },
+  draw,
+);

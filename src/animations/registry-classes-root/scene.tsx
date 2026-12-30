@@ -6,13 +6,12 @@ import {
   Block,
   Board,
   Cross,
-  ScenePlayer,
   Wire,
   Zone,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   EXTS,
   HALF,
@@ -92,15 +91,15 @@ function Read({ s, v, ko }: { s: ReadState; v: StageView; ko: boolean }) {
               w={low.w[0] + low.w[1]}
               h={v.pick(106, 78)}
               tone="ghost"
-              size={v.pick(18, 13)}
+              size={v.pick(21, 15)}
               mono={false}
               label={ko ? "내 쪽에는 키가 없다" : "no key on my side"}
             />
           ),
           <Wire
             key={`wire${side}`}
-            from={{ x: x[side], y: v.pick(324, 288) }}
-            to={{ x: v.cx + (x[side] - v.cx) * v.pick(0.55, 0.62), y: v.pick(262, 192) }}
+            from={{ x: x[side], y: v.pick(334, 296) }}
+            to={{ x: x[side], y: v.pick(248, 184) }}
             tone={some ? TONE[side] : "idle"}
             active={some}
             dim={!some}
@@ -215,16 +214,8 @@ function Write({ s, v, ko }: { s: WriteState; v: StageView; ko: boolean }) {
   );
 }
 
-export function RegistryClassesRootScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "두 곳을 겹쳐 본 HKCR" : "HKCR, two keys laid over each other"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "read" ? Read({ s, v, ko }) : Write({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "두 곳을 겹쳐 본 HKCR", en: "HKCR, two keys laid over each other" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "read" ? Read({ s, v, ko }) : Write({ s, v, ko })),
+);

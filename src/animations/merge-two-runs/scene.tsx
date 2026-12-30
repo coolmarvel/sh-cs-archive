@@ -1,8 +1,7 @@
 "use client";
 
 // 두 줄 합치기 (DSA-005). 주황이 견줄 맨 앞의 두 장, 초록이 아래로 옮긴 카드, 회색이 뒤에서 기다리는 카드다.
-import { Pill, Say, ScenePlayer, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Pill, Say, scene, type StageView } from "@/components/stage";
 import { rowActors, slotX, type RowLook } from "../insertion-sort/card-actors";
 import type { Card } from "../insertion-sort/cards";
 import { describe, scenarios, type MergeState } from "./frames";
@@ -80,16 +79,8 @@ function draw(s: MergeState, v: StageView, ko: boolean) {
   );
 }
 
-export function MergeTwoRunsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "정렬된 두 줄을 한 줄로 합치기" : "Merging two sorted lines into one"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "정렬된 두 줄을 한 줄로 합치기", en: "Merging two sorted lines into one" },
+  { scenarios, describe },
+  draw,
+);

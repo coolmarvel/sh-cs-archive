@@ -2,8 +2,7 @@
 
 // 레지스트리의 키와 값 (OS-008). 첫 시나리오는 위에서 아래로 키를 열고, 맨 아래 표가 연 키 안의 값이다.
 // 둘째 시나리오는 키 하나를 왼쪽(하위 키)과 오른쪽(값)으로 갈라 본다.
-import { Block, Board, ScenePlayer, Wire, Zone, spread, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Board, Wire, Zone, scene, spread, type StageView } from "@/components/stage";
 import {
   ASK,
   PATH,
@@ -51,7 +50,7 @@ function Walk({ s, v, ko }: { s: WalkState; v: StageView; ko: boolean }) {
         y={v.pick(66, 48)}
         w={v.pick(700, 372)}
         h={v.pick(50, 38)}
-        size={v.pick(21, 13.5)}
+        size={v.pick(21, 15)}
         align="left"
         label={PATH.slice(0, s.opened).join("\\")}
         tone={s.asking ? "focus" : "dark"}
@@ -160,7 +159,7 @@ function Unlike({ s, v, ko }: { s: UnlikeState; v: StageView; ko: boolean }) {
         y={left.y + v.pick(8, 12)}
         w={v.pick(196, 170)}
         h={v.pick(60, 42)}
-        size={v.pick(21, 14)}
+        size={v.pick(21, 15)}
         label="Window"
         tone={s.twin ? "focus" : "violet"}
         lift={s.twin}
@@ -183,16 +182,8 @@ function Unlike({ s, v, ko }: { s: UnlikeState; v: StageView; ko: boolean }) {
   );
 }
 
-export function RegistryKeysAndValuesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "키를 따라가 값을 읽기" : "Following keys to read a value"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "walk" ? Walk({ s, v, ko }) : Unlike({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "키를 따라가 값을 읽기", en: "Following keys to read a value" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "walk" ? Walk({ s, v, ko }) : Unlike({ s, v, ko })),
+);

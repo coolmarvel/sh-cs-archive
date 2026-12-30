@@ -1,8 +1,7 @@
 "use client";
 
 // 우선순위 큐와 낡은 항목 (DSA-003). 파랑이 방금 꺼내 확정한 곳, 초록이 확정한 곳, 주황이 방금 넣거나 고친 것, 빨강이 낡은 것이다.
-import { Pill, ScenePlayer, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Pill, scene, type StageView, type Tone } from "@/components/stage";
 import { queueActors } from "../bfs-ring-by-ring/queue-actors";
 import type { Id } from "../graph-dots-and-lines/graph";
 import { TOWN_SIDE, roadActors, townPlace } from "../weighted-paths/road-actors";
@@ -105,16 +104,8 @@ function draw(s: QueueState, v: StageView, ko: boolean) {
   );
 }
 
-export function DijkstraStaleEntriesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "큐에 남은 낡은 항목" : "Stale entries in the queue"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "큐에 남은 낡은 항목", en: "Stale entries in the queue" },
+  { scenarios, describe },
+  draw,
+);

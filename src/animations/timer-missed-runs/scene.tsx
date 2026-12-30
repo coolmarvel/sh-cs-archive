@@ -2,17 +2,7 @@
 
 // 놓친 실행과 Persistent= (OS-012). 한 줄이 같은 작업을 거는 방법 하나이고 가로가 시간이다. 초록은 제때 돈 실행,
 // 주황은 켜지거나 깨어난 뒤에 따라잡은 실행, X 는 놓친 때다. 넓은 칸은 서버가 꺼져 있거나 노트북이 잠든 동안이다.
-import {
-  Block,
-  Cross,
-  Pointer,
-  Say,
-  ScenePlayer,
-  Wire,
-  Zone,
-  type StageView,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Cross, Pointer, Say, Wire, Zone, scene, type StageView } from "@/components/stage";
 import { at, read, type Minute } from "../crontab-five-fields/model";
 import { GAP, describe, history, isOff, scenarios, type Kind, type MissedState } from "./frames";
 
@@ -33,14 +23,16 @@ const clock = (t: Minute) => {
 
 function Missed({ s, v, ko }: { s: MissedState; v: StageView; ko: boolean }) {
   const day = (t: Minute) => WEEKDAYS[ko ? "ko" : "en"][read(t).weekday];
-  const left = v.pick(300, 22);
-  const x = (t: Minute) => left + ((t - FROM) / (TO - FROM)) * v.pick(615, 360);
-  const w = v.pick(54, 38);
+  const left = v.pick(322, 40);
+  const x = (t: Minute) => left + ((t - FROM) / (TO - FROM)) * v.pick(596, 330);
+  const w = v.pick(54, 44);
+  /** 따라잡은 실행은 켜지거나 깨어난 때에 상자의 왼쪽을 맞춘다. 놓친 03:00 과 겹치지 않는다 */
+  const seat = (t: Minute) => x(t) + (t === GAP.on ? w / 2 + v.pick(5, 4) : 0);
   const lane = (i: number) => v.pick(182 + i * 78, 151 + i * 80);
   const axis = v.pick(400, 346);
   const off = isOff(s);
   /** 꺼지거나 잠든 동안을 그린 칸의 가운데 */
-  const middle = (x(GAP.off) + x(GAP.on)) / 2 - 2;
+  const middle = (x(GAP.off) + x(GAP.on)) / 2;
   const names: Record<Kind, string> = {
     cron: "cron",
     timer: "timer",
@@ -54,7 +46,7 @@ function Missed({ s, v, ko }: { s: MissedState; v: StageView; ko: boolean }) {
         key="gap"
         x={middle}
         y={(top + bottom) / 2}
-        w={x(GAP.on) - x(GAP.off) - 4}
+        w={x(GAP.on) - x(GAP.off)}
         h={bottom - top}
         label={
           s.story === "power"
@@ -65,7 +57,7 @@ function Missed({ s, v, ko }: { s: MissedState; v: StageView; ko: boolean }) {
               ? "노트북이 잠들어 있다"
               : "laptop is asleep"
         }
-        size={v.pick(17, 12.5)}
+        size={v.pick(18, 13)}
         tone={off ? "danger" : "idle"}
         on={off}
       />
@@ -75,7 +67,7 @@ function Missed({ s, v, ko }: { s: MissedState; v: StageView; ko: boolean }) {
         y={v.pick(68, 44)}
         w={v.pick(620, 352)}
         h={v.pick(52, 38)}
-        size={v.pick(20, 13)}
+        size={v.pick(21, 15)}
         label={ko ? "매일 03:00 에 도는 같은 작업" : "the same job, every day at 03:00"}
         mono={false}
         tone="dark"
@@ -124,18 +116,15 @@ function Missed({ s, v, ko }: { s: MissedState; v: StageView; ko: boolean }) {
               tone={reading ? "focus" : undefined}
             />
           ) : null,
-          ...missed.map((t) => (
-            <Cross key={`miss${kind}${t}`} x={x(t) + v.pick(22, 13)} y={y} r={v.pick(12, 9)} />
-          )),
+          ...missed.map((t) => <Cross key={`miss${kind}${t}`} x={x(t)} y={y} r={v.pick(12, 9)} />),
           ...runs.map((run) => (
             <Block
               key={`run${kind}${run.at}`}
-              x={x(run.at) + w / 2}
+              x={seat(run.at)}
               y={y}
               w={w}
               h={v.pick(44, 32)}
-              depth={v.pick(8, 5)}
-              size={v.pick(15.5, 12)}
+              size={v.pick(17.5, 13)}
               label={clock(run.at)}
               tone={run.late ? "focus" : "done"}
               lift={run.at === s.now}
@@ -146,13 +135,14 @@ function Missed({ s, v, ko }: { s: MissedState; v: StageView; ko: boolean }) {
       <Wire
         key="axis"
         from={{ x: x(FROM), y: axis }}
-        to={{ x: x(TO) + v.pick(14, 4), y: axis }}
+        to={{ x: x(TO) + v.pick(10, 6), y: axis }}
         arrow
+        free
       />
       {TICKS.map((t) => (
         <Say
           key={`tick${t}`}
-          x={x(t) + w / 2}
+          x={x(t)}
           y={axis + v.pick(25, 18)}
           text={`${day(t)} ${ko ? "3시" : "03:00"}`}
           size={v.pick(17, 12.5)}
@@ -161,7 +151,7 @@ function Missed({ s, v, ko }: { s: MissedState; v: StageView; ko: boolean }) {
       ))}
       <Pointer
         key="now"
-        x={x(s.now) + w / 2}
+        x={seat(s.now)}
         y={axis + v.pick(40, 30)}
         label={clock(s.now)}
         size={v.pick(17, 12.5)}
@@ -170,16 +160,8 @@ function Missed({ s, v, ko }: { s: MissedState; v: StageView; ko: boolean }) {
   );
 }
 
-export function TimerMissedRunsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "꺼져 있던 동안의 실행" : "Runs missed while the machine was off"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => Missed({ s, v, ko })}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "꺼져 있던 동안의 실행", en: "Runs missed while the machine was off" },
+  { scenarios, describe },
+  (s, v, ko) => Missed({ s, v, ko }),
+);

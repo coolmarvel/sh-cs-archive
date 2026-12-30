@@ -1,34 +1,15 @@
 "use client";
 
 // 이름 나무와 위임 (NET-007): 1) 루트에서 잎까지 나무와 3개 영역 나누기, 2) glue 로 순환 끊기.
-import {
-  Block,
-  Cross,
-  Device,
-  Pill,
-  ScenePlayer,
-  Wire,
-  Zone,
-  type Point,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Cross, Device, Pill, Wire, Zone, scene, type Point } from "@/components/stage";
 import { describe, scenarios, type TreeState } from "./frames";
 
-export function DnsTreeAndZonesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "DNS 이름 나무와 위임" : "DNS name tree and delegation"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.mode === "tree" ? <TreeView s={s} v={v} ko={ko} /> : <GlueView s={s} v={v} ko={ko} />
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "DNS 이름 나무와 위임", en: "DNS name tree and delegation" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.mode === "tree" ? <TreeView s={s} v={v} ko={ko} /> : <GlueView s={s} v={v} ko={ko} />,
+);
 
 function TreeView({
   s,
@@ -47,7 +28,6 @@ function TreeView({
   const ns1: Point = v.pick({ x: 454, y: 448 }, { x: 224, y: 348 });
   const bw = v.pick(124, 90);
   const bh = v.pick(46, 36);
-  const depth = v.pick(9, 6);
   const fsz = v.pick(22, 15.5);
   const onPath = s.readName;
 
@@ -64,7 +44,7 @@ function TreeView({
             label={ko ? "루트 영역" : "Root zone"}
             tone={s.done ? "done" : "violet"}
             on={s.done}
-            size={v.pick(16, 12)}
+            size={v.pick(18, 13)}
           />
           <Zone
             key="z-com"
@@ -75,7 +55,7 @@ function TreeView({
             label={ko ? "com 영역" : "com zone"}
             tone={s.delegation ? "focus" : "teal"}
             on={s.delegation || s.done}
-            size={v.pick(16, 12)}
+            size={v.pick(18, 13)}
           />
           <Zone
             key="z-ex"
@@ -86,7 +66,7 @@ function TreeView({
             label={ko ? "example.com 영역" : "example.com zone"}
             tone={s.done ? "done" : "active"}
             on={s.done}
-            size={v.pick(16, 12)}
+            size={v.pick(18, 13)}
           />
         </>
       ) : null}
@@ -145,7 +125,6 @@ function TreeView({
         y={root.y}
         w={bw}
         h={bh}
-        depth={depth}
         tone={s.depth === 0 || onPath ? "focus" : s.done ? "done" : "violet"}
         lift={s.depth === 0 || onPath}
         label="."
@@ -162,7 +141,6 @@ function TreeView({
             y={com.y}
             w={bw}
             h={bh}
-            depth={depth}
             tone={s.depth === 1 || onPath ? "focus" : s.done ? "done" : "teal"}
             lift={s.depth === 1 || onPath}
             label="com"
@@ -175,7 +153,6 @@ function TreeView({
             y={org.y}
             w={v.pick(104, 78)}
             h={bh}
-            depth={depth}
             tone="idle"
             dim={s.depth > 1 || s.zones}
             label="org"
@@ -193,7 +170,6 @@ function TreeView({
             y={ex.y}
             w={v.pick(144, 108)}
             h={bh}
-            depth={depth}
             tone={onPath ? "focus" : s.done ? "done" : "active"}
             lift={onPath || (!s.readName && !s.zones)}
             label="example"
@@ -205,7 +181,6 @@ function TreeView({
             y={www.y}
             w={v.pick(114, 86)}
             h={bh}
-            depth={depth}
             tone={onPath ? "focus" : s.done ? "done" : "active"}
             lift={onPath}
             label="www"
@@ -217,7 +192,6 @@ function TreeView({
             y={ns1.y}
             w={v.pick(114, 86)}
             h={bh}
-            depth={depth}
             tone={s.delegation ? "teal" : s.done ? "done" : "active"}
             lift={s.delegation}
             label="ns1"
@@ -245,13 +219,12 @@ function TreeView({
           y={v.pick(320, 424)}
           w={v.pick(266, 260)}
           h={v.pick(66, 44)}
-          depth={v.pick(10, 6)}
           tone={s.done ? "done" : "focus"}
           lift={!s.done}
           label="NS ns1.example.com."
           sub={ko ? "com 영역의 위임" : "delegation in com"}
           mono
-          size={v.pick(19, 14)}
+          size={v.pick(20.5, 14)}
           from={com}
         />
       ) : null}
@@ -286,7 +259,7 @@ function GlueView({
         label="example.com"
         tone={s.phase === "done" ? "done" : isLoop ? "danger" : "active"}
         on={s.phase === "reach" || s.phase === "done"}
-        size={v.pick(17, 13)}
+        size={v.pick(18, 13)}
       />
 
       <Wire
@@ -339,7 +312,7 @@ function GlueView({
 
       <Device
         key="dev-res"
-        kind="router"
+        kind="server"
         x={res.x}
         y={res.y}
         size={devSize}
@@ -378,11 +351,10 @@ function GlueView({
           y={v.pick(104, 194)}
           w={v.pick(266, 232)}
           h={v.pick(52, 42)}
-          depth={v.pick(10, 7)}
           tone={s.phase === "ns-only" ? "focus" : "teal"}
           lift={s.phase === "ns-only"}
           label="NS ns1.example.com."
-          size={v.pick(20, 15)}
+          size={v.pick(21, 15)}
           from={com}
         />
       ) : null}
@@ -406,7 +378,6 @@ function GlueView({
           y={v.pick(416, 250)}
           w={v.pick(290, 244)}
           h={v.pick(60, 46)}
-          depth={v.pick(10, 7)}
           tone={s.phase === "glue" ? "focus" : "done"}
           lift={s.phase === "glue"}
           label="A 198.51.100.53"

@@ -2,8 +2,7 @@
 
 // 세션 0 (OS-009). 구역 하나가 세션 하나다. 밝은 구역이 모니터에 보이는 세션이고 이름 옆에 그렇게 적는다.
 // 첫 시나리오: 왼쪽(좁은 화면은 위)이 세션 0, 오른쪽(아래)이 세션 1. 둘째 시나리오: 세션 셋이 나란하다.
-import { Block, ScenePlayer, Wire, Zone, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Wire, Zone, scene, type StageView } from "@/components/stage";
 import {
   describe,
   scenarios,
@@ -249,16 +248,8 @@ function People({ s, v, ko }: { s: PeopleState; v: StageView; ko: boolean }) {
   );
 }
 
-export function WindowsSession0Scene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "서비스가 사는 세션 0" : "Session 0, where services live"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: SessionState, v) => (s.kind === "window" ? Window({ s, v, ko }) : People({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "서비스가 사는 세션 0", en: "Session 0, where services live" },
+  { scenarios, describe },
+  (s: SessionState, v, ko) => (s.kind === "window" ? Window({ s, v, ko }) : People({ s, v, ko })),
+);

@@ -136,9 +136,8 @@ export function drawRules(
       y={y}
       w={w}
       h={v.pick(48, 34)}
-      depth={v.pick(8, 6)}
       mono={false}
-      size={v.pick(20, 13)}
+      size={v.pick(20, 13.5)}
       tone={r.tone}
       lift={r.tone === "active"}
       label={r.text}

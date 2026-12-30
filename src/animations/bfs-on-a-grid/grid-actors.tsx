@@ -1,4 +1,4 @@
-// 격자 장면들이 함께 쓰는 그리기 (DSA-001). 칸은 납작한 상자, 벽은 솟은 어두운 상자다.
+// 격자 장면들이 함께 쓰는 그리기 (DSA-001). 칸은 상자, 벽은 어두운 상자다.
 import { Block, type Point, type StageView, type Tone } from "@/components/stage";
 import { at, cell, type Cell, type Grid } from "./grid";
 
@@ -47,7 +47,6 @@ export function gridActors(v: StageView, g: Grid, look: GridLook) {
           y={p.y}
           w={look.w}
           h={look.h}
-          depth={wall ? v.pick(12, 7) : v.pick(5, 3)}
           size={look.size ?? v.pick(23, 16)}
           mono
           label={wall ? undefined : look.label?.(x)}

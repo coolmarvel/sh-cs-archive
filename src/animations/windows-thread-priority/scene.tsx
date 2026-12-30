@@ -3,17 +3,7 @@
 // 윈도우 스레드 우선순위 (OS-018). 왼쪽 눈금은 우선순위 0 ~ 31 이고, 스레드마다 세로 기둥 하나. 기둥 안의 빈 점선 상자가 기본
 // 우선순위, 채운 상자가 지금(동적) 우선순위라 부스트와 AutoBoost 로 올라갔다 내려오는 것이 보인다. 가로 점선은 15 와 16 사이,
 // 그 위가 실시간 클래스의 자리다. 아래는 퀀텀마다 돈 스레드를 적는 간트 칸과 알약 하나(장면의 약속).
-import {
-  Block,
-  Pill,
-  Say,
-  ScenePlayer,
-  Wire,
-  Zone,
-  type StageView,
-  type Tone,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, Wire, Zone, scene, type StageView, type Tone } from "@/components/stage";
 import { describe, scenarios, BOOST, type WinState } from "./frames";
 
 const TICKS = [0, 4, 8, 12, 16, 24, 31];
@@ -30,9 +20,9 @@ function actors(s: WinState, v: StageView, ko: boolean) {
   const small = v.pick(15, 12);
   const n = s.names.length;
   // 1. 사다리
-  const ladder = v.pick(260, 190);
-  const mw = v.pick(60, 44);
-  const mh = v.pick(38, 30);
+  const ladder = v.pick(236, 190);
+  const mw = v.pick(76, 50);
+  const mh = v.pick(48, 37);
   const trackPad = v.pick(22, 17);
   const spacing = v.pick(150, 96);
   // 2. 간트와 알약
@@ -45,13 +35,15 @@ function actors(s: WinState, v: StageView, ko: boolean) {
   const gap = v.pick(18, 12);
   const trackH = ladder + trackPad * 2;
   const ganttH = cellH + pad * 2;
-  const total = trackH + gap + ganttH + tickGap + small * 0.55 + gap + chipH;
+  /** 잠금은 쥔 스레드의 기둥 밑에 앉는다. 주인이 바뀌면 옆 기둥 밑으로 옮겨 간다 */
+  const locks = s.mode === "auto" ? gap + chipH : 0;
+  const total = trackH + locks + gap + ganttH + tickGap + small * 0.55 + gap + chipH;
   const top = (v.h - total) / 2;
   const y0 = top + trackPad + ladder; // 우선순위 0 의 자리
   const yOf = (p: number) => y0 - (p / 31) * ladder;
   const colX = (k: number) => v.cx + (k - (n - 1) / 2) * spacing + v.pick(20, 12);
   const axisX = colX(0) - mw / 2 - v.pick(26, 14);
-  const gy = top + trackH + gap + ganttH / 2;
+  const gy = top + trackH + locks + gap + ganttH / 2;
   const tickY = gy + ganttH / 2 + tickGap;
   const chipY = tickY + small * 0.55 + gap + chipH / 2;
   const gx0 = v.cx - (s.horizon * cell) / 2;
@@ -94,15 +86,7 @@ function actors(s: WinState, v: StageView, ko: boolean) {
         broken
       />
       {s.names.map((nm, i) => (
-        <Block
-          key={`base-${nm}`}
-          x={colX(i)}
-          y={yOf(s.bases[i])}
-          w={mw}
-          h={mh}
-          tone="ghost"
-          depth={0}
-        />
+        <Block key={`base-${nm}`} x={colX(i)} y={yOf(s.bases[i])} w={mw} h={mh} tone="ghost" />
       ))}
       {s.names.map((nm, i) => (
         <Block
@@ -111,7 +95,6 @@ function actors(s: WinState, v: StageView, ko: boolean) {
           y={yOf(s.prio[i])}
           w={mw}
           h={mh}
-          depth={v.pick(7, 4)}
           tone={toneOf(s, i)}
           lift={s.running === i}
           dim={s.waiting.includes(i)}
@@ -123,8 +106,8 @@ function actors(s: WinState, v: StageView, ko: boolean) {
       {s.holder !== null ? (
         <Pill
           key="lock"
-          x={colX(s.holder) + mw / 2 + v.pick(36, 26)}
-          y={yOf(s.prio[s.holder])}
+          x={colX(s.holder)}
+          y={top + trackH + gap / 2 + chipH / 2}
           text={ko ? "잠금" : "Lock"}
           tone="violet"
           size={chipSize}
@@ -139,7 +122,6 @@ function actors(s: WinState, v: StageView, ko: boolean) {
             y={gy}
             w={cell - v.pick(8, 5)}
             h={cellH}
-            depth={v.pick(5, 3)}
             tone={toneOf(s, g)}
             label={s.names[g]}
             size={size}
@@ -168,16 +150,8 @@ function actors(s: WinState, v: StageView, ko: boolean) {
   );
 }
 
-export function WindowsThreadPriorityScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "윈도우 스레드 우선순위 0 ~ 31" : "Windows thread priorities 0 to 31"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: WinState, v) => actors(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "윈도우 스레드 우선순위 0 ~ 31", en: "Windows thread priorities 0 to 31" },
+  { scenarios, describe },
+  actors,
+);

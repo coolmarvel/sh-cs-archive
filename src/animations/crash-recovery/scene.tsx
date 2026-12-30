@@ -6,15 +6,15 @@
 import {
   Block,
   Pill,
+  SEAT,
   Say,
-  ScenePlayer,
   Shelf,
   Wire,
   Zone,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   drawRecord,
   drawRedo,
@@ -54,7 +54,7 @@ function drawRedoing(s: RedoState, v: StageView, ko: boolean) {
         key="none"
         x={L.side}
         y={L.memory.y + v.pick(24, 9)}
-        size={v.pick(18, 12)}
+        size={v.pick(18, 12.5)}
         tone="idle"
         text={ko ? "아직 못 봄" : "none yet"}
       />
@@ -64,7 +64,7 @@ function drawRedoing(s: RedoState, v: StageView, ko: boolean) {
         key={f.text}
         x={L.side + v.pick(i * 130 - (found.length - 1) * 65, 0)}
         y={L.memory.y + v.pick(24, 9 + i * 26)}
-        size={v.pick(18, 12)}
+        size={v.pick(18, 12.5)}
         tone={f.tone}
         text={f.text}
       />
@@ -87,7 +87,6 @@ function drawRedoing(s: RedoState, v: StageView, ko: boolean) {
           x={L.pageX(i)}
           y={L.at.memory}
           {...L.page}
-          depth={v.pick(11, 7)}
           size={v.pick(26, 18)}
           tone="focus"
           lift={loading === i}
@@ -101,7 +100,6 @@ function drawRedoing(s: RedoState, v: StageView, ko: boolean) {
         x={L.pageX(i)}
         y={L.at.disk}
         {...L.page}
-        depth={v.pick(11, 7)}
         size={v.pick(26, 18)}
         tone="idle"
         label={p.disk}
@@ -184,7 +182,6 @@ function drawStamp(s: StampState, v: StageView, ko: boolean) {
               x={x(i) + (at - 1) * gap}
               y={rows}
               {...slot}
-              depth={v.pick(10, 6)}
               size={v.pick(21, 13)}
               mono={false}
               tone={tone(row ?? 0)}
@@ -201,8 +198,7 @@ function drawStamp(s: StampState, v: StageView, ko: boolean) {
           y={lsn}
           w={v.pick(200, 124)}
           h={v.pick(50, 40)}
-          depth={v.pick(9, 6)}
-          size={v.pick(21, 14)}
+          size={v.pick(21, 15)}
           tone={p.name === "A" ? "done" : p.fresh ? "focus" : "idle"}
           lift={page === p.name}
           label={`LSN ${p.lsn}`}
@@ -219,14 +215,13 @@ function drawStamp(s: StampState, v: StageView, ko: boolean) {
         tone={verdict.tone}
       />
     ) : null,
-    <Shelf key="shelf" x={v.cx} y={tape + record.h / 2 + 5} w={v.pick(640, 366)} />,
+    <Shelf key="shelf" x={v.cx} y={tape + record.h / 2 + SEAT} w={v.pick(640, 366)} />,
     s.log.map((r, i) => (
       <Block
         key={`record-${r.end}`}
         x={recordX(i)}
         y={tape}
         {...record}
-        depth={v.pick(10, 6)}
         size={v.pick(22, 15)}
         mono={false}
         tone={s.reading === i ? "active" : s.reading !== null && i < s.reading ? "idle" : "done"}
@@ -297,7 +292,6 @@ function drawUndone(s: UndoneState, v: StageView, ko: boolean) {
       y={row}
       {...box}
       size={v.pick(28, 19)}
-      depth={v.pick(12, 7)}
       tone="idle"
       lift={seen[0]}
       label="100"
@@ -309,7 +303,6 @@ function drawUndone(s: UndoneState, v: StageView, ko: boolean) {
       y={row}
       {...box}
       size={v.pick(28, 19)}
-      depth={v.pick(12, 7)}
       tone={s.known ? "danger" : "focus"}
       dim={seen[0]}
       label="50"
@@ -321,7 +314,6 @@ function drawUndone(s: UndoneState, v: StageView, ko: boolean) {
       y={row}
       {...box}
       size={v.pick(28, 19)}
-      depth={v.pick(12, 7)}
       tone="idle"
       label="100"
       sub={old}
@@ -332,7 +324,6 @@ function drawUndone(s: UndoneState, v: StageView, ko: boolean) {
       y={row}
       {...box}
       size={v.pick(28, 19)}
-      depth={v.pick(12, 7)}
       tone={seen[1] ? "idle" : s.known ? "danger" : "focus"}
       lift={seen[1]}
       label={seen[1] ? "100" : "50"}
@@ -363,22 +354,13 @@ function drawUndone(s: UndoneState, v: StageView, ko: boolean) {
   ];
 }
 
-export function CrashRecoveryScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "로그로 되살리기" : "Bringing it back from the log"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: RecoveryState, v) =>
-        s.kind === "redo"
-          ? drawRedoing(s, v, ko)
-          : s.kind === "stamp"
-            ? drawStamp(s, v, ko)
-            : drawUndone(s, v, ko)
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "로그로 되살리기", en: "Bringing it back from the log" },
+  { scenarios, describe },
+  (s: RecoveryState, v, ko) =>
+    s.kind === "redo"
+      ? drawRedoing(s, v, ko)
+      : s.kind === "stamp"
+        ? drawStamp(s, v, ko)
+        : drawUndone(s, v, ko),
+);

@@ -5,16 +5,16 @@ import {
   Block,
   Cross,
   Device,
+  SEAT,
   Say,
-  ScenePlayer,
   Shelf,
   Wire,
   Zone,
+  scene,
   spread,
   type Point,
   type StageView,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   PIPE,
   QUEUE,
@@ -50,6 +50,7 @@ function Curve({ s, v, ko }: { s: CurveState; v: StageView; ko: boolean }) {
         from={{ x: left - v.pick(40, 20), y: y(W_MAX) }}
         to={{ x: right + v.pick(40, 16), y: y(W_MAX) }}
         broken
+        free
       />
       <Say
         key="wmax-name"
@@ -81,7 +82,6 @@ function Curve({ s, v, ko }: { s: CurveState; v: StageView; ko: boolean }) {
             y={y(line.f(t))}
             w={v.pick(26, 16)}
             h={v.pick(26, 16)}
-            depth={v.pick(8, 5)}
             tone={line.tone}
             from={i ? { x: x(line.at[i - 1]), y: y(line.f(line.at[i - 1])) } : undefined}
             after={i ? 0.3 : 0}
@@ -192,7 +192,7 @@ function Pipe({ s, v, ko }: { s: PipeState; v: StageView; ko: boolean }) {
       <Shelf
         key="queue"
         x={queueX}
-        y={roadY + size / 2 + v.pick(8, 7)}
+        y={roadY + size / 2 + SEAT}
         w={v.pick(284, 168)}
         tone={waiting === QUEUE ? "danger" : "dark"}
       />
@@ -266,17 +266,8 @@ function Pipe({ s, v, ko }: { s: PipeState; v: StageView; ko: boolean }) {
   );
 }
 
-export function CubicBbrScene() {
-  const ko = useLocale() === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "손실로 재는 CUBIC, 속도를 재는 BBR" : "CUBIC waits for loss, BBR measures"}
-      scenarios={scenarios(ko ? "ko" : "en")}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.kind === "curve" ? <Curve s={s} v={v} ko={ko} /> : <Pipe s={s} v={v} ko={ko} />
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "손실로 재는 CUBIC, 속도를 재는 BBR", en: "CUBIC waits for loss, BBR measures" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "curve" ? <Curve s={s} v={v} ko={ko} /> : <Pipe s={s} v={v} ko={ko} />),
+);

@@ -2,16 +2,7 @@
 
 // 맨 위가 확정하는 트랜잭션, 가운데가 메모리, 아래가 디스크다. 셋째 그림은 운영체제의 메모리와 저장 장치다.
 // 주황은 메모리에만 있는 것과 기다리는 쪽, 초록은 디스크에 있는 것과 답을 받은 쪽, 빨강은 잃었거나 어긋난 것이다 (DB-007).
-import {
-  Block,
-  ScenePlayer,
-  Wire,
-  Zone,
-  spread,
-  type StageView,
-  type Tone,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Wire, Zone, scene, spread, type StageView, type Tone } from "@/components/stage";
 import {
   describe,
   scenarios,
@@ -43,7 +34,7 @@ function drawAnswer(s: AnswerState, v: StageView, ko: boolean) {
       x={v.cx}
       y={memory}
       {...zone}
-      size={v.pick(18, 12)}
+      size={v.pick(18, 13)}
       on={!s.alive}
       tone={s.alive ? undefined : "danger"}
       label={`${ko ? "메모리의 로그" : "the log in memory"}${s.alive ? "" : ko ? ": 꺼짐" : ": off"}`}
@@ -53,7 +44,7 @@ function drawAnswer(s: AnswerState, v: StageView, ko: boolean) {
       x={v.cx}
       y={disk}
       {...zone}
-      size={v.pick(18, 12)}
+      size={v.pick(18, 13)}
       label={ko ? "디스크의 로그" : "the log on disk"}
     />,
     s.txs.map((t, i) => (
@@ -61,7 +52,6 @@ function drawAnswer(s: AnswerState, v: StageView, ko: boolean) {
         key={t.state === "none" ? `wait-${t.who}` : `tx-${t.who}`}
         x={x(i)}
         {...tx}
-        depth={v.pick(11, 7)}
         size={v.pick(26, 18)}
         mono={false}
         tone={look[t.state].tone}
@@ -77,7 +67,6 @@ function drawAnswer(s: AnswerState, v: StageView, ko: boolean) {
           x={x(i)}
           y={t.record === "disk" ? at(disk) : at(memory)}
           {...record}
-          depth={v.pick(9, 6)}
           size={v.pick(20, 13)}
           mono={false}
           tone={t.record === "disk" ? "done" : "focus"}
@@ -165,7 +154,6 @@ function drawNoFlush(s: NoFlushState, v: StageView, ko: boolean) {
             x={x(i)}
             y={row.y + v.pick(18, 14)}
             {...box}
-            depth={v.pick(12, 7)}
             size={v.pick(26, 16)}
             mono={item.key !== "log"}
             tone={tone}
@@ -195,16 +183,8 @@ function drawNoFlush(s: NoFlushState, v: StageView, ko: boolean) {
   ];
 }
 
-export function AsynchronousCommitScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "답을 언제 하나" : "When the answer comes"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: CommitState, v) => (s.kind === "answer" ? drawAnswer(s, v, ko) : drawNoFlush(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "답을 언제 하나", en: "When the answer comes" },
+  { scenarios, describe },
+  (s: CommitState, v, ko) => (s.kind === "answer" ? drawAnswer(s, v, ko) : drawNoFlush(s, v, ko)),
+);

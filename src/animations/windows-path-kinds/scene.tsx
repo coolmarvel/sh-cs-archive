@@ -1,17 +1,7 @@
 "use client";
 
 // 경로의 앞부분이 기준을 정한다 (OS-003). 위가 적은 경로, 가운데가 기준이 되는 자리의 목록, 아래가 붙인 결과다.
-import {
-  Block,
-  Board,
-  Device,
-  Pill,
-  Say,
-  ScenePlayer,
-  Wire,
-  type StageView,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Board, Device, Pill, Say, Wire, scene, type StageView } from "@/components/stage";
 import {
   ASKED,
   PLACES,
@@ -76,7 +66,6 @@ function Joined({
           w={a}
           h={h}
           size={size}
-          depth={v.pick(10, 7)}
           label={head}
           tone={headTone}
           lift={lift}
@@ -89,7 +78,6 @@ function Joined({
         w={b}
         h={h}
         size={size}
-        depth={v.pick(10, 7)}
         label={tail}
         tone={tailTone}
       />
@@ -298,16 +286,8 @@ function Shell({ s, v, ko }: { s: ShellState; v: StageView; ko: boolean }) {
   );
 }
 
-export function WindowsPathKindsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "경로 앞에 무엇이 붙나" : "What is put in front of a path"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "shape" ? Shape({ s, v, ko }) : Shell({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "경로 앞에 무엇이 붙나", en: "What is put in front of a path" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "shape" ? Shape({ s, v, ko }) : Shell({ s, v, ko })),
+);

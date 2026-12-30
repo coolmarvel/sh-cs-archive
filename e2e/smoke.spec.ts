@@ -4,7 +4,7 @@ import { test } from "./test";
 // 데스크톱(1440x900)과 모바일(Pixel 7) 두 프로젝트에서 같은 시나리오를 돈다 (playwright.config.ts).
 // 화면 사진은 test-results/screens/<프로젝트>-<이름>.png 로 남겨 사람이 눈으로도 확인한다.
 
-import { findSection, lessonHref, publishedLessons, sectionLessons } from "../src/content/catalog";
+import { findSection, publishedLessons, sectionLessons } from "../src/content/catalog";
 import { ALL_SITE_PAGES, E2E_SCOPE } from "./scope";
 
 /** 묶음 아래 레슨 수 (레슨을 더할 때마다 기대값을 고치지 않도록 목록에서 센다) */
@@ -15,13 +15,11 @@ import { GLUE_AFTER, PARTICLES } from "../src/lib/particles";
 const LESSON = "/learn/start/how-to-read/";
 const ALL_PAGES = ALL_SITE_PAGES;
 const TARGET_PAGES = E2E_SCOPE.pages;
-const TARGET_LESSONS = E2E_SCOPE.lessons;
 
-/** 페이지 경로를 주제별 묶음으로 나눠 병렬 일꾼이 고르게 맡게 한다 (ADR-0017) */
-const pageBucket = (path: string): string => {
-  const m = /^\/(?:en\/)?learn\/([^/]+)\//.exec(path);
-  return m ? m[1] : "site";
-};
+/** 쪽을 스무 개씩 나눈다. 한 시험이 길지 않아 브라우저들이 고르게 나눠 맡고, 실패한 자리가 바로 보인다 (ADR-0017) */
+const PAGE_CHUNKS = Array.from({ length: Math.ceil(TARGET_PAGES.length / 20) }, (_, i) =>
+  TARGET_PAGES.slice(i * 20, (i + 1) * 20),
+);
 
 function trackErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -33,7 +31,7 @@ function trackErrors(page: Page): string[] {
 }
 
 async function snap(page: Page, name: string, projectName: string) {
-  // 무대의 spring 이동이 끝난 뒤 찍는다 (찍는 순간이 움직이는 중이면 사람이 사진을 잘못 읽는다)
+  // 무대의 움직임이 끝난 뒤 찍는다 (찍는 순간이 움직이는 중이면 사람이 사진을 잘못 읽는다)
   await page.waitForTimeout(800);
   await page.screenshot({
     path: `test-results/screens/${projectName}-${name}.png`,
@@ -44,30 +42,63 @@ async function snap(page: Page, name: string, projectName: string) {
 /**
  * 페이지에서 줄 사이에 갈라진 단어(공백으로 나눈 조각)를 찾는다. 담는 칸보다 긴 조각은 갈라질 수밖에 없으니 뺀다.
  * svg 글자, 코드 블록(pre), 화면 읽기 전용 글자, keepText 가 묶지 않는 32단위 넘는 조각은 보지 않는다. (CASE-025)
- * root 를 주면 그 요소들 안만 본다(퀴즈 해설처럼 답한 뒤에 나타나는 곳). player 를 주면 그 번째 재생기를
- * 페이지 안에서 처음부터 끝까지 넘기며 단계마다 단계 설명을 본다(단계마다 왕복하면 수십 분이 걸린다).
+ * root 를 주면 그 요소들 안만 본다(퀴즈 해설처럼 답한 뒤에 나타나는 곳). player 를 주면 그 번째 재생기의 모든 시나리오를
+ * 쪽 안에서 처음부터 끝까지 넘기며(단계마다 왕복하면 수십 분이 걸린다) 단계 설명과, 무대와 재생기의 크기를 본다.
  */
 async function findBrokenWords(opts?: { root?: string; player?: number }) {
   if (opts?.player !== undefined) {
-    const fig = document.querySelectorAll("figure.anim")[opts.player];
-    const slider = fig.querySelector<HTMLInputElement>("input.anim__seek")!;
+    const nth = opts.player;
+    const found: string[] = [];
+    const sizes = new Set<string>();
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-    const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
-    const all: string[] = [];
-    for (let i = 0; i <= Number(slider.max); i++) {
-      const before = slider.getAttribute("aria-valuetext");
-      const moved = slider.value !== String(i);
-      setValue.call(slider, String(i));
-      slider.dispatchEvent(new Event("input", { bubbles: true }));
-      // React 가 단계를 바꿔 그릴 때까지(aria-valuetext 가 바뀔 때까지) 기다린다
-      for (let t = 0; t < 30 && moved && slider.getAttribute("aria-valuetext") === before; t++)
-        await frame();
-      await frame();
-      if (moved && slider.getAttribute("aria-valuetext") === before)
-        all.push(`단계 ${i}: 넘어가지 않음`);
-      all.push(...brokenIn([fig.querySelector(".anim__caption")!]).map((f) => `단계 ${i}: ${f}`));
+    const figure = document.querySelectorAll<HTMLElement>("figure.anim")[nth];
+    const radios = figure.querySelectorAll<HTMLButtonElement>(".anim__options [role=radio]");
+    const slider = figure.querySelector<HTMLInputElement>("input.anim__seek")!;
+    const caption = figure.querySelector<HTMLElement>(".anim__caption")!;
+    const narrow = figure.clientWidth < 600;
+    /** 그려진 캔버스들. 폭이 바뀌면 재생기가 다음 화면에서 알맞은 하나로 바꾼다 */
+    const drawn = () =>
+      [...figure.querySelectorAll<SVGSVGElement>("svg.stage-canvas")]
+        .map((svg) => `${svg.viewBox.baseVal.width}x${svg.viewBox.baseVal.height}`)
+        .join(" ");
+    const canvas = narrow ? "400x460" : "960x540";
+    /** React 는 누름과 입력을 바로 이어서 그린다. 그래도 안 바뀌면 화면이 그려질 때까지 기다린다 */
+    const until = async (done: () => boolean) => {
+      for (let t = 0; t < 60 && !done(); t++)
+        await (t < 20 ? null : new Promise((next) => requestAnimationFrame(next)));
+      return done();
+    };
+    const room = document.querySelector(".shell__main")!.clientHeight;
+    await until(() => drawn() === canvas);
+    for (let s = 0; s === 0 || s < radios.length; s++) {
+      radios[s]?.click();
+      if (!(await until(() => !radios[s] || radios[s].ariaChecked === "true")))
+        found.push(`시나리오 ${s}: 바뀌지 않음`);
+      for (let i = 0; i <= Number(slider.max); i++) {
+        const where = `시나리오 ${s} 단계 ${i}`;
+        const before = slider.getAttribute("aria-valuetext");
+        const moved = slider.value !== String(i);
+        setValue.call(slider, String(i));
+        slider.dispatchEvent(new Event("input", { bubbles: true }));
+        if (moved && !(await until(() => slider.getAttribute("aria-valuetext") !== before)))
+          found.push(`${where}: 넘어가지 않음`);
+        found.push(...brokenIn([caption]).map((what) => `${where}: ${what}`));
+        const range = document.createRange();
+        range.selectNodeContents(caption);
+        const lines = range.getBoundingClientRect().height;
+        if (Math.round(lines / parseFloat(getComputedStyle(caption).lineHeight)) > (narrow ? 3 : 2))
+          found.push(`${where}: 설명이 자리를 넘음`);
+        const { height } = figure.querySelector(".anim__scene")!.getBoundingClientRect();
+        sizes.add(`${drawn()} 높이 ${Math.round(height)}`);
+        if (!narrow && figure.offsetHeight > room)
+          found.push(`${where}: 재생기가 본문 칸보다 높음`);
+      }
     }
-    return all;
+    // 무대는 어느 레슨에서나 같은 크기이고, 쓰는 캔버스 하나만 그린다 (ADR-0015, 0022)
+    for (const size of sizes)
+      if (sizes.size > 1 || !size.startsWith(`${canvas} 높이 ${narrow ? "" : "540"}`))
+        found.push(`무대 ${size}`);
+    return found;
   }
   return brokenIn(opts?.root ? [...document.querySelectorAll(opts.root)] : [document.body]);
 
@@ -637,7 +668,7 @@ test("단계 주소: 시나리오와 단계를 주소로 열고, 복사 단추�
   await expect(cron.getByTestId("step-counter")).toHaveText(/^단계 3 \/ /);
   await expect(cron).toBeInViewport();
   await expect(cron).toBeFocused();
-  // 시나리오를 바꿔 재생기가 다시 마운트되어도 주소를 또 적용하지 않는다
+  // 시나리오를 바꿔도 주소를 또 적용하지 않는다
   await cron.getByRole("radio").first().click();
   await expect(cron.getByTestId("step-counter")).toHaveText(/^단계 0 \/ /);
 
@@ -690,6 +721,18 @@ test("재생기 전체 화면: 단추와 F 키로 들어가고 나오며, 장면
   // 초점이 재생기에 있어 화살표가 그대로 단계를 옮긴다
   await page.keyboard.press("ArrowRight");
   await expect(player.getByTestId("step-counter")).toHaveText("단계 1 / 5");
+  // 시나리오를 바꿔도 전체 화면, 고른 속도, 초점이 그대로다
+  const speed = player.getByRole("combobox", { name: "재생 속도" });
+  await speed.selectOption("0.5");
+  const other = player.getByRole("radio", { checked: false }).first();
+  const name = await other.innerText();
+  await other.click();
+  const chosen = player.getByRole("radio", { checked: true });
+  await expect(chosen).toHaveText(name);
+  await expect(chosen).toBeFocused();
+  await expect(player.getByTestId("step-counter")).toHaveText(/^단계 0 /);
+  await expect(speed).toHaveValue("0.5");
+  expect(await isFull()).toBe(true);
   // F 로 나오고 다시 들어간다
   await page.keyboard.press("f");
   await expect.poll(isFull).toBe(false);
@@ -801,6 +844,43 @@ test("스페이스바: 재생기에 초점이 있으면 재생/일시정지, 밖
   await page.keyboard.press("Space");
   await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBeGreaterThan(before);
   await expect(status).toHaveText("정지");
+});
+
+test("재생: 무대가 화면 밖에 있는 동안에는 기다렸다가 다시 보이면 이어 간다 (ADR-0023)", async ({
+  page,
+}) => {
+  await page.goto(LESSON);
+  const player = page.getByRole("figure", { name: "수를 차례로 더하기" });
+  const counter = player.getByTestId("step-counter");
+  const timeLeft = player.locator(".anim__dwell");
+  await player.getByRole("combobox", { name: "재생 속도" }).selectOption("2");
+  await player.getByRole("button", { name: "재생" }).click();
+  await expect(counter).toHaveText("단계 1 / 6", { timeout: 5_000 });
+
+  await page.locator("#main").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect(timeLeft).toHaveCount(0);
+  const waiting = (await counter.textContent())!;
+  await page.waitForTimeout(3_000); // 2배속에서 한 단계는 아무리 길어도 2.75초다
+  await expect(counter).toHaveText(waiting);
+
+  await player.scrollIntoViewIfNeeded();
+  await expect(timeLeft).toHaveCount(1);
+  await expect(counter).not.toHaveText(waiting, { timeout: 5_000 });
+});
+
+test("레슨을 열 때 목차의 링크를 미리 받지 않고, 이름에 해시가 든 파일은 모두 오래 갖고 있는 폴더에서 온다 (ADR-0023)", async ({
+  page,
+}) => {
+  const asked: string[] = [];
+  page.on("request", (request) => asked.push(new URL(request.url()).pathname));
+  await page.goto("/learn/network/nat-translation/");
+  await page.waitForLoadState("networkidle");
+  // 목차에 보이는 레슨마다 두 개씩, 한 쪽에 115개를 미리 받던 때가 있었다(v1.79.1). 스무 개 남짓이면 된다
+  expect(asked.filter((path) => path.endsWith(".txt"))).toEqual([]);
+  expect(asked.length).toBeLessThan(30);
+  const built = asked.filter((path) => path.startsWith("/_next/static/"));
+  expect(built.length).toBeGreaterThan(5);
+  expect(built.filter((path) => !path.startsWith("/_next/static/immutable/"))).toEqual([]);
 });
 
 test("목차 트리: 주제만 펼쳐 두고 지금 페이지까지 가는 길을 펼치며, 묶음마다 여러 단계로 접고 펼친다 (ADR-0012)", async ({
@@ -1130,24 +1210,17 @@ test("전체 페이지 정적 HTML 검사: 쪽 목차와 절 제목 일치(CASE-
   expect(badParticles).toEqual([]);
 });
 
-// 전체(또는 변경분) 페이지 단일 스윕: 쪽마다 page.goto 를 딱 한 번만 열고 글꼴·굵게 없음, 문서 스크롤 없음,
-// 단어 갈라짐(CASE-025), 표 짧은 이름과 넘침(CASE-360)을 폭만 바꿔 가며 한 번에 검사한다 (ADR-0017).
-// 주제별로 나눠 여러 일꾼이 병렬로 처리한다.
-const PAGE_BUCKETS = new Map<string, string[]>();
-for (const path of TARGET_PAGES) {
-  const b = pageBucket(path);
-  const list = PAGE_BUCKETS.get(b) ?? [];
-  list.push(path);
-  PAGE_BUCKETS.set(b, list);
-}
-
-for (const [bucket, paths] of PAGE_BUCKETS) {
-  test(`페이지 단일 스윕(글꼴·굵게·스크롤·단어 갈라짐·표): ${bucket} (${paths.length}쪽)`, async ({
+// 모든 쪽(또는 바뀐 쪽)을 한 번씩만 열어 폭을 바꿔 가며 한꺼번에 잰다 (ADR-0017):
+// 글꼴과 굵게 없음, 문서 스크롤 없음, 단어 갈라짐(CASE-025), 표의 짧은 이름과 넘침(CASE-360),
+// 레슨이면 재생기의 모든 시나리오와 단계, 퀴즈 해설까지.
+for (const [n, paths] of PAGE_CHUNKS.entries()) {
+  test(`쪽 훑기 ${n + 1}/${PAGE_CHUNKS.length}: ${paths[0]} 부터 ${paths.length}쪽 (CASE-025, CASE-360)`, async ({
     page,
     isMobile,
   }) => {
-    test.setTimeout(30_000 + paths.length * 3_000);
+    test.setTimeout(30_000 + paths.length * 6_000);
     await page.emulateMedia({ reducedMotion: "reduce" });
+    const errors = trackErrors(page);
     const baseSize = page.viewportSize()!;
     const breakWidths = isMobile ? [0, 360] : [1440, 1024, 820];
 
@@ -1209,6 +1282,29 @@ for (const [bucket, paths] of PAGE_BUCKETS) {
           expect(found, `CASE-360 ${width} ${path}`).toEqual([]);
         }
       }
+
+      // 4) 레슨: 처음 보이는 글만 보면 놓치는 것. 단계 설명은 단계마다 바뀌고, 퀴즈 해설은 답한 뒤에야 보인다
+      const widths = isMobile ? [baseSize.width] : [1440, 820];
+      const players = await page.locator("figure.anim").count();
+      const items = page.locator("fieldset.quiz__item");
+      const questions = await items.count();
+      for (const width of widths) {
+        if (players || questions) await page.setViewportSize({ width, height: baseSize.height });
+        for (let player = 0; player < players; player++)
+          expect(
+            await page.evaluate(findBrokenWords, { player }),
+            `재생기 ${player} ${width} ${path}`,
+          ).toEqual([]);
+        for (let q = 0; q < questions; q++)
+          await items.nth(q).locator("input[type=radio]").first().check();
+        if (!questions) continue;
+        await expect(page.locator(".quiz__explain")).toHaveCount(questions);
+        expect(
+          await page.evaluate(findBrokenWords, { root: ".quiz__body" }),
+          `퀴즈 ${width} ${path}`,
+        ).toEqual([]);
+      }
+      expect(errors, path).toEqual([]);
     }
   });
 }
@@ -1231,70 +1327,6 @@ test("작은 레슨 영어 쪽: 갈피, 재생기, 퀴즈 (CASE-014)", async ({ 
   await expect(q1.getByRole("status")).toBeVisible();
   expect(errors).toEqual([]);
 });
-
-// 주제마다 시험 하나: 레슨이 늘어도 한 시험이 한없이 길어지지 않고 브라우저 여럿이 나눠 맡는다.
-// 쪽은 레슨마다 한 번만 열고 폭을 바꿔 가며 잰다. E2E_SCOPE=changed 면 바뀐 레슨만 검사한다 (ADR-0017).
-for (const topicId of new Set(TARGET_LESSONS.map(({ topic }) => topic.id)))
-  test(`재생기의 모든 시나리오, 모든 단계 설명과 퀴즈 해설에서도 단어가 줄 사이에서 갈라지지 않는다: ${topicId} (CASE-025)`, async ({
-    page,
-    isMobile,
-  }) => {
-    // 첫 단계 설명과 답하기 전 퀴즈만 보던 검사를 넓힌다. 단계 설명은 단계마다 글이 바뀌고, 해설은 답한 뒤에야 보인다
-    const widths = isMobile ? [0] : [1440, 820];
-    const lessons = TARGET_LESSONS.filter(({ topic }) => topic.id === topicId).flatMap(
-      ({ topic, lesson }) => [
-        lessonHref("ko", topic.id, lesson.slug),
-        lessonHref("en", topic.id, lesson.slug),
-      ],
-    );
-    test.setTimeout(60_000 + lessons.length * 15_000);
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    const measure = async (target: Parameters<typeof findBrokenWords>[0], where: string) => {
-      for (const width of widths) {
-        if (width) await page.setViewportSize({ width, height: 900 });
-        expect(
-          await page.evaluate(findBrokenWords, target),
-          `${width || "mobile"} ${where}`,
-        ).toEqual([]);
-      }
-    };
-    for (const path of lessons) {
-      await page.goto(path);
-      const players = page.locator("figure.anim");
-      for (let k = 0; k < (await players.count()); k++) {
-        const player = players.nth(k);
-        const slider = player.locator("input.anim__seek");
-        const caption = player.locator(".anim__caption");
-        const radios = player.locator(".sh-segment [role=radio]");
-        // 옵션 줄 단추는 다시 센다: 시나리오에 따라 다른 묶음의 단추가 생기거나 사라진다(MVCC 장면)
-        for (let r = 0; r === 0 || r < (await radios.count()); r++) {
-          if (await radios.count()) await radios.nth(r).click();
-          const max = Number(await slider.getAttribute("max"));
-          // 수화(hydration) 전에 고른 값은 상태에 닿지 않으니 첫 이동은 글이 바뀔 때까지 다시 한다
-          const first = await caption.textContent();
-          if (max > 0)
-            await expect(async () => {
-              await slider.fill("1");
-              expect(await caption.textContent()).not.toBe(first);
-            }).toPass();
-          await measure({ player: k }, `${path} 재생기 ${k} 시나리오 ${r}`);
-        }
-      }
-      // 퀴즈: 문항마다 첫 보기를 골라 해설을 연다
-      const items = page.locator("fieldset.quiz__item");
-      const count = await items.count();
-      if (count) {
-        await expect(async () => {
-          await items.nth(0).locator("input[type=radio]").first().check();
-          await expect(items.nth(0).locator(".quiz__explain")).toBeVisible({ timeout: 1000 });
-        }).toPass();
-        for (let q = 1; q < count; q++)
-          await items.nth(q).locator("input[type=radio]").first().check();
-        await expect(page.locator(".quiz__explain")).toHaveCount(count);
-        await measure({ root: ".quiz__body" }, `${path} 퀴즈`);
-      }
-    }
-  });
 
 test("표의 A -> B 열은 화살표가 세로 한 줄에 선다 (CASE-026)", async ({ page }) => {
   await page.goto("/learn/os/five-process-states/");

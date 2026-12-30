@@ -1,8 +1,7 @@
 "use client";
 
 // 레드블랙 트리의 색 규칙 (DSA-009). 빨강과 검정은 노드의 색이고, 점선 상자는 자식이 없는 빈자리다.
-import { Block, Pill, ScenePlayer, Wire, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Wire, scene, type StageView } from "@/components/stage";
 import { nodeSize, treeActors, treePlace } from "../bst-find-and-insert/tree-actors";
 import { describe, scenarios, type RulesState } from "./frames";
 
@@ -43,7 +42,7 @@ function draw(s: RulesState, v: StageView, ko: boolean) {
       })}
       {s.ends.map((e) => {
         const p = at(e.column, e.depth);
-        return <Block key={`e${e.column}`} x={p.x} y={p.y} w={w} h={h} depth={0} tone="ghost" />;
+        return <Block key={`e${e.column}`} x={p.x} y={p.y} w={w} h={h} tone="ghost" />;
       })}
       {s.ends.map((e) => {
         const p = at(e.column, e.depth);
@@ -62,16 +61,8 @@ function draw(s: RulesState, v: StageView, ko: boolean) {
   );
 }
 
-export function RedBlackRulesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "두 색으로 높이를 묶는 규칙" : "Two colors that keep the height down"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "두 색으로 높이를 묶는 규칙", en: "Two colors that keep the height down" },
+  { scenarios, describe },
+  draw,
+);

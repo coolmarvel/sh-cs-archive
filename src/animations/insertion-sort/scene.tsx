@@ -1,8 +1,7 @@
 "use client";
 
 // 삽입 정렬 (DSA-005). 파랑이 정렬된 줄, 보라가 손에 든 카드, 주황이 그 카드와 견준 카드다. 다 끝나면 초록이 된다.
-import { Block, Pill, Say, ScenePlayer, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, scene, type StageView, type Tone } from "@/components/stage";
 import { rowActors, slotX } from "./card-actors";
 import { nameOf, type Card } from "./cards";
 import { describe, scenarios, type InsertState } from "./frames";
@@ -47,7 +46,6 @@ function draw(s: InsertState, v: StageView, ko: boolean) {
           y={look.y - look.h - v.pick(38, 32)}
           w={look.w}
           h={look.h}
-          depth={v.pick(9, 5)}
           size={v.pick(30, 21)}
           label={nameOf(s.held.card)}
           tone="violet"
@@ -76,16 +74,8 @@ function draw(s: InsertState, v: StageView, ko: boolean) {
   );
 }
 
-export function InsertionSortScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "한 장씩 제자리에 끼우며 정렬하기" : "Sorting by slotting in one card at a time"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "한 장씩 제자리에 끼우며 정렬하기", en: "Sorting by slotting in one card at a time" },
+  { scenarios, describe },
+  draw,
+);

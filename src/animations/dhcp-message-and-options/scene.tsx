@@ -1,18 +1,7 @@
 "use client";
 
 // DHCP 메시지와 옵션 (NET-015): 고정 236B + 매직 쿠키 4B + TLV 옵션, 그리고 브로드캐스트 플래그.
-import {
-  Block,
-  Card,
-  Device,
-  Pill,
-  ScenePlayer,
-  Wire,
-  Zone,
-  type CardRow,
-  type Point,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Lineup, scene, type CardRow } from "@/components/stage";
 import { describe, scenarios, type DhcpMsgState, type MsgStep } from "./frames";
 
 function formatRows(
@@ -98,255 +87,160 @@ function formatRows(
   }
 }
 
-export function DhcpMessageAndOptionsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={
-        ko ? "DHCP 메시지 구조와 브로드캐스트 플래그" : "DHCP message layout and broadcast flag"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: DhcpMsgState, v) => {
-        if (s.mode === "format") {
-          const rows = formatRows(s.step, ko);
-          const isLayout = s.step === "layout";
-          const isOffer = s.step === "offer";
-          const isAck = s.step === "ack";
-          const isRenew = s.step === "renew";
-          const topTone = isAck ? "done" : isOffer ? "focus" : isRenew ? "teal" : "active";
+export default scene(
+  { ko: "DHCP 메시지 구조와 브로드캐스트 플래그", en: "DHCP message layout and broadcast flag" },
+  { scenarios, describe },
+  (s: DhcpMsgState, v, ko) => {
+    if (s.mode === "format") {
+      const rows = formatRows(s.step, ko);
+      const isLayout = s.step === "layout";
+      const isOffer = s.step === "offer";
+      const isAck = s.step === "ack";
+      const isRenew = s.step === "renew";
+      const topTone = isAck ? "done" : isOffer ? "focus" : isRenew ? "teal" : "active";
+      return (
+        <Lineup
+          items={[
+            {
+              id: "fixed",
+              share: v.pick(3, 1.35),
+              label: v.narrow
+                ? ko
+                  ? "고정 236B"
+                  : "Fixed 236B"
+                : ko
+                  ? "고정 칸 236바이트"
+                  : "Fixed header (236B)",
+              sub: v.narrow ? "ciaddr, yiaddr" : "op, xid, flags, ciaddr, yiaddr",
+              tone: isLayout || isRenew ? topTone : "active",
+              lift: isLayout || isRenew,
+            },
+            {
+              id: "cookie",
+              share: v.pick(1.4, 1),
+              label: v.narrow ? (ko ? "쿠키 4B" : "Cookie 4B") : "63 82 53 63",
+              sub: v.narrow ? "0x63825363" : ko ? "매직 쿠키 4B" : "Magic cookie",
+              tone: "violet",
+              lift: isLayout,
+            },
+            {
+              id: "options",
+              share: v.pick(2.7, 1.35),
+              label: v.narrow
+                ? ko
+                  ? "옵션 TLV"
+                  : "Options"
+                : ko
+                  ? "옵션 구역 (TLV ... 255)"
+                  : "Options (TLV ... 255)",
+              sub: v.narrow
+                ? "53, 51, 1, 3, 6"
+                : ko
+                  ? "번호, 길이, 값 반복"
+                  : "Code, Length, Value",
+              tone: isAck ? "done" : isOffer ? "focus" : "active",
+              lift: s.step === "discover" || isOffer || isAck,
+            },
+          ]}
+          cards={[
+            {
+              id: "fields",
+              title: ko ? "고정 칸 (236B)" : "Fixed fields (236B)",
+              rows: rows.fixed,
+            },
+            {
+              id: "tlv",
+              title: ko ? "옵션 (매직 쿠키 뒤)" : "Options (after cookie)",
+              rows: rows.opts,
+            },
+          ]}
+        />
+      );
+    }
 
-          return (
-            <>
-              <Block
-                key="seg-fixed"
-                x={v.pick(248, 92)}
-                y={v.pick(118, 60)}
-                w={v.pick(344, 132)}
-                h={v.pick(66, 48)}
-                depth={v.pick(9, 5)}
-                tone={isLayout || isRenew ? topTone : "active"}
-                lift={isLayout || isRenew}
-                label={
-                  v.narrow
-                    ? ko
-                      ? "고정 236B"
-                      : "Fixed 236B"
-                    : ko
-                      ? "고정 칸 236바이트"
-                      : "Fixed header (236B)"
-                }
-                sub={v.narrow ? "ciaddr · yiaddr" : "op, xid, flags, ciaddr, yiaddr"}
-                mono
-                size={v.pick(17, 12.5)}
-              />
-              <Block
-                key="seg-cookie"
-                x={v.pick(492, 204)}
-                y={v.pick(118, 60)}
-                w={v.pick(112, 72)}
-                h={v.pick(66, 48)}
-                depth={v.pick(9, 5)}
-                tone="violet"
-                lift={isLayout}
-                label={v.narrow ? "쿠키 4B" : "63 82 53 63"}
-                sub={v.narrow ? "0x63825363" : ko ? "매직 쿠키 4B" : "Magic cookie"}
-                mono
-                size={v.pick(15.5, 12)}
-              />
-              <Block
-                key="seg-opts"
-                x={v.pick(726, 310)}
-                y={v.pick(118, 60)}
-                w={v.pick(320, 120)}
-                h={v.pick(66, 48)}
-                depth={v.pick(9, 5)}
-                tone={isAck ? "done" : isOffer ? "focus" : "active"}
-                lift={s.step === "discover" || isOffer || isAck}
-                label={
-                  v.narrow
-                    ? ko
-                      ? "옵션 TLV"
-                      : "Options"
-                    : ko
-                      ? "옵션 구역 (TLV ... 255)"
-                      : "Options (TLV ... 255)"
-                }
-                sub={
-                  v.narrow
-                    ? "53, 51, 1, 3, 6"
-                    : ko
-                      ? "번호 · 길이 · 값 반복"
-                      : "Code · Length · Value"
-                }
-                mono
-                size={v.pick(17, 12.5)}
-              />
+    // broadcast flag scenario
+    const isUni = s.step === "unicast";
+    const isBcast = s.step === "broadcast";
+    const isExc = s.step === "exception";
+    const quiet = isUni || isExc;
 
-              <Card
-                key="card-fixed"
-                x={v.pick(266, 200)}
-                y={v.pick(336, 184)}
-                w={v.pick(372, 344)}
-                size={v.pick(15.5, 12.5)}
-                depth={v.pick(9, 5)}
-                title={ko ? "고정 칸 (236B)" : "Fixed fields (236B)"}
-                rows={rows.fixed}
-              />
-              <Card
-                key="card-opts"
-                x={v.pick(694, 200)}
-                y={v.pick(336, 336)}
-                w={v.pick(372, 344)}
-                size={v.pick(15.5, 12.5)}
-                depth={v.pick(9, 5)}
-                title={ko ? "옵션 (매직 쿠키 뒤)" : "Options (after cookie)"}
-                rows={rows.opts}
-              />
-            </>
-          );
+    return (
+      <Lineup
+        items={[
+          {
+            id: "server",
+            kind: "server",
+            label: ko ? "DHCP 서버" : "DHCP server",
+            tone: isUni ? "done" : isBcast ? "focus" : "teal",
+            lift: isUni || isBcast,
+          },
+          {
+            id: "pc",
+            kind: "pc",
+            label: ko ? "내 PC" : "My PC",
+            tone: isUni ? "done" : isBcast ? "focus" : "idle",
+            lift: isUni || isBcast,
+          },
+          {
+            id: "other",
+            kind: "pc",
+            label: ko ? "다른 PC" : "Other PC",
+            tone: isBcast ? "focus" : "idle",
+            dim: quiet,
+          },
+        ]}
+        roads={[
+          {
+            from: "server",
+            to: "pc",
+            tone: isUni ? "done" : isBcast ? "focus" : "idle",
+            active: isUni || isBcast,
+          },
+          {
+            from: "pc",
+            to: "other",
+            tone: isBcast ? "focus" : "idle",
+            active: isBcast,
+            dim: quiet,
+          },
+        ]}
+        cards={[
+          {
+            id: "bit-0",
+            title: ko ? "flags = 0x0000 (비트 0)" : "flags = 0x0000 (bit 0)",
+            dim: isBcast || isExc,
+            lift: isUni,
+            rows: [
+              {
+                name: ko ? "받는 쪽" : "To",
+                value: ko ? "유니캐스트 -> 내 PC MAC" : "Unicast -> PC MAC",
+                tone: isUni ? "done" : undefined,
+              },
+              { name: "dst IP", value: "yiaddr (192.0.2.100)", tone: isUni ? "done" : undefined },
+            ],
+          },
+          {
+            id: "bit-1",
+            title: ko ? "flags = 0x8000 (비트 1, -B)" : "flags = 0x8000 (bit 1, -B)",
+            dim: isUni || isExc,
+            lift: isBcast,
+            rows: [
+              { name: "dst IP", value: "255.255.255.255", tone: isBcast ? "focus" : undefined },
+              { name: "dst MAC", value: "ff:ff:ff:ff:ff:ff", tone: isBcast ? "focus" : undefined },
+            ],
+          },
+        ]}
+        tone={isExc ? "teal" : isUni ? "done" : isBcast ? "focus" : "idle"}
+        verdict={
+          isExc
+            ? ko
+              ? "giaddr 있으면 릴레이로, ciaddr 있으면 그 IP 로 보낸다"
+              : "giaddr -> relay; ciaddr -> that IP (flag ignored)"
+            : ko
+              ? "giaddr = 0, ciaddr = 0 일 때만 브로드캐스트 플래그 적용"
+              : "Applies only when giaddr = 0 and ciaddr = 0"
         }
-
-        // broadcast flag scenario
-        const isUni = s.step === "unicast";
-        const isBcast = s.step === "broadcast";
-        const isExc = s.step === "exception";
-
-        const srv: Point = v.pick({ x: 156, y: 126 }, { x: 70, y: 62 });
-        const pc: Point = v.pick({ x: 480, y: 126 }, { x: 200, y: 62 });
-        const other: Point = v.pick({ x: 804, y: 126 }, { x: 330, y: 62 });
-        const dsz = v.pick(72, 44);
-        const off = v.pick(46, 28);
-
-        return (
-          <>
-            <Wire
-              key="w-s-p"
-              from={{ x: srv.x + off, y: srv.y }}
-              to={{ x: pc.x - off, y: pc.y }}
-              tone={isUni ? "done" : isBcast ? "focus" : "idle"}
-              active={isUni || isBcast}
-              arrow={isUni || isBcast}
-            />
-            <Wire
-              key="w-p-o"
-              from={{ x: pc.x + off, y: pc.y }}
-              to={{ x: other.x - off, y: other.y }}
-              tone={isBcast ? "focus" : "idle"}
-              active={isBcast}
-              arrow={isBcast}
-              dim={!isBcast && s.step !== "compare"}
-            />
-
-            <Device
-              key="dev-srv"
-              kind="server"
-              x={srv.x}
-              y={srv.y}
-              size={dsz}
-              label={ko ? "DHCP 서버" : "DHCP server"}
-              labelSize={v.pick(17, 13)}
-              tone={isUni ? "done" : isBcast ? "focus" : "teal"}
-              lift={isUni || isBcast}
-            />
-            <Device
-              key="dev-pc"
-              kind="pc"
-              x={pc.x}
-              y={pc.y}
-              size={dsz}
-              label={ko ? "내 PC" : "My PC"}
-              labelSize={v.pick(17, 13)}
-              tone={isUni ? "done" : isBcast ? "focus" : "idle"}
-              lift={isUni || isBcast}
-            />
-            <Device
-              key="dev-other"
-              kind="pc"
-              x={other.x}
-              y={other.y}
-              size={dsz}
-              label={ko ? "다른 PC" : "Other PC"}
-              labelSize={v.pick(17, 13)}
-              tone={isBcast ? "focus" : "idle"}
-              dim={!isBcast && s.step !== "compare"}
-            />
-
-            <Zone
-              key="z-uni"
-              x={v.pick(262, 200)}
-              y={v.pick(328, 198)}
-              w={v.pick(372, 356)}
-              h={v.pick(188, 114)}
-              label={ko ? "flags = 0x0000 (비트 0)" : "flags = 0x0000 (bit 0)"}
-              tone={isUni ? "done" : "idle"}
-              on={isUni}
-              size={v.pick(17, 13)}
-            />
-            <Block
-              key="b-uni"
-              x={v.pick(262, 200)}
-              y={v.pick(344, 214)}
-              w={v.pick(320, 324)}
-              h={v.pick(74, 52)}
-              depth={v.pick(8, 5)}
-              tone={isUni ? "done" : "idle"}
-              lift={isUni}
-              dim={isBcast || isExc}
-              label={ko ? "유니캐스트 -> 내 PC MAC" : "Unicast -> PC MAC"}
-              sub="dst IP: yiaddr (192.0.2.100)"
-              mono
-              size={v.pick(17, 13.5)}
-            />
-
-            <Zone
-              key="z-bcast"
-              x={v.pick(698, 200)}
-              y={v.pick(328, 330)}
-              w={v.pick(372, 356)}
-              h={v.pick(188, 114)}
-              label={ko ? "flags = 0x8000 (비트 1 · -B)" : "flags = 0x8000 (bit 1 · -B)"}
-              tone={isBcast ? "focus" : "idle"}
-              on={isBcast}
-              size={v.pick(17, 13)}
-            />
-            <Block
-              key="b-bcast"
-              x={v.pick(698, 200)}
-              y={v.pick(344, 346)}
-              w={v.pick(320, 324)}
-              h={v.pick(74, 52)}
-              depth={v.pick(8, 5)}
-              tone={isBcast ? "focus" : "idle"}
-              lift={isBcast}
-              dim={isUni || isExc}
-              label="255.255.255.255"
-              sub="dst MAC: ff:ff:ff:ff:ff:ff"
-              mono
-              size={v.pick(17, 13.5)}
-            />
-
-            <Pill
-              key="flag-note"
-              x={v.pick(480, 200)}
-              y={v.pick(466, 418)}
-              text={
-                isExc
-                  ? ko
-                    ? "giaddr 있으면 릴레이로, ciaddr 있으면 그 IP 로 보낸다"
-                    : "giaddr -> relay; ciaddr -> that IP (flag ignored)"
-                  : ko
-                    ? "giaddr = 0, ciaddr = 0 일 때만 브로드캐스트 플래그 적용"
-                    : "Applies only when giaddr = 0 and ciaddr = 0"
-              }
-              tone={isExc ? "teal" : isUni ? "done" : isBcast ? "focus" : "idle"}
-              size={v.pick(16, 12)}
-            />
-          </>
-        );
-      }}
-    </ScenePlayer>
-  );
-}
+      />
+    );
+  },
+);

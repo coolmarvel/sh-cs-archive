@@ -7,14 +7,13 @@ import {
   Card,
   Cross,
   Say,
-  ScenePlayer,
   Wire,
   Zone,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   BACKOFF,
   BURST,
@@ -72,7 +71,6 @@ function Limit({ s, v, ko }: { s: LimitState; v: StageView; ko: boolean }) {
           y={count.y + v.pick(12, 8)}
           w={v.pick(52, 27)}
           h={v.pick(46, 28)}
-          depth={v.pick(8, 5)}
           size={v.pick(20, 13)}
           label={`${i + 1}`}
           tone={i >= used ? "ghost" : s.rl.num > BURST ? "danger" : "active"}
@@ -98,6 +96,7 @@ function Limit({ s, v, ko }: { s: LimitState; v: StageView; ko: boolean }) {
         from={{ x: at(0) - v.pick(34, 20), y: y + v.pick(40, 26) }}
         to={{ x: at(12) + v.pick(34, 16), y: y + v.pick(40, 26) }}
         arrow
+        free
       />
       {[0, 5, 10].map((t) => (
         <Say
@@ -115,7 +114,6 @@ function Limit({ s, v, ko }: { s: LimitState; v: StageView; ko: boolean }) {
           y={y}
           w={size}
           h={size}
-          depth={v.pick(8, 5)}
           size={v.pick(20, 13)}
           label={`${i + 1}`}
           from={app}
@@ -146,7 +144,7 @@ function Limit({ s, v, ko }: { s: LimitState; v: StageView; ko: boolean }) {
           y={v.pick(214, 164)}
           w={v.pick(420, 280)}
           h={v.pick(48, 36)}
-          size={v.pick(20, 14)}
+          size={v.pick(20, 14.5)}
           label={`systemctl ${s.command} app`}
           tone="focus"
         />
@@ -198,7 +196,6 @@ function Backoff({ s, v, ko }: { s: BackoffState; v: StageView; ko: boolean }) {
               from={{ x: left, y }}
               w={delay * px}
               h={v.pick(34, 26)}
-              depth={v.pick(6, 5)}
               tone={on ? "active" : "idle"}
             />
           ),
@@ -218,16 +215,8 @@ function Backoff({ s, v, ko }: { s: BackoffState; v: StageView; ko: boolean }) {
   );
 }
 
-export function SystemdRestartLimitsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "다시 띄우기: 10초에 다섯 번까지" : "Restarting: five starts in ten seconds"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "limit" ? Limit({ s, v, ko }) : Backoff({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "다시 띄우기: 10초에 다섯 번까지", en: "Restarting: five starts in ten seconds" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "limit" ? Limit({ s, v, ko }) : Backoff({ s, v, ko })),
+);

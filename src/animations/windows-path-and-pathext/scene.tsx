@@ -1,8 +1,7 @@
 "use client";
 
 // 명령을 찾는 차례 (OS-005). 줄이 폴더, 칸이 확장자다. 위 줄부터, 한 줄 안에서는 왼쪽 칸부터 본다.
-import { Block, Say, ScenePlayer, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Say, scene, type StageView, type Tone } from "@/components/stage";
 import {
   describe,
   FOLDERS,
@@ -49,7 +48,7 @@ function Cell({
         {...at}
         w={v.pick(126, 60)}
         h={v.pick(56, 48)}
-        size={v.pick(17, 12.5)}
+        size={v.pick(21, 15)}
         mono={false}
         label={seen ? (ko ? "없음" : "none") : undefined}
         tone="ghost"
@@ -62,8 +61,7 @@ function Cell({
       {...at}
       w={v.pick(126, 60)}
       h={v.pick(56, 48)}
-      depth={v.pick(9, 5)}
-      size={v.pick(20, 14)}
+      size={v.pick(20, 15)}
       label={v.pick(`tool${ext}`, ext)}
       sub={
         run
@@ -123,8 +121,7 @@ function Search({ s, v, ko }: { s: SearchState; v: StageView; ko: boolean }) {
           y={rowAt(v, i)}
           w={v.pick(236, 96)}
           h={v.pick(56, 48)}
-          depth={v.pick(9, 5)}
-          size={v.pick(20, 13)}
+          size={v.pick(20, 15)}
           label={folder}
           sub={i ? `PATH ${i}` : ko ? "지금 폴더" : "current"}
           tone={s.look === folder ? "active" : "dark"}
@@ -141,16 +138,8 @@ function Search({ s, v, ko }: { s: SearchState; v: StageView; ko: boolean }) {
   );
 }
 
-export function WindowsPathAndPathextScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "이름만 친 명령을 찾는 차례" : "The search for a command by name"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => Search({ s, v, ko })}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "이름만 친 명령을 찾는 차례", en: "The search for a command by name" },
+  { scenarios, describe },
+  (s, v, ko) => Search({ s, v, ko }),
+);

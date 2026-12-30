@@ -1,9 +1,7 @@
 "use client";
 
 // OSI 일곱 계층이 하는 일: 두꺼운 판 일곱 장이 쌓여 있고, 한 장씩 나오면 옆에서 그 층의 일을 작은 그림으로 보인다.
-import { Block, Device, Say, ScenePlayer, Wire, type StageView } from "@/components/stage";
-import type { Locale } from "@/lib/i18n/config";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Device, Say, Wire, scene, type StageView } from "@/components/stage";
 import { LAYERS, describe, scenarios, type SevenState } from "./frames";
 
 /** 바꿔 끼우는 두 층의 이름 */
@@ -28,7 +26,7 @@ function job(n: number, v: StageView) {
     case 6:
       return (
         <>
-          <Wire key="job6w" from={at(-40)} to={at(48)} active arrow after={1} />
+          <Wire key="job6w" from={at(-40)} to={at(48)} active arrow after={1} free />
           <Block key="job6a" {...at(-98)} w={100 * k} h={100 * k} label="H" size={value} />
           <Block
             key="job6b"
@@ -46,7 +44,7 @@ function job(n: number, v: StageView) {
     case 5:
       return (
         <>
-          <Wire key="job5w" from={at(-62)} to={at(62)} active after={1} />
+          <Wire key="job5w" from={at(-62)} to={at(62)} active after={1} free />
           <Device key="job5a" kind="person" {...at(-112)} size={104 * k} tone="active" />
           <Device key="job5b" kind="person" {...at(112)} size={104 * k} tone="teal" />
         </>
@@ -68,8 +66,8 @@ function job(n: number, v: StageView) {
     case 3:
       return (
         <>
-          <Wire key="job3a" from={at(-78, 10)} to={at(78, up + 16)} active after={1} />
-          <Wire key="job3b" from={at(-78, 22)} to={at(78, down + 10)} />
+          <Wire key="job3a" from={at(-78, 10)} to={at(78, up + 16)} active after={1} free />
+          <Wire key="job3b" from={at(-78, 22)} to={at(78, down + 10)} free />
           <Device key="job3r" kind="router" {...at(-116)} size={94 * k} tone="active" lift />
           <Device key="job3s" kind="router" {...at(116, up)} size={94 * k} tone="active" />
           <Device key="job3t" kind="router" {...at(116, down)} size={94 * k} tone="idle" />
@@ -78,7 +76,7 @@ function job(n: number, v: StageView) {
     case 2:
       return (
         <>
-          <Wire key="job2w" from={at(-62, 4)} to={at(58, 4)} active after={1} />
+          <Wire key="job2w" from={at(-62, 4)} to={at(58, 4)} active after={1} free />
           <Device key="job2a" kind="pc" {...at(-112)} size={112 * k} tone="active" />
           <Device key="job2b" kind="switch" {...at(112)} size={112 * k} tone="active" />
         </>
@@ -86,7 +84,7 @@ function job(n: number, v: StageView) {
     default:
       return (
         <>
-          <Wire key="job1w" from={at(-160, 62)} to={at(160, 62)} active />
+          <Wire key="job1w" from={at(-160, 62)} to={at(160, 62)} active free />
           {[..."0100"].map((bit, i) => (
             <Block
               key={`job1${i}`}
@@ -110,12 +108,12 @@ function tone(n: number, s: SevenState) {
   return s.bottom === "wired" && n <= 2 ? "active" : "idle";
 }
 
-function draw(s: SevenState, v: StageView, locale: Locale) {
+function draw(s: SevenState, v: StageView, ko: boolean) {
+  const locale = ko ? "ko" : "en";
   const swapping = s.bottom !== "names";
   const w = v.pick(swapping ? 270 : 300, 180);
   const h = v.pick(46, 30);
   const pitch = v.pick(58, 37);
-  const depth = v.pick(15, 9);
   const size = v.pick(22, 15);
   const x = s.centered ? v.cx : v.pick(264, 200);
   const top = (s.centered ? v.cy : v.pick(v.cy, 142)) - pitch * 3;
@@ -127,9 +125,7 @@ function draw(s: SevenState, v: StageView, locale: Locale) {
   return (
     <>
       {swapping && (s.bottom === "pulled" || s.bottom === "ready")
-        ? [1, 2].map((n) => (
-            <Block key={`gap${n}`} x={v.cx} y={y(n)} w={w} h={h} tone="ghost" depth={0} />
-          ))
+        ? [1, 2].map((n) => <Block key={`gap${n}`} x={v.cx} y={y(n)} w={w} h={h} tone="ghost" />)
         : null}
       {layers
         .filter((l) => !swapping || l.n > 2)
@@ -140,7 +136,6 @@ function draw(s: SevenState, v: StageView, locale: Locale) {
             y={y(l.n)}
             w={w}
             h={h}
-            depth={depth}
             size={size}
             mono={false}
             align="left"
@@ -163,7 +158,6 @@ function draw(s: SevenState, v: StageView, locale: Locale) {
                   y={y(n)}
                   w={w}
                   h={h}
-                  depth={depth}
                   size={size}
                   mono={false}
                   align="left"
@@ -180,7 +174,6 @@ function draw(s: SevenState, v: StageView, locale: Locale) {
                   y={y(n)}
                   w={w}
                   h={h}
-                  depth={depth}
                   size={size}
                   mono={false}
                   align="left"
@@ -210,15 +203,8 @@ function draw(s: SevenState, v: StageView, locale: Locale) {
   );
 }
 
-export function OsiSevenLayersScene() {
-  const locale = useLocale();
-  return (
-    <ScenePlayer
-      title={locale === "ko" ? "OSI 일곱 계층이 하는 일" : "What each of the seven OSI layers does"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, locale)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "OSI 일곱 계층이 하는 일", en: "What each of the seven OSI layers does" },
+  { scenarios, describe },
+  draw,
+);

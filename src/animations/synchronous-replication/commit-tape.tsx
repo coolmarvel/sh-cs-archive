@@ -1,5 +1,14 @@
 // 확정과 그 답을 그리는 배치: 위가 주 서버, 아래가 대기 서버 하나나 둘. 로그의 상자 하나가 확정 하나다 (DB-008).
-import { Block, Pill, Shelf, Wire, Zone, type StageView, type Tone } from "@/components/stage";
+import {
+  Block,
+  Pill,
+  SEAT,
+  Shelf,
+  Wire,
+  Zone,
+  type StageView,
+  type Tone,
+} from "@/components/stage";
 import type { Answer, Kept } from "./cluster";
 import type { CommitState } from "./commit-state";
 
@@ -21,8 +30,6 @@ export function commitTape(v: StageView, standbys: number) {
   const two = standbys === 2;
   const half = { x: v.pick([255, 705], [104, 296]), w: v.pick(430, 184) };
   const inner = (half.w - v.pick(40, 20)) / slots;
-  /** 받침은 오른쪽으로 두께만큼 더 나오므로, 좁은 화면에서는 칸의 왼쪽에 붙인다 */
-  const innerX = (i: number) => half.x[i] - v.pick(0, 6);
   const at = (id: number) => left + step * (id + 0.5);
   return {
     slots,
@@ -37,8 +44,8 @@ export function commitTape(v: StageView, standbys: number) {
     small: { w: inner - v.pick(12, 6), h: v.pick(70, 54) },
     at,
     standbyAt: (i: number, id: number) =>
-      two ? innerX(i) - (inner * slots) / 2 + inner * (id + 0.5) : at(id),
-    innerShelf: (i: number) => (two ? { x: innerX(i), w: inner * slots } : null),
+      two ? half.x[i] - (inner * slots) / 2 + inner * (id + 0.5) : at(id),
+    innerShelf: (i: number) => (two ? { x: half.x[i], w: inner * slots } : null),
     two,
   };
 }
@@ -61,7 +68,6 @@ export function drawCommits(s: CommitState, v: StageView, ko: boolean) {
       w={L.reads.w}
       h={L.reads.h}
       size={v.pick(24, 16)}
-      depth={v.pick(10, 6)}
       dim={!on}
       tone={lost ? "danger" : "idle"}
       label={text}
@@ -82,7 +88,7 @@ export function drawCommits(s: CommitState, v: StageView, ko: boolean) {
     <Shelf
       key="shelf-primary"
       x={L.shelf.x}
-      y={L.tape.primary + L.record.h / 2 + 5}
+      y={L.tape.primary + L.record.h / 2 + SEAT}
       w={L.shelf.w}
     />,
     reads("reads-primary", "primary", s.primary.reads, s.primary.on, false),
@@ -104,7 +110,7 @@ export function drawCommits(s: CommitState, v: StageView, ko: boolean) {
         <Shelf
           key={`shelf-standby-${i}`}
           x={shelf.x}
-          y={L.tape.standby + (L.two ? L.small.h : L.record.h) / 2 + 5}
+          y={L.tape.standby + (L.two ? L.small.h : L.record.h) / 2 + SEAT}
           w={shelf.w}
         />,
         b.reads === null ? null : reads(`reads-standby-${i}`, "standby", b.reads, b.on, b.lost),
@@ -119,7 +125,6 @@ export function drawCommits(s: CommitState, v: StageView, ko: boolean) {
           y={L.tape.primary}
           {...L.record}
           size={v.pick(26, 17)}
-          depth={v.pick(10, 6)}
           dim={!s.primary.on}
           tone={KEPT_TONE[c.kept]}
           label={c.text}
@@ -129,7 +134,7 @@ export function drawCommits(s: CommitState, v: StageView, ko: boolean) {
           key={`answer-${c.id}`}
           x={x}
           y={L.tape.primary - L.record.h / 2 - v.pick(27, 20)}
-          size={v.pick(17, 12)}
+          size={v.pick(18, 12.5)}
           text={answerText(c.answer, ko)}
           tone={ANSWER_TONE[c.answer]}
         />,
@@ -141,7 +146,6 @@ export function drawCommits(s: CommitState, v: StageView, ko: boolean) {
               y={L.tape.standby}
               {...(L.two ? L.small : L.record)}
               size={L.two ? v.pick(22, 14) : v.pick(26, 17)}
-              depth={v.pick(9, 5)}
               from={{ x, y: L.tape.primary }}
               dim={!b.on}
               tone={L.two ? "done" : KEPT_TONE[c.kept]}
@@ -179,7 +183,7 @@ export function drawCommits(s: CommitState, v: StageView, ko: boolean) {
           key={`report-text-${m.from}`}
           x={x + side * v.pick(50, L.two ? -40 : 38)}
           y={v.cy}
-          size={v.pick(17, 12)}
+          size={v.pick(18, 12.5)}
           text={ko ? "내렸다" : "flushed"}
           tone="done"
         />,

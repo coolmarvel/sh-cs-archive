@@ -1,9 +1,8 @@
 "use client";
 
 // 중첩 루프 조인 (DB-010). 파랑이 지금 든 바깥 줄, 초록이 짝이 된 줄, 회색이 짝이 아닌 줄과 아직 보지 않은 줄, 빨강이 짝이 없는 줄, 보라가 색인, 주황이 일한 횟수다.
-import { Block, Pill, Say, ScenePlayer, Wire, spread } from "@/components/stage";
+import { Block, Pill, Say, Wire, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { CUSTOMERS, ORDERS, nameOf } from "../join-pairs-rows/shop";
 import { drawTable, rowsHeight, tableBox, type Table } from "../join-pairs-rows/shop-actors";
 import {
@@ -62,7 +61,7 @@ function walk(s: Of<"walk">, v: StageView, ko: boolean) {
   const customers: Table = {
     key: "customers",
     title: ko ? "안쪽: 손님" : "inner: customers",
-    x: v.pick(730, 316),
+    x: v.pick(730, 321),
     top,
     size,
     cols: [
@@ -81,9 +80,9 @@ function walk(s: Of<"walk">, v: StageView, ko: boolean) {
   const to = tableBox(customers);
   const work = workUpTo(s.seen, s.by);
   const rows = rowsUpTo(s.seen).length;
-  const index = { x: (from.right + to.left) / 2 + v.pick(4, 3), w: v.pick(110, 56) };
+  const index = { x: (from.right + to.left) / 2, w: v.pick(110, 38) };
   const indexY = to.rowY(1);
-  const start = { x: from.right + v.pick(12, 9), y: from.rowY(Math.max(s.at, 0)) };
+  const start = { x: from.right, y: from.rowY(Math.max(s.at, 0)) };
   const words =
     s.by === "scan"
       ? ko
@@ -101,7 +100,7 @@ function walk(s: Of<"walk">, v: StageView, ko: boolean) {
             <Wire
               key={`w${c.id}`}
               from={start}
-              to={{ x: to.left - v.pick(6, 4), y: to.rowY(i) }}
+              to={{ x: to.left, y: to.rowY(i) }}
               tone={i === hit ? "done" : "idle"}
               active={i === hit}
               arrow
@@ -113,15 +112,15 @@ function walk(s: Of<"walk">, v: StageView, ko: boolean) {
             <Wire
               key="ask"
               from={start}
-              to={{ x: index.x - index.w / 2 - v.pick(5, 3), y: indexY }}
+              to={{ x: index.x - index.w / 2, y: indexY }}
               tone="active"
               active
               arrow
             />,
             <Wire
               key="go"
-              from={{ x: index.x + index.w / 2 + v.pick(12, 7), y: indexY }}
-              to={{ x: to.left - v.pick(5, 3), y: to.rowY(hit) }}
+              from={{ x: index.x + index.w / 2, y: indexY }}
+              to={{ x: to.left, y: to.rowY(hit) }}
               tone="done"
               active
               arrow
@@ -135,7 +134,6 @@ function walk(s: Of<"walk">, v: StageView, ko: boolean) {
           y={indexY}
           w={index.w}
           h={v.pick(84, 54)}
-          depth={v.pick(9, 5)}
           size={v.pick(24, 15)}
           mono={false}
           label={ko ? "색인" : "index"}
@@ -148,7 +146,7 @@ function walk(s: Of<"walk">, v: StageView, ko: boolean) {
           key="skip"
           x={(from.right + to.left) / 2 + v.pick(4, 3)}
           y={from.rowY(s.at)}
-          size={v.pick(17, 12)}
+          size={v.pick(18, 12.5)}
           text={ko ? "묻지 않음" : "not asked"}
           tone="danger"
         />
@@ -247,8 +245,7 @@ function sides(s: Of<"sides">, v: StageView, ko: boolean) {
                 y={y}
                 w={outerW}
                 h={h}
-                depth={v.pick(8, 5)}
-                size={v.pick(21, 14)}
+                size={v.pick(21, 15)}
                 mono={false}
                 label={b.label}
                 tone={b.tone}
@@ -273,7 +270,7 @@ function sides(s: Of<"sides">, v: StageView, ko: boolean) {
               y={cy}
               w={outerW}
               h={h}
-              size={v.pick(21, 14)}
+              size={v.pick(21, 15)}
               mono={false}
               label="?"
               tone="ghost"
@@ -285,8 +282,7 @@ function sides(s: Of<"sides">, v: StageView, ko: boolean) {
         y={cy}
         w={innerW}
         h={v.pick(120, 84)}
-        depth={v.pick(9, 5)}
-        size={v.pick(21, 14)}
+        size={v.pick(21, 15)}
         mono={false}
         label={outer === "orders" ? (ko ? "손님 표" : "customers") : ko ? "주문 표" : "orders"}
         sub={ko ? "색인으로 찾기" : "by index"}
@@ -316,16 +312,8 @@ function sides(s: Of<"sides">, v: StageView, ko: boolean) {
   );
 }
 
-export function NestedLoopJoinScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "한 줄마다 상대 표에서 찾기" : "One row, then a search in the other table"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "walk" ? walk(s, v, ko) : sides(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "한 줄마다 상대 표에서 찾기", en: "One row, then a search in the other table" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "walk" ? walk(s, v, ko) : sides(s, v, ko)),
+);

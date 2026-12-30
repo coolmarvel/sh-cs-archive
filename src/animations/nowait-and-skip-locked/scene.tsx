@@ -1,16 +1,7 @@
 "use client";
 
 // 위가 할 일, 아래가 일꾼이다. 파랑이 새 일, 주황이 붙든 쪽과 붙들린 일, 빨강이 기다림과 오류, 초록이 끝난 일이다 (DB-006).
-import {
-  Block,
-  Pill,
-  Say,
-  ScenePlayer,
-  spread,
-  type StageView,
-  type Tone,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, scene, spread, type StageView, type Tone } from "@/components/stage";
 import { describe, scenarios, type QueueState } from "./frames";
 
 function draw(s: QueueState, v: StageView, ko: boolean) {
@@ -51,7 +42,6 @@ function draw(s: QueueState, v: StageView, ko: boolean) {
         y={top}
         w={w}
         h={h}
-        depth={v.narrow ? 7 : undefined}
         mono={false}
         size={v.pick(26, n > 3 ? 16 : 18)}
         tone={itemTone[item.state]}
@@ -85,7 +75,6 @@ function draw(s: QueueState, v: StageView, ko: boolean) {
           y={at.y}
           w={crewW}
           h={v.pick(84, 64)}
-          depth={v.narrow ? 7 : undefined}
           mono={false}
           size={v.pick(26, 18)}
           tone={holding ? "focus" : who.doing === "rests" ? "idle" : "danger"}
@@ -108,16 +97,8 @@ function draw(s: QueueState, v: StageView, ko: boolean) {
   ];
 }
 
-export function NowaitAndSkipLockedScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "붙들린 줄을 만났을 때" : "Meeting a row that is held"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "붙들린 줄을 만났을 때", en: "Meeting a row that is held" },
+  { scenarios, describe },
+  draw,
+);

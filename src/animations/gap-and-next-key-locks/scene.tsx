@@ -1,8 +1,7 @@
 "use client";
 
 // 초록이 예약, 점선이 줄 사이의 틈, 주황이 T1 과 T1 이 잠근 곳, 빨강이 기다리는 쪽, 파랑이 기다리지 않는 쪽이다 (DB-006).
-import { Block, Pill, Say, ScenePlayer, Wire, Zone, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, Wire, Zone, scene, type StageView } from "@/components/stage";
 import { HOURS, TABLE, describe, gapOf, numberOf, scenarios, type GapState } from "./frames";
 
 /** 갈 곳의 차례로 늘어놓고, 겹치지 않게 벌리면서 무대 안에 둔다 */
@@ -112,7 +111,6 @@ function draw(s: GapState, v: StageView, ko: boolean) {
         y={y}
         w={rowW}
         h={h}
-        depth={v.pick(9, 5)}
         mono={false}
         size={v.pick(26, 17)}
         tone={s.locks.rows.includes(n) ? "focus" : "done"}
@@ -139,7 +137,6 @@ function draw(s: GapState, v: StageView, ko: boolean) {
         y={low}
         w={tryW}
         h={v.pick(76, 58)}
-        depth={v.pick(10, 6)}
         mono={false}
         size={v.pick(24, 17)}
         tone={t.blocked ? "danger" : "active"}
@@ -171,16 +168,8 @@ function draw(s: GapState, v: StageView, ko: boolean) {
   ];
 }
 
-export function GapAndNextKeyLocksScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "줄과 줄 사이의 틈을 잠그기" : "Locking the gaps between rows"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "줄과 줄 사이의 틈을 잠그기", en: "Locking the gaps between rows" },
+  { scenarios, describe },
+  draw,
+);

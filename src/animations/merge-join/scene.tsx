@@ -1,9 +1,8 @@
 "use client";
 
 // 병합 조인 (DB-010). 파랑이 지금 가리키는 두 줄, 초록이 짝이 된 줄과 빠른 쪽, 회색이 아직 짝이 없는 줄과 늦은 쪽, 보라가 되돌아갈 자리와 정렬에 든 시간, 빨강이 번호가 없는 주문이다.
-import { Block, Pill, Pointer, Say, ScenePlayer, Wire, spread } from "@/components/stage";
+import { Block, Pill, Pointer, Say, Wire, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { CUSTOMERS, nameOf } from "../join-pairs-rows/shop";
 import {
   COUPONS,
@@ -66,7 +65,6 @@ function walk(s: Of<"walk">, v: StageView, ko: boolean) {
             y={upY}
             w={w}
             h={h}
-            depth={v.pick(9, 5)}
             size={v.pick(23, 15)}
             mono={false}
             label={ko ? `주문 ${o.id}` : `order ${o.id}`}
@@ -85,7 +83,6 @@ function walk(s: Of<"walk">, v: StageView, ko: boolean) {
             y={downY}
             w={w}
             h={h}
-            depth={v.pick(9, 5)}
             size={v.pick(23, 15)}
             mono={false}
             label={name(c)}
@@ -182,6 +179,7 @@ function time(s: Of<"time">, v: StageView, ko: boolean) {
             // 뒤섞인 표를 병합 조인할 때는 앞의 몫이 정렬이다
             const sorted =
               g.on && g.key === "mixed" && m === "merge" ? (SORTING / longest) * room : 0;
+            const from = sorted && sorted + 3;
             return [
               <Block
                 key={`${g.key}-${m}-name`}
@@ -189,8 +187,7 @@ function time(s: Of<"time">, v: StageView, ko: boolean) {
                 y={rowY(i)}
                 w={nameW}
                 h={h}
-                depth={v.pick(7, 4)}
-                size={v.pick(20, 13)}
+                size={v.pick(20, 15)}
                 mono={false}
                 label={
                   m === "merge" ? (ko ? "병합 조인" : "merge join") : ko ? "해시 조인" : "hash join"
@@ -205,8 +202,7 @@ function time(s: Of<"time">, v: StageView, ko: boolean) {
                   y={rowY(i)}
                   w={sorted}
                   h={h}
-                  depth={v.pick(7, 4)}
-                  size={v.pick(20, 13)}
+                  size={v.pick(20, 15)}
                   mono={false}
                   label={ko ? "두 표 정렬" : "sorting both"}
                   tone="violet"
@@ -214,12 +210,11 @@ function time(s: Of<"time">, v: StageView, ko: boolean) {
               ) : null,
               <Block
                 key={`${g.key}-${m}-bar`}
-                x={g.on ? barX + sorted + (w - sorted) / 2 : barX + room / 2}
+                x={g.on ? barX + from + (w - from) / 2 : barX + room / 2}
                 y={rowY(i)}
-                w={g.on ? w - sorted : room}
+                w={g.on ? w - from : room}
                 h={h}
-                depth={v.pick(7, 4)}
-                size={v.pick(20, 13)}
+                size={v.pick(20, 15)}
                 mono={false}
                 label={g.on ? undefined : "?"}
                 tone={g.on ? (t[m] === best ? "done" : "idle") : "ghost"}
@@ -245,18 +240,8 @@ function time(s: Of<"time">, v: StageView, ko: boolean) {
   );
 }
 
-export function MergeJoinScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={
-        ko ? "차례로 놓은 두 표를 나란히 훑기" : "Walking down two ordered tables side by side"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "walk" ? walk(s, v, ko) : time(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "차례로 놓은 두 표를 나란히 훑기", en: "Walking down two ordered tables side by side" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "walk" ? walk(s, v, ko) : time(s, v, ko)),
+);

@@ -5,14 +5,12 @@ import {
   Block,
   Device,
   Pill,
-  ScenePlayer,
   Wire,
   Zone,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import type { Locale } from "@/lib/i18n/config";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { arrived, describe, scenarios, type BytesState } from "./frames";
 
 const TONE: Record<BytesState["look"], Tone> = {
@@ -28,15 +26,15 @@ const END = {
 } as const;
 
 /** 칸 줄 위 이름표: 지금 칸에 든 것이 무엇인가 */
-function title(s: BytesState, locale: Locale): string {
-  const ko = locale === "ko";
+function title(s: BytesState, ko: boolean): string {
   if (s.reader && s.look !== "bytes") return ko ? `${s.reader} 로 읽기` : `Read as ${s.reader}`;
   const n = s.cells.length;
   if (s.look === "text") return ko ? `글자 ${n}개` : n === 1 ? "1 character" : `${n} characters`;
   return ko ? `바이트 ${n}개` : `${n} bytes`;
 }
 
-function draw(s: BytesState, v: StageView, locale: Locale) {
+function draw(s: BytesState, v: StageView, ko: boolean) {
+  const locale = ko ? "ko" : "en";
   const hello = s.place === "center";
   const n = s.cells.length;
   const w = hello ? v.pick(112, 64) : n === 1 ? v.pick(150, 100) : v.pick(124, 78);
@@ -66,6 +64,7 @@ function draw(s: BytesState, v: StageView, locale: Locale) {
             from={{ x: v.pick(170, 20), y: v.pick(452, 372) }}
             to={{ x: v.pick(790, 380), y: v.pick(452, 372) }}
             active={s.signal}
+            free
           />
         ) : null
       ) : (
@@ -80,7 +79,7 @@ function draw(s: BytesState, v: StageView, locale: Locale) {
         key="title"
         x={x}
         y={y - h / 2 - v.pick(46, 34)}
-        text={title(s, locale)}
+        text={title(s, ko)}
         size={v.pick(21, 15)}
         tone={tone}
       />
@@ -151,19 +150,11 @@ function draw(s: BytesState, v: StageView, locale: Locale) {
   );
 }
 
-export function BytesOnTheWireScene() {
-  const locale = useLocale();
-  return (
-    <ScenePlayer
-      title={
-        locale === "ko"
-          ? "글자가 바이트와 비트가 되었다가 돌아온다"
-          : "Text becomes bytes and bits, then comes back"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, locale)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  {
+    ko: "글자가 바이트와 비트가 되었다가 돌아온다",
+    en: "Text becomes bytes and bits, then comes back",
+  },
+  { scenarios, describe },
+  draw,
+);

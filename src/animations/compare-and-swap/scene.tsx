@@ -7,15 +7,14 @@
 import {
   Card,
   Pill,
-  ScenePlayer,
   Wire,
   cardHeight,
+  scene,
   spread,
   type CardRow,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type Act, type CasState, type CasThread } from "./frames";
 
 const TONE: readonly Tone[] = ["active", "teal", "violet"];
@@ -55,7 +54,6 @@ function actors(s: CasState, v: StageView, ko: boolean) {
   const g1 = v.pick(22, 14);
   const gWire = v.pick(64, 44);
   const g2 = v.pick(22, 14);
-  const depth = v.pick(12, 5);
   const memH = cardHeight(1, size, true);
   const cardH = cardHeight(3, size, true);
   const total = pillH + g1 + memH + gWire + cardH + g2 + pillH;
@@ -87,8 +85,8 @@ function actors(s: CasState, v: StageView, ko: boolean) {
       />
       {s.threads.map((t, i) => {
         const off = spread(0, n, v.pick(36, 24), i);
-        const memEnd = { x: v.cx + off, y: memY + memH / 2 + 2 };
-        const cardEnd = { x: xs[i], y: cardY - cardH / 2 - depth * 0.62 - 3 };
+        const memEnd = { x: v.cx + off, y: memY + memH / 2 };
+        const cardEnd = { x: xs[i], y: cardY - cardH / 2 };
         const down = t.acts.includes("read");
         const up = t.acts.includes("cas") || t.acts.includes("xadd");
         const bend = down
@@ -119,10 +117,15 @@ function actors(s: CasState, v: StageView, ko: boolean) {
         y={memY}
         w={memW}
         size={size}
-        depth={depth}
         tone="dark"
         title={ko ? "메모리" : "Memory"}
-        rows={[{ name: "count", value: String(s.count), tone: s.changed ? "focus" : undefined }]}
+        rows={[
+          {
+            name: "count",
+            value: String(s.count),
+            tone: s.summary ? "done" : s.changed ? "focus" : undefined,
+          },
+        ]}
       />
       {s.threads.map((t, i) => (
         <Card
@@ -131,7 +134,6 @@ function actors(s: CasState, v: StageView, ko: boolean) {
           y={cardY}
           w={cardW}
           size={size}
-          depth={depth}
           tone={TONE[i]}
           lift={t.acts.length > 0}
           title={t.name}
@@ -158,16 +160,8 @@ function actors(s: CasState, v: StageView, ko: boolean) {
   );
 }
 
-export function CompareAndSwapScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "CAS: 잠그지 않고 바꾸기" : "Compare-and-swap: changing without a lock"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: CasState, v) => actors(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "CAS: 잠그지 않고 바꾸기", en: "Compare-and-swap: changing without a lock" },
+  { scenarios, describe },
+  actors,
+);

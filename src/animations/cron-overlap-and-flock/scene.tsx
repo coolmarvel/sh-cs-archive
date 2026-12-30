@@ -7,12 +7,11 @@ import {
   Cross,
   Device,
   Say,
-  ScenePlayer,
   Wire,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { LENGTH, describe, phase, running, runs, scenarios, type OverlapState } from "./frames";
 
 /** 시간 줄에 그리는 끝 (분) */
@@ -40,7 +39,7 @@ function Overlap({ s, v, ko }: { s: OverlapState; v: StageView; ko: boolean }) {
         y={v.pick(94, 66)}
         w={v.pick(490, 266)}
         h={v.pick(76, 56)}
-        size={v.pick(22, 14)}
+        size={v.pick(22, 15)}
         label={command}
         sub={ko ? "5분마다 띄우고, 한 번에 7분" : "started every 5 min, takes 7"}
         tone="violet"
@@ -80,7 +79,7 @@ function Overlap({ s, v, ko }: { s: OverlapState; v: StageView; ko: boolean }) {
           y={v.pick(94, 66)}
           w={v.pick(244, 74)}
           h={v.pick(76, 56)}
-          size={v.pick(22, 14)}
+          size={v.pick(22, 15)}
           label={ko ? `${busy.length}개` : `${busy.length}`}
           sub={
             v.narrow ? (ko ? "함께 돎" : "at once") : ko ? "지금 함께 도는 수" : "running at once"
@@ -108,13 +107,13 @@ function Overlap({ s, v, ko }: { s: OverlapState; v: StageView; ko: boolean }) {
             anchor="end"
             dim={p === "future"}
           />,
-          p !== "future" && p !== "refused" && waited > 0 ? (
+          p !== "future" && p !== "refused" && waited > 6 ? (
             <Block
               key={`wait${i}`}
-              x={at(run.due) + waited / 2}
+              x={at(run.due) + (waited - 3) / 2}
               y={y}
               from={{ x: at(run.due), y }}
-              w={waited}
+              w={waited - 3}
               h={h}
               tone="ghost"
             />
@@ -127,7 +126,6 @@ function Overlap({ s, v, ko }: { s: OverlapState; v: StageView; ko: boolean }) {
               from={{ x: at(from), y }}
               w={width}
               h={h}
-              depth={v.pick(7, 5)}
               tone={tone}
               lift={p === "running"}
             />
@@ -152,6 +150,7 @@ function Overlap({ s, v, ko }: { s: OverlapState; v: StageView; ko: boolean }) {
         from={{ x: at(0) - v.pick(16, 8), y: axis }}
         to={{ x: at(END) + v.pick(28, 16), y: axis }}
         arrow
+        free
       />
       {[0, 5, 10, 15].map((t) => (
         <Say
@@ -169,21 +168,14 @@ function Overlap({ s, v, ko }: { s: OverlapState; v: StageView; ko: boolean }) {
         to={{ x: at(s.now), y: axis }}
         active
         tone="focus"
+        free
       />
     </>
   );
 }
 
-export function CronOverlapAndFlockScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "5분마다 뜨는 7분짜리 작업" : "A 7-minute job started every 5 minutes"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => Overlap({ s, v, ko })}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "5분마다 뜨는 7분짜리 작업", en: "A 7-minute job started every 5 minutes" },
+  { scenarios, describe },
+  (s, v, ko) => Overlap({ s, v, ko }),
+);

@@ -10,14 +10,13 @@ import {
   Card,
   Pill,
   Say,
-  ScenePlayer,
   Wire,
   Zone,
+  scene,
   spread,
   type CardRow,
   type StageView,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type ExecState } from "./frames";
 
 type Swap = Extract<ExecState, { mode: "swap" }>;
@@ -370,22 +369,13 @@ function loopActors(s: Loop, v: StageView, ko: boolean) {
   );
 }
 
-export function ExecReplacesProgramScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "exec: 프로세스는 그대로, 프로그램만 바뀐다" : "exec: same process, new program"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: ExecState, v) =>
-        s.mode === "swap"
-          ? swapActors(s, v, ko)
-          : s.mode === "fail"
-            ? failActors(s, v, ko)
-            : loopActors(s, v, ko)
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "exec: 프로세스는 그대로, 프로그램만 바뀐다", en: "exec: same process, new program" },
+  { scenarios, describe },
+  (s: ExecState, v, ko) =>
+    s.mode === "swap"
+      ? swapActors(s, v, ko)
+      : s.mode === "fail"
+        ? failActors(s, v, ko)
+        : loopActors(s, v, ko),
+);

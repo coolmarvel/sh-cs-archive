@@ -2,9 +2,8 @@
 
 // 페이지 나누기 (DB-003). 보라가 새 주문과 새로 생긴 페이지, 파랑이 내려오며 읽은 페이지, 빨강이 넘친 페이지,
 // 초록이 고친 페이지, 청록이 위 페이지의 칸, 점선이 빈칸이나 아직 적지 않은 칸이다. 셋째 시나리오의 끝에서는 파랑이 같은 층에 있는 잎이다.
-import { Block, Pill, ScenePlayer } from "@/components/stage";
+import { Block, Pill, scene } from "@/components/stage";
 import type { StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { cellSize, treeActors, treePageHeight } from "../b-tree-levels/tree-actors";
 import { customerOf, heightOf, isLeaf, isOver, leavesOf, levelsOf } from "../b-tree-levels/tree";
 import { describe, scenarios, type SplitState } from "./frames";
@@ -33,7 +32,6 @@ function draw(s: SplitState, v: StageView, ko: boolean) {
           y={waiting.y}
           w={cell.w * v.pick(1.2, 1.5)}
           h={cell.h}
-          depth={v.pick(8, 4)}
           size={v.pick(23, 15)}
           tone="violet"
           lift
@@ -86,16 +84,8 @@ function draw(s: SplitState, v: StageView, ko: boolean) {
   );
 }
 
-export function PageSplitScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "꽉 찬 페이지를 나누는 B-트리" : "A B-tree splitting a full page"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "꽉 찬 페이지를 나누는 B-트리", en: "A B-tree splitting a full page" },
+  { scenarios, describe },
+  draw,
+);

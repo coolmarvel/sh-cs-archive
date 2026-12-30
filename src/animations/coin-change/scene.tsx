@@ -1,9 +1,8 @@
 "use client";
 
 // 무엇을 칸으로 삼을까 (DSA-008). 주황이 방금 적은 칸과 고른 것, 파랑이 견주려고 본 칸, 초록이 채워 둔 칸, 빨강이 만들 수 없는 금액, 보라가 집은 동전이다.
-import { Block, Pill, Say, ScenePlayer, spread } from "@/components/stage";
+import { Block, Pill, Say, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { hop } from "../bottom-up-table/scene";
 import { COINS, PRICE, fewest, looksAt } from "./coins";
 import { describe, scenarios, type CoinState } from "./frames";
@@ -56,7 +55,6 @@ function bar(
         y={y}
         w={c * unit - v.pick(12, 7)}
         h={h}
-        depth={v.pick(8, 5)}
         size={v.pick(24, 16)}
         mono={false}
         label={won(c)}
@@ -128,7 +126,7 @@ function table(s: Of<"table">, v: StageView, ko: boolean) {
   const chosen = looks.findIndex((k) => count[k.from] === least);
   const cardGap = v.pick(112, 86);
   const cardH = v.pick(70, 56);
-  const y = v.cy - v.pick(30, 24);
+  const y = v.cy - v.pick(66, 24);
   const x = (price: number) => spread(v.cx, n, step, price);
   const amount = (price: number) => (ko ? `${price}원` : `for ${price}`);
   const tone = (price: number): Tone =>
@@ -152,7 +150,6 @@ function table(s: Of<"table">, v: StageView, ko: boolean) {
           y={y}
           w={w}
           h={h}
-          depth={v.pick(7, 4)}
           size={v.pick(28, 19)}
           label={price > s.upTo ? "?" : String(count[price] ?? "X")}
           sub={ko || !v.narrow ? amount(price) : String(price)}
@@ -178,8 +175,7 @@ function table(s: Of<"table">, v: StageView, ko: boolean) {
             y={y + h / 2 + cardGap}
             w={v.pick(224, 116)}
             h={cardH}
-            depth={v.pick(7, 4)}
-            size={v.pick(21, 14)}
+            size={v.pick(21, 15)}
             mono={false}
             label={
               count[k.from] === null
@@ -210,16 +206,8 @@ function table(s: Of<"table">, v: StageView, ko: boolean) {
   );
 }
 
-export function CoinChangeScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "가장 적은 동전으로 8원 내기" : "Paying 8 with the fewest coins"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "pick" ? pick(s, v, ko) : table(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "가장 적은 동전으로 8원 내기", en: "Paying 8 with the fewest coins" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "pick" ? pick(s, v, ko) : table(s, v, ko)),
+);

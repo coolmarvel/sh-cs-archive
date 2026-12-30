@@ -5,15 +5,15 @@
 import {
   Block,
   Pill,
+  SEAT,
   Say,
-  ScenePlayer,
   Shelf,
   Wire,
   Zone,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { OLD, describe, scenarios, type Page, type TornState } from "./frames";
 
 function draw(s: TornState, v: StageView, ko: boolean) {
@@ -38,29 +38,27 @@ function draw(s: TornState, v: StageView, ko: boolean) {
   ) => [
     <Block
       key={`${key}-front`}
-      x={at.x - half.w / 2}
+      x={at.x - half.w / 2 - 2}
       y={at.y}
       {...half}
-      depth={v.pick(11, 7)}
       size={v.pick(21, 14)}
       tone={look.tone[0]}
       lift={look.lift}
       from={look.from && { x: look.from.x - half.w / 2, y: look.from.y }}
       label={`LSN ${p.lsn}`}
-      sub={ko ? "앞 조각" : "front half"}
+      sub={ko ? "앞 조각" : v.pick("front half", "front")}
     />,
     <Block
       key={`${key}-back`}
-      x={at.x + half.w / 2}
+      x={at.x + half.w / 2 + 2}
       y={at.y}
       {...half}
-      depth={v.pick(11, 7)}
       size={v.pick(21, 14)}
       tone={look.tone[1]}
       lift={look.lift}
       from={look.from && { x: look.from.x + half.w / 2, y: look.from.y }}
       label={`B=${p.value}`}
-      sub={ko ? "뒤 조각" : "back half"}
+      sub={ko ? "뒤 조각" : v.pick("back half", "back")}
     />,
   ];
   const stored = (p: Page, torn: boolean): [Tone, Tone] => {
@@ -199,8 +197,7 @@ function draw(s: TornState, v: StageView, ko: boolean) {
             y={v.pick(458, 286)}
             w={v.pick(128, 106)}
             h={v.pick(56, 48)}
-            depth={v.pick(9, 6)}
-            size={v.pick(20, 14)}
+            size={v.pick(20, 15)}
             tone={s.redoing === null ? "done" : "active"}
             lift={s.redoing !== null}
             label={`B=${s.log[0].value}`}
@@ -217,7 +214,7 @@ function draw(s: TornState, v: StageView, ko: boolean) {
     let x = left;
     return [
       name("at-log", v.pick(696, 200), home.y - half.h / 2 - v.pick(34, -96), ko ? "로그" : "log"),
-      <Shelf key="shelf" x={v.pick(696, 200)} y={tape.y + h / 2 + 5} w={v.pick(392, 348)} />,
+      <Shelf key="shelf" x={v.pick(696, 200)} y={tape.y + h / 2 + SEAT} w={v.pick(392, 348)} />,
       ...s.log.flatMap((r, i) => {
         const w = r.copy ? copyW : v.pick(120, 106);
         const at = x + w / 2;
@@ -231,7 +228,6 @@ function draw(s: TornState, v: StageView, ko: boolean) {
             y={tape.y}
             w={w}
             h={h}
-            depth={v.pick(10, 6)}
             size={r.copy ? v.pick(18, 12) : v.pick(22, 15)}
             mono={!r.copy}
             tone={tone}
@@ -247,8 +243,7 @@ function draw(s: TornState, v: StageView, ko: boolean) {
               y={tape.y + v.pick(16, 13)}
               w={v.pick(118, 92)}
               h={v.pick(50, 36)}
-              depth={0}
-              size={v.pick(19, 13)}
+              size={v.pick(20, 14.5)}
               tone="dark"
               label={`LSN ${r.end}`}
             />
@@ -260,8 +255,7 @@ function draw(s: TornState, v: StageView, ko: boolean) {
               y={tape.y + v.pick(16, 13)}
               w={v.pick(118, 92)}
               h={v.pick(50, 36)}
-              depth={0}
-              size={v.pick(19, 13)}
+              size={v.pick(20, 14.5)}
               tone="dark"
               label={`B=${r.value}`}
             />
@@ -272,16 +266,8 @@ function draw(s: TornState, v: StageView, ko: boolean) {
   }
 }
 
-export function TornPageScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "반만 써진 페이지" : "A page that was only half written"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "반만 써진 페이지", en: "A page that was only half written" },
+  { scenarios, describe },
+  draw,
+);

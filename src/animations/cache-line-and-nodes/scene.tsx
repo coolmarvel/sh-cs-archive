@@ -2,8 +2,7 @@
 
 // 캐시 줄: 이어진 것은 함께 온다 (DSA-010). 가로 한 줄이 64바이트 캐시 줄이고, 테두리가 밝은 줄이 캐시에 온 줄이다.
 // 파랑은 이번에 읽은 것, 초록은 앞에서 읽은 것, 점선은 우리 것이 아닌 칸이다.
-import { Block, Pill, ScenePlayer, Zone, spread, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Zone, scene, spread, type StageView } from "@/components/stage";
 import {
   LINES,
   NODES,
@@ -44,7 +43,7 @@ function draw(s: CacheState, v: StageView, ko: boolean) {
       {cells
         .filter((c) => !own(c))
         .map((c) => (
-          <Block key={`other${c}`} x={x(c)} y={y(lineOf(c))} {...cell} depth={0} tone="ghost" />
+          <Block key={`other${c}`} x={x(c)} y={y(lineOf(c))} {...cell} tone="ghost" />
         ))}
       {s.kind === "array"
         ? VALUES.map((value, i) => (
@@ -53,7 +52,6 @@ function draw(s: CacheState, v: StageView, ko: boolean) {
               x={x(i)}
               y={y(lineOf(i))}
               {...cell}
-              depth={v.pick(8, 5)}
               size={v.pick(24, 16)}
               label={String(value)}
               tone={tone(i)}
@@ -67,7 +65,6 @@ function draw(s: CacheState, v: StageView, ko: boolean) {
               y={y(lineOf(n.cell))}
               w={gap * NODE_CELLS - v.pick(8, 5)}
               h={cell.h}
-              depth={v.pick(8, 5)}
               size={v.pick(22, 14)}
               mono={false}
               label={ko ? `${n.value}, 다음` : `${n.value}, next`}
@@ -91,16 +88,8 @@ function draw(s: CacheState, v: StageView, ko: boolean) {
   );
 }
 
-export function CacheLineAndNodesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "캐시 줄 단위로 오는 메모리" : "Memory comes in cache lines"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "캐시 줄 단위로 오는 메모리", en: "Memory comes in cache lines" },
+  { scenarios, describe },
+  draw,
+);

@@ -6,20 +6,16 @@
 import {
   Block,
   Board,
-  Pill,
+  Chips,
   Say,
-  ScenePlayer,
   Zone,
+  boardHeight,
+  scene,
   type BoardRow,
   type StageView,
-  type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { TURN } from "./model";
 import { describe, scenarios, type CfsState } from "./frames";
-
-const pillWidth = (text: string, size: number) =>
-  [...text].reduce((a, c) => a + (c.charCodeAt(0) > 0x2e80 ? 1 : 0.58), 0) * size + size * 1.5;
 
 function actors(s: CfsState, v: StageView, ko: boolean) {
   const size = v.pick(17, 12.5);
@@ -59,7 +55,7 @@ function actors(s: CfsState, v: StageView, ko: boolean) {
   const gap = v.pick(18, 12);
   const tableSize = v.pick(15, 12);
   const slots = s.tasks.length + 1;
-  const tableH = tableSize * 1.75 + slots * tableSize * 1.9 + (slots - 1) * tableSize * 0.5;
+  const tableH = boardHeight(tableSize, slots);
   const total = stackH + gap + chipH + gap + tableH;
   const top = (v.h - total) / 2;
   const laneY = (k: number) => top + laneH / 2 + k * laneStep;
@@ -85,19 +81,6 @@ function actors(s: CfsState, v: StageView, ko: boolean) {
         s.tasks.map((t) => t.name),
         s.cpu,
       );
-  const chips: { key: string; text: string; tone: Tone }[] = [
-    { key: "turn", text: ko ? `한 번에 ${TURN} ms` : `${TURN} ms per turn`, tone: "idle" },
-    { key: "share", text: shareText, tone: s.summary ? "focus" : "idle" },
-  ];
-  const chipW = chips.map((c) => pillWidth(c.text, chipSize));
-  const chipGap = v.pick(18, 10);
-  let cx = v.cx - (chipW.reduce((a, b) => a + b, 0) + chipGap * (chips.length - 1)) / 2;
-  const chipX = chipW.map((w) => {
-    const x = cx + w / 2;
-    cx += w + chipGap;
-    return x;
-  });
-
   const cols = grouped
     ? [
         { label: ko ? "작업" : "Task", w: v.pick(70, 44) },
@@ -152,23 +135,20 @@ function actors(s: CfsState, v: StageView, ko: boolean) {
           y={laneY(k)}
           w={v.pick(52, 36)}
           h={v.pick(40, 30)}
-          depth={v.pick(7, 4)}
           tone={l.hot ? "active" : "idle"}
           lift={l.hot}
           label={l.name}
           size={size}
         />
       ))}
-      {chips.map((c, k) => (
-        <Pill
-          key={`chip-${c.key}`}
-          x={chipX[k]}
-          y={chipY}
-          text={c.text}
-          tone={c.tone}
-          size={chipSize}
-        />
-      ))}
+      <Chips
+        y={chipY}
+        size={chipSize}
+        items={[
+          { id: "turn", text: ko ? `한 번에 ${TURN} ms` : `${TURN} ms per turn` },
+          { id: "share", text: shareText, tone: s.summary ? "focus" : "idle" },
+        ]}
+      />
       <Board
         key="table"
         x={v.cx}
@@ -182,16 +162,8 @@ function actors(s: CfsState, v: StageView, ko: boolean) {
   );
 }
 
-export function LinuxCfsAndNiceScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "vruntime 이 가장 작은 일이 돈다" : "The task with the smallest vruntime runs"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: CfsState, v) => actors(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "vruntime 이 가장 작은 일이 돈다", en: "The task with the smallest vruntime runs" },
+  { scenarios, describe },
+  actors,
+);

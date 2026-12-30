@@ -2,9 +2,8 @@
 
 // 키가 아닌 열이 정하는 열 (DB-009). 머리글이 보라인 열이 키, 파랑이 지금 보는 규칙과 칸, 빨강이 앞줄에 있는 것을 또 적은 칸과 말썽인 규칙,
 // 청록이 떼어 내는 칸, 주황이 방금 고친 칸, 초록이 키가 정하는 규칙과 사본이 아닌 칸과 다시 이은 결과다.
-import { Pill, ScenePlayer } from "@/components/stage";
+import { Pill, scene } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { drawTables } from "@/animations/update-anomalies/cell-table";
 import { LINES } from "@/animations/second-normal-form/lines";
 import {
@@ -96,16 +95,8 @@ function draw(s: ThirdState, v: StageView, ko: boolean) {
   );
 }
 
-export function ThirdNormalFormScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "키가 아닌 열이 정하는 열" : "Columns determined by a column that is not a key"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "키가 아닌 열이 정하는 열", en: "Columns determined by a column that is not a key" },
+  { scenarios, describe },
+  draw,
+);

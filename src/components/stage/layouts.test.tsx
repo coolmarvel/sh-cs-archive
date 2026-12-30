@@ -1,0 +1,279 @@
+import type { ReactElement } from "react";
+import { describe, expect, it } from "vitest";
+import {
+  Block,
+  Card,
+  Cards,
+  Chips,
+  Cross,
+  Device,
+  Lineup,
+  Pill,
+  Places,
+  Rooms,
+  Say,
+  Seats,
+  Timeline,
+  Wire,
+  Zone,
+  timelineHeight,
+  type Road,
+  type StageView,
+} from "./index";
+import { flatten } from "./stage";
+import { NARROW_VIEW, SAFE, VIEWS, WIDE_VIEW } from "./view";
+
+interface Placed {
+  key: string;
+  type: unknown;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  text?: string;
+  label?: string;
+  tone?: string;
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+}
+
+/** 배치가 무대에 놓는 물건들 */
+const placed = (scene: ReactElement, view: StageView) =>
+  flatten(scene, view).map(
+    ({ key, el }) => ({ key, type: el.type, ...(el.props as object) }) as Placed,
+  );
+const only = (list: readonly Placed[], type: unknown) => list.filter((one) => one.type === type);
+const near = (list: readonly number[]) => list.map((n) => Math.round(n * 10) / 10);
+
+/** 놓인 상자와 구역이 모두 무대의 안쪽에 있다 */
+function insideOf(list: readonly Placed[], view: StageView) {
+  const edge = view.narrow ? SAFE.narrow : SAFE.wide;
+  for (const { x, w, key } of list.filter((one) => one.w)) {
+    expect(x - w / 2, key).toBeGreaterThanOrEqual(edge - 0.1);
+    expect(x + w / 2, key).toBeLessThanOrEqual(view.w - edge + 0.1);
+  }
+}
+
+describe("Chips: 알약 줄", () => {
+  const texts = ["시각 3", "m 의 주인 T1", "줄 선 스레드 둘", "기다림 합 0 + 1 + 1 + 2 = 4"];
+  const row = (items: string[], view: StageView) =>
+    placed(<Chips y={60} items={items.map((text) => ({ id: text, text }))} />, view);
+
+  it("줄의 가운데가 무대의 가운데이고, 빠진 알약의 자리는 남기지 않는다", () => {
+    const one = placed(
+      <Chips y={60} items={[{ id: "a", text: "하나" }, false, null]} />,
+      WIDE_VIEW,
+    );
+    expect(one.map(({ x, y }) => [x, y])).toEqual([[480, 60]]);
+    expect(row(texts, WIDE_VIEW)).toHaveLength(4);
+  });
+
+  it("좁은 화면에서 넘치면 모두 같은 크기로 줄인다", () => {
+    const sizes = (view: StageView) =>
+      new Set(row(texts, view).map((one) => (one as unknown as { size: number }).size));
+    expect([...sizes(WIDE_VIEW)]).toEqual([19]);
+    const [small, ...rest] = sizes(NARROW_VIEW);
+    expect(rest).toHaveLength(0);
+    expect(small).toBeLessThan(13);
+    expect(small).toBeGreaterThanOrEqual(12);
+  });
+});
+
+describe("Lineup: 한 줄로 선 장비와 상자", () => {
+  const items = [
+    { id: "a", kind: "pc" as const, label: "A" },
+    { id: "r", kind: "router" as const, label: "R" },
+    { id: "b", kind: "server" as const, label: "B" },
+  ];
+  const line = (roads: Road[], parcel?: Parameters<typeof Lineup>[0]["parcel"], view = WIDE_VIEW) =>
+    placed(<Lineup items={items} roads={roads} parcel={parcel} />, view);
+
+  it("길은 물건보다 먼저 놓고, 적은 쪽으로 흐른다", () => {
+    const list = line([{ from: "b", to: "r", active: true }]);
+    const [wire] = only(list, Wire);
+    const at = Object.fromEntries(only(list, Device).map(({ key, x }) => [key, x]));
+    const xs = Object.values(at);
+    expect(list.indexOf(wire)).toBeLessThan(list.indexOf(only(list, Device)[0]));
+    expect(wire.from.x).toBe(xs[2]);
+    expect(wire.to.x).toBe(xs[1]);
+  });
+
+  it("조각이 없는 단계에도 자리를 비워 두어 장비가 움직이지 않는다", () => {
+    const y = (parcel: Parameters<typeof line>[1]) => only(line([], parcel), Device)[0].y;
+    expect(y(null)).toBe(y({ at: "r", label: "SYN" }));
+    expect(y(undefined)).not.toBe(y(null));
+  });
+
+  it("조각은 두 장비의 사이에 놓이고 무대를 넘지 않는다", () => {
+    for (const view of VIEWS) {
+      const list = line([], { at: ["r", "b"], label: "SYN", sub: "seq 1" }, view);
+      const [slip] = only(list, Block);
+      const [, r, b] = only(list, Device).map(({ x }) => x);
+      expect(slip.x).toBeGreaterThan(r - 1);
+      expect(slip.x).toBeLessThan(b);
+      insideOf([slip], view);
+    }
+  });
+
+  it("사이의 상자 뒤로 지나가는 길은 좁은 화면에서도 몸통이 보일 만큼 벌린다", () => {
+    const list = placed(
+      <Lineup
+        items={[items[0], { id: "box", label: "PUT", lift: true }, items[2]]}
+        roads={[{ from: "a", to: "b", active: true }]}
+      />,
+      NARROW_VIEW,
+    );
+    const [box] = only(list, Block);
+    const [, server] = only(list, Device) as unknown as { x: number; size: number }[];
+    expect(server.x - server.size / 2 - (box.x + box.w / 2)).toBeGreaterThanOrEqual(26);
+  });
+
+  it("막힌 길에는 가위표를 찍고, 없는 이름을 가리키면 멈춘다", () => {
+    expect(only(line([{ from: "a", to: "r", blocked: true }]), Cross)).toHaveLength(1);
+    expect(() => line([{ from: "a", to: "없음" }])).toThrow("없음");
+  });
+});
+
+describe("Cards: 견주는 카드", () => {
+  const cards = ["LRU", "FIFO"].map((title) => ({
+    id: title,
+    title,
+    rows: [{ name: "쫓음", value: title === "LRU" ? "3" : "4" }],
+  }));
+
+  it("넓은 화면에서는 나란히, 좁은 화면에서는 위아래로 놓는다", () => {
+    const at = (view: StageView) => only(placed(<Cards cards={cards} />, view), Card);
+    const [a, b] = at(WIDE_VIEW);
+    expect([a.y, a.x < b.x]).toEqual([b.y, true]);
+    const [c, d] = at(NARROW_VIEW);
+    expect([c.x, c.y < d.y]).toEqual([d.x, true]);
+  });
+
+  it("결론은 맨 아래 알약이다", () => {
+    const list = placed(<Cards cards={cards} verdict="LRU 가 하나 적다" tone="done" />, WIDE_VIEW);
+    const [pill] = only(list, Pill);
+    expect([pill.text, pill.tone]).toEqual(["LRU 가 하나 적다", "done"]);
+    expect(pill.y).toBeGreaterThan(Math.max(...only(list, Card).map(({ y }) => y)));
+  });
+});
+
+describe("Rooms: 이름 붙은 방과 상자", () => {
+  const rooms = [
+    { label: "프로그램", boxes: [{ id: "p", label: "P1" }] },
+    {
+      label: "커널",
+      boxes: [
+        { id: "f", label: "inode 9" },
+        { id: "g", label: "inode 14", gone: true },
+      ],
+    },
+  ];
+
+  it("상자는 제 방 안에 들고, 선은 상자의 이름으로 잇는다", () => {
+    for (const view of VIEWS) {
+      const list = placed(<Rooms rooms={rooms} links={[{ from: "p", to: "f" }, false]} />, view);
+      const zones = only(list, Zone);
+      const boxes = only(list, Block);
+      expect([zones.length, boxes.length, only(list, Wire).length]).toEqual([2, 3, 1]);
+      insideOf(zones, view);
+      for (const { x, y, w, h } of boxes)
+        expect(
+          zones.some(
+            (z) => Math.abs(x - z.x) + w / 2 <= z.w / 2 && Math.abs(y - z.y) + h / 2 <= z.h / 2,
+          ),
+        ).toBe(true);
+    }
+  });
+
+  it("없어진 것에는 가위표를 찍는다", () => {
+    expect(only(placed(<Rooms rooms={rooms} />, WIDE_VIEW), Cross)).toHaveLength(1);
+  });
+});
+
+describe("Places: 자리에서 자리로", () => {
+  const room = (things: string[]) => (
+    <Places
+      chips={[{ id: "owner", text: "주인" }]}
+      rows={[
+        [
+          { label: "밖", things: [{ id: "T9", label: "T9" }] },
+          { label: "방", seats: 1, things: things.map((id) => ({ id, label: id })) },
+        ],
+      ]}
+    />
+  );
+
+  it("주인이 없어도 자리는 점선으로 남고, 상자가 앉으면 그 위를 덮는다", () => {
+    const ghosts = (things: string[]) =>
+      only(placed(room(things), WIDE_VIEW), Block).filter(({ tone }) => tone === "ghost");
+    const [empty] = ghosts([]);
+    const list = only(placed(room(["T1"]), WIDE_VIEW), Block);
+    const owner = list.find(({ label }) => label === "T1");
+    expect(ghosts(["T1"])).toHaveLength(1);
+    expect([owner?.x, owner?.y, owner?.w, owner?.h]).toEqual([empty.x, empty.y, empty.w, empty.h]);
+  });
+
+  it("상자의 key 는 어느 자리에 있든 같다: 그래야 이어서 옮겨 간다", () => {
+    const keyOf = (things: string[], id: string) =>
+      placed(room(things), WIDE_VIEW).find(({ label }) => label === id)?.key;
+    expect(keyOf(["T1"], "T9")).toBe(keyOf([], "T9"));
+  });
+});
+
+describe("Timeline 과 Seats: 스케줄러의 시간 줄과 방", () => {
+  const cells = Array.from({ length: 20 }, (_, i) =>
+    i < 3 ? { label: "A", tone: "active" as const } : null,
+  );
+
+  it("칸이 많으면 무대에 맞게 줄이고, 눈금은 한 칸의 시간을 곱해 적는다", () => {
+    for (const view of VIEWS) {
+      const list = placed(
+        <Timeline
+          top={40}
+          cell={[60, 30]}
+          unit={50}
+          lanes={[{ id: "cpu", name: "CPU", cells }]}
+          marks={[0, 20]}
+          now={20}
+        />,
+        view,
+      );
+      insideOf(only(list, Zone), view);
+      expect(only(list, Block)).toHaveLength(3);
+      expect(only(list, Say).map(({ text }) => text)).toEqual(["CPU", "0", "1000"]);
+    }
+    expect(timelineHeight(WIDE_VIEW, 3)).toBeGreaterThan(timelineHeight(WIDE_VIEW, 1));
+  });
+
+  it("앉을 상자가 많으면 방이 넓어지고, 알약은 상자를 따라 옮겨 간다", () => {
+    const seats = (n: number, on: string | null) =>
+      placed(
+        <Seats
+          y={200}
+          h={150}
+          tag={{ on, text: "잠금", tone: "violet" }}
+          rooms={[
+            { id: "cpu", label: "CPU", w: [100, 60], boxes: [{ id: "H", label: "H" }] },
+            {
+              id: "ready",
+              label: "준비",
+              w: [100, 60],
+              seats: n,
+              boxes: [
+                { id: "L", label: "L" },
+                { id: "M", label: "M" },
+              ],
+            },
+          ]}
+        />,
+        WIDE_VIEW,
+      );
+    expect(only(seats(4, null), Zone)[1].w).toBeGreaterThan(only(seats(2, null), Zone)[1].w);
+    expect(only(seats(2, null), Pill)).toHaveLength(0);
+    for (const id of ["H", "M"]) {
+      const list = seats(2, id);
+      const box = only(list, Block).find(({ label }) => label === id);
+      expect(near([only(list, Pill)[0].x])).toEqual(near([box?.x ?? NaN]));
+    }
+  });
+});

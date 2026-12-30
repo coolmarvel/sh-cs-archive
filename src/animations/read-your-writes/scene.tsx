@@ -2,15 +2,14 @@
 
 // 왼쪽이 앱, 오른쪽 위와 아래가 서버다. 서버 칸의 왼쪽이 A 의 값, 오른쪽이 로그의 위치다.
 // 앱 위의 보라 상자는 들고 있는 위치, 앱 아래의 상자는 마지막으로 읽은 값이다. 빨강은 옛 값을 읽은 것 (DB-008).
-import { Block, Pill, ScenePlayer, Wire, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Wire, scene, type StageView } from "@/components/stage";
 import { appServers, drawApp } from "@/animations/streaming-replication/app-servers";
 import { describe, scenarios, type ReadState } from "./frames";
 
 function draw(s: ReadState, v: StageView, ko: boolean) {
   const L = appServers(v);
   const x = v.pick([474, 750], [180, 286]);
-  const side = { w: v.pick(156, 80), h: v.pick(78, 54), depth: v.pick(11, 6) };
+  const side = { w: v.pick(156, 80), h: v.pick(78, 54) };
   const target = s.servers.map((b) => b.at);
   return [
     drawApp(
@@ -76,7 +75,7 @@ function draw(s: ReadState, v: StageView, ko: boolean) {
           key={`note-${i}`}
           x={v.pick(842, 338)}
           y={L.y[i] - v.pick(72, 76)}
-          size={v.pick(17, 12)}
+          size={v.pick(18, 12.5)}
           {...b.note}
         />
       ) : null,
@@ -96,7 +95,7 @@ function draw(s: ReadState, v: StageView, ko: boolean) {
         key="ship-name"
         x={x[1] + v.pick(52, 34)}
         y={v.cy}
-        size={v.pick(18, 12)}
+        size={v.pick(18, 12.5)}
         text={ko ? "로그" : "log"}
         tone="active"
       />
@@ -104,16 +103,8 @@ function draw(s: ReadState, v: StageView, ko: boolean) {
   ];
 }
 
-export function ReadYourWritesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "방금 쓴 값을 대기 서버에서 읽기" : "Reading your own write from a standby"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "방금 쓴 값을 대기 서버에서 읽기", en: "Reading your own write from a standby" },
+  { scenarios, describe },
+  draw,
+);

@@ -1,21 +1,11 @@
 "use client";
 
 // 페이지 캐시와 첫 접근 부재 (레슨 page-cache-and-mmap-faults).
-import {
-  Block,
-  Pill,
-  Say,
-  ScenePlayer,
-  Wire,
-  Zone,
-  spread,
-  type StageView,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, Wire, Zone, scene, spread, type StageView } from "@/components/stage";
 import { describe, scenarios, type MmapFaultsState } from "./frames";
 
 function actors(s: MmapFaultsState, v: StageView, ko: boolean) {
-  const pillSize = v.pick(16, 12);
+  const pillSize = v.pick(19, 13);
   const pillH = pillSize * 1.75;
 
   const zW = v.pick(840, 376);
@@ -60,12 +50,11 @@ function actors(s: MmapFaultsState, v: StageView, ko: boolean) {
         y={topBoxY}
         w={bw}
         h={bh}
-        depth={v.pick(8, 4)}
         tone={s.pte0Tone}
         lift={s.step === 1 || s.step === 3}
         label="PTE 0"
         sub={s.pte0}
-        size={v.pick(16, 12)}
+        size={v.pick(20.5, 15)}
       />
       <Block
         key="b-pte1"
@@ -73,12 +62,11 @@ function actors(s: MmapFaultsState, v: StageView, ko: boolean) {
         y={topBoxY}
         w={bw}
         h={bh}
-        depth={v.pick(8, 4)}
         tone={s.pte1Tone}
         lift={s.mode === "fault-around" && s.step >= 3}
         label="PTE 1"
         sub={s.pte1}
-        size={v.pick(16, 12)}
+        size={v.pick(20.5, 15)}
       />
       <Zone key="z-mem" x={v.cx} y={botY} w={zW} h={botH} tone={s.verdictTone} on={s.step > 0} />
       <Say
@@ -102,12 +90,11 @@ function actors(s: MmapFaultsState, v: StageView, ko: boolean) {
         y={botBoxY}
         w={bw}
         h={bh}
-        depth={v.pick(8, 4)}
         tone={s.f0Tone}
         lift={s.step === 1 || s.step === 3}
         label={s.f0}
         sub={s.f0Sub}
-        size={v.pick(16, 12)}
+        size={v.pick(20.5, 15)}
       />
       <Block
         key="b-f1"
@@ -115,12 +102,11 @@ function actors(s: MmapFaultsState, v: StageView, ko: boolean) {
         y={botBoxY}
         w={bw}
         h={bh}
-        depth={v.pick(8, 4)}
         tone={s.f1Tone}
         lift={s.mode === "fault-around" && s.step >= 2}
         label={s.f1}
         sub={s.f1Sub}
-        size={v.pick(16, 12)}
+        size={v.pick(20.5, 15)}
       />
       {s.pte0Tone !== "ghost" ? (
         <Wire
@@ -148,10 +134,9 @@ function actors(s: MmapFaultsState, v: StageView, ko: boolean) {
         y={statY}
         w={bw}
         h={statH}
-        depth={v.pick(6, 4)}
         tone="dark"
         label={s.statLeft}
-        size={v.pick(16, 12)}
+        size={v.pick(21, 15)}
       />
       <Block
         key="st-r"
@@ -159,10 +144,9 @@ function actors(s: MmapFaultsState, v: StageView, ko: boolean) {
         y={statY}
         w={bw}
         h={statH}
-        depth={v.pick(6, 4)}
         tone={s.step >= 3 ? "focus" : "dark"}
         label={s.statRight}
-        size={v.pick(16, 12)}
+        size={v.pick(21, 15)}
       />
       <Pill
         key="verdict"
@@ -176,20 +160,11 @@ function actors(s: MmapFaultsState, v: StageView, ko: boolean) {
   );
 }
 
-export function PageCacheAndMmapFaultsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={
-        ko
-          ? "페이지 캐시, 첫 접근 부재와 fault-around"
-          : "Page cache, first-touch faults & fault-around"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(state, view) => actors(state, view, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  {
+    ko: "페이지 캐시, 첫 접근 부재와 fault-around",
+    en: "Page cache, first-touch faults & fault-around",
+  },
+  { scenarios, describe },
+  actors,
+);

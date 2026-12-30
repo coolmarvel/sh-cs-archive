@@ -7,12 +7,11 @@ import {
   Card,
   Cross,
   Device,
-  ScenePlayer,
   Wire,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { accept, describe, scenarios, type PlacesState, type ReloadState } from "./frames";
 
 function Places({ s, v, ko }: { s: PlacesState; v: StageView; ko: boolean }) {
@@ -231,16 +230,8 @@ function Reload({ s, v, ko }: { s: ReloadState; v: StageView; ko: boolean }) {
   );
 }
 
-export function CrontabFilesAndUsersScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "crontab 이 사는 세 곳" : "Three places for a crontab"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "places" ? Places({ s, v, ko }) : Reload({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "crontab 이 사는 세 곳", en: "Three places for a crontab" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "places" ? Places({ s, v, ko }) : Reload({ s, v, ko })),
+);

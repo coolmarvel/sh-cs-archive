@@ -8,13 +8,12 @@ import {
   Device,
   Pointer,
   Say,
-  ScenePlayer,
   Wire,
   Zone,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { parseLine, read, runsAt } from "../crontab-five-fields/model";
 import {
   LINES,
@@ -108,11 +107,11 @@ function Zones({ s, v, ko }: { s: ZoneState; v: StageView; ko: boolean }) {
         y={places[0].box.y + v.pick(82, 12)}
         w={v.pick(324, 160)}
         h={v.pick(60, 52)}
-        size={v.pick(20, 13.5)}
+        size={v.pick(20, 15)}
         label={runs ? "report.sh" : ko ? "뜨지 않음" : "not started"}
         sub={
           runs
-            ? `${ko ? "명령이 본 시각" : "the command sees"} ${hhmm(s.tz ? seoul : s.t)}`
+            ? `${ko ? "명령이 본 시각" : v.narrow ? "it sees" : "the command sees"} ${hhmm(s.tz ? seoul : s.t)}`
             : undefined
         }
         tone={runs ? (s.tz ? "focus" : "done") : "ghost"}
@@ -125,7 +124,7 @@ function Zones({ s, v, ko }: { s: ZoneState; v: StageView; ko: boolean }) {
         y={places[1].box.y + v.pick(82, 12)}
         w={v.pick(324, 160)}
         h={v.pick(60, 52)}
-        size={v.pick(20, 13.5)}
+        size={v.pick(21, 15)}
         label={
           evening
             ? ko
@@ -189,7 +188,7 @@ function Nights({ s, v, ko }: { s: NightState; v: StageView; ko: boolean }) {
         y={v.pick(100, 62)}
         w={v.pick(500, 206)}
         h={v.pick(82, 60)}
-        size={v.pick(24, 14)}
+        size={v.pick(24, 15)}
         label={
           forward
             ? ko
@@ -243,6 +242,7 @@ function Nights({ s, v, ko }: { s: NightState; v: StageView; ko: boolean }) {
         from={{ x: x(0) - v.pick(54, 30), y: axis }}
         to={{ x: x(4) + v.pick(66, 38), y: axis }}
         arrow
+        free
       />
       {jumped ? (
         <Wire
@@ -251,6 +251,7 @@ function Nights({ s, v, ko }: { s: NightState; v: StageView; ko: boolean }) {
           to={{ x: cut, y: axis }}
           tone="focus"
           broken
+          free
         />
       ) : null}
       {TICKS.map((i, tick) =>
@@ -274,8 +275,7 @@ function Nights({ s, v, ko }: { s: NightState; v: StageView; ko: boolean }) {
             y={lane(m.line)}
             w={v.pick(98, 60)}
             h={v.pick(50, 34)}
-            depth={v.pick(8, 5)}
-            size={v.pick(18, 12.5)}
+            size={v.pick(20, 13.5)}
             label={m.kind === "skipped" ? (ko ? "안 돎" : "no run") : m.due}
             tone={TONE[m.kind]}
             lift={m.tick === s.tick && m.kind !== "skipped"}
@@ -295,16 +295,8 @@ function Nights({ s, v, ko }: { s: NightState; v: StageView; ko: boolean }) {
   );
 }
 
-export function CronTimezoneAndDstScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "cron 이 보는 시계" : "The clock cron goes by"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: ClockState, v) => (s.kind === "zone" ? Zones({ s, v, ko }) : Nights({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "cron 이 보는 시계", en: "The clock cron goes by" },
+  { scenarios, describe },
+  (s: ClockState, v, ko) => (s.kind === "zone" ? Zones({ s, v, ko }) : Nights({ s, v, ko })),
+);

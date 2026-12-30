@@ -2,8 +2,7 @@
 
 // 늘어나는 배열 (DSA-010). 첫 시나리오는 위의 옛 배열에서 아래의 새 배열로 옮기는 일이고, 점선 칸은 빈 칸이다.
 // 나머지 둘은 기둥 그래프다. 가로는 몇 번째 넣기, 기둥의 높이와 위의 수는 그때 옮긴 개수다.
-import { Block, Card, Pill, Say, ScenePlayer, spread, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Card, Pill, Say, scene, spread, type StageView } from "@/components/stage";
 import {
   COLUMNS,
   FAR,
@@ -42,7 +41,7 @@ function drawGrow(s: GrowState, v: StageView, ko: boolean) {
         }
       />
       {cells.map((_, i) => (
-        <Block key={`${name}slot${i}`} x={x(i)} y={rows[name]} {...cell} depth={0} tone="ghost" />
+        <Block key={`${name}slot${i}`} x={x(i)} y={rows[name]} {...cell} tone="ghost" />
       ))}
     </>
   );
@@ -57,7 +56,6 @@ function drawGrow(s: GrowState, v: StageView, ko: boolean) {
           x={x(i)}
           y={rows.old}
           {...cell}
-          depth={v.pick(10, 6)}
           size={v.pick(28, 18)}
           label={c ?? ""}
           tone={s.full ? "danger" : "idle"}
@@ -71,7 +69,6 @@ function drawGrow(s: GrowState, v: StageView, ko: boolean) {
             x={x(i)}
             y={rows.fresh}
             {...cell}
-            depth={v.pick(10, 6)}
             size={v.pick(28, 18)}
             label={c}
             from={s.old && i < 4 ? { x: x(i), y: rows.old } : { x: x(i), y: rows.fresh - 60 }}
@@ -134,7 +131,6 @@ function drawCost(s: CostState, v: StageView, ko: boolean) {
             y={floor - h / 2}
             w={w}
             h={h}
-            depth={v.pick(10, 6)}
             tone={c === 0 ? "idle" : s.policy === "double" ? "active" : "danger"}
           />
         );
@@ -193,16 +189,8 @@ function drawCost(s: CostState, v: StageView, ko: boolean) {
 const draw = (s: DynamicState, v: StageView, ko: boolean) =>
   s.kind === "grow" ? drawGrow(s, v, ko) : drawCost(s, v, ko);
 
-export function DynamicArrayScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "가득 차면 옮기는 배열" : "An array that moves when it is full"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "가득 차면 옮기는 배열", en: "An array that moves when it is full" },
+  { scenarios, describe },
+  draw,
+);

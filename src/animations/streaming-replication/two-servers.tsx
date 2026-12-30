@@ -1,5 +1,14 @@
 // 복제 묶음의 장면이 함께 쓰는 배치: 위가 주 서버, 아래가 대기 서버. 왼쪽에 페이지, 오른쪽에 로그 (DB-008).
-import { Block, Pill, Shelf, Wire, Zone, type StageView, type Tone } from "@/components/stage";
+import {
+  Block,
+  Pill,
+  SEAT,
+  Shelf,
+  Wire,
+  Zone,
+  type StageView,
+  type Tone,
+} from "@/components/stage";
 import type { Reach } from "./pair";
 
 export type Where = "primary" | "standby";
@@ -33,17 +42,17 @@ export interface ServerView {
 }
 
 export function twoServers(v: StageView, slots: number) {
-  const left = v.pick(278, 108);
+  const left = v.pick(278, 98);
   const right = v.pick(906, 372);
   const step = (right - left) / slots;
   const y = { primary: v.pick(140, 112), standby: v.pick(400, 348) };
   return {
     y,
     zone: { w: v.pick(880, 376), h: v.pick(200, 196) },
-    cell: { x: v.pick(156, 58), w: v.pick(168, 78), h: v.pick(62, 56) },
+    cell: { x: v.pick(156, 54), w: v.pick(168, 68), h: v.pick(62, 56) },
     row: (where: Where, i: number) => y[where] + v.pick([-26, 54], [-26, 46])[i],
     tape: (where: Where) => y[where] + v.pick(16, 12),
-    record: { w: step - v.pick(14, 8), h: v.pick(72, 58) },
+    record: { w: step - v.pick(14, 4), h: v.pick(72, 58) },
     at: (i: number) => left + step * (i + 0.5),
     shelf: { x: (left + right) / 2, w: right - left },
     note: { x: v.pick(812, 326), y: (where: Where) => y[where] - v.pick(76, 80) },
@@ -75,7 +84,7 @@ export function drawServers(
       <Shelf
         key={`shelf-${where}`}
         x={L.shelf.x}
-        y={L.tape(where) + L.record.h / 2 + 5}
+        y={L.tape(where) + L.record.h / 2 + SEAT}
         w={L.shelf.w}
       />,
       ...cells.map((c, i) => (
@@ -85,7 +94,6 @@ export function drawServers(
           y={cells.length === 1 ? L.tape(where) : L.row(where, i)}
           w={L.cell.w}
           h={L.cell.h}
-          depth={v.pick(10, 6)}
           size={v.pick(24, 16)}
           tone={c.tone}
           mono={c.tone !== "ghost"}
@@ -99,7 +107,7 @@ export function drawServers(
           key={`note-${where}`}
           x={L.note.x}
           y={L.note.y(where)}
-          size={v.pick(17, 12)}
+          size={v.pick(18, 12.5)}
           text={note.text}
           tone={note.tone}
         />
@@ -115,7 +123,7 @@ export function drawTapes(
   records: readonly TapeRecord[],
   look: { crossing?: readonly number[]; lift?: readonly number[] } = {},
 ) {
-  const box = { ...L.record, depth: v.pick(9, 5), size: v.pick(22, 14) };
+  const box = { ...L.record, size: v.pick(22, 14) };
   return records.flatMap((r) => {
     const x = L.at(r.id);
     const mono = /^[A-Z]=/.test(r.text);

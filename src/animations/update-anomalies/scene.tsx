@@ -2,9 +2,8 @@
 
 // 이상 현상 (DB-009). 보라가 같은 사실을 되풀이해 적은 칸, 주황이 방금 고치거나 넣은 칸, 빨강이 어긋나거나 사라지거나 거절된 것,
 // 초록이 맞는 값과 답, 무사한 것이다. 파랑은 지금 보는 줄이고 마지막 시나리오에서는 주문 이야기, 청록은 손님 이야기다.
-import { Block, Cross, Say, ScenePlayer, spread } from "@/components/stage";
+import { Block, Cross, Say, scene, spread } from "@/components/stage";
 import type { StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   cellAt,
   drawTables,
@@ -176,16 +175,8 @@ function draw(s: AnomalyState, v: StageView, ko: boolean) {
   );
 }
 
-export function UpdateAnomaliesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "한 표에 다 적으면" : "Everything in one table"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "한 표에 다 적으면", en: "Everything in one table" },
+  { scenarios, describe },
+  draw,
+);

@@ -7,14 +7,14 @@ import {
   Cross,
   Pill,
   Pointer,
-  ScenePlayer,
+  SEAT,
   Shelf,
   Wire,
   Zone,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { FILE_MB, SLOTS, describe, scenarios, type SlotState } from "./frames";
 
 function draw(s: SlotState, v: StageView, ko: boolean) {
@@ -62,8 +62,9 @@ function draw(s: SlotState, v: StageView, ko: boolean) {
       h={zone.standby.h}
       size={v.pick(18, 13)}
       label={ko ? "대기 서버" : "standby"}
+      labelAt={v.pick("center", "right")}
     />,
-    <Shelf key="shelf" x={mid} y={y + box.h / 2 + 5} w={step * SLOTS + v.pick(8, 4)} />,
+    <Shelf key="shelf" x={mid} y={y + box.h / 2 + SEAT} w={step * SLOTS + v.pick(8, 4)} />,
     ...Array.from({ length: SLOTS }, (_, i) => i + 1).map((n) =>
       n > s.last ? null : n < s.first ? (
         <Block
@@ -90,7 +91,6 @@ function draw(s: SlotState, v: StageView, ko: boolean) {
           x={at(n)}
           y={y}
           {...box}
-          depth={v.pick(10, 5)}
           size={v.pick(28, 18)}
           tone={file(n)}
           label={String(n)}
@@ -124,7 +124,7 @@ function draw(s: SlotState, v: StageView, ko: boolean) {
         key="lost"
         x={v.pick(716, 286)}
         y={v.pick(252, 212)}
-        size={v.pick(18, 12)}
+        size={v.pick(18, 12.5)}
         tone="danger"
         text={ko ? "못 쓰는 슬롯" : "slot invalidated"}
       />
@@ -133,7 +133,7 @@ function draw(s: SlotState, v: StageView, ko: boolean) {
       key="used"
       x={v.pick(716, 286)}
       y={v.pick(292, 246)}
-      size={v.pick(18, 12)}
+      size={v.pick(18, 12.5)}
       tone={over ? "danger" : "idle"}
       text={`${used}${limit}`}
     />,
@@ -143,7 +143,6 @@ function draw(s: SlotState, v: StageView, ko: boolean) {
       y={next.y}
       w={v.pick(240, 140)}
       h={v.pick(76, 62)}
-      depth={v.pick(11, 7)}
       size={v.pick(24, 15)}
       mono={false}
       tone={s.standby === "refused" ? "danger" : s.standby === "off" ? "idle" : "active"}
@@ -154,7 +153,7 @@ function draw(s: SlotState, v: StageView, ko: boolean) {
       key="state"
       x={v.pick(650, 292)}
       y={next.y}
-      size={v.pick(20, 12)}
+      size={v.pick(20, 12.5)}
       {...standby[s.standby]}
     />,
     s.standby === "on" || asks ? (
@@ -174,16 +173,8 @@ function draw(s: SlotState, v: StageView, ko: boolean) {
   ];
 }
 
-export function ReplicationSlotScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "어느 로그 파일까지 지워도 되나" : "Which log files may be removed"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "어느 로그 파일까지 지워도 되나", en: "Which log files may be removed" },
+  { scenarios, describe },
+  draw,
+);

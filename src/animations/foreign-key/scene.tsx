@@ -2,9 +2,8 @@
 
 // 외래 키 (DB-009). 파랑이 지금 보는 손님과 그 줄을 가리키는 칸과 읽은 줄, 빨강이 갈 곳 없는 번호와 거절된 일, 주황이 방금 고친 칸,
 // 점선이 지운 줄과 비운 칸, 보라가 키와 외래 키, 청록이 색인, 초록이 찾아낸 답이다.
-import { Block, Cross, Gauge, Pill, ScenePlayer, Wire, Zone, spread } from "@/components/stage";
+import { Block, Cross, Gauge, Pill, Wire, Zone, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   cellAt,
   drawTables,
@@ -240,7 +239,6 @@ function drawSearch(s: SearchState, v: StageView, ko: boolean) {
         y={customer.y}
         w={box.w}
         h={box.h}
-        depth={v.pick(8, 6)}
         size={v.pick(21, 15)}
         mono={false}
         tone="active"
@@ -252,7 +250,6 @@ function drawSearch(s: SearchState, v: StageView, ko: boolean) {
         y={index.y}
         w={box.w}
         h={box.h}
-        depth={v.pick(8, 6)}
         size={v.pick(21, 15)}
         mono={false}
         tone={s.index ? "teal" : "ghost"}
@@ -280,7 +277,6 @@ function drawSearch(s: SearchState, v: StageView, ko: boolean) {
           }
           w={cell.w}
           h={cell.h}
-          depth={4}
           tone={i < s.read ? "active" : "idle"}
           after={s.read ? Math.floor(i / cols) * 0.4 : 0}
         />
@@ -325,16 +321,8 @@ function drawSearch(s: SearchState, v: StageView, ko: boolean) {
 const draw = (s: ForeignKeyState, v: StageView, ko: boolean) =>
   s.kind === "search" ? drawSearch(s, v, ko) : drawLinks(s, v, ko);
 
-export function ForeignKeyScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "없는 줄을 가리키지 않게" : "Never pointing at a missing row"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "없는 줄을 가리키지 않게", en: "Never pointing at a missing row" },
+  { scenarios, describe },
+  draw,
+);

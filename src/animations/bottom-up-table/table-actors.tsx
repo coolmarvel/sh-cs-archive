@@ -80,7 +80,6 @@ export function tableActors(v: StageView, look: TableLook) {
             y={p.y}
             w={look.w}
             h={look.h}
-            depth={v.pick(5, 3)}
             size={look.size ?? v.pick(23, 16)}
             mono={look.mono ?? true}
             label={me.text}

@@ -1,9 +1,8 @@
 "use client";
 
 // 같은 문제를 몇 번이나 푸나 (DSA-008). 주황이 지금 나누거나 적은 것, 파랑이 그 답을 얻으려고 보는 것, 초록이 처음 묻는 것, 빨강이 되물은 것이다.
-import { Block, Board, Device, Pill, ScenePlayer, Wire, spread } from "@/components/stage";
+import { Block, Board, Device, Pill, Wire, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, isFirst, timesAsked, type SplitState } from "./frames";
 import { TOP, ways } from "./stairs";
 import { LEVELS, treeActors } from "./tree-actors";
@@ -56,7 +55,6 @@ function stairs(s: Of<"stairs">, v: StageView, ko: boolean) {
           y={floor - height(n) / 2}
           w={w}
           h={height(n)}
-          depth={v.pick(12, 7)}
           size={v.pick(27, 18)}
           label={String(n)}
           sub={
@@ -71,25 +69,22 @@ function stairs(s: Of<"stairs">, v: StageView, ko: boolean) {
           tone={tone(n)}
         />
       ))}
-      {from.map((n) => (
-        <Wire
-          key={`j${s.split}-${n}`}
-          from={{ x: x(n), y: top(n) - 4 }}
-          to={{ x: x(s.split) - v.pick(30, 15), y: top(s.split) - v.pick(20, 12) }}
-          bend={[
-            {
-              x: x(n),
-              y: top(s.split) - v.pick(n === s.split - 1 ? 20 : 46, n === s.split - 1 ? 12 : 30),
-            },
-            ...(n === s.split - 1
-              ? []
-              : [{ x: x(s.split) - v.pick(30, 15), y: top(s.split) - v.pick(46, 30) }]),
-          ]}
-          tone="active"
-          active
-          arrow
-        />
-      ))}
+      {from.map((n) => {
+        // 한 칸은 사람의 옆으로, 두 칸은 머리 위를 넘어서 온다
+        const near = n === s.split - 1;
+        const lane = top(s.split) - (near ? person * 0.3 : person * 0.96 + v.pick(34, 26));
+        return (
+          <Wire
+            key={`j${s.split}-${n}`}
+            from={{ x: x(n), y: top(n) }}
+            bend={[{ x: x(n), y: lane }, ...(near ? [] : [{ x: x(s.split), y: lane }])]}
+            to={{ x: x(s.split), y: near ? lane : top(s.split) - person * 0.48 }}
+            tone="active"
+            active
+            arrow
+          />
+        );
+      })}
       <Device
         key="me"
         kind="person"
@@ -191,18 +186,9 @@ function grow(s: Of<"grow">, v: StageView, ko: boolean) {
   );
 }
 
-export function RepeatedSubproblemsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "같은 물음이 되풀이된다" : "The same questions again and again"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.view === "stairs" ? stairs(s, v, ko) : s.view === "tree" ? tree(s, v, ko) : grow(s, v, ko)
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "같은 물음이 되풀이된다", en: "The same questions again and again" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.view === "stairs" ? stairs(s, v, ko) : s.view === "tree" ? tree(s, v, ko) : grow(s, v, ko),
+);

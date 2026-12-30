@@ -10,5 +10,8 @@ export default defineConfig({
   test: {
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
     environment: "node",
+    // 시험은 거의 모두 순수 함수라 일꾼을 파일마다 새로 띄우지 않는다: 전체가 23초에서 6초로 줄었다(2026-12-30).
+    // 파일끼리 모듈의 상태를 함께 쓰므로, 전역을 바꾸는 시험은 끝날 때 되돌린다(search-docs.test.ts 처럼)
+    isolate: false,
   },
 });

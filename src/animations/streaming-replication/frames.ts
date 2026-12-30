@@ -66,7 +66,7 @@ export function scenarios(locale: Locale): Scenario<StreamingState>[] {
         tone: s.open ? "violet" : "done",
         lift,
       },
-      { name: "reads", label: String(s.reads.A), sub: ko ? "읽으면" : "a read gets", tone: "idle" },
+      { name: "reads", label: String(s.reads.A), sub: ko ? "읽으면" : "read gets", tone: "idle" },
     ],
   });
   const see = (

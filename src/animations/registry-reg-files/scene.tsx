@@ -2,8 +2,15 @@
 
 // .reg 파일 (OS-008). 왼쪽(좁은 화면은 위)이 레지스트리의 키, 오른쪽(아래)이 파일이다.
 // 선의 방향이 내보내기와 가져오기를 가른다. 둘째 시나리오는 파일의 줄을 하나씩 짚으며 키가 바뀌는 것을 보인다.
-import { Block, Board, ScenePlayer, Wire, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import {
+  Block,
+  Board,
+  Wire,
+  boardHeight,
+  scene,
+  type StageView,
+  type Tone,
+} from "@/components/stage";
 import {
   CLEAN,
   KEY,
@@ -22,9 +29,11 @@ function Restore({ s, v, ko }: { s: RestoreState; v: StageView; ko: boolean }) {
   const cleaned = s.file.length === CLEAN.length;
   const exporting = s.act === "export";
   const importing = s.act === "import";
-  const reg = { x: v.pick(212, 200), y: v.pick(276, 116) };
-  const file = { x: v.pick(698, 200), y: v.pick(276, 352) };
   const size = v.pick(22, 14);
+  const file = { x: v.pick(698, 200), y: v.pick(276, 352) };
+  const level =
+    file.y - (boardHeight(size, CLEAN.length - 1, true) - boardHeight(size, 3, true)) / 2;
+  const reg = { x: v.pick(212, 200), y: v.pick(level, 116) };
   const color = (name: string): Tone => {
     if (!s.now.includes(name)) return "dark";
     if (s.act === "edit") return "focus";
@@ -146,7 +155,7 @@ function Lines({ s, v, ko }: { s: LinesState; v: StageView; ko: boolean }) {
         y={temp.y}
         w={v.pick(280, 320)}
         h={v.pick(64, 34)}
-        size={v.pick(19, 14)}
+        size={v.pick(20, 14)}
         label={TEMP in s.registry ? `${SHORT.slice(SHORT.lastIndexOf("\\") + 1)}\\Temp` : undefined}
         sub={TEMP in s.registry && !v.narrow ? (ko ? "안쪽 키" : "a key inside") : undefined}
         tone={TEMP in s.registry ? "idle" : "ghost"}
@@ -165,16 +174,8 @@ function Lines({ s, v, ko }: { s: LinesState; v: StageView; ko: boolean }) {
   );
 }
 
-export function RegistryRegFilesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "내보내기와 가져오기" : "Export and import"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "restore" ? Restore({ s, v, ko }) : Lines({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "내보내기와 가져오기", en: "Export and import" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "restore" ? Restore({ s, v, ko }) : Lines({ s, v, ko })),
+);

@@ -1,8 +1,7 @@
 "use client";
 
 // 쌓는 곳을 직접 들고 돌기 (DSA-002). 파랑이 방금 꺼낸 곳(또는 맨 위), 주황이 방금 쌓은 것, 초록이 표시한 곳, 빨강이 쓸모없어진 것이다.
-import { Pill, ScenePlayer, type Point, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Pill, scene, type Point, type StageView, type Tone } from "@/components/stage";
 import { MAP, neighbors, type Id } from "../graph-dots-and-lines/graph";
 import { graphActors, mapPlace } from "../graph-dots-and-lines/graph-actors";
 import { queueActors } from "../bfs-ring-by-ring/queue-actors";
@@ -116,16 +115,8 @@ function order(s: PileState): Id[] {
   return gone.slice(0, s.marked.length - s.pile.length);
 }
 
-export function DfsWithOwnStackScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "직접 쌓으며 돌기" : "Going around with your own pile"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "직접 쌓으며 돌기", en: "Going around with your own pile" },
+  { scenarios, describe },
+  draw,
+);

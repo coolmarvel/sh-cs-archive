@@ -74,7 +74,7 @@ export function drawApp(
           <Pill
             key={`text-${i}`}
             {...L.onLine(i)}
-            size={v.pick(18, 12)}
+            size={v.pick(18, 12.5)}
             text={look.text}
             tone={look.tone}
           />

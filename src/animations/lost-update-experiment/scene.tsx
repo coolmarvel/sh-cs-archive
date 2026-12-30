@@ -4,8 +4,7 @@
 // (왼쪽 칩이 스레드 이름과 쥐고 있는 레지스터 값, 오른쪽으로 갈수록 나중), 맨 아래 끝낸 더하기와 잃은 증가.
 // 같은 열의 조각은 같은 때에 돈 것이다. 색: 보라 T1, 청록 T2, 주황은 읽고 아직 쓰지 않은 값, 빨강은 지워진 증가와 그 원인.
 // 같은 열의 두 쓰기로 잃으면 어느 쪽이 덮었는지 가릴 수 없어 조각 대신 count 상자를 빨강으로 칠한다.
-import { Block, Pill, Say, ScenePlayer, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, scene, type StageView, type Tone } from "@/components/stage";
 import {
   WHO,
   clashed,
@@ -39,7 +38,7 @@ export function actors(s: LuState, v: StageView, ko: boolean) {
     n > 0 ? Math.max(minW, v.pick(40, 18) * n + v.pick(50, 30)) : minW,
   );
   const chipW = v.pick(90, 50);
-  const chipGap = v.pick(16, 6);
+  const chipGap = v.pick(16, 3);
   const total = chipW + chipGap + colW.reduce((a, b) => a + b, 0);
   const left = v.cx - total / 2;
   const colX = colW.map(
@@ -50,7 +49,7 @@ export function actors(s: LuState, v: StageView, ko: boolean) {
     T2: v.pick(352, 304),
   };
   const barH = v.pick(58, 50);
-  const barGap = v.pick(8, 4);
+  const barGap = v.pick(8, 6);
   const countY = v.pick(106, 74);
   const sayY = v.pick(192, 150);
   const pillY = v.pick(450, 398);
@@ -92,7 +91,6 @@ export function actors(s: LuState, v: StageView, ko: boolean) {
           y={laneY[w]}
           w={chipW}
           h={barH}
-          depth={v.pick(8, 5)}
           tone={THREAD_TONE[w]}
           lift={s.held[w] !== null}
           label={w}
@@ -109,7 +107,6 @@ export function actors(s: LuState, v: StageView, ko: boolean) {
             y={laneY[b.who]}
             w={colW[b.col] - barGap}
             h={barH}
-            depth={v.pick(6, 4)}
             tone={barTone(b)}
             lift={s.fresh.includes(b.key) && !s.summary}
             label={t.label}
@@ -125,26 +122,17 @@ export function actors(s: LuState, v: StageView, ko: boolean) {
         y={pillY}
         text={pillText}
         tone={lost(s) > 0 ? "danger" : s.summary ? "done" : "idle"}
-        size={v.pick(17, 12.5)}
+        size={v.pick(18, 12.5)}
       />
     </>
   );
 }
 
-export function LostUpdateExperimentScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={
-        ko
-          ? "언제 증가를 잃나: 시간 조각과 CPU 수"
-          : "When increments get lost: time slices and CPU count"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: LuState, v) => actors(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  {
+    ko: "언제 증가를 잃나: 시간 조각과 CPU 수",
+    en: "When increments get lost: time slices and CPU count",
+  },
+  { scenarios, describe },
+  actors,
+);

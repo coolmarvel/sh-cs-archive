@@ -7,12 +7,11 @@ import {
   Pill,
   Pointer,
   Say,
-  ScenePlayer,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { START, TARGET, describe, scenarios, type Item, type SweepState } from "./frames";
 
 function draw(s: SweepState, v: StageView, ko: boolean) {
@@ -54,7 +53,7 @@ function draw(s: SweepState, v: StageView, ko: boolean) {
         />
       ))}
       {START.map((_, i) => (
-        <Block key={`slot${i}`} x={x(i)} y={y} {...cell} depth={0} tone="ghost" />
+        <Block key={`slot${i}`} x={x(i)} y={y} {...cell} tone="ghost" />
       ))}
       {s.items.map((it, i) => {
         const copied = it.id.endsWith("c");
@@ -65,7 +64,6 @@ function draw(s: SweepState, v: StageView, ko: boolean) {
             x={x(i)}
             y={y}
             {...cell}
-            depth={v.pick(10, 6)}
             size={v.pick(32, 21)}
             label={String(it.value)}
             from={copied ? { x: x(source), y } : undefined}
@@ -82,7 +80,6 @@ function draw(s: SweepState, v: StageView, ko: boolean) {
           y={v.pick(112, 96) - up}
           w={cell.w * 0.8}
           h={cell.h * 0.72}
-          depth={v.pick(8, 5)}
           size={v.pick(26, 17)}
           label={String(goneItem.value)}
           from={{ x: x(s.read), y }}
@@ -124,18 +121,8 @@ function draw(s: SweepState, v: StageView, ko: boolean) {
   );
 }
 
-export function RemoveWhileIteratingScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={
-        ko ? "훑으면서 8 을 모두 빼는 세 가지 방법" : "Three ways to remove every 8 in one sweep"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "훑으면서 8 을 모두 빼는 세 가지 방법", en: "Three ways to remove every 8 in one sweep" },
+  { scenarios, describe },
+  draw,
+);

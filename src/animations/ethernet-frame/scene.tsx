@@ -9,12 +9,11 @@ import {
   Gauge,
   Pill,
   Say,
-  ScenePlayer,
   Wire,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   MIN_FRAME,
   ORDER,
@@ -88,7 +87,6 @@ function drawBuild(s: BuildState, v: StageView, ko: boolean) {
             y={py}
             w={v.pick(wide[p], 216)}
             h={v.pick(126, 41)}
-            depth={v.pick(14, 8)}
             tone={lit ? "focus" : TONE[p]}
             label={name[p][0]}
             sub={name[p][1]}
@@ -147,7 +145,6 @@ function drawCheck(s: CheckState, v: StageView, ko: boolean) {
   const fcsX = left + span - w.fcs / 2;
   const chip = { x: v.pick(letterX(1), letterX(1) - 8), y: low };
   const tone: Tone = s.verdict === "ok" ? "done" : s.verdict === "drop" ? "danger" : "active";
-  const depth = v.pick(12, 7);
   return (
     <>
       <Wire
@@ -176,7 +173,6 @@ function drawCheck(s: CheckState, v: StageView, ko: boolean) {
         y={top}
         w={w.head}
         h={h}
-        depth={depth}
         tone={s.verdict === "ok" ? "done" : "violet"}
         dim={s.verdict === "drop"}
         label={ko ? "헤더" : "Headers"}
@@ -192,7 +188,6 @@ function drawCheck(s: CheckState, v: StageView, ko: boolean) {
             y={top}
             w={w.letter}
             h={h}
-            depth={depth}
             tone={last && bad ? "danger" : s.verdict === "ok" ? "done" : "active"}
             dim={s.verdict === "drop"}
             lift={last && bad && s.verdict === null}
@@ -217,7 +212,6 @@ function drawCheck(s: CheckState, v: StageView, ko: boolean) {
         y={top}
         w={w.fcs}
         h={h}
-        depth={depth}
         tone={s.verdict === "ok" ? "done" : "teal"}
         dim={s.verdict === "drop"}
         label={s.written}
@@ -242,7 +236,6 @@ function drawCheck(s: CheckState, v: StageView, ko: boolean) {
           y={low}
           w={w.fcs}
           h={h}
-          depth={depth}
           tone={s.verdict ? tone : "focus"}
           label={s.computed}
           sub={ko ? "다시 계산" : "computed"}
@@ -280,15 +273,8 @@ function drawCheck(s: CheckState, v: StageView, ko: boolean) {
   );
 }
 
-export function EthernetFrameScene() {
-  const ko = useLocale() === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "이더넷 프레임: 패킷의 앞뒤" : "The Ethernet frame: around the packet"}
-      scenarios={scenarios(ko ? "ko" : "en")}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "build" ? drawBuild(s, v, ko) : drawCheck(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "이더넷 프레임: 패킷의 앞뒤", en: "The Ethernet frame: around the packet" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "build" ? drawBuild(s, v, ko) : drawCheck(s, v, ko)),
+);

@@ -2,9 +2,8 @@
 
 // 범위와 차례 (DB-003). 나무는 색인이고 맨 아래 잎끼리 옆으로 이어져 있다.
 // 파랑이 읽은 페이지와 지나온 길, 초록이 얻은 항목, 주황이 범위를 벗어나 멈춘 항목, 보라가 찾는 것이다.
-import { Block, Pill, ScenePlayer, Zone, spread } from "@/components/stage";
+import { Block, Pill, Zone, scene, spread } from "@/components/stage";
 import type { StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { TREE } from "../b-tree-levels/frames";
 import { treeActors, treePageHeight } from "../b-tree-levels/tree-actors";
 import { customerOf, heightOf, isLeaf } from "../b-tree-levels/tree";
@@ -81,7 +80,7 @@ function walk(s: Of<"walk">, v: StageView, ko: boolean) {
 }
 
 function scan(s: Of<"scan">, v: StageView, ko: boolean) {
-  const cell = { w: v.pick(48, 22), h: v.pick(48, 36), gap: v.pick(6, 1.5) };
+  const cell = { w: v.pick(48, 20), h: v.pick(48, 36), gap: v.pick(6, 3) };
   const pad = v.pick(9, 3);
   const head = v.pick(42, 28);
   // 줄이 하나뿐인 페이지도 이름이 들어갈 만큼은 넓게 둔다
@@ -118,7 +117,7 @@ function scan(s: Of<"scan">, v: StageView, ko: boolean) {
           y={pageY}
           w={widths[i]}
           h={pageH}
-          size={v.pick(18, 12)}
+          size={v.pick(18, 13)}
           label={v.pick(pageName(i + 1, ko), widths[i] < 40 ? String(i + 1) : pageName(i + 1, ko))}
           on={i < s.read}
           tone="active"
@@ -136,13 +135,12 @@ function scan(s: Of<"scan">, v: StageView, ko: boolean) {
               key={`row${o.id}`}
               x={
                 out
-                  ? resultX(at) - v.pick(3, 2)
-                  : lefts[p] + pad + cell.w / 2 + i * (cell.w + cell.gap) - v.pick(2, 0.5)
+                  ? resultX(at)
+                  : lefts[p] + widths[p] / 2 + (i - (orders.length - 1) / 2) * (cell.w + cell.gap)
               }
               y={out ? resultY : pageY + pageH / 2 - pad - cell.h / 2}
               w={out ? result.w - v.pick(6, 4) : cell.w}
               h={out ? result.h - v.pick(6, 4) : cell.h}
-              depth={v.pick(7, 3.5)}
               size={out ? v.pick(24, 17) : v.pick(21, 13)}
               label={String(o.customer)}
               tone={out ? "done" : s.read > p && !s.picked.length ? "active" : "idle"}
@@ -164,16 +162,8 @@ function scan(s: Of<"scan">, v: StageView, ko: boolean) {
   );
 }
 
-export function RangeAndOrderScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "잎을 따라 옆으로 읽는 색인" : "Reading an index sideways, leaf by leaf"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "walk" ? walk(s, v, ko) : scan(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "잎을 따라 옆으로 읽는 색인", en: "Reading an index sideways, leaf by leaf" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "walk" ? walk(s, v, ko) : scan(s, v, ko)),
+);

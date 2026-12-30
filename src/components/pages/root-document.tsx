@@ -22,7 +22,16 @@ export const rootViewport: Viewport = {
   initialScale: 1,
 };
 
-export function RootDocument({ locale, children }: { locale: Locale; children: ReactNode }) {
+export function RootDocument({
+  locale,
+  nav,
+  children,
+}: {
+  locale: Locale;
+  /** 그 언어의 목차 (components/shell/site-nav-ko.tsx, site-nav-en.tsx) */
+  nav: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <html lang={locale}>
       {/* eslint-disable-next-line @next/next/no-head-element -- next/head 는 옛 pages 라우터의 것이다 */}
@@ -31,7 +40,9 @@ export function RootDocument({ locale, children }: { locale: Locale; children: R
       </head>
       <body className="sh-root">
         <LocaleProvider locale={locale}>
-          <AppShell locale={locale}>{children}</AppShell>
+          <AppShell locale={locale} nav={nav}>
+            {children}
+          </AppShell>
         </LocaleProvider>
       </body>
     </html>

@@ -7,7 +7,6 @@
 // 트리는 주제만 펼치고 그 아래는 지금 페이지까지 가는 길만 펼친다. 펼침 규칙은 src/lib/nav-tree.ts (ADR-0012).
 // 키보드: 검색칸에서 아래 화살표는 첫 결과로, 결과에서 위아래 화살표는 이웃 결과로(준비 중 결과는 건너뜀),
 // 첫 결과에서 위 화살표와 결과에서 Esc 는 검색칸으로, 검색칸의 Enter 는 첫 결과를 연다.
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   createContext,
@@ -18,16 +17,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { QuietLink } from "@/components/quiet-link";
+import type { NavNode } from "@/content/nav-nodes";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { searchDocs, type HitKind, type SearchDoc } from "@/lib/search";
 import { loadSearchDocs } from "@/lib/search-docs";
 import { keepText } from "@/lib/keep-words";
 import { isExpanded, pathKeys, toggled, type Toggles } from "@/lib/nav-tree";
-
-/** 목차 트리 마디. 주제와 묶음은 group(이름은 그 페이지 링크), 레슨은 lesson. 묶음은 몇 단계든 중첩된다 */
-export type NavNode =
-  | { kind: "group"; key: string; title: string; href: string; children: NavNode[] }
-  | { kind: "lesson"; title: string; href: string; planned?: boolean };
 
 interface NavState {
   open: boolean;
@@ -103,7 +99,7 @@ function TreeNode({
               {keepText(node.title)}
             </span>
           ) : (
-            <Link
+            <QuietLink
               href={node.href}
               className="sh-tree__label nav-link"
               aria-current={pathname === node.href ? "page" : undefined}
@@ -111,7 +107,7 @@ function TreeNode({
               onClick={onNavigate}
             >
               {keepText(node.title)}
-            </Link>
+            </QuietLink>
           )}
         </div>
       </li>
@@ -129,7 +125,7 @@ function TreeNode({
           onClick={() => onToggle(node.key, expanded)}
         />
         {/* 이름은 주제(묶음) 페이지 링크, [+]/[-] 상자는 접고 펼치기 (피드백 2026-12-15) */}
-        <Link
+        <QuietLink
           href={node.href}
           className="sh-tree__label nav-link"
           aria-current={pathname === node.href ? "page" : undefined}
@@ -137,7 +133,7 @@ function TreeNode({
           onClick={onNavigate}
         >
           {keepText(node.title)}
-        </Link>
+        </QuietLink>
       </div>
       {expanded ? (
         <ul>
@@ -316,9 +312,13 @@ export function SiteNav({ nodes }: { nodes: NavNode[] }) {
                 return (
                   <li key={hit.key}>
                     {hit.href ? (
-                      <Link href={hit.href} className="search__hit" onClick={() => setOpen(false)}>
+                      <QuietLink
+                        href={hit.href}
+                        className="search__hit"
+                        onClick={() => setOpen(false)}
+                      >
                         {body}
-                      </Link>
+                      </QuietLink>
                     ) : (
                       <span className="search__hit search__hit--planned">{body}</span>
                     )}

@@ -1,9 +1,8 @@
 "use client";
 
 // 짝이 없는 줄도 남기기 (DB-001). 초록이 짝이 된 줄, 보라가 짝이 없지만 NULL 을 채워 남긴 줄, 빨강이 짝이 없어 빠진 줄이다.
-import { Block, Pill, Say, ScenePlayer, spread } from "@/components/stage";
+import { Block, Pill, Say, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { CUSTOMERS, ORDERS, nameOf, sameCustomer } from "../join-pairs-rows/shop";
 import { drawTable, link, rowsHeight, type Table } from "../join-pairs-rows/shop-actors";
 import { KEEPS, alone, describe, rowsOf, scenarios, type Keep, type OuterState } from "./frames";
@@ -154,8 +153,7 @@ function counts(v: StageView, ko: boolean) {
                 y={y}
                 w={cell}
                 h={h}
-                depth={v.pick(7, 4)}
-                size={v.pick(20, 13)}
+                size={v.pick(20, 15)}
                 mono={false}
                 label={row.order ?? "NULL"}
                 sub={c ? nameOf(c, ko) : "NULL"}
@@ -178,16 +176,8 @@ function counts(v: StageView, ko: boolean) {
   );
 }
 
-export function OuterJoinKeepsRowsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "짝이 없는 줄을 남기거나 빼기" : "Keeping or dropping rows without a partner"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "tables" ? tables(s, v, ko) : counts(v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "짝이 없는 줄을 남기거나 빼기", en: "Keeping or dropping rows without a partner" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "tables" ? tables(s, v, ko) : counts(v, ko)),
+);

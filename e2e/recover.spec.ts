@@ -5,7 +5,7 @@ import { getMessages } from "../src/lib/i18n/messages";
 // e2e/test.ts 의 goto 는 단추가 들을 때까지 기다리므로, 화면이 멈춘 모습을 보는 여기서는 원래 test 를 쓴다.
 
 const LESSON = "/learn/start/how-to-read/";
-const CHUNKS = "**/_next/static/chunks/*.js";
+const CHUNKS = "**/_next/static/**/*.js";
 const MISSING = { status: 404, contentType: "text/html", body: "" };
 
 /** React 가 조작 요소에 붙어 단추가 듣는가 */

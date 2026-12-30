@@ -2,16 +2,7 @@
 
 // 서비스의 상태 (OS-009). 한쪽이 SCM 이 적어 둔 표, 다른 쪽이 서비스 프로그램이다. 사이의 선은 이번 단계에 오간 것이고
 // 화살표의 방향이 말한 쪽을 알려 준다. 표에서 주황 줄은 이번에 바뀐 칸이다.
-import {
-  Block,
-  Card,
-  Pill,
-  ScenePlayer,
-  Wire,
-  type StageView,
-  type Tone,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Card, Pill, Wire, scene, type StageView, type Tone } from "@/components/stage";
 import {
   describe,
   scenarios,
@@ -139,16 +130,8 @@ function draw(s: StatesState, v: StageView, ko: boolean) {
   );
 }
 
-export function WindowsServiceStatesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "서비스가 보고하고 SCM 이 적는 상태" : "States reported by a service"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "서비스가 보고하고 SCM 이 적는 상태", en: "States reported by a service" },
+  { scenarios, describe },
+  draw,
+);

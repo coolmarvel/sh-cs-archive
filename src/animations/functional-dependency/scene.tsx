@@ -2,9 +2,8 @@
 
 // 함수적 종속을 줄마다 견주어 보기 (DB-009). 파랑이 지금 읽는 줄과 견주는 메모, 주황이 방금 적은 메모, 청록이 전에 적은 메모,
 // 초록이 어긋나지 않은 줄과 규칙(지금 있는 줄에서), 빨강이 서로 다른 두 값과 깨진 규칙, 회색이 아직 읽지 않은 줄이다.
-import { Block, Cross, ScenePlayer, Wire } from "@/components/stage";
+import { Block, Cross, Wire, scene } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   drawTables,
   tableHeight,
@@ -125,16 +124,8 @@ function draw(s: FdState, v: StageView, ko: boolean) {
   );
 }
 
-export function FunctionalDependencyScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "하나를 알면 다른 하나가 정해지나" : "Does one determine the other?"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "하나를 알면 다른 하나가 정해지나", en: "Does one determine the other?" },
+  { scenarios, describe },
+  draw,
+);

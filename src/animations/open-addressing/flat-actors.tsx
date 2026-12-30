@@ -24,7 +24,7 @@ export function flatActors(v: StageView, ko: boolean, flat: Flat, s: TableShape,
           key={`no${i}`}
           x={p.x - s.number}
           y={p.y}
-          size={v.pick(17, 12)}
+          size={v.pick(18, 12.5)}
           mono
           text={String(i)}
           tone={tone}
@@ -50,14 +50,13 @@ export function flatActors(v: StageView, ko: boolean, flat: Flat, s: TableShape,
           y={p.y}
           w={s.w}
           h={s.h}
-          depth={0}
           tone="dark"
           size={v.pick(18, 13)}
           mono={false}
           label={ko ? "지움" : "deleted"}
         />
       ) : (
-        <Block key={`slot${i}`} x={p.x} y={p.y} w={s.w} h={s.h} depth={0} tone="ghost" />
+        <Block key={`slot${i}`} x={p.x} y={p.y} w={s.w} h={s.h} tone="ghost" />
       );
     }),
     ...flat.flatMap((c, i) => {
@@ -70,7 +69,6 @@ export function flatActors(v: StageView, ko: boolean, flat: Flat, s: TableShape,
           y={p.y}
           w={s.w}
           h={s.h}
-          depth={v.pick(6, 4)}
           size={v.pick(21, 14)}
           label={c.key}
           tone={look.tone(c, i)}
@@ -87,7 +85,7 @@ export function flatActors(v: StageView, ko: boolean, flat: Flat, s: TableShape,
               key={`note${i}`}
               x={noteX(v, s)}
               y={p.y}
-              size={v.pick(16, 12)}
+              size={v.pick(18, 12.5)}
               text={note.text}
               tone={note.tone}
             />,

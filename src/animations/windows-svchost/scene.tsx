@@ -7,13 +7,12 @@ import {
   Board,
   Card,
   Say,
-  ScenePlayer,
   Wire,
   Zone,
+  scene,
   spread,
   type StageView,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   DLLS,
   HOST,
@@ -82,11 +81,11 @@ function Load({ s, v, ko }: { s: LoadState; v: StageView; ko: boolean }) {
       {reading ? (
         <Wire
           key={`read${s.reads}`}
-          from={v.narrow ? { x: host.x, y: 112 } : { x: reg.x + reg.w / 2 + 18, y: reg.y }}
+          from={v.narrow ? { x: host.x, y: 112 } : { x: reg.x + reg.w / 2, y: reg.y }}
           to={
             v.narrow
               ? { x: host.x, y: host.y - host.h / 2 - 14 }
-              : { x: host.x - host.w / 2 - 12, y: host.y - 60 }
+              : { x: host.x - host.w / 2, y: reg.y }
           }
           tone="focus"
           active
@@ -199,16 +198,8 @@ function Group({ s, v, ko }: { s: GroupState; v: StageView; ko: boolean }) {
   );
 }
 
-export function WindowsSvchostScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "껍데기 svchost.exe" : "The shell svchost.exe"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "load" ? Load({ s, v, ko }) : Group({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "껍데기 svchost.exe", en: "The shell svchost.exe" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "load" ? Load({ s, v, ko }) : Group({ s, v, ko })),
+);

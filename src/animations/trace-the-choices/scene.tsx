@@ -1,9 +1,8 @@
 "use client";
 
 // 표에서 고른 것 되짚기 (DSA-008). 주황이 지금 보는 칸, 파랑이 견주는 바로 위 칸, 보라가 지나온 칸, 초록이 답에 드는 것이다.
-import { Block, ScenePlayer, spread } from "@/components/stage";
+import { Block, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { fewest } from "../coin-change/coins";
 import { ITEMS } from "../knapsack-01/bag";
 import { VALUES, bagActors, bagPlace } from "../knapsack-01/bag-actors";
@@ -43,8 +42,7 @@ function bag(s: Of<"bag">, v: StageView, ko: boolean) {
             y={at(ITEMS.length, 0).y + v.pick(82, 66)}
             w={v.pick(190, 114)}
             h={v.pick(50, 40)}
-            depth={v.pick(6, 4)}
-            size={v.pick(20, 14)}
+            size={v.pick(20, 15)}
             mono={false}
             label={
               taken === null
@@ -88,7 +86,6 @@ function coins(s: Of<"coins">, v: StageView, ko: boolean) {
           y={y}
           w={w}
           h={h}
-          depth={v.pick(7, 4)}
           size={v.pick(26, 18)}
           label={String(c)}
           sub={ko ? `${price}원` : v.narrow ? String(price) : `for ${price}`}
@@ -104,8 +101,7 @@ function coins(s: Of<"coins">, v: StageView, ko: boolean) {
             y={low}
             w={w}
             h={lowH}
-            depth={v.pick(5, 3)}
-            size={v.pick(19, 13)}
+            size={v.pick(21, 15)}
             mono={false}
             label={
               s.all && every[price].length > 1
@@ -138,7 +134,6 @@ function coins(s: Of<"coins">, v: StageView, ko: boolean) {
           y={low + lowH / 2 + v.pick(66, 54)}
           w={v.pick(300, 172)}
           h={v.pick(56, 44)}
-          depth={v.pick(7, 4)}
           size={v.pick(22, 15)}
           mono={false}
           label={
@@ -157,16 +152,8 @@ function coins(s: Of<"coins">, v: StageView, ko: boolean) {
   );
 }
 
-export function TraceTheChoicesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "표를 거꾸로 읽어 고른 것 찾기" : "Reading the table backwards"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "bag" ? bag(s, v, ko) : coins(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "표를 거꾸로 읽어 고른 것 찾기", en: "Reading the table backwards" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "bag" ? bag(s, v, ko) : coins(s, v, ko)),
+);

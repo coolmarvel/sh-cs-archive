@@ -2,16 +2,7 @@
 
 // 서비스의 실패와 복구 (OS-009). 첫 시나리오: 위가 서비스와 실패 횟수, 아래가 복구 탭의 세 칸이다.
 // 둘째 시나리오: 끝난 모습 넷을 한 줄씩 보며 실패로 치는지 적는다.
-import {
-  Block,
-  Board,
-  ScenePlayer,
-  Wire,
-  spread,
-  type StageView,
-  type Tone,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Board, Wire, scene, spread, type StageView, type Tone } from "@/components/stage";
 import {
   ACTIONS,
   DELAY,
@@ -161,16 +152,8 @@ function Judge({ s, v, ko }: { s: JudgeState; v: StageView; ko: boolean }) {
   );
 }
 
-export function WindowsServiceRecoveryScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "실패를 세고 다시 띄우는 SCM" : "The SCM counts failures and restarts"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "crash" ? Crash({ s, v, ko }) : Judge({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "실패를 세고 다시 띄우는 SCM", en: "The SCM counts failures and restarts" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "crash" ? Crash({ s, v, ko }) : Judge({ s, v, ko })),
+);

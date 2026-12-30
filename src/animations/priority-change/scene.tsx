@@ -1,8 +1,7 @@
 "use client";
 
 // 순위가 바뀌면 (DSA-004). 보라가 순위가 바뀐 것, 초록이 제자리를 찾은 것과 꺼낸 것, 빨강이 규칙을 어긴 둘이나 버린 것이다.
-import { Block, Say, ScenePlayer, spread, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Say, scene, spread, type StageView, type Tone } from "@/components/stage";
 import { heapActors, heapPlace } from "../heap-in-an-array/heap-actors";
 import { parentOf } from "../heap-in-an-array/heap";
 import { START, describe, nameOf, scenarios, type ChangeState } from "./frames";
@@ -62,7 +61,6 @@ function draw(s: ChangeState, v: StageView, ko: boolean) {
           y={outY}
           w={step - v.pick(10, 5)}
           h={v.pick(44, 32)}
-          depth={v.pick(7, 4)}
           size={v.pick(21, 15)}
           label={o.item.label}
           tone={o.stale ? "danger" : "done"}
@@ -76,7 +74,6 @@ function draw(s: ChangeState, v: StageView, ko: boolean) {
               y={noteY}
               w={noteStep - v.pick(10, 6)}
               h={v.pick(42, 32)}
-              depth={0}
               size={v.pick(20, 14)}
               label={ko ? `${name} ${s.places?.[name]}번` : `${name} at ${s.places?.[name]}`}
               tone={s.noted.includes(name) ? "active" : "ghost"}
@@ -87,16 +84,8 @@ function draw(s: ChangeState, v: StageView, ko: boolean) {
   );
 }
 
-export function PriorityChangeScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "힙에 든 것의 순위 고치기" : "Changing a priority inside the heap"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "힙에 든 것의 순위 고치기", en: "Changing a priority inside the heap" },
+  { scenarios, describe },
+  draw,
+);

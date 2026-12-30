@@ -7,14 +7,14 @@ import {
   Cross,
   Device,
   Gauge,
+  SEAT,
   Say,
-  ScenePlayer,
   Shelf,
   Wire,
+  scene,
   type Point,
   type StageView,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { WORD, describe, scenarios, type LettersState, type RetryState } from "./frames";
 
 const road = (v: StageView) => ({
@@ -34,7 +34,7 @@ function Letters({ s, v, ko }: { s: LettersState; v: StageView; ko: boolean }) {
   const right = v.pick(758, 196);
   const cell = v.pick(50, 44);
   const slot = (center: number, i: number) => center + (i - 2) * gap;
-  const lift = cell / 2 + 2;
+  const lift = cell / 2;
   const shelf = (i: number): Point => ({ x: slot(left, i), y: y.out - lift });
   const waiting = { x: cloud.x + v.pick(46, 36), y: cloud.y + v.pick(4, 4) };
   const at = (i: number): Point => {
@@ -62,8 +62,8 @@ function Letters({ s, v, ko }: { s: LettersState; v: StageView; ko: boolean }) {
         size={v.pick(18, 14)}
         dim
       />
-      <Shelf key="shelf-out" x={left} y={y.out + 5} w={gap * 5 + 8} />
-      <Shelf key="shelf-in" x={right} y={y.in + 5} w={gap * 5 + 8} />
+      <Shelf key="shelf-out" x={left} y={y.out + SEAT} w={gap * 5 + 8} />
+      <Shelf key="shelf-in" x={right} y={y.in + SEAT} w={gap * 5 + 8} />
       {[...WORD].map((c, i) => {
         const spot = s.spots[i];
         const to = at(i);
@@ -193,54 +193,47 @@ function Retry({ s, v, ko }: { s: RetryState; v: StageView; ko: boolean }) {
   );
 }
 
-export function UdpDeliveryScene() {
-  const ko = useLocale() === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "UDP: 보내고 나면 아무도 모른다" : "UDP: once sent, nobody keeps track"}
-      scenarios={scenarios(ko ? "ko" : "en")}
-      describe={describe}
-    >
-      {(s, v) => {
-        const { pc, cloud, server } = road(v);
-        const busy =
-          s.kind === "letters"
-            ? s.spots.some((x) => x !== "ready") && !s.gap
-            : s.packet !== null && !(s.packet.what === "query" && s.packet.at === "app");
-        return (
-          <>
-            <Wire key="w-pc" from={pc} to={{ x: cloud.x, y: pc.y }} active={busy} />
-            <Wire
-              key="w-server"
-              from={{ x: cloud.x, y: server.y }}
-              to={server}
-              active={
-                s.kind === "letters"
-                  ? busy && s.spots.includes("read")
-                  : s.packet?.at === "server" || s.packet?.what === "answer"
-              }
-            />
-            <Device
-              key="cloud"
-              kind="cloud"
-              x={cloud.x}
-              y={cloud.y}
-              size={v.pick(270, 150)}
-              tone="idle"
-            />
-            <Device key="pc" kind="pc" x={pc.x} y={pc.y} size={v.pick(112, 70)} tone="active" />
-            <Device
-              key="server"
-              kind="server"
-              x={server.x}
-              y={server.y}
-              size={v.pick(112, 70)}
-              tone={s.kind === "letters" && s.read.length > 0 ? "done" : "active"}
-            />
-            {s.kind === "letters" ? Letters({ s, v, ko }) : Retry({ s, v, ko })}
-          </>
-        );
-      }}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "UDP: 보내고 나면 아무도 모른다", en: "UDP: once sent, nobody keeps track" },
+  { scenarios, describe },
+  (s, v, ko) => {
+    const { pc, cloud, server } = road(v);
+    const busy =
+      s.kind === "letters"
+        ? s.spots.some((x) => x !== "ready") && !s.gap
+        : s.packet !== null && !(s.packet.what === "query" && s.packet.at === "app");
+    return (
+      <>
+        <Wire key="w-pc" from={pc} to={{ x: cloud.x, y: pc.y }} active={busy} />
+        <Wire
+          key="w-server"
+          from={{ x: cloud.x, y: server.y }}
+          to={server}
+          active={
+            s.kind === "letters"
+              ? busy && s.spots.includes("read")
+              : s.packet?.at === "server" || s.packet?.what === "answer"
+          }
+        />
+        <Device
+          key="cloud"
+          kind="cloud"
+          x={cloud.x}
+          y={cloud.y}
+          size={v.pick(270, 150)}
+          tone="idle"
+        />
+        <Device key="pc" kind="pc" x={pc.x} y={pc.y} size={v.pick(112, 70)} tone="active" />
+        <Device
+          key="server"
+          kind="server"
+          x={server.x}
+          y={server.y}
+          size={v.pick(112, 70)}
+          tone={s.kind === "letters" && s.read.length > 0 ? "done" : "active"}
+        />
+        {s.kind === "letters" ? Letters({ s, v, ko }) : Retry({ s, v, ko })}
+      </>
+    );
+  },
+);

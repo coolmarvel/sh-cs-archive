@@ -1,8 +1,7 @@
 "use client";
 
 // 완화 (DSA-003). 파랑이 길을 보러 떠난 곳, 주황이 방금 적거나 고친 곳과 방금 본 길, 초록이 값이 적힌 곳, 회색이 아직 모르는 곳이다.
-import { Pill, ScenePlayer, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Pill, scene, type StageView, type Tone } from "@/components/stage";
 import type { Id } from "../graph-dots-and-lines/graph";
 import { TOWN_SIDE, roadActors, townPlace } from "../weighted-paths/road-actors";
 import { TOWN } from "../weighted-paths/roads";
@@ -91,16 +90,8 @@ function draw(s: RelaxState, v: StageView, ko: boolean) {
   );
 }
 
-export function EdgeRelaxationScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "더 싼 경로를 찾으면 고쳐 적기" : "Found a cheaper path? Write it down"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "더 싼 경로를 찾으면 고쳐 적기", en: "Found a cheaper path? Write it down" },
+  { scenarios, describe },
+  draw,
+);

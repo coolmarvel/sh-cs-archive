@@ -4,16 +4,7 @@
 // 그리고, 지역 변수 r 은 제 스택에, count 는 전역 데이터에 둔다. 둘째와 셋째는 위에 count, 양옆에 두 스레드와 읽어 둔 r,
 // 아래에 지금까지 나온 결과 표. 색: 청록은 함께 쓰는 count, 파랑은 이번 단계에 움직인 스레드, 주황은 이번에 읽거나 바뀐 값과
 // 그 읽기나 쓰기의 화살표(한 줄 통째는 쓰기 쪽). 끝 단계의 주황은 첫 시나리오에서 임계 구역, 나머지에서 새 결과 줄이다.
-import {
-  Block,
-  Board,
-  ScenePlayer,
-  Wire,
-  Zone,
-  type StageView,
-  type Tone,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Board, Wire, Zone, scene, type StageView, type Tone } from "@/components/stage";
 import { WHO, describe, scenarios, type Order, type RcState, type Who } from "./frames";
 
 const CODE: Record<Who, string> = { T1: "count = count * 2", T2: "count = count + 1" };
@@ -36,8 +27,8 @@ function spaceActors(s: RcState, v: StageView, ko: boolean) {
   const colX = [v.cx - v.pick(200, 92), v.cx + v.pick(200, 92)];
   const rowY = [v.cy - v.pick(90, 90), v.cy + v.pick(108, 110)];
   const codeW = v.pick(300, 164);
-  const codeH = v.pick(54, 40);
-  const codeY = [rowY[0] - v.pick(22, 30), rowY[0] + v.pick(40, 22)];
+  const codeH = v.pick(50, 40);
+  const codeY = [rowY[0] - v.pick(15, 30), rowY[0] + v.pick(46, 22)];
   const countY = rowY[0] + v.pick(8, 0);
   const rY = rowY[1] + v.pick(12, 12);
   const boxW = v.pick(170, 140);
@@ -48,10 +39,11 @@ function spaceActors(s: RcState, v: StageView, ko: boolean) {
     t && (t.kind === "read" || t.kind === "write")
       ? (() => {
           const k = stack(t.who);
-          const r = { x: colX[k] + (k === 0 ? v.pick(30, 20) : 0), y: rY - rH / 2 - 4 };
+          // 구역의 이름을 가로지르지 않게 상자의 오른쪽 끝으로 들어간다
+          const r = { x: colX[k] + v.pick(73, 58), y: rY - rH / 2 };
           const c = {
-            x: colX[1] + (k === 0 ? -boxW / 2 + v.pick(20, 14) : 0),
-            y: countY + v.pick(38, 32) + 4,
+            x: colX[1] + (k === 0 ? v.pick(-65, -56) : v.pick(73, 58)),
+            y: countY + v.pick(38, 32),
           };
           return t.kind === "write" ? { from: r, to: c } : { from: c, to: r };
         })()
@@ -206,7 +198,6 @@ function orderActors(s: RcState, v: StageView, ko: boolean) {
             y={rY}
             w={v.pick(150, 120)}
             h={rH}
-            depth={v.pick(6, 4)}
             tone={rTone(s, w)}
             label={`r = ${s.r[w]}`}
             size={v.pick(18, 15)}
@@ -236,20 +227,11 @@ export function actors(s: RcState, v: StageView, ko: boolean) {
   return s.mode === "space" ? spaceActors(s, v, ko) : orderActors(s, v, ko);
 }
 
-export function RaceConditionScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={
-        ko
-          ? "경쟁 상태: 결과가 차례에 달릴 때"
-          : "Race conditions: when the result depends on the order"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: RcState, v) => actors(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  {
+    ko: "경쟁 상태: 결과가 차례에 달릴 때",
+    en: "Race conditions: when the result depends on the order",
+  },
+  { scenarios, describe },
+  actors,
+);

@@ -2,17 +2,7 @@
 
 // 알려진 폴더 (OS-003). 첫 시나리오: 위가 윈도우의 목록, 아래 왼쪽이 두 프로그램, 오른쪽이 실제 폴더.
 // 둘째 시나리오: 한 줄이 폴더 하나이고, 왼쪽의 물건이 제 폴더로 들어간다.
-import {
-  Block,
-  Board,
-  Cross,
-  Device,
-  ScenePlayer,
-  Wire,
-  Zone,
-  type StageView,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Board, Cross, Device, Wire, Zone, scene, type StageView } from "@/components/stage";
 import {
   DOCUMENTS,
   FOLDERS,
@@ -179,7 +169,7 @@ function Place({ s, v, ko }: { s: PlaceState; v: StageView; ko: boolean }) {
         w={box.w + v.pick(48, 20)}
         h={v.pick(202, 144)}
         label={ko ? "이 컴퓨터의 모두" : "everybody on this computer"}
-        size={v.pick(17, 12.5)}
+        size={v.pick(18, 13)}
       />
       <Zone
         key="mine"
@@ -188,7 +178,7 @@ function Place({ s, v, ko }: { s: PlaceState; v: StageView; ko: boolean }) {
         w={box.w + v.pick(48, 20)}
         h={v.pick(202, 144)}
         label={ko ? "나만" : "only me"}
-        size={v.pick(17, 12.5)}
+        size={v.pick(18, 13)}
       />
       {ITEMS.map((item, i) => {
         const at = s.placed > i;
@@ -212,7 +202,6 @@ function Place({ s, v, ko }: { s: PlaceState; v: StageView; ko: boolean }) {
             {...(at ? inside(i) : home(i))}
             w={chip.w}
             h={chip.h}
-            depth={v.pick(7, 5)}
             size={v.pick(18, 13)}
             mono={false}
             label={name[item]}
@@ -240,7 +229,6 @@ function Place({ s, v, ko }: { s: PlaceState; v: StageView; ko: boolean }) {
             from={inside(2)}
             w={v.pick(150, 116)}
             h={chip.h}
-            depth={v.pick(7, 5)}
             size={v.pick(18, 13)}
             mono={false}
             label={name.settings}
@@ -261,18 +249,8 @@ function Place({ s, v, ko }: { s: PlaceState; v: StageView; ko: boolean }) {
   );
 }
 
-export function WindowsKnownFoldersScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={
-        ko ? "폴더의 자리를 묻기, 자료의 자리를 고르기" : "Asking for a folder, choosing a place"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "ask" ? Ask({ s, v, ko }) : Place({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "폴더의 자리를 묻기, 자료의 자리를 고르기", en: "Asking for a folder, choosing a place" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "ask" ? Ask({ s, v, ko }) : Place({ s, v, ko })),
+);

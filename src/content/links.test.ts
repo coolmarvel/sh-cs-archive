@@ -136,7 +136,7 @@ describe("단계 링크 (ADR-0010)", () => {
     let checked = 0;
     for (const file of mdxFiles()) {
       const text = readFileSync(file, "utf8");
-      const sceneMatch = /@\/animations\/([a-z0-9-]+)\/scene"/.exec(text);
+      const sceneMatch = /<Scene of="([a-z0-9-]+)"/.exec(text);
       if (!sceneMatch) continue;
       const locale = file.endsWith(".en.mdx") ? "en" : "ko";
       const mod = (await import(`../animations/${sceneMatch[1]}/frames.ts`)) as {

@@ -2,9 +2,8 @@
 
 // 키의 일부가 정하는 열 (DB-009). 머리글이 보라인 열이 키, 파랑이 지금 보는 규칙과 칸, 빨강이 앞줄에 있는 것을 또 적은 칸과 말썽인 규칙,
 // 청록이 떼어 내는 칸, 주황이 방금 넣은 줄, 초록이 키 전체가 정하는 규칙이다.
-import { Pill, ScenePlayer } from "@/components/stage";
+import { Pill, scene } from "@/components/stage";
 import type { StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { drawTables } from "@/animations/update-anomalies/cell-table";
 import { describe, partsOf, scenarios, type SecondState } from "./frames";
 import { LINES, secondOf } from "./lines";
@@ -75,16 +74,8 @@ function draw(s: SecondState, v: StageView, ko: boolean) {
   );
 }
 
-export function SecondNormalFormScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "키의 일부가 정하는 열" : "Columns determined by part of the key"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "키의 일부가 정하는 열", en: "Columns determined by part of the key" },
+  { scenarios, describe },
+  draw,
+);

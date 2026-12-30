@@ -2,7 +2,8 @@
 // 단원 = 표가 보이는 단계 바로 아래 묶음(홈과 주제 페이지는 리눅스, 리눅스 페이지는 파일 시스템).
 // 그보다 아래 묶음은 레슨 위 작은 글자로 남는다.
 // 자바로 치면 정렬된 목록을 한 번 훑으며 같은 키가 이어지는 구간 길이를 세는 group-by 다.
-import type { GroupEntry, LessonRef } from "@/content/catalog";
+import { lessonHref, sectionHref, type GroupEntry, type LessonRef } from "@/content/catalog";
+import type { Locale } from "./i18n/config";
 
 export interface HomeRow {
   ref: LessonRef;
@@ -50,4 +51,52 @@ export function topicGroups(rows: readonly HomeRow[]): HomeRow[][] {
     out[out.length - 1].push(row);
   }
   return out;
+}
+
+/** 여러 줄에 걸쳐 합친 칸: 주제나 단원의 이름과 그 페이지. 묶음 없이 바로 달린 레슨의 단원 칸은 이름이 없다 */
+export interface SpanCell {
+  title: string;
+  href: string;
+  rows: number;
+}
+
+/** 표 한 줄을 그리는 데 쓰는 것만. 목록의 두 언어 글과 검색어까지 브라우저로 보내지 않는다 */
+export interface TableRow {
+  title: string;
+  summary: string;
+  /** 준비 중인 레슨은 주소가 없다 */
+  href: string | null;
+  /** 합친 칸은 첫 줄에만 있다 */
+  topic?: SpanCell;
+  unitCell?: SpanCell;
+  /** 레슨 위 작은 글자: 단원 이름(좁은 화면에서만 보인다)과 그 아래 묶음들 */
+  unit?: string;
+  rest?: string;
+}
+
+/** 표를 그릴 줄. 주제마다 한 묶음(tbody)이다 */
+export function tableRows(refs: readonly LessonRef[], depth: number, locale: Locale): TableRow[][] {
+  return topicGroups(homeRows(refs, depth)).map((group) =>
+    group.map(({ ref, topicSpan, unitSpan, unit, rest }): TableRow => {
+      const { topic, lesson } = ref;
+      const cell = (title: string, groups: readonly GroupEntry[], rows: number): SpanCell => ({
+        title,
+        href: sectionHref(locale, { topic, groups }),
+        rows,
+      });
+      return {
+        title: lesson.title[locale],
+        summary: lesson.summary[locale],
+        href: lesson.status === "published" ? lessonHref(locale, topic.id, lesson.slug) : null,
+        ...(topicSpan > 0 && { topic: cell(topic.title[locale], [], topicSpan) }),
+        ...(unitSpan > 0 && {
+          unitCell: unit
+            ? cell(unit.title[locale], ref.groups.slice(0, depth + 1), unitSpan)
+            : { title: "", href: "", rows: unitSpan },
+        }),
+        ...(unit && { unit: unit.title[locale] }),
+        ...(rest.length > 0 && { rest: rest.map((g) => g.title[locale]).join(" > ") }),
+      };
+    }),
+  );
 }

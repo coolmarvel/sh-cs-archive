@@ -24,7 +24,7 @@ status: accepted
 2. **레이아웃 단일 스윕 통합 + 변경분 e2e(`e2e:changed`) 분리**:
    - `ALL_PAGES` 를 따로 돌던 4개 레이아웃 시험(글꼴과 굵게 금지, 문서 스크롤 없음, `CASE-025` 단어 갈라짐, `CASE-360` 표 넘침)을 주제별 버킷으로 나눈 **페이지 1회 방문 단일 스윕**으로 합친다. 한 페이지를 한 번만 연 뒤 뷰포트 폭만 바꿔 모든 검사를 수행한다.
    - `e2e/scope.ts` 와 `npm run e2e:changed`(`E2E_SCOPE=changed`), `npm run verify:changed` 를 추가한다. git 변경분(또는 `E2E_SLUGS`)이 레슨·장면·문서에 국한되면 공용 스모크(홈, 404, 목차, 검색, 분할 막대, 키보드, 옛 주소 등) + 전체 HTML 정적 검사(`CASE-331`, `CASE-028`) + **변경된 레슨과 묶음·주제 쪽·새 장면만** 레이아웃 및 장면 검사를 돌린다.
-   - 공용 앱·부품·라이브러리·CSS(`src/app/globals.css` 의 옛 `.stage-*` 규칙 순수 삭제는 예외)가 바뀌면 `e2e/scope.ts` 가 **자동으로 `full` 모드로 전환**해 전체 사이트 회귀를 놓치지 않는다.
+   - 공용 앱·부품·라이브러리·CSS 가 바뀌면 `e2e/scope.ts` 가 **자동으로 `full` 모드로 전환**해 전체 사이트 회귀를 놓치지 않는다. (옛 `.stage-*` 규칙을 지우기만 한 때를 봐주던 예외는 옛 장면이 없어져 v2.0.0 에서 뺐다)
 3. **JS/TS 언어 서버 및 빌드 캐시 안정화**:
    - `.vscode/settings.json` 에 `typescript.tsserver.maxTsServerMemory: 3072`, `enableProjectDiagnostics: false`, `.next` / `out` / `test-results` / `playwright-report` 감시·검색 제외를 추가한다.
    - `tsconfig.json` 의 `exclude` 에 `test-results`, `playwright-report` 를 추가하고 오래된 `.next/dev` 캐시를 비운다.

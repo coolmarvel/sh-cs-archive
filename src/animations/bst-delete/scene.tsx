@@ -1,8 +1,7 @@
 "use client";
 
 // 지우기 (DSA-009). 빨강은 뺄 노드, 보라는 다음 값이 든 노드, 초록은 이번에 바뀐 노드, 파랑은 찾아간 길이다.
-import { Block, Say, ScenePlayer, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Say, scene, type StageView, type Tone } from "@/components/stage";
 import { nodeSize, treeActors, treePlace } from "../bst-find-and-insert/tree-actors";
 import { COLUMNS, describe, scenarios, type DeleteState } from "./frames";
 
@@ -50,7 +49,6 @@ function draw(s: DeleteState, v: StageView, ko: boolean) {
           y={rowY}
           w={w}
           h={rowH}
-          depth={v.pick(7, 4)}
           size={v.pick(22, 15)}
           label={String(o.key)}
           tone={toneOf(o.id)}
@@ -60,16 +58,8 @@ function draw(s: DeleteState, v: StageView, ko: boolean) {
   );
 }
 
-export function BstDeleteScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "나무에서 값 하나 빼기" : "Taking a value out of the tree"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "나무에서 값 하나 빼기", en: "Taking a value out of the tree" },
+  { scenarios, describe },
+  draw,
+);

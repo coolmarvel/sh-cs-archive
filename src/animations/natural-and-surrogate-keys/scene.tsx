@@ -2,9 +2,8 @@
 
 // 키로 무엇을 쓸까 (DB-009). 머리글이 보라인 열이 키다. 파랑이 민지를 가리키는 칸, 주황이 방금 바뀌거나 들어온 칸,
 // 빨강이 가리킬 곳을 잃거나 겹치거나 거절된 칸, 회색이 나머지다.
-import { Cross, Pill, ScenePlayer } from "@/components/stage";
+import { Cross, Pill, scene } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   cellAt,
   drawTables,
@@ -109,16 +108,8 @@ function draw(s: KeyChoiceState, v: StageView, ko: boolean) {
   );
 }
 
-export function NaturalAndSurrogateKeysScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "키로 무엇을 쓸까" : "What to use as the key"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "키로 무엇을 쓸까", en: "What to use as the key" },
+  { scenarios, describe },
+  draw,
+);

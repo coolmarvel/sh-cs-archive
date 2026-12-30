@@ -2,8 +2,7 @@
 
 // 왼쪽(좁은 화면에서는 위)이 표의 한 페이지, 오른쪽(아래)이 지금의 상태와 T3 이 찍어 둔 스냅숏이다.
 // 초록이 보이는 버전과 확정, 흐린 것이 보이지 않는 버전이다. 스냅숏에서는 청록이 끝남, 주황이 하는 중, 점선이 아직 쓰이지 않은 번호다 (DB-005).
-import { ScenePlayer, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { scene, type StageView, type Tone } from "@/components/stage";
 import {
   FATE_TONE,
   asRow,
@@ -91,16 +90,8 @@ function draw(s: PickState, v: StageView, ko: boolean) {
   ];
 }
 
-export function WhichVersionIsVisibleScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "스냅숏으로 버전 고르기" : "Choosing versions with a snapshot"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "스냅숏으로 버전 고르기", en: "Choosing versions with a snapshot" },
+  { scenarios, describe },
+  draw,
+);

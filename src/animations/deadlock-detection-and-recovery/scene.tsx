@@ -2,22 +2,22 @@
 
 // 기다림 그래프로 찾기: 탐지, lockdep, 복구 (레슨 deadlock-detection-and-recovery).
 // 세 노드(좌, 중, 우 또는 삼각 배치)와 방향 화살표로 DFS, fcntl EDEADLK, lockdep 순서 경고를 보여 준다.
+import { Fragment } from "react";
 import {
   Block,
   Pill,
   Say,
-  ScenePlayer,
   Wire,
   Zone,
+  scene,
   spread,
   type Point,
   type StageView,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type DetectionState } from "./frames";
 
 function actors(s: DetectionState, v: StageView) {
-  const pillSize = v.pick(16, 12);
+  const pillSize = v.pick(19, 13);
   const pillH = pillSize * 1.75;
   const zoneW = v.pick(840, 376);
   const zoneH = v.pick(300, 290);
@@ -68,12 +68,11 @@ function actors(s: DetectionState, v: StageView) {
             y={p.y}
             w={nodeW}
             h={nodeH}
-            depth={v.pick(8, 5)}
             tone={n.tone}
             lift={Boolean(n.lift)}
             label={n.label}
             sub={n.sub}
-            size={v.pick(16, 12)}
+            size={v.pick(21, 15)}
           />
         );
       })}
@@ -87,7 +86,7 @@ function actors(s: DetectionState, v: StageView) {
         const lx = (p1.x + p2.x) / 2;
         const ly = p1.y + (oy <= 0 ? -v.pick(28, 22) : v.pick(28, 22));
         return (
-          <g key={`edge-${e.from}-${e.to}-${idx}`}>
+          <Fragment key={`edge-${e.from}-${e.to}-${idx}`}>
             <Wire
               from={{ x: p1.x + dir * (nodeW / 2 + pad), y: p1.y + oy }}
               to={{ x: p2.x - dir * (nodeW / 2 + pad), y: p2.y + oy }}
@@ -96,7 +95,7 @@ function actors(s: DetectionState, v: StageView) {
               broken={Boolean(e.dashed)}
             />
             {e.label && <Say x={lx} y={ly} text={e.label} tone={e.tone} size={v.pick(15, 12)} />}
-          </g>
+          </Fragment>
         );
       })}
       <Pill
@@ -111,16 +110,8 @@ function actors(s: DetectionState, v: StageView) {
   );
 }
 
-export function DeadlockDetectionScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "교착 상태 탐지와 복구" : "Deadlock detection and recovery"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(state, view) => actors(state, view)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "교착 상태 탐지와 복구", en: "Deadlock detection and recovery" },
+  { scenarios, describe },
+  actors,
+);

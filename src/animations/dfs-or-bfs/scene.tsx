@@ -1,16 +1,7 @@
 "use client";
 
 // 깊은 쪽과 넓은 쪽 (DSA-002). 파랑이 너비 우선, 보라가 깊이 우선이 찾은 길이거나 들고 있는 곳이고, 초록이 다 본 곳이다.
-import {
-  Block,
-  Pill,
-  Say,
-  ScenePlayer,
-  type Point,
-  type StageView,
-  type Tone,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, scene, type Point, type StageView, type Tone } from "@/components/stage";
 import { graphActors } from "../graph-dots-and-lines/graph-actors";
 import type { Id } from "../graph-dots-and-lines/graph";
 import { gridActors } from "../bfs-on-a-grid/grid-actors";
@@ -79,7 +70,6 @@ function drawAverage(v: StageView, ko: boolean) {
           y={v.cy + v.pick(8, 6)}
           w={w}
           h={h}
-          depth={v.pick(11, 7)}
           size={v.pick(34, 21)}
           label={way === "wide" ? String(AVERAGE.wide) : AVERAGE.deep.toLocaleString("en-US")}
           sub={nameOf(way, ko)}
@@ -215,8 +205,7 @@ function drawJobs(s: CompareState, v: StageView, ko: boolean) {
             y={y(i)}
             w={nameW}
             h={h}
-            depth={shown ? v.pick(7, 5) : 0}
-            size={v.pick(20, 13)}
+            size={v.pick(21, 15)}
             label={shown ? (ko ? name.ko : name.en) : undefined}
             tone={shown ? "idle" : "ghost"}
           />,
@@ -227,8 +216,7 @@ function drawJobs(s: CompareState, v: StageView, ko: boolean) {
               y={y(i)}
               w={cellW}
               h={h}
-              depth={shown ? v.pick(7, 5) : 0}
-              size={v.pick(20, 14)}
+              size={v.pick(21, 15)}
               label={shown ? (ko ? c.ko : c.en) : undefined}
               tone={shown ? c.tone : "ghost"}
               lift={i === s.rows - 1}
@@ -240,24 +228,15 @@ function drawJobs(s: CompareState, v: StageView, ko: boolean) {
   );
 }
 
-export function DfsOrBfsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "깊은 쪽과 넓은 쪽" : "Deep or wide"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.view === "path"
-          ? drawPath(s, v, ko)
-          : s.view === "average"
-            ? drawAverage(v, ko)
-            : s.view === "hold"
-              ? drawHold(s, v, ko)
-              : drawJobs(s, v, ko)
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "깊은 쪽과 넓은 쪽", en: "Deep or wide" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.view === "path"
+      ? drawPath(s, v, ko)
+      : s.view === "average"
+        ? drawAverage(v, ko)
+        : s.view === "hold"
+          ? drawHold(s, v, ko)
+          : drawJobs(s, v, ko),
+);

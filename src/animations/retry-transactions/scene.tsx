@@ -3,9 +3,8 @@
 // 실패한 트랜잭션 다시 하기 (DB-004). 앞의 두 시나리오는 write-skew/oncall-scene.tsx 의 당직표 그림을 함께 쓴다.
 // 셋째 시나리오는 위에서 아래로 네 번의 시도다. 왼쪽이 시도, 오른쪽이 그 뒤에 쉬는 길이다.
 // 초록이 확정된 시도, 빨강이 40001 로 끝난 시도, 주황이 이번에 쉬는 길이, 회색이 앞서 쉰 길이, 점선이 아직 하지 않은 시도다.
-import { Block, Pill, ScenePlayer } from "@/components/stage";
+import { Block, Pill, scene } from "@/components/stage";
 import type { StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { drawCall } from "../write-skew/oncall-scene";
 import { LIMIT, describe, scenarios, type TriesState } from "./frames";
 
@@ -55,7 +54,7 @@ function drawTries(s: TriesState, v: StageView, ko: boolean) {
           y={y}
           w={rest * unit}
           h={v.pick(46, 38)}
-          size={v.pick(18, 13)}
+          size={v.pick(18.5, 15)}
           mono={false}
           tone={now && s.did === "rest" ? "focus" : "idle"}
           lift={now && s.did === "rest"}
@@ -76,20 +75,11 @@ function drawTries(s: TriesState, v: StageView, ko: boolean) {
   });
 }
 
-export function RetryTransactionsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={
-        ko
-          ? "실패한 트랜잭션은 처음부터 다시 한다"
-          : "A failed transaction starts over from the top"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "call" ? drawCall(s.call, v, ko, false) : drawTries(s.tries, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  {
+    ko: "실패한 트랜잭션은 처음부터 다시 한다",
+    en: "A failed transaction starts over from the top",
+  },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "call" ? drawCall(s.call, v, ko, false) : drawTries(s.tries, v, ko)),
+);

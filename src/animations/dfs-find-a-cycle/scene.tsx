@@ -1,8 +1,7 @@
 "use client";
 
 // 제자리로 돌아오는 길 찾기 (DSA-002). 파랑이 지금 서 있는 곳, 보라가 아직 나오지 않은 곳, 초록이 다 보고 나온 곳, 빨강이 사이클이다.
-import { Pill, ScenePlayer, type Point, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Pill, scene, type Point, type StageView, type Tone } from "@/components/stage";
 import type { Id } from "../graph-dots-and-lines/graph";
 import { graphActors } from "../graph-dots-and-lines/graph-actors";
 import { onPath } from "../dfs-one-way-down/walk";
@@ -83,16 +82,4 @@ function draw(s: CycleState, v: StageView, ko: boolean) {
   );
 }
 
-export function DfsFindACycleScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "사이클 찾기" : "Finding a cycle"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene({ ko: "사이클 찾기", en: "Finding a cycle" }, { scenarios, describe }, draw);

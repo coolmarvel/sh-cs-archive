@@ -2,17 +2,7 @@
 
 // 앞의 두 그림은 위가 주 서버, 아래가 대기 서버이고 로그의 상자 하나가 확정 하나다. 상자 위의 알약이 확정을 부탁한 쪽이 받은 답이다.
 // 셋째 그림은 확정 기록이 지나는 다섯 자리와, 거기서 답하는 설정이다 (DB-008).
-import {
-  Block,
-  Pill,
-  Say,
-  ScenePlayer,
-  Wire,
-  Zone,
-  type StageView,
-  type Tone,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, Wire, Zone, scene, type StageView, type Tone } from "@/components/stage";
 import { drawCommits } from "./commit-tape";
 import { LEVELS, TOOK, describe, scenarios, type LevelState, type SyncState } from "./frames";
 
@@ -53,7 +43,7 @@ function drawLevels(s: LevelState, v: StageView, ko: boolean) {
           y={(a.y + b.y) / 2 - 11}
           w={376}
           h={b.y - a.y + 102}
-          size={13}
+          size={v.pick(18, 13)}
           label={z.label}
         />
       );
@@ -68,7 +58,6 @@ function drawLevels(s: LevelState, v: StageView, ko: boolean) {
           w={v.pick(130, 112)}
           h={v.pick(82, 44)}
           size={v.pick(24, 16)}
-          depth={v.pick(11, 6)}
           mono={false}
           tone={tone(i)}
           label={names[i]}
@@ -77,7 +66,7 @@ function drawLevels(s: LevelState, v: StageView, ko: boolean) {
           key={`level-${i}`}
           x={wide ? p.x : 296}
           y={wide ? 352 : p.y}
-          size={v.pick(17, 13)}
+          size={v.pick(18, 13)}
           text={level}
           tone={answers ? "done" : "idle"}
         />,
@@ -99,7 +88,6 @@ function drawLevels(s: LevelState, v: StageView, ko: boolean) {
       w={v.pick(112, 64)}
       h={v.pick(58, 42)}
       size={v.pick(22, 15)}
-      depth={v.pick(9, 5)}
       tone="violet"
       label={ko ? "확정" : "commit"}
       mono={false}
@@ -116,16 +104,8 @@ function drawLevels(s: LevelState, v: StageView, ko: boolean) {
   ];
 }
 
-export function SynchronousReplicationScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "확정했다는 답을 언제 하나" : "When a commit gets its answer"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: SyncState, v) => (s.kind === "commit" ? drawCommits(s, v, ko) : drawLevels(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "확정했다는 답을 언제 하나", en: "When a commit gets its answer" },
+  { scenarios, describe },
+  (s: SyncState, v, ko) => (s.kind === "commit" ? drawCommits(s, v, ko) : drawLevels(s, v, ko)),
+);

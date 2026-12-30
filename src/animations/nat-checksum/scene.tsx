@@ -2,17 +2,7 @@
 
 // NAT 와 체크섬 (NET-008). 첫 장면: 패킷을 칸 넷을 쌓은 상자로 두고 양옆에 체크섬 둘. 선은 "이 체크섬이 덮는 칸"이다.
 // 둘째 장면: 가운데 합에서 옛 주소 조각이 나가고 새 주소 조각이 들어간다.
-import {
-  Block,
-  Pill,
-  Say,
-  ScenePlayer,
-  Wire,
-  Zone,
-  spread,
-  type StageView,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, Wire, Zone, scene, spread, type StageView } from "@/components/stage";
 import {
   COVERS,
   NEW_IP,
@@ -38,7 +28,6 @@ function Covered({ s, v, ko }: { s: FieldsState; v: StageView; ko: boolean }) {
   const y = (f: Field) => spread(v.cy, 4, v.pick(98, 88), FIELDS.indexOf(f));
   const w = v.pick(286, 140);
   const cx = v.pick(v.cx, 196);
-  const depth = v.pick(12, 8);
   const box = {
     ip: { x: v.pick(152, 58), y: y("src") },
     tcp: { x: v.pick(802, 334), y: y("dst") },
@@ -70,7 +59,6 @@ function Covered({ s, v, ko }: { s: FieldsState; v: StageView; ko: boolean }) {
             x={cx}
             y={y(f)}
             w={w}
-            depth={depth}
             h={v.pick(78, 66)}
             tone={s.changed === f ? "focus" : lit ? (s.show === "ip" ? "teal" : "violet") : "idle"}
             label={s.values[f]}
@@ -88,7 +76,6 @@ function Covered({ s, v, ko }: { s: FieldsState; v: StageView; ko: boolean }) {
             x={box[sum].x}
             y={box[sum].y}
             w={boxW}
-            depth={depth}
             h={v.pick(112, 84)}
             tone={
               state === "wrong"
@@ -224,17 +211,11 @@ function Difference({ s, v, ko }: { s: MathState; v: StageView; ko: boolean }) {
   );
 }
 
-export function NatChecksumScene() {
-  const ko = useLocale() === "ko";
-  return (
-    <ScenePlayer
-      title={
-        ko ? "주소를 바꾸면 체크섬 둘도 바뀐다" : "Change the address and two checksums must follow"
-      }
-      scenarios={scenarios(ko ? "ko" : "en")}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "fields" ? Covered({ s, v, ko }) : Difference({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  {
+    ko: "주소를 바꾸면 체크섬 둘도 바뀐다",
+    en: "Change the address and two checksums must follow",
+  },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "fields" ? Covered({ s, v, ko }) : Difference({ s, v, ko })),
+);

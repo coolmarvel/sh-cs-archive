@@ -1,8 +1,7 @@
 "use client";
 
 // 높이 (DSA-009). 보라는 이번에 넣은 값, 파랑은 60 을 찾으며 견준 노드다. 위의 줄은 아직 넣지 않은 값이다.
-import { Block, Pill, ScenePlayer, spread, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, scene, spread, type StageView } from "@/components/stage";
 import { treeActors } from "../bst-find-and-insert/tree-actors";
 import { TARGET, describe, scenarios, type HeightState } from "./frames";
 
@@ -43,7 +42,6 @@ function draw(s: HeightState, v: StageView, ko: boolean) {
               y={start + rowH / 2}
               w={node.w}
               h={rowH}
-              depth={v.pick(6, 4)}
               size={v.pick(21, 15)}
               label={String(key)}
               dim
@@ -72,16 +70,8 @@ function draw(s: HeightState, v: StageView, ko: boolean) {
   );
 }
 
-export function TreeHeightScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "넣은 차례가 모양을 정한다" : "The order of insertion sets the shape"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "넣은 차례가 모양을 정한다", en: "The order of insertion sets the shape" },
+  { scenarios, describe },
+  draw,
+);

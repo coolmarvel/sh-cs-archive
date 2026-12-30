@@ -6,13 +6,12 @@ import {
   Block,
   Device,
   Say,
-  ScenePlayer,
   Wire,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { LINE, clock, dayName, describe, scenarios, type FieldState } from "./frames";
 import { FIELDS, at, read, type Field } from "./model";
 
@@ -40,7 +39,7 @@ function Fields({ s, v, ko }: { s: FieldState; v: StageView; ko: boolean }) {
         y={v.pick(74, 58)}
         w={v.pick(640, 352)}
         h={v.pick(52, 38)}
-        size={v.pick(23, 13)}
+        size={v.pick(23, 15)}
         label={`${FIELDS.map((f) => LINE.text[f]).join(" ")} ${COMMAND}`}
         tone="dark"
       />
@@ -130,7 +129,7 @@ function Fields({ s, v, ko }: { s: FieldState; v: StageView; ko: boolean }) {
               y={bottom}
               w={v.pick(112, 56)}
               h={v.pick(66, 48)}
-              size={v.pick(21, 13)}
+              size={v.pick(21, 15)}
               label={t === undefined ? "?" : clock(t)}
               sub={t === undefined ? (ko ? "실행" : "run") : dayName(locale, t)}
               tone={t === undefined ? "ghost" : "done"}
@@ -169,16 +168,8 @@ function Fields({ s, v, ko }: { s: FieldState; v: StageView; ko: boolean }) {
   );
 }
 
-export function CrontabFiveFieldsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "crontab 의 다섯 칸" : "The five fields of a crontab line"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => Fields({ s, v, ko })}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "crontab 의 다섯 칸", en: "The five fields of a crontab line" },
+  { scenarios, describe },
+  (s, v, ko) => Fields({ s, v, ko }),
+);

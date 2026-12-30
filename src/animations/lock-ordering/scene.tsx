@@ -2,29 +2,29 @@
 
 // 잠금 순서로 순환 대기 깨기 (레슨 lock-ordering).
 // 위 줄: 두 스레드 카드(T1, T2). 가운데: 순위 순서로 놓인 잠금 블록(a1, a2 또는 A, B, C)과 순서 화살표. 아래: 결과 알약.
+import { Fragment } from "react";
 import {
   Block,
   Card,
   Pill,
   Say,
-  ScenePlayer,
   Wire,
   Zone,
   cardHeight,
+  scene,
   spread,
   type StageView,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type LockOrderState } from "./frames";
 
 function actors(s: LockOrderState, v: StageView, ko: boolean) {
-  const cardSize = v.pick(16, 12);
-  const pillSize = v.pick(16, 12);
+  const cardSize = v.pick(20, 14);
+  const pillSize = v.pick(19, 13);
   const pillH = pillSize * 1.75;
   const threadW = v.pick(310, 164);
   const threadH = cardHeight(2, cardSize, true);
   const zoneW = v.pick(740, 366);
-  const zoneH = v.pick(164, 152);
+  const zoneH = v.pick(208, 186);
   const g1 = v.pick(30, 16);
   const g2 = v.pick(28, 16);
   const total = threadH + g1 + zoneH + g2 + pillH;
@@ -37,10 +37,10 @@ function actors(s: LockOrderState, v: StageView, ko: boolean) {
   const pillY = top + threadH + g1 + zoneH + g2 + pillH / 2;
 
   const count = s.locks.length;
-  const lockW = v.pick(count === 2 ? 176 : 150, count === 2 ? 132 : 98);
+  const lockW = v.pick(count === 2 ? 176 : 150, count === 2 ? 132 : 88);
   const lockH = v.pick(68, 52);
   const lockGap = v.pick(count === 2 ? 290 : 230, count === 2 ? 172 : 116);
-  const lockY = zoneY + v.pick(10, 8);
+  const lockY = zoneY + v.pick(14, 11);
 
   const lockPos: Record<string, { x: number; y: number }> = {};
   s.locks.forEach((lk, i) => {
@@ -64,7 +64,6 @@ function actors(s: LockOrderState, v: StageView, ko: boolean) {
         y={row1Y}
         w={threadW}
         size={cardSize}
-        depth={v.pick(10, 6)}
         tone={s.t1Tone}
         title={s.t1Title}
         rows={[
@@ -78,7 +77,6 @@ function actors(s: LockOrderState, v: StageView, ko: boolean) {
         y={row1Y}
         w={threadW}
         size={cardSize}
-        depth={v.pick(10, 6)}
         tone={s.t2Tone}
         title={s.t2Title}
         rows={[
@@ -105,20 +103,19 @@ function actors(s: LockOrderState, v: StageView, ko: boolean) {
             y={p.y}
             w={lockW}
             h={lockH}
-            depth={v.pick(8, 5)}
             tone={lk.tone}
             lift={Boolean(lk.lift)}
             label={`${lk.id} (${lk.rank})`}
             sub={
               lk.owner ? (ko ? `주인 ${lk.owner}` : `own ${lk.owner}`) : ko ? "비어 있음" : "free"
             }
-            size={v.pick(16, 12)}
+            size={v.pick(21, 15)}
           />
         );
       })}
       {s.mode === "id-order" &&
         s.edges.map((e, idx) => (
-          <g key={`wait-${idx}`}>
+          <Fragment key={`wait-${idx}`}>
             <Wire
               from={{ x: t2X - threadW / 2 - v.pick(6, 4), y: row1Y }}
               to={{ x: t1X + threadW / 2 + v.pick(6, 4), y: row1Y }}
@@ -128,7 +125,7 @@ function actors(s: LockOrderState, v: StageView, ko: boolean) {
             {!v.narrow && e.label && (
               <Say x={v.cx} y={row1Y - 22} text={e.label} tone={e.tone} size={15} />
             )}
-          </g>
+          </Fragment>
         ))}
       {s.mode === "partial-break" &&
         s.edges.map((e, idx) => {
@@ -137,12 +134,17 @@ function actors(s: LockOrderState, v: StageView, ko: boolean) {
           if (!p1 || !p2) return null;
           const isSkip = (e.from === "A" && e.to === "C") || (e.from === "C" && e.to === "A");
           if (isSkip) {
-            const oy = e.from === "A" ? -lockH / 2 - v.pick(16, 14) : lockH / 2 + v.pick(16, 14);
+            const side = e.from === "A" ? -1 : 1;
+            const lane = p1.y + side * (lockH / 2 + v.pick(30, 25));
             return (
               <Wire
                 key={`ord-${idx}`}
-                from={{ x: p1.x, y: p1.y + oy }}
-                to={{ x: p2.x, y: p2.y + oy }}
+                from={{ x: p1.x, y: p1.y + (side * lockH) / 2 }}
+                bend={[
+                  { x: p1.x, y: lane },
+                  { x: p2.x, y: lane },
+                ]}
+                to={{ x: p2.x, y: p2.y + (side * lockH) / 2 }}
                 tone={e.tone}
                 arrow
                 broken={Boolean(e.dashed)}
@@ -171,16 +173,8 @@ function actors(s: LockOrderState, v: StageView, ko: boolean) {
   );
 }
 
-export function LockOrderingScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "잠금 순서로 순환 대기 깨기" : "Breaking circular wait with lock ordering"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(state, view) => actors(state, view, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "잠금 순서로 순환 대기 깨기", en: "Breaking circular wait with lock ordering" },
+  { scenarios, describe },
+  actors,
+);

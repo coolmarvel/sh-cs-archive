@@ -2,9 +2,8 @@
 
 // 표를 다 읽는다는 것 (DB-003). 파란 구역이 지금 읽는 페이지, 파란 줄이 지금 견주는 줄, 초록이 찾던 줄,
 // 회색이 아직 읽지 않은 줄, 흐린 줄이 견주고 버린 줄이다. 남색은 디스크에 있는 페이지, 보라는 찾는 것이다.
-import { Block, Gauge, Pill, ScenePlayer, Wire, Zone, spread } from "@/components/stage";
+import { Block, Gauge, Pill, Wire, Zone, scene, spread } from "@/components/stage";
 import type { StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { MEASURED, NEEDED, PAGES, TARGET, describe, scenarios, type ScanState } from "./frames";
 import { pageHeight, pageName, tablePage, type PageSize } from "./table-actors";
 
@@ -145,7 +144,6 @@ function unit(s: Of<"unit">, v: StageView, ko: boolean) {
           y={diskTop + label + disk.h / 2}
           w={disk.w}
           h={disk.h}
-          depth={v.pick(8, 5)}
           size={v.pick(18, 13.5)}
           mono={false}
           tone="dark"
@@ -234,18 +232,9 @@ function grow(s: Of<"grow">, v: StageView, ko: boolean) {
   ));
 }
 
-export function PagesAndFullScanScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "한 손님을 찾으려고 읽는 페이지" : "The pages read to find one customer"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.view === "scan" ? scan(s, v, ko) : s.view === "unit" ? unit(s, v, ko) : grow(s, v, ko)
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "한 손님을 찾으려고 읽는 페이지", en: "The pages read to find one customer" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.view === "scan" ? scan(s, v, ko) : s.view === "unit" ? unit(s, v, ko) : grow(s, v, ko),
+);

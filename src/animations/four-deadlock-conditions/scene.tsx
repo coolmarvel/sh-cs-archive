@@ -7,13 +7,12 @@ import {
   Block,
   Cross,
   Pill,
-  ScenePlayer,
   Zone,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type CondKey, type CondStatus, type FourCondState } from "./frames";
 
 const COND_ORDER: readonly CondKey[] = ["mutex", "hold", "nopreempt", "circular"];
@@ -40,7 +39,7 @@ function condTone(st: CondStatus): Tone {
 }
 
 function actors(s: FourCondState, v: StageView, ko: boolean) {
-  const pillSize = v.pick(16, 12);
+  const pillSize = v.pick(19, 13);
   const pillH = pillSize * 1.75;
   const topW = v.pick(860, 366);
   const topH = v.pick(184, 152);
@@ -103,11 +102,10 @@ function actors(s: FourCondState, v: StageView, ko: boolean) {
             y={topY - 12}
             w={150}
             h={44}
-            depth={5}
             tone={s.centerTone === "idle" ? "dark" : s.centerTone}
             label={s.centerLabel}
             sub={s.centerSub}
-            size={13}
+            size={13.5}
           />
           <Block
             key="act-T1"
@@ -115,11 +113,10 @@ function actors(s: FourCondState, v: StageView, ko: boolean) {
             y={topY + 42}
             w={110}
             h={46}
-            depth={5}
             tone="active"
             label="T1"
             sub={s.t1Note}
-            size={12}
+            size={14.5}
           />
           <Block
             key="act-T2"
@@ -127,11 +124,10 @@ function actors(s: FourCondState, v: StageView, ko: boolean) {
             y={topY + 42}
             w={110}
             h={46}
-            depth={5}
             tone="teal"
             label="T2"
             sub={s.t2Note}
-            size={12}
+            size={14.5}
           />
           <Block
             key="act-T3"
@@ -139,11 +135,10 @@ function actors(s: FourCondState, v: StageView, ko: boolean) {
             y={topY + 42}
             w={110}
             h={46}
-            depth={5}
             tone="focus"
             label="T3"
             sub={s.t3Note ?? ""}
-            size={12}
+            size={14.5}
           />
         </>
       ) : (
@@ -154,11 +149,10 @@ function actors(s: FourCondState, v: StageView, ko: boolean) {
             y={actorY}
             w={blockW}
             h={blockH}
-            depth={v.pick(8, 5)}
             tone={s.centerTone === "danger" ? "danger" : "active"}
             label="T1"
             sub={s.t1Note}
-            size={v.pick(16, 12)}
+            size={v.pick(21, 15)}
           />
           <Block
             key="act-center"
@@ -166,14 +160,18 @@ function actors(s: FourCondState, v: StageView, ko: boolean) {
             y={actorY}
             w={centerW}
             h={blockH}
-            depth={v.pick(8, 5)}
             tone={s.centerTone === "idle" ? "dark" : s.centerTone}
-            label={s.showCross && s.crossTarget === "steal" ? "" : s.centerLabel}
-            sub={s.showCross && s.crossTarget === "steal" ? undefined : s.centerSub}
-            size={v.pick(16, 12)}
+            label={s.centerLabel}
+            sub={s.centerSub}
+            size={v.pick(21, 15)}
           />
           {s.showCross && s.crossTarget === "steal" && (
-            <Cross key="x-steal" x={cX} y={actorY} r={v.pick(18, 13)} />
+            <Cross
+              key="x-steal"
+              x={cX + centerW / 2 - v.pick(4, 2)}
+              y={actorY - blockH / 2 + v.pick(4, 2)}
+              r={v.pick(15, 10)}
+            />
           )}
           <Block
             key="act-T2"
@@ -181,14 +179,18 @@ function actors(s: FourCondState, v: StageView, ko: boolean) {
             y={actorY}
             w={blockW}
             h={blockH}
-            depth={v.pick(8, 5)}
             tone={s.centerTone === "danger" ? "danger" : "teal"}
-            label={s.showCross && s.crossTarget === "cas" ? "" : "T2"}
-            sub={s.showCross && s.crossTarget === "cas" ? undefined : s.t2Note}
-            size={v.pick(16, 12)}
+            label="T2"
+            sub={s.t2Note}
+            size={v.pick(21, 15)}
           />
           {s.showCross && s.crossTarget === "cas" && (
-            <Cross key="x-cas" x={t2X} y={actorY} r={v.pick(17, 12)} />
+            <Cross
+              key="x-cas"
+              x={t2X + blockW / 2 - v.pick(4, 2)}
+              y={actorY - blockH / 2 + v.pick(4, 2)}
+              r={v.pick(15, 10)}
+            />
           )}
           {hasT3 && (
             <Block
@@ -197,11 +199,10 @@ function actors(s: FourCondState, v: StageView, ko: boolean) {
               y={actorY}
               w={blockW}
               h={blockH}
-              depth={v.pick(8, 5)}
               tone="focus"
               label="T3"
               sub={s.t3Note ?? ""}
-              size={v.pick(16, 12)}
+              size={v.pick(21, 15)}
             />
           )}
         </>
@@ -229,12 +230,11 @@ function actors(s: FourCondState, v: StageView, ko: boolean) {
             y={y}
             w={condBoxW}
             h={condBoxH}
-            depth={v.pick(7, 5)}
             tone={condTone(st)}
             lift={st === "broken" || st === "deadlock"}
             label={condTitle(k, ko)}
             sub={condSub(st, ko)}
-            size={v.pick(15, 12)}
+            size={v.pick(20.5, 14.5)}
           />
         );
       })}
@@ -250,16 +250,8 @@ function actors(s: FourCondState, v: StageView, ko: boolean) {
   );
 }
 
-export function FourDeadlockConditionsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "교착 상태의 네 조건" : "The four conditions for deadlock"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(state, view) => actors(state, view, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "교착 상태의 네 조건", en: "The four conditions for deadlock" },
+  { scenarios, describe },
+  actors,
+);

@@ -1,8 +1,7 @@
 "use client";
 
 // 초록이 확정된 값과 끝난 쪽, 주황이 줄을 붙든 쪽, 빨강이 기다리는 쪽과 고리와 되돌려진 쪽, 점선이 빈 자리다 (DB-006).
-import { Block, Pill, ScenePlayer, Wire, type Point, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Wire, scene, type Point, type StageView } from "@/components/stage";
 import { drawLanes, type Lane } from "../row-locks/lanes";
 import { describe, scenarios, type DeadlockState, type Who } from "./frames";
 
@@ -87,19 +86,17 @@ function ring(s: DeadlockState, v: StageView, ko: boolean) {
     };
   };
   /** 상자의 가장자리에서 가장자리로. 셋을 시계 방향으로 돈다 */
-  const over = v.pick(30, 24); // 떠오른 상자의 윗면까지 비켜 선다
   const ends = (from: Who, to: Who): { from: Point; to: Point } => {
     const [a, b] = [at[from], at[to]];
     if (from === "T1")
       return {
-        from: { x: a.x + w * 0.3, y: a.y + h / 2 + 8 },
-        to: { x: b.x, y: b.y - h / 2 - over },
+        from: { x: a.x + w * 0.3, y: a.y + h / 2 },
+        to: { x: b.x, y: b.y - h / 2 },
       };
-    if (from === "T2")
-      return { from: { x: a.x - w / 2 - 8, y: a.y }, to: { x: b.x + w / 2 + 14, y: b.y } };
+    if (from === "T2") return { from: { x: a.x - w / 2, y: a.y }, to: { x: b.x + w / 2, y: b.y } };
     return {
-      from: { x: a.x, y: a.y - h / 2 - over },
-      to: { x: b.x - w * 0.3, y: b.y + h / 2 + 8 },
+      from: { x: a.x, y: a.y - h / 2 },
+      to: { x: b.x - w * 0.3, y: b.y + h / 2 },
     };
   };
   return [
@@ -157,16 +154,8 @@ function ring(s: DeadlockState, v: StageView, ko: boolean) {
   ];
 }
 
-export function DatabaseDeadlockScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "서로를 기다리는 트랜잭션" : "Transactions waiting for each other"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "ring" ? ring(s, v, ko) : lanes(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "서로를 기다리는 트랜잭션", en: "Transactions waiting for each other" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "ring" ? ring(s, v, ko) : lanes(s, v, ko)),
+);

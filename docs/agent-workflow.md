@@ -1,7 +1,7 @@
 ---
 title: 에이전트 작업 계약
 created: 2026-12-15
-updated: 2026-12-29
+updated: 2026-12-30
 domain: development
 status: draft
 ---
@@ -23,6 +23,7 @@ status: draft
 | 검사를 돌리는 곳 | 작업 컨테이너 `sh-cs-archive-dev` (ADR-0021). `npm run docker:up` 으로 켜고 `npm run docker:run -- <명령>` 으로 돌린다. 아래 명령은 모두 그 안에서 |
 | 빠른 검증 명령과 cwd | `npm run verify` (프로젝트 루트): typecheck, lint, format:check, Vitest, 훅 합성 검사, build |
 | 변경분 통합 검증 명령과 cwd | `npm run verify:changed` (루트): verify + `npm run e2e:changed` (ADR-0017, 레슨·장면만 바뀐 묶음 작업용. 공용 코드 변경 시 자동 full) |
+| 장면만 볼 때 | `npm run scenes -- sheet <slug>`, `film`, `audit` (ADR-0022). 사이트를 빌드하지 않고 장면만 묶어 그린다. 그림은 `.scenes/` |
 | 전체 통합 검증 명령과 cwd | `npm run verify:full` (루트): verify + `playwright test` 전체. e2e 대상은 `E2E_BASE_URL`, 기본 http://localhost:8084 |
 | 릴리스 검증과 산출물 | verify:full 통과 + `test-results/screens/` 의 desktop, mobile 스크린샷 육안 확인(`docker compose cp dev:/repo/test-results/screens <폴더>`). 산출물은 작업 컨테이너가 띄운 http://localhost:8084 |
 | 테스트 데이터와 외부 서비스 격리 | 외부 서비스 없음. 테스트 데이터는 코드 안의 합성 값 |
@@ -47,7 +48,7 @@ status: draft
 
 ## 환경 메모
 
-- 포트: 8084 = 이 프로젝트. 8080~8082 다른 서비스, 8083 sh-design-system 쇼케이스.
+- 포트: 8084 = 이 프로젝트. 8080~8082 다른 서비스, 8083 sh-design-system 쇼케이스. 8085 = 장면의 시험대(작업 컨테이너 안에서만, e2e 가 도는 동안).
 - Playwright 브라우저: 작업 컨테이너의 이미지에 들어 있다. 패키지 버전을 바꾸면 `deploy/dev.Dockerfile` 의 태그도 같은 판으로 바꾼다 (1.66.0 은 chromium 1259).
 - Docker 는 Docker Desktop 을 쓴다(WSL 없이 `docker-vmm` 엔진). 메모리 상한은 4GB 다(사용자가 정함, 2026-12-29). 상한을 바꾸거나 Docker Desktop 을 끄는 일은 사용자에게 먼저 묻는다.
 - 2026-12-24 부터 개발 PC 는 윈도우(`D:\develop`, Git Bash)다. Docker 가 없는 PC 에서는 무거운 명령을 `bash scripts/light.sh <명령>` 으로 감싸고 `npm run serve:out` 으로 띄운다(ADR-0018).

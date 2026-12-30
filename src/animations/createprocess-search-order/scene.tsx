@@ -2,8 +2,7 @@
 
 // 프로그램이 프로그램을 띄울 때 (OS-005). 첫 시나리오는 왼쪽(좁은 화면은 위)이 부탁한 이름, 오른쪽(아래)이 여섯 곳이다.
 // 둘째 시나리오는 이름을 친 곳, 폴더들, App Paths 등록표, 결과를 잇는다.
-import { Block, ScenePlayer, Wire, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Wire, scene, type StageView, type Tone } from "@/components/stage";
 import {
   describe,
   knowsRegister,
@@ -29,7 +28,7 @@ function Six({ s, v, ko }: { s: SixState; v: StageView; ko: boolean }) {
   const parent = v.pick({ x: 142, y: 126 }, { x: 74, y: 50 });
   const asked = v.pick({ x: 142, y: 270 }, { x: 200, y: 50 });
   const full = v.pick({ x: 142, y: 414 }, { x: 326, y: 50 });
-  const w = v.pick(184, 104);
+  const w = v.pick(184, 96);
   const h = v.pick(70, 48);
   const row = (i: number) => v.pick(75 + i * 78, 124 + i * 55);
   const link = (
@@ -55,7 +54,7 @@ function Six({ s, v, ko }: { s: SixState; v: StageView; ko: boolean }) {
         {...parent}
         w={w}
         h={h}
-        size={v.pick(22, 14)}
+        size={v.pick(22, 15)}
         label="main.exe"
         sub={ko ? "띄우는 쪽" : "asks for it"}
         tone="active"
@@ -66,7 +65,7 @@ function Six({ s, v, ko }: { s: SixState; v: StageView; ko: boolean }) {
         {...asked}
         w={w}
         h={h}
-        size={v.pick(22, 14)}
+        size={v.pick(22, 15)}
         label={s.name}
         sub={ko ? "부탁한 이름" : "name given"}
         tone="violet"
@@ -77,7 +76,7 @@ function Six({ s, v, ko }: { s: SixState; v: StageView; ko: boolean }) {
         {...full}
         w={w}
         h={h}
-        size={v.pick(22, 14)}
+        size={v.pick(22, 15)}
         label={s.full ? withExe(s.name) : undefined}
         sub={s.full ? (ko ? "찾을 이름" : "name to find") : undefined}
         tone={s.full ? "violet" : "ghost"}
@@ -96,7 +95,6 @@ function Six({ s, v, ko }: { s: SixState; v: StageView; ko: boolean }) {
             y={row(i)}
             w={v.pick(318, 226)}
             h={v.pick(54, 42)}
-            depth={v.pick(8, 5)}
             size={v.pick(19, 13.5)}
             label={names[place][0]}
             sub={`${i + 1}. ${names[place][1]}`}
@@ -110,7 +108,6 @@ function Six({ s, v, ko }: { s: SixState; v: StageView; ko: boolean }) {
             y={row(i)}
             w={v.pick(210, 120)}
             h={v.pick(54, 42)}
-            depth={v.pick(8, 5)}
             size={v.pick(19, 13.5)}
             mono={Boolean(file)}
             label={file ?? (seen ? (ko ? "없음" : "nothing") : undefined)}
@@ -229,7 +226,7 @@ function Register({ s, v, ko }: { s: RegisterState; v: StageView; ko: boolean })
         {...folders}
         w={w}
         h={h}
-        size={v.pick(20, 15)}
+        size={v.pick(21, 15)}
         mono={false}
         label={ko ? "폴더에서 찾기" : "look in the folders"}
         sub={
@@ -243,7 +240,7 @@ function Register({ s, v, ko }: { s: RegisterState; v: StageView; ko: boolean })
         {...register}
         w={w}
         h={h}
-        size={v.pick(20, 15)}
+        size={v.pick(21, 15)}
         mono={false}
         label={ko ? "App Paths 등록표" : "App Paths register"}
         sub={
@@ -286,16 +283,8 @@ function Register({ s, v, ko }: { s: RegisterState; v: StageView; ko: boolean })
   );
 }
 
-export function CreateprocessSearchOrderScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "프로그램이 프로그램을 찾는 차례" : "How a program looks for a program"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "six" ? Six({ s, v, ko }) : Register({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "프로그램이 프로그램을 찾는 차례", en: "How a program looks for a program" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "six" ? Six({ s, v, ko }) : Register({ s, v, ko })),
+);

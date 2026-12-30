@@ -7,13 +7,12 @@ import {
   Pill,
   Pointer,
   Say,
-  ScenePlayer,
   Wire,
   Zone,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   CHANGES,
   describe,
@@ -63,7 +62,7 @@ function drawOne(s: OneState, v: StageView, ko: boolean) {
       key="phase"
       x={L.side}
       y={L.at.memory + v.pick(16, 12)}
-      size={v.pick(18, 12)}
+      size={v.pick(18, 12.5)}
       text={phase.text}
       tone={phase.tone}
     />,
@@ -75,7 +74,6 @@ function drawOne(s: OneState, v: StageView, ko: boolean) {
           x={L.pageX(i)}
           y={L.at.memory}
           {...L.page}
-          depth={v.pick(11, 7)}
           size={v.pick(26, 18)}
           tone={dirty ? "focus" : "idle"}
           lift={s.look === p.name}
@@ -87,7 +85,6 @@ function drawOne(s: OneState, v: StageView, ko: boolean) {
           x={L.pageX(i)}
           y={L.at.disk}
           {...L.page}
-          depth={v.pick(11, 7)}
           size={v.pick(26, 18)}
           tone={changed.has(p.name) && !dirty ? "done" : "idle"}
           lift={s.wrote === p.name || s.look === p.name}
@@ -161,7 +158,6 @@ function drawRate(s: RateState, v: StageView, ko: boolean) {
           x={x(i)}
           y={tape}
           {...box}
-          depth={v.pick(8, 5)}
           size={v.pick(22, 14)}
           tone={i >= s.changes.length ? "ghost" : i < r.done ? "idle" : "done"}
           label={i >= s.changes.length ? undefined : page}
@@ -186,16 +182,8 @@ function drawRate(s: RateState, v: StageView, ko: boolean) {
   });
 }
 
-export function CheckpointScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "로그의 어디부터 다시 하나" : "Where in the log to start again"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: CheckpointState, v) => (s.kind === "one" ? drawOne(s, v, ko) : drawRate(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "로그의 어디부터 다시 하나", en: "Where in the log to start again" },
+  { scenarios, describe },
+  (s: CheckpointState, v, ko) => (s.kind === "one" ? drawOne(s, v, ko) : drawRate(s, v, ko)),
+);

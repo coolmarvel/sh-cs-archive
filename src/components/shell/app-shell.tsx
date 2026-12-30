@@ -1,53 +1,24 @@
 // 데스크톱 업무 프로그램 골격: 메뉴바 + (목차 | 본문) + 상태 줄. DESIGN.md 16절 "Do" 첫 항목.
-// 언어별 루트 레이아웃이 locale 을 넘긴다. 목차는 빌드할 때 여기서 만들어 쪽마다 싣고, 검색 색인은 따로 받는다(ADR-0019).
-import Link from "next/link";
+// 언어별 루트 레이아웃이 언어와 그 언어의 목차를 넘긴다. 레슨 수만큼 커지는 목차와 검색 색인은 쪽에 싣지 않는다
+// (목차는 스크립트 파일로, 검색 색인은 검색할 때 받는다. ADR-0019, 0022).
 import type { ReactNode } from "react";
-import {
-  TOPICS,
-  allLessons,
-  lessonHref,
-  publishedLessons,
-  sectionHref,
-  type CatalogNode,
-  type GroupEntry,
-  type Topic,
-} from "@/content/catalog";
+import { QuietLink } from "@/components/quiet-link";
+import { allLessons, lessonHref, publishedLessons } from "@/content/catalog";
 import { withLocale, type Locale } from "@/lib/i18n/config";
 import { getMessages } from "@/lib/i18n/messages";
 import { LanguageSwitch } from "./language-switch";
 import { NavSplitter } from "./nav-splitter";
-import { NavStateProvider, NavToggle, SiteNav, type NavNode } from "./site-nav";
+import { NavStateProvider, NavToggle } from "./site-nav";
 
-function navNodes(locale: Locale): NavNode[] {
-  // 묶음 열쇠는 부모 경로를 이어 붙여 전체에서 겹치지 않게 한다 ("os/linux/filesystem")
-  const toNav = (topic: Topic, node: CatalogNode, groups: GroupEntry[]): NavNode => {
-    const parent = [topic.id, ...groups.map((g) => g.id)].join("/");
-    if (node.kind === "lesson")
-      return {
-        kind: "lesson",
-        title: node.title[locale],
-        href: lessonHref(locale, topic.id, node.slug),
-        ...(node.status === "planned" ? { planned: true } : null),
-      };
-    const path = [...groups, node];
-    return {
-      kind: "group",
-      key: `${parent}/${node.id}`,
-      title: node.title[locale],
-      href: sectionHref(locale, { topic, groups: path }),
-      children: node.children.map((c) => toNav(topic, c, path)),
-    };
-  };
-  return TOPICS.map((topic) => ({
-    kind: "group",
-    key: topic.id,
-    title: topic.title[locale],
-    href: sectionHref(locale, { topic, groups: [] }),
-    children: topic.children.map((c) => toNav(topic, c, [])),
-  }));
-}
-
-export function AppShell({ locale, children }: { locale: Locale; children: ReactNode }) {
+export function AppShell({
+  locale,
+  nav,
+  children,
+}: {
+  locale: Locale;
+  nav: ReactNode;
+  children: ReactNode;
+}) {
   const m = getMessages(locale);
   const published = publishedLessons().length;
   const planned = allLessons().length - published;
@@ -57,19 +28,22 @@ export function AppShell({ locale, children }: { locale: Locale; children: React
       <div className="shell">
         <header className="sh-menubar shell__menubar">
           <nav className="shell__menu" aria-label={m.menu.label}>
-            <Link href={withLocale(locale, "/")} className="sh-menubar__item">
+            <QuietLink href={withLocale(locale, "/")} className="sh-menubar__item">
               {m.menu.home}
-            </Link>
-            <Link href={lessonHref(locale, "start", "how-to-read")} className="sh-menubar__item">
+            </QuietLink>
+            <QuietLink
+              href={lessonHref(locale, "start", "how-to-read")}
+              className="sh-menubar__item"
+            >
               {m.menu.guide}
-            </Link>
+            </QuietLink>
           </nav>
           <div className="shell__menu-end">
             <LanguageSwitch />
             <NavToggle />
           </div>
         </header>
-        <SiteNav nodes={navNodes(locale)} />
+        {nav}
         <NavSplitter />
         <main id="main" className="shell__main sh-scroll">
           {children}

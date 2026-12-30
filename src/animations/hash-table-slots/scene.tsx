@@ -1,8 +1,7 @@
 "use client";
 
 // 해시 테이블 (DSA-006). 보라가 지금 다루는 키, 주황이 계산과 들여다보는 칸, 초록이 답이다. 키 옆의 작은 칸이 값(남은 개수)이다.
-import { Block, Pill, Say, ScenePlayer, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, scene, type StageView, type Tone } from "@/components/stage";
 import { COUNTS, describe, scenarios, type SlotsState } from "./frames";
 import { sumOf } from "./hash";
 import { calcActors, cellAt, shapeOf, tableActors } from "./hash-actors";
@@ -40,14 +39,13 @@ function draw(s: SlotsState, v: StageView, ko: boolean) {
             {...at}
             w={value.w}
             h={shape.h}
-            depth={v.pick(6, 4)}
             size={v.pick(21, 14)}
             label={String(COUNTS[e.key])}
             tone={i === s.look && s.result === "found" ? "done" : "teal"}
             lift={i === s.look && s.result === "found"}
           />
         ) : (
-          <Block key={`vs${i}`} {...at} w={value.w} h={shape.h} depth={0} tone="ghost" />
+          <Block key={`vs${i}`} {...at} w={value.w} h={shape.h} tone="ghost" />
         );
       })}
       {s.key
@@ -83,16 +81,8 @@ function draw(s: SlotsState, v: StageView, ko: boolean) {
   );
 }
 
-export function HashTableSlotsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "키를 계산해 칸으로 가기" : "From the key to its cell"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "키를 계산해 칸으로 가기", en: "From the key to its cell" },
+  { scenarios, describe },
+  draw,
+);

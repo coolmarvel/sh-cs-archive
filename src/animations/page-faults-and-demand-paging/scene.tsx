@@ -2,21 +2,11 @@
 
 // 페이지 부재, 요구 페이징과 SIGSEGV (레슨 page-faults-and-demand-paging).
 // 위 구역: 접근 명령 + 3단계(PTE -> 커널 처리기 -> VMA 영역). 아래: 오류 코드/통계 상자 둘 + 결과 알약.
-import {
-  Block,
-  Cross,
-  Pill,
-  ScenePlayer,
-  Wire,
-  Zone,
-  spread,
-  type StageView,
-} from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Cross, Pill, Wire, Zone, scene, spread, type StageView } from "@/components/stage";
 import { describe, scenarios, type PageFaultState } from "./frames";
 
 function actors(s: PageFaultState, v: StageView, ko: boolean) {
-  const pillSize = v.pick(16, 12);
+  const pillSize = v.pick(19, 13);
   const pillH = pillSize * 1.75;
   const topW = v.pick(860, 376);
   const topH = v.pick(196, 224);
@@ -62,11 +52,10 @@ function actors(s: PageFaultState, v: StageView, ko: boolean) {
         y={ptePos.y}
         w={nw}
         h={nh}
-        depth={v.pick(8, 5)}
         tone={s.pteTone}
         label={s.pteLabel}
         sub={s.pteSub}
-        size={v.pick(16, 12)}
+        size={v.pick(21, 15)}
       />
       <Block
         key="blk-kern"
@@ -74,12 +63,11 @@ function actors(s: PageFaultState, v: StageView, ko: boolean) {
         y={kernPos.y}
         w={nw}
         h={nh}
-        depth={v.pick(8, 5)}
         tone={s.kernelTone}
         lift={s.kernelTone === "focus" || s.kernelTone === "danger"}
         label={s.kernelLabel}
         sub={s.kernelSub}
-        size={v.pick(16, 12)}
+        size={v.pick(21, 15)}
       />
       <Block
         key="blk-vma"
@@ -87,13 +75,19 @@ function actors(s: PageFaultState, v: StageView, ko: boolean) {
         y={vmaPos.y}
         w={nw}
         h={nh}
-        depth={v.pick(8, 5)}
         tone={s.vmaTone}
-        label={s.showCross ? "" : s.vmaLabel}
-        sub={s.showCross ? undefined : s.vmaSub}
-        size={v.pick(16, 12)}
+        label={s.vmaLabel}
+        sub={s.vmaSub}
+        size={v.pick(21, 15)}
       />
-      {s.showCross && <Cross key="x-vma" x={vmaPos.x} y={vmaPos.y} r={v.pick(18, 13)} />}
+      {s.showCross && (
+        <Cross
+          key="x-vma"
+          x={vmaPos.x + nw / 2 - v.pick(4, 2)}
+          y={vmaPos.y - nh / 2 + v.pick(4, 2)}
+          r={v.pick(15, 10)}
+        />
+      )}
       <Wire
         key="w-pte-k"
         from={{ x: ptePos.x + nw / 2 + 4, y: ptePos.y }}
@@ -125,10 +119,9 @@ function actors(s: PageFaultState, v: StageView, ko: boolean) {
         y={statY}
         w={statW}
         h={statH}
-        depth={v.pick(6, 4)}
         tone={s.errorTone}
         label={s.errorCode}
-        size={v.pick(15, 12)}
+        size={v.pick(21, 15)}
       />
       <Block
         key="stat-rss"
@@ -136,14 +129,13 @@ function actors(s: PageFaultState, v: StageView, ko: boolean) {
         y={statY}
         w={statW}
         h={statH}
-        depth={v.pick(6, 4)}
         tone={s.rssPages > 5 && s.mode === "minor" ? "done" : "dark"}
         label={
           ko
             ? `상주 ${s.rssPages}페이지 | minflt ${s.minflt}`
             : `RSS ${s.rssPages} pages | minflt ${s.minflt}`
         }
-        size={v.pick(15, 12)}
+        size={v.pick(21, 15)}
       />
       <Pill
         key="verdict"
@@ -157,16 +149,8 @@ function actors(s: PageFaultState, v: StageView, ko: boolean) {
   );
 }
 
-export function PageFaultsAndDemandPagingScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "페이지 부재, 요구 페이징과 SIGSEGV" : "Page faults, demand paging, and SIGSEGV"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(state, view) => actors(state, view, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "페이지 부재, 요구 페이징과 SIGSEGV", en: "Page faults, demand paging, and SIGSEGV" },
+  { scenarios, describe },
+  actors,
+);

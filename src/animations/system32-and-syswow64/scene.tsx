@@ -6,12 +6,11 @@ import {
   Cross,
   Device,
   Say,
-  ScenePlayer,
   Wire,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   describe,
   resolve,
@@ -147,7 +146,6 @@ function FolderBox({
           y={at.y + v.pick(34, 44)}
           w={v.pick(212, 158)}
           h={v.pick(52, 42)}
-          depth={v.pick(8, 5)}
           size={v.pick(19, 13)}
           label={file}
           sub={size}
@@ -179,7 +177,7 @@ function Ask({ s, v, ko }: { s: AskState; v: StageView; ko: boolean }) {
         y={v.pick(84, 62)}
         w={v.pick(620, 364)}
         h={v.pick(58, 42)}
-        size={v.pick(24, 14)}
+        size={v.pick(24, 15)}
         label={`C:\\Windows\\${s.path}`}
         tone={s.path.startsWith("Sysnative") ? "violet" : "dark"}
       />
@@ -190,7 +188,7 @@ function Ask({ s, v, ko }: { s: AskState; v: StageView; ko: boolean }) {
         y={gate.y}
         w={v.pick(186, 146)}
         h={v.pick(112, 62)}
-        size={v.pick(21, 13.5)}
+        size={v.pick(21, 15)}
         mono={false}
         label={ko ? "리디렉터" : "redirector"}
         sub={work}
@@ -247,7 +245,7 @@ function Names({ s, v, ko }: { s: NameState; v: StageView; ko: boolean }) {
         y={gate.y}
         w={v.pick(186, 146)}
         h={v.pick(112, 62)}
-        size={v.pick(20, 13)}
+        size={v.pick(21, 15)}
         mono={!s.redirector}
         label={s.redirector ? (ko ? "리디렉터" : "redirector") : "System32"}
         sub={
@@ -290,16 +288,8 @@ function Names({ s, v, ko }: { s: NameState; v: StageView; ko: boolean }) {
   );
 }
 
-export function System32AndSyswow64Scene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "같은 경로가 두 폴더로 갈리는 까닭" : "How one path leads to two folders"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "ask" ? Ask({ s, v, ko }) : Names({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "같은 경로가 두 폴더로 갈리는 까닭", en: "How one path leads to two folders" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "ask" ? Ask({ s, v, ko }) : Names({ s, v, ko })),
+);

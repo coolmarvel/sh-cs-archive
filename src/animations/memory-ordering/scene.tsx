@@ -7,15 +7,14 @@ import {
   Block,
   Card,
   Pill,
-  ScenePlayer,
   Wire,
   Zone,
   cardHeight,
+  scene,
   type CardRow,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type CpuView, type MoState } from "./frames";
 
 const CPU_TONE: readonly Tone[] = ["active", "teal"];
@@ -61,7 +60,7 @@ function actors(s: MoState, v: StageView, ko: boolean) {
   // 카드 안 줄의 높이 (Card 와 같은 셈)
   const rowY = (k: number) =>
     cardY - cardH / 2 + size * 0.45 + size * 1.5 + (k + 0.5) * size * 1.55;
-  const slotY = bufY + v.pick(12, 9);
+  const slotY = bufY + v.pick(16, 13);
   const slotW = v.pick(120, 96);
   const slotH = v.pick(34, 26);
   const memRow = (name: string) => s.changed.includes(name) || s.read?.name === name;
@@ -134,7 +133,6 @@ function actors(s: MoState, v: StageView, ko: boolean) {
           y={cardY}
           w={cardW}
           size={size}
-          depth={v.pick(12, 6)}
           tone={CPU_TONE[i]}
           title={`CPU ${i}: ${c.thread}`}
           rows={rowsOf(c, s, i)}
@@ -149,7 +147,6 @@ function actors(s: MoState, v: StageView, ko: boolean) {
               y={slotY}
               w={slotW}
               h={slotH}
-              depth={v.pick(7, 4)}
               tone={CPU_TONE[i]}
               label={`${p.name} = ${p.value}`}
               size={v.pick(17, 13)}
@@ -167,7 +164,6 @@ function actors(s: MoState, v: StageView, ko: boolean) {
         y={memY}
         w={memW}
         size={size}
-        depth={v.pick(12, 6)}
         tone="dark"
         title={ko ? "메모리" : "Memory"}
         rows={s.memory.map((p) => ({
@@ -192,20 +188,11 @@ function actors(s: MoState, v: StageView, ko: boolean) {
   );
 }
 
-export function MemoryOrderingScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={
-        ko
-          ? "쓴 차례와 보이는 차례: 저장 버퍼"
-          : "Write order and visibility order: the store buffer"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: MoState, v) => actors(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  {
+    ko: "쓴 차례와 보이는 차례: 저장 버퍼",
+    en: "Write order and visibility order: the store buffer",
+  },
+  { scenarios, describe },
+  actors,
+);

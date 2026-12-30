@@ -1,8 +1,7 @@
 "use client";
 
 // 음수가 섞이면 (DSA-003). 파랑이 이번에 확정한 곳, 초록이 확정한 곳, 주황이 방금 적은 곳과 맞는 길, 빨강이 틀린 값과 지난 때다.
-import { Pill, Say, ScenePlayer, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Pill, Say, scene, type StageView, type Tone } from "@/components/stage";
 import { clockActors } from "../dijkstra-closest-first/clock-actors";
 import type { Id } from "../graph-dots-and-lines/graph";
 import { roadActors } from "../weighted-paths/road-actors";
@@ -148,16 +147,8 @@ function drawClock(s: NegativeState, v: StageView, ko: boolean) {
   );
 }
 
-export function NegativeEdgesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "음수가 섞이면" : "When a road goes below zero"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "clock" ? drawClock(s, v, ko) : drawMap(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "음수가 섞이면", en: "When a road goes below zero" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "clock" ? drawClock(s, v, ko) : drawMap(s, v, ko)),
+);

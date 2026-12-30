@@ -4,16 +4,16 @@
 import {
   Block,
   Pill,
+  SEAT,
   Say,
-  ScenePlayer,
   Shelf,
   Wire,
+  scene,
   spread,
   type Point,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { rim } from "../graph-dots-and-lines/graph-actors";
 import type { Id } from "../graph-dots-and-lines/graph";
 import { onPath } from "../dfs-one-way-down/walk";
@@ -29,7 +29,7 @@ import {
   type OrderState,
 } from "./frames";
 
-/** 일이 놓이는 자리: 가로 0 ~ 3, 세로 0 ~ 2 */
+/** 일이 놓이는 자리: 가로 0 ~ 3, 세로 0 ~ 2. 좁은 화면에서는 볶기를 당겨 두 화살표가 엇갈릴 자리를 낸다 */
 const SPOT: Readonly<Record<Id, readonly [number, number]>> = {
   shop: [0, 0],
   fry: [1.5, 0],
@@ -61,12 +61,14 @@ function draw(s: OrderState, v: StageView, ko: boolean) {
   const lane = v.pick(48, 34);
   const top = (v.h - (2 * row + h + gap + lineH + pill)) / 2 + h / 2;
   const y = flat ? v.cy + v.pick(64, 48) : top + 2 * row + h / 2 + gap + lineH / 2;
-  const depth = v.pick(8, 5);
   const slot = (id: Id) => spread(v.cx, JOBS.length, step, s.line.indexOf(id));
   const at = (id: Id): Point =>
     flat
       ? { x: slot(id), y }
-      : { x: v.cx + (SPOT[id][0] - 1.5) * v.pick(220, 100), y: top + SPOT[id][1] * row };
+      : {
+          x: v.cx + (SPOT[id][0] - (v.narrow && id === "fry" ? 1.8 : 1.5)) * v.pick(220, 100),
+          y: top + SPOT[id][1] * row,
+        };
   const placed = (id: Id) => s.line.includes(id);
   const here = s.path[s.path.length - 1];
   const fresh = s.view !== "exit" && !s.end && !s.loop ? s.out : null;
@@ -91,7 +93,9 @@ function draw(s: OrderState, v: StageView, ko: boolean) {
     const p = at(a);
     const q = at(b);
     if (!flat) {
-      const end = rim(p, q, w, h, v.pick(12, 7));
+      // 비스듬히 오는 것은 곧게 오는 것과 다른 자리로 들어간다
+      const aim = { x: q.x, y: q.y + (p.x === q.x ? 0 : Math.sign(p.y - q.y) * h * 0.22) };
+      const end = rim(p, aim, w, h);
       const part = (k: number) => ({ x: p.x + (end.x - p.x) * k, y: p.y + (end.y - p.y) * k });
       return [p, part(1 / 3), part(2 / 3), end];
     }
@@ -102,12 +106,12 @@ function draw(s: OrderState, v: StageView, ko: boolean) {
       .indexOf(arrow);
     const x1 = p.x + v.pick(30, 16);
     const x2 = q.x + v.pick(-32, -17) + turn * v.pick(28, 16);
-    const high = y - h / 2 - depth - level(arrow) * lane;
+    const high = y - h / 2 - level(arrow) * lane;
     return [
       { x: x1, y: y - h / 2 },
       { x: x1, y: high },
       { x: x2, y: high },
-      { x: x2, y: y - h / 2 - depth - v.pick(4, 2) },
+      { x: x2, y: y - h / 2 },
     ];
   };
   const count = s.line.filter(Boolean).length;
@@ -131,6 +135,12 @@ function draw(s: OrderState, v: StageView, ko: boolean) {
           />
         );
       })}
+      <Shelf
+        key="lineShelf"
+        x={v.cx}
+        y={y + lineH / 2 + SEAT}
+        w={JOBS.length * step + v.pick(14, 6)}
+      />
       {JOBS.map((id) => {
         const p = at(id);
         return (
@@ -140,7 +150,6 @@ function draw(s: OrderState, v: StageView, ko: boolean) {
             y={p.y}
             w={w}
             h={h}
-            depth={depth}
             size={flat ? v.pick(20, 13) : v.pick(22, 14)}
             label={name(id)}
             sub={s.view === "exit" || placed(id) ? undefined : String(s.waits[id])}
@@ -159,12 +168,6 @@ function draw(s: OrderState, v: StageView, ko: boolean) {
           dim
         />
       )}
-      <Shelf
-        key="lineShelf"
-        x={v.cx}
-        y={y + lineH / 2 + v.pick(10, 8)}
-        w={JOBS.length * step + v.pick(14, 6)}
-      />
       {flat
         ? null
         : s.line.map((id, i) =>
@@ -175,8 +178,7 @@ function draw(s: OrderState, v: StageView, ko: boolean) {
                 y={y}
                 w={slotW}
                 h={lineH}
-                depth={v.pick(7, 4)}
-                size={v.pick(20, 13)}
+                size={v.pick(21, 15)}
                 label={name(id)}
                 tone={id === fresh ? "active" : "done"}
                 from={at(id)}
@@ -188,7 +190,6 @@ function draw(s: OrderState, v: StageView, ko: boolean) {
                 y={y}
                 w={slotW}
                 h={lineH}
-                depth={0}
                 tone="ghost"
               />
             ),
@@ -237,16 +238,8 @@ function draw(s: OrderState, v: StageView, ko: boolean) {
   );
 }
 
-export function TopologicalSortScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "먼저 할 것부터 한 줄로" : "First things first, in one line"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "먼저 할 것부터 한 줄로", en: "First things first, in one line" },
+  { scenarios, describe },
+  draw,
+);

@@ -4,14 +4,14 @@
 import {
   Block,
   Pill,
+  SEAT,
   Say,
-  ScenePlayer,
   Shelf,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { queueActors } from "../bfs-ring-by-ring/queue-actors";
 import { MAP, type Id } from "../graph-dots-and-lines/graph";
 import { graphActors, mapPlace } from "../graph-dots-and-lines/graph-actors";
@@ -92,7 +92,7 @@ function drawFlood(s: MarkState, v: StageView, ko: boolean) {
   const height = (n: number) => Math.max(v.pick(14, 10), (n / FLOOD[FLOOD.length - 1]) * maxH);
   return (
     <>
-      <Shelf key="shelf" x={v.cx} y={base + 8} w={FLOOD.length * step + v.pick(10, 4)} />
+      <Shelf key="shelf" x={v.cx} y={base + SEAT} w={FLOOD.length * step + v.pick(10, 4)} />
       {FLOOD.map((_, i) => (
         <Say
           key={`round${i}`}
@@ -122,7 +122,6 @@ function drawFlood(s: MarkState, v: StageView, ko: boolean) {
             y={base - h / 2}
             w={w}
             h={h}
-            depth={v.pick(8, 5)}
             tone={last && i > 0 ? "danger" : "idle"}
             from={{ x, y: base }}
           />,
@@ -141,18 +140,8 @@ function drawFlood(s: MarkState, v: StageView, ko: boolean) {
   );
 }
 
-export function BfsMarkOnEntryScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={
-        ko ? "언제 표시하느냐에 달린 줄의 길이" : "When you mark decides how long the queue gets"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "flood" ? drawFlood(s, v, ko) : drawQueue(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "언제 표시하느냐에 달린 줄의 길이", en: "When you mark decides how long the queue gets" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "flood" ? drawFlood(s, v, ko) : drawQueue(s, v, ko)),
+);

@@ -6,18 +6,17 @@ import {
   Block,
   Card,
   Pill,
-  ScenePlayer,
   Zone,
   cardHeight,
+  scene,
   spread,
   type StageView,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type TlbPcidState } from "./frames";
 
 function actors(s: TlbPcidState, v: StageView, ko: boolean) {
-  const cardSize = v.pick(16, 12);
-  const pillSize = v.pick(16, 12);
+  const cardSize = v.pick(20, 14);
+  const pillSize = v.pick(19, 13);
   const pillH = pillSize * 1.75;
   const cpuW = v.pick(228, 174);
   const cpuH = cardHeight(2, cardSize, true);
@@ -71,7 +70,6 @@ function actors(s: TlbPcidState, v: StageView, ko: boolean) {
         y={cpuPos.y}
         w={cpuW}
         size={cardSize}
-        depth={v.pick(10, 6)}
         tone={s.proc === "A" ? "active" : "teal"}
         title={ko ? `CPU: 프로세스 ${s.proc}` : `CPU: Process ${s.proc}`}
         rows={[
@@ -96,12 +94,11 @@ function actors(s: TlbPcidState, v: StageView, ko: boolean) {
           y={slotY}
           w={slotW}
           h={slotH}
-          depth={v.pick(8, 5)}
           tone={slot.tone}
           lift={Boolean(slot.lift)}
           label={slot.map}
           sub={slot.tag}
-          size={v.pick(15, 12)}
+          size={v.pick(20.5, 15)}
         />
       ))}
       <Block
@@ -110,12 +107,11 @@ function actors(s: TlbPcidState, v: StageView, ko: boolean) {
         y={ptPos.y}
         w={ptW}
         h={ptH}
-        depth={v.pick(8, 5)}
         tone={s.tableWalkOn ? "focus" : "dark"}
         lift={s.tableWalkOn}
         label={ko ? "페이지 표 (RAM)" : "Page table (RAM)"}
         sub={s.tableNote}
-        size={v.pick(16, 12)}
+        size={v.pick(21, 15)}
       />
       <Block
         key="stat-hit"
@@ -123,12 +119,11 @@ function actors(s: TlbPcidState, v: StageView, ko: boolean) {
         y={statY}
         w={v.pick(248, 174)}
         h={statH}
-        depth={v.pick(6, 4)}
         tone={s.hits > 0 ? "done" : "dark"}
         label={
           ko ? `TLB 적중 ${s.hits} | 부재 ${s.misses}` : `TLB hit ${s.hits} | miss ${s.misses}`
         }
-        size={v.pick(16, 12)}
+        size={v.pick(20, 15)}
       />
       <Block
         key="stat-walk"
@@ -136,10 +131,9 @@ function actors(s: TlbPcidState, v: StageView, ko: boolean) {
         y={statY}
         w={v.pick(248, 174)}
         h={statH}
-        depth={v.pick(6, 4)}
         tone={s.walks >= 2 ? "danger" : s.walks === 1 ? "focus" : "dark"}
         label={ko ? `표 걷기: ${s.walks}회` : `Table walks: ${s.walks}`}
-        size={v.pick(16, 12)}
+        size={v.pick(20, 15)}
       />
       <Pill
         key="verdict"
@@ -153,16 +147,8 @@ function actors(s: TlbPcidState, v: StageView, ko: boolean) {
   );
 }
 
-export function TlbAndPcidScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "TLB 적중, 문맥 교환과 PCID" : "TLB hits, context switches, and PCID"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(state, view) => actors(state, view, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "TLB 적중, 문맥 교환과 PCID", en: "TLB hits, context switches, and PCID" },
+  { scenarios, describe },
+  actors,
+);

@@ -1,7 +1,7 @@
-// 장면 캔버스의 크기와 글자 폭 어림 (ADR-0015). 모든 레슨의 장면은 이 두 크기 가운데 하나로만 그린다.
+// 장면 캔버스의 크기와 글자 크기 맞추기 (ADR-0015). 모든 레슨의 장면은 이 두 크기 가운데 하나로만 그린다.
 // 자바로 치면 모든 장면이 함께 쓰는 상수 클래스다. 장면마다 크기를 정하던 layout.ts 를 대신한다.
 
-import { textUnits } from "@/lib/text-units";
+import { textUnits } from "./letters";
 
 export { textUnits };
 

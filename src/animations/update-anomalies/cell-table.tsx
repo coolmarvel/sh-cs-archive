@@ -91,7 +91,6 @@ export function drawTables(tables: readonly CellTable[]): ReactElement[] {
             y={at.y}
             w={t.cols[c].w}
             h={t.size * 1.9}
-            depth={t.size * 0.2}
             size={t.size}
             mono={false}
             tone={cell.text === undefined ? "ghost" : (cell.tone ?? "idle")}

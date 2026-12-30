@@ -2,8 +2,7 @@
 
 // 연결 리스트: 다음 자리를 적어 둔 노드 (DSA-010). 노드 위의 수는 그 노드의 주소, 안의 작은 글자는 적힌 다음 주소다.
 // 흩어 놓은 것은 실제로도 붙어 있지 않을 수 있다는 뜻이다. 선은 적힌 주소가 가리키는 곳이다.
-import { Block, Pill, Say, ScenePlayer, Wire, spread, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, Wire, scene, spread, type StageView } from "@/components/stage";
 import {
   BOTH,
   HEAD,
@@ -16,7 +15,7 @@ import {
 } from "./frames";
 
 function drawOne(s: OneWayState, v: StageView, ko: boolean) {
-  const box = { w: v.pick(172, 138), h: v.pick(92, 64) };
+  const box = { w: v.pick(172, 124), h: v.pick(92, 58) };
   const spots = v.pick(
     [
       { x: 214, y: 268 },
@@ -46,8 +45,8 @@ function drawOne(s: OneWayState, v: StageView, ko: boolean) {
       />
       <Wire
         key="start"
-        from={{ x: head.x, y: head.y + head.h / 2 + 8 }}
-        to={{ x: spots[0].x, y: spots[0].y - box.h / 2 - v.pick(48, 32) }}
+        from={{ x: head.x + v.pick(0, 20), y: head.y + head.h / 2 }}
+        to={{ x: spots[0].x + v.pick(0, 20), y: spots[0].y - box.h / 2 }}
         tone={s.head || s.hops === 0 ? "active" : "idle"}
         active={s.head || s.hops === 0}
         arrow
@@ -55,21 +54,18 @@ function drawOne(s: OneWayState, v: StageView, ko: boolean) {
       {NODES.slice(0, -1).map((n, i) => {
         const a = spots[i];
         const b = spots[i + 1];
-        const down = b.y > a.y;
-        const right = b.x > a.x;
+        const down = b.y > a.y ? 1 : -1;
+        const right = b.x > a.x ? 1 : -1;
         return (
           <Wire
             key={`next${n.at}`}
             from={v.pick(
-              { x: a.x + box.w / 2 - 24, y: a.y + (down ? box.h / 2 + 8 : -box.h / 2 - 28) },
-              { x: a.x + (right ? 1 : -1) * 30, y: a.y + box.h / 2 + 6 },
+              { x: a.x + 34, y: a.y + (down * box.h) / 2 },
+              { x: a.x + (right * box.w) / 2, y: a.y + 10 },
             )}
             to={v.pick(
-              {
-                x: b.x - box.w / 2 + (down ? 46 : 40),
-                y: b.y + (down ? -box.h / 2 - 46 : box.h / 2 + 10),
-              },
-              { x: b.x + (right ? -1 : 1) * (box.w / 2 + 12), y: b.y - 8 },
+              { x: b.x - 26, y: b.y - (down * box.h) / 2 },
+              { x: b.x - (right * box.w) / 2, y: b.y - 10 },
             )}
             tone={s.hops === i + 1 ? "active" : "idle"}
             active={s.hops === i + 1}
@@ -104,10 +100,11 @@ function drawOne(s: OneWayState, v: StageView, ko: boolean) {
       {NODES.map((n, i) => (
         <Say
           key={`at${n.at}`}
-          x={spots[i].x}
-          y={spots[i].y - box.h / 2 - v.pick(28, 19)}
+          x={spots[i].x - box.w / 2 + 2}
+          y={spots[i].y - box.h / 2 - v.pick(16, 11)}
           size={v.pick(18, 13)}
           mono
+          anchor="start"
           text={String(n.at)}
           dim
         />
@@ -138,7 +135,7 @@ function drawTwo(s: TwoWayState, v: StageView, ko: boolean) {
         y={v.pick(124, p.y)}
         w={v.pick(132, 92)}
         h={v.pick(58, 40)}
-        size={v.pick(20, 15)}
+        size={v.pick(21, 15)}
         mono={false}
         label={label}
         tone={s.at === i && s.hops === 0 && s.want !== null ? "focus" : "dark"}
@@ -249,16 +246,8 @@ function drawTwo(s: TwoWayState, v: StageView, ko: boolean) {
 const draw = (s: LinkedState, v: StageView, ko: boolean) =>
   s.kind === "one" ? drawOne(s, v, ko) : drawTwo(s, v, ko);
 
-export function LinkedListNodesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "주소를 따라가는 연결 리스트" : "A linked list, followed by address"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "주소를 따라가는 연결 리스트", en: "A linked list, followed by address" },
+  { scenarios, describe },
+  draw,
+);

@@ -8,14 +8,13 @@ import {
   Block,
   Card,
   Pill,
-  ScenePlayer,
   Wire,
   Zone,
   cardHeight,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   LISTING,
   WHO,
@@ -68,13 +67,13 @@ export function actors(s: RmwState, v: StageView, ko: boolean) {
   const countY = v.pick(122, 42);
   const countW = v.pick(180, 110);
   const countH = v.pick(80, 56);
-  const cardSize = v.pick(17, 13);
+  const cardSize = v.pick(20, 14);
   const cardW = v.pick(200, 168);
   const cardH = cardHeight(2, cardSize, true);
   const cardX = (w: Who) => v.cx + (w === "T1" ? -1 : 1) * v.pick(330, 96);
   const cardY = v.pick(140, 154);
   // CPU 구역은 실행 중인 스레드의 카드를 둘러싼다. 위쪽에 이름 자리를 둔다
-  const zoneTop = v.pick(44, 34);
+  const zoneTop = v.pick(52, 38);
   const zoneW = cardW + v.pick(30, 12);
   const zoneH = cardH + zoneTop + v.pick(12, 8);
   const zoneY = cardY - cardH / 2 - zoneTop + zoneH / 2;
@@ -148,11 +147,10 @@ export function actors(s: RmwState, v: StageView, ko: boolean) {
           y={rowY(i)}
           w={rowW}
           h={rowH}
-          depth={v.pick(7, 5)}
           tone={ranRow.has(i) ? "active" : "idle"}
           lift={ranRow.has(i)}
           label={line}
-          size={v.pick(18, 12.5)}
+          size={v.pick(18, 13)}
         />
       ))}
       {WHO.map((w) => (
@@ -162,7 +160,6 @@ export function actors(s: RmwState, v: StageView, ko: boolean) {
           y={chipY(s.t[w])}
           w={chipW}
           h={v.pick(34, 28)}
-          depth={v.pick(6, 4)}
           tone={CHIP_TONE[s.t[w].state]}
           label={w}
           size={v.pick(17, 13)}
@@ -209,22 +206,14 @@ export function actors(s: RmwState, v: StageView, ko: boolean) {
         y={pillY}
         text={pillText}
         tone={lost(s) > 0 ? "danger" : s.summary ? "done" : "idle"}
-        size={v.pick(17, 12.5)}
+        size={v.pick(18, 12.5)}
       />
     </>
   );
 }
 
-export function ReadModifyWriteScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "count = count + 1 의 세 걸음" : "The three steps of count = count + 1"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: RmwState, v) => actors(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "count = count + 1 의 세 걸음", en: "The three steps of count = count + 1" },
+  { scenarios, describe },
+  actors,
+);

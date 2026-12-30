@@ -1,8 +1,7 @@
 "use client";
 
 // 열린 주소법 (DSA-006). 보라가 넣거나 찾는 키, 주황이 들여다본 칸, 초록이 찾은 키, 빨강이 뭉치다.
-import { ScenePlayer, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { scene, type StageView, type Tone } from "@/components/stage";
 import { sumOf } from "../hash-table-slots/hash";
 import { calcActors, shapeOf } from "../hash-table-slots/hash-actors";
 import { flatActors } from "./flat-actors";
@@ -59,16 +58,8 @@ function draw(s: OpenState, v: StageView, ko: boolean) {
   );
 }
 
-export function OpenAddressingScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "차 있으면 다음 칸" : "If it is taken, the next cell"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "차 있으면 다음 칸", en: "If it is taken, the next cell" },
+  { scenarios, describe },
+  draw,
+);

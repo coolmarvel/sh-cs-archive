@@ -1,9 +1,8 @@
 "use client";
 
 // 답을 적어 두기 (DSA-008). 파랑이 답을 기다리는 물음, 초록이 답을 얻은 것과 적어 둔 것, 주황이 방금 적거나 답을 낸 것, 보라가 종이에서 꺼낸 것이다.
-import { Block, Pill, Say, ScenePlayer, Shelf, Wire, spread } from "@/components/stage";
+import { Block, Pill, SEAT, Say, Shelf, Wire, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { LEVELS, treeActors } from "../repeated-subproblems/tree-actors";
 import { TOP, ways } from "../repeated-subproblems/stairs";
 import { describe, scenarios, type MemoState } from "./frames";
@@ -36,7 +35,6 @@ function sheet(
         y={y}
         w={w}
         h={h}
-        depth={v.pick(6, 4)}
         size={v.pick(23, 17)}
         label={c.answer === undefined ? "?" : String(c.answer)}
         sub={c.name}
@@ -108,7 +106,7 @@ function wait(s: Of<"wait">, v: StageView, ko: boolean) {
   const top = s.stack.length - 1;
   return (
     <>
-      <Shelf key="floor" x={v.cx} y={floor + v.pick(6, 5)} w={w + v.pick(70, 40)} />
+      <Shelf key="floor" x={v.cx} y={floor + SEAT} w={w + v.pick(70, 40)} />
       {s.stack.map((n, i) => (
         <Block
           key={`q${n}`}
@@ -116,7 +114,6 @@ function wait(s: Of<"wait">, v: StageView, ko: boolean) {
           y={y(i)}
           w={w}
           h={h}
-          depth={v.pick(10, 6)}
           size={v.pick(23, 16)}
           mono={false}
           label={
@@ -228,7 +225,6 @@ function limit(s: Of<"limit">, v: StageView, ko: boolean) {
             y={at(m.key).y}
             w={w}
             h={h}
-            depth={v.pick(8, 5)}
             size={v.pick(21, 15)}
             mono={false}
             label={
@@ -274,18 +270,9 @@ function limit(s: Of<"limit">, v: StageView, ko: boolean) {
   );
 }
 
-export function MemoizationScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "답을 적어 두고 꺼내 쓰기" : "Writing answers down and reading them back"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.view === "notes" ? notes(s, v, ko) : s.view === "wait" ? wait(s, v, ko) : limit(s, v, ko)
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "답을 적어 두고 꺼내 쓰기", en: "Writing answers down and reading them back" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.view === "notes" ? notes(s, v, ko) : s.view === "wait" ? wait(s, v, ko) : limit(s, v, ko),
+);

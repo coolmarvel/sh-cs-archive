@@ -6,14 +6,13 @@
 import {
   Card,
   Pill,
-  ScenePlayer,
   Wire,
   cardHeight,
+  scene,
   type CardRow,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type Line, type ThreadView, type VisState } from "./frames";
 
 const TONE: readonly Tone[] = ["active", "teal"];
@@ -135,7 +134,6 @@ function actors(s: VisState, v: StageView, ko: boolean) {
           y={cardY}
           w={cardW}
           size={size}
-          depth={v.pick(12, 6)}
           tone={TONE[i]}
           title={title(t, i, ko)}
           rows={rowsOf(t, s, i, ko)}
@@ -147,7 +145,6 @@ function actors(s: VisState, v: StageView, ko: boolean) {
         y={memY}
         w={memW}
         size={size}
-        depth={v.pick(12, 6)}
         tone="dark"
         title={ko ? "메모리" : "Memory"}
         rows={s.memory.map((p) => ({
@@ -180,16 +177,8 @@ function actors(s: VisState, v: StageView, ko: boolean) {
   );
 }
 
-export function VisibilityAndAtomicityScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "보이는 것과 끼어들지 못하는 것" : "Visible is not indivisible"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: VisState, v) => actors(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "보이는 것과 끼어들지 못하는 것", en: "Visible is not indivisible" },
+  { scenarios, describe },
+  actors,
+);

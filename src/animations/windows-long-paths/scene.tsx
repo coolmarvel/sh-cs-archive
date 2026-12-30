@@ -8,11 +8,10 @@ import {
   Device,
   Pill,
   Say,
-  ScenePlayer,
   Wire,
+  scene,
   type StageView,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   INSIDE,
   LIMIT,
@@ -43,8 +42,7 @@ function Length({ s, v, ko }: { s: LengthState; v: StageView; ko: boolean }) {
         y={top}
         w={place}
         h={v.pick(52, 34)}
-        depth={v.pick(8, 5)}
-        size={v.pick(21, 12.5)}
+        size={v.pick(21, 13.5)}
         label={s.place}
         tone="active"
       />
@@ -54,8 +52,7 @@ function Length({ s, v, ko }: { s: LengthState; v: StageView; ko: boolean }) {
         y={v.pick(top, 86)}
         w={inside}
         h={v.pick(52, 34)}
-        depth={v.pick(8, 5)}
-        size={v.pick(19, 13)}
+        size={v.pick(21, 13.5)}
         mono={false}
         label={ko ? `폴더와 파일 이름 ${INSIDE}자` : `folders and a name: ${INSIDE}`}
         tone="teal"
@@ -64,29 +61,26 @@ function Length({ s, v, ko }: { s: LengthState; v: StageView; ko: boolean }) {
         key="barPlace"
         x={x(s.place.length / 2)}
         y={bar.y}
-        w={s.place.length * px}
+        w={s.place.length * px - 2}
         h={bar.h}
-        depth={v.pick(7, 4)}
         tone="active"
       />
       <Block
         key="barInside"
         x={x(s.place.length + INSIDE / 2)}
         y={bar.y}
-        w={INSIDE * px}
+        w={INSIDE * px - 2}
         h={bar.h}
-        depth={v.pick(7, 4)}
         size={v.pick(20, 14)}
         label={`${total}`}
         tone={ok ? "teal" : "danger"}
       />
       <Block
         key="barEnd"
-        x={x(total - 0.5)}
+        x={x(total - 1) + v.pick(4, 3)}
         y={bar.y}
         w={v.pick(6, 4)}
         h={bar.h}
-        depth={v.pick(7, 4)}
         tone="violet"
       />
       <Wire
@@ -95,6 +89,7 @@ function Length({ s, v, ko }: { s: LengthState; v: StageView; ko: boolean }) {
         to={{ x: x(LIMIT), y: bar.y + v.pick(46, 32) }}
         tone={ok ? "focus" : "danger"}
         active
+        free
       />
       <Say
         key="limitName"
@@ -282,16 +277,8 @@ function Switches({ s, v, ko }: { s: SwitchState; v: StageView; ko: boolean }) {
   );
 }
 
-export function WindowsLongPathsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "260자의 벽과 지나가는 길" : "The wall at 260 and ways past it"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "length" ? Length({ s, v, ko }) : Switches({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "260자의 벽과 지나가는 길", en: "The wall at 260 and ways past it" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "length" ? Length({ s, v, ko }) : Switches({ s, v, ko })),
+);

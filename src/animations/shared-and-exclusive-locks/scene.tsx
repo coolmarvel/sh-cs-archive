@@ -1,8 +1,7 @@
 "use client";
 
 // 초록이 잠금이 걸리는 줄, 청록이 함께 붙든 쪽, 주황이 혼자 붙든 쪽, 빨강이 기다리는 쪽과 오류, 점선이 빈 자리다 (DB-006).
-import { ScenePlayer, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { scene, type StageView } from "@/components/stage";
 import { drawLanes, type Lane, type Token } from "../row-locks/lanes";
 import type { RowMode } from "../row-locks/lock-table";
 import { describe, scenarios, type ShareState, type Who } from "./frames";
@@ -71,16 +70,8 @@ function draw(s: ShareState, v: StageView, ko: boolean) {
   return drawLanes(v, [lane], { seats: 2, line: 2 }, ko);
 }
 
-export function SharedAndExclusiveLocksScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "함께 붙들기와 혼자 붙들기" : "Holding together and holding alone"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "함께 붙들기와 혼자 붙들기", en: "Holding together and holding alone" },
+  { scenarios, describe },
+  draw,
+);

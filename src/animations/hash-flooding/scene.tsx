@@ -1,8 +1,7 @@
 "use client";
 
 // 일부러 만든 충돌 (DSA-006). 보라가 지금 계산을 보이는 낱말, 빨강이 몰린 사슬, 파랑이 흩어진 키다.
-import { Block, Pill, Say, ScenePlayer, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, scene, type StageView } from "@/components/stage";
 import { calcActors, shapeOf, tableActors, waitingActors } from "../hash-table-slots/hash-actors";
 import { MANY, describe, hashOf, pileCost, scenarios, type FloodState } from "./frames";
 
@@ -104,16 +103,8 @@ function draw(s: FloodState, v: StageView, ko: boolean) {
   );
 }
 
-export function HashFloodingScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "골라 보낸 키와 비밀 수" : "Chosen keys and a secret number"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "골라 보낸 키와 비밀 수", en: "Chosen keys and a secret number" },
+  { scenarios, describe },
+  draw,
+);

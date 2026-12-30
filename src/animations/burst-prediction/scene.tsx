@@ -2,8 +2,7 @@
 
 // 다음 버스트 짐작하기 (OS-018). 칸 여덟 개에 실제 버스트 막대(청록)와 그때의 예측 알약(보라)을 함께 세운다.
 // 막대 높이와 알약 높이는 같은 눈금이라, 알약이 막대 꼭대기에서 멀수록 예측이 빗나간 것이다. 맨 위 알약은 이번 단계의 식.
-import { Block, Pill, Say, ScenePlayer, Zone, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, Zone, scene, type StageView } from "@/components/stage";
 import { BURSTS, describe, scenarios, type PredictState } from "./frames";
 
 function actors(s: PredictState, v: StageView, ko: boolean) {
@@ -16,7 +15,6 @@ function actors(s: PredictState, v: StageView, ko: boolean) {
   const bar = v.pick(44, 28);
   const pill = v.pick(15, 12);
   const top = base - 14 * k;
-  const newest = s.formula ? s.actual.length - 1 : -1;
   const head = s.formula
     ? `${ko ? "다음" : "next"} = ${s.formula.a} * ${s.formula.t} + ${s.formula.rest} * ${s.formula.prev} = ${s.formula.next}`
     : s.error
@@ -34,7 +32,7 @@ function actors(s: PredictState, v: StageView, ko: boolean) {
         y={v.pick(58, 40)}
         text={head}
         tone={s.error ? "done" : "active"}
-        size={v.pick(17, 12)}
+        size={v.pick(18, 12.5)}
         mono
       />
       <Zone
@@ -46,16 +44,7 @@ function actors(s: PredictState, v: StageView, ko: boolean) {
         tone="ghost"
       />
       {s.actual.map((t, i) => (
-        <Block
-          key={`t${i}`}
-          x={sx(i)}
-          y={base - (t * k) / 2}
-          w={bar}
-          h={t * k}
-          depth={v.pick(7, 4)}
-          tone="teal"
-          lift={i === newest}
-        />
+        <Block key={`t${i}`} x={sx(i)} y={base - (t * k) / 2} w={bar} h={t * k} tone="teal" />
       ))}
       {s.actual.map((t, i) => (
         <Say
@@ -97,20 +86,11 @@ function actors(s: PredictState, v: StageView, ko: boolean) {
   );
 }
 
-export function BurstPredictionScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={
-        ko
-          ? "지수 평균으로 다음 버스트 짐작하기"
-          : "Guessing the next burst with an exponential average"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s: PredictState, v) => actors(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  {
+    ko: "지수 평균으로 다음 버스트 짐작하기",
+    en: "Guessing the next burst with an exponential average",
+  },
+  { scenarios, describe },
+  actors,
+);

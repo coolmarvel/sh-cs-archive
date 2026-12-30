@@ -1,8 +1,7 @@
 "use client";
 
 // 안정 정렬 (DSA-005). 보라와 청록이 값이 같은 두 짝, 주황이 방금 맞바꾼 둘, 빨강이 차례가 뒤집힌 둘이다.
-import { Pill, Say, ScenePlayer, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Pill, Say, scene, type StageView, type Tone } from "@/components/stage";
 import { rowActors, slotX, type RowLook } from "../insertion-sort/card-actors";
 import type { Card } from "../insertion-sort/cards";
 import { describe, scenarios, type StableState } from "./frames";
@@ -64,16 +63,8 @@ function draw(s: StableState, v: StageView, ko: boolean) {
   );
 }
 
-export function StableSortScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "값이 같은 것끼리의 차례" : "The order among equals"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "값이 같은 것끼리의 차례", en: "The order among equals" },
+  { scenarios, describe },
+  draw,
+);

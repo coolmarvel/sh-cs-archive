@@ -4,14 +4,14 @@
 import {
   Block,
   Pill,
+  SEAT,
   Say,
-  ScenePlayer,
   Shelf,
   Wire,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { nameOf } from "../insertion-sort/cards";
 import { START, describe, scenarios, type SortState } from "./frames";
 
@@ -80,7 +80,6 @@ function draw(s: SortState, v: StageView, ko: boolean) {
               y={rowY(k)}
               w={2 ** k * step - (step - w)}
               h={h}
-              depth={0}
               tone="ghost"
             />
           );
@@ -91,7 +90,7 @@ function draw(s: SortState, v: StageView, ko: boolean) {
           <Shelf
             key={`s${k}-${g}`}
             x={middle(k, g)}
-            y={rowY(k) + h / 2 + v.pick(8, 7)}
+            y={rowY(k) + h / 2 + SEAT}
             w={line.length * step + v.pick(4, 1)}
           />
         )),
@@ -107,7 +106,6 @@ function draw(s: SortState, v: StageView, ko: boolean) {
                 y={p.y}
                 w={w}
                 h={h}
-                depth={v.pick(7, 4)}
                 size={v.pick(23, 16)}
                 label={nameOf(c)}
                 tone={tone(k, line[0].id)}
@@ -130,16 +128,8 @@ function draw(s: SortState, v: StageView, ko: boolean) {
   );
 }
 
-export function MergeSortScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "옆끼리 합쳐 두 배씩 긴 줄 만들기" : "Merging neighbors into lines twice as long"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "옆끼리 합쳐 두 배씩 긴 줄 만들기", en: "Merging neighbors into lines twice as long" },
+  { scenarios, describe },
+  draw,
+);

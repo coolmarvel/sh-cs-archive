@@ -1,9 +1,8 @@
 "use client";
 
-// 레드블랙 트리에 넣기 (DSA-009). 빨강과 검정은 노드의 색, 떠 있는 것은 이번에 넣은 노드,
+// 레드블랙 트리에 넣기 (DSA-009). 빨강과 검정은 노드의 색, 흰 테를 두른 것은 이번에 넣은 노드,
 // 주황 이름표는 삼촌이다. 점선 상자는 빈자리이고 검정으로 친다.
-import { Block, Pill, Say, ScenePlayer, Wire, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, Wire, scene, type StageView } from "@/components/stage";
 import { nodeSize, treeActors, treePlace } from "../bst-find-and-insert/tree-actors";
 import { describe, scenarios, type InsertState } from "./frames";
 
@@ -55,9 +54,7 @@ function draw(s: InsertState, v: StageView, ko: boolean) {
           tone="idle"
         />
       ) : null}
-      {holeAt ? (
-        <Block key="hole" x={holeAt.x} y={holeAt.y} w={w} h={h} depth={0} tone="ghost" />
-      ) : null}
+      {holeAt ? <Block key="hole" x={holeAt.x} y={holeAt.y} w={w} h={h} tone="ghost" /> : null}
       {uncleAt ? (
         <Say
           key="uncle"
@@ -80,16 +77,8 @@ function draw(s: InsertState, v: StageView, ko: boolean) {
   );
 }
 
-export function RedBlackInsertScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "빨강으로 넣고, 겹치면 고친다" : "Insert red, repair if two meet"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "빨강으로 넣고, 겹치면 고친다", en: "Insert red, repair if two meet" },
+  { scenarios, describe },
+  draw,
+);

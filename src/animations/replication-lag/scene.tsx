@@ -7,14 +7,14 @@ import {
   Cross,
   Gauge,
   Pill,
+  SEAT,
   Say,
-  ScenePlayer,
   Shelf,
   Zone,
+  scene,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   PLACES,
   VALUES,
@@ -78,7 +78,7 @@ function draw(s: LagState, v: StageView, ko: boolean) {
     <Shelf
       key="shelf"
       x={(left + right) / 2}
-      y={tape + v.pick(30, 24)}
+      y={tape + v.pick(25, 20) + SEAT}
       w={right - left + v.pick(16, 10)}
     />,
     ...VALUES.slice(1, s.end + 1).map((value, i) => (
@@ -88,8 +88,7 @@ function draw(s: LagState, v: StageView, ko: boolean) {
         y={tape}
         w={step - v.pick(12, 7)}
         h={v.pick(50, 40)}
-        depth={v.pick(9, 5)}
-        size={v.pick(22, 14)}
+        size={v.pick(22, 15)}
         tone={i < s.at.replay ? "done" : "focus"}
         label={`A=${value}`}
       />
@@ -155,16 +154,8 @@ function draw(s: LagState, v: StageView, ko: boolean) {
   ];
 }
 
-export function ReplicationLagScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "로그가 지나는 네 위치" : "The four positions of the log"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "로그가 지나는 네 위치", en: "The four positions of the log" },
+  { scenarios, describe },
+  draw,
+);

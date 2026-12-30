@@ -11,6 +11,7 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     "test-results/**",
+    ".scenes/**",
     "playwright-report/**",
     // 외부 도구가 설치한 파일 (oh-my-design 스킬, sh-design-system 토큰)
     ".claude/**",

@@ -25,38 +25,11 @@ export interface E2eScope {
 
 const ROOT = process.cwd();
 
-/** 장면 도구(ADR-0015)를 쓰는 레슨인지 MDX import 로 판별한다 */
-export function usesStageKit(topicId: string, slug: string): boolean {
+/** 레슨 글이 그리는 장면의 폴더 이름. 글마다 <Scene of="..." /> 하나다 (ADR-0022, registry.test.ts) */
+export function sceneOf(topicId: string, slug: string): string | null {
   const file = join(ROOT, "src", "content", topicId, `${slug}.ko.mdx`);
-  if (!existsSync(file)) return false;
-  return /@\/animations\/[a-z0-9-]+\/scene"/.test(readFileSync(file, "utf8"));
-}
-
-/** 레슨이 import 하는 애니메이션 폴더 이름 목록 */
-function animationImports(topicId: string, slug: string): string[] {
-  const file = join(ROOT, "src", "content", topicId, `${slug}.ko.mdx`);
-  if (!existsSync(file)) return [];
-  const text = readFileSync(file, "utf8");
-  return [...text.matchAll(/@\/animations\/([a-z0-9-]+)\//g)].map((m) => m[1]);
-}
-
-/** globals.css 변경이 옛 .stage-* 규칙 삭제뿐인지 확인한다 */
-function isOnlyLegacyStageCssDeletion(baseRef?: string): boolean {
-  try {
-    const args = baseRef
-      ? ["diff", "-U0", `${baseRef}...HEAD`, "--", "src/app/globals.css"]
-      : ["diff", "-U0", "HEAD", "--", "src/app/globals.css"];
-    const diff = execFileSync("git", args, { cwd: ROOT, encoding: "utf8" });
-    const lines = diff.split("\n").filter((l) => /^[+-]/.test(l) && !/^(?:\+\+\+|---)/.test(l));
-    if (lines.length === 0) return true;
-    // 새 줄 추가(+)가 하나라도 있으면 공용 CSS 변경으로 본다
-    if (lines.some((l) => l.startsWith("+"))) return false;
-    // 삭제된 최상위 선택자 줄이 모두 .stage- 계열인지 확인
-    const selectors = lines.filter((l) => /^-(?:\.|#|\[|@|[a-z])/i.test(l));
-    return selectors.length > 0 && selectors.every((l) => /^-\.stage-/.test(l));
-  } catch {
-    return false;
-  }
+  if (!existsSync(file)) return null;
+  return /<Scene of="([a-z0-9-]+)"/.exec(readFileSync(file, "utf8"))?.[1] ?? null;
 }
 
 /** 작업 트리(또는 E2E_BASE_REF 대비)에서 바뀐 파일 경로 목록 */
@@ -87,14 +60,13 @@ function gitChangedFiles(baseRef?: string): string[] {
 }
 
 /** 파일 경로가 레슨 내용·문서·설정 밖의 공용 앱/부품 코드인지 판별 */
-function isSharedCodeChange(file: string, baseRef?: string): boolean {
-  if (file === "src/app/globals.css") return !isOnlyLegacyStageCssDeletion(baseRef);
+function isSharedCodeChange(file: string): boolean {
   if (
     file.startsWith("docs/") ||
     file.startsWith("e2e/") ||
     file.startsWith(".vscode/") ||
-    // 도구 스크립트와 단위 시험은 사이트에 들어가지 않는다
-    file.startsWith("scripts/") ||
+    // 도구 스크립트와 단위 시험은 사이트에 들어가지 않는다. at-build.cjs 만 빌드가 쓴다
+    (file.startsWith("scripts/") && file !== "scripts/at-build.cjs") ||
     (file.startsWith("src/lib/") && file.endsWith(".test.ts")) ||
     file.startsWith("src/content/") ||
     file.startsWith("src/animations/") ||
@@ -168,16 +140,13 @@ function buildScope(): E2eScope {
   } else {
     const baseRef = process.env.E2E_BASE_REF;
     const files = gitChangedFiles(baseRef);
-    const shared = files.find((f) => isSharedCodeChange(f, baseRef));
+    const shared = files.find(isSharedCodeChange);
     if (shared) return full(`shared file changed: ${shared}`);
 
     const animToLessons = new Map<string, LessonRef[]>();
     for (const ref of ALL_PUBLISHED) {
-      for (const anim of animationImports(ref.topic.id, ref.lesson.slug)) {
-        const list = animToLessons.get(anim) ?? [];
-        list.push(ref);
-        animToLessons.set(anim, list);
-      }
+      const scene = sceneOf(ref.topic.id, ref.lesson.slug);
+      if (scene) animToLessons.set(scene, [...(animToLessons.get(scene) ?? []), ref]);
     }
 
     for (const file of files) {

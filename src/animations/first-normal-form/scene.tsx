@@ -1,9 +1,8 @@
 "use client";
 
 // 상품 여럿을 적는 세 가지 꼴 (DB-009). 파랑이 찾기에 걸린 칸, 초록이 맞게 찾은 것, 빨강이 잘못 걸리거나 놓친 것, 주황이 방금 넣은 칸이다.
-import { Block, Say, ScenePlayer, spread } from "@/components/stage";
+import { Block, Say, scene, spread } from "@/components/stage";
 import type { StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   cellAt,
   drawTables,
@@ -138,16 +137,8 @@ function draw(s: ListState, v: StageView, ko: boolean) {
   );
 }
 
-export function FirstNormalFormScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "상품이 여럿이면 어디에 적나" : "Where to write several items"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "상품이 여럿이면 어디에 적나", en: "Where to write several items" },
+  { scenarios, describe },
+  draw,
+);

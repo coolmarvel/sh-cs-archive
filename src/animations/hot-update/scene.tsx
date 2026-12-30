@@ -2,8 +2,7 @@
 
 // 넓은 화면은 페이지 1의 오른쪽에 색인 둘을 두고, 페이지 2가 있으면 그 오른쪽에 둔다. 좁은 화면은 색인이 위다. 초록이 지금의 버전, 주황이 방금 쓴 버전과 방금 적은 항목,
 // 흐린 회색이 옛 버전, 어두운 칸이 다른 자리로 가라는 안내, 점선이 빈자리, 파랑이 색인의 항목과 지금 하는 일이다 (DB-005).
-import { Block, Say, ScenePlayer, Wire, Zone, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Say, Wire, Zone, scene, type StageView } from "@/components/stage";
 import { describe, scenarios, type HotState } from "./frames";
 import { SLOTS, type Entry, type Slot } from "./post-table";
 
@@ -35,8 +34,8 @@ function draw(s: HotState, v: StageView, ko: boolean) {
       flip,
       /** 자리 번호가 있는 가로 자리 */
       no: flip ? left + slotW + 25 : left - v.pick(17, two ? 11 : 15),
-      /** 색인에서 온 선이 닿는 가로 자리 */
-      door: flip ? left + slotW + 42 : left - 36,
+      /** 색인에서 온 선이 닿는 자리의 가장자리 */
+      door: flip ? left + slotW : left,
       /** 이음줄이 드나드는 가장자리와, 줄이 나가는 쪽 */
       edge: flip ? left - 5 : left + slotW + v.pick(10, 7),
       side: flip ? -1 : 1,
@@ -57,38 +56,46 @@ function draw(s: HotState, v: StageView, ko: boolean) {
   const columns = ko ? "번호, 제목, 조회수" : "id, title, views";
   const spot = (n: number) => (ko ? `자리 ${n}` : `slot ${n}`);
 
+  const entryW = index.w - v.pick(44, 28);
+  const entryAt = (i: number, k: number) => ({
+    x: index.x[i],
+    y: index.y[i] + v.pick(-20, -10) + k * v.pick(62, 42),
+  });
   const entries = (which: "ids" | "titles", i: number, list: readonly Entry[]) =>
     list.map((e, k) => {
       const fresh = s.entered.includes(which) && k === list.length - 1;
       const reading = s.path.length > 0;
-      const p = { x: index.x[i], y: index.y[i] + v.pick(-20, -10) + k * v.pick(62, 42) };
-      const w = index.w - v.pick(44, 28);
-      const to = center(e.slot);
-      return [
+      return (
         <Block
           key={`${which}-${e.key}-${e.slot}`}
-          x={p.x}
-          y={p.y}
-          w={w}
+          {...entryAt(i, k)}
+          w={entryW}
           h={v.pick(46, 32)}
-          depth={v.pick(8, 5)}
           mono={false}
           size={v.pick(19, 14)}
           tone={fresh ? "focus" : "active"}
           label={`${e.key}: ${spot(e.slot)}`}
           lift={fresh || reading}
-        />,
-        v.narrow ? null : (
-          <Wire
-            key={`to-${which}-${e.key}-${e.slot}`}
-            from={{ x: to.flip ? p.x - w / 2 - 4 : p.x + w / 2 + 12, y: p.y }}
-            to={{ x: to.door, y: to.y + (i ? 9 : -9) }}
-            tone={fresh ? "focus" : "active"}
-            active={fresh || reading}
-            arrow
-          />
-        ),
-      ];
+        />
+      );
+    });
+
+  /** 색인의 항목에서 자리 번호로 가는 선 */
+  const links = (which: "ids" | "titles", i: number, list: readonly Entry[]) =>
+    list.map((e, k) => {
+      const fresh = s.entered.includes(which) && k === list.length - 1;
+      const to = center(e.slot);
+      const p = entryAt(i, k);
+      return (
+        <Wire
+          key={`to-${which}-${e.key}-${e.slot}`}
+          from={{ x: p.x + (to.flip ? -1 : 1) * (entryW / 2), y: p.y }}
+          to={{ x: to.door, y: to.y + (i ? 18 : -18) }}
+          tone={fresh ? "focus" : "active"}
+          active={fresh || s.path.length > 0}
+          arrow
+        />
+      );
     });
 
   const chain = (from: number, to: number) => {
@@ -121,7 +128,7 @@ function draw(s: HotState, v: StageView, ko: boolean) {
     const box = { x: c.x, y: c.y, w: slotW, h: slot.h };
     const seen = s.path.includes(n);
     if (!x) return <Block key={`free-${n}`} {...box} tone="ghost" />;
-    const common = { ...box, depth: v.pick(9, 6), mono: false, size: v.pick(21, 14) };
+    const common = { ...box, mono: false, size: v.pick(21, 14) };
     if (x.kind === "note")
       return (
         <Block
@@ -172,7 +179,6 @@ function draw(s: HotState, v: StageView, ko: boolean) {
       y={v.pick(66, 36)}
       w={v.pick(330, 200)}
       h={v.pick(48, 38)}
-      depth={v.pick(9, 6)}
       mono={false}
       size={v.pick(20, 15)}
       tone={s.act === "none" ? "idle" : "active"}
@@ -223,6 +229,7 @@ function draw(s: HotState, v: StageView, ko: boolean) {
         cell(x, i + 1),
       ];
     }),
+    v.narrow ? null : [links("ids", 0, s.ids), links("titles", 1, s.titles)],
     s.slots.flatMap((x, i) => {
       const to = x?.kind === "version" ? x.next : x?.kind === "note" ? x.to : null;
       return to === null || to === undefined ? [] : [chain(i + 1, to)];
@@ -230,16 +237,8 @@ function draw(s: HotState, v: StageView, ko: boolean) {
   ];
 }
 
-export function HotUpdateScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "색인을 건드리지 않는 고치기" : "Updates that leave the indexes alone"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "색인을 건드리지 않는 고치기", en: "Updates that leave the indexes alone" },
+  { scenarios, describe },
+  draw,
+);

@@ -2,8 +2,7 @@
 
 // 위가 메모리, 아래가 디스크다. 넓은 화면에서는 왼쪽이 페이지, 오른쪽이 로그이고 좁은 화면에서는 위와 아래다.
 // 주황은 메모리에만 있어 꺼지면 사라질 것, 초록은 디스크에 내려간 새 것, 회색은 바뀌지 않은 것이다 (DB-007).
-import { Block, Pill, Say, ScenePlayer, Wire, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, Wire, scene, type StageView, type Tone } from "@/components/stage";
 import { describe, scenarios, type LogState } from "./frames";
 import { drawFloors, drawPage, floors } from "./log-actors";
 
@@ -64,7 +63,6 @@ function draw(s: LogState, v: StageView, ko: boolean) {
         x={L.recordX(i)}
         y={r.onDisk ? L.recordY.disk : L.recordY.memory}
         {...L.record}
-        depth={v.pick(9, 6)}
         size={v.pick(19, 13)}
         mono={r.kind === "change" && mono}
         tone={r.onDisk ? "done" : "focus"}
@@ -123,16 +121,8 @@ function draw(s: LogState, v: StageView, ko: boolean) {
   ];
 }
 
-export function WriteAheadLogScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "확정할 때 무엇을 내리나" : "What a commit has to flush"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "확정할 때 무엇을 내리나", en: "What a commit has to flush" },
+  { scenarios, describe },
+  draw,
+);

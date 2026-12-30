@@ -3,21 +3,21 @@
 // 4단계 페이지 표와 표 칸 비트 (레슨 multi-level-page-tables).
 // 시나리오 0: CR3 -> PGD -> PUD -> PMD -> PTE -> Frame 4단계 걷기 + PTE 비트 바(P, W, U, A, D, NX).
 // 시나리오 1: PGD[0](코드), PGD[1..254](빈 구멍 P=0), PGD[255](스택) 의 계층 절약 비교.
+import { Fragment } from "react";
 import {
   Block,
   Pill,
-  ScenePlayer,
   Wire,
   Zone,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type MultiLevelState } from "./frames";
 
 function actors(s: MultiLevelState, v: StageView, ko: boolean) {
-  const pillSize = v.pick(16, 12);
+  const pillSize = v.pick(19, 13);
   const pillH = pillSize * 1.75;
 
   if (s.mode === "sparse") {
@@ -89,18 +89,17 @@ function actors(s: MultiLevelState, v: StageView, ko: boolean) {
           const pgdTone: Tone = c.empty ? (c.on ? "focus" : "ghost") : c.on ? "active" : "dark";
           const subTone: Tone = c.empty ? "ghost" : c.on ? "done" : "ghost";
           return (
-            <g key={c.id}>
+            <Fragment key={c.id}>
               <Block
                 x={x}
                 y={rowTopY}
                 w={colW}
                 h={boxH}
-                depth={v.pick(8, 5)}
                 tone={pgdTone}
                 lift={c.on && !c.empty}
                 label={c.pgd}
                 sub={c.pgdSub}
-                size={v.pick(16, 12)}
+                size={v.pick(20.5, 15)}
               />
               {!c.empty && c.on && (
                 <Wire
@@ -115,13 +114,12 @@ function actors(s: MultiLevelState, v: StageView, ko: boolean) {
                 y={rowBotY}
                 w={colW}
                 h={boxH}
-                depth={v.pick(8, 5)}
                 tone={subTone}
                 label={c.subLabel}
                 sub={c.subSub}
-                size={v.pick(15, 12)}
+                size={v.pick(20.5, 15)}
               />
-            </g>
+            </Fragment>
           );
         })}
         <Block
@@ -130,10 +128,9 @@ function actors(s: MultiLevelState, v: StageView, ko: boolean) {
           y={statY}
           w={v.pick(460, 340)}
           h={statH}
-          depth={v.pick(6, 4)}
           tone={s.verdictTone === "danger" ? "danger" : s.verdictTone === "done" ? "done" : "dark"}
           label={s.sparseNote}
-          size={v.pick(16, 12)}
+          size={v.pick(21, 15)}
         />
         <Pill
           key="verdict"
@@ -219,12 +216,11 @@ function actors(s: MultiLevelState, v: StageView, ko: boolean) {
             y={p.y}
             w={nw}
             h={nh}
-            depth={v.pick(8, 5)}
             tone={nodeTone(i)}
             lift={s.levelActive === i}
             label={n.label}
             sub={n.sub}
-            size={v.pick(17, 12)}
+            size={v.pick(21, 15)}
           />
         );
       })}
@@ -289,12 +285,11 @@ function actors(s: MultiLevelState, v: StageView, ko: boolean) {
             y={y}
             w={fw}
             h={fh}
-            depth={v.pick(6, 4)}
             tone={tone}
             lift={changed}
             label={`${fl.k}=${fl.on ? 1 : 0}`}
             sub={v.narrow ? undefined : fl.sub}
-            size={v.pick(15, 12)}
+            size={v.pick(16, 14.5)}
           />
         );
       })}
@@ -311,16 +306,8 @@ function actors(s: MultiLevelState, v: StageView, ko: boolean) {
   );
 }
 
-export function MultiLevelPageTablesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "4단계 페이지 표와 표 칸 비트" : "Four-level page tables and PTE bits"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(state, view) => actors(state, view, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "4단계 페이지 표와 표 칸 비트", en: "Four-level page tables and PTE bits" },
+  { scenarios, describe },
+  actors,
+);

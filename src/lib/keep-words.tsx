@@ -3,7 +3,7 @@
 // "UTF-8" 같은 조각이 두 줄로 갈라진다. 공백으로 나눈 조각 중 그런 글자가 들어 있고 충분히 짧은 것만
 // <span class="nobr"> 로 감싸 한 덩어리로 넘긴다. 긴 조각은 그대로 두어 좁은 화면에서 넘치지 않게 한다.
 // 자바로 치면 문자열을 split 한 뒤 조건에 맞는 토큰만 감싸 다시 join 하는 유틸이다.
-import { Children, Fragment, isValidElement, type ReactNode } from "react";
+import { Children, isValidElement, type ReactNode } from "react";
 import { GLUE_AFTER, NBSP, PARTICLE_TOKEN } from "./particles";
 
 /**
@@ -102,30 +102,4 @@ export function keepWords(children: ReactNode): ReactNode {
     prev = isValidElement(child) ? child : null;
     return out;
   });
-}
-
-/**
- * 코드 한 줄용. 공백 없이 긴 조각(예: socket.getOutputStream().write(...))은 묶지 못해 좁은 화면에서 잘린다.
- * 그런 조각은 점(.) 뒤에서 나눠 각 부분을 keepText 로 묶고 사이에 <wbr> 를 넣어, 점 뒤에서만 줄이 바뀌게 한다.
- */
-export function keepCode(text: string): ReactNode {
-  const parts = text.split(/(\s+)/);
-  const long = (part: string) =>
-    !/\s/.test(part) && units(part) > MAX_KEEP_UNITS && part.includes(".");
-  if (!parts.some(long)) return keepText(text);
-  const out = parts.map((part, i) => {
-    if (!long(part)) return <Fragment key={i}>{keepText(part)}</Fragment>;
-    const pieces = part.split(/(?<=\.)/);
-    return (
-      <span key={i}>
-        {pieces.map((piece, k) => (
-          <span key={k}>
-            {k > 0 ? <wbr /> : null}
-            {keepText(piece)}
-          </span>
-        ))}
-      </span>
-    );
-  });
-  return <span>{out}</span>;
 }

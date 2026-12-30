@@ -1,8 +1,7 @@
 "use client";
 
 // 충돌과 사슬 (DSA-006). 보라가 지금 다루는 키, 주황이 견준 키, 빨강이 부딪힌 칸, 초록이 찾은 키다.
-import { Gauge, Pill, Say, ScenePlayer, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Gauge, Pill, Say, scene, type StageView, type Tone } from "@/components/stage";
 import { sumOf } from "../hash-table-slots/hash";
 import { calcActors, cellAt, shapeOf, tableActors } from "../hash-table-slots/hash-actors";
 import { DRAWN, describe, scenarios, type CollisionState } from "./frames";
@@ -97,16 +96,8 @@ function draw(s: CollisionState, v: StageView, ko: boolean) {
   );
 }
 
-export function HashCollisionsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "같은 칸을 받은 키 잇기" : "Linking keys that share a cell"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "같은 칸을 받은 키 잇기", en: "Linking keys that share a cell" },
+  { scenarios, describe },
+  draw,
+);

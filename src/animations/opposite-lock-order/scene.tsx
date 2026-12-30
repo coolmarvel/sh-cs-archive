@@ -8,15 +8,14 @@ import {
   Card,
   Pill,
   Say,
-  ScenePlayer,
   Wire,
   Zone,
   cardHeight,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   describe,
   scenarios,
@@ -41,8 +40,8 @@ function threadTone(st: ThreadStatus, active: boolean, cycle: boolean): Tone {
 }
 
 function actors(s: OppositeLockState, v: StageView, ko: boolean) {
-  const cardSize = v.pick(16, 12);
-  const pillSize = v.pick(16, 12);
+  const cardSize = v.pick(20, 14);
+  const pillSize = v.pick(19, 13);
   const pillH = pillSize * 1.75;
   const threadW = v.pick(250, 178);
   const threadH = cardHeight(2, cardSize, true);
@@ -146,12 +145,11 @@ function actors(s: OppositeLockState, v: StageView, ko: boolean) {
             y={lockY}
             w={lockW}
             h={lockH}
-            depth={v.pick(8, 5)}
             tone={tone}
             lift={s.changedLock === lid}
             label={lid}
             sub={own ? (ko ? `주인 ${own}` : `own ${own}`) : ko ? "비어 있음" : "free"}
-            size={v.pick(18, 14)}
+            size={v.pick(20.5, 14.5)}
           />
         );
       })}
@@ -161,7 +159,6 @@ function actors(s: OppositeLockState, v: StageView, ko: boolean) {
         y={t1Pos.y}
         w={threadW}
         size={cardSize}
-        depth={v.pick(10, 6)}
         tone={threadTone(s.t1.status, s.actor === "T1" || s.actor === "both", s.cycle)}
         lift={s.actor === "T1"}
         title={ko ? "스레드 T1 (A -> B)" : "Thread T1 (A -> B)"}
@@ -192,7 +189,6 @@ function actors(s: OppositeLockState, v: StageView, ko: boolean) {
         y={t2Pos.y}
         w={threadW}
         size={cardSize}
-        depth={v.pick(10, 6)}
         tone={threadTone(s.t2.status, s.actor === "T2" || s.actor === "both", s.cycle)}
         lift={s.actor === "T2"}
         title={ko ? "스레드 T2 (B -> A)" : "Thread T2 (B -> A)"}
@@ -233,10 +229,9 @@ function actors(s: OppositeLockState, v: StageView, ko: boolean) {
         y={n1.y}
         w={nodeW}
         h={nodeH}
-        depth={v.pick(7, 5)}
         tone={s.cycle ? "danger" : s.t1.status === "done" ? "done" : "active"}
         label="T1"
-        size={v.pick(16, 13)}
+        size={v.pick(17.5, 13.5)}
       />
       <Block
         key="node-T2"
@@ -244,10 +239,9 @@ function actors(s: OppositeLockState, v: StageView, ko: boolean) {
         y={n2.y}
         w={nodeW}
         h={nodeH}
-        depth={v.pick(7, 5)}
         tone={s.cycle ? "danger" : s.t2.status === "done" ? "done" : "teal"}
         label="T2"
-        size={v.pick(16, 13)}
+        size={v.pick(17.5, 13.5)}
       />
       {has12 && (
         <>
@@ -292,16 +286,8 @@ function actors(s: OppositeLockState, v: StageView, ko: boolean) {
   );
 }
 
-export function OppositeLockOrderScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "반대 순서 잠금과 교착 상태" : "Opposite lock order and deadlock"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(state, view) => actors(state, view, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "반대 순서 잠금과 교착 상태", en: "Opposite lock order and deadlock" },
+  { scenarios, describe },
+  actors,
+);

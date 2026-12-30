@@ -7,13 +7,12 @@ import {
   Pill,
   Pointer,
   Say,
-  ScenePlayer,
   Zone,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { VALUES, describe, scenarios, type PromiseState } from "./frames";
 
 function draw(s: PromiseState, v: StageView, ko: boolean) {
@@ -60,7 +59,6 @@ function draw(s: PromiseState, v: StageView, ko: boolean) {
           x={x(i)}
           y={y}
           {...cell}
-          depth={v.pick(9, 5)}
           size={v.pick(28, 18)}
           label={String(value)}
           tone={tone(i)}
@@ -136,16 +134,8 @@ function draw(s: PromiseState, v: StageView, ko: boolean) {
   );
 }
 
-export function BinarySearchInvariantScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "lo 와 hi 가 지키는 약속" : "The promise that lo and hi keep"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "lo 와 hi 가 지키는 약속", en: "The promise that lo and hi keep" },
+  { scenarios, describe },
+  draw,
+);

@@ -1,8 +1,7 @@
 "use client";
 
 // 우선순위 큐 (DSA-004). 위는 기다리는 줄, 아래는 부른 차례다. 주황이 다음에 부를 사람, 보라가 방금 온 사람, 초록이 부른 사람.
-import { Block, Pointer, Say, ScenePlayer, spread, type StageView } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pointer, Say, scene, spread, type StageView } from "@/components/stage";
 import { describe, scenarios, type Person, type QueueState } from "./frames";
 
 const SLOTS = 5;
@@ -36,7 +35,6 @@ function draw(s: QueueState, v: StageView, ko: boolean) {
           x={x(s.waiting.length + k)}
           y={waitY}
           {...box}
-          depth={0}
           tone="ghost"
         />
       ))}
@@ -46,7 +44,6 @@ function draw(s: QueueState, v: StageView, ko: boolean) {
           x={x(s.called.length + k)}
           y={callY}
           {...box}
-          depth={0}
           tone="ghost"
         />
       ))}
@@ -72,7 +69,6 @@ function draw(s: QueueState, v: StageView, ko: boolean) {
             y={done ? callY : waitY}
             {...box}
             from={{ x: x(SLOTS), y: waitY }}
-            depth={v.pick(10, 6)}
             size={v.pick(32, 22)}
             label={p.label}
             sub={came(p)}
@@ -85,16 +81,8 @@ function draw(s: QueueState, v: StageView, ko: boolean) {
   );
 }
 
-export function PriorityQueueScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "같은 사람들, 다른 줄" : "The same people in different lines"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "같은 사람들, 다른 줄", en: "The same people in different lines" },
+  { scenarios, describe },
+  draw,
+);

@@ -2,9 +2,8 @@
 
 // 이체와 트랜잭션 (DB-004). 왼쪽(좁은 화면은 위)이 보내는 줄, 가운데가 옮기는 쪽이 보는 값, 오른쪽이 다른 접속이 보는 값이다.
 // 파랑이 이번에 보낸 줄, 보라가 확정 전 변경, 초록이 확정된 값, 주황이 방금 확정되어 바뀐 값과 그 화살표, 빨강이 끊긴 접속과 모자란 합이다.
-import { Block, Cross, Pill, ScenePlayer, Wire, Zone, spread } from "@/components/stage";
+import { Block, Cross, Pill, Wire, Zone, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   AMOUNT,
   LINES,
@@ -45,8 +44,7 @@ function list(s: TransferState, v: StageView, ko: boolean) {
         y={spread(mid, LINES.length, gap, i)}
         w={w}
         h={h}
-        depth={v.pick(8, 5)}
-        size={v.pick(20, 13.5)}
+        size={v.pick(21, 13.5)}
         mono={false}
         tone={none ? "ghost" : now ? "active" : past ? "dark" : "idle"}
         lift={now}
@@ -121,7 +119,7 @@ function draw(s: TransferState, v: StageView, ko: boolean) {
         label={ko ? "옮기는 쪽이 보는 값" : "What the mover sees"}
         on={s.phase === "run" && !committed && s.now !== null}
         tone={s.grouped ? "violet" : "idle"}
-        size={v.pick(17, 12.5)}
+        size={v.pick(18, 13)}
       />
       <Zone
         key="zone-others"
@@ -132,7 +130,7 @@ function draw(s: TransferState, v: StageView, ko: boolean) {
         label={ko ? "다른 접속이 보는 값" : "What others see"}
         on={committed || s.phase === "after"}
         tone={s.phase === "after" && total(s.others) !== total(START) ? "danger" : "done"}
-        size={v.pick(17, 12.5)}
+        size={v.pick(18, 13)}
       />
       {side("mine", s.mine)}
       {side("others", s.others)}
@@ -155,16 +153,8 @@ function draw(s: TransferState, v: StageView, ko: boolean) {
   );
 }
 
-export function TransactionAllOrNothingScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "이체를 묶기와 묶지 않기" : "A transfer, grouped and not grouped"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "이체를 묶기와 묶지 않기", en: "A transfer, grouped and not grouped" },
+  { scenarios, describe },
+  draw,
+);

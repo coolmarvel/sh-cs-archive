@@ -4,15 +4,15 @@
 import {
   Block,
   Pill,
+  SEAT,
   Say,
-  ScenePlayer,
   Shelf,
+  scene,
   spread,
   type Point,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { lineId, type Id } from "../graph-dots-and-lines/graph";
 import { SLOPE_SIDE, slopePlace } from "../negative-edges/slope-actors";
 import { roadActors } from "../weighted-paths/road-actors";
@@ -116,7 +116,7 @@ function draw(s: RoundState, v: StageView, ko: boolean) {
         text={ko ? "길을 보는 차례" : "the roads, in the order we look"}
         dim
       />
-      <Shelf key="shelf" x={v.cx} y={listY + listH / 2 + 5} w={4 * slot + v.pick(18, 4)} />
+      <Shelf key="shelf" x={v.cx} y={listY + listH / 2 + SEAT} w={4 * slot + v.pick(18, 4)} />
       {g.roads.map(([a, b], i) => {
         const seen = s.seen[i];
         return (
@@ -126,7 +126,6 @@ function draw(s: RoundState, v: StageView, ko: boolean) {
             y={listY}
             w={slot - v.pick(20, 12)}
             h={listH}
-            depth={v.pick(8, 4)}
             size={v.pick(21, 15)}
             label={`${a}->${b}`}
             sub={subOf(seen, b, ko)}
@@ -147,16 +146,8 @@ function draw(s: RoundState, v: StageView, ko: boolean) {
   );
 }
 
-export function BellmanFordScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "모든 길을 되풀이해서 보기" : "Going over every road again and again"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "모든 길을 되풀이해서 보기", en: "Going over every road again and again" },
+  { scenarios, describe },
+  draw,
+);

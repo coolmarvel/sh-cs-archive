@@ -1,9 +1,8 @@
 "use client";
 
 // NULL 은 무엇과도 같지 않다 (DB-001). 초록이 참과 남은 줄, 회색이 거짓, 보라가 NULL 과 모름, 빨강이 조건에 걸려 빠진 줄, 주황이 지금 묻는 것과 새로 적은 답이다.
-import { Block, Say, ScenePlayer, Wire, spread } from "@/components/stage";
+import { Block, Say, Wire, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { ORDERS, truthWord, type Truth } from "../join-pairs-rows/shop";
 import {
   COMPARES,
@@ -65,7 +64,6 @@ function compare(s: Of<"compare">, v: StageView, ko: boolean) {
             y={y}
             w={w}
             h={h}
-            depth={v.pick(8, 5)}
             size={v.pick(25, 17)}
             label={on ? c.text : undefined}
             tone={on ? "dark" : "ghost"}
@@ -86,7 +84,6 @@ function compare(s: Of<"compare">, v: StageView, ko: boolean) {
             y={y}
             w={answerW}
             h={h}
-            depth={v.pick(8, 5)}
             size={v.pick(23, 15)}
             mono={false}
             label={on ? truthWord(c.answer, ko) : undefined}
@@ -118,7 +115,6 @@ function filter(s: Of<"filter">, v: StageView, ko: boolean) {
         y={top + h / 2 - v.pick(4, 2)}
         w={v.pick(430, 270)}
         h={h}
-        depth={v.pick(8, 5)}
         size={v.pick(24, 16)}
         label={ko ? `손님 ${test.text}` : `customer ${test.text}`}
         mono={!ko}
@@ -134,8 +130,7 @@ function filter(s: Of<"filter">, v: StageView, ko: boolean) {
             y={y(i)}
             w={cols[0]}
             h={h}
-            depth={v.pick(8, 5)}
-            size={v.pick(22, 14)}
+            size={v.pick(22, 15)}
             mono={false}
             label={ko ? `주문 ${o.id}` : `order ${o.id}`}
             sub={
@@ -155,7 +150,6 @@ function filter(s: Of<"filter">, v: StageView, ko: boolean) {
             y={y(i)}
             w={cols[1]}
             h={h}
-            depth={v.pick(8, 5)}
             size={v.pick(22, 15)}
             mono={false}
             label={truthWord(t, ko)}
@@ -167,7 +161,6 @@ function filter(s: Of<"filter">, v: StageView, ko: boolean) {
             y={y(i)}
             w={cols[2]}
             h={h}
-            depth={v.pick(8, 5)}
             size={v.pick(22, 15)}
             mono={false}
             label={
@@ -197,7 +190,6 @@ function logic(s: Of<"logic">, v: StageView, ko: boolean) {
       y={cy}
       w={w}
       h={h}
-      depth={v.pick(8, 5)}
       size={v.pick(23, 15)}
       mono={false}
       label={truthWord(t, ko)}
@@ -220,7 +212,6 @@ function logic(s: Of<"logic">, v: StageView, ko: boolean) {
               y={y(r + 1)}
               w={w}
               h={h}
-              depth={v.pick(8, 5)}
               size={v.pick(23, 15)}
               mono={false}
               label={on ? truthWord(answer, ko) : undefined}
@@ -234,22 +225,13 @@ function logic(s: Of<"logic">, v: StageView, ko: boolean) {
   );
 }
 
-export function NullInComparisonsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "모르는 값과 견주면" : "Comparing with a value we do not know"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) =>
-        s.view === "compare"
-          ? compare(s, v, ko)
-          : s.view === "filter"
-            ? filter(s, v, ko)
-            : logic(s, v, ko)
-      }
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "모르는 값과 견주면", en: "Comparing with a value we do not know" },
+  { scenarios, describe },
+  (s, v, ko) =>
+    s.view === "compare"
+      ? compare(s, v, ko)
+      : s.view === "filter"
+        ? filter(s, v, ko)
+        : logic(s, v, ko),
+);

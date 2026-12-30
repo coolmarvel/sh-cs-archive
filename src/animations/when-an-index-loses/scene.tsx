@@ -3,9 +3,8 @@
 // 색인이 지는 때 (DB-003). 앞의 두 시나리오는 왼쪽이 색인(둘째에서는 모은 자리), 오른쪽이 표다.
 // 청록이 고른 항목, 파랑이 지금 따라가는 항목과 읽는 페이지, 초록이 얻은 줄, 주황이 마지막에 센 횟수다.
 // 셋째는 잰 시간의 막대이고 초록이 가장 빠른 것이다.
-import { Block, Gauge, Pill, Say, ScenePlayer, Wire, Zone, spread } from "@/components/stage";
+import { Block, Gauge, Pill, Say, Wire, Zone, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { byId, placeOf, placeText, tablePages } from "../pages-and-full-scan/orders";
 import { pageHeight, rowAt, tablePage, type PageSize } from "../pages-and-full-scan/table-actors";
 import {
@@ -133,7 +132,6 @@ function scan(s: ScanState, v: StageView, ko: boolean) {
             y={seatY(id)}
             w={c.w}
             h={pitch - v.pick(6, 5)}
-            depth={v.pick(4, 3)}
             size={v.pick(16, 13)}
             tone={tone(id)}
             lift={now(id)}
@@ -219,18 +217,8 @@ function chart(s: ChartState, v: StageView, ko: boolean) {
   );
 }
 
-export function WhenAnIndexLosesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={
-        ko ? "고르는 양에 따라 달라지는 가장 빠른 길" : "The fastest way depends on how many rows"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "scan" ? scan(s, v, ko) : chart(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "고르는 양에 따라 달라지는 가장 빠른 길", en: "The fastest way depends on how many rows" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "scan" ? scan(s, v, ko) : chart(s, v, ko)),
+);

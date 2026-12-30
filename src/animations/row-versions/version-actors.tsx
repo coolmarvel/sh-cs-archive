@@ -16,6 +16,8 @@ export interface PageShape {
   tight?: boolean;
   /** 셋째 칸의 이름. 없으면 지운 번호, null 이면 셋째 칸을 두지 않는다 */
   third?: string | null;
+  /** 번호 칸의 폭. 낱말을 적는 장면이 넓힌다 */
+  cell?: number;
 }
 
 /** 페이지의 한 줄. 셋째 칸이 비어 있으면 점선이다 */
@@ -37,7 +39,7 @@ export function pageLayout(v: StageView, shape: PageShape) {
   const pitch = v.pick(80, shape.tight ? 47 : 62);
   const h = v.pick(60, shape.tight ? 37 : 48);
   const gap = v.pick(12, 8);
-  const cell = v.pick(118, 62);
+  const cell = shape.cell ?? v.pick(118, 62);
   const two = shape.third === null;
   const w = { value: v.pick(176, 92) + (two ? cell + gap : 0), born: cell, died: cell };
   const row = v.pick(176, 92) + cell * 2 + gap * 2;
@@ -87,7 +89,6 @@ export function drawPage(
 ) {
   const L = pageLayout(v, shape);
   const small = v.pick(17, 12);
-  const depth = v.pick(9, 5);
   const heads = [
     { x: L.x.value, text: ko ? "값" : "value" },
     { x: L.x.born, text: ko ? "넣은 번호" : v.pick("added by", "added") },
@@ -129,7 +130,6 @@ export function drawPage(
           y={y}
           w={w}
           h={L.h}
-          depth={depth}
           size={v.pick(22, 16)}
           mono={false}
           tone={text ? (c?.tone ?? "idle") : "ghost"}
@@ -145,7 +145,6 @@ export function drawPage(
           y={y}
           w={L.w.value}
           h={L.h}
-          depth={depth}
           size={v.pick(24, 17)}
           mono={false}
           tone={how.tone ?? "idle"}
@@ -191,7 +190,7 @@ export function drawTiles(
   on?: Tone,
 ) {
   return [
-    <Zone key={key} {...box} size={v.pick(17, 12)} label={title} on={on !== undefined} tone={on} />,
+    <Zone key={key} {...box} size={v.pick(18, 13)} label={title} on={on !== undefined} tone={on} />,
     tiles.map((t, i) => (
       <Block
         key={`${key}-${t.key}`}
@@ -199,7 +198,6 @@ export function drawTiles(
         y={box.y + v.pick(16, 12)}
         w={tile.w}
         h={tile.h}
-        depth={v.pick(8, 5)}
         mono={false}
         size={v.pick(20, 15)}
         tone={t.tone}

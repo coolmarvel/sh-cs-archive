@@ -1,8 +1,7 @@
 "use client";
 
 // 깊이 우선 탐색 (DSA-002). 파랑이 지금 서 있는 곳, 보라가 온 길, 초록이 다 보고 나온 곳이다.
-import { ScenePlayer, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { scene, type StageView, type Tone } from "@/components/stage";
 import { EXIT, MAZE, START } from "../bfs-on-a-grid/frames";
 import type { Cell } from "../bfs-on-a-grid/grid";
 import { gridActors } from "../bfs-on-a-grid/grid-actors";
@@ -44,16 +43,8 @@ function drawMaze(s: DownState, v: StageView) {
   );
 }
 
-export function DfsOneWayDownScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "막힐 때까지 가고 되돌아오기" : "Go until stuck, then step back"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "maze" ? drawMaze(s, v) : drawMap(s, v))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "막힐 때까지 가고 되돌아오기", en: "Go until stuck, then step back" },
+  { scenarios, describe },
+  (s, v) => (s.view === "maze" ? drawMaze(s, v) : drawMap(s, v)),
+);

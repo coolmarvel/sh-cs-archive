@@ -1,12 +1,11 @@
 "use client";
 
 // 계층별 프로토콜 이름: https 주소를 여는 동안 블록이 위에서 하나씩 떨어져 두 탑이 된다. 블록의 높이가 맡는 계층이다.
-import { Block, Say, ScenePlayer, type StageView } from "@/components/stage";
-import type { Locale } from "@/lib/i18n/config";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Say, scene, type StageView } from "@/components/stage";
 import { PROTOS, describe, scenarios, type TowerState } from "./frames";
 
-function draw(s: TowerState, v: StageView, locale: Locale) {
+function draw(s: TowerState, v: StageView, ko: boolean) {
+  const locale = ko ? "ko" : "en";
   const pitch = v.pick(68, 57);
   const h = v.pick(58, 47);
   const y = (layer: number) => v.pick(440, 372) - (layer - 2) * pitch;
@@ -25,7 +24,7 @@ function draw(s: TowerState, v: StageView, locale: Locale) {
           key={`level${layer}`}
           x={v.pick(132, 30)}
           y={y(layer)}
-          text={v.narrow ? String(layer) : locale === "ko" ? `${layer}계층` : `Layer ${layer}`}
+          text={v.narrow ? String(layer) : ko ? `${layer}계층` : `Layer ${layer}`}
           size={v.pick(19, 15)}
           tone={lit(layer) ? "focus" : "idle"}
         />
@@ -39,7 +38,6 @@ function draw(s: TowerState, v: StageView, locale: Locale) {
               y={y(7)}
               w={v.pick(146, 86)}
               h={v.pick(38, 30)}
-              depth={v.pick(8, 5)}
               label="text/html"
               size={v.pick(19, 13)}
               tone="focus"
@@ -58,7 +56,6 @@ function draw(s: TowerState, v: StageView, locale: Locale) {
             y={(top + bottom) / 2}
             w={w}
             h={bottom - top}
-            depth={v.pick(14, 8)}
             mono={false}
             label={p.label[locale]}
             // 좁은 화면에서는 이름만 크게 적는다. 하는 일은 단계 설명과 아래 표에 있다
@@ -76,19 +73,11 @@ function draw(s: TowerState, v: StageView, locale: Locale) {
   );
 }
 
-export function LayerProtocolsScene() {
-  const locale = useLocale();
-  return (
-    <ScenePlayer
-      title={
-        locale === "ko"
-          ? "https 주소 하나를 열 때 쌓이는 프로토콜"
-          : "The protocols that stack up to open one https page"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, locale)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  {
+    ko: "https 주소 하나를 열 때 쌓이는 프로토콜",
+    en: "The protocols that stack up to open one https page",
+  },
+  { scenarios, describe },
+  draw,
+);

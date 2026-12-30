@@ -3,9 +3,8 @@
 // 색인의 비용 (DB-003). 앞의 두 시나리오는 표의 두 페이지와 색인 셋이다. 색인의 항목은 값과 자리다.
 // 보라가 새로 적은 줄과 항목, 파란 구역이 지금 쓰는 곳, 청록이 고치기 전의 줄과 그 항목, 흐린 것이 옛것이 된 줄과 항목,
 // 점선이 빈자리, 주황이 마지막에 센 수다. 셋째는 잰 시간의 막대다.
-import { Block, Gauge, Pill, ScenePlayer, Zone, spread } from "@/components/stage";
+import { Block, Gauge, Pill, Zone, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   INDEXES,
   MEASURED,
@@ -23,7 +22,7 @@ import {
 
 function write(s: WriteState, v: StageView, ko: boolean) {
   const bar = v.pick(38, 27);
-  const space = v.pick(30, 13);
+  const space = v.pick(27, 13);
   const text = v.pick(17, 13);
   const name = v.pick(18, 13.5);
   // 표의 페이지
@@ -126,7 +125,6 @@ function write(s: WriteState, v: StageView, ko: boolean) {
             y={at.y}
             w={page.w - v.pick(30, 18)}
             h={page.row}
-            depth={v.pick(6, 4)}
             size={text}
             mono={false}
             tone={r ? tone(r) : "ghost"}
@@ -157,7 +155,6 @@ function write(s: WriteState, v: StageView, ko: boolean) {
             y={seatY(seat)}
             w={list.w - v.pick(28, 16)}
             h={entry.h}
-            depth={v.pick(6, 4)}
             size={text}
             tone={tone(r)}
             lift={isFresh(r) && now === x}
@@ -204,16 +201,8 @@ function chart(s: ChartState, v: StageView, ko: boolean) {
   ));
 }
 
-export function WhatAnIndexCostsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "줄 하나를 쓸 때 함께 쓰는 곳" : "The places written along with one row"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "write" ? write(s, v, ko) : chart(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "줄 하나를 쓸 때 함께 쓰는 곳", en: "The places written along with one row" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "write" ? write(s, v, ko) : chart(s, v, ko)),
+);

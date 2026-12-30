@@ -1,8 +1,7 @@
 "use client";
 
 // 해시와 같음 (DSA-006). 상자의 큰 글자가 키, 작은 수가 적어 둔 해시다. 아래의 표시가 해시와 글자를 견준 결과다.
-import { Block, Pill, Say, ScenePlayer, Wire, type StageView, type Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
+import { Block, Pill, Say, Wire, scene, type StageView, type Tone } from "@/components/stage";
 import { sumOf, type Entry } from "../hash-table-slots/hash";
 import { describe, scenarios, type EqualityState, type Verdict } from "./frames";
 
@@ -49,7 +48,6 @@ function draw(s: EqualityState, v: StageView, ko: boolean) {
         y={rowY(r)}
         w={box.w}
         h={box.h}
-        depth={v.pick(10, 6)}
         size={v.pick(27, 17)}
         label={e.key}
         sub={String(e.hash)}
@@ -91,7 +89,6 @@ function draw(s: EqualityState, v: StageView, ko: boolean) {
                 y={rowY(r)}
                 w={box.w}
                 h={box.h}
-                depth={0}
                 tone="ghost"
               />,
             ]
@@ -114,7 +111,7 @@ function draw(s: EqualityState, v: StageView, ko: boolean) {
                 key={`a${i}`}
                 x={x(i)}
                 y={rowY(r) + mark}
-                size={v.pick(17, 12)}
+                size={v.pick(18, 12.5)}
                 text={text(verdict, 0)}
                 tone={verdict === "number" ? "idle" : "focus"}
               />,
@@ -124,7 +121,7 @@ function draw(s: EqualityState, v: StageView, ko: boolean) {
                       key={`b${i}`}
                       x={x(i)}
                       y={rowY(r) + mark + v.pick(40, 30)}
-                      size={v.pick(17, 12)}
+                      size={v.pick(18, 12.5)}
                       text={text(verdict, 1)}
                       tone={toneOf[verdict]}
                     />,
@@ -141,7 +138,6 @@ function draw(s: EqualityState, v: StageView, ko: boolean) {
             y={v.pick(one ? 130 : 108, one ? 142 : 100)}
             w={box.w}
             h={box.h}
-            depth={v.pick(10, 6)}
             size={v.pick(27, 17)}
             label={s.want}
             sub={String(sumOf(s.want))}
@@ -181,16 +177,8 @@ function draw(s: EqualityState, v: StageView, ko: boolean) {
   );
 }
 
-export function HashAndEqualityScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "해시를 견주고 글자를 견주기" : "Compare the hash, then the letters"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "해시를 견주고 글자를 견주기", en: "Compare the hash, then the letters" },
+  { scenarios, describe },
+  draw,
+);

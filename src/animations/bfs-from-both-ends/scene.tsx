@@ -4,14 +4,14 @@
 import {
   Block,
   Pill,
+  SEAT,
   Say,
-  ScenePlayer,
   Shelf,
   Zone,
+  scene,
   spread,
   type StageView,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import type { Cell } from "../bfs-on-a-grid/grid";
 import { gridActors } from "../bfs-on-a-grid/grid-actors";
 import {
@@ -94,7 +94,7 @@ function drawCrowd(s: EndsState, v: StageView, ko: boolean) {
         <Shelf
           key={`shelf${r.key}`}
           x={v.cx}
-          y={r.y + h / 2 + v.pick(11, 9)}
+          y={r.y + h / 2 + SEAT}
           w={(LINKS + 1) * step + v.pick(10, 2)}
         />
       ))}
@@ -126,22 +126,13 @@ function drawCrowd(s: EndsState, v: StageView, ko: boolean) {
               y={r.y}
               w={w}
               h={h}
-              depth={v.pick(8, 5)}
-              size={v.pick(23, 14)}
+              size={v.pick(23, 15)}
               label={short(10 ** i)}
               tone={r.tone}
               from={{ x: x(r.col(Math.max(0, i - 1))), y: r.y }}
             />
           ) : (
-            <Block
-              key={`${r.key}gap${i}`}
-              x={x(r.col(i))}
-              y={r.y}
-              w={w}
-              h={h}
-              depth={0}
-              tone="ghost"
-            />
+            <Block key={`${r.key}gap${i}`} x={x(r.col(i))} y={r.y} w={w} h={h} tone="ghost" />
           ),
         ),
       )}
@@ -161,16 +152,8 @@ function drawCrowd(s: EndsState, v: StageView, ko: boolean) {
   );
 }
 
-export function BfsFromBothEndsScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "한쪽에서 찾기와 양쪽에서 찾기" : "Searching from one end and from both"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.view === "field" ? drawField(s, v, ko) : drawCrowd(s, v, ko))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "한쪽에서 찾기와 양쪽에서 찾기", en: "Searching from one end and from both" },
+  { scenarios, describe },
+  (s, v, ko) => (s.view === "field" ? drawField(s, v, ko) : drawCrowd(s, v, ko)),
+);

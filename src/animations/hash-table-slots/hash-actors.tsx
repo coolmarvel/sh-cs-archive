@@ -98,7 +98,7 @@ export function tableActors(v: StageView, table: Table, s: TableShape, look: Tab
           key={`${name}no${i}`}
           x={p.x - s.number}
           y={p.y}
-          size={v.pick(17, 12)}
+          size={v.pick(18, 12.5)}
           mono
           text={String(i)}
           tone={tone}
@@ -117,9 +117,7 @@ export function tableActors(v: StageView, table: Table, s: TableShape, look: Tab
     }),
     ...table.map((_, i) => {
       const p = cellAt(s, i);
-      return (
-        <Block key={`${name}slot${i}`} x={p.x} y={p.y} w={s.w} h={s.h} depth={0} tone="ghost" />
-      );
+      return <Block key={`${name}slot${i}`} x={p.x} y={p.y} w={s.w} h={s.h} tone="ghost" />;
     }),
     ...table.flatMap((chain, i) =>
       chain.slice(1).map((e, j) => {
@@ -147,7 +145,6 @@ export function tableActors(v: StageView, table: Table, s: TableShape, look: Tab
             y={p.y}
             w={s.w}
             h={s.h}
-            depth={v.pick(6, 4)}
             size={size}
             label={e.key}
             tone={look.tone(e, i, k)}
@@ -181,7 +178,8 @@ export interface Calc {
 export function calcActors(v: StageView, ko: boolean, c: Calc) {
   const slot = c.slot ?? slotOf(c.hash, c.slots);
   const up = c.more ? v.pick(20, 0) : 0;
-  const key = { x: v.pick(c.shape.calcX, 70), y: v.pick(188 - up, 44) };
+  const key = { x: v.pick(c.shape.calcX, 78), y: v.pick(188 - up, 44) };
+  const keyW = v.pick(140, 84);
   const line = { x: v.pick(c.shape.calcX, 262), y: v.pick(262 - up, c.more ? 18 : 27) };
   const more = { x: line.x, y: v.pick(298 - up, 40) };
   const rest = { x: line.x, y: v.pick(c.more ? 350 - up : 318, c.more ? 68 : 62) };
@@ -200,9 +198,8 @@ export function calcActors(v: StageView, ko: boolean, c: Calc) {
       key="calc-key"
       x={key.x}
       y={key.y}
-      w={v.pick(140, 84)}
+      w={keyW}
       h={v.pick(52, 38)}
-      depth={v.pick(9, 5)}
       size={v.pick(24, 16)}
       label={c.key}
       tone={c.tone ?? "violet"}
@@ -235,11 +232,16 @@ export function calcActors(v: StageView, ko: boolean, c: Calc) {
           />,
           <Wire
             key="calc-wire"
-            from={v.pick({ x: side, y: rest.y }, { x: lane, y: 66 })}
-            bend={[
-              { x: lane, y: v.pick(rest.y, 66) },
-              { x: lane, y: to.y },
-            ]}
+            from={v.pick({ x: side, y: rest.y }, { x: key.x - keyW / 2, y: key.y })}
+            // 거의 같은 높이면 꺾지 않는다. 짧게 꺾은 선은 구불거려 보인다
+            bend={
+              Math.abs(v.pick(rest.y, key.y) - to.y) < 26
+                ? undefined
+                : [
+                    { x: lane, y: v.pick(rest.y, key.y) },
+                    { x: lane, y: to.y },
+                  ]
+            }
             to={to}
             tone="focus"
             active
@@ -260,7 +262,6 @@ export function waitingActors(v: StageView, shape: TableShape, entries: readonly
       y={v.pick(v.cy + (i - (n - 1) / 2) * 62, 44)}
       w={v.pick(120, Math.min(74, 372 / n - 10))}
       h={v.pick(44, 34)}
-      depth={v.pick(7, 4)}
       size={v.pick(21, 14)}
       label={e.key}
       tone="violet"

@@ -8,11 +8,10 @@ import {
   Device,
   Pill,
   Say,
-  ScenePlayer,
   Wire,
+  scene,
   type StageView,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   CONTENT,
   describe,
@@ -69,7 +68,6 @@ function Volume({
           y={v.pick(at.y - 26, at.y + 58) + i * v.pick(50, 36)}
           w={list.w}
           h={v.pick(38, 28)}
-          depth={v.pick(7, 5)}
           size={v.pick(18, 13)}
           label={name}
           tone={name === file ? "done" : "dark"}
@@ -195,7 +193,7 @@ function Folder({ s, v, ko }: { s: FolderState; v: StageView; ko: boolean }) {
           y={v.pick(90, 56)}
           w={widths[i]}
           h={v.pick(58, 40)}
-          size={v.pick(24, 14)}
+          size={v.pick(24, 15)}
           label={part}
           tone={
             i >= s.walked
@@ -263,8 +261,7 @@ function Folder({ s, v, ko }: { s: FolderState; v: StageView; ko: boolean }) {
         y={v.pick(472, 404)}
         w={v.pick(560, 364)}
         h={v.pick(40, 38)}
-        depth={v.pick(6, 5)}
-        size={v.pick(18, 13)}
+        size={v.pick(18, 15)}
         mono={false}
         label={
           s.at === null
@@ -285,16 +282,8 @@ function Folder({ s, v, ko }: { s: FolderState; v: StageView; ko: boolean }) {
   );
 }
 
-export function DriveLettersAndVolumesScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "드라이브 문자가 볼륨에 닿기까지" : "From a drive letter to a volume"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => (s.kind === "letters" ? Letters({ s, v, ko }) : Folder({ s, v, ko }))}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "드라이브 문자가 볼륨에 닿기까지", en: "From a drive letter to a volume" },
+  { scenarios, describe },
+  (s, v, ko) => (s.kind === "letters" ? Letters({ s, v, ko }) : Folder({ s, v, ko })),
+);

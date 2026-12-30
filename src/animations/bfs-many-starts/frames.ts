@@ -128,8 +128,8 @@ export function scenarios(locale: Locale): Scenario<TownState>[] {
         zones(
           FARTHEST,
           ko
-            ? "솟은 다섯 칸은 두 약국에서 똑같이 멉니다. 줄에 먼저 선 쪽의 색이 됩니다."
-            : "The five raised cells are equally far from two. They take the color that was ahead in the queue.",
+            ? "흰 테를 두른 다섯 칸은 두 약국에서 똑같이 멉니다. 줄에 먼저 선 쪽의 색이 됩니다."
+            : "The five outlined cells are equally far from two. They take the color that was ahead in the queue.",
           true,
         ),
       ],

@@ -2,9 +2,8 @@
 
 // 색인은 따로 적어 둔 찾아보기 (DB-003). 왼쪽 색인은 손님 번호 차례, 오른쪽 표는 들어온 차례다.
 // 파랑이 지금 짚은 항목과 읽는 페이지, 초록이 찾던 것, 주황이 찾는 번호보다 커서 멈춘 항목, 보라가 찾는 것과 새 주문, 점선이 빈자리다.
-import { Block, Pill, Say, ScenePlayer, Wire, Zone } from "@/components/stage";
+import { Block, Pill, Say, Wire, Zone, scene } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { byId, placeOf, placeText, tablePages } from "../pages-and-full-scan/orders";
 import { pageHeight, rowAt, tablePage, type PageSize } from "../pages-and-full-scan/table-actors";
 import { describe, pagesRead, scenarios, type LookupState } from "./frames";
@@ -140,7 +139,6 @@ function draw(s: LookupState, v: StageView, ko: boolean) {
           y={seatY(seat(i))}
           w={cell.key}
           h={cell.h}
-          depth={v.pick(4, 3)}
           size={v.pick(16, 13)}
           tone={entryTone(id)}
           lift={id === s.at || id === s.stop}
@@ -153,7 +151,6 @@ function draw(s: LookupState, v: StageView, ko: boolean) {
           y={seatY(seat(i))}
           w={cell.place}
           h={cell.h}
-          depth={v.pick(4, 3)}
           size={v.pick(16, 13)}
           tone={entryTone(id)}
           lift={id === s.at || id === s.stop}
@@ -196,20 +193,11 @@ function draw(s: LookupState, v: StageView, ko: boolean) {
   );
 }
 
-export function IndexAsALookupScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={
-        ko
-          ? "번호 차례로 적은 색인과 들어온 차례의 표"
-          : "An index in number order, a table in order of arrival"
-      }
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  {
+    ko: "번호 차례로 적은 색인과 들어온 차례의 표",
+    en: "An index in number order, a table in order of arrival",
+  },
+  { scenarios, describe },
+  draw,
+);

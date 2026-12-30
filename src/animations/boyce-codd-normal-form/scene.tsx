@@ -2,9 +2,8 @@
 
 // 제3정규형이 봐주는 되풀이 (DB-009). 머리글이 보라인 열이 키에 드는 열, 파랑이 지금 보는 규칙과 칸, 남색이 지금 보지 않는 규칙,
 // 빨강이 또 적은 칸과 깨진 규칙과 거절된 줄, 청록이 떼어 내거나 따로 적은 칸, 주황이 방금 넣거나 고친 칸, 초록이 지켜지는 규칙이다.
-import { Block, Cross, Pill, ScenePlayer, Wire } from "@/components/stage";
+import { Block, Cross, Pill, Wire, scene } from "@/components/stage";
 import type { Point, StageView, Tone } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import {
   cellAt,
   drawTables,
@@ -160,9 +159,8 @@ function draw(s: BcnfState, v: StageView, ko: boolean) {
           y={start + rule / 2}
           w={r.w}
           h={rule}
-          depth={v.pick(8, 6)}
           mono={false}
-          size={v.pick(20, 13)}
+          size={v.pick(20, 13.5)}
           tone={r.tone}
           lift={r.tone === "active"}
           label={r.text}
@@ -190,16 +188,8 @@ function draw(s: BcnfState, v: StageView, ko: boolean) {
   );
 }
 
-export function BoyceCoddNormalFormScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "제3정규형이 봐주는 되풀이" : "The repeat that third normal form lets pass"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "제3정규형이 봐주는 되풀이", en: "The repeat that third normal form lets pass" },
+  { scenarios, describe },
+  draw,
+);

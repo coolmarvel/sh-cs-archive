@@ -1,7 +1,7 @@
 ---
 title: TODO
 created: 2026-12-15
-updated: 2026-12-29
+updated: 2026-12-30
 domain: development
 ---
 
@@ -14,14 +14,13 @@ domain: development
 
 M1 순서와 상세는 `plans/0001-mvp.md`.
 
-- [ ] **모든 장면의 그림을 다시 만들고 가볍게 하기** - `plans/0007-scene-quality.md` (사용자 피드백 2026-12-29, 스크린샷 11장은 `feedback/`). 새 주제보다 먼저 한다. v2.0.0 부터
 - [ ] 재생기 직접 입력, 시나리오 프리셋 (전체 화면은 v0.41.0) - `src/components/player/step-player.tsx`
 
 ## P2 - 가까운 로드맵
 
 
 - [ ] 옛 방식 초안 둘(VLAN 과 스패닝 트리, 주소창의 URL. 저장소 밖)을 새 그림의 장면과 작은 레슨으로 - `plans/0005-small-lessons.md` "마무리"
-- [ ] 콘텐츠 확장은 `plans/0003-content-roadmap.md` 순서로 (소챕터마다 커밋, 푸시). 사용자 확인(2026-12-21): 레슨 나누기(P1)를 모두 마친 뒤(그 사이에 장면 다시 만들기 P1 을 먼저 한다), 아직 만들지 않은 항목을 나누기 때와 같은 작은 레슨 묶음과 새 장면으로 만든다
+- [ ] 콘텐츠 확장은 `plans/0003-content-roadmap.md` 순서로 (소챕터마다 커밋, 푸시). 사용자 확인(2026-12-21): 레슨 나누기(P1)를 모두 마친 뒤, 아직 만들지 않은 항목을 나누기 때와 같은 작은 레슨 묶음과 새 장면으로 만든다
 
 - [ ] 갤러리 화면 (주제별 애니메이션 목록)
 - [ ] 라우터, L4 장비 레슨 (L2 스위치는 NET-016 초안이 공개를 기다림)
@@ -54,4 +53,3 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 - [ ] 윈도우 경로 레슨에서 문서로만 확인한 것을 실제 기계에서 보기: WSL 의 `/mnt/c` 와 `\\wsl$`(속도, `chmod`, 대소문자), 탐색기가 긴 경로를 여는지, ARM 윈도우의 `PROCESSOR_ARCHITECTURE` - `src/content/os/wsl-file-systems.*.mdx`, `windows-long-paths.*.mdx`, `system32-and-syswow64.*.mdx`
 - [ ] 윈도우 환경 변수 레슨에서 대신 확인한 것을 실제로 보기: 실행 창(같은 함수를 부르는 시험 프로그램으로 확인), 시작 메뉴에서 여는 환경 변수 창, PowerShell 7 의 별칭(소스로 확인), 윈도우 11 의 `C:\` 권한 - `src/content/os/createprocess-search-order.*.mdx`, `windows-persistent-variables.*.mdx`, `powershell-command-lookup.*.mdx`, `windows-wrong-program.*.mdx`
 - [ ] 윈도우 레지스트리 레슨에서 문서로만 확인한 것을 실제로 보기: ARM 윈도우의 `WowAA32Node`, 관리자가 `HKCR` 을 고쳤을 때 제 쪽에 적히는 일, 이동 프로필 - `src/content/os/registry-32-and-64-bit-views.*.mdx`, `registry-classes-root.*.mdx`, `registry-hives.*.mdx`
-- [ ] 단계 주소의 `s=0-1` 꼴(옵션 묶음 둘)을 쓰는 장면이 없어졌다: 옛 MVCC 장면이 마지막이었다. 옛 데이터베이스 장면을 모두 뺀 뒤 `src/lib/player/step-link.ts` 와 `src/components/player/step-link-dom.ts` 에서 묶음 둘을 다루는 곳을 함께 정리할지 정한다(ADR-0010)

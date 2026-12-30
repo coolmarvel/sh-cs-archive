@@ -70,7 +70,7 @@ export function treeActors(v: StageView, spots: readonly Spot[], look: TreeLook)
     ...(empty && emptyAt && emptyParent
       ? [
           wire("empty", emptyParent, emptyAt, true, false),
-          <Block key="empty" x={emptyAt.x} y={emptyAt.y} w={w} h={h} depth={0} tone="ghost" />,
+          <Block key="empty" x={emptyAt.x} y={emptyAt.y} w={w} h={h} tone="ghost" />,
         ]
       : []),
     ...spots.map((s) => {
@@ -82,7 +82,6 @@ export function treeActors(v: StageView, spots: readonly Spot[], look: TreeLook)
           y={p.y}
           w={w}
           h={h}
-          depth={v.pick(9, 5)}
           size={v.pick(25, 17)}
           label={String(s.key)}
           tone={look.tone(s)}

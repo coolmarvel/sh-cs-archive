@@ -6,13 +6,12 @@ import {
   Block,
   Pointer,
   Say,
-  ScenePlayer,
   Zone,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { VALUES, describe, scenarios, type BoundState } from "./frames";
 
 function draw(s: BoundState, v: StageView, ko: boolean) {
@@ -82,7 +81,6 @@ function draw(s: BoundState, v: StageView, ko: boolean) {
           x={x(i)}
           y={y}
           {...cell}
-          depth={v.pick(9, 5)}
           size={v.pick(28, 18)}
           label={String(value)}
           tone={tone(i)}
@@ -128,16 +126,8 @@ function draw(s: BoundState, v: StageView, ko: boolean) {
   );
 }
 
-export function LowerAndUpperBoundScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "아니오가 예로 바뀌는 자리" : "Where no turns into yes"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "아니오가 예로 바뀌는 자리", en: "Where no turns into yes" },
+  { scenarios, describe },
+  draw,
+);

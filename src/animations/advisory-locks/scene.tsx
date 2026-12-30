@@ -7,14 +7,13 @@ import {
   Cross,
   Device,
   Pill,
-  ScenePlayer,
   Wire,
   Zone,
+  scene,
   spread,
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { useLocale } from "@/lib/i18n/locale-context";
 import { describe, scenarios, type NameState, type Who } from "./frames";
 
 function draw(s: NameState, v: StageView, ko: boolean) {
@@ -105,7 +104,6 @@ function draw(s: NameState, v: StageView, ko: boolean) {
         y={mail.y + v.pick(16, 12)}
         w={v.pick(134, 88)}
         h={v.pick(66, 52)}
-        depth={v.pick(9, 6)}
         mono={false}
         size={v.pick(22, 15)}
         tone={i ? "danger" : "done"}
@@ -165,16 +163,8 @@ function draw(s: NameState, v: StageView, ko: boolean) {
   ];
 }
 
-export function AdvisoryLocksScene() {
-  const locale = useLocale();
-  const ko = locale === "ko";
-  return (
-    <ScenePlayer
-      title={ko ? "이름을 먼저 잡은 쪽만 일하기" : "Only the one with the name does the work"}
-      scenarios={scenarios(locale)}
-      describe={describe}
-    >
-      {(s, v) => draw(s, v, ko)}
-    </ScenePlayer>
-  );
-}
+export default scene(
+  { ko: "이름을 먼저 잡은 쪽만 일하기", en: "Only the one with the name does the work" },
+  { scenarios, describe },
+  draw,
+);
