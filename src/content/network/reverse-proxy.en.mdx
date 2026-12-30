@@ -1,0 +1,117 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { REVERSE_PROXY_QUIZ } from "./reverse-proxy.quiz";
+
+In a small restaurant the cook also takes orders, carries water and handles the bill. When guests pour in, there is no time left to cook. So the place hires a waiter who brings water and side dishes right away and passes on only the orders that need cooking.
+
+Many web sites are split this way. The browser connects to a web server standing in front, and the program that builds the pages is behind it. In this lesson we call the program behind it **the app**.
+
+## At a glance
+
+- The browser talks **only to the front server**. The app behind it cannot be seen.
+- The front server undoes the encryption, hands out files itself and passes on only the pages that have to be built.
+- To the app, every request seems to come from the front server. So the real visitor's address is written into the request headers.
+- If the app refuses the connection, the front server answers `502` in its place. If nothing comes back from the app in time, it answers `504`.
+
+## Watch it work
+
+The large box is the site. The front server, the disk with the files (`/static/`) and the app are inside it, and only the browser is outside. Green is an encrypted message, blue is one that is not encrypted, and red means something went wrong.
+
+The table below the first scene shows the headers of the request the app received. In the second scene it shows the answers the browser got. The bars in the third scene are times from our experiment.
+
+<Scene of="reverse-proxy" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): a file goes out without calling the app.
+- [Step 4](?s=0&step=4#anim-1): the three orange rows were written by the front server.
+- [Step 4](?s=1&step=4#anim-1): the app has stopped, yet the CSS still arrives when it is asked for.
+- [Step 3](?s=2&step=3#anim-1): even with a slow visitor, the app moves on to its next job at once.
+
+## Why it is called a reverse proxy
+
+A server that carries messages to the outside on behalf of the browser is called a **proxy**. The front server works in the other direction. It meets visitors on behalf of the app, so it is called a **reverse proxy**.
+
+| | Proxy | Reverse proxy |
+|---|---|---|
+| Who does it stand in for? | The browser | The app |
+| Who chooses it? | The user or their company sets it up | The site puts it there |
+| Does the browser know? | Yes, it sends requests there | No. It looks like the site itself |
+
+The HTTP standard also calls a reverse proxy a **gateway**. The gateway in `502 Bad Gateway` is the front server.
+
+## The app does not know who came
+
+It is always the front server that connects to the app. So the address the app sees is the front server's address as well. We printed the request exactly as the app received it, and when the front server (nginx) added nothing, it looked like this.
+
+```text
+client=127.0.0.1
+line=GET /who HTTP/1.1
+Host: app
+User-Agent: curl/8.17.0
+Accept: */*
+```
+
+The `app` in `Host` is the name given to the app in the nginx settings. Which site the visitor asked for and where they came from are both gone. Below is the same request after telling nginx to write three lines.
+
+```text
+client=127.0.0.1
+line=GET /who HTTP/1.1
+Host: www.example.com
+X-Forwarded-For: 2001:db8:1::10
+X-Forwarded-Proto: https
+user-agent: curl/8.17.0
+accept: */*
+```
+
+| Header | What it tells | If it is missing |
+|---|---|---|
+| `Host` | The name of the site the visitor asked for | [Several sites cannot be told apart](/en/learn/network/http-host-header/) |
+| `X-Forwarded-For` | The visitor's address | Everyone looks like one person |
+| `X-Forwarded-Proto` | How the visitor came (`https`, `http`) | The app thinks the request was not encrypted |
+
+A visitor can make up `X-Forwarded-For` too. When we sent `1.2.3.4`, the app received `1.2.3.4, 2001:db8:1::10`. The front server adds the address it saw after whatever came in, so **the part to trust is the end, which the front server wrote**.
+
+> Headers starting with `X-Forwarded-` are a widely used convention. The one defined by a standard is `Forwarded` (RFC 7239).
+
+## Taking load off the app
+
+| Job taken over | What we saw in the experiment |
+|---|---|
+| Undoing encryption | Requests reached the app as plain HTTP/1.1 |
+| Handing out files | With the app switched off, `/static/` still answered `200` |
+| Gathering connections | 40 visitors each opened a connection, but only 7 new ones were opened to the app |
+| Waiting for slow visitors | While a visitor took 3.9 seconds to receive 20 MB, the app was tied up for 0.01 seconds |
+
+The last row is the third scene. The front server takes the app's answer quickly, keeps it in memory and in a temporary file, and sends it on at the visitor's speed. When we told it not to keep anything (`proxy_buffering off`), the app was tied up for 1.74 to 1.76 seconds.
+
+It was not the full 3.9 seconds because the buffers the operating system keeps for each connection took in the rest.
+
+> The blue path to the app stays inside one computer here. If the app is on another computer, ask whether the network in between can be trusted, and if not, encrypt this path as well.
+
+## 502 and 504
+
+| Answer | What happened behind | Where to look |
+|---|---|---|
+| `502 Bad Gateway` | The app refused the connection, or its answer made no sense | Is the app running, are its address and port right |
+| `504 Gateway Timeout` | The app did not answer in time. The same goes when an attempt to connect gets no answer | What the app is waiting for, is the way to it blocked |
+
+Both are **written by the front server**. They also mean that everything from the browser up to the front server is fine.
+
+The reason is left in the front server's log. When we switched the app off and asked for a page, nginx wrote this (the start and end of the line are cut).
+
+```text
+connect() failed (111: Connection refused) while connecting to upstream
+```
+
+nginx waits 60 seconds for the app (the default of `proxy_read_timeout`). That is not the time for the whole answer but the time between one read and the next. Even after `504` appears the app may still be working on the job, so pressing the button again can make it two jobs.
+
+## Check yourself
+
+<Quiz questions={REVERSE_PROXY_QUIZ} />
+
+## Sources
+
+- [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110) (HTTP) section 3.7. Proxies and gateways (reverse proxies). Sections 15.6.3 and 15.6.5. `502` and `504`.
+- [RFC 7239](https://www.rfc-editor.org/rfc/rfc7239) (Forwarded) section 1. That the `X-Forwarded-` headers are not a standard.
+- [nginx documentation](https://nginx.org/en/docs/http/ngx_http_proxy_module.html): `proxy_set_header`, `proxy_buffering`, `proxy_read_timeout`, `$proxy_add_x_forwarded_for`.
+- The experiments ran in a Docker container cut off from the outside network (Linux 7.0.14, nginx 1.29.8, curl 8.17.0). The round trip to the visitor was 100 ms. For the connections there were 40 visitors, eight at a time, with `keepalive 8`. The slow visitor received 5 MB a second, three runs each.

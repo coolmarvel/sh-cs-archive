@@ -9,17 +9,17 @@ domain: development
 
 현재 인수인계의 SSOT. 약 40줄 이내로 유지하고 상세 이력은 session-log 를 링크한다. 리드 또는 단일 작업자만 갱신한다.
 
-- 현재 목표: 새 주제를 작은 레슨으로 넓히기(`plans/0003-content-roadmap.md`). 지금은 "주소창에서 화면까지" 의 뒤쪽 묶음 "응답에서 화면까지"(7편).
-- 끝난 일: 스위치의 VLAN 네 편(v2.1.0), 스패닝 트리 여섯 편(v2.2.0), URL 에서 요청까지 여섯 편(v2.3.0). 모든 장면을 새로 그리고 쪽을 가볍게 함(v2.0.0, `plans/0007-scene-quality.md`, ADR-0022, 0023). 큰 레슨 54편을 모두 작은 레슨으로 나눔(v1.9.0 ~ v1.79.0, `plans/0005-small-lessons.md`). 레슨에서 특정 언어와 프레임워크를 뺌(`plans/0006-no-language-lessons.md`). 공개 레슨 **441개**(`src/content/catalog.ts`): 작은 레슨 440편과 '이 아카이브 읽는 법'.
-- 작업 기준 revision / 미커밋 변경: `v2.3.0`. 미커밋 변경 없음.
+- 현재 목표: 새 주제를 작은 레슨으로 넓히기(`plans/0003-content-roadmap.md`). 다음은 리눅스의 환경 변수와 PATH.
+- 끝난 일: 스위치의 VLAN 네 편(v2.1.0), 스패닝 트리 여섯 편(v2.2.0), 주소창에서 화면까지 열세 편(v2.3.0, v2.4.0). 저장소 밖에서 기다리던 초안은 모두 올렸다. 모든 장면을 새로 그리고 쪽을 가볍게 함(v2.0.0, `plans/0007-scene-quality.md`, ADR-0022, 0023). 큰 레슨 54편을 모두 작은 레슨으로 나눔(v1.9.0 ~ v1.79.0, `plans/0005-small-lessons.md`). 레슨에서 특정 언어와 프레임워크를 뺌(`plans/0006-no-language-lessons.md`). 공개 레슨 **448개**(`src/content/catalog.ts`): 작은 레슨 447편과 '이 아카이브 읽는 법'.
+- 작업 기준 revision / 미커밋 변경: `v2.4.0`. 미커밋 변경 없음.
 - 원격 저장소: https://github.com/coolmarvel/sh-cs-archive (공개)
 - 다음 행동:
-  1. **응답에서 화면까지**(NET-019, CASE-722 부터): 다시 갈 때 남아 있는 것, 앞의 서버(리버스 프록시), 페이지가 부르는 파일, 화면이 뜨는 때, 압축, 느린 곳 찾기, 열리지 않을 때의 말. 같은 층 `address-to-screen` 에 둘째 묶음으로 넣는다. 실험은 거의 끝났고 장면 셋의 초안이 저장소 밖에 있다
+  1. **리눅스 > 환경 변수와 PATH 찾기**(OS 규칙 새 번호, CASE-729 부터): 변수가 자식에게 가는 길, export, PATH 를 앞에서부터 찾기, 로그인 셸과 설정 파일. 이어서 사용자와 그룹과 sudo, apt
   2. `plans/0003-content-roadmap.md` 의 새 주제를 작은 레슨 방식으로. 확인용 서버 같은 실험은 Docker 로 띄운다
 - 작업 규칙 요약: 한 단계가 끝날 때마다 검증, 커밋, 푸시해 운영에 반영하고 보고 뒤에도 멈추지 않는다(사용자 지시 2026-12-26). 버전은 에이전트가 판단(`CLAUDE.md` 버전 정책). 본보기 레슨 `network/nat-translation`, 규칙 `docs/writing-guide.md`("레슨 글", "장면"). 장면은 `npm run scenes -- sheet <slug> --view=both` 로 모든 단계를 눈으로 보고 `audit` 로 잰다. 눈에 띄게 모양을 바꾸는 일은 견본을 먼저 보이고 확인을 받는다(사용자 요청 2026-12-29). 레슨을 새로 쓰거나 크게 고치면 쓰지 않은 에이전트가 원문과 다시 견준다. 본문과 요약에 가운뎃점 금지(`CASE-025`), 단일 시나리오 단계 링크는 `s=0` 생략.
 - 개발 환경: 윈도우 10, `D:\develop\sh-cs-archive`. 고치기와 git 은 윈도우에서, 서식 검사, 린트, 타입, 시험, 빌드, 브라우저 검사와 8084 서버는 **작업 컨테이너** 안에서 한다(ADR-0021). `npm run docker:up` 으로 켜고 `npm run docker:run -- npm run verify` 처럼 돌린다. 논리 프로세서 넷, 메모리 4GB, 브라우저 3개까지. 무거운 명령은 한 번에 하나.
 - 막힌 사항 / unknown: 없음. 레슨 규칙은 모두 confirmed. `global-not-found` 는 Next 실험 기능(ADR-0003).
-- 최근 검증 (v2.3.0, 2026-12-30, 작업 컨테이너): 훅 31, 타입, 린트, 서식, Vitest 484파일 4,142건, 빌드 36.8초(메모리 꼭대기 1,649MB), e2e 1,058건 가운데 통과 1,051, 건너뜀 7, 실패 0(10.8분). 그림 검사는 장면 441개에서 걸린 것 0. 눈으로 본 것: 새 레슨 여섯 편과 새 층, 새 묶음 쪽을 데스크톱 8쪽과 휴대폰 12쪽, 콘솔 오류 0
+- 최근 검증 (v2.4.0, 2026-12-30, 작업 컨테이너): 훅 31, 타입, 린트, 서식, Vitest 491파일 4,212건, 빌드 19.0초(메모리 꼭대기 1,352MB), e2e 1,074건 가운데 통과 1,067, 건너뜀 7, 실패 0(11.1분). 그림 검사는 장면 448개에서 걸린 것 0. 눈으로 본 것: 새 레슨 일곱 편과 새 묶음 쪽을 데스크톱 11쪽과 휴대폰 26쪽, 콘솔 오류 0
 - 산출물: 운영 https://sh-cs-archive.coolmarvel.com (Vercel, main 푸시마다 자동 배포, ADR-0013, `guides/deploy.md`). 로컬은 http://localhost:8084 (작업 컨테이너)
 - 관련 계획과 결정: [0007-scene-quality](plans/0007-scene-quality.md), [0003-content-roadmap](plans/0003-content-roadmap.md), [0005-small-lessons](plans/0005-small-lessons.md), [0006-no-language-lessons](plans/0006-no-language-lessons.md), [ADR-0015](adr/0015-fixed-stage.md), [ADR-0017](adr/0017-e2e-optimization.md), [ADR-0019](adr/0019-search-index-file.md), [ADR-0020](adr/0020-recover-from-missing-files.md), [ADR-0021](adr/0021-dev-container.md), [ADR-0022](adr/0022-scene-kit.md), [ADR-0023](adr/0023-light-pages.md)
 - 관련 이력: [session-log](session-log.md)

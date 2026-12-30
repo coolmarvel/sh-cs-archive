@@ -1,0 +1,109 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { PAGE_FILES_QUIZ } from "./page-files.quiz";
+
+If the first page of the instructions for flat-pack furniture says "eight screws, one screwdriver", you can fetch everything in one go. If page 7 is the first place to say "you will need a hex key", you have to stop halfway and go back to the shed.
+
+Opening a web page works the same way. The HTML holds the **names** of the files it needs, and the browser can ask for each of them only after it has seen the name. So where a name is written changes when everything has arrived.
+
+## At a glance
+
+- CSS, scripts and pictures are only named in the HTML. Each one is asked for and received separately.
+- The browser does not wait for the whole HTML. It reads from the top and asks for each name as it sees it.
+- A file named inside another file is unknown until that file is here. **Each layer adds one round trip.**
+- HTTP/1.1 receives one thing at a time on a connection, so the browser opens up to six. HTTP/2 receives them together on one.
+
+## Watch it work
+
+Each bar is one file. Blue has just been asked for, green has fully arrived, and a file whose name is not known yet is shown as a question mark. The vertical line is now, and 0 is when the first piece of the page arrived.
+
+In the third scene each bar is one connection, and purple means it is being opened. There, 0 is when the page has fully arrived and the first connection is free.
+
+Times are calculated with a 100 ms round trip to the server and two round trips to open a connection (TCP and TLS 1.3). The lines of HTML are shortened so that only the file names show.
+
+<Scene of="page-files" />
+
+Four spots to watch.
+
+- [Step 1](?s=0&step=1#anim-1): the page has not fully arrived, yet the CSS is already asked for.
+- [Step 2](?s=1&step=2#anim-1): the name of the font shows up only when the second file is here.
+- [Step 4](?s=1&step=4#anim-1): with the font named in the HTML, it comes along in the first round trip.
+- [Step 4](?s=2&step=4#anim-1): the same 12 pictures took 400 ms and 100 ms.
+
+## When each file is asked for
+
+| Where it is written | When it is asked for |
+|---|---|
+| `<link rel="stylesheet" href="site.css">` | As soon as it is read |
+| `<script src="app.js"></script>` | As soon as it is read |
+| `<img src="cat.png">` | As soon as it is read |
+| `<img loading="lazy" src="cat.png">` | When the picture gets close to the screen |
+| `@import "text.css"` inside CSS | After that CSS has arrived |
+| A font, `url("face.woff2")` inside CSS | After that CSS has arrived, if there is text to draw with it |
+| `<a href="next.html">` | It is not. You have to press it |
+
+The first three are visible from the HTML alone, so they are asked for together. Further down the table there is more to learn first, so they come later.
+
+## Naming late files early
+
+There are two ways to fix it. CSS that was called with `@import` goes into the HTML as a `<link>` of its own. A file hidden deep down, such as a font, is announced in the HTML ahead of time, which is called **preload**.
+
+```html
+<link rel="preload" href="face.woff2" as="font" type="font/woff2" crossorigin>
+```
+
+`as` says what the file will be used for. `crossorigin` has to be there for a font even when it is on the same site, because browsers always ask for fonts in that way.
+
+Leave it out, and the file received early and the one looked for later count as two different requests. When we tried it with a font that was not allowed to stay in the cache, the same file was received twice. A file that is preloaded but never used is wasted as well.
+
+## Six connections or one
+
+With HTTP/1.1 a connection takes up the next thing only after one answer has fully arrived. So browsers open several. Chrome opens up to six for each **origin** (scheme, host and port together).
+
+Six is a number the browser chose. Older versions of the HTTP standard gave a limit, but today it only asks for restraint (RFC 9112 section 9.4).
+
+HTTP/2 mixes many requests on one connection. It spends no time opening new ones and does not receive in groups of six. In return, one lost segment makes all of them wait, and what fixes that is [HTTP/3](/en/learn/network/http3/).
+
+## Calculated and measured
+
+These were measured three times each with Chromium 149 on a network with a 100 ms round trip. The first two rows run from the first byte of the page until every file was here and the browser noted the page as loaded (`load`). The last two run from when the pictures were found until the last one arrived.
+
+| What was received | Calculated | Measured |
+|---|---|---|
+| Everything, down to a font three layers deep | 300 ms | 316 to 320 ms |
+| Everything, with the font preloaded | 200 ms | 214 to 232 ms |
+| 12 pictures of 1 kB, HTTP/1.1 | 400 ms | 405 to 410 ms |
+| 12 pictures of 1 kB, HTTP/2 | 100 ms | 136 to 137 ms |
+
+The font by itself arrived at 315 to 319 ms, and at 137 to 138 ms once it was preloaded.
+
+The last row is later than calculated because the pictures shared one connection with the rest of the page. There is a limit to [how much a server may send before it hears back](/en/learn/network/slow-start/), so the last eight pictures left only after word came that the earlier data had arrived.
+
+## Files on another server
+
+If a font or a picture is on another company's server, it starts over with asking for the name, connecting and agreeing on keys. On the path of [the first visit](/en/learn/network/first-visit/) that is another 280 ms before the request is even sent. For a place you will need soon, a line in the HTML asks the browser to open the connection early.
+
+```html
+<link rel="preconnect" href="https://fonts.example.net" crossorigin>
+```
+
+We named a font on another server inside the CSS and measured from the first byte of the page until the font arrived.
+
+| Written in the HTML | Font arrived |
+|---|---|
+| Nothing | 498 to 502 ms |
+| `preconnect` | 415 to 417 ms |
+| `preconnect` with `crossorigin` | 395 to 396 ms |
+
+The second row saved only the time for asking the name. The font could not use a connection opened without `crossorigin`, so it opened one of its own. If only pictures come from there, it is the other way round: leave `crossorigin` out.
+
+## Check yourself
+
+<Quiz questions={PAGE_FILES_QUIZ} />
+
+## Sources
+
+- [HTML standard](https://html.spec.whatwg.org/multipage/links.html): `preload`, `preconnect` and `stylesheet`. [Lazy loading](https://html.spec.whatwg.org/multipage/urls-and-fetching.html#lazy-loading-attributes) (`loading="lazy"`).
+- [CSS Fonts 3](https://www.w3.org/TR/2018/REC-css-fonts-3-20180920/) sections 4.8 and 4.9. Receiving only fonts that are used, and how fonts are asked for.
+- [RFC 9112](https://www.rfc-editor.org/rfc/rfc9112) (HTTP/1.1) sections 9.3 and 9.4. Connections that are reused, and how many.
+- [Chromium 149 source code](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.53/net/socket/client_socket_pool_manager.cc). Six connections (`g_max_sockets_per_group`). The [Chrome DevTools documentation](https://developer.chrome.com/docs/devtools/network/reference) also says six for each origin.
+- The experiments ran in a Docker container (Linux 7.0.14, nginx 1.29.8, Chromium 149.0.7827.53).

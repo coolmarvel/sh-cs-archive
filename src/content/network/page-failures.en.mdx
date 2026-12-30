@@ -1,0 +1,91 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { PAGE_FAILURES_QUIZ } from "./page-failures.quiz";
+
+When a phone call does not go through, what you hear differs. A voice may say the number does not exist, someone may hang up at once, or it may ring on and on with no one answering. The sound alone gives you a fair idea of what went wrong.
+
+The message on the screen when a page does not open works the same way. It is hard to read, but it says quite precisely how far things got before they stopped.
+
+## At a glance
+
+- A page has to pass four gates in turn: name, connect, keys, app.
+- The message tells you **the gate where it stopped**. It also means the gates before it are fine.
+- If it shows at once, some answer usually came back. If it shows after a long wait, an answer that someone was waiting for did not come.
+- A message with `ERR_` in it was written by the browser. A number such as `502` was written on the server's side.
+
+## Watch it work
+
+The four boxes are the gates. Green has been passed, red with a white outline is where it stopped, and dashed was never reached. The card below shows the message, when it appears (measured in our experiment, except the 60 seconds of `504`, which is the default in nginx), who wrote it and where to look first.
+
+The second scene sorts the messages by who wrote them. The orange box is the message on the screen, and the card fills in where to look for each author.
+
+<Scene of="page-failures" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): a refusal shows at once.
+- [Step 3](?s=0&step=3#anim-1): with no answer, Linux waits for more than two minutes.
+- [Step 5](?s=0&step=5#anim-1): `502` means three gates were passed.
+- [Step 4](?s=1&step=4#anim-1): look right behind whoever wrote it.
+
+## Looking up a message
+
+We broke things on purpose, one at a time, and noted what Chromium 149 and `curl` showed. The last column is the error number `curl` gives for the same thing.
+
+| Message | Stopped at | Where to look first | `curl` |
+|---|---|---|---|
+| `ERR_NAME_NOT_RESOLVED` | Name | Spelling of the name, DNS | 6 |
+| `ERR_CONNECTION_REFUSED` | Connect | Is the server program running, the port number | 7 |
+| `ERR_CONNECTION_TIMED_OUT` | Connect | Firewall, address, is the server switched on | 28 |
+| `ERR_SSL_PROTOCOL_ERROR` | Keys | Was a server without encryption asked with `https` | 35 |
+| `ERR_CERT_DATE_INVALID` | Keys | Dates of the certificate, the clock of your computer | 60 |
+| `ERR_CERT_COMMON_NAME_INVALID` | Keys | The name in the certificate | 60 |
+| `ERR_CERT_AUTHORITY_INVALID` | Keys | [Who signed the certificate](/en/learn/network/tls-certificate-chain/) | 60 |
+| `ERR_CONNECTION_RESET` | After connecting | Did the server or something on the way cut it off | 56 |
+| `ERR_EMPTY_RESPONSE` | After connecting | Why the server closed without answering | 52 |
+| `ERR_TOO_MANY_REDIRECTS` | An answer came | [Redirects](/en/learn/network/http-redirects/) that send you back and forth | 47 |
+
+Each browser has its own wording. This table is for Chrome and other browsers built on Chromium.
+
+On the screen a message can look a little different. The three certificate errors appear with `NET::` in front, as in `NET::ERR_CERT_DATE_INVALID`. When a name does not exist, desktop Chrome may look into it again and write `DNS_PROBE_FINISHED_NXDOMAIN` instead.
+
+## At once or after a long wait
+
+| Why it stopped | Time taken | What was done in that time |
+|---|---|---|
+| No such name | 84 to 87 ms | Asking for the name |
+| Connection refused | 181 ms | Asking for the name, one round trip |
+| Expired certificate | 285 ms | Asking for the name, two round trips |
+| App switched off (`502`) | 385 ms | Asking for the name, three round trips |
+| No answer | Over 2 minutes (Linux) | Sending SYN again and again |
+
+The first four ended quickly because an answer came. The name, the refusal and the `502` were answers that said no, while the certificate arrived and the side that received it did not accept it.
+
+In the last one, the side that waits decides when to give up. Linux [keeps trying for over two minutes](/en/learn/network/connection-refused/), and it differs between operating systems and programs.
+
+> A `504` that shows after a long wait is a little different. It was not the browser but the [front server](/en/learn/network/reverse-proxy/) that gave up waiting for the app. The default in nginx is 60 seconds.
+
+## Narrowing it down in order
+
+`curl -v` writes down how far it has got, line by line. From a record of asking a site whose app was switched off, we picked four lines (the ends of the lines are cut). The first says the name was passed, the second the connection and the keys, the third the certificate, and the last one is the answer.
+
+```text
+* Host www.example.com:443 was resolved.
+* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 ...
+* SSL certificate verified via OpenSSL.
+< HTTP/2 502
+```
+
+1. If other sites do not open either, start with your own connection. When the computer is not connected to any network, Chrome writes `ERR_INTERNET_DISCONNECTED`.
+2. Without `was resolved` it stopped at the name, without `SSL connection` at connecting or at the keys, and without `certificate verified` at the certificate.
+3. A line starting with `<` means that the server answered. From here on, look at the logs on the server's side.
+
+## Check yourself
+
+<Quiz questions={PAGE_FAILURES_QUIZ} />
+
+## Sources
+
+- [Chromium 149 source code](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.53/net/base/net_error_list.h). Names and meaning of the errors. [`DNS_PROBE_...`](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.53/components/error_page/common/net_error_info.h).
+- [curl manual](https://curl.se/docs/manpage.html#EXIT) for the error numbers.
+- [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110) (HTTP) section 15.6. `500`, `502`, `504`. [nginx documentation](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_read_timeout) for the 60 seconds.
+- The experiments ran in a Docker container (Linux 7.0.14, nginx 1.29.8, curl 8.17.0, Chromium 149.0.7827.53). A name asked for the first time took 80 ms and the round trip to the server 100 ms. The refusal was measured with a name that has only an IPv4 address. The time for a missing name covers the whole run of `curl`, which adds about 5 ms compared with the other rows.

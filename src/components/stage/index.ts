@@ -23,6 +23,7 @@ export { Rooms, type Room, type RoomBox, type RoomLink } from "./rooms";
 export { scene } from "./scene";
 export { Seats, type SeatRoom } from "./seats";
 export { Timeline, timelineHeight, type Lane } from "./timeline";
+export { Waterfall, waterfallHeight, type Run, type Stretch } from "./waterfall";
 
 export type { Scenario } from "./scenario";
 export { lay, spread, type Point, type StageView } from "./view";

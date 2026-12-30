@@ -32,6 +32,7 @@ import { ICMP_GROUP } from "./network/icmp.group";
 import { IP_FRAG_GROUP } from "./network/ip-frag.group";
 import { HTTP_GROUP } from "./network/http.group";
 import { TLS_GROUP } from "./network/tls.group";
+import { RESPONSE_TO_SCREEN_GROUP } from "./network/response-to-screen.group";
 import { URL_TO_REQUEST_GROUP } from "./network/url-to-request.group";
 import { PROCESS_STATES_GROUP } from "./os/process-states.group";
 import { FORK_GROUP } from "./os/fork.group";
@@ -254,7 +255,7 @@ export const TOPICS: readonly Topic[] = [
           ko: "주소를 치고 페이지가 뜨기까지, 앞에서 본 계층들이 함께 일하는 차례",
           en: "How all the layers work together from typing an address to seeing the page",
         },
-        [URL_TO_REQUEST_GROUP],
+        [URL_TO_REQUEST_GROUP, RESPONSE_TO_SCREEN_GROUP],
       ),
     ],
   },

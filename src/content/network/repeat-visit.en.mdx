@@ -1,0 +1,83 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { REPEAT_VISIT_QUIZ } from "./repeat-visit.quiz";
+
+Calling a shop for the first time, you look up the number, say who you are and explain what you need. As a regular you know the number by heart. If the call has not ended yet you can just speak, and "same as last time?" may be all you have to ask.
+
+That is also why a page you just saw comes back noticeably faster. Three things are left over on the browser's side from last time. This lesson looks at what each one removes and how long it lasts.
+
+## At a glance
+
+- Three things are left from last time: the **address** that was found, the **connection** that is still open, and a **copy** of the page.
+- With the address, the name is not asked for. With the connection, opening and agreeing on keys are skipped as well.
+- If the page has to be checked first, the browser still asks whether its copy has changed. The round trip stays, and less is received.
+- Each has its own time limit, so the longer you stay away, the more it is like a first visit.
+
+## Watch it work
+
+The three boxes at the top of the first scene are the memories. Dashed means it is not there and green means it is. The bars below show the time to open the page: teal is asking for the name, purple is connecting and agreeing on keys, blue is the request and the rest.
+
+The second scene shows the time limits. A green bar is still good and a gray one has run out, and the orange row says what is left and how long opening the page takes. The path is the same as in [the first visit](/en/learn/network/first-visit/), and the times are calculated.
+
+<Scene of="repeat-visit" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): with the connection open, two round trips vanish at once.
+- [Step 3](?s=0&step=3#anim-1): if the copy is still good, the page is not sent again.
+- [Step 2](?s=1&step=2#anim-1): after 2 minutes the connection is the first to be gone.
+- [Step 5](?s=1&step=5#anim-1): the longer you stay away, the closer 160 ms gets back to 540 ms.
+
+## Three memories
+
+| What is left | Who holds it | What it removes | Who sets the limit |
+|---|---|---|---|
+| Address | The browser, the operating system and the resolver | Asking for the name | The owner of the name, with a [TTL](/en/learn/network/dns-ttl-and-cache/) |
+| Open connection | The browser and the server | Asking for the name, connecting, keys | Whichever side closes first |
+| Copy | The browser | Receiving the page | The server, with [`Cache-Control` and `ETag`](/en/learn/network/http-caching-etag/) |
+
+The 75 seconds in the scene is how long nginx keeps an idle connection by default. Chromium 149 keeps an idle HTTP/1.1 connection for 5 minutes, so when these two meet, the server closes first. The 5 minutes for the address is the TTL we gave the name in the experiment.
+
+## A copy that must be checked does not remove the round trip
+
+The server sent the page in our experiment with `Cache-Control: no-cache`. It means the page may be kept, but the browser must ask before using it.
+
+So the browser asks "is what I have still good?" If it is, the server answers with just `304 Not Modified` and no body. The round trip to ask, and the time the server needs to check, are still there.
+
+To remove the round trip too, the browser must not have to ask at all. CSS and scripts that carry a version in their name (`app.3f2a.js`) are often sent with this.
+
+```text
+Cache-Control: max-age=31536000, immutable
+```
+
+It means the file can be used for a year without asking, not even on a reload. When the file changes its name changes, and the HTML points to the new name, so the old copy is never used by mistake. When Chromium came back, it checked the HTML and got `304`, but it **did not even ask** about the CSS and the script sent this way.
+
+## Calculated and measured
+
+These were measured with `curl` on a path with a 100 ms round trip to the server and an app that takes 60 ms. The page is 30,000 bytes.
+
+| What is left | Calculated | Measured |
+|---|---|---|
+| Nothing | 540 ms | 547 to 550 ms |
+| Address | 460 ms | 466 to 467 ms |
+| Address, connection | 260 ms | 262 to 264 ms |
+| Address, connection, copy | 160 ms | 161 to 162 ms |
+| Address, copy | 360 ms | 365 ms (379 ms once) |
+| Copy | 440 ms | 446 ms |
+
+For the third row the connection had rested for 5 seconds. Asking again without a pause took 162 to 163 ms, 100 ms less.
+
+A connection that was just used may send more at once, so the page came in one round. When it rests, Linux takes that amount [back to its first size](/en/learn/network/slow-start/).
+
+> One more thing is left over: a [session ticket](/en/learn/network/tls-session-tickets-0rtt/), which lets a new connection make its keys starting from what was agreed last time. In TLS 1.3 it saves sending and checking the certificate. Removing the round trip as well takes 0-RTT.
+
+## Check yourself
+
+<Quiz questions={REPEAT_VISIT_QUIZ} />
+
+## Sources
+
+- [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110) (HTTP) sections 13 and 15.4.5. Asking whether it changed, and `304`. [RFC 9111](https://www.rfc-editor.org/rfc/rfc9111) (HTTP caching) section 4.2. How long it may be used without asking.
+- [RFC 8246](https://www.rfc-editor.org/rfc/rfc8246) (immutable) section 2. Not asking even on a reload.
+- [RFC 5681](https://www.rfc-editor.org/rfc/rfc5681) (TCP congestion control) section 4.1. A connection that rested goes back to its first window.
+- [nginx documentation](https://nginx.org/en/docs/http/ngx_http_core_module.html#keepalive_timeout): `keepalive_timeout`, 75 seconds. [Chromium 149 source code](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.53/net/socket/client_socket_pool.cc): 300 seconds for idle connections.
+- The experiments ran in a Docker container (Linux 7.0.14, nginx 1.29.8, curl 8.17.0, Chromium 149.0.7827.53). The row with a rested connection was measured three times and the others five times.

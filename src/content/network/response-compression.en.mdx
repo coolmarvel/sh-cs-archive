@@ -1,0 +1,98 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { RESPONSE_COMPRESSION_QUIZ } from "./response-compression.quiz";
+
+Load thick winter blankets as they are and the truck has to make two trips. Put them in vacuum bags, press the air out, and they fit in one. Open the bags on arrival and the blankets are exactly as before.
+
+Web pages are sent the same way. The server makes them smaller and the browser undoes it. Text shrinks well because the same words keep coming back, and this lesson shows how those repeats are removed.
+
+## At a glance
+
+- The browser lists what it can undo in `Accept-Encoding`, and the server names what it picked in `Content-Encoding`.
+- When text has appeared before, gzip writes only **how far back and how long** instead of the letters.
+- Undoing it gives back every letter. Nothing was thrown away.
+- Short texts and files that are already compressed (photos, `woff2` fonts) hardly shrink.
+
+## Watch it work
+
+The small squares in the first scene are TCP segments, and the round trip to the server is 100 ms. Gray is what is sent as it is, orange is what gzip made smaller, and green is what the browser got back by undoing it.
+
+The second scene goes letter by letter. Blue is the text being written now, and orange is the same text found earlier. Green letters were written as they are, dashed ones became pointers, and the bottom row is what was really written.
+
+<Scene of="response-compression" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): 22 segments became 5, and the second round trip is empty.
+- [Step 4](?s=0&step=4#anim-1): only 5 segments came, yet all 30,000 bytes are back.
+- [Step 2](?s=1&step=2#anim-1): "8 back, 3 long" is written instead of three letters.
+- [Step 5](?s=1&step=5#anim-1): a long repeat of twelve letters is still a single pointer.
+
+## Agreeing on the method
+
+Making it smaller is useless if the other side cannot undo it. So the two sides agree through the headers of the request and the answer.
+
+| Header | Who writes it | Meaning |
+|---|---|---|
+| `Accept-Encoding: gzip, deflate, br, zstd` | Browser | I can undo these four |
+| `Content-Encoding: gzip` | Server | This was compressed with gzip, undo it first |
+| `Vary: Accept-Encoding` | Server | The answer depends on this header |
+
+The first row is what Chromium 149 really sent; the scene shows only two of them. `Vary` speaks to caches on the way that hand out answers in the server's place. It tells them not to give a gzip answer to someone who does not know gzip.
+
+## Turning repeats into pointers
+
+The method gzip uses inside is called **DEFLATE**. It does two things.
+
+1. If the text has appeared before, replace it with "how far back, how long". It looks up to 32 kB back, and one pointer covers 3 to 258 bytes. An English letter is 1 byte.
+2. Write what is left with fewer bits for whatever appears more often (Huffman codes).
+
+The scene draws only the first. HTML repeats marks like `<li>` on every line, and CSS and scripts use the same names again and again. That is why they shrink well.
+
+The side undoing it has nothing to search for. It only copies earlier text as told. Letters just copied count as earlier text at once, so `ha` followed by "2 back, 4 long" becomes `hahaha`.
+
+> A short text gains nothing. zlib turned the 50 bytes of the scene into 31, but gzip adds 18 bytes of wrapping, which makes 49. The wrapping holds a check value to test the result against, and the original size.
+
+## How much smaller
+
+These are the sizes of this site's own files in bytes. gzip is at level 6, the usual setting, and Brotli is at level 11, its hardest.
+
+| File | As it is | gzip | Brotli |
+|---|---|---|---|
+| Home page (HTML) | 466,937 | 112,487 | 61,365 |
+| One lesson (HTML) | 81,488 | 16,807 | 12,961 |
+| Largest CSS | 85,330 | 21,123 | 15,636 |
+| Largest script | 234,871 | 73,876 | 62,888 |
+| Font (`woff2`) | 27,896 | 27,924 | 27,900 |
+
+The text files came down to between a third and a seventh, while the font grew a little. `woff2` is a format already compressed with Brotli inside, so there are no repeats left. Most photo files are the same.
+
+Brotli (`br`) looks back up to 16 MB and starts out with a dictionary of common words. In return, pressing hard takes long, so it suits files that do not change and can be compressed **ahead of time**. On the home page gzip took 7 ms and Brotli at level 11 took half a second.
+
+## One round trip disappears
+
+It is not only about bytes. On a new connection a server first sends [about ten segments](/en/learn/network/slow-start/) at once. 22 segments have to come in two rounds, and 5 come in one.
+
+| What was sent | First byte arrived | All received |
+|---|---|---|
+| 30,000 bytes as they are | 325 ms | 425 to 426 ms |
+| 6,000 bytes with gzip | 325 ms | 325 ms |
+
+The time spent compressing was too small to see next to the round trips. In practice a few of the first ten segments are used up by small notices of the connection. On the path of this experiment a page of 7.8 kB came in one round and one of 10 kB took two.
+
+## Before you turn it on
+
+- nginx starts with it off, and once on it compresses only `text/html`. Add CSS and scripts to `gzip_types`.
+- Leave out photos and `woff2`. They cost time and do not get smaller.
+- Do not compress a secret (such as a login token) together with text that someone else can put into the same answer. There is an attack (BREACH) that learns the secret bit by bit from how small the answer became.
+
+## Check yourself
+
+<Quiz questions={RESPONSE_COMPRESSION_QUIZ} />
+
+## Sources
+
+- [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110) (HTTP) section 8.4. `Content-Encoding`. Sections 12.5.3 and 12.5.5. `Accept-Encoding` and `Vary`.
+- [RFC 1951](https://www.rfc-editor.org/rfc/rfc1951) (DEFLATE) sections 2 and 3.2. 32 kB, 3 to 258 bytes, copies that overlap. [RFC 1952](https://www.rfc-editor.org/rfc/rfc1952) (gzip) section 2.3. The wrapping.
+- [RFC 7932](https://www.rfc-editor.org/rfc/rfc7932) (Brotli) sections 8 and 9.1. The dictionary and how far back it looks. [WOFF 2](https://www.w3.org/TR/2024/REC-WOFF2-20240808/) section 5. Brotli inside the font.
+- [RFC 9113](https://www.rfc-editor.org/rfc/rfc9113) (HTTP/2) section 10.6. Compressing text that holds secrets. [nginx documentation](https://nginx.org/en/docs/http/ngx_http_gzip_module.html) for the defaults.
+- Times were measured five times each on a Docker network slowed to a 100 ms round trip (Linux 7.0.14, gzip level 1 in nginx 1.29.8). File sizes were measured on December 30, 2026 with zlib in Node.js 24.

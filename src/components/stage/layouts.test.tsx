@@ -11,15 +11,19 @@ import {
   Lineup,
   Pill,
   Places,
+  Pointer,
   Rooms,
   Say,
   Seats,
   Timeline,
+  Waterfall,
   Wire,
   Zone,
   lay,
   timelineHeight,
+  waterfallHeight,
   type Road,
+  type Run,
   type StageView,
   type Trip,
 } from "./index";
@@ -350,5 +354,68 @@ describe("Ladder: 주고받는 말을 시간 순서로", () => {
     expect(post.to).toEqual({ x: 60, y: 140 });
     const time = only(list, Say).find(({ text }) => text === "80 ms")!;
     expect(time.y).toBeGreaterThan(140);
+  });
+});
+
+describe("Waterfall: 언제 시작해 언제 끝났는지를 막대로", () => {
+  const css: Run = {
+    id: "css",
+    name: "site.css",
+    bars: [{ id: "get", from: 100, until: 200, tone: "active", label: "받기" }],
+  };
+  const draw = (
+    rows: readonly Run[],
+    more: { now?: number; clock?: (at: number) => string } = {},
+  ) =>
+    placed(
+      <Waterfall top={100} rows={rows} end={400} ticks={[0, 200, 400]} {...more} />,
+      WIDE_VIEW,
+    );
+  const at = (list: readonly Placed[], text: string) =>
+    only(list, Say).find((one) => one.text === text)!.x;
+
+  it("막대는 제 시각의 눈금 사이에 놓이고, 이름은 그 왼쪽에 적힌다", () => {
+    const list = draw([css]);
+    const [bar] = only(list, Block);
+    const px = (at(list, "400") - at(list, "0")) / 400;
+    expect(bar.x - bar.w / 2).toBeCloseTo(at(list, "0") + 100 * px, -1);
+    expect(bar.x + bar.w / 2).toBeCloseTo(at(list, "200"), -1);
+    expect(at(list, "site.css")).toBeLessThan(at(list, "0"));
+    expect(bar.label).toBe("받기");
+  });
+
+  it("아주 짧은 막대도 보일 만큼 넓히고, 이어지는 막대는 겹치지 않는다. 글이 안 들어가면 비운다", () => {
+    const list = draw([
+      {
+        ...css,
+        bars: [
+          { id: "ask", from: 0, until: 2, tone: "teal", label: "묻기" },
+          { id: "get", from: 2, until: 200, tone: "active", label: "받기" },
+        ],
+      },
+    ]);
+    const [ask, get] = only(list, Block);
+    expect(ask.w).toBe(9);
+    expect(ask.label).toBeUndefined();
+    expect(get.x - get.w / 2).toBeGreaterThanOrEqual(ask.x + ask.w / 2 + 3);
+    expect(get.label).toBe("받기");
+  });
+
+  it("지금 시각은 줄들을 가로지르는 선과 이름표로 보여 준다", () => {
+    const list = draw([css], { now: 200, clock: (ms) => `${ms / 100}초` });
+    const [line] = only(list, Wire);
+    expect(line.from.x).toBeCloseTo(at(list, "200"), 5);
+    expect(line.to.x).toBe(line.from.x);
+    expect(only(list, Pointer).map(({ label }) => label)).toEqual(["2초"]);
+    expect(only(draw([css]), Pointer)).toHaveLength(0);
+  });
+
+  it("이름이 없으면 줄이 무대의 가운데에 온다. 줄이 많거나 좁은 화면이면 낮아진다", () => {
+    const bare = draw([{ ...css, name: "" }]);
+    expect(at(bare, "0") + at(bare, "400")).toBeCloseTo(960, 5);
+    insideOf(bare, WIDE_VIEW);
+    expect(waterfallHeight(WIDE_VIEW, 6) / 6).toBeLessThan(waterfallHeight(WIDE_VIEW, 2) / 2);
+    expect(waterfallHeight(NARROW_VIEW, 4)).toBeLessThan(waterfallHeight(WIDE_VIEW, 4));
+    expect(waterfallHeight(WIDE_VIEW, 4, { now: false })).toBe(waterfallHeight(WIDE_VIEW, 4) - 48);
   });
 });
