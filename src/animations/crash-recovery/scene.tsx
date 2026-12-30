@@ -236,7 +236,7 @@ function drawStamp(s: StampState, v: StageView, ko: boolean) {
 function drawUndone(s: UndoneState, v: StageView, ko: boolean) {
   const zone = { y: v.pick(308, 266), w: v.pick(420, 182), h: v.pick(340, 316) };
   const x = (i: number) => v.pick([255, 705], [103, 297])[i];
-  const box = { w: v.pick(150, 74), h: v.pick(86, 58) };
+  const box = { w: v.pick(150, 76), h: v.pick(86, 58) };
   const gap = v.pick(110, 45);
   const row = v.pick(284, 246);
   const low = v.pick(424, 372);

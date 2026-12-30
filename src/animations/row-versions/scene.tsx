@@ -33,7 +33,7 @@ function draw(s: PageState, v: StageView, ko: boolean) {
         : "no A"
       : ko
         ? `${s.reader.value} 읽음`
-        : `reads ${s.reader.value}`
+        : `${v.pick("reads", "gets")} ${s.reader.value}`
     : ko
       ? "쉼"
       : "idle";

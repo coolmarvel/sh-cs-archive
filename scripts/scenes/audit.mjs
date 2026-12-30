@@ -11,6 +11,9 @@ const FLOAT = 14;
 const HALO = 2.4;
 /** 상자 안의 두 줄은 잉크가 이만큼은 떨어져야 따로 읽힌다 */
 const LINES = 2.5;
+/** 상자 안 글자의 잉크와 앞면의 끝 사이. 도구는 이보다 넉넉히 비우고(view.ts 의 CLEAR), 더 줄일 수 없는 글자만 여기 걸린다 */
+const SIDE = { wide: 2.5, narrow: 1.5 };
+const OVER = 1;
 /** 화살촉 뒤로 이만큼은 몸통이 보여야 화살표로 읽힌다 */
 const SHAFT = { wide: 9, narrow: 6 };
 /** 화살촉에서 이만큼 안쪽에서 시작하거나 끝나는 선은 같은 자리를 나눠 쓰는 것이다 */
@@ -159,6 +162,13 @@ function checkStep(svg, wide, ends, say) {
       const f = at(face);
       if (box.l < f.l - 0.5 || box.r > f.r + 0.5 || box.t < f.t || box.b > f.b)
         say("상자 넘침", text);
+      else {
+        // 숫자 하나가 든 좁은 칸은 칸에 견주어 본다
+        const side = Math.min(wide ? SIDE.wide : SIDE.narrow, (f.r - f.l) * 0.07);
+        const left = Math.min(box.l - f.l, f.r - box.r);
+        if (left < side || Math.min(box.t - f.t, f.b - box.b) < OVER)
+          say("글자가 상자 끝에 닿음", `${text} (${left.toFixed(1)})`);
+      }
     }
     for (const other of texts.slice(n + 1)) {
       const lap = overlap(box, other.box);

@@ -23,9 +23,9 @@ function draw(s: PickState, v: StageView, ko: boolean) {
   const shape = { slots: 4, tight: true, x: v.pick(278, 200), y: v.pick(296, 157) };
   const side = { x: v.pick(734, 200), w: v.pick(380, 366), h: v.pick(188, 84) };
   const tile = {
-    w: v.pick(s.now.length > 2 ? 80 : 120, s.now.length > 2 ? 74 : 100),
+    w: v.pick(s.now.length > 2 ? 85 : 120, s.now.length > 2 ? 74 : 100),
     h: v.pick(72, 42),
-    gap: v.pick(13, 12),
+    gap: v.pick(s.now.length > 2 ? 8 : 13, 12),
   };
   const consulted = (id: number) => {
     const x = s.look && s.versions.find((o) => o.slot === s.look!.slot);

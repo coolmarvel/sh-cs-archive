@@ -7,8 +7,8 @@ import { describe, scenarios, type Person, type QueueState } from "./frames";
 const SLOTS = 5;
 
 function draw(s: QueueState, v: StageView, ko: boolean) {
-  const step = v.pick(140, 74);
-  const box = { w: v.pick(116, 64), h: v.pick(82, 58) };
+  const step = v.pick(140, 76);
+  const box = { w: v.pick(116, 69), h: v.pick(82, 58) };
   const waitY = v.pick(196, 162);
   const callY = v.pick(392, 338);
   const x = (i: number) => spread(v.cx, SLOTS, step, i);

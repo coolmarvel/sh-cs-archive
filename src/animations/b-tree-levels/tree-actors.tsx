@@ -42,10 +42,10 @@ interface Cell {
 }
 
 export const cellSize = (v: StageView) => ({
-  w: v.pick(44, 19.5),
+  w: v.pick(44, 20.6),
   h: v.pick(44, 34),
-  gap: v.pick(5, 3),
-  pad: v.pick(8, 3),
+  gap: v.pick(5, 2.3),
+  pad: v.pick(8, 2.7),
   text: v.pick(21, 13),
 });
 
@@ -60,7 +60,7 @@ export function placesOf(v: StageView, root: Page, look: Pick<TreeLook, "top" | 
   const levels = levelsOf(root);
   const places = new Map<string, Point & { cells: number; w: number }>();
   const leaves = levels[levels.length - 1];
-  const gap = v.pick(18, 5);
+  const gap = v.pick(18, 4.2);
   const cellsOf = (p: Page) => Math.max(sizeOf(p), roomOf(p));
   const widths = leaves.map((p) => treePageWidth(v, cellsOf(p)));
   let x = v.cx - (widths.reduce((a, b) => a + b, 0) + gap * (leaves.length - 1)) / 2;
@@ -194,7 +194,7 @@ export function treeActors(v: StageView, root: Page, look: TreeLook) {
                 key={`room-${p.id}-${cells.length + i}`}
                 x={cellX(v, at, cells.length + i)}
                 y={at.y + v.pick(1, 0.5)}
-                w={c.w - v.pick(4, 1.5)}
+                w={c.w - v.pick(4, 1.8)}
                 h={c.h - v.pick(4, 2)}
                 tone="ghost"
               />

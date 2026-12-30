@@ -53,7 +53,7 @@ function Boot({ s, v, ko }: { s: BootState; v: StageView; ko: boolean }) {
       }
     : {
         "var.mount": "mounts a disk",
-        udevd: "manages devices",
+        udevd: "device manager",
         "ssh.socket": "socket",
         "dbus.socket": "socket",
       };
@@ -91,7 +91,7 @@ function Boot({ s, v, ko }: { s: BootState; v: StageView; ko: boolean }) {
             key={u.name}
             x={x[u.gate]}
             y={v.pick(122, 84) + row * v.pick(94, 88)}
-            w={v.pick(216, 108)}
+            w={v.pick(216, 113)}
             h={v.pick(66, 58)}
             size={v.pick(20.5, 15)}
             label={u.name}

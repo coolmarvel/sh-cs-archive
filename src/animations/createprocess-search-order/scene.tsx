@@ -28,7 +28,7 @@ function Six({ s, v, ko }: { s: SixState; v: StageView; ko: boolean }) {
   const parent = v.pick({ x: 142, y: 126 }, { x: 74, y: 50 });
   const asked = v.pick({ x: 142, y: 270 }, { x: 200, y: 50 });
   const full = v.pick({ x: 142, y: 414 }, { x: 326, y: 50 });
-  const w = v.pick(184, 96);
+  const w = v.pick(184, 98);
   const h = v.pick(70, 48);
   const row = (i: number) => v.pick(75 + i * 78, 124 + i * 55);
   const link = (
@@ -94,7 +94,7 @@ function Six({ s, v, ko }: { s: SixState; v: StageView; ko: boolean }) {
             x={v.pick(486, 134)}
             y={row(i)}
             w={v.pick(318, 226)}
-            h={v.pick(54, 42)}
+            h={v.pick(54, 45)}
             size={v.pick(19, 13.5)}
             label={names[place][0]}
             sub={`${i + 1}. ${names[place][1]}`}
@@ -107,7 +107,7 @@ function Six({ s, v, ko }: { s: SixState; v: StageView; ko: boolean }) {
             x={v.pick(790, 320)}
             y={row(i)}
             w={v.pick(210, 120)}
-            h={v.pick(54, 42)}
+            h={v.pick(54, 45)}
             size={v.pick(19, 13.5)}
             mono={Boolean(file)}
             label={file ?? (seen ? (ko ? "없음" : "nothing") : undefined)}

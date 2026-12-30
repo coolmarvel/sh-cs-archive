@@ -25,7 +25,7 @@ function Missed({ s, v, ko }: { s: MissedState; v: StageView; ko: boolean }) {
   const day = (t: Minute) => WEEKDAYS[ko ? "ko" : "en"][read(t).weekday];
   const left = v.pick(322, 40);
   const x = (t: Minute) => left + ((t - FROM) / (TO - FROM)) * v.pick(596, 330);
-  const w = v.pick(54, 44);
+  const w = v.pick(58, 47);
   /** 따라잡은 실행은 켜지거나 깨어난 때에 상자의 왼쪽을 맞춘다. 놓친 03:00 과 겹치지 않는다 */
   const seat = (t: Minute) => x(t) + (t === GAP.on ? w / 2 + v.pick(5, 4) : 0);
   const lane = (i: number) => v.pick(182 + i * 78, 151 + i * 80);
@@ -97,7 +97,7 @@ function Missed({ s, v, ko }: { s: MissedState; v: StageView; ko: boolean }) {
               key={`name${kind}`}
               x={156}
               y={y}
-              w={226}
+              w={232}
               h={58}
               size={19}
               label={names[kind]}

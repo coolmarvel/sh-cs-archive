@@ -27,7 +27,7 @@ function TreeView({
   const www: Point = v.pick({ x: 246, y: 448 }, { x: 100, y: 348 });
   const ns1: Point = v.pick({ x: 454, y: 448 }, { x: 224, y: 348 });
   const bw = v.pick(124, 90);
-  const bh = v.pick(46, 36);
+  const bh = v.pick(46, 40);
   const fsz = v.pick(22, 15.5);
   const onPath = s.readName;
 

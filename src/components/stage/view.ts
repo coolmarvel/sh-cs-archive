@@ -35,6 +35,8 @@ export const VIEWS = [WIDE_VIEW, NARROW_VIEW] as const;
 export const SAFE = { wide: 40, narrow: 12 } as const;
 /** 캔버스 안 글자의 하한 (넓은 쪽 1단위 = 큰 창에서 1px) */
 export const MIN_TEXT = { wide: 15, narrow: 12 } as const;
+/** 글자와 상자의 옆 끝 사이. 흰 테를 두르느라 앞면이 들어가도 이만큼은 남는다 */
+export const CLEAR = { wide: 3, narrow: 2 } as const;
 
 export interface Point {
   x: number;

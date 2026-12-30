@@ -1,0 +1,99 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { STP_WAITING_QUIZ } from "./stp-waiting.quiz";
+
+The traffic lights at a crossing have gone out. There is nobody to ask, and you cannot see the far side well. All you can do is count long enough for every car already on its way to have passed, and then cross.
+
+Opening a [blocked port](/en/learn/network/blocked-port/) works like that. The original spanning tree (802.1D) does not ask its neighbours. It **counts time**. That is why a network can go dead for some 30 or 50 seconds with a spare cable plugged in all along.
+
+## At a glance
+
+- A resting port does not open at once. It spends 15 seconds **listening** and 15 seconds **learning** before it forwards.
+- If the switch with the blocked port loses its own cable, that takes 30 seconds.
+- If a cable breaks further away, the switch trusts an old announcement for 20 more seconds, which makes it about 50.
+- It waits because opening too soon could create a [loop](/en/learn/network/switch-loop/) in the meantime.
+
+## Watch it work
+
+The labels are port states. Red is blocked, orange is listening, blue is learning and green is forwarding. A red PC cannot reach A yet, and the green line is a working path to A.
+
+The long hand of the clock goes round once in 60 seconds. The times in the table are worked out from the default settings, while figures like 31.6 seconds in the captions were measured. In the third scene, the violet and teal boxes are BPDUs that say who the root is.
+
+<Scene of="stp-waiting" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): learning. The table fills up, but nothing is carried yet.
+- [Step 2](?s=1&step=2#anim-1): the spare cable is fine and plugged in, yet C is alone.
+- [Step 1](?s=2&step=1#anim-1): S3 throws away S2's announcement. This is where 20 extra seconds go.
+- [Step 5](?s=2&step=5#anim-1): 20 plus 15 plus 15.
+
+## Four port states
+
+| State | Carries data? | Fills the MAC table? | How long |
+|---|---|---|---|
+| Blocking | No | No | Until it is needed |
+| Listening | No | No | 15 seconds |
+| Learning | No | Yes | 15 seconds |
+| Forwarding | Yes | Yes | From then on |
+
+A port reads BPDUs in all four states. A port that is turned off (disabled) does nothing at all, so it is not in the table. The 15 seconds that appear twice are called the **forward delay**.
+
+## What is it waiting for?
+
+- **15 seconds of listening**: time for the news to reach distant switches. If one of them still has the old path open when a new one opens, there is a ring.
+- **15 seconds of learning**: time to fill the MAC table. A port that opens with an empty table knows few destinations, so frames spill out of every port.
+
+This is not a check, just a generous allowance. Even if the news has already reached everyone, the port waits out its 15 seconds.
+
+## Where the extra 20 seconds come from
+
+In the [second scene](?s=1&step=1#anim-1), S3 loses its own cable, so it knows immediately. In the third, the break is between S1 and S2, which looks like none of S3's business.
+
+1. S2 loses its way to the root and announces itself as the root.
+2. S3 throws that away. "The root is S1", heard from S2 earlier, is better news, so S3 goes on believing it.
+3. If that news is not renewed, it is discarded after 20 seconds. This is the **max age**.
+4. Now S3 tells S2 that the root is S1 and moves its port to listening. From here it takes 30 seconds.
+
+## Measured times
+
+| What I did | Worked out | Time without a connection |
+|---|---|---|
+| Switched on all three together | 30 seconds | 31.6 seconds |
+| Cut S3's cable towards the root | 30 seconds | 31.0 seconds |
+| Cut a cable further away | 50 seconds | 50.9 seconds |
+| Plugged the cut cable back in | 30 seconds | 29.5 seconds |
+
+These come from three Linux bridges joined in a triangle. Pings went out every 0.1 seconds, or every 0.2 seconds for the first row.
+
+The last row may surprise you. **Plugging a repaired cable back in interrupts the network too.** S3 notices that a better way has returned and first blocks the spare port it was using. But the new port has to wait its full 30 seconds. That is a good reason to do repairs when few people are online.
+
+## The table is learned again
+
+When paths change, the places noted in the [MAC table](/en/learn/network/switch-mac-table/) go wrong too. So while a change is under way, the original standard and Cisco's PVST+ delete an unused entry after **15 seconds** instead of 300. That keeps wrong entries from lingering.
+
+> A Linux bridge only marks such an entry as stale after 15 seconds and goes on using it until its next cleanup. In my test it was still sending to the old place 50 seconds after the change, and all twenty pings were lost.
+
+## Commands that show the times
+
+```text
+$ ip -d link show sw3 | grep -o "\(forward_delay\|hello_time\|max_age\) [0-9]*"
+forward_delay 1500
+hello_time 200
+max_age 2000
+```
+
+The unit is a hundredth of a second, so 1500 is 15 seconds. `hello_time` is how often the root sends its announcement.
+
+You can lower these, but a port that opens before the news has spread can create a loop. So instead of shaving seconds off, networks today use [RSTP](/en/learn/network/rstp/), which asks instead of counting.
+
+## Check yourself
+
+<Quiz questions={STP_WAITING_QUIZ} />
+
+## Sources
+
+- Cisco, [spanning tree timers](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/19120-122.html). The defaults are 2 seconds between announcements, 15 seconds of forward delay and 20 seconds of max age.
+- Cisco, [Catalyst 9300 spanning tree configuration guide](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-17/configuration_guide/lyr2/b_1717_lyr2_9300_cg/configuring_spanning_tree_protocol.html). An announcement worse than the stored one is discarded, and during a change PVST+ keeps the table only for the forward delay.
+- [RFC 4188](https://www.rfc-editor.org/rfc/rfc4188) (bridge management objects). The forward delay is the time spent in each of the listening and learning states, and also the time after which table entries are deleted during a change.
+- Linux kernel 7.3 documentation, [Ethernet Bridging](https://www.kernel.org/doc/html/v7.3/networking/bridge.html), and source, [br_stp_timer.c](https://github.com/torvalds/linux/blob/v7.3/net/bridge/br_stp_timer.c) and [br_fdb.c](https://github.com/torvalds/linux/blob/v7.3/net/bridge/br_fdb.c). What each state does, the default times and their unit, and that stale entries are deleted by a cleanup.
+- The interruptions and the stale entries come from three bridges joined in a Docker container with no outside network (Linux 7.0). Each time was measured once, and no hardware switch was used.

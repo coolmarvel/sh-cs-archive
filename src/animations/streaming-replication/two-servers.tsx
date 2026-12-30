@@ -49,7 +49,7 @@ export function twoServers(v: StageView, slots: number) {
   return {
     y,
     zone: { w: v.pick(880, 376), h: v.pick(200, 196) },
-    cell: { x: v.pick(156, 54), w: v.pick(168, 68), h: v.pick(62, 56) },
+    cell: { x: v.pick(156, 54), w: v.pick(168, 72), h: v.pick(62, 56) },
     row: (where: Where, i: number) => y[where] + v.pick([-26, 54], [-26, 46])[i],
     tape: (where: Where) => y[where] + v.pick(16, 12),
     record: { w: step - v.pick(14, 4), h: v.pick(72, 58) },

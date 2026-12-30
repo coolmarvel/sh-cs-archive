@@ -80,7 +80,7 @@ function walk(s: Of<"walk">, v: StageView, ko: boolean) {
   const to = tableBox(customers);
   const work = workUpTo(s.seen, s.by);
   const rows = rowsUpTo(s.seen).length;
-  const index = { x: (from.right + to.left) / 2, w: v.pick(110, 38) };
+  const index = { x: (from.right + to.left) / 2, w: v.pick(110, 42) };
   const indexY = to.rowY(1);
   const start = { x: from.right, y: from.rowY(Math.max(s.at, 0)) };
   const words =

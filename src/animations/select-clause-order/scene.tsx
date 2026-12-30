@@ -45,8 +45,8 @@ interface Line {
 /** 절을 위에서 아래로 늘어놓는다. 왼쪽 숫자는 몇 번째로 하는가 */
 function clauseList(v: StageView, x: number, top: number, lines: readonly Line[]) {
   const w = v.pick(364, 264);
-  const h = v.pick(40, 23);
-  const gap = v.pick(11, 6);
+  const h = v.pick(40, 25);
+  const gap = v.pick(11, 4.5);
   return lines.map((l, i) => {
     const y = top + h / 2 + i * (h + gap);
     return (
@@ -57,7 +57,7 @@ function clauseList(v: StageView, x: number, top: number, lines: readonly Line[]
           y={y}
           w={w}
           h={h}
-          size={v.pick(21, 15)}
+          size={v.pick(21, 14.5)}
           mono={false}
           align="left"
           label={l.text}
@@ -79,7 +79,7 @@ function clauseList(v: StageView, x: number, top: number, lines: readonly Line[]
   });
 }
 
-const listHeight = (v: StageView) => 7 * v.pick(40, 23) + 6 * v.pick(11, 6);
+const listHeight = (v: StageView) => 7 * v.pick(40, 25) + 6 * v.pick(11, 4.5);
 
 function follow(s: Of<"follow">, v: StageView, ko: boolean) {
   const t = after(s.done);
@@ -212,7 +212,7 @@ function name(s: Of<"name">, v: StageView, ko: boolean) {
         y={y}
         w={v.pick(330, 236)}
         h={h}
-        size={v.pick(26, 17)}
+        size={v.pick(26, 15)}
         label={label}
         sub={sub}
         mono={false}

@@ -208,15 +208,15 @@ function draw(s: TornState, v: StageView, ko: boolean) {
   ];
 
   function drawLog() {
-    const left = v.pick(506, 30);
+    const left = v.pick(500, 40);
     const copyW = v.pick(262, 206);
     const h = v.pick(104, 78);
     let x = left;
     return [
       name("at-log", v.pick(696, 200), home.y - half.h / 2 - v.pick(34, -96), ko ? "로그" : "log"),
-      <Shelf key="shelf" x={v.pick(696, 200)} y={tape.y + h / 2 + SEAT} w={v.pick(392, 348)} />,
+      <Shelf key="shelf" x={v.pick(696, 200)} y={tape.y + h / 2 + SEAT} w={v.pick(404, 332)} />,
       ...s.log.flatMap((r, i) => {
-        const w = r.copy ? copyW : v.pick(120, 106);
+        const w = r.copy ? copyW : v.pick(122, 106);
         const at = x + w / 2;
         x += w + v.pick(8, 8);
         const tone: Tone =

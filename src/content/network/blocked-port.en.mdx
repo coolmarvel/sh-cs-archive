@@ -1,0 +1,103 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { BLOCKED_PORT_QUIZ } from "./blocked-port.quiz";
+
+Three villages are joined in a circle by three roads. To save on clearing snow, one road will be closed for the winter. Keep each village's shortest way to the town hall, and close the road that nobody's shortest way uses.
+
+A spanning tree picks the port to rest in the same way. The town hall is the [root](/en/learn/network/root-bridge/), and the length of a road is the **cost** of a cable.
+
+## At a glance
+
+- Every switch except the root picks its cheapest port towards the root. That is its **root port**.
+- Every cable picks the end that is nearer to the root. That is the **designated port**.
+- A port picked for neither job is blocked.
+- A blocked port throws data away but keeps listening to the announcements (BPDUs).
+
+## Watch it work
+
+The labels attached to the switches are ports. Blue is a root port, green is a designated port ("desig." on the label) and red is a blocked port. The ports with PCs are designated too, but carry no label here. The number beside a cable is its cost.
+
+The table in the middle shows the two candidates being compared, and the blue row with a white outline is the winner. Its MAC column holds the last two characters of each switch's address, which decide when the priorities are the same. The violet and teal boxes are A's question.
+
+<Scene of="blocked-port" />
+
+Four spots to watch.
+
+- [Step 1](?s=0&step=1#anim-1): S3 compares 4 for going straight with 8 for the detour, and goes straight.
+- [Step 3](?s=0&step=3#anim-1): both sides cost 4, so the ID decides.
+- [Step 7](?s=0&step=7#anim-1): the copy is dropped at the blocked port. This is where the ring is cut.
+- [Step 3](?s=1&step=3#anim-1): one cable gets slower, and a different port ends up blocked.
+
+## The order of choosing
+
+1. Every switch except the root picks one **root port**. Add the port's own cost to the cost in the neighbour's announcement, and the port with the smallest sum wins. If the sums tie, the neighbour with the smaller ID wins.
+2. Every cable picks one **designated port**. It belongs to the switch with the lower cost to the root. If they tie, the switch with the smaller ID gets it.
+3. Whatever is left is blocked.
+
+| Port | How many | Its job |
+|---|---|---|
+| Root port | One on every switch except the root | The door towards the root |
+| Designated port | One on every cable | The door that passes the root's news down that cable |
+| Blocked port | All that are left | Drops data and only listens to announcements |
+
+From the root to itself the cost is 0. That wins on any cable, so the ports of the root are normally all designated.
+
+## The cost comes from the speed
+
+| Cable speed | Cisco, short values | Cisco, long values | Linux |
+|---|---|---|---|
+| 100 Mbps | 19 | 200000 | 19 |
+| 1 Gbps | 4 | 20000 | 5 |
+| 10 Gbps | 2 | 2000 | 2 |
+
+The faster the cable, the smaller the number. The 4 and 19 in the scene are Cisco's short values for 1 Gbps and 100 Mbps. Devices differ, so when you mix them, agree on which table to follow.
+
+You can also set a cost yourself. I wrote 19 at both ends of the cable between S1 and S3.
+
+```bash
+bridge link set dev sw1-3 cost 19
+bridge link set dev sw3-1 cost 19
+```
+
+| | S3's port to S1 | S3's port to S2 | From S3 to the root |
+|---|---|---|---|
+| All cables at 4 | Forwarding | Blocked | 4 |
+| Only S1 to S3 at 19 | Blocked | Forwarding | 8 |
+
+## Two cables between the same switches
+
+Join two switches with two cables, and both the cost and the sending switch are the same. Now the **sending port** decides: its priority first and, if that ties too, its number. When I joined S1 and S2 twice, the cable on port 1 stayed and the one on port 3 was blocked.
+
+So within one spanning tree, two cables still do the work of one. A switch that builds a tree for every VLAN can spread the VLANs, some over this cable and some over that.
+
+For one VLAN to use both, the switches have to treat the pair **as a single cable**. LACP is the agreement that lets both sides form such a bundle, and on Linux you select it under the name `802.3ad`.
+
+## A blocked port is not asleep
+
+A blocked port neither takes in data nor sends any out, but it goes on reading BPDUs. That is how it learns that a cable has failed and [wakes up](/en/learn/network/stp-waiting/).
+
+```text
+$ bridge link show dev sw3-2
+19: sw3-2@sw2-3: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master sw3 state blocking priority 32 cost 2
+```
+
+The cable itself is fine (`LOWER_UP`), yet no data gets through. Look at `state` before you suspect the cable.
+
+## Why it is called a tree
+
+A shape in which everything is connected and nothing forms a ring is a **tree**. This one spans every switch, hence spanning tree.
+
+Keeping only the cheapest ways from the root is what [Dijkstra's algorithm](/en/learn/dsa/dijkstra-closest-first/) does as well. The difference is that nobody here has a map of the whole network. Each switch decides about its own ports from its neighbours' announcements alone.
+
+> Only the ways to the root are the cheapest, not the way between any two places. In the first scene, a frame from C to B goes through S1, because the cable right next to them is blocked.
+
+## Check yourself
+
+<Quiz questions={BLOCKED_PORT_QUIZ} />
+
+## Sources
+
+- Cisco, Catalyst 9300 spanning tree configuration guide, [release 17.17](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-17/configuration_guide/lyr2/b_1717_lyr2_9300_cg/configuring_spanning_tree_protocol.html) and [release 17.3](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-3/configuration_guide/lyr2/b_173_lyr2_9300_cg/configuring_spanning_tree_protocol.html). What a designated port is, that paths which are not needed are blocked, and the tables of long and short costs.
+- Cisco, [Catalyst 9300 trunk configuration guide](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-9/configuration_guide/vlan/b_179_vlan_9300_cg/configuring_vlan_trunks.html). All but one parallel link between two switches are blocked, and VLANs can be divided between them.
+- Linux kernel 7.3 source, [br_stp.c](https://github.com/torvalds/linux/blob/v7.3/net/bridge/br_stp.c) and [br_if.c](https://github.com/torvalds/linux/blob/v7.3/net/bridge/br_if.c). How root and designated ports are chosen, and the cost for each speed.
+- Linux kernel 7.3 documentation, [Ethernet Bridging](https://www.kernel.org/doc/html/v7.3/networking/bridge.html) and [Bonding](https://www.kernel.org/doc/html/v7.3/networking/bonding.html). A blocked port only listens for BPDUs, and the `802.3ad` bundle.
+- The changed costs, the double cable and the `bridge` output come from bridges joined in a Docker container with no outside network (Linux 7.0, iproute2 6.1). No Cisco device was tested.

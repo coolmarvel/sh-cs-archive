@@ -53,7 +53,7 @@ function Who({ s, v, ko }: { s: WhoState; v: StageView; ko: boolean }) {
           key={p}
           x={spread(v.cx, PHASES.length, v.pick(214, 95), i)}
           y={top}
-          w={v.pick(190, 86)}
+          w={v.pick(190, 88)}
           h={v.pick(48, 40)}
           size={v.pick(20, 15)}
           mono={false}

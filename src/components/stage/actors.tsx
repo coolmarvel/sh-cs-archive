@@ -5,7 +5,7 @@
 // 단계가 바뀌면 같은 key 의 물건이 새 자리로 이어서 간다. 자리와 색의 전환은 stage.css 가 맡는다.
 // 색은 Tone 으로만 고른다. 색마다 앞면, 앞면 위의 글자, 무대 위의 글자와 선의 색이 정해져 있다(stage.css 의 .t-*).
 import { useRef, type CSSProperties, type ReactNode } from "react";
-import { minText, useCanvas, useSwaps, type Phase } from "./canvas";
+import { clearOf, minText, useCanvas, useSwaps, type Phase } from "./canvas";
 import {
   SLOT_INSET,
   arrowhead,
@@ -89,7 +89,13 @@ export function Letters({
 /** 글자의 대문자 높이 (크기의 몫) */
 const CAP = 0.72;
 
-/** 상자 안 글자의 크기와 자리. 두 줄은 함께 가운데에 놓고, 남는 높이의 넷은 줄 사이에, 셋씩은 위아래에 둔다 */
+/** 아랫줄 밑으로 내려오는 g, p, y 의 꼬리에 내주는 높이 (작은 글자 크기의 몫) */
+const TAIL = 0.1;
+
+/**
+ * 상자 안 글자의 크기와 자리. 두 줄은 함께 가운데에 놓고, 남는 높이의 반은 줄 사이에, 나머지는 위아래에 둔다.
+ * 높이는 흰 테를 둘렀을 때의 앞면으로 셈한다. 테를 두르거나 벗을 때 글자가 움직이지 않는다.
+ */
 function twoLines({
   w,
   h,
@@ -99,24 +105,43 @@ function twoLines({
   min,
   mono,
   pad,
+  clear,
   top,
 }: Pick<BlockProps, "w" | "h" | "label" | "sub"> & {
   size: number;
   min: number;
   mono: boolean;
+  /** 큰 글자의 옆에 비우는 폭 */
   pad: number;
+  /** 작은 글자의 옆에 적어도 비우는 폭 */
+  clear: number;
   top: boolean;
 }) {
-  const room = h - 2 * (ringInset(w, h) + 4);
+  const inner = h - 2 * ringInset(w, h);
+  const room = inner - 8;
   const fit = (cap: number) => Math.max(min, Math.min(cap, size));
   let main = label ? fitSize(label, w - pad * 2, fit(room / CAP), min, mono) : size;
-  const small = sub ? fitSize(sub, w - pad * 1.2, Math.max(min, size * 0.6), min, mono) : 0;
+  const small = sub
+    ? fitSize(sub, w - 2 * Math.max(clear, pad * 0.6), Math.max(min, size * 0.6), min, mono)
+    : 0;
   if (!label || !sub || top)
     return { main, small, labelY: top ? -h / 2 + main * 1.1 : 0, subY: label ? main * 0.64 : 0 };
-  main = Math.max(small, Math.min(main, (h * 0.6) / CAP - small));
+  main = Math.max(small, Math.min(main, (inner * 0.62) / CAP - small));
   const words = (main + small) * CAP;
-  const all = words + Math.min(small * 0.36 + main * 0.34, (h - words) * 0.4);
-  return { main, small, labelY: (main * CAP - all) / 2, subY: (all - small * CAP) / 2 };
+  const tail = small * TAIL;
+  const free = inner - words - tail;
+  // 낮은 상자에서는 두 줄이 붙어 보이지 않을 만큼을 먼저 떼어 놓는다
+  const gap = Math.max(
+    Math.min(small * 0.36 + main * 0.34, free * 0.5),
+    Math.min(small * 0.63, free * 0.66),
+  );
+  const all = words + gap;
+  return {
+    main,
+    small,
+    labelY: (main * CAP - all - tail) / 2,
+    subY: (all - small * CAP - tail) / 2,
+  };
 }
 
 export interface BlockProps extends Staged {
@@ -206,8 +231,9 @@ export function Block({
     after,
     { start: was && sizeOf(was) },
   );
-  const pad = Math.min(14, w * 0.08);
-  const words = twoLines({ w, h, label, sub, size, min, mono, pad, top: labelAt === "top" });
+  const clear = clearOf(w, h, view);
+  const pad = Math.max(clear, Math.min(14, w * 0.08));
+  const words = twoLines({ w, h, label, sub, size, min, mono, pad, clear, top: labelAt === "top" });
   const { main, small } = words;
   const left = align === "left";
   const tx = left ? -w / 2 + pad : 0;

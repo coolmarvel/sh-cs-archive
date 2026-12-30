@@ -12,7 +12,7 @@ export default scene(
     const memory = v.pick({ x: 752, y: 320 }, { x: 296, y: 328 });
     const gear = v.pick({ x: 480, y: 300 }, { x: 200, y: 148 });
     const zone = { w: v.pick(320, 184), h: v.pick(290, 188) };
-    const inner = { w: v.pick(236, 150), h: v.pick(82, 62) };
+    const inner = { w: v.pick(236, 160), h: v.pick(82, 62) };
     const top = v.pick(-42, -26);
     const bottom = v.pick(72, 52);
     const command = s.command === "power off" || s.command === "boot" ? null : s.command;

@@ -4,7 +4,7 @@
 // 한 장면에서 카드는 네 줄, 표는 다섯 줄을 넘기지 않는다. 더 필요하면 레슨을 나눈다.
 import type { ReactNode } from "react";
 import { Block, Letters, Say, blockBody, names, type BlockProps } from "./actors";
-import { minText, useCanvas } from "./canvas";
+import { clearOf, minText, useCanvas } from "./canvas";
 import type { Tone } from "./tone";
 import { WIDE_VIEW, fitSize, textUnits, type StageView } from "./view";
 
@@ -236,7 +236,7 @@ export function Board(
             <Letters
               key={c}
               x={centers[c] - x}
-              size={fitSize(cell, cols[c].w - size * 0.5, size, min, mono)}
+              size={fitSize(cell, cols[c].w - 2 * clearOf(w, rowH, view), size, min, mono)}
               text={cell}
               mono={mono}
             />

@@ -1,0 +1,110 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { ROOT_BRIDGE_QUIZ } from "./root-bridge.quiz";
+
+A group sets out on a trip and needs a leader, but nobody is there to run a vote. So each of them holds up a number and calls out "I am the leader". Whoever hears a smaller number starts calling that number instead. After a while, everyone is calling the same one.
+
+To break a [loop](/en/learn/network/switch-loop/), the switches must agree on what to rest, and for that they need one switch as a reference point. That switch is the **root**, or root bridge. Standards and commands often say "bridge" where we say switch.
+
+## At a glance
+
+- Every switch has a number, its bridge ID: a **priority** in front and a **MAC address** behind.
+- Each one claims to be the root until it hears a smaller number, and then follows that one. The smallest number is what remains.
+- The announcement is called a **BPDU**. Even after everything is settled, the root sends one every 2 seconds.
+- Leave everything alone and the outcome is luck. People lower the priority of the switch they want as the root.
+
+## Watch it work
+
+The box beside a switch shows which switch it currently takes for the root. Violet is S1, teal is S2 and orange is S3. The boxes on the cables are announcements on their way to a neighbour.
+
+The table in the middle lists the numbers of the three switches, with only the last two characters of each MAC. A white outline marks the switch that is comparing now, and its answer.
+
+<Scene of="root-bridge" />
+
+Four spots to watch.
+
+- [Step 1](?s=0&step=1#anim-1): all three announce that they are the root.
+- [Step 2](?s=0&step=2#anim-1): S2 compares the numbers and changes its mind. The priorities tie, so the MAC decides.
+- [Step 5](?s=0&step=5#anim-1): in the original spanning tree (802.1D), the root starts the announcement and the others pass it along.
+- [Step 3](?s=1&step=3#anim-1): when the priorities differ, nobody even looks at the MACs.
+
+## The number has two parts
+
+| Part | Length | Starting value |
+|---|---|---|
+| Priority | 2 bytes | 32768. People can change it |
+| MAC address | 6 bytes | Different on every device |
+
+The comparison runs from the front, so the priority decides first and the MAC only when the priorities tie. Every device has its own MAC, so there is **never a draw**.
+
+This is how it looks on a Linux bridge. The `8000` in front is 32768 written in hexadecimal.
+
+```text
+$ cat /sys/class/net/sw3/bridge/bridge_id
+8000.020000000030
+$ cat /sys/class/net/sw3/bridge/root_id
+8000.020000000010
+```
+
+First comes the switch's own number, then the number of the root. The switch where the two are equal is the root. Here that is S1, whose number ends in `10`.
+
+## What a BPDU says
+
+I captured the announcement S2 sends to S3. Four fields are used for comparing.
+
+| Bytes | Meaning |
+|---|---|
+| `8000 0200 0000 0010` | The number of the switch taken for the root: S1 |
+| `0000 0002` | The cost of getting there |
+| `8000 0200 0000 0020` | The number of the sending switch: S2 |
+| `8003` | The priority (`80`) and number (`03`) of the sending port |
+
+When two announcements disagree, the fields are compared in this order. **The first field that differs decides, and the smaller value wins.** Nothing after it is looked at. The election needs only the first field. The other three come in when [choosing the port to block](/en/learn/network/blocked-port/).
+
+The standard fixes the destination MAC at `01:80:c2:00:00:00`. A switch running spanning tree reads a frame sent to this address and does not forward it. Whatever its neighbours need to know, it sends in a new one with its own number on it.
+
+> Cisco's PVST+ announces each VLAN separately and also uses the address `01:00:0c:cc:cc:cd`.
+
+## People choose the root
+
+As the next lesson shows, every path is built to lead towards the root. Put the root in a far corner and everyone takes the long way round. Cisco advises making a switch in the middle of the network, in the backbone or distribution layer, the root.
+
+```bash
+ip link set sw3 type bridge priority 4096
+```
+
+One second after lowering the priority, all three switches named the new root. `1000` is 4096 in hexadecimal.
+
+```text
+$ cat /sys/class/net/sw1/bridge/root_id
+1000.020000000030
+```
+
+> Changing the root interrupts the network for a while, so do it when nobody is using it. Ports that open again [wait before they open](/en/learn/network/stp-waiting/), and old places left in the MAC tables have to be corrected too. In the same setup, a PC on S2 and a PC on S3 lost each other for 37.1 seconds.
+
+Which values you may set depends on the device.
+
+| Device | Allowed priorities |
+|---|---|
+| Switches that follow 802.1t or later | 0 to 61440, in steps of 4096 |
+| Linux bridge | Any number from 0 to 65535 |
+
+The steps are 4096 because 12 of the 16 bits are set aside to say which spanning tree is meant. The Cisco Catalyst 9300 puts the [VLAN](/en/learn/network/vlan/) number there, and each VLAN elects its own root. People choose only the remaining 4 bits.
+
+## When a smaller number shows up
+
+The election is never closed. Whenever an announcement with a smaller number comes in, everyone switches over to it. If someone plugs a switch with a low priority in under a desk, it may become the root of the entire network.
+
+That is why ports meant for PCs have [BPDU guard](/en/learn/network/edge-port/) turned on, which shuts the port when such an announcement arrives.
+
+## Check yourself
+
+<Quiz questions={ROOT_BRIDGE_QUIZ} />
+
+## Sources
+
+- [RFC 4188](https://www.rfc-editor.org/rfc/rfc4188) (bridge management objects). The number is a 2-byte priority and a 6-byte MAC, and on bridges that follow 802.1t or 802.1w the priority is 0 to 61440 in steps of 4096.
+- Cisco, [Catalyst 9300 spanning tree configuration guide](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-17/configuration_guide/lyr2/b_1717_lyr2_9300_cg/configuring_spanning_tree_protocol.html). With equal priorities the lowest MAC becomes the root, 12 bits hold the VLAN number, each VLAN has its own bridge ID, and the root should be a backbone or distribution device.
+- Cisco, [when native VLANs do not match](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/24063-pvid-inconsistency-24063.html). The two destination addresses of PVST+.
+- Linux kernel 7.3 source, [br_stp.c](https://github.com/torvalds/linux/blob/v7.3/net/bridge/br_stp.c) and [br_input.c](https://github.com/torvalds/linux/blob/v7.3/net/bridge/br_input.c). The order in which announcements are compared, and that a bridge running spanning tree does not forward BPDUs.
+- Linux kernel 7.3 documentation, [Ethernet Bridging](https://www.kernel.org/doc/html/v7.3/networking/bridge.html). The priority ranges from 0 to 65535, and announcements go out every 2 seconds by default.
+- The numbers, the captured BPDU, the announcements being passed along and the interruption come from three bridges joined in a Docker container with no outside network (Linux 7.0, iproute2 6.1). No Cisco device was tested.

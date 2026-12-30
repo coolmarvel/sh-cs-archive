@@ -10,7 +10,7 @@ import { LEVELS, treeActors } from "./tree-actors";
 type Of<V extends SplitState["view"]> = Extract<SplitState, { view: V }>;
 
 function stairs(s: Of<"stairs">, v: StageView, ko: boolean) {
-  const w = v.pick(96, 46);
+  const w = v.pick(96, 49);
   const step = v.pick(37, 32);
   const low = v.pick(56, 52);
   const person = v.pick(76, 50);

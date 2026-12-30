@@ -53,7 +53,7 @@ export default scene(
                 key={name}
                 x={x}
                 y={top}
-                w={v.pick(236, 116)}
+                w={v.pick(236, 120)}
                 h={v.pick(74, 54)}
                 size={v.pick(21, 15)}
                 label={name}

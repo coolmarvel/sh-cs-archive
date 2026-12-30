@@ -290,7 +290,7 @@ export default scene(
           sub={
             isAbs
               ? ko
-                ? "완전한 이름 (absolute)"
+                ? v.pick("완전한 이름 (absolute)", "완전한 이름")
                 : "Absolute name"
               : ko
                 ? "상대 이름 (점 0개)"

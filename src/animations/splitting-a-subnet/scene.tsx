@@ -24,9 +24,10 @@ export default scene(
     });
     const note = (p: Piece) => {
       const n = sizeOf(p.prefix);
-      if (s.note === "range") return `${first(p)} ~ ${last(p)}`;
+      const small = v.narrow && p.prefix > 25;
+      if (s.note === "range") return [first(p), last(p)].join(small ? "~" : " ~ ");
       const value = s.note === "usable" ? n - 2 : n;
-      return ko ? `${value}개` : v.narrow && p.prefix > 25 ? `${value}` : `${value} addresses`;
+      return ko ? `${value}개` : small ? `${value}` : `${value} addresses`;
     };
     return (
       <>

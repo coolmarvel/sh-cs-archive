@@ -1,0 +1,113 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { RSTP_QUIZ } from "./rstp.quiz";
+
+It is the same crossing, but this time somebody is standing on the far side. Instead of counting, you call out "Can I cross?" They stop the oncoming cars, answer "Go ahead", and you walk straight over.
+
+**RSTP** (Rapid Spanning Tree Protocol, 802.1w) changed the spanning tree in just this way. What took 50.9 seconds in the [last lesson](/en/learn/network/stp-waiting/) was over within 0.02 seconds.
+
+## At a glance
+
+- The blocked port is kept on file as an **alternate port** and is used at once when the way to the root is lost.
+- On a new cable, a switch sends its neighbour a **proposal** and opens as soon as the **agreement** arrives.
+- The side that agrees first closes any port of its own that could form a loop. Only then does it answer.
+- If there is no switch at the far end to answer, it still has to count time.
+
+## Watch it work
+
+The labels are the jobs of the ports. Blue is a root port, green is a designated port ("desig." on the label), orange is an alternate port, and red is a port that is still closed. A white outline marks the port that just changed.
+
+The boxes on the cables are what the switches say to each other. The green line is a working path to A, and a red PC has lost its way.
+
+<Scene of="rstp" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): the alternate becomes the root port right away.
+- [Step 2](?s=1&step=2#anim-1): S3 closes its port to S2 before it answers. This one step keeps a ring from forming.
+- [Step 4](?s=1&step=4#anim-1): S1 opens as soon as it has the agreement.
+- [Step 1](?s=2&step=1#anim-1): S3 believes S2 at once. This is where the 20 seconds of the last lesson disappear.
+
+## What changed
+
+| | The original (802.1D) | RSTP |
+|---|---|---|
+| The blocked port | Noted as blocked, nothing more | Noted as an alternate, a second way to the root |
+| Opening a new port | Counts 15 seconds twice | Asks the neighbour and opens on its answer |
+| A neighbour's news gets worse | Throws it away and trusts the old news for up to 20 seconds | Accepts it at once if that neighbour is the usual source |
+| Who sends announcements | The root. The others pass on what they get | Every switch sends its own, every 2 seconds |
+| A neighbour goes silent | Finds out after 20 seconds | Finds out after three missed announcements, about 6 seconds at one every 2 seconds |
+| The MAC table when paths change | Unused entries are deleted after 15 seconds | Entries are deleted at once |
+
+There are fewer state names as well. Disabled, blocking and listening, none of which carries data or fills the MAC table, are merged into **discarding**. That leaves three: discarding, learning and forwarding.
+
+## Why the alternate may open right away
+
+The cable on S3's own root port is already gone. Even with the alternate open, S3 still has only one way to the root, so no ring can form. There is nothing to wait for and nobody to ask.
+
+## Proposal and agreement
+
+Plugging in a new cable is different. Another path is already open, so simply opening the new one would make a ring.
+
+1. Both ends of the new cable start out closed.
+2. S1 **proposes**: "My side is nearer to the root. May I open this cable?"
+3. S3 compares. If this is a better way, it closes any port of its own that could form a ring.
+4. S3 opens the new port and sends its **agreement**.
+5. S1 opens its end too.
+
+The third step is the key. **Close first, then open.** At no moment is there an open ring. Here are the BPDUs I captured while plugging in the cable, reduced to the sender and the flags.
+
+```text
++0.001  S3  Proposal
++0.002  S1  Proposal
++0.003  S3  Topology change, Learn, Forward
++0.003  S3  Topology change, Learn, Forward, Agreement
++0.003  S1  Topology change, Learn, Forward
+```
+
+The number in front is seconds after the cable was plugged in. `Learn, Forward` says that the port is already open. `Topology change` says that paths have changed and MAC tables should be cleared.
+
+At first neither knows who is nearer to the root, so both propose, though the scene shows only S1's. S1's news is better, which makes S3 the one to agree.
+
+## Measured times
+
+| Broken cable | The original | RSTP |
+|---|---|---|
+| S3's cable towards the root | 31.0 seconds | under 0.02 seconds |
+| A cable further away | 50.9 seconds | under 0.02 seconds |
+
+I measured RSTP three times each, with a ping every 0.002 seconds. The gap at the moment of the break was at most 0.017 seconds, and only one ping was lost each time. Gaps of up to 0.024 seconds also turned up when nothing had happened, so nothing finer can be told apart.
+
+With the break further away, proposal to agreement between S2 and S3 took less than 0.001 seconds.
+
+> The original was measured on Linux bridges and RSTP on Open vSwitch. They are different programs, so the conditions are not identical. How quickly a pulled cable is noticed also varies between real switches.
+
+## Where it still waits
+
+- **The cable is not just between two devices**: on a shared line, such as one with a hub, nobody can tell whose agreement it is. A full-duplex link is taken to join exactly two.
+- **The far end is an old switch**: RSTP runs alongside switches that only know the original. But they do not understand a proposal, so on that cable it counts time.
+- **The far end is a PC**: there is no switch to answer. The [next lesson](/en/learn/network/edge-port/) deals with this one.
+
+## The spanning tree in use today
+
+| Device | Out of the box |
+|---|---|
+| Cisco Catalyst 9300 | One RSTP per VLAN (Rapid PVST+) |
+| Juniper EX | RSTP |
+| Linux bridge | Off. Turned on, it runs the original (802.1D) |
+
+To run RSTP on a Linux bridge, you hand the job to a program such as `mstpd`.
+
+> The standards moved on too. The 2004 edition of 802.1D took the original out and put RSTP in. Its contents later moved to 802.1Q and 802.1AC, and 802.1D was withdrawn in 2022.
+
+## Check yourself
+
+<Quiz questions={RSTP_QUIZ} />
+
+## Sources
+
+- Cisco, [Understand Rapid Spanning Tree Protocol (802.1w)](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/24062-146.html). The merged states, the alternate port, accepting worse news from a neighbour at once, giving up after three missed announcements, clearing the table when paths change, and being fast only on point-to-point links and edge ports.
+- Cisco, [Catalyst 9300 spanning tree configuration guide](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-17/configuration_guide/lyr2/b_1717_lyr2_9300_cg/configuring_spanning_tree_protocol.html). Rapid PVST+ is the default.
+- Juniper, [RSTP guide](https://www.juniper.net/documentation/us/en/software/junos/stp-l2/topics/topic-map/spanning-tree-configuring-rstp.html). Up to 50 seconds before, and three announcements or 6 seconds with RSTP. It works alongside the original and is the default on EX switches.
+- [RFC 4318](https://www.rfc-editor.org/rfc/rfc4318) (RSTP management objects). A full-duplex port is treated as a point-to-point link.
+- Linux kernel 7.3 documentation, [Ethernet Bridging](https://www.kernel.org/doc/html/v7.3/networking/bridge.html). `mstpd`, the 2004 edition of 802.1D and its withdrawal in 2022.
+- The interruptions and the BPDUs come from three Open vSwitch 3.1.0 switches joined in a Docker container with no outside network. I did not read the IEEE standards themselves, and no hardware switch was measured.

@@ -2,7 +2,8 @@
 
 // 물건이 저를 그리는 캔버스에 대해 아는 것과, 단계 사이에 물건의 목록을 이어 주는 일.
 import { createContext, useContext, useEffect, useState, type ReactElement } from "react";
-import { MIN_TEXT, type StageView } from "./view";
+import { ringInset } from "./geometry";
+import { CLEAR, MIN_TEXT, type StageView } from "./view";
 
 export interface Canvas {
   view: StageView;
@@ -22,6 +23,10 @@ export function useCanvas(): Canvas {
 
 /** 이 캔버스에서 쓸 수 있는 가장 작은 글자 */
 export const minText = (view: StageView) => (view.narrow ? MIN_TEXT.narrow : MIN_TEXT.wide);
+
+/** 상자의 옆 끝에서 글자까지 비워 두는 폭. 흰 테를 둘러도 글자 크기가 그대로이도록 테의 몫까지 비운다 */
+export const clearOf = (w: number, h: number, view: StageView) =>
+  ringInset(w, h) + (view.narrow ? CLEAR.narrow : CLEAR.wide);
 
 export const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 

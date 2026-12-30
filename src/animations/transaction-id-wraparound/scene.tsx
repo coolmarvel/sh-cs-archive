@@ -56,7 +56,7 @@ function drawRing(s: RingState, v: StageView, ko: boolean) {
           x={p.x}
           y={p.y}
           w={v.pick(now ? 70 : 56, now ? 44 : 36)}
-          h={v.pick(now ? 52 : 42, now ? 38 : 30)}
+          h={v.pick(now ? 52 : 42, now ? 42 : 30)}
           size={v.pick(21, 15)}
           tone={tone(n)}
           label={String(n)}

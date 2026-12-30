@@ -21,7 +21,7 @@ function draw(s: HotState, v: StageView, ko: boolean) {
     w: two ? v.pick(296, 184) : v.pick(400, 330),
     h: v.pick(374, 236),
   };
-  const slot = { h: v.pick(62, 40), pitch: v.pick(80, 50), tag: v.pick(40, two ? 24 : 34) };
+  const slot = { h: v.pick(62, 43), pitch: v.pick(80, 52), tag: v.pick(40, two ? 24 : 34) };
   /** 이음줄이 지나는 폭 */
   const gutter = v.pick(two ? 40 : 58, two ? 24 : 44);
   const slotW = page.w - slot.tag - gutter - v.pick(8, 4);

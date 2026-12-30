@@ -1,0 +1,114 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { EDGE_PORT_QUIZ } from "./edge-port.quiz";
+
+Suppose a warehouse inspects cargo at every door. Doing that at the door of the staff lounge would only waste time, so that door is simply left open. But if anyone pushes a cargo cart through it, it gets locked at once.
+
+On a switch, the lounge doors are the ports for PCs. No loop can form there, so an **edge port** spares them the 30-second wait. Locking up when a cart rolls in is **BPDU guard**.
+
+## At a glance
+
+- A switch suspects a loop even on a port with a PC. So for about 30 seconds nothing gets through.
+- Declare the ports that will only ever hold PCs as edge ports, and they open the moment something is plugged in.
+- A switch in such a port is a risk. BPDU guard turns the port off as soon as it hears a BPDU.
+- The two are used together.
+
+## Watch it work
+
+Watch the port on the left side of S3, the switch in the middle. An orange label means listening, blue means learning, green means open and red means turned off.
+
+In the first two scenes, the cards at the bottom show how often the PC has asked and the address it got. In the third, they show the root of the network and the state of that port, and the blue switch is the root.
+
+<Scene of="edge-port" />
+
+Four spots to watch.
+
+- [Step 1](?s=0&step=1#anim-1): the port is listening, so the first question is thrown away.
+- [Step 3](?s=0&step=3#anim-1): the twelfth question is the first to reach the server.
+- [Step 1](?s=1&step=1#anim-1): on an edge port, the very first question gets through.
+- [Step 3](?s=2&step=3#anim-1): the port goes off the moment a BPDU arrives. The root does not change.
+
+## Why make a PC wait?
+
+A switch does not know what is at the other end of a cable. It might be a switch, so the port goes through the [usual stages of opening](/en/learn/network/stp-waiting/). [RSTP](/en/learn/network/rstp/) is no different. A PC never answers a proposal, so the switch counts time.
+
+Meanwhile the PC asks for an address over [DHCP](/en/learn/network/dhcp-dora/). When no answer comes, it asks again. In my test it asked again every 3 seconds.
+
+| Port | Time until it got an address | Questions sent |
+|---|---|---|
+| Spanning tree off (Linux bridge) | 0.1 seconds | 1 |
+| The original 802.1D (Linux bridge) | 33.2 seconds | 12 |
+| RSTP, port left as is (Open vSwitch) | 24.2 seconds | 9 |
+| RSTP, edge port (Open vSwitch) | within 0.06 seconds | 1 |
+
+A PC that gives up before that starts without an address, or picks [one beginning with 169.254](/en/learn/network/dhcp-link-local-and-v6/) for itself.
+
+> Some switches guess which ports are edge ports. Open vSwitch does so by default, and I turned that off for the third row.
+
+## When a switch lands in an edge port
+
+An edge port is a promise made by a person: "there is no loop here". Plug a switch into it and the promise is broken.
+
+So an edge port that receives a BPDU **turns back into a normal port**. When I joined two switches with a second cable between edge ports, one end of that cable became an [alternate port](/en/learn/network/rstp/) right away. I was sending a message every 0.01 seconds, and not one extra copy was heard.
+
+Two things still get past this. A newcomer can take over as the [root](/en/learn/network/root-bridge/), and a loop can form inside a small switch that knows nothing about spanning tree.
+
+## BPDU guard
+
+PCs do not send BPDUs. If one is heard where a PC should be, something is plugged in wrong, and the thing to do is turn the port off.
+
+```bash
+bridge link set dev plug guard on
+```
+
+| What was plugged in | Without the guard | With the guard on |
+|---|---|---|
+| A switch with priority 0 | It takes over as the root | The port goes off and the root stays |
+| A small switch with a cable between two of its own ports | One broadcast is heard 201 times a second | The port goes off and all is quiet |
+
+The second row is an easy mistake to make under a desk. That small switch creates no BPDUs of its own, but its [loop](/en/learn/network/switch-loop/) sends back the ones from the switch above. The guard hears **its own BPDU coming back** and turns the port off.
+
+The 201 was counted with the cable that makes the loop slowed down by 0.01 seconds. Without that delay it is far more.
+
+> The guard looks for BPDUs, not for switches. A small switch that knows nothing about spanning tree does not trip it, as long as there is no loop.
+
+How a port that was turned off comes back depends on the device. On a Cisco switch, a person turns it on again, or you arrange beforehand for it to recover after a while. A Linux bridge opens the port by itself once the cable has been pulled and plugged back in.
+
+To bring it back on Linux without touching the cable, take the link down and bring it up. If the wrong device is still there, the port soon goes off again.
+
+```bash
+ip link set dev plug down
+ip link set dev plug up
+```
+
+The guard is off to begin with. Turn it on whenever you declare an edge port.
+
+## Where to turn them on
+
+| What goes in the port | Edge port | BPDU guard |
+|---|---|---|
+| PC, printer, phone | On | On |
+| Another switch | Off | Off |
+
+People can turn a PC into a switch, too. One that runs virtual machines, or that bridges two network cards, may send BPDUs. Cisco's guide tells of a PC that announced a low priority and was elected the root of the network.
+
+## Six lessons, one line each
+
+1. When switches are joined in a [loop](/en/learn/network/switch-loop/), a broadcast goes round forever.
+2. The switch with the smallest number is elected the [root](/en/learn/network/root-bridge/).
+3. The ways to the root are kept, and the [ports left over are blocked](/en/learn/network/blocked-port/).
+4. When a cable breaks, a blocked port opens [after counting time](/en/learn/network/stp-waiting/).
+5. RSTP [asks its neighbour](/en/learn/network/rstp/) instead of counting.
+6. Ports for PCs open at once, and go off if a BPDU is heard.
+
+## Check yourself
+
+<Quiz questions={EDGE_PORT_QUIZ} />
+
+## Sources
+
+- Cisco, [PortFast and BPDU guard](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/10586-65.html). The 30 seconds of the original and DHCP, shutting a port down on a BPDU, and the PC that was elected root.
+- Cisco, [Understand Rapid Spanning Tree Protocol (802.1w)](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/24062-146.html). An edge port corresponds to PortFast and goes straight to forwarding.
+- Cisco, [high availability campus design guide](https://www.cisco.com/c/dam/en/us/td/docs/solutions/Enterprise/Campus/HA_campus_DG/hacampus-dg.pdf), pages 31 and 32. A port turned off by BPDU guard needs a person or a recovery setting to come back.
+- [RFC 4318](https://www.rfc-editor.org/rfc/rfc4318) (RSTP management objects) and Juniper's [RSTP guide](https://www.juniper.net/documentation/us/en/software/junos/stp-l2/topics/topic-map/spanning-tree-configuring-rstp.html). A port that receives a BPDU stops being an edge port.
+- The Linux manual [bridge(8)](https://www.man7.org/linux/man-pages/man8/bridge.8.html) for `guard`, the Linux kernel 7.3 documentation, [Ethernet Bridging](https://www.kernel.org/doc/html/v7.3/networking/bridge.html), for when a port turned off by the guard opens again, and the Open vSwitch manual [ovs-vswitchd.conf.db(5)](https://www.openvswitch.org/support/dist-docs/ovs-vswitchd.conf.db.5.txt) for `rstp-port-auto-edge`.
+- The times to get an address, the change of root and the returning BPDUs come from a Docker container with no outside network (Linux 7.0, Open vSwitch 3.1.0, the DHCP client of busybox). The small switch was a bridge with spanning tree turned off. Real products may treat BPDUs differently.

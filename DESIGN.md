@@ -948,7 +948,7 @@ PACS 뷰어, 메신저 PC 판)의 문법을 지금 기술로 다시 만든다.
 바탕
 
 - 캔버스는 둘: 넓은 960 x 540, 좁은 400 x 460(재생기 폭 600px 미만). 재생기 폭에 맞는 하나만 그린다. 가장자리 비움 40 / 12, 가장 작은 글자 15 / 12. 모든 단계를 겹친 그림의 가운데가 캔버스 가운데에 온다.
-- 글꼴은 한글과 라틴에 SH Stage Sans(Pretendard), 값과 주소에 SH Stage Mono(JetBrains Mono)(`stage-fonts.css`). 글자 크기는 글꼴의 폭 표(`letters.ts`)로 셈해 상자에 맞춘다.
+- 글꼴은 한글과 라틴에 SH Stage Sans(Pretendard), 값과 주소에 SH Stage Mono(JetBrains Mono)(`stage-fonts.css`). 글자 크기는 글꼴의 폭 표(`letters.ts`)로 셈해 상자에 맞춘다. 흰 테를 두른 상자에서도 글자와 앞면의 옆 끝 사이에 3 / 2 가 남는다(`CLEAR`).
 - 색은 뜻이다(`tone.ts`, 값은 `stage.css` 의 `.t-*`): idle 아직, active 지금, done 끝남, focus 가리키거나 바뀐 값, danger 막히거나 버려짐, violet 과 teal 두 무리, dark 배경 물건, ghost 빈 자리. 물건 위 글자와 무대 위 글자의 대비는 4.5 이상(`stage-kit.test.ts`).
 - 그림자, 흐림, 빛 번짐, 번지는 색(그라데이션), 두께를 쓰지 않는다.
 
@@ -982,7 +982,7 @@ PACS 뷰어, 메신저 PC 판)의 문법을 지금 기술로 다시 만든다.
 
 검사
 
-- 그림: `scripts/scenes/audit.mjs`(글자와 물건의 겹침과 넘침, 묻히거나 떠 있거나 기운 화살표, 다른 선이 지나가는 화살촉, 맞닿거나 고르지 않은 틈, 가려진 가위표, 가운데, 앞 단계와 같은 그림). `npm run scenes -- audit <slug>` 로 바로 보고, `e2e/stage.spec.ts` 가 모든 장면을 본다.
+- 그림: `scripts/scenes/audit.mjs`(글자와 물건의 겹침과 넘침, 상자 끝에 닿은 글자, 묻히거나 떠 있거나 기운 화살표, 다른 선이 지나가는 화살촉, 맞닿거나 고르지 않은 틈, 가려진 가위표, 가운데, 앞 단계와 같은 그림). `npm run scenes -- audit <slug>` 로 바로 보고, `e2e/stage.spec.ts` 가 모든 장면을 본다.
 - 단계와 글: `src/animations/scenes.test.ts`(단계 수, 설명 길이, 두 언어), `scene-keys.test.tsx`(한 단계 안에서 겹친 `key`, 앞 단계에서 이어지지 않는 선과 길, 영어 화면에 남은 한글), `registry.test.ts`(장면 폴더, 목록, 레슨 글이 맞는지). 모두 `scene.tsx` 가 있는 폴더를 저절로 찾는다.
 
 ### 17.5 확인 퀴즈

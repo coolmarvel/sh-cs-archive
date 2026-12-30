@@ -1,0 +1,101 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { SWITCH_LOOP_QUIZ } from "./switch-loop.quiz";
+
+Say you have three chat rooms, each set to "forward every new message to the other rooms". A message in room 1 goes to rooms 2 and 3, and from there it comes back to room 1. Room 1 takes it for a new message and forwards it again.
+
+Join three switches with three cables and the same thing happens. The spare cable, added so that one could break without harm, brings a perfectly good network to a halt.
+
+## At a glance
+
+- A switch sends anything meant for everyone (a broadcast) out of **every port** except the one it came in on.
+- If the switches form a ring, the broadcast comes back and goes out again. An Ethernet frame has no field that could stop it.
+- While it circles, the MAC tables keep going wrong, so even traffic for a single PC gets lost.
+- Remove one cable and it stops at once. Having the switches do that by themselves is what a **spanning tree** is for.
+
+## Watch it work
+
+Switches S1, S2 and S3 each have one PC. Violet and teal are the two copies made of A's question, and a PC with a white outline has just heard it.
+
+The table in the third scene shows which side each switch believes A is on. Green rows are right and red rows are wrong. Orange is something B sends to A.
+
+<Scene of="switch-loop" />
+
+Four spots to watch.
+
+- [Step 3](?s=0&step=3#anim-1): with two cables there is no ring. But if one breaks, C is on its own.
+- [Step 4](?s=1&step=4#anim-1): after a full lap everything looks just as it did at the start. That is why it never ends.
+- [Step 6](?s=1&step=6#anim-1): one more question, and four copies are going round.
+- [Step 5](?s=2&step=5#anim-1): what B sent to A is dropped, because the tables of S2 and S3 point at each other.
+
+## Why it does not stop by itself
+
+An IP packet can go in circles too when routes are tangled. But it carries a [TTL](/en/learn/network/ttl/), a count of hops left, which shrinks at every router until the packet is dropped at 0. An Ethernet frame has no such field.
+
+| | IP packet | Ethernet frame |
+|---|---|---|
+| A field for hops left | Yes (TTL) | No |
+| What the device on the way does | A router takes 1 off | A switch counts nothing and passes it on |
+| Once it is in a loop | It is dropped sooner or later | It circles until the loop is broken |
+
+A switch does not remember which frames it has seen, either. A copy that comes back looks exactly like a fresh question, so out it goes through every port as usual.
+
+## How much traffic is that?
+
+I joined three switches in a ring and slowed every cable down on purpose, so that crossing one took 0.01 seconds. Then A sent exactly one [ARP](/en/learn/network/arp/) question to everyone.
+
+| Time passed | Cable crossings | Times C heard it |
+|---|---|---|
+| 1 second | 199 | 67 |
+| 3 seconds | 600 | 200 |
+| 5 seconds | 1001 | 334 |
+
+Two copies cross one cable each every 0.01 seconds, which makes about 200 crossings a second. A lap is three cables long, so C hears about one crossing in three.
+
+One more question turned 201 crossings a second into 401. Nothing ever takes copies away, so they pile up each time somebody speaks. Broadcasts multiplying until they fill the network is called a **broadcast storm**. On a cable nobody slowed down, they go round far faster.
+
+> Four switches all joined to each other are worse. Each one that receives a copy sends it out of its two other cables, so the copies double with every crossing. I counted 3, 6, 12, 24, 48, 96, 192.
+
+## Traffic for one PC gets lost too
+
+A switch fills its [MAC table](/en/learn/network/switch-mac-table/) by looking at where frames come from. The copies carry A's address as their source, so the switch rewrites A's place to whichever side a copy came from. Two copies running in opposite directions keep arriving from both sides in turn.
+
+Here is the table of S2, looked at eight times while the ring was busy. A never moved, yet its place keeps changing. `sw2-1` is the port to S1 and `sw2-3` is the port to S3.
+
+```text
+sw2-3 sw2-1 sw2-3 sw2-3 sw2-3 sw2-1 sw2-3 sw2-3
+```
+
+It changed 338 times in a little over 5 seconds. After that I sent five pings from A to B, and not one came back.
+
+## How loops come about
+
+| What someone does | The loop it makes |
+|---|---|
+| Joins three switches, spare cable included | The triangle in this lesson |
+| Joins two switches with two cables | A loop back and forth between them |
+| Plugs both ends of one cable into a small switch | A loop inside a single switch |
+
+People do the first two on purpose, because they want a second path. The third is a mistake, made by plugging a loose cable in wherever it fits.
+
+## Keeping the spare, losing the ring
+
+When I took one cable of the ring down, every circling copy was gone. Counting for one second gave 0. Leaving the spare unplugged is no answer, though: somebody would have to walk over and plug it in when another cable breaks.
+
+So the switches leave the cable in and **rest a single port**. They exchange messages to agree on which one, and wake it when a cable fails. That agreement is the **Spanning Tree Protocol** (STP).
+
+1. [Electing the root](/en/learn/network/root-bridge/): settle on one switch as the reference point.
+2. [Choosing the blocked port](/en/learn/network/blocked-port/): rest the port that no path to the root uses.
+3. [When a cable breaks](/en/learn/network/stp-waiting/): see how long it takes to wake that port.
+
+> The starting state depends on the device. A Cisco Catalyst 9300 ships with spanning tree on, and a new bridge on Linux has it off.
+
+## Check yourself
+
+<Quiz questions={SWITCH_LOOP_QUIZ} />
+
+## Sources
+
+- [RFC 6325](https://www.rfc-editor.org/rfc/rfc6325) (RBridges), section 1. The Ethernet header has no hop count (TTL) field, which is dangerous when there is a loop.
+- Cisco, [Catalyst 9300 spanning tree configuration guide](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-17/configuration_guide/lyr2/b_1717_lyr2_9300_cg/configuring_spanning_tree_protocol.html). With a loop, stations get duplicate messages and MAC addresses are learned on several ports. Rapid PVST+ is the default.
+- Linux kernel 7.3 documentation, [Ethernet Bridging](https://www.kernel.org/doc/html/v7.3/networking/bridge.html). Spanning tree is off by default on a new bridge.
+- The counts and the changing table come from three bridges joined in a Docker container with no outside network (Linux 7.0, iproute2 6.1), with 0.01 seconds of delay on each cable. No hardware switch was measured.

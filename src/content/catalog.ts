@@ -16,6 +16,7 @@ import {
 } from "./catalog-model";
 
 import { ETHERNET_GROUP } from "./network/ethernet.group";
+import { SPANNING_TREE_GROUP } from "./network/spanning-tree.group";
 import { VLAN_GROUP } from "./network/vlan.group";
 import { NAT_GROUP } from "./network/nat.group";
 import { OSI_GROUP } from "./network/osi.group";
@@ -216,7 +217,7 @@ export const TOPICS: readonly Topic[] = [
           ko: "같은 네트워크 안에서 프레임이 MAC 주소로 가는 길",
           en: "How frames reach a MAC address within one network",
         },
-        [ETHERNET_GROUP, VLAN_GROUP],
+        [ETHERNET_GROUP, VLAN_GROUP, SPANNING_TREE_GROUP],
       ),
       group(
         "internet",

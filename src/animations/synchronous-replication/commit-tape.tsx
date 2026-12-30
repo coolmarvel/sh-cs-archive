@@ -37,7 +37,7 @@ export function commitTape(v: StageView, standbys: number) {
     zoneH,
     wideZone: { x: v.cx, w: v.pick(880, 376) },
     halfZone: (i: number) => ({ x: half.x[i], w: half.w }),
-    reads: { x: v.pick(164, 60), w: v.pick(176, 82), h: v.pick(76, 60) },
+    reads: { x: v.pick(164, 61), w: v.pick(176, 86), h: v.pick(76, 60) },
     shelf: { x: (left + right) / 2, w: right - left },
     tape: { primary: y.primary + v.pick(20, 16), standby: y.standby + v.pick(16, 12) },
     record: { w: Math.min(step - v.pick(20, 8), v.pick(170, 82)), h: v.pick(76, 58) },

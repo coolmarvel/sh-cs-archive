@@ -13,7 +13,7 @@ const NAMES: Record<Level, { ko: string; en: string }> = {
 };
 
 const WIDE_W: Record<Part, number> = { ETH: 54, IP: 42, TCP: 52, UDP: 52, DATA: 92, FCS: 52 };
-const NARROW_W: Record<Part, number> = { ETH: 29, IP: 21, TCP: 29, UDP: 29, DATA: 42, FCS: 29 };
+const NARROW_W: Record<Part, number> = { ETH: 31, IP: 22, TCP: 31, UDP: 31, DATA: 46, FCS: 31 };
 
 function draw(s: EncapState, v: StageView, ko: boolean) {
   const locale = ko ? "ko" : "en";
@@ -29,7 +29,7 @@ function draw(s: EncapState, v: StageView, ko: boolean) {
   const y = s.side === "wire" ? wireY : boxY(s.level);
   const offsets = rowOffsets(
     s.parts.map((p) => W[p]),
-    v.pick(8, 4),
+    v.pick(8, 3),
   );
   const landing = s.side === "receiver" && s.level === 2;
   const path =
@@ -103,7 +103,7 @@ function draw(s: EncapState, v: StageView, ko: boolean) {
         return (
           <Block
             key={p}
-            x={x + offsets[i] - v.pick(5, 3)}
+            x={x + offsets[i] - v.pick(5, 0)}
             y={y}
             w={W[p]}
             h={v.pick(54, 32)}
@@ -117,8 +117,8 @@ function draw(s: EncapState, v: StageView, ko: boolean) {
                   : PART_TONE[p]
             }
             lift={hot || s.parts.length === 1}
-            from={{ x: x + offsets[i] - v.pick(5, 3), y: y - v.pick(74, 40) }}
-            via={path?.map((q) => ({ x: q.x + offsets[i] - v.pick(5, 3), y: q.y }))}
+            from={{ x: x + offsets[i] - v.pick(5, 0), y: y - v.pick(74, 40) }}
+            via={path?.map((q) => ({ x: q.x + offsets[i] - v.pick(5, 0), y: q.y }))}
             after={fresh ? 1 : 0}
           />
         );
