@@ -3,7 +3,7 @@
 import { group, lesson, type GroupEntry } from "../catalog-model";
 
 export const WINDOWS_PATHS_GROUP: GroupEntry = group(
-  "filesystem",
+  "paths",
   { ko: "드라이브와 경로", en: "Drives and paths" },
   {
     ko: "드라이브 문자와 볼륨, 경로의 종류와 다듬기, 파일 이름과 길이의 규칙, 주요 폴더와 두 시스템 폴더, WSL 에서 파일 다루기",

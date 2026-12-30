@@ -1,0 +1,105 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { WINDOWS_ACL_INHERITANCE_QUIZ } from "./windows-acl-inheritance.quiz";
+
+A new colleague gets a copy of the rules of the department. From then on, this person looks at the sheet in hand, not at the rules on the wall. When the rules on the wall change, someone has to hand out new sheets as well.
+
+The permissions of a folder in Windows come down in the same way. When a file is opened, nobody looks up at the folder. What is read are the folder's lines, **copied beforehand**.
+
+## At a glance
+
+- When a file is made, the lines of the folder are copied into the [list](/en/learn/os/windows-acl/) of that file. They are the ones marked with `(I)`.
+- Opening a file reads the list of that file only, not the folder above it.
+- The program that changes a folder's permissions goes through everything below and rewrites the copied lines. Lines given directly are left alone.
+- `(OI)` sends a line down to files, `(CI)` to subfolders. Without a mark it counts for that folder only.
+
+## Watch it work
+
+In the first scene, the command is at the top, the list of the folder is on the left (above, on a narrow screen), and the list of the file is on the right (below, on a narrow screen). Blue lines were copied from the folder, orange ones were given to the file directly, and a white outline marks what has just been written. Green is the line that allowed the file to be opened.
+
+The second scene shows which line everything inside gets when one line is given to the folder `top`. Green counts right there, violet only passes the line on, and a dotted box has no line. The third scene opens a folder and a file inside it, one after the other: green means it opened, red means refused.
+
+<Scene of="windows-acl-inheritance" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): opening the file does not read the folder's list.
+- [Step 4](?s=0&step=4#anim-1): the folder is changed, and the `(I)` lines of the file change too. The direct line stays.
+- [Step 3](?s=1&step=3#anim-1): with `(OI)` alone, subfolders get a line that only passes it on.
+- [Step 3](?s=2&step=3#anim-1): the folder is closed, yet the file inside opens.
+
+## Who rewrites the copies
+
+The copied lines do not change by themselves. When you change a folder's permissions with `icacls` or File Explorer, **everything inside is visited there and then** and written again. Adding one line to a folder with 3,000 empty files took about 90 ms, and about 7 ms for an empty folder.
+
+So if you stop halfway through a large folder, only some of it has changed. The folder's own list is written last, so the folder itself still looks unchanged. Run the same command again and let it finish.
+
+## Reading the marks
+
+The letters in the last brackets say [what is allowed](/en/learn/os/windows-acl/): `F` is full control, `M` modify, `RX` read and execute, `R` read. The marks before them decide how far the line goes down.
+
+| Mark in `icacls` | "Applies to" in the advanced security settings |
+|---|---|
+| none | This folder only |
+| `(OI)(CI)` | This folder, subfolders and files |
+| `(CI)` | This folder and subfolders |
+| `(OI)` | This folder and files |
+| `(OI)(CI)(IO)` | Subfolders and files only |
+
+Add `(NP)`, and the line goes down one level only.
+
+A common slip is `icacls share /grant lee:M`. With no mark, it **counts for the folder only**, and files made later have no line for lee. To include what is inside, write it like this.
+
+```text
+icacls share /grant "lee:(OI)(CI)M"
+```
+
+## Switching inheritance off and on
+
+| What you want | Command |
+|---|---|
+| switch it off and keep the inherited lines as direct ones | `icacls a.txt /inheritance:d` |
+| switch it off and drop the inherited lines | `icacls a.txt /inheritance:r` |
+| inherit again; direct lines stay too | `icacls a.txt /inheritance:e` |
+| drop all direct lines and keep only the folder's | `icacls a.txt /reset` |
+
+Be careful with `/inheritance:r`. If all lines of the file were inherited, the list ends up empty, and **you cannot open the file either.** The [owner](/en/learn/os/windows-file-owner/) of the file can then bring it back with `/reset`.
+
+If you changed a folder and one file stayed as it was, its inheritance is most likely switched off: `icacls` shows no line with `(I)` at all. If it does have `(I)` lines and still did not change, you have no right to edit the list of that file. `icacls` reports success even then.
+
+## A line that takes the maker's name
+
+A line for `CREATOR OWNER` takes **the name of whoever makes the file** when it is copied. We let kim make `new.txt` in a folder `drop` that has such a line. The line for `SYSTEM` is left out here.
+
+```text
+drop BUILTIN\Users:(CI)(WD,AD)
+     BUILTIN\Users:(OI)(CI)(RX)
+     CREATOR OWNER:(OI)(CI)(IO)(F)
+
+drop\new.txt BUILTIN\Users:(I)(RX)
+             PC\kim:(I)(F)
+```
+
+On a folder, `(WD,AD)` is the right to make new files and new folders in it. So everyone can put files in and read them, but only the one who put a file in can change it. `C:\ProgramData` in Windows is set up like this too, with an extra `F` for administrators.
+
+Linux builds a [shared folder](/en/learn/os/shared-folder/) in another way.
+
+## Closing a folder does not close its files
+
+The list of a folder is about that folder. It keeps people from seeing what is inside and from making new things there. When a file inside is opened by its full path, Windows reads **the list of that file only**.
+
+Linux checks every directory on the way [for `x`](/en/learn/os/directory-rwx-and-delete/). Windows has a right for passing through as well, but by default everyone holds a privilege that skips this check (bypass traverse checking).
+
+So when you close a folder, also look for lines given directly to something inside. `icacls box\* /reset /t` makes everything inside inherit the folder's lines and nothing else.
+
+> The command prompt can mislead you here: `type` and `copy` look the name up in the folder before they open the file, so they are refused even if the file's list allows it. `dir` on a closed folder does not say that access is denied, only "File Not Found". `more < C:\box\memo.txt` opens the file directly.
+
+## Check yourself
+
+<Quiz questions={WINDOWS_ACL_INHERITANCE_QUIZ} />
+
+## Sources
+
+- Microsoft, [Automatic propagation of inheritable ACEs](https://learn.microsoft.com/en-us/windows/win32/secauthz/automatic-propagation-of-inheritable-aces) (what is written below when a folder changes), [ACE inheritance rules](https://learn.microsoft.com/en-us/windows/win32/secauthz/ace-inheritance-rules) (where each mark sends a line).
+- Microsoft, [File security and access rights](https://learn.microsoft.com/en-us/windows/win32/fileio/file-security-and-access-rights) (the list of the parent folder is not used to open a file), [Bypass traverse checking](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/bypass-traverse-checking).
+- Microsoft, [icacls](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/icacls) (the marks and `/inheritance`, which the page calls `/inheritancelevel`; both work), [Well-known SIDs](https://learn.microsoft.com/en-us/windows/win32/secauthz/well-known-sids) (`CREATOR OWNER`).
+- We ran the experiments on Windows 10 22H2 in a window without administrator rights. The lines in the second scene are what `icacls` printed for the same folders.

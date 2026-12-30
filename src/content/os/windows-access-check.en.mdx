@@ -1,0 +1,103 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { WINDOWS_ACCESS_CHECK_QUIZ } from "./windows-access-check.quiz";
+
+The person at the entrance reads the list from the top. At every line about you they check whether it says yes or no, and as soon as there is an answer they close the list. Whatever is written further down is not read any more.
+
+This is how Windows reads [the list](/en/learn/os/windows-acl/) on a file. So the same lines can **give a different answer in a different order**, and "a denial always wins" is only half true.
+
+## At a glance
+
+- Reading starts at the top. Lines that are not about you, or not about what you ask for, are passed over.
+- A line that denies anything you are still missing ends it: refused.
+- Permission may be gathered from several lines. Once it is complete, the file opens. If something is missing at the end, you are refused.
+- Lines **given to the file itself** stand in front of lines **inherited** from the folder. So a permission of its own beats an inherited denial.
+
+## Watch it work
+
+At the top you see who opens the file and what they ask for, in the middle the list of the file, and at the bottom the answer. The list is read line by line, from the top.
+
+Green lines gave something that was asked for, red ones denied it, and light gray ones were passed over. Dark lines have not been reached yet, and they fade when the answer comes first. Violet is a line that was just added.
+
+The last step of the third scene shows the kinds of lines, not a result of reading: red for denials, green for permissions.
+
+<Scene of="windows-access-check" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): the first line denies something, and the file still opens. It denies writing, and only reading was asked for. The denial here is the `(WD,AD)` explained below.
+- [Step 4](?s=0&step=4#anim-1): ask the same list for reading and writing at once, and you are refused.
+- [Step 3](?s=1&step=3#anim-1): one right from each of two lines, gathered together.
+- [Step 3](?s=2&step=3#anim-1): the file's own permission answers first, so the inherited denial is never reached.
+
+## The order of the lines
+
+Microsoft has defined four places, and `icacls` writes the lines in this order.
+
+| Place | Line | In `icacls` |
+|---|---|---|
+| 1 | a denial given to this file | `(DENY)` |
+| 2 | a permission given to this file | no mark |
+| 3 | a denial inherited from the folder | `(I)(DENY)` |
+| 4 | a permission inherited from the folder | `(I)` |
+
+So "the denial wins" is true among the lines given to the file, or among those inherited from one folder. Among inherited lines **the nearer folder comes first**: a permission from the folder right above beats a denial from the one above that.
+
+The reader does not sort the lines but takes them as they are. If a program has written a permission in front of a denial, the denial does nothing against the rights already given. `icacls note.txt /verify` finds such lists.
+
+## The trap in denying
+
+To block only writing you might type `icacls note.txt /deny Users:W`, but that **blocks reading as well**. This is what happened when we tried.
+
+| After `/deny` | Reading | Writing |
+|---|---|---|
+| `Users:W` | refused | refused |
+| `Users:R` | refused | refused |
+| `"Users:(WD,AD)"` | works | refused |
+| `"Users:(RD)"` | refused | works |
+
+Both `W` and `R` contain a small right called `S` (SYNCHRONIZE). It is asked for whenever a file is opened, for reading as well as for writing, so denying either one catches both.
+
+To block just one side, write the small rights. `WD` is writing data, `AD` is appending, and `RD` is reading data.
+
+> Look at such a line with `icacls` and it says `(S,WD,AD)`. The `S` is only added on the screen; it is not in the value that was written.
+
+## When to deny
+
+What is not allowed is refused anyway, so lines that deny are rarely needed. There are two cases where they help.
+
+- A group is allowed, but one person in it should not be.
+- Someone is allowed a lot, but one small right should be taken out.
+
+Do not deny anything to `Everyone`. **You and the administrators are part of `Everyone`**, so all of you are locked out. If it has happened, the [owner](/en/learn/os/windows-file-owner/) of the file deletes that line with `icacls note.txt /remove:d Everyone`.
+
+> While adding the denying line, `/deny` also takes the same rights out of a permission given directly to that name. Deleting the denial does not bring them back, so give them again with `/grant`.
+
+## An empty list and no list
+
+| | Meaning |
+|---|---|
+| a list without a single line | nothing is allowed, so nobody can open the file. `icacls` prints only the file name |
+| no list at all | there is nothing to compare with, so everyone can do anything. `icacls` says "All users have full control." |
+
+They look alike and mean the opposite. The owner can bring an empty list back to life with `icacls note.txt /reset`.
+
+## Finding out why it does not open
+
+1. See with `whoami /groups` which groups are in [your token](/en/learn/os/windows-access-token/). One marked "Group used for deny only" matches only lines that deny.
+2. Read the lines from `icacls` from the top, looking for your name and those groups.
+3. If you first meet a line that denies what you want, that is the reason. When reading fails, suspect `(DENY)(W)` as well. With `(I)` on it, fix it in the folder above.
+4. If you reach the end and something is still missing, add a line that allows it.
+5. If the list allows it and only writing is refused, look at the read-only attribute. `attrib -r note.txt` clears it.
+
+> Linux looks at [only one of three places](/en/learn/os/permission-check-order/), the owner's, the group's or the one for the rest. Windows keeps gathering from the lines that apply to you until there is an answer.
+
+## Check yourself
+
+<Quiz questions={WINDOWS_ACCESS_CHECK_QUIZ} />
+
+## Sources
+
+- Microsoft documentation, [How AccessCheck Works](https://learn.microsoft.com/en-us/windows/win32/secauthz/how-dacls-control-access-to-an-object) (reading in sequence, and when it stops), [Order of ACEs in a DACL](https://learn.microsoft.com/en-us/windows/win32/secauthz/order-of-aces-in-a-dacl) (the defined order, the nearer folder first).
+- Microsoft documentation, [File security and access rights](https://learn.microsoft.com/en-us/windows/win32/fileio/file-security-and-access-rights) (how `SYNCHRONIZE` gets into a denial), [Null DACLs and empty DACLs](https://learn.microsoft.com/en-us/windows/win32/secauthz/null-dacls-and-empty-dacls).
+- Microsoft documentation, [Best practices for permissions and user rights](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2003/cc779601(v=ws.10)) (when to deny, and that an explicit permission beats an inherited denial).
+- The experiments were run on Windows 10 22H2, in a window without administrator rights. The results in the scene were measured on lists made the same way.

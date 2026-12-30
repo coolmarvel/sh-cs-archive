@@ -47,6 +47,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 ## P4 - 아이디어
 
+- [ ] 윈도우의 NTFS 권한 레슨에서 문서로만 확인했거나 대신 확인한 것을 실제로 보기: 관리자 창의 `takeown` 과 `robocopy /B`, 관리자 창에서 만든 파일의 주인, 두 컴퓨터 사이의 공유(장면의 두 문), 윈도우 10 과 11 에서 새로 만든 공유의 처음 권한과 `공유...` 단추가 적는 곳, 탐색기 창에서 끌어 옮기기(셸의 옮기기를 스크립트로 불러 확인), 윈도우 11 의 관리자 보호 - `src/content/os/windows-{file-owner,share-permissions,move-copy-acl,access-token}.*.mdx`
 - [ ] apt 레슨에서 문서와 코드로만 확인한 것을 실제 기계에서 보기: 나누어 풀리는 업데이트가 차례에 올라가는 순간, `needrestart` 가 서비스를 다시 띄우는 모습, 옛 커널로 켜기, 터미널이 아닌 곳의 `apt` 가 잠금을 2분 기다리다 그만두는 것, 데비안 13 의 `apt` 가 찍는 말 - `src/content/os/{upgrade-or-full-upgrade,unpack-then-configure,apt-trust-chain}.*.mdx`
 - [ ] 푸시 때 시험 돌리기: Vercel 은 빌드만 하고 Vitest, Playwright 는 돌리지 않는다. 푸시 전 로컬 검증으로 충분한지, GitHub Actions 로 `npm run verify` 를 돌릴지 - `docs/adr/0013-vercel-deploy.md`
 - [ ] systemd 레슨에서 문서로만 확인한 것을 실제 기계에서 관찰하기: `network-online.target` 이 부팅을 늦추는 정도, `Type=notify`, `RestartSteps=` 의 쉬는 시간. 지금 PC 에는 리눅스가 없다(WSL 꺼짐) - `src/content/os/systemd-targets.*.mdx`, `systemd-service-type.*.mdx`, `systemd-restart-limits.*.mdx`
