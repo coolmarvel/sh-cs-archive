@@ -83,7 +83,7 @@ function look(s: Of<"look">, v: StageView, ko: boolean) {
       {drawTable(orders)}
       {drawTable(customers)}
       {drawTable(result)}
-      {now && j >= 0 ? link(v, "wire", orders, s.at, customers, j, "active") : null}
+      {now && j >= 0 ? link(v, `wire${s.at}`, orders, s.at, customers, j, "active") : null}
       {now && j < 0 ? (
         <Pill
           key="none"

@@ -1,0 +1,105 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { VLAN_QUIZ } from "./vlan.quiz";
+
+Shout "Is Kim here?" in one big open office and everybody looks up. It gets worse if the people who handle payroll share that room with visitors who have just dropped in.
+
+PCs plugged into one [switch](/en/learn/network/switch-mac-table/) are in the same position. You could buy a second switch to split the room. Or you could write a number on each port and split it that way. That second method is the **VLAN**.
+
+## At a glance
+
+- PCs on one switch hear every **broadcast** the others send.
+- Write a **VLAN number** on each port, and the switch sends a frame out only of ports with the same number.
+- The number goes on the port, not on the PC. The PC does not even know VLANs exist.
+- With different numbers, two PCs on the same switch are on different networks. Crossing over takes a router.
+
+## Watch it work
+
+The switch is in the middle, and the four boxes on its sides are its ports. The number inside a box is the VLAN number, and the small number outside is the port number. Violet is VLAN 10 and the payroll PCs. Teal is VLAN 20 and the guest PCs.
+
+<Scene of="vlan" />
+
+Four spots to watch.
+
+- [Step 3](?s=0&step=3#anim-1): only C needed to hear it, yet guests B and D hear it too. A PC that hears a question not meant for it turns red.
+- [Step 2](?s=1&step=2#anim-1): the same question now leaves only by ports marked 10. Nothing on any PC has changed.
+- [Step 3](?s=1&step=3#anim-1): the switch notes the number in its MAC table as well.
+- [Step 3](?s=2&step=3#anim-1): B has a different number, so it never hears the question, even one port away.
+
+## Why split a network
+
+The reach of a frame sent to everyone is called a **broadcast domain**. Join more switches together and it grows with them. A VLAN cuts it up by number.
+
+| What you gain | Why |
+|---|---|
+| Quiet | Questions to everyone, such as ARP, spread only within one number |
+| Separation | Even a frame flooded because its destination is unknown never leaves by another number |
+| Freedom to sit anywhere | On another floor or another switch, the same number means the same network |
+
+The third is what a real wall cannot do. When someone changes desks, you only rewrite the number on the port at the new desk.
+
+## The number goes on the port
+
+A port that a PC plugs into belongs to one VLAN. It is called an **access port**.
+
+- A frame that comes in is treated as belonging to that port's number.
+- A frame that goes out carries no mark of it. The PC only ever sees ordinary frames.
+- A port nobody has numbered is in VLAN 1. That is the default on both a Linux bridge and a Cisco switch.
+
+You can use the numbers 1 to 4094. Why 4094 of all things? See [tags and trunks](/en/learn/network/vlan-tag/).
+
+## The switch learns just one more rule
+
+The number becomes part of the key for the MAC table, and a frame for everyone goes only to ports with the same number. Everything else is an ordinary switch.
+
+```text
+when a frame comes in (frame, incoming port):
+    number = the VLAN written on the incoming port              # the new line
+    table[number, source MAC of the frame] = incoming port
+    out = table[number, destination MAC of the frame]     (may be empty)
+    if it is a broadcast, or out is empty
+        send it out of every port with the same number, except the incoming one
+    otherwise
+        send it out of that one port
+```
+
+So a MAC learned in VLAN 20 stays invisible to a lookup in VLAN 10. A Linux bridge and the Cisco Catalyst 9300 both keep the table per VLAN like this.
+
+## Try it on a Linux bridge
+
+A Linux bridge is a switch made of software, and `sw1-a` here is the port that leads to PC A. A port you have just plugged into the bridge is in VLAN 1, so remove that and write the number you want.
+
+```bash
+ip link add sw1 type bridge vlan_filtering 1
+ip link set sw1-a master sw1
+bridge vlan del dev sw1-a vid 1
+bridge vlan add dev sw1-a vid 10 pvid untagged
+```
+
+`pvid` says to treat incoming frames as 10, and `untagged` says to leave no mark on the way out. With all four ports numbered and some traffic sent, the table fills up like this.
+
+```text
+$ bridge fdb show br sw1 | grep vlan | grep -v permanent
+02:00:00:00:00:0a dev sw1-a vlan 10 master sw1
+02:00:00:00:00:0b dev sw1-b vlan 20 master sw1
+02:00:00:00:00:0c dev sw1-c vlan 10 master sw1
+02:00:00:00:00:0d dev sw1-d vlan 20 master sw1
+```
+
+> `vlan_filtering` is 0 by default. Leave it off and the switch ignores the numbers you wrote, so **nothing is separated**.
+
+## Putting both PCs on one subnet does not help
+
+I gave A and B addresses in the same subnet on purpose and sent a ping. The ARP asking for B's MAC never crossed, so not one answer came back.
+
+A VLAN splits the network below IP. That is why one VLAN is usually matched with one [subnet](/en/learn/network/same-subnet/). Give a different number a different subnet, and let a [router join them](/en/learn/network/inter-vlan-routing/).
+
+## Check yourself
+
+<Quiz questions={VLAN_QUIZ} />
+
+## Sources
+
+- [RFC 5517](https://www.rfc-editor.org/rfc/rfc5517.txt). A VLAN is a broadcast domain, each VLAN needs its own subnet, and numbers 0 and 4095 are reserved.
+- Linux kernel docs, [Ethernet Bridging](https://www.kernel.org/doc/html/v7.3/networking/bridge.html). What a VLAN does, `vlan_filtering` off by default, and 1 as the default number for untagged frames.
+- Cisco, [Catalyst 9300 interface configuration guide](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-9/configuration_guide/int_hw/b_179_int_and_hw_9300_cg/configuring_interface_characteristics.html). Access ports, their default VLAN 1, forwarding only within the VLAN of the incoming port, and a MAC table per VLAN.
+- The `bridge` output, the ping test and the result with `vlan_filtering` off were checked in a Docker container with no outside network (Linux 7.0, iproute2 6.1). No hardware switch was tested.

@@ -16,6 +16,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ComponentProps,
   type ReactElement,
   type ReactNode,
@@ -32,6 +33,7 @@ import {
   Wire,
   Zone,
   blockBody,
+  names,
   pillBody,
   sayBox,
   shelfBody,
@@ -56,6 +58,7 @@ import {
   type Rect,
   type Solid,
 } from "./geometry";
+import type { Tone } from "./tone";
 import { NARROW_VIEW, WIDE_VIEW, type Point, type StageView } from "./view";
 
 /** 무대에 서는 물건과, 저마다 차지하는 자리. 여기 없는 부품은 그 자리에서 불러 푼다 */
@@ -74,19 +77,24 @@ const BODIES = new Map<unknown, ((props: never, view: StageView) => Body[]) | nu
 ]);
 
 /**
- * 물건을 한 줄로 편다. key 는 조각과 부품 안의 자리로 이어 붙여 단계가 바뀌어도 같다.
+ * 물건을 한 줄로 편다. key 는 조각과 부품 안의 자리로 이어 붙여 단계가 바뀌어도 같다. name 은 그 가운데 장면이 붙인 것만
+ * 모은 이름이라, 물건이 다른 목록으로 옮겨 가도 같다.
  * 장면 안에서 만든 부품은 함수로 부르므로 훅을 쓸 수 없다(scene-keys.test.tsx 가 지킨다).
  */
-export function flatten(node: ReactNode, view: StageView, prefix = ""): Actor[] {
+export function flatten(node: ReactNode, view: StageView, prefix = "", path = ""): Actor[] {
   return Children.toArray(node).flatMap((child): Actor[] => {
     if (!isValidElement<{ children?: ReactNode }>(child)) return [];
-    const key = prefix + String(child.key);
+    // React 가 붙인 key: 몇 번째 자리인지 다음에, 장면이 붙인 key 가 $ 뒤에 온다
+    const own = String(child.key);
+    const key = prefix + own;
+    const given = own.includes("$") ? own.slice(own.indexOf("$")) : "";
+    const name = path + given;
     const { type, props } = child;
-    if (BODIES.has(type)) return [{ key, el: child }];
-    if (type === Fragment) return flatten(props.children, view, key);
+    if (BODIES.has(type)) return [given ? { key, el: child, name } : { key, el: child }];
+    if (type === Fragment) return flatten(props.children, view, key, name);
     if (typeof type === "function") {
       const part = type as (props: unknown, view: StageView) => ReactNode;
-      return flatten(part(props, view), view, key);
+      return flatten(part(props, view), view, key, name);
     }
     throw new Error(`장면은 장면 도구의 물건만 놓는다: <${String(type)}>`);
   });
@@ -170,6 +178,30 @@ export function arrange(actors: readonly Actor[], view: StageView): Actor[] {
 
 const extend = (el: ReactElement, props: object) => cloneElement(el, props);
 
+interface Spot {
+  x: number;
+  y: number;
+  tone?: Tone;
+  after?: number;
+  via?: readonly Point[];
+}
+
+/** 다른 목록에서 옮겨 온 물건은 앞 단계의 자리와 색에서 떠난다. 지나갈 자리(via)가 적혀 있으면 그 길로 간다 */
+function carry(was: ReactElement, now: ReactElement) {
+  const old = was.props as Spot;
+  const { x, y, tone, after = 0, via } = now.props as Spot;
+  const recolor = old.tone && old.tone !== tone && `st-recolor t-${old.tone}`;
+  if (via) return { className: names(recolor) };
+  return {
+    className: names("st-slide", recolor),
+    style: {
+      "--fx": `${old.x - x}px`,
+      "--fy": `${old.y - y}px`,
+      "--after": after,
+    } as CSSProperties,
+  };
+}
+
 function StageCanvas({
   view,
   step,
@@ -196,9 +228,15 @@ function StageCanvas({
       aria-label={label}
     >
       <CanvasContext.Provider value={{ view, step, turn }}>
-        {cast.map(({ key, el, phase }) => (
-          <g key={key}>{phase ? extend(el, { phase }) : el}</g>
-        ))}
+        {cast.map(({ key, el, phase, was }) =>
+          was ? (
+            <g key={key} {...carry(was, el)}>
+              {el.type === Block ? extend(el, { was: was.props }) : el}
+            </g>
+          ) : (
+            <g key={key}>{phase ? extend(el, { phase }) : el}</g>
+          ),
+        )}
       </CanvasContext.Provider>
     </svg>
   );

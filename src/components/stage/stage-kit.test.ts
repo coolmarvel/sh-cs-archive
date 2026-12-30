@@ -18,7 +18,7 @@ import {
   type Solid,
 } from "./geometry";
 import { textUnits } from "./letters";
-import { BEAT, CURVE, ease, MOVE } from "./motion";
+import { BEAT, CURVE, ease, MOVE, nearerEnds } from "./motion";
 import { arrange, flatten } from "./stage";
 import { TONES } from "./tone";
 import { fitSize, NARROW_VIEW, spread, WIDE_VIEW } from "./view";
@@ -346,6 +346,20 @@ describe("무대의 목록", () => {
       "x:in",
     ]);
   });
+
+  it("다른 목록으로 옮겨 적은 물건은 앞 모습을 달고 새 자리에 놓인다", () => {
+    const card = (x: number) => h(Block, { key: "card", x, y: 0, w: 40, h: 40 });
+    const slot = h(Block, { key: "slot", x: 90, y: 0, w: 44, h: 44, tone: "ghost" });
+    const list = (from: ReactElement[], to: ReactElement[]) =>
+      flatten(h(Fragment, null, from, slot, to), WIDE_VIEW);
+    const next = merge(list([card(10)], []), list([], [card(90)]));
+    expect(
+      next.map(({ name, phase, was }) => [name, phase, (was?.props as { x: number })?.x]),
+    ).toEqual([
+      ["$slot", undefined, undefined],
+      ["$card", undefined, 10],
+    ]);
+  });
 });
 
 describe("움직임", () => {
@@ -360,5 +374,14 @@ describe("움직임", () => {
     expect(values[0]).toBe(0);
     expect(values[20]).toBe(1);
     expect(values.every((v, i) => i === 0 || v >= values[i - 1])).toBe(true);
+  });
+
+  it("두 끝이 서로 바뀐 선은 제자리에서 방향만 바뀌고, 따라가는 선은 그대로 이어 간다", () => {
+    const line = [100, 20, 100, 80, 240, 80];
+    // 화살촉 앞에서 자른 만큼은 다르다
+    expect(nearerEnds(line, [234, 80, 100, 80, 100, 26])).toEqual([240, 80, 100, 80, 100, 20]);
+    expect(nearerEnds(line, [130, 40, 130, 100, 270, 100])).toBe(line);
+    // 한쪽 끝만 다른 물건으로 옮겨 간 선
+    expect(nearerEnds([530, 300, 610, 220], [530, 300, 610, 390])).toEqual([530, 300, 610, 220]);
   });
 });

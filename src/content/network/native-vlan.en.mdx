@@ -1,0 +1,111 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { NATIVE_VLAN_QUIZ } from "./native-vlan.quiz";
+
+An item with no label turns up on the shuttle between two buildings. If everyone agreed beforehand that "no label means payroll", that is no trouble at all. Trouble starts when the other building agreed on something else.
+
+Frames with no tag can arrive on a [trunk](/en/learn/network/vlan-tag/) too. The number that says which VLAN they belong to is the **native VLAN**.
+
+## At a glance
+
+- Each trunk port has one number set for "no tag means this VLAN".
+- Frames of that VLAN also leave without a tag.
+- If the two ends chose different numbers, frames **move into another VLAN**.
+- Two PCs that should reach each other cannot, and two that should not can.
+
+## Watch it work
+
+The upper half shows the switches on two floors. The dark boxes are the trunk ports, and the "no tag = 10" attached to them is the native VLAN. Violet is VLAN 10 and teal is VLAN 20. The lower half is a close-up of the frame on its way.
+
+<Scene of="native-vlan" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): 10 is native, so the frame crosses with no tag, still 42 bytes.
+- [Step 6](?s=0&step=6#anim-1): 20 is not native, so it gets a tag.
+- [Step 3](?s=1&step=3#anim-1): the frame crossed as violet, and the switch upstairs reads it as teal. This is where the number changes.
+- [Step 9](?s=1&step=9#anim-1): the guest's question reaches payroll's A.
+
+## Two rules a switch follows
+
+| When | Native number | Any other number |
+|---|---|---|
+| Sending onto the trunk | Send without a tag | Send with a tag |
+| Receiving from the trunk | No tag means this number | The tag says which number |
+
+Both rules are settings of that one switch. Nothing in the frame says "this was 10 where I came from". So when the two ends disagree, the frame itself gives no hint of it.
+
+## What happens when the ends differ
+
+I set one end to 10 and the other to 20, then sent pings.
+
+| From | To | Result |
+|---|---|---|
+| A downstairs (10) | C upstairs (10) | Fails |
+| B downstairs (20) | D upstairs (20) | Fails |
+| A downstairs (10) | D upstairs (20) | Works |
+
+B's question carries tag 20 and reaches D just fine. But D's answer leaves without a tag and is read as 10 downstairs. In my capture, the answer meant for B turned up at payroll's A.
+
+> The part that fails gets reported soon. **Nobody reports the part that works.** Until the numbers match again, guests and payroll, thought to be kept apart, can quietly talk.
+
+## Defaults differ by vendor
+
+| Device | When a frame has no tag |
+|---|---|
+| Cisco trunk | Treats it as VLAN 1 |
+| New port on a Linux bridge | Treats it as VLAN 1 |
+| Juniper trunk | Drops it unless you set a number |
+
+Switches send each other messages so that their links never form a loop (spanning tree). Cisco switches send them for each VLAN and write the number inside. That lets them notice a mismatch and block both VLANs on that port.
+
+In the Linux bridge test above, the frames got mixed up without any warning.
+
+## Setting it on a Linux bridge
+
+`pvid` is the rule for receiving and `untagged` is the rule for sending. Write both together and you have a native VLAN. Before that, remove the VLAN 1 that every new port starts with.
+
+```bash
+bridge vlan del dev sw1-2 vid 1
+bridge vlan add dev sw1-2 vid 10 pvid untagged
+bridge vlan add dev sw1-2 vid 20
+```
+
+```text
+$ bridge vlan show dev sw1-2
+port              vlan-id
+sw1-2             10 PVID Egress Untagged
+                  20
+```
+
+## A gap that remains even when both ends agree
+
+If PCs live in the VLAN you made native, and their ports accept tagged frames, one gap is left. A PC in VLAN 10 can send a frame that wears **two tags**: 10 on the outside and 20 on the inside. The trick is known as **VLAN hopping**.
+
+1. The switch downstairs reads the outer 10 and takes it for a VLAN 10 frame.
+2. 10 is native, so that tag comes off on the way onto the trunk. The inner 20 is now showing.
+3. The switch upstairs reads tag 20 and sends the frame into VLAN 20.
+
+I tried it, and D in VLAN 20 heard a question sent by A in VLAN 10. No answer finds its way back, so it works in one direction only. With the native VLAN moved to 99, which nobody uses, the outer 10 stayed on over the cable and D heard nothing.
+
+Whether a port accepts them depends on the device. A Linux bridge does when the tag matches a number on that port. By Cisco's guides, an access port on the Catalyst 9300 drops every tagged frame, while the Nexus 9000 drops only tags that differ from the port's own number.
+
+## Using it safely
+
+- Write the same number at both ends. When you change it, change both ends together.
+- Make the native VLAN a **number nobody uses**. If something slips in by mistake, no PC is there to hear it, and double tags stop working too.
+- If untagged frames have no reason to arrive, do not accept them at all. A Linux bridge drops them once you remove the VLAN 1 a new port starts with and set no `pvid`.
+- Do not leave a port for a PC as a trunk. Then a frame the PC tags with some other number is dropped.
+
+## Check yourself
+
+<Quiz questions={NATIVE_VLAN_QUIZ} />
+
+## Sources
+
+- Cisco, [the frame on an 802.1Q trunk](https://www.cisco.com/c/en/us/support/docs/lan-switching/8021q/17056-741-4.html) and [Catalyst 9300 trunk configuration guide](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-9/configuration_guide/vlan/b_179_vlan_9300_cg/configuring_vlan_trunks.html). The native VLAN leaves untagged, defaults to 1, and must match at both ends.
+- Cisco, [when native VLANs do not match](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/24063-pvid-inconsistency-24063.html). The number inside the message gives it away, and both VLANs are blocked on that port.
+- Cisco, [high availability campus design guide](https://www.cisco.com/c/dam/en/us/td/docs/solutions/Enterprise/Campus/HA_campus_DG/hacampus-dg.pdf), page 37. VLAN hopping with two tags works in one direction only, and a native VLAN nobody uses stops it.
+- Cisco, [Catalyst 9300 interface configuration guide](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-9/configuration_guide/int_hw/b_179_int_and_hw_9300_cg/configuring_interface_characteristics.html) and [Nexus 9000 interface configuration guide](https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/103x/configuration/interfaces/cisco-nexus-9000-nx-os-interfaces-configuration-guide-103x/b-cisco-nexus-9000-nx-os-interfaces-configuration-guide-93x_chapter_0100.html). When an access port drops a tagged frame.
+- Juniper, [native-vlan-id](https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/native-vlan-id-edit-interfaces-qfx-series.html). A trunk without it drops untagged frames.
+- Linux manual, [bridge(8)](https://www.man7.org/linux/man-pages/man8/bridge.8.html). What `pvid` and `untagged` mean.
+- The mismatch test, the double-tag test and the `bridge` output come from two bridges in a Docker container with no outside network (Linux 7.0, iproute2 6.1). No Cisco or Juniper device was tested.

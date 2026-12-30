@@ -1,0 +1,111 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { NATIVE_VLAN_QUIZ } from "./native-vlan.quiz";
+
+두 동을 오가는 셔틀에 이름표 없는 짐이 하나 실려 왔습니다. "이름표가 없으면 급여 것" 이라고 미리 정해 두었다면 곤란할 일이 없습니다. 문제는 건너편이 다르게 정했을 때입니다.
+
+[트렁크](/learn/network/vlan-tag/)에도 태그 없는 프레임이 올 수 있습니다. 그것을 어느 VLAN 으로 칠지 정해 둔 번호가 **네이티브 VLAN** 입니다.
+
+## 한눈에 보기
+
+- 트렁크의 포트마다 "태그가 없으면 몇 번" 을 하나 정해 둔다.
+- 그 번호의 프레임은 내보낼 때도 태그를 달지 않는다.
+- 두 끝이 정한 번호가 다르면 프레임이 **다른 VLAN 으로 옮겨 간다**.
+- 이어져야 할 둘은 끊기고, 막혀야 할 둘은 통한다.
+
+## 애니메이션으로 보기
+
+위쪽은 두 층의 스위치입니다. 어두운 칸이 트렁크 포트이고, 거기 붙은 "태그 없음 = 10" 이 네이티브 VLAN 입니다. 보라는 VLAN 10, 청록은 VLAN 20 입니다. 아래쪽은 지금 오가는 프레임을 크게 펼친 것입니다.
+
+<Scene of="native-vlan" />
+
+눈여겨볼 곳은 넷입니다.
+
+- [2단계](?s=0&step=2#anim-1): 10 은 네이티브라서 태그 없이 42바이트 그대로 건너간다.
+- [6단계](?s=0&step=6#anim-1): 네이티브가 아닌 20 은 태그를 단다.
+- [3단계](?s=1&step=3#anim-1): 보라로 건너온 프레임을 2층 스위치가 청록으로 읽는다. 번호가 바뀌는 순간이다.
+- [9단계](?s=1&step=9#anim-1): 손님의 말이 급여 A 에게 닿는다.
+
+## 스위치가 지키는 두 규칙
+
+| 언제 | 네이티브 번호 | 다른 번호 |
+|---|---|---|
+| 트렁크로 내보낼 때 | 태그 없이 보낸다 | 태그를 달아 보낸다 |
+| 트렁크에서 받을 때 | 태그가 없으면 이 번호로 친다 | 태그에 적힌 번호로 친다 |
+
+두 규칙은 모두 그 스위치 혼자의 설정입니다. 프레임에는 "보낸 쪽에서는 10 이었다" 는 말이 적혀 있지 않습니다. 그래서 두 끝이 다르게 정해 두어도 프레임만 보아서는 알 수 없습니다.
+
+## 두 끝이 다르면 생기는 일
+
+한쪽은 10, 다른 쪽은 20 으로 두고 ping 을 보내 보았습니다.
+
+| 보낸 쪽 | 찾는 쪽 | 결과 |
+|---|---|---|
+| 1층 A (10) | 2층 C (10) | 안 된다 |
+| 1층 B (20) | 2층 D (20) | 안 된다 |
+| 1층 A (10) | 2층 D (20) | 된다 |
+
+B 의 물음은 태그 20 을 달고 D 에게 제대로 갑니다. 그런데 D 의 답은 태그 없이 나가서 1층에서 10 으로 읽힙니다. 잡아 보니 B 에게 갈 답이 급여 A 에게 가 있었습니다.
+
+> 안 되는 쪽은 금방 신고가 들어옵니다. **되는 쪽은 아무도 신고하지 않습니다.** 막아 둔 줄 알았던 손님과 급여가, 번호를 맞출 때까지 조용히 통합니다.
+
+## 장비마다 다른 기본값
+
+| 장비 | 태그 없는 프레임이 오면 |
+|---|---|
+| 시스코 트렁크 | VLAN 1 로 친다 |
+| 리눅스 브리지의 새 포트 | VLAN 1 로 친다 |
+| 주니퍼 트렁크 | 따로 정하지 않으면 버린다 |
+
+스위치들은 길이 고리가 되지 않도록 서로 알림을 주고받습니다(스패닝 트리). 시스코 스위치는 이 알림을 VLAN 마다 따로 보내며 번호를 함께 적습니다. 그래서 어긋난 것을 알아채고, 어긋난 두 VLAN 을 그 포트에서 막습니다.
+
+리눅스 브리지로 한 위의 시험에서는 아무 경고 없이 섞였습니다.
+
+## 리눅스 브리지로 적기
+
+받을 때의 규칙이 `pvid`, 내보낼 때의 규칙이 `untagged` 입니다. 둘을 함께 적으면 네이티브 VLAN 이 됩니다. 새 포트에 처음부터 있는 VLAN 1 은 먼저 지웁니다.
+
+```bash
+bridge vlan del dev sw1-2 vid 1
+bridge vlan add dev sw1-2 vid 10 pvid untagged
+bridge vlan add dev sw1-2 vid 20
+```
+
+```text
+$ bridge vlan show dev sw1-2
+port              vlan-id
+sw1-2             10 PVID Egress Untagged
+                  20
+```
+
+## 두 끝이 같아도 남는 틈
+
+네이티브로 정한 VLAN 에 PC 가 있고, 그 PC 의 포트가 태그 단 프레임을 받아 주면 틈이 하나 남습니다. VLAN 10 의 PC 가 태그를 **두 겹**으로 단 프레임을 보내는 경우입니다. 바깥에는 10, 안쪽에는 20 을 적습니다. **VLAN 호핑**이라고 부르는 수법입니다.
+
+1. 1층 스위치는 바깥의 10 을 읽고 VLAN 10 의 프레임으로 여긴다.
+2. 10 은 네이티브라서 트렁크로 내보내며 그 태그를 뗀다. 안쪽의 20 이 드러난다.
+3. 2층 스위치는 태그 20 을 읽고 VLAN 20 으로 내보낸다.
+
+직접 해 보니 VLAN 10 의 A 가 보낸 물음을 VLAN 20 의 D 가 들었습니다. 답은 돌아오지 않아 한쪽으로만 통합니다. 네이티브를 아무도 쓰지 않는 99 로 바꾸자, 바깥의 10 이 선 위에 그대로 남아 D 에게 가지 않았습니다.
+
+받아 주는지는 장비마다 다릅니다. 리눅스 브리지는 그 포트에 적힌 번호의 태그면 받습니다. 시스코의 안내를 보면 Catalyst 9300 의 액세스 포트는 태그 단 프레임을 모두 버리고, Nexus 9000 은 포트의 번호와 다른 태그만 버립니다.
+
+## 안전하게 쓰려면
+
+- 두 끝에 같은 번호를 적는다. 바꿀 때도 두 끝을 함께 바꾼다.
+- 네이티브는 **아무도 쓰지 않는 번호**로 둔다. 실수로 섞여도 들을 PC 가 없고, 겹친 태그도 통하지 않는다.
+- 태그 없는 프레임을 받을 까닭이 없으면 아예 받지 않는다. 리눅스 브리지에서는 처음부터 있는 VLAN 1 을 지우고 `pvid` 를 적지 않으면 버린다.
+- PC 를 꽂는 포트는 트렁크로 두지 않는다. PC 가 다른 번호의 태그를 달아 보내도 버려진다.
+
+## 확인 퀴즈
+
+<Quiz questions={NATIVE_VLAN_QUIZ} />
+
+## 출처
+
+- 시스코 [802.1Q 트렁크의 프레임](https://www.cisco.com/c/en/us/support/docs/lan-switching/8021q/17056-741-4.html), [Catalyst 9300 트렁크 설정 안내](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-9/configuration_guide/vlan/b_179_vlan_9300_cg/configuring_vlan_trunks.html). 네이티브 VLAN 은 태그 없이 내보내고 기본값은 1 이며, 두 끝을 같게 두어야 함.
+- 시스코 [네이티브 VLAN 이 어긋났을 때](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/24063-pvid-inconsistency-24063.html). 알림에 적힌 번호로 알아채고 막음.
+- 시스코 [고가용성 캠퍼스 설계 안내](https://www.cisco.com/c/dam/en/us/td/docs/solutions/Enterprise/Campus/HA_campus_DG/hacampus-dg.pdf) 37쪽. 태그를 두 겹으로 단 VLAN 호핑은 한쪽으로만 통하고, 네이티브를 쓰지 않는 번호로 두어 막음.
+- 시스코 [Catalyst 9300 인터페이스 설정 안내](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-9/configuration_guide/int_hw/b_179_int_and_hw_9300_cg/configuring_interface_characteristics.html), [Nexus 9000 인터페이스 설정 안내](https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/103x/configuration/interfaces/cisco-nexus-9000-nx-os-interfaces-configuration-guide-103x/b-cisco-nexus-9000-nx-os-interfaces-configuration-guide-93x_chapter_0100.html). 액세스 포트가 태그 단 프레임을 버리는 조건.
+- 주니퍼 [native-vlan-id](https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/native-vlan-id-edit-interfaces-qfx-series.html). 정하지 않은 트렁크는 태그 없는 프레임을 버림.
+- 리눅스 매뉴얼 [bridge(8)](https://www.man7.org/linux/man-pages/man8/bridge.8.html). `pvid` 와 `untagged` 의 뜻.
+- 두 끝을 다르게 둔 시험, 태그를 두 겹으로 단 시험, `bridge` 의 출력은 바깥 네트워크를 끊은 Docker 컨테이너(리눅스 7.0, iproute2 6.1)에 브리지 둘을 만들어 확인했습니다. 시스코와 주니퍼 장비로는 시험하지 않았습니다.

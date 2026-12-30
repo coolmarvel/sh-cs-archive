@@ -1,0 +1,102 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { VLAN_TAG_QUIZ } from "./vlan-tag.quiz";
+
+A single shuttle runs between two buildings. If payroll papers and visitors' bags have to share it, put a label on each item, sort by label on arrival, and take the labels off.
+
+The cable between two switches is that shuttle. The label is a **tag**, and a cable that carries tagged frames is a **trunk**.
+
+## At a glance
+
+- A [VLAN number](/en/learn/network/vlan/) is written on a port of the switch. Another switch has no way to know it.
+- So on a cable that several VLANs share, the number travels inside the frame. That is the tag.
+- A tag is **4 bytes** long and sits between the source MAC and the type.
+- A VLAN passes only if its number is listed at **both ends** of the trunk.
+
+## Watch it work
+
+The upper half of the first and third scenes shows two floors. Violet and teal boxes are ports with PCs on them. Dark boxes are trunk ports with their list of numbers. The lower half is a close-up of the frame on its way.
+
+The second scene opens up just the 4 bytes of the tag.
+
+<Scene of="vlan-tag" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): on its way out to the cable the frame gains a tag, and 42 bytes become 46.
+- [Step 4](?s=0&step=4#anim-1): on its way to C it is 42 bytes again. A PC never gets to see a tag.
+- [Step 5](?s=1&step=5#anim-1): the number has 12 bits to live in.
+- [Step 6](?s=2&step=6#anim-1): with 20 missing on the trunk port, the switch drops the frame before it reaches the cable.
+
+## Why not one cable per VLAN
+
+With one cable per VLAN nothing would get mixed up, even without tags. But ten VLANs would need ten cables and ten ports on each side. Every new VLAN would mean laying another cable.
+
+With tags, one cable and two ports are enough. To add a VLAN you write its number on those two ports.
+
+## What a tag says
+
+| Place | Name | Meaning |
+|---|---|---|
+| First 2 bytes | TPID | Always `8100`. Marks that a tag is here |
+| Next 3 bits | PCP | How urgent the frame is, from 0 to 7 |
+| Next 1 bit | DEI | May be dropped first when the link is busy |
+| Last 12 bits | VID | The VLAN number |
+
+Twelve bits hold 0 to 4095. Zero means "no number" and 4095 is reserved, which leaves 1 to 4094 for you to use.
+
+The standard that defines this tag is IEEE 802.1Q. In device settings you will often meet it under the name `dot1q`.
+
+## Catch one and look
+
+This is A's ARP request, caught on the cable between the two switches.
+
+```text
+$ tcpdump -e -n -t -xx -i sw1-2
+02:00:00:00:00:0a > ff:ff:ff:ff:ff:ff, ethertype 802.1Q (0x8100), length 46: vlan 10, p 0, ethertype ARP (0x0806), Request who-has 192.168.0.12 tell 192.168.0.10, length 28
+        0x0000:  ffff ffff ffff 0200 0000 000a 8100 000a
+        0x0010:  0806 0001 0800 0604 0001 0200 0000 000a
+```
+
+You can see `8100 000a` at the end of the first row. Catch the same frame at C's port and it says `length 42`, with `0806` in that very place.
+
+> These lengths leave out the check value at the end (FCS) and the zeros that pad short frames. A tag changes the contents, so the switch works out the FCS again. The longest frame grows as well, from 1518 bytes to 1522 (FCS included).
+
+## Two kinds of ports
+
+| | Access port | Trunk port |
+|---|---|---|
+| What plugs in | A PC, a printer | Another switch, a router |
+| Numbers on it | One | Many |
+| Frames on it | No tag | Tagged, except the [native VLAN](/en/learn/network/native-vlan/) |
+
+On a Linux bridge, a port becomes a trunk when you write several numbers without `untagged`. Write the same on the port at the other end.
+
+```bash
+bridge vlan del dev sw1-2 vid 1
+bridge vlan add dev sw1-2 vid 10
+bridge vlan add dev sw1-2 vid 20
+```
+
+## When just one VLAN fails
+
+If the cable is fine and the other VLANs work, look at the trunk's list of numbers first. Where the frame dies depends on which end lacks the number.
+
+| End that lacks 20 | Seen on the cable? | Who drops it |
+|---|---|---|
+| The sending end | No | The sending switch never puts it on the cable |
+| The receiving end | Yes | The receiving switch reads it and drops it |
+
+`bridge vlan show dev sw1-2` prints the list. A Cisco trunk carries every number to begin with, while a Linux bridge carries only the numbers you wrote. So on Linux it is easy to forget one end when you add a VLAN.
+
+## Check yourself
+
+<Quiz questions={VLAN_TAG_QUIZ} />
+
+## Sources
+
+- Cisco, [the frame on an 802.1Q trunk](https://www.cisco.com/c/en/us/support/docs/lan-switching/8021q/17056-741-4.html). Where the tag goes, `0x8100`, recomputing the FCS, and the 1522-byte maximum.
+- [RFC 6325](https://www.rfc-editor.org/rfc/rfc6325.txt) and [RFC 5517](https://www.rfc-editor.org/rfc/rfc5517.txt). Priorities 0 to 7, what numbers 0 and 4095 mean, and the 4094 usable numbers.
+- Linux kernel 7.3, [if_vlan.h](https://github.com/torvalds/linux/blob/v7.3/include/linux/if_vlan.h). The split into 3 bits, 1 bit and 12 bits.
+- [RFC 7780](https://www.rfc-editor.org/rfc/rfc7780.txt), section 7. The single bit in the middle used to be called CFI and is now DEI.
+- Cisco, [Catalyst 9300 trunk configuration guide](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-9/configuration_guide/vlan/b_179_vlan_9300_cg/configuring_vlan_trunks.html). A trunk carries 1 to 4094 by default.
+- The `tcpdump` output and the missing-number tests come from two bridges in a Docker container with no outside network (Linux 7.0, iproute2 6.1). I could not read the text of IEEE 802.1Q itself, so the documents above stand in for it.

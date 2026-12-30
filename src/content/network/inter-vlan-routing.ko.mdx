@@ -1,0 +1,97 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { INTER_VLAN_ROUTING_QUIZ } from "./inter-vlan-routing.quiz";
+
+급여팀의 방과 서버실을 벽으로 나누었더니, 급여팀도 서버를 쓸 수 없게 되었습니다. 벽을 허무는 대신 문을 하나 내고, 드나드는 것을 문 앞에서 확인하면 됩니다.
+
+[VLAN](/learn/network/vlan/) 번호가 다르면 스위치가 이어 주지 않습니다. 그 사이의 문이 **라우터**입니다.
+
+## 한눈에 보기
+
+- VLAN 이 다르면 다른 망이다. 건너가려면 라우터를 지나야 한다.
+- 라우터는 VLAN 마다 주소를 하나씩 갖고, PC 는 제 VLAN 쪽 주소를 게이트웨이로 쓴다.
+- 라우터는 목적지 IP 로 나갈 VLAN 을 고르고, [TTL](/learn/network/ttl/) 을 하나 줄이고, 프레임을 새로 싼다.
+- 라우터를 선 하나로 매달 수도 있고, 스위치 안에 넣을 수도 있다.
+
+## 애니메이션으로 보기
+
+가운데 아래가 스위치입니다. 보라는 VLAN 10, 청록은 VLAN 20 입니다. 위에 있는 라우터의 양옆 두 칸은 VLAN 마다 하나씩 둔 라우터의 주소입니다. 맨 아래 네 칸은 지금 이 패킷의 모습이고, 방금 달라진 칸이 주황입니다.
+
+<Scene of="inter-vlan-routing" />
+
+눈여겨볼 곳은 넷입니다.
+
+- [1단계](?s=0&step=1#anim-1): 목적지 IP 는 서버인데 목적지 MAC 은 라우터다.
+- [3단계](?s=0&step=3#anim-1): 라우터는 목적지 IP 를 보고 나갈 VLAN 을 고른다.
+- [4단계](?s=0&step=4#anim-1): 태그, 목적지 MAC, TTL 이 한꺼번에 바뀐다. 목적지 IP 는 그대로다.
+- [3단계](?s=1&step=3#anim-1): 스위치 안의 라우터도 하는 일은 같다. 태그만 없다.
+
+## 스위치가 그냥 이어 주면 안 되나
+
+스위치가 번호를 넘나들게 하면 나눈 뜻이 없어집니다. 모두에게 하는 말이 다시 사방으로 번집니다. 라우터를 지나면 두 가지가 지켜집니다.
+
+- 브로드캐스트는 라우터에서 멈춘다. 갈 곳이 정해진 패킷만 건너간다.
+- 건너는 길목이 한 곳이다. **누가 어디로 갈 수 있는지**를 그 자리에서 거를 수 있다. 규칙은 따로 적어야 하고, 적지 않으면 다 지나간다.
+
+## VLAN 마다 대역 하나, 게이트웨이 하나
+
+| VLAN | 대역 | 게이트웨이 (라우터의 주소) |
+|---|---|---|
+| 10 급여 | 192.168.10.0/24 | 192.168.10.1 |
+| 20 서버 | 192.168.20.0/24 | 192.168.20.1 |
+
+PC 는 상대가 [다른 대역](/learn/network/same-subnet/)일 때만 게이트웨이에 맡깁니다. 그래서 VLAN 마다 대역을 다르게 주어야 합니다. 대역이 같으면 라우터를 찾지 않고 상대의 MAC 을 바로 묻다가 끝납니다.
+
+## 라우터를 선 하나로 이으면
+
+그 선이 [트렁크](/learn/network/vlan-tag/)입니다. 라우터는 선 하나를 태그 번호마다 나누어, 인터페이스가 둘인 것처럼 씁니다. 이렇게 나눈 하나하나가 **서브인터페이스**입니다. 그려 놓으면 라우터가 막대 끝에 매달린 것 같다고 해서, 영어로는 router on a stick 이라고 부릅니다.
+
+리눅스 기계도 이 라우터가 될 수 있습니다.
+
+```bash
+ip link add link eth0 name eth0.10 type vlan id 10
+ip link add link eth0 name eth0.20 type vlan id 20
+ip addr add 192.168.10.1/24 dev eth0.10
+ip addr add 192.168.20.1/24 dev eth0.20
+ip link set eth0.10 up
+ip link set eth0.20 up
+sysctl -w net.ipv4.ip_forward=1
+```
+
+이 선에서 잡아 보면 패킷 하나가 두 번 지나갑니다. IP 헤더의 `id` 가 같으니 같은 패킷입니다.
+
+| 지나는 쪽 | 태그 | 받는 MAC | TTL | id |
+|---|---|---|---|---|
+| 올라갈 때 | 10 | 라우터 `02:00:00:00:00:01` | 64 | 54433 |
+| 내려올 때 | 20 | 서버 `02:00:00:00:00:0d` | 63 | 54433 |
+
+## 라우터를 스위치 안에 넣으면
+
+VLAN 사이를 오가는 양이 많으면 선 하나가 좁아집니다. 모두 그 선을 올라갔다가 내려오기 때문입니다. 그래서 라우터의 일까지 하는 **3계층 스위치**를 씁니다.
+
+이 스위치는 안에 VLAN 마다 가상 인터페이스를 하나씩 둡니다. 시스코는 이것을 SVI(switch virtual interface)라고 부릅니다. 그 VLAN 의 게이트웨이 주소를 여기에 적습니다.
+
+| | 선 하나로 | 스위치 안에서 |
+|---|---|---|
+| 필요한 것 | VLAN 을 아는 2계층 스위치와 라우터 | 3계층 스위치 |
+| VLAN 을 건너면 | 같은 선을 올라갔다 내려온다 | 상자 밖으로 나가지 않는다 |
+| 어울리는 곳 | 작은 사무실, 실습 | VLAN 사이를 많이 오가는 곳 |
+
+## 통하지 않을 때 보는 차례
+
+1. PC 의 게이트웨이가 제 VLAN 쪽 주소인가. 상대의 게이트웨이도 본다. 답이 돌아오는 길이다.
+2. 라우터에 두 대역이 다 보이나: `ip route`
+3. 리눅스 라우터라면 넘겨주기가 켜져 있나: `sysctl net.ipv4.ip_forward` 가 1. 기본값은 0 이다.
+4. 라우터로 가는 트렁크에 두 번호가 다 적혀 있나: `bridge vlan`
+
+## 확인 퀴즈
+
+<Quiz questions={INTER_VLAN_ROUTING_QUIZ} />
+
+## 출처
+
+- [RFC 5517](https://www.rfc-editor.org/rfc/rfc5517.txt). VLAN 마다 서브넷이 따로 필요함.
+- [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812.txt) 5.3.1, 5.3.4. 라우터는 넘길 때 TTL 을 적어도 하나 줄이고, 모두에게 온 프레임의 패킷은 넘기지 않음(멀티캐스트 주소는 예외).
+- 시스코 [외부 라우터로 VLAN 사이 잇기](https://www.cisco.com/c/en/us/support/docs/lan-switching/inter-vlan-routing/14976-50.html), [Catalyst 9300 인터페이스 설정 안내](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-9/configuration_guide/int_hw/b_179_int_and_hw_9300_cg/configuring_interface_characteristics.html). 트렁크 하나로 잇는 라우터, SVI.
+- 시스코 프레스 [VLAN 사이 라우팅](https://www.ciscopress.com/articles/article.asp?p=3089357&seqNum=4). 서브인터페이스, router on a stick 이라는 이름의 까닭, 규모가 크면 3계층 스위치를 씀.
+- 리눅스 커널 문서 [IP Sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html). `ip_forward` 의 기본값 0.
+- 표의 값은 바깥 네트워크를 끊은 Docker 컨테이너(리눅스 7.0, iproute2 6.1, tcpdump 4.99)에 브리지와 라우터를 만들어 잡은 것입니다. 스위치 안의 라우터도 브리지에 주소 둘을 주어 확인했고, 그때도 서버는 TTL 63 으로 받았습니다. 하드웨어 스위치로는 시험하지 않았습니다.

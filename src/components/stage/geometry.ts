@@ -414,6 +414,23 @@ export function straight(a: Point, b: Point): Sway {
   return { a, b, out: u, into: u };
 }
 
+/** 곡선을 점 넷으로 적는다: 두 끝과, 두 끝에서 선 쪽으로 한 걸음 들어간 점. 꺾인 선의 점들처럼 이어 움직이고 뒤집을 수 있다 */
+export const jointsOf = ({ a, b, out, into }: Sway): Point[] => [
+  a,
+  { x: a.x + out.x, y: a.y + out.y },
+  { x: b.x - into.x, y: b.y - into.y },
+  b,
+];
+
+/** 점 넷을 다시 곡선으로. 꺾인 선에서 넘어오는 동안에는 가운데 두 점이 한 걸음보다 멀리 있다 */
+export function swayOf([a, p, q, b]: readonly Point[]): Sway {
+  const step = (from: Point, to: Point) => {
+    const n = Math.max(1, gapOf(from, to));
+    return { x: (to.x - from.x) / n, y: (to.y - from.y) / n };
+  };
+  return { a, b, out: step(a, p), into: step(q, b) };
+}
+
 /** S 자 선의 베지에 점 넷 */
 function bezier({ a, out, into }: Sway, end: Point): [Point, Point, Point, Point] {
   const run = Math.abs((end.x - a.x) * out.x + (end.y - a.y) * out.y);

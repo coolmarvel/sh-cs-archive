@@ -129,7 +129,7 @@ export default scene(
             mono={false}
             size={v.pick(21, 15)}
             from={guest(l.from)}
-            via={[door(l.from), slot(i)]}
+            via={s.fresh.includes(l.id) ? [door(l.from), slot(i)] : undefined}
           />
         ))}
         {s.inHand ? (

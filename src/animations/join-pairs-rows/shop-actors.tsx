@@ -63,6 +63,7 @@ export function link(
   b: Table,
   j: number,
   tone: Tone,
+  after = 0,
 ) {
   const from = tableBox(a);
   const to = tableBox(b);
@@ -74,6 +75,7 @@ export function link(
       tone={tone}
       active
       arrow
+      after={after}
     />
   );
 }

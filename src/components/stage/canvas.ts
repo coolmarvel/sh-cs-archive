@@ -41,23 +41,49 @@ export function useSwaps(value: unknown): number {
 export interface Actor {
   key: string;
   el: ReactElement;
+  /** 장면이 붙인 이름. key 에서 몇 번째 목록의 것인지를 뺀 것이다 */
+  name?: string;
   phase?: Phase;
+  /** 다른 목록에서 옮겨 온 물건의 앞 모습 */
+  was?: ReactElement;
+}
+
+const hasSpot = ({ el }: Actor) => typeof (el.props as { x?: number }).x === "number";
+
+/** 한 목록에서 빠지고 다른 목록에 새로 적힌 같은 물건의 짝: 새 key 에서 앞 모습으로 */
+function movedOver(old: readonly Actor[], now: readonly Actor[]): Map<string, Actor> {
+  const keys = new Set(now.map((actor) => actor.key));
+  const before = new Set(old.map((actor) => actor.key));
+  const left = old.filter((actor) => !keys.has(actor.key));
+  return new Map(
+    now.flatMap((actor): [string, Actor][] => {
+      if (!actor.name || !hasSpot(actor) || before.has(actor.key)) return [];
+      const at = left.findIndex((o) => o.name === actor.name && o.el.type === actor.el.type);
+      return at < 0 ? [] : [[actor.key, left.splice(at, 1)[0]]];
+    }),
+  );
 }
 
 /**
  * 앞 단계의 목록과 이번 목록을 key 로 합친다(자바의 merge). 남은 물건의 차례는 처음 놓인 대로 둔다. 문서 안의 차례가
  * 바뀌면 브라우저가 움직임을 끊기 때문이다. 새 물건은 이번 목록에서 바로 앞에 있던 물건 뒤에 끼우고, 빠진 물건은
- * 사라지는 표시를 달아 남긴다.
+ * 사라지는 표시를 달아 남긴다. 다른 목록으로 옮겨 적은 물건(줄에서 꺼내 합친 줄에 놓은 카드)은 새 자리에 다시 그리고 앞
+ * 모습을 달아, 거기서부터 옮겨 가게 한다.
  */
 export function merge(old: readonly Actor[], now: readonly Actor[]): Actor[] {
   const next = new Map(now.map((actor) => [actor.key, actor]));
   const before = new Set(old.map((actor) => actor.key));
-  const out = old.map(({ key, el }): Actor => next.get(key) ?? { key, el, phase: "out" });
+  const moved = movedOver(old, now);
+  const gone = new Set([...moved.values()].map((actor) => actor.key));
+  const out = old
+    .filter(({ key }) => !gone.has(key))
+    .map(({ key, el }): Actor => next.get(key) ?? { key, el, phase: "out" });
   now.forEach((actor, i) => {
     if (before.has(actor.key)) return;
     const prev = i > 0 ? now[i - 1].key : null;
     const spot = prev === null ? 0 : out.findIndex((other) => other.key === prev) + 1;
-    out.splice(spot, 0, { ...actor, phase: "in" });
+    const was = moved.get(actor.key)?.el;
+    out.splice(spot, 0, was ? { ...actor, was } : { ...actor, phase: "in" });
   });
   return out;
 }

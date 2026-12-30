@@ -80,30 +80,51 @@ export function useTravel(
 }
 
 /**
+ * 선의 점들(x0 y0 x1 y1 ...)을 이어 갈 옛 자리. 두 끝이 서로 바뀐 선은 방향만 바뀐 것이라 점의 차례를 뒤집어 견주고, 덜
+ * 움직이는 쪽을 고른다. 그대로 이으면 두 끝이 자리를 바꾸러 가면서 선이 접혔다 펴진다.
+ */
+export function nearerEnds(old: readonly number[], values: readonly number[]): readonly number[] {
+  const turned = old.map((_, i) => old[old.length - 2 - i + 2 * (i % 2)]);
+  const far = (from: readonly number[]) =>
+    values.reduce((sum, v, i) => sum + (v - from[i]) ** 2, 0);
+  // 한쪽 끝만 멀리 옮겨 간 선은 뒤집지 않는다
+  return far(turned) * 4 < far(old) ? turned : old;
+}
+
+/**
  * 숫자들이 바뀌면 옛 값에서 새 값으로 이어서 paint 를 부른다. 상자의 전환과 같은 시간, 같은 곡선이라 선의 끝이 상자에
  * 붙어 간다. 숫자의 개수가 바뀌면(선에 꺾이는 자리가 생기면) 잇지 않는다. React 가 이미 새 모습을 그려 놓았다.
+ * begin 은 옛 값에서 떠날 자리를 고르고, start 는 처음 그릴 때의 옛 값이다(다른 목록에서 옮겨 온 상자).
  */
 export function useTween(
   ref: RefObject<Element | null>,
   values: readonly number[],
   paint: (values: readonly number[]) => void,
   after: number,
+  {
+    begin,
+    start,
+  }: {
+    begin?: (old: readonly number[], values: readonly number[]) => readonly number[];
+    start?: readonly number[];
+  } = {},
 ) {
-  const shown = useRef(values);
+  const shown = useRef(start ?? values);
   const id = values.map((v) => v.toFixed(1)).join(" ");
-  const goal = useRef(id);
+  const goal = useRef(start ? "" : id);
   useLayoutEffect(() => {
     if (goal.current === id) return;
     goal.current = id;
-    const from = shown.current;
+    const old = shown.current;
     shown.current = values;
     const el = ref.current;
-    if (!el || from.length !== values.length || calm()) return;
+    if (!el || old.length !== values.length || calm()) return;
+    const from = begin?.(old, values) ?? old;
     const pace = paceOf(el);
-    const start = performance.now() + after * BEAT * pace;
+    const begun = performance.now() + after * BEAT * pace;
     let frame = 0;
     const tick = (time: number) => {
-      const x = (time - start) / (MOVE * pace);
+      const x = (time - begun) / (MOVE * pace);
       const t = ease(x);
       shown.current = values.map((v, i) => from[i] + (v - from[i]) * t);
       paint(shown.current);
@@ -111,7 +132,10 @@ export function useTween(
     };
     paint(from);
     frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      goal.current = "";
+      cancelAnimationFrame(frame);
+    };
     // values 와 paint 는 그릴 때마다 새로 만들지만 id 가 같으면 같은 모습이다
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);

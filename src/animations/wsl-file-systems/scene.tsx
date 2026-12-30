@@ -173,7 +173,7 @@ function Gate({ s, v, ko }: { s: GateState; v: StageView; ko: boolean }) {
       {from && to && far ? (
         <>
           <Wire
-            key="ask"
+            key={`ask-${s.tool}`}
             from={v.pick(
               { x: from.x + (down ? -128 : 132), y: from.y + 8 },
               { x: from.x + (down ? 14 : 0), y: from.y + (down ? 32 : -36) },
@@ -187,7 +187,7 @@ function Gate({ s, v, ko }: { s: GateState; v: StageView; ko: boolean }) {
             arrow
           />
           <Wire
-            key="open"
+            key={`open-${s.tool}`}
             from={v.pick(
               { x: gate.x + (down ? -64 : 74), y: gate.y + 26 },
               { x: gate.x + (down ? 58 : 20), y: gate.y + (down ? 24 : -26) },

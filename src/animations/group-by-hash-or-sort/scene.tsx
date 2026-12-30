@@ -92,7 +92,7 @@ function hash(s: Of<"hash">, v: StageView, ko: boolean) {
     <>
       {drawTable(orders)}
       {drawTable(held)}
-      {s.read && !s.done ? link(v, "to", orders, s.read - 1, held, hit, "active") : null}
+      {s.read && !s.done ? link(v, `to${s.read}`, orders, s.read - 1, held, hit, "active") : null}
     </>
   );
 }

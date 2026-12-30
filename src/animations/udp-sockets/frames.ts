@@ -32,6 +32,8 @@ export class Mailbox {
 export interface UdpSocketsState {
   peers: readonly Peer[];
   box: readonly Letter[];
+  /** 이번 단계에 막 온 편지들의 id */
+  fresh: readonly string[];
   peer: Peer | null;
   /** 지금 프로그램이 꺼내 든 편지 */
   inHand: Letter | null;
@@ -66,10 +68,12 @@ export function scenarios(locale: Locale): Scenario<UdpSocketsState>[] {
         k: string,
         e: string,
       ) {
+        const before = frames.at(-1)?.state.box ?? [];
         frames.push({
           state: {
             peers: [...peers],
             box: box.letters,
+            fresh: box.letters.filter((l) => !before.includes(l)).map((l) => l.id),
             peer: box.peer,
             inHand: null,
             reply: null,

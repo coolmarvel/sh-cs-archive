@@ -12,11 +12,13 @@ import {
   boxRadius,
   pathOf,
   ringInset,
+  jointsOf,
+  swayOf,
   swayPath,
   type Solid,
   type Sway,
 } from "./geometry";
-import { useTravel, useTween } from "./motion";
+import { nearerEnds, useTravel, useTween } from "./motion";
 import type { Tone } from "./tone";
 import { fitSize, textUnits, type Point } from "./view";
 
@@ -147,8 +149,19 @@ export interface BlockProps extends Staged {
   align?: "center" | "left";
   /** 다른 물건을 담는 상자는 이름을 위쪽에 적는다(top). 담긴 물건은 이 상자 뒤에 그린다 */
   labelAt?: "center" | "top";
+  /** 다른 목록에 있던 앞 모습. 그 크기에서 이어 간다. 무대가 채운다 */
+  was?: Sized;
   children?: ReactNode;
 }
+
+type Sized = Pick<BlockProps, "w" | "h" | "tone" | "lift">;
+
+/** 상자의 폭과 높이, 앞면을 테 안으로 들인 폭 */
+const sizeOf = ({ w, h, tone, lift }: Sized) => [
+  w,
+  h,
+  tone === "ghost" ? SLOT_INSET : lift ? ringInset(w, h) : 0,
+];
 
 export function Block({
   x,
@@ -170,15 +183,17 @@ export function Block({
   children,
   phase,
   track,
+  was,
 }: BlockProps) {
   const { view, turn } = useCanvas();
   const ref = useRef<SVGGElement>(null);
   const min = minText(view);
-  const inset = tone === "ghost" ? SLOT_INSET : lift ? ringInset(w, h) : 0;
+  const sizes = sizeOf({ w, h, tone, lift });
+  const inset = sizes[2];
   useTravel(ref, via, track ?? via, after, turn);
   useTween(
     ref,
-    [w, h, inset],
+    sizes,
     ([nw, nh, ni]) => {
       const next = { ring: boxOf(nw, nh), face: boxOf(nw, nh, ni) };
       for (const el of ref.current?.firstElementChild?.children ?? []) {
@@ -189,6 +204,7 @@ export function Block({
       }
     },
     after,
+    { start: was && sizeOf(was) },
   );
   const pad = Math.min(14, w * 0.08);
   const words = twoLines({ w, h, label, sub, size, min, mono, pad, top: labelAt === "top" });
@@ -348,26 +364,27 @@ export function Wire({
 }) {
   const { view, turn } = useCanvas();
   const ref = useRef<SVGGElement>(null);
-  const points = route ?? [from, ...(bend ?? []), to];
+  const joints = curve ? jointsOf(curve) : (route ?? [from, ...(bend ?? []), to]);
+  const size = arrow ? (view.narrow ? 12 : 15) : 0;
   const shape = (p: readonly Point[]) => {
+    if (curve) return swayPath(swayOf(p), size);
     if (!arrow) return { line: pathOf(p), head: "" };
-    const { head, line } = arrowhead(p, view.narrow ? 12 : 15);
+    const { head, line } = arrowhead(p, size);
     return { line: pathOf(line), head };
   };
-  const size = arrow ? (view.narrow ? 12 : 15) : 0;
-  const { line, head } = curve ? swayPath(curve, size) : shape(points);
+  const { line, head } = shape(joints);
   useTween(
     ref,
-    curve
-      ? [curve.a, curve.b, curve.out, curve.into].flatMap((p) => [p.x, p.y])
-      : points.flatMap((p) => [p.x, p.y]),
+    joints.flatMap((p) => [p.x, p.y]),
     (v) => {
-      const p = Array.from({ length: v.length / 2 }, (_, i) => ({ x: v[i * 2], y: v[i * 2 + 1] }));
-      const now = curve ? swayPath({ a: p[0], b: p[1], out: p[2], into: p[3] }, size) : shape(p);
+      const now = shape(
+        Array.from({ length: v.length / 2 }, (_, i) => ({ x: v[i * 2], y: v[i * 2 + 1] })),
+      );
       for (const el of ref.current?.children ?? [])
         el.setAttribute("d", el.classList.contains("st-wire__head") ? now.head : now.line);
     },
     after,
+    { begin: nearerEnds },
   );
   return (
     <g

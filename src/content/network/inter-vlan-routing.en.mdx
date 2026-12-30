@@ -1,0 +1,97 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { INTER_VLAN_ROUTING_QUIZ } from "./inter-vlan-routing.quiz";
+
+A wall went up between payroll and the server room, and now payroll cannot use its server either. Rather than tear the wall down, put in one door and check who goes through it.
+
+With different [VLAN](/en/learn/network/vlan/) numbers, a switch will not join two PCs. The door between them is a **router**.
+
+## At a glance
+
+- A different VLAN is a different network. To cross over, you go through a router.
+- The router has one address in each VLAN, and a PC uses the one in its own VLAN as its gateway.
+- The router picks the outgoing VLAN by destination IP, lowers the [TTL](/en/learn/network/ttl/) by one and wraps a new frame.
+- The router can hang off the switch on one cable, or it can live inside the switch.
+
+## Watch it work
+
+The switch is at the center below. Violet is VLAN 10 and teal is VLAN 20. The two boxes beside the router at the top are its addresses, one per VLAN. The four boxes at the bottom show the packet as it is now, and the ones that just changed are orange.
+
+<Scene of="inter-vlan-routing" />
+
+Four spots to watch.
+
+- [Step 1](?s=0&step=1#anim-1): the destination IP is the server, but the destination MAC is the router.
+- [Step 3](?s=0&step=3#anim-1): the router reads the destination IP and picks the VLAN to send it to.
+- [Step 4](?s=0&step=4#anim-1): the tag, the destination MAC and the TTL all change at once. The destination IP stays.
+- [Step 3](?s=1&step=3#anim-1): a router inside the switch does the same work. Only the tag is missing.
+
+## Why the switch should not simply join them
+
+If the switch let frames jump between numbers, the split would mean nothing. Everything said to everyone would spread again. Going through a router keeps two things in place.
+
+- Broadcasts stop at the router. Only packets with a definite destination cross.
+- There is one crossing point. You can decide **who may go where** right there. You do have to write the rules. Without any, everything passes.
+
+## One subnet and one gateway per VLAN
+
+| VLAN | Subnet | Gateway (the router's address) |
+|---|---|---|
+| 10 payroll | 192.168.10.0/24 | 192.168.10.1 |
+| 20 servers | 192.168.20.0/24 | 192.168.20.1 |
+
+A PC hands a packet to its gateway only when the other side is on [another subnet](/en/learn/network/same-subnet/). That is why each VLAN needs a subnet of its own. On the same subnet the PC never looks for a router. It asks for the other MAC directly, and that is as far as it gets.
+
+## A router on one cable
+
+That cable is a [trunk](/en/learn/network/vlan-tag/). The router splits it by tag number and uses it as if it had two interfaces. Each of those is a **subinterface**. In a drawing the router seems to hang at the end of a stick, so people call this a router on a stick.
+
+A Linux machine can be that router.
+
+```bash
+ip link add link eth0 name eth0.10 type vlan id 10
+ip link add link eth0 name eth0.20 type vlan id 20
+ip addr add 192.168.10.1/24 dev eth0.10
+ip addr add 192.168.20.1/24 dev eth0.20
+ip link set eth0.10 up
+ip link set eth0.20 up
+sysctl -w net.ipv4.ip_forward=1
+```
+
+Capture on this cable and one packet goes by twice. The `id` in the IP header is the same, so it is the same packet.
+
+| Direction | Tag | Receiving MAC | TTL | id |
+|---|---|---|---|---|
+| Going up | 10 | Router `02:00:00:00:00:01` | 64 | 54433 |
+| Coming down | 20 | Server `02:00:00:00:00:0d` | 63 | 54433 |
+
+## A router inside the switch
+
+When a lot of traffic moves between VLANs, one cable gets tight, because all of it goes up that cable and back down. So there are **layer 3 switches**, which do the router's work as well.
+
+Such a switch keeps one virtual interface for each VLAN inside itself. Cisco calls it an SVI (switch virtual interface). The gateway address of that VLAN goes on it.
+
+| | On one cable | Inside the switch |
+|---|---|---|
+| What you need | A layer 2 switch with VLANs, and a router | A layer 3 switch |
+| Crossing VLANs | Up and down the same cable | Never leaves the box |
+| Good for | A small office, a lab | Heavy traffic between VLANs |
+
+## When it does not work, check in this order
+
+1. Is the PC's gateway the address in its own VLAN? Check the other side's gateway too. That is the way back.
+2. Does the router see both subnets? `ip route`
+3. On a Linux router, is forwarding on? `sysctl net.ipv4.ip_forward` should say 1. The default is 0.
+4. Does the trunk to the router list both numbers? `bridge vlan`
+
+## Check yourself
+
+<Quiz questions={INTER_VLAN_ROUTING_QUIZ} />
+
+## Sources
+
+- [RFC 5517](https://www.rfc-editor.org/rfc/rfc5517.txt). Each VLAN needs its own subnet.
+- [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812.txt), sections 5.3.1 and 5.3.4. A router lowers the TTL by at least one when it forwards, and does not forward packets that arrived in a frame sent to everyone, unless they go to a multicast address.
+- Cisco, [joining VLANs with an external router](https://www.cisco.com/c/en/us/support/docs/lan-switching/inter-vlan-routing/14976-50.html) and [Catalyst 9300 interface configuration guide](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-9/configuration_guide/int_hw/b_179_int_and_hw_9300_cg/configuring_interface_characteristics.html). A router on a single trunk, and SVIs.
+- Cisco Press, [inter-VLAN routing](https://www.ciscopress.com/articles/article.asp?p=3089357&seqNum=4). Subinterfaces, where the name router on a stick comes from, and layer 3 switches for larger networks.
+- Linux kernel docs, [IP Sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html). `ip_forward` is 0 by default.
+- The values in the table were captured with a bridge and a router in a Docker container with no outside network (Linux 7.0, iproute2 6.1, tcpdump 4.99). The router inside the switch was checked the same way, by giving the bridge two addresses, and the server again got TTL 63. No hardware switch was tested.

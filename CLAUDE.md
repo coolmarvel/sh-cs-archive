@@ -155,7 +155,7 @@ src/
 ├── animations/<slug>/                  # frames.ts(scenarios, describe) + frames.test.ts + scene.tsx(export default scene(...))
 ├── animations/registry.tsx             # 장면 목록. 레슨 글의 <Scene of="slug" /> 가 여기서 제 장면의 파일 하나만 받는다. 빠뜨리면 registry.test.ts 가 알린다 (ADR-0022)
 ├── animations/scenes.test.ts           # 모든 장면의 공통 규칙(단계 수, 설명 길이, 두 언어)
-├── animations/scene-keys.test.tsx      # 한 단계 안에서 같은 key 를 쓰는 물건이 없는지 (겹치면 단계를 넘길 때 앞의 물건이 남는다), 영어 화면에 한글이 없는지
+├── animations/scene-keys.test.tsx      # 한 단계 안에서 같은 key 를 쓰는 물건이 없는지 (겹치면 단계를 넘길 때 앞의 물건이 남는다), 선과 길이 앞 단계에서 이어지는지, 영어 화면에 한글이 없는지
 └── mdx-components.tsx                  # MDX 요소 대응: pre -> CodeBlock, table -> sh-table, h2/h3 -> 앵커 id, Scene -> 장면
 e2e/scope.ts                            # e2e 실행 범위 결정(full / changed, 공용 코드 변경 시 자동 full, ADR-0017)
 e2e/stage.spec.ts                       # 모든 장면의 그림 검사. 사이트가 아니라 시험대(포트 8085)에서 잰다. e2e/test.ts 는 함께 쓰는 test

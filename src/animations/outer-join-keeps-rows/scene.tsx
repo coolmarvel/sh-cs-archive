@@ -113,7 +113,10 @@ function tables(s: Of<"tables">, v: StageView, ko: boolean) {
         : ORDERS.map((o, i) =>
             CUSTOMERS.map((c, j) =>
               sameCustomer(o, c)
-                ? link(v, `w${o.id}`, a, ordersLeft ? i : j, b, ordersLeft ? j : i, "done")
+                ? // 표가 자리를 바꾸면 선은 새로 긋는다
+                  ordersLeft
+                  ? link(v, `w${o.id}`, a, i, b, j, "done")
+                  : link(v, `back${o.id}`, a, j, b, i, "done", 1)
                 : null,
             ),
           )}

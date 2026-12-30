@@ -198,7 +198,13 @@ function Promised({ s, v, ko }: { s: PromiseState; v: StageView; ko: boolean }) 
         : String(end);
   return (
     <>
-      <Wire key="launch" {...launch} tone={mine ? "violet" : "active"} active arrow />
+      <Wire
+        key={mine ? "launch-me" : "launch-scm"}
+        {...launch}
+        tone={mine ? "violet" : "active"}
+        active
+        arrow
+      />
       <Wire
         key="connect"
         {...connect}

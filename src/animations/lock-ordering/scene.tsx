@@ -128,7 +128,7 @@ function actors(s: LockOrderState, v: StageView, ko: boolean) {
           </Fragment>
         ))}
       {s.mode === "partial-break" &&
-        s.edges.map((e, idx) => {
+        s.edges.map((e) => {
           const p1 = lockPos[e.from];
           const p2 = lockPos[e.to];
           if (!p1 || !p2) return null;
@@ -138,7 +138,7 @@ function actors(s: LockOrderState, v: StageView, ko: boolean) {
             const lane = p1.y + side * (lockH / 2 + v.pick(30, 25));
             return (
               <Wire
-                key={`ord-${idx}`}
+                key={`ord-${e.from}${e.to}`}
                 from={{ x: p1.x, y: p1.y + (side * lockH) / 2 }}
                 bend={[
                   { x: p1.x, y: lane },
@@ -153,7 +153,7 @@ function actors(s: LockOrderState, v: StageView, ko: boolean) {
           }
           return (
             <Wire
-              key={`ord-${idx}`}
+              key={`ord-${e.from}${e.to}`}
               from={{ x: p1.x + lockW / 2 + 6, y: p1.y }}
               to={{ x: p2.x - lockW / 2 - 6, y: p2.y }}
               tone={e.tone}

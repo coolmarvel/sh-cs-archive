@@ -167,7 +167,7 @@ function table(s: Of<"table">, v: StageView, ko: boolean) {
         : null}
       {now && asked && asked.slot !== null ? (
         <Wire
-          key="ask"
+          key={`ask${s.at}`}
           from={{ x: a.right + v.pick(11, 7), y: a.rowY(s.at) }}
           to={{ x: slotX - slotW / 2 - v.pick(6, 3), y: slotY(asked.slot) }}
           tone="active"
