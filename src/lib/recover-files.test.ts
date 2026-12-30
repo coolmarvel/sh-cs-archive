@@ -89,9 +89,14 @@ describe("RECOVER_SCRIPT", () => {
   });
 });
 
-describe("vercel.json", () => {
-  it("없는 파일의 404 까지 오래 기억하게 하는 규칙이 없다", () => {
+describe("배포 설정", () => {
+  it("vercel.json: 없는 파일의 404 까지 오래 기억하게 하는 규칙이 없다", () => {
     // Vercel 의 headers 는 상태 코드를 가리지 않는다. immutable 을 붙이면 404 가 1년 남는다 (ADR-0020)
     expect(readFileSync("vercel.json", "utf8")).not.toMatch(/immutable|max-age=[1-9]/);
+  });
+
+  it("next.config.ts: Vercel 이 받지 않는 폴더를 만드는 설정을 켜지 않는다", () => {
+    // 켜면 로컬 빌드와 e2e 는 통과하고 운영 배포만 실패한다 (v2.0.0, ADR-0023)
+    expect(readFileSync("next.config.ts", "utf8")).not.toContain("supportsImmutableAssets");
   });
 });

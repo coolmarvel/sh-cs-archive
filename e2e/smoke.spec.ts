@@ -868,9 +868,7 @@ test("재생: 무대가 화면 밖에 있는 동안에는 기다렸다가 다시
   await expect(counter).not.toHaveText(waiting, { timeout: 5_000 });
 });
 
-test("레슨을 열 때 목차의 링크를 미리 받지 않고, 이름에 해시가 든 파일은 모두 오래 갖고 있는 폴더에서 온다 (ADR-0023)", async ({
-  page,
-}) => {
+test("레슨을 열 때 목차의 링크를 미리 받지 않는다 (ADR-0023)", async ({ page }) => {
   const asked: string[] = [];
   page.on("request", (request) => asked.push(new URL(request.url()).pathname));
   await page.goto("/learn/network/nat-translation/");
@@ -878,9 +876,6 @@ test("레슨을 열 때 목차의 링크를 미리 받지 않고, 이름에 해�
   // 목차에 보이는 레슨마다 두 개씩, 한 쪽에 115개를 미리 받던 때가 있었다(v1.79.1). 스무 개 남짓이면 된다
   expect(asked.filter((path) => path.endsWith(".txt"))).toEqual([]);
   expect(asked.length).toBeLessThan(30);
-  const built = asked.filter((path) => path.startsWith("/_next/static/"));
-  expect(built.length).toBeGreaterThan(5);
-  expect(built.filter((path) => !path.startsWith("/_next/static/immutable/"))).toEqual([]);
 });
 
 test("목차 트리: 주제만 펼쳐 두고 지금 페이지까지 가는 길을 펼치며, 묶음마다 여러 단계로 접고 펼친다 (ADR-0012)", async ({

@@ -23,7 +23,9 @@ git push origin main  # Vercel 이 이 커밋을 빌드해 운영에 올린다
 ```
 
 - main 이 아닌 브랜치나 PR 을 푸시하면 미리보기 배포가 임시 주소로 생기고 운영 주소는 그대로다.
-- 배포 상태 보기: `npx -y vercel@latest ls` 또는 Vercel 대시보드의 Deployments.
+- **푸시한 뒤 배포가 성공했는지 꼭 본다.** 로컬에서 빌드와 e2e 가 통과해도 배포만 실패할 수 있다(v2.0.0, ADR-0023). 실패하면 운영 주소에는 앞 판이 그대로 남는다.
+  - 상태: `gh api repos/coolmarvel/sh-cs-archive/commits/$(git rev-parse HEAD)/status -q '.state, .statuses[0].description'`. `success` 여야 한다. 푸시하고 2 ~ 3분 걸린다.
+  - 실패한 까닭: 위 답에 적힌 `npx vercel inspect <배포> --logs`(로그인 필요) 또는 Vercel 대시보드의 Deployments.
 - Vercel 은 빌드만 한다. Vitest, Playwright 는 돌리지 않으므로 푸시 전에 로컬 검증을 통과해야 한다.
 
 ### 예비: CLI 로 직접 운영 배포
@@ -46,9 +48,9 @@ B=https://sh-cs-archive.coolmarvel.com
 curl -s -o /dev/null -w "%{http_code}\n" $B/                 # 200
 curl -s -o /dev/null -w "%{http_code} %{redirect_url}\n" $B/learn/os   # 308 -> /learn/os/
 curl -sI $B/ | grep -i "server\|nosniff\|referrer"            # server: Vercel
-F=$(curl -s $B/ | grep -oE '/_next/static/immutable/chunks/[^"]+\.js' | head -1)
-curl -sI $B$F | grep -i cache-control                              # 있는 파일: max-age=31536000, immutable
-curl -sI $B/_next/static/immutable/chunks/none.js | grep -i "^HTTP\|cache-control"   # 없는 파일: 404, max-age=0. immutable 이면 안 된다
+F=$(curl -s $B/ | grep -oE '/_next/static/chunks/[^"]+\.js' | head -1)
+curl -sI $B$F | grep -i cache-control                              # 있는 파일: max-age=0, must-revalidate
+curl -sI $B/_next/static/chunks/none.js | grep -i "^HTTP\|cache-control"   # 없는 파일: 404, max-age=0. immutable 이면 안 된다 (ADR-0020)
 E2E_BASE_URL=$B npx playwright test -g "<시험 이름>"            # e2e 를 운영 주소에
 ```
 

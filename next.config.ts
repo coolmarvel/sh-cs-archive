@@ -16,9 +16,6 @@ const nextConfig: NextConfig = {
   images: { unoptimized: true },
   // 언어별 루트 레이아웃이 둘이라 공통 404 는 app/global-not-found.tsx 로 만든다 (실험 기능)
   experimental: { globalNotFound: true },
-  // 해시가 이름에 든 파일을 /_next/static/immutable/ 에 모은다. Vercel 은 이 폴더를 브라우저가 1년 갖고 있게 하고,
-  // 배포가 바뀐 뒤에도 옛 파일을 계속 준다 (ADR-0023)
-  supportsImmutableAssets: true,
   turbopack: {
     rules: {
       // 빌드할 때 한 번 돌려 결과만 남기는 모듈

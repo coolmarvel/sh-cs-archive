@@ -1,11 +1,11 @@
 ---
-title: ADR-0023 쪽을 가볍게 - 미리 받기, 목차 자료, 해시 파일의 캐시, 재생기
+title: ADR-0023 쪽을 가볍게 - 미리 받기, 목차 자료, 재생기
 created: 2026-12-30
 updated: 2026-12-30
 status: accepted
 ---
 
-# ADR-0023: 쪽을 가볍게 - 미리 받기, 목차 자료, 해시 파일의 캐시, 재생기
+# ADR-0023: 쪽을 가볍게 - 미리 받기, 목차 자료, 재생기
 
 ## 배경
 
@@ -17,8 +17,9 @@ status: accepted
    - 목차, 검색 결과, 메뉴, 갈피, 레슨 표의 링크는 `QuietLink`(`src/components/quiet-link.tsx`)를 쓴다. 마우스를 올리거나 초점이 갈 때 받으므로 누를 때는 이미 와 있다. 다음에 읽을 확률이 높은 앞뒤 레슨 링크는 전처럼 미리 받는다.
 2. **목차 자료를 쪽마다 세 번 실었다**(HTML, 화면 자료, 미리 받는 자료). 레이아웃이 클라이언트 부품에 넘긴 값은 모든 쪽에 적힌다(ADR-0019 와 같은 함정).
    - 언어마다 모듈 하나(`src/content/nav-ko.static.ts`, `nav-en.static.ts`)로 떼어 스크립트 파일이 되게 했다. 이름이 `.static.ts` 로 끝나는 모듈은 로더 `scripts/at-build.cjs` 가 빌드할 때 한 번 돌려 결과만 남긴다. 레슨 목록 전체는 브라우저로 가지 않는다. 목차의 HTML 은 전처럼 쪽마다 있어 스크립트 없이도 링크로 쓴다.
-3. **해시가 이름에 든 파일도 쪽을 열 때마다 물었다.** v1.77.1 에서 긴 캐시를 뺀 뒤로 스무 개쯤을 나란히 확인했다(ADR-0020).
-   - Next 의 `supportsImmutableAssets` 를 켜면 이 파일들이 `/_next/static/immutable/` 에 모이고, Vercel 은 이 폴더를 1년 갖고 있게 한다. ADR-0020 에서 겪은 404 의 기억은 우리가 `vercel.json` 에 적은 규칙이 상태 코드를 가리지 않아 생긴 것이라, 이번에도 `vercel.json` 에는 캐시 규칙을 적지 않는다.
+3. **해시가 이름에 든 파일도 쪽을 열 때마다 묻는다.** v1.77.1 에서 긴 캐시를 뺀 뒤로 스무 개쯤을 나란히 확인한다(ADR-0020). 이것은 **고치지 못하고 그대로 둔다**. 본문 없는 304 로 끝나는 일이고, 파일이 134개에서 20개로 줄어 묻는 수도 함께 줄었다.
+   - v2.0.0 에서 Next 의 `supportsImmutableAssets` 를 켜 이 파일들을 `/_next/static/immutable/` 에 모았다. 로컬 빌드와 e2e 는 모두 통과했는데 **Vercel 배포가 실패해** v2.0.1 에서 뺐다. 운영은 그동안 v1.79.1 그대로였다.
+   - 까닭으로 보는 것: Vercel 은 이 폴더를 배포끼리 함께 쓰는 자리로 다루고, 거기에 파일을 두려면 파일마다 전체 해시를 적은 목록(`.vercel/output/immutable.json`)을 함께 내라고 한다([Build Output API](https://vercel.com/docs/build-output-api/primitives)). `out/` 을 그대로 올리는 우리 방식(`framework: null`, ADR-0013)에는 그 목록이 없다. Next 문서도 이 설정은 배포 어댑터를 만드는 쪽의 것이고, 받쳐 주지 않는 곳에서 켜면 배포가 깨질 수 있다고 적는다([supportsImmutableAssets](https://nextjs.org/docs/app/api-reference/config/next-config-js/supportsImmutableAssets)). 이 경고를 읽지 않고 켠 것이 잘못이다. 배포의 기록은 Vercel 에 로그인해야 보여서 읽지 못했다.
 4. **레슨 표를 HTML 과 화면 자료에 두 번 실었다.** 표(`catalog-table.tsx`)를 클라이언트 부품으로 바꿔 그릴 값만 넘긴다(`tableRows`).
 5. **목차 폭을 끌 때마다 쪽 전체의 스타일을 다시 셈했다.** `<html>` 에 적은 변수를 모든 요소가 물려받기 때문이다. 폭 변수를 `.shell` 에만 적고, 물려주지 않는 속성으로 등록한다(`globals.css` 의 `@property --app-nav-width`).
 6. **검색 글자마다 모든 제목과 절을 다시 다듬었다.** 다듬은 글을 기억한다(`src/lib/search.ts`).
@@ -59,7 +60,7 @@ status: accepted
 
 - 목록처럼 링크가 많은 곳에는 `QuietLink` 를 쓴다. `e2e/smoke.spec.ts` 가 레슨을 열 때의 요청 수를 센다.
 - 레이아웃이나 여러 쪽이 함께 쓰는 자료는 props 로 넘기지 않는다. 빌드할 때 정해지는 값이면 `*.static.ts` 로 만든다.
-- `vercel.json` 에 캐시 규칙을 적지 않는다(`recover-files.test.ts` 가 막는다). 배포 뒤 있는 파일과 없는 파일의 머리글을 함께 본다(`docs/guides/deploy.md`).
+- `vercel.json` 에 캐시 규칙을 적지 않고, `supportsImmutableAssets` 를 켜지 않는다(`recover-files.test.ts` 가 막는다). 배포에만 있는 조건은 로컬 검사로 잡히지 않으므로, 푸시한 뒤에는 배포가 성공했는지까지 본다. 배포 뒤 있는 파일과 없는 파일의 머리글을 함께 본다(`docs/guides/deploy.md`).
 - 단위 시험은 파일끼리 모듈의 상태를 함께 쓴다. 전역을 바꾸는 시험은 끝날 때 되돌린다.
 - ESLint 나 플러그인을 올리면 `node_modules/.cache/eslint` 를 지운다. ESLint 는 플러그인의 판이 바뀐 것을 캐시에서 알지 못한다.
 
