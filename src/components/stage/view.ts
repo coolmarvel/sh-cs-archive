@@ -54,3 +54,15 @@ export function fitSize(text: string, width: number, size: number, min: number, 
 export function spread(center: number, n: number, gap: number, i: number): number {
   return center + (i - (n - 1) / 2) * gap;
 }
+
+/** 폭이 저마다 다른 것들을 center 를 가운데로 한 줄에 놓는다. 틈은 하나로 같거나, 사이마다 따로 준다 */
+export function lay(center: number, widths: readonly number[], gap: number | readonly number[]) {
+  const gapAfter = (i: number) =>
+    i === widths.length - 1 ? 0 : typeof gap === "number" ? gap : gap[i];
+  let left = center - widths.reduce((sum, w, i) => sum + w + gapAfter(i), 0) / 2;
+  return widths.map((w, i) => {
+    const x = left + w / 2;
+    left += w + gapAfter(i);
+    return { x, w };
+  });
+}

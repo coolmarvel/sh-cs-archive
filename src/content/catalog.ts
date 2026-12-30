@@ -32,6 +32,7 @@ import { ICMP_GROUP } from "./network/icmp.group";
 import { IP_FRAG_GROUP } from "./network/ip-frag.group";
 import { HTTP_GROUP } from "./network/http.group";
 import { TLS_GROUP } from "./network/tls.group";
+import { URL_TO_REQUEST_GROUP } from "./network/url-to-request.group";
 import { PROCESS_STATES_GROUP } from "./os/process-states.group";
 import { FORK_GROUP } from "./os/fork.group";
 import { SCHED_GROUP } from "./os/sched.group";
@@ -245,6 +246,15 @@ export const TOPICS: readonly Topic[] = [
           en: "Getting an address, name lookup and web requests: DHCP, DNS, HTTP and TLS",
         },
         [DHCP_GROUP, DNS_GROUP, HTTP_GROUP, TLS_GROUP],
+      ),
+      group(
+        "address-to-screen",
+        { ko: "주소창에서 화면까지", en: "From the address bar to the screen" },
+        {
+          ko: "주소를 치고 페이지가 뜨기까지, 앞에서 본 계층들이 함께 일하는 차례",
+          en: "How all the layers work together from typing an address to seeing the page",
+        },
+        [URL_TO_REQUEST_GROUP],
       ),
     ],
   },

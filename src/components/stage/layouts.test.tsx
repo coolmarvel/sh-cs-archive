@@ -7,6 +7,7 @@ import {
   Chips,
   Cross,
   Device,
+  Ladder,
   Lineup,
   Pill,
   Places,
@@ -16,9 +17,11 @@ import {
   Timeline,
   Wire,
   Zone,
+  lay,
   timelineHeight,
   type Road,
   type StageView,
+  type Trip,
 } from "./index";
 import { flatten } from "./stage";
 import { NARROW_VIEW, SAFE, VIEWS, WIDE_VIEW } from "./view";
@@ -275,5 +278,77 @@ describe("Timeline 과 Seats: 스케줄러의 시간 줄과 방", () => {
       const box = only(list, Block).find(({ label }) => label === id);
       expect(near([only(list, Pill)[0].x])).toEqual(near([box?.x ?? NaN]));
     }
+  });
+});
+
+describe("lay: 폭이 다른 것들을 한 줄에", () => {
+  it("줄의 가운데가 center 이고, 이웃 사이의 틈은 적은 대로다", () => {
+    const row = lay(100, [20, 40, 10], [5, 15]);
+    expect(row.map(({ w }) => w)).toEqual([20, 40, 10]);
+    expect(row[0].x - 10 + (row[2].x + 5)).toBe(200);
+    expect(row[1].x - 20 - (row[0].x + 10)).toBe(5);
+    expect(row[2].x - 5 - (row[1].x + 20)).toBe(15);
+    expect(lay(0, [10], 8)).toEqual([{ x: 0, w: 10 }]);
+  });
+});
+
+describe("Ladder: 주고받는 말을 시간 순서로", () => {
+  const ask: Trip = {
+    id: "ask",
+    to: "web",
+    from: 100,
+    until: 260,
+    work: { ms: 60, label: "앱 60 ms" },
+    label: "요청",
+    tone: "active",
+    now: true,
+  };
+  const draw = (trips: readonly Trip[], start = 0) =>
+    placed(
+      <Ladder
+        me="me"
+        posts={[
+          { id: "me", kind: "pc", label: "나", x: 200 },
+          { id: "web", kind: "server", label: "서버", x: 600 },
+          { id: "dns", kind: "server", label: "DNS", x: 60, until: 80 },
+        ]}
+        trips={trips}
+        top={100}
+        scale={0.5}
+        start={start}
+        end={300}
+      />,
+      WIDE_VIEW,
+    );
+  const wires = (list: readonly Placed[], id: string) =>
+    only(list, Wire).filter(({ key }) => key.includes(`$${id}-`));
+
+  it("가는 말은 떠난 때에, 오는 답은 상대가 일을 마친 때에 시작한다", () => {
+    const list = draw([ask]);
+    const [go, back] = wires(list, "ask");
+    expect([go.from, go.to]).toEqual([
+      { x: 200, y: 150 },
+      { x: 600, y: 175 },
+    ]);
+    expect([back.from, back.to]).toEqual([
+      { x: 600, y: 205 },
+      { x: 200, y: 230 },
+    ]);
+    const [work] = only(list, Block);
+    expect([work.x, work.y, work.h]).toEqual([600, 190, 30]);
+  });
+
+  it("줄의 처음 시각을 주면 그 시각이 맨 위에 온다", () => {
+    const list = draw([ask], 100);
+    expect(wires(list, "ask")[0].from).toEqual({ x: 200, y: 100 });
+    expect(only(list, Say).map(({ text }) => text)).toContain("100 ms");
+  });
+
+  it("상대의 줄은 적은 시각에서 끝나고, 왼쪽 상대의 시각은 한 줄 내려 적는다", () => {
+    const list = draw([{ id: "name", to: "dns", from: 0, until: 80, label: "이름", tone: "teal" }]);
+    const post = only(list, Wire).find(({ key }) => key.includes("post-dns"))!;
+    expect(post.to).toEqual({ x: 60, y: 140 });
+    const time = only(list, Say).find(({ text }) => text === "80 ms")!;
+    expect(time.y).toBeGreaterThan(140);
   });
 });

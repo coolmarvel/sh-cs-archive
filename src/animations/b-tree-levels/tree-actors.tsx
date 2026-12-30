@@ -2,7 +2,7 @@
 
 // B-트리를 그린다 (DB-003): 맨 위 페이지가 위, 잎 페이지가 맨 아래. 색인 묶음의 장면들이 함께 쓴다.
 // 위 페이지의 칸에는 아래 페이지에서 가장 작은 손님 번호가, 잎의 칸에는 항목의 손님 번호가 적힌다.
-import { Block, Wire, Zone, spread } from "@/components/stage";
+import { Block, Wire, Zone, lay, spread } from "@/components/stage";
 import type { Point, StageView, Tone } from "@/components/stage";
 import { customerOf, isLeaf, levelsOf, lowest, roomOf, sizeOf, type Page } from "./tree";
 
@@ -63,12 +63,10 @@ export function placesOf(v: StageView, root: Page, look: Pick<TreeLook, "top" | 
   const gap = v.pick(18, 4.2);
   const cellsOf = (p: Page) => Math.max(sizeOf(p), roomOf(p));
   const widths = leaves.map((p) => treePageWidth(v, cellsOf(p)));
-  let x = v.cx - (widths.reduce((a, b) => a + b, 0) + gap * (leaves.length - 1)) / 2;
-  leaves.forEach((p, i) => {
-    const y = look.top + (levels.length - 1) * look.level;
-    places.set(p.id, { x: x + widths[i] / 2, y, cells: cellsOf(p), w: widths[i] });
-    x += widths[i] + gap;
-  });
+  const y = look.top + (levels.length - 1) * look.level;
+  lay(v.cx, widths, gap).forEach((at, i) =>
+    places.set(leaves[i].id, { ...at, y, cells: cellsOf(leaves[i]) }),
+  );
   // 위 페이지는 거느린 페이지들의 한가운데 위에 둔다
   for (let l = levels.length - 2; l >= 0; l--)
     for (const p of levels[l]) {

@@ -16,6 +16,7 @@ export { Device, type DeviceKind } from "./devices";
 export { Board, Card, boardHeight, cardHeight, type BoardRow, type CardRow } from "./boards";
 export { Cards, type FactCard } from "./cards";
 export { Chips, type Chip } from "./chips";
+export { Ladder, type Post, type Trip } from "./ladder";
 export { Lineup, type Member, type Parcel, type Road } from "./lineup";
 export { Places, type Place, type Thing } from "./places";
 export { Rooms, type Room, type RoomBox, type RoomLink } from "./rooms";
@@ -24,5 +25,5 @@ export { Seats, type SeatRoom } from "./seats";
 export { Timeline, timelineHeight, type Lane } from "./timeline";
 
 export type { Scenario } from "./scenario";
-export { spread, type Point, type StageView } from "./view";
+export { lay, spread, type Point, type StageView } from "./view";
 export type { Tone } from "./tone";

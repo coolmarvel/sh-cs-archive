@@ -2,7 +2,7 @@
 
 // 제3정규형이 봐주는 되풀이 (DB-009). 머리글이 보라인 열이 키에 드는 열, 파랑이 지금 보는 규칙과 칸, 남색이 지금 보지 않는 규칙,
 // 빨강이 또 적은 칸과 깨진 규칙과 거절된 줄, 청록이 떼어 내거나 따로 적은 칸, 주황이 방금 넣거나 고친 칸, 초록이 지켜지는 규칙이다.
-import { Block, Cross, Pill, Wire, scene } from "@/components/stage";
+import { Block, Cross, Pill, Wire, lay, scene } from "@/components/stage";
 import type { Point, StageView, Tone } from "@/components/stage";
 import {
   cellAt,
@@ -58,19 +58,14 @@ function draw(s: BcnfState, v: StageView, ko: boolean) {
       }));
     const widths = parts.map((p) => tableWidth(cols(p), size));
     const gap = v.pick(130, 38);
-    let x = v.cx - (widths.reduce((a, w) => a + w, 0) + gap * (parts.length - 1)) / 2;
-    return parts.map((p, i) => {
-      const at = x + widths[i] / 2;
-      x += widths[i] + gap;
-      return {
-        key: p.name,
-        title: TITLE[p.name][ko ? 0 : 1],
-        x: at,
-        top,
-        size,
-        cols: cols(p),
-      };
-    });
+    return lay(v.cx, widths, gap).map(({ x }, i) => ({
+      key: parts[i].name,
+      title: TITLE[parts[i].name][ko ? 0 : 1],
+      x,
+      top,
+      size,
+      cols: cols(parts[i]),
+    }));
   };
   const place = (state: Pick<BcnfState, "view" | "rows" | "refused" | "allKeys">) => {
     const parts = partsOf(state);

@@ -1,0 +1,87 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { FIRST_VISIT_QUIZ } from "./first-visit.quiz";
+
+Suppose you deal with a faraway shop only by letter. One letter opens an account, one proves who you are, one places the order, and each time you have to wait for the reply. Packing the goods takes an hour, but weeks go by while the letters travel.
+
+Opening a site for the first time is like that. Before the browser can ask for the page, it has to ask and wait several times. Let us count that time piece by piece.
+
+## At a glance
+
+- A first visit goes through **asking for the name, connecting, agreeing on keys, and the request**, in that order. Each step waits for the answer to the one before.
+- Receiving a 30 kB page over HTTP/2 takes **four** round trips to the web server.
+- The time is `name lookup + 4 x round trip + time the app works`.
+- So if the server is far away, the page appears late no matter how fast the app is.
+
+## Watch it work
+
+In the first scene, time runs from top to bottom. The three vertical lines are DNS, the browser and the web server, and the slanted lines are the message going out and the answer coming back. The numbers to the left of the browser line show when each answer arrived.
+
+Teal is asking for the name, purple is what has to be done before asking for the page, and blue is the page. The orange box is the time the app takes to build the page.
+
+The second scene lays the same visit on its side as a bar and compares it with visits whose round trips are shorter or longer. The last one also sets the app to 0 ms.
+
+<Scene of="first-visit" />
+
+Four spots to watch.
+
+- [Step 1](?s=0&step=1#anim-1): while the browser asks for the name, the web server hears nothing.
+- [Step 4](?s=0&step=4#anim-1): the request does not leave until 280 ms have passed.
+- [Step 5](?s=0&step=5#anim-1): 30 kB does not arrive all at once.
+- [Step 3](?s=1&step=3#anim-1): even an app that takes 0 ms only turns 1340 into 1280.
+
+## Why it has to go in order
+
+| What happens | Why the step before must finish | Round trips to the web server |
+|---|---|---|
+| [Asking for the name](/en/learn/network/recursive-and-iterative/) (DNS) | Without the address there is nowhere to send anything | none |
+| [Connecting](/en/learn/network/three-way-handshake/) (TCP) | Checks that the other side can receive, and agrees on numbers | one |
+| [Agreeing on keys](/en/learn/network/tls-13-handshake/) (TLS) | The request can be encrypted only with a key | one |
+| The request | Only now does it leave. The app's working time is added | one |
+| The rest | The server sends a little and waits to hear that it arrived | one |
+
+The last row depends on the size of the page. The server sends [only about ten segments at first](/en/learn/network/slow-start/) and doubles that every round trip. In the same experiment, 7.8 kB took three round trips in all, 10 to 30 kB took four, 43 kB took five and 100 kB took six.
+
+10, 43 and 100 kB each took one more than the table in the slow start lesson gives. Three of the first ten segments went to small TLS and HTTP/2 messages, so only seven carried the page.
+
+## Worked out and measured
+
+We built a small internet inside a container and changed only the round trip to the web server. Asking for the name was set to 80 ms and the app to 60 ms. Each measured value is the middle one of five runs.
+
+| Round trip to the web server | Worked out | Measured |
+|---|---|---|
+| 20 ms | 80 + 4 x 20 + 60 = 220 ms | 233 ms |
+| 100 ms | 80 + 4 x 100 + 60 = 540 ms | 553 ms |
+| 300 ms | 80 + 4 x 300 + 60 = 1340 ms | 1353 ms |
+
+Every row took about 13 ms longer. The app needed about 8 ms on top of its 60, and most of the rest went into calculating encryption. Our sum left both out.
+
+## What to cut
+
+- **The length of a round trip**: put the server close to the people using it. Services that keep copies around the world and let a nearby one answer (CDNs) do this.
+- **The number of round trips**: [using an open connection again](/en/learn/network/http-persistent-connections/) removes the two for connecting and for keys. Connecting over [HTTP/3](/en/learn/network/http3/) saves one, though on a first visit only if DNS has already said that the site speaks it.
+- **Asking for the name**: when a nearby [DNS server remembered it](/en/learn/network/dns-ttl-and-cache/), 80 ms became 20 ms.
+- **The app**: this helps a lot only when the app is slow. If it takes 500 ms, look there first.
+
+You have to measure to know which part is large. `curl` measures the five moments from the scene. Below is what our experiment printed; yours will differ.
+
+```bash
+curl -s -o /dev/null -w '%{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}\n' https://www.example.com/
+```
+
+```text
+0.080993 0.181275 0.284574 0.452396 0.552516
+```
+
+> This is the count for HTTP/2 with TLS 1.3. TLS 1.2 usually needs [one more round trip](/en/learn/network/tls-12-comparison/) to agree on keys.
+
+## Check yourself
+
+<Quiz questions={FIRST_VISIT_QUIZ} />
+
+## Sources
+
+- [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293) (TCP) section 3.5. The three-way handshake that opens a connection.
+- [RFC 9846](https://www.rfc-editor.org/rfc/rfc9846) (TLS 1.3) section 2. One round trip to agree on keys before the request goes out.
+- [RFC 6928](https://www.rfc-editor.org/rfc/rfc6928) (TCP's initial window) section 2. Up to ten segments at first.
+- [curl manual](https://curl.se/docs/manpage.html), `--write-out`. What the five numbers mean.
+- Times were measured in a Docker container cut off from the outside network (Linux 7.0.14, nginx 1.29.8, curl 8.17.0), with round trips stretched by `tc netem`. nginx was set to send encrypted records of 4 kB (`ssl_buffer_size 4k`).

@@ -1,0 +1,128 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { HSTS_QUIZ } from "./hsts.quiz";
+
+Your bank has moved, and on the old door hangs a sheet of paper: "Please come to the new building." But anyone could swap that sheet for another one. If it named the wrong place, you would have no way to tell.
+
+Once you have been to the new building, it is safer to go straight there and never stop at the old door. **HSTS** (HTTP Strict Transport Security) is how a site asks the browser to do exactly that.
+
+## At a glance
+
+- A request sent to `http://` is not encrypted. The server may answer with a 301 to https, but by then that request has already gone out.
+- If an answer over https carries the `Strict-Transport-Security` header, the browser notes the name and how long to remember it. From then on it switches to https **before sending anything**.
+- With a record, the browser does not fall back to http when https fails. Even with a bad certificate there is no button to continue.
+- A place you never visited has no record. Names built into the browser are https-only from day one.
+
+## Watch it work
+
+At the top is the address bar, in the middle the way to the server, at the bottom the browser's record and what is on screen. The server has two doors: door 80 speaks http and door 443 speaks https.
+
+Red means unencrypted, green means encrypted. The words under the router say what can be seen from in between. A white outline marks what was just changed or looked at, and the number of days is how long the record will last.
+
+<Scene of="hsts" />
+
+Four spots to watch.
+
+- [Step 1](?s=0&step=1#anim-1): the first request goes out unencrypted.
+- [Step 2](?s=1&step=2#anim-1): with a record, nothing at all goes to door 80.
+- [Step 2](?s=2&step=2#anim-1): without a record, the browser may fall back to http when https is blocked.
+- [Step 4](?s=2&step=4#anim-1): with a record, it shows an error and stops.
+
+## Why a 301 is not enough
+
+A server usually answers at door 80 with a [301](/en/learn/network/http-redirects/). The body is left out here.
+
+```text
+$ curl -i http://www.example.com/
+HTTP/1.1 301 Moved Permanently
+Server: nginx/1.29.8
+Date: Wed, 30 Dec 2026 08:35:39 GMT
+Content-Type: text/html
+Content-Length: 169
+Connection: keep-alive
+Location: https://www.example.com/
+```
+
+Neither this request nor the answer is encrypted: both are **plain text**. Someone in between can read them, or hide the 301 and hand over a page of their own. Talking https to the server while passing everything to the visitor over http is known as **SSL stripping**.
+
+With a record there is no such answer to wait for. These are the middle values of five alternating runs with `curl`, which can keep the same kind of record, on a test network with a round trip of 100 ms.
+
+| Changed by | Plain requests | Connections | Whole page received after |
+|---|---|---|---|
+| The server's 301 | 1 | 2 | 714 ms |
+| An HSTS record | 0 | 1 | 493 ms |
+
+The difference of about 220 ms is one round trip of 100 to connect to door 80, another 100 to receive the 301, and 20 to look the name up once more. Chromium, too, looked the name up once for port 80 and once more for 443.
+
+## One line of header
+
+```text
+Strict-Transport-Security: max-age=31536000; includeSubDomains
+```
+
+| What it says | Meaning |
+|---|---|
+| `max-age=31536000` | Remember this for that many seconds after receiving the answer: 365 days. Every answer starts the count again |
+| `max-age=0` | Delete the record |
+| `includeSubDomains` | Use https only for every name below this one as well |
+
+The browser listens to this header only in **answers that came over https**. In an answer over http it is ignored, because anyone in between could have written it. It is also ignored if the connection had a certificate error, and it is not used for sites opened by IP address instead of a name either.
+
+Chromium logs the change as `307 Internal Redirect` and gives `HSTS` as the reason. It looks like an answer from the server, but the browser made it up itself.
+
+## Blocked, but no falling back
+
+Recent browsers such as Chrome try https first even for a link written with `http://`. That gets most visits encrypted, but if https fails they may fall back to http. The idea is to keep sites without https working, yet for someone who blocks the way it is an opening.
+
+Since October 2026 Chrome asks before it connects over http. One click still takes you there, and a site you have allowed is not asked about again until you stay away for more than two weeks. With an HSTS record there is no question and no way through.
+
+We dropped all packets to port 443 and opened `http://www.example.com/` in Chromium 149. This version can ask first but has that switched off, so we tried it switched on as well.
+
+| Record | What the browser did | Requests at port 80 |
+|---|---|---|
+| None | Waited about 3 seconds, fell back to http and opened the page | Yes |
+| None, asking first switched on | Stopped instead of falling back | None |
+| Present | Kept asking port 443 for 37 seconds and never opened the page | None |
+
+When the connection was refused instead of silently dropped, the browser with a record showed the error `ERR_CONNECTION_REFUSED`. It did not fall back to http then either.
+
+A bad [certificate](/en/learn/network/tls-certificate-chain/) makes a difference too. For an expired one, Chromium offers a link to go on: "Proceed to ... (unsafe)". For a name with a record that link is missing and it only says "You cannot visit ... right now because the website uses HSTS".
+
+## The gap on the first visit
+
+A record exists only after a visit, so there is a gap on your first day and again after the record expires. To close it, browser makers build a list of names into the browser itself. This is called **preloading**.
+
+`.dev` and `.app` are on the list as whole endings, so every name below them is https-only from day one. Other names have to be submitted.
+
+The list's maintainers recommend HSTS but not preloading, because browsers now try https first anyway and the list adds little. Besides, getting off it again takes months.
+
+| What turns http into https | When | The gap |
+|---|---|---|
+| The server's 301 | After receiving a plain request | That request is already out |
+| The browser's "https first" | Before sending | May fall back to http when blocked |
+| An HSTS record | Before sending | Exists only for names you visited, plus the names below them if `includeSubDomains` was set |
+| The preload list | Before sending | Covers only the names on it |
+
+For names that have an `HTTPS` record in DNS, the standard also recommends switching to https. But DNS answers often travel in a way that someone in between can alter, so this is trusted no more than a redirect received in plain text.
+
+## Before you turn it on
+
+It is hard to take back, because your visitors' browsers remember it until the time is up. If https breaks, there is no way to let them in over http.
+
+- Before using `includeSubDomains`, check that every name below yours works over https. Names used only internally count too.
+- Raise the time in stages, 5 minutes, 1 week, 1 month, and look for anything that breaks.
+- Never let the certificate expire. If it does, visitors have no way in.
+
+## Check yourself
+
+<Quiz questions={HSTS_QUIZ} />
+
+## Sources
+
+- [RFC 6797](https://www.rfc-editor.org/rfc/rfc6797) (HSTS) sections 6.1, 7.2, 8.1, 8.3, 8.4, 11.2, 12.1, 12.3, 14.6. The header and its lifetime, listening only to answers over https, switching before sending, giving the user no way past an error, the gap on the first visit and the preloaded list.
+- [RFC 7457](https://www.rfc-editor.org/rfc/rfc7457) (known attacks on TLS) section 2.1. SSL stripping, with HSTS as the defence.
+- Chromium blog, [Towards HTTPS by default](https://blog.chromium.org/2023/08/towards-https-by-default.html). Trying https first even for `http://` links, and falling back to http when it fails.
+- Google security blog, [Chrome Now Warns Before Insecure HTTP Connections](https://blog.google/security/chrome-now-warns-before-insecure-http-connections/) (2026-10-21). Asking before an http connection, now on by default for everyone, and the two weeks.
+- [HSTS preload list](https://hstspreload.org/) guide. Submission rules, subdomains, raising the time in stages, and why preloading is not recommended.
+- Chromium 160 source file [transport_security_state_static.json](https://chromium.googlesource.com/chromium/src/+/refs/tags/160.0.8195.90/net/http/transport_security_state_static.json). The preloaded list, with `.dev` and `.app` on it as whole endings.
+- [RFC 9460](https://www.rfc-editor.org/rfc/rfc9460) (the DNS records SVCB and HTTPS) section 9.5. Switching to https when an `HTTPS` record exists.
+- Times and requests were checked by capturing packets in a Docker container cut off from the outside network (curl 8.17.0, Chromium 149, nginx 1.29.8). The names are ones reserved for examples.

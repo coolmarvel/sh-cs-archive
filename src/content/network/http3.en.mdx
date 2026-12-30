@@ -1,0 +1,93 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { HTTP3_QUIZ } from "./http3.quiz";
+
+When you phone your bank, you first say hello to each other, and then they check who you are. If your very first words could be "Hello, and this is who I am", you would save one exchange.
+
+[Opening a site for the first time](/en/learn/network/first-visit/) also takes one round trip to connect and one more to agree on keys for encryption. HTTP/3 does both at once.
+
+## At a glance
+
+- HTTP/3 uses **QUIC on top of UDP** instead of TCP. QUIC agrees on keys while it opens the connection.
+- So opening a new connection takes **one round trip less**. If a round trip takes 100 ms, that saves 100 ms.
+- Whether a site speaks HTTP/3 is announced by the **`Alt-Svc` header** of a response, or by DNS.
+- If a piece is lost on the way, **only the file it belongs to** has to wait.
+
+## Watch it work
+
+The first scene opens the same page over HTTP/2 and HTTP/3 side by side. Time runs from top to bottom; purple is what has to be done before asking for the page, and blue is the page. The name has already been asked for, so both start at 80 ms.
+
+The second scene shows how the browser learns which door HTTP/3 uses. The third loses one piece while three files are arriving. There, orange pieces have arrived but were not handed over yet, and green ones were handed to the browser.
+
+<Scene of="http3" />
+
+Four spots to watch.
+
+- [Step 1](?s=0&step=1#anim-1): both take one round trip, but the right side has agreed on keys as well.
+- [Step 2](?s=1&step=2#anim-1): this response names the door to use next time.
+- [Step 2](?s=2&step=2#anim-1): TCP cannot hand over even the pieces that are already here.
+- [Step 3](?s=2&step=3#anim-1): QUIC hands over the other files first.
+
+## Why it saves a round trip
+
+TCP and TLS were made separately. TCP carries other people's data only [once the connection is open](/en/learn/network/three-way-handshake/), and to TCP the messages in which TLS [agrees on keys](/en/learn/network/tls-13-handshake/) are other people's data too, so they have to come second. QUIC has TLS built in, and its very first message carries both the request to connect and the values for agreeing on keys.
+
+These are the times for a 30 kB page from a server with a 100 ms round trip. They include the 80 ms spent asking for the name.
+
+| Version | Keys agreed | First byte | Page complete |
+|---|---|---|---|
+| HTTP/2 | 285 ms | 452 ms | 553 ms |
+| HTTP/3 | 184 ms | 353 ms | 454 ms |
+
+They are a little longer than the 540 and 440 worked out in the scene because of the [time spent on the app and on encryption](/en/learn/network/first-visit/).
+
+## How the browser finds the door
+
+An address that starts with `https://` does not say whether the site speaks HTTP/3. So the browser goes over TCP and looks at the headers of the response.
+
+```text
+Alt-Svc: h3=":443"; ma=86400
+```
+
+`h3` means HTTP/3, `":443"` is UDP port 443 under the same name, and `ma` is how long to remember it, in seconds. 86,400 seconds is one day. If the network changes, say from Wi-Fi to mobile data, the standard's default is to drop the note.
+
+DNS can tell the browser too. If the name has a record of the type `HTTPS` with `alpn=h2,h3` in it, even the first visit can use HTTP/3.
+
+> Some networks block UDP port 443. The standard then recommends trying TCP. Chromium 149, with the door noted down, also asked over TCP, at once or 0.15 seconds later at most, and opened the page over HTTP/2.
+>
+> Not every program does this. curl following only a stored note (`--alt-svc`) never tried TCP and failed after 30 seconds.
+
+## When one piece is lost
+
+HTTP/2 sends several files mixed together over one connection. It numbers them as **streams**, but TCP, which counts the order, does not know that and counts [all the bytes of the connection as one line](/en/learn/network/sequence-and-ack/). If the front is missing, it does not hand over what comes after, even if that has arrived.
+
+QUIC knows about streams itself. It keeps a separate line for each one and counts the order in each on its own, so a gap in one line does not hold up the others.
+
+We asked for three 2,500-byte files over one connection and dropped the first packet of the first file on purpose. The times count from the request.
+
+| Situation | File A | File B | File C |
+|---|---|---|---|
+| Nothing lost (HTTP/2, HTTP/3) | 101 ms | 101 ms | 101 ms |
+| A piece of A lost in HTTP/2 | 201 ms | 201 ms | 201 ms |
+| A piece of A lost in HTTP/3 | 201 ms | 101 ms | 101 ms |
+
+If one packet carried pieces of several files, all of those files wait. That is why the standard advises putting as few streams as possible into one packet.
+
+## A connection that survives a new address
+
+A TCP connection is recognized by [two addresses and two ports](/en/learn/network/connection-tuple/). When you leave home and switch from Wi-Fi to mobile data, your address changes and the connection has to be opened again. QUIC gives each connection a **label** (connection ID), so the same connection can go on even though the address changed.
+
+This works only when both the browser and the server use it. Chromium 149 turns it on by default only on Android.
+
+## Check yourself
+
+<Quiz questions={HTTP3_QUIZ} />
+
+## Sources
+
+- [RFC 9000](https://www.rfc-editor.org/rfc/rfc9000) (QUIC) sections 2, 7, 9, 13. Streams that each keep their own order, a handshake that combines connection and keys, connection IDs and moving to a new address, and which streams stop when a packet is lost.
+- [RFC 9114](https://www.rfc-editor.org/rfc/rfc9114) (HTTP/3) sections 1.1 and 3.1. One lost piece stalls everything over TCP, announcing HTTP/3 with `Alt-Svc`, and falling back to TCP when UDP is blocked.
+- [RFC 7838](https://www.rfc-editor.org/rfc/rfc7838) (HTTP Alternative Services) sections 2.2, 3, 3.1. The form of `Alt-Svc`, `ma`, and clearing it when the network changes.
+- [RFC 9460](https://www.rfc-editor.org/rfc/rfc9460) (SVCB and HTTPS records) sections 7.1 and 9. `alpn`, and the DNS TTL as its lifetime.
+- [features.cc](https://chromium.googlesource.com/chromium/src/+/refs/tags/149.0.7827.53/net/base/features.cc) in the Chromium 149 source. Moving a connection when the network changes is on by default only on Android.
+- Times were measured in a Docker container cut off from the outside network (Linux 7.0.14, nginx 1.29.8, curl 8.17.0, Chromium 149). nginx was set to send encrypted records of 4 kB (`ssl_buffer_size 4k`).
+- `tc` dropped exactly one packet, chosen by its position. Over HTTP/3 we dropped A's first and second packet ten times each. A was late by one round trip thirteen times and by two round trips seven times, while B and C were on time in all twenty.

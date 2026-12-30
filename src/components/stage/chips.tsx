@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { Pill, pillSize } from "./actors";
 import { minText } from "./canvas";
 import type { Tone } from "./tone";
-import { WIDE_VIEW, textUnits, type StageView } from "./view";
+import { WIDE_VIEW, lay, textUnits, type StageView } from "./view";
 
 export interface Chip {
   /** 단계가 바뀌어도 같은 이름 */
@@ -38,10 +38,8 @@ export function Chips(
   const units = chips.reduce((sum, { text, mono }) => sum + textUnits(text, mono) + 1.5, 0);
   const letter = Math.max(minText(v), Math.min(size ?? chipSize(v), free / units));
   const widths = chips.map(({ text, mono = false }) => pillSize(text, letter, mono).w);
-  let left = v.cx - (widths.reduce((a, b) => a + b, 0) + gap * (chips.length - 1)) / 2;
-  return chips.map(({ id, text, tone = "idle", mono }, i) => {
-    const x = left + widths[i] / 2;
-    left += widths[i] + gap;
+  return lay(v.cx, widths, gap).map(({ x }, i) => {
+    const { id, text, tone = "idle", mono } = chips[i];
     return <Pill key={id} x={x} y={y} size={letter} text={text} tone={tone} mono={mono} />;
   });
 }

@@ -1,0 +1,102 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { HAPPY_EYEBALLS_QUIZ } from "./happy-eyeballs.quiz";
+
+You go to the supermarket checkout with a friend. One of you joins a line first. If it does not move for a moment, the other one joins the next line as well, and you pay wherever your turn comes first.
+
+Browsers do the same. When one site name has both an IPv6 and an IPv4 address, the browser lets the two paths race and uses whichever opens first. The method is called **Happy Eyeballs**, and its aim is to keep the person at the screen from waiting.
+
+## At a glance
+
+- One name can have both an IPv6 and an IPv4 address. The browser asks for both at once.
+- It asks to connect over IPv6 first. If there is no answer within 0.2 to 0.3 seconds, it asks over IPv4 as well.
+- It uses **whichever opens first** and drops the other.
+- So even if one path is broken, the delay is only those 0.2 to 0.3 seconds.
+
+## Watch it work
+
+The two rows are the two paths, and time runs from left to right. A bar starts when the browser asks to connect and ends when the answer arrives. The orange label is the current time.
+
+Blue is waiting for an answer, green is open, grey was dropped. The round trip over IPv4 is always 100 ms.
+
+The dotted box is how long IPv4 is held back. The scene uses curl's 200 ms; Chrome and Firefox wait 300 ms.
+
+<Scene of="happy-eyeballs" />
+
+Four spots to watch.
+
+- [Step 3](?s=0&step=3#anim-1): if IPv6 opens in time, IPv4 never starts.
+- [Step 2](?s=1&step=2#anim-1): after 200 ms, IPv4 starts too while IPv6 keeps waiting.
+- [Step 2](?s=2&step=2#anim-1): IPv6 can open first even though its round trip is longer.
+- [Step 4](?s=2&step=4#anim-1): which one is used depends on the round trip over IPv6.
+
+## Why there are two addresses
+
+IPv4 addresses are running short, and IPv6 does not reach everywhere yet. So many sites have both. In DNS, an IPv6 address is written in an `AAAA` [record](/en/learn/network/dns-records-and-message/) and an IPv4 address in an `A` record.
+
+The standard says to send both questions almost at the same time, `AAAA` first. It also says not to wait for both answers. If only the `A` answer is in, a program should give `AAAA` about 50 ms more and then start connecting.
+
+Not every program does this. When we delayed just the `AAAA` answer by one second, both curl and Chromium 149 waited out that whole second before they started to connect.
+
+Putting IPv6 first is a policy. When devices that can use IPv6 do so, there is less load on the [equipment that makes many customers share one IPv4 address](/en/learn/network/cgn/), which helps devices that only have IPv4.
+
+## Why not one at a time
+
+When a connection request gets no answer, the operating system [keeps repeating it](/en/learn/network/retransmission/) and gives up only much later. From the outside it cannot tell a broken path from a slow one.
+
+We opened a name whose IPv6 side never answers, in two ways.
+
+| How it tries | IPv4 asked at | Open at |
+|---|---|---|
+| Races both (curl) | 0.2 s | 0.3 s |
+| One at a time (Linux) | 136 s | 136 s |
+
+But the browser does not ask over both from the start either. Most of the time both paths work, and each visit would then create one more connection nobody uses, a burden on servers and networks. Waiting a little before sending the second one is the middle way.
+
+## How long it waits
+
+| Who | Time before the second try |
+|---|---|
+| Recommended by the standard | 250 ms. At least 100 ms, at most 2 seconds |
+| curl 8.17.0 | 200 ms (we measured 201 ms) |
+| Chromium 149 | 300 ms (we measured 301 ms) |
+
+With four or five addresses the idea stays the same. The standard says to line them up alternating between IPv6 and IPv4 and to try the next one each time this delay passes. Once one opens, all the others are dropped.
+
+We tried a name with four addresses that never answer. curl did just that and asked all four, one every 200 ms. Chromium 149 raced a single IPv6 address against a single IPv4 address, and after 6 seconds it still had not tried the other two.
+
+## The race in packets
+
+Here the round trip over IPv6 was stretched to 250 ms and the page opened with curl. This is the situation of the third scene.
+
+| Time | Path | Who | What was sent |
+|---|---|---|---|
+| 0.0 ms | IPv6 | curl | Connection request (SYN) |
+| 201.4 ms | IPv4 | curl | Connection request (SYN) |
+| 250.2 ms | IPv6 | server | Answer (SYN, ACK). This one is used |
+| 301.8 ms | IPv4 | server | Answer (SYN, ACK). Too late |
+| 301.8 ms | IPv4 | curl's computer | "Not needed" (RST). The attempt was already dropped |
+
+## Faults that stay hidden
+
+Since the page opens, trouble on the IPv6 side goes unnoticed. The standard itself warns that this can hide problems from the people who run the network. If one particular site is always 0.2 to 0.3 seconds late, open it over each path separately.
+
+```bash
+curl -6 -s --connect-timeout 5 -o /dev/null -w '%{remote_ip} %{time_connect}\n' https://www.example.com/
+curl -4 -s --connect-timeout 5 -o /dev/null -w '%{remote_ip} %{time_connect}\n' https://www.example.com/
+```
+
+The broken side gives up after 5 seconds and prints a time of 0. If your own network has no IPv6, `-6` prints 0 at once for every site, so try another site as well.
+
+The race goes only **as far as the connection opening**. If the connection works but everything after it is slow, or if [only large packets vanish](/en/learn/network/icmp-blackhole-and-v6/) on the way, Happy Eyeballs cannot help.
+
+## Check yourself
+
+<Quiz questions={HAPPY_EYEBALLS_QUIZ} />
+
+## Sources
+
+- [RFC 8305](https://www.rfc-editor.org/rfc/rfc8305) (Happy Eyeballs, version 2) sections 2, 3, 4, 5, 8, 9. Sending both questions together, the 50 ms wait, alternating the addresses, 250 ms and its upper and lower limits, keeping only the first one to open, and the problems it hides.
+- [RFC 6724](https://www.rfc-editor.org/rfc/rfc6724) (default address selection) section 2.1 and [RFC 6555](https://www.rfc-editor.org/rfc/rfc6555) (Happy Eyeballs, version 1) section 4.1. The default policy puts IPv6 first, and why.
+- [curl manual](https://curl.se/docs/manpage.html), `--happy-eyeballs-timeout-ms`. The default is 200 ms; Firefox and Chrome use 300 ms.
+- Times were measured by capturing packets in a Docker container cut off from the outside network (Linux 7.0.14, curl 8.17.0, Chromium 149). The addresses are ones reserved for examples.
+- The 136 seconds is a single measurement of how long Linux with default settings takes to give up on one connection request. Another request, measured separately, took 134 seconds, and the kernel documentation, [IP Sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html), gives 131 seconds under `tcp_syn_retries`. Other systems differ.

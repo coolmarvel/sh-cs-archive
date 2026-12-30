@@ -8,7 +8,7 @@
 import type { ReactNode } from "react";
 import { Block, Pill, Zone, type BlockProps } from "./actors";
 import type { Tone } from "./tone";
-import { WIDE_VIEW, type StageView } from "./view";
+import { WIDE_VIEW, lay, type StageView } from "./view";
 
 export interface Seat extends Pick<BlockProps, "label" | "sub" | "tone" | "lift"> {
   /** 방을 옮겨도 같은 이름 */
@@ -56,12 +56,7 @@ export function Seats(
   const widths = rooms.map(({ w, seats = 1 }) => Math.max(v.pick(...w), fit(seats)));
   const sum = widths.reduce((a, b) => a + b, 0);
   const between = Math.min(v.pick(32, 8), (v.pick(880, 376) - sum) / Math.max(1, rooms.length - 1));
-  let left = v.cx - (sum + between * (rooms.length - 1)) / 2;
-  const centers = widths.map((w) => {
-    const x = left + w / 2;
-    left += w + between;
-    return x;
-  });
+  const centers = lay(v.cx, widths, between).map(({ x }) => x);
   const boxes = rooms.flatMap((room, i) =>
     room.boxes.map((one, k) => ({
       ...one,
