@@ -1,7 +1,7 @@
 ---
 title: 문서 작성 가이드
 created: 2026-12-15
-updated: 2026-12-29
+updated: 2026-12-31
 domain: development
 ---
 
@@ -62,6 +62,7 @@ domain: development
 8. 다 그리면 `npm run scenes -- sheet <slug> --view=both` 로 모든 단계를 눈으로 보고, `film` 으로 넘어가는 움직임을 보고, `audit` 로 잰다. 넓은 화면과 좁은 화면, 두 언어를 모두 본다.
 9. 글에서 `lift` 를 준 물건은 "흰 테를 두른"(with a white outline)이라고 부른다.
 10. 선(`Wire`)은 켜진 때(`active`)만 색이 보인다. 꺼진 선은 `tone` 을 주어도 회색이다. 글이 선이나 화살표의 색을 말하면 그 단계에 켜 두고, 색 안내는 그린 그림을 보고 쓴다(v1.57.0 에서 올린 레슨 다섯 편의 글과 그림이 어긋난 것을 고침).
+11. 경로를 `String.raw` 로 적을 때, 역슬래시 바로 뒤의 `${...}` 는 풀리지 않고 그대로 보인다. 그런 글은 보통 틀에 `\\` 로 적는다(`` `share\\${name}` ``). `scene-keys.test.tsx` 가 풀리지 않은 글자 틀과 빈 값을 찾는다.
 
 ## 파일명 규칙
 

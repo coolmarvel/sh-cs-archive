@@ -3,6 +3,7 @@
 // (v1.72.0 의 LSN 장면). 영어 장면의 물건에 한글이 남으면 안 된다.
 // 이웃한 두 단계도 견준다. 단계 사이의 움직임은 멈춘 그림의 검사(scripts/scenes/audit.mjs)가 못 보기 때문이다.
 // 장면 안에서 만든 부품은 무대가 함수로 부른다(stage.tsx 의 flatten). 훅을 쓰면 여기서 오류가 난다.
+// 글자 틀이 풀리지 않은 채 보이는 글도 찾는다. String.raw 안에서 역슬래시 바로 뒤의 ${...} 는 풀리지 않는다.
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -23,6 +24,10 @@ const scenes = names.map((name, i) => ({ name, ...files[i].default.parts }));
 const SAMPLES = ["가", "안녕"];
 const foreign = (value: unknown) =>
   (JSON.stringify(value).match(/[가-힣]+/g) ?? []).filter((word) => !SAMPLES.includes(word));
+
+/** 풀리지 않은 글자 틀(`${s.link}`)이나 빈 값이 그대로 보이는 글. 셸의 `${HOME}` 에는 점과 괄호가 없다 */
+const leaks = (value: unknown) =>
+  JSON.stringify(value).match(/\$\{\w+[.([][^}]*\}|\bundefined\b|\bNaN\b|\[object \w+\]/g) ?? [];
 
 const gap = (p: Point, q: Point) => Math.hypot(p.x - q.x, p.y - q.y);
 
@@ -88,14 +93,10 @@ it.each(scenes)("장면 $name: key 가 겹치지 않고, 단계가 이어지고,
           const twins = keys.filter((key, at) => keys.indexOf(key) !== at);
           const where = `${label} ${i} ${view.narrow ? "좁은" : "넓은"} 화면`;
           wrong.push(...twins.map((key) => `${where}: 같은 key ${key}`));
+          const shown = [title[locale], label, caption, actors.map(({ el }) => el.props)];
+          wrong.push(...leaks(shown).map((text) => `${where}: 풀리지 않은 글 ${text}`));
           if (locale === "en")
-            for (const word of foreign([
-              title.en,
-              label,
-              caption,
-              actors.map(({ el }) => el.props),
-            ]))
-              wrong.push(`${where}: 영어 화면의 한글 ${word}`);
+            for (const word of foreign(shown)) wrong.push(`${where}: 영어 화면의 한글 ${word}`);
           if (locale === "ko")
             wrong.push(
               ...oddMoves(last.get(view) ?? [], actors, view).map((m) => `${where}: ${m}`),

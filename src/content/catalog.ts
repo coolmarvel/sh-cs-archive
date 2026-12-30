@@ -56,6 +56,7 @@ import { CRON_GROUP } from "./os/cron.group";
 import { WINDOWS_PATHS_GROUP } from "./os/windows-paths.group";
 import { WINDOWS_ENV_GROUP } from "./os/windows-env.group";
 import { WINDOWS_FILE_PERMISSIONS_GROUP } from "./os/windows-file-permissions.group";
+import { WINDOWS_LINKS_GROUP } from "./os/windows-links.group";
 import { WINDOWS_REGISTRY_GROUP } from "./os/windows-registry.group";
 import { WINDOWS_SERVICES_GROUP } from "./os/windows-services.group";
 import { ARRAYS_AND_LISTS_GROUP } from "./dsa/arrays-and-lists.group";
@@ -210,8 +211,8 @@ export const TOPICS: readonly Topic[] = [
         "windows",
         { ko: "윈도우", en: "Windows" },
         {
-          ko: "윈도우의 드라이브와 경로, 파일 권한, 환경 변수, 레지스트리와 서비스",
-          en: "Windows drives and paths, file permissions, environment variables, the registry and services",
+          ko: "윈도우의 드라이브와 경로, 파일 권한과 링크, 환경 변수, 레지스트리와 서비스",
+          en: "Windows drives and paths, file permissions and links, environment variables, the registry and services",
         },
         [
           // 이 주소는 드라이브와 경로 묶음의 것이었다. 그 묶음은 이 층의 첫째로 들어왔다 (v2.8.0)
@@ -219,10 +220,10 @@ export const TOPICS: readonly Topic[] = [
             "filesystem",
             { ko: "파일 시스템", en: "File system" },
             {
-              ko: "드라이브와 경로, NTFS 가 파일마다 적어 두는 권한",
-              en: "Drives and paths, and the permissions NTFS keeps for every file",
+              ko: "드라이브와 경로, NTFS 가 파일마다 적어 두는 권한, 바로 가기와 링크",
+              en: "Drives and paths, the permissions NTFS keeps for every file, shortcuts and links",
             },
-            [WINDOWS_PATHS_GROUP, WINDOWS_FILE_PERMISSIONS_GROUP],
+            [WINDOWS_PATHS_GROUP, WINDOWS_FILE_PERMISSIONS_GROUP, WINDOWS_LINKS_GROUP],
           ),
           WINDOWS_ENV_GROUP,
           group(

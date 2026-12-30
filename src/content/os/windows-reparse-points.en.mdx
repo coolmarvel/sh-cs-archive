@@ -1,0 +1,106 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { WINDOWS_REPARSE_POINTS_QUIZ } from "./windows-reparse-points.quiz";
+
+When a form handed in at a counter has a numbered tag on it, the clerk does not read the form but passes it to the desk in charge of that number. If no desk has that number, the form comes back, however sound it is.
+
+Files and folders on Windows can carry such a tag too, and it is called a **reparse point**. [Junctions](/en/learn/os/windows-junctions/) and [symbolic links](/en/learn/os/windows-symbolic-links/) are made with it, and so are programs that run although their size is 0.
+
+## At a glance
+
+- A reparse point is a **number (the tag) and some data** attached to a file or a folder. It is kept apart from the content.
+- When NTFS meets one while opening, it stops and hands over to whoever knows that number. If nobody does, opening fails.
+- Junctions and symbolic links carry a number that means "rewrite the path to this one and open again".
+- There is a limit to how many are followed on one path: 31, if they hold a full path.
+
+## Watch it work
+
+In the first scene, the file or folder being opened is on the left (above, on a narrow screen), NTFS in the middle, and those in charge of each number on the right (below). The second shows two ways to open, the file of size 0 and the real program file. The third shows a junction that leads back to where it is, with a bar counting how many have been passed.
+
+Violet is a mark and the folder that carries it; when NTFS is violet, it has met a mark and stopped. Blue is the way being taken now and what is being read along it, green is what opened or a taker that was found, and red and a cross mark a failure. A white outline is what to look at in that step.
+
+<Scene of="windows-reparse-points" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): the number on the mark decides who takes over.
+- [Step 4](?s=0&step=4#anim-1): with no taker, the file will not open though its content is all there.
+- [Step 4](?s=1&step=4#anim-1): run the `winget.exe` of size 0, and the real file starts in its place.
+- [Step 4](?s=2&step=4#anim-1): a path that opened up to 31 times fails at the 32nd.
+
+## Each number has its own taker
+
+| Number (tag) | Found on | What the taker does |
+|---|---|---|
+| `0xA0000003` | junctions, [volumes](/en/learn/os/drive-letters-and-volumes/) attached to a folder | rewrites the path and opens again |
+| `0xA000000C` | symbolic links | rewrites the path and opens again |
+| `0x9000001A` and its variants | files kept in step with a cloud | downloads the missing content |
+| `0x80000013` | files with duplicates removed, on a server | reads from chunks that are stored once |
+| `0x8000001B` | app execution aliases | names the real file when it is run |
+
+The third line is for **on-demand files** in a cloud such as OneDrive. They look like ordinary files, but the content may not be there yet; the moment one is opened, the taker of this number downloads it.
+
+Only the taker of a number knows what the data means. NTFS keeps it and hands it over without understanding it. That is why new uses can be added without changing NTFS.
+
+This is how to see what is attached. The lines with offsets, lengths and the data in hex are left out here.
+
+```text
+> fsutil reparsepoint query "C:\Documents and Settings"
+Reparse Tag Value : 0xa0000003
+Tag value: Microsoft
+Tag value: Name Surrogate
+Tag value: Mount Point
+Substitute Name:       \??\C:\Users
+Print Name:            C:\Users
+```
+
+"Name Surrogate" means a name that stands in for something else, and links are among these. What is used for following is the **substitute name**; the print name is the text to show to people.
+
+## The mark is kept apart from the content
+
+As an experiment, we put a number nobody knows, `0x00000BAD`, on a `note.txt` holding five bytes.
+
+| What we tried | Result |
+|---|---|
+| `dir note.txt` | still listed with a size of 5 |
+| `dir /al` | listed as something that carries a mark |
+| `type`, `copy`, `ren` | `The file cannot be accessed by the system.` |
+| `type` after taking the mark off | `hello` |
+
+When you can see a file but opening it gives this error (number 1920), **look for a mark first**, before permissions. If `dir /al` lists it, it carries one, and nothing on this computer hands out content for that number.
+
+A program can also ask not to stop at the mark but to open **the marked thing itself**. That is how deleting a link removes the link and not its target. In the experiment, opened this way, `hello` could be read with the strange number still attached.
+
+## Programs of zero bytes
+
+In `%LOCALAPPDATA%\Microsoft\WindowsApps` there are program files with a size of 0. They are **app execution aliases**, which let you call an app by a command name if it was installed as the kind of package that Store apps use. The folder with the real file has the version number in its name, so it changes when the app is updated.
+
+An alias keeps its name and its place, and this folder is on the [PATH](/en/learn/os/windows-path-and-pathext/). So the same command works from one version to the next.
+
+In return, an alias has no content. Reading it with `type` or copying it with `copy` gives the same error as in the table above. A program that looks inside program files gets stuck here too.
+
+> The nicknames a shell gives to commands are called aliases as well, but they are something else. App execution aliases you do not use can be turned off in Windows Settings.
+
+## When there is a loop
+
+If junction `a` points to `b` and `b` to `a`, there is no end. Windows counts how many marks it has followed on one path and gives up past the limit. The error you get then is number 1921, `The name of the file cannot be resolved by the system.`
+
+The documented limit is 63, and it drops to 31 for marks that hold a full path. In our experiment too, junctions opened up to 31 times and failed at the 32nd. Even without a loop, chaining that many links gives the same error.
+
+> A single junction that points to its own parent also makes a loop. How commands that walk through subfolders go round in it is shown in [copying a folder with links in it](/en/learn/os/windows-copying-links/).
+
+## Putting a mark on and taking it off
+
+A junction is **an empty folder with a mark on it**. Try to put the mark on a folder with something inside, and it is refused because the folder is not empty. Take only the mark off with `fsutil reparsepoint delete`, and an empty folder is left where the junction was.
+
+So taking the mark off is no way to bring content back. If the content is in a cloud or in another folder, only an empty shell is left.
+
+## Check yourself
+
+<Quiz questions={WINDOWS_REPARSE_POINTS_QUIZ} />
+
+## Sources
+
+- Microsoft documentation: [Reparse points](https://learn.microsoft.com/en-us/windows/win32/fileio/reparse-points) (the number and the data, failing without a taker, the limits of 63 and 31, only on empty folders), [fsutil reparsepoint](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-reparsepoint), [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew) (the flag that opens the marked thing itself).
+- Specification [MS-FSCC 2.1.2.1](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fscc/c8e77b37-3909-4fe6-a4ea-2b9d423b1ee4) (the list of numbers) and [2.1.2.5](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fscc/ca069dad-ed16-42aa-b057-b6b207f447cc) (substitute name and print name).
+- Microsoft documentation: [Cloud sync engine](https://learn.microsoft.com/en-us/windows/win32/cfapi/build-a-cloud-file-sync-engine) (files filled the moment they are opened), [Data Deduplication](https://learn.microsoft.com/en-us/windows-server/storage/data-deduplication/understand) (marks that point to chunks), [Desktop extensions](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/desktop-to-uwp-extensions) (app execution aliases).
+- We tried this on Windows 10 22H2 in a window without administrator rights. The marks were put on and taken off with a small program written for it, and the version and size of `winget.exe` are those of that computer.
