@@ -1,0 +1,97 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { UNPACK_THEN_CONFIGURE_QUIZ } from "./unpack-then-configure.quiz";
+
+새 집에 짐을 들여놓는 일과, 그 짐을 쓸 수 있게 차리는 일은 다릅니다. 냉장고가 부엌에 놓였어도 전기가 아직 안 들어오면 쓸 수 없습니다.
+
+패키지를 까는 일도 두 걸음입니다. 파일을 제자리에 놓는 **풀기**(unpack)와, 쓸 수 있게 준비하는 **차리기**(configure)입니다. 설치가 하다 말고 멈추었다면 대개 이 둘 사이에 있습니다.
+
+## 한눈에 보기
+
+- 풀기는 파일을 놓는 일이고, 차리기는 `postinst` 스크립트까지 돌려 쓸 수 있게 하는 일이다.
+- 차리기는 **기대는 것이 먼저 차려져 있어야** 된다.
+- `dpkg` 는 준 파일만 깐다. 빠진 것을 저장소에서 찾아 주는 것은 `apt` 다.
+- 하다 끊겼으면 `dpkg --configure -a` 로 남은 차리기를 마친다.
+
+## 애니메이션으로 보기
+
+맨 위가 친 명령이고, 그 아래 한 줄이 패키지 하나입니다. 왼쪽부터 풀기, 차리기, `dpkg` 가 적어 두는 상태입니다. 파랑은 지금 하는 일, 초록은 끝난 일, 주황은 풀기만 한 상태, 빨강은 거절되거나 끊긴 일입니다.
+
+<Scene of="unpack-then-configure" />
+
+눈여겨볼 곳은 넷입니다.
+
+- [3단계](?s=0&step=3#anim-1): 둘을 다 푼 다음에, 기대는 것이 없는 쪽부터 차린다.
+- [1단계](?s=1&step=1#anim-1): 풀기는 되었는데 차리기에서 거절된다.
+- [5단계](?s=1&step=5#anim-1): 빠진 것이 들어오자 기다리던 차리기가 이어진다.
+- [2단계](?s=2&step=2#anim-1): `dpkg` 가 도중에 끊겼으면 `apt` 는 다른 것도 깔지 않는다.
+
+## 상태를 읽는 법
+
+`dpkg -l` 의 줄 앞에 붙는 두 글자가 상태입니다. 앞 글자는 바라는 것, 뒤 글자는 지금의 모습입니다.
+
+| 글자 | 뜻 |
+|---|---|
+| `un` | 깔리지 않았다 |
+| `iU` | 풀기만 했다 |
+| `iF` | 차리다 실패하거나 끊겼다 |
+| `ii` | 다 깔렸다 |
+| `rc` | 지웠고 설정 파일만 남았다 |
+
+하다 만 것만 보려면 `dpkg --audit` 을 씁니다. `iU` 나 `iF` 인 패키지와 고치는 방법을 알려 주고, 아무 말이 없으면 하다 만 것이 없는 것입니다. `rc` 는 탈이 아니라서 나오지 않습니다.
+
+> 풀기만 한 동안 설정 파일은 아직 제 이름이 아닙니다. `cron-daemon-common` 을 풀기만 하면 `/etc/crontab` 은 없고 `/etc/crontab.dpkg-new` 가 있습니다. 제 이름으로 놓는 것도 차리기의 일입니다.
+
+## dpkg 로 깔 때와 apt 로 깔 때
+
+받아 둔 파일을 `dpkg -i` 로 깔면 기대는 것을 찾아 주지 않습니다. `logrotate` 를 이렇게 깔고 불러 본 결과에서 몇 줄만 옮깁니다.
+
+```text
+dpkg: dependency problems prevent configuration of logrotate:
+ logrotate depends on libpopt0 (>= 1.14); however:
+  Package libpopt0 is not installed.
+
+logrotate: error while loading shared libraries: libpopt.so.0: cannot open shared object file: No such file or directory
+```
+
+파일은 놓여 있어서 부를 수는 있지만, 쓰는 라이브러리가 없어 뜨지 못합니다. `apt --fix-broken install` 이 빠진 것을 저장소에서 받아 마저 차립니다.
+
+처음부터 `apt install ./logrotate_3.22.0-1build1_amd64.deb` 로 깔면 `apt` 가 기대는 것까지 함께 깝니다. 앞의 `./` 는 저장소의 이름이 아니라 파일이라는 뜻입니다.
+
+## 차리다 실패했을 때
+
+```text
+Setting up bad (1.0) ...
+no disk
+dpkg: error processing package bad (--configure):
+ old bad package postinst maintainer script subprocess failed with exit status 3
+```
+
+지어낸 패키지 `bad` 를 우분투 26.04 에서 깐 결과이고, 넷째 줄의 말은 판에 따라 조금 다릅니다. `dpkg` 의 말은 스크립트가 실패했다는 것뿐이고, **까닭은 바로 윗줄**에 있습니다. 여기서는 `no disk` 입니다.
+
+1. 윗줄의 까닭을 고친다.
+2. `dpkg --configure -a` 로 다시 차린다. 스크립트를 처음부터 다시 돌린다.
+3. 고칠 수 없으면 `apt remove bad` 로 지운다.
+
+그대로 두면 다른 것을 깔 때마다 `apt` 가 `bad` 를 다시 차려 봅니다. 도중에 끊겼을 때와 달리 시킨 것은 깔리지만, 명령은 그때마다 같은 오류로 끝납니다.
+
+## 잠겨 있다는 말
+
+```text
+E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 70 (apt-get)
+```
+
+두 사람이 한꺼번에 깔면 목록이 엉키므로, 먼저 온 쪽이 끝날 때까지 막습니다. 다른 창이나 자동 업데이트가 일하는 중이니 **기다리면 풀립니다**.
+
+우분투 24.04 와 26.04 의 `apt` 는 `Waiting for cache lock` 이라고 찍으며 스스로 기다립니다. 터미널에서 치면 풀릴 때까지, 스크립트처럼 터미널이 아닌 곳에서는 2분까지입니다. 위의 오류를 바로 내는 것은 `apt-get` 이므로, 스크립트에서는 `-o DPkg::Lock::Timeout=120` 을 붙여 기다리게 합니다.
+
+잠금 파일을 지우라는 글을 따르면 안 됩니다. 이 파일은 아무도 쓰지 않을 때에도 늘 있고, 막는 것은 파일이 아니라 그것을 쥐고 있는 프로세스입니다. 지우고 해 보니 두 `dpkg` 가 함께 돌았고, 스크립트가 잘 끝난 패키지가 `iF` 로 남았습니다.
+
+## 확인 퀴즈
+
+<Quiz questions={UNPACK_THEN_CONFIGURE_QUIZ} />
+
+## 출처
+
+- 데비안 설명서 [dpkg(1)](https://manpages.debian.org/trixie/dpkg/dpkg.1.en.html)(상태의 이름, `--configure -a`, `--audit`), [apt-get(8)](https://manpages.debian.org/trixie/apt/apt-get.8.en.html)(`--fix-broken`).
+- 데비안 정책 [6.6 Details of unpack phase, 6.7 Details of configuration](https://www.debian.org/doc/debian-policy/ch-maintainerscripts.html)(풀기와 차리기의 차례), [7.2 Binary Dependencies](https://www.debian.org/doc/debian-policy/ch-relationships.html)(`Depends` 는 차리기 전까지, `Pre-Depends` 는 풀기 전까지).
+- 실험은 Docker 컨테이너(우분투 26.04.1, `apt` 3.2.1, `dpkg` 1.23.7)에서 했습니다. `shop`, `bad` 같은 지어낸 패키지는 컨테이너 안의 작은 저장소에 만들었습니다.

@@ -1,7 +1,7 @@
 ---
 title: TODO
 created: 2026-12-15
-updated: 2026-12-30
+updated: 2026-12-31
 domain: development
 ---
 
@@ -47,6 +47,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 ## P4 - 아이디어
 
+- [ ] apt 레슨에서 문서와 코드로만 확인한 것을 실제 기계에서 보기: 나누어 풀리는 업데이트가 차례에 올라가는 순간, `needrestart` 가 서비스를 다시 띄우는 모습, 옛 커널로 켜기, 터미널이 아닌 곳의 `apt` 가 잠금을 2분 기다리다 그만두는 것, 데비안 13 의 `apt` 가 찍는 말 - `src/content/os/{upgrade-or-full-upgrade,unpack-then-configure,apt-trust-chain}.*.mdx`
 - [ ] 푸시 때 시험 돌리기: Vercel 은 빌드만 하고 Vitest, Playwright 는 돌리지 않는다. 푸시 전 로컬 검증으로 충분한지, GitHub Actions 로 `npm run verify` 를 돌릴지 - `docs/adr/0013-vercel-deploy.md`
 - [ ] systemd 레슨에서 문서로만 확인한 것을 실제 기계에서 관찰하기: `network-online.target` 이 부팅을 늦추는 정도, `Type=notify`, `RestartSteps=` 의 쉬는 시간. 지금 PC 에는 리눅스가 없다(WSL 꺼짐) - `src/content/os/systemd-targets.*.mdx`, `systemd-service-type.*.mdx`, `systemd-restart-limits.*.mdx`
 - [ ] 윈도우 경로 레슨에서 문서로만 확인한 것을 실제 기계에서 보기: WSL 의 `/mnt/c` 와 `\\wsl$`(속도, `chmod`, 대소문자), 탐색기가 긴 경로를 여는지, ARM 윈도우의 `PROCESSOR_ARCHITECTURE` - `src/content/os/wsl-file-systems.*.mdx`, `windows-long-paths.*.mdx`, `system32-and-syswow64.*.mdx`

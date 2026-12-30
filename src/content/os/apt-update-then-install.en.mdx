@@ -1,0 +1,79 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { APT_UPDATE_THEN_INSTALL_QUIZ } from "./apt-update-then-install.quiz";
+
+Suppose you order books without asking the shop, choosing from a catalogue you picked up last month. If the catalogue is old, you do not know about new books, and you may order one that is no longer there.
+
+This is how `apt` works. `install` and `upgrade` do not ask the repository; they look only at **the list you already have**.
+
+`apt update` is the command that fetches a new list. In spite of its name, it does not upgrade a single program.
+
+## At a glance
+
+- `apt update` fetches only the list. What is installed stays as it is.
+- `apt install` and `apt upgrade` choose a version from that list, then fetch the file and install it.
+- Without a list you get `Unable to locate package`; with an old one, `404`.
+- So `update` comes first. When building a Docker image, write it **on the same line** as `install`.
+
+## Watch it work
+
+On the left (at the bottom, on a narrow screen) is my computer, and on the right (on top, on a narrow screen) the repository. Purple is a list, green is what is installed, blue is a package file, and red is a file that was asked for but is not there. Cells with a white outline were looked at or changed in this step, and `shop` is a made-up package.
+
+<Scene of="apt-update-then-install" />
+
+Four spots to watch.
+
+- [Step 1](?s=0&step=1#anim-1): with an empty list, apt says there is no such package without even asking the repository.
+- [Step 2](?s=0&step=2#anim-1): the list has arrived, but nothing is installed yet.
+- [Step 1](?s=1&step=1#anim-1): the repository has a new version, and apt says there is nothing to upgrade.
+- [Step 2](?s=2&step=2#anim-1): the file named in the list is no longer in the repository.
+
+## What is in the list
+
+| Fetched | What it holds |
+|---|---|
+| `InRelease` | the signature of the repository, and the fingerprints of the lists below |
+| `Packages` | for each package its name, its version, what has to be there as well, and where the file is, with its fingerprint |
+
+The first `apt update` in an Ubuntu 26.04 container fetched four `InRelease` files, one from each of four repositories, and thirteen `Packages` files, 29.3MB in all. They are kept in `/var/lib/apt/lists/`. Here are a few lines from the entry for `jq`.
+
+```text
+Package: jq
+Version: 1.8.1-4ubuntu2.2
+Depends: libjq1 (= 1.8.1-4ubuntu2.2), libc6 (>= 2.38), libonig5 (>= 6.8.1)
+Filename: pool/main/j/jq/jq_1.8.1-4ubuntu2.2_amd64.deb
+```
+
+`apt install jq` reads this entry to work out what else to install, and fetches the file named in `Filename`. If a list has not changed in the repository, `apt update` prints `Hit` instead of `Get` and does not fetch it again.
+
+## Telling the state of the list from the message
+
+| Message | State of the list |
+|---|---|
+| `Unable to locate package shop` | There is no list, or there is one without that name |
+| `404` with `Unable to fetch some archives` | It is old. The file it names is gone from the repository |
+| `Upgrading: 0` (`0 upgraded` on 24.04 or with `apt-get`), though you heard of a new version | It may be old |
+
+In all three cases start with `apt update`. If the first message stays, the name is wrong, or you are not using the repository that has the package. The third can also be [something kept back](/en/learn/os/upgrade-or-full-upgrade/).
+
+> When a new version comes out, Ubuntu's repositories clear away the one before it. On 2026-12-30, asking for every version of `curl` in Ubuntu 24.04 found only the very first and the current one. All those in between gave `404`.
+
+## On one line in a Docker image
+
+```dockerfile
+RUN apt-get update && apt-get install -y cron \
+    && rm -rf /var/lib/apt/lists/*
+```
+
+When Docker builds an image, it does not run unchanged lines again but uses the result from last time. Put `RUN apt-get update` on a line of its own, add one more package a few months later, and **the update line is still last time's**. You install from an old list.
+
+On one line, the list is fetched anew whenever the packages change. The `rm` at the end keeps the used list out of the image. In the container above that was about 48MB.
+
+## Check yourself
+
+<Quiz questions={APT_UPDATE_THEN_INSTALL_QUIZ} />
+
+## Sources
+
+- Debian manuals: [apt-get(8)](https://manpages.debian.org/trixie/apt/apt-get.8.en.html) (what `update` and `upgrade` do, and that `update` comes first), [sources.list(5)](https://manpages.debian.org/trixie/apt/sources.list.5.en.html).
+- Docker docs, [Building best practices](https://docs.docker.com/build/building/best-practices/), under `apt-get` (why both go in one `RUN`, and removing the lists).
+- The experiments ran in a Docker container (Ubuntu 26.04.1, `apt` 3.2.1). The number and size of the lists are those of 2026-12-30. `shop` came from a small repository inside the container, and we watched the requests that the repository received.

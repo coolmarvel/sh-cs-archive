@@ -1,0 +1,104 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { DEPENDENCY_CLOSURE_QUIZ } from "./dependency-closure.quiz";
+
+You buy flat-pack furniture, and the first line of the leaflet says "You need a screwdriver and a hammer". If there is a hammer at home, you only have to buy the screwdriver.
+
+On an empty Ubuntu we asked for `git` alone, and `apt` wanted to install fifty-three packages. Nothing is wrong. Every package has **a label that lists what it needs**, and `apt` follows the labels to the end, leaving out only what is there already.
+
+## At a glance
+
+- `apt` follows the `Depends` lines and collects what to install. It stops at what is installed already in a version that fits.
+- What you asked for and what came along are noted separately. This is used later for cleaning up.
+- There are three degrees of need: `Depends` always, `Recommends` usually, and of `Suggests` you are only told the name.
+- Configuring goes the other way round: first the ones that wait for nothing ([topological sort](/en/learn/dsa/topological-sort/)).
+
+## Watch it work
+
+In the first scene a box is a package, and an arrow means "this is needed". Orange is the one whose label is being read, blue will be installed, green is configured, and dark is installed already.
+
+The other two scenes take the wording of a label piece by piece. Green is what `apt` settles on, and red is what it leaves out.
+
+<Scene of="dependency-closure" />
+
+Four spots to watch.
+
+- [Step 3](?s=0&step=3#anim-1): the search ends where something is installed already.
+- [Step 4](?s=0&step=4#anim-1): we asked for one and get four, and three are noted as having come along.
+- [Step 2](?s=1&step=2#anim-1): if one of the two is there already, nothing more is installed.
+- [Step 4](?s=2&step=4#anim-1): one option leaves out what is merely recommended.
+
+## Reading a real label
+
+These are the lines about needs from the label that `apt show git` prints.
+
+```text
+Package: git
+Version: 1:2.53.0-1ubuntu1.2
+Depends: libc6 (>= 2.42), libcurl3t64-gnutls (>= 8.3.0), libexpat1 (>= 2.0.1),
+ libpcre2-8-0 (>= 10.34), zlib1g (>= 1:1.2.2), perl, liberror-perl,
+ git-man (>> 1:2.53.0), git-man (<< 1:2.53.0-.)
+Recommends: ca-certificates, patch, less, ssh-client
+Suggests: gettext-base, git-doc, git-email, git-gui, gitk, gitweb, git-cvs, git-svn
+```
+
+| Written | Meaning |
+|---|---|
+| `perl` | any version |
+| `libexpat1 (>= 2.0.1)` | 2.0.1 or higher |
+| `git-man (<< 1:2.53.0-.)` | lower than this; the same one will not do |
+| the `1:` in `1:2.53.0` | a number that goes up when the numbering starts over; it is compared first |
+| `cron \| anacron` | either one of the two |
+
+The form in the last row is found on the label of `logrotate`, which says `cron | anacron | cron-daemon | systemd-sysv`. It needs just one thing that calls it on time, so on a computer that has `systemd-sysv`, no `cron` is added.
+
+One of those, `cron-daemon`, is a package in name only, with no file (a virtual package). Packages that can do that job, such as `cron`, write this name in the `Provides` line of their own label.
+
+Something that is installed already is upgraded when its version is too low. That happened with `git` above: `perl` wanted a newer `perl-base` than the one that was there, so that was upgraded along with it.
+
+## Recommended ones are installed too
+
+Ubuntu installs what is in `Recommends` as well. That includes what the packages that come along recommend, so the difference is large even for `cron` and `ffmpeg`, which have no `Recommends` on their own labels. We measured in a nearly empty Ubuntu 26.04 container; on a computer that already has many things, all of these numbers are smaller.
+
+| To install | As it is | `--no-install-recommends` |
+|---|---|---|
+| `git` | 53 packages, 107 MB | 32 packages, 93.9 MB |
+| `cron` | 24 packages, 27.1 MB | 5 packages, 19.6 MB |
+| `ffmpeg` | 277 packages, 728 MB | 195 packages, 486 MB |
+| `nginx` | 2 packages, 1.9 MB | 2 packages, 1.9 MB |
+
+For `nginx` nothing is recommended, not even by what comes along, so there is no difference. The option is used to keep container images small. But know what you are leaving out.
+
+For `git` that includes `ca-certificates`, without which it cannot fetch from an `https` address, and `ssh-client`, without which it cannot reach a `git@` address. Name the ones you need and install them along with it.
+
+```bash
+apt-get install --no-install-recommends git ca-certificates
+```
+
+## Why is this installed?
+
+When you find a package you never asked for, ask who brought it. The `apt` of Ubuntu 26.04 has `why`, and the numbered lines are the reason.
+
+```text
+$ apt why less
+less:amd64 is selected for install because:
+1. git:amd64 is selected for install
+2. git:amd64 Recommends less
+```
+
+Where there is no `why`, as in Ubuntu 24.04, `apt-cache rdepends --installed less` finds the packages that have it on their label, including those that merely suggest it. `apt-mark showauto` lists everything that came along.
+
+## Why not one big bundle?
+
+If every program carried its own libraries, nothing would have to come along. But when a hole is found in `libcurl`, every program that carries it would have to be built anew. Kept apart, **only `libcurl` has to be upgraded**.
+
+The price is that everyone shares the same one, and so they clash when they want different versions. That is the story of [the next lesson](/en/learn/os/version-conflict/).
+
+## Check yourself
+
+<Quiz questions={DEPENDENCY_CLOSURE_QUIZ} />
+
+## Sources
+
+- Debian policy, [chapter 7, Declaring relationships between packages](https://www.debian.org/doc/debian-policy/ch-relationships.html) (`Depends`, `Recommends`, `Suggests`, `|`, `Provides`).
+- Debian manuals: [apt-get(8)](https://manpages.debian.org/trixie/apt/apt-get.8.en.html) (`--no-install-recommends`), [apt-cache(8)](https://manpages.debian.org/trixie/apt/apt-cache.8.en.html) (`rdepends`), [apt-mark(8)](https://manpages.debian.org/trixie/apt/apt-mark.8.en.html) (`showauto`). Ubuntu 26.04 manual, [apt(8)](https://manpages.ubuntu.com/manpages/resolute/en/man8/apt.8.html) (`why`).
+- The experiments ran in a Docker container (Ubuntu 26.04.1, `apt` 3.2.1). The numbers in the table were measured with the repositories of 2026-12-30 and shift a little as days go by.

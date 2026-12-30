@@ -1,7 +1,7 @@
 ---
 title: 세션 로그
 created: 2026-12-15
-updated: 2026-12-30
+updated: 2026-12-31
 domain: development
 ---
 
@@ -11,6 +11,19 @@ domain: development
 (커밋은 성긴 단위라 git history 를 이력 SSOT 로 삼지 않는다.)
 
 블록 형식: `## YYYY-MM-DD - 제목` 아래에 **요청/피드백, 수정, 검증, 다음** 순서로 간결하게.
+
+## 2026-12-31 - 리눅스의 apt 와 의존성 열 편 (v2.7.0, MINOR: 새 레슨 공개)
+
+- **요청/피드백**: "계속 이어서 작업해줘"(첫 요청의 이어짐). 로드맵의 다음 차례.
+- **앞 판의 확인**: v2.6.0 의 Vercel 배포가 성공했다. 운영을 브라우저로 열어 새 레슨 아홉 편의 첫 시나리오를 끝까지 넘겨 봄(콘솔 오류 0).
+- **새 레슨 10편**(`src/content/os/linux-packages.group.ts`): `deb-package-inside`, `unpack-then-configure`, `apt-update-then-install`, `apt-trust-chain`, `dependency-closure`, `version-conflict`, `candidate-version`, `upgrade-or-full-upgrade`, `conffile-three-way`, `remove-purge-autoremove`. 리눅스 아래에 새 층 `packages`("패키지")를 둠. 작은 레슨 474편, 공개 레슨 총 **475개**.
+- **모형**: 깔 것을 모으고 차리는 차례(`dependency-closure/frames.ts`), 모두에게 맞는 판 찾기(`version-conflict/frames.ts`), 후보 고르기(`candidate-version/frames.ts`), 닿지 않는 것 고르기(`remove-purge-autoremove/frames.ts`)를 실제로 돌려 단계를 만든다. 지어낸 패키지(`shop`, `cart`, `libcoin1`)로 작은 저장소를 만들어 진짜 apt 의 답과 견줌.
+- **실험**: 우분투 26.04 와 24.04 컨테이너에서 서른네 번, 재대조에서 쉰여섯 번 더. 작은 저장소를 만들어 서명과 목록과 패키지를 하나씩 바꿔치기하고, 우분투의 진짜 저장소에서 깔고 올리고 지워 봄.
+- **독립 재대조**: 레슨을 쓰지 않은 에이전트 둘이 나누어 60곳을 짚었다(틀린 사실 12, 빠진 조건 22, 오해할 말 8, 다듬기 18). 모두 고침. 큰 것: 터미널에서 친 `apt` 는 잠금이 풀릴 때까지 기다린다(2분은 터미널이 아닐 때), `dpkg --audit` 은 하다 만 것만 보여 주고 `rc` 는 보여 주지 않는다, 바뀐 패키지의 크기부터 다르면 `Hash Sum mismatch` 가 아니라 `File has unexpected size` 다, `trusted.gpg.d` 의 열쇠는 `Signed-By` 가 없는 저장소에만 통한다, `Trusted: yes` 는 서명 확인만 끄고 지문은 그대로 견준다, 점수가 1000 에 못 미쳐도 판을 직접 대면 내린다, `NotAutomatic` 만 적힌 저장소는 1 이고 `ButAutomaticUpgrades` 까지 있어야 100 이다, 24.04 는 남겨 둔 패키지를 다른 말로 알린다, `needrestart` 는 24.04 부터 서비스를 스스로 다시 띄운다, 답이 둘로 읽히던 퀴즈 한 문항
+- **이어 준 링크**: crontab 의 자리, 서비스의 계정, systemd 의 드롭인, 디렉터리의 쓰임, 지웠는데 열려 있는 파일, sudoers, `PATH` 뒤지기, 위상 정렬에서 새 레슨으로.
+- **검증**(작업 컨테이너): 훅 31, 타입, 린트, 서식, Vitest 518파일 4,442건, 빌드 21.4초(메모리 꼭대기 1,371MB), e2e 1,134건 가운데 통과 1,127, 건너뜀 7, 실패 0(11.8분). 그림 검사는 장면 475개에서 걸린 것 0. 눈으로 본 것: 데스크톱은 새 레슨 열 편의 장면과 표, 묶음 쪽과 층 쪽, 링크를 이은 옛 레슨 넷, 영어 레슨 셋. 휴대폰은 열 쪽(영어 셋 포함)과 답을 연 퀴즈 둘
+- **검증에서 걸려 고친 것**: 쪽을 눈으로 보다가 휴대폰 표의 좁은 칸에 24.04 의 말(`0 upgraded`)이 끼어 줄이 어색하게 갈라지던 것을 표 아래 문단으로 옮김(두 언어). 전체 검사에서 걸린 것은 없음
+- **다음**: 윈도우의 NTFS 권한과 링크.
 
 ## 2026-12-30 - 리눅스의 사용자와 그룹과 sudo 아홉 편 (v2.6.0, MINOR: 새 레슨 공개)
 

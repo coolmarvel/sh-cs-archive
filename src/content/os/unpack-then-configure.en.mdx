@@ -1,0 +1,97 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { UNPACK_THEN_CONFIGURE_QUIZ } from "./unpack-then-configure.quiz";
+
+Carrying things into a new home is not the same as setting them up. The fridge may stand in the kitchen, but until the power is on you cannot use it.
+
+Installing a package takes two steps as well: **unpack** puts the files in place, and **configure** gets them ready for use. When an installation stops halfway, it is usually somewhere between the two.
+
+## At a glance
+
+- Unpacking places the files. Configuring goes on to run the `postinst` script and makes the package usable.
+- Configuring works only when **what the package relies on is configured first**.
+- `dpkg` installs just the file you give it. Fetching what is missing from the repository is the job of `apt`.
+- If it was cut off, `dpkg --configure -a` finishes the configuring that is left.
+
+## Watch it work
+
+The command is at the top, and each row below it is one package. From left to right come unpacking, configuring and the status that `dpkg` keeps. Blue is what is happening now, green is done, orange is unpacked only, and red was refused or cut off.
+
+<Scene of="unpack-then-configure" />
+
+Four spots to watch.
+
+- [Step 3](?s=0&step=3#anim-1): once both are unpacked, the one that relies on nothing is configured first.
+- [Step 1](?s=1&step=1#anim-1): unpacking worked, but configuring is refused.
+- [Step 5](?s=1&step=5#anim-1): the missing piece arrives, and the waiting configuration goes ahead.
+- [Step 2](?s=2&step=2#anim-1): if `dpkg` was cut off midway, `apt` installs nothing else either.
+
+## Reading the status
+
+The two letters at the start of a line of `dpkg -l` are the status. The first is what is wanted, the second is how things are now.
+
+| Letters | Meaning |
+|---|---|
+| `un` | not installed |
+| `iU` | unpacked only |
+| `iF` | configuring failed or was cut off |
+| `ii` | installed |
+| `rc` | removed, with only the settings files left |
+
+To see only what was left half done, use `dpkg --audit`. It names the packages at `iU` or `iF` and says how to fix them; if it says nothing, nothing was left half done. `rc` is not a fault, so it does not show up.
+
+> While a package is only unpacked, its settings files do not have their real names yet. After just unpacking `cron-daemon-common` there is no `/etc/crontab`, only `/etc/crontab.dpkg-new`. Giving it the real name is part of configuring.
+
+## With dpkg and with apt
+
+Install a downloaded file with `dpkg -i`, and nothing goes looking for what it relies on. Here are a few lines of what we got from installing `logrotate` this way and then calling it.
+
+```text
+dpkg: dependency problems prevent configuration of logrotate:
+ logrotate depends on libpopt0 (>= 1.14); however:
+  Package libpopt0 is not installed.
+
+logrotate: error while loading shared libraries: libpopt.so.0: cannot open shared object file: No such file or directory
+```
+
+The file is in place, so you can call it, but it cannot start without the library it uses. `apt --fix-broken install` fetches what is missing from the repository and finishes the configuring.
+
+Use `apt install ./logrotate_3.22.0-1build1_amd64.deb` in the first place, and `apt` installs what it relies on as well. The `./` says that this is a file and not a name in the repository.
+
+## When configuring fails
+
+```text
+Setting up bad (1.0) ...
+no disk
+dpkg: error processing package bad (--configure):
+ old bad package postinst maintainer script subprocess failed with exit status 3
+```
+
+This comes from installing a made-up package called `bad` on Ubuntu 26.04, and the wording of the fourth line varies a little between versions. All `dpkg` can say is that the script failed. **The reason is in the line just above**: here it is `no disk`.
+
+1. Fix the reason given above.
+2. Configure again with `dpkg --configure -a`. The script runs again from the top.
+3. If you cannot fix it, remove the package with `apt remove bad`.
+
+Leave it as it is, and every time you install something else `apt` tries to configure `bad` again. Unlike after an interruption, what you asked for is installed, but the command ends with the same error each time.
+
+## When it says it is locked
+
+```text
+E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 70 (apt-get)
+```
+
+Two installations at once would tangle the lists, so the second is held off until the first is done. Another window or an automatic update is at work, and **if you wait, the lock is released**.
+
+The `apt` of Ubuntu 24.04 and 26.04 prints `Waiting for cache lock` and waits by itself: on a terminal until the lock is released, and anywhere else, such as in a script, for up to two minutes. It is `apt-get` that gives the error above at once. In a script, add `-o DPkg::Lock::Timeout=120` to make it wait.
+
+Do not follow advice to delete the lock file. The file is always there, even when nobody uses it; what blocks you is not the file but the process holding it. When we deleted it, two `dpkg` ran at the same time, and a package whose script had ended well was left at `iF`.
+
+## Check yourself
+
+<Quiz questions={UNPACK_THEN_CONFIGURE_QUIZ} />
+
+## Sources
+
+- Debian manuals: [dpkg(1)](https://manpages.debian.org/trixie/dpkg/dpkg.1.en.html) (names of the states, `--configure -a`, `--audit`), [apt-get(8)](https://manpages.debian.org/trixie/apt/apt-get.8.en.html) (`--fix-broken`).
+- Debian policy, [6.6 Details of unpack phase, 6.7 Details of configuration](https://www.debian.org/doc/debian-policy/ch-maintainerscripts.html) (the order of unpacking and configuring), [7.2 Binary Dependencies](https://www.debian.org/doc/debian-policy/ch-relationships.html) (`Depends` counts before configuring, `Pre-Depends` before unpacking).
+- The experiments ran in a Docker container (Ubuntu 26.04.1, `apt` 3.2.1, `dpkg` 1.23.7). Made-up packages such as `shop` and `bad` came from a small repository inside the container.

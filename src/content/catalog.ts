@@ -50,6 +50,7 @@ import { LINUX_FD_PIPES_GROUP } from "./os/linux-fd-pipes.group";
 import { LINUX_SIGNALS_GROUP } from "./os/linux-signals.group";
 import { LINUX_ENVIRONMENT_GROUP } from "./os/linux-environment.group";
 import { LINUX_USERS_GROUP } from "./os/linux-users.group";
+import { LINUX_PACKAGES_GROUP } from "./os/linux-packages.group";
 import { SYSTEMD_GROUP } from "./os/systemd.group";
 import { CRON_GROUP } from "./os/cron.group";
 import { WINDOWS_PATHS_GROUP } from "./os/windows-paths.group";
@@ -138,8 +139,8 @@ export const TOPICS: readonly Topic[] = [
         "linux",
         { ko: "리눅스", en: "Linux" },
         {
-          ko: "리눅스의 파일 시스템, 입출력, 프로세스, 셸과 환경 변수, 사용자와 sudo, 서비스와 예약 작업",
-          en: "Linux file systems, I/O, processes, the shell and environment variables, users and sudo, services and scheduled jobs",
+          ko: "리눅스의 파일 시스템, 입출력, 프로세스, 셸과 환경 변수, 사용자와 sudo, 패키지, 서비스와 예약 작업",
+          en: "Linux file systems, I/O, processes, the shell and environment variables, users and sudo, packages, services and scheduled jobs",
         },
         [
           group(
@@ -183,6 +184,15 @@ export const TOPICS: readonly Topic[] = [
               en: "Numbers of users and groups, sudo, accounts for services and containers, and root's power in pieces",
             },
             [LINUX_USERS_GROUP],
+          ),
+          group(
+            "packages",
+            { ko: "패키지", en: "Packages" },
+            {
+              ko: "프로그램을 깔고 올리고 지울 때 apt 와 dpkg 가 하는 일",
+              en: "What apt and dpkg do when you install, upgrade and remove programs",
+            },
+            [LINUX_PACKAGES_GROUP],
           ),
           group(
             "system",
