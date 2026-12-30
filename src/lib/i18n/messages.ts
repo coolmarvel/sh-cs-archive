@@ -95,7 +95,8 @@ const ko = {
     title: "확인 퀴즈",
     question: (n: number, total: number) => `문제 ${n} / ${total}`,
     correct: "맞았습니다.",
-    wrong: (answer: string) => `틀렸습니다. 정답은 ${answer} 입니다.`,
+    // 정답 보기는 낱말일 때도 문장일 때도 있다. 쌍점 뒤에 두면 둘 다 자연스럽고 마침표가 겹치지 않는다
+    wrong: (answer: string) => `틀렸습니다. 정답: ${answer}`,
     score: (right: number, answered: number, total: number) =>
       `맞힌 문제 ${right}개, 푼 문제 ${answered} / ${total}`,
     retry: "다시 풀기",
@@ -211,7 +212,7 @@ const en: Messages = {
     title: "Check quiz",
     question: (n: number, total: number) => `Question ${n} / ${total}`,
     correct: "Correct.",
-    wrong: (answer: string) => `Not quite. The answer is ${answer}.`,
+    wrong: (answer: string) => `Not quite. Answer: ${answer}`,
     score: (right: number, answered: number, total: number) =>
       `${right} correct, ${answered} / ${total} answered`,
     retry: "Try again",

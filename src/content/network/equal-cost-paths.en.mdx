@@ -1,0 +1,109 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { EQUAL_COST_PATHS_QUIZ } from "./equal-cost-paths.quiz";
+
+If two checkouts are open and both lines are equally long, it would be a waste for everyone to stand in one of them. But splitting one shopper's cart between the two lines would only make trouble, since the bags have to be brought back together.
+
+Routers sometimes find two paths that cost exactly the same. They use both, yet **all packets of one connection take the same path**. This lesson shows how they manage that without writing down a single connection.
+
+## At a glance
+
+- If two paths to a destination cost the same, the routing table holds two next hops for that one destination.
+- The router works out a value from the addresses and ports of a packet and picks the path by it. The same connection always gives the same value, and so the same path.
+- Many connections spread evenly over the paths. **One connection is never faster than one path.**
+- If a path goes down, the connections on it move over. Some that used a healthy path may move as well.
+
+## Watch it work
+
+Packets from the PC reach the router R and go on to the server through A or B. Blue is a connection that goes through A, violet one that goes through B. An orange pill is the cost of a path, and a faded router is the side not in use at that moment.
+
+A white outline marks the packet being sent and the row of its connection. The sum in the scene is kept small, so that its value falls between 0 and 99. Real routers use far larger numbers.
+
+In "When a path drops", each small cell is one connection, and the number inside is its value. Teal is the third path, C, a cross marks a path that is down, and a white outline a connection whose path has changed. The pill below counts the connections that moved, and green means that none was cut off.
+
+<Scene of="equal-cost-paths" />
+
+Four spots to watch.
+
+- [Step 3](?s=0&step=3#anim-1): the next packet of the same connection has the same value, so it takes A again.
+- [Step 1](?s=1&step=1#anim-1): with only the addresses in the sum, all six connections crowd onto one path.
+- [Step 3](?s=1&step=3#anim-1): with a single connection, only one of the two paths is used.
+- [Step 4](?s=2&step=4#anim-1): C is the one that went down, yet some connections on B move too.
+
+## One destination, two next hops
+
+When the cost is the same, neither path is better. [OSPF](/en/learn/network/link-state/) does not have to throw one away: it can keep both. Sharing the load like this is called **ECMP**, equal-cost multi-path.
+
+Here is R, a Linux router, with both paths in its table.
+
+```text
+$ ip route show 10.9.0.0/24
+10.9.0.0/24
+	nexthop via 10.0.1.2 dev to-a weight 1
+	nexthop via 10.0.2.2 dev to-b weight 1
+```
+
+There is one destination and there are two `nexthop` lines. The `weight` is the share each one takes, and with 1 and 1 they take half each. When I changed one of them to 2 and counted again, 300 connections split into 196 and 104.
+
+## A value picks the path
+
+What the router looks at is the head of the packet. It mixes five things into one number: the source address, the destination address, the protocol, the source port and the destination port. Packets that travel together are called a **flow**, and here a flow means all packets that agree in these five.
+
+The same input always gives the same number. So every packet of a connection takes the same path, and the router **does not have to remember any connection**. The numbers are spread evenly, so with many connections each path gets a similar share.
+
+| What I tried on a Linux router | Through A | Through B |
+|---|---|---|
+| Asked about 200 connections that differ only in the source port | 101 | 99 |
+| Asked about one connection 20 times | 20 times | 0 times |
+| Really sent 30 flows of ten packets each | 14 flows | 16 flows |
+
+Of the 30 flows that were really sent, not one showed up on both paths.
+
+## What goes into the sum
+
+That is a setting of the router. Linux starts with **the two addresses only**, and to add the ports, `net.ipv4.fib_multipath_hash_policy` has to be changed to 1. The numbers below went through A and through B.
+
+| What goes in | 200 connections from one PC to one server | 199 PCs with different addresses |
+|---|---|---|
+| The two addresses | 200, 0 | 105, 94 |
+| Addresses, protocol and ports | 101, 99 | 103, 96 |
+
+With many customers, the addresses alone spread the load well. But where two servers open a lot of connections to each other, all of them crowd onto one path.
+
+> Adding the ports is not always better. Only the first piece of a [fragmented packet](/en/learn/network/ip-id-and-fragility/) carries them, so on some routers the first piece and the rest can take different paths. The Linux I tested leaves the ports out for all pieces, so they stayed together but sometimes parted from the whole packets of the same flow.
+
+## One connection, one path
+
+Two paths of 100 Mbit/s do not give 200 Mbit/s to a connection that sends one file, because one flow uses only one path. One connection sending 5 MB took 0.45 seconds, which is 93 Mbit/s.
+
+With few flows, the split is not even either. I opened two connections at once, 5 MB each, ten times. Six times they took different paths and finished in 0.45 seconds, and four times both landed on the same path and needed 0.89.
+
+ECMP divides **the number of flows** and does not look at how much each one sends.
+
+So why not send packets in turns, one here and one there? The [next lesson](/en/learn/network/packet-by-packet/) shows why routers avoid that.
+
+## When a path is added or lost
+
+Linux cuts the range of values into as many stretches as there are paths, one for each. When the number of paths changes, the range is cut again, and **connections that a border has passed over** move too. I counted with 300 connections.
+
+| What changed | Connections that moved |
+|---|---|
+| The middle one of three paths was lost | 88, all of them on that path before |
+| One more was added after two | 147 |
+
+By the sums in RFC 2992, this method moves between a quarter and a half of them. Picking by the remainder after dividing by the number of paths moves more: when one of three is lost, two thirds.
+
+Moving does not normally cut anything off. The routers in the middle know no connections, and the two ends do not know that the path has changed. It can break, though, if each path has its own [firewall that remembers connections](/en/learn/network/stateful-return-path/) or leads to [a different server](/en/learn/network/anycast/).
+
+> To move fewer, the values can be cut into many small cells with a path written in each. When a path is lost, only the cells that name it are rewritten. On Linux this can be chosen under the name `resilient`.
+
+## Check yourself
+
+<Quiz questions={EQUAL_COST_PATHS_QUIZ} />
+
+## Sources
+
+- [RFC 2992](https://www.rfc-editor.org/rfc/rfc2992). Giving each next hop a stretch of the values (section 1), and how many flows move when the number of paths changes (sections 2.2 and 3).
+- [RFC 2991](https://www.rfc-editor.org/rfc/rfc2991), section 3. That what counts as a flow may differ between routers, and that fragments may lack the ports.
+- [RFC 2328](https://www.rfc-editor.org/rfc/rfc2328), section 16.8. OSPF keeps paths of equal cost side by side.
+- Linux kernel 7.3 documentation on [fib_multipath_hash_policy](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html) (default 0) and [Resilient Next-hop Groups](https://www.kernel.org/doc/html/v7.3/networking/nexthop-group-resilient.html), and `nexthop` and `weight` in [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html).
+- The numbers come from a Docker container with no outside network (Linux 7.0), with routers built as network namespaces. For the connections in the tables, I asked the router which path it would take while changing the port or the address (`ip route get`). Only the 30 flows were real UDP packets. For the speeds, both paths were held at 100 Mbit/s and the data was sent over TCP, with the router looking only at the five values written in each packet. 5 MB here means 5,242,880 bytes.

@@ -25,7 +25,7 @@ import { fitSize, textUnits, type Point } from "./view";
 const n1 = (v: number) => Math.round(v * 10) / 10;
 
 /** 글자의 세로 가운데를 y 에 맞추려고 밑줄을 내리는 양 (대문자 높이의 절반) */
-const DROP = 0.354;
+export const DROP = 0.354;
 
 /** 자리와, 몇 박자 늦게 움직이나. 값이 바뀌면 stage.css 의 전환이 이어서 옮긴다 */
 export const place = (x: number, y: number, after = 0): CSSProperties =>

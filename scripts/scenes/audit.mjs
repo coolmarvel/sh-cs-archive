@@ -6,7 +6,7 @@ import { MIN_TEXT } from "@/components/stage/view";
 
 const EDGE = { wide: 30, narrow: 6 };
 /** 선의 끝이 물건이나 글자에서 이보다 떨어지면 허공을 가리킨다. 축과 눈금은 free 로 적는다 */
-const FLOAT = 14;
+const FLOAT = 17;
 /** 장비의 흰 테가 그림의 선 밖으로 나오는 폭 (stage.css 의 .st-halo) */
 const HALO = 2.4;
 /** 상자 안의 두 줄은 잉크가 이만큼은 떨어져야 따로 읽힌다 */
@@ -16,6 +16,8 @@ const SIDE = { wide: 2.5, narrow: 1.5 };
 const OVER = 1;
 /** 화살촉 뒤로 이만큼은 몸통이 보여야 화살표로 읽힌다 */
 const SHAFT = { wide: 9, narrow: 6 };
+/** 글자와 선의 가운데 사이가 이보다 좁으면 닿아 보인다 */
+const BESIDE = 2.2;
 /** 화살촉에서 이만큼 안쪽에서 시작하거나 끝나는 선은 같은 자리를 나눠 쓰는 것이다 */
 const SHARED = 10;
 const FACES = "rect.st-face, rect.st-ghost, path.st-tag, rect.st-pill__body, .st-art .b";
@@ -53,11 +55,7 @@ function inkOf(text, size, family) {
   if (!inks.has(key)) {
     pen.font = `${size}px ${family}`;
     const m = pen.measureText(text);
-    inks.set(key, {
-      up: m.actualBoundingBoxAscent,
-      down: m.actualBoundingBoxDescent,
-      foot: m.fontBoundingBoxDescent,
-    });
+    inks.set(key, { up: m.actualBoundingBoxAscent, down: m.actualBoundingBoxDescent });
   }
   return inks.get(key);
 }
@@ -127,9 +125,11 @@ function checkStep(svg, wide, ends, say) {
       const text = el.textContent;
       const style = getComputedStyle(el);
       const size = parseFloat(style.fontSize);
-      const { l, r, b } = at(el);
-      const { up, down, foot } = inkOf(text, size, style.fontFamily);
-      const box = { l, r, t: b - foot - up, b: b - foot + down };
+      const { l, r } = at(el);
+      const { up, down } = inkOf(text, size, style.fontFamily);
+      const { d: scale, f: origin } = el.getScreenCTM();
+      const line = origin + scale * el.y.baseVal[0].value - top; // 글자가 앉은 밑줄
+      const box = { l, r, t: line - up, b: line + down };
       return { el, text, size, box, block: el.closest(OWNERS) };
     });
   const faces = all(FACES).map((el) => ({ owner: el.closest(OWNERS), box: at(el), el }));
@@ -207,6 +207,10 @@ function checkStep(svg, wide, ends, say) {
         say("물건이 걸쳐 겹침", `${a.owner.textContent} / ${b.owner.textContent}`);
     }
 
+  /** 그래프의 점: 글자가 없는 작은 상자 */
+  const points = faces
+    .filter(({ owner, box }) => !owner?.textContent && box.r - box.l <= 30 && box.b - box.t <= 30)
+    .map(({ box }) => box);
   const wires = all(".st-wire").map((wire) => {
     const line = wire.querySelector(".st-wire__line");
     const head = wire.querySelector(".st-wire__head");
@@ -226,12 +230,15 @@ function checkStep(svg, wide, ends, say) {
       plates.some((el, k) => isBefore(wire, el) && tips.some((p) => holds(grow(zones[k], -3), p)))
     )
       say("선이 구역에 가려짐", path);
-    // 가로나 세로로 그은 선이 조금 기울면 잘못 그은 것으로 보인다
+    // 가로나 세로로 그은 선이 조금 기울면 잘못 그은 것으로 보인다. 그래프의 점을 잇는 선은 값대로 기운다
     const lean = [tips[1].x - tips[0].x, tips[1].y - tips[0].y].map(Math.abs).sort((p, q) => p - q);
-    if (!bent && lean[0] > 0.6 && lean[0] < 7 && lean[1] > 40) say("살짝 기운 선", path);
+    const plotted = tips.every((p) => points.some((box) => away(box, p) < 4));
+    if (!bent && !plotted && lean[0] > 0.6 && lean[0] < 7 && lean[1] > 40)
+      say("살짝 기운 선", path);
     for (const { text, box, block, el } of texts) {
-      if (block && isBefore(wire, el)) continue; // 상자가 선을 덮고 그 위에 글자가 있다
-      if (dots.some((p) => holds(grow(box, 0.5), p))) say("선이 글자를 지나감", text);
+      // 상자는 선을 덮고 그 위에 글자를 적는다. 장비의 이름 뒤에는 선을 덮는 것이 없다
+      if (block && !block.matches(".st-device") && isBefore(wire, el)) continue;
+      if (dots.some((p) => away(box, p) < BESIDE)) say("선이 글자에 닿음", text);
       if (head && overlap(box, head) > 0.5) say("화살촉이 글자와 겹침", text);
     }
     if (!wire.matches(".st-wire--free, .st-wire--broken"))

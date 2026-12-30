@@ -1,0 +1,98 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { ANYCAST_QUIZ } from "./anycast.quiz";
+
+Some phone numbers work the same from anywhere in the country. Call from Seoul and someone in Seoul picks up, call from Busan and someone in Busan does. Callers need to know a single number, and the phone company decides where the call goes.
+
+On the Internet, too, **the very same IP address can be placed in several locations**. Routers decide which one you reach. This is called anycast.
+
+## At a glance
+
+- Several places announce the same address to the networks next to them. Each network picks the one path that is best for it, so different customers reach different places.
+- If the path to one place disappears, traffic moves to one that is left. Customers keep using the same address.
+- TCP connections that were open are cut. The server now being reached knows nothing about them.
+- If only the server stops while its router keeps announcing, nobody moves. **The announcement has to go away as well.**
+
+## Watch it work
+
+At the far left is Seoul, at the far right London, and both have the same address. Each picture stands for a server together with the router in front of it, and both sites use the network number 64504.
+
+The two clouds in between are networks numbered 64502 and 64505, with customers A and B attached. The two tables below are the paths each network knows.
+
+Violet is news passed to a neighbor, and the numbers in it are [the list of networks on the way](/en/learn/network/path-vector/). Orange is the path a customer's question took, and green is the chosen path, the server that answered and its answer. A white outline marks where the asking and answering happens now.
+
+Red is a broken link, a stopped server, an answer that says "reset" (RST), or a refusal. The teal pill is customer A's connection, which only Seoul remembers.
+
+<Scene of="anycast" />
+
+Four spots to watch.
+
+- [Step 3](?s=0&step=3#anim-1): each network picks the path with the shorter list of numbers.
+- [Step 2](?s=1&step=2#anim-1): the next segment lands in London and the connection is cut.
+- [Step 1](?s=2&step=1#anim-1): the server has stopped, yet questions still go to Seoul.
+- [Step 2](?s=2&step=2#anim-1): once the announcement is taken back, the path leaves the tables.
+
+## The routes do the choosing
+
+Seoul and London each announced `203.0.113.0/24`. The network of customer A knows two paths. I left out the header.
+
+```text
+ *>  203.0.113.0/24   10.0.1.1                 0             0 64504 i
+ *                    10.0.12.2                              0 64505 64504 i
+```
+
+The first line, marked with `>`, is the chosen one. It has a single number, so it is shorter than the line below with two. To the router these are just **two paths to one destination**, and it does not know that different machines stand at the ends.
+
+So "closest" is not a distance on a map. It is the place that [the rules for choosing routes](/en/learn/network/routing-policy/) picked. Because of contracts, traffic sometimes crosses an ocean when the next city would have done.
+
+That is also why the two servers have to be kept in step and **give the same answer**: neither the customer nor the server can choose which one is reached.
+
+> From the outside it looks the same as [a route hijack](/en/learn/network/route-hijack/): two places announce one address. The difference is that the owner of the address does it on purpose.
+
+## When something fails
+
+I made several things fail while A and B kept asking.
+
+| What happened | Customer A | Customer B |
+|---|---|---|
+| At the start | Seoul answers | London answers |
+| The link to Seoul breaks | The path changes after 0.07 s and London answers | no change |
+| The link is joined again | Back to Seoul | no change |
+| Only the server program in Seoul stops | Still goes to Seoul and is refused | no change |
+| Seoul takes its announcement back | The path changes after 0.12 s and London answers | no change |
+
+In the fourth row it is the machine in Seoul that refuses. No program is there to take the question, but the machine is alive and [refuses at once](/en/learn/network/connection-refused/), over TCP and UDP alike. Over UDP, though, only a [socket whose peer is fixed](/en/learn/network/udp-sockets/) hears it, and any other waits as if no answer had come.
+
+Another method hands out a nearby address when a name is looked up. But as long as a customer [remembers the old address](/en/learn/network/dns-ttl-and-cache/), it does not move. Here the address stays the same, so nothing remembered gets in the way.
+
+In this test the router saw at once that its card had gone down. If the light on the card stays on, [noticing takes far longer](/en/learn/network/noticing-a-dead-link/).
+
+## Open connections cannot follow
+
+Customer A opened a TCP connection to Seoul and exchanged a few words, and then I cut the link. The path moved to London at once, but the next words ended in the error `Connection reset by peer`. London has neither the [sequence numbers](/en/learn/network/sequence-and-ack/) of that connection nor what was said so far, so all it can answer is "reset".
+
+| What you do | With anycast |
+|---|---|
+| Ask once, answer once, like an ordinary DNS query | Fits well. The next question may land elsewhere |
+| Short TCP connections | They work. Only those caught by a change of route are cut |
+| Connections that stay open for long | Cut whenever the path leads to another server. Be ready to connect again |
+
+Take care when [a router that spreads traffic over equal paths](/en/learn/network/equal-cost-paths/) stands in front and the paths lead to different servers. Splitting by flow is fine as long as the paths stay the same. Sending packets in turns scatters the pieces of one connection over two servers.
+
+## A sick server must stop announcing
+
+Traffic follows what routers announce, and a router does not know whether the server answers. So the two are tied together: something watches the server, and when it does not answer, **the news is taken back**. That way no customer is called to a place where the server is dead.
+
+Taking news back and announcing it again in quick turns shakes the tables of other networks too. So there is a pause before the address is announced again.
+
+Well-known users of anycast are the [root servers](/en/learn/network/dns-tree-and-zones/) of DNS. They have only thirteen sets of addresses, but by the end of 2007 at least ten of the thirteen were already spread over several places. At the end of 2026 all thirteen are, at more than 1,500 sites in total.
+
+## Check yourself
+
+<Quiz questions={ANYCAST_QUIZ} />
+
+## Sources
+
+- [RFC 4786](https://www.rfc-editor.org/rfc/rfc4786). Tying the news to the health of the server (section 4.4.1), equal-cost paths and anycast (section 4.4.3), keeping the places in step (section 4.6).
+- [RFC 7094](https://www.rfc-editor.org/rfc/rfc7094). Anycast for the root servers (section 1), why protocols that remember state get cut (sections 3.1 and 4.2), and its use for short TCP connections all the same (section 4.5).
+- [root-servers.org](https://root-servers.org/). The number of root server sites (as of December 30, 2026).
+- The table and the times come from two servers and two networks built as network namespaces in a Docker container with no outside network (Linux 7.0, FRR 10.3). Questions were sent over UDP, and also over TCP when only the server program was stopped. The BGP message interval was cut to 3 seconds and the time to declare a neighbor dead to 9.

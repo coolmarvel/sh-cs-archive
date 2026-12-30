@@ -219,7 +219,7 @@ function actors(s: WaitGraphState, v: StageView, ko: boolean) {
           const cx = v.cx;
           const cy = zoneY + v.pick(14, 12);
           lx += lx < cx ? -v.pick(36, 28) : v.pick(36, 28);
-          ly += ly < cy ? -v.pick(12, 10) : v.pick(12, 10);
+          ly += ly < cy ? -v.pick(12, 15) : v.pick(12, 15);
         } else if (s.mode === "multi-instance") {
           if (Math.abs(a.y - b.y) < 10) {
             ly -= 18;

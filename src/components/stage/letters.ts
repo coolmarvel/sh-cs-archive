@@ -25,3 +25,7 @@ export function textUnits(text: string, mono = false): number {
   }
   return units;
 }
+
+/** 밑줄 아래로 내려오는 높이 (em). 한글은 조금, g, p, y 처럼 꼬리가 있는 글자는 더 내려온다 */
+export const textSink = (text: string): number =>
+  /[gjpqyQ,;()[\]{}|/@_]/.test(text) ? 0.18 : 0.08;

@@ -1,0 +1,85 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { PACKET_BY_PACKET_QUIZ } from "./packet-by-packet.quiz";
+
+You hand eight numbered books to two couriers, one book to each in turn. One takes the fast road, the other a jammed one. Books 1, 3, 5 and 7 are already there and number 2 is not, so the person at the other end thinks number 2 is lost.
+
+The same happens when two paths cost the same and packets are sent over them in turns. **Nothing has been lost**, yet packets are sent again and the sender slows down.
+
+## At a glance
+
+- Sending packets in turns lets even a single connection use both paths. If both take equally long, it is nearly twice as fast.
+- If one path takes longer, packets that left later arrive first. The receiver keeps asking for the missing number.
+- After three repeats of the same reply, the sender **takes the packet for lost**, sends it again and slows down.
+- That is why routers usually pick a path [per flow](/en/learn/network/equal-cost-paths/) and not per packet.
+
+## Watch it work
+
+The two bands are the paths A and B, and packets travel from left to right. Blue packets were sent by A, violet ones by B, and the number inside is the packet's number. The cells below the bands show the packets in the order they arrived.
+
+The row under that is the number the receiver asked for next. Gray is something said for the first time, orange the same thing said again. Red is a packet sent again for nothing and the reduced amount, and a white outline marks a packet that has just arrived or has just been sent again.
+
+In "Equal delay", the pill at the bottom is the time gone by. In one tick one packet leaves on each path, and the pill turns green when all have arrived. "One path per flow" only shows the order of arrival for each flow, and there green means that nothing was out of order.
+
+<Scene of="packet-by-packet" />
+
+Four spots to watch.
+
+- [Step 3](?s=0&step=3#anim-1): when both paths take equally long, taking turns finishes sooner.
+- [Step 3](?s=1&step=3#anim-1): the same reply, asking for 2, piles up three times.
+- [Step 6](?s=1&step=6#anim-1): nothing was lost, yet something was sent again.
+- [Step 2](?s=2&step=2#anim-1): split by flow, the order holds even with a slow path in the mix.
+
+## How much slower
+
+I sent 5 MB over two paths of 100 Mbit/s. A stayed at 5 ms, B was made slower than that, and no packet was ever lost. With A alone it takes 0.45 seconds.
+
+| Difference between the paths | Time when taking turns | Compared with one path alone |
+|---|---|---|
+| none | 0.24 s | faster all 20 times |
+| 3 ms | 0.49 to 0.84 s | slower all 20 times |
+| 5 ms | 0.26 to 0.35 s, once 0.95 s | faster 19 times |
+| 10 ms | 3.37 to 6.34 s, twice about 0.5 s | slower all 20 times |
+| 20 ms | 21.1 to 37.1 s | slower all 5 times |
+
+When both take equally long, it is nearly twice as fast. A difference of 3 ms was already a loss, 5 ms was a gain again, and at 10 ms it was mostly more than seven times slower.
+
+Even under the same conditions the times differ a lot, at 10 ms by more than a factor of ten. The biggest problem is that **you cannot tell in advance whether you win or lose**.
+
+## Why it looks like a loss
+
+TCP replies with [the number after the last one it has without a gap](/en/learn/network/retransmission/). If 3 comes after 1, all it can do is ask for 2 again. The sender learns that later packets are arriving, but not whether 2 is gone or just late.
+
+Waiting long means repairing a real loss late, and acting at once means mistaking a late packet for a lost one. The standard drew the line at **three** repeats. If two packets overtake, nothing happens, and if three do, the packet is sent again.
+
+To TCP, a loss is also a sign of a jam, so it cuts [the amount it sends at a time](/en/learn/network/fast-recovery/) as well.
+
+In the slow runs with a difference of 10 ms, only about one packet in ten was sent again. But the amount sent at a time never got much past **12 segments**. With one path alone it was about 150.
+
+> The scene follows the basic standard: send again after three repeats and halve the amount. The Linux used for the times above waits a little longer for a late packet, and longer still once it learns that something was sent again for nothing (RACK). It was this slow all the same.
+
+## Other trouble with taking turns
+
+Order is not the only problem. There are two more.
+
+- If the paths differ in [the largest packet they can carry](/en/learn/network/icmp-pmtud/), the right size changes from packet to packet.
+- `ping` and `traceroute` measure a different path with every packet, so it is hard to tell where the fault is.
+
+The second one remains even when paths are picked per flow. The [next lesson](/en/learn/network/forked-traceroute/) is about that.
+
+## Where it is done anyway
+
+If one connection has to be faster than one link, and both paths take almost exactly as long, packets may still be sent in turns. `balance-rr`, one of the modes for joining several network cards on Linux, does so.
+
+The kernel documentation calls it the only mode that lets a single connection use more than one card. It also names the price: packets arrive **out of order**, and TCP often sends them again. The usual way to move a big file faster is to open several connections.
+
+## Check yourself
+
+<Quiz questions={PACKET_BY_PACKET_QUIZ} />
+
+## Sources
+
+- [RFC 2991](https://www.rfc-editor.org/rfc/rfc2991), section 2. Three problems of sending in turns: packet size, order, and tools for measuring.
+- [RFC 5681](https://www.rfc-editor.org/rfc/rfc5681), section 3.2. Three duplicate ACKs count as a sign of loss.
+- [RFC 8985](https://www.rfc-editor.org/rfc/rfc8985), section 3.3.2. Adapting how long to wait for a late packet (RACK).
+- Linux kernel 7.3 documentation, [Linux Ethernet Bonding Driver](https://www.kernel.org/doc/html/v7.3/networking/bonding.html). `balance-rr` and packets out of order.
+- Times were measured in a Docker container with no outside network (Linux 7.0, CUBIC). Speed and delay were applied only on the router's outgoing side (netem), and the replies came back through A without added delay. To take turns, the router counted the packets coming in and dealt them out to the two paths. Features that send several segments as one block (TSO, GSO, GRO) were all off, and a connection did not inherit what an earlier one had learned (`tcp_no_metrics_save=1`). 5 MB here means 5,242,880 bytes.

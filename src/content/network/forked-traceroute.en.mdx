@@ -1,0 +1,113 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { FORKED_TRACEROUTE_QUIZ } from "./forked-traceroute.quiz";
+
+To find the road through unknown mountains, you send people out one at a time. The first mails a postcard after one pass, the second after two, the third after three. Put the postcards in a row and you have the road.
+
+But if they took different sides at a fork, the row of postcards is **a road that exists nowhere**. This is exactly how `traceroute` draws a path. This lesson is about reading its screen when the path splits in two.
+
+## At a glance
+
+- `traceroute` sends a different packet, a probe, for every hop and strings the answers together. It is not the path of any one packet.
+- If every probe has different ports, a router that [picks the path from the ports](/en/learn/network/equal-cost-paths/) can send the probes along different paths.
+- So there **may be no link** between the routers on two neighboring lines. Two addresses on one line usually mean that the path split before that point.
+- If all probes carry the same ports, they follow a single path.
+
+## Watch it work
+
+At the router R, probes from the PC go either through A1 and A2 or through B1 and B2. Orange is the stretch up to R, blue the A side and violet the B side. A white outline marks the router where a probe ended and the line that was just printed.
+
+The table below shows the printed lines. A real screen also shows how long each answer took, which is left out here. The ports and the value are added to show the reason: a value below 50 goes to the A side, anything else to the B side.
+
+The red dotted line is a link that the screen seems to show but that does not exist. In "Three per hop", the number in a box counts the probes on that path, and the table names the router for every probe. A real screen does not repeat an address when the next answer comes from the same place.
+
+<Scene of="forked-traceroute" />
+
+Four spots to watch.
+
+- [Step 3](?s=0&step=3#anim-1): the probe for hop three has other ports, so it goes down the B side.
+- [Step 4](?s=0&step=4#anim-1): from the screen alone, A1 and B2 seem to be joined.
+- [Step 3](?s=1&step=3#anim-1): with the ports held still, the printed lines are a real path.
+- [Step 3](?s=2&step=3#anim-1): two addresses on one line mean the path split before it.
+
+## Trying it for real
+
+I ran `traceroute` over five routers and a server, wired just as in the scene. R is `10.1.0.2`, A1 and A2 are `10.0.1.2` and `10.0.11.2`, and B1 and B2 are `10.0.2.2` and `10.0.12.2`.
+
+```text
+$ traceroute -n 10.9.0.1
+traceroute to 10.9.0.1 (10.9.0.1), 30 hops max, 60 byte packets
+ 1  10.1.0.2  0.228 ms  0.181 ms  0.175 ms
+ 2  10.0.2.2  0.169 ms 10.0.1.2  0.150 ms  0.135 ms
+ 3  10.0.11.2  0.129 ms  0.113 ms  0.106 ms
+ 4  10.9.0.1  0.099 ms  0.070 ms  0.062 ms
+```
+
+There are three times because three probes are sent per hop. An address is printed again only when the answer comes from somewhere else than the one before. On line two the first probe ended at B1 and the other two at A1, and on line three all three ended at A2.
+
+Sending just one probe per hop (`-q 1`) is even more misleading. Each line has a single address, so **nothing hints at a split**. I ran it thirty times, up to the third hop.
+
+| Line two | Line three | Runs | Link between them |
+|---|---|---|---|
+| A1 | A2 | 5 | exists |
+| B1 | B2 | 7 | exists |
+| A1 | B2 | 9 | does not exist |
+| B1 | A2 | 9 | does not exist |
+
+Eighteen runs out of thirty drew **a path that is not there**.
+
+## Why every probe has other ports
+
+It has to be clear which probe an answer belongs to. A router sends back [the first part of the packet it dropped](/en/learn/network/icmp-traceroute/). If the destination port goes up by one with every probe, the port inside the answer tells which probe it was.
+
+These are the first four that `traceroute 2.1.6` on Linux sent. The destination port starts at `33434` and goes up by one, and the source port differs as well.
+
+```text
+10.1.0.1.49440 > 10.9.0.1.33434: UDP, length 32
+10.1.0.1.37806 > 10.9.0.1.33435: UDP, length 32
+10.1.0.1.51799 > 10.9.0.1.33436: UDP, length 32
+10.1.0.1.47167 > 10.9.0.1.33437: UDP, length 32
+```
+
+To us they are ticket numbers. To R each one is **a different flow**. A router that uses only the addresses would send them all along one path, whatever the ports.
+
+> ICMP probes have no ports, but that does not make them safe. The routers tested in a 2006 study used the first four bytes of the header for ICMP too, and the checksum in there changes with every probe. R above does not look at that part, so three runs with `-I` all took the same path.
+
+## Following a single path
+
+Keep everything that goes into the sum the same. `-U -p 53` fixes the destination port and `--sport` the source port.
+
+```text
+$ traceroute -n -q 1 -U -p 53 --sport=40001 10.9.0.1
+traceroute to 10.9.0.1 (10.9.0.1), 30 hops max, 60 byte packets
+ 1  10.1.0.2  0.029 ms
+ 2  10.0.2.2  0.010 ms
+ 3  10.0.12.2  0.008 ms
+ 4  10.9.0.1  0.015 ms
+```
+
+In the scene, 40001 went by A, and here it goes by B. The sum in the scene is a small one made for this page, so it does not agree with a real router. What they share is that the same port always takes the same path.
+
+With eight source ports, three runs each, the three runs with the same port always showed the same path, and every path was a real one. A few times the first line was an asterisk, because R [limits how often it answers](/en/learn/network/icmp-rate-limit/). Change the port and run it again, and you see **the branches one by one**.
+
+Paris traceroute turned this idea into a tool in 2006. It leaves alone the fields that routers look at, and writes the mark that tells answers apart in a place they do not look at.
+
+## Reading the screen
+
+| What you see | What it can mean |
+|---|---|
+| Two or three addresses on one line | The path split somewhere before. Or it changed while you were measuring |
+| Other addresses on every run | The probes took different paths. It does not mean that a path keeps breaking |
+| The routers on two neighboring lines | You cannot say they are directly connected |
+
+This is not rare. That 2006 study traced 5,000 destinations from one place in Paris over and over for a month. Put together, the traces showed the diamond shape made by several addresses at one hop on the way to 79% of the destinations, and an estimated 64% of the diamonds came from splitting by flow.
+
+## Check yourself
+
+<Quiz questions={FORKED_TRACEROUTE_QUIZ} />
+
+## Sources
+
+- Augustin et al., [Avoiding traceroute anomalies with Paris traceroute](https://conferences.sigcomm.org/imc/2006/papers/p15-augustin.pdf) (IMC 2006). Why false links appear, the first four bytes routers look at, and how common diamonds are.
+- [RFC 2991](https://www.rfc-editor.org/rfc/rfc2991), section 2 (with several paths, measuring tools give wrong results), and [RFC 7276](https://www.rfc-editor.org/rfc/rfc7276), section 4.2 (Paris traceroute).
+- Linux [traceroute(8)](https://man7.org/linux/man-pages/man8/traceroute.8.html). `-q`, `-U`, `-p`, `--sport`, and the port that starts at 33434 and goes up by one.
+- The output comes from seven network namespaces joined in a Docker container with no outside network (Linux 7.0, `traceroute 2.1.6`). R was set to work out the value from the addresses, protocol and ports written in the packet (`fib_multipath_hash_policy=3`, `fib_multipath_hash_fields=55`). For the counts of thirty and twenty-four runs, the waiting time was cut to one second (`-w 1`). The four captured probes were sent one per hop (`-q 1`), and the time at the start of each line was left out.

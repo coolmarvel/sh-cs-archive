@@ -6,9 +6,9 @@ import { NODES, describe, scenarios, type Node, type TtlState } from "./frames";
 
 function draw(s: TtlState, v: StageView, ko: boolean) {
   const x = (n: Node) => v.cx + (NODES.indexOf(n) - 2) * v.pick(186, 80);
-  const deviceY = v.pick(308, 252);
+  const deviceY = v.pick(292, 252);
   const size = v.pick(108, 58);
-  const packet = { y: v.pick(128, 112), w: v.pick(124, 74), h: v.pick(104, 76) };
+  const packet = { y: v.pick(112, 112), w: v.pick(124, 74), h: v.pick(104, 76) };
   const dropped = s.fate === "dropped";
   const low = s.ttl / s.start <= 0.05 || s.ttl === 0;
   const tone = dropped ? "danger" : s.fate === "arrived" ? "done" : low ? "focus" : "active";
@@ -18,7 +18,7 @@ function draw(s: TtlState, v: StageView, ko: boolean) {
   });
   const path = s.path.map(at);
   const notice = s.notice;
-  const noticeY = v.pick(132, 114);
+  const noticeY = v.pick(116, 114);
   const half = v.pick(62, 32);
   const on = (a: Node, b: Node) => s.path.length > 1 && s.path.includes(a) && s.path.includes(b);
   return (
@@ -61,8 +61,8 @@ function draw(s: TtlState, v: StageView, ko: boolean) {
             key="under"
             from={{ x: x("R3"), y: deviceY + v.pick(80, 52) }}
             bend={[
-              { x: x("R3"), y: deviceY + v.pick(106, 76) },
-              { x: x("R2"), y: deviceY + v.pick(106, 76) },
+              { x: x("R3"), y: deviceY + v.pick(130, 76) },
+              { x: x("R2"), y: deviceY + v.pick(130, 76) },
             ]}
             to={{ x: x("R2"), y: deviceY + v.pick(76, 49) }}
             tone="danger"

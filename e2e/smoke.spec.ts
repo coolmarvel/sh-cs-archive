@@ -475,7 +475,7 @@ test("운영체제 레슨: 다섯 상태 재생기와 퀴즈 (CASE-013)", async 
   await expect(q1.getByRole("status")).toContainText("맞았습니다.");
   const q2 = quiz.getByRole("group", { name: "문제 2 / 4" });
   await q2.getByRole("radio", { name: "Running" }).check();
-  await expect(q2.getByRole("status")).toContainText("틀렸습니다. 정답은 Ready 입니다.");
+  await expect(q2.getByRole("status")).toContainText("틀렸습니다. 정답: Ready");
   // 한 번 고르면 다른 보기는 잠긴다
   await expect(q2.getByRole("radio", { name: "New" })).toBeDisabled();
   await expect(score).toHaveText("맞힌 문제 1개, 푼 문제 2 / 4");

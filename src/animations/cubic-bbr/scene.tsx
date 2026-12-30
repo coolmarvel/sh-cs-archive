@@ -71,6 +71,7 @@ function Curve({ s, v, ko }: { s: CurveState; v: StageView; ko: boolean }) {
               to={{ x: x(t), y: y(line.f(t)) }}
               tone={line.tone}
               active
+              straight
             />
           )),
       )}

@@ -3,8 +3,9 @@
 // 장비와 물건 그림. 공개 아이콘 묶음(art.ts)의 선 그림을 tone 의 색으로 긋는다.
 // 그림마다 한 칸(24 칸 가운데 하나)의 크기가 같아 선의 굵기와 모서리가 고르다.
 import type { CSSProperties } from "react";
-import { Letters, names, place, type Body, type Staged } from "./actors";
+import { DROP, Letters, names, place, type Body, type Staged } from "./actors";
 import { ART, PEN, type Art } from "./art";
+import { textSink } from "./letters";
 import type { Tone } from "./tone";
 import { textUnits } from "./view";
 
@@ -128,6 +129,8 @@ export const deviceBody = (props: DeviceProps): Body[] => {
 /** 가운데에서 발까지, 이름과의 틈을 더해 */
 export const deviceFoot = ({ kind, size = 100 }: DeviceProps) =>
   (ART[kind].box[3] - ART[kind].cy) * unit(size) + size * 0.02;
+/** 이름의 맨 아래와, 거기서 나가는 선 사이의 틈 (글자 크기의 몫) */
+const UNDER = 0.36;
 /** 이름과 작은 글자가 함께 차지하는 자리 */
 function deviceName(props: DeviceProps): Body[] {
   const { x, y, label, sub, labelSize = 20, mono, foot = deviceFoot(props) } = props;
@@ -137,7 +140,8 @@ function deviceName(props: DeviceProps): Body[] {
     label ? textUnits(label, mono) * labelSize : 0,
     sub ? textUnits(sub, true) * small : 0,
   );
-  const low = labelSize * (sub ? (label ? 2.4 : 1.1) : 1.15) + (sub ? small : labelSize) * 0.55;
+  const last = sub ? { y: label ? 2.4 : 1.1, size: small } : { y: 1.15, size: labelSize };
+  const low = labelSize * last.y + last.size * (DROP + textSink(sub || label || "") + UNDER);
   return [{ x, y: y + foot + low / 2, w: width + 4, h: low }];
 }
 /** 발이 floor 에 닿는 자리의 y */

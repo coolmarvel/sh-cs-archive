@@ -135,6 +135,15 @@ describe("장비 그림", () => {
     );
     expect(new Set(feet).size).toBe(1);
   });
+
+  it("이름의 자리는 글자보다 아래에서 끝나, 거기서 나가는 선이 글자에 닿지 않는다", () => {
+    const low = (label: string, foot = 30) => {
+      const [, name] = deviceBody({ kind: "pc", x: 0, y: 0, label, labelSize: 20, foot });
+      return name.y + name.h / 2 - (foot + 20 * 1.15); // 글자의 세로 가운데에서 잰다
+    };
+    expect(low("서버")).toBeCloseTo(20 * (0.354 + 0.08 + 0.36));
+    expect(low("ns1.example.com")).toBeGreaterThan(low("서버"));
+  });
 });
 
 describe("흰 테", () => {

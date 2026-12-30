@@ -85,8 +85,8 @@ export const DNS_TREE_AND_ZONES_QUIZ: readonly QuizQuestion[] = [
     ],
     answer: 2,
     explanation: {
-      ko: "영역 꼭대기에는 관리 값을 담은 SOA 하나와 권한 서버 목록인 NS 가 반드시 있다(RFC 1034 4.2.1절). DNS 이름 비교는 대소문자를 가리지 않으며, 루트 서버는 이름이 13개(a ~ m)이고 뒤에는 수백 대가 있다. 끝에 점이 있는 이름이 완전한 이름이다.",
-      en: "The apex of a zone always has one SOA record and NS records naming its authoritative servers (RFC 1034 section 4.2.1). Name comparison ignores case, the 13 root names (a to m) stand in front of hundreds of servers, and a trailing dot marks an absolute name.",
+      ko: "영역 꼭대기에는 관리 값을 담은 SOA 하나와 권한 서버 목록인 NS 가 반드시 있다(RFC 1034 4.2.1절). DNS 이름 비교는 대소문자를 가리지 않으며, 루트 서버는 이름이 13개(a ~ m)이고 뒤에는 서버가 2천 대 넘게 있다(2026년 말). 끝에 점이 있는 이름이 완전한 이름이다.",
+      en: "The apex of a zone always has one SOA record and NS records naming its authoritative servers (RFC 1034 section 4.2.1). Name comparison ignores case, the 13 root names (a to m) stand in front of more than 2,000 servers (late 2026), and a trailing dot marks an absolute name.",
     },
   },
 ];

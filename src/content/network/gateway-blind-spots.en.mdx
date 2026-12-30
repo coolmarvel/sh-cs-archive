@@ -1,0 +1,105 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { GATEWAY_BLIND_SPOTS_QUIZ } from "./gateway-blind-spots.quiz";
+
+The manager sits at the desk and answers every call. But the storeroom is locked, so not a single thing can be handed out. The deputy only hears the phone being answered and sees no reason to step in.
+
+The same can happen with [two routers that look after one address](/en/learn/network/shared-gateway-address/). The message from the active router says "I am alive". It **does not say that it can reach the outside**.
+
+## At a glance
+
+- The messages travel only on the PC's side. If the outside link of the active router breaks, the backup does not know.
+- Tell the active router to watch its outside link and to lower its own priority when that breaks.
+- The places swap only if the lowered priority **ends up below the backup's**.
+- If the two routers cannot hear each other, both become active. Whether that does harm depends on the way back.
+
+## Watch it work
+
+The green router with a white outline is active, and the number under its name is its priority. Orange is the PC's packet, violet a message between the routers, and teal the reply coming back from the outside. Red is a broken link, a blocked message or a dropped packet.
+
+The bar in the middle is how long R2 has waited, and it turns red when it is full. When both routers are green, both are working as the active one at that moment. In "Out of earshot" there are two switches.
+
+The table below shows what each router starts at, how much it drops when its link breaks, and where it stands now. In "Out of earshot" the path known to the outside router appears there instead, and it turns red when the reply goes to R1.
+
+<Scene of="gateway-blind-spots" />
+
+Four spots to watch.
+
+- [Step 3](?s=0&step=3#anim-1): the active router has not changed, so every packet is dropped while a good path sits idle.
+- [Step 1](?s=1&step=1#anim-1): R1 sees the break, and its priority goes from 150 to 90.
+- [Step 4](?s=1&step=4#anim-1): lowered by only 30, it would be 120 and nothing would change.
+- [Step 4](?s=2&step=4#anim-1): packets get out, but the reply goes to the other router.
+
+## "I am alive" and "I can deliver"
+
+I cut the outside link of R1 while the PC sent a ping every 0.05 seconds: one second before the cut and six seconds after it.
+
+| Setting on R1 | Active after 6 s | Pings sent | Pings answered | Gap |
+|---|---|---|---|---|
+| Not watching | R1 | 138 | 20, all before the cut | to the end |
+| Watching the outside link | R2 | 138 | 79 | 3.06 s |
+
+Without watching, **it never gets better by itself**. R1 still sends its message every second, and R2 believes it. This is a worse failure than a router that goes down completely.
+
+## Lower the priority when it breaks
+
+One line is added to the settings of R1. It means: watch the outside card `to-s`, and if it goes down, take 60 off the priority.
+
+```text
+track_interface { to-s weight -60 }
+```
+
+This is what R1 then wrote in its log.
+
+```text
+20:21:23 (home) Changing effective priority from 150 to 90
+20:21:26 (home) Master received advert from 10.1.0.3 with higher priority 100, ours 90
+20:21:26 (home) Entering BACKUP STATE
+```
+
+R1 noticed the break at once, but swapping places took three seconds. R1 had not stepped back but was announcing 90, and R2, which does not count messages lower than its own, came forward only **after its full waiting time**. The 3.6 seconds in the scene are counted from the last message that said 150.
+
+| Lowered by | Priority of R1 | Priority of R2 | Active |
+|---|---|---|---|
+| nothing | 150 | 100 | R1 |
+| 30 | 120 | 100 | R1, no change |
+| 60 | 90 | 100 | R2 |
+
+When the link is back, the priority of R1 returns to 150, and R1 takes its place again.
+
+But if [taking the place back](/en/learn/network/shared-gateway-address/) is turned off on the backup, R2, this does not work. R2 hears messages lower than its own and still does not step forward. R1 announced 90 for 8 seconds, and nothing changed.
+
+In that case, leave `weight -60` out of the setting above. R1 then lowers nothing: it announces priority 0 and steps back at once, and R2 steps forward even with taking back turned off. The change took 0.61 seconds.
+
+> Watching the light on the card is not always enough. If the break is beyond a switch on the outside, [the light stays on](/en/learn/network/noticing-a-dead-link/). So some setups talk to a chosen address and lower the priority when no answer comes.
+
+## Both active, out of earshot
+
+R2 steps forward once the messages it counts have stopped coming. It cannot tell whether that is because R1 is down or because only the messages are blocked.
+
+So there are times when **both are active**. I made it happen in two ways.
+
+| What I did | Active | 127 pings from the PC |
+|---|---|---|
+| Blocked only the messages between the routers | R1 and R2 | all answered |
+| Cut the link between the two switches | R1 and R2 | all lost |
+
+In the first case either router could send packets out. In the second, the PC's packets left through R2 without trouble, but the server had its way back written through R1. R1 received the replies and could not find the PC beyond the broken link.
+
+The first case also appears when something in between, such as a firewall, filters the messages. Once they can hear each other again, the one with the lower priority steps back.
+
+## So what to check
+
+- Do the places swap when the outside link of the active router breaks? You only know after **pulling the cable**.
+- Is the lowered priority below that of the backup? And is taking the place back still turned on there?
+- Is there only one path between the two routers, so that both step forward when it breaks?
+- Does the way back also move to the new active router? [The way there and the way back are chosen separately](/en/learn/network/routing-policy/).
+
+## Check yourself
+
+<Quiz questions={GATEWAY_BLIND_SPOTS_QUIZ} />
+
+## Sources
+
+- [RFC 9568](https://www.rfc-editor.org/rfc/rfc9568), section 6.4.2 (a backup drops messages with a lower priority, but with taking back turned off it restarts its clock even for those) and section 6.4.3 (an active router that hears a higher one steps back). Watching a link is not part of this document. Programs add it.
+- [keepalived.conf(5)](https://manpages.debian.org/trixie/keepalived/keepalived.conf.5.en.html). `track_interface`, `weight`, and `nopreempt`, which turns off taking the place back. Without `weight`, the router gives up its place at once and does not lower its priority.
+- Pings, log and tables come from a Docker container with no outside network (Linux 7.0, keepalived), with the date removed from the log. In the test with watching, I turned the server's way back toward R2 by hand. Lowering by only 30 and turning off taking back were each watched for 8 seconds.

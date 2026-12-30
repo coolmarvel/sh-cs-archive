@@ -66,7 +66,7 @@ function Grow({ s, v, ko }: { s: GrowState; v: StageView; ko: boolean }) {
       {writers.map((w, i) => (
         <Wire
           key={`wire-${w.id}`}
-          from={v.pick({ x: at(i).x + 54, y: at(i).y }, { x: at(i).x, y: at(i).y + 48 })}
+          from={v.pick({ x: at(i).x + 54, y: at(i).y }, { x: at(i).x, y: at(i).y + 57 })}
           to={v.pick(
             { x: board.x - box.w / 2 - 2, y: box.y + (i - 1) * 70 },
             { x: at(i).x, y: box.y - box.h / 2 - 2 },

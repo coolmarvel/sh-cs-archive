@@ -1,0 +1,94 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { STATEFUL_RETURN_PATH_QUIZ } from "./stateful-return-path.quiz";
+
+A building has two doors with a guard at each. Each guard writes down who goes out and lets only those people back in. If someone leaves through door 1 and returns through door 2, the name is not in the second guard's notebook.
+
+Put a firewall on each path of a network with several paths, and the same thing happens. **Both of them follow the rule, and still the connection does not open.**
+
+## At a glance
+
+- A firewall that remembers connections writes down those started from inside and lets in only the answers that belong to them.
+- The way there and the way back are chosen separately. If the answer arrives at another firewall, it is not in that table and is dropped.
+- A connection that is already open can also freeze when its path moves to another firewall.
+- Make both directions always pass the same firewall. To keep open connections alive when the firewall changes, let the firewalls copy each other's tables.
+
+## Watch it work
+
+Between the PC and the server stand two firewalls, F1 and F2, one on each path. The words next to the routers say which side was chosen for going out and for coming back. The two tables below are the connections each firewall has written down.
+
+Orange is what the PC sends and a row that was just written, teal the way the server's answer came. Green with a white outline is a firewall that let something through by the rule, and the row it used. Red with a cross is something dropped, and violet words mark a direction that has moved to F2.
+
+In "Door changes", the faded F1 with a cross is a firewall that is down. The gray row that appears in F2's table at step 3 was copied there in advance.
+
+<Scene of="stateful-return-path" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): the answer returns to F1, is in the table, and may enter.
+- [Step 2](?s=1&step=2#anim-1): the answer goes to F2, is not in the table, and is dropped.
+- [Step 2](?s=2&step=2#anim-1): F2 drops even the next segment of an open connection.
+- [Step 4](?s=2&step=4#anim-1): with the table copied in advance, the same segment passes.
+
+## What a firewall writes down
+
+To keep the rule "connections may be opened from inside to outside, not the other way", a firewall has to know **whether an incoming packet is an answer**. One packet alone does not tell. So it writes down [the connections that went out](/en/learn/network/connection-tuple/).
+
+I made F1 a Linux firewall and looked at its table while no answer was coming back. I left out two fields at the end of the line that are not used here.
+
+```text
+$ conntrack -L -p tcp
+tcp      6 117 SYN_SENT src=10.1.0.1 dst=203.0.113.1 sport=50000 dport=443 [UNREPLIED] src=203.0.113.1 dst=10.1.0.1 sport=443 dport=50000
+```
+
+| Written there | Meaning |
+|---|---|
+| `6`, `117` | The number that stands for TCP, and the seconds left before this row is removed if no answer comes |
+| `SYN_SENT` | The first segment has gone out, waiting for the answer |
+| First `src`, `dst`, `sport`, `dport` | Addresses and ports on the way out |
+| `[UNREPLIED]` | No answer seen yet |
+| Second `src`, `dst`, `sport`, `dport` | What an answer would have written on it |
+
+A packet that matches the second four values counts as an answer and may enter. The table of F2 was empty, because a table holds only **what passed that firewall**.
+
+## Back through another door
+
+I sent the way out through F1 and the way back through F2, then tried to open a connection. The program was told to wait no longer than 8 seconds. Each one saw something different.
+
+| Who | What it saw in 8 seconds |
+|---|---|
+| F1 | Let out 7 first segments (SYN). Never saw an answer |
+| Server | Got the first segment and sent its answer (SYN-ACK) again and again |
+| F2 | Dropped 9 answers that were not in its table |
+| PC | Heard nothing, sent the first segment again and again, then gave up |
+
+Looking at any one of them does not show the reason. To the PC it looks the same as calling [a place that never answers](/en/learn/network/connection-refused/), while the server keeps sending answers. `traceroute` shows only the way there, so F2 does not appear in it either, and after F1 there are only asterisks.
+
+This arrangement is not rare. It comes about easily when each of [two equal paths](/en/learn/network/equal-cost-paths/) gets its own firewall, or when a site has two providers and [decides only how traffic leaves](/en/learn/network/routing-policy/). Only connections whose two directions happen to pick the same firewall will open.
+
+## When the path of an open connection changes
+
+I opened a connection, exchanged two messages, then turned F1 off and moved both directions to F2. What happened to the next segment depended on the rules of F2.
+
+| Rules and preparation on F2 | The next segment |
+|---|---|
+| A new connection must begin with a first segment (SYN) | Dropped. No answer came within the 4 seconds I had set |
+| Same rule, table copied in advance | Passes. The answer came at once |
+| Anything going out from inside counts as a new connection | Passes. The answer came at once |
+
+The third row works because that is how Linux is set up at first: it adds connections to the table even when it sees them from the middle. This is looser, since it also accepts connections whose start it never saw. And even then, **the inside has to send first** for the row to be written.
+
+## Ways to avoid it
+
+- **Share the tables.** On Linux, `conntrackd` keeps the tables of several firewalls in step, so open connections survive when one goes down (one opened a moment ago may be lost). When the two directions differ from the start, the answer can arrive before the table does, and its manual says to bring both directions to one firewall.
+- **Use one at a time.** Make the firewalls [active and backup](/en/learn/network/shared-gateway-address/), and bring the way back to the active one too. When the active one changes, open connections fare as in the table above.
+- **Send with a changed address.** If the firewall [puts in its own address](/en/learn/network/nat-translation/), answers come back to that firewall by themselves. The connection is still cut if that firewall goes down.
+
+## Check yourself
+
+<Quiz questions={STATEFUL_RETURN_PATH_QUIZ} />
+
+## Sources
+
+- Linux kernel 7.3 documentation, [Netfilter Conntrack Sysfs variables](https://www.kernel.org/doc/html/v7.3/networking/nf_conntrack-sysctl.html). `nf_conntrack_tcp_loose` (on by default) decides whether a connection that is already open may enter the table from the middle.
+- [conntrack(8)](https://manpages.debian.org/trixie/conntrack/conntrack.8.en.html) (reading a table and loading a copy), [conntrackd(8)](https://manpages.debian.org/trixie/conntrackd/conntrackd.8.en.html) (keeping the tables of several firewalls in step), and the [conntrack-tools manual](https://conntrack-tools.netfilter.org/manual.html) (if the two directions differ, copying the table and the packets race each other).
+- The table and the numbers come from two firewalls built as network namespaces in a Docker container with no outside network (Linux 7.0, nftables). The rules were: let continuing connections pass, let new connections from inside pass, drop the rest. The table was saved with `conntrack -L -o save` before F1 was turned off and loaded into F2 with `conntrack -R`.

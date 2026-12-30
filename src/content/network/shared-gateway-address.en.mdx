@@ -1,0 +1,110 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { SHARED_GATEWAY_ADDRESS_QUIZ } from "./shared-gateway-address.quiz";
+
+A shop has one phone number and two people who can pick up. When the manager is away, the deputy answers calls to the same number. Customers need not know who answers, and they never have to dial another number.
+
+The [gateway](/en/learn/network/routing-table/) that a PC uses to reach the outside can be set up the same way. Two routers **look after one address together**, and when one goes down, the other works under that address. The agreement they follow is VRRP, the Virtual Router Redundancy Protocol.
+
+## At a glance
+
+- A PC normally knows one gateway. If that router goes down, the PC does not look for another by itself.
+- Two routers share one IP address and one MAC address. Only one of them, the **active** one, works under that address.
+- The active router says it is alive once a second. After a silence a little longer than three messages, the backup takes over.
+- The PC's table stays the same when the active router changes. What changes is the place the switch remembers.
+
+## Watch it work
+
+The PC and R2 are plugged into one switch, and R1 into another. The green router with a white outline is the active one at work, and a cross marks a router that is down. Under the name, "Knowing only one" shows the router's address, and the other two show its role and priority.
+
+Just after a new one takes over, both may be green for a moment. The old one steps back only when it hears the new one's message.
+
+Orange is a packet the PC sends to the outside, and it is red when nobody is there to receive it. Violet is a message between the routers, with the priority written in it. Teal is the new active router saying "this address is here", and the row that was corrected on hearing it.
+
+The bar in the middle is how long a router has waited without hearing anything, and it turns red when it is full. The two tables below are what the PC and the switch it is plugged into remember. A row that has become useless fades, and the PC's table turns green at the end to show that nothing in it has changed.
+
+<Scene of="shared-gateway-address" />
+
+Four spots to watch.
+
+- [Step 3](?s=0&step=3#anim-1): R2 is healthy and right there, yet the PC cannot use it.
+- [Step 4](?s=1&step=4#anim-1): after waiting 3.6 seconds, R2 takes over.
+- [Step 6](?s=1&step=6#anim-1): the PC's table has not changed, but now R2 receives.
+- [Step 4](?s=2&step=4#anim-1): if the active one says it is leaving, the other takes over in 0.6 seconds.
+
+## Looked after, not owned
+
+The shared address `10.1.0.1` belongs to neither router. R1 has `10.1.0.2` and R2 has `10.1.0.3` for itself, and only the one that is active at the moment takes what comes to `10.1.0.1`. The PC is told about `10.1.0.1` only.
+
+The **priority** decides who is active. A person sets it, from 1 to 254, and the higher one wins. Here is one message from the active router.
+
+```text
+20:18:48.547436 IP (tos 0xc0, ttl 255, id 7, offset 0, flags [none], proto VRRP (112), length 40)
+    10.1.0.2 > 224.0.0.18: VRRPv2, Advertisement, vrid 10, prio 150, authtype none, intvl 1s, length 20, addrs: 10.1.0.1
+```
+
+| Written there | Meaning |
+|---|---|
+| `224.0.0.18` | The address that all routers following this agreement listen to |
+| `vrid 10` | Group 10. One network can have several groups |
+| `prio 150` | The priority of the router that sent it |
+| `intvl 1s` | One second until the next message |
+| `ttl 255` | Proof that it has passed no router. Anything other than 255 is thrown away |
+
+The last row keeps other networks from sending fake messages, because every router on the way lowers the [TTL](/en/learn/network/ttl/) by one.
+
+## Why the PC never notices
+
+Moving the IP address alone is not enough. The PC [keeps the gateway's MAC address in a table](/en/learn/network/arp-cache/) and sends its frames to that MAC. So the routers **share a MAC address as well**.
+
+Its form is fixed. For IPv4 it is `00:00:5e:00:01` followed by the group number, so for group 10 it ends in `0a`. I looked at both tables while R1 was active and again after R2 had taken over.
+
+| Table | While R1 is active | After R2 took over |
+|---|---|---|
+| PC, MAC of `10.1.0.1` | `00:00:5e:00:01:0a` | `00:00:5e:00:01:0a` |
+| Switch, where that MAC is | the port toward R1 | the port toward R2 |
+
+A switch learns places from [the MAC a frame was sent from](/en/learn/network/switch-mac-table/). So a new active router speaks up right away, using the shared MAC, to everyone. The standard has the message sent every second use the same MAC, so the place stays right from then on.
+
+Without this, the PC's frames would keep going toward the dead R1 for a while. R1 is behind another switch, so the port on the PC's switch stays up even after R1 goes down. Had R1 been plugged in right there, that port would have gone down too, and the switch would have dropped the row by itself.
+
+> Not every program does it this way. `keepalived`, widely used on Linux, lets each router work with the MAC of its own card unless told otherwise. When the active router changes, that same announcement makes the PCs correct their tables.
+
+## How long it waits
+
+The backup waits for a little more than three messages, since one may get lost on the way. The extra bit is shorter for a higher priority, so that with several backups **the one with the highest priority** steps up first.
+
+```text
+waiting time = interval x 3 + interval x (256 - priority) / 256
+
+R2, priority 100: 1 s x 3 + 1 s x 156 / 256 = 3.61 s
+R1, priority 150: 1 s x 3 + 1 s x 106 / 256 = 3.41 s
+```
+
+The clock starts at the last message heard. R1 goes down somewhere between two messages, so the gap the PC sees can be up to a second shorter than this. Here is what I measured.
+
+| What happened | What was measured | Time |
+|---|---|---|
+| R1 suddenly down, a message every second | how long pings failed | 2.69 to 3.59 s, ten runs at different moments |
+| R1 suddenly down, a message every 0.1 s | how long pings failed | 0.29 to 0.37 s, twelve runs |
+| R1 shut down on purpose | until R2 had the address | 0.61 s, 0.63 s |
+| R1 back again | until R1 had the address | 3.43 s, both times |
+
+A planned shutdown is fast because the active router announces **priority 0** before it leaves. Zero means "I quit", so the backup skips the three messages and waits only for the extra bit.
+
+## Taking the place back
+
+A backup ignores messages with a priority lower than its own. So when R1 returns, it hears R2's 100, does not count it, and takes over after 3.4 seconds. R2 hears 150 and steps back.
+
+That is the default in the standard. If you do not want the path to change one more time, it can be turned off. R1 then stays a backup until R2 stops.
+
+> The messages travel only on the PC's side. The [next lesson](/en/learn/network/gateway-blind-spots/) is about what happens when the outside link of the active router breaks.
+
+## Check yourself
+
+<Quiz questions={SHARED_GATEWAY_ADDRESS_QUIZ} />
+
+## Sources
+
+- [RFC 9568](https://www.rfc-editor.org/rfc/rfc9568). The message (section 5), the waiting time and the defaults (section 6.1), what a backup does and priority 0 (section 6.4.2), the shared MAC (sections 2.4 and 7.3). This is version 3, and it uses the names Active and Backup. The message shown above is version 2, described in section 5 of [RFC 3768](https://www.rfc-editor.org/rfc/rfc3768), which still said Master.
+- [keepalived.conf(5)](https://manpages.debian.org/trixie/keepalived/keepalived.conf.5.en.html). `use_vmac`, `nopreempt`, `advert_int`.
+- The message, tables and times come from a PC and two routers built as network namespaces in a Docker container with no outside network (Linux 7.0, `keepalived 2.3.3`). R1 was behind one more switch, and its sudden failure was imitated by taking its card down. The tables and the pings were taken with the shared MAC switched on (`use_vmac`), and the moment of the failure was moved a little each time between two messages. The address that answered the pings was set up on both routers, so the times do not include changing the return path from the outside. The 1 s interval used version 2 messages, the 0.1 s interval version 3.

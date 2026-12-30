@@ -13,11 +13,11 @@ export default scene(
   },
   { scenarios, describe },
   (s, v, ko) => {
-    const gear = v.pick({ x: 492, y: 285 }, { x: 200, y: 236 });
+    const gear = v.pick({ x: 492, y: 285 }, { x: 200, y: 218 });
     const part = {
-      Unit: v.pick({ x: 190, y: 166 }, { x: 74, y: 88 }),
-      Service: v.pick({ x: 190, y: 276 }, { x: 200, y: 88 }),
-      Install: v.pick({ x: 190, y: 386 }, { x: 326, y: 88 }),
+      Unit: v.pick({ x: 190, y: 166 }, { x: 74, y: 80 }),
+      Service: v.pick({ x: 190, y: 276 }, { x: 200, y: 80 }),
+      Install: v.pick({ x: 190, y: 386 }, { x: 326, y: 80 }),
     };
     const run = v.pick({ x: 785, y: 165 }, { x: 103, y: 388 });
     const boot = v.pick({ x: 785, y: 385 }, { x: 297, y: 388 });
@@ -26,24 +26,24 @@ export default scene(
       <>
         <Zone
           x={v.pick(190, 200)}
-          y={v.pick(268, 72)}
+          y={v.pick(268, 64)}
           w={v.pick(310, 380)}
-          h={v.pick(372, 108)}
+          h={v.pick(372, 96)}
           label="app.service"
           size={v.pick(20, 15)}
         />
         <Wire
-          from={v.pick({ x: 347, y: 285 }, { x: 200, y: 128 })}
-          to={v.pick({ x: 430, y: 285 }, { x: 200, y: 200 })}
+          from={v.pick({ x: 347, y: 285 }, { x: 200, y: 114 })}
+          to={v.pick({ x: 430, y: 285 }, { x: 200, y: 182 })}
           active={s.reading !== null}
         />
         <Wire
-          from={v.pick({ x: 552, y: 262 }, { x: 166, y: 256 })}
+          from={v.pick({ x: 552, y: 262 }, { x: 166, y: 238 })}
           to={v.pick({ x: 638, y: 190 }, { x: 118, y: 328 })}
           active={s.reading === "Service"}
         />
         <Wire
-          from={v.pick({ x: 552, y: 308 }, { x: 234, y: 256 })}
+          from={v.pick({ x: 552, y: 308 }, { x: 234, y: 238 })}
           to={v.pick({ x: 638, y: 370 }, { x: 282, y: 328 })}
           active={s.reading === "Install"}
         />
@@ -90,7 +90,7 @@ export default scene(
           <Pill
             key="command"
             x={gear.x}
-            y={v.pick(400, 306)}
+            y={v.pick(400, 301)}
             text={`systemctl ${s.command} app`}
             size={v.pick(18, 13)}
             mono
@@ -100,7 +100,7 @@ export default scene(
           <Block
             key={s.line}
             x={gear.x}
-            y={v.pick(148, 164)}
+            y={v.pick(148, 148)}
             from={part[s.reading!]}
             w={v.pick(260, 252)}
             h={v.pick(48, 34)}
