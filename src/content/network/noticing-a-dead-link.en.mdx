@@ -1,0 +1,96 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { NOTICING_A_DEAD_LINK_QUIZ } from "./noticing-a-dead-link.quiz";
+
+If a phone call ends with a click, you know at once that it is over. But what if it just goes quiet? You say "hello?" a few times before you decide that the line is dead.
+
+Routers are no different. Working out a new way is usually quick, but that work starts **only after the break is noticed**. How long packets keep getting lost is mostly a matter of how long noticing takes.
+
+## At a glance
+
+- If one cable joins you directly to the neighbor, your network card loses its signal the moment it breaks, and you know at once.
+- With a switch in between, your card stays up. The only sign is that **the neighbor's hellos stop coming**.
+- By default, OSPF in FRR greets every 10 seconds and gives up after 40 seconds without a hello. Packets sent in the meantime are lost.
+- If that is too slow, a small separate message (BFD) just asks "alive?". Three of them 0.3 seconds apart make 0.9 seconds.
+
+## Watch it work
+
+Packets from A go to C, at the top, and the way through B below is the detour. Orange is a packet and the link it travels on, blue is a hello, and green is the newly chosen way. A red dotted line is the broken link, a faded C is a neighbor that A has given up, and a white outline marks what the step is about.
+
+In "The cable breaks", the box at the bottom is the network card of A, green with a signal and red without. In the other two, the cells at the bottom are the time since the last hello. Gray is time still to come, red a hello that is missing, and the cell with a white outline is now.
+
+The three bars in the very last step compare how long noticing takes, all on one scale. The one that knows at once is empty, orange is 0.9 seconds, and red is 40 seconds.
+
+<Scene of="noticing-a-dead-link" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): once the card is down, the row goes without any waiting.
+- [Step 1](?s=1&step=1#anim-1): the break is beyond the switch, so the card of A stays up.
+- [Step 3](?s=1&step=3#anim-1): every packet sent while waiting is lost.
+- [Step 4](?s=2&step=4#anim-1): how long it takes depends on what does the noticing.
+
+## Four ways, measured
+
+I ran OSPF on routers that had a spare way and cut a link. The time runs from the cut until the new way is in the table.
+
+| What breaks | What notices it | Until the new way |
+|---|---|---|
+| The card loses its signal | The network card | 0.01 s |
+| The card stays up, only silence | Small messages, three at 0.3 s | 0.62 s |
+| The card stays up, only silence | OSPF hellos every 1 s, up to 4 s | 3.92 s |
+| The card stays up, only silence | OSPF hellos every 10 s, up to 40 s | 38.17 s |
+
+In the first row, only one ping was lost out of 300 sent 0.01 seconds apart. At 38 seconds, that would come to about 3,800 of them. **It is the noticing that is late, not the counting.**
+
+It took less than the full 40 seconds because the clock runs from the last hello, not from the break. With a hello every 10 seconds, the break is noticed 30 to 40 seconds after it happens.
+
+## No signal: you know at once
+
+When a cable is pulled, the card loses the electrical or optical signal, and the operating system sees it immediately. A routing program such as FRR gets the news and takes out the rows that leave through that card.
+
+Rows written by hand can behave differently. With no routing program, I wrote two rows on Linux and turned off the card at the other end.
+
+```text
+$ ip route show 10.4.0.0/24
+10.4.0.0/24 via 10.0.13.2 dev to-c metric 100 linkdown
+10.4.0.0/24 via 10.0.12.2 dev to-b metric 200
+```
+
+Linux marked the first row `linkdown` and **went on using it**, because its number is smaller. To make Linux skip rows without a signal, `ignore_routes_with_linkdown` has to be turned on. It is off by default.
+
+## Signal present: only hellos can tell
+
+If a switch or a carrier's equipment sits between two routers, all your card sees is the signal of the device next to it. The far side can break, or the program over there can stop, and your light stays on.
+
+So OSPF neighbors send each other hellos. The interval and the time to give up **must be the same on both sides**. If they differ, the hellos are thrown away and the two never become neighbors.
+
+One missing hello is not enough to give up, since hellos too can get lost on a busy link. Declaring a healthy neighbor dead would be worse: everyone would change their map and count again.
+
+## Why a separate small message
+
+Shorter intervals would help, but OSPF hellos are written and read by the routing program. And with several protocols, each would have to greet often on its own.
+
+**BFD**, Bidirectional Forwarding Detection, only asks whether the other side is alive. One exchange per neighbor is enough, and if it breaks, OSPF and BGP are both told. By default, FRR 10.3 sends every 0.3 seconds and takes three missing ones as a break.
+
+> The test gave 0.62 seconds and not 0.9 for the same reason as with the 40 seconds. The 0.9 seconds are counted from the last message, not from the break. With a message every 0.3 seconds, the break is noticed 0.6 to 0.9 seconds after it happens.
+
+## Is shorter always better?
+
+A short time notices sooner, but it also mistakes a moment of congestion for a break. Traffic then moves over and soon moves back, again and again.
+
+- If one cable joins the two directly, the card tells you first, so there is little reason to shorten anything.
+- With a switch or a carrier's equipment in between, shorten the times or turn on BFD.
+- If all rows were written by hand, nobody sends hellos, and a break beyond the switch goes unnoticed. FRR can attach BFD to such rows too.
+
+## Check yourself
+
+<Quiz questions={NOTICING_A_DEAD_LINK_QUIZ} />
+
+## Sources
+
+- [RFC 5880](https://www.rfc-editor.org/rfc/rfc5880) (BFD). Hellos can hardly notice faster than a second (section 1), and the time is counted from the last message (6.8.4). One exchange per neighbor that informs every protocol: [RFC 5882](https://www.rfc-editor.org/rfc/rfc5882), section 2.
+- [RFC 2328](https://www.rfc-editor.org/rfc/rfc2328) (OSPF version 2). Hellos with different intervals are dropped (section 10.5).
+- FRR 10.3 manuals for [ospfd](https://docs.frrouting.org/en/stable-10.3/ospfd.html), [bfd](https://docs.frrouting.org/en/stable-10.3/bfd.html) and [zebra](https://docs.frrouting.org/en/stable-10.3/zebra.html). 10 and 40 seconds, 0.3 seconds and three, that link-detect, which follows the signal of the card, is on, and how to attach BFD to rows written by hand.
+- Linux kernel 7.3 documentation, [ignore_routes_with_linkdown](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html).
+- Times were measured in a Docker container with no outside network (Linux 7.0, FRR 10.3). The first row was measured three times with three routers, the others once each with four. For the silent cases I had no real switch: the two routers threw away every frame they received from each other.
+- These were virtual cards, which see the loss of a signal on the spot. Some real cards are checked only once a second ([Linux kernel documentation](https://www.kernel.org/doc/html/v7.3/networking/phy.html)), so the first row can take longer there.

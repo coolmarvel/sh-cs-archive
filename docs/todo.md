@@ -22,7 +22,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 - [ ] 콘텐츠 확장은 `plans/0003-content-roadmap.md` 순서로 (소챕터마다 커밋, 푸시). 사용자 확인(2026-12-21): 레슨 나누기(P1)를 모두 마친 뒤, 아직 만들지 않은 항목을 나누기 때와 같은 작은 레슨 묶음과 새 장면으로 만든다
 
 - [ ] 갤러리 화면 (주제별 애니메이션 목록)
-- [ ] 라우터, L4 장비 레슨 (L2 스위치의 VLAN 은 v2.1.0, 스패닝 트리는 v2.2.0 에서 끝남)
+- [ ] L4 장비 레슨 (L2 스위치의 VLAN 은 v2.1.0, 스패닝 트리는 v2.2.0, 라우팅 프로토콜은 v2.10.0 에서 끝남)
 
 ## P3 - 품질
 
@@ -47,6 +47,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 ## P4 - 아이디어
 
+- [ ] 라우팅 프로토콜 레슨에서 문서로만 확인했거나 대신 만든 것을 실제로 보기: 진짜 스위치 너머가 끊긴 때(프레임을 버리게 해 대신함), RIP 의 180초와 120초, OSPF 의 영역, 서명까지 확인하는 RPKI(목록을 손으로 적어 나눠 줌), 전용 칩이 있는 라우터 - `src/content/network/{noticing-a-dead-link,distance-vector,link-state,route-hijack,router-two-jobs}.*.mdx`
 - [ ] 윈도우의 링크 레슨에서 문서로만 확인했거나 대신 확인한 것을 실제로 보기: 심볼릭 링크 만들기와 `/d` 를 빼먹은 링크, 심볼릭 링크를 지우고 베끼기(특권이나 개발자 모드가 있어야 한다), 두 컴퓨터 사이에서 오류 1463 과 `R2R:1`, 윈도우 11 의 탐색기가 정션을 베끼는 법, 휴지통을 거치는 지우기, 클라우드의 주문형 파일 - `src/content/os/windows-{symbolic-links,links-over-network,deleting-links,copying-links,reparse-points}.*.mdx`
 - [ ] 윈도우의 NTFS 권한 레슨에서 문서로만 확인했거나 대신 확인한 것을 실제로 보기: 관리자 창의 `takeown` 과 `robocopy /B`, 관리자 창에서 만든 파일의 주인, 두 컴퓨터 사이의 공유(장면의 두 문), 윈도우 10 과 11 에서 새로 만든 공유의 처음 권한과 `공유...` 단추가 적는 곳, 탐색기 창에서 끌어 옮기기(셸의 옮기기를 스크립트로 불러 확인), 윈도우 11 의 관리자 보호 - `src/content/os/windows-{file-owner,share-permissions,move-copy-acl,access-token}.*.mdx`
 - [ ] apt 레슨에서 문서와 코드로만 확인한 것을 실제 기계에서 보기: 나누어 풀리는 업데이트가 차례에 올라가는 순간, `needrestart` 가 서비스를 다시 띄우는 모습, 옛 커널로 켜기, 터미널이 아닌 곳의 `apt` 가 잠금을 2분 기다리다 그만두는 것, 데비안 13 의 `apt` 가 찍는 말 - `src/content/os/{upgrade-or-full-upgrade,unpack-then-configure,apt-trust-chain}.*.mdx`

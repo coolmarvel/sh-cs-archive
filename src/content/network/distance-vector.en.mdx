@@ -1,0 +1,98 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { DISTANCE_VECTOR_QUIZ } from "./distance-vector.quiz";
+
+In an unfamiliar village you ask next door how far the market is. Told "ten minutes from our house", you add the one minute it takes to walk next door and remember eleven. When someone asks you, you say eleven.
+
+Asking and adding is enough for the whole village to learn its distance to the market. Still, **nobody knows** in which direction it lies or which lanes lead there. All anyone knows is which house to walk to next.
+
+This is **distance vector**, an old way for routers to learn their routes.
+
+## At a glance
+
+- A router tells its neighbors the destinations and distances in its table. The listener **adds 1**, writes that down, and tells its own neighbors.
+- Only the distance and the next hop are written. What lies beyond the neighbor stays unknown.
+- A shorter offer makes a router switch. If the word comes **from the neighbor in use**, it is accepted even when the way has become longer.
+- A neighbor that falls silent is given up after 180 seconds. That is the value in RIP, the protocol that works this way.
+
+## Watch it work
+
+The box that goes with each router is its row for 10.4.0.0/24, with the distance in large type and the next hop underneath. Green is a row that is written, gray one that is still unknown, orange the word passed to a neighbor, and blue a packet. The teal box is the destination network.
+
+"Two neighbors speak" shows the inside of router A. The box on the left adds 1 to the distance just heard, and it is gray when the offer was compared and turned down.
+
+In "When it goes quiet", the bar is the time since B was last heard, red from 180 seconds on. A red 16 means unreachable, and a red packet is lost.
+
+<Scene of="distance-vector" />
+
+Four spots to watch.
+
+- [Step 1](?s=0&step=1#anim-1): C adds 1 to the 1 it hears and writes 2.
+- [Step 4](?s=0&step=4#anim-1): A knows a distance and B. Beyond B it knows nothing.
+- [Step 4](?s=1&step=4#anim-1): the neighbor in use says it is farther now, and A accepts that.
+- [Step 2](?s=2&step=2#anim-1): only after 180 seconds does A know that B is off.
+
+## Why it is called distance vector
+
+What goes to the neighbors is a list of lines saying "this destination, that distance". In mathematics, a list of numbers side by side is called a vector. The name comes from the fact that these distances alone are enough for everyone to work out the shortest ways.
+
+I joined routers A, B, C and D in a row and ran RIP. This is the table of A once everything had been learned, without the list of codes and the column names at the top.
+
+```text
+$ vtysh -c 'show ip rip'
+C(i) 10.0.12.0/24       0.0.0.0               1 self              0
+R(n) 10.0.23.0/24       10.0.12.2             2 10.0.12.2         0 02:56
+R(n) 10.0.34.0/24       10.0.12.2             3 10.0.12.2         0 02:56
+C(i) 10.1.0.0/24        0.0.0.0               1 self              0
+R(n) 10.4.0.0/24        10.0.12.2             4 10.0.12.2         0 02:59
+```
+
+The columns are destination, next hop, distance, who said so (`self` is A), a tag, and the time left. The letter `C` stands not for router C but for a network attached to A, and the three learned rows, marked `R`, all have 10.0.12.2 as the next hop, which is B. **The addresses of C and D appear nowhere.**
+
+> The sums are those of the [Bellman-Ford algorithm](/en/learn/dsa/bellman-ford/), which keeps correcting its values round after round. The algorithm runs in one place with a map in hand. Here the rounds are shared among routers that have no map.
+
+## Rules for writing down what you hear
+
+| What is heard | What to do |
+|---|---|
+| A destination not known yet | Add 1 and write it down, with the speaker as the next hop |
+| Word from the neighbor in use | Correct the distance if it changed, even if it grew |
+| Word from another neighbor | Switch only if it is shorter than now |
+
+Without the second row, a router would go on trusting an old distance after its neighbor's way got longer. The packets go through that neighbor, so its word is the state of your own way. But this rule of **believing what you are told** is also what lets routers [fall for rumors about a broken way](/en/learn/network/count-to-infinity/).
+
+> When the distances are equal, the row normally stays as it is. That keeps routers from hopping back and forth.
+
+## When to speak, when to give up
+
+RIP speaks to 224.0.0.9, an address every neighbor listens to, on UDP port 520. It keeps three clocks.
+
+| Clock | Length | What happens |
+|---|---|---|
+| Update | Every 30 s | The whole table goes to the neighbors |
+| Timeout | 180 s | If nothing was heard for that long, the distance becomes 16, unreachable |
+| Deletion | 120 s | 16 is announced for that long, and then the row is deleted |
+
+180 seconds is six updates. An update can get lost on the way, so **missing one is no reason to give up**. The price is three minutes before anyone knows that a neighbor is off, and until then packets keep going to it.
+
+When the table changes, the news goes out right away instead of waiting for the 30 seconds. After that a router pauses for 1 to 5 seconds and sends whatever changed meanwhile in one go. In my test, A had learned everything up to the network behind D 5.49 seconds after the four routers began to start.
+
+> If one cable joins you directly to the neighbor, you do not have to sit through the 180 seconds, because your card loses its signal first. [How long it takes to notice a dead link](/en/learn/network/noticing-a-dead-link/) looks at the difference.
+
+## What distance vector is bad at
+
+- **Distance is normally a count of routers.** Between one slow link and two fast ones, it picks the slow one.
+- 16 means unreachable, so nothing farther than 15 can be reached.
+- The whole table goes out every 30 seconds even if nothing changed. The interval has to be varied a little so that all the routers do not speak at once.
+- Only distances are heard, so there is no checking where a way actually leads.
+
+That makes RIP a fit for small networks. Large networks inside one company often use [link state](/en/learn/network/link-state/), where everyone holds a map. The idea of listening and adding lives on in [path vector](/en/learn/network/path-vector/), which also writes down the numbers passed on the way and holds the whole internet together.
+
+## Check yourself
+
+<Quiz questions={DISTANCE_VECTOR_QUIZ} />
+
+## Sources
+
+- [RFC 2453](https://www.rfc-editor.org/rfc/rfc2453) (RIP version 2). Meant for networks of moderate size (section 3.1), limits (3.2), the name and the method (3.4), why to wait 180 seconds (3.4.1), the three clocks and varying them (3.8), the rules for what is heard (3.9.2), announcing at once (3.10.1), 224.0.0.9 (4.5).
+- FRR 10.3, [ripd manual](https://docs.frrouting.org/en/stable-10.3/ripd.html). Default values of the clocks.
+- The table and the 5.49 seconds come from four routers joined in a row inside a Docker container with no outside network (Linux 7.0, FRR 10.3). The clocks had their default values, and time was counted from the moment the routers began to start. I did not sit through the 180 and 120 seconds: those are the values in the standard and the manual.

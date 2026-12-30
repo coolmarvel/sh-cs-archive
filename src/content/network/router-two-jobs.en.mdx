@@ -1,0 +1,113 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { ROUTER_TWO_JOBS_QUIZ } from "./router-two-jobs.quiz";
+
+A bus company has an office that plans the lines and drivers who drive the buses. The lines change now and then, while the buses run all day.
+
+Close the office for a day and the buses still follow the lines already planned. But nobody answers the phone, so other companies will think this one has shut down.
+
+The work inside a router is split the same way. One job is to talk with the neighbors and **choose the way**. The other is to look at a table and **move the packets**.
+
+## At a glance
+
+- Above, a program listens to the neighbors and chooses the way. This side is called the **control plane**.
+- Below, every packet is moved by looking at a table and nothing else. This side is called the **forwarding plane**.
+- Above, ways that were not chosen are kept as well. The table below holds only the chosen ones.
+- If the upper part stops, the lower part keeps moving packets, at least until the neighbors notice and withdraw the way.
+
+## Watch it work
+
+The big box in the middle is a router, and the two rooms inside are its upper and lower parts. Blue is a way heard above, green a row written below, orange a packet passing through. Red is the news that a way is broken, and dashed lines are empty rows.
+
+"When above stops" shows the insides of routers A and B next to each other. Blue is a running program and its hellos, red a stopped program and a hello that never came, and gray a hello not heard for 7 seconds. A dashed box is a deleted row, and a dotted line is where no hello or packet gets through.
+
+In "What goes up", the violet box is a ping sent to B itself, and the bar shows how busy the program above is. A red program cannot cope, and a dashed box with a cross is a ping that was dropped.
+
+<Scene of="router-two-jobs" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): both ways stay above, and only the chosen row goes below.
+- [Step 1](?s=1&step=1#anim-1): the upper part has stopped, and packets keep flowing.
+- [Step 3](?s=1&step=3#anim-1): it is not B that cuts the way but its neighbor A.
+- [Step 3](?s=2&step=3#anim-1): pings are dropped, packets passing through are not.
+
+## Above and below
+
+| | Above | Below |
+|---|---|---|
+| What it does | Exchanges news and chooses ways | Moves packets by the table |
+| When it works | When news arrives | For every packet |
+| What it is called | Control plane | Forwarding plane |
+| In a big router | A program on an ordinary processor | A dedicated chip (ASIC) |
+| On Linux | A program such as FRR | The kernel |
+
+The lower part is also called the data plane. Because the two are separate, the lower one can do nothing but move packets quickly, and the upper one can take its time to think.
+
+## Two tables as well
+
+The upper table is the **RIB** (Routing Information Base) and the lower one the **FIB** (Forwarding Information Base). The upper one gathers the ways heard from the neighbors, and the lower one is made from the rows chosen there.
+
+I joined routers A, B and C in a row and took both tables out of B, the one in the middle. First the upper one, without the list of codes at the top.
+
+```text
+$ vtysh -c 'show ip route'
+O   10.0.12.0/24 [110/10] is directly connected, to-a, weight 1, 00:00:08
+C>* 10.0.12.0/24 is directly connected, to-a, weight 1, 00:00:08
+L>* 10.0.12.2/32 is directly connected, to-a, weight 1, 00:00:08
+O   10.0.23.0/24 [110/10] is directly connected, to-c, weight 1, 00:00:08
+C>* 10.0.23.0/24 is directly connected, to-c, weight 1, 00:00:08
+L>* 10.0.23.1/32 is directly connected, to-c, weight 1, 00:00:08
+O>* 10.1.0.0/24 [110/20] via 10.0.12.1, to-a, weight 1, 00:00:01
+O>* 10.3.0.0/24 [110/20] via 10.0.23.2, to-c, weight 1, 00:00:01
+```
+
+10.0.12.0/24 appears twice, because the card (`C`) and OSPF (`O`) both know it. The line with `>` is the [chosen row](/en/learn/network/where-routes-come-from/). And here is the lower table, the one the kernel reads.
+
+```text
+$ ip route
+10.0.12.0/24 dev to-a proto kernel scope link src 10.0.12.2
+10.0.23.0/24 dev to-c proto kernel scope link src 10.0.23.1
+10.1.0.0/24 nhid 12 via 10.0.12.1 dev to-a proto ospf metric 20
+10.3.0.0/24 nhid 14 via 10.0.23.2 dev to-c proto ospf metric 20
+```
+
+Eight lines became four. The two that were not chosen never came down, and the two marked `L`, addresses of B itself, live in a [separate table](/en/learn/network/routing-table/) of the kernel.
+
+> How much of what was heard is kept depends on the protocol. BGP keeps the ways heard from each neighbor in a table of its own and puts only the chosen one into the table that `show ip route` prints. RIP remembers just the one it chose, so when that breaks it has to wait until another neighbor speaks again.
+
+## I stopped the upper part
+
+While A sent C a ping every 0.2 seconds, I froze the two routing programs on B. Hellos went out every 2 seconds, and a neighbor not heard for 8 seconds was to be taken for dead.
+
+| After the freeze | What happened |
+|---|---|
+| Up to 7 s | Pings go through as before. The kernel of B moves them by its table |
+| About 8 s | The way to C disappears from the table of A, and the pings stop |
+| 14 s | The programs on B are resumed |
+| About 21 s | The way returns to the table of A, and pings go through again |
+
+The lower part of B was fine the whole time. The way was cut by A, **the neighbor that no longer heard a hello**. A router whose upper part has stopped hears no news either, so it is safer for its neighbors to stop trusting it and go around.
+
+> Sometimes only the program restarts while the table below survives. For that there is **graceful restart**, an agreement that the neighbors wait for a set time instead of withdrawing the way. OSPF and BGP each have a standard for it.
+
+## What is meant for the router goes up
+
+Packets passing through touch only the lower part. But hellos from neighbors, an administrator logging in, and pings sent to the router itself have to go up. A packet whose [TTL](/en/learn/network/ttl/) has run out may go up as well, since someone has to write the reply saying it was dropped.
+
+> On Linux, with no dedicated chip, the kernel writes both the reply to a ping and the notice that a TTL ran out. In the test above, B kept answering pings sent to itself even while its programs were frozen.
+
+The upper part was not built to handle packets fast. If somebody floods the router with pings, it may **fail to exchange hellos with its neighbors in time**, and then they withdraw the way, just as in the test. So whatever has no business above is filtered out, and the rest is limited in number.
+
+This is one reason why a [route trace](/en/learn/network/icmp-traceroute/) can show a single slow router, or an asterisk, in the middle. That router was merely late with its reply, or sent none. If the routers after it and the destination answer in normal time, **packets passing through were not delayed**.
+
+## Check yourself
+
+<Quiz questions={ROUTER_TWO_JOBS_QUIZ} />
+
+## Sources
+
+- [RFC 6192, sections 1, 3 and 4](https://www.rfc-editor.org/rfc/rfc6192). The control plane and the forwarding plane, dedicated chips and ordinary processors, filtering or limiting what goes up, and packets whose TTL has run out.
+- [RFC 4098, section 3.5](https://www.rfc-editor.org/rfc/rfc4098). The RIB holds everything received from the neighbors, and the FIB is made from it and used for each packet.
+- [RFC 3623](https://www.rfc-editor.org/rfc/rfc3623) (OSPF) and [RFC 4724](https://www.rfc-editor.org/rfc/rfc4724) (BGP). Graceful restart.
+- APNIC blog, [on using traceroute](https://blog.apnic.net/2025/02/11/psa-traceroute-safe-and-effective-to-use/). Limits on the control plane are among the reasons for missing or late replies from a router in the middle.
+- The tables and times come from three routers joined in a Docker container with no outside network (Linux 7.0, FRR 10.3). Hello and waiting times were cut from the OSPF defaults of 10 and 40 seconds to 2 and 8, and the programs were frozen with a signal (SIGSTOP). I looked once a second, and the 8 seconds count from the last hello heard rather than from the freeze, so the times may be off by a second or two.

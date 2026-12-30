@@ -1,0 +1,93 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { COUNT_TO_INFINITY_QUIZ } from "./count-to-infinity.quiz";
+
+Two people talk about a shop that has closed. "They told me it is still there", says one, and the other answers, "But I heard it from you". Each leans on the other's word, so the shop is gone but the rumor lives on.
+
+Routers that learn by [distance vector](/en/learn/network/distance-vector/) can fool each other in the same way. They hear nothing but a distance, so they cannot tell that the way a neighbor offers **runs through themselves**.
+
+## At a glance
+
+- A neighbor still claims to know a way that has broken, so the router believes it and revives the way. But that way leads through the router itself.
+- Each adds 1 to the other's word, and the distance grows without end. This is called **count to infinity**.
+- RIP decided that **16 means unreachable**, so the counting stops at 16.
+- If nobody tells a way back to the neighbor it was learned from, two routers cannot fool each other. Three in a ring still can.
+
+## Watch it work
+
+The box that goes with each router is its row for 10.9.0.0/24: green for a way the router believes in, a red 16 for unreachable. An orange box is word passed to a neighbor, and orange arrows are packets going in circles. A gray box is word that was left out or got lost on the way.
+
+The cells at the bottom collect every distance written because of the rumor, in order: blue if A wrote it, violet for B, teal for C. The teal box on the right is the destination network, dashed once it is cut off.
+
+<Scene of="count-to-infinity" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): B writes down what A says, unaware that this way runs through B.
+- [Step 7](?s=0&step=7#anim-1): the count grows by 1 each time and stops at 16.
+- [Step 2](?s=1&step=2#anim-1): nothing is told back, so there is nothing to be fooled by.
+- [Step 5](?s=2&step=5#anim-1): with three in a ring, everyone keeps the rule and is fooled all the same.
+
+## Why they are fooled
+
+All that B hears is "I get there at distance 2". Nothing says which routers are on the way, so B cannot know that the 2 came from B in the first place. Its own table has no way left, and anything it hears looks better than that.
+
+From then on, the rule that [word from the neighbor in use is accepted even if it is worse](/en/learn/network/distance-vector/) drives the number up. A adds 1 to what B says, and B adds 1 to what A says.
+
+I made it happen in a test. Updates went out every 5 seconds instead of 30, the news of the cut was lost for 6 seconds, and the rule against telling a way back was turned off. The network sat one router further along, so A starts at distance 3, and the table shows only some of the moments.
+
+| After the cut | Distance written by B | Distance written by A |
+|---|---|---|
+| At once | 16 | 3 |
+| 1 s | 4 | 3 |
+| 11 s | 6 | 7 |
+| 16 s | 10 | 11 |
+| 19 s | 14 | 13 |
+| 22 s | 16 | 16 |
+
+For 22 seconds, both believed in a way that did not exist. Packets headed there bounce between the two until their [TTL](/en/learn/network/ttl/) runs out. They never arrive, and they crowd the link as well.
+
+> When the news of the cut arrives in time, nobody counts. In tests without the loss, A too had written 16, usually within 0.03 seconds and always within 3. The trouble starts only when old word gets there before the news.
+
+## Why the end is 16
+
+A number can grow forever, so it has to stop somewhere. RIP chose 16 to mean "unreachable". A smaller limit would stop the counting sooner, but **nothing beyond the limit can be reached**.
+
+16 is the number picked between the two. The people who designed RIP thought the method unsuitable for networks more than 15 across in any case.
+
+## Do not tell it back
+
+There is no point in telling B about a way learned from B, since B would never use it. The first two methods below grew out of this, and the third makes the news travel faster.
+
+| Method | What the teacher hears | Good and bad |
+|---|---|---|
+| Split horizon | The row is left out | Short updates, and two routers cannot fool each other |
+| Poisoned reverse | The row, with 16 written in | Breaks a loop between two routers at once, even one that already exists, but updates get longer |
+| Triggered update | News goes out at once, not after 30 seconds | Leaves less time for old word to arrive first, but some remains |
+
+The standard requires split horizon, and triggered updates for ways that are gone. Poisoned reverse is only recommended. RIP in FRR 10.3 starts with plain split horizon turned on.
+
+> Version 2 of RIP has a field for the next hop. The FRR I tested refuses rows that carry its own address in that field, so even without the rule, two routers did not fool each other. That is why the test above used version 1, which lacks the field.
+
+## Three in a ring get past the rule
+
+What A learned from B is hidden from B alone. A may tell C, and C may tell B. **Everyone keeps the rule**, and still the rumor travels through A, C and B and comes home.
+
+I joined three routers in a triangle with split horizon on. The distance climbed 2, 3, 4 and so on, and it took 19 seconds until all three had written 16. Then I made the three point at each other and sent one ping from a PC behind them: **that single packet crossed the links between them 63 times** before it was dropped.
+
+The methods RIP uses cannot cure this completely. The two approaches in the next lessons change what is heard in the first place.
+
+- [Link state](/en/learn/network/link-state/): instead of distances already added up, everyone is told the state of each link. Each router holds a map.
+- [Path vector](/en/learn/network/path-vector/): the number of every place passed is written down. Whoever finds its own number drops the news.
+
+> Some protocols exchange distances and still prevent loops. EIGRP and Babel pick out any way that might form one and refuse to use it.
+
+## Check yourself
+
+<Quiz questions={COUNT_TO_INFINITY_QUIZ} />
+
+## Sources
+
+- [RFC 2453](https://www.rfc-editor.org/rfc/rfc2453) (RIP version 2). Counting to infinity and why 16 was chosen (section 3.4.2), split horizon and poisoned reverse (3.4.3), triggered updates and the rumor among three routers (3.4.4).
+- FRR 10.3, [ripd manual](https://docs.frrouting.org/en/stable-10.3/ripd.html). Split horizon is on by default.
+- Times and distances were measured in a Docker container with no outside network (Linux 7.0, FRR 10.3). To save waiting, the RIP clocks were cut to 5, 30 and 10 seconds, and to let old word arrive first, updates from B to A were thrown away for 6 seconds. The times shift by a few seconds from run to run, and they differ again with the default values.
+- The 63 crossings were counted on the links between the three routers, after writing rows by hand so that they named each other as the next hop. The packet left with a TTL of 64, and the one step from the PC to the first router is not included.

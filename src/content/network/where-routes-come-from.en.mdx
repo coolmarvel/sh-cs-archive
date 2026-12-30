@@ -1,0 +1,119 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { WHERE_ROUTES_COME_FROM_QUIZ } from "./where-routes-come-from.quiz";
+
+Numbers find their way into an office phone list in three ways. You learn the number of the person next to you just by sitting down. Someone in the front office writes in a few by hand, and the rest come from other departments, which let you know whenever something changes.
+
+The rows of a [routing table](/en/learn/network/routing-table/) work the same way. One table mixes rows that appear when a card gets an address, rows a person wrote, and rows that neighbor routers announced.
+
+## At a glance
+
+- Three hands write the rows: **your own cards**, **people**, and **a program that listens to neighbor routers**.
+- A row learned from a neighbor disappears when that way breaks. A row written by hand stays, even if something breaks further along.
+- When several sources know the same destination, only one gets into the table: the one with the **smallest preference value**.
+- Destinations of different lengths are not compared. Both get in, and the more specific row wins when a packet is sent.
+
+## Watch it work
+
+In the first picture, the three on the left (above, on a narrow screen) write rows into the table of router A. Teal rows come from the cards, violet ones were written by hand, and blue ones were announced by a neighbor router. Dashed lines are empty rows.
+
+In "Several sources" one table holds every way that was heard, and the green row is the single one that made it into the routing table. Orange marks a value that was just changed, gray a source that went silent. In "Longer comes first" the orange box is the destination of a packet, and the router that turns green receives it.
+
+<Scene of="where-routes-come-from" />
+
+Four spots to watch.
+
+- [Step 5](?s=0&step=5#anim-1): the way beyond C breaks, and the learned row leaves the table.
+- [Step 6](?s=0&step=6#anim-1): the way beyond B breaks too, yet the row written by hand stays.
+- [Step 3](?s=1&step=3#anim-1): one changed value puts a different way into the table.
+- [Step 2](?s=2&step=2#anim-1): a row with value 1 is there, and still the more specific row wins.
+
+## Three hands that write
+
+| Who writes | What it is called | When it appears | When it goes away |
+|---|---|---|---|
+| A card | Connected route | The card gets an address and is turned on | The card is turned off or loses the address |
+| A person | Static route | Typed as a command or put in a configuration | Someone deletes it, or its card is turned off |
+| A program | Dynamic route | A neighbor announces it | The neighbor withdraws it or goes silent |
+
+The programs in the third row need an agreement on what to exchange and when. That agreement is a **routing protocol**. RIP, OSPF and BGP are the ones this section goes on to cover.
+
+On Linux, the word after `proto` tells you who wrote the row. This is the table of A, with three machines joined together and running FRR, a set of routing programs.
+
+```text
+$ ip route
+10.0.0.0/8 nhid 8 via 10.0.12.2 dev to-b proto static metric 20
+10.0.12.0/24 dev to-b proto kernel scope link src 10.0.12.1
+10.0.13.0/24 dev to-c proto kernel scope link src 10.0.13.1
+10.0.23.0/24 nhid 8 via 10.0.12.2 dev to-b proto rip metric 20
+10.9.0.0/24 nhid 14 via 10.0.13.2 dev to-c proto rip metric 20
+```
+
+`kernel` rows appeared when the cards got their addresses, `static` was written by a person, and `rip` came from the RIP program. `to-b` and `to-c` are the cards leading to B and C, and `nhid` is a number in a separate list of next hops. `metric 20` is the same on every row FRR put in, so it says nothing about distance.
+
+> A row you type yourself with `ip route add` shows no `proto` at all, though `ip -d route` reveals it as `boot`. That row vanished when its card was turned off and did not return when the card came back. The card's own row and a `static` row kept in the FRR configuration did return by themselves.
+
+## By hand, or learned?
+
+| | Written by hand | Learned |
+|---|---|---|
+| Something far away breaks | Nobody notices and packets keep going there | The row goes, and another way takes over if there is one |
+| The network grows | Every router has to be edited | The news spreads by itself |
+| Where it fits | Places with a single way out | Networks with several ways |
+
+A home router needs only the rows of its cards and one [default route](/en/learn/network/routing-table/). There is one way out, so there is nothing to learn. The default route on your PC would be a hand-written row as well, except that [DHCP](/en/learn/network/dhcp-dora/) fills it in for you.
+
+## When several know the same place
+
+RIP counts how many routers lie on the way. OSPF adds up the costs given to each link. **They measure with different rulers**, so there is no telling whether 2 or 20 is closer.
+
+So before any distance, the router looks at who said it. Each source has a preference value, and the smallest one wins. Devices call it administrative distance, yet it measures no distance at all: it is an agreed order of **whom to believe first**.
+
+| Source | Default in FRR 10.3 |
+|---|---|
+| A card | 0 |
+| A person (a row in the FRR configuration) | 1 |
+| BGP, learned from [another network](/en/learn/network/path-vector/) | 20 |
+| [OSPF](/en/learn/network/link-state/) | 110 |
+| [RIP](/en/learn/network/distance-vector/) | 120 |
+
+No standard fixes these numbers. The FRR manual itself calls the order purely subjective and says it was chosen to match other routing software. A row typed with `ip route add` counts as one of the kernel's and gets 0.
+
+Here is what `show ip route` prints in FRR while all three know 10.9.0.0/24. Only the lines for that destination are shown.
+
+```text
+O   10.9.0.0/24 [110/20] via 10.0.13.2, to-c, weight 1, 00:00:08
+R   10.9.0.0/24 [120/2] via 10.0.13.2, to-c, weight 1, 00:00:10
+S>* 10.9.0.0/24 [1/0] via 10.0.12.2, to-b, weight 1, 00:00:14
+```
+
+The first letter is the source (OSPF, RIP, static), and the brackets hold its preference value followed by the distance as that source measures it. `>` marks the chosen way and `*` the one placed in the kernel's table. The other two are kept on file, and if the chosen one goes away, the next is picked from them.
+
+> When one protocol reports several ways with exactly the same cost, a single row may list several next hops and share the traffic among them.
+
+## A spare way gets a large value
+
+Learned ways and hand-written ones can live side by side. Give a static row a value of 200, and it stays out of the table as long as any learned way exists. In my test, OSPF and then RIP were switched off, and only after that did this row get in.
+
+That makes it a **spare**: idle most of the time, used only when every learned way is gone. Had it been written with the default of 1, it would win every time, and the learned ways would sit unused until its card went down.
+
+## The more specific row comes first
+
+Preference values are compared **only for the very same destination**. 10.0.0.0/8 and 10.9.0.0/24 are different destinations, so both get into the table. What happens next is up to the [longest prefix](/en/learn/network/longest-prefix-match/).
+
+```text
+$ ip route get 10.9.0.1 | head -1
+10.9.0.1 via 10.0.13.2 dev to-c src 10.0.13.1 uid 0
+```
+
+That is the answer from the table of A shown earlier. The hand-written `/8` has a value of 1, and still the packet follows the `/24` from RIP to C. The preference value matters when a row is **put into** the table, the prefix length when the table is **read**.
+
+## Check yourself
+
+<Quiz questions={WHERE_ROUTES_COME_FROM_QUIZ} />
+
+## Sources
+
+- [RFC 1812, section 5.2.4.4](https://www.rfc-editor.org/rfc/rfc1812). Giving each route a preference from 0 to 255 and choosing the smallest, with a warning that values which differ between routers can create loops.
+- FRR 10.3, [zebra manual](https://docs.frrouting.org/en/stable-10.3/zebra.html). Default administrative distances, the "purely subjective" order, and the meaning of `>` and `*`.
+- [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html). `kernel`, `boot` and `static` after `proto`.
+- The tables and output come from three routers joined in a triangle inside a Docker container with no outside network (Linux 7.0, FRR 10.3). To save waiting, RIP announced every 5 seconds and OSPF sent a hello every second. The preference values are the defaults.

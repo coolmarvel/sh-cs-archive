@@ -1,0 +1,104 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { LINK_STATE_QUIZ } from "./link-state.quiz";
+
+A school class is making a map of the neighborhood. Every child draws **only the lane in front of their own home** on a note. Once everyone has copied everyone else's notes, they all own a map of the whole neighborhood.
+
+Finding the way to school comes after that, each on their own map. Nobody has to lean on a neighbor who says "ten minutes from our house". Routers that learn this way use **link state**, and OSPF is the widely used protocol of this kind.
+
+## At a glance
+
+- Each router notes down only its own links and their costs, not anyone else's distances.
+- The notes reach everyone **exactly as written**, so everyone ends up with the same map.
+- Each router works out the cheapest ways on that map, starting from itself, and puts only the first step into its routing table.
+- When a link breaks, the routers that see it write new notes and spread them. The others count again.
+
+## Watch it work
+
+The number beside a link is its cost, and the four cells below a router are the notes it has collected. Teal is a note from the start, a dashed cell one that has not arrived, and gray with a cross a copy that was dropped. The teal box on the right (top right, on a narrow screen) is the destination network.
+
+Orange is what is being written or spread right now: the links a note travels on, a cost just worked out, and notes rewritten after the break. Green is the finished map, and the costs and ways that are settled. A red dotted line is the broken link, and a white outline marks the router at work or the note that just arrived.
+
+<Scene of="link-state" />
+
+Four spots to watch.
+
+- [Step 3](?s=0&step=3#anim-1): notes are passed on unchanged, and a copy already held is dropped.
+- [Step 3](?s=1&step=3#anim-1): from A to B, the detour is cheaper than the direct link.
+- [Step 1](?s=2&step=1#anim-1): only the two that see the break write new notes.
+- [Step 6](?s=2&step=6#anim-1): nobody is told a distance, so there is no rumor.
+
+## What goes on the note
+
+The proper name of the note is LSA, link-state advertisement. I ran OSPF on four routers joined as in the picture and took out the note of D from the ones that A holds.
+
+| What it says | Value |
+|---|---|
+| Written by | 4.4.4.4 (D) |
+| Number | 80000005 (hexadecimal) |
+| To neighbor 2.2.2.2 (B) | Cost 1 |
+| To neighbor 3.3.3.3 (C) | Cost 3 |
+| To network 10.4.0.0/24 | Cost 1 |
+
+The networks on the two links, 10.0.24.0/24 and 10.0.34.0/24, are listed as well. All of it is what D **sees for itself**. How far away A is appears nowhere.
+
+Costs are set by hand, or worked out by dividing a reference speed by the speed of the link. The FRR 10.3 I tested takes 100 Gbit/s as 1, so a 10 Gbit/s link came out as 10 and a 1 Gbit/s link as 100. Links faster than the reference all cost 1 and cannot be told apart, and every router has to use the same reference.
+
+## How the same note reaches everyone
+
+Spreading something from neighbor to neighbor is called flooding. [Switches do it too](/en/learn/network/switch-mac-table/), sending a frame with an unknown destination out of every port except the one it came in on. Here, though, there are rules that keep it from going on forever.
+
+1. A note that is new, or has a higher number, is kept and passed on unchanged to the other neighbors.
+2. **One that is already held is not passed on.** Even in a loop, the note stops.
+3. Every note is answered with a receipt. Without one, it is sent again.
+
+The number starts at 80000001 and grows each time a note is rewritten. Thanks to it, an old note that arrives late cannot replace a newer one.
+
+> Even if nothing changes, a note is rewritten and spread every 30 minutes. One that has not been renewed for an hour is left out of the counting. That way, the notes of a router that is gone do not stay forever.
+
+## Each one counts
+
+With the map complete, each router puts itself at the start and [settles the closest place first](/en/learn/dsa/dijkstra-closest-first/). That finds the ways through the whole map, but only the next hop goes into the table. This is the row for 10.4.0.0/24 in the table of A, copied without the others.
+
+```text
+$ vtysh -c 'show ip route ospf'
+O>* 10.4.0.0/24 [110/5] via 10.0.13.2, to-c, weight 1, 00:00:04
+```
+
+The 5 in `[110/5]` is the cost, and the next hop 10.0.13.2 is C. The 110 is the [preference used to choose among protocols](/en/learn/network/where-routes-come-from/).
+
+C counts for itself and writes D as the next hop. **Counting the same map in the same way** makes the answers fit together. C never sends a packet back to A that A has just handed over.
+
+## When a link breaks
+
+I cut the link between C and D. After 0.03 seconds, the row in A had become this.
+
+```text
+O>* 10.4.0.0/24 [110/12] via 10.0.12.2, to-b, weight 1, 00:00:00
+```
+
+Nobody told A the number 12. It saw that the link between C and D was missing from their new notes and did the sum itself. There is no adding 1 to each other's distances here, and so [no rumor that keeps growing](/en/learn/network/count-to-infinity/).
+
+> For a moment, things can still disagree. Notes arrive and tables change at slightly different times in each router, and in that short while a packet may circle between two of them. It clears up by itself once everyone has changed their table.
+
+## Compared with distance vector
+
+| | [Distance vector](/en/learn/network/distance-vector/) (RIP) | Link state (OSPF) |
+|---|---|---|
+| What is said | Distances already added up | The state of one's own links |
+| Who hears it | The neighbors next door | Everyone in the area |
+| What is known | A distance and a next hop | The whole map |
+| If nothing changes | The whole table goes out every 30 s | Only short hellos to neighbors, and notes rewritten every 30 min |
+| What it takes | One table | Memory for the map, and counting |
+
+More routers mean more notes and more counting. So a large network is split into **areas**. The detailed map is shared only inside an area, and the outside gets a summary: which networks are in there, and at what cost.
+
+## Check yourself
+
+<Quiz questions={LINK_STATE_QUIZ} />
+
+## Sources
+
+- [RFC 2328](https://www.rfc-editor.org/rfc/rfc2328) (OSPF version 2). The same map and everyone counting (section 1.1), areas (3), the rules for spreading and comparing numbers (13 and 13.1), and 30 minutes and 1 hour (appendix B).
+- [RFC 5715](https://www.rfc-editor.org/rfc/rfc5715). Short-lived loops because tables change at different times (section 1).
+- FRR 10.3, [ospfd manual](https://docs.frrouting.org/en/stable-10.3/ospfd.html). The reference speed for costs, which has to be the same on every router. The manual gives 100 Mbit/s as the default, but in the 10.3 I tested it was 100 Gbit/s.
+- The note of D, the two rows of A and the 0.03 seconds come from four routers joined as in the picture inside a Docker container with no outside network (Linux 7.0, FRR 10.3). Costs were set by hand, hellos went out every second, and a neighbor was given up after 4 seconds. The 0.03 seconds run from taking down the card of C to the change in the table of A.

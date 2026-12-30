@@ -21,6 +21,7 @@ import { VLAN_GROUP } from "./network/vlan.group";
 import { NAT_GROUP } from "./network/nat.group";
 import { OSI_GROUP } from "./network/osi.group";
 import { SUBNET_GROUP } from "./network/subnet.group";
+import { ROUTING_PROTOCOLS_GROUP } from "./network/routing-protocols.group";
 import { TCP_UDP_GROUP } from "./network/tcp-udp.group";
 import { IP_GROUP } from "./network/ip.group";
 import { TCP_CONNECTION_GROUP } from "./network/tcp-connection.group";
@@ -266,10 +267,10 @@ export const TOPICS: readonly Topic[] = [
         "internet",
         { ko: "인터넷 계층", en: "Internet layer" },
         {
-          ko: "IP 주소로 네트워크를 건너는 법: 헤더, 라우팅, NAT, ICMP",
-          en: "Crossing networks by IP address: the header, routing, NAT and ICMP",
+          ko: "IP 주소로 네트워크를 건너는 법: 헤더, 라우팅 표와 라우팅 프로토콜, NAT, ICMP",
+          en: "Crossing networks by IP address: the header, routing tables and routing protocols, NAT and ICMP",
         },
-        [IP_GROUP, SUBNET_GROUP, NAT_GROUP, ICMP_GROUP, IP_FRAG_GROUP],
+        [IP_GROUP, SUBNET_GROUP, ROUTING_PROTOCOLS_GROUP, NAT_GROUP, ICMP_GROUP, IP_FRAG_GROUP],
       ),
       group(
         "transport",
