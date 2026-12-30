@@ -1,0 +1,107 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { CAPABILITIES_QUIZ } from "./capabilities.quiz";
+
+경비실에 열쇠 꾸러미가 하나 있고 열쇠가 마흔한 개 달려 있습니다. 배관공이 보일러실에 들어가야 한다고 꾸러미를 통째로 건네면, 금고 열쇠까지 함께 나갑니다. 보일러실 열쇠 하나만 빼서 주면 됩니다.
+
+root 의 힘이 이 꾸러미입니다. 리눅스는 이것을 조각으로 나눠 두었고, 조각 하나를 **capability** 라고 부릅니다. 커널 5.9 부터는 마흔한 조각입니다.
+
+## 한눈에 보기
+
+- 커널이 확인하는 것은 "root 인가" 가 아니라 **"이 일에 필요한 조각이 켜져 있나"** 다.
+- root 로 띄우면 보통 모든 조각이 켜진다. 일반 사용자의 프로그램에는 하나도 없다.
+- 80번 포트를 여는 데는 10번 조각 하나면 된다. 프로그램 파일에 그 조각만 붙일 수 있다.
+- 거꾸로 root 에게서 조각을 뺄 수도 있다. 컨테이너의 root 가 그렇게 돈다.
+
+## 애니메이션으로 보기
+
+위는 누가 띄웠는지(root 면 주황)와 파일에 붙은 조각(보라), 가운데는 프로그램이 지닌 조각 마흔한 칸, 아래는 하려는 일입니다. 칸의 숫자는 커널이 붙인 번호입니다.
+
+파랑은 켜진 조각, 흰 테를 두른 칸이 이 일에 필요한 조각입니다. 그 칸이 켜져 있으면 초록, 꺼져 있으면 빨강입니다.
+
+<Scene of="capabilities" />
+
+눈여겨볼 곳은 넷입니다.
+
+- [2단계](?s=0&step=2#anim-1): root 로 띄우면 하나가 필요한 일에 마흔한 개가 켜진다.
+- [3단계](?s=0&step=3#anim-1): 파일에 하나만 붙이면 딱 그것만 켜진다.
+- [3단계](?s=1&step=3#anim-1): 새로 빌드하면 붙여 둔 것이 떨어진다.
+- [1단계](?s=2&step=1#anim-1): 번호가 0 인데도 조각이 없어 거절된다.
+
+## 자주 보는 조각
+
+| 번호 | 이름 | 있으면 되는 일 |
+|---|---|---|
+| 0 | `CAP_CHOWN` | 파일의 임자를 누구로든 바꾼다 |
+| 1 | `CAP_DAC_OVERRIDE` | 파일의 권한을 따지지 않고 읽고 쓴다 |
+| 5 | `CAP_KILL` | 남의 프로그램에 신호를 보낸다 |
+| 10 | `CAP_NET_BIND_SERVICE` | 1024 보다 작은 포트를 연다 |
+| 21 | `CAP_SYS_ADMIN` | 디스크 붙이기를 비롯한 온갖 관리 |
+| 25 | `CAP_SYS_TIME` | 시계를 바꾼다 |
+
+조각이라고 다 작지는 않습니다. 21번은 하는 일이 너무 많아서, 리눅스 설명서가 **"새로운 root"** 라고 부를 만하다고 적어 둡니다. 1번이 있으면 [sudo 의 규칙 파일](/learn/os/sudoers-last-match/)을 고쳐 무엇이든 될 수 있습니다.
+
+## 조각을 주는 세 길
+
+파일에 붙이는 방법입니다. 누가 띄워도 켜집니다. `p` 는 가져도 된다는 뜻, `e` 는 켠 채로 시작한다는 뜻입니다.
+
+```bash
+sudo setcap cap_net_bind_service=+ep /usr/local/bin/web
+```
+
+서비스라면 유닛 파일에 적습니다. root 가 아닌 [제 계정](/learn/os/service-accounts/)으로 띄우면서 조각 하나를 건넵니다.
+
+```ini
+[Service]
+User=shop
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+```
+
+컨테이너라면 모두 빼고 필요한 것만 더합니다.
+
+```bash
+docker run --cap-drop ALL --cap-add NET_BIND_SERVICE app
+```
+
+이렇게 더한 조각은 컨테이너가 root 로 돌 때만 켜집니다. `-u` 나 `USER` 로 번호를 바꾸면 꺼진 채로 뜹니다.
+
+> 파일에 붙여도 켜지지 않는 때가 있습니다. 유닛 파일에 `NoNewPrivileges=yes` 가 있으면 조각 없이 뜨고, 그 조각을 뺀 컨테이너에서는 프로그램이 아예 뜨지 않습니다.
+
+## 파일에 붙인 조각은 잘 떨어진다
+
+조각은 파일의 내용이 아니라 **딸린 정보**(확장 속성 `security.capability`)에 적힙니다. 그래서 이럴 때 사라집니다.
+
+| 한 일 | 조각 |
+|---|---|
+| `cp web web2` | `web2` 에는 없다 |
+| `sudo cp --preserve=xattr web web3` | 따라간다. root 가 아니면 조각을 붙이지 못한다 |
+| 새로 빌드하거나 내용을 고쳐 쓴다 | 떨어진다 |
+
+프로그램을 자주 새로 올리는 서비스라면 유닛 파일 쪽이 편합니다. 파일에 붙인 조각은 그 프로그램이 띄운 다른 프로그램에게 저절로 넘어가지도 않습니다. 실험에서 자식의 조각은 0개였습니다.
+
+## 지금 지닌 조각 들여다보기
+
+도는 프로그램의 번호(PID)를 알면 볼 수 있습니다. 실험에서 `web` 은 25번이었습니다.
+
+```text
+$ grep CapEff /proc/25/status
+CapEff:	0000000000000400
+$ capsh --decode=0000000000000400
+0x0000000000000400=cap_net_bind_service
+```
+
+켜진 조각은 16진수 하나에 담깁니다. `400` 은 2진수로 10번 자리만 1 이라 10번 조각 하나라는 뜻입니다. 도커로 띄운 root 는 `00000000a80425fb`, 열네 개였습니다.
+
+어느 파일에 조각이 붙어 있는지는 `getcap -r /` 로 찾습니다.
+
+> 1024 라는 문턱은 `net.ipv4.ip_unprivileged_port_start` 로 바꿀 수 있습니다. 실험에 쓴 도커는 컨테이너마다 이 값을 0 으로 두어, 조각 없이도 80번이 열렸습니다. 장면의 결과는 1024 로 되돌리고 잰 것입니다.
+
+## 확인 퀴즈
+
+<Quiz questions={CAPABILITIES_QUIZ} />
+
+## 출처
+
+- 리눅스 설명서 [capabilities(7)](https://man7.org/linux/man-pages/man7/capabilities.7.html). 조각의 목록과 뜻, "the new root", 파일의 조각과 `security.capability`, 프로그램을 띄울 때의 셈.
+- 리눅스 설명서 [setcap(8)](https://man7.org/linux/man-pages/man8/setcap.8.html), [capsh(1)](https://man7.org/linux/man-pages/man1/capsh.1.html). 커널 문서 [IP sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html)의 `ip_unprivileged_port_start`.
+- systemd 매뉴얼 [systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.exec.html)의 `AmbientCapabilities=`, `NoNewPrivileges=`. 도커 문서 [Runtime privilege and Linux capabilities](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities).
+- 실험은 Docker 컨테이너(우분투 26.04.1)에서 했습니다.

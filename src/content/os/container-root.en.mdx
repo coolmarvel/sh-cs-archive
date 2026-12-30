@@ -1,0 +1,94 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { CONTAINER_ROOT_QUIZ } from "./container-root.quiz";
+
+Two companies share a warehouse. The boxes carry no names, only employee numbers. Look up box number 3 on one company's list and it belongs to the boss; on the other company's list it may be the newcomer.
+
+A container and the machine around it work like that. When they share a folder, only numbers are written to the disk, and each side looks up names on [a list of its own](/en/learn/os/user-is-a-number/). This is where files come from that a container made and you cannot edit.
+
+## At a glance
+
+- There is one kernel. Unless you say otherwise, number 0 inside a container is **the real number 0** outside too.
+- Names may differ, but the same number is the same user. So run it under your number, and the files are yours.
+- With a map that shifts numbers, root inside can be an ordinary number outside.
+
+## Watch it work
+
+The three boxes at the top are, from the left, the user running inside the container, the owner recorded on the disk, and what the list outside says about that number. Below is the map that shifts numbers.
+
+Blue is the user inside, orange is the number on the disk and the line of the map that was used. What is seen from outside is green. A file that cannot be touched, or a refusal, is red.
+
+<Scene of="container-root" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): the map leaves numbers as they are, so root inside is root outside.
+- [Step 1](?s=1&step=1#anim-1): no name on the list, and the file is created all the same.
+- [Step 3](?s=2&step=3#anim-1): 1000 inside becomes 232071 by way of the second line.
+- [Step 4](?s=2&step=4#anim-1): root inside, and still the password file outside refuses.
+
+## What matching the number does
+
+Start it plainly, and its files belong to 0. You cannot edit them, but if they sit in your own folder you can delete them, because deleting depends on [the permissions of the folder](/en/learn/os/directory-rwx-and-delete/). What is inside a folder the container made cannot even be deleted.
+
+```bash
+docker run -u "$(id -u):$(id -g)" -v "$PWD:/work" app
+```
+
+Run it under your own number, and the files the container makes are yours too. In return, you will run into these.
+
+| What happens | Why |
+|---|---|
+| `whoami` finds no name. On Ubuntu 26.04 it ends with `No such id: 1001` | The list in the container has no 1001. Creating files is not affected |
+| It cannot write to `/root` or `/etc` | It is no longer root inside either |
+| With just a number that is not on the list inside, the group becomes 0 | `-u 4242` did not name a group. Write `-u 4242:4242` |
+
+If you build the image yourself, create an account in it and set it with `USER`. The Docker documentation recommends this for every service that can run without privileges.
+
+```dockerfile
+RUN useradd --system shop
+USER shop
+```
+
+> All this is about Docker installed directly on Linux. Docker Desktop on Windows and Mac has a virtual machine in between, and the owner of a shared folder may look different there.
+
+## The map that shifts numbers
+
+`/proc/self/uid_map` shows the map in use. In a container started by Docker as installed, it is a single line.
+
+```text
+         0          0 4294967295
+```
+
+It says "0 inside is 0 outside, and so on to the end". In a shell that lee started with shifted numbers, it looked like this.
+
+```text
+         0       1002          1
+         1     231072      65535
+```
+
+0 inside is lee (1002), and from 1 on the numbers go to 231072 and up. That 231072 comes from the line `lee:231072:65536` in `/etc/subuid`. It means **65,536 numbers lee may borrow**, and they are set aside without overlap when a user is created.
+
+```text
+1000 inside = second line of the map = 231072 + (1000 - 1) = 232071
+```
+
+The scene and the map above isolate just the shifting of numbers, using `unshare`, and rootless Docker follows exactly this rule. Docker's other method, `userns-remap`, moves even 0 to a borrowed number.
+
+> Try it yourself, and it may be refused. Unless you loosen it, Docker blocks `unshare` inside a container, and since 24.04 Ubuntu restricts namespaces made by ordinary users.
+
+## Being root inside is not the whole story
+
+Root in a container without shifted numbers is still not quite the root outside. Docker [splits its power](/en/learn/os/capabilities/) and leaves only fourteen pieces, so mounting a disk or changing the clock is refused.
+
+**In front of a file, though, it is the real root.** Hand over the whole disk with `-v /:/host`, and it can read and change `/host/etc/shadow`. That is why anyone who can use Docker counts as root, and it is what the warning about [the group docker](/en/learn/os/groups-at-login/) is about.
+
+## Check yourself
+
+<Quiz questions={CONTAINER_ROOT_QUIZ} />
+
+## Sources
+
+- Docker documentation [Running containers](https://docs.docker.com/engine/containers/run/#user) (root as the default user, `-u`), [Dockerfile reference](https://docs.docker.com/reference/dockerfile/#user) on `USER`, [Building best practices](https://docs.docker.com/build/building/best-practices/#user).
+- Docker documentation [Rootless mode: UID/GID mapping](https://docs.docker.com/engine/security/rootless/uid-gid-mapping/), [Rootless mode: Troubleshooting](https://docs.docker.com/engine/security/rootless/troubleshoot/) (the restriction since Ubuntu 24.04), [Isolate containers with a user namespace](https://docs.docker.com/engine/security/userns-remap/), [Docker Engine security](https://docs.docker.com/engine/security/) (the warning about sharing folders with the host).
+- Linux manual [user_namespaces(7)](https://man7.org/linux/man-pages/man7/user_namespaces.7.html), the three fields of `uid_map`, [subuid(5)](https://man7.org/linux/man-pages/man5/subuid.5.html), [unshare(1)](https://man7.org/linux/man-pages/man1/unshare.1.html).
+- The experiments ran in a Docker container (Ubuntu 26.04.1). Only the one with `unshare` used a container started with `--privileged`.

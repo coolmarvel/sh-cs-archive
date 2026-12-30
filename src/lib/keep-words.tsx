@@ -103,3 +103,15 @@ export function keepWords(children: ReactNode): ReactNode {
     return out;
   });
 }
+
+/**
+ * 데이터로 적은 글(퀴즈)의 역따옴표를 레슨 글처럼 인라인 코드로 그린다. 나머지 글자는 keepWords 와 같다.
+ * 역따옴표가 없으면 keepText 그대로다. 짝이 맞는지는 validateQuiz 가 본다
+ */
+export function keepCode(text: string): ReactNode {
+  if (!text.includes("`")) return keepText(text);
+  const parts = text
+    .split("`")
+    .map((part, i) => (i % 2 ? <code key={i}>{keepText(part)}</code> : part));
+  return <span>{keepWords(parts.filter((part) => part !== ""))}</span>;
+}

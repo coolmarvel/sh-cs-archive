@@ -5,7 +5,7 @@
 import { useId, useState } from "react";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
 import { quizScore, type QuizQuestion } from "@/lib/quiz";
-import { keepText } from "@/lib/keep-words";
+import { keepCode } from "@/lib/keep-words";
 
 export function Quiz({ questions }: { questions: readonly QuizQuestion[] }) {
   const locale = useLocale();
@@ -28,7 +28,7 @@ export function Quiz({ questions }: { questions: readonly QuizQuestion[] }) {
           return (
             <fieldset key={qi} className="sh-group quiz__item">
               <legend>{m.question(qi + 1, questions.length)}</legend>
-              <p className="quiz__prompt">{keepText(q.prompt[locale])}</p>
+              <p className="quiz__prompt">{keepCode(q.prompt[locale])}</p>
               <div className="quiz__choices">
                 {q.choices.map((c, ci) => {
                   const result = !answered
@@ -47,7 +47,7 @@ export function Quiz({ questions }: { questions: readonly QuizQuestion[] }) {
                         disabled={answered && choice !== ci}
                         onChange={() => pick(qi, ci)}
                       />
-                      <span>{keepText(c[locale])}</span>
+                      <span>{keepCode(c[locale])}</span>
                     </label>
                   );
                 })}
@@ -57,11 +57,11 @@ export function Quiz({ questions }: { questions: readonly QuizQuestion[] }) {
                   className={`sh-alert quiz__feedback ${correct ? "sh-alert--success" : "sh-alert--danger"}`}
                   role="status"
                 >
-                  {/* 틀렸을 때 문구는 정답 보기 글을 그대로 담으므로 보기처럼 keepText 를 거친다(A->C->B 가 갈라진 2026-12-16 사고) */}
+                  {/* 틀렸을 때 문구는 정답 보기 글을 그대로 담으므로 보기처럼 keepCode 를 거친다(A->C->B 가 갈라진 2026-12-16 사고) */}
                   <span>
-                    {correct ? m.correct : keepText(m.wrong(q.choices[q.answer][locale]))}
+                    {correct ? m.correct : keepCode(m.wrong(q.choices[q.answer][locale]))}
                   </span>
-                  <span className="quiz__explain">{keepText(q.explanation[locale])}</span>
+                  <span className="quiz__explain">{keepCode(q.explanation[locale])}</span>
                 </div>
               ) : null}
             </fieldset>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MAX_KEEP_UNITS, keepText, keepWords, needsKeep } from "./keep-words";
+import { MAX_KEEP_UNITS, keepCode, keepText, keepWords, needsKeep } from "./keep-words";
 
 const html = (node: React.ReactNode) => renderToStaticMarkup(<>{node}</>);
 
@@ -81,5 +81,13 @@ describe("keep-words: 하이픈, 슬래시, 괄호가 든 짧은 조각만 한 �
     expect(html(keepWords([<code key="c">ln -s app/conf/app.conf link</code>, " 처럼"]))).toBe(
       "<code>ln -s app/conf/app.conf link</code>\u00a0처럼",
     );
+  });
+
+  it("데이터 글의 역따옴표는 인라인 코드가 되고, 뒤의 조사도 붙는다", () => {
+    expect(keepCode("SMTP 메일 규칙")).toBe("SMTP 메일 규칙");
+    expect(html(keepCode("`/etc/shadow` 를 연다"))).toBe(
+      '<span><code><span><span class="nobr">/etc/shadow</span></span></code>\u00a0를 연다</span>',
+    );
+    expect(html(keepCode("`run`"))).toBe("<span><code>run</code></span>");
   });
 });

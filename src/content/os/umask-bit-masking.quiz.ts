@@ -78,8 +78,8 @@ export const UMASK_BIT_MASKING_QUIZ: readonly QuizQuestion[] = [
     ],
     answer: 1,
     explanation: {
-      ko: "umask(2) 규칙에 따라 부모 디렉터리에 기본 ACL 이 설정되어 있으면 프로세스의 umask 는 무시되고 기본 ACL 이 새 항목의 권한을 결정합니다.",
-      en: "Per umask(2), when a parent directory has a default ACL, the process umask is ignored and the default ACL determines new entries' permissions.",
+      ko: "umask(2) 규칙에 따라 부모 디렉터리에 기본 ACL 이 설정되어 있으면 프로세스의 umask 는 무시되고, 권한은 기본 ACL 과 프로그램이 요청한 모드로 정해집니다.",
+      en: "Per umask(2), when a parent directory has a default ACL, the process umask is ignored, and the permissions come from the default ACL and the mode the program asked for.",
     },
   },
 ];

@@ -1298,6 +1298,10 @@ for (const [n, paths] of PAGE_CHUNKS.entries()) {
           await page.evaluate(findBrokenWords, { root: ".quiz__body" }),
           `퀴즈 ${width} ${path}`,
         ).toEqual([]);
+        // 역따옴표는 코드 글자로 그려져야 한다. 글자 그대로 남으면 퀴즈가 글을 풀지 못한 것이다
+        expect(await page.locator(".quiz__body").innerText(), `역따옴표 ${path}`).not.toContain(
+          "`",
+        );
       }
       expect(errors, path).toEqual([]);
     }

@@ -1,0 +1,107 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { CAPABILITIES_QUIZ } from "./capabilities.quiz";
+
+In the guard's room hangs a ring with forty-one keys. A plumber needs to get into the boiler room, and if you hand over the whole ring, the key to the safe goes with it. Taking off the one key for the boiler room is enough.
+
+root's power is this ring. Linux has divided it into pieces, and one piece is called a **capability**. Since kernel 5.9 there are forty-one.
+
+## At a glance
+
+- What the kernel checks is not "is this root?" but **"is the piece this job needs switched on?"**
+- Started as root, a program usually has every piece on. A program of an ordinary user has none.
+- Opening port 80 takes just piece 10. You can attach that one piece to the program file.
+- The other way round, pieces can be taken from root. That is how root runs in a container.
+
+## Watch it work
+
+At the top is who started the program (orange if root) and what is attached to the file (violet), in the middle are the forty-one pieces the program holds, and at the bottom is what it is trying to do. The numbers in the cells are the kernel's own.
+
+Blue is a piece that is on, and the cell with a white outline is the piece this job needs: green if it is on, red if it is off.
+
+<Scene of="capabilities" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): as root, a job that needs one piece switches on forty-one.
+- [Step 3](?s=0&step=3#anim-1): attach a single piece to the file, and just that one is on.
+- [Step 3](?s=1&step=3#anim-1): building it anew drops what was attached.
+- [Step 1](?s=2&step=1#anim-1): the number is 0, yet it is refused for lack of a piece.
+
+## Pieces you will often see
+
+| Number | Name | What it allows |
+|---|---|---|
+| 0 | `CAP_CHOWN` | Changing the owner of a file to anyone |
+| 1 | `CAP_DAC_OVERRIDE` | Reading and writing regardless of file permissions |
+| 5 | `CAP_KILL` | Sending signals to other people's programs |
+| 10 | `CAP_NET_BIND_SERVICE` | Opening ports below 1024 |
+| 21 | `CAP_SYS_ADMIN` | Mounting disks and all sorts of administration |
+| 25 | `CAP_SYS_TIME` | Changing the clock |
+
+Not every piece is small. Number 21 covers so much that the Linux manual says it can plausibly be called **"the new root"**. And whoever has number 1 can edit [sudo's rule file](/en/learn/os/sudoers-last-match/) and become anything.
+
+## Three ways to give a piece
+
+One is to attach it to the file. It is on no matter who starts it. `p` means it may be held, `e` means it is on from the start.
+
+```bash
+sudo setcap cap_net_bind_service=+ep /usr/local/bin/web
+```
+
+For a service, write it into the unit file. It runs under [an account of its own](/en/learn/os/service-accounts/), not as root, and is handed one piece.
+
+```ini
+[Service]
+User=shop
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+```
+
+For a container, drop them all and add only what is needed.
+
+```bash
+docker run --cap-drop ALL --cap-add NET_BIND_SERVICE app
+```
+
+A piece added this way is on only while the container runs as root. With `-u` or `USER`, the program starts with it off.
+
+> An attached piece does not always switch on. With `NoNewPrivileges=yes` in the unit file the program starts without it, and in a container that dropped the piece the program does not start at all.
+
+## Pieces on a file come off easily
+
+The piece is not written into the contents of the file but into **information that goes with it** (the extended attribute `security.capability`). So it disappears on these occasions.
+
+| What you do | The piece |
+|---|---|
+| `cp web web2` | Not on `web2` |
+| `sudo cp --preserve=xattr web web3` | Goes along. Without root the piece cannot be attached |
+| Build it anew, or write to its contents | Comes off |
+
+If a service gets new versions often, the unit file is the easier place. A piece attached to a file is also not passed on by itself to other programs that this program starts. In the experiment, the child had none.
+
+## Looking at the pieces held now
+
+You can see them if you know the number (PID) of the running program. In the experiment `web` was number 25.
+
+```text
+$ grep CapEff /proc/25/status
+CapEff:	0000000000000400
+$ capsh --decode=0000000000000400
+0x0000000000000400=cap_net_bind_service
+```
+
+The pieces that are on fit into one hexadecimal number. In binary, `400` has a 1 only in position 10, so it stands for piece 10 alone. Root in a container started by Docker had `00000000a80425fb`, fourteen of them.
+
+To find files with pieces attached, use `getcap -r /`.
+
+> The threshold of 1024 can be changed with `net.ipv4.ip_unprivileged_port_start`. The Docker used in the experiment sets it to 0 in every container, so port 80 opened without any piece. The results in the scene were measured with it set back to 1024.
+
+## Check yourself
+
+<Quiz questions={CAPABILITIES_QUIZ} />
+
+## Sources
+
+- Linux manual [capabilities(7)](https://man7.org/linux/man-pages/man7/capabilities.7.html). The list of pieces and what they mean, "the new root", pieces on files and `security.capability`, and how they are worked out when a program starts.
+- Linux manual [setcap(8)](https://man7.org/linux/man-pages/man8/setcap.8.html), [capsh(1)](https://man7.org/linux/man-pages/man1/capsh.1.html). Kernel documentation [IP sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html), `ip_unprivileged_port_start`.
+- systemd manual [systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.exec.html), `AmbientCapabilities=`, `NoNewPrivileges=`. Docker documentation [Runtime privilege and Linux capabilities](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities).
+- The experiments ran in a Docker container (Ubuntu 26.04.1).

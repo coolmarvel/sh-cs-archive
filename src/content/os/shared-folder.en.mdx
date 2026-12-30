@@ -1,0 +1,93 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { SHARED_FOLDER_QUIZ } from "./shared-folder.quiz";
+
+A team shares a fridge, and everyone puts in boxes with their own name on them. The door is open to all, but each box has its own owner, so nobody may touch anyone else's food. Write "whatever goes in here belongs to the team" on the fridge itself, and there is no need to label each box.
+
+This is what happens when you open up only the group permission of a folder and try to share it. You can see the files, but you cannot edit them.
+
+## At a glance
+
+- The group of a new file comes not from the folder but from **the primary group of whoever made it**.
+- Turn on setgid for the folder (`chmod g+s`), and whatever is made inside inherits **the folder's group**.
+- Even with the right group you cannot edit if there is no w. That part is decided by the umask of the maker.
+- `mv` keeps the owner and the group, so a file brought in with it still has its old group.
+
+## Watch it work
+
+The first line is the shared folder, and below it are the files inside. The cells are, in order, name, owner, group and others.
+
+Blue came from the person who made it, violet came from the folder or was just changed by a command, and the cell with a white outline is the one to look at. The green cells at the end of the second scene are the groups that have become dev's.
+
+When park tries to edit, the outlined cell is the permission that applies to park: green if it works, red if it is refused. Which cell applies is covered in [the order in which permissions are checked](/en/learn/os/permission-check-order/).
+
+<Scene of="shared-folder" />
+
+Four spots to watch.
+
+- [Step 1](?s=0&step=1#anim-1): the folder's group is dev, yet the file lee made has the group lee.
+- [Step 1](?s=1&step=1#anim-1): with s on the folder, a new file gets the group dev.
+- [Step 1](?s=2&step=1#anim-1): the group is dev, but without w the write is refused.
+- [Step 5](?s=2&step=5#anim-1): with a default ACL, a file made in the same kind of shell has its w.
+
+## Setting it up
+
+```bash
+sudo groupadd dev
+sudo usermod -aG dev lee
+sudo usermod -aG dev park
+sudo mkdir /srv/team
+sudo chown root:dev /srv/team
+sudo chmod 2770 /srv/team
+```
+
+The leading 2 in `2770` is setgid. `ls -ld` shows it as `drwxrws---`, with an s where the group's x would be. The two people you added have to [log in again](/en/learn/os/groups-at-login/).
+
+On an executable the same mark [means something else](/en/learn/os/special-bits-suid-sgid-sticky/). On a folder it says to pass on the group, and a folder made inside inherits even the mark itself.
+
+## Three places where it still leaks
+
+| What happens | Why | Fix |
+|---|---|---|
+| The group is dev, but you cannot edit | The maker's umask was 022, which took the w away | A umask of 002, or a default ACL |
+| A file moved in keeps its old group | `mv` keeps the owner and the group | Bring it in with `cp`, or `chgrp dev` |
+| Older files stay as they were | Inheriting happens only at the moment of creation | `sudo chgrp -R dev /srv/team` |
+
+`cp` makes a new file, so the copy belongs to dev, but `cp -p`, which preserves the group, behaves like `mv`.
+
+With `chgrp` you can only change your own files, and only to a group you are in. If lee tries a group they do not belong to, the answer is `Operation not permitted`.
+
+## Where the umask comes from
+
+Ubuntu gives every user a group of their own with the same name and makes it their primary group. Nobody else is in it, so a w for the group does no harm, and ordinary users get a umask of `0002`. That is why files made by people mostly do have the w.
+
+The leak is on the side with a umask of 022: root's shell, services, and shells where someone changed it. How [the umask takes permissions away](/en/learn/os/umask-bit-masking/) has a lesson of its own.
+
+## Keeping the umask out of the folder
+
+If you cannot rely on the makers, put a **default ACL** on the folder. It is a list of the permissions to give to whatever is newly made there. `setfacl` comes with the package `acl`.
+
+```bash
+sudo setfacl -d -m g::rwx /srv/team
+```
+
+If a folder has a default ACL, the kernel does not use the umask. In the test, a shell with umask 022 made `rw-r--r--` before and `rw-rw----` after. But if a program itself asks for 0644, or such a file is brought in with `cp`, the group still gets no w.
+
+Files that were already there do not change. Older subfolders have neither the s nor the default ACL, so turn both on once.
+
+```bash
+sudo find /srv/team -type d -exec chmod g+s {} +
+sudo setfacl -R -d -m g::rwx /srv/team
+```
+
+> Anyone with w on the folder [can also delete](/en/learn/os/directory-rwx-and-delete/) other people's files. `chmod 3770`, which adds the sticky bit, stops that, but where the kernel setting `fs.protected_regular` is 2, it also refuses edits to other people's files with `>>` or an editor. Ubuntu 24.04 and 26.04 ship the value 2, so it does not suit a folder where people edit together.
+
+## Check yourself
+
+<Quiz questions={SHARED_FOLDER_QUIZ} />
+
+## Sources
+
+- Linux manual [inode(7)](https://man7.org/linux/man-pages/man7/inode.7.html) (what setgid does on a folder, the group of a new file), [chown(2)](https://man7.org/linux/man-pages/man2/chown.2.html) (which groups an owner may choose).
+- Linux manual [umask(2)](https://man7.org/linux/man-pages/man2/umask.2.html) (the umask is ignored when there is a default ACL), [acl(5)](https://man7.org/linux/man-pages/man5/acl.5.html), [setfacl(1)](https://man7.org/linux/man-pages/man1/setfacl.1.html).
+- Linux manual [pam_umask(8)](https://man7.org/linux/man-pages/man8/pam_umask.8.html), the option `usergroups`: with a group per user, the umask opens from 022 to 002. `protected_regular` in [proc_sys_fs(5)](https://man7.org/linux/man-pages/man5/proc_sys_fs.5.html); this comes from the manual and was not tested.
+- The experiments ran in a Docker container (Ubuntu 26.04.1).

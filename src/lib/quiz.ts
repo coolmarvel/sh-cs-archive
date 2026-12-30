@@ -33,7 +33,7 @@ export function quizScore(
   return { answered, right, total: questions.length };
 }
 
-/** 문항 데이터 검사: 보기 4개, 정답 위치가 범위 안, 두 언어 글자가 모두 있다 */
+/** 문항 데이터 검사: 보기 4개, 정답 위치가 범위 안, 두 언어 글자가 모두 있다, 역따옴표(인라인 코드)의 짝이 맞는다 */
 export function validateQuiz(questions: readonly QuizQuestion[]): string[] {
   const problems: string[] = [];
   questions.forEach((q, i) => {
@@ -41,6 +41,8 @@ export function validateQuiz(questions: readonly QuizQuestion[]): string[] {
     if (q.answer < 0 || q.answer >= q.choices.length) problems.push(`${i}: 정답 위치가 범위 밖`);
     const texts = [q.prompt, q.explanation, ...q.choices];
     if (texts.some((t) => !t.ko.trim() || !t.en.trim())) problems.push(`${i}: 빈 글자`);
+    if (texts.some((t) => [t.ko, t.en].some((s) => s.split("`").length % 2 === 0)))
+      problems.push(`${i}: 역따옴표의 짝이 맞지 않는다`);
     const ko = q.choices.map((c) => c.ko);
     if (new Set(ko).size !== ko.length) problems.push(`${i}: 보기가 겹친다`);
   });

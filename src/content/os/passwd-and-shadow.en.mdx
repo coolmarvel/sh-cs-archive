@@ -1,0 +1,93 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { PASSWD_AND_SHADOW_QUIZ } from "./passwd-and-shadow.quiz";
+
+Picture a shop that keeps nothing but powder ground from its customers' ingredients. When a customer brings the ingredients again, the shop grinds them the same way, and if the powder is identical it believes this is the same customer. Steal the powder, and you still cannot turn it back into the ingredients.
+
+The shop also adds a different pinch of salt for each customer, so two customers with the same ingredients end up with powders that look different. This is how a computer handles passwords.
+
+## At a glance
+
+- The computer does not know your password. It keeps only an irreversible mixed **result** in `/etc/shadow`, and at login it mixes again and compares.
+- Salt is random text, different for each person. It makes equal passwords give different results.
+- Anyone can read the list `/etc/passwd`, but in Ubuntu only root and the group shadow can read `/etc/shadow`.
+- `passwd -l` shuts only the password way in. To keep a person out, expire the account.
+
+## Watch it work
+
+In the first scene, lee's line from `/etc/shadow` is at the top and the mixing is below. Violet is the stored method and salt, blue is what was typed, and green or red is the outcome of the comparison. Only the first eight characters of the salt and the result are shown.
+
+The second scene puts the lines of two people side by side. The third shows what happens to two ways in after the account is locked.
+
+<Scene of="passwd-and-shadow" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): the stored method and salt are taken out and mixed with what was typed.
+- [Step 4](?s=0&step=4#anim-1): one different character changes the whole result.
+- [Step 2](?s=1&step=2#anim-1): without a salt, equal passwords show at a glance.
+- [Step 3](?s=2&step=3#anim-1): in Ubuntu, an ssh key still gets in to a locked account.
+
+## Reading one line
+
+```text
+lee:$y$j9T$moIxh9R5O8hsPMY42PsUG1$ESnBFeO7MttuWQi5y0.vVR4VRhiqObfNKh0Ho2LZWY6:20817:0:99999:7:::
+```
+
+| Piece | Meaning |
+|---|---|
+| `$y` | The mixing method. `y` is yescrypt, `6` is SHA-512 |
+| `$j9T` | How hard to mix |
+| `$moIxh9R5...` | The salt |
+| `$ESnBFeO7...` | The mixed result |
+| `20817` | The day it was last changed, counted from January 1, 1970 |
+
+The method and the salt are written along with it, so they can simply be taken out at login. The next fields count days: how long before it may be changed again (`0`), how long before it must be changed (`99999`), and how early to warn (`7`). Of the three empty fields after them, the second is the day the account ends.
+
+## Slow on purpose
+
+If the file leaks, an attacker mixes common passwords one after another and compares the results. That is why modern methods are made **slow and hungry for memory on purpose**. Here is how long one mixing took when measured.
+
+| Method | Once | To try a million |
+|---|---|---|
+| yescrypt (Ubuntu's default since 22.04) | 7.4 ms | About 2 hours |
+| A method based on SHA-512 | 1.2 ms | About 20 minutes |
+| An old method based on MD5 | 0.1 ms | Under 2 minutes |
+
+The second column was measured; the third is calculated for one core that never stops. A person logging in does not notice 7 ms, but for someone who guesses it makes a big difference.
+
+With a salt, this work has to be repeated **once per person**. Even so, very common passwords sit at the front of the candidates and fall quickly.
+
+## Why there are two files
+
+For `ls -l` to print names, everyone has to be able to read [the list](/en/learn/os/user-is-a-number/). If the mixed results were there too, anyone could take them away and start guessing, so they were moved out.
+
+Yet an ordinary user can change their own password with `passwd`. That is because this program carries a mark that makes it [run with root's rights](/en/learn/os/special-bits-suid-sgid-sticky/) no matter who starts it.
+
+## Locking, expiring, emptying
+
+| Command | What happens |
+|---|---|
+| `passwd -l lee` | A `!` goes in front of the result. The password no longer works, but with Ubuntu's setting **an ssh key still does** |
+| `usermod --expiredate 1 lee` | The account counts as having ended in 1970. ssh and `su` are both refused |
+| `usermod --expiredate '' lee` | The end date is cleared, and the account is open again |
+| `passwd -d lee` | The password is **emptied**, which is not the same as locked |
+
+The key in the first line works because Ubuntu sets `UsePAM yes` for sshd. It means that checking the account is left to a shared part of the system, PAM. With `UsePAM no`, sshd looked at the `!` itself and refused the key as well.
+
+Be careful with the last one. When another ordinary user tried it in Ubuntu, `su lee` turned into lee without asking anything.
+
+Check the state with `passwd -S lee`: `P` means there is one, `L` locked, `NP` empty.
+
+> Expiring an account does not end programs that are already running. To cut the person off at once, end those as well with `pkill -KILL -u lee`. It does not catch what was started as root through sudo, so look for that separately.
+
+A line with nothing but a star, like `root:*`, means that no password will ever match. This is how root starts out in Ubuntu, and why you use [sudo](/en/learn/os/how-sudo-becomes-root/) there.
+
+## Check yourself
+
+<Quiz questions={PASSWD_AND_SHADOW_QUIZ} />
+
+## Sources
+
+- Linux manual [shadow(5)](https://man7.org/linux/man-pages/man5/shadow.5.html) (the fields of a line, the meaning of `!`, empty passwords), [passwd(1)](https://man7.org/linux/man-pages/man1/passwd.1.html) (the warning that `-l` does not disable the account, `-S`, `-d`), [usermod(8)](https://man7.org/linux/man-pages/man8/usermod.8.html) (`--expiredate`).
+- Debian manual [crypt(5)](https://manpages.debian.org/trixie/libcrypt-dev/crypt.5.en.html) (what a salt prevents, `$y$` and `$6$`, methods made expensive on purpose), [sshd_config(5)](https://manpages.debian.org/trixie/openssh-server/sshd_config.5.en.html) (`UsePAM`).
+- The experiments ran in a Docker container (Ubuntu 26.04.1, OpenSSH 10.2). The times are averages of 200 or more rounds inside one program, and they differ from computer to computer.

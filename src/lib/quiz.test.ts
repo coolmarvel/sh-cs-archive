@@ -21,5 +21,8 @@ describe("quiz", () => {
       "0: 정답 위치가 범위 밖",
       "0: 보기가 겹친다",
     ]);
+    expect(validateQuiz([{ ...Q[0], prompt: t("`a` 와 b`") }])).toEqual([
+      "0: 역따옴표의 짝이 맞지 않는다",
+    ]);
   });
 });

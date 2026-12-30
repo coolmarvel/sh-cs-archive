@@ -49,6 +49,7 @@ import { LINUX_INODE_LINKS_GROUP } from "./os/linux-inode-links.group";
 import { LINUX_FD_PIPES_GROUP } from "./os/linux-fd-pipes.group";
 import { LINUX_SIGNALS_GROUP } from "./os/linux-signals.group";
 import { LINUX_ENVIRONMENT_GROUP } from "./os/linux-environment.group";
+import { LINUX_USERS_GROUP } from "./os/linux-users.group";
 import { SYSTEMD_GROUP } from "./os/systemd.group";
 import { CRON_GROUP } from "./os/cron.group";
 import { WINDOWS_PATHS_GROUP } from "./os/windows-paths.group";
@@ -137,8 +138,8 @@ export const TOPICS: readonly Topic[] = [
         "linux",
         { ko: "리눅스", en: "Linux" },
         {
-          ko: "리눅스의 파일 시스템, 입출력, 프로세스, 셸과 환경 변수, 서비스와 예약 작업",
-          en: "Linux file systems, I/O, processes, the shell and environment variables, services and scheduled jobs",
+          ko: "리눅스의 파일 시스템, 입출력, 프로세스, 셸과 환경 변수, 사용자와 sudo, 서비스와 예약 작업",
+          en: "Linux file systems, I/O, processes, the shell and environment variables, users and sudo, services and scheduled jobs",
         },
         [
           group(
@@ -173,6 +174,15 @@ export const TOPICS: readonly Topic[] = [
               en: "How the shell finds and starts commands, and the environment variables it hands to programs",
             },
             [LINUX_ENVIRONMENT_GROUP],
+          ),
+          group(
+            "users",
+            { ko: "사용자", en: "Users" },
+            {
+              ko: "사용자와 그룹의 번호, sudo, 서비스와 컨테이너의 계정, 나누어 주는 root 의 힘",
+              en: "Numbers of users and groups, sudo, accounts for services and containers, and root's power in pieces",
+            },
+            [LINUX_USERS_GROUP],
           ),
           group(
             "system",

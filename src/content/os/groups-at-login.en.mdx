@@ -1,0 +1,97 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { GROUPS_AT_LOGIN_QUIZ } from "./groups-at-login.quiz";
+
+At the entrance of a theme park you get a wristband. It says which rides you may take, and the staff at each ride look only at the band, not at a list. Buy another ticket at the information desk, and the band you are wearing stays the same until you go out and come in again.
+
+Groups in Linux are a wristband handed out at login. That is why someone who has just been added to a group still sees `Permission denied`.
+
+## At a glance
+
+- A program **carries** its group numbers with it. When it opens a file, the kernel looks at those numbers, not at `/etc/group`.
+- The numbers are handed out at login. After that they are only inherited by children.
+- So adding or removing someone changes nothing for a shell that is already running. A new login does.
+- To add, use `usermod -aG dev lee`. Without `-a`, the user drops out of every extra group you did not list.
+
+## Watch it work
+
+On the left (on top, on a narrow screen) are lines of `/etc/group`, in the middle are shells with the numbers they carry, and on the right (at the bottom, on a narrow screen) is the place to enter with the number it asks for. In the second scene that place is not a folder but sudo.
+
+Orange is the number needed to get in. It turns green if the shell carries it and red if it does not. Violet marks a line that has just changed, a line read at login, and a number just received.
+
+<Scene of="groups-at-login" />
+
+Four spots to watch.
+
+- [Step 3](?s=0&step=3#anim-1): lee is in the file now, yet the shell that was already running is refused.
+- [Step 5](?s=0&step=5#anim-1): a shell from a new login reads the file as it is and receives 1002 as well.
+- [Step 1](?s=1&step=1#anim-1): the `-a` was forgotten, and lee drops out of the group sudo.
+- [Step 2](?s=2&step=2#anim-1): lee was removed from the group, but the running shell still gets in.
+
+## Who hands out the numbers
+
+The program in charge of the login runs as root and changes its numbers just before it starts the shell. Looking into `su - lee` after lee was added to dev shows this order.
+
+| Call | What it does |
+|---|---|
+| `setgroups(2, [1003, 1002])` | Puts on the primary group plus every group found in `/etc/group` |
+| `setgid(1003)` | Sets the primary group |
+| `setuid(1002)` | Changes the user, last of all |
+
+There is a reason why `setuid` comes last. Once the user has changed, the power to change groups is gone too. If an ordinary user calls `setgroups`, the answer is `Operation not permitted`.
+
+From then on every program the shell starts [inherits](/en/learn/os/fork-returns-twice/) these numbers. A new terminal window gets the old ones as well if it is a child of a program that was already running.
+
+A service does not log in; it receives its numbers when it starts. After adding a service's account to a group, restart the service.
+
+## id and id lee look in different places
+
+| Command | Where it looks |
+|---|---|
+| `id`, `groups` | The numbers this shell is carrying now |
+| `id lee`, `groups lee` | What the file says |
+
+**If the two differ, it is time to log in again.** On a server, close ssh and connect again. On a desktop, log out. Programs that stay behind after you disconnect go on running with the old numbers, so restart those separately.
+
+If nothing has changed after coming back to a desktop, reboot. Programs in the background can stay for a moment after you log out and pass on the old numbers.
+
+If logging in again is awkward, you can give the group to a single shell.
+
+```bash
+newgrp dev           # start a new shell that carries dev
+sg dev -c 'make'     # run just one command with dev
+```
+
+A shell started by `newgrp` even has dev as its primary group, so the files it creates belong to dev too. If the command is not found, install the package `util-linux-extra`.
+
+## Adding and replacing
+
+`usermod -G dev lee` means "the only extra group of lee is dev", so lee drops out of the groups you did not list. Do this to your own administrator account and you lose sudo. With the original sudo that happens at the next login, but the sudo of Ubuntu 26.04 (sudo-rs) looks in the file itself and refuses at once.
+
+```bash
+sudo usermod -aG dev lee    # add dev
+sudo gpasswd -d lee dev     # remove from dev only
+```
+
+> Some groups are stronger than they sound. The Docker documentation warns that the group `docker` grants rights at the level of root.
+
+## When removing, think of what is running
+
+Removal also takes effect at the next login. A shell or program started yesterday goes on opening files with the old numbers until it ends. To shut the door at once, end all of that person's programs.
+
+```bash
+sudo gpasswd -d lee dev
+sudo pkill -KILL -u lee
+```
+
+`-u` picks only what runs under lee's number. Anything lee started as root through sudo stays, so look for it separately with `ps`.
+
+## Check yourself
+
+<Quiz questions={GROUPS_AT_LOGIN_QUIZ} />
+
+## Sources
+
+- Linux manual [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html) (supplementary group numbers, what children inherit), [initgroups(3)](https://man7.org/linux/man-pages/man3/initgroups.3.html) (reading the file and putting the groups on).
+- Linux manual [id(1)](https://man7.org/linux/man-pages/man1/id.1.html), [groups(1)](https://man7.org/linux/man-pages/man1/groups.1.html) (without a name, those of the current process), [newgrp(1)](https://man7.org/linux/man-pages/man1/newgrp.1.html), [usermod(8)](https://man7.org/linux/man-pages/man8/usermod.8.html) (`-a`, `-G`), [pkill(1)](https://man7.org/linux/man-pages/man1/pkill.1.html) (`-u`). When a service receives its numbers: `User=` in [systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/262/systemd.exec.html).
+- Docker documentation [Linux post-installation steps](https://docs.docker.com/engine/install/linux-postinstall/) (the warning about the group `docker`).
+- The experiments ran in a Docker container (Ubuntu 26.04.1). The order of `setgroups` was seen with `strace`.
