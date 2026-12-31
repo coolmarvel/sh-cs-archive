@@ -1,0 +1,119 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { LINE_ENDINGS_QUIZ } from "./line-endings.quiz";
+
+Starting a new line on a typewriter took two movements: push the paper up by a line, and bring the printing position back to the start of the line.
+
+ASCII keeps the two apart as well: [LF says go down a line, and CR says go back to the start](/en/learn/network/ascii-table/). But when it came to marking the end of a line in a file, systems went separate ways. **Linux and macOS write LF alone, and Windows writes CR and LF together** (old Macs, up to Mac OS 9, wrote CR alone).
+
+## At a glance
+
+- Linux and macOS end a line with one byte, `0A` (LF). Windows uses two, `0D 0A` (CRLF).
+- In most editors they look alike. The difference shows when files are compared or run.
+- A program that splits lines only at `0A` reads the leftover `0D` as the last character of the line.
+- Git can convert line endings on the way in and out. A file with an `eol` rule in the repository's `.gitattributes` comes out the same for everybody.
+
+## Watch it work
+
+The first scene has two files holding the same two lines. Orange is `0D` (CR), teal is `0A` (LF), and the rest are letters. "Lines read" in the last step is what you get by splitting at `0A` only: green was read correctly, and red still has a `0D` on it, written as `^M`.
+
+The second scene is the first line of a script, `run.sh`. The blue frame is the part the kernel reads as a program's name, and below it is the name it read. The name is blue when it has just been read, red when there is no such file and green when there is, and the bottom line says what happened when the script was run.
+
+The third scene follows one file through a git repository to another computer. A file with CRLF endings is orange, one with LF is teal, and a dashed box is a file that isn't there yet. At the bottom, gray is the setting of git on the Windows side and green is a rule written in the repository.
+
+<Scene of="line-endings" />
+
+Four spots to watch.
+
+- [Step 3](?s=0&step=3#anim-1): the `0D` left after splitting becomes part of the line.
+- [Step 2](?s=1&step=2#anim-1): what doesn't exist is not `run.sh` but a name made of `/bin/sh` and a `0D`.
+- [Step 3](?s=2&step=3#anim-1): the repository holds LF, but the receiver's setting can still turn it into CRLF.
+- [Step 4](?s=2&step=4#anim-1): a rule written in the repository comes before the setting on that computer.
+
+## What it looks like when it bites
+
+In every row, a file with CRLF endings was used on Linux. The error messages are those of Ubuntu 26.04 (bash 5.3), without the file name and line number in front. For the first row, bash 5.2 (Ubuntu 24.04) says `cannot execute: required file not found` instead.
+
+| What was being done | What came out | Why |
+|---|---|---|
+| running a script that starts with `#!/bin/sh` as `./run.sh` | `/bin/sh^M: bad interpreter: No such file or directory` | a `0D` stuck to the program's name |
+| running a script that starts with `#!/usr/bin/env bash` | `env: $'bash\r': No such file or directory` | stuck to the name of the program to find |
+| `ls` in a script run with `bash run.sh` | `$'ls\r': command not found` | stuck to the command's name |
+| `cd /tmp` in the same script | `cd: $'/tmp\r': No such file or directory` | stuck to the folder's name |
+| building an address from `PORT=8080` in a settings file | `http://localhost:8080^M/` (seen with `cat -A`) | stuck to the value |
+| searching with `grep 'hi$'` | 0 matches | the last character of the line is `0D`, not `i` |
+
+`^M` and `\r` are both ways of making `0D` visible. When you see either in an error, look at the line endings first. Sent to a screen as it is, it [only moves the cursor](/en/learn/network/ascii-table/), so the address in the table shows up as `/ttp://localhost:8080`.
+
+The `^M` is there because bash 5.3 shows it. Started by something else, the same script may only give `not found` or `No such file or directory`, as it did with Ubuntu's `sh`, with `env` and as a git hook. **If a script that is clearly there is reported missing**, check its line endings then too.
+
+> On the first line the kernel strips spaces and tabs after the name, but it does not strip a `0D`. Had the line been `#!/bin/sh -e`, the name would be right and the `0D` would stick to the argument, and Ubuntu's `sh` (dash) would stop with a different error, `Illegal option -`.
+
+## Spotting it and fixing it
+
+`file` and `cat -A` tell you which kind a file is. `cat -A` shows `0D` as `^M` and marks the place of `0A` with `$`.
+
+```bash
+$ file lf.txt crlf.txt
+lf.txt:   ASCII text
+crlf.txt: ASCII text, with CRLF line terminators
+$ cat -A crlf.txt
+hi^M$
+yo^M$
+```
+
+To fix it, remove only the `0D` at the end of each line. Changing the "line ending" setting of your editor to LF and saving does the same.
+
+```bash
+$ ./run.sh
+bash: ./run.sh: /bin/sh^M: bad interpreter: No such file or directory
+$ sed -i 's/\r$//' run.sh
+$ ./run.sh
+ok
+```
+
+There was a time when LF files were the trouble, on Windows. For many years Notepad knew only CRLF and showed an LF file as one long line. Since version 1809 of Windows 10 (2018) it understands both.
+
+## When git converts
+
+Git has a setting that converts line endings. With `core.autocrlf` set to `true` it changes text files **to LF on the way in and to CRLF on the way out**. It is the choice already selected when you install Git for Windows, and git's own book recommends it for Windows.
+
+The catch is that this is a setting on each computer. Take a shell script checked out on Windows, put it into a Linux container as it is, and it won't run, for the reason you saw above. So **write the rule in the repository**.
+
+```text
+* text=auto
+*.sh text eol=lf
+*.bat text eol=crlf
+```
+
+With this in a file named `.gitattributes`, text files go into the repository with LF, `.sh` files come out with LF everywhere, and `.bat` files come out with CRLF everywhere. Other text files follow the setting of each computer. Checked out with `core.autocrlf` still set to `true`, `run.sh` had LF endings and ran right away.
+
+A file that is already in the repository with CRLF does not change just because the rule was added: a fresh clone still had CRLF. Add it again with `git add --renormalize run.sh` and commit, and the copy in the repository becomes LF.
+
+In a repository with no rule and no setting, a file whose line endings alone have changed looks **as if every line had changed**. Changing the endings of a three-line file showed up as three lines removed and three added. To see only the real changes, use `git diff --ignore-cr-at-eol`.
+
+## Does the last line have an end too
+
+POSIX defines a line as its characters **plus a final LF**. So `wc -l`, which counts LFs, says 1 for a file with two lines and no LF after the second. Other tools, such as `grep -c ''`, count the leftover text as a line too and say 2.
+
+```bash
+$ wc -l lf.txt nonl.txt
+ 2 lf.txt
+ 1 nonl.txt
+ 3 total
+```
+
+This is what `\ No newline at end of file` means when git or `diff` prints it. Most programs read such a file without trouble, but some drop it altogether, as cron does with [its files under `/etc`](/en/learn/os/crontab-files-and-users/). And if a line is added later, the old last line shows up as changed too, so people usually finish the file with an LF.
+
+> Some agreements fix the line ending themselves. [The headers of HTTP/1.1](/en/learn/network/http-message-format/) end every line with CRLF, whichever system sends them.
+
+## Check yourself
+
+<Quiz questions={LINE_ENDINGS_QUIZ} />
+
+## Sources
+
+- [RFC 20](https://www.rfc-editor.org/rfc/rfc20), section 5.2 (the meaning of LF and CR; it says that using LF alone for a new line needs an agreement between sender and receiver). [Unicode 18.0.0, section 5.8](https://www.unicode.org/versions/Unicode18.0.0/core-spec/chapter-5/) (line endings by system). [POSIX.1-2024, section 3.185](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap03.html) (what a line is).
+- [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html) (the `#!` on the first line) and [`fs/binfmt_script.c` in Linux 6.18](https://github.com/torvalds/linux/blob/v6.18/fs/binfmt_script.c) (the code that strips only spaces and tabs after the name).
+- For git: [gitattributes(5)](https://man7.org/linux/man-pages/man5/gitattributes.5.html), [Pro Git, chapter 8.1](https://git-scm.com/book/en/v2/Customizing-Git-Git-Configuration) (`core.autocrlf`), [git-add(1)](https://git-scm.com/docs/git-add) (`--renormalize`), [git-diff(1)](https://git-scm.com/docs/git-diff) (`--ignore-cr-at-eol`) and [the installer of Git for Windows](https://github.com/git-for-windows/build-extra/blob/df30b1d216b6f7546a87cc667f105d90f28d2d76/installer/install.iss) (the choice it starts with, as of December 2026).
+- The Notepad story is from [Microsoft's 2018 post](https://devblogs.microsoft.com/commandline/extended-eol-in-notepad/). The version number, 1809, is in the comments below it.
+- The values come from an Ubuntu 26.04 container cut off from the outside network (bash 5.3.9, git 2.53.0, with `cat`, `wc` and `env` from uutils coreutils 0.10.0); only the bash 5.2 message is from Ubuntu 24.04 (5.2.21). Git on Linux with `core.autocrlf` set to `true` stood in for the Windows side.

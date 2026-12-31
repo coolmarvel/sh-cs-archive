@@ -1,5 +1,6 @@
 // 이더넷 프레임 (NET-005). 첫 장면은 IP 패킷 앞뒤에 칸이 붙어 프레임이 되는 과정, 둘째 장면은 FCS 로 오류를 찾는 과정.
 // 바이트를 실제로 만들고 CRC-32 를 실제로 계산한다. 패킷은 IP 헤더 레슨의 HELLO 패킷과 같은 45바이트다.
+import { bits } from "@/lib/bytes";
 import type { Locale } from "@/lib/i18n/config";
 import type { Scenario } from "@/components/stage/scenario";
 import type { Frame } from "@/lib/player/player";
@@ -181,7 +182,7 @@ export function scenarios(locale: Locale): Scenario<EthernetState>[] {
       state: {
         kind: "check",
         letters: bytes.slice(at, at + TEXT.length).map((b) => String.fromCharCode(b)),
-        bits: bytes[LAST_LETTER].toString(2).padStart(8, "0"),
+        bits: bits(bytes[LAST_LETTER]),
         written: hex8(FCS),
         computed: null,
         flipped: bytes[LAST_LETTER] !== BYTES[LAST_LETTER],

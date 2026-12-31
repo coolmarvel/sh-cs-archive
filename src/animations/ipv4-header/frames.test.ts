@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { hex } from "@/lib/bytes";
 import { BYTES, describe as say, scenarios, type LengthState, type WallState } from "./frames";
-import { HELLO, headerBytes, headerChecksum, hex, onesSum, words } from "./model";
+import { HELLO, headerBytes, headerChecksum, onesSum, words } from "./model";
 
 const [wall, length] = scenarios("ko");
 const walls = wall.frames.map((f) => f.state as WallState);
@@ -8,7 +9,7 @@ const lengths = length.frames.map((f) => f.state as LengthState);
 
 describe("IPv4 헤더 20바이트 (NET-004, CASE-029)", () => {
   it("HELLO 패킷의 헤더는 45 00 00 2D ... 이고 체크섬은 3CAB 다", () => {
-    expect(BYTES.map((b) => hex(b, 2)).join(" ")).toBe(
+    expect(BYTES.map(hex).join(" ")).toBe(
       "45 00 00 2D 00 01 40 00 40 06 3C AB C0 00 02 0A CB 00 71 14",
     );
     expect(onesSum(words(BYTES))).toBe(0xffff);

@@ -1,5 +1,6 @@
 // UDP 헤더 (NET-003): HELLO 앞에 두 바이트짜리 칸 넷을 하나씩 붙인다. 길이와 체크섬은 여기서 실제로 셈한다.
 // 같은 주소, 같은 포트로 보낸 진짜 데이터그램을 잡아 보면 c350 2328 000d 4977 이다(frames.test.ts 가 견준다).
+import { hexOf } from "@/lib/bytes";
 import type { Locale } from "@/lib/i18n/config";
 import type { Scenario } from "@/components/stage/scenario";
 import type { Frame } from "@/lib/player/player";
@@ -63,8 +64,7 @@ export function describe(s: UdpHeaderState): string {
 export function scenarios(locale: Locale): Scenario<UdpHeaderState>[] {
   const say = (ko: string, en: string) => (locale === "ko" ? ko : en);
   const header = udpHeader(50000, 9000, DATA);
-  const text = (id: Field) =>
-    id === "checksum" ? header[id].toString(16).padStart(4, "0").toUpperCase() : String(header[id]);
+  const text = (id: Field) => (id === "checksum" ? hexOf(header[id], 4) : String(header[id]));
   const frames: Frame<UdpHeaderState>[] = [];
   const push = (
     count: number,

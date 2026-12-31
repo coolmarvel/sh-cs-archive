@@ -21,7 +21,25 @@ const files = await Promise.all(
 type Drawn = ReturnType<typeof scene<unknown>>;
 const scenes = names.map((name, i) => ({ name, ...files[i].default.parts }));
 /** 한글 자체가 보기인 곳: 글자의 바이트, 문자 집합 */
-const SAMPLES = ["가", "안녕"];
+const SAMPLES = [
+  "가",
+  "안녕",
+  "한",
+  "글",
+  "똠",
+  "방",
+  "각",
+  "하",
+  "돌",
+  "아",
+  "온",
+  "다",
+  "돌아온다",
+  "뭬",
+  "틸",
+  "쨈",
+  "똠방각하",
+];
 const foreign = (value: unknown) =>
   (JSON.stringify(value).match(/[가-힣]+/g) ?? []).filter((word) => !SAMPLES.includes(word));
 

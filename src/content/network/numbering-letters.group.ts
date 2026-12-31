@@ -1,0 +1,188 @@
+// 네트워크 > 자료의 표현의 "글자에 번호 붙이기" 묶음 (plans/0003, NET-025).
+// 128글자의 ASCII 에서 시작해 줄의 끝, 나라마다 다른 한 바이트 표, 두 바이트로 적은 한글, 모두를 하나로 모은 유니코드까지.
+import { group, lesson, type GroupEntry } from "../catalog-model";
+
+export const NUMBERING_LETTERS_GROUP: GroupEntry = group(
+  "numbering-letters",
+  { ko: "글자에 번호 붙이기", en: "Giving letters numbers" },
+  {
+    ko: "128글자의 표 ASCII, 줄의 끝을 적는 두 가지 방법, 나라마다 다른 한 바이트의 표, 두 바이트로 적은 한글, 모든 글자에 번호 하나를 주는 유니코드",
+    en: "ASCII and its 128 characters, two ways to end a line, one-byte tables that differ by country, Korean in two bytes, and Unicode with one number for every letter",
+  },
+  [
+    lesson({
+      slug: "ascii-table",
+      title: { ko: "128글자의 표, ASCII", en: "ASCII, a table of 128 characters" },
+      summary: {
+        ko: "글자마다 번호를 정한 표, 대문자와 소문자와 숫자에 숨은 비트의 규칙, 화면에 그리지 않고 커서를 옮기는 제어 문자",
+        en: "A table that gives each letter a number, the bit patterns behind capitals, small letters and digits, and control characters that move the cursor instead of drawing",
+      },
+      keywords: {
+        ko: [
+          "ASCII",
+          "아스키 코드",
+          "제어 문자",
+          "control character",
+          "Ctrl+C",
+          "^M",
+          "백스페이스",
+          "대소문자 비트",
+          "cat -v",
+        ],
+        en: [
+          "ASCII",
+          "ASCII table",
+          "control character",
+          "Ctrl+C",
+          "^M",
+          "backspace",
+          "upper and lower case bit",
+          "cat -v",
+          "RFC 20",
+        ],
+      },
+      status: "published",
+    }),
+    lesson({
+      slug: "line-endings",
+      title: { ko: "줄의 끝을 적는 두 가지 방법", en: "Two ways to end a line" },
+      summary: {
+        ko: "줄 끝을 LF 하나로 적는 리눅스와 CR, LF 둘로 적는 윈도우, 스크립트가 bad interpreter 로 멈추는 까닭, git 이 줄 끝을 바꿔 주는 규칙",
+        en: "Linux ends a line with LF and Windows with CR and LF, why a script stops with bad interpreter, and the rules git follows to convert line endings",
+      },
+      keywords: {
+        ko: [
+          "CRLF",
+          "줄바꿈 문자",
+          "개행",
+          "bad interpreter",
+          "required file not found",
+          "/bin/sh^M",
+          "autocrlf",
+          ".gitattributes",
+          "No newline at end of file",
+        ],
+        en: [
+          "CRLF",
+          "line ending",
+          "newline",
+          "bad interpreter",
+          "required file not found",
+          "/bin/sh^M",
+          "autocrlf",
+          ".gitattributes",
+          "No newline at end of file",
+        ],
+      },
+      status: "published",
+    }),
+    lesson({
+      slug: "one-byte-many-tables",
+      title: {
+        ko: "같은 바이트, 나라마다 다른 글자",
+        en: "One byte, a different letter in each country",
+      },
+      summary: {
+        ko: "ASCII 가 비워 둔 128칸에 나라마다 넣은 글자, 다른 표로 읽으면 오류 없이 깨지는 까닭, 표의 이름을 적어 두는 곳",
+        en: "What each country put in the 128 places ASCII left free, why the wrong table garbles text without an error, and where the table's name is written",
+      },
+      keywords: {
+        ko: [
+          "ISO 8859-1",
+          "latin1",
+          "windows-1252",
+          "KOI8-R",
+          "코드 페이지",
+          "code page",
+          "글자 깨짐",
+          "charset",
+          "iconv",
+        ],
+        en: [
+          "ISO 8859-1",
+          "latin1",
+          "windows-1252",
+          "KOI8-R",
+          "code page",
+          "garbled text",
+          "mojibake",
+          "charset",
+          "iconv",
+        ],
+      },
+      status: "published",
+    }),
+    lesson({
+      slug: "hangul-in-two-bytes",
+      title: {
+        ko: "한글을 두 바이트에: EUC-KR 과 CP949",
+        en: "Korean in two bytes: EUC-KR and CP949",
+      },
+      summary: {
+        ko: "94줄 94칸의 표에서 줄과 칸으로 적은 한글, 표에 없는 8,822자를 더한 CP949, 한 바이트가 밀리면 뒤까지 깨지는 까닭",
+        en: "Korean letters written as a row and a cell in a 94 by 94 table, the 8,822 letters CP949 added, and why losing one byte garbles what follows",
+      },
+      keywords: {
+        ko: [
+          "EUC-KR",
+          "CP949",
+          "MS949",
+          "UHC",
+          "KS X 1001",
+          "KS C 5601",
+          "완성형",
+          "한글 깨짐",
+          "똠방각하",
+        ],
+        en: [
+          "EUC-KR",
+          "CP949",
+          "MS949",
+          "UHC",
+          "KS X 1001",
+          "KS C 5601",
+          "code page 949",
+          "Korean encoding",
+          "garbled Korean",
+        ],
+      },
+      status: "published",
+    }),
+    lesson({
+      slug: "unicode-code-points",
+      title: {
+        ko: "모든 글자에 번호 하나: 유니코드",
+        en: "One number for every letter: Unicode",
+      },
+      summary: {
+        ko: "겹치지 않는 번호를 주는 유니코드, 한글의 번호를 셈하고 받침을 알아내는 법, 번호와 바이트와 글꼴의 모양이 따로인 까닭",
+        en: "Unicode and numbers that never clash, working out a Korean letter's number and its final consonant, and why the number, the bytes and the font's shape are separate",
+      },
+      keywords: {
+        ko: [
+          "유니코드",
+          "Unicode",
+          "코드 포인트",
+          "code point",
+          "U+AC00",
+          "받침 확인",
+          "초성 중성 종성",
+          "글자가 네모로 보임",
+          "UTF-8 UTF-16 차이",
+        ],
+        en: [
+          "Unicode",
+          "code point",
+          "U+AC00",
+          "Hangul syllables",
+          "final consonant",
+          "empty box",
+          "missing glyph",
+          "UTF-8 vs UTF-16",
+          "UTF-32",
+        ],
+      },
+      status: "published",
+    }),
+  ],
+);

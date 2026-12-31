@@ -16,6 +16,7 @@ import {
   type Tone,
 } from "@/components/stage";
 import { textUnits } from "@/components/stage/view";
+import { codePoint } from "@/lib/bytes";
 import {
   BASIC,
   HOST,
@@ -24,7 +25,6 @@ import {
   REST,
   WORD,
   bytesOf,
-  codeOf,
   describe,
   past,
   percentOf,
@@ -107,7 +107,7 @@ function drawLetter(s: LetterState, v: StageView, ko: boolean) {
             size={v.pick(28, 16)}
             mono={false}
             label={s.letter}
-            sub={mine && reached(s, "code") ? codeOf(s.letter) : undefined}
+            sub={mine && reached(s, "code") ? codePoint(s.letter) : undefined}
             tone={letterTone}
             lift={(mine && (s.at === "letter" || s.at === "code")) || !mine}
             from={mine ? undefined : { x, y: rows.bytes }}

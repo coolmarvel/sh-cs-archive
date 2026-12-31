@@ -8,6 +8,27 @@ const ASCII = [
   634, 595, 341, 334, 341, 442, 425, 469, 535, 591, 529, 591, 553, 337, 579, 562, 218, 218, 517,
   218, 834, 557, 567, 579, 579, 350, 496, 340, 553, 529, 777, 513, 529, 513, 341, 306, 341, 627,
 ];
+/** 서유럽, 키릴, 그리스 글자 가운데 장면이 쓰는 것. 빠뜨리면 그림 검사가 "글자 폭이 셈과 다름" 으로 알린다 */
+const MORE: Readonly<Record<string, number>> = {
+  Ç: 693,
+  Ð: 686,
+  Ñ: 718,
+  Û: 707,
+  é: 553,
+  ñ: 557,
+  ü: 553,
+  "¬": 511,
+  "´": 469,
+  Ч: 682,
+  Д: 714,
+  Ю: 971,
+  а: 535,
+  д: 593,
+  я: 532,
+  Η: 706,
+  Ω: 728,
+  π: 601,
+};
 const HANGUL = 0.864;
 const MONO = 0.6;
 
@@ -21,7 +42,7 @@ export function textUnits(text: string, mono = false): number {
     const code = ch.codePointAt(0)!;
     if (isHangul(code)) units += HANGUL;
     else if (mono) units += MONO;
-    else units += (ASCII[code - 32] ?? 627) / 1000;
+    else units += (ASCII[code - 32] ?? MORE[ch] ?? 627) / 1000;
   }
   return units;
 }

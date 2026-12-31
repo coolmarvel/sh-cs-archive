@@ -3,6 +3,7 @@
 // 태그와 트렁크 (NET-016). 첫째와 셋째 장면은 두 층의 스위치(two-switches.tsx), 둘째 장면은 태그 4바이트다.
 // 둘째 장면: 위는 프레임의 앞부분, 가운데는 태그의 뒤 2바이트를 편 비트 16개, 아래는 12비트로 쓸 수 있는 번호의 범위다.
 import { Block, Say, Wire, scene, spread, type StageView, type Tone } from "@/components/stage";
+import { bitsOf } from "@/lib/bytes";
 import { MARK, USABLE, describe, hex, packTag, scenarios, type BytesState } from "./frames";
 import { drawTwoSwitches } from "./two-switches";
 
@@ -65,7 +66,7 @@ function drawBytes(s: BytesState, v: StageView, ko: boolean) {
   /** 태그의 두 칸은 자리가 벌어진 다음에 들어간다 */
   const late = (id: string) => (s.look === "tag" && (id === "mark" || id === "tci") ? 1 : 0);
 
-  const bits = TCI.toString(2).padStart(16, "0");
+  const bits = bitsOf(TCI, 16);
   const step = v.pick(51, 23);
   const bitX = (i: number) => spread(v.cx, 16, step, i);
   const bitY = v.pick(320, 222);

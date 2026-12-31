@@ -1,5 +1,6 @@
 // 세그먼트, 패킷, 프레임 (NET-002): 같은 줄에 조각이 붙을 때마다 이름 붙은 테두리가 하나씩 바깥으로 자란다.
 import type { Scenario } from "@/components/stage/scenario";
+import { bits } from "@/lib/bytes";
 import type { Locale, Localized } from "@/lib/i18n/config";
 import type { Frame } from "@/lib/player/player";
 import { wrap } from "../encapsulation/frames";
@@ -33,7 +34,7 @@ const NAMES = {
 } satisfies Record<string, Localized>;
 
 /** H = 0x48. 바이트 하나를 비트 여덟 개로 */
-export const firstByteBits = (text: string) => text.charCodeAt(0).toString(2).padStart(8, "0");
+export const firstByteBits = (text: string) => bits(text.charCodeAt(0));
 
 export function scenarios(locale: Locale): Scenario<PduState>[] {
   const say = (ko: string, en: string) => (locale === "ko" ? ko : en);

@@ -2,7 +2,7 @@
 
 // IP 헤더 체크섬: 위에는 헤더 조각 열 개, 아래에는 합의 비트를 나타내는 등 열여섯 개. 모두 켜지면 통과다.
 import { Block, Pill, Say, Zone, scene, spread, type StageView } from "@/components/stage";
-import { hex } from "../ipv4-header/model";
+import { hexOf } from "@/lib/bytes";
 import { SUM_WORD, TTL_WORD, bits, describe, scenarios, type SumState } from "./frames";
 
 const PLACE: Record<SumState["place"], { ko: string; en: string }> = {
@@ -96,7 +96,7 @@ function draw(s: SumState, v: StageView, ko: boolean) {
             {...wordAt(i)}
             w={word.w}
             h={word.h}
-            label={hex(w, 4)}
+            label={hexOf(w, 4)}
             size={v.pick(24, 18)}
             tone={
               hot
@@ -117,7 +117,7 @@ function draw(s: SumState, v: StageView, ko: boolean) {
           key="sum-name"
           x={v.cx}
           y={lampY.sum - v.pick(52, 36)}
-          text={ko ? `모두 더한 합 ${hex(s.sum, 4)}` : `Sum of all pieces: ${hex(s.sum, 4)}`}
+          text={ko ? `모두 더한 합 ${hexOf(s.sum, 4)}` : `Sum of all pieces: ${hexOf(s.sum, 4)}`}
           size={v.pick(21, 15)}
         />
       ) : null}
@@ -128,7 +128,9 @@ function draw(s: SumState, v: StageView, ko: boolean) {
           x={v.cx}
           y={lampY.flip - v.pick(52, 36)}
           text={
-            ko ? `뒤집은 값 = 체크섬 ${hex(flipped, 4)}` : `Flipped = checksum ${hex(flipped, 4)}`
+            ko
+              ? `뒤집은 값 = 체크섬 ${hexOf(flipped, 4)}`
+              : `Flipped = checksum ${hexOf(flipped, 4)}`
           }
           size={v.pick(21, 15)}
           tone="focus"

@@ -15,6 +15,7 @@ import {
   type CardRow,
   type StageView,
 } from "@/components/stage";
+import { bits, bitsOf } from "@/lib/bytes";
 import {
   WCOREDUMP,
   WEXITSTATUS,
@@ -144,7 +145,6 @@ function bitsActors(s: Bits, v: StageView, ko: boolean) {
   const high = WEXITSTATUS(st);
   const core = WCOREDUMP(st) ? 1 : 0;
   const low = WTERMSIG(st);
-  const bin = (n: number, width: number) => n.toString(2).padStart(width, "0");
   const y = v.pick(272, 196);
   const h = v.pick(100, 84);
   const cells = [
@@ -153,7 +153,7 @@ function bitsActors(s: Bits, v: StageView, ko: boolean) {
       x: v.pick(285, 90),
       w: v.pick(290, 146),
       label: ko ? "비트 15 ~ 8" : "bits 15 to 8",
-      sub: `${bin(high, 8)} = ${high}`,
+      sub: `${bits(high)} = ${high}`,
       tone: "teal" as const,
     },
     {
@@ -169,7 +169,7 @@ function bitsActors(s: Bits, v: StageView, ko: boolean) {
       x: v.pick(730, 315),
       w: v.pick(240, 136),
       label: ko ? "비트 6 ~ 0" : "bits 6 to 0",
-      sub: `${bin(low, 7)} = ${low}`,
+      sub: `${bitsOf(low, 7)} = ${low}`,
       tone: "active" as const,
     },
   ];

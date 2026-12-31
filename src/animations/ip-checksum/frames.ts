@@ -1,9 +1,10 @@
 // IP 헤더 체크섬 (NET-004, CASE-029). 합과 체크섬을 비트 열여섯 개의 등으로 보인다: 둘을 더하면 등이 모두 켜진다.
 // 값은 모두 RFC 1071 의 1의 보수 합을 실제로 계산한 것이다.
 import type { Scenario } from "@/components/stage/scenario";
+import { bitsOf, hexOf } from "@/lib/bytes";
 import type { Locale } from "@/lib/i18n/config";
 import type { Frame } from "@/lib/player/player";
-import { HELLO, headerBytes, headerChecksum, onesSum, words, hex } from "../ipv4-header/model";
+import { HELLO, headerBytes, headerChecksum, onesSum, words } from "../ipv4-header/model";
 
 /** 헤더의 16비트 단어 열 개 가운데 TTL 과 체크섬이 든 자리 */
 export const TTL_WORD = 4;
@@ -24,12 +25,12 @@ export interface SumState {
   place: "make" | "R1" | "R2" | "B";
 }
 
-export const bits = (n: number) => n.toString(2).padStart(16, "0");
+export const bits = (n: number) => bitsOf(n, 16);
 
 export function describe(s: SumState): string {
   const ttl = s.words[TTL_WORD] >> 8;
-  const sum = s.sum === null ? "not added" : hex(s.sum, 4);
-  return `${s.place}: TTL ${ttl}, checksum ${hex(s.words[SUM_WORD], 4)} | sum ${sum} = ${s.sum === null ? "" : bits(s.sum)}${s.flipped ? ` | flipped ${hex(~s.sum! & 0xffff, 4)}` : ""}${s.verdict ? ` | ${s.verdict}` : ""}`;
+  const sum = s.sum === null ? "not added" : hexOf(s.sum, 4);
+  return `${s.place}: TTL ${ttl}, checksum ${hexOf(s.words[SUM_WORD], 4)} | sum ${sum} = ${s.sum === null ? "" : bits(s.sum)}${s.flipped ? ` | flipped ${hexOf(~s.sum! & 0xffff, 4)}` : ""}${s.verdict ? ` | ${s.verdict}` : ""}`;
 }
 
 export function scenarios(locale: Locale): Scenario<SumState>[] {

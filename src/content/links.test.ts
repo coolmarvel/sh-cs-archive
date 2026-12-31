@@ -17,6 +17,16 @@ function mdxFiles(dir = ROOT): string[] {
   );
 }
 
+/**
+ * 모든 레슨 글. 시험마다 다시 읽지 않고 여기서 한 번만 읽는다. 시험 밖이라 디스크 캐시가 빈 때(PC 를 막 켰을 때)
+ * 오래 걸려도 시험 하나의 제한 시간 5초에 걸리지 않는다
+ */
+const LESSONS = mdxFiles().map((file) => ({
+  name: file.slice(ROOT.length + 1),
+  english: file.endsWith(".en.mdx"),
+  text: readFileSync(file, "utf8"),
+}));
+
 /** 안쪽 링크 하나를 검사해 문제를 돌려준다 (없으면 null) */
 export function checkLink(href: string, english: boolean): string | null {
   if (english !== href.startsWith("/en/")) return "언어 접두사";
@@ -47,12 +57,9 @@ export function unpinned(text: string): string[] {
 describe("바깥 문서 링크의 판", () => {
   it("판이 바뀌는 주소(current, latest, master, main)를 쓰지 않는다. 읽은 판의 숫자나 커밋으로 고정", () => {
     const bad: string[] = [];
-    for (const file of mdxFiles()) {
-      for (const m of readFileSync(file, "utf8").matchAll(/\]\((https?:\/\/[^)\s]+)\)/g)) {
-        for (const name of unpinned(m[1]))
-          bad.push(`${file.slice(ROOT.length + 1)}: ${m[1]} (${name})`);
-      }
-    }
+    for (const { name, text } of LESSONS)
+      for (const m of text.matchAll(/\]\((https?:\/\/[^)\s]+)\)/g))
+        for (const kind of unpinned(m[1])) bad.push(`${name}: ${m[1]} (${kind})`);
     expect(bad).toEqual([]);
   });
 
@@ -96,13 +103,11 @@ describe("바깥 문서 링크의 판", () => {
 describe("레슨 안 링크 (CASE-046)", () => {
   it("영어 레슨은 /en/ 주소, 한국어 레슨은 접두사 없이, 가리키는 공개 레슨이나 묶음이 있다", () => {
     const bad: string[] = [];
-    for (const file of mdxFiles()) {
-      const english = file.endsWith(".en.mdx");
-      for (const m of readFileSync(file, "utf8").matchAll(LINK)) {
+    for (const { name, english, text } of LESSONS)
+      for (const m of text.matchAll(LINK)) {
         const problem = checkLink(m[1], english);
-        if (problem) bad.push(`${file.slice(ROOT.length + 1)}: ${m[1]} (${problem})`);
+        if (problem) bad.push(`${name}: ${m[1]} (${problem})`);
       }
-    }
     expect(bad).toEqual([]);
   });
 
@@ -120,12 +125,13 @@ describe("단계 링크 (ADR-0010)", () => {
   const STEP_LINK = /\]\((\?(?:s=[\d-]+&)?step=\d+#anim-\d+|#anim-\d+)\)/g;
   it("한 레슨의 두 언어 글은 같은 재생기, 시나리오, 단계를 같은 차례로 가리킨다", () => {
     const bad: string[] = [];
-    for (const ko of mdxFiles().filter((f) => f.endsWith(".ko.mdx"))) {
-      const en = ko.replace(/\.ko\.mdx$/, ".en.mdx");
-      const a = [...readFileSync(ko, "utf8").matchAll(STEP_LINK)].map((m) => m[1]);
-      const b = [...readFileSync(en, "utf8").matchAll(STEP_LINK)].map((m) => m[1]);
-      if (a.join(" ") !== b.join(" "))
-        bad.push(`${ko.slice(ROOT.length + 1)}: ko ${a.length}, en ${b.length}`);
+    const steps = new Map(
+      LESSONS.map(({ name, text }) => [name, [...text.matchAll(STEP_LINK)].map((m) => m[1])]),
+    );
+    for (const { name } of LESSONS.filter((lesson) => !lesson.english)) {
+      const ko = steps.get(name)!;
+      const en = steps.get(name.replace(/\.ko\.mdx$/, ".en.mdx")) ?? [];
+      if (ko.join(" ") !== en.join(" ")) bad.push(`${name}: ko ${ko.length}, en ${en.length}`);
     }
     expect(bad).toEqual([]);
   });
@@ -134,11 +140,10 @@ describe("단계 링크 (ADR-0010)", () => {
   it("장면 도구 레슨의 모든 단계 링크는 실제 시나리오와 단계 범위 안이다 (ADR-0010, ADR-0017)", async () => {
     const bad: string[] = [];
     let checked = 0;
-    for (const file of mdxFiles()) {
-      const text = readFileSync(file, "utf8");
+    for (const { name, english, text } of LESSONS) {
       const sceneMatch = /<Scene of="([a-z0-9-]+)"/.exec(text);
       if (!sceneMatch) continue;
-      const locale = file.endsWith(".en.mdx") ? "en" : "ko";
+      const locale = english ? "en" : "ko";
       const mod = (await import(`../animations/${sceneMatch[1]}/frames.ts`)) as {
         scenarios: (l: "ko" | "en") => { frames: readonly unknown[] }[];
       };
@@ -149,16 +154,14 @@ describe("단계 링크 (ADR-0010)", () => {
         const at = href.indexOf("#");
         const k = Number(/^#anim-(\d+)$/.exec(href.slice(at))?.[1] ?? 0);
         if (k !== 1) {
-          bad.push(`${file.slice(ROOT.length + 1)} ${href}: 재생기 번호 ${k}`);
+          bad.push(`${name} ${href}: 재생기 번호 ${k}`);
           continue;
         }
         const params = new URLSearchParams(href.slice(0, at));
         const sRaw = params.get("s");
         const s = sRaw === null ? 0 : Number(sRaw);
         if (Number.isNaN(s) || s < 0 || s >= list.length) {
-          bad.push(
-            `${file.slice(ROOT.length + 1)} ${href}: 시나리오 ${sRaw} 범위 밖(${list.length}개)`,
-          );
+          bad.push(`${name} ${href}: 시나리오 ${sRaw} 범위 밖(${list.length}개)`);
           continue;
         }
         const stepRaw = params.get("step");
@@ -166,7 +169,7 @@ describe("단계 링크 (ADR-0010)", () => {
           const step = Number(stepRaw);
           const last = list[s].frames.length - 1;
           if (Number.isNaN(step) || step < 0 || step > last) {
-            bad.push(`${file.slice(ROOT.length + 1)} ${href}: 단계 ${step}, 마지막 ${last}`);
+            bad.push(`${name} ${href}: 단계 ${step}, 마지막 ${last}`);
           }
         }
       }

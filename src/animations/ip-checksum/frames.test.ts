@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hex } from "../ipv4-header/model";
+import { hexOf } from "@/lib/bytes";
 import { SUM_WORD, TTL_WORD, bits, scenarios } from "./frames";
 
 const [made, hop] = scenarios("ko").map((s) => s.frames.map((f) => f.state));
@@ -24,14 +24,9 @@ describe("IP 헤더 체크섬 (NET-004, CASE-029)", () => {
   });
 
   it("라우터마다 TTL 단어와 체크섬만 바뀐다", () => {
-    expect(hop.map((s) => hex(s.words[TTL_WORD], 4) + " " + hex(s.words[SUM_WORD], 4))).toEqual([
-      "4006 3CAB",
-      "3F06 3CAB",
-      "3F06 3CAB",
-      "3F06 3DAB",
-      "3E06 3EAB",
-      "3D06 3FAB",
-    ]);
+    expect(hop.map((s) => hexOf(s.words[TTL_WORD], 4) + " " + hexOf(s.words[SUM_WORD], 4))).toEqual(
+      ["4006 3CAB", "3F06 3CAB", "3F06 3CAB", "3F06 3DAB", "3E06 3EAB", "3D06 3FAB"],
+    );
     const rest = (i: number) => hop[i].words.filter((_, j) => j !== TTL_WORD && j !== SUM_WORD);
     expect(rest(5)).toEqual(rest(0));
     expect(hop.map((s) => s.verdict)).toEqual(["pass", null, "fail", "pass", "pass", "pass"]);

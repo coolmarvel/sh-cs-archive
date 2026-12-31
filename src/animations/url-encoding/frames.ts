@@ -1,6 +1,7 @@
 // URL 의 글자 (NET-018, CASE-717). 바이트와 % 표기, 자르고 되돌리기, 퓨니코드는 모두 여기서 셈한다.
 import type { Locale } from "@/lib/i18n/config";
 import type { Scenario } from "@/components/stage/scenario";
+import { codePoint, hex, utf8 } from "@/lib/bytes";
 import type { Frame } from "@/lib/player/player";
 import { FIRST, PREFIX, dnsName, punycode } from "./punycode";
 
@@ -9,10 +10,7 @@ export const LETTER: Record<Locale, string> = { ko: "메", en: "é" };
 export const WORD = "R&D";
 export const HOST = "bücher.example";
 
-export const codeOf = (letter: string) =>
-  `U+${letter.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`;
-export const bytesOf = (text: string) =>
-  Array.from(new TextEncoder().encode(text), (b) => b.toString(16).toUpperCase().padStart(2, "0"));
+export const bytesOf = (text: string) => utf8(text).map(hex);
 export const percentOf = (text: string) => bytesOf(text).map((b) => `%${b}`);
 
 /** 쿼리를 읽는 차례: 먼저 & 와 = 에서 자르고, 그다음에 %XX 를 되돌린다 */
@@ -68,7 +66,7 @@ export function describe(s: CharState): string {
   if (s.kind === "letter")
     return [
       s.letter,
-      ...(reached(s, "code") ? [codeOf(s.letter)] : []),
+      ...(reached(s, "code") ? [codePoint(s.letter)] : []),
       ...(reached(s, "bytes") ? [bytesOf(s.letter).join(" ")] : []),
       ...(reached(s, "percent") ? [percentOf(s.letter).join("")] : []),
       ...(reached(s, "sent") ? ["sent"] : []),
@@ -103,8 +101,8 @@ export function scenarios(locale: Locale): Scenario<CharState>[] {
       `In a request, a URL holds only plain letters, digits and a few signs. ${letter} has to be converted.`,
     ),
     code: say(
-      `글자마다 번호가 있습니다. ${letter} 는 ${codeOf(letter)} 입니다.`,
-      `Every character has a number. ${letter} is ${codeOf(letter)}.`,
+      `글자마다 번호가 있습니다. ${letter} 는 ${codePoint(letter)} 입니다.`,
+      `Every character has a number. ${letter} is ${codePoint(letter)}.`,
     ),
     bytes: say(
       `번호를 UTF-8 로 적으면 바이트 셋입니다. ${bytes.join(", ")} 입니다.`,

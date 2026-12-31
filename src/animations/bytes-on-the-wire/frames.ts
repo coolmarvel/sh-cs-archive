@@ -1,11 +1,8 @@
 // 글자에서 바이트, 비트로 (NET-002 의 6계층). 바이트 값은 TextEncoder 로 실제로 바꿔 얻고, 되읽기도 실제로 한다.
 import type { Scenario } from "@/components/stage/scenario";
+import { bits, hex, utf8 } from "@/lib/bytes";
 import type { Locale } from "@/lib/i18n/config";
 import type { Frame } from "@/lib/player/player";
-
-export const utf8 = (text: string): number[] => [...new TextEncoder().encode(text)];
-export const hex = (byte: number) => byte.toString(16).toUpperCase().padStart(2, "0");
-export const bits = (byte: number) => byte.toString(2).padStart(8, "0");
 
 /**
  * windows-1252 로 읽기: 바이트 하나가 글자 하나다. 0xA0 위는 유니코드와 값이 같고, 0x80 은 유로 기호다

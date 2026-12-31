@@ -149,6 +149,7 @@ src/
 │   ├── heading.ts                      # 절 제목 앵커 id 규칙 (MDX h2/h3 와 outline 이 함께 쓴다)
 │   ├── keep-words.tsx                  # 줄바꿈 다듬기: 하이픈, 슬래시, 괄호가 든 짧은 조각을 span.nobr 로 (ADR-0005)
 │   ├── quiz.ts                         # 퀴즈 채점, 문항 데이터 검사
+│   ├── bytes.ts, ipv4.ts               # 장면이 함께 쓰는 셈: 16진수, 비트, UTF-8 바이트, 유니코드 번호 / IPv4 주소
 │   ├── nav-width.ts                    # 목차 폭 범위 (상한 = 창 폭 - 본문 열 폭, 200~480)
 │   ├── nav-tree.ts                     # 목차 펼침 규칙 (주제만 펼침, 지금 길 펼침, 누른 상자 기억, ADR-0012)
 │   └── player/player.ts                # Frame<S>, 재생 상태 reducer (순수 함수, 자바의 상태 머신 클래스 역할). step-link.ts 는 단계 주소 해석과 조립 (ADR-0010)

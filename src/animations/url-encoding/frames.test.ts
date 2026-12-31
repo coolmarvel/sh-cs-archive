@@ -1,11 +1,11 @@
 import { domainToASCII, domainToUnicode } from "node:url";
 import { describe as suite, expect, it } from "vitest";
+import { codePoint } from "@/lib/bytes";
 import {
   BASIC,
   HOST,
   INSERT,
   bytesOf,
-  codeOf,
   cutQuery,
   describe,
   percentOf,
@@ -16,7 +16,7 @@ import { dnsName, punycode } from "./punycode";
 
 suite("URL 의 글자", () => {
   it("글자를 UTF-8 바이트로 적고, 그것을 되돌리면 같은 글자다", () => {
-    expect(codeOf("메")).toBe("U+BA54");
+    expect(codePoint("메")).toBe("U+BA54");
     expect(bytesOf("메")).toEqual(["EB", "A9", "94"]);
     expect(percentOf("é").join("")).toBe("%C3%A9");
     for (const text of ["메", "é", "가나다", "a b", "100%"])

@@ -13,8 +13,8 @@ import {
   type Point,
   type StageView,
 } from "@/components/stage";
+import { hex } from "@/lib/bytes";
 import { BYTES, describe, scenarios, type LengthState, type WallState } from "./frames";
-import { hex } from "./model";
 
 function Wall({ s, v, ko }: { s: WallState; v: StageView; ko: boolean }) {
   const locale = ko ? "ko" : "en";
@@ -64,7 +64,7 @@ function Wall({ s, v, ko }: { s: WallState; v: StageView; ko: boolean }) {
             {...at}
             w={line ? v.pick(37, 33) : cell.w}
             h={line ? v.pick(56, 44) : cell.h}
-            label={hex(b, 2)}
+            label={hex(b)}
             size={line ? v.pick(19, 15) : v.pick(28, 18)}
             tone={pulled >= 0 ? "focus" : s.read.includes(i) ? "done" : "idle"}
             lift={pulled >= 0}

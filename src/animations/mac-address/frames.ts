@@ -1,5 +1,6 @@
 // MAC 주소 읽기 (NET-005). 첫 장면은 여섯 바이트를 덩이마다 읽고, 첫 바이트를 비트로 펼쳐 여덟 비트를 모두 설명한 뒤 48비트로 모은다.
 // 둘째 장면은 첫 바이트의 맨 아래 두 비트로 "누가 받나"와 "누가 정했나"를 읽는다. 값은 read 가 주소에서 셈한다.
+import { bits } from "@/lib/bytes";
 import type { Locale } from "@/lib/i18n/config";
 import type { Scenario } from "@/components/stage/scenario";
 import type { Frame } from "@/lib/player/player";
@@ -26,7 +27,7 @@ export function read(mac: string): MacBits {
   const all = bytes.every((b) => b === "ff");
   return {
     bytes,
-    first: first.toString(2).padStart(8, "0"),
+    first: bits(first),
     group,
     local,
     reach: all ? "all" : group ? "some" : "one",

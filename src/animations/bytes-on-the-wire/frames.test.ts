@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { arrived, bits, cp1252, hex, scenarios, utf8 } from "./frames";
+import { bits, hex, utf8 } from "@/lib/bytes";
+import { arrived, cp1252, scenarios } from "./frames";
 
 const [hello, broken] = scenarios("ko").map((s) => s.frames.map((f) => f.state));
 const row = (s: (typeof hello)[number]) => s.cells.map((c) => c.label).join(" ");

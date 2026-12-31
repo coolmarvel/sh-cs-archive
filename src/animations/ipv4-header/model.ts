@@ -58,6 +58,3 @@ export function onesSum(list: readonly number[]): number {
 
 /** 헤더 체크섬: 체크섬 칸을 0 으로 두고 더한 합을 뒤집은 값 */
 export const headerChecksum = (h: Ipv4Header) => ~onesSum(words(headerBytes(h))) & 0xffff;
-
-export const hex = (n: number, digits: number) =>
-  n.toString(16).toUpperCase().padStart(digits, "0");

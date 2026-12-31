@@ -1,9 +1,10 @@
 // IPv4 헤더 읽기 (NET-004). 첫 장면: 실제 20바이트가 한 줄에 네 개씩 벽으로 쌓이고, 읽는 벽돌만 빠져나와 값이 된다.
 // 둘째 장면: 길이 칸 둘(IHL, Total Length)이 저마다 어디까지 세는지 본다.
 import type { Scenario } from "@/components/stage/scenario";
+import { hex, hexOf } from "@/lib/bytes";
 import type { Locale, Localized } from "@/lib/i18n/config";
 import type { Frame } from "@/lib/player/player";
-import { HELLO, headerBytes, headerChecksum, hex } from "./model";
+import { HELLO, headerBytes, headerChecksum } from "./model";
 
 export const BYTES = headerBytes(HELLO, headerChecksum(HELLO));
 
@@ -38,7 +39,7 @@ export type HeaderState = WallState | LengthState;
 export function describe(s: HeaderState): string {
   if (s.view === "length")
     return `IHL ${s.ihl} = ${s.ihl * 4} bytes, total ${s.total} bytes | data starts at ${s.ihl * 4} | ${s.show}`;
-  const bytes = s.out.map((i) => hex(BYTES[i], 2)).join(" ");
+  const bytes = s.out.map((i) => hex(BYTES[i])).join(" ");
   const values = s.values.map((v) => `${v.name.en} ${v.value}`).join(", ");
   return `${s.shape} of 20 bytes | ${bytes ? `${bytes} -> ${values}` : `${s.read.length} read`}`;
 }
@@ -126,7 +127,7 @@ export function scenarios(locale: Locale): Scenario<HeaderState>[] {
   );
   step(
     range(10, 2),
-    [{ value: `0x${hex(uint16(10), 4)}`, name: { ko: "헤더 체크섬", en: "Header Checksum" } }],
+    [{ value: `0x${hexOf(uint16(10), 4)}`, name: { ko: "헤더 체크섬", en: "Header Checksum" } }],
     "3CAB 는 헤더 체크섬입니다. 헤더가 망가졌는지 확인하는 값입니다.",
     "3CAB is the header checksum. It tells whether the header was damaged.",
   );
