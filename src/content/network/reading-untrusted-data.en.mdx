@@ -1,0 +1,98 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { READING_UNTRUSTED_DATA_QUIZ } from "./reading-untrusted-data.quiz";
+
+If a parcel says "40 tons" on it, you don't call for a crane right away. When the box in front of you fits in your palm, the label is wrong. What is written on a parcel is only what the sender says.
+
+A program that reads data is in the same position. The lengths, counts and kinds written in the data are all **what the sender says**. If the data came from outside, that may be a mistake, or a deliberate lie.
+
+## At a glance
+
+- Don't trust a length or a count until you have checked it. Compare it with the bytes that remain, or with a limit, before setting memory aside.
+- Small data can grow enormously. Put a size limit on what comes out of unpacking or expanding, not just on what was received.
+- Don't let the data choose what gets made. The reader decides which kinds are allowed.
+- Reading without an error doesn't mean the values are right. Check their range and meaning separately.
+
+## Watch it work
+
+The colors mean the same in all three scenes. **Orange is what the data claims, blue is content, red is what happens if you believe the claim, and green is something stopped or made properly**. A white outline marks what to look at in that step.
+
+The first scene reads data with a length in front. The four bytes `EE 6B 28 00`, read big end first, are 4000000000. The second scene is a format that lets a text define names and reuse them, and a dark cell is the number of letters once a name is fully expanded.
+
+The third scene reads data that also says what to make. The gear is the program doing the reading, and the arrow coming out of it points to the result. At the last step, the kinds the reader allows appear at the very bottom.
+
+<Scene of="reading-untrusted-data" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): compare **before** asking for memory. Afterward is too late.
+- [Step 3](?s=1&step=3#anim-1): 390 bytes become 20 million letters. Measuring only what was received can't stop this.
+- [Step 2](?s=2&step=2#anim-1): the data was merely read, and yet a command ran.
+- [Step 3](?s=2&step=3#anim-1): whatever the data says, only the kinds chosen by the reader are made.
+
+## Lengths and counts
+
+A common mistake when reading [a format with lengths in front](/en/learn/network/delimiters-or-lengths/) is to set aside as much memory as the length says. If seven bytes can make a server ask for 4 GB, a few small requests can be enough to bring it down.
+
+- **Refuse a length greater than the bytes that remain.** If not everything has arrived and you don't know how many remain, compare it with a fixed limit.
+- **Counts are no different.** If each item takes at least one byte, there can't be more items than bytes remaining.
+- **Count the nesting too.** If arrays inside arrays go on forever, the memory used for each level runs out.
+
+Widely used tools have checks like these built in. The first command gives protoc, which reads Protocol Buffers, data whose length says 4 although only three bytes are there (the `0A` in front is [the tag](/en/learn/network/fields-that-change/)). The second gives jq, which reads JSON, a text with more than ten thousand nested brackets.
+
+```bash
+$ printf '\x0A\x04Kim' | protoc --decode_raw
+Failed to parse input.
+$ printf '[%.0s' {1..10001} | jq .
+jq: parse error: Exceeds depth limit for parsing at line 1, column 10001
+```
+
+## When small data grows
+
+Compressed data is the typical case. The same byte over and over shrinks to almost nothing, so something small can turn out a thousand times bigger once it is unpacked. A file made that way is called a zip bomb.
+
+Below, 100 million bytes of zeros are compressed.
+
+```bash
+$ head -c 100000000 /dev/zero | gzip -9 | wc -c
+97071
+$ head -c 100000000 /dev/zero | gzip -9 | gzip -dc | head -c 1000000 | wc -c
+1000000
+```
+
+As in the second command, you have to **count while unpacking and stop at the limit**. If you measure after unpacking everything, the memory or the disk has already been used.
+
+The text in the second scene really works in XML, and the attack is old enough to have a name, billion laughs. XML readers today usually have a guard against it. xmllint 2.15.2, used here, refused that 390-byte text.
+
+## Don't let the data choose the action
+
+Some serialization features rebuild whatever kind of thing the data names, and run code that belongs to that kind while doing so. So if the sender can choose the kind, **merely reading the data can run code the sender wants**. This weakness, insecure deserialization, has a number, CWE-502.
+
+The way to stop it is to let the reader decide.
+
+- For data from outside, use a format that holds only values, such as [JSON](/en/learn/network/json-values/).
+- If the kind is really needed, make only what is on a list written by the reader.
+- If it is your own data coming back, attach a signature when you send it out, and check the signature before rebuilding anything.
+
+## A valid format can hold wrong values
+
+`{"age": -5}` is flawless JSON. Reading a format is one job, and seeing whether the values make sense is another. After reading, check that the required fields are there and that their kinds, lengths and ranges are right, and only let through what has passed (input validation).
+
+It also matters that what you checked is what you use. If one program checks the data and another one reads it again to use it, the two may [read it differently](/en/learn/network/json-values/). It is safer to read once, check, and pass on that result.
+
+| Limit to set | What it stops |
+|---|---|
+| size received | sending without end |
+| size after unpacking or expanding | blowing up small data |
+| nesting depth, number of items | using up all the memory |
+| time spent reading | sending very slowly on purpose |
+| kinds that may be made | the data choosing the action |
+
+## Check yourself
+
+<Quiz questions={READING_UNTRUSTED_DATA_QUIZ} />
+
+## Sources
+
+- From CWE, a list of weaknesses: [CWE-789](https://cwe.mitre.org/data/definitions/789.html) (setting aside as much memory as the data says), [CWE-674](https://cwe.mitre.org/data/definitions/674.html) (endless nesting), [CWE-409](https://cwe.mitre.org/data/definitions/409.html) (compressed data that grows), [CWE-776](https://cwe.mitre.org/data/definitions/776.html) (expanding names in XML) and [CWE-502](https://cwe.mitre.org/data/definitions/502.html) (deserialization of untrusted data).
+- [The OWASP guide to deserialization](https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html) (formats that hold only values, signatures) and [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259), section 9 (a JSON reader may limit size and depth).
+- The command output was captured with protoc 3.21.12, jq 1.8.1 and gzip 1.14 in an Ubuntu 26.04 container cut off from the outside network and limited to 500 MB of memory. The 390 bytes in the second scene are the whole XML file, line breaks included.

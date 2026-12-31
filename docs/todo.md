@@ -47,6 +47,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 ## P4 - 아이디어
 
+- [ ] 바이트를 한 줄로 그리는 옛 장면(글자에 번호 붙이기, 번호를 바이트로 적기, 선 위의 바이트 등)을 새 부품 `Cells` 로 모으기. 그림이 그대로일 때만 - `src/components/stage/cells.tsx`
 - [ ] 번호를 바이트로 적기 레슨에서 문서로만 확인한 것을 실제로 보기: 맥의 파일 이름(APFS, HFS+), 엑셀에서 바로 연 UTF-8 CSV - `src/content/network/one-letter-many-code-points.*.mdx`, `byte-order-mark.*.mdx`
 - [ ] 글자에 번호 붙이기 레슨에서 문서로만 확인했거나 대신 만든 것을 실제로 보기: 윈도우의 git 이 줄 끝을 바꾸는 것(리눅스의 git 에 `core.autocrlf` 를 켜서 대신함), 메모장의 옛 판, macOS 의 줄 끝과 그 시스템의 `sed`, `cat` - `src/content/network/line-endings.*.mdx`
 - [ ] NAT 통과 레슨에서 문서로만 확인했거나 대신 만든 것을 실제로 보기: 진짜 집 공유기와 사업자의 NAT 가 네 종류 가운데 어느 것인지(nftables 의 규칙으로 흉내 냄), 본문까지 고치는 실제 공유기, 거리가 있는 망에서 ICE 가 고르는 길(실험 망에는 늦어짐이 없음), 크로미움이 아닌 브라우저가 안쪽 주소를 적는 법 - `src/content/network/{my-outside-address,a-door-that-moves,a-relay-in-the-middle,trying-every-way}.*.mdx`

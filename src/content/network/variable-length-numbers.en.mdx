@@ -1,0 +1,97 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { VARIABLE_LENGTH_NUMBERS_QUIZ } from "./variable-length-numbers.quiz";
+
+If the amount on a form always has twelve boxes, even a 3 takes up twelve boxes. Using only as many as needed saves paper, but then something has to show where the number ends.
+
+Numbers written as bytes are no different. With a fixed width of 4 bytes, even 3 takes four bytes. A **variable-length number** (variable-length integer, or varint) uses one byte for a small number and several for a large one, and most often a single bit in each byte shows where it ends.
+
+## At a glance
+
+- Each byte gives seven bits to the number, and its first bit, the continuation bit, says whether more bytes follow.
+- Numbers up to 127 take one byte, and up to 16,383 two. Very large numbers actually get longer.
+- A number ends at the byte whose first bit is 0. So numbers can follow one another with no lengths and no separators.
+- A negative number is long when stored as it is. Renumber the numbers by how close they are to 0, and it becomes short.
+
+## Watch it work
+
+The first scene writes 300, the number in the dark box at the top, in two bytes. **Teal is a bit of 300, gray is a 0 that fills an empty place, orange is the bit that says whether more follows, and blue is a resulting byte**, written in [hexadecimal](/en/learn/network/bytes-on-the-wire/). In all three scenes, a white outline marks what to look at in that step.
+
+The second scene reads five bytes that hold several numbers in a row. The orange cells on top are the first bit of each byte, gray is a byte not read yet, and blue is a byte already read. The bytes inside one frame make one number, and green is the number read from them.
+
+The third scene writes negative numbers in fewer bytes. The blue row at the top is -1 split up as it is, ten bytes long, and in the middle teal is a number and orange is its new number. Green is the byte that holds the new number, with the original number in small print.
+
+<Scene of="variable-length-numbers" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): the two pieces trade places. The rule is to write the low end first.
+- [Step 3](?s=0&step=3#anim-1): 1 means that more follows, and 0 means that it ends here.
+- [Step 2](?s=1&step=2#anim-1): the first bit of `AC` is 1, so the next byte is read too.
+- [Step 2](?s=2&step=2#anim-1): the new number of -1 is 1. Ten bytes have become one.
+
+## How much it saves
+
+Reading it back is simple math: take the first bit off `AC` and `02`, and 44 and 2 remain. The low end comes first, so the number is 2 x 128 + 44 = 300. Each byte holds seven bits, so this is the largest number for each count of bytes.
+
+| Bytes | Bits for the number | Largest number |
+|---|---|---|
+| 1 | 7 | 127 |
+| 2 | 14 | 16,383 |
+| 3 | 21 | 2,097,151 |
+| 4 | 28 | 268,435,455 |
+| 5 | 35 | 34,359,738,367 |
+
+Compared with a fixed 4 bytes, it wins up to 2,097,151, and above 268,435,455 it loses by one byte. It suits counts, lengths, ages and other numbers that are **mostly small**.
+
+It doesn't suit numbers spread evenly over 32 bits, such as hash values. Fifteen out of sixteen of those are above 268,435,455 and take five bytes. For numbers like that, use a fixed width.
+
+## Three ways to show the length
+
+Not every format works like the scene. The same 300 turns into different bytes depending on the format.
+
+| Where the length is shown | Used by | 300 becomes |
+|---|---|---|
+| the first bit of every byte | Protocol Buffers (protobuf), WebAssembly (which calls it LEB128) | `AC 02` |
+| the first two bits of the first byte | QUIC | `41 2C` |
+| the last five bits of the first byte | CBOR | `19 01 2C` |
+
+[QUIC, used by HTTP/3](/en/learn/network/http3/), uses the first two bits to say whether the whole number takes 1, 2, 4 or 8 bytes. One byte goes up to 63, and two bytes up to 16,383. The first byte alone tells how much more to read, so there is no need to check every byte for the end.
+
+In CBOR, which writes JSON-like values as bytes, the last five bits are the number itself if they are 23 or less. If they are 24 to 27, another 1, 2, 4 or 8 bytes follow. [The first byte in UTF-8](/en/learn/network/utf-8-bits/), which tells how long a character is, follows the same idea.
+
+## Writing negative numbers
+
+Computers usually keep negative numbers in two's complement. Subtracting 1 from 0 wraps around and turns every bit into 1, so -1 in 64 bits is sixty-four 1s. Splitting them into sevens takes ten bytes.
+
+So the numbers get new numbers. A number n that is 0 or more becomes 2 x n, and a negative number becomes twice its value without the sign, minus 1. Because the numbering goes back and forth between positive and negative, it is called **ZigZag**.
+
+This comes at a price. The largest positive number that fits in one byte drops from 127 to 63.
+
+WebAssembly, a format for programs, takes another way. It reads the second bit of the last byte as the sign and fills the remaining places with that bit. So -1 is the single byte `7F`.
+
+The bytes don't show which way was used. `01` read as it is means 1, and read as ZigZag it means -1. So it has to be written in [the agreement](/en/learn/network/memory-is-not-a-message/).
+
+## What the reader should watch for
+
+If the first bit is 1 in byte after byte, the number never ends. So decide how many bytes to read at most, and treat anything longer as bad data. For a 64-bit number the limit is ten bytes, and protoc 3.21.12, the Protocol Buffers tool, did refuse a number that ran on to eleven.
+
+The same number can also be made longer on purpose. `05` is 5, and `85 00` is 5 too. Whether that is accepted depends on the format, and in a format that accepts it, **different bytes don't always mean different numbers**.
+
+Below, the `08` in front is [the tag](/en/learn/network/fields-that-change/) that says field 1, and the number follows it. protoc read both as 5.
+
+```bash
+$ printf '\x08\x05' | protoc --decode_raw
+1: 5
+$ printf '\x08\x85\x00' | protoc --decode_raw
+1: 5
+```
+
+## Check yourself
+
+<Quiz questions={VARIABLE_LENGTH_NUMBERS_QUIZ} />
+
+## Sources
+
+- [Encoding in Protocol Buffers](https://protobuf.dev/programming-guides/encoding/) (the bit that says more follows, ten bytes for negative numbers, ZigZag) and [numbers in the WebAssembly 3.0 specification](https://webassembly.github.io/spec/core/binary/values.html) (LEB128, the limit on the number of bytes, zeros allowed at the end).
+- [RFC 9000](https://www.rfc-editor.org/rfc/rfc9000), section 16 (QUIC, where the shortest form usually isn't required), and [RFC 8949](https://www.rfc-editor.org/rfc/rfc8949), section 3 (CBOR).
+- `AC 02` and the bytes of the negative numbers were checked with protoc 3.21.12. The bytes for QUIC and CBOR and the share of fifteen out of sixteen were worked out from the specifications.

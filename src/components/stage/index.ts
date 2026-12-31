@@ -15,6 +15,7 @@ export {
 export { Device, type DeviceKind } from "./devices";
 export { Board, Card, boardHeight, cardHeight, type BoardRow, type CardRow } from "./boards";
 export { Cards, type FactCard } from "./cards";
+export { Cells, cellSpots, cover, type Cell } from "./cells";
 export { Chips, type Chip } from "./chips";
 export { Ladder, type Post, type Trip } from "./ladder";
 export { Lineup, type Member, type Parcel, type Road } from "./lineup";

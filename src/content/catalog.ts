@@ -33,6 +33,7 @@ import { LOAD_BALANCER_GROUP } from "./network/load-balancer.group";
 import { CHOOSING_A_SERVER_GROUP } from "./network/choosing-a-server.group";
 import { NUMBERING_LETTERS_GROUP } from "./network/numbering-letters.group";
 import { NUMBERS_TO_BYTES_GROUP } from "./network/numbers-to-bytes.group";
+import { STRUCTURES_TO_BYTES_GROUP } from "./network/structures-to-bytes.group";
 import { DNS_GROUP } from "./network/dns.group";
 import { DHCP_GROUP } from "./network/dhcp.group";
 import { ICMP_GROUP } from "./network/icmp.group";
@@ -307,10 +308,10 @@ export const TOPICS: readonly Topic[] = [
         "representation",
         { ko: "자료의 표현", en: "Representing data" },
         {
-          ko: "글자를 바이트로 적는 약속: 128글자의 ASCII, 나라마다 다른 표, 모두를 하나로 모은 유니코드, 그 번호를 적는 UTF-8 과 UTF-16",
-          en: "How text is written as bytes: ASCII and its 128 characters, tables that differ by country, Unicode, which gathers them into one, and UTF-8 and UTF-16, which write its numbers",
+          ko: "글자와 자료를 바이트로 적는 약속: 128글자의 ASCII, 세계의 글자를 한 표에 모은 유니코드, 그 번호를 적는 UTF-8 과 UTF-16, 구조를 적는 직렬화와 JSON, 글 속에 바이트를 넣는 Base64",
+          en: "How text and data are written as bytes: ASCII and its 128 characters, Unicode, which gathers the world's scripts into one table, UTF-8 and UTF-16, which write its numbers, serialization and JSON for structures, and Base64 for bytes inside text",
         },
-        [NUMBERING_LETTERS_GROUP, NUMBERS_TO_BYTES_GROUP],
+        [NUMBERING_LETTERS_GROUP, NUMBERS_TO_BYTES_GROUP, STRUCTURES_TO_BYTES_GROUP],
       ),
       group(
         "application",

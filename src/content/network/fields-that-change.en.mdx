@@ -1,0 +1,108 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { FIELDS_THAT_CHANGE_QUIZ } from "./fields-that-change.quiz";
+
+Suppose a form gets one more box. A clerk who only knows the old form reads the second box as the age, but on the new form the second box holds the city. If every box had a number printed on it, the clerk could read the numbers they know and pass over the ones they don't.
+
+The rules for a data format (its schema) change sooner or later too. But programs don't all change at the same moment, and files saved years ago are still around. So data is written **with change in mind** from the start.
+
+## At a glance
+
+- If only the order says what is what, slipping in a single field makes an old program read everything after it wrong.
+- With a number or a name on each field, a reader can skip a field it doesn't know and leave a missing one empty.
+- Adding a new field is fine. Changing what a field means, or using a dropped number again, is not.
+- Two cases have to be considered: a new program reading old data, and an old program reading new data.
+
+## Watch it work
+
+The first scene is data written by order alone, with its bytes in [hexadecimal](/en/learn/network/bytes-on-the-wire/) (`14` is 20). **Blue is the name, violet is the city and teal is the age**, and the first byte of the name and of the city is a length. The four bytes in the frame are what was read as the age, and in the card green is a value read correctly and red is one read wrong.
+
+The second scene puts a number tag on each field. Orange is the tag, and what that number means and the kind of its value are written above it. A white outline marks a field just added or being read now, and a dimmed field has already been read.
+
+The third scene reads old data from storage by rules that have changed. Gray is the height, a new field, and the dashed box is a number that will never be used again. Green and red mean the same as in the first scene.
+
+<Scene of="fields-that-change" />
+
+Four spots to watch.
+
+- [Step 3](?s=0&step=3#anim-1): the old program read the length and letters of the city as an age. No error was raised.
+- [Step 3](?s=1&step=3#anim-1): it doesn't know what number 3 is, but it knows how many bytes it takes, so it skips them.
+- [Step 4](?s=1&step=4#anim-1): when a new program reads old data, the missing field is left empty.
+- [Step 2](?s=2&step=2#anim-1): the dropped number was used again, and the age 20 became a height of 20.
+
+## Reading goes both ways
+
+| Reader | Data | When it happens | Name |
+|---|---|---|---|
+| new program | old data | opening a file saved earlier | backward compatible |
+| old program | new data | while machines are being switched one at a time | forward compatible |
+
+While servers move to a new version one at a time, both happen at once. So first install programs that **know how to read** the new field everywhere, and only then start writing it. This order is also the safe one when a problem forces you to go back to the old version.
+
+## The tag also says the kind
+
+Protocol Buffers (protobuf) is a format that uses number tags like these. The new data from the scene takes fourteen bytes in it.
+
+| Bytes | Meaning |
+|---|---|
+| `0A` | number 1, the kind with a length in front |
+| `03 4B 69 6D` | length 3, Kim |
+| `10` | number 2, a variable-length number |
+| `14` | 20 |
+| `1A` | number 3, the kind with a length in front |
+| `05 53 65 6F 75 6C` | length 5, Seoul |
+
+The last three bits of a tag are the kind, and the rest is the field number. Knowing whether it is [a variable-length number](/en/learn/network/variable-length-numbers/) or [something with a length in front](/en/learn/network/delimiters-or-lengths/) is enough to tell where it ends, even without knowing what it means. Below, protoc, the Protocol Buffers tool, reads the same bytes by the old rules (`old.proto`), which only know numbers 1 and 2.
+
+```bash
+$ protoc --decode=User old.proto < new.bin
+name: "Kim"
+age: 20
+3: "Seoul"
+```
+
+It also matters that an unknown field isn't thrown away. If an old program reads the data, changes a little, saves it again and drops what it doesn't know, the city vanishes from everything that passes through it. Protocol Buffers holds on to unknown fields and writes them out again in its own format, but converting the data to JSON drops them.
+
+[JSON](/en/learn/network/json-values/) uses names instead of numbers. Agree that unknown names are ignored, and fields can be added over time in just the same way.
+
+## What can change and what can't
+
+Changing the rules over time without breaking the readers is sometimes called schema evolution. Before each change, see which of these rows it falls under.
+
+| Change | Format with numbers | Format with names |
+|---|---|---|
+| add a field | fine, with a new number | fine, with a new name |
+| rename a field | nothing changes, since the bytes hold only numbers | it becomes a different field |
+| drop a field | fine once nothing reads it, and the number is never used again | fine once nothing reads it, and the name is never used again |
+| change the kind of value | only a few listed changes work | the reader has to accept it |
+| change the unit or the meaning | no, make a new field | no, make a new field |
+
+The last row is the hardest to catch. If amounts written in cents are one day written in dollars, **nothing is wrong with the format**, so a tool that checks the format won't notice. Make a new field, and write both until no program reads the old one anymore.
+
+Record the dropped numbers in the rules themselves. In Protocol Buffers, a number listed as `reserved` is guarded: the tool stops anyone who tries to use it again.
+
+```bash
+$ cat again.proto
+syntax = "proto3";
+message User { string name = 1; reserved 2; int32 height = 2; }
+$ protoc --decode=User again.proto < old.bin
+again.proto: Field "height" uses reserved number 2.
+again.proto: Suggested field numbers for User: 3
+```
+
+## Missing is not the same as empty
+
+If a new program sets the city missing from old data to empty text, you can't tell **a value that was never written from one written as empty**. A discount of 0 is not the same as a discount nobody knows yet. For values like that, the rules need a way to say that something is missing.
+
+Avoid making a new field a required one, too. Old data doesn't have it, so the new program would turn down every piece of old data.
+
+Another way is to write a version number at the very front. That is right when the whole layout changes. But if the version goes up for every added field, and unknown versions are refused, all the old programs stop working.
+
+## Check yourself
+
+<Quiz questions={FIELDS_THAT_CHANGE_QUIZ} />
+
+## Sources
+
+- [Encoding in Protocol Buffers](https://protobuf.dev/programming-guides/encoding/) (tags and kinds), [the rules for updating a message](https://protobuf.dev/programming-guides/proto3/#updating) (what may change, unknown fields, `reserved`) and [the list of dos and don'ts](https://protobuf.dev/best-practices/dos-donts/) (reusing numbers, required fields).
+- [RFC 7493](https://www.rfc-editor.org/rfc/rfc7493), section 4.2 (ignoring unknown names).
+- The bytes and the command output were captured with protoc 3.21.12 in an Ubuntu 26.04 container cut off from the outside network. The bytes in the first scene are a format made up for this lesson.

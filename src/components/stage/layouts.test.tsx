@@ -4,6 +4,7 @@ import {
   Block,
   Card,
   Cards,
+  Cells,
   Chips,
   Cross,
   Device,
@@ -19,6 +20,8 @@ import {
   Waterfall,
   Wire,
   Zone,
+  cellSpots,
+  cover,
   lay,
   timelineHeight,
   waterfallHeight,
@@ -293,6 +296,42 @@ describe("lay: 폭이 다른 것들을 한 줄에", () => {
     expect(row[1].x - 20 - (row[0].x + 10)).toBe(5);
     expect(row[2].x - 5 - (row[1].x + 20)).toBe(15);
     expect(lay(0, [10], 8)).toEqual([{ x: 0, w: 10 }]);
+  });
+});
+
+describe("Cells: 바이트와 비트의 칸 줄", () => {
+  const row = {
+    x: 200,
+    w: 20,
+    near: 4,
+    apart: 10,
+    cells: [
+      { id: "length", label: "03" },
+      { id: "K", label: "4B", group: 1, foot: "K" },
+      { id: "i", label: "69", group: 1, w: 30 },
+    ],
+  };
+  const spots = cellSpots(row);
+  const left = (i: number) => spots[i].x - spots[i].w / 2;
+  const right = (i: number) => spots[i].x + spots[i].w / 2;
+
+  it("같은 묶음은 near, 묶음이 바뀌는 곳은 apart 만큼 떨어지고, x 는 줄의 가운데나 왼쪽 끝이다", () => {
+    expect([left(1) - right(0), left(2) - right(1)]).toEqual([10, 4]);
+    expect(left(0) + right(2)).toBe(400);
+    const [first] = cellSpots({ ...row, start: true });
+    expect(first.x - first.w / 2).toBe(200);
+    expect(cover(spots, 1, 2)).toEqual({ x: (left(1) + right(2)) / 2, w: 54 });
+  });
+
+  it("칸은 제 이름을 key 로 갖고, 밑 글자는 제 칸의 가운데 아래에 놓인다", () => {
+    const list = placed(<Cells id="row" {...row} y={100} h={40} size={18} />, WIDE_VIEW);
+    expect(only(list, Block).map(({ key, x }) => [key.split("$").pop(), x])).toEqual(
+      row.cells.map(({ id }, i) => [`row-${id}`, spots[i].x]),
+    );
+    const [foot, ...rest] = only(list, Say);
+    expect(rest).toHaveLength(0);
+    expect(foot).toMatchObject({ x: spots[1].x, text: "K" });
+    expect(foot.y).toBeGreaterThan(120);
   });
 });
 

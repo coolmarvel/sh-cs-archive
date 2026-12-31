@@ -1,0 +1,94 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { DELIMITERS_OR_LENGTHS_QUIZ } from "./delimiters-or-lengths.quiz";
+
+Suppose you put several letters in one envelope. Slip a red sheet between them, and it is clear where each one ends, until one of the letters is itself written on red paper. Write "three sheets" on the front page of each letter instead, and the reader can simply count.
+
+When values of different lengths are written one after another as bytes, the boundaries are usually marked in the same two ways. **Either put in a separator (a delimiter), or write the length in front (a length prefix).**
+
+## At a glance
+
+- When values follow one another, something has to say where they divide. Put in a separator, or write the length in front.
+- If the separator can also appear in the content, you need one more rule to tell the two apart.
+- With a length, the content can be anything. But if one length is off by just one, everything after it is read wrong.
+- If the total isn't known in advance, give each chunk its own length and mark the end with a length of 0.
+
+## Watch it work
+
+The first scene is one line with a name, an age and a city joined by commas. **Orange marks a boundary (a comma or a quotation mark), and blue is content**. The comma inside the city reads as a boundary at first, so it starts out orange, and it turns blue once the city is wrapped in quotation marks.
+
+The second scene writes the same values with their lengths. Orange is a length, a white outline marks the cells being read now, a dimmed cell is content not read yet, and a dashed box is a value not taken yet. At the bottom of the first and second scenes, green is a value read correctly and red is one read wrong, and the red `a` in the top row of the second scene is a byte left behind.
+
+The third scene sends content while it is still being made. Orange is the length attached to each chunk, outlined in white when it has just been sent, and the sender and the arrow stay blue while sending. The dark box below means that the receiver doesn't know the total length yet, and it turns green once everything has arrived.
+
+<Scene of="delimiters-or-lengths" />
+
+Four spots to watch.
+
+- [Step 1](?s=0&step=1#anim-1): all three commas were taken as boundaries, so there are four values.
+- [Step 3](?s=1&step=3#anim-1): the reader counts off twelve bytes. It never has to check for a comma inside.
+- [Step 4](?s=1&step=4#anim-1): the length is one too small, and the leftover `a` is read as the length of the next value.
+- [Step 3](?s=2&step=3#anim-1): only a length of 0 tells the receiver that it is over.
+
+## Using a separator
+
+Dividing lines with line breaks, columns with commas and words with spaces are all this method. It is easy to read by eye, and nothing has to be counted in advance. The hard part is when the same character appears in the content, and there are three common answers.
+
+| Method | Example | What comes with it |
+|---|---|---|
+| wrap the content in quotation marks | CSV, where a quotation mark inside is written twice | the reader has to know the rule for quotation marks |
+| put a mark in front of the character | the backslash in [JSON](/en/learn/network/json-values/) | add it when writing, remove it when reading |
+| separate with a character that can't appear in the content | the null character between file names | there has to be such a character |
+
+A tool that doesn't know the rule gets it wrong. `cut` below looks only at commas and knows nothing about quotation marks. A CSV file with commas inside its values needs a tool that can read CSV.
+
+```bash
+$ printf 'Kim,20,"Seoul, Korea"\n' | cut -d, -f3
+"Seoul
+```
+
+A file name on Linux can contain spaces and even line breaks. The only things Linux itself rules out are `/` and the null character (number 0), though some file systems rule out more. So counting file names by lines goes wrong, and separating them with the null character gets it right.
+
+```bash
+$ cd "$(mktemp -d)"
+$ touch 'a b.txt' $'c\nd.txt'
+$ find . -type f | wc -l
+3
+$ find . -type f -print0 | tr -cd '\0' | wc -c
+2
+```
+
+There are two files but three lines. Whatever receives this list has to separate it by the null character too, so `find -print0` is used together with `xargs -0`.
+
+## Writing the length
+
+The content can be anything, and the receiver can set aside the right amount of space at once. A value nobody needs can be skipped by looking at its length alone. In return, there are three things to watch.
+
+- **Write the number of bytes, not the number of characters.** An accented letter such as `é` takes [two bytes in UTF-8](/en/learn/network/utf-8-bits/), so `café` has four letters but a length of 5.
+- **The length has to be known first.** You can't write it until the content is finished. That is why the third scene divides it into chunks.
+- **Don't trust the length as written.** Reject one that is larger than the bytes that remain, or absurdly large. The lesson on [reading data you can't trust](/en/learn/network/reading-untrusted-data/) covers this.
+
+It gets more dangerous when two sides count the length differently. If a device in front and the server behind it disagree on where an HTTP body ends, the server may read the leftover bytes as the start of a new request. This is the request smuggling described in the lesson on [the length of an HTTP body](/en/learn/network/http-body-length/).
+
+## Which one to choose
+
+| | Separator | Length |
+|---|---|---|
+| putting any bytes in the content | needs a rule to tell them apart | just works |
+| reading it by eye and fixing it by hand | easy | the length has to be fixed too |
+| skipping a value nobody needs | scan until the next separator | jump ahead by the length |
+| starting to send without knowing the size | works | has to be divided into chunks |
+| after one byte is lost | usually correct again from the next separator | everything after it is read wrong |
+
+Many formats mix the two. HTTP/1.1 divides its header with line breaks and usually its body by length, and `chunked`, used when the size isn't known, works the same way as the third scene. Some formats even put a closing character after the content whose length was given, so that a mismatch shows at once.
+
+When you send messages of different sizes one after another over a TCP connection, you have to choose one of these, because [TCP doesn't pass on how the data was divided when it was sent](/en/learn/network/byte-stream-and-messages/).
+
+## Check yourself
+
+<Quiz questions={DELIMITERS_OR_LENGTHS_QUIZ} />
+
+## Sources
+
+- [RFC 4180](https://www.rfc-editor.org/rfc/rfc4180), section 2 (quotation marks in CSV; the document only records what most programs do, and CSV files vary), and [RFC 9112](https://www.rfc-editor.org/rfc/rfc9112), sections 6 and 7.1 (the body and `chunked` in HTTP/1.1).
+- [pathname(7)](https://man7.org/linux/man-pages/man7/pathname.7.html) (what a file name can't contain), [find(1)](https://man7.org/linux/man-pages/man1/find.1.html) (`-print0` and `xargs -0`) and [netstrings](https://cr.yp.to/proto/netstrings.txt) (a format with a length in front and a comma behind).
+- The command output was captured in an Ubuntu 26.04 container cut off from the outside network.
