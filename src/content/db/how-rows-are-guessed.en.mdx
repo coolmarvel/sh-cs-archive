@@ -1,0 +1,118 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { HOW_ROWS_ARE_GUESSED_QUIZ } from "./how-rows-are-guessed.quiz";
+
+To find out whether a soup needs salt, you do not drink the whole pot. You stir it well and taste one spoonful.
+
+A database does not count a table to find out how many rows a query will return, either. Just running the query would be faster than that.
+
+Instead, it draws a few rows ahead of time to make **statistics**, and when a query arrives, it looks at those and makes a guess. Many of the counts that go into a [cost](/en/learn/db/adding-up-the-cost/) come from this guess, so when it is wrong, the plan easily goes wrong too.
+
+## At a glance
+
+- PostgreSQL's `ANALYZE` draws a few rows from a table and writes down statistics for each column.
+- Common values are written down with their share. The remaining values are assumed to split what is left equally.
+- For ranges, rows are split into boxes that hold equally many, and the guess is how many boxes the range covers.
+- There are no statistics on a value calculated from a column. A fixed ratio is used instead, which can be far off.
+
+## Watch it work
+
+Purple is statistics, orange is what we ask for and the guessed number of rows, and blue is the real number of rows, counted.
+
+Navy is the table and the rows drawn from it, gray is the values not on the list, and a dashed outline is an empty place. Faded purple is statistics you can skip in that step, and whatever has a white outline is the thing to look at in that step.
+
+The long bar in the second scenario is the whole table, and the thin slices stand for 994 values, drawn as just a few. In the third, each box holds 100,000 calls, and the numbers below are the lengths in seconds where the boxes meet.
+
+<Scene of="how-rows-are-guessed" />
+
+Four spots to watch.
+
+- A list of common values, [Step 1](?s=0&step=1#anim-1): a share is how much of the 30,000 drawn rows a value makes up. home turned up 9,104 times, which gives 0.3035.
+- A value not on the list, [Step 2](?s=1&step=2#anim-1): this value's share is not written down anywhere, yet 548 and 575 are close. That works because these values really are spread evenly.
+- A value not on the list, [Step 3](?s=1&step=3#anim-1): the value is nowhere in the table, but the guess is 548 rows, not 0.
+- Asking for a range, [Step 4](?s=2&step=4#anim-1): inside a box, values are assumed to be spread evenly. That is why it is far off in the wide box at the end.
+
+## What the statistics hold
+
+In PostgreSQL you can see them by querying `pg_stats`, which has one row per column.
+
+| What is written down | Name | In the animation |
+|---|---|---|
+| The share of NULL | `null_frac` | 0 |
+| The number of different values | `n_distinct` | 1,000 |
+| A list of the most common values | `most_common_vals` | home, search, cart, and three item pages |
+| The share of each of those | `most_common_freqs` | 0.3035, 0.0992, 0.0500, and three more |
+| Boundaries that split the rows equally | `histogram_bounds` | 0, 21, 45, and so on up to 1,875 |
+
+Boxes that split the rows equally like this are called a **histogram**. Nearly every call length is different, so that column has no list of common values, only a histogram. For such a column `n_distinct` is a negative number such as `-1`, which gives the number of values as a ratio of the number of rows.
+
+By default, the list and the histogram hold up to 100 entries each. Only six values made it onto the list for visits because the others all turned up about equally often.
+
+We cut the calls down to ten boxes to make them easier to see. With 100 boxes, the guess for calls over 1,000 seconds is 9,313 rows, much closer.
+
+The row count of the whole table, which the shares are multiplied by, is not a full count either. `ANALYZE` estimates it and keeps it in `pg_class`, and when a query arrives it is scaled to the number of pages the table has now.
+
+## Different math for each question
+
+The share of the table that matches a condition is called its **selectivity**, and guessing how many rows come out is called cardinality estimation. The math depends on the question.
+
+| Question | Math | Guess | Real |
+|---|---|---|---|
+| `page = 'home'` | The share on the list x 1,000,000 | 303,467 | 299,472 |
+| `page = 'item-500'` | (1 - 0.4554) / 994 x 1,000,000 | 548 | 575 |
+| `secs < 120` | 4.51 boxes x 100,000 | 451,340 | 451,177 |
+| `secs > 1000` | 0.62 of a box x 100,000 | 61,566 | 6,714 |
+
+In the second row's math, the share of NULL is subtracted from 1 as well. If a column has so few different values that all of them are on the list, nothing is left to share, and a value not on the list is guessed as one row. The third scenario of [the lesson on choosing a join](/en/learn/db/choosing-a-join/) is that case.
+
+The 4.51 in the third row is four whole boxes plus part of the fifth. The fifth box runs from 101.5 to 137.5 seconds, and 120 seconds is 0.51 of the way through it.
+
+If the column also has a list of common values, the shares of the listed values that match are added up first, and only the rest is worked out from the boxes. Values on the list are left out when the boxes are made.
+
+## Conditions without statistics
+
+There are no statistics on a value calculated from a column, as in `lower(page) = 'home'`. What was written down is the values of `page`, not their lowercase forms. PostgreSQL then uses a fixed ratio.
+
+| Condition | Fixed ratio | Guess | Real |
+|---|---|---|---|
+| `lower(page) = 'home'` | 0.5% | 5,000 | 299,472 |
+| `spent * 2 > 400` | One third | 333,333 | 34,807 |
+
+If you can, leave the column alone and compare it directly, as in `spent > 200`. Written that way, it [can use an index](/en/learn/db/conditions-an-index-can-use/) too.
+
+If that is not possible, create statistics on the calculated value.
+
+```sql
+CREATE STATISTICS visits_lower ON lower(page) FROM visits;
+ANALYZE visits;
+```
+
+After this, the guess went from 5,000 to 303,300. An index on the calculated value gives the same statistics, once `ANALYZE` has run.
+
+## A little different every time
+
+By default, PostgreSQL draws 30,000 rows however big the table gets, so it finishes quickly. But different rows are drawn each time, so the guess wobbles a little.
+
+We left the table alone and gathered statistics three more times, and the guess for cart was 48,967, then 49,533, then 50,167. The real count is 49,537.
+
+That much does no harm when picking a plan. If just one column is far off, you can ask for more detailed statistics on it.
+
+```sql
+ALTER TABLE talks ALTER COLUMN secs SET STATISTICS 1000;
+ANALYZE talks;
+```
+
+This draws ten times as many rows and allows ten times as many entries, so gathering statistics and making plans take a little longer. When statistics are gathered again automatically is covered in [the lesson on choosing a join](/en/learn/db/choosing-a-join/).
+
+## Check yourself
+
+<Quiz questions={HOW_ROWS_ARE_GUESSED_QUIZ} />
+
+## Sources
+
+- [Statistics Used by the Planner (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/planner-stats.html): the list of common values and the histogram, the default of 100 entries, and that raising it is more accurate but takes more time
+- [Row Estimation Examples (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/row-estimation-examples.html): the math for a value on the list, a value not on it, and a range
+- [pg_stats (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/view-pg-stats.html): the names and meanings of what is kept for each column
+- [CREATE STATISTICS (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/sql-createstatistics.html): how to create statistics on a calculated value
+- [selfuncs.h (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_0/src/include/utils/selfuncs.h): the 0.5% and one third used when there are no statistics
+- [analyze.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_0/src/backend/commands/analyze.c): that it draws 300 times the configured number of entries
+- The guesses and real counts come from PostgreSQL 19.0 with 1,000,000 made-up visits and 1,000,000 made-up calls. The 997 item pages were made equally likely, and short calls more likely than long ones. The statistics with ten boxes were gathered with `SET STATISTICS 10`.

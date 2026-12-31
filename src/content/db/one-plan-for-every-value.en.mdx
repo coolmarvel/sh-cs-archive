@@ -1,0 +1,104 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { ONE_PLAN_FOR_EVERY_VALUE_QUIZ } from "./one-plan-for-every-value.quiz";
+
+If you tell a moving company only "Please move my things", they cannot decide which truck to send. They need to know whether it is one box or a whole house. If they always send a small van because most callers have one box, moving a whole house takes trips back and forth all day.
+
+The right plan for a query also depends on the value. But planning on every call is work too, so a database may **make one plan for a statement with the value left blank, and reuse it**.
+
+That is fine when every value has about the same number of rows. When the numbers are very different, the plan is wrong for some values.
+
+## At a glance
+
+- Even for the same statement, the right plan differs when some values have far more rows than others.
+- A statement with a blank can be planned in two ways: anew each time after seeing the value, or once without knowing it and then reused.
+- PostgreSQL plans anew five times. After that it compares costs and uses the reused plan if that one is cheaper.
+- Reuse is good for statements that finish quickly. Statements whose row counts depend heavily on the value are better planned anew every time.
+
+## Watch it work
+
+In the first scenario, blue is the real number of rows and the share of shop 1, orange the guessed number of rows, and navy the question. Green is a plan picked after seeing the value, and gray is the other shops and a plan made without knowing the value. A dashed outline is an empty place.
+
+The bars in the second are the time of each call, in ms. Green is a plan made anew after seeing the value, red a reused plan, and the orange boxes above are the two costs compared at the sixth call.
+
+In the third, the two bars at the top show planning time in orange and running time in blue. The two bars at the bottom are running time on a different scale, with the plan made anew in green and the reused plan in red. Whatever has a white outline is the thing to look at in that step.
+
+<Scene of="one-plan-for-every-value" />
+
+Four spots to watch.
+
+- A plan for each value, [Step 3](?s=0&step=3#anim-1): `$1` is the blank. 1,000,000 rows divided by 35,928, the number of different shops in the statistics, gives 28 rows. That number is a guess from the drawn rows, about half of the real 69,998.
+- The sixth time, [Step 2](?s=1&step=2#anim-1): 29,814 is the cost for 300,000 rows, and 349 is the cost for 28. They were worked out for different numbers of rows, so one only looks cheaper.
+- The sixth time, [Step 4](?s=1&step=4#anim-1): what gets compared is the cost, not the time it took. Being slow never makes it go back. New statistics or a changed index do make it plan again and compare the costs again.
+- When reuse helps, [Step 1](?s=2&step=1#anim-1): one call saves only about 0.05 ms, but for a statement called 10,000 times a second, that is half a second of work.
+
+## Preparing a statement ahead of time
+
+```sql
+PREPARE shop_total(int) AS
+  SELECT sum(i.price) FROM sales s JOIN items i ON i.id = s.item_id
+  WHERE s.shop_id = $1;
+
+EXECUTE shop_total(1);
+EXECUTE shop_total(777);
+```
+
+The database reads the statement once and gives it a name, and the value comes with each call. This is called a prepared statement. In a program, the library that connects to the database often does this for you, so you may be using them without knowing it.
+
+| Plan | When it is made | Condition shown in the plan |
+|---|---|---|
+| Custom plan | On every call, after seeing the value | `shop_id = 1` |
+| Generic plan | Once, without knowing the value | `shop_id = $1` |
+
+`EXPLAIN EXECUTE shop_total(1);` tells you which one is used. If the condition still shows `$1`, it is the generic plan. Looking this way counts as a call too.
+
+## When reuse begins
+
+1. The first five calls get a custom plan.
+2. After that, the cost of the generic plan is compared with the average cost of all custom plans made so far. A little is added to that average for the work of planning.
+3. If the generic plan is cheaper, it is used. If not, this call gets a custom plan too, and the next call compares again.
+
+Because it is an average, a single value can change everything that follows. While we called it seven times for shop 777, it planned anew every time. Then one call for shop 1 raised the average a lot, and from then on every shop got the generic plan.
+
+Prepared statements belong to one connection. That is how a query can be **fast by hand and slow only in the service**.
+
+By hand, you write the value into the query, so it is planned for that value. The connection in the service has already moved to the generic plan.
+
+## Always planning anew
+
+```sql
+SET plan_cache_mode = force_custom_plan;
+```
+
+This applies to every prepared statement on that connection. Even short statements that finish at once are then planned anew, so set it only where the troublesome query is called. If you use `SET LOCAL` inside a transaction, it is undone when that transaction ends.
+
+How often each plan has been used is in `pg_prepared_statements`. It shows only the statements prepared on the connection that asks, so for the service you have to ask from its own connection. This is after eight calls for shop 1.
+
+```
+SELECT generic_plans, custom_plans FROM pg_prepared_statements WHERE name = 'shop_total';
+
+ generic_plans | custom_plans
+---------------+--------------
+             3 |            5
+```
+
+## In other databases
+
+SQL Server puts the plan it made after seeing the value of the first call in its plan cache, and uses it for later values too. Because it peeks at the value, this is called parameter sniffing.
+
+Who calls first then decides whether everyone is fast or slow. Since SQL Server 2022, a database at compatibility level 160 or higher can also keep several plans for one statement and pick one by the value.
+
+Either way, the cause is the same. One plan is shared by a column whose values have very different numbers of rows.
+
+## Check yourself
+
+<Quiz questions={ONE_PLAN_FOR_EVERY_VALUE_QUIZ} />
+
+## Sources
+
+- [PREPARE (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/sql-prepare.html): custom and generic plans, that they are compared after five calls, and that a prepared statement ends with its connection
+- [Query Planning (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-query.html): the meaning of `plan_cache_mode`
+- [SET (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/sql-set.html): that `SET LOCAL` lasts only for the transaction
+- [plancache.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_0/src/backend/utils/cache/plancache.c): that planning is charged to the average cost before comparing
+- [Query Processing Architecture Guide (Microsoft Learn)](https://learn.microsoft.com/en-us/sql/relational-databases/query-processing-architecture-guide?view=sql-server-ver17): that SQL Server reuses the first plan, and the meaning of parameter sniffing
+- [Parameter Sensitive Plan optimization (Microsoft Learn)](https://learn.microsoft.com/en-us/sql/relational-databases/performance/parameter-sensitive-plan-optimization?view=sql-server-ver17): keeping several plans for one statement
+- The guesses and times come from PostgreSQL 19.0 with 1,000,000 made-up sales and 200,000 items, with one worker and every page in memory. The times for finding one row are the third call (planned anew) and the seventh (reused) of eight calls in a row.

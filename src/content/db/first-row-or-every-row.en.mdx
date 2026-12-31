@@ -1,0 +1,105 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { FIRST_ROW_OR_EVERY_ROW_QUIZ } from "./first-row-or-every-row.quiz";
+
+If you need one cup of tea right now, a hot water dispenser is faster. If you have to serve thirty, a big kettle is better.
+
+The dispenser gives the first cup at once, but only one cup at a time. The kettle gives nothing until it boils, and after that you only pour.
+
+This is why a [cost in a query plan](/en/learn/db/adding-up-the-cost/) has two numbers. In `cost=0.42..64980.41`, the first is the startup cost, spent before the first row can come out, and the second is the total cost, up to the last row. Which of them matters depends on how many rows you need.
+
+## At a glance
+
+- The first number is the cost spent before the first row can come out. The second is the cost of getting to the last one.
+- With a sort the first row is expensive. Reading in the order of an index, it is cheap.
+- With a `LIMIT`, the second number is not paid in full. Only the share for the rows you need is counted.
+- That math assumes the matching rows are spread evenly. If they are bunched up in one place, it can be far off.
+
+## Watch it work
+
+In the first scenario, the length of a bar is its cost. Orange is the cost up to the first row, blue the cost from there to the last row, green the way that was picked, and a dashed outline a cost not known yet.
+
+In the second, one box is 100,000 rows. Blue is the part that has to be paid for, and dark boxes are never reached. The way that was picked is green, and the sort that was not is gray.
+
+The third lines up 1,000,000 records in number order. Orange dots above mark where that device's rows are expected, and blue dots where they really are. A green box is where the row was found, red boxes were read and dropped, and dark boxes were not read.
+
+The text below is orange for a guess, and green or red for what really happened.
+
+Navy is the name of a way, the orange text at the top is what we ask for, and light gray boxes in the third mean the query has not run yet. Whatever has a white outline is the thing to look at in that step, and very thin slices are drawn wide enough to see.
+
+<Scene of="first-row-or-every-row" />
+
+Four spots to watch.
+
+- What the two numbers mean, [Step 1](?s=0&step=1#anim-1): the sort has spent most of its cost before handing out even one row.
+- LIMIT pays for a slice, [Step 2](?s=1&step=2#anim-1): the whole way costs 64,980, but ten rows cost 1.07.
+- Not spread evenly, [Step 2](?s=2&step=2#anim-1): going by the guess, the two devices are nearly the same. Where their rows are is not part of the guess.
+- Not spread evenly, [Step 3](?s=2&step=3#anim-1): the plan is the same, but this time it reads almost the whole table.
+
+## Two ways, two numbers each
+
+Here is what PostgreSQL worked out for two ways to return 1,000,000 orders sorted by amount.
+
+| Way | Up to the first row | Up to the last row | For ten rows only |
+|---|---|---|---|
+| Read everything and sort | 196,222.84 | 198,722.84 | 42,973.67 |
+| Follow the index on the amount in order | 0.42 | 64,980.41 | 1.07 |
+
+Sorting gets cheaper for ten rows too. It does not have to put all 1,000,000 rows in order, just hold on to the ten smallest seen so far. It still has to read the whole table, though, so it can never cost less than the 21,364 of a full read.
+
+The index gets far cheaper, because it stops after ten rows.
+
+## The math of LIMIT
+
+With a `LIMIT`, the first number is paid in full, and the rest is paid only in proportion to the rows needed.
+
+```text
+0.42 + (64980.41 - 0.42) x      10 / 1,000,000 =    1.07
+0.42 + (64980.41 - 0.42) x 100,000 / 1,000,000 = 6498.42
+```
+
+When the plan follows the index, only the cost of `Limit` goes down. The `Index Scan` below it still shows the cost of going all the way. Do not let that big number scare you; look at the one on `Limit`.
+
+```text
+Limit  (cost=0.42..1.07 rows=10 width=57)
+  ->  Index Scan using orders_amount on orders  (cost=0.42..64980.41 rows=1000000 width=57)
+```
+
+A sort is different. It knows that only ten rows are needed, so the cost on the `Sort` below `Limit` goes down too, from 198,722.84 to 45,473.64.
+
+## The trap of assuming an even spread
+
+From 1,000,000 records left by many devices, we want the first record of one device. There is one index on the number and another on the device.
+
+```sql
+SELECT * FROM events WHERE device = 2 ORDER BY id LIMIT 1;
+```
+
+PostgreSQL chose to read in number order and stop at the first row where the device matches. Both devices have exactly 5,000 rows, but the results were very different.
+
+| Device | Where its rows are | Guessed cost | Rows read and dropped | Time |
+|---|---|---|---|---|
+| 1 | Spread evenly | 8.23 | 99 | 0.04 ms |
+| 2 | Bunched up at the very end | 9.11 | 995,000 | 157 ms |
+
+The statistics say how many rows device 2 has, but not where they fall in number order. So the database assumes an even spread and works with proportions. The trap is easy to fall into when values bunch up in time and you search from the far end, as with the first record of a brand-new device or the last order of a shop that has closed.
+
+## Getting out of the trap
+
+An index on both the condition's column and the ordering column leads straight to the first row, wherever the rows are bunched up. With an index on `(device, id)`, the first row of device 2 was found in 0.02 ms. As in [an index on several columns](/en/learn/db/multicolumn-index/), the column compared with "equals" goes first.
+
+Which index to use is still picked by a guess, though. When we raised the rows bunched up at the end from 5,000 to 20,000, the database picked the index on the number even with this one there, and dropped 980,000 rows. If that happens, write the query so that it cannot use the index on the number, as shown next.
+
+The trap also shows that cost is not time. Written as `ORDER BY id + 0`, the query cannot use the index on the number, so the plan gathers all 5,000 rows of device 2 and sorts them. Its cost is 8,258, about 900 times higher, yet two runs took 3.5 ms and 5.6 ms, far faster.
+
+If a query with a small `LIMIT` is strangely slow, put `EXPLAIN ANALYZE` in front and look at `Rows Removed by Filter`. For device 2 it said `995000`. If an `Index Scan` that reads in order under a `LIMIT` shows a number wildly larger than the rows you got, suspect this trap.
+
+## Check yourself
+
+<Quiz questions={FIRST_ROW_OR_EVERY_ROW_QUIZ} />
+
+## Sources
+
+- [Using EXPLAIN (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/using-explain.html): what the two numbers of a cost mean, and that a node below `Limit` shows the cost of running to completion while `Limit` counts only its share
+- [EXPLAIN (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/sql-explain.html): that with a `LIMIT` the planner interpolates between the two costs
+- [Indexes and ORDER BY (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/indexes-ordering.html): that for the first few rows a sort must read everything, while an index in the right order gives just those rows
+- The costs and times come from PostgreSQL 19.0 with 1,000,000 made-up orders and 1,000,000 made-up records. The tables were loaded into memory, one worker did the work, and each query was timed twice. Where one time is given, it is the second. We put the records of device 2 at the very end on purpose. The cost of the sort is for the default 4 MB of sorting memory (`work_mem`).

@@ -80,6 +80,7 @@ import { DP_GROUP } from "./dsa/dp.group";
 import { JOINS_GROUP } from "./db/joins.group";
 import { GROUP_BY_GROUP } from "./db/group-by.group";
 import { INDEXES_GROUP } from "./db/indexes.group";
+import { QUERY_PLANS_GROUP } from "./db/query-plans.group";
 import { ISOLATION_GROUP } from "./db/isolation.group";
 import { MVCC_GROUP } from "./db/mvcc.group";
 import { NORMALIZATION_GROUP } from "./db/normalization.group";
@@ -381,10 +382,10 @@ export const TOPICS: readonly Topic[] = [
         "sql",
         { ko: "SQL", en: "SQL" },
         {
-          ko: "조인, 집계, 색인으로 보는 질의의 동작",
-          en: "How queries work: joins, aggregation and indexes",
+          ko: "조인, 집계, 색인, 실행 계획으로 보는 질의의 동작",
+          en: "How queries work: joins, aggregation, indexes and query plans",
         },
-        [JOINS_GROUP, GROUP_BY_GROUP, INDEXES_GROUP],
+        [JOINS_GROUP, GROUP_BY_GROUP, INDEXES_GROUP, QUERY_PLANS_GROUP],
       ),
       group(
         "design",

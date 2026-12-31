@@ -1,0 +1,95 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { ADDING_UP_THE_COST_QUIZ } from "./adding-up-the-cost.quiz";
+
+Before a move, the moving company gives you a quote. It has a set price per box and per flight of stairs, multiplies each by how many there are, and adds it all up.
+
+Nothing has been carried yet, so nobody knows how many hours it will take. But the quote is good enough to compare two ways of doing the job.
+
+The `cost=0.00..21364.00` in a [query plan](/en/learn/db/plan-is-a-tree/) is that kind of quote. The database has a set price for reading a page and for handling a row. It guesses how many times each will happen, multiplies, and adds.
+
+The part of the database that compares the costs of several plans and picks one is called the **optimizer**. PostgreSQL also calls it the planner.
+
+## At a glance
+
+- A cost is a sum of set prices times counts.
+- With PostgreSQL's default settings, a page read in sequence is 1, a page read out of sequence is 4, handling a row is 0.01, and one comparison is 0.0025.
+- Every way of running the query is priced like this, and the cheapest is picked. As more rows are wanted, the cheapest way changes.
+- A cost is not a time. It is a number for comparing plans for the same query.
+
+## Watch it work
+
+In the first two scenarios, blue is the price of reading pages, teal the price of handling rows, and orange the price of comparing. They pile up in the bar below, and the green text is the total cost. Gray is a count or a price to multiply, or a page not visited yet; navy is a name; and a dashed outline is something not worked out yet.
+
+The third compares [two ways of using an index and a full scan](/en/learn/db/when-an-index-loses/). The length of a bar is its cost, though very short ones are drawn wide enough to see. Green is the cheapest way, gray the others, and the orange text says how many customers we ask for and how many rows are expected.
+
+Whatever has a white outline is the thing to look at in that step.
+
+<Scene of="adding-up-the-cost" />
+
+Four spots to watch.
+
+- A full read, [Step 3](?s=0&step=3#anim-1): multiplied and added, 21,364 is exactly the cost written in the plan.
+- A full read, [Step 5](?s=0&step=5#anim-1): adding a condition makes the cost go up. However many rows are left, all of them are read and all of them are compared.
+- One row by index, [Step 4](?s=1&step=4#anim-1): of the 8.4425, two pages account for 8. The comparisons cost very little.
+- Comparing three ways, [Step 2](?s=2&step=2#anim-1): 9,149 rows are less than 1% of the table, yet following the index one by one already costs more than a full read.
+
+## The price list
+
+| What is done | Name of the setting | Default |
+|---|---|---|
+| Reading one page in sequence | `seq_page_cost` | 1 |
+| Reading one page out of sequence | `random_page_cost` | 4 |
+| Handling one row | `cpu_tuple_cost` | 0.01 |
+| Handling one entry of an index | `cpu_index_tuple_cost` | 0.005 |
+| One comparison or calculation | `cpu_operator_cost` | 0.0025 |
+
+The unit is neither money nor seconds. A page read in sequence is set to 1, and everything else is relative to it, so making every price ten times higher would not change which plan is picked. That includes two prices not listed here, for sharing the work among several workers.
+
+## Doing the math by hand
+
+The orders table holds 1,000,000 rows in 11,364 pages. For a full read, the cost worked out by hand matches the plan to the last digit.
+
+| Query | Math | Cost in the plan |
+|---|---|---|
+| No condition | 11,364 x 1 + 1,000,000 x 0.01 | 21364.00 |
+| One condition | The above + 1,000,000 x 0.0025 | 23864.00 |
+| Two conditions | The above + 1,000,000 x 0.0025 | 26364.00 |
+
+The plan for finding one row by its number said `cost=0.42..8.44`. The 0.42 is the price of going down the index: 20 comparisons to find one entry among 1,000,000 (0.05), plus the price of 50 comparisons for each of the three pages it passes (0.375).
+
+On top of that come 4 for a leaf page, 4 for a page of the table, and 0.0175 for handling one row: 0.01 for the row itself, 0.005 for the index entry, and 0.0025 for the comparison.
+
+Four pages were really read. The two upper levels of the index are used all the time, so they are assumed to be in memory, and reading them is not charged.
+
+## Why four times
+
+On a storage device, reading out of sequence usually costs much more than four times as much as reading in sequence. The setting is 4 anyway because most pages read that way, such as those found through an index, are expected to be in memory already. Storage reached over a network also narrows the gap, since the trip itself takes time.
+
+If nearly all your data is in memory, even 4 can be too much. We lowered it to 1.1 and looked at the cost of the same queries again. They pick orders by customer number, following the index one by one.
+
+| Customers | Guessed rows | With 4 | With 1.1 | Full read |
+|---|---|---|---|---|
+| One | 11 | 48.62 | 13.82 | 23,864 |
+| 1,000 | 9,149 | 26,301 | 7,349 | 23,864 |
+| 10,000 | 98,719 | 47,636 | 14,353 | 23,864 |
+
+The table and the queries are the same, yet one price turns the ranking of these two around. Left to choose, though, the database [collected the places first](/en/learn/db/when-an-index-loses/) for 1,000 and 10,000 customers at either setting. At 55,000 customers the pick itself changed: a full scan with 4, the index one by one with 1.1.
+
+This setting applies to every query at once, so do not change it because of one slow query. [Measure several](/en/learn/db/choosing-a-join/) before you decide.
+
+## What the cost does not tell you
+
+- **How long it takes.** Twice the cost is not twice the time. Nor does comparing it with another query, or with another PC, tell you which is faster.
+- **The price of sending the result.** Turning rows into text and sending them is not included. Every plan sends the same rows, so it does not matter for the choice.
+- **Whether the guess is right.** Even with the right prices, a wrong guess of [how many rows there will be](/en/learn/db/how-rows-are-guessed/) makes the cost wrong.
+
+## Check yourself
+
+<Quiz questions={ADDING_UP_THE_COST_QUIZ} />
+
+## Sources
+
+- [Query Planning (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-query.html): the five prices and their defaults, that only their ratios matter, why the default is 4, and when lowering it makes sense
+- [Using EXPLAIN (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/using-explain.html): the formula for the cost of a full read, and that the time to turn the result into text and send it is left out
+- [selfuncs.c (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_0/src/backend/utils/adt/selfuncs.c): the price of going down an index, which assumes the upper pages are in memory and counts the comparisons and the pages passed
+- The costs and page counts come from PostgreSQL 19.0 with 1,000,000 made-up orders. To see the cost of each way, we turned the other ways off with settings such as `enable_seqscan`. Guessed row counts change a little each time statistics are gathered.

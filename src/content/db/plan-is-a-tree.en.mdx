@@ -1,0 +1,118 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { PLAN_IS_A_TREE_QUIZ } from "./plan-is-a-tree.quiz";
+
+Order a dish at a restaurant, and the dining room asks the kitchen, and the kitchen asks the storeroom for ingredients. Requests go inward; ingredients and dishes come outward.
+
+A database handles a query in much the same way. Which jobs there are, and which one hands its rows to which, is written in the **query plan**, also called an execution plan.
+
+In PostgreSQL, put `EXPLAIN` in front of a query to see it. It comes out as indented text, but it should be read as a tree.
+
+## At a glance
+
+- A query plan is a tree of jobs. The depth of the indent tells you what sits under what.
+- Tables are read at the leaves, at the bottom, and rows climb up. The job written on top is the last one.
+- Requests go from top to bottom, one row at a time. When the top stops asking, everything below stops too.
+- A job that must gather everything, such as a sort, hands out its first row only after reading everything below it.
+
+## Watch it work
+
+In the first scenario, the text of the plan is on the left (above, on a narrow screen), and the tree made from it is on the right (below). The second shows `Limit` and the scan passing requests and rows between them, with the first part of the orders table at the bottom. The third shows rows from below gathering in the sort and then going up.
+
+Orange is the job being moved into the tree and a request coming down. Blue is a row going up or gathered in the sort, or the job handing it over, and green is the result that reached the top. Gray is a job at rest, a dropped row, or a row that has not gone to the sort yet; faded is a row not read yet or already handed over; and a dashed outline is an empty place.
+
+The frame around the sort is orange while it gathers and blue once it has everything. Whatever has a white outline is the thing to look at in that step.
+
+<Scene of="plan-is-a-tree" />
+
+Four spots to watch.
+
+- From text to a tree, [Step 5](?s=0&step=5#anim-1): two jobs with the same indent are siblings. The join gets rows from two places, the orders table and the hash table.
+- From text to a tree, [Step 7](?s=0&step=7#anim-1): rows climb from the leaves to the root. In the text, that means reading from the inside out.
+- Asking row by row, [Step 5](?s=1&step=5#anim-1): only six of 1,000,000 rows were read. Nobody asked for the rest.
+- A job that gathers everything, [Step 3](?s=2&step=3#anim-1): to hand out a single first row, it took in all six.
+
+## How to read the text
+
+The plan in the animation belongs to a query for "the three largest orders by customers living in city 7". The animation leaves out the conditions and numbers. Here are the query and the plan as PostgreSQL printed it.
+
+```sql
+EXPLAIN SELECT c.name, o.amount
+FROM orders o JOIN customers c ON c.id = o.customer_id
+WHERE c.city = 7 ORDER BY o.amount DESC LIMIT 3;
+```
+
+```text
+Limit  (cost=26122.95..26122.96 rows=3 width=18)
+  ->  Sort  (cost=26122.95..26149.03 rows=10430 width=18)
+        Sort Key: o.amount DESC
+        ->  Hash Join  (cost=1999.04..25988.15 rows=10430 width=18)
+              Hash Cond: (o.customer_id = c.id)
+              ->  Seq Scan on orders o  (cost=0.00..21364.00 rows=1000000 width=8)
+              ->  Hash  (cost=1986.00..1986.00 rows=1043 width=18)
+                    ->  Seq Scan on customers c  (cost=0.00..1986.00 rows=1043 width=18)
+                          Filter: (city = 7)
+```
+
+Each line that shows a `cost` is one job, called a **plan node**, or node for short. All of them start with `->` except the root at the top. Indented lines without `->` (`Sort Key`, `Hash Cond`, `Filter`) are not nodes but notes on the node right above them.
+
+When a query has another query inside it, you may also see lines that start with `InitPlan`, `SubPlan`, or `CTE`. Those are not notes but name tags for a smaller tree that hangs below them.
+
+The numbers in parentheses are estimates. `cost` is the [cost](/en/learn/db/adding-up-the-cost/), `rows` is how many rows the node would hand out if it ran to the end, and `width` is the average size of one row in bytes.
+
+## Jobs you will often see
+
+| Name in the plan | What it does | When its first row comes out |
+|---|---|---|
+| `Seq Scan` | [Reads the table in order from the start](/en/learn/db/pages-and-full-scan/) | As soon as a row matches |
+| `Index Scan` | Looks up places in an [index](/en/learn/db/index-as-a-lookup/), then reads those rows of the table | As soon as a row matches |
+| `Bitmap Heap Scan` | [Collects all the places from an index, then reads the table](/en/learn/db/when-an-index-loses/) | After all the places are collected |
+| `Nested Loop` | [Looks for a partner on the other side, row by row](/en/learn/db/nested-loop-join/) | As soon as it finds a pair |
+| `Hash Join` | [Loads one side into a hash table, then reads the other side and asks it](/en/learn/db/hash-join/) | After one side is loaded |
+| `Sort` | Puts the rows it received in order | After receiving everything |
+| `HashAggregate` | [Gathers each group in a hash table](/en/learn/db/group-by-hash-or-sort/) | After receiving everything |
+| `Limit` | Takes the set number of rows and stops | As they arrive from below |
+
+These are PostgreSQL's names, and asking for one row at a time is how PostgreSQL works. Other databases use other names and layouts, but many of them show a tree as well. SQLite does so with `EXPLAIN QUERY PLAN`.
+
+The third column matters when there is a `LIMIT`. If every job in the chain hands out its first row right away, a few rows are read and it is over; if even one of them must receive everything, all that lies below it runs to the end. A hash join is in between: the side it loads is read to the end, but the other side can stop partway.
+
+## Only planning, or really running
+
+`EXPLAIN` only makes the plan and does not run the query. Even in front of a slow query it finishes quickly, and all its numbers are estimates.
+
+`EXPLAIN ANALYZE` **really runs** the query and adds the actual time and row count to each node. Here it is on the query from the second scenario, with page counts and total times left out.
+
+```text
+Limit  (cost=0.00..0.09 rows=2 width=8) (actual time=0.009..0.009 rows=2.00 loops=1)
+  ->  Seq Scan on orders  (cost=0.00..23864.00 rows=503005 width=8) (actual time=0.008..0.008 rows=2.00 loops=1)
+        Filter: (amount > 50000)
+        Rows Removed by Filter: 4
+```
+
+The first parentheses hold the estimate, the second what really happened. The scan was expected to produce 503,005 rows but passed up only two. The estimate was not wrong; `Limit` simply stopped at two.
+
+`Rows Removed by Filter` counts the rows that did not match and were dropped, and `loops` is how many times the node was run. [Find the first wrong guess](/en/learn/db/first-wrong-guess/) shows how to read a node that ran many times.
+
+Statements that change data really run too. We put it in front of one that adds 1 to an order whose amount was 37052. After `EXPLAIN` the amount was unchanged, and after `EXPLAIN ANALYZE` it was 37053.
+
+So to measure such a statement, wrap it in a transaction and roll it back.
+
+```sql
+BEGIN;
+EXPLAIN ANALYZE UPDATE orders SET amount = amount + 1 WHERE id = 1;
+ROLLBACK;
+```
+
+After the rollback it was 37052 again. The row does stay [locked](/en/learn/db/row-locks/) until then, so be careful even with this on a database that others are using.
+
+## Check yourself
+
+<Quiz questions={PLAN_IS_A_TREE_QUIZ} />
+
+## Sources
+
+- [Using EXPLAIN (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/using-explain.html): a plan is a tree of nodes with the table scans at the bottom, what the numbers in parentheses mean, and that a node below a `LIMIT` does not run to completion
+- [EXPLAIN (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/sql-explain.html): that the statement really runs with `ANALYZE`, and the advice to wrap statements that change data in `BEGIN` and `ROLLBACK`
+- [Executor (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/executor.html): how a node delivers one more row, or reports that it is done, each time it is called
+- [EXPLAIN QUERY PLAN (SQLite documentation)](https://www.sqlite.org/eqp.html): that it shows the plan as a tree
+- We got the plans and times by running PostgreSQL 19.0 on made-up data: 1,000,000 orders and 100,000 customers. The tables were loaded into memory and one worker did the work. We also removed the single leading space on each line of the output.

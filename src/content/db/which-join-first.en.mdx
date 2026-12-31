@@ -1,0 +1,92 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { WHICH_JOIN_FIRST_QUIZ } from "./which-join-first.quiz";
+
+Say you want the phone numbers of five friends. Nobody opens the phone book at page one and asks of every name, "Is this one of my friends?" You write down the five names first and look up only those.
+
+Joining several tables is the same: a join takes two inputs at a time, so with three tables, someone has to decide which two to join first. This is called the join order.
+
+If the rows **get few early on**, everything after that is lighter work. The order is usually not the one written in the query, but the one the database picks by comparing [costs](/en/learn/db/adding-up-the-cost/).
+
+## At a glance
+
+- A join takes two inputs at a time. With three or more tables, which ones to join first has to be chosen.
+- Inner joins give the same rows whichever tables go first. What changes is the order the rows come out in, and how many rows pass through on the way.
+- PostgreSQL does not work out every order. It notes the cheapest way for each small set and builds up from there.
+- Many tables are still too much, so there is a limit on how many are reordered at once.
+
+## Watch it work
+
+The bars in the first scenario are numbers of rows, shown in blue. From the top, they are the table picked first, the rows left after one join, and the rows left after two. The 1,000,000 rows that were not reduced at all are red, and of the two times, the fast one is green and the slow one red.
+
+The second notes the cheapest cost for each set of tables. Orange is a set being noted now, gray a set already noted, and a dashed outline a set that is still empty or was skipped. In the last step, the way that was picked is green, and the one that was dropped is red and dark gray.
+
+In the third, navy is the number of tables, orange the number of ways just worked out, gray the ones worked out before, and blue the time it took to make a plan. Green is the number of sets to note and the times with a limit in place, red is a time that has grown too long, and a dashed outline is an empty place. Whatever has a white outline is the thing to look at in that step.
+
+<Scene of="which-join-first" />
+
+Four spots to watch.
+
+- Two ways to start, [Step 3](?s=0&step=3#anim-1): attaching customers to orders does not remove a single row. Even the 950,000 rows that are not from the islands are joined and passed on.
+- Notes from the bottom up, [Step 1](?s=1&step=1#anim-1): cities and orders have no columns to match on. Joining them would give 5 x 1,000,000 rows, so PostgreSQL considers a pair like this only when there is no other way.
+- Notes from the bottom up, [Step 3](?s=1&step=3#anim-1): both ways start from the cost noted for a pair, so nothing is worked out twice. The 8,149 is lower than the 21,364 noted for orders because that way never reads all the orders. It fetches only the orders of the customers it has, through an index.
+- With more tables, [Step 4](?s=2&step=4#anim-1): compared with eight tables, there are 16 times as many sets, but planning takes about 25 times as long. That is because the number of ways to build each set grows too.
+
+## Comparing the two orders
+
+| Order | Cost | Time | Pages read |
+|---|---|---|---|
+| Cities, customers, orders | 8,399 | 32.1 ms | 65,257 |
+| Orders, customers, cities | 29,964 | 146.7 ms | 12,101 |
+
+These costs are 250 higher than the 8,149 and 29,714 in the animation, because they include counting the rows and adding up the amounts after the joins.
+
+Either way, all 100,000 customers are read once. The difference is what comes next.
+
+The first order fetches only the orders of 4,984 customers, through an index. The second joins all 1,000,000 orders with their customers.
+
+The first order actually reads more pages. It looks up the orders of each customer separately, so it visits the same pages many times. Here every page was already in memory, and joining 1,000,000 rows cost far more than those repeated visits.
+
+## Noting the small sets first
+
+The cheapest way to join three tables usually contains the cheapest way to join the two that came first. So if the cheap way is noted for every set, a bigger set only needs to combine what has been noted. This is [filling a table, smallest first](/en/learn/dsa/bottom-up-table/), in other words dynamic programming.
+
+PostgreSQL does not keep just one way per set. It also keeps a way that costs a little more but returns rows in sorted order. That can save a sort later, for a [merge join](/en/learn/db/merge-join/) or for the final output.
+
+Ways that look rows up in an index with a value handed over from another table are kept as well. That is how the animation got the orders of each customer without paying 21,364 to read them all.
+
+## With many tables, the written order remains
+
+In PostgreSQL, settings decide how many tables are reordered at once.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `join_collapse_limit` | 8 | Up to this many tables written with `JOIN` are gathered and reordered together |
+| `from_collapse_limit` | 8 | The limit when merging the tables of a subquery into the outer query |
+| `geqo_threshold` | 12 | With this many or more gathered together, only some of the orders are tried, not all |
+
+If you join twelve tables with `JOIN`, the first eight are joined into one group first. The other four are then put in order alongside that group, but they cannot get in between the first eight. So writing the table that removes the most rows last is a loss.
+
+We measured this by joining eleven small tables to a table of 200,000 rows. Only one small table had a condition, which kept one row in a hundred.
+
+| Where that table was written | Limit | Time to plan and run |
+|---|---|---|
+| Last | 8 | 78.1 ms |
+| First | 8 | 10.6 ms |
+| Last | 12 | 23.0 ms |
+
+Raising the limit also finds a good order, but this time more than 10 ms went into planning alone. With more than eight tables, it is easier to write the tables that **remove many rows near the front**. Tables listed with commas in `FROM` are not held to this eight, and from twelve on only some of their orders are tried.
+
+Sometimes the order cannot be changed freely. An [outer join](/en/learn/db/outer-join-keeps-rows/) has to keep rows without a match, so a different order may give a different answer. The database leaves such orders out by itself.
+
+## Check yourself
+
+<Quiz questions={WHICH_JOIN_FIRST_QUIZ} />
+
+## Sources
+
+- [Controlling the Planner with Explicit JOIN Clauses (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/explicit-joins.html): that the answer is the same in any order, that the number of orders grows fast, and how outer joins limit the order
+- [Planner/Optimizer (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/planner-optimizer.html): that pairs without a join condition are considered only when there is no other choice
+- [Query Planning (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/runtime-config-query.html): the meaning and defaults of `join_collapse_limit`, `from_collapse_limit`, and `geqo_threshold`
+- [optimizer README (PostgreSQL 19 source)](https://github.com/postgres/postgres/blob/REL_19_0/src/backend/optimizer/README): that dynamic programming builds up from small sets, and that ways returning sorted rows and ways using a value handed over are kept too
+- The times and costs come from PostgreSQL 19.0 with one worker and every page in memory. Every time in this lesson is the fastest of more than 40 runs. For the second order, `join_collapse_limit` was set to 1 so that the tables were joined as written.
+- Planning times were measured on a query that joins 100-row tables to one table in the middle. The values up to 23.4 ms were taken with the limits raised to 20 and `geqo` turned off. The number of ways to join counts left and right separately. The 23.0 ms with the limit at 12 is from `geqo` trying only some of the orders, because there are twelve tables.

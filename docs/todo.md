@@ -47,6 +47,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 ## P4 - 아이디어
 
+- [ ] 실행 계획 레슨에서 문서로만 확인한 것을 실제로 보기: SQL Server 의 파라미터 스니핑과 한 문장에 계획 여럿 두기, 저장 장치에서 읽을 때의 `random_page_cost`(표를 모두 메모리에 올려 쟀음) - `src/content/db/one-plan-for-every-value.*.mdx`, `adding-up-the-cost.*.mdx`
 - [ ] 바이트를 한 줄로 그리는 옛 장면(글자에 번호 붙이기, 번호를 바이트로 적기, 선 위의 바이트 등)을 새 부품 `Cells` 로 모으기. 그림이 그대로일 때만 - `src/components/stage/cells.tsx`
 - [ ] 번호를 바이트로 적기 레슨에서 문서로만 확인한 것을 실제로 보기: 맥의 파일 이름(APFS, HFS+), 엑셀에서 바로 연 UTF-8 CSV - `src/content/network/one-letter-many-code-points.*.mdx`, `byte-order-mark.*.mdx`
 - [ ] 글자에 번호 붙이기 레슨에서 문서로만 확인했거나 대신 만든 것을 실제로 보기: 윈도우의 git 이 줄 끝을 바꾸는 것(리눅스의 git 에 `core.autocrlf` 를 켜서 대신함), 메모장의 옛 판, macOS 의 줄 끝과 그 시스템의 `sed`, `cat` - `src/content/network/line-endings.*.mdx`

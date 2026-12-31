@@ -1,0 +1,99 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { FIRST_WRONG_GUESS_QUIZ } from "./first-wrong-guess.quiz";
+
+In a game of telephone, the last player shouts out something silly. To find out who changed the message, you start at the end and ask your way back, one player at a time.
+
+Whoever heard it right and passed it on wrong is the first mistake. Everyone after that only repeated what they heard.
+
+The guesses in a [query plan](/en/learn/db/plan-is-a-tree/) are also passed along, from the bottom up. If the scan at the bottom gets the number of rows wrong, the joins and sorts above it do their math with the wrong number too. So query tuning starts with finding **the node where the guess and the real count first part ways**.
+
+## At a glance
+
+- `EXPLAIN ANALYZE` shows the guessed and the real number of rows side by side for every node.
+- Compare them all the way down, even if the top is right. A node that is far off while everything below it is right is a first wrong guess, and each branch can have its own.
+- If a guess is wrong, start with the statistics. Once new or added statistics make the guess right, the plan usually changes by itself.
+- The time written on a node includes the nodes below it. Multiply a repeated node by its `loops` first, then subtract, and what is left is the time of that node alone.
+
+## Watch it work
+
+In the tree of the first scenario, gray is a node not compared yet, green one whose guess is right, and red one that is far off. Orange marks the two nodes guessed at 25 rows. Looking up items is green because its guess is right, but it ran 300,000 times over because the scan was wrong.
+
+In the second, orange is the two conditions being worked out, purple the new statistics, and blue the real number of rows. The guessed number of rows and the plan are red when they are wrong and green once they are fixed. Gray is a condition we are done with or a plan not judged yet, and a dashed outline is an empty place.
+
+The bars in the third are the time each node took. Light gray is the time with everything below. Once it is split, the part of the nodes below goes dark, and the time of the node alone stays in blue.
+
+Orange is the part being split off now, red is the node that took longest, and whatever has a white outline is the thing to look at in that step.
+
+<Scene of="first-wrong-guess" />
+
+Four spots to watch.
+
+- Compare down to the bottom, [Step 3](?s=0&step=3#anim-1): the join's 25 rows came from the scan's 25 rows with one item each. If the scan had been right, the join would have been right too.
+- Adding statistics, [Step 1](?s=1&step=1#anim-1): 1,000,000 x 0.5% x 0.5% = 25. There are two [calculations without statistics](/en/learn/db/how-rows-are-guessed/), so the guess shrinks twice.
+- Adding statistics, [Step 3](?s=1&step=3#anim-1): not one letter of the query was changed. The guess became right, and the plan changed by itself.
+- Reading the times, [Step 2](?s=2&step=2#anim-1): 518.5 ms is not what the hash join spent alone. The time of the two nodes below has to be subtracted.
+
+## Reading the numbers in a plan
+
+This is the item lookup at the bottom of the wrong plan. It is a single line in the output. We split it in two here.
+
+```
+->  Index Scan using items_pkey on items i  (cost=0.42..8.44 rows=1 width=8)
+      (actual time=0.003..0.003 rows=1.00 loops=300538)
+```
+
+The first pair of parentheses is the guess, and the second is what really happened. The two times are [up to the first row and up to the last](/en/learn/db/first-row-or-every-row/), just like the costs, and they are in ms. The animation uses the time up to the last row.
+
+`loops` is how many times this node was run, and **the time and the rows in front of it are averages for one run**. Multiply by `loops` to get the total. One run takes only 0.003 ms, but 300,538 of them add up to 0.9 seconds.
+
+When several workers share a node, `loops` says how many of them ran it. Multiplying still gives the right number of rows, but the workers ran at the same time, so the multiplied time is longer than the wait.
+
+Sometimes fewer real rows than guessed is not a mistake. With a `Limit` above, the node [stops partway](/en/learn/db/plan-is-a-tree/) once enough rows have been handed over.
+
+## Why a guess is wrong, and how to fix it
+
+| What the first wrong guess looks like | Cause | Fix |
+|---|---|---|
+| Guesses are off all over a table whose rows changed a lot | The statistics are old | `ANALYZE` |
+| It compares a value calculated from a column | There are no statistics on the calculated value | Compare the column as it is, or create statistics on the calculated value |
+| There are several conditions, and each one alone is right | The [columns go together](/en/learn/db/conditions-that-go-together/), but their shares were multiplied | Create statistics on both columns together |
+| Everything below a join is right, and only the join is off | Statistics do not cover how two tables are connected | Split the query, or write it another way |
+
+The last one is hard to fix with statistics. PostgreSQL 19 uses statistics on several columns only within one table, not to guess the number of rows of a join.
+
+The query in the animation is the second case. We created statistics on both calculations like this.
+
+```sql
+CREATE STATISTICS buys_both ON lower(channel), lower(country) FROM buys;
+ANALYZE buys;
+```
+
+The cost of the fixed plan is 42,989, which is higher than the 31,239 of the wrong one. That is because a cost is worked out from the guessed number of rows. **Two plans with different guesses cannot be compared by cost**, so look at the time.
+
+## Look at the time as well
+
+A guess that is far off does not always mean a slow query.
+
+We joined 1,000,000 orders with 1,000,000 payments and picked a year and a month with `date_part`. The guess was 25 rows, and 42,225 came out. Yet the times were close: 149.5 ms with the plan left alone, and 167.8 ms with the plan fixed by new statistics.
+
+So once you have found the first wrong guess, check that the job it led to really takes long before you fix it. If every guess is right and the query is still slow, statistics will not help. Add an index, or give the query less to do.
+
+Measuring takes time of its own. A query that counts 1,000,000 rows took 47 ms when only rows were counted, and 99 ms when every node was timed as well. To compare only the number of rows, turn the timing off.
+
+```sql
+EXPLAIN (ANALYZE, TIMING OFF) SELECT count(*) FROM buys;
+```
+
+Keep in mind that `EXPLAIN ANALYZE` really runs the query. If the query takes long, you wait just as long.
+
+## Check yourself
+
+<Quiz questions={FIRST_WRONG_GUESS_QUIZ} />
+
+## Sources
+
+- [Using EXPLAIN (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/using-explain.html): how to compare guesses with real counts, `loops` and averages, and that timing slows a query down
+- [CREATE STATISTICS (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/sql-createstatistics.html): statistics on calculated values, and that they are not used to guess joins
+- [EXPLAIN (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/sql-explain.html): the meaning of `ANALYZE` and `TIMING`
+- The plans and times come from PostgreSQL 19.0 with 1,000,000 made-up buys and 200,000 items, with one worker and every page in memory. 1,202 ms and 445 ms are the fastest of three runs without `EXPLAIN`. 149.5 ms and 167.8 ms are the fastest of five runs.
+- The times of the nodes come from the second run of `EXPLAIN ANALYZE`. The first run after creating the statistics took 2,309 ms.

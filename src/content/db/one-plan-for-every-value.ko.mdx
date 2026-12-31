@@ -1,0 +1,100 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { ONE_PLAN_FOR_EVERY_VALUE_QUIZ } from "./one-plan-for-every-value.quiz";
+
+이사 회사에 "짐을 옮겨 주세요" 라고만 하면 어떤 차를 보낼지 정할 수 없습니다. 상자 하나인지 집 한 채의 짐인지 알아야 합니다. 부르는 사람이 대개 상자 하나였다고 늘 작은 차만 보내면, 집 한 채를 옮기는 날은 하루 종일 오가야 합니다.
+
+질의도 값에 따라 알맞은 계획이 다릅니다. 그런데 부를 때마다 계획을 짜는 것도 일이라, 데이터베이스는 **값을 비워 둔 문장 하나에 계획 하나를 만들어 돌려 쓰기도** 합니다. 값마다 줄 수가 비슷하면 이롭지만, 크게 다르면 어떤 값에는 엉뚱한 계획이 됩니다.
+
+## 한눈에 보기
+
+- 같은 문장이라도 값에 따라 나오는 줄 수가 크게 다르면 알맞은 계획도 다르다.
+- 값을 비워 둔 문장의 계획은 둘이다. 값을 보고 새로 짜거나, 값을 모른 채 한 번 짜 두고 돌려 쓴다.
+- PostgreSQL 은 다섯 번까지 새로 짜고, 그 뒤로는 비용을 견주어 돌려 쓰는 쪽이 싸면 그쪽을 쓴다.
+- 금방 끝나는 문장은 돌려 쓰는 것이 이롭고, 값에 따라 줄 수가 크게 다른 문장은 늘 새로 짜는 편이 낫다.
+
+## 애니메이션으로 보기
+
+첫 시나리오에서 파랑은 실제 줄 수와 1번 가게의 몫, 주황은 어림한 줄 수, 남색은 물음입니다. 초록은 값을 보고 고른 계획이고, 회색은 나머지 가게와 값을 모른 채 짠 계획입니다. 점선은 아직 빈 자리입니다.
+
+둘째의 막대는 부를 때마다 걸린 시간(ms)입니다. 초록은 값을 보고 새로 짠 계획, 빨강은 돌려 쓴 계획이고, 위의 주황은 여섯 번째에 견주는 두 비용입니다.
+
+셋째에서 위의 두 막대는 주황이 짜는 시간, 파랑이 돌리는 시간입니다. 아래의 두 막대는 돌리는 시간이고 위와 눈금이 다르며, 초록이 새로 짠 것, 빨강이 돌려 쓴 것입니다. 흰 테를 두른 것은 그 단계에서 볼 것입니다.
+
+<Scene of="one-plan-for-every-value" />
+
+눈여겨볼 곳은 넷입니다.
+
+- 값마다 맞는 계획 [3단계](?s=0&step=3#anim-1): `$1` 은 비워 둔 자리다. 100만 줄을 통계에 적힌 가짓수 35,928 로 나눠 28줄로 보았다. 뽑은 줄로 짐작한 가짓수라 실제 69,998곳의 절반쯤이다.
+- 여섯 번째에 바뀐다 [2단계](?s=1&step=2#anim-1): 29,814 는 30만 줄로, 349 는 28줄로 셈한 비용이다. 서로 다른 줄 수로 셈했으니 싸 보일 뿐이다.
+- 여섯 번째에 바뀐다 [4단계](?s=1&step=4#anim-1): 견주는 것은 비용이지 걸린 시간이 아니다. 아무리 느려도 그 때문에 되돌아가지는 않는다. 통계를 새로 내거나 색인을 바꾸면 돌려 쓸 계획을 다시 짜고 비용도 다시 견준다.
+- 이로울 때, 해로울 때 [1단계](?s=2&step=1#anim-1): 한 번에 아끼는 것은 0.05ms 남짓이지만, 1초에 1만 번 부르는 문장이라면 0.5초어치 일이 준다.
+
+## 문장을 미리 준비해 두기
+
+```sql
+PREPARE shop_total(int) AS
+  SELECT sum(i.price) FROM sales s JOIN items i ON i.id = s.item_id
+  WHERE s.shop_id = $1;
+
+EXECUTE shop_total(1);
+EXECUTE shop_total(777);
+```
+
+문장을 한 번 읽혀 이름을 붙여 두고, 값은 부를 때 줍니다. 이런 문장을 준비한 문장(prepared statement)이라고 합니다. 프로그램에서는 데이터베이스에 접속하는 라이브러리가 대신 해 주는 일이 많아, 쓰는 줄 모르고 쓰기도 합니다.
+
+| 계획 | 언제 짜나 | 계획에 보이는 조건 |
+|---|---|---|
+| 맞춤 계획(custom plan) | 부를 때마다 값을 보고 | `shop_id = 1` |
+| 범용 계획(generic plan) | 한 번, 값을 모른 채 | `shop_id = $1` |
+
+어느 쪽인지는 `EXPLAIN EXECUTE shop_total(1);` 로 봅니다. 조건에 `$1` 이 그대로 보이면 범용 계획입니다. 이렇게 보기만 해도 한 번 부른 것으로 셉니다.
+
+## 언제 돌려 쓰기 시작하나
+
+1. 처음 다섯 번은 맞춤 계획을 짠다.
+2. 그다음에는 범용 계획의 비용을, 그때까지 짠 맞춤 계획들의 평균 비용과 견준다. 평균에는 계획을 짜는 값도 조금 더해 둔다.
+3. 범용 계획이 더 싸면 그것을 쓴다. 아니면 이번에도 맞춤 계획을 짜고, 다음번에 다시 견준다.
+
+견주는 것이 평균이라서, 값 하나가 뒤의 모두를 바꾸기도 합니다. 777번 가게로 일곱 번 부르는 동안은 늘 새로 짰습니다. 그러다 1번 가게를 한 번 부르자 평균이 크게 올라, 그다음부터는 어느 가게를 불러도 범용 계획을 썼습니다.
+
+준비한 문장은 연결마다 따로 있습니다. 그래서 **손으로 돌리면 빠른데 서비스에서만 느린** 일이 생깁니다. 손으로 돌릴 때는 값을 그대로 적으니 그 값에 맞는 계획을 짜고, 서비스의 연결은 이미 범용 계획으로 넘어가 있는 것입니다.
+
+## 늘 새로 짜게 하기
+
+```sql
+SET plan_cache_mode = force_custom_plan;
+```
+
+이 설정은 그 연결에서 부르는 준비한 문장 모두에 걸립니다. 한 번에 끝나는 짧은 문장까지 새로 짜게 되니, 문제가 된 질의를 부르는 곳에만 겁니다. 트랜잭션 안에서 `SET LOCAL` 로 걸면 그 트랜잭션이 끝날 때 저절로 풀립니다.
+
+지금까지 어느 계획을 몇 번 썼는지는 `pg_prepared_statements` 에 있습니다. 묻는 연결에서 준비한 문장만 보이니, 서비스의 것은 서비스의 연결에서 물어야 합니다. 1번 가게로 여덟 번 부른 뒤의 모습입니다.
+
+```
+SELECT generic_plans, custom_plans FROM pg_prepared_statements WHERE name = 'shop_total';
+
+ generic_plans | custom_plans
+---------------+--------------
+             3 |            5
+```
+
+## 다른 데이터베이스에서는
+
+SQL Server 는 처음 불렀을 때의 값을 보고 짠 계획을 간직했다가 다음 값에도 씁니다. 값을 엿본다고 해서 파라미터 스니핑(parameter sniffing)이라고 합니다.
+
+이때는 누가 먼저 불렀는지에 따라 모두가 빠르기도 하고 느리기도 합니다. SQL Server 2022 부터는 데이터베이스의 호환 수준이 160 이상이면 한 문장에 계획을 여러 개 두고 값에 따라 골라 쓰기도 합니다.
+
+어느 쪽이든 까닭은 같습니다. 값마다 줄 수가 크게 다른 열에 계획 하나를 나눠 쓴 것입니다.
+
+## 확인 퀴즈
+
+<Quiz questions={ONE_PLAN_FOR_EVERY_VALUE_QUIZ} />
+
+## 출처
+
+- [PREPARE (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/sql-prepare.html): 맞춤 계획과 범용 계획, 다섯 번 뒤에 견준다는 것, 연결이 끝나면 사라진다는 것
+- [Query Planning (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/runtime-config-query.html): `plan_cache_mode` 의 뜻
+- [SET (PostgreSQL 19 문서)](https://www.postgresql.org/docs/19/sql-set.html): `SET LOCAL` 이 그 트랜잭션에만 듣는다는 것
+- [plancache.c (PostgreSQL 19 소스)](https://github.com/postgres/postgres/blob/REL_19_0/src/backend/utils/cache/plancache.c): 평균 비용에 짜는 값을 더해 견준다는 것
+- [Query Processing Architecture Guide (Microsoft Learn)](https://learn.microsoft.com/en-us/sql/relational-databases/query-processing-architecture-guide?view=sql-server-ver17): SQL Server 가 처음 짠 계획을 다시 쓴다는 것, 파라미터 스니핑의 뜻
+- [Parameter Sensitive Plan optimization (Microsoft Learn)](https://learn.microsoft.com/en-us/sql/relational-databases/performance/parameter-sensitive-plan-optimization?view=sql-server-ver17): 한 문장에 계획을 여러 개 두는 기능
+- 어림과 시간은 PostgreSQL 19.0 에서 지어낸 판매 100만 줄과 상품 20만 줄로, 일꾼 하나로, 페이지가 모두 메모리에 있을 때 얻었습니다. 한 줄 찾기의 시간은 같은 문장을 이어서 여덟 번 부른 것 가운데 셋째(새로 짬)와 일곱째(돌려 씀)입니다.

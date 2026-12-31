@@ -1,0 +1,101 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { CONDITIONS_THAT_GO_TOGETHER_QUIZ } from "./conditions-that-go-together.quiz";
+
+Say one person in ten in some country lives in the capital, and one in a hundred lives in Riverside, a district of the capital. How many people live in both?
+
+One in ten times one in a hundred is one in a thousand, but the answer is one in a hundred. Anyone who lives in Riverside already lives in the capital.
+
+PostgreSQL does not know about that connection, because it gathers [statistics](/en/learn/db/how-rows-are-guessed/) on each column separately. So when two different columns each have a condition, it **assumes they have nothing to do with each other and multiplies their shares**. For columns that go together, the guess comes out far too low.
+
+## At a glance
+
+- When conditions on several columns must all be true (`AND`), PostgreSQL multiplies the share of each one. That works well for unrelated columns.
+- If knowing one column settles the other, the guess is far lower than the real count.
+- Statistics on both columns together fix this. You create them with `CREATE STATISTICS` and fill them with `ANALYZE`.
+- These statistics come in kinds, and each kind helps with its own question.
+
+## Watch it work
+
+Orange is the conditions we ask for and the guessed number of rows, and blue is the real number of rows. Once the two are compared, a good guess turns green and one that is far off turns red. Purple is the statistics on both columns, navy is the question, and a dashed outline is an empty place.
+
+The small squares in the first scenario are 100 cities. The one marked 7 is city 7, and the gray ones are the rest. Cities that go dark in the last step have no district 127.
+
+In the second, the condition with a red cross is left out of the math. Whatever has a white outline is the thing to look at in that step.
+
+<Scene of="conditions-that-go-together" />
+
+Four spots to watch.
+
+- Multiplying the two, [Step 2](?s=0&step=2#anim-1): 1.0167% times 0.0497% leaves 5 of 1,000,000 rows.
+- Looking at both together, [Step 1](?s=1&step=1#anim-1): the four rows in the table are examples from the drawn rows. What is kept is a single number, how strongly the district decides the city. Here it is 1.0, the highest there is.
+- Where it does not help, [Step 1](?s=2&step=1#anim-1): this statistic assumes that the two values we ask for belong together. It does not say which pairs do not exist.
+- Where it does not help, [Step 2](?s=2&step=2#anim-1): for ranges it multiplies, just as it did without the statistic. 7.1% times 6.4% is a little over 0.4%, but the real share is 6.4%.
+
+## Which columns go together
+
+For unrelated columns, multiplying is right. If half of all orders come in before noon and one in ten is gift-wrapped, about one in twenty is a gift-wrapped order from before noon. The trouble starts when one column is tied to another.
+
+| Pair of columns | How they are tied |
+|---|---|
+| District and city | The district decides the city |
+| Car model and maker | The model decides the maker |
+| Date ordered and date shipped | Usually within a few days of each other |
+
+When one column decides another, that is called a [functional dependency](/en/learn/db/functional-dependency/). Even a table that has been fully normalized keeps loosely tied columns, like the date ordered and the date shipped. When far too few rows are expected, it is easy to [pick the wrong join](/en/learn/db/choosing-a-join/).
+
+## Statistics on two columns
+
+PostgreSQL does not make these on its own. There are too many ways to pair up columns, so a person has to say which ones belong together. These are called **extended statistics**.
+
+```sql
+CREATE STATISTICS deliveries_place (dependencies) ON city, district FROM deliveries;
+ANALYZE deliveries;
+```
+
+The first statement only records that we want them. They are filled in the next time `ANALYZE` runs, so if you ask right after creating them, the guess is still 5 rows.
+
+The word in parentheses is the kind. If you leave it out, all three are made.
+
+| Kind | What it keeps | Where it helps |
+|---|---|---|
+| `dependencies` | How strongly one column decides another | Asking for both columns with "equals" or `IN` |
+| `ndistinct` | How many different pairs there are | Grouping by both columns (`GROUP BY`) |
+| `mcv` | A list of common pairs and their shares | Asking for pairs on the list, with "equals" or a range |
+
+Without statistics, the number of groups is a product too: the number of different values in one column times the number in the other. That would be 100 cities x 2,000 districts = 200,000, but PostgreSQL cuts it off at one tenth of the rows. This is where the 100,000 in "Where it does not help", [Step 3](?s=2&step=3#anim-1), comes from.
+
+## Each kind fixes something different
+
+We asked the same table the same questions with different kinds, and for `mcv` we also changed the length of the list. This table has 2,000 pairs, and by default the list holds up to 100. Since every pair is equally rare, only about 20 of them actually made the list.
+
+| Question | Real | No statistics | `dependencies` | `mcv`, default | `mcv`, 2,000 pairs |
+|---|---|---|---|---|---|
+| City 7, district 127 | 487 | 5 | 498 | 5 | 465 |
+| City 8, district 127 | 0 | 5 | 498 | 5 | 1 |
+| Up to 7, up to 127 | 63,756 | 4,490 | 4,423 | 5,196 | 63,985 |
+
+When the list of common pairs holds every pair, even the missing pair and the range come out about right. In return, `ANALYZE` draws many more rows, and planning goes through a long list.
+
+With the default setting, up to 100 pairs usually all fit. But a rare pair, one that turns up fewer than about 25 times in the 30,000 drawn rows, stays off the list even when there are fewer than 100 pairs.
+
+For loosely tied columns, like the date ordered and the date shipped, `dependencies` hardly helps, because knowing one date does not settle the other. For those, the `mcv` list has to be long enough to hold the pairs.
+
+## When to create them
+
+There is no need to do this for every pair of columns. Create them when both of these are true.
+
+1. Queries that ask for both columns run often, and the guessed number of rows is far from the real one.
+2. Because of that, a slow plan is picked.
+
+`EXPLAIN ANALYZE` shows where a guess went wrong. How to search for that spot is covered in [Find the first wrong guess](/en/learn/db/first-wrong-guess/).
+
+## Check yourself
+
+<Quiz questions={CONDITIONS_THAT_GO_TOGETHER_QUIZ} />
+
+## Sources
+
+- [Extended Statistics (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/planner-stats.html#PLANNER-STATS-EXTENDED): that conditions are assumed to be independent, the three kinds of statistics, and the questions functional dependencies do not help with
+- [Multivariate Statistics Examples (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/multivariate-statistics-examples.html): how each kind changes the guess
+- [CREATE STATISTICS (PostgreSQL 19 documentation)](https://www.postgresql.org/docs/19/sql-createstatistics.html): the syntax, and what happens when the kind is left out
+- The guesses and real counts come from PostgreSQL 19.0 with 1,000,000 made-up deliveries. There are 100 cities with 20 districts each, and every district is equally likely. The list of 2,000 pairs was allowed with `ALTER STATISTICS ... SET STATISTICS 2000`.
