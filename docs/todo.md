@@ -47,6 +47,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 ## P4 - 아이디어
 
+- [ ] 어느 서버로 보낼까 레슨에서 문서와 소스로만 확인한 것을 실제로 보기: nginx 의 `random two`, `hash`, `ip_hash` 와 보낼 서버가 없을 때의 답(502), 갓 켠 서버가 정말 느린지(자주 쓰는 것을 메모리에 담기 전), 브라우저가 쿠키를 버리는 때. 쿠키의 새 규격(rfc6265bis)이 나오면 RFC 6265 의 번호와 절을 바꾼다 - `src/content/network/{two-random-choices,consistent-hashing,next-server,back-to-the-same-server}.*.mdx`
 - [ ] 부하 분산 장비 레슨에서 문서로만 확인했거나 대신 만든 것을 실제로 보기: 장비가 저절로 바뀌는 것(주소를 손으로 옮겨 대신함), 장비에서 TLS 를 끝내기와 이름까지 감춘(ECH) 접속, 조각을 싸서 다른 망으로 넘기기, 진짜 스위치와 상용 장비에서 ARP 대답의 차례와 모르는 조각을 버리는지, HAProxy 말고 다른 웹 서버가 모르는 첫 줄에 하는 답과 기록, 브라우저가 끊긴 연결 뒤에 다시 보내는 때 - `src/content/network/{when-the-balancer-falls,envelope-or-letter,direct-server-return,one-address-many-servers,the-address-a-server-sees}.*.mdx`
 - [ ] 길이 여럿일 때 레슨에서 문서로만 확인했거나 대신 만든 것을 실제로 보기: 방화벽 둘이 표를 저절로 맞추는 것(`conntrackd`. 손으로 베껴 넣어 대신함)과 그때 답이 표보다 먼저 오는 것, 정해 둔 주소에 말을 걸어 보고 우선값을 깎는 것, 조각난 패킷이 다른 길로 갈라지는 라우터, 진짜 스위치에서 포트가 꺼질 때 표의 줄이 사라지는 것(리눅스 브리지로 봄) - `src/content/network/{stateful-return-path,gateway-blind-spots,equal-cost-paths,shared-gateway-address}.*.mdx`
 - [ ] 라우팅 프로토콜 레슨에서 문서로만 확인했거나 대신 만든 것을 실제로 보기: 진짜 스위치 너머가 끊긴 때(프레임을 버리게 해 대신함), RIP 의 180초와 120초, OSPF 의 영역, 서명까지 확인하는 RPKI(목록을 손으로 적어 나눠 줌), 전용 칩이 있는 라우터 - `src/content/network/{noticing-a-dead-link,distance-vector,link-state,route-hijack,router-two-jobs}.*.mdx`

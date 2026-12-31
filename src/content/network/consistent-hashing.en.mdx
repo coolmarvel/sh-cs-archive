@@ -1,0 +1,86 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { CONSISTENT_HASHING_QUIZ } from "./consistent-hashing.quiz";
+
+Suppose a library keeps no catalog but turns each title into a number, divides it by the number of shelves, and lets the remainder say which shelf the book is on. Anyone who does the sum knows where to look. But on the day one of the four shelves is taken away, the divisor changes from 4 to 3, and most of the books belong somewhere else.
+
+Servers that share out a collection of pictures go through the same thing. **Consistent hashing** is a sum that moves only what the missing server held.
+
+## At a glance
+
+- When a server is picked by a sum over the name, the same name always goes to the same server, with no table to keep.
+- If you pick by the remainder after dividing by the number of servers, losing a single server moves most names, even those held by servers that are still there.
+- Seat the servers on a **ring** as well, give each name to the first server clockwise, and only the names of the missing server move.
+- With several seats for each server, the shares become even, and the share of a missing server scatters over the others.
+
+## Watch it work
+
+Each numbered square is one picture, and the number is the value worked out from its name. In "By remainder" the pictures sit in the rooms of the servers. In the other two scenes they are on a ring that runs from 0 to 23.
+
+On the ring, a dark box with a name and a small number is a server, and the number is the value worked out from the server's name. A dashed square is a value that nothing has. The table inside the ring shows how many pictures each server holds.
+
+The color tells which server holds a picture now. Blue is s1, violet s2, teal s3 and orange s4, and gray is a picture that has not found its server yet. A white outline marks a picture you are following and the server it meets, or a picture that has just moved, and red is a picture that must be fetched from the origin again.
+
+<Scene of="consistent-hashing" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): only one server left, yet nine of the twelve pictures move.
+- [Step 2](?s=1&step=2#anim-1): going clockwise from 16, the first server you meet is s4.
+- [Step 4](?s=1&step=4#anim-1): only the three that s4 held move. The other nine stay.
+- [Step 3](?s=2&step=3#anim-1): with three seats each, the share of the missing server scatters instead of landing on one place.
+
+## Why send the same name to the same server
+
+Suppose several servers fetch pictures from an origin server and keep them for a while (caches). If requests are handed out [in turn](/en/learn/network/next-server/), every server fetches the same picture once and keeps its own copy. If the name decides the server, a picture is kept **on one server only**, and from the next customer on it is served right away.
+
+A [hash function](/en/learn/dsa/hash-function/) does the sum. The same name always gives the same number, so nobody has to keep a table of what is where. Even with several balancers, all of them pick the same server if they do the same sum over the same list of servers.
+
+## Why the remainder moves most of them
+
+A remainder changes completely with the divisor. For the value 11, the remainder by 4 is 3, but the remainder by 3 is 2. It is the same reason a [hash table that grows](/en/learn/dsa/hash-resize/) has to work out the place of everything in it again.
+
+Inside one computer you can simply put things in their new places. Pictures kept on servers are different. The new server does not have the picture, so it has to be fetched from the origin again, and this happens all at once, **just when there is one server fewer** to do the work.
+
+## Counting on a real balancer
+
+I sent 1,000 picture names to five servers (s1 to s5), took s2 away and sent the same names again. The balancer was HAProxy.
+
+The "seats" in the table are places on the ring. To give one server several of them, you do the sum several times, adding 1, 2, 3 and so on to its name or number. Such seats are called **virtual nodes**.
+
+| Picking by | Names held at first (s1 to s5) | Names that moved | Of those, not held by s2 |
+|---|---|---|---|
+| Remainder | 210, 203, 208, 193, 186 | 791 | 588 |
+| Ring, 16 seats per server | 213, 238, 155, 136, 258 | 238 | 0 |
+| Ring, 1,600 seats per server | 182, 214, 201, 224, 179 | 214 | 0 |
+
+On the ring, not one name moved between servers that stayed. Adding a server works the same way. By remainder 829 names moved, while on the ring only **those the new server was to hold** did (252 with 16 seats, 161 with 1,600).
+
+> The scene picks the first server clockwise. HAProxy looks both ways and picks the closer one. Either way, when one server goes, only the names that had picked it move.
+
+How you take a server out matters too. HAProxy seats servers on the ring by number, not by name, and without an `id` the number is the position in the configuration. When I deleted the line for s2 and started the balancer again, the later servers each moved up by one, and even on a ring 698 of the 1,000 names moved with 16 seats per server, and 776 with 1,600.
+
+For the table above, every server had its number written down. Even without numbers, taking s2 out of the running balancer with `disable server`, its line left in place, gave exactly the numbers in the table.
+
+## Where the ring is weak
+
+The sum decides where servers sit, so the gaps between them are uneven. A server with a wide gap gets more, and with 16 seats the table shows shares from 136 to 258. With 1,600 seats the shares of the five servers come out almost equal, from 19.8 to 20.4%, and the differences left in the table are chance, because there were only 1,000 names.
+
+It does not help either when **one name is far more popular** than the rest, because the same name always goes to the same server. HAProxy has a setting that caps how many requests a server handles at once, as a multiple of the average (`hash-balance-factor`). It skips servers that have reached the cap and picks another.
+
+| Program | Most names move when servers change | Only a few move |
+|---|---|---|
+| HAProxy | `balance uri` | `balance uri` with `hash-type consistent` |
+| nginx | `hash $request_uri` | `hash $request_uri consistent` |
+
+> When they move differs as well. Picking by remainder, HAProxy takes even a server that is only down for a while out of the divisor, while in nginx the divisor changes only when a server is added to the list or deleted from it. As long as a server that has failed or is marked `down` stays in the nginx list, only its own names move.
+
+## Check yourself
+
+<Quiz questions={CONSISTENT_HASHING_QUIZ} />
+
+## Sources
+
+- Karger et al., [Consistent Hashing and Random Trees](https://www.cs.princeton.edu/courses/archive/fall09/cos518/papers/chash.pdf) (1997), section 4 (when the set of caches changes, everything they hold suddenly becomes useless) and 4.2 (several points per server, and the closest server is picked).
+- HAProxy 3.0 [Configuration Manual](https://www.haproxy.org/download/3.0/doc/configuration.txt), `balance uri` (only the part before the question mark counts), `hash-type` and `hash-balance-factor` (works only on the ring and is off at first). The number of seats and picking the closer server were checked in [lb_chash.c](https://github.com/haproxy/haproxy/blob/v3.0.0/src/lb_chash.c) (3.0.0). The shares with 1,600 seats (19.8 to 20.4%) come from a program that copies the sum in that file.
+- nginx [ngx_http_upstream_module](https://nginx.org/en/docs/http/ngx_http_upstream_module.html), `hash`. How it skips a server that stays in the list was checked in [ngx_http_upstream_hash_module.c](https://github.com/nginx/nginx/blob/release-1.28.0/src/http/modules/ngx_http_upstream_hash_module.c) (1.28.0).
+- The numbers in the table come from HAProxy 3.0.11 in a Docker container with no outside network. Names are `/img/`, eight letters drawn at random and `.png`, and the number of seats was changed by setting the servers' `weight` to 1 and to 100. For the table, servers were taken out and added by editing their lines and starting the balancer again.

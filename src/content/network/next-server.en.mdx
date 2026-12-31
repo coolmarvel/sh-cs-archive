@@ -1,0 +1,90 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { NEXT_SERVER_QUIZ } from "./next-server.quiz";
+
+A supermarket has three checkouts. Sending shoppers to 1, 2 and 3 in turn looks fair. But if every third shopper happens to bring a full cart, one checkout gets a long line while the other two sit idle.
+
+A [load balancer](/en/learn/network/one-address-many-servers/) faces the same question with every connection. Should it go to the next server in turn, or to the one that is least busy right now?
+
+## At a glance
+
+- **Taking turns** is simple, and it is enough when all jobs take about as long.
+- When the length of jobs varies, servers may get the same number of customers and still very different amounts of work.
+- Giving the job to the server with the **fewest connections** steers around servers that are stuck with long ones.
+- With that rule, a server that has just joined keeps looking the least busy, so new connections pile onto it. Let its share grow little by little.
+
+## Watch it work
+
+The first two scenes hand out the same nine customers in two ways. The box at the top shows the order they arrive in, and the length of a square is the length of the job. In this box gray means a customer who has not come yet, and those who have come leave a dashed outline.
+
+Each row below is the time of one server, and it has run up to the vertical line marked "now". "holds n" at the end of a row is how many connections that server is holding at that moment.
+
+I decided that a server does one job at a time, in the order they came (a real server does many at once). Blue is a job being done, orange one that waits, gray one that is finished, and green means everything is finished. A white outline marks the customer who has just arrived.
+
+In "A new server", one square is one connection. Gray ones without a number were there before, orange ones have just arrived, and red ones all landed in one place at once.
+
+A server is blue when it has just joined or just received a connection, and red with a white outline when connections pile onto it. Everything is green at the end, and the share of s4 is at the bottom.
+
+<Scene of="next-server" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): s2 and s3 are empty, but turns are turns, so a long job waits at s1.
+- [Step 4](?s=0&step=4#anim-1): three customers each, yet 18, 3 and 3 units of work.
+- [Step 2](?s=1&step=2#anim-1): the same fourth customer now goes to s2, which is empty.
+- [Step 1](?s=2&step=1#anim-1): all four new connections land on s4.
+
+## When taking turns works well
+
+Taking turns (round robin) never asks who is busy. If all jobs take about as long, nothing spreads them more evenly.
+
+When some servers are stronger than others, you give each a **weight**. With weights of 3, 1 and 1, I opened twenty connections, and they went in this order.
+
+```text
+s1 s1 s2 s1 s3 s1 s1 s2 s1 s3 s1 s1 s2 s1 s3 s1 s1 s2 s1 s3
+```
+
+Three out of every five go to s1. They are mixed in between the others rather than given three in a row, so s1 does not become busy all at once.
+
+## When jobs vary in length
+
+I sent 60 customers, one every 0.1 seconds. A job took either 1 second or 0.1 seconds, and each of the three servers could handle two at a time. Each row below was measured once, with 20 long jobs in the first two rows and 25 in the last two.
+
+| How long jobs arrive | Picking by | Long jobs taken (s1, s2, s3) | Longest wait |
+|---|---|---|---|
+| Exactly one in three | Turns | 20, 0, 0 | 3.58 s |
+| Exactly one in three | Fewest connections | 10, 5, 5 | 0.01 s |
+| Mixed in at random | Turns | 9, 6, 10 | 0.80 s |
+| Mixed in at random | Fewest connections | 8, 8, 9 | 0.40 s |
+
+The first two rows are a bad case I chose on purpose. When long jobs come at random the gap is smaller, but even then taking turns usually keeps someone waiting longer. Over 27 random orders, the longest wait was longer with turns in 24 and the same in 3.
+
+The balancer does not know in advance how long a job is. It counts only the **connections that have not finished yet**, and because a server stuck with long jobs sheds its connections slowly, that number alone is enough to steer around it. A balancer that [picks per request](/en/learn/network/envelope-or-letter/) counts requests that have not been answered yet instead of open connections.
+
+That makes this method a good match for connections that last long. The HAProxy manual recommends it for very long sessions such as databases, and says it suits short ones such as web requests less well.
+
+> Few connections does not always mean idle. A broken server that instantly answers everything with an error holds few connections too. Spotting such servers is [a job of its own](/en/learn/network/taking-a-server-out/).
+
+## Go easy on a new server
+
+While s1, s2 and s3 held ten connections each, I added an empty server, s4, then opened twenty new connections and kept them open. The numbers are the servers they went to.
+
+| Picking by | Where the new connections went |
+|---|---|
+| Fewest connections | `4 4 4 4 4 4 4 4 4 4 1 2 3 4 1 2 3 4 1 2` |
+| Fewest connections, share growing over 10 s | `4 1 2 3 4 1 4 2 4 4 4 3 4 4 4 1 4 2 4 4` |
+| Turns | `1 2 3 4 1 2 3 4 1 2 3 4 1 2 3 4 1 2 3 4` |
+
+In the first row, ten in a row went to s4. A server that has just started is often slow, because the things it uses most are not in memory yet, and that is exactly when it gets the most work. If its share starts low and grows little by little, as in the second row (slow start), the first few seconds are easier.
+
+In both rows s4 ends up with twelve. What changed is not how many it gets but **how fast they come**.
+
+> In the scene I let the share of s4 grow by 10% with every new connection. `slowstart` in HAProxy goes by time, not by the number of connections. It works when a server is added to a running balancer or comes back after a failure, but not when the balancer itself has just started (then every count starts from 0, so there is no rush either).
+
+## Check yourself
+
+<Quiz questions={NEXT_SERVER_QUIZ} />
+
+## Sources
+
+- HAProxy 3.0 [Configuration Manual](https://www.haproxy.org/download/3.0/doc/configuration.txt): `balance` (what `roundrobin` and `leastconn` are good for), `weight`, and `slowstart` (a server that comes back has its share raised evenly from 0 to 100%; it does not apply when HAProxy itself starts).
+- Both tables and the weighted order come from HAProxy 3.0.11 in a Docker container with no outside network. The new server was kept out and then added with `enable server`, and new connections were opened one every 0.5 seconds (0.05 seconds for taking turns).

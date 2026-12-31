@@ -1,0 +1,86 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { TWO_RANDOM_CHOICES_QUIZ } from "./two-random-choices.quiz";
+
+A food court has eight lines. Walking past all eight to find the shortest is a bother. What if you just compare the two that catch your eye and join the shorter one?
+
+Now an announcement says that line 4 is empty. Everyone hears it, everyone rushes to line 4, and soon it is the longest of all. The same thing happens when load balancers choose a server.
+
+## At a glance
+
+- If each request picks one server at random, some land on the same server while others have nothing to do.
+- **Drawing two and taking the less busy one** already cuts the load of the busiest server a lot. Drawing three does not help nearly as much again.
+- When there are several balancers and news of who is busy arrives late, choosing the least busy server drives all of them to the same place.
+- When each draws its own two, they scatter even though they all heard the same news.
+
+## Watch it work
+
+Eight servers stand at the bottom, and the requests they hold pile up above them. The number on a request is the order it came in. In the first two scenes each request draws the same two servers, and in "Pick one" it simply goes to the one drawn first.
+
+In "When news is late", the four balancers at the top send two requests each. Gray ones without a number were there before, and "news" at the bottom is the numbers the balancers are looking at. The smallest number in the news, 0, is written in orange.
+
+An orange square is a request just sent, and blue is one sent earlier or a server that has work. Green means everything has been handed out, and red is the server where the most piled up, along with the requests that went there (when news is late, even the ones just sent). A white outline marks the two servers this request compared.
+
+<Scene of="two-random-choices" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): five servers are still idle, yet requests land on 1 and 2 again.
+- [Step 2](?s=1&step=2#anim-1): the same fourth request compares 1 with 8 and goes to 8, which is empty.
+- [Step 2](?s=2&step=2#anim-1): the news still says 0 for server 4, so the next four go there too, and eight pile up.
+- [Step 4](?s=2&step=4#anim-1): with news just as old, eight requests scatter over five servers.
+
+## Why comparing two is enough
+
+For a busy server to get one more, **both** of the servers drawn must be that busy. If one server in ten is busy, a single pick hits it one time in ten, but both picks hit busy ones only about one time in a hundred. The higher the pile, the rarer it gets.
+
+I had a small program hand out requests many times, with as many requests as servers. The numbers are the average load of the busiest server.
+
+| Servers drawn | 100 servers, 100 requests | 1,000 servers, 1,000 requests |
+|---|---|---|
+| One | 4.23 | 5.51 |
+| **Two** | **2.58** | **3.01** |
+| Three | 2.05 | 2.40 |
+
+The biggest drop comes from going from one to two, and three does not bring another one like it. A 2001 paper sums up this effect, known as the **power of two choices**.
+
+I counted it on a real balancer as well. With 20 servers behind HAProxy and 200 connections held open, 10 each would be perfectly even. In five tries, the busiest server had 15 to 20 when one was drawn, and 11 or 12 when two were.
+
+## Why not choose the least busy of all?
+
+With one balancer you can. It counts every connection it handed out, so it can always pick the server with [the fewest connections](/en/learn/network/next-server/) exactly.
+
+With several balancers it is different. Each knows only what it sent itself, so it has to hear from somewhere how busy the servers are, and that news is always a little old. Until the next update, **everyone believes the same server is the least busy**.
+
+I calculated this too. Twenty servers are kept 90% busy with jobs that take 0.1 seconds on average. The numbers are the average time a request waited, in seconds, and since picking at random ignores the news, its column stays about the same.
+
+| Fresh news comes | One at random | Least busy of all | Less busy of two |
+|---|---|---|---|
+| Every 0.01 s | 0.87 | 0.04 | 0.12 |
+| Every 0.1 s | 0.85 | 0.35 | 0.15 |
+| Every 1 s | 0.87 | 2.77 | 0.37 |
+| Every 5 s | 0.87 | 18.45 | 1.11 |
+
+Choosing the least busy of all is best only when the news is almost instant. With news every 0.1 seconds drawing two is already ahead, and with news every second, the time ten jobs take, the least busy choice is even worse than picking at random. Drawing two holds up much longer, but with news every 5 seconds it loses to random too.
+
+## Where it is used
+
+| Program | How to write it |
+|---|---|
+| HAProxy | `balance random`. It draws two unless you give another number |
+| nginx | `random two least_conn` (since 1.15.1) |
+
+The HAProxy manual says this can be useful when there are very many servers or they come and go often. Choosing the fewest connections sends a rush of requests to [a server that has just joined](/en/learn/network/next-server/), and even when taking turns, several balancers all reach the new server at about the same time. When each draws for itself, the requests spread out more.
+
+> Neither program trades news for this. Each balancer compares the two servers it drew by the connections it handed out itself. The NGINX guide recommends this method when several balancers send to the same servers.
+
+## Check yourself
+
+<Quiz questions={TWO_RANDOM_CHOICES_QUIZ} />
+
+## Sources
+
+- Mitzenmacher, Richa and Sitaraman, [The Power of Two Random Choices: A Survey of Techniques and Results](https://www.eecs.harvard.edu/~michaelm/postscripts/handbook2001.pdf) (2001), section 1 (two choices cut the load a lot, each further one only by a constant factor) and 4.2.2 (old news and herding).
+- HAProxy 3.0 [Configuration Manual](https://www.haproxy.org/download/3.0/doc/configuration.txt), `balance random`, nginx [ngx_http_upstream_module](https://nginx.org/en/docs/http/ngx_http_upstream_module.html), `random`, and the [HTTP Load Balancing](https://docs.f5.com/nginx/admin-guide/load-balancer/http-load-balancer/) guide, Random (for several balancers in front of the same servers).
+- Both tables come from a small program written for this lesson. The first is the average of 100,000 runs with 100 servers and 10,000 runs with 1,000 servers, and the two draws were allowed to be the same server. The second is the average of 60 runs, each 600 seconds on the servers' clock.
+- In the second table one or two requests come every 0.01 seconds, and job lengths vary, with many short ones and a few long ones (exponential distribution). Servers were compared by the work they had left, and when several had the least, one of them was drawn. Whatever had been sent since the last news was not counted.
+- The 200 connections were handed out by HAProxy 3.0.11 with `balance random(1)` and `random(2)`, in a Docker container cut off from outside networks. They were opened one after another and counted while all of them were open.

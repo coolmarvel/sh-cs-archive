@@ -1,0 +1,92 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { TAKING_A_SERVER_OUT_QUIZ } from "./taking-a-server-out.quiz";
+
+A restaurant has three cooks, and one of them went home without a word. If the person who hands out the orders does not know, every third order keeps landing on an empty station, and one guest in three never gets a meal.
+
+A [load balancer](/en/learn/network/one-address-many-servers/) does not know by itself that a server has fallen over either. So it speaks to each server every now and then. This is called a **health check**.
+
+## At a glance
+
+- The balancer speaks to each server at a steady interval. A server that misses a set number of checks in a row is taken out, and one that answers several in a row is put back.
+- Until it notices, for a few seconds, new customers still go to the broken server.
+- Checking only that a connection opens misses a server that is broken inside. **Ask like a customer and read the answer.**
+- When you switch a server off on purpose, stop new customers first and wait until the work at hand is done.
+
+## Watch it work
+
+The balancer is at the top, and the three rooms below are the servers. In the first two scenes, the three small squares in a room count the checks missed in a row, and the words below them are the result of the last check. The bars in "Drain, then stop" are files customers are downloading, and the numbers show how much has arrived.
+
+The boxes on the way from the balancer to a server are the answers customers got or, in the last scene, new customers. The number of customers who failed or were cut off is at the very top.
+
+The [status code](/en/learn/network/http-status-codes/) 200 means it went well, 500 that something broke inside the server, and 503 that the request cannot be handled right now. Here 503 is the balancer's own answer when no server is left.
+
+Violet is a check, and blue is a customer who got an answer or a file on its way. Red is a fault, a failure or a missed check, and a cross marks something that is off or has stopped. Orange is a server being drained, green is health restored or a finished file, and a faded server is one that was taken out or switched off.
+
+<Scene of="taking-a-server-out" />
+
+Four spots to watch.
+
+- [Step 3](?s=0&step=3#anim-1): two checks missed, but the server is not out yet, so customers keep failing.
+- [Step 1](?s=1&step=1#anim-1): the connection opens, so s2 looks fine, while customers get a 500.
+- [Step 4](?s=1&step=4#anim-1): the shared database stops, and all three servers are taken out at once.
+- [Step 2](?s=2&step=2#anim-1): new customers are kept away, but the two who are downloading are left alone.
+
+## How many misses are enough?
+
+If one miss were enough, a server that was slow for a moment would be out too, and the others would get even busier. So the balancer counts misses in a row. HAProxy checks only the servers marked `check`, every 2 seconds by default, and **takes one out after three misses and puts it back after two answers**.
+
+I measured how many customers fail in the meantime. I sent 200 new customers in turn, one every 0.05 seconds, and brought s2 down at 3 seconds. Checks ran every second and waited at most 1 second for an answer.
+
+| What the balancer does | What went down | Customers who failed | Last failure (after it went down) |
+|---|---|---|---|
+| No checks | Program | 47 | Never stopped |
+| Takes it out after three misses | Program | 15 | 2.2 s |
+| Takes it out after three misses | Computer | 35 | 5.2 s |
+| Takes it out after three misses and, when it cannot connect, tries another server | Program | 0 | None |
+
+If only the program is gone, the computer [refuses at once](/en/learn/network/connection-refused/), and a miss is counted right away. If the whole computer is off, nothing answers, and every miss takes the full second of waiting. The numbers also depend on the moment it went down: in repeated runs the second row came out between 14 and 20, and the third between 35 and 39.
+
+The last row shows what **trying again** can do. If not even a connection was made, the server certainly did nothing, so another one can take over. Once a request has been handed over, an order might go in twice, so unless told otherwise HAProxy tries again only when the connection failed.
+
+> Unless told otherwise, it also tries **the same server** again. To reach another one, you have to turn on `option redispatch`. Without it, HAProxy knocked on the same server up to three more times over 3 seconds, and 19 customers failed all the same.
+
+## What to ask
+
+| Check | Notices | Misses |
+|---|---|---|
+| Ping | The computer is off | The program is gone |
+| Open a connection | The program is gone | It accepts connections but answers only errors |
+| Ask and read the answer | It answers with errors | Faults in places you did not ask about |
+
+Even with checks turned on, HAProxy only opens a connection unless told otherwise. I repeated the experiment with s2 answering 500 to everything instead of going down. With connection checks 47 customers got a 500 and it never stopped, and with checks that read the answer it stopped after 16.
+
+Asking deeper is not always better, though. If each server also tests the shared database before it answers, **all servers are taken out at once** when that database stops. The 500s just turn into 503s, and pages that never needed the database now get a 503 as well, so it is better to ask about faults that taking this server out would cure.
+
+> A server that instantly answers with errors always looks idle to a balancer that picks [the fewest connections](/en/learn/network/next-server/). With checks off, when jobs took 0.3 seconds elsewhere and s2 alone returned a 500 at once, 49 of 200 customers got a 500 when taking turns, and 106 with the fewest connections.
+
+## Switching off on purpose: drain first
+
+When you switch a server off to install a new version, unlike when it falls over, you know beforehand. So you tell the balancer first and **drain** the server. New customers go to the others, and connections that are already open are left alone until they finish.
+
+While two people were downloading 4-second files from s2, I switched it off in two ways. New customers came one every 0.1 seconds, 57 in all.
+
+| How it was switched off | The two downloading 400,000 bytes | New customers |
+|---|---|---|
+| Right away | Cut at 150,000 and 130,000 bytes | 9 failed |
+| New customers kept away, off once no connection was open | Both got everything | None failed |
+
+Draining took 2.7 seconds. If a connection hangs on for long you have to wait that much longer, so you also decide how long you are willing to wait. In HAProxy you send the line `set server web/s2 state drain` to the running balancer to start it, and the same line with `ready` to take the server back (`web` is the name of the group of servers).
+
+> In the load balancing built into the Linux kernel (IPVS), draining means setting the weight of a server to 0. When I instead deleted the server from the list, its open connections simply went silent, without a word that they were over. That is the default, and with `expire_nodest_conn` turned on, customers are told as soon as they send something again.
+
+## Check yourself
+
+<Quiz questions={TAKING_A_SERVER_OUT_QUIZ} />
+
+## Sources
+
+- HAProxy 3.0 [Configuration Manual](https://www.haproxy.org/download/3.0/doc/configuration.txt): `check` (a server without it is not checked and always counts as healthy), `inter`, `fall` and `rise` (2 seconds, 3 and 2 by default), `option httpchk` (without it, only a connection; with it, only 2xx and 3xx answers are healthy), `retry-on` (`conn-failure` by default) and `option redispatch` (without it, only the same server is tried again).
+- HAProxy 3.0 [Starter Guide](https://www.haproxy.org/download/3.0/doc/intro.txt) section 2 (what a ping, a connection and a request can notice) and [Management Guide](https://www.haproxy.org/download/3.0/doc/management.txt), `set server` (sent to the control socket of a running balancer: `ready`, `drain`, `maint`).
+- [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110) (HTTP), section 15.6.4 (what `503` means). That HAProxy answers 503 when no server is available is in section 1.4.1 of the Configuration Manual.
+- [ipvsadm(8)](https://manpages.debian.org/trixie/ipvsadm/ipvsadm.8.en.html), `--weight` (a server with weight 0 gets no new jobs but finishes the ones it has). [IPVS sysctl](https://www.kernel.org/doc/html/v7.3/networking/ipvs-sysctl.html) in the Linux kernel 7.3 documentation, `expire_nodest_conn` (with the default 0, segments for a server that is gone are dropped silently).
+- The measurements were made once each with HAProxy 3.0.11 in a Docker container with no outside network. The second and third rows of the first table were repeated ten and seven times, with the server going down at slightly different moments. Checks ran once a second, and trying again was on only for the last row of the first table (`retries 2`, `option redispatch 1`) and off everywhere else (`retries 0`). With neither line written, which leaves the defaults, two runs ended with 19 and 20 failures. IPVS ran on Linux 7.0 in the same setup.

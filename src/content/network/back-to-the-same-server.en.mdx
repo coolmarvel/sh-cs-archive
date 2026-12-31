@@ -1,0 +1,110 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { BACK_TO_THE_SAME_SERVER_QUIZ } from "./back-to-the-same-server.quiz";
+
+You go back to your usual hairdresser and say "same as last time". The one who cut your hair knows what that means. If someone else comes out, you have to explain it all from the start.
+
+A site with several servers is like that. If only one server remembers that you signed in, and [the next turn belongs to another](/en/learn/network/next-server/), you have to sign in all over again.
+
+## At a glance
+
+- If a server remembers a customer **only inside itself**, the next request has to reach that server too.
+- If the balancer writes the name of the chosen server in a cookie, it can keep sending the same customer to the same server. This is called a **sticky session**.
+- When that server goes down, being held there does not help. The memory is gone too.
+- Keep the memory in a store that all servers share, and any server will do.
+
+## Watch it work
+
+The customer's screen is at the top, the balancer below it, and the three rooms are the servers. A box on the way from the balancer to a server is something the customer clicked: the first is the sign-in, and the rest are numbered. The rounded label to the right of the screen is what the customer saw.
+
+The violet box in a room, "signed-in list", is the memory of the sign-in, and a dashed box means there is none. In "Memory outside" that memory is in the store below the servers, and a violet line leads to it from the server that writes or asks. The orange box to the left of the screen is the cookie written by the balancer, and the sign-in number, which goes along every time, is not drawn.
+
+Blue is a request from a customer the server knew. Red is a request from one it did not know, and a server that is off. A cross marks the server that is off, and green is the customer being known at the very end.
+
+<Scene of="back-to-the-same-server" />
+
+Four spots to watch.
+
+- [Step 1](?s=0&step=1#anim-1): the memory is in s1, but the request went to s2.
+- [Step 1](?s=1&step=1#anim-1): it would be the turn of s2, but the balancer reads the cookie and picks s1.
+- [Step 3](?s=1&step=3#anim-1): s1 is off, the cookie changes to `SRV=s2`, and the sign-in is gone.
+- [Step 3](?s=2&step=3#anim-1): s1 is off, but s2 asks the store and knows who this is.
+
+## What it means for a server to remember you
+
+HTTP [does not remember earlier requests](/en/learn/network/http-persistent-connections/). So when you sign in, the server makes up a number that nobody else could guess, hands it to you in a cookie, and notes whose number it is. The browser sends the number with the next request, and the server looks it up.
+
+The question is **where it was noted**. I had each server keep its notes in its own memory and handed out the requests in turn. These are the answers to one sign-in and six clicks.
+
+```text
+s1 hello kim
+s2 who are you?
+s3 who are you?
+s1 hello kim
+s2 who are you?
+s3 who are you?
+s1 hello kim
+```
+
+The same number was sent every time, but s2 and s3 had nothing noted. With a single server this fault never shows. It appears **the day you add servers**.
+
+## Held by a cookie
+
+A balancer that reads requests can add a cookie of its own to the answer. These two came with the answer to the sign-in.
+
+```text
+set-cookie: sid=s10107
+set-cookie: SRV=s1; path=/
+```
+
+The first is the number made up by the server, the second is the name of the server, written by the balancer. The next three clicks all went to s1, which knew the customer. Since cookies have to be read and written, this takes a [balancer that reads the letter](/en/learn/network/envelope-or-letter/).
+
+Then I switched s1 off and clicked again. Here are three lines from the answer.
+
+```text
+HTTP/1.1 401 Unauthorized
+set-cookie: SRV=s2; path=/
+s2 who are you?
+```
+
+The balancer sent the customer to s2 and corrected the cookie. Still, **the sign-in was gone.** A cookie takes you to where the memory is, but it does not protect the memory.
+
+> A balancer that does not know s1 is off follows the cookie and keeps knocking on s1. With the defaults, which include neither [health checks](/en/learn/network/taking-a-server-out/) nor a retry on another server, every click waited 3 seconds and then got a 503.
+
+It also gets in the way when you [drain a server on purpose](/en/learn/network/taking-a-server-out/). With s1 draining, six new customers without a cookie went to s2 and s3, three each, but the customer who was held kept going to s1. Only when everyone held there has left can you switch it off without anybody losing their sign-in.
+
+## Held by address
+
+When cookies cannot be used, the server is sometimes picked by [a sum](/en/learn/network/consistent-hashing/) over the customer's address. Forty customers with addresses of their own were split 12, 18 and 10 over three servers. But **forty who shared one address all went to s3**.
+
+Behind the router of a company or [an Internet provider](/en/learn/network/cgn/), many people share one outside address. The `ip_hash` of nginx uses only the first three parts of an IPv4 address, so neighbors who share those three end up on one server as well.
+
+It can go the other way too, when one person's address changes. Move from Wi-Fi to a mobile network and you have a different address, and if the sum now points to another server, you are signed out.
+
+Customers also move, and are signed out, when servers come and go. Unless told otherwise, `balance source` in HAProxy picks by a remainder: with 240 customers held at three servers, adding one sent 180 of them elsewhere at once, and draining one sent 160. [A sum that keeps its places](/en/learn/network/consistent-hashing/) brings that down to 67 and 75, but not to zero.
+
+## Memory outside
+
+Next, the servers kept their notes in a place all three can see, and the balancer took turns again. After a sign-in at s1 and six clicks, s2 and s3 answered `hello kim` every time as well.
+
+| | Kept in the server, customers held by a cookie | Kept in a shared store |
+|---|---|---|
+| When a server goes down | Customers held there sign in again | Another server carries on |
+| When a server is added | Only newcomers go to it | It takes a share of everyone at once |
+| When a server is drained | Wait for the held customers to leave | Wait for the requests at hand |
+| The price | Customers may be spread unevenly | Every request asks the store, and while the store is down, no server knows anyone |
+
+If you want to add and remove servers freely, the store is the better choice. Holding customers takes only settings on the balancer and no change to the program on the servers, so it helps when the memory cannot be moved out of them yet.
+
+> You can also put the whole memory into the cookie, signed so that it cannot be changed, and let the customer carry it. Any server will do then, as long as all of them check the signature with the same key. A signature only prevents changes, though: it neither hides what is inside nor stops an old cookie from being presented again.
+
+## Check yourself
+
+<Quiz questions={BACK_TO_THE_SAME_SERVER_QUIZ} />
+
+## Sources
+
+- HAProxy 3.0 [Starter Guide](https://www.haproxy.org/download/3.0/doc/intro.txt), section 2. The shopping cart example, the weakness of a sum over addresses, and why this is the strongest reason to use a balancer that reads requests.
+- HAProxy 3.0 [Configuration Manual](https://www.haproxy.org/download/3.0/doc/configuration.txt), `cookie` (`insert`, a cookie added by the balancer), `balance source`, `hash-type` (by default most customers move when the number of servers changes), `option persist` (unless told otherwise, a cookie that names a server the checks have found down leads to another one) and `option redispatch` (when on, a customer whose connection fails goes to another server in spite of the cookie), and [Management Guide](https://www.haproxy.org/download/3.0/doc/management.txt), `set server` (a draining server still takes customers who are held).
+- nginx [ngx_http_upstream_module](https://nginx.org/en/docs/http/ngx_http_upstream_module.html), `ip_hash`.
+- [RFC 6265](https://www.rfc-editor.org/rfc/rfc6265), section 3 (an example of a session number passed in a cookie), sections 8.3 and 8.4 (signing what a cookie holds, and why it usually holds only a number).
+- The answers come from a Docker container cut off from outside networks (HAProxy 3.0.11). The servers are a small test program that notes only numbers and names, which is why the numbers are so short, and a folder that all three can see stands in for the shared store. Health checks were off, and a request that could not connect was sent to another server. For picking by address, the test with forty customers used `hash-type consistent`, and the one with 240, with checks on, ran once with the default (`map-based`) and once with `consistent`.
