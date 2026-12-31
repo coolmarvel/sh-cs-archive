@@ -227,7 +227,7 @@ export function scenarios(locale: Locale): Scenario<DeadlockState>[] {
         : "T2 wants C and waits for T3. So far, all of them are freed once T3 is done.",
       ko
         ? "그런데 T3 이 A 를 고치려 합니다. T1 을 기다리게 되어 화살표가 한 바퀴 돌았습니다."
-        : "But then T3 wants A and has to wait for T1. Now the arrows go all the way round.",
+        : "But then T3 wants A and has to wait for T1. Now the arrows go all the way around.",
       ko
         ? "데이터베이스가 화살표를 따라가다 처음 자리로 돌아옵니다. 고리입니다."
         : "The database follows the arrows and ends up where it started. That is a cycle.",

@@ -139,7 +139,7 @@ export function scenarios(locale: Locale): Scenario<MazeState>[] {
           LENGTH + 1,
           ko
             ? "0 에 닿으면 S 입니다. 거꾸로 읽으면 S 에서 E 까지 열 걸음입니다."
-            : "The 0 is S. Read it the other way round, and you have the ten steps from S to E.",
+            : "The 0 is S. Read it the other way around, and you have the ten steps from S to E.",
         ),
       ],
     },

@@ -176,7 +176,7 @@ export function scenarios(locale: Locale): Scenario<LoopState>[] {
   ring.show(
     { heard: MEASURED.heard },
     "질문이 하나 더 나오면 도는 사본은 넷입니다. 이것이 브로드캐스트 폭풍입니다.",
-    "One more question, and four copies are going round. This is a broadcast storm.",
+    "One more question, and four copies are going around. This is a broadcast storm.",
   );
 
   const table = story(LINKS, true);
@@ -205,7 +205,7 @@ export function scenarios(locale: Locale): Scenario<LoopState>[] {
   table.show(
     {},
     "이때 B 가 A 에게 말을 보냅니다. S2 는 표를 믿고 S3 쪽으로 내보냅니다.",
-    "Now B sends something to A. S2 trusts its table and sends it towards S3.",
+    "Now B sends something to A. S2 trusts its table and sends it toward S3.",
   );
   const lost = table.crossing().find((c) => c.id === "reply")!;
   table.go();

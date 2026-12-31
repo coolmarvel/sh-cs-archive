@@ -142,7 +142,7 @@ export function scenarios(locale: Locale): Scenario<WslState>[] {
           1,
           ko
             ? "거꾸로도 됩니다. 윈도우 프로그램은 \\\\wsl$ 로 리눅스의 파일을 엽니다."
-            : "It works the other way round too: Windows programs reach Linux files through \\\\wsl$.",
+            : "It works the other way around too: Windows programs reach Linux files through \\\\wsl$.",
         ),
         gate(
           "linux",

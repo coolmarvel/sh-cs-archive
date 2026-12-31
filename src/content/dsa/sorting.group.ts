@@ -237,7 +237,7 @@ export const SORTING_GROUP: GroupEntry = group(
       title: { ko: "퀵 정렬: 기준은 제자리에 앉는다", en: "Quicksort: the pivot takes its seat" },
       summary: {
         ko: "나누기를 되풀이하는 정렬, 합치는 일이 없는 까닭, 병합 정렬과 거꾸로인 점, 층의 수와 견주는 횟수, 더 견주고도 빠른 까닭과 잰 시간, 약한 곳",
-        en: "Sorting by splitting over and over, why nothing has to be merged, how it is merge sort the other way round, the number of layers and comparisons, why it is faster despite more comparisons with measured times, and where it is weak",
+        en: "Sorting by splitting over and over, why nothing has to be merged, how it is merge sort the other way around, the number of layers and comparisons, why it is faster despite more comparisons with measured times, and where it is weak",
       },
       keywords: {
         ko: [

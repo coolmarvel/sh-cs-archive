@@ -97,7 +97,7 @@ export const WINDOWS_REPARSE_POINTS_QUIZ: readonly QuizQuestion[] = [
     choices: [
       {
         ko: "멈추지 않고 영영 돈다",
-        en: "It goes round for ever",
+        en: "It goes around forever",
       },
       {
         ko: "한도까지 따라가다 이름을 풀지 못했다는 오류를 낸다",

@@ -96,7 +96,7 @@ export function scenarios(locale: Locale): Scenario<CompareState>[] {
           { way: "deep", path: LONG },
           ko
             ? "깊이 우선으로 왼쪽을 먼저 보면 열여덟 걸음입니다. 돌아가는 길을 먼저 찾았습니다."
-            : "Depth-first, looking left first, finds one of eighteen. It met the long way round first.",
+            : "Depth-first, looking left first, finds one of eighteen. It met the long way around first.",
         ),
         f(
           { way: "deep", path: LUCKY },

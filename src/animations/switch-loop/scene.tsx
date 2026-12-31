@@ -8,7 +8,7 @@ import { Ring, Words, asWord, crossing, heardBy, ringPlaces, wordBox } from "./r
 import { SWITCHES, type Copy, type Side, type SwitchId } from "./ring";
 
 export default scene(
-  { ko: "스위치 고리: 모두에게 한 말이 돈다", en: "A switch loop: a broadcast going round" },
+  { ko: "스위치 고리: 모두에게 한 말이 돈다", en: "A switch loop: a broadcast going around" },
   { scenarios, describe },
   (s, v, ko) => {
     const at = ringPlaces(v);
@@ -18,7 +18,7 @@ export default scene(
     const sideName = (side: Side | null, self: SwitchId) => {
       if (side === null) return ko ? "모름" : "unknown";
       if (typeof side === "string") return ko ? `S${self} 의 포트` : `on S${self}`;
-      return ko ? `S${side} 쪽` : `towards S${side}`;
+      return ko ? `S${side} 쪽` : `toward S${side}`;
     };
     const right = (n: SwitchId) => s.place?.[n] === (n === 1 ? "a" : 1);
     const tones: Partial<Record<Side, Tone>> = {

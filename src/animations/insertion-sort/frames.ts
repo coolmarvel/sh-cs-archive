@@ -121,7 +121,7 @@ export function scenarios(locale: Locale): Scenario<InsertState>[] {
           0,
           ko
             ? "여섯 장 가운데 이웃한 4 와 3 만 뒤바뀌어 있습니다."
-            : "Among these six cards, only the neighbors 4 and 3 are the wrong way round.",
+            : "Among these six cards, only the neighbors 4 and 3 are the wrong way around.",
         ),
         f(
           b.steps[1].line,

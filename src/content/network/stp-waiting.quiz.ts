@@ -37,7 +37,7 @@ export const STP_WAITING_QUIZ: readonly QuizQuestion[] = [
         ko: "MAC 표를 채워서, 열자마자 모든 포트로 넘쳐 나가는 것을 줄이려고",
         en: "To fill the MAC table, so that fewer frames spill out of every port once it opens",
       },
-      { ko: "이웃의 동의를 받으려고", en: "To get the neighbour's agreement" },
+      { ko: "이웃의 동의를 받으려고", en: "To get the neighbor's agreement" },
     ],
     answer: 2,
     explanation: {
@@ -68,7 +68,7 @@ export const STP_WAITING_QUIZ: readonly QuizQuestion[] = [
     answer: 1,
     explanation: {
       ko: "제 선은 멀쩡하니 끊긴 줄 모릅니다. 이웃이 보낸 못한 알림은 버리고, 믿던 알림이 20초 동안 새로 오지 않아야 비로소 버립니다.",
-      en: "Its own cable is fine, so it notices nothing. It discards the neighbour's worse announcement, and gives up the one it trusts only after 20 seconds without a renewal.",
+      en: "Its own cable is fine, so it notices nothing. It discards the neighbor's worse announcement, and gives up the one it trusts only after 20 seconds without a renewal.",
     },
   },
   {

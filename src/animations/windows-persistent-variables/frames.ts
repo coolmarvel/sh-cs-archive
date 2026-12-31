@@ -116,7 +116,7 @@ export function scenarios(locale: Locale): Scenario<VariableState>[] {
           ko ? "환경 변수가 바뀌었다는 알림" : "message: the environment has changed",
           ko
             ? "바뀌었다는 알림이 돌고, 탐색기가 새 값을 읽어 둡니다. 옛 창은 여전히 모릅니다."
-            : "A message goes round, and File Explorer reads the new value. The old window still knows nothing.",
+            : "A message goes around, and File Explorer reads the new value. The old window still knows nothing.",
         ),
         route(
           opened,

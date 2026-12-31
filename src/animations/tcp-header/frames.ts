@@ -103,7 +103,7 @@ export function scenarios(locale: Locale): Scenario<TcpHeaderState>[] {
   add(
     "urgent",
     "빨간 칸은 급한 데이터, 회색은 보통 데이터입니다. 긴급 포인터가 그 경계를 가리킵니다.",
-    "Red blocks are urgent data, grey ones ordinary. The urgent pointer marks where urgent ends.",
+    "Red blocks are urgent data, gray ones ordinary. The urgent pointer marks where urgent ends.",
   );
   push(
     { cells: TCP, hero: null, compare: true },

@@ -260,7 +260,7 @@ export const ARRAYS_AND_LISTS_GROUP: GroupEntry = group(
       },
       summary: {
         ko: "앞 번호와 뒤 번호만 옮기는 큐, 나머지로 번호 돌리기, 두 번호가 같을 때 비었는지 찼는지 가르는 법, 양쪽에서 넣고 빼는 덱, 가득 찼을 때 고르는 길 넷",
-        en: "A queue that moves only its front and back numbers, going round with a remainder, telling empty from full when the two are equal, deques open at both ends, and four ways to go when it is full",
+        en: "A queue that moves only its front and back numbers, going around with a remainder, telling empty from full when the two are equal, deques open at both ends, and four ways to go when it is full",
       },
       keywords: {
         ko: [

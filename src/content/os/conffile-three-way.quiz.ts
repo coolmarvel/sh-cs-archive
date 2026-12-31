@@ -37,7 +37,7 @@ export const CONFFILE_THREE_WAY_QUIZ: readonly QuizQuestion[] = [
         ko: "내 것이 그대로이고, 새것은 버려진다",
         en: "Mine is unchanged, and the new one is gone",
       },
-      { ko: "설치가 취소된다", en: "The installation is cancelled" },
+      { ko: "설치가 취소된다", en: "The installation is canceled" },
     ],
     answer: 0,
     explanation: {

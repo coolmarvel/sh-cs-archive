@@ -19,6 +19,7 @@ import { ETHERNET_GROUP } from "./network/ethernet.group";
 import { SPANNING_TREE_GROUP } from "./network/spanning-tree.group";
 import { VLAN_GROUP } from "./network/vlan.group";
 import { NAT_GROUP } from "./network/nat.group";
+import { NAT_TRAVERSAL_GROUP } from "./network/nat-traversal.group";
 import { OSI_GROUP } from "./network/osi.group";
 import { SUBNET_GROUP } from "./network/subnet.group";
 import { ROUTING_PROTOCOLS_GROUP } from "./network/routing-protocols.group";
@@ -270,8 +271,8 @@ export const TOPICS: readonly Topic[] = [
         "internet",
         { ko: "인터넷 계층", en: "Internet layer" },
         {
-          ko: "IP 주소로 네트워크를 건너는 법: 헤더, 라우팅 표와 라우팅 프로토콜, 길이 여럿인 네트워크, NAT, ICMP",
-          en: "Crossing networks by IP address: the header, routing tables and routing protocols, networks with more than one path, NAT and ICMP",
+          ko: "IP 주소로 네트워크를 건너는 법: 헤더, 라우팅 표와 라우팅 프로토콜, 길이 여럿인 네트워크, NAT 와 그 너머의 상대, ICMP",
+          en: "Crossing networks by IP address: the header, routing tables and routing protocols, networks with more than one path, NAT and reaching peers behind it, and ICMP",
         },
         [
           IP_GROUP,
@@ -279,6 +280,7 @@ export const TOPICS: readonly Topic[] = [
           ROUTING_PROTOCOLS_GROUP,
           MANY_PATHS_GROUP,
           NAT_GROUP,
+          NAT_TRAVERSAL_GROUP,
           ICMP_GROUP,
           IP_FRAG_GROUP,
         ],

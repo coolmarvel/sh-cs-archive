@@ -75,7 +75,7 @@ export function scenarios(locale: Locale): Scenario<PathsState>[] {
           ["A", "C", "B", "D", "E"],
           ko
             ? "C 에서 B 로 돌아가면 넷을 건너지만 11분입니다. 가장 빠른 경로입니다."
-            : "Going round by C and then B takes four roads, but only 11 minutes. It is the fastest.",
+            : "Going around by C and then B takes four roads, but only 11 minutes. It is the fastest.",
         ),
         path(
           ["A", "B", "C", "D", "E"],

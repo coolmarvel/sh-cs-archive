@@ -8,10 +8,10 @@ export const BLOCKED_PORT_QUIZ: readonly QuizQuestion[] = [
       en: "S1 is the root. From S3, the direct cable to S1 costs 19, and going through S2 costs 4 plus 4. Which is the root port of S3?",
     },
     choices: [
-      { ko: "S2 쪽 포트", en: "The port towards S2" },
-      { ko: "S1 쪽 포트. 곧장 가는 길이다", en: "The port towards S1, the direct way" },
+      { ko: "S2 쪽 포트", en: "The port toward S2" },
+      { ko: "S1 쪽 포트. 곧장 가는 길이다", en: "The port toward S1, the direct way" },
       { ko: "둘 다", en: "Both" },
-      { ko: "번호가 작은 이웃 쪽 포트", en: "The port towards the neighbour with the smaller ID" },
+      { ko: "번호가 작은 이웃 쪽 포트", en: "The port toward the neighbor with the smaller ID" },
     ],
     answer: 0,
     explanation: {
@@ -33,7 +33,7 @@ export const BLOCKED_PORT_QUIZ: readonly QuizQuestion[] = [
     answer: 2,
     explanation: {
       ko: "막힌 포트는 데이터만 버립니다. 알림을 계속 읽어야 이웃의 길이 끊긴 것을 알고 포트를 열 수 있습니다.",
-      en: "A blocked port drops data only. It has to keep reading announcements to notice that a neighbour has lost its way, and to open again.",
+      en: "A blocked port drops data only. It has to keep reading announcements to notice that a neighbor has lost its way, and to open again.",
     },
   },
   {
@@ -42,15 +42,15 @@ export const BLOCKED_PORT_QUIZ: readonly QuizQuestion[] = [
       en: "Three switches form a triangle and every cable costs 4. The root is S2, and S1 has a smaller ID than S3. Which port is blocked?",
     },
     choices: [
-      { ko: "S1 의 S3 쪽 포트", en: "The port on S1 towards S3" },
-      { ko: "S3 의 S1 쪽 포트", en: "The port on S3 towards S1" },
-      { ko: "S3 의 S2 쪽 포트", en: "The port on S3 towards S2" },
+      { ko: "S1 의 S3 쪽 포트", en: "The port on S1 toward S3" },
+      { ko: "S3 의 S1 쪽 포트", en: "The port on S3 toward S1" },
+      { ko: "S3 의 S2 쪽 포트", en: "The port on S3 toward S2" },
       { ko: "S2 의 포트 가운데 하나", en: "One of the ports on S2" },
     ],
     answer: 1,
     explanation: {
       ko: "S1 과 S3 의 루트 포트는 S2 쪽입니다. 남은 선은 S1 과 S3 사이이고 비용이 4 로 같으니, 번호가 작은 S1 쪽이 지정 포트가 되고 S3 쪽이 막힙니다.",
-      en: "S1 and S3 both have their root ports towards S2. On the remaining cable between them both cost 4, so S1 with the smaller ID gets the designated port and the port on S3 is blocked.",
+      en: "S1 and S3 both have their root ports toward S2. On the remaining cable between them both cost 4, so S1 with the smaller ID gets the designated port and the port on S3 is blocked.",
     },
   },
   {

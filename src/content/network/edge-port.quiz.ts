@@ -33,7 +33,7 @@ export const EDGE_PORT_QUIZ: readonly QuizQuestion[] = [
       { ko: "포트가 배우기 상태라는 뜻이다", en: "The port is in the learning state" },
       {
         ko: "스위치 노릇을 하는 것이 꽂혔거나, 제가 보낸 BPDU 가 고리를 돌아온 것이다",
-        en: "Something acting as a switch is plugged in, or the switch's own BPDU came back round a loop",
+        en: "Something acting as a switch is plugged in, or the switch's own BPDU came back around a loop",
       },
     ],
     answer: 3,
@@ -50,10 +50,10 @@ export const EDGE_PORT_QUIZ: readonly QuizQuestion[] = [
     choices: [
       {
         ko: "이웃 스위치의 알림을 듣자마자 포트가 꺼진다",
-        en: "The port goes off as soon as it hears the neighbour's announcement",
+        en: "The port goes off as soon as it hears the neighbor's announcement",
       },
       { ko: "고리가 두 배로 빨리 끊긴다", en: "Loops are broken twice as fast" },
-      { ko: "이웃 스위치가 루트가 된다", en: "The neighbour becomes the root" },
+      { ko: "이웃 스위치가 루트가 된다", en: "The neighbor becomes the root" },
       { ko: "아무 일도 없다", en: "Nothing at all" },
     ],
     answer: 0,

@@ -288,7 +288,7 @@ export const MVCC_GROUP: GroupEntry = group(
       title: { ko: "트랜잭션 번호 한 바퀴와 얼리기", en: "Transaction ID wraparound and freezing" },
       summary: {
         ko: "약 43억 개인 번호가 고리처럼 도는 것, 반 바퀴가 지나면 줄이 보이지 않게 되는 까닭, 얼리기가 하는 일, 꺼 두어도 도는 청소, 남은 번호에 따른 경고와 거절, 쓰기가 막혔을 때 푸는 차례",
-        en: "How about 4.3 billion numbers go round like a ring, why a row becomes invisible after half a turn, what freezing does, the cleaning that runs even when turned off, warnings and refusals as numbers run out, and what to do when writes are refused",
+        en: "How about 4.3 billion numbers go around like a ring, why a row becomes invisible after half a turn, what freezing does, the cleaning that runs even when turned off, warnings and refusals as numbers run out, and what to do when writes are refused",
       },
       keywords: {
         ko: [

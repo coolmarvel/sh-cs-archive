@@ -136,7 +136,7 @@ export function scenarios(locale: Locale): Scenario<TopState>[] {
           { seen: 6, now: 5, heap: right, search: [0], away: 2 },
           ko
             ? "작은 값이 위에 있으면 맨 위 하나만 보면 됩니다. 그래서 거꾸로 둡니다."
-            : "With the smallest on top, one look at the top is enough. That is why it is this way round.",
+            : "With the smallest on top, one look at the top is enough. That is why it is this way around.",
         ),
       ],
     },

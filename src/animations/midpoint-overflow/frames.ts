@@ -102,7 +102,7 @@ export function scenarios(locale: Locale): Scenario<OverflowState>[] {
           "wrapped",
           ko
             ? "합은 35억이라 들어가지 않습니다. 반대쪽에서 이어져 약 -7억 9천만이 됩니다."
-            : "The sum is 3.5 billion and does not fit. It comes round from the other side: about -795 million.",
+            : "The sum is 3.5 billion and does not fit. It comes around from the other side: about -795 million.",
         ),
         at(
           32,

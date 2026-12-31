@@ -31,7 +31,7 @@ export const ROOT_BRIDGE_QUIZ: readonly QuizQuestion[] = [
       { ko: "비워 둔다", en: "Nothing. It leaves the field empty" },
       {
         ko: "이웃에게 물어본 루트의 번호",
-        en: "The number of the root, after asking a neighbour",
+        en: "The number of the root, after asking a neighbor",
       },
       { ko: "가장 큰 번호", en: "The largest possible number" },
       { ko: "제 번호", en: "Its own number" },

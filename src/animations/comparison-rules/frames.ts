@@ -164,7 +164,7 @@ export function scenarios(locale: Locale): Scenario<RuleState>[] {
           linksOf(nums, bySubtraction),
           ko
             ? "그래서 100 이 -100 보다 앞이라고 합니다. 가위바위보처럼 돌고 돕니다."
-            : "So 100 is said to come before -100. The rule goes round in circles, like rock, paper, scissors.",
+            : "So 100 is said to come before -100. The rule goes around in circles, like rock, paper, scissors.",
         ),
         f(
           nums,

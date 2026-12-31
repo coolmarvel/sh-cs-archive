@@ -91,7 +91,7 @@ export function scenarios(locale: Locale): Scenario<RingState>[] {
   const five = fill(none, "CDEFG");
   return [
     {
-      label: ko ? "돌려 쓰기" : "Going round",
+      label: ko ? "돌려 쓰기" : "Going around",
       frames: [
         frame(
           r0,
@@ -117,14 +117,14 @@ export function scenarios(locale: Locale): Scenario<RingState>[] {
           r3,
           ko
             ? "E 와 F 를 뒤에 넣었습니다. 5번 다음은 6번이 아니라 0번입니다. 뒤 번호가 돌아왔습니다."
-            : "E and F went in at the back. After 5 comes 0, not 6: the back number has gone round.",
+            : "E and F went in at the back. After 5 comes 0, not 6: the back number has gone around.",
           { touched: [4, 5], wrapped: true },
         ),
         frame(
           r5,
           ko
             ? "G 는 아까 비운 0번에 들어갑니다. 그래도 앞 번호부터 돌면 차례는 C D E F G 입니다."
-            : `G goes into cell 0, freed earlier. Going round from the front, the order is still ${list}.`,
+            : `G goes into cell 0, freed earlier. Going around from the front, the order is still ${list}.`,
           { touched: [0], wrapped: true },
         ),
       ],
@@ -143,7 +143,7 @@ export function scenarios(locale: Locale): Scenario<RingState>[] {
           all,
           ko
             ? "여섯 개를 넣어 가득 찼습니다. 뒤 번호가 한 바퀴 돌아 또 똑같이 2 입니다."
-            : "Six values went in, and it is full. The back number went all the way round to 2 again.",
+            : "Six values went in, and it is full. The back number went all the way around to 2 again.",
           { puzzle: true, wrapped: true, touched: [2, 3, 4, 5, 0, 1] },
         ),
         frame(

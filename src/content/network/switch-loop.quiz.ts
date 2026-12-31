@@ -22,7 +22,7 @@ export const SWITCH_LOOP_QUIZ: readonly QuizQuestion[] = [
     answer: 2,
     explanation: {
       ko: "사본 둘이 서로 반대로 계속 돌고, C 는 지나갈 때마다 듣습니다. 스위치는 본 프레임인지 기억하지 않으므로 스스로 멈추는 일이 없습니다.",
-      en: "Two copies keep going round in opposite directions, and C hears each pass. A switch does not remember frames it has seen, so nothing ever stops them.",
+      en: "Two copies keep going around in opposite directions, and C hears each pass. A switch does not remember frames it has seen, so nothing ever stops them.",
     },
   },
   {
@@ -74,7 +74,7 @@ export const SWITCH_LOOP_QUIZ: readonly QuizQuestion[] = [
     answer: 1,
     explanation: {
       ko: "IP 에는 라우터를 지날 때마다 줄어드는 TTL 이 있습니다. 이더넷 헤더에는 그런 칸이 없어서, 고리에 들어온 프레임은 끊어 줄 때까지 돕니다.",
-      en: "IP has a TTL that shrinks at every router. The Ethernet header has no such field, so a frame in a loop goes round until something breaks the loop.",
+      en: "IP has a TTL that shrinks at every router. The Ethernet header has no such field, so a frame in a loop goes around until something breaks the loop.",
     },
   },
   {

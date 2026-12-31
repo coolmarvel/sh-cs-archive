@@ -17,7 +17,7 @@ export const SPANNING_TREE_GROUP = group(
       },
       summary: {
         ko: "스위치를 고리로 이었을 때 도는 사본, 양쪽에서 들어와 틀리게 적히는 MAC 표, 예비 선을 두고 고리만 없애는 까닭",
-        en: "The copies that go round when switches form a loop, the MAC table that keeps getting it wrong, and why to keep the spare cable but not the loop",
+        en: "The copies that go around when switches form a loop, the MAC table that keeps getting it wrong, and why to keep the spare cable but not the loop",
       },
       keywords: {
         ko: [
@@ -93,7 +93,7 @@ export const SPANNING_TREE_GROUP = group(
       },
       summary: {
         ko: "루트로 가는 가장 싼 포트, 선마다 하나씩인 지정 포트, 어느 쪽도 아니어서 쉬는 포트와 선의 비용",
-        en: "The cheapest port towards the root, one designated port per cable, the port that gets neither job and rests, and what a cable costs",
+        en: "The cheapest port toward the root, one designated port per cable, the port that gets neither job and rests, and what a cable costs",
       },
       keywords: {
         ko: [
@@ -167,7 +167,7 @@ export const SPANNING_TREE_GROUP = group(
       title: { ko: "RSTP: 기다리지 않고 묻는다", en: "RSTP: asking instead of waiting" },
       summary: {
         ko: "바로 쓰는 예비 포트, 이웃에게 묻고 여는 제안과 동의, 50.9초가 0.02초 안으로 줄어드는 까닭",
-        en: "An alternate port used at once, the proposal and agreement between neighbours, and why 50.9 seconds shrink to under 0.02",
+        en: "An alternate port used at once, the proposal and agreement between neighbors, and why 50.9 seconds shrink to under 0.02",
       },
       keywords: {
         ko: [

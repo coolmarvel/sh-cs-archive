@@ -250,7 +250,7 @@ export function scenarios(locale: Locale): Scenario<ClosureState>[] {
         walk(
           [],
           "차리는 차례는 거꾸로입니다. 아무것도 안 기다려도 되는 쪽부터 차립니다.",
-          "They are configured the other way round: first the ones that wait for nothing.",
+          "They are configured the other way around: first the ones that wait for nothing.",
           {
             show: "order",
             said: { text: say("기대는 것이 먼저", "what is needed goes first"), ok: true },

@@ -65,7 +65,7 @@ export function scenarios(locale: Locale): Scenario<TownState>[] {
           2,
           ko
             ? "둘째 약국에서 또 한 바퀴 돌고, 칸마다 더 작은 수를 남깁니다."
-            : "Go round once more from the second one, and keep the smaller number in each cell.",
+            : "Go around once more from the second one, and keep the smaller number in each cell.",
         ),
         each(
           3,

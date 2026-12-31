@@ -11,6 +11,8 @@ import dynamic from "next/dynamic";
 import "@/components/stage";
 
 const SCENES = {
+  "a-door-that-moves": dynamic(() => import("./a-door-that-moves/scene")),
+  "a-relay-in-the-middle": dynamic(() => import("./a-relay-in-the-middle/scene")),
   "a-star": dynamic(() => import("./a-star/scene")),
   "address-in-use": dynamic(() => import("./address-in-use/scene")),
   "advisory-locks": dynamic(() => import("./advisory-locks/scene")),
@@ -220,6 +222,7 @@ const SCENES = {
   "joins-multiply-rows": dynamic(() => import("./joins-multiply-rows/scene")),
   "kill-targets-and-permissions": dynamic(() => import("./kill-targets-and-permissions/scene")),
   "knapsack-01": dynamic(() => import("./knapsack-01/scene")),
+  "knocking-from-both-sides": dynamic(() => import("./knocking-from-both-sides/scene")),
   "layer-protocols": dynamic(() => import("./layer-protocols/scene")),
   "link-state": dynamic(() => import("./link-state/scene")),
   "linked-list-nodes": dynamic(() => import("./linked-list-nodes/scene")),
@@ -257,6 +260,7 @@ const SCENES = {
   "multi-level-page-tables": dynamic(() => import("./multi-level-page-tables/scene")),
   "multicolumn-index": dynamic(() => import("./multicolumn-index/scene")),
   "mutex-basics": dynamic(() => import("./mutex-basics/scene")),
+  "my-outside-address": dynamic(() => import("./my-outside-address/scene")),
   "mysql-replication": dynamic(() => import("./mysql-replication/scene")),
   "nagle-delayed-ack": dynamic(() => import("./nagle-delayed-ack/scene")),
   "napt-ports": dynamic(() => import("./napt-ports/scene")),
@@ -454,6 +458,7 @@ const SCENES = {
   "tree-in-order": dynamic(() => import("./tree-in-order/scene")),
   "tree-neighbors-and-ranges": dynamic(() => import("./tree-neighbors-and-ranges/scene")),
   "tree-rotation": dynamic(() => import("./tree-rotation/scene")),
+  "trying-every-way": dynamic(() => import("./trying-every-way/scene")),
   "trylock-and-livelock": dynamic(() => import("./trylock-and-livelock/scene")),
   ttl: dynamic(() => import("./ttl/scene")),
   "two-condition-variables": dynamic(() => import("./two-condition-variables/scene")),

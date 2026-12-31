@@ -53,7 +53,7 @@ export const ROUTING_TABLE_QUIZ: readonly QuizQuestion[] = [
     answer: 2,
     explanation: {
       ko: "다음 홉은 직접 닿는 이웃이어야 한다. 203.0.113.1 은 다른 서브넷이라 그 주소로 바로 프레임을 보낼 수 없다. 나머지 셋은 같은 /24 안에 있다.",
-      en: "A next hop must be a neighbour you reach directly. 203.0.113.1 is in another subnet, so no frame can be sent straight to it. The other three are inside the same /24.",
+      en: "A next hop must be a neighbor you reach directly. 203.0.113.1 is in another subnet, so no frame can be sent straight to it. The other three are inside the same /24.",
     },
   },
   {

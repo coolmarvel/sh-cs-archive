@@ -185,7 +185,7 @@ export function scenarios(locale: Locale): Scenario<RapidState>[] {
     {},
     { cut: "12", gaps: ["near", "far"] },
     "0.02초도 끊기지 않았습니다. 시간을 재며 기다리던 일을 이웃에게 묻는 일로 바꾼 덕분입니다.",
-    "The gap stayed under 0.02 seconds, because asking the neighbour replaced the clock.",
+    "The gap stayed under 0.02 seconds, because asking the neighbor replaced the clock.",
   );
 
   return [

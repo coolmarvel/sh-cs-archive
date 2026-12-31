@@ -1,0 +1,112 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { MY_OUTSIDE_ADDRESS_QUIZ } from "./my-outside-address.quiz";
+
+Call someone from your desk at work, and their phone shows the main number of the company, not your extension. If you want to know which number it was, you ask the person who picked up: "What number did you see just now?"
+
+A computer behind a router is in the same position. The only address it knows is a [private one](/en/learn/network/private-addresses/) that works inside the home, while the address seen from outside is [written in by the router](/en/learn/network/nat-translation/) on the way out. So it **asks a server outside**.
+
+## At a glance
+
+- A computer behind a router does not know its own address and port as seen from outside.
+- Ask a server outside, and it copies **the source of the packet it received** into the body of its answer. This arrangement is called STUN.
+- Some routers edit the body too, so the address is written XORed with a fixed number.
+- What you learn belongs to the socket you asked with. It does not fit any other socket.
+
+## Watch it work
+
+From left to right at the top are A, the router and the server (with [the provider's NAT](/en/learn/network/cgn/) in between in the second scene), and the card below is the packet on its way. Its three rows are the source and the destination in the header, and the body. At the very bottom is the outside address A knows.
+
+A blue card is a question and a teal card is the server's answer. Orange is a row that was just changed, written or read, together with the device that did it, which also has a white outline. Green is the moment A finds out its outside address.
+
+"Why it is veiled" looks only at the four address bytes in the body of the answer. In both lines, starting from the right, you see what the server wrote, what came through the router, and the address A read. At the bottom is the rule the router follows, or the math behind the step.
+
+Here teal is a value just as the server wrote it, or the device the answer is at right now. Red is a spoiled value, green the address read correctly, and a dashed box a place nothing has reached yet. The value that was just written has a white outline, and orange, in the first step, marks the router that edits the body and its rule.
+
+<Scene of="my-outside-address" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): the router changes the source, and A does not see it happen.
+- [Step 5](?s=0&step=5#anim-1): the destination of the answer goes back to the inside address, while the address in the body stays.
+- [Step 4](?s=1&step=4#anim-1): with two NATs, A learns only the outermost address.
+- [Step 6](?s=2&step=6#anim-1): a veiled address survives even a router that edits the body.
+
+## Inside the question and the answer
+
+I asked a small test server from port 5000 and copied the bodies as they were. The question is 20 bytes long, the answer 32.
+
+```text
+ask     0001 0000 2112 a442 e457 b604 c8da 201f 20bc d60e
+answer  0101 000c 2112 a442 e457 b604 c8da 201f 20bc d60e
+        0020 0008 0001 329a e721 c06a
+```
+
+| Place | Value | Meaning |
+|---|---|---|
+| First 2 bytes | `0001`, `0101` | A question, and an answer that says it worked |
+| Next 2 bytes | `0000`, `000c` | The length without these first 20 bytes. The answer has 12 more |
+| Next 4 bytes | `2112 a442` | Always the same number (the magic cookie). It tells STUN apart from other protocols |
+| Next 12 bytes | from `e457` to `d60e` | A number the asker drew at random, to tell which question an answer belongs to |
+| Next 4 bytes of the answer | `0020 0008` | What follows is a veiled address (XOR-MAPPED-ADDRESS), 8 bytes long |
+| Next 2 bytes of the answer | `0001` | It is an IPv4 address |
+| Last 6 bytes of the answer | `329a e721 c06a` | The veiled port 5000 and address 198.51.100.40 |
+
+I caught the same answer on both sides of the router and compared the two. The destination in the header was different, but not one digit of these 32 bytes was.
+
+## The math behind the veil
+
+XOR compares two numbers bit by bit and writes 1 where they differ and 0 where they are the same. Do it once more with the same number, and **the first value comes back**. With 198, the first byte of the address (c6 in hexadecimal), it goes like this.
+
+```text
+first byte of the address   c6   1100 0110
+first byte of the cookie    21   0010 0001
+XOR of the two              e7   1110 0111
+XOR with 21 once more       c6   1100 0110
+```
+
+The port is combined with the first two bytes of the cookie. 5000 is 1388 in hexadecimal, and XORed with 2112 it becomes the 329a you saw in the answer. An IPv6 address is longer, so it is XORed with 16 bytes: the cookie followed by the random number of that question.
+
+The reason for all this is **routers that edit the body as well**. The first STUN specification had the address written as it was, but some routers looked for their own public address in the body and turned it into the inside one. A feature meant to help programs that carry addresses in the body wiped out the very address you wanted here.
+
+I imitated such a router and asked again. From the plain answer A read 192.168.0.10, and from the veiled one 198.51.100.40.
+
+> Everyone knows the cookie, so this is **not encryption**. It only keeps the value from looking like an address to a router, and anyone can read it by doing the same math.
+
+## How far the answer holds
+
+What the server told you is the address of **the packet this socket sent to this server**. The router I tested [keeps the port unless it is taken](/en/learn/network/napt-ports/), so a socket on inside port 5001 was 5001 outside as well, and another on 5002 was 5002. So ask with the very [socket](/en/learn/network/udp-sockets/) you are going to talk with.
+
+| You learn | You do not learn |
+|---|---|
+| The address and port written by the NAT closest to that server. For a server on the Internet, that is the outermost one | The address of any NAT closer to you |
+| The outside port of the socket you asked with | The outside port of any other socket |
+| The port that server sees | Whether others see the same port |
+
+The third row depends on the router. The one I tested showed the same port, 5001, to two servers, but [some routers use a different port for each destination](/en/learn/network/a-door-that-moves/). And if you stay silent after asking, [the entry in the router's table is deleted](/en/learn/network/nat-timeout/), and nothing sent to that address gets in anymore.
+
+> A "what is my IP" web page works the same way. It prints the source of the request the server received. But that is the address of that web connection, so it says nothing about the port of any other socket.
+
+## Asking from the command line
+
+coturn, a program used as a STUN server, comes with a command that asks. Asking the server in my test network printed the same line twice.
+
+```bash
+$ turnutils_stunclient 192.0.2.60
+0: : IPv4. UDP reflexive addr: 198.51.100.40:35463
+0: : IPv4. UDP reflexive addr: 198.51.100.40:35463
+```
+
+`reflexive` is about how you look to others, like your image in a mirror. The specification calls an outside address learned this way a **reflexive transport address**. Unless told otherwise, the server listens on port 3478.
+
+## Check yourself
+
+<Quiz questions={MY_OUTSIDE_ADDRESS_QUIZ} />
+
+## Sources
+
+- [RFC 8489](https://www.rfc-editor.org/rfc/rfc8489) (STUN, 2020), section 2 (the server copies the source into the body, and only the address of the outermost NAT is learned), 5 (the 20-byte header and the magic cookie), 8.1 (port 3478) and 14.2 (how and why the address is XORed).
+- [RFC 5780](https://www.rfc-editor.org/rfc/rfc5780) (an experimental specification, 2010), section 3.6 (routers that look for addresses in the body and rewrite those that are in their table).
+- [turnutils_stunclient(1)](https://manpages.debian.org/trixie/coturn/turnutils_stunclient.1.en.html). The output is from coturn 4.6.1.
+- The values come from a Docker container with no outside network, where a PC, a router and a server were connected with Linux network namespaces. The question and the answer were written by a small test program made for this lesson.
+- Port 25229 in the scene with two NATs comes from a provider's NAT set to draw its ports at random (`random`). Without that setting, the port changed only when another home was already using the same one.
+- The router that edits the body was imitated with a single nftables rule: if its own outside address is found at a fixed place in the answer, it becomes 192.168.0.10. This rule does not repair the [UDP checksum](/en/learn/network/nat-checksum/), so in this test the server left the checksum empty. With a rule that repairs it too, A read the same addresses.

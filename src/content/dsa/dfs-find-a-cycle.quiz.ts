@@ -33,7 +33,7 @@ export const DFS_FIND_A_CYCLE_QUIZ: readonly QuizQuestion[] = [
     answer: 2,
     explanation: {
       ko: "D 에서 A 로 돌아가면 A, B, D 를 돌아 제자리다. 나머지 셋은 하나를 더해 봐도 제자리로 돌아오는 길이 없다.",
-      en: "From D back to A, we can go round A, B and D. With any one of the other three, there is still no way back.",
+      en: "From D back to A, we can go around A, B and D. With any one of the other three, there is still no way back.",
     },
   },
   {

@@ -79,7 +79,7 @@ export const SPLITTING_A_SUBNET_QUIZ: readonly QuizQuestion[] = [
     answer: 2,
     explanation: {
       ko: "앞 25비트가 같아야 한다. 128 은 10, 192 는 11 로 시작해 첫 비트가 같으므로 192.0.2.128/25 로 묶인다. 64 와 128 은 이웃이지만 01 과 10 이라 첫 비트가 다르다.",
-      en: "The first 25 bits must agree. 128 starts with 10 and 192 with 11, so the first bit is the same and they join into 192.0.2.128/25. 64 and 128 are neighbours, but 01 and 10 differ in the first bit.",
+      en: "The first 25 bits must agree. 128 starts with 10 and 192 with 11, so the first bit is the same and they join into 192.0.2.128/25. 64 and 128 are neighbors, but 01 and 10 differ in the first bit.",
     },
   },
 ];

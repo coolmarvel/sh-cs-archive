@@ -136,7 +136,7 @@ export function scenarios(locale: Locale): Scenario<HappyState>[] {
   slow.push(
     slow.at(0),
     "이번에는 IPv6 길이 멀리 돌아갑니다. 왕복이 250 ms 입니다. IPv4 는 100 ms 입니다.",
-    "This time the IPv6 path takes a long way round: 250 ms there and back, against 100 ms for IPv4.",
+    "This time the IPv6 path takes a long way around: 250 ms there and back, against 100 ms for IPv4.",
   );
   slow.push(
     slow.at(HEAD_START),

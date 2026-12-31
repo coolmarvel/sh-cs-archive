@@ -103,7 +103,7 @@ export function scenarios(locale: Locale): Scenario<CubicBbrState>[] {
   draw(
     { cubic: [2, 4] },
     "CUBIC 은 잃은 자리 가까이까지 성큼 갑니다. 4초 만에 947 입니다.",
-    "CUBIC strides back towards the place of the loss: 947 after only 4 s.",
+    "CUBIC strides back toward the place of the loss: 947 after only 4 s.",
   );
   draw(
     { cubic: [6, 8] },

@@ -122,7 +122,7 @@ function draw(s: RingState, v: StageView, ko: boolean) {
 }
 
 export default scene(
-  { ko: "배열을 돌려 쓰는 큐", en: "A queue that goes round an array" },
+  { ko: "배열을 돌려 쓰는 큐", en: "A queue that goes around an array" },
   { scenarios, describe },
   draw,
 );

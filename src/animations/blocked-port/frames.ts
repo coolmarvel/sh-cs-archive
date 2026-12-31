@@ -136,7 +136,7 @@ export function scenarios(locale: Locale): Scenario<TreeState>[] {
       },
     },
     "S2 와 S3 은 루트로 가는 가장 싼 포트를 하나씩 고릅니다. 이것이 루트 포트입니다.",
-    "S2 and S3 each pick their cheapest port towards the root. That is the root port.",
+    "S2 and S3 each pick their cheapest port toward the root. That is the root port.",
   );
   even.show(
     {
@@ -182,7 +182,7 @@ export function scenarios(locale: Locale): Scenario<TreeState>[] {
   even.show(
     even.go(),
     "B 와 C 가 한 번씩 듣습니다. S2 는 S3 쪽으로도 하나 내보냅니다.",
-    "B and C hear it once each. S2 sends one more towards S3.",
+    "B and C hear it once each. S2 sends one more toward S3.",
   );
   even.show(
     even.go(),
@@ -229,7 +229,7 @@ export function scenarios(locale: Locale): Scenario<TreeState>[] {
       },
     },
     "선마다 루트에 가까운 쪽이 지정 포트입니다. S1 의 두 포트와 S2 의 S3 쪽 포트입니다.",
-    "On each cable the end nearer the root is designated: both of S1's, and S2's towards S3.",
+    "On each cable the end nearer the root is designated: both of S1's, and S2's toward S3.",
   );
   slow.show(
     { fresh: slow.decide("31") },

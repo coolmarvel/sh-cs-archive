@@ -268,7 +268,7 @@ const draw = (s: WrapState, v: StageView, ko: boolean) =>
   s.kind === "ring" ? drawRing(s, v, ko) : drawAge(s, v, ko);
 
 export default scene(
-  { ko: "고리처럼 도는 번호와 얼리기", en: "Numbers that go round, and freezing" },
+  { ko: "고리처럼 도는 번호와 얼리기", en: "Numbers that go around, and freezing" },
   { scenarios, describe },
   draw,
 );

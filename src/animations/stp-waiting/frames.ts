@@ -127,7 +127,7 @@ export function scenarios(locale: Locale): Scenario<WaitState>[] {
     "c",
     EVERY,
     "그사이 S1 이 루트가 되고 S3 의 S2 쪽 포트가 막힙니다. 여기까지는 몇 초면 됩니다.",
-    "Meanwhile S1 becomes the root and S3's port towards S2 is blocked. That takes seconds.",
+    "Meanwhile S1 becomes the root and S3's port toward S2 is blocked. That takes seconds.",
     { ports: settled },
   );
   boot.show(
@@ -161,7 +161,7 @@ export function scenarios(locale: Locale): Scenario<WaitState>[] {
     "c",
     [SPARE],
     "평소 모습입니다. C 의 말은 S1 로 곧장 가고, S3 의 S2 쪽 포트는 막혀 있습니다.",
-    "A normal day. C's words go straight to S1, and S3's port towards S2 stays blocked.",
+    "A normal day. C's words go straight to S1, and S3's port toward S2 stays blocked.",
   );
   near.show(
     0,
@@ -230,7 +230,7 @@ export function scenarios(locale: Locale): Scenario<WaitState>[] {
     "b",
     [SPARE],
     "20 더하기 15 더하기 15 입니다. 이웃에게 묻지 않고 시간으로만 안전을 확인한 값입니다.",
-    "That is 20 + 15 + 15: the price of using only time, and never asking the neighbour.",
+    "That is 20 + 15 + 15: the price of using only time, and never asking the neighbor.",
     { rows: [0, 1, 2] },
   );
 

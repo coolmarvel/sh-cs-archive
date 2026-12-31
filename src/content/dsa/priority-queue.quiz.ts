@@ -42,7 +42,7 @@ export const PRIORITY_QUEUE_QUIZ: readonly QuizQuestion[] = [
     answer: 0,
     explanation: {
       ko: "정렬해 두면 꺼내기는 쉽지만 넣기가 비싸다. 아무렇게나 두면 반대가 된다. 힙은 그 사이에서 둘 다 싸게 한다.",
-      en: "Sorted, taking out is easy but adding is expensive. In any order, it is the other way round. A heap lies in between and keeps both cheap.",
+      en: "Sorted, taking out is easy but adding is expensive. In any order, it is the other way around. A heap lies in between and keeps both cheap.",
     },
   },
   {

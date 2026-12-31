@@ -11,7 +11,7 @@ export const RSTP_QUIZ: readonly QuizQuestion[] = [
       { ko: "예비 포트는 데이터를 나르지 않는다", en: "An alternate port never carries data" },
       {
         ko: "이웃이 미리 동의해 두었다",
-        en: "The neighbour gave its agreement in advance",
+        en: "The neighbor gave its agreement in advance",
       },
       {
         ko: "쓰던 길이 이미 끊겨서, 열어도 루트로 가는 길이 하나뿐이다",
@@ -54,7 +54,7 @@ export const RSTP_QUIZ: readonly QuizQuestion[] = [
       { ko: "max age 를 1초로 줄였다", en: "The max age was cut to 1 second" },
       {
         ko: "늘 알려 주던 이웃이 전보다 못한 소식을 보내면 바로 받아들인다",
-        en: "Worse news from the neighbour it relies on is accepted at once",
+        en: "Worse news from the neighbor it relies on is accepted at once",
       },
       { ko: "BPDU 를 더 빠른 선으로 보낸다", en: "BPDUs travel over a faster cable" },
       {
@@ -65,7 +65,7 @@ export const RSTP_QUIZ: readonly QuizQuestion[] = [
     answer: 1,
     explanation: {
       ko: "처음 방식은 못한 알림을 버리고 옛 알림을 20초까지 믿었습니다. RSTP 는 그 이웃의 사정이 바뀐 것으로 보고 곧바로 제가 아는 루트를 알려 줍니다.",
-      en: "The original discarded the worse news and trusted the old for up to 20 seconds. RSTP takes it to mean that the neighbour's situation has changed, and replies with the root it knows.",
+      en: "The original discarded the worse news and trusted the old for up to 20 seconds. RSTP takes it to mean that the neighbor's situation has changed, and replies with the root it knows.",
     },
   },
   {
@@ -88,7 +88,7 @@ export const RSTP_QUIZ: readonly QuizQuestion[] = [
     answer: 3,
     explanation: {
       ko: "빠른 길은 이웃의 동의가 있어야 열립니다. PC 는 대답하지 않으니, 이 포트가 엣지 포트라고 미리 알려 주어야 바로 열립니다.",
-      en: "The fast way needs the neighbour's agreement, and a PC never answers. The switch has to be told in advance that this is an edge port.",
+      en: "The fast way needs the neighbor's agreement, and a PC never answers. The switch has to be told in advance that this is an edge port.",
     },
   },
 ];

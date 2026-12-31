@@ -39,7 +39,7 @@ export const DFS_ONE_WAY_DOWN_QUIZ: readonly QuizQuestion[] = [
     answer: 2,
     explanation: {
       ko: "A 에서 B 로 먼저 들어가고, 거기서 C, D 로 이어진다. D 는 A 의 바로 옆이지만 돌아서 세 걸음 만에 닿는다.",
-      en: "From A we go into B first, and on to C and D from there. D is right next to A, but we get to it the long way round, in three steps.",
+      en: "From A we go into B first, and on to C and D from there. D is right next to A, but we get to it the long way around, in three steps.",
     },
   },
   {

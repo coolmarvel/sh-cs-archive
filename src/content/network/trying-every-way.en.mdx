@@ -1,0 +1,105 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { TRYING_EVERY_WAY_QUIZ } from "./trying-every-way.quiz";
+
+To a friend who really has to reach you, you give your home number, your cell phone and your office number. The friend tries them one after another, nearest first, and talks on the one that is answered. Which one that will be, nobody knows before calling.
+
+It is the same for two people behind routers. They may be in the same home, in two homes where [knocking opens a path](/en/learn/network/knocking-from-both-sides/), or in two homes that need [a relay](/en/learn/network/a-relay-in-the-middle/).
+
+So instead of deciding in advance, they **list every way that might work and knock on all of them**. This procedure is called ICE.
+
+## At a glance
+
+- Each side collects the addresses where the other might reach it: the inside address, the outside address and a place on a relay.
+- The two swap their lists and knock from both sides.
+- One of those that answered is picked. Near ones are tried first, so if there is a direct path, it is usually the one chosen.
+- After that they still ask now and then, and stop sending if there is no answer for 30 seconds.
+
+## Watch it work
+
+The two tables in "Gathering" are the lists each side has collected. In the last step the two lists change places. In the other two scenes the table holds the three addresses of B that A will knock on, with the answer in the rightmost column.
+
+Blue is what A sends, purple what B sends, and teal is the server when it sends or hands over something. Orange is a row that was just written and the one who wrote it, or a row still being asked. Red with a cross was dropped or got no answer, and what vanishes at the end of a dotted red line is a packet with nowhere to go outside.
+
+Green is whoever received something, a path that works, and the lists once they are swapped. The row picked at the end has a white outline, and the other rows are faded.
+
+<Scene of="trying-every-way" />
+
+Four spots to watch.
+
+- [Step 4](?s=0&step=4#anim-1): once the lists are swapped, each side has three addresses to knock on.
+- [Step 4](?s=1&step=4#anim-1): having received B's packet, A does not wait but knocks again at once. That is why the answer comes so soon.
+- [Step 2](?s=2&step=2#anim-1): if both doors move, the outside address is dropped whichever side knocks.
+- [Step 3](?s=2&step=3#anim-1): what is sent to the place on the relay gets in. B has allowed A's address there beforehand, and a permission does not look at the port.
+
+## Three kinds of row in the list
+
+The specification calls a row of the list a **candidate** and gives each a score, its priority. Each of my candidates is paired with each of the other side's, and the pair with the highest value computed from the two scores is tried first.
+
+| Candidate | How it is found | Type value | Score |
+|---|---|---|---|
+| Inside address (`host`) | Read from its own network card | 126 | 2,130,706,431 |
+| Outside address (`srflx`) | [Ask a server outside](/en/learn/network/my-outside-address/) | 100 | 1,694,498,815 |
+| Place on a relay (`relay`) | Get a place on a relay | 0 | 16,777,215 |
+
+The score is the type value times 16,777,216, plus 16,777,215. The part that is added is there to order several network cards, and with a single card it is the same for all three. So the order is decided by **the type value**, a number the specification recommends.
+
+The names in parentheses are the ones used when the list is written down (RFC 8839). You will meet them in the logs of programs that make calls, too.
+
+In the picture one server tells the addresses, lends out places and even passes on the lists. In practice these can be different servers. How the lists are passed on is not something ICE decides.
+
+## In practice it is denser
+
+The picture knocks one at a time to keep things clear. This is what really happens.
+
+1. A's packets leave from only two spots, its own socket and its place on the relay. What shows up with the outside address left from that socket, too. So with the three addresses of the other side there are **six pairs**, not nine, and the picture shows three of them.
+2. It does not wait for an answer but goes on to the next pair after a short pause, 50 ms by default in the specification.
+3. The knock is the same STUN question that is used to ask for an outside address. It is sent from the very socket the voice will use, and an answer means that the path works both ways.
+4. When something from the other side arrives on a pair still being asked, it knocks **again at once**, because the other side has just opened its own door by knocking.
+
+Knocking can also reveal an address that was not on the list. If A's door moves but B's router looks only at the address, B adds the spot A's packet really came from as a new candidate.
+
+## Connecting ten times each
+
+I ran the same ICE program on both sides, moved the two around, and connected them ten times in each position. In terms of the [four kinds of router](/en/learn/network/a-door-that-moves/), the four rows with two homes are kinds 3 and 3, 4 and 2, 4 and 3, and 4 and 4.
+
+| Where the two are | Path picked | Time until A was connected |
+|---|---|---|
+| Same home | Inside address, 10 times | 1 to 2 ms |
+| B has a public address | Direct, 10 times | 1 ms |
+| Two homes, doors stay | Direct, 10 times | 22 to 52 ms |
+| Two homes, only A's door moves, B's side checks the address only | Direct 8 times, relay 2 times (varies) | 21 to 22 ms, 84 ms |
+| Two homes, only A's door moves, B's side checks the port too | Relay, 10 times | 84 to 93 ms |
+| Two homes, both doors move | Relay, 10 times | 105 to 115 ms |
+
+The relay comes late, but not because it is far away. There is no distance in this network; the program knocks on one pair every 20 ms, so it simply gets to the pairs at the end of the line later.
+
+The counts in the fourth row change every time: in further rounds of ten, 3 to 6 were direct. If A's first knock arrives before B has knocked, it is dropped, and since B's knock cannot find A's moved door, nothing tells A when to try again. While A waits half a second, the relay succeeds first.
+
+In my first trials, even two homes whose doors stay ended up on the relay four times out of ten (five and seven when I repeated it). The program waited half a second before knocking again although it had received something from the other side, and meanwhile the relay succeeded. When I made it knock **again at once**, as the specification says, all ten connected directly.
+
+## After the choice
+
+The choice is made by one of the two, normally the side that started. It picks a pair that answered and tells the other side, and that settles the path. How long to keep knocking before choosing is not laid down in the specification: choose early and you connect early, but you may miss a better path.
+
+The program in the experiment settles at once on the first pair that answers. The two relayed calls in the fourth row are the ones that missed a better path: with the relay taken away, all 24 tries in the same position connected directly, 10 of them after a little more than half a second.
+
+Once connected, they keep asking every 4 to 6 seconds. If the other side has disappeared, sending on would mean pouring traffic onto someone who does not want it, so they stop **after 30 seconds without an answer**. The rule comes from a specification added to ICE (RFC 7675), and calls in a web browser (WebRTC) have to follow it.
+
+When I cut the path in the middle of a call, the program in the experiment stopped by itself 30 to 36 seconds after the last answer. Instead of timing 30 seconds, it counts six questions without an answer.
+
+There is also a way to connect sooner. Instead of waiting until the list is complete, each side sends every address as soon as it finds it, and knocking begins with that one (Trickle ICE).
+
+> The lists that are swapped contain your inside and outside addresses, so even an address you meant to hide with a VPN may show up. That is why calls in a web browser (WebRTC) are not allowed to collect the addresses of all network cards without the user's consent (RFC 8828). In Chromium, which Chrome is built on, letting the page use the microphone or the camera counts as that consent, and without it a made-up name (`.local`) is written in place of the inside address.
+
+## Check yourself
+
+<Quiz questions={TRYING_EVERY_WAY_QUIZ} />
+
+## Sources
+
+- [RFC 8445](https://www.rfc-editor.org/rfc/rfc8445) (ICE, 2018), sections 2 (candidates, knocking, choosing), 5.1.2 (the score and the type values), 6.1.1 (who chooses), 6.1.2.3 and 6.1.2.4 (the order of the pairs, and why only six remain), 7.2.1 (allowing the other side at your place beforehand), 7.3.1.3 (addresses not on the list), 7.3.1.4 (knocking again at once), 8.1.1 (when to choose is left open), 14.2 (50 ms by default) and 19.1 (addresses that are revealed).
+- [RFC 7675](https://www.rfc-editor.org/rfc/rfc7675), section 5.1 (asking after the connection, and the 30 seconds), and [RFC 8827](https://www.rfc-editor.org/rfc/rfc8827), section 4.4 (calls in a web browser use these questions). [RFC 8838](https://www.rfc-editor.org/rfc/rfc8838) (Trickle ICE). [RFC 8839](https://www.rfc-editor.org/rfc/rfc8839), section 5.1 (the names of the candidates). [RFC 8828](https://www.rfc-editor.org/rfc/rfc8828), section 5.2 (which addresses a web browser may collect). [The source of Chromium 160](https://github.com/chromium/chromium/blob/160.0.8195.19/third_party/blink/renderer/platform/p2p/filtering_network_manager.cc) (the microphone or camera permission and the made-up names; the lists I got out of that version showed the same).
+- The values come from a Docker container with no outside network, where the ICE program aioice 0.10.1 and the relay coturn 4.6.1 ran in two homes built with Linux network namespaces. The lists were swapped through files.
+- The values in the table, and those from repeating its fourth row, were measured after adding the "knock again at once" of section 7.3.1.4 to this program. The "four times out of ten", its two repeats, and the test where the path was cut come from the unchanged program.
+- The test where the path was cut connected eight calls and cut them all at once, three times over, which gave 48 stopping times from the two sides.
+- When both doors moved, this program went through the places of both sides. It recognizes only what is wrapped with a number, so it misses what a peer whose door has moved sends straight to its place. By the specification, one place is enough, as the previous lesson showed.
