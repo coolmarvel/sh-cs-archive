@@ -53,9 +53,11 @@ const SAMPLES = [
 const foreign = (value: unknown) =>
   (JSON.stringify(value).match(/[가-힣]+/g) ?? []).filter((word) => !SAMPLES.includes(word));
 
-/** 풀리지 않은 글자 틀(`${s.link}`)이나 빈 값이 그대로 보이는 글. 셸의 `${HOME}` 에는 점과 괄호가 없다 */
+/** 풀리지 않은 글자 틀(`${s.link}`)이나 빈 값이 그대로 보이는 글. 셸의 `${HOME}` 과 배열 `${opts[@]}` 는 걸지 않는다 */
 const leaks = (value: unknown) =>
-  JSON.stringify(value).match(/\$\{\w+[.([][^}]*\}|\bundefined\b|\bNaN\b|\[object \w+\]/g) ?? [];
+  JSON.stringify(value).match(
+    /\$\{\w+(?!\[[@*]\])[.([][^}]*\}|\bundefined\b|\bNaN\b|\[object \w+\]/g,
+  ) ?? [];
 
 const gap = (p: Point, q: Point) => Math.hypot(p.x - q.x, p.y - q.y);
 

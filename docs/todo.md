@@ -47,6 +47,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 ## P4 - 아이디어
 
+- [ ] 셸이 한 줄을 읽는 법 레슨에서 문서로만 확인한 것을 실제로 보기: 맥의 zsh 와 BSD 의 `rm`, `find`, `xargs`(리눅스의 zsh 5.9 와 GNU 의 도구로 봄), busybox 의 `sh` 를 쓰는 작은 이미지에서 같은 줄 - `src/content/os/{values-split-again,when-no-name-matches,names-that-look-like-options,carrying-arguments-whole}.*.mdx`
 - [ ] 실행 계획 레슨에서 문서로만 확인한 것을 실제로 보기: SQL Server 의 파라미터 스니핑과 한 문장에 계획 여럿 두기, 저장 장치에서 읽을 때의 `random_page_cost`(표를 모두 메모리에 올려 쟀음) - `src/content/db/one-plan-for-every-value.*.mdx`, `adding-up-the-cost.*.mdx`
 - [ ] 바이트를 한 줄로 그리는 옛 장면(글자에 번호 붙이기, 번호를 바이트로 적기, 선 위의 바이트 등)을 새 부품 `Cells` 로 모으기. 그림이 그대로일 때만 - `src/components/stage/cells.tsx`
 - [ ] 번호를 바이트로 적기 레슨에서 문서로만 확인한 것을 실제로 보기: 맥의 파일 이름(APFS, HFS+), 엑셀에서 바로 연 UTF-8 CSV - `src/content/network/one-letter-many-code-points.*.mdx`, `byte-order-mark.*.mdx`

@@ -57,6 +57,7 @@ import { LINUX_INODE_LINKS_GROUP } from "./os/linux-inode-links.group";
 import { LINUX_FD_PIPES_GROUP } from "./os/linux-fd-pipes.group";
 import { LINUX_SIGNALS_GROUP } from "./os/linux-signals.group";
 import { LINUX_ENVIRONMENT_GROUP } from "./os/linux-environment.group";
+import { LINUX_SHELL_LINE_GROUP } from "./os/linux-shell-line.group";
 import { LINUX_USERS_GROUP } from "./os/linux-users.group";
 import { LINUX_PACKAGES_GROUP } from "./os/linux-packages.group";
 import { SYSTEMD_GROUP } from "./os/systemd.group";
@@ -182,10 +183,10 @@ export const TOPICS: readonly Topic[] = [
             "shell",
             { ko: "셸", en: "The shell" },
             {
-              ko: "셸이 명령을 찾아 띄우는 법과 프로그램에 건네는 환경 변수",
-              en: "How the shell finds and starts commands, and the environment variables it hands to programs",
+              ko: "셸이 친 줄을 읽고 명령을 찾아 띄우는 법과 프로그램에 건네는 환경 변수",
+              en: "How the shell reads a line, finds and starts commands, and the environment variables it hands to programs",
             },
-            [LINUX_ENVIRONMENT_GROUP],
+            [LINUX_ENVIRONMENT_GROUP, LINUX_SHELL_LINE_GROUP],
           ),
           group(
             "users",

@@ -40,9 +40,9 @@ describe("홈 표 줄 합치기", () => {
 
   it("묶음 페이지(depth 1): 리눅스 페이지의 단원은 파일 시스템, 입출력, 프로세스와 시그널, 셸, 사용자, 패키지, 시스템, 그 아래는 없다", () => {
     const linux = homeRows(sectionLessons(findSection("os", ["linux"])!), 1);
-    // 파일 시스템 16편 + 입출력 5편 + 프로세스와 시그널 15편(시그널 6 + fork 9) + 셸 8편 + 사용자 9편 + 패키지 10편 + 시스템 23편(systemd 11 + cron 12) = 86편
-    const units = [16, 5, 15, 8, 9, 10, 23];
-    expect(linux).toHaveLength(86);
+    // 파일 시스템 16편 + 입출력 5편 + 프로세스와 시그널 15편(시그널 6 + fork 9) + 셸 16편(환경 변수 8 + 한 줄을 읽는 법 8) + 사용자 9편 + 패키지 10편 + 시스템 23편(systemd 11 + cron 12) = 94편
+    const units = [16, 5, 15, 16, 9, 10, 23];
+    expect(linux).toHaveLength(94);
     expect(linux[0].unit?.title.ko).toBe("파일 시스템");
     expect(linux[0].rest.map((g) => g.title.ko)).toEqual(["리눅스 디렉터리와 마운트"]);
     expect(linux[5].rest.map((g) => g.title.ko)).toEqual(["리눅스 파일 권한과 umask"]);
@@ -55,14 +55,15 @@ describe("홈 표 줄 합치기", () => {
     expect(linux[21].unit?.title.ko).toBe("프로세스와 시그널");
     expect(linux[36].unit?.title.ko).toBe("셸");
     expect(linux[36].rest.map((g) => g.title.ko)).toEqual(["환경 변수와 PATH"]);
-    expect(linux[44].unit?.title.ko).toBe("사용자");
-    expect(linux[44].rest.map((g) => g.title.ko)).toEqual(["사용자, 그룹, sudo"]);
-    expect(linux[53].unit?.title.ko).toBe("패키지");
-    expect(linux[53].rest.map((g) => g.title.ko)).toEqual(["apt 와 의존성"]);
+    expect(linux[44].rest.map((g) => g.title.ko)).toEqual(["셸이 한 줄을 읽는 법"]);
+    expect(linux[52].unit?.title.ko).toBe("사용자");
+    expect(linux[52].rest.map((g) => g.title.ko)).toEqual(["사용자, 그룹, sudo"]);
+    expect(linux[61].unit?.title.ko).toBe("패키지");
+    expect(linux[61].rest.map((g) => g.title.ko)).toEqual(["apt 와 의존성"]);
     // 시스템 단원은 systemd 묶음 11편과 cron 묶음 12편
-    expect(linux[63].unit?.title.ko).toBe("시스템");
-    expect(linux[63].rest.map((g) => g.title.ko)).toEqual(["systemd 와 유닛"]);
-    expect(linux[74].rest.map((g) => g.title.ko)).toEqual(["예약 작업: cron 과 timer"]);
+    expect(linux[71].unit?.title.ko).toBe("시스템");
+    expect(linux[71].rest.map((g) => g.title.ko)).toEqual(["systemd 와 유닛"]);
+    expect(linux[82].rest.map((g) => g.title.ko)).toEqual(["예약 작업: cron 과 timer"]);
     const fs = homeRows(sectionLessons(findSection("os", ["linux", "filesystem"])!), 2);
     expect(fs[0].unit?.title.ko).toBe("리눅스 디렉터리와 마운트");
     expect(fs[5].unit?.title.ko).toBe("리눅스 파일 권한과 umask");
