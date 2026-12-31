@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { flatten, Stage } from "@/components/stage/stage";
 import { NARROW_VIEW, WIDE_VIEW } from "@/components/stage/view";
+import { sampleScenarios } from "@/lib/player/input";
 import { SCENES } from "virtual:scenes";
 import { audit } from "./audit.mjs";
 
@@ -28,11 +29,11 @@ async function settled() {
   while (count("svg.stage-canvas") > count(".anim__scene"));
 }
 
-/** 재생기 없이 장면만: 단계들과, 상태를 물건으로 바꾸는 draw */
+/** 재생기 없이 장면만: 단계들과, 상태를 물건으로 바꾸는 draw. 직접 입력의 보기는 시나리오 뒤에 이어진다 */
 async function load(name, locale) {
-  const { scenarios, draw } = (await SCENES[name]()).default.parts;
+  const { scenarios, input, draw } = (await SCENES[name]()).default.parts;
   return {
-    scenarios: scenarios(locale),
+    scenarios: [...scenarios(locale), ...sampleScenarios(input, locale)],
     draw: (state, view) => draw(state, view, locale === "ko"),
   };
 }

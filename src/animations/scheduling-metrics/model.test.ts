@@ -5,10 +5,7 @@ import {
   averages,
   eventful,
   fmt,
-  hasFinal,
-  josa,
   picture,
-  ro,
   simulate,
   type Job,
   type Moment,
@@ -257,33 +254,7 @@ describe("그림과 숫자 조사", () => {
       response: 4.75,
     });
   });
-  it("fmt 와 받침: 4.75, 2.5, 4 / 영, 일, 삼, 육, 칠, 팔, 십 에 받침", () => {
+  it("fmt: 4.75, 2.5, 4", () => {
     expect([4.75, 2.5, 4, 103.333].map(fmt)).toEqual(["4.75", "2.5", "4", "103.33"]);
-    expect([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map(hasFinal)).toEqual([
-      true,
-      true,
-      false,
-      true,
-      false,
-      false,
-      true,
-      true,
-      true,
-      false,
-      true,
-      false,
-    ]);
-    expect(josa(7, "을", "를")).toBe("7 을");
-    expect(josa(2, "을", "를")).toBe("2 를");
-    expect(josa(4.75, "이", "가")).toBe("4.75 가");
-    expect([1, 3, 8, 6, 2.5, 0.1, 10].map(ro)).toEqual([
-      "1 로",
-      "3 으로",
-      "8 로",
-      "6 으로",
-      "2.5 로",
-      "0.1 로",
-      "10 으로",
-    ]);
   });
 });

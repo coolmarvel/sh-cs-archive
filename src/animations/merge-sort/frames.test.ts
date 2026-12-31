@@ -1,7 +1,8 @@
 import { describe as suite, expect, it } from "vitest";
+import { typed } from "@/lib/player/typed";
 import { cardsOf, keysOf } from "../insertion-sort/cards";
 import { mergeSort } from "../merge-two-runs/merge";
-import { SORT, START, passesOf, scenarios } from "./frames";
+import { SORT, START, input, passesOf, scenarios } from "./frames";
 
 suite("병합 정렬 (CASE-577)", () => {
   it("여덟 장은 1, 2, 4, 8 장짜리 줄을 거쳐 세 층에 정렬된다", () => {
@@ -57,5 +58,23 @@ suite("병합 정렬 (CASE-577)", () => {
           for (const line of level)
             expect(keysOf(line)).toEqual([...keysOf(line)].sort((a, b) => a - b));
         }
+  });
+});
+
+suite("직접 입력 (CASE-838)", () => {
+  it("무엇을 넣어도 한 줄로 합쳐져 정렬되고, 같은 값은 적은 차례 그대로다", () => {
+    for (const { label, values, frames } of typed(input)) {
+      const [keys] = values as [number[]];
+      const { levels } = frames[frames.length - 1].state;
+      expect(
+        levels[levels.length - 1].map((line) => keysOf(line)),
+        label,
+      ).toEqual([[...keys].sort((a, b) => a - b)]);
+      // 카드의 id 는 적은 차례다(c0, c1, ...)
+      const [line] = levels[levels.length - 1];
+      for (const [i, card] of line.entries())
+        if (i > 0 && line[i - 1].key === card.key)
+          expect(line[i - 1].id < card.id, label).toBe(true);
+    }
   });
 });

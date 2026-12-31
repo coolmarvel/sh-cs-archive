@@ -14,6 +14,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   SPEEDS,
   initPlayer,
@@ -36,7 +37,7 @@ import {
 } from "./icons";
 import { keepText } from "@/lib/keep-words";
 import { formatStepLink } from "@/lib/player/step-link";
-import { applyStepLink, currentScenario, figureNumber, registerSeeker } from "./step-link-dom";
+import { applyStepLink, currentScenario, figureNumber, registerPlayer } from "./step-link-dom";
 
 export interface StepPlayerProps<S> {
   title: string;
@@ -46,6 +47,15 @@ export interface StepPlayerProps<S> {
   renderStage: (frame: Frame<S>) => ReactNode;
   /** 시나리오 고르기 같은 보조 조작. 제목 띠 아래 옵션 줄에 놓인다 */
   options?: ReactNode;
+  /** 직접 입력 (ADR-0024) */
+  input?: {
+    /** 입력 줄. 옵션 줄 아래에 놓인다. 직접 입력을 고르지 않았으면 null */
+    form: ReactNode;
+    /** 지금 단계를 만든 글. 단계 주소에 적는다 */
+    texts?: readonly string[];
+    /** 주소에 적힌 글을 넣는다. 바뀌지 않는 함수여야 한다 */
+    fill: (texts: readonly string[]) => void;
+  };
 }
 
 /** 무대가 눈에 보이나. 탭을 떠났거나 스크롤로 벗어나 있으면 false */
@@ -73,7 +83,7 @@ function useInSight(ref: RefObject<HTMLElement | null>): boolean {
 /** 바뀌지 않는 브라우저 값(요소 전체 화면 지원)을 읽을 때 쓰는 빈 구독. 서버 렌더는 false, 브라우저는 실제 값 */
 const noSubscribe = () => () => undefined;
 
-export function StepPlayer<S>({ title, frames, renderStage, options }: StepPlayerProps<S>) {
+export function StepPlayer<S>({ title, frames, renderStage, options, input }: StepPlayerProps<S>) {
   const m = useMessages().player;
   const [player, dispatch] = useReducer(playerReducer, frames.length, initPlayer);
   // 시나리오를 바꿔도 재생기는 그대로 두고 단계만 갈아 끼운다. 새로 만들면 전체 화면이 풀리고 고른 속도와 초점을 잃는다
@@ -100,13 +110,18 @@ export function StepPlayer<S>({ title, frames, renderStage, options }: StepPlaye
   );
   const [fullscreen, setFullscreen] = useState(false);
 
-  // 단계 주소 (ADR-0010): 이 재생기의 seek 를 등록하고 figure 에 id 를 단 뒤, 주소가 가리키면 적용한다
+  const fill = input?.fill;
+  // 단계 주소 (ADR-0010): 이 재생기의 손잡이를 등록하고 figure 에 id 를 단 뒤, 주소가 가리키면 적용한다
   useEffect(() => {
     const fig = figureRef.current;
     if (!fig) return;
-    registerSeeker(fig, (index) => dispatch({ type: "seek", index }));
+    registerPlayer(fig, {
+      seek: (index) => dispatch({ type: "seek", index }),
+      // 바로 그려야 다음에 부르는 seek 가 새 단계들 위에서 움직인다
+      fill: (texts) => flushSync(() => fill?.(texts)),
+    });
     void applyStepLink(fig);
-  }, []);
+  }, [fill]);
 
   useEffect(() => {
     const onChange = () => setFullscreen(document.fullscreenElement === figureRef.current);
@@ -125,8 +140,10 @@ export function StepPlayer<S>({ title, frames, renderStage, options }: StepPlaye
   // 키보드는 초점이 재생기 안에 있을 때만 받는다 (keydown 이 figure 까지 올라온 경우).
   // 스페이스바: 단추와 선택칸 위에서는 원래 동작(누르기, 펼치기)에 맡기고, 그 밖(무대, 진행 막대,
   // 재생기 자체)에서는 재생/일시정지로 쓰고 페이지 스크롤을 막는다. 재생기 밖에서는 브라우저 기본 스크롤 그대로.
+  // 직접 입력의 입력칸에서는 모든 키가 글이다.
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const target = event.target;
+    if (target instanceof HTMLInputElement && target.type !== "range") return;
     if (event.key === " ") {
       if (target instanceof HTMLButtonElement || target instanceof HTMLSelectElement) return;
       if (event.repeat) {
@@ -173,6 +190,7 @@ export function StepPlayer<S>({ title, frames, renderStage, options }: StepPlaye
       figure: figureNumber(fig),
       scenario: currentScenario(fig),
       step: player.index,
+      texts: input?.texts,
     });
     window.history.replaceState(null, "", window.location.pathname + tail);
     let copied = false;
@@ -217,6 +235,7 @@ export function StepPlayer<S>({ title, frames, renderStage, options }: StepPlaye
       {options ? (
         <div className="sh-toolbar sh-toolbar--option anim__options">{options}</div>
       ) : null}
+      {input?.form}
       <div className="anim__body">
         <div className="anim__stage" onPointerDown={onStagePointerDown}>
           {/* 느리게 볼수록 장면의 움직임도 느려진다 (stage.css 의 --pace) */}

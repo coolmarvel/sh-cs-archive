@@ -50,6 +50,12 @@ export function fitSize(text: string, width: number, size: number, min: number, 
   return Math.max(min, Math.floor((width / units) * 2) / 2);
 }
 
+/** 폭이 width 인 것의 가운데를 x 에 두되, 비워 두는 가장자리를 넘지 않게 옮긴다 */
+export function keepIn(v: StageView, x: number, width: number): number {
+  const edge = v.pick(SAFE.wide, SAFE.narrow) + width / 2;
+  return Math.min(v.w - edge, Math.max(edge, x));
+}
+
 /** 가운데를 기준으로 n 개를 같은 간격으로 놓을 때 i 번째의 자리 */
 export function spread(center: number, n: number, gap: number, i: number): number {
   return center + (i - (n - 1) / 2) * gap;

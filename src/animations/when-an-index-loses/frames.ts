@@ -4,7 +4,7 @@ import type { Locale } from "@/lib/i18n/config";
 import type { Scenario } from "@/components/stage/scenario";
 import type { Frame } from "@/lib/player/player";
 import { indexOf } from "../index-as-a-lookup/frames";
-import { josa } from "@/animations/scheduling-metrics/model";
+import { josa } from "@/lib/josa";
 import { byId, placeOf } from "../pages-and-full-scan/orders";
 
 export const COUNT = 12;

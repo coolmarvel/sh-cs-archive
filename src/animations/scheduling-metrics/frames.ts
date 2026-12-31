@@ -5,8 +5,9 @@
 // 엔진은 model.ts 의 simulate() 이고, 무언가 일어난 시각만 단계로 남긴 뒤 끝에 평균 단계를 하나 더한다.
 import type { Scenario } from "@/components/stage/scenario";
 import type { Locale } from "@/lib/i18n/config";
+import { josa, ro } from "@/lib/josa";
 import type { Frame } from "@/lib/player/player";
-import { describePicture, fmt, josa, pictures, ro, type Job, type Picture } from "./model";
+import { describePicture, fmt, pictures, type Job, type Picture } from "./model";
 
 export const IO_PAIR: readonly Job[] = [
   { name: "A", arrival: 0, bursts: [2, 3, 2] },

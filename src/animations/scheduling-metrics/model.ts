@@ -28,27 +28,6 @@ export const FOUR: readonly Job[] = [
 /** 소수 둘째 자리까지, 끝의 0 은 뺀다 (4.75, 2.5, 4) */
 export const fmt = (n: number) => String(Math.round(n * 100) / 100);
 
-/** 숫자를 한자어로 읽을 때 끝 글자에 받침이 있나 (영, 일, 삼, 육, 칠, 팔, 십, 백, 천) */
-export function hasFinal(n: number): boolean {
-  const s = fmt(n);
-  const d = Number(s.at(-1));
-  if (s.includes(".")) return [0, 1, 3, 6, 7, 8].includes(d);
-  if (n === 0 || d === 0) return true;
-  return [1, 3, 6, 7, 8].includes(d);
-}
-
-/** 숫자 뒤에 알맞은 조사를 붙인다: josa(7, "을", "를") = "7 을" */
-export const josa = (n: number, withFinal: string, without: string) =>
-  `${fmt(n)} ${hasFinal(n) ? withFinal : without}`;
-
-/** 으로/로: 받침이 없거나 ㄹ 받침(일, 칠, 팔)이면 로 */
-export const ro = (n: number) => {
-  const s = fmt(n);
-  const d = Number(s.at(-1));
-  const rieul = [1, 7, 8].includes(d);
-  return `${s} ${hasFinal(n) && !rieul ? "으로" : "로"}`;
-};
-
 export interface RunOptions {
   /** RR 의 퀀텀 */
   quantum?: number;

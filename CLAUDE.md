@@ -79,7 +79,7 @@ algomaster.io 의 단계 재생 방식만 참고하고 내용은 모두 직접 �
 | `docs/session-log.md` | 세션별 진행 이력. **"언제 무슨 일" SSOT** (최신이 위) |
 | `docs/todo.md` | 미해결·향후 작업만 (P1~P4). 완료분은 session-log 로 |
 | `docs/changelog.md` | 릴리스 단위 사람용 요약 |
-| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로, 0004 묶음 페이지, 0005 줄바꿈, 0006 역슬래시 글리프, 0007 쪽 목차, 0008 좁은 장면 배치, 0009 터치 크기, 0010 단계 주소, 0011 재생기 전체 화면, 0012 목차 기본 펼침, 0013 Vercel 배포, 0014 정지 장면(v1.79.1 에서 뺌), 0015 같은 크기의 무대와 장면 도구, 0016 큰 레슨 나누기, 0017 e2e 단일 스윕과 변경분 검증, 0018 윈도우에서 Docker 와 WSL 없이 검사하기(Docker 가 없는 PC 용), 0019 검색 색인을 파일 하나로, 0020 배포가 바뀌는 순간에 멈춘 화면을 저절로 되살리기, 0021 개발과 검사를 작업 컨테이너 안에서 돌리기, 0022 장면을 기성 아이콘과 새 도구로 다시 그리기, 0023 쪽을 가볍게(미리 받기, 목차 자료, 재생기) |
+| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로, 0004 묶음 페이지, 0005 줄바꿈, 0006 역슬래시 글리프, 0007 쪽 목차, 0008 좁은 장면 배치, 0009 터치 크기, 0010 단계 주소, 0011 재생기 전체 화면, 0012 목차 기본 펼침, 0013 Vercel 배포, 0014 정지 장면(v1.79.1 에서 뺌), 0015 같은 크기의 무대와 장면 도구, 0016 큰 레슨 나누기, 0017 e2e 단일 스윕과 변경분 검증, 0018 윈도우에서 Docker 와 WSL 없이 검사하기(Docker 가 없는 PC 용), 0019 검색 색인을 파일 하나로, 0020 배포가 바뀌는 순간에 멈춘 화면을 저절로 되살리기, 0021 개발과 검사를 작업 컨테이너 안에서 돌리기, 0022 장면을 기성 아이콘과 새 도구로 다시 그리기, 0023 쪽을 가볍게(미리 받기, 목차 자료, 재생기), 0024 장면에 값을 직접 넣기 |
 | `docs/plans/*.md` | 앞으로 만들 것 - 0001 MVP(M1, v1.0, 로드맵), 0002 참고 사이트 관찰, 0003 콘텐츠 로드맵(자율 확장 순서), 0004 레슨 가독성과 다듬기 차례, 0005 큰 레슨 나누기와 새 장면(끝남), 0006 레슨에서 언어와 프레임워크 빼기(끝남), 0007 장면의 그림 품질 다시 세우기(끝남, v2.0.0) |
 | `docs/guides/*.md` | 현재 구현된 동작·코드 위치 (기능별) - deploy(Vercel 운영, 로컬의 작업 컨테이너와 serve:out) |
 | `docs/feedback-archive/` | 처리 완료한 사용자 피드백 보관소 |
@@ -126,7 +126,7 @@ src/
 ├── components/
 │   ├── pages/                          # RootDocument(html 골격), NoticeDocument(404 와 오류 화면), HomePage, LearnPage(주소 해석: 레슨 또는 묶음), LessonPage(MDX 동적 import, 이전/다음), SectionPage(주제, 묶음 표), CatalogTable(레슨 표 공용), Crumbs(갈피)
 │   ├── quiet-link.tsx                  # 마우스를 올리거나 초점이 갈 때만 미리 받는 링크. 목차, 표, 갈피처럼 링크가 많은 곳 (ADR-0023)
-│   ├── player/                         # StepPlayer(조작 줄, 상태 줄, 키보드, 주소 복사, 전체 화면, 화면 밖이면 기다림), step-link-dom(단계 주소 적용), 아이콘
+│   ├── player/                         # StepPlayer(조작 줄, 상태 줄, 키보드, 주소 복사, 전체 화면, 화면 밖이면 기다림), step-link-dom(단계 주소 적용), input-form(직접 입력 줄, ADR-0024), 아이콘
 │   ├── shell/                          # AppShell(메뉴바, 상태 줄), SiteNav(검색칸 + 여러 단계 목차 트리, 검색 색인은 검색칸에 들어갈 때 받음, 주제만 펼치고 지금 길을 펼침, 좁은 화면 서랍. site-nav-ko, site-nav-en 이 언어의 목차 자료를 붙인다), NavSplitter(목차 폭 끌기), LanguageSwitch
 │   ├── stage/                          # 장면 도구(ADR-0015, 0022): scene(장면 하나를 만드는 함수), stage(무대: 선 잇기, 나타남과 사라짐), geometry(자리 셈), actors(상자, 선, 구역, 눈금), devices + art(장비 그림), boards(표, 카드), 배치 부품 lineup, rooms, places, cards, cells, chips, timeline, seats, ladder, waterfall, tone(색의 뜻), motion(시간), letters(글자 폭 표)
 │   ├── quiz/quiz.tsx                   # 확인 퀴즈 (데이터는 레슨 옆 <slug>.quiz.ts)
@@ -152,8 +152,9 @@ src/
 │   ├── bytes.ts, ipv4.ts               # 장면이 함께 쓰는 셈: 16진수, 비트, UTF-8 바이트, 유니코드 번호 / IPv4 주소
 │   ├── nav-width.ts                    # 목차 폭 범위 (상한 = 창 폭 - 본문 열 폭, 200~480)
 │   ├── nav-tree.ts                     # 목차 펼침 규칙 (주제만 펼침, 지금 길 펼침, 누른 상자 기억, ADR-0012)
-│   └── player/player.ts                # Frame<S>, 재생 상태 reducer (순수 함수, 자바의 상태 머신 클래스 역할). step-link.ts 는 단계 주소 해석과 조립 (ADR-0010)
-├── animations/<slug>/                  # frames.ts(scenarios, describe) + frames.test.ts + scene.tsx(export default scene(...))
+│   └── player/player.ts                # Frame<S>, 재생 상태 reducer (순수 함수, 자바의 상태 머신 클래스 역할). step-link.ts 는 단계 주소 해석과 조립 (ADR-0010), input.ts 는 직접 입력의 칸(numbers, number, sceneInput), typed.ts 는 시험이 넣어 보는 값 (ADR-0024)
+│   ├── josa.ts                         # 숫자가 든 문장의 말: josa(7, "을", "를") = "7 을", times(1) = "한 번", plural(1, "swap") = "1 swap". 값으로 만드는 단계 설명이 쓴다
+├── animations/<slug>/                  # frames.ts(scenarios, describe, 있으면 input) + frames.test.ts + scene.tsx(export default scene(...))
 ├── animations/registry.tsx             # 장면 목록. 레슨 글의 <Scene of="slug" /> 가 여기서 제 장면의 파일 하나만 받는다. 빠뜨리면 registry.test.ts 가 알린다 (ADR-0022)
 ├── animations/scenes.test.ts           # 모든 장면의 공통 규칙(단계 수, 설명 길이, 두 언어)
 ├── animations/scene-keys.test.tsx      # 한 단계 안에서 같은 key 를 쓰는 물건이 없는지 (겹치면 단계를 넘길 때 앞의 물건이 남는다), 선과 길이 앞 단계에서 이어지는지, 영어 화면에 한글이 없는지, 풀리지 않은 글자 틀이 보이지 않는지
@@ -186,6 +187,7 @@ scripts/hooks/                          # env-guard, git-add-guard, format, test
 2. `frames.test.ts`: 값과 경계. 단계 수, 설명 길이, 금지 글자는 `scenes.test.ts` 가 저절로 본다
 3. `scene.tsx` ("use client"): `export default scene({ ko, en }, { scenarios, describe }, (state, view, ko) => ...)`. 배치가 같으면 배치 부품(`Lineup`, `Rooms`, `Places`, `Cards`, `Cells`, `Timeline`, `Seats`, `Ladder`, `Waterfall`)에 값만 넘기고, 아니면 물건을 직접 놓는다. 같은 물건은 같은 `key`. CSS, 색 값, 무대 크기를 새로 만들지 않는다
 4. `src/animations/registry.tsx` 에 한 줄을 더하고, MDX 두 편에 import 없이 `<Scene of="<slug>" />` 를 쓴다. `npm run scenes -- sheet <slug> --view=both` 로 모든 단계를 보고 `audit <slug>` 로 잰다
+5. 규칙대로 도는 알고리즘이면 직접 입력도 붙인다(ADR-0024, 본보기 `src/animations/insertion-sort/`): `frames.ts` 에서 `input = sceneInput({ fields, samples, frames })` 를 내보내고 `scene(..., { scenarios, describe, input }, ...)` 로 넘긴다. `frames.test.ts` 는 `typed(input)` 로 답을 따로 셈해 견준다. 레슨 글에 넣어 볼 값 둘을 링크로, 사용법 레슨의 목록에 한 줄
 
 **어기면 재발하는 함정**
 
@@ -201,7 +203,7 @@ scripts/hooks/                          # env-guard, git-add-guard, format, test
 - 쪽이 200 이라고 열리는 것이 아니다. 접근이 안 된다는 피드백은 `curl` 이 아니라 브라우저(Playwright)로 확인한다.
 - `output: "export"`: cookies, headers, rewrites, redirects, Server Actions, ISR, 이미지 최적화를 쓸 수 없다. 새 동적 경로는 `generateStaticParams` + `dynamicParams = false`.
 - 레슨 글 CSS 는 class 없는 요소에만 걸린다. MDX 에 넣는 부품은 class 를 가진 요소로 만든다 (킥오프 때 코드 줄과 단계 설명에 글 여백이 샌 사고).
-- 단계 링크 `[n단계](?s=X&step=n#anim-k)`: `s` 는 시나리오 단추 차례로 0부터, `step` 은 진행 막대 값(0부터, "단계 n / N" 의 n), `#anim-k` 는 1부터. 포크의 프레임 기록은 1부터 번호를 매기기도 하니 진행 막대 값으로 대조한다(v0.44.0 사고). e2e 가 범위를, `links.test.ts` 가 두 언어의 차례를 검사한다.
+- 단계 링크 `[n단계](?s=X&step=n#anim-k)`: `s` 는 시나리오 단추 차례로 0부터, `step` 은 진행 막대 값(0부터, "단계 n / N" 의 n), `#anim-k` 는 1부터. 직접 입력은 시나리오 다음 번호이고 값은 `&v=9+1+8`(칸마다 하나). 포크의 프레임 기록은 1부터 번호를 매기기도 하니 진행 막대 값으로 대조한다(v0.44.0 사고). e2e 가 범위를, `links.test.ts` 가 두 언어의 차례를 검사한다.
 - 사용자가 같은 PC 에서 일한다(요청 2026-12-17). 빌드, 시험, 개발 서버는 작업 컨테이너 안에서(코어 넷까지, ADR-0021) 한 번에 하나만 돌리고, 브라우저는 3개까지(`E2E_WORKERS`), 개발 서버를 띄우는 에이전트는 한 번에 하나만.
 - `npm run verify:full` 이 도는 동안 다른 `npx playwright test` 를 돌리지 않는다. 새 실행이 `test-results/` 를 비워 돌던 실행의 추적 파일이 사라지고 엉뚱한 시험이 ENOENT 로 실패한다(v0.45.0). 한 시험만 보려면 전체 실행 전후에.
 - `verify:full` 이 도는 동안 `src/content` 의 MDX 를 더하거나 지우지 않는다. `e2e/stage.spec.ts` 는 일꾼을 다시 띄울 때 MDX 를 다시 훑어 장면 목록을 만들므로, 실행 중에 레슨 파일이 바뀌면 시험 목록이 어긋나 남은 시험이 0ms 로 실패한다(v1.25.0). 글자만 고치는 것은 괜찮다(빌드한 것을 보므로). 도는 동안 다시 빌드하지도 않는다. 같은 `out/site` 를 갈아 끼운다.

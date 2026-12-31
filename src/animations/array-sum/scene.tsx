@@ -3,15 +3,17 @@
 // "이 아카이브 읽는 법" 의 예제 장면: 수를 차례로 더하기. 위는 더할 수, 아래의 보라 상자는 지금까지의 합이다.
 // 회색은 아직 더하지 않은 수, 주황은 지금 더하는 수, 초록은 더한 수다.
 import { Block, Pointer, Wire, scene, spread, type StageView } from "@/components/stage";
-import { describe, scenarios, type SumState } from "./frames";
+import { describe, input, scenarios, type SumState } from "./frames";
 
 /** 더한 수를 식으로: 3 + 1 - 4 */
 const formula = (values: readonly number[]) =>
   values.map((v, i) => (i === 0 ? String(v) : v < 0 ? `- ${-v}` : `+ ${v}`)).join(" ");
 
 function draw(s: SumState, v: StageView, ko: boolean) {
-  const box = v.pick(104, 58);
-  const x = (i: number) => spread(v.cx, s.values.length, v.pick(140, 72), i);
+  // 직접 넣은 수가 여섯이면 좁은 화면에서 칸을 조금 줄인다
+  const gap = Math.min(v.pick(140, 72), v.pick(880, 376) / s.values.length);
+  const box = Math.min(v.pick(104, 58), gap - 6);
+  const x = (i: number) => spread(v.cx, s.values.length, gap, i);
   const top = v.pick(190, 162);
   const total = { y: v.pick(404, 340), w: v.pick(380, 250), h: v.pick(116, 92) };
   const finished = s.at === null && s.added > 0;
@@ -71,6 +73,6 @@ function draw(s: SumState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "수를 차례로 더하기", en: "Adding numbers one by one" },
-  { scenarios, describe },
+  { scenarios, describe, input },
   draw,
 );

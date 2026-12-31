@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { BROKEN, TREE, droppedAfter, scenarios } from "./frames";
+import { typed } from "@/lib/player/typed";
+import { BROKEN, TREE, droppedAfter, input, scenarios } from "./frames";
 import { build, height, insert, keysOf, pathTo, shape } from "./tree";
 
 const [find, add, wrong] = scenarios("ko");
@@ -38,5 +39,35 @@ describe("찾기와 넣기 (DSA-009)", () => {
   it("같은 값을 또 넣으면 나무가 그대로다", () => {
     expect(insert(TREE, 60)).toEqual(TREE);
     expect(shape(build(2, 1, 3, 1))).toBe("2(1 3)");
+  });
+});
+
+describe("직접 입력 (CASE-841)", () => {
+  it("있으면 찾고, 없으면 멈춘 자리에 넣는다. 어느 쪽이든 왼쪽부터 읽으면 정렬되어 있다", () => {
+    for (const { label, values, frames } of typed(input)) {
+      const [keys, key] = values as [number[], number];
+      const { result, spots, columns } = frames[frames.length - 1].state;
+      expect(result, label).toBe(keys.includes(key) ? "found" : "added");
+      const all = [...new Set([...keys, key])].sort((a, b) => a - b);
+      expect(columns, label).toEqual(all.map((k) => `n${k}`));
+      expect(
+        spots.map((s) => s.key).sort((a, b) => a - b),
+        label,
+      ).toEqual(all);
+    }
+  });
+
+  it("층은 처음부터 끝까지 같은 만큼 잡아 두고, 버린 쪽에는 찾는 값이 없다", () => {
+    for (const { label, values, frames } of typed(input)) {
+      const [, key] = values as [number[], number];
+      const { deep } = frames[0].state;
+      for (const { state } of frames) {
+        expect(state.deep, label).toBe(deep);
+        expect(
+          Math.max(...state.spots.map((s) => s.depth), state.empty?.depth ?? 0),
+        ).toBeLessThanOrEqual(deep);
+        expect(state.dropped, label).not.toContain(`n${key}`);
+      }
+    }
   });
 });

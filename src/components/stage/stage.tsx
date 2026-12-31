@@ -252,7 +252,7 @@ export function Stage({
   children,
 }: {
   /** 이 값이 바뀌면 앞 그림에서 이어 움직이지 않고 새로 그린다 */
-  scenario?: number;
+  scenario?: number | string;
   /** 지금 단계의 상태. 단계가 바뀌면 다른 객체여야 한다 */
   step: unknown;
   /** 이 단계를 말로 옮긴 글. 읽기 프로그램과 e2e 가 읽는다 */

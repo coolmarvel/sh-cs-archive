@@ -1,7 +1,8 @@
 import { describe as suite, expect, it } from "vitest";
+import { typed } from "@/lib/player/typed";
 import { cardsOf, keysOf } from "../insertion-sort/cards";
 import { keepsOrder } from "../stable-sort/frames";
-import { SEVEN, SIX, layersOf, scenarios } from "./frames";
+import { SEVEN, SIX, input, layersOf, scenarios } from "./frames";
 import { lastOne, middleOfThree, quickSort, settled } from "./sort";
 
 suite("퀵 정렬 (CASE-581)", () => {
@@ -58,5 +59,18 @@ suite("퀵 정렬 (CASE-581)", () => {
       f.state.view === "row" ? f.state.line : [],
     );
     expect(shown[shown.length - 1].map((c) => c.id)).toEqual(line.map((c) => c.id));
+  });
+});
+
+suite("직접 입력 (CASE-838)", () => {
+  it("무엇을 넣어도 정렬로 끝나고, 견준 횟수는 모든 짝의 수를 넘지 않는다", () => {
+    for (const { label, values, frames } of typed(input)) {
+      const [keys] = values as [number[]];
+      const { state } = frames[frames.length - 1];
+      if (state.view !== "row") throw new Error("한 줄로 끝나야 한다");
+      expect(keysOf(state.line), label).toEqual([...keys].sort((a, b) => a - b));
+      expect(new Set(state.groups), label).toEqual(new Set(["home"]));
+      expect(state.count, label).toBeLessThanOrEqual((keys.length * (keys.length - 1)) / 2);
+    }
   });
 });

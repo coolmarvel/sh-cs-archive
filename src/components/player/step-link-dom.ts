@@ -1,7 +1,7 @@
 "use client";
 
-// 단계 주소를 화면에 적용한다 (ADR-0010). 시나리오는 옵션 줄의 role="radio" 단추를 눌러 맞추고, 단계는 재생기가 등록한
-// seek 함수로 옮긴다. 적용하는 때는 셋이다: 재생기가 마운트될 때(새로 연 주소, 다시 불러오기, 다른 쪽에서 온 이동),
+// 단계 주소를 화면에 적용한다 (ADR-0010). 시나리오는 옵션 줄의 role="radio" 단추를 눌러 맞추고, 직접 입력한 글과 단계는
+// 재생기가 등록한 fill, seek 로 넣고 옮긴다. 적용하는 때는 셋이다: 재생기가 마운트될 때(새로 연 주소, 다시 불러오기, 다른 쪽에서 온 이동),
 // 레슨 글 안의 단계 링크를 누를 때(followStepLink: pushState 로 주소만 바꿔 쪽을 다시 불러오지 않는다),
 // 같은 쪽 안에서 뒤로, 앞으로 가거나 해시를 고칠 때(popstate).
 import { figureId, parseStepLink } from "@/lib/player/step-link";
@@ -12,8 +12,13 @@ const radiosOf = (fig: HTMLElement) =>
 const isChosen = (radio: HTMLElement) => radio.getAttribute("aria-checked") === "true";
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
-/** figure -> 그 재생기의 seek. figure 가 사라지면 함께 사라진다 */
-const seekers = new WeakMap<HTMLElement, (index: number) => void>();
+export interface PlayerHandle {
+  seek: (index: number) => void;
+  /** 직접 입력의 입력칸을 채우고, 그 값의 단계들을 그린 다음 돌아온다. 직접 입력이 없는 재생기는 하지 않는다 */
+  fill: (texts: readonly string[]) => void;
+}
+/** figure -> 그 재생기의 손잡이. figure 가 사라지면 함께 사라진다 */
+const handles = new WeakMap<HTMLElement, PlayerHandle>();
 
 /** 재생기가 떠 있는 쪽의 경로. 다른 쪽으로 가는 popstate 는 새 쪽의 재생기가 마운트될 때 적용하므로 건너뛴다 */
 let shownPath = "";
@@ -27,8 +32,8 @@ function listenHistory() {
   });
 }
 
-export function registerSeeker(fig: HTMLElement, seek: (index: number) => void): void {
-  seekers.set(fig, seek);
+export function registerPlayer(fig: HTMLElement, handle: PlayerHandle): void {
+  handles.set(fig, handle);
   shownPath = window.location.pathname;
   listenHistory();
   fig.id = figureId(figureNumber(fig));
@@ -64,7 +69,12 @@ export async function applyStepLink(mounted?: HTMLElement): Promise<void> {
     // 재생기가 새 시나리오의 단계 수를 안 다음에 옮긴다
     for (let i = 0; i < 10 && !isChosen(radio); i++) await nextFrame();
   }
-  if (link.step !== null) seekers.get(fig)?.(link.step);
+  const handle = handles.get(fig);
+  if (link.texts) {
+    await nextFrame(); // 마운트되는 동안(effect 안)에는 바로 그릴 수 없다
+    handle?.fill(link.texts);
+  }
+  if (link.step !== null) handle?.seek(link.step);
   fig.scrollIntoView({ block: "start" });
   fig.focus({ preventScroll: true });
 }

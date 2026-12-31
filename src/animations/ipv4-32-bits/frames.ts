@@ -90,7 +90,7 @@ export function scenarios(locale: Locale): Scenario<BitsState>[] {
   push(
     { summed: 0 },
     "1 인 칸은 앞의 둘입니다. 128 과 64 를 더하면 192 입니다.",
-    "The first two cells are 1. 128 and 64 add up to 192.",
+    "The first two cells are 1, so we add up 128 and 64. That makes 192.",
   );
   push(
     { ...unfold(1), summed: 1 },

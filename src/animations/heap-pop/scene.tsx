@@ -3,7 +3,7 @@
 // 꺼내기 (DSA-004). 보라가 내려가는 값, 주황이 고른 자식, 파랑이 함께 견준 자식, 초록이 꺼낸 값이다. 규칙을 어기면 빨강.
 import { Block, Say, scene, type StageView, type Tone } from "@/components/stage";
 import { heapActors, heapPlace } from "../heap-in-an-array/heap-actors";
-import { START, describe, scenarios, type PopState } from "./frames";
+import { START, describe, input, scenarios, type PopState } from "./frames";
 
 function draw(s: PopState, v: StageView, ko: boolean) {
   const head = v.pick(72, 54);
@@ -71,6 +71,6 @@ function draw(s: PopState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "맨 위를 꺼내고 빈자리를 메우기", en: "Taking the top and filling the gap" },
-  { scenarios, describe },
+  { scenarios, describe, input },
   draw,
 );

@@ -1,4 +1,5 @@
 import { describe as suite, expect, it } from "vitest";
+import { typed } from "@/lib/player/typed";
 import {
   comparesDown,
   firstBroken,
@@ -9,7 +10,7 @@ import {
   siftDown,
   swapsIn,
 } from "../heap-in-an-array/heap";
-import { START, bottomUp, downSteps, oneByOne, scenarios, sum, upSteps } from "./frames";
+import { START, bottomUp, downSteps, input, oneByOne, scenarios, sum, upSteps } from "./frames";
 
 const falling = (n: number) => Array.from({ length: n }, (_, i) => n - i);
 
@@ -70,6 +71,18 @@ suite("한꺼번에 힙 만들기 (CASE-563)", () => {
       expect(firstBroken(keysOf(items))).toBe(-1);
       expect(swapsIn(looks)).toBeLessThan(n);
       expect(comparesDown(looks, n)).toBeLessThan(2 * n);
+    }
+  });
+});
+
+suite("직접 입력 (CASE-840)", () => {
+  it("무엇을 넣어도 힙으로 끝나고, 값은 그대로다", () => {
+    for (const { label, values, frames } of typed(input)) {
+      const [keys] = values as [number[]];
+      const { items, moved } = frames[frames.length - 1].state;
+      expect(firstBroken(keysOf(items)), label).toBe(-1);
+      expect(keysOf(items).sort(), label).toEqual([...keys].sort());
+      expect(moved, label).toBe(swapsIn(heapify(itemsOf(keys))));
     }
   });
 });

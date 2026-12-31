@@ -13,21 +13,28 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { describe, left, scenarios, type HalvingState } from "./frames";
+import { plural } from "@/lib/josa";
+import { describe, input, left, scenarios, type HalvingState } from "./frames";
 
 function draw(s: HalvingState, v: StageView, ko: boolean) {
   const n = s.values.length;
   const many = n > 10;
-  const gap = many ? v.pick(57, 25) : v.pick(104, 50);
-  const cell = { w: gap - v.pick(6, 2), h: v.pick(many ? 76 : 92, many ? 46 : 56) };
+  // 직접 넣으면 두 칸에서 열다섯 칸까지 온다
+  const gap = Math.floor(Math.min(v.pick(104, 50), v.pick(855, 370) / n));
+  const cell = {
+    w: gap - v.pick(6, many ? 2 : 3),
+    h: v.pick(many ? 76 : 92, many ? 46 : 56),
+  };
   const y = v.pick(286, 246);
   const x = (i: number) => spread(v.cx, n, gap, i);
   const now = s.looked.at(-1);
   const count = left(s);
   const inside = (i: number) => i >= s.lo && i <= s.hi;
+  // 놓쳤다면 찾는 값은 모두 버린 쪽에 있다. 여럿이면 여럿 다 빨강이다
+  const missed = (i: number) => s.lost !== null && s.values[i] === s.key;
   const tone = (i: number): Tone => {
     if (s.answer === i) return "done";
-    if (s.lost === i) return "danger";
+    if (missed(i)) return "danger";
     if (i === now) return "focus";
     return inside(i) ? "active" : "idle";
   };
@@ -84,7 +91,7 @@ function draw(s: HalvingState, v: StageView, ko: boolean) {
           size={many ? v.pick(22, 13) : v.pick(28, 19)}
           label={String(value)}
           tone={tone(i)}
-          dim={!inside(i) && i !== now && s.lost !== i}
+          dim={!inside(i) && i !== now && !missed(i)}
           lift={i === now || s.answer === i}
         />
       ))}
@@ -119,14 +126,14 @@ function draw(s: HalvingState, v: StageView, ko: boolean) {
           s.answer !== null && s.answer >= 0
             ? ko
               ? `찾음, 본 칸 ${s.looked.length}개`
-              : `found, ${s.looked.length} cells looked at`
+              : `found, ${plural(s.looked.length, "cell")} looked at`
             : count === 0
               ? ko
                 ? `없음, 본 칸 ${s.looked.length}개`
-                : `not found, ${s.looked.length} cells looked at`
+                : `not found, ${plural(s.looked.length, "cell")} looked at`
               : ko
                 ? `남은 칸 ${count}개`
-                : `${count} ${count === 1 ? "cell" : "cells"} left`
+                : `${plural(count, "cell")} left`
         }
         size={v.pick(22, 15)}
         tone={
@@ -145,6 +152,6 @@ function draw(s: HalvingState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "가운데를 보고 반을 버리기", en: "Look at the middle, throw away half" },
-  { scenarios, describe },
+  { scenarios, describe, input },
   draw,
 );

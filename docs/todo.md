@@ -14,7 +14,7 @@ domain: development
 
 M1 순서와 상세는 `plans/0001-mvp.md`.
 
-- [ ] 재생기 직접 입력, 시나리오 프리셋 (전체 화면은 v0.41.0) - `src/components/player/step-player.tsx`
+지금은 없음.
 
 ## P2 - 가까운 로드맵
 
@@ -22,6 +22,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 - [ ] 콘텐츠 확장은 `plans/0003-content-roadmap.md` 순서로 (소챕터마다 커밋, 푸시). 사용자 확인(2026-12-21): 레슨 나누기(P1)를 모두 마친 뒤, 아직 만들지 않은 항목을 나누기 때와 같은 작은 레슨 묶음과 새 장면으로 만든다
 
 - [ ] 갤러리 화면 (주제별 애니메이션 목록)
+- [ ] 직접 입력을 다른 장면으로 넓히기(목록은 `plans/0003-content-roadmap.md` 화면과 품질) - `src/animations/*/frames.ts` 의 `input`, ADR-0024
 
 ## P3 - 품질
 
@@ -29,7 +30,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 - [ ] 한국어 레슨의 목록 말끝 맞추기: 새 레슨(v1.7.0 부터)은 장면 안내와 번호 목록을 평서형(`~다`)으로 쓰는데, 먼저 나온 레슨 40편의 목록 일부는 `~니다` 다. 뜻을 바꾸지 않고 한 번에 고친다 - `src/content/*/*.ko.mdx`
 
 
-- [ ] iOS Safari 는 글자 16px 미만 입력칸에 초점이 가면 화면을 확대한다(검색칸 13px). 실기기 확인 뒤 터치 화면에서만 입력 글자를 16px 로 할지 결정 - ADR-0009, `globals.css` `(pointer: coarse)`
+- [ ] 실제 아이폰에서 입력칸(검색, 직접 입력)에 초점이 갈 때 쪽이 확대되지 않는지 확인. v2.20.0 에서 터치 화면의 입력칸 글자를 16px 로 키웠지만 실기기로 보지는 못했다 - ADR-0024, `globals.css` `(pointer: coarse)`
 
 - [ ] 라우팅 표 레슨: 영어판 윈도우의 `route print` 열 이름("On-link")은 관찰하지 않았다. 영어 쪽에는 한국어 출력을 그대로 보이고 풀어 적었다. 영어 윈도우가 있는 곳에서 확인 - `src/content/network/routing-table.en.mdx`
 - [ ] 윈도우 서비스 묶음: 사용자의 PC 라 서비스를 만들거나 시작하거나 멈추거나 죽여 보지 않고 문서와 읽기 명령으로만 확인했다. 시험용 윈도우가 생기면 직접 볼 것: SCM 이 시작하다 멎은 서비스를 끝내는지(7022 뒤), `오류로 중지된 경우 작업 사용` 이 다시 시작한 다음부터 듣는지, 도메인에서 컴퓨터 계정이 서버에 보이는 모습, 7031 과 7038 과 7041 의 실제 기록, 윈도우 11 의 같은 화면 - `src/content/os/windows-service-*.mdx`, `src/content/os/windows-session-0.*.mdx`, `src/content/os/windows-svchost.*.mdx`

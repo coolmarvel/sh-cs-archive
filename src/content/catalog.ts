@@ -105,8 +105,8 @@ export const TOPICS: readonly Topic[] = [
         title: { ko: "이 아카이브 읽는 법", en: "How to read this archive" },
         summary: { ko: "레슨 구성과 단계 재생기 사용법", en: "Lesson layout and the step player" },
         keywords: {
-          ko: ["사용법", "단계 재생기", "애니메이션", "퀴즈", "키보드", "검색"],
-          en: ["guide", "step player", "animation", "quiz", "keyboard", "search"],
+          ko: ["사용법", "단계 재생기", "애니메이션", "직접 입력", "퀴즈", "키보드", "검색"],
+          en: ["guide", "step player", "animation", "your values", "quiz", "keyboard", "search"],
         },
         status: "published",
       }),

@@ -196,7 +196,7 @@ test("단계 재생기: 넘기기, 키보드, 이동, 재생, 시나리오 바�
   const next = player.getByRole("button", { name: "다음 단계" });
   for (let i = 0; i < 3; i++) await next.click();
   await expect(counter).toHaveText("단계 3 / 6");
-  await expect(player.getByText("3번째 수 4를 더합니다. 합은 8입니다.")).toBeVisible();
+  await expect(player.getByText("3번째 수 4 를 더합니다. 합은 8 입니다.")).toBeVisible();
   await snap(page, "player-step3", testInfo.project.name);
 
   await next.focus();
@@ -207,7 +207,7 @@ test("단계 재생기: 넘기기, 키보드, 이동, 재생, 시나리오 바�
 
   await player.getByRole("slider", { name: "진행 위치" }).fill("6");
   await expect(counter).toHaveText("단계 6 / 6");
-  await expect(player.getByText("수 5개를 모두 더했습니다. 답은 14입니다.")).toBeVisible();
+  await expect(player.getByText("수 5개를 모두 더했습니다. 답은 14 입니다.")).toBeVisible();
 
   // 끝에서 재생하면 처음부터 다시 자동으로 넘어간다
   await player.getByRole("combobox", { name: "재생 속도" }).selectOption("2");
@@ -693,6 +693,81 @@ test("단계 주소: 시나리오와 단계를 주소로 열고, 복사 단추�
   await page.reload();
   await expect(dl.getByRole("radio", { checked: true })).toHaveText("무작위 백오프");
   await expect(dl.getByTestId("step-counter")).toHaveText("단계 2 / 3");
+  expect(errors).toEqual([]);
+});
+
+test("직접 입력: 적은 값으로 단계를 새로 만들고, 읽지 못하면 까닭을 알리고, 주소로 같은 값을 다시 연다 (ADR-0024, CASE-837)", async ({
+  page,
+  isMobile,
+}) => {
+  const errors = trackErrors(page);
+  await page.goto("/learn/dsa/insertion-sort/");
+  const player = page.locator("figure.anim#anim-1");
+  const counter = player.getByTestId("step-counter");
+  await expect(player.getByRole("textbox")).toHaveCount(0);
+  await player.getByRole("radio", { name: "직접 입력" }).click();
+  const cards = player.getByRole("textbox", { name: "카드" });
+  await expect(cards).toHaveValue("5 3 8 1 4");
+  // 글자가 16px 보다 작으면 아이폰이 초점을 받을 때 쪽을 확대한다 (DESIGN.md 17.10)
+  if (isMobile) await expect(cards).toHaveCSS("font-size", "16px");
+
+  // 입력칸에서는 스페이스와 화살표가 글을 고친다. Enter 로 넣으면 초점이 재생기로 가서 화살표가 단계를 넘긴다
+  await cards.fill("3 1");
+  await cards.press("End");
+  await cards.press("Space");
+  await cards.press("2");
+  await cards.press("ArrowLeft");
+  await expect(cards).toHaveValue("3 1 2");
+  await expect(counter).toHaveText(/^단계 0 \/ /);
+  await cards.press("Enter");
+  await expect(player).toBeFocused();
+  await expect(counter).toHaveText("단계 0 / 3");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowRight");
+  await expect(player.locator(".anim__caption")).toHaveText(
+    "3장이 정렬되었습니다. 모두 3번 견줬습니다.",
+  );
+
+  // 읽지 못한 글은 까닭으로 바뀌고 앞의 장면은 그대로다. 고치면 까닭이 사라진다
+  await cards.fill("3 x 2");
+  await player.getByRole("button", { name: "적용" }).click();
+  await expect(player.locator(".anim__notes")).toHaveText("수가 아닌 것이 있습니다: x");
+  await expect(cards).toHaveAttribute("aria-invalid", "true");
+  await expect(counter).toHaveText("단계 3 / 3");
+  await cards.fill("3 1 2");
+  await expect(cards).not.toHaveAttribute("aria-invalid", "true");
+  await expect(player.locator(".anim__notes")).toContainText("2개에서 8개");
+
+  // 단계 주소에 값도 담긴다
+  await player.getByRole("button", { name: "이 단계 주소 복사" }).click();
+  await expect(page).toHaveURL(/\/learn\/dsa\/insertion-sort\/\?s=3&step=3&v=3\+1\+2#anim-1$/);
+  await page.reload();
+  await expect(player.getByRole("radio", { checked: true })).toHaveText("직접 입력");
+  await expect(cards).toHaveValue("3 1 2");
+  await expect(counter).toHaveText("단계 3 / 3");
+
+  // [무작위] 는 받을 수 있는 값을 골라 바로 처음 단계부터 보인다
+  await player.getByRole("button", { name: "무작위" }).click();
+  await expect(cards).not.toHaveValue("3 1 2");
+  await expect(counter).toHaveText(/^단계 0 \/ [4-8]$/);
+  await expect(player.locator(".sh-field-error")).toHaveCount(0);
+
+  // 칸이 둘인 장면: 글의 링크가 두 칸을 모두 채운다
+  await page.goto("/learn/dsa/bst-find-and-insert/");
+  await expect(async () => {
+    await page.getByRole("link", { name: "10 20 30 40 50 60 70 을 넣고 70 찾기" }).click();
+    await expect(counter).toHaveText("단계 0 / 7", { timeout: 1000 });
+  }).toPass();
+  await expect(player.getByRole("textbox", { name: "나무에 넣은 값" })).toHaveValue(
+    "10 20 30 40 50 60 70",
+  );
+  await expect(player.getByRole("textbox", { name: "찾는 값" })).toHaveValue("70");
+  await player.getByRole("slider", { name: "진행 위치" }).fill("7");
+  await expect(player.locator(".anim__caption")).toHaveText(
+    "70 을 찾았습니다. 그런데 7개를 모두 보아야 했습니다.",
+  );
+  // 다른 시나리오를 고르면 입력 줄이 사라진다
+  await player.getByRole("radio").first().click();
+  await expect(player.getByRole("textbox")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

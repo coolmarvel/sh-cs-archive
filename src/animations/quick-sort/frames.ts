@@ -1,6 +1,8 @@
 // 퀵 정렬 (DSA-005). 가를 때마다 기준 한 장이 제자리에 앉는다. 남은 무리를 같은 방법으로 다시 가른다.
 import type { Locale } from "@/lib/i18n/config";
 import type { Scenario } from "@/components/stage/scenario";
+import { josa, ro } from "@/lib/josa";
+import { numbers, sceneInput } from "@/lib/player/input";
 import type { Frame } from "@/lib/player/player";
 import { cardsOf, nameOf, type Card } from "../insertion-sort/cards";
 import type { Group } from "../quick-partition/frames";
@@ -59,36 +61,144 @@ export function layersOf(cards: readonly Card[], rule: PivotRule = lastOne): Lay
   return rows;
 }
 
+const row = (
+  line: readonly Card[],
+  groups: readonly Group[],
+  caption: string,
+  s: { sat?: string; count?: number; turned?: readonly string[] } = {},
+): Frame<QuickState> => ({
+  state: {
+    view: "row",
+    line,
+    groups,
+    sat: s.sat ?? null,
+    count: s.count ?? null,
+    turned: s.turned ?? [],
+  },
+  caption,
+});
+
+/** 카드를 정렬하며 볼 수 있는 모습들 */
+function runOf(cards: readonly Card[]) {
+  const n = cards.length;
+  const { line, steps, compares } = quickSort(cards);
+  return {
+    steps,
+    compares,
+    /** 아직 가르지 않은 모습. 맨 끝이 첫 기준이다 */
+    start: (caption: string) =>
+      row(
+        cards,
+        cards.map((_, i): Group => (i === n - 1 ? "pivot" : "rest")),
+        caption,
+        { count: 0 },
+      ),
+    /** k 번째 무리를 가른 뒤의 모습 */
+    after(k: number, caption: string) {
+      const s = steps[k];
+      const done = settled(steps, k, n);
+      const groups = s.line.map((_, i): Group =>
+        done[i] ? "home" : i < s.from || i >= s.to ? "rest" : i < s.at ? "small" : "large",
+      );
+      const count = steps.slice(0, k + 1).reduce((sum, x) => sum + x.compares, 0);
+      return row(s.line, groups, caption, { sat: s.pivot, count });
+    },
+    /** 모두 앉은 모습 */
+    end: (caption: string) =>
+      row(
+        line,
+        cards.map(() => "home"),
+        caption,
+        { count: compares },
+      ),
+  };
+}
+
+/** 직접 입력: 무리 하나를 가를 때마다 한 단계 */
+export const input = sceneInput({
+  fields: [
+    numbers({
+      label: { ko: "카드", en: "Cards" },
+      start: "7 2 9 4 1 5",
+      count: [2, 8],
+      range: [0, 99],
+    }),
+  ],
+  samples: [
+    ["2 1"],
+    ["10 11 12 13 14 15 16 17"],
+    ["97 96 95 94 93 92 91 90"],
+    ["60 60 60 60 60"],
+    ["10 30 20 50 70 60 40"],
+    ["99 20 98 21 97 22 96 50"],
+  ],
+  frames: (locale, keys) => {
+    const say = (ko: string, en: string) => (locale === "ko" ? ko : en);
+    const n = keys.length;
+    const run = runOf(cardsOf(keys));
+    const most = (n * (n - 1)) / 2;
+    const each = run.steps.map((s, k) => {
+      const p = s.line[s.at].key;
+      const small = s.at - s.from;
+      const large = s.to - 1 - s.at;
+      const alone = [
+        ...(small === 1 ? [s.line[s.from].key] : []),
+        ...(large === 1 ? [s.line[s.to - 1].key] : []),
+      ];
+      const cut =
+        small && large
+          ? say(
+              `${ro(p)} 가르니 작은 쪽이 ${small}장, 나머지가 ${large}장입니다.`,
+              `The ${p} splits its group into ${small} smaller and ${large} not smaller.`,
+            )
+          : small
+            ? say(
+                `이 무리의 ${small === 1 ? "다른 한 장은" : "나머지는 모두"} ${p} 보다 작습니다. ${josa(p, "은", "는")} 맨 끝에 앉습니다.`,
+                `${small === 1 ? "The other card in this group is" : "All the others in this group are"} smaller than ${p}, so the ${p} sits at the end.`,
+              )
+            : say(
+                `이 무리에는 ${p} 보다 작은 것이 없습니다. ${josa(p, "은", "는")} 맨 앞에 앉습니다.`,
+                `No other card in this group is smaller than ${p}, so the ${p} sits at the front.`,
+              );
+      const rest =
+        alone.length === 0
+          ? ""
+          : alone.length === 1
+            ? say(
+                ` 혼자 남은 ${alone[0]} 도 제자리입니다.`,
+                ` The ${alone[0]}, left alone, is in place too.`,
+              )
+            : say(" 양쪽에 혼자 남은 둘도 제자리입니다.", " The two left alone are in place too.");
+      return run.after(k, cut + rest);
+    });
+    return [
+      run.start(
+        say(
+          `${n}장입니다. 무리마다 맨 끝의 카드를 기준으로 삼습니다. 처음 기준은 ${keys[n - 1]} 입니다.`,
+          `${n} cards. In every group, the last card is the pivot. The first pivot is the ${keys[n - 1]}.`,
+        ),
+      ),
+      ...each,
+      run.end(
+        n < 3
+          ? say("두 장이면 한 번 견줘 끝납니다.", "With two cards, one comparison is all it takes.")
+          : run.compares === most
+            ? say(
+                `모두 앉기까지 ${most}번 견줬습니다. ${n}장으로는 이보다 많이 견줄 수 없습니다.`,
+                `All are seated after ${most} comparisons. With ${n} cards, there is no worse case than this.`,
+              )
+            : say(
+                `모두 앉기까지 ${run.compares}번 견줬습니다. 가장 나쁜 차례였다면 ${most}번입니다.`,
+                `All are seated after ${run.compares} comparisons. The worst order would have taken ${most}.`,
+              ),
+      ),
+    ];
+  },
+});
+
 export function scenarios(locale: Locale): Scenario<QuickState>[] {
   const ko = locale === "ko";
-  const row = (
-    line: readonly Card[],
-    groups: readonly Group[],
-    caption: string,
-    s: { sat?: string; count?: number; turned?: readonly string[] } = {},
-  ): Frame<QuickState> => ({
-    state: {
-      view: "row",
-      line,
-      groups,
-      sat: s.sat ?? null,
-      count: s.count ?? null,
-      turned: s.turned ?? [],
-    },
-    caption,
-  });
-  const six = cardsOf(SIX);
-  const run = quickSort(six);
-  /** k 번째 무리를 가른 뒤의 모습 */
-  const after = (k: number, caption: string) => {
-    const s = run.steps[k];
-    const done = settled(run.steps, k, six.length);
-    const groups = s.line.map((_, i): Group =>
-      done[i] ? "home" : i < s.from || i >= s.to ? "rest" : i < s.at ? "small" : "large",
-    );
-    const count = run.steps.slice(0, k + 1).reduce((sum, x) => sum + x.compares, 0);
-    return row(s.line, groups, caption, { sat: s.pivot, count });
-  };
+  const { start, after } = runOf(cardsOf(SIX));
 
   const seven = cardsOf(SEVEN);
   const layers = layersOf(seven);
@@ -106,13 +216,10 @@ export function scenarios(locale: Locale): Scenario<QuickState>[] {
     {
       label: ko ? "앉는 차례" : "Taking seats",
       frames: [
-        row(
-          six,
-          six.map((_, i): Group => (i === six.length - 1 ? "pivot" : "rest")),
+        start(
           ko
             ? "여섯 장입니다. 무리마다 맨 끝의 카드를 기준으로 삼습니다. 처음 기준은 5 입니다."
             : "Six cards. In every group, the last card is the pivot. The first pivot is the 5.",
-          { count: 0 },
         ),
         after(
           0,

@@ -1,6 +1,7 @@
 import { describe as suite, expect, it } from "vitest";
+import { typed } from "@/lib/player/typed";
 import { cardsOf, insertionSort, inversions, keysOf, type Card } from "./cards";
-import { MIXED, NEARLY, REVERSED, scenarios } from "./frames";
+import { MIXED, NEARLY, REVERSED, input, scenarios } from "./frames";
 
 const sorted = (keys: readonly number[]) => [...keys].sort((a, b) => a - b);
 
@@ -43,5 +44,21 @@ suite("삽입 정렬 (CASE-575)", () => {
         expect(front).toEqual(sorted(front));
         if (state.held) expect(state.slots[state.held.at]).toBeNull();
       }
+  });
+});
+
+suite("직접 입력 (CASE-838)", () => {
+  it("무엇을 넣어도 정렬로 끝나고, 같은 값은 적은 차례 그대로이고, 견준 횟수는 셈과 같다", () => {
+    for (const { label, values, frames } of typed(input)) {
+      const [keys] = values as [number[]];
+      const { state } = frames[frames.length - 1];
+      const line = state.slots as Card[];
+      expect(keysOf(line), label).toEqual(sorted(keys));
+      // 카드의 id 는 적은 차례다(c0, c1, ...)
+      for (const [i, card] of line.entries())
+        if (i > 0 && line[i - 1].key === card.key)
+          expect(line[i - 1].id < card.id, label).toBe(true);
+      expect(state.count, label).toBe(insertionSort(cardsOf(keys)).compares);
+    }
   });
 });

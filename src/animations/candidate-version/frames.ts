@@ -125,7 +125,7 @@ export function scenarios(locale: Locale): Scenario<PolicyState>[] {
             changed: BACK.source,
           },
           "-t 로 저장소를 대면 이번만 그곳의 점수가 990 이 됩니다. 3.0 이 뽑힙니다.",
-          "Name a repository with -t, and for this once its score becomes 990. 3.0 is picked.",
+          "Name a repository with -t, and for this once its score becomes 990. So 3.0 is picked.",
         ),
       ],
     },

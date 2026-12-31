@@ -1,5 +1,5 @@
 // 같은 줄을 고치려는 트랜잭션들 (DB-006). 고치는 쪽은 줄을 붙들고, 붙든 것은 트랜잭션이 끝날 때 한꺼번에 놓는다.
-import { josa } from "@/animations/scheduling-metrics/model";
+import { josa } from "@/lib/josa";
 import type { Locale } from "@/lib/i18n/config";
 import type { Scenario } from "@/components/stage/scenario";
 import type { Frame } from "@/lib/player/player";

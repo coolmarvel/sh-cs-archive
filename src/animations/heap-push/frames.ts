@@ -1,6 +1,8 @@
 // 넣기 (DSA-004). 맨 끝에 붙이고, 부모보다 작은 동안 바꿔 올린다. 견주는 단계와 바꾼 단계를 나누어 보인다.
 import type { Locale } from "@/lib/i18n/config";
 import type { Scenario } from "@/components/stage/scenario";
+import { josa, plural, times } from "@/lib/josa";
+import { numbers, sceneInput } from "@/lib/player/input";
 import type { Frame } from "@/lib/player/player";
 import { itemsOf, keysOf, parentOf, push, type Item } from "../heap-in-an-array/heap";
 
@@ -22,22 +24,136 @@ export interface PushState {
   done: boolean;
 }
 
+const f = (items: readonly Item[], s: Partial<PushState>, caption: string): Frame<PushState> => ({
+  state: {
+    items: [...items],
+    waiting: null,
+    at: null,
+    other: null,
+    path: [],
+    looked: 0,
+    moved: 0,
+    done: false,
+    ...s,
+  },
+  caption,
+});
+
+/** 직접 입력: 빈 힙에 적은 차례대로 넣는다. 맨 끝에 붙일 때와 한 번 바꿀 때마다 한 단계다 */
+export const input = sceneInput({
+  fields: [
+    numbers({
+      label: { ko: "넣을 값", en: "Values to add" },
+      start: "5 3 8 1 9 2",
+      count: [2, 7],
+      range: [0, 99],
+    }),
+  ],
+  samples: [["2 1"], ["99 98 97 96 95 94 93"], ["1 2 3 4 5 6 7"], ["5 5 5"], ["40 10 30 5 20"]],
+  frames: (locale, keys) => {
+    const say = (ko: string, en: string) => (locale === "ko" ? ko : en);
+    const all = itemsOf(keys);
+    const heap: Item[] = [];
+    let looked = 0;
+    let moved = 0;
+    const steps = all.flatMap((item, i) => {
+      const { key } = item;
+      const before = [...heap, item];
+      const swaps = push(heap, item).filter((look) => look.swapped);
+      const next = all[i + 1] ?? null;
+      const other = i === 0 ? null : parentOf(i);
+      const parent = other === null ? null : before[other].key;
+      looked += i === 0 ? 0 : 1;
+      const added = f(
+        before,
+        {
+          at: i,
+          other,
+          waiting: swaps.length ? null : next,
+          looked,
+          moved,
+          done: swaps.length === 0,
+        },
+        parent === null
+          ? say(
+              `첫 값 ${josa(key, "은", "는")} 0번에 놓습니다. 하나뿐이니 그대로 힙입니다.`,
+              `The first value, ${key}, goes to number 0. On its own it is a heap already.`,
+            )
+          : swaps.length
+            ? say(
+                `${josa(key, "을", "를")} 맨 끝인 ${i}번에 붙입니다. 부모 ${parent} 보다 작아 규칙에 어긋납니다.`,
+                `The ${key} goes to the end, number ${i}. It is smaller than its parent, ${parent}, against the rule.`,
+              )
+            : say(
+                `${josa(key, "을", "를")} 맨 끝인 ${i}번에 붙입니다. 부모 ${parent} 보다 작지 않으니 그대로 둡니다.`,
+                `The ${key} goes to the end, number ${i}. It is not smaller than its parent, ${parent}, so it stays.`,
+              ),
+      );
+      return [
+        added,
+        ...swaps.map((look, k) => {
+          const over = k === swaps.length - 1;
+          // 바꾼 다음에는 새 부모와 견준다. 맨 위면 견줄 부모가 없다
+          const up = look.other === 0 ? null : parentOf(look.other);
+          moved += 1;
+          looked += up === null ? 0 : 1;
+          const down = look.after[look.at].key;
+          const above = up === null ? null : look.after[up].key;
+          return f(
+            look.after,
+            {
+              at: look.other,
+              other: up,
+              path: swaps.slice(0, k + 1).map((x) => x.at),
+              waiting: over ? next : null,
+              looked,
+              moved,
+              done: over,
+            },
+            above === null
+              ? say(
+                  `${josa(down, "과", "와")} 바꾸니 맨 위입니다. ${josa(key, "이", "가")} 지금까지 넣은 값 가운데 가장 작습니다.`,
+                  `It swaps with the ${down} and is at the top. ${key} is the smallest value so far.`,
+                )
+              : over
+                ? say(
+                    `${josa(down, "과", "와")} 바꿉니다. 새 부모 ${above} 보다는 작지 않으니 여기서 멈춥니다.`,
+                    `It swaps with the ${down}. It is not smaller than its new parent, ${above}, so it stops here.`,
+                  )
+                : say(
+                    `${josa(down, "과", "와")} 바꿉니다. 그런데 새 부모 ${above} 보다도 작습니다.`,
+                    `It swaps with the ${down}. But it is smaller than its new parent, ${above}, as well.`,
+                  ),
+          );
+        }),
+      ];
+    });
+    return [
+      f(
+        [],
+        { waiting: all[0] },
+        say(
+          `빈 힙에 ${keys.length}개를 적은 차례대로 넣습니다. 새 값은 늘 맨 끝에 붙습니다.`,
+          `We put the ${keys.length} values into an empty heap, in the order you typed. Each goes to the end first.`,
+        ),
+      ),
+      ...steps,
+      f(
+        heap,
+        { looked, moved, done: true },
+        say(
+          `${keys.length}개가 든 힙입니다. ${looked === 1 ? "" : "모두 "}${times(looked)} 견주고 ` +
+            (moved ? `${times(moved)} 바꿨습니다.` : "한 번도 바꾸지 않았습니다."),
+          `A heap of ${keys.length} values, after ${plural(looked, "comparison")} and ` +
+            (moved ? `${plural(moved, "swap")}.` : "not a single swap."),
+        ),
+      ),
+    ];
+  },
+});
+
 export function scenarios(locale: Locale): Scenario<PushState>[] {
   const ko = locale === "ko";
-  const f = (items: readonly Item[], s: Partial<PushState>, caption: string): Frame<PushState> => ({
-    state: {
-      items: [...items],
-      waiting: null,
-      at: null,
-      other: null,
-      path: [],
-      looked: 0,
-      moved: 0,
-      done: false,
-      ...s,
-    },
-    caption,
-  });
   const start = itemsOf(START);
   const zero: Item = { id: "new", key: 0 };
   const climbed = [...start];

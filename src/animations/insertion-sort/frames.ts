@@ -1,6 +1,8 @@
 // 삽입 정렬 (DSA-005). 왼쪽의 정렬된 줄에 카드를 한 장씩 끼운다. 큰 카드만 한 칸씩 민다.
 import type { Locale } from "@/lib/i18n/config";
 import type { Scenario } from "@/components/stage/scenario";
+import { josa } from "@/lib/josa";
+import { numbers, sceneInput } from "@/lib/player/input";
 import type { Frame } from "@/lib/player/player";
 import { cardsOf, insertionSort, nameOf, type Card } from "./cards";
 
@@ -23,35 +25,122 @@ export interface InsertState {
   count: number;
 }
 
+const f = (
+  slots: readonly (Card | null)[],
+  sorted: number,
+  count: number,
+  caption: string,
+  s: Partial<InsertState> = {},
+): Frame<InsertState> => ({
+  state: { slots, sorted, count, held: null, compared: [], placed: null, ...s },
+  caption,
+});
+
+/** 끝까지 끼운 일과, k 번째 카드를 든 채로 멈춘 그림에 쓸 값 */
+function run(keys: readonly number[]) {
+  const start = cardsOf(keys);
+  const { steps } = insertionSort(start);
+  const counts = steps.map((_, k) =>
+    steps.slice(0, k + 1).reduce((a, s) => a + s.compared.length, 0),
+  );
+  const hand = (k: number) => {
+    const { line, at, compared } = steps[k];
+    return {
+      slots: line.map((c, i) => (i === at ? null : c)),
+      held: { card: line[at], at },
+      compared: compared.map((c) => c.id),
+    };
+  };
+  return { start, steps, counts, hand };
+}
+
+/** 직접 입력: 카드 한 장에 한 단계. 밀 것이 없으면 제자리에 둔 그림, 있으면 들고 있는 그림이다 */
+export const input = sceneInput({
+  fields: [
+    numbers({
+      label: { ko: "카드", en: "Cards" },
+      start: "5 3 8 1 4",
+      count: [2, 8],
+      range: [0, 99],
+    }),
+  ],
+  samples: [
+    ["2 1"],
+    ["99 98 97 96 95 94 93 92"],
+    ["10 11 12 13 14 15 16 17"],
+    ["7 7 7"],
+    ["40 7 40 99 7 0"],
+  ],
+  frames: (locale, keys) => {
+    const say = (ko: string, en: string) => (locale === "ko" ? ko : en);
+    const { start, steps, counts, hand } = run(keys);
+    const n = keys.length;
+    const each = steps.map((step, k) => {
+      const card = start[k + 1];
+      const { key } = card;
+      const stop = step.at > 0 ? step.line[step.at - 1].key : null;
+      if (step.shifted === 0)
+        return f(
+          step.line,
+          k + 2,
+          counts[k],
+          say(
+            `왼쪽의 ${josa(stop!, "이", "가")} ${key} 보다 크지 않습니다. 한 번만 견주고 제자리에 둡니다.`,
+            `The ${stop} on its left is not larger than the ${key}. One comparison, and the ${key} stays.`,
+          ),
+          { placed: card.id, compared: step.compared.map((c) => c.id) },
+        );
+      const { slots, held, compared } = hand(k);
+      const m = step.shifted;
+      return f(
+        slots,
+        k + 2,
+        counts[k],
+        stop === null
+          ? say(
+              `${josa(key, "을", "를")} 듭니다. 왼쪽의 ${m === 1 ? "카드가 더 커서 한 칸" : `${m}장이 모두 더 커서 한 칸씩`} 밀고 맨 앞에 끼웁니다.`,
+              `Pick up the ${key}. ${m === 1 ? "The card on its left is larger, so it moves" : `${m === 2 ? "Both" : `All ${m}`} cards on its left are larger, so they move`} along, and the ${key} goes first.`,
+            )
+          : say(
+              `${josa(key, "을", "를")} 듭니다. 더 큰 ${m === 1 ? "한 장을 한 칸" : `${m}장을 한 칸씩`} 밀고, 크지 않은 ${josa(stop, "을", "를")} 만나 멈춥니다.`,
+              `Pick up the ${key}. It moves ${m === 1 ? "one larger card" : `${m} larger cards`} along and stops at the ${stop}, which is not larger.`,
+            ),
+        { held, compared },
+      );
+    });
+    const total = counts[counts.length - 1];
+    return [
+      f(
+        start,
+        1,
+        0,
+        say(
+          `맨 왼쪽의 한 장은 이미 정렬된 줄입니다. 나머지 ${n === 2 ? "한 장을" : `${n - 1}장을 한 장씩`} 끼웁니다.`,
+          `The first card on its own is a sorted line. We slot in the other ${n === 2 ? "one" : `${n - 1} one by one`}.`,
+        ),
+      ),
+      ...each,
+      f(
+        steps[steps.length - 1].line,
+        n,
+        total,
+        n === 2
+          ? say(
+              "두 장이 정렬되었습니다. 한 번만 견줬습니다.",
+              "Both cards are in order now, after one comparison.",
+            )
+          : say(
+              `${n}장이 정렬되었습니다. 모두 ${total}번 견줬습니다.`,
+              `All ${n} cards are in order now, after ${total} comparisons.`,
+            ),
+        { placed: start[n - 1].id },
+      ),
+    ];
+  },
+});
+
 export function scenarios(locale: Locale): Scenario<InsertState>[] {
   const ko = locale === "ko";
-  const f = (
-    slots: readonly (Card | null)[],
-    sorted: number,
-    count: number,
-    caption: string,
-    s: Partial<InsertState> = {},
-  ): Frame<InsertState> => ({
-    state: { slots, sorted, count, held: null, compared: [], placed: null, ...s },
-    caption,
-  });
-  /** k 번째 끼우기: 든 채로 멈춘 그림과, 끼운 뒤의 그림에 쓸 값 */
-  const run = (keys: readonly number[]) => {
-    const start = cardsOf(keys);
-    const { steps } = insertionSort(start);
-    const counts = steps.map((_, k) =>
-      steps.slice(0, k + 1).reduce((a, s) => a + s.compared.length, 0),
-    );
-    const hand = (k: number) => {
-      const { line, at, compared } = steps[k];
-      return {
-        slots: line.map((c, i) => (i === at ? null : c)),
-        held: { card: line[at], at },
-        compared: compared.map((c) => c.id),
-      };
-    };
-    return { start, steps, counts, hand };
-  };
   const a = run(MIXED);
   const b = run(NEARLY);
   const c = run(REVERSED);

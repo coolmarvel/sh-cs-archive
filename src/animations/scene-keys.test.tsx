@@ -11,6 +11,7 @@ import { Wire, type Point, type StageView, type scene } from "@/components/stage
 import type { Actor } from "@/components/stage/canvas";
 import { flatten, solidsOf } from "@/components/stage/stage";
 import { VIEWS } from "@/components/stage/view";
+import { sampleScenarios } from "@/lib/player/input";
 
 const ROOT = join(process.cwd(), "src", "animations");
 const names = readdirSync(ROOT).filter((name) => existsSync(join(ROOT, name, "scene.tsx")));
@@ -110,11 +111,11 @@ function oddMoves(old: readonly Actor[], now: readonly Actor[], view: StageView)
 }
 
 it.each(scenes)("장면 $name: key 가 겹치지 않고, 단계가 이어지고, 영어에 한글이 없다", (parts) => {
-  const { title, scenarios, draw } = parts;
+  const { title, scenarios, input, draw } = parts;
   const wrong: string[] = [];
   let drawn = 0;
   for (const locale of ["ko", "en"] as const)
-    for (const { label, frames } of scenarios(locale)) {
+    for (const { label, frames } of [...scenarios(locale), ...sampleScenarios(input, locale)]) {
       const last = new Map<StageView, Actor[]>();
       for (const [i, { state, caption }] of frames.entries())
         for (const view of VIEWS) {
@@ -123,7 +124,12 @@ it.each(scenes)("장면 $name: key 가 겹치지 않고, 단계가 이어지고,
           const twins = keys.filter((key, at) => keys.indexOf(key) !== at);
           const where = `${label} ${i} ${view.narrow ? "좁은" : "넓은"} 화면`;
           wrong.push(...twins.map((key) => `${where}: 같은 key ${key}`));
-          const shown = [title[locale], label, caption, actors.map(({ el }) => el.props)];
+          const shown = [
+            title[locale],
+            input?.samples ? "" : label,
+            caption,
+            actors.map(({ el }) => el.props),
+          ];
           wrong.push(...leaks(shown).map((text) => `${where}: 풀리지 않은 글 ${text}`));
           if (locale === "en")
             for (const word of foreign(shown)) wrong.push(`${where}: 영어 화면의 한글 ${word}`);

@@ -1,6 +1,7 @@
 import { describe as suite, expect, it } from "vitest";
+import { typed } from "@/lib/player/typed";
 import { cardsOf, keysOf } from "../insertion-sort/cards";
-import { MANY_TIES, ONE_SIDE, TWO_ENDS, scenarios } from "./frames";
+import { MANY_TIES, ONE_SIDE, TWO_ENDS, input, scenarios } from "./frames";
 import { partitionLast, partitionThree, partitionTwoEnds } from "./partition";
 
 suite("기준으로 가르기 (CASE-580)", () => {
@@ -59,5 +60,26 @@ suite("기준으로 가르기 (CASE-580)", () => {
           if (state.groups[i] === "same" || state.groups[i] === "home") expect(c.key).toBe(5);
           if (k < 2 && state.groups[i] === "pivot") expect(c.key).toBe(5);
         });
+  });
+});
+
+suite("직접 입력 (CASE-838)", () => {
+  it("무엇을 넣어도 기준은 정렬된 뒤의 자리에 앉고, 앞은 모두 작고 뒤는 모두 작지 않다", () => {
+    for (const { label, values, frames } of typed(input)) {
+      const [keys] = values as [number[]];
+      const pivot = keys[keys.length - 1];
+      const line = keysOf(frames[frames.length - 1].state.line);
+      const at = keys.filter((k) => k < pivot).length;
+      expect(line[at], label).toBe(pivot);
+      expect(
+        line.slice(0, at).every((k) => k < pivot),
+        label,
+      ).toBe(true);
+      expect(
+        line.slice(at).every((k) => k >= pivot),
+        label,
+      ).toBe(true);
+      expect([...line].sort(), label).toEqual([...keys].sort());
+    }
   });
 });

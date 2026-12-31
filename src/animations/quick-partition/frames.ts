@@ -1,6 +1,8 @@
 // 기준으로 가르기 (DSA-005). 한쪽에서 훑는 법, 양 끝에서 좁혀 오는 법, 같은 값이 많을 때의 세 무리.
 import type { Locale } from "@/lib/i18n/config";
 import type { Scenario } from "@/components/stage/scenario";
+import { josa } from "@/lib/josa";
+import { numbers, sceneInput } from "@/lib/player/input";
 import type { Frame } from "@/lib/player/player";
 import { cardsOf, nameOf, type Card } from "../insertion-sort/cards";
 import { partitionLast, partitionThree, partitionTwoEnds } from "./partition";
@@ -26,35 +28,130 @@ export interface PartitionState {
   count: number | null;
 }
 
+const f = (
+  line: readonly Card[],
+  groups: readonly Group[],
+  caption: string,
+  s: Partial<PartitionState> = {},
+): Frame<PartitionState> => ({
+  state: { line, groups, swapped: [], hands: null, count: null, ...s },
+  caption,
+});
+
+/** 한쪽에서 훑기. seen(k) 는 k 번째 칸까지 본 모습, done 은 기준을 제자리에 놓은 모습이다 */
+function oneSide(keys: readonly number[]) {
+  const start = cardsOf(keys);
+  const cut = partitionLast(start);
+  const last = keys.length - 1;
+  return {
+    ...cut,
+    open: (caption: string) =>
+      f(
+        start,
+        start.map((_, i) => (i === last ? "pivot" : "rest")),
+        caption,
+        { count: 0 },
+      ),
+    seen: (k: number, caption: string) => {
+      const step = cut.steps[k];
+      const groups = step.line.map((_, i): Group =>
+        i === last ? "pivot" : i < step.small ? "small" : i <= step.seen ? "large" : "rest",
+      );
+      const swapped = step.swapped ? step.swapped.map((i) => step.line[i].id) : [];
+      return f(step.line, groups, caption, { swapped, count: k + 1 });
+    },
+    done: (caption: string) =>
+      f(
+        cut.line,
+        cut.line.map((_, i) => (i < cut.at ? "small" : i === cut.at ? "home" : "large")),
+        caption,
+        { swapped: cut.moved ? [cut.pivot.id] : [], count: cut.compares },
+      ),
+  };
+}
+
+/** 직접 입력: 한쪽에서 훑는 법으로, 견줄 때마다 한 단계. 기준과 같은 것은 작지 않으니 큰 무리에 둔다 */
+export const input = sceneInput({
+  fields: [
+    numbers({
+      label: { ko: "카드", en: "Cards" },
+      start: "4 8 3 6 1 9 5",
+      count: [2, 8],
+      range: [0, 99],
+    }),
+  ],
+  samples: [
+    ["2 1"],
+    ["10 11 12 13 14 15 16 17"],
+    ["97 96 95 94 93 92 91 90"],
+    ["60 60 60 60 60"],
+    ["40 7 99 38 0 40 90 38"],
+    ["99 20 98 21 97 22 96 50"],
+  ],
+  frames: (locale, keys) => {
+    const say = (ko: string, en: string) => (locale === "ko" ? ko : en);
+    const { steps, line, at, pivot, moved, open, seen, done } = oneSide(keys);
+    const p = pivot.key;
+    const each = steps.map((step, k) => {
+      const [here, there] = step.swapped ?? [step.seen, step.seen];
+      const { key } = step.line[here];
+      const other = step.line[there].key;
+      if (key === p)
+        return seen(
+          k,
+          say(
+            `${josa(key, "은", "는")} 기준과 같습니다. 작지 않으니 그 자리에 두고 큰 무리에 넣습니다.`,
+            `The ${key} equals the pivot. It is not smaller, so it stays and joins the larger group.`,
+          ),
+        );
+      if (key > p)
+        return seen(
+          k,
+          say(
+            `${josa(key, "은", "는")} ${p} 보다 큽니다. 그 자리에 두면 큰 무리가 됩니다.`,
+            `The ${key} is larger than ${p}. It stays where it is, as part of the larger group.`,
+          ),
+        );
+      return seen(
+        k,
+        step.swapped
+          ? say(
+              `${josa(key, "은", "는")} ${p} 보다 작습니다. 큰 무리의 맨 앞인 ${josa(other, "과", "와")} 맞바꿉니다.`,
+              `The ${key} is smaller than ${p}. It swaps with the ${other}, the first of the larger group.`,
+            )
+          : say(
+              `${josa(key, "은", "는")} ${p} 보다 작고, 앞에 큰 무리가 없습니다. 그 자리에 둡니다.`,
+              `The ${key} is smaller than ${p}, and there is no larger group before it. It stays.`,
+            ),
+      );
+    });
+    const swapped = line[line.length - 1].key;
+    return [
+      open(
+        say(
+          `맨 끝의 ${josa(p, "을", "를")} 기준으로 고릅니다. ${p} 보다 작은 것을 앞으로 모으려 합니다.`,
+          `The ${p} at the end is our pivot. We want everything smaller than ${p} at the front.`,
+        ),
+      ),
+      ...each,
+      done(
+        moved
+          ? say(
+              `기준 ${josa(p, "을", "를")} 큰 무리의 맨 앞인 ${josa(swapped, "과", "와")} 맞바꿉니다. ${josa(p, "은", "는")} 정렬된 뒤에도 이 자리입니다.`,
+              `The pivot swaps with the first of the larger group, the ${swapped}. This is where the ${p} stays for good.`,
+            )
+          : say(
+              `큰 무리가 비었으니 기준 ${josa(p, "은", "는")} 맨 끝 그대로입니다. ${at + 1}번째가 제자리입니다.`,
+              `The larger group is empty, so the pivot stays at the end. Place ${at + 1} is where the ${p} belongs.`,
+            ),
+      ),
+    ];
+  },
+});
+
 export function scenarios(locale: Locale): Scenario<PartitionState>[] {
   const ko = locale === "ko";
-  const f = (
-    line: readonly Card[],
-    groups: readonly Group[],
-    caption: string,
-    s: Partial<PartitionState> = {},
-  ): Frame<PartitionState> => ({
-    state: { line, groups, swapped: [], hands: null, count: null, ...s },
-    caption,
-  });
-
-  // 한쪽에서 훑기: k 번째 칸까지 본 모습
-  const a = partitionLast(cardsOf(ONE_SIDE));
-  const seen = (k: number, caption: string) => {
-    const step = a.steps[k];
-    const groups = step.line.map((_, i): Group =>
-      i === step.line.length - 1
-        ? "pivot"
-        : i < step.small
-          ? "small"
-          : i <= step.seen
-            ? "large"
-            : "rest",
-    );
-    const swapped = step.swapped ? step.swapped.map((i) => step.line[i].id) : [];
-    return f(step.line, groups, caption, { swapped, count: k + 1 });
-  };
-  const aDone = a.line.map((_, i): Group => (i < a.at ? "small" : i === a.at ? "home" : "large"));
+  const a = oneSide(ONE_SIDE);
 
   // 양 끝에서
   const start = cardsOf(TWO_ENDS);
@@ -81,45 +178,39 @@ export function scenarios(locale: Locale): Scenario<PartitionState>[] {
     {
       label: ko ? "한쪽에서" : "From one side",
       frames: [
-        f(
-          cardsOf(ONE_SIDE),
-          ONE_SIDE.map((_, i) => (i === ONE_SIDE.length - 1 ? "pivot" : "rest")),
+        a.open(
           ko
             ? "맨 끝의 5 를 기준으로 고릅니다. 5 보다 작은 것을 앞으로 모으려 합니다."
             : "The 5 at the end is our pivot. We want everything smaller than 5 at the front.",
-          { count: 0 },
         ),
-        seen(
+        a.seen(
           0,
           ko
             ? "앞에서부터 하나씩 5 와 견줍니다. 7 은 작지 않으니 그 자리에 둡니다."
             : "One by one, from the front, we compare with 5. The 7 is not smaller, so it stays.",
         ),
-        seen(
+        a.seen(
           1,
           ko
             ? "2 는 작습니다. 큰 무리의 맨 앞에 있는 7 과 맞바꿉니다."
             : "The 2 is smaller. It swaps with the 7, the first of the larger group.",
         ),
-        seen(
+        a.seen(
           3,
           ko
             ? "9 는 그대로 두고, 작은 4 는 또 큰 무리의 맨 앞인 7 과 맞바꿉니다."
             : "The 9 stays. The 4 is smaller and again swaps with the first of the larger group, the 7.",
         ),
-        seen(
+        a.seen(
           4,
           ko
             ? "1 은 9 와 맞바꿉니다. 작은 무리가 셋, 큰 무리가 둘입니다."
             : "The 1 swaps with the 9. Now there are three in the smaller group and two in the larger.",
         ),
-        f(
-          a.line,
-          aDone,
+        a.done(
           ko
             ? "기준 5 를 큰 무리의 맨 앞인 7 과 맞바꿉니다. 5 는 정렬된 뒤에도 이 자리입니다."
             : "The pivot swaps with the first of the larger group, the 7. This is where the 5 stays for good.",
-          { swapped: [a.pivot.id], count: a.compares },
         ),
       ],
     },

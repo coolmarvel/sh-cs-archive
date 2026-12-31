@@ -1,6 +1,7 @@
 import { describe as suite, expect, it } from "vitest";
+import { typed } from "@/lib/player/typed";
 import { depthOf, firstBroken, itemsOf, keysOf, parentOf, push } from "../heap-in-an-array/heap";
-import { BIG, START, scenarios } from "./frames";
+import { BIG, START, input, scenarios } from "./frames";
 
 const looksOf = (keys: readonly number[], key: number) => {
   const items = itemsOf(keys);
@@ -79,5 +80,18 @@ suite("힙에 넣기 (CASE-561)", () => {
     // 퀴즈의 백 개: 큰 것부터 480번, 작은 것부터 99번
     const hundred = rising.slice(0, 100);
     expect([total([...hundred].reverse()), total(hundred)]).toEqual([480, 99]);
+  });
+});
+
+suite("직접 입력 (CASE-840)", () => {
+  it("무엇을 넣어도 값 하나를 다 넣을 때마다 힙이다", () => {
+    for (const { label, values, frames } of typed(input)) {
+      const [keys] = values as [number[]];
+      const { items } = frames[frames.length - 1].state;
+      expect(keysOf(items).sort(), label).toEqual([...keys].sort());
+      const whole = frames.filter((f) => f.state.done);
+      expect(whole, label).toHaveLength(keys.length + 1);
+      for (const { state } of whole) expect(firstBroken(keysOf(state.items)), label).toBe(-1);
+    }
   });
 });

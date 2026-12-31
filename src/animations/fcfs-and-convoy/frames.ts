@@ -5,12 +5,12 @@
 // 엔진은 ../scheduling-metrics/model 의 simulate() 이다.
 import type { Scenario } from "@/components/stage/scenario";
 import type { Locale } from "@/lib/i18n/config";
+import { josa } from "@/lib/josa";
 import type { Frame } from "@/lib/player/player";
 import {
   FOUR,
   describePicture,
   fmt,
-  josa,
   pictures,
   type Job,
   type Picture,

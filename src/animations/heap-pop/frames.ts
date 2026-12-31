@@ -1,8 +1,19 @@
 // 꺼내기 (DSA-004). 맨 위를 꺼내고 맨 끝의 값을 맨 위로 옮긴 뒤, 더 작은 자식과 바꾸며 내린다.
 import type { Locale } from "@/lib/i18n/config";
 import type { Scenario } from "@/components/stage/scenario";
+import { josa } from "@/lib/josa";
+import { numbers, sceneInput } from "@/lib/player/input";
 import type { Frame } from "@/lib/player/player";
-import { itemsOf, keysOf, pop, type Item } from "../heap-in-an-array/heap";
+import {
+  heapify,
+  itemsOf,
+  keysOf,
+  leftOf,
+  pop,
+  rightOf,
+  type Item,
+  type Look,
+} from "../heap-in-an-array/heap";
 
 export const START = [1, 3, 2, 7, 4, 5, 6] as const;
 
@@ -30,22 +41,119 @@ export function moved(items: readonly Item[]): Item[] {
   return rest;
 }
 
+const f = (items: readonly Item[], s: Partial<PopState>, caption: string): Frame<PopState> => ({
+  state: {
+    items: [...items],
+    out: [],
+    at: null,
+    kids: [],
+    chosen: null,
+    good: [],
+    bad: null,
+    done: false,
+    ...s,
+  },
+  caption,
+});
+
+/** 직접 입력: 적은 값으로 힙을 만들어 두고 빌 때까지 꺼낸다. 하나 꺼낼 때와 한 번 바꿀 때마다 한 단계다 */
+export const input = sceneInput({
+  fields: [
+    numbers({
+      label: { ko: "힙에 든 값", en: "Values in the heap" },
+      start: "7 2 9 4 1 5",
+      count: [2, 7],
+      range: [0, 99],
+    }),
+  ],
+  samples: [["2 1"], ["1 2 3 4 5 6 7"], ["99 98 97 96 95 94 93"], ["5 5 5 5"], ["40 10 30 5 20"]],
+  frames: (locale, keys) => {
+    const say = (ko: string, en: string) => (locale === "ko" ? ko : en);
+    const heap = itemsOf(keys);
+    heapify(heap);
+    const out: Item[] = [];
+    /** 내려가던 값이 at 번에 있을 때의 모습. next 는 다음에 바꿀 자식이고, 없으면 멈춘 것이다 */
+    const down = (items: readonly Item[], at: number, next: Look | undefined, caption: string) =>
+      f(
+        items,
+        {
+          out: [...out],
+          at,
+          kids: [leftOf(at), rightOf(at)].filter((i) => i < items.length),
+          chosen: next?.other ?? null,
+          done: !next,
+        },
+        caption,
+      );
+    /** 다음에 할 일: 바꿀 자식이 있나, 멈추나 */
+    const then = (items: readonly Item[], at: number, next: Look | undefined) =>
+      next
+        ? say(
+            `그 아래의 ${josa(items[next.other].key, "이", "가")} 더 작습니다.`,
+            `Below it, ${items[next.other].key} is smaller.`,
+          )
+        : leftOf(at) < items.length
+          ? say("아래에 더 작은 값이 없으니 멈춥니다.", "Nothing below it is smaller, so it stops.")
+          : say("아래에 자식이 없으니 멈춥니다.", "It has no children below, so it stops.");
+    const first = f(
+      heap,
+      { at: 0 },
+      say(
+        `적은 값 ${keys.length}개를 힙으로 만들었습니다. 맨 위의 ${josa(heap[0].key, "이", "가")} 가장 작습니다.`,
+        `Your ${keys.length} values, made into a heap. The one at the top, ${heap[0].key}, is the smallest.`,
+      ),
+    );
+    const steps: Frame<PopState>[] = [];
+    while (heap.length > 1) {
+      const raised = moved(heap);
+      const { out: top, looks } = pop(heap);
+      out.push(top);
+      const swaps = looks.filter((look) => look.swapped);
+      const { key } = raised[0];
+      steps.push(
+        down(
+          raised,
+          0,
+          swaps[0],
+          say(
+            `${josa(top.key, "을", "를")} 꺼내고 맨 끝의 ${josa(key, "을", "를")} 맨 위로 옮깁니다. `,
+            `Out goes the ${top.key}, and the ${key} from the end takes its place. `,
+          ) +
+            (raised.length === 1
+              ? say("이제 하나뿐입니다.", "It is the only one left.")
+              : then(raised, 0, swaps[0])),
+        ),
+        ...swaps.map((look, k) =>
+          down(
+            look.after,
+            look.other,
+            swaps[k + 1],
+            say(
+              `${josa(look.after[look.at].key, "과", "와")} 바꿔 한 층 내려갑니다. `,
+              `It swaps with the ${look.after[look.at].key} and goes down one level. `,
+            ) + then(look.after, look.other, swaps[k + 1]),
+          ),
+        ),
+      );
+    }
+    out.push(...heap);
+    return [
+      first,
+      ...steps,
+      f(
+        [],
+        { out: [...out], done: true },
+        say(
+          `마지막 ${josa(heap[0].key, "을", "를")} 꺼냈습니다. 꺼낸 차례로 놓으니 작은 것부터 정렬되어 있습니다.`,
+          `The last one, ${heap[0].key}, is out. In the order they came out, the values are sorted.`,
+        ),
+      ),
+    ];
+  },
+});
+
 export function scenarios(locale: Locale): Scenario<PopState>[] {
   const ko = locale === "ko";
-  const f = (items: readonly Item[], s: Partial<PopState>, caption: string): Frame<PopState> => ({
-    state: {
-      items: [...items],
-      out: [],
-      at: null,
-      kids: [],
-      chosen: null,
-      good: [],
-      bad: null,
-      done: false,
-      ...s,
-    },
-    caption,
-  });
   const start = itemsOf(START);
   const top = moved(start);
   const work = [...start];

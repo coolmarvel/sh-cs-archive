@@ -46,7 +46,7 @@ export function groupNames(
             key={`name-${group}-${nth}`}
             x={(slotX(look, groups.length, from) + slotX(look, groups.length, to)) / 2}
             y={y}
-            size={v.pick(19, 13)}
+            size={v.pick(19, look.step < 50 ? 12 : 13)}
             text={ko ? name.ko : name.en}
             tone={GROUP_TONE[group] as Exclude<Tone, "ghost" | "dark">}
           />,

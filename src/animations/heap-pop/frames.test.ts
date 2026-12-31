@@ -1,4 +1,5 @@
 import { describe as suite, expect, it } from "vitest";
+import { typed } from "@/lib/player/typed";
 import {
   comparesDown,
   depthOf,
@@ -9,7 +10,7 @@ import {
   push,
   siftDown,
 } from "../heap-in-an-array/heap";
-import { START, moved, scenarios } from "./frames";
+import { START, input, moved, scenarios } from "./frames";
 
 suite("힙에서 꺼내기 (CASE-562)", () => {
   it("1 을 꺼내면 6 이 두 층을 내려가고 2 가 맨 위에 온다", () => {
@@ -68,6 +69,19 @@ suite("힙에서 꺼내기 (CASE-562)", () => {
       siftDown(items, 0);
       expect(firstBroken(keysOf(items))).toBe(-1);
       expect(keysOf(items).sort()).toEqual([2, 3, 4, 5, 6, 7, key].sort());
+    }
+  });
+});
+
+suite("직접 입력 (CASE-840)", () => {
+  it("무엇을 넣어도 작은 것부터 나오고, 남은 것은 늘 힙이다", () => {
+    for (const { label, values, frames } of typed(input)) {
+      const [keys] = values as [number[]];
+      const { items, out } = frames[frames.length - 1].state;
+      expect(items, label).toEqual([]);
+      expect(keysOf(out), label).toEqual([...keys].sort((a, b) => a - b));
+      for (const { state } of frames.filter((f) => f.state.done))
+        expect(firstBroken(keysOf(state.items)), label).toBe(-1);
     }
   });
 });

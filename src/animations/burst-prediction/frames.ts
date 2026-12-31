@@ -6,8 +6,9 @@
 // 자바로 치면 predict() 는 double 하나를 들고 다니는 누적기이고, 단계마다 불변 스냅숏을 남긴다.
 import type { Scenario } from "@/components/stage/scenario";
 import type { Locale } from "@/lib/i18n/config";
+import { ro } from "@/lib/josa";
 import type { Frame } from "@/lib/player/player";
-import { fmt, ro } from "../scheduling-metrics/model";
+import { fmt } from "../scheduling-metrics/model";
 
 export const FIRST_GUESS = 10;
 export const BURSTS = [6, 4, 6, 4, 13, 13, 13] as const;

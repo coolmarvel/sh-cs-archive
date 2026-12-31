@@ -1,9 +1,11 @@
 // 병합 정렬 (DSA-005). 한 장짜리 줄에서 시작해 옆끼리 합치면 줄이 두 배씩 길어진다.
 import type { Locale } from "@/lib/i18n/config";
 import type { Scenario } from "@/components/stage/scenario";
+import { josa, times } from "@/lib/josa";
+import { numbers, sceneInput } from "@/lib/player/input";
 import type { Frame } from "@/lib/player/player";
 import { cardsOf, nameOf, type Card } from "../insertion-sort/cards";
-import { mergeSort } from "../merge-two-runs/merge";
+import { merge, mergeSort } from "../merge-two-runs/merge";
 
 export const START = [6, 3, 8, 1, 7, 2, 5, 4] as const;
 export const SORT = mergeSort(cardsOf(START));
@@ -11,7 +13,7 @@ export const SORT = mergeSort(cardsOf(START));
 export interface SortState {
   /** 층마다 보이는 줄들. 맨 위가 한 장짜리다 */
   levels: readonly (readonly (readonly Card[])[])[];
-  /** 방금 생긴 줄의 첫 카드들 */
+  /** 눈여겨볼 줄들. "층-번호" 로 적는다. 방금 합친 줄이거나 짝이 없어 기다리는 줄이다 */
   fresh: readonly string[];
   /** 오른쪽에 옮긴 장수를 적을 자리를 비워 두나 */
   tally: boolean;
@@ -28,23 +30,27 @@ export function passesOf(n: number): number {
   return passes;
 }
 
-export function scenarios(locale: Locale): Scenario<SortState>[] {
-  const ko = locale === "ko";
-  const { levels } = SORT;
-  /** 층마다 앞의 몇 줄까지 보이나 */
-  const upTo = (...shown: number[]) => shown.map((k, level) => levels[level].slice(0, k));
-  const f = (
-    shown: number[],
+/** n 장일 때 level 층의 줄 수 */
+export const linesAt = (n: number, level: number) => Math.ceil(n / 2 ** level);
+/** level 층의 group 번 줄이, 앞 층에서 짝이 없어 그대로 남은 것인가 */
+export const isLeft = (n: number, level: number, group: number) =>
+  level > 0 && group * 2 + 1 >= linesAt(n, level - 1);
+
+/** 층마다 앞의 shown 줄까지 보이는 모습. 마지막 층의 끝 fresh 줄이 방금 생긴 것이다 */
+const shot =
+  (levels: SortState["levels"]) =>
+  (
+    shown: readonly number[],
     fresh: number,
     caption: string,
     s: Partial<SortState> = {},
   ): Frame<SortState> => {
-    const lines = upTo(...shown);
-    const last = lines[lines.length - 1];
+    const lines = shown.map((k, level) => levels[level].slice(0, k));
+    const last = lines.length - 1;
     return {
       state: {
         levels: lines,
-        fresh: last.slice(last.length - fresh).map((line) => line[0].id),
+        fresh: Array.from({ length: fresh }, (_, i) => `${last}-${lines[last].length - 1 - i}`),
         tally: false,
         counted: 0,
         sum: null,
@@ -53,6 +59,86 @@ export function scenarios(locale: Locale): Scenario<SortState>[] {
       caption,
     };
   };
+
+/** 직접 입력: 한 번 합칠 때마다 한 단계. 짝이 없는 줄이 생기면 그것도 한 단계로 알린다 */
+export const input = sceneInput({
+  fields: [
+    numbers({
+      label: { ko: "카드", en: "Cards" },
+      start: "5 2 9 1 7 3",
+      count: [2, 8],
+      range: [0, 99],
+    }),
+  ],
+  samples: [
+    ["2 1"],
+    ["30 20 10"],
+    ["50 40 30 20 10"],
+    ["99 98 97 96 95 94 93 92"],
+    ["7 7 7 7 7 7"],
+    ["12 40 3 88 61 5 27"],
+  ],
+  frames: (locale, keys) => {
+    const say = (ko: string, en: string) => (locale === "ko" ? ko : en);
+    const { levels, compares } = mergeSort(cardsOf(keys));
+    const f = shot(levels);
+    const n = keys.length;
+    const total = compares.reduce((a, b) => a + b, 0);
+    const steps = levels.slice(1).flatMap((lines, k) =>
+      lines.flatMap((line, g) => {
+        const [left, right] = [levels[k][g * 2], levels[k][g * 2 + 1]];
+        const shown = [...levels.slice(0, k + 1).map((level) => level.length), g + 1];
+        if (!right) {
+          // 짝이 없는 줄은 처음 생긴 자리에서 기다린다. 처음 한 번만 알린다
+          if (isLeft(n, k, g * 2)) return [];
+          const caption = say(
+            `짝이 없는 ${left.length}장짜리 줄은 그대로 두고, 합칠 짝이 생길 때까지 기다립니다.`,
+            `This line of ${left.length} has no partner. It stays as it is and waits for one.`,
+          );
+          return [f(shown, 0, caption, { fresh: [`${k}-${g * 2}`] })];
+        }
+        const { compares: c } = merge(left, right);
+        const [a, b, len] = [left.length, right.length, line.length];
+        const caption =
+          n === 2
+            ? say(
+                "한 장과 한 장을 합쳐 두 장이 정렬되었습니다. 한 번만 견줬습니다.",
+                "The two single cards are merged, and both are sorted after one comparison.",
+              )
+            : len === n
+              ? say(
+                  `마지막으로 ${a}장과 ${b}장을 합쳐 ${n}장이 정렬되었습니다. 모두 ${total}번 견줬습니다.`,
+                  `The last merge joins lines of ${a} and ${b}. All ${n} are sorted, after ${total} comparisons in total.`,
+                )
+              : len === 2
+                ? say(
+                    `옆끼리 합칩니다. ${josa(left[0].key, "과", "와")} ${josa(right[0].key, "을", "를")} 견주어 두 장짜리 줄을 만듭니다.`,
+                    `Neighbors are merged. We compare ${left[0].key} and ${right[0].key} and get a line of two.`,
+                  )
+                : say(
+                    `${a}장과 ${b}장을 합칩니다. 맨 앞끼리 ${times(c)} 견주니 ${len}장짜리 줄이 됩니다.`,
+                    `Lines of ${a} and ${b} are merged. ${c === 1 ? "One comparison of the front cards makes" : `${c} comparisons of the front cards make`} a line of ${len}.`,
+                  );
+        return [f(shown, 1, caption)];
+      }),
+    );
+    return [
+      f(
+        [n],
+        0,
+        say(
+          `카드 한 장은 이미 정렬된 줄입니다. 정렬된 줄이 ${n}개 있는 셈입니다.`,
+          `A single card is a sorted line. So what we have is ${n} sorted lines.`,
+        ),
+      ),
+      ...steps,
+    ];
+  },
+});
+
+export function scenarios(locale: Locale): Scenario<SortState>[] {
+  const ko = locale === "ko";
+  const f = shot(SORT.levels);
   const all = [8, 4, 2, 1];
   const million = passesOf(1_000_000);
   return [

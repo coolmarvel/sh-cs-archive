@@ -48,11 +48,26 @@ describe("단계 주소 해석", () => {
   });
 });
 
+describe("직접 입력한 글 (v)", () => {
+  it("입력칸마다 하나씩 읽고, 너무 많거나 길면 모두 버린다", () => {
+    const read = (search: string) => parseStepLink(search, "#anim-1")?.texts;
+    expect(read("?s=3&step=2&v=5+3+4")).toEqual(["5 3 4"]);
+    expect(read("?v=5%2C3&v=7")).toEqual(["5,3", "7"]);
+    expect(read("?v=")).toEqual([""]);
+    expect(read("?s=3&step=2")).toBeUndefined();
+    expect(read("?v=1&v=2&v=3&v=4")).toBeUndefined();
+    expect(read(`?v=${"1".repeat(81)}`)).toBeUndefined();
+  });
+});
+
 describe("단계 주소 조립", () => {
   it("시나리오가 없으면 s 를 뺀다", () => {
     expect(formatStepLink({ figure: 1, scenario: null, step: 4 })).toBe("?step=4#anim-1");
     expect(formatStepLink({ figure: 3, scenario: 1, step: 0 })).toBe("?s=1&step=0#anim-3");
     expect(formatStepLink({ figure: 2, scenario: null, step: null })).toBe("#anim-2");
+    expect(formatStepLink({ figure: 1, scenario: 3, step: 2, texts: ["5 3 4"] })).toBe(
+      "?s=3&step=2&v=5+3+4#anim-1",
+    );
   });
 
   it("조립한 주소를 다시 읽으면 같다", () => {
@@ -60,6 +75,8 @@ describe("단계 주소 조립", () => {
       { figure: 1, scenario: 2, step: 16 },
       { figure: 5, scenario: 0, step: 0 },
       { figure: 2, scenario: null, step: 7 },
+      { figure: 1, scenario: 3, step: 2, texts: ["5 3 4 1"] },
+      { figure: 1, scenario: 3, step: 0, texts: ["1,2 & 3#", "가 #anim-2", ""] },
     ]) {
       const url = new URL(formatStepLink(link), "http://localhost/learn/os/cron-day-fields/");
       expect(parseStepLink(url.search, url.hash)).toEqual(link);

@@ -2,6 +2,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { readInput, startOf, type Input } from "@/lib/player/input";
+import { parseStepLink } from "@/lib/player/step-link";
 import { findLegacySection, findLesson, findSection } from "./catalog";
 
 const ROOT = join(process.cwd(), "src", "content");
@@ -38,6 +40,25 @@ export function checkLink(href: string, english: boolean): string | null {
   if (lesson?.lesson.status === "published") return null;
   if (rest.length === 1 && findLegacySection(topic, rest[0])) return null;
   return findSection(topic, rest) ? null : "없는 주소";
+}
+
+/**
+ * 단계 링크 하나를 검사해 문제를 돌려준다 (없으면 null). counts 는 시나리오마다의 프레임 수,
+ * typed 는 직접 입력한 글로 만든 프레임 수(읽지 못하거나 직접 입력이 없는 장면이면 null)
+ */
+export function checkStep(
+  href: string,
+  counts: readonly number[],
+  typed: (texts: readonly string[] | undefined) => number | null,
+): string | null {
+  const at = href.indexOf("#");
+  const link = parseStepLink(href.slice(0, at), href.slice(at));
+  if (!link || link.figure !== 1) return "재생기 번호";
+  const s = link.scenario ?? 0;
+  if (link.texts && s !== counts.length) return "직접 입력의 글인데 시나리오가 직접 입력이 아님";
+  const frames = s === counts.length ? typed(link.texts) : (counts[s] ?? null);
+  if (frames === null) return `시나리오 ${s} 를 열 수 없음(${counts.length}개)`;
+  return (link.step ?? 0) < frames ? null : `단계 ${link.step}, 마지막 ${frames - 1}`;
 }
 
 /** 판이 바뀌면 절과 문장이 옮겨 가는 바깥 주소. 레슨을 쓸 때 읽은 판의 주소(숫자 판, 커밋)로 고정한다 */
@@ -122,7 +143,21 @@ describe("레슨 안 링크 (CASE-046)", () => {
 });
 
 describe("단계 링크 (ADR-0010)", () => {
-  const STEP_LINK = /\]\((\?(?:s=[\d-]+&)?step=\d+#anim-\d+|#anim-\d+)\)/g;
+  it("검사 함수가 범위를 벗어난 링크와 읽히지 않는 글을 잡는다", () => {
+    const typed = (texts: readonly string[] | undefined) => (texts?.[0] === "x" ? null : 3);
+    const of = (href: string) => checkStep(href, [5, 4], typed);
+    expect(of("?s=1&step=3#anim-1")).toBeNull();
+    expect(of("#anim-1")).toBeNull();
+    expect(of("?s=2&step=2&v=1+2#anim-1")).toBeNull();
+    expect(of("?s=1&step=4#anim-1")).toBe("단계 4, 마지막 3");
+    expect(of("?s=2&step=3&v=1+2#anim-1")).toBe("단계 3, 마지막 2");
+    expect(of("?s=2&step=0&v=x#anim-1")).toBe("시나리오 2 를 열 수 없음(2개)");
+    expect(of("?s=3&step=0#anim-1")).toBe("시나리오 3 를 열 수 없음(2개)");
+    expect(of("?s=1&step=0&v=1#anim-1")).toBe("직접 입력의 글인데 시나리오가 직접 입력이 아님");
+    expect(of("?s=0&step=0#anim-2")).toBe("재생기 번호");
+  });
+
+  const STEP_LINK = /\]\((\?(?:s=[\d-]+&)?step=\d+(?:&v=[^#&)\s]*)*#anim-\d+|#anim-\d+)\)/g;
   it("한 레슨의 두 언어 글은 같은 재생기, 시나리오, 단계를 같은 차례로 가리킨다", () => {
     const bad: string[] = [];
     const steps = new Map(
@@ -137,7 +172,7 @@ describe("단계 링크 (ADR-0010)", () => {
   });
 
   // 레슨마다 장면 기록을 하나씩 불러오므로 레슨 수만큼 길어진다. 낮은 우선순위(scripts/light.sh)에서도 기다리게 한다.
-  it("장면 도구 레슨의 모든 단계 링크는 실제 시나리오와 단계 범위 안이다 (ADR-0010, ADR-0017)", async () => {
+  it("장면 도구 레슨의 모든 단계 링크는 실제 시나리오와 단계 범위 안이고, 직접 입력의 글은 읽힌다 (ADR-0010, ADR-0024)", async () => {
     const bad: string[] = [];
     let checked = 0;
     for (const { name, english, text } of LESSONS) {
@@ -146,32 +181,18 @@ describe("단계 링크 (ADR-0010)", () => {
       const locale = english ? "en" : "ko";
       const mod = (await import(`../animations/${sceneMatch[1]}/frames.ts`)) as {
         scenarios: (l: "ko" | "en") => { frames: readonly unknown[] }[];
+        input?: Input<unknown>;
       };
-      const list = mod.scenarios(locale);
+      const list = mod.scenarios(locale).map(({ frames }) => frames.length);
       for (const m of text.matchAll(STEP_LINK)) {
         const href = m[1];
         checked++;
-        const at = href.indexOf("#");
-        const k = Number(/^#anim-(\d+)$/.exec(href.slice(at))?.[1] ?? 0);
-        if (k !== 1) {
-          bad.push(`${name} ${href}: 재생기 번호 ${k}`);
-          continue;
-        }
-        const params = new URLSearchParams(href.slice(0, at));
-        const sRaw = params.get("s");
-        const s = sRaw === null ? 0 : Number(sRaw);
-        if (Number.isNaN(s) || s < 0 || s >= list.length) {
-          bad.push(`${name} ${href}: 시나리오 ${sRaw} 범위 밖(${list.length}개)`);
-          continue;
-        }
-        const stepRaw = params.get("step");
-        if (stepRaw !== null) {
-          const step = Number(stepRaw);
-          const last = list[s].frames.length - 1;
-          if (Number.isNaN(step) || step < 0 || step > last) {
-            bad.push(`${name} ${href}: 단계 ${step}, 마지막 ${last}`);
-          }
-        }
+        const problem = checkStep(href, list, (texts) => {
+          if (!mod.input) return null;
+          const { values } = readInput(mod.input.fields, texts ?? startOf(mod.input));
+          return values && mod.input.frames(locale, values).length;
+        });
+        if (problem) bad.push(`${name} ${href}: ${problem}`);
       }
     }
     expect(bad).toEqual([]);

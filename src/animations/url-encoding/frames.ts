@@ -155,7 +155,7 @@ export function scenarios(locale: Locale): Scenario<CharState>[] {
   show(
     { tokens: again(), split: false, read: null, lit: 3 },
     "그래서 값 안의 & 는 %26 으로 적습니다. 26 은 & 의 바이트입니다.",
-    "So an & inside a value is written as %26. 26 is the byte for &.",
+    "So an & inside a value is written as %26. The 26 is the byte for &.",
   );
   show(
     { read: cutQuery(now.tokens.join("")) },

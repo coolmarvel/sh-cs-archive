@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { typed } from "@/lib/player/typed";
 import { build, height, pathTo, shape } from "../bst-find-and-insert/tree";
-import { FULL, MIXED, SORTED, roomFor, scenarios } from "./frames";
+import { FULL, MIXED, SORTED, input, roomFor, scenarios } from "./frames";
 
 const [sorted, mixed, full] = scenarios("ko");
 
@@ -48,5 +49,19 @@ describe("높이 (DSA-009)", () => {
     expect(count.get(3)).toBe(80);
     expect(count.get(7)).toBe(64);
     expect([...count.values()].reduce((a, b) => a + b, 0)).toBe(5040);
+  });
+});
+
+describe("직접 입력 (CASE-841)", () => {
+  it("끝에 짚는 길은 맨 위에서 이어져 있고, 그 길이가 높이다", () => {
+    for (const { label, values, frames } of typed(input)) {
+      const [keys] = values as [number[]];
+      const { path, spots, ...last } = frames[frames.length - 1].state;
+      expect(last.height, label).toBe(height(build(...keys)));
+      expect(path, label).toHaveLength(last.height);
+      const parents = path.map((id) => spots.find((s) => s.id === id)?.parent);
+      expect(parents, label).toEqual([null, ...path.slice(0, -1)]);
+      expect(last.waiting, label).toEqual([]);
+    }
   });
 });
