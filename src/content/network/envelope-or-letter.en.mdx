@@ -1,0 +1,92 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { ENVELOPE_OR_LETTER_QUIZ } from "./envelope-or-letter.quiz";
+
+A mail clerk who looks only at the outside of each envelope is very fast. What the clerk cannot tell is whether there is an order inside or a complaint. A clerk who opens and reads the letters can send each one to the right person, but reading and sealing them again takes work.
+
+Load balancers come in the same two kinds. One that looks no further than addresses and ports is called **L4**, one that reads the request itself is called **L7**. The numbers are those of the [seven OSI layers](/en/learn/network/osi-seven-layers/).
+
+## At a glance
+
+- A balancer that sees only the envelope (L4) picks a server **per connection**. All requests on one connection go to the same server.
+- A balancer that reads the letter (L7) takes the customer's connection itself and picks a server **per request**.
+- Being able to read, it can choose a server by the path or by the name of the site.
+- In return, with HTTPS the balancer has to do the decryption, and answers must pass through it.
+
+## Watch it work
+
+The customer is on the left, the balancer in the middle, and three servers on the right. The card shows what the balancer is looking at right now, and the table under it counts the requests each server got.
+
+Blue is a connection opened by the customer, violet one the balancer opened to a server on its own. Orange is the request it has read and what it is passing on, and at the very end the balancer that decrypts and its lock. Red means requests piled up on one server, green means they were shared evenly.
+
+A white outline marks the balancer while it reads a request or decrypts, and the row of the table to look at. In "By path", only s3 has the image files.
+
+<Scene of="envelope-or-letter" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): there is one connection, so all six requests go to s1.
+- [Step 2](?s=1&step=2#anim-1): the next request on the same connection goes to another server.
+- [Step 3](?s=1&step=3#anim-1): one connection on the customer's side, three on the servers' side.
+- [Step 3](?s=2&step=3#anim-1): to read requests, the balancer has to decrypt them.
+
+## Per connection or per request
+
+I put the same three servers behind both kinds of balancer and sent twelve requests each time. These are the requests s1, s2 and s3 got. Which server they pile up on depends only on whose turn it was.
+
+| How they were sent | Envelope only | Reading the letter |
+|---|---|---|
+| Twelve over one connection | 12, 0, 0 | 4, 4, 4 |
+| Twelve over one HTTP/2 connection | 0, 12, 0 | 4, 4, 4 |
+| One each over twelve connections | 4, 4, 4 | 4, 4, 4 |
+
+A browser [reuses a connection](/en/learn/network/http-persistent-connections/) it has opened, and HTTP/2 carries many requests over one connection at the same time. Even so, many customers mean many connections, so a balancer that sees only envelopes usually shares them out well enough.
+
+Trouble comes with **few connections and a flood of requests**. Where one program keeps a single connection open to another, only one server may be busy no matter how many you add. Then you want a balancer that picks per request, or the caller should open several connections.
+
+## The logs look different
+
+From the logs the two balancers left, I kept only the customer, the server picked, the status and bytes of the answer, and the request.
+
+```text
+198.51.100.7:41802  l4/s1  1287
+198.51.100.7:54652  l7/s1  200 126  "GET /p1 HTTP/1.1"
+198.51.100.7:54652  l7/s2  200 126  "GET /p2 HTTP/1.1"
+198.51.100.7:54652  l7/s3  200 126  "GET /p3 HTTP/1.1"
+```
+
+The first line is one connection that carried twelve requests. All it says about the contents is that 1,287 bytes went to the customer, and not even the balancer knows what was asked. In the three lines below it, the customer's address and port are all the same, yet **the servers differ**.
+
+## What reading makes possible
+
+| What you want | Envelope only | Reading the letter |
+|---|---|---|
+| Pick a server by path or by the name of the site (`Host`) | no | yes |
+| Change the headers of requests and answers | no | yes |
+| Share out things other than the web (databases, mail) | yes | only if it knows that language |
+| Let the [servers answer directly](/en/learn/network/direct-server-return/) | yes, if it passes segments on as they are | no |
+| Where the customer's connection ends | at the server or at the balancer | always at the balancer |
+
+I tried the first row. Requests starting with `/img/` were to go to s3, the rest to s1 and s2. Both images went to s3, and the other three (`/`, `/cart`, `/buy`) went to s1, s2 and s1.
+
+The last two rows need a word. There are two kinds that see only envelopes. One passes segments on, as they are or with their addresses rewritten, and the other takes the connection itself and copies the contents across without reading them.
+
+With the second kind the customer's connection ends at the balancer, so the servers cannot answer directly. It still picks a server just once per connection.
+
+## Who does the decryption
+
+With HTTPS the request is inside the encryption. To read it, the balancer needs [the certificate and its key](/en/learn/network/tls-certificate-chain/) and sets up the encryption with the customer itself. This is called terminating TLS at the balancer.
+
+Between the balancer and the servers there are two choices: on a network you trust, the contents travel without encryption, and otherwise the balancer encrypts them again. Either way, **the contents lie open once inside the balancer**, so it has to be guarded as well as the servers are.
+
+> [The name of the site (SNI)](/en/learn/network/tls-sni-alpn-wire/), which the customer sends before the encryption starts, can be seen without decrypting. Some balancers that see only envelopes peek at it and choose by name, though they still cannot see the path and still choose once per connection. If the customer encrypts the name as well (ECH), the real one stays hidden.
+
+## Check yourself
+
+<Quiz questions={ENVELOPE_OR_LETTER_QUIZ} />
+
+## Sources
+
+- HAProxy 3.0 [Starter Guide](https://www.haproxy.org/download/3.0/doc/intro.txt), section 2. How balancers that work on packets differ from those that work on contents (direct answers, two separate connections, the way answers take).
+- HAProxy 3.0 [Configuration Manual](https://www.haproxy.org/download/3.0/doc/configuration.txt). `mode tcp` and `mode http`, `path_beg` for choosing by path, `req.ssl_sni` for seeing the name without decrypting.
+- [RFC 9112](https://www.rfc-editor.org/rfc/rfc9112), section 9.3 (many requests on one connection), [RFC 9113](https://www.rfc-editor.org/rfc/rfc9113), section 5 (many streams on one connection), [RFC 9849](https://www.rfc-editor.org/rfc/rfc9849), section 1 (ECH, which encrypts the name as well).
+- The counts and logs come from a Docker container cut off from outside networks (Linux 7.0, HAProxy 3.0.11). The envelope-only balancer was `mode tcp`, the kind that takes the connection and copies it across. With IPVS on Linux, which only rewrites the addresses of segments, twelve requests on one connection also went to a single server. HTTP/2 was tested without encryption.

@@ -1,0 +1,90 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { REWRITING_THE_DESTINATION_QUIZ } from "./rewriting-the-destination.quiz";
+
+A letter arrives for the head of a company. An assistant changes only the "to" line on the envelope and passes it to the person in charge. If that person signs the reply with their own name and mails it directly, the reader thinks "I never wrote to this person" and throws it away.
+
+So the reply has to go out through the assistant too, who puts the head's name back as the sender. A common way for a [load balancer](/en/learn/network/one-address-many-servers/) to pass a connection to a server works just like this: it **rewrites addresses**.
+
+## At a glance
+
+- The balancer changes the **destination** of each segment to the server it picked. The server sees the customer's real address.
+- When the answer passes the balancer, the **source** is put back to the address the customer called.
+- If the answer goes around the balancer, nobody can put it back. To the customer it comes from a stranger, and is refused.
+- If the balancer also puts its own address in the source, answers come back by themselves. But then the server cannot tell who the customer is.
+
+## Watch it work
+
+The customer is on the left, the balancer in the middle, and s1, the server it picked, on the right. In the second and third scenes, R on the upper path is another router, the one s1's default route leads to. The card below shows the addresses and ports on the segment that is now on its way, and the line at the bottom says whose answer the customer is waiting for.
+
+Blue is a segment from the customer and teal is s1's answer. Orange is a field that was just rewritten, and at the end of the third scene it is what s1 has in its log. Green is an answer the customer took, red with a cross is an answer that was refused and the refusal (RST), and a white outline marks the machine to look at.
+
+<Scene of="rewriting-the-destination" />
+
+Four spots to watch.
+
+- [Step 1](?s=0&step=1#anim-1): only one field is changed, the destination.
+- [Step 4](?s=0&step=4#anim-1): the source of the answer goes back to the address the customer called.
+- [Step 3](?s=1&step=3#anim-1): the source on the card and the address at the bottom differ.
+- [Step 1](?s=2&step=1#anim-1): with the source rewritten too, s1 answers the balancer and not R.
+
+## One connection seen from both sides
+
+I made a balancer with the load balancing built into Linux (IPVS) and watched the same connection in front of it and behind it. The server it picked this time was s2 (10.0.0.12).
+
+| Seen where | Segment going in | Answer coming back |
+|---|---|---|
+| Between customer and balancer | 198.51.100.7:40020 -> 203.0.113.10:80 | 203.0.113.10:80 -> 198.51.100.7:40020 |
+| Between balancer and server | 198.51.100.7:40020 -> 10.0.0.12:80 | 10.0.0.12:80 -> 198.51.100.7:40020 |
+
+This is the same job as [port forwarding](/en/learn/network/port-forwarding/). The difference is that the target is not fixed: **it is picked for each connection**. And whenever an address changes, the [checksums are corrected along with it](/en/learn/network/nat-checksum/).
+
+## When the answer goes around, nothing opens
+
+I changed the server's [default route](/en/learn/network/routing-table/) to a router other than the balancer and tried to open a connection. These are the first three lines seen at the customer (without the times, and without the window size and options at the end of each line).
+
+```text
+IP 198.51.100.7.40002 > 203.0.113.10.80: Flags [S], seq 2618236064
+IP 10.0.0.11.80 > 198.51.100.7.40002: Flags [S.], seq 2468095856, ack 2618236065
+IP 198.51.100.7.40002 > 10.0.0.11.80: Flags [R], seq 2618236065
+```
+
+The customer sent the first segment (`S`) to 203.0.113.10, but the answer (`S.`) came from 10.0.0.11. [Connections are told apart by four values](/en/learn/network/connection-tuple/), so one different address is enough to make it an unknown connection. The customer refused (`R`), and the first segments it sent again after 1 and 2 seconds ended the same way.
+
+The balancer rewrote correctly, and the server answered correctly. What is wrong is **the server's default route**.
+
+On the real Internet, an answer from a [private address](/en/learn/network/private-addresses/) like 10.0.0.11 may be dropped on the way. Then the customer does not even get an answer to refuse. It sends the first segment a few more times and gives up.
+
+RFC 2391 calls it mandatory that everything going in and out for one connection passes the same balancer. In this test, the balancer's table was left with the connection in the state of having seen only a first segment (`SYN_RECV`).
+
+## A PC on the servers' own network
+
+Even with the default route right, there is one more place to trip over. When a PC on the servers' network (10.0.0.50) calls 203.0.113.10, the server sees that the source is a neighbor and answers **directly, not through the balancer**. In the experiment the PC refused the answer from 10.0.0.12.
+
+If it works from outside and fails only from inside, look here first. It is the same reason a home router has to rewrite the source as well when you call a server behind it by its outside address from within the house (a [hairpin](/en/learn/network/port-forwarding/)).
+
+## Rewriting the source as well
+
+Both cases opened once the balancer also changed the source to its own address (10.0.0.1). To the server it is the balancer that called, so the answer is sure to come back to the balancer.
+
+| | Only the destination | Both |
+|---|---|---|
+| The server's default route | Must lead out through the balancer | May lead anywhere, as long as the server can reach the balancer's address |
+| A PC on the same network | Does not open | Opens |
+| Customer as the server sees it | The real address (198.51.100.7) | The balancer's address (10.0.0.1) |
+| Connections open at once to one server | Uses none of the balancer's ports | Up to about 60,000 for one address of the balancer |
+
+The last row is the problem of [running out of port numbers](/en/learn/network/ephemeral-ports/), because the balancer uses its own ports on behalf of all customers. The third row, [a server that cannot recognize its customers](/en/learn/network/the-address-a-server-sees/), has a lesson of its own.
+
+Either way, every answer passes the balancer. For a site that sends out a lot of data this is a waste, and there is [a way to let the servers answer directly](/en/learn/network/direct-server-return/).
+
+## Check yourself
+
+<Quiz questions={REWRITING_THE_DESTINATION_QUIZ} />
+
+## Sources
+
+- [RFC 2391](https://www.rfc-editor.org/rfc/rfc2391) section 1 (requests and responses must pass the same balancer), 3.3 (rewriting both, up to 63 thousand connections for each server), 4.2 (which fields change).
+- HAProxy 3.0 [Starter Guide](https://www.haproxy.org/download/3.0/doc/intro.txt) section 2. If routing cannot guarantee the way back, the source is replaced with the balancer's address.
+- [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918) section 3. Packets with private addresses should not be forwarded across links between organizations.
+- [ipvsadm(8)](https://manpages.debian.org/trixie/ipvsadm/ipvsadm.8.en.html). `-m` (masquerading) passes connections on by rewriting addresses.
+- The addresses and the output come from a Docker container with no outside network (Linux 7.0, IPVS). To rewrite the source as well, I added an nftables `masquerade` rule and turned on `net.ipv4.vs.conntrack`. The program opening the connections was told to wait no longer than 3 seconds.

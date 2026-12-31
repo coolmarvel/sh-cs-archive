@@ -28,6 +28,7 @@ import { IP_GROUP } from "./network/ip.group";
 import { TCP_CONNECTION_GROUP } from "./network/tcp-connection.group";
 import { SOCKETS_GROUP } from "./network/sockets.group";
 import { TCP_FLOW_GROUP } from "./network/tcp-flow.group";
+import { LOAD_BALANCER_GROUP } from "./network/load-balancer.group";
 import { DNS_GROUP } from "./network/dns.group";
 import { DHCP_GROUP } from "./network/dhcp.group";
 import { ICMP_GROUP } from "./network/icmp.group";
@@ -285,10 +286,10 @@ export const TOPICS: readonly Topic[] = [
         "transport",
         { ko: "전송 계층", en: "Transport layer" },
         {
-          ko: "포트로 프로그램을 찾고, TCP 가 연결과 순서를 지키는 법",
-          en: "Reaching a program by port, and how TCP keeps a connection and its order",
+          ko: "포트로 프로그램을 찾고, TCP 가 연결과 순서를 지키고, 연결을 서버 여럿에 나누는 법",
+          en: "Reaching a program by port, how TCP keeps a connection and its order, and sharing connections among servers",
         },
-        [TCP_UDP_GROUP, TCP_CONNECTION_GROUP, SOCKETS_GROUP, TCP_FLOW_GROUP],
+        [TCP_UDP_GROUP, TCP_CONNECTION_GROUP, SOCKETS_GROUP, TCP_FLOW_GROUP, LOAD_BALANCER_GROUP],
       ),
       group(
         "application",

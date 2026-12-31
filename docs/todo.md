@@ -22,10 +22,10 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 - [ ] 콘텐츠 확장은 `plans/0003-content-roadmap.md` 순서로 (소챕터마다 커밋, 푸시). 사용자 확인(2026-12-21): 레슨 나누기(P1)를 모두 마친 뒤, 아직 만들지 않은 항목을 나누기 때와 같은 작은 레슨 묶음과 새 장면으로 만든다
 
 - [ ] 갤러리 화면 (주제별 애니메이션 목록)
-- [ ] L4 장비 레슨 (L2 스위치의 VLAN 은 v2.1.0, 스패닝 트리는 v2.2.0, 라우팅 프로토콜은 v2.10.0, 길이 여럿일 때는 v2.11.0 에서 끝남)
 
 ## P3 - 품질
 
+- [ ] 옛 레슨의 네 문장 넘는 문단 나누기: 한 문단 세 문장(`docs/writing-guide.md` 레슨 글 3)은 나중에 정한 것이라, 먼저 나온 레슨에 네 문장 넘는 문단이 두 언어를 합쳐 1,038개 남아 있다(네트워크 117, 운영체제 406, 데이터베이스 167, 자료구조와 알고리즘 348). 뜻은 바꾸지 않고 나눈다. 다 나누면 `readability.test.ts` 에 문장 수 검사를 더한다 - `src/content/*/*.mdx`
 - [ ] 한국어 레슨의 목록 말끝 맞추기: 새 레슨(v1.7.0 부터)은 장면 안내와 번호 목록을 평서형(`~다`)으로 쓰는데, 먼저 나온 레슨 40편의 목록 일부는 `~니다` 다. 뜻을 바꾸지 않고 한 번에 고친다 - `src/content/*/*.ko.mdx`
 
 
@@ -47,6 +47,7 @@ M1 순서와 상세는 `plans/0001-mvp.md`.
 
 ## P4 - 아이디어
 
+- [ ] 부하 분산 장비 레슨에서 문서로만 확인했거나 대신 만든 것을 실제로 보기: 장비가 저절로 바뀌는 것(주소를 손으로 옮겨 대신함), 장비에서 TLS 를 끝내기와 이름까지 감춘(ECH) 접속, 조각을 싸서 다른 망으로 넘기기, 진짜 스위치와 상용 장비에서 ARP 대답의 차례와 모르는 조각을 버리는지, HAProxy 말고 다른 웹 서버가 모르는 첫 줄에 하는 답과 기록, 브라우저가 끊긴 연결 뒤에 다시 보내는 때 - `src/content/network/{when-the-balancer-falls,envelope-or-letter,direct-server-return,one-address-many-servers,the-address-a-server-sees}.*.mdx`
 - [ ] 길이 여럿일 때 레슨에서 문서로만 확인했거나 대신 만든 것을 실제로 보기: 방화벽 둘이 표를 저절로 맞추는 것(`conntrackd`. 손으로 베껴 넣어 대신함)과 그때 답이 표보다 먼저 오는 것, 정해 둔 주소에 말을 걸어 보고 우선값을 깎는 것, 조각난 패킷이 다른 길로 갈라지는 라우터, 진짜 스위치에서 포트가 꺼질 때 표의 줄이 사라지는 것(리눅스 브리지로 봄) - `src/content/network/{stateful-return-path,gateway-blind-spots,equal-cost-paths,shared-gateway-address}.*.mdx`
 - [ ] 라우팅 프로토콜 레슨에서 문서로만 확인했거나 대신 만든 것을 실제로 보기: 진짜 스위치 너머가 끊긴 때(프레임을 버리게 해 대신함), RIP 의 180초와 120초, OSPF 의 영역, 서명까지 확인하는 RPKI(목록을 손으로 적어 나눠 줌), 전용 칩이 있는 라우터 - `src/content/network/{noticing-a-dead-link,distance-vector,link-state,route-hijack,router-two-jobs}.*.mdx`
 - [ ] 윈도우의 링크 레슨에서 문서로만 확인했거나 대신 확인한 것을 실제로 보기: 심볼릭 링크 만들기와 `/d` 를 빼먹은 링크, 심볼릭 링크를 지우고 베끼기(특권이나 개발자 모드가 있어야 한다), 두 컴퓨터 사이에서 오류 1463 과 `R2R:1`, 윈도우 11 의 탐색기가 정션을 베끼는 법, 휴지통을 거치는 지우기, 클라우드의 주문형 파일 - `src/content/os/windows-{symbolic-links,links-over-network,deleting-links,copying-links,reparse-points}.*.mdx`

@@ -1,0 +1,116 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { THE_ADDRESS_A_SERVER_SEES_QUIZ } from "./the-address-a-server-sees.quiz";
+
+An operator takes every call to a company and puts it through. The phone on your desk always shows the operator's number. If somebody keeps making prank calls and you block the number, you block the operator, and nobody can reach you.
+
+A server behind a [balancer that reads the letter](/en/learn/network/envelope-or-letter/), or one that [rewrites the source too](/en/learn/network/rewriting-the-destination/), is in just that position. So before putting a call through, the operator should **say who is calling**.
+
+## At a glance
+
+- When the balancer opens a new connection to the server, the source the server sees is normally the balancer, not the customer.
+- There is an agreement by which the balancer writes the customer's address in the **first line** of the connection. It is called the PROXY protocol.
+- The balancer and the server must turn it on together. With only one side on, they misunderstand each other.
+- Anyone can make up a first line. A server must accept **connections from the balancer only**.
+
+## Watch it work
+
+Two customers are on the left, the balancer in the middle, and server s1 on the right. The table is the log s1 keeps, and the card at the bottom shows the first lines of the connection s1 received. Dashed boxes are rows still empty.
+
+Blue is a connection passing through, orange the first line with an address in it. Green is a log entry with the customer's real address, red a wrong entry and a connection that was refused or blocked. A white outline marks the machine at work and the entry just made.
+
+The violet tag means that s1 has agreed to read the first line. In "When it goes wrong", the computer at the lower left belongs to a stranger, and it turns red when it goes straight to the server, around the balancer.
+
+<Scene of="the-address-a-server-sees" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): another customer comes, and the log entry is the same.
+- [Step 2](?s=1&step=2#anim-1): having read the first line, the server logs the customer's address.
+- [Step 0](?s=2&step=0#anim-1): a server that knows nothing of this takes the line for the customer's words and refuses.
+- [Step 3](?s=2&step=3#anim-1): an address made up by a stranger is believed just the same.
+
+## When everybody looks like one person
+
+Two customers with different addresses connected through the same balancer. I had the server answer with whom it saw.
+
+```text
+s1 | 10.0.0.1:43072 | /
+s1 | 10.0.0.1:43074 | /
+```
+
+Both show the balancer's address. The ports differ, but the balancer picked them too, so they say nothing about the customer. Everything that relied on the customer's address now goes wrong.
+
+| What the address was used for | What happens |
+|---|---|
+| Blocking a troublemaker | You block the balancer, and with it everybody |
+| No more than a hundred requests a minute each | It becomes a hundred for all together |
+| Logging who came and when | Only the balancer is logged |
+| Guessing the country to pick a language | Everybody is where the balancer is. If its address is a [private one](/en/learn/network/private-addresses/), as here, there is no country to guess |
+
+## Written in the first line
+
+On the web, the balancer can put the address in the request header [`X-Forwarded-For`](/en/learn/network/reverse-proxy/). But a balancer that copies contents across without reading them does not even know where a request begins. And it differs from one protocol to the next: mail has a way of its own (XCLIENT), and some have no place for the address at all.
+
+So the line goes **in front, whatever language follows**. This is exactly what the balancer sent as soon as it had opened a connection to the server.
+
+```text
+PROXY TCP4 198.51.100.7 203.0.113.10 42602 91\r\nGET / HTTP/1.1\r\nHost: ...
+```
+
+`\r\n` is a line break. After `PROXY` come the kind of address (`TCP4`), the customer's address, the address the customer called, the customer's port, and the port the customer called. The server takes off everything up to the first line break and treats the rest as the customer's words.
+
+The same two customers connected again, this time to s2, a server set up to read the line, and the answers were different.
+
+```text
+s2 | 198.51.100.7:35290 | /
+s2 | 198.51.100.8:55080 | /
+```
+
+> There is a second version that uses numbers instead of text. It starts with a 12-byte mark, and for IPv4 packs the addresses and ports into another 12 bytes. It is faster for a server to read, and harder for a person.
+
+## Turn it on together
+
+| Balancer | Server | What I saw |
+|---|---|---|
+| writes it | reads it | The customer's address is logged |
+| writes it | knows nothing of it | `400 Bad request`. It took the line for the customer's request |
+| does not write it | reads it | The connection is cut. The customer gets an empty answer, or a `502` from a balancer that reads requests |
+
+"Read it if it is there, otherwise never mind" would be convenient, but the specification says plainly **not to guess**. The server could not tell whether the line came from the balancer or from the customer. So the balancer gets a port of its own, separate from the one others use.
+
+## Anyone can write it
+
+I went straight to the server's port, around the balancer, with a first line in which `192.0.2.99` and `5555` were made up. The server believed it.
+
+```text
+s2 | 192.0.2.99:5555 | /
+```
+
+Normally, [a faked source address opens no connection](/en/learn/network/reverse-path-check/), because the answer goes to somebody else. The first line is just text inside a connection that is already open, so nothing stands in its way.
+
+So let the firewall or the server's own settings admit to this port **only connections from the balancer's address**. The same goes for trusting `X-Forwarded-For`. Whether to believe what is written depends on who wrote it.
+
+## Which way to use
+
+| How the balancer passes things on | Source the server sees | To let it know the customer's address |
+|---|---|---|
+| [Rewrites the destination only](/en/learn/network/rewriting-the-destination/) | the customer | nothing to do |
+| [Servers answer directly](/en/learn/network/direct-server-return/) | the customer | nothing to do |
+| Rewrites the source too | the balancer | adds nothing to the contents, so switch to one of the two below |
+| Takes the connection and copies it across | the balancer | write it in the first line |
+| Reads the requests | the balancer | write it in the request header, or in the first line |
+
+If the balancer carries the requests of several customers over one connection to the server, the first line must not be used. It comes only once per connection, so everybody else would be logged as the first customer. In that case, use the header, which goes with every request.
+
+> Some balancers borrow the customer's address when they connect to the server. The server then sees the customer directly, but the routes must be set up so that every answer comes back through the balancer.
+
+## Check yourself
+
+<Quiz questions={THE_ADDRESS_A_SERVER_SEES_QUIZ} />
+
+## Sources
+
+- [The PROXY protocol](https://www.haproxy.org/download/3.0/doc/proxy-protocol.txt), section 1 (XCLIENT for mail, headers for the web), section 2 (guessing, and using it on connections shared by several customers, are forbidden, admitting only trusted proxies is recommended), section 2.1 (the first line as text), section 2.2 (the second version, in numbers).
+- HAProxy 3.0 [Starter Guide](https://www.haproxy.org/download/3.0/doc/intro.txt), section 2. Balancers that borrow the customer's address when connecting to the server, and the way answers must then take.
+- [RFC 7239](https://www.rfc-editor.org/rfc/rfc7239). The standard way to write the customer's address in a request header on the web.
+- The server's answers and the bytes come from a Docker container cut off from outside networks (Linux 7.0, HAProxy 3.0.11). I left out the last two fields of each answer and shortened the captured bytes after `Host`. The 91 at the end of the first line is the port used for that test. The made-up address was sent inside this container only.

@@ -1,0 +1,105 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { ONE_ADDRESS_MANY_SERVERS_QUIZ } from "./one-address-many-servers.quiz";
+
+A bank gets busier and opens two more counters. Yet everyone still lines up at counter 1, the one they have always used. The new counters are useful only when someone at the entrance says "please go to counter 2".
+
+The servers of a site are the same. Even with three servers, customers know only one address. A **load balancer** takes that address and shares out the connections.
+
+## At a glance
+
+- If customers know only one address, nobody comes to the servers you add.
+- A **load balancer** takes over that address and hands the incoming connections to the servers behind it.
+- It picks a server only once, when a connection starts. The choice goes into a table, and the segments that follow go where the table says.
+- A connection that stays silent for long is removed from the table. Speak on it after that, and nothing gets through.
+
+## Watch it work
+
+Customers are on the left, the balancer is in the middle, and three servers are on the right. In "Adding servers", each numbered square is one customer, and the two places next to a server are how many it can handle at once (a real server handles far more). Dashed squares are free places.
+
+The table in the other two scenes holds the connections the balancer has noted. There is one customer there, and the connections that customer opened are told apart by the port they came from.
+
+Orange is a customer who waits, or the first segment of a connection that was just assigned, and blue is a customer being served, or a segment that follows. Green is a row found in the table and the summary at the end, red with a cross is a refusal, and violet is time that has passed. A white outline marks the balancer at work and the row it is writing or reading.
+
+<Scene of="one-address-many-servers" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): the balancer takes the address customers know, and the servers move back to inner addresses.
+- [Step 3](?s=1&step=3#anim-1): s3 is next in turn, yet the segment goes to s1, because the table says so.
+- [Step 4](?s=1&step=4#anim-1): the faded table means "if there were no table". The next segment reaches the wrong server.
+- [Step 5](?s=2&step=5#anim-1): the customer believes the connection is alive, but the balancer has no row for it.
+
+## Why not hand out several addresses?
+
+You can do without a balancer by listing the addresses of all three servers in DNS. That is easy, but the choice then moves to the customer's side.
+
+| | Several addresses in DNS | Load balancer |
+|---|---|---|
+| Who picks | The program on the customer's side | The balancer |
+| When a server is taken away | People keep coming to its address for as long as they [remember the answer](/en/learn/network/dns-ttl-and-cache/) | New connections go to other servers right away |
+| Address customers see | One for each server | One, the balancer's |
+
+The address customers know is called a **virtual address** (VIP), and the machines working behind it are real servers. A balancer can be a machine built for the job or a program on an ordinary computer. For this lesson I used the load balancing built into the Linux kernel (IPVS).
+
+## Opening the balancer's table
+
+One customer opened three connections, from ports 40001, 40002 and 40003, and spoke on each. Then only the first was closed, and I looked at the balancer's table.
+
+```text
+$ ipvsadm -Lnc
+IPVS connection entries
+pro expire state       source             virtual            destination
+TCP 14:58  ESTABLISHED 198.51.100.7:40002 203.0.113.10:80    10.0.0.12:80
+TCP 14:58  ESTABLISHED 198.51.100.7:40003 203.0.113.10:80    10.0.0.13:80
+TCP 01:59  TIME_WAIT   198.51.100.7:40001 203.0.113.10:80    10.0.0.11:80
+```
+
+| Column | Meaning |
+|---|---|
+| `pro` | Protocol |
+| `expire` | Time left before this row is removed if no more segments come (minutes:seconds) |
+| `state` | [State of the connection](/en/learn/network/tcp-states/) as the balancer sees it. Here, open and closed |
+| `source` | Address and port of the customer |
+| `virtual` | Address and port the customer called |
+| `destination` | Address and port of the server in charge |
+
+It is one customer, yet the servers differ. What the balancer shares out is not people but connections, [told apart by four values](/en/learn/network/connection-tuple/). On the other hand, port 40001 spoke six times and s1 answered every time.
+
+> There are also balancers that [pick a server for every request](/en/learn/network/envelope-or-letter/) instead of for every connection. There, requests on one connection can go to different servers.
+
+## Without the table
+
+I also tried a balancer that keeps no table and passes every segment to the next server in turn. The first segment reached s1 and an answer came back, but what the customer sent next went to s2.
+
+s2 has [no record of such a connection](/en/learn/network/tcp-connection-state/). It told the customer to stop (RST), and all six connections were cut this way. So the real work of this machine is less **handing out connections** than **remembering how it handed them out**.
+
+> If the server is picked not in turn but by a sum over the customer's address and port, a connection always goes to the same server even without a table. But when servers are added or removed, the answers change. [When the balancer goes down](/en/learn/network/when-the-balancer-falls/) comes back to this.
+
+## Silence removes the row
+
+Customers sometimes disappear without saying goodbye. Rows cannot be kept forever, so each has some time left, and every passing segment sets it back to the start. These are the values IPVS starts with.
+
+| Connection | Removed after this much silence |
+|---|---|
+| Open TCP | 900 seconds (15 minutes) |
+| TCP closed by both sides | 120 seconds |
+| UDP | 300 seconds |
+
+The trouble is that **neither the customer nor the server knows the row is gone**. I cut the 900 seconds to 4, opened a connection and stayed silent for 7 seconds. The row disappeared, and the balancer answered the next segment with an RST.
+
+There may be no answer at all. When I put a firewall on the balancer that drops unknown segments, not even an RST came back, and the customer kept sending the same segment and waiting.
+
+A NAT [removes rows for the same reason](/en/learn/network/nat-timeout/). A connection that rests for long sends a small probe (keepalive) at shorter intervals to set the time back. Even when it is turned on, Linux by default waits 2 hours before the first one, so to protect a 15-minute row you have to choose a shorter time.
+
+## Check yourself
+
+<Quiz questions={ONE_ADDRESS_MANY_SERVERS_QUIZ} />
+
+## Sources
+
+- [RFC 2391](https://www.rfc-editor.org/rfc/rfc2391) section 4.1 (the server is chosen when a session starts) and 4.2 (later packets look up that session and are changed the same way).
+- [RFC 5382](https://www.rfc-editor.org/rfc/rfc5382) section 5. Whether a NAT silently drops a segment of a connection it does not know or answers with an RST is left to the implementation.
+- HAProxy 3.0 [Starter Guide](https://www.haproxy.org/download/3.0/doc/intro.txt) section 2. Sharing by DNS and sharing in front of the servers, and L4 balancers that remember connections.
+- [RFC 1794](https://www.rfc-editor.org/rfc/rfc1794) sections 2 and 4. With DNS, clients may reorder the addresses, and the address of a stopped server stays in use while the TTL of the answer lasts.
+- [ipvsadm(8)](https://manpages.debian.org/trixie/ipvsadm/ipvsadm.8.en.html) (`-c` to see the table, `--set` to change the times) and [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html) (`tcp_keepalive_time` starts at 7200 seconds).
+- The table and the times come from a Docker container with no outside network (Linux 7.0, IPVS, picking in turn). IPVS starts its round from the server that was added last, so I added them in the order s3, s2, s1 to match the scene. The balancer without a table was imitated with an nftables rule that changes the destination of each segment in turn.

@@ -1,0 +1,113 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { DIRECT_SERVER_RETURN_QUIZ } from "./direct-server-return.quiz";
+
+The assistant who [rewrote addresses](/en/learn/network/rewriting-the-destination/) had to handle every reply as well. This one never touches the envelope. A letter for the head of the company goes onto the right person's desk just as it is, and that person signs the reply with the head's name from the start and mails it directly.
+
+In load balancing this is called **direct server return** (DSR). On the web, questions are short and answers are long. If the long half does not pass the balancer, the balancer has far less to carry.
+
+## At a glance
+
+- The balancer hands the segment to a server with only the **MAC addresses** rewritten. IP addresses and ports stay as they are.
+- The servers have the address the customer called too, and answer directly in its name.
+- The servers must not answer ARP questions about that address. If they do, connections may skip the balancer.
+- The balancer carries only the asking side, so its load is light. In return, balancer and servers must be on the same network.
+
+## Watch it work
+
+From the left: the customer, a router, and then a balancer and a server on one network. In the first scene, the box around those two says that both have 203.0.113.10, and in the third that they share one network.
+
+The card in the first scene copies three of the fields written on the outside of the segment on its way (destination MAC, source IP, destination IP). Below the names of the machines, MAC addresses are shortened to their last two digits (MAC 10 is 02:00:00:00:00:10).
+
+"Everyone answers" is the [ARP](/en/learn/network/arp/) question in which the router asks for the MAC of that address, and "What the router wrote" is its ARP table. Dashed boxes are rows still empty, and a white outline marks the machine at work and the row just written. The bars in the third scene are what the balancer sent out during a 5 MB download.
+
+Blue is the customer's segments and the ARP question, teal the server's answers and the ARP replies, violet the row the router has written. Green is an answer that arrived, connections shared evenly and the small amount that passes the balancer, and red is connections piled up on one server. Orange is the field just changed and the large amount that passes the balancer, and at the end of the third scene the condition this method comes with.
+
+<Scene of="direct-server-return" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): of the three fields shown, only one changed, the destination MAC. Both IP fields are as the customer wrote them.
+- [Step 4](?s=0&step=4#anim-1): the source IP of the answer is the address the customer called, from the start.
+- [Step 3](?s=1&step=3#anim-1): the router wrote down s3's MAC, so the balancer has nothing to do.
+- [Step 4](?s=1&step=4#anim-1): the three faded servers hear the question and do not answer.
+
+## The envelope stays, only the outer tag changes
+
+I watched the segments of one connection in front of the router and the balancer. MACs are given by their last two digits.
+
+| Handed on by | MAC | IP |
+|---|---|---|
+| Router to balancer | 01 -> 10 | 198.51.100.7 -> 203.0.113.10 |
+| Balancer to s1 | 10 -> 21 | 198.51.100.7 -> 203.0.113.10 |
+| s1 to router | 21 -> 01 | 203.0.113.10 -> 198.51.100.7 |
+
+A MAC address is a tag that names the next machine on one network, so a new one goes on at every handover. The IP addresses inside are between the customer and 203.0.113.10 all three times.
+
+> One more thing changes. As when a router passes it on, the [TTL](/en/learn/network/ttl/) went down by one, from 63 to 62. On the TCP side everything stayed the same, even the checksum.
+
+The server accepts such a segment because **it has that address too**. When I did not give the servers the address, no connection opened. The address goes not on the network card but on an interface that exists only inside the machine (`lo`).
+
+## The servers must keep quiet
+
+Just giving them the address leads to trouble. When the router asked who has 203.0.113.10, all four answered (times removed).
+
+```text
+ARP, Request who-has 203.0.113.10 tell 203.0.113.1, length 28
+ARP, Reply 203.0.113.10 is-at 02:00:00:00:00:23, length 28
+ARP, Reply 203.0.113.10 is-at 02:00:00:00:00:22, length 28
+ARP, Reply 203.0.113.10 is-at 02:00:00:00:00:21, length 28
+ARP, Reply 203.0.113.10 is-at 02:00:00:00:00:10, length 28
+```
+
+The balancer (`10`) came last. I opened eight connections, clearing the router's table before each, and all eight went to s3 (`23`), which had answered first.
+
+This router (Linux) does not change a row for one second after writing it. A router that lets later answers [overwrite](/en/learn/network/arp-spoofing/) the row would have ended up with another machine. Either way, it is left to luck.
+
+The order of the answers is nothing to rely on either. When I plugged the balancer into the switch last, it answered first, and everything looked fine.
+
+So the servers are told not to answer for this address. On a Linux server that takes two settings.
+
+| Setting | By default | After the change |
+|---|---|---|
+| `arp_ignore=1` | It answers for an address on any of its interfaces | It answers only for addresses on the card the question came in on, so not for the one on `lo` |
+| `arp_announce=2` | When it asks for someone else's MAC, it may give this address as the sender | It gives its own address on that card |
+
+The second is needed too. Whoever receives an ARP question [also notes the sender's address and MAC](/en/learn/network/arp/) written in it, so a server can change the router's table just by asking. Once the servers kept quiet, three connections passed the balancer and went one to each server.
+
+## What the balancer carries
+
+I measured what the balancer sent out while a customer downloaded 5 MB over a 100 Mbit/s link, with both methods.
+
+| Sent out by the balancer | Rewriting | Answering directly |
+|---|---|---|
+| To the servers (the asking side) | 133,236 bytes | 133,158 bytes |
+| To the customer (the answer) | 5,482,162 bytes | 0 |
+| Total | 5,615,398 bytes | 133,158 bytes |
+
+That is 42 times less. The request is a single line, yet it adds up to 133 KB, because the customer sends some two thousand [acknowledgments](/en/learn/network/sequence-and-ack/) during the download.
+
+The answer adds up to a little more than 5 MB because the headers on every segment are counted too. For requests with short answers the difference between the two methods is smaller.
+
+It is not free. The balancer hears only half of the conversation. It does not know what the server answered or when it hung up, and it cannot change or compress answers.
+
+## The conditions
+
+| | Rewriting | Answering directly |
+|---|---|---|
+| Where the servers are | Anywhere, as long as answers leave through the balancer | On the same network, with no router in between |
+| Port on the server | May differ | Must be the port the customer called |
+| Work on the server | Default route through the balancer | Have the address, and do not answer ARP for it |
+
+If the servers are on another network, the whole segment can be wrapped in a new envelope (a tunnel). The server takes it off and answers directly. That is what Maglev does, a balancer Google has described in public.
+
+## Check yourself
+
+<Quiz questions={DIRECT_SERVER_RETURN_QUIZ} />
+
+## Sources
+
+- [Virtual Server via Direct Routing](http://www.linuxvirtualserver.org/VS-DRouting.html) by Linux Virtual Server. Only the MAC is changed, so the balancer and the servers must be on one network not divided by a router.
+- [IP Sysctl](https://www.kernel.org/doc/html/v7.3/networking/ip-sysctl.html) in the Linux kernel 7.3 documentation (`arp_ignore`, `arp_announce`), [arp(7)](https://man7.org/linux/man-pages/man7/arp.7.html) (`locktime`, default 1 second), [ipvsadm(8)](https://manpages.debian.org/trixie/ipvsadm/ipvsadm.8.en.html) (`-g`, the port must be the same).
+- Eisenbud et al., [Maglev: A Fast and Reliable Software Network Load Balancer](https://www.usenix.org/system/files/conference/nsdi16/nsdi16-paper-eisenbud.pdf) (2016), section 2. Servers send answers directly, and segments are wrapped in GRE on the way in.
+- The numbers and output come from a Docker container cut off from outside networks (Linux 7.0, IPVS). In the tests with three servers I blocked ARP for this address with nftables instead of using the two settings, and checked the settings separately with a single server.
+- For the amounts sent out, the customer's link was set to 100 Mbit/s with a 10 ms round trip, and batching of segments was turned off. The customer downloaded 5,242,880 bytes three times with each method, and the figures are the middle ones, read from the counters of the network cards.

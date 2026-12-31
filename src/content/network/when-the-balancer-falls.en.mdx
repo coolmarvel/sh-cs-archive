@@ -1,0 +1,89 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { WHEN_THE_BALANCER_FALLS_QUIZ } from "./when-the-balancer-falls.quiz";
+
+A receptionist assigns each visitor to somebody and writes it down in a notebook. One day the receptionist collapses, and a colleague takes the same seat. New visitors are no problem, but when someone returns who had just stepped out of a meeting, the colleague has no idea whom they were meeting.
+
+Several servers protect you from one of them failing, but if there is a single [load balancer](/en/learn/network/one-address-many-servers/) in front, that one is the weak spot. This lesson is about having two of them and keeping even **the connections that are already open**.
+
+## At a glance
+
+- When a spare balancer takes over the address, new connections work. Open ones are lost, because the table is gone.
+- If the table is copied to the spare all the time, they carry on. A connection just opened may still be missed.
+- If both balancers have the same list of servers and pick by the same sum, the same server comes out even without a table.
+- If the balancer takes customers' connections itself, copying the table is not enough either.
+
+## Watch it work
+
+From the left: a router, the balancers lb1 and lb2, and three servers. The one with 203.0.113.10 written under it is working at that address right now. The two tables are the connections each balancer has noted, dashed boxes are empty rows, and a dotted path is one that is cut.
+
+Blue is a segment passing through, with its source port on it. Green is one that still got through after a balancer went down. Red and the cross mark the failed balancer and refusals (RST), violet the arrow that copies the table and the copied rows, orange a row not copied yet.
+
+A white outline marks the rows just used. In "The same sum" both balancers work, and in place of the tables you see what each of them worked out.
+
+<Scene of="when-the-balancer-falls" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): the address was taken over, but the table is empty, so all three are refused.
+- [Step 2](?s=1&step=2#anim-1): sent on as the copied table says, all three carry on.
+- [Step 4](?s=1&step=4#anim-1): 40010, not copied yet, is lost.
+- [Step 3](?s=2&step=3#anim-1): lb2 has never seen those connections, yet picks the same servers.
+
+## The address moves, the table does not
+
+Taking over an address works just as it does for [two gateways sharing one address](/en/learn/network/shared-gateway-address/). Yet when I did it with two routers, all six open connections simply carried on. A router that only passes packets on remembers no connections: all it looks at is the destination of each packet.
+
+> Routers do remember connections if each of them [puts its own address](/en/learn/network/nat-translation/) on what it sends out, or lets through [only connections whose start it saw](/en/learn/network/stateful-return-path/). With two of those, none of the six connections carried on.
+
+A load balancer is different. To know which server has this connection, it **needs its table**. I kept six connections open and switched balancers.
+
+| Set up as | The six open connections | New ones |
+|---|---|---|
+| No copying | all refused | work |
+| Copying, failure after 4 seconds | all carry on, on the same servers | work |
+| Copying, failure after 1 second | all refused | work |
+| Copying, connections opened but never used | all refused | work |
+
+The third row is because copying lags. Connections are not reported one by one but in batches, and six do not fill a batch, so after one second lb2's table was still empty. Measured on its own, the copy took two to three seconds when things were this quiet, and under 0.2 seconds with a hundred new connections a second.
+
+The fourth row is left out on purpose. By default the load balancer inside Linux (IPVS) copies **only connections that have received at least three segments**. Reporting every short-lived connection too would mean that much more to send.
+
+## The same answer without a table
+
+Two balancers can also work side by side. The router in front picks one of them [for each flow](/en/learn/network/equal-cost-paths/), and the balancer picks a server from a sum over the addresses and ports. If both do the sum the same way over the same list of servers, it is the same server **whoever does it**.
+
+I opened fourteen connections, of which four went through lb1 and ten through lb2. Then I took lb1 away, and its four arrived at lb2. This is how many of the fourteen carried on.
+
+| How servers are picked | Unknown connections refused | Unknown connections accepted |
+|---|---|---|
+| Each takes turns on its own | 10 | 10 |
+| Both by the same sum | 10 | 14 |
+
+Only one cell has all of them. Even with the same sum, a balancer that refuses connections whose start it did not see never gets to do it. IPVS on Linux refuses them by default and accepts them when `sloppy_tcp` is set to 1.
+
+> Taking turns can match by luck: with twelve connections instead of fourteen, all of them carried on. The same sum, on the other hand, is not enough on its own: when the two lists of servers differed just in order or in weights, the four that moved were all lost.
+
+The sum has a weak spot too. When a server is added or removed, the answers change, and even healthy connections can end up on a different server. So **the table and the sum are used together**: if the table has a row, follow it, otherwise do the sum.
+
+> Google's Maglev works this way. Its sum is of a kind (consistent hashing) that keeps most of the other places unchanged when one server drops out.
+
+## If the balancer takes the connection itself
+
+With a [balancer that reads the letter](/en/learn/network/envelope-or-letter/), the customer's connection ends at the balancer. To take over, one line saying "which server" is not enough. It would need the [sequence numbers](/en/learn/network/sequence-and-ack/), whatever has not been sent yet, and the encryption keys.
+
+I ran the same test with two of these. All six open connections were refused, and new ones worked.
+
+So when such a balancer is replaced, expect connections to break and **be ready to open them again from the customer's side**. Requests under way can be sent again automatically only if [repeating them does no harm](/en/learn/network/http-methods/), and a connection meant to stay open has to be reopened by the program.
+
+## Check yourself
+
+<Quiz questions={WHEN_THE_BALANCER_FALLS_QUIZ} />
+
+## Sources
+
+- [IPVS sysctl](https://www.kernel.org/doc/html/v7.3/networking/ipvs-sysctl.html) in the Linux kernel 7.3 documentation. `sync_threshold` (default 3 and 50). It mentions `sloppy_tcp` by name only, so I read its default, 0, from the kernel used here and measured what it does.
+- [IPVS Connection Synchronization](http://www.linuxvirtualserver.org/docs/sync.html). Changes to connections are queued and sent periodically, which has a cost on a busy balancer.
+- [ipvsadm(8)](https://manpages.debian.org/trixie/ipvsadm/ipvsadm.8.en.html). `--start-daemon` for copying the table, `sh` and `sh-port` for picking by a sum.
+- Eisenbud et al., [Maglev: A Fast and Reliable Software Network Load Balancer](https://www.usenix.org/system/files/conference/nsdi16/nsdi16-paper-eisenbud.pdf) (2016), section 3.3 (why it uses both a table and a sum), section 3.4 (consistent hashing).
+- [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110), section 9.2.2. Which requests may be sent again automatically after a connection breaks.
+- The counts come from a Docker container cut off from outside networks (Linux 7.0, IPVS, HAProxy 3.0.11). To switch balancers I turned off lb1's card and moved the address to lb2 by hand, and the servers answered directly. The two routers I compared them with swapped the address in the same way. Except in the fourth row, each of the six connections in the table had exchanged two messages before the switch.
