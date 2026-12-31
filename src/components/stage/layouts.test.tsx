@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import {
+  Bars,
   Block,
   Card,
   Cards,
@@ -20,11 +21,14 @@ import {
   Waterfall,
   Wire,
   Zone,
+  barSpan,
+  barsHeight,
   cellSpots,
   cover,
   lay,
   timelineHeight,
   waterfallHeight,
+  type Bar,
   type Road,
   type Run,
   type StageView,
@@ -456,5 +460,77 @@ describe("Waterfall: 언제 시작해 언제 끝났는지를 막대로", () => {
     expect(waterfallHeight(WIDE_VIEW, 6) / 6).toBeLessThan(waterfallHeight(WIDE_VIEW, 2) / 2);
     expect(waterfallHeight(NARROW_VIEW, 4)).toBeLessThan(waterfallHeight(WIDE_VIEW, 4));
     expect(waterfallHeight(WIDE_VIEW, 4, { now: false })).toBe(waterfallHeight(WIDE_VIEW, 4) - 48);
+  });
+});
+
+describe("Bars: 길이로 견주는 막대 줄", () => {
+  const shape = { size: 20, full: 40, widest: { name: "느린 컴퓨터", note: "40 ns" } };
+  const row = (id: string, parts: Bar["parts"], note = ""): Bar => ({ id, name: id, parts, note });
+  const draw = (rows: readonly Bar[], view = WIDE_VIEW, mark?: { at: number; label: string }) =>
+    placed(<Bars id="t" top={100} h={30} {...shape} rows={rows} mark={mark} />, view);
+  const ends = (one: Placed) => [one.x - one.w / 2, one.x + one.w / 2];
+
+  it("줄을 가득 채우는 크기에 견준 길이로 그리고, 이름과 값은 막대를 밀지 않는다", () => {
+    for (const view of VIEWS) {
+      const rows = [
+        row("a", [{ size: 40, tone: "active" }]),
+        row("b", [{ size: 10, tone: "done" }]),
+      ];
+      const { left, right, px } = barSpan({ ...shape, rows }, view);
+      const [a, b] = only(draw(rows, view), Block);
+      expect(near(ends(a))).toEqual(near([left, right - view.pick(3, 2.2)]));
+      expect(near(ends(b))).toEqual(near([left, left + 10 * px - view.pick(3, 2.2)]));
+      // 값이 아직 없는 단계에도 같은 자리에서 시작한다
+      const later = draw([row("a", [{ size: 40, tone: "active" }], "40 ns"), rows[1]], view);
+      expect(only(later, Block)[0].x).toBeCloseTo(a.x, 5);
+      insideOf(later, view);
+    }
+  });
+
+  it("이어 붙인 조각은 고른 틈으로 떨어지고, 아주 짧은 조각도 보이며 줄을 넘지 않는다", () => {
+    const rows = [
+      row("a", [
+        { id: "x", size: 39.8, tone: "violet" },
+        { id: "y", size: 0.1, tone: "teal" },
+        { id: "z", size: 0.1, tone: "idle" },
+      ]),
+    ];
+    for (const view of VIEWS) {
+      const { right } = barSpan({ ...shape, rows }, view);
+      const [x, y, z] = only(draw(rows, view), Block);
+      const apart = view.pick(3, 2.2);
+      expect(ends(y)[0] - ends(x)[1]).toBeCloseTo(apart, 5);
+      expect(ends(z)[0] - ends(y)[1]).toBeCloseTo(apart, 5);
+      expect([y.w, z.w]).toEqual([view.pick(4, 2.2), view.pick(4, 2.2)]);
+      expect(ends(z)[1]).toBeLessThanOrEqual(right);
+    }
+  });
+
+  it("세로선에서 조각을 나누면 선이 틈의 가운데에 온다", () => {
+    const rows = [
+      row("a", [
+        { id: "under", size: 25, tone: "active" },
+        { id: "over", size: 10, tone: "focus" },
+      ]),
+      row("b", [{ size: 20, tone: "active" }]),
+    ];
+    const list = draw(rows, WIDE_VIEW, { at: 25, label: "1초" });
+    const [line] = only(list, Wire);
+    const [under, over] = only(list, Block);
+    expect(line.from.x).toBe(line.to.x);
+    expect(line.from.x).toBeCloseTo((ends(under)[1] + ends(over)[0]) / 2, 5);
+    expect(line.from.y).toBeLessThan(100);
+    expect(line.to.y).toBeGreaterThan(100 + barsHeight(2, 30));
+    expect(only(list, Say).map((one) => one.text)).toContain("1초");
+  });
+
+  it("줄을 옮겨 다니는 조각은 어느 줄에 있든 key 가 같고, 글은 들어갈 때만 적는다", () => {
+    const piece = { roams: "p", size: 5, tone: "focus", label: "8" } as const;
+    const before = only(draw([row("a", [piece]), row("b", [])]), Block);
+    const after = only(draw([row("a", []), row("b", [piece])]), Block);
+    expect(after[0].key).toBe(before[0].key);
+    expect(after[0].y).toBeGreaterThan(before[0].y);
+    expect(before[0].label).toBe("8");
+    expect(only(draw([row("a", [{ ...piece, size: 0.5 }])]), Block)[0].label).toBeUndefined();
   });
 });

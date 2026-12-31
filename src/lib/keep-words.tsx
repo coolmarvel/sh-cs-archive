@@ -41,10 +41,41 @@ function tailUnits(node: ReactNode): number {
   return 0;
 }
 
+/** 짧은 식 안의 공백 자리에 잠깐 넣어 두는 글자. 공백으로 조각을 나눌 때 식이 갈라지지 않게 한다 */
+const HOLD = "\u0001";
+/** 세는 말과 단위. 앞의 수에서 떨어져 다음 줄로 가면 읽기 어렵다 */
+const COUNTERS = "(?:번|장|칸|개|배|층|걸음|줄|분의)\\S*";
+const UNITS = "(?:[mnµ]?s|[KMGT]i?B|kB|B|[kKMGT]?bps|[kMG]?Hz|[kc]?m|mm(?!/)|kg)\\b\\S*";
+/** 한 덩어리로 묶을 식과 수. 차례대로 묶으므로 뒤의 것은 앞에서 HOLD 로 이은 조각도 함께 잡는다 */
+const FORMULAS = [
+  // 괄호 안의 셈: n(n - 1)
+  /\S*\([^\s()]+(?: [-+×÷] [^\s()]+)+\)\S*/g,
+  // 곱하기와 나누기의 양옆: m × n. 문장 첫머리의 × 는 앞 문장과 묶지 않는다
+  /\S*[^\s.,:](?: [×÷] \S+)+/g,
+  // 로그와 그 앞에 곱한 것: O(n log n), O((V + E) log V)
+  new RegExp(`(?:\\S*(?:(?<![A-Za-z])[nE]|${HOLD}\\S*\\)) )?\\S*log [nV]\\b\\S*`, "g"),
+  // 글자 하나로 적은 수에 더하고 뺀 것, 그 값, 세는 말: n - 1, n = 8, n 장, n - 1 번
+  new RegExp(
+    `\\S*(?<![A-Za-z0-9])[a-z](?: [-+=] (?:[a-z](?![A-Za-z])|\\d)\\S*(?: ${COUNTERS})?| ${COUNTERS})`,
+    "g",
+  ),
+  // 수와 단위: 10 ms. 커널의 경로 mm/memory.c 는 밀리미터가 아니다
+  new RegExp(`\\S*\\d(?: ${UNITS})+`, "g"),
+];
+
+/** 짧은 식 안의 공백을 HOLD 로 바꾼다. 긴 식은 좁은 화면에서 넘치지 않게 그대로 둔다 */
+function holdFormulas(text: string): string {
+  return FORMULAS.reduce(
+    (held, formula) =>
+      held.replace(formula, (m) => (units(m) <= MAX_KEEP_UNITS ? m.replaceAll(" ", HOLD) : m)),
+    text,
+  );
+}
+
 /** 이 조각을 한 덩어리로 묶어야 하나 */
 export function needsKeep(token: string): boolean {
   return (
-    (BREAKABLE.test(token) || INNER_MARK.test(token)) &&
+    (BREAKABLE.test(token) || INNER_MARK.test(token) || token.includes(HOLD)) &&
     !/\s/.test(token) &&
     units(token) <= MAX_KEEP_UNITS
   );
@@ -56,7 +87,7 @@ export function needsKeep(token: string): boolean {
  * 글자가 공백 + 조사로 시작하면 그 공백도 바꾼다. 바꿀 것이 없으면 글자 그대로
  */
 export function keepText(text: string, prev: ReactNode = null): ReactNode {
-  const parts = text.split(/(\s+)/);
+  const parts = holdFormulas(text).split(/(\s+)/);
   const keep = new Set<number>();
   let glued = false;
   // 짝수 칸은 조각, 홀수 칸은 공백이다(split 의 캡처 그룹)
@@ -81,7 +112,7 @@ export function keepText(text: string, prev: ReactNode = null): ReactNode {
       plain = "";
       out.push(
         <span className="nobr" key={i}>
-          {part}
+          {part.replaceAll(HOLD, " ")}
         </span>,
       );
     } else {

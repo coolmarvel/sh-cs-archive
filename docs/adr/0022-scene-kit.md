@@ -1,7 +1,7 @@
 ---
 title: ADR-0022 장면을 기성 아이콘과 새 도구로 다시 그리기
 created: 2026-12-30
-updated: 2026-12-31
+updated: 2027-01-01
 status: accepted
 ---
 
@@ -30,7 +30,7 @@ status: accepted
 
 7. **장면 파일은 `scene(제목, 단계, 그리는 함수)` 하나를 내보낸다**(`src/components/stage/scene.tsx`). 언어, 시나리오 고르기, 재생기는 거기서 맡는다. 레슨 글은 import 없이 `<Scene of="nat-translation" />` 한 줄을 쓴다.
 8. **레슨 한 쪽은 제 장면의 파일 하나만 받는다.** 목록 `src/animations/registry.tsx` 가 장면마다 `dynamic(() => import(...))` 한 줄을 갖는다.
-9. **배치가 같은 장면은 배치 부품에 값만 넘긴다**: `Lineup`, `Rooms`, `Places`, `Cards`, `Chips`, `Timeline`, `Seats`, v2.3.0 부터 `Ladder`, v2.4.0 부터 `Waterfall`, v2.17.0 부터 `Cells`(`DESIGN.md` 17.4). 배치가 저만의 것이면 장면 파일이 물건을 직접 놓는다.
+9. **배치가 같은 장면은 배치 부품에 값만 넘긴다**: `Lineup`, `Rooms`, `Places`, `Cards`, `Chips`, `Timeline`, `Seats`, v2.3.0 부터 `Ladder`, v2.4.0 부터 `Waterfall`, v2.17.0 부터 `Cells`, v2.22.0 부터 `Bars`(`DESIGN.md` 17.4). 배치가 저만의 것이면 장면 파일이 물건을 직접 놓는다.
 10. **움직임 라이브러리(`motion`)를 뺀다.** 자리 옮김과 나타남은 CSS 전환이, 길을 따라가는 것은 Web Animations 가 맡는다. 화면 폭에 맞는 캔버스 하나만 그린다.
 
 ### 검사

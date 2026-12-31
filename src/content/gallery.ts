@@ -13,16 +13,26 @@ import {
 
 /** 값을 직접 넣어 돌려 볼 수 있는 장면 (ADR-0024). gallery.test.ts 가 장면과 견준다 */
 export const TYPED_SCENES: ReadonlySet<string> = new Set([
+  "adding-and-multiplying-loops",
+  "best-worst-average",
+  "big-o-notation",
   "binary-search-halving",
   "bst-find-and-insert",
+  "counting-steps",
+  "growth-when-doubled",
   "heap-pop",
   "heap-push",
   "heapify",
+  "hidden-loops",
+  "how-big-can-n-be",
   "insertion-sort",
+  "logarithm-by-halving",
   "merge-sort",
   "quick-partition",
   "quick-sort",
+  "space-for-time",
   "tree-height",
+  "work-per-layer",
 ]);
 
 /** 재생 목록 하나. groups 는 이 목록이 되는 묶음(unit)의 위에 있는 묶음들이다 */

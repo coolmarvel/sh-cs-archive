@@ -13,6 +13,7 @@ export {
   Zone,
 } from "./actors";
 export { Device, type DeviceKind } from "./devices";
+export { Bars, barSpan, barsHeight, type Bar, type BarPart } from "./bars";
 export { Board, Card, boardHeight, cardHeight, type BoardRow, type CardRow } from "./boards";
 export { Cards, type FactCard } from "./cards";
 export { Cells, cellSpots, cover, type Cell } from "./cells";

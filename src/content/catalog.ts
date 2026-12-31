@@ -68,6 +68,7 @@ import { WINDOWS_FILE_PERMISSIONS_GROUP } from "./os/windows-file-permissions.gr
 import { WINDOWS_LINKS_GROUP } from "./os/windows-links.group";
 import { WINDOWS_REGISTRY_GROUP } from "./os/windows-registry.group";
 import { WINDOWS_SERVICES_GROUP } from "./os/windows-services.group";
+import { TIME_COMPLEXITY_GROUP } from "./dsa/time-complexity.group";
 import { ARRAYS_AND_LISTS_GROUP } from "./dsa/arrays-and-lists.group";
 import { BINARY_SEARCH_GROUP } from "./dsa/binary-search.group";
 import { BINARY_SEARCH_TREE_GROUP } from "./dsa/binary-search-tree.group";
@@ -357,10 +358,11 @@ export const TOPICS: readonly Topic[] = [
     id: "dsa",
     title: { ko: "자료구조와 알고리즘", en: "Data structures and algorithms" },
     summary: {
-      ko: "탐색, 정렬, 그래프, 동적 계획법",
-      en: "Search, sorting, graphs, dynamic programming",
+      ko: "시간 복잡도, 탐색, 정렬, 그래프, 동적 계획법",
+      en: "Time complexity, search, sorting, graphs, dynamic programming",
     },
     children: [
+      TIME_COMPLEXITY_GROUP,
       group(
         "structures",
         { ko: "자료구조", en: "Data structures" },

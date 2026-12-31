@@ -40,7 +40,7 @@ async function snap(page: Page, name: string, projectName: string) {
 }
 
 /**
- * 페이지에서 줄 사이에 갈라진 단어(공백으로 나눈 조각)를 찾는다. 담는 칸보다 긴 조각은 갈라질 수밖에 없으니 뺀다.
+ * 페이지에서 줄 사이에 갈라진 단어(공백으로 나눈 조각)와 짧은 식(m × n)을 찾는다. 담는 칸보다 긴 조각은 갈라질 수밖에 없으니 뺀다.
  * svg 글자, 코드 블록(pre), 화면 읽기 전용 글자, keepText 가 묶지 않는 32단위 넘는 조각은 보지 않는다. (CASE-025)
  * root 를 주면 그 요소들 안만 본다(퀴즈 해설처럼 답한 뒤에 나타나는 곳). player 를 주면 그 번째 재생기의 모든 시나리오를
  * 쪽 안에서 처음부터 끝까지 넘기며(단계마다 왕복하면 수십 분이 걸린다) 단계 설명과, 무대와 재생기의 크기를 본다.
@@ -120,7 +120,16 @@ async function findBrokenWords(opts?: { root?: string; player?: number }) {
       for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n);
     }
     for (const n of nodes) {
-      for (const m of (n.textContent ?? "").matchAll(/\S+/g)) {
+      const text = n.textContent ?? "";
+      // 낱말, 그리고 한 덩어리로 묶는 식과 수: m × n, n log n, n - 1, n 장, 10 ms (src/lib/keep-words.tsx)
+      const words = [
+        /\S+/g,
+        /\S*[^\s.,:](?: [×÷] \S+)+/g,
+        /(?:\S*(?<![A-Za-z])[nE] )?\S*log [nV]\b\S*/g,
+        /(?<![A-Za-z0-9])[a-z](?: [-+=] (?:[a-z](?![A-Za-z])|\d+)| (?:번|장|칸|개|배|층|걸음|줄|분의))/g,
+        /\d (?:[mnµ]?s|[KMGT]i?B|kB|B|[kKMGT]?bps|[kMG]?Hz|[kc]?m|mm(?!\/)|kg)\b/g,
+      ];
+      for (const m of words.flatMap((word) => [...text.matchAll(word)])) {
         const range = document.createRange();
         range.setStart(n, m.index);
         range.setEnd(n, m.index + m[0].length);

@@ -130,7 +130,7 @@ src/
 │   ├── quiet-link.tsx                  # 마우스를 올리거나 초점이 갈 때만 미리 받는 링크. 목차, 표, 갈피처럼 링크가 많은 곳 (ADR-0023)
 │   ├── player/                         # StepPlayer(조작 줄, 상태 줄, 키보드, 주소 복사, 전체 화면, 화면 밖이면 기다림), step-link-dom(단계 주소 적용), input-form(직접 입력 줄, ADR-0024), playlist(모음과의 약속: 다음으로 넘기기, 재생 중이었나와 속도와 초점 이어받기, ADR-0025), 아이콘
 │   ├── shell/                          # AppShell(메뉴바, 상태 줄), SiteNav(검색칸 + 여러 단계 목차 트리, 검색 색인은 검색칸에 들어갈 때 받음, 주제만 펼치고 지금 길을 펼침, 좁은 화면 서랍. site-nav-ko, site-nav-en 이 언어의 목차 자료를 붙인다), NavSplitter(목차 폭 끌기), LanguageSwitch(보던 시나리오, 단계, 장면도 옮긴다)
-│   ├── stage/                          # 장면 도구(ADR-0015, 0022): scene(장면 하나를 만드는 함수), stage(무대: 선 잇기, 나타남과 사라짐), geometry(자리 셈), actors(상자, 선, 구역, 눈금), devices + art(장비 그림), boards(표, 카드), 배치 부품 lineup, rooms, places, cards, cells, chips, timeline, seats, ladder, waterfall, tone(색의 뜻), motion(시간), letters(글자 폭 표)
+│   ├── stage/                          # 장면 도구(ADR-0015, 0022): scene(장면 하나를 만드는 함수), stage(무대: 선 잇기, 나타남과 사라짐), geometry(자리 셈), actors(상자, 선, 구역, 눈금), devices + art(장비 그림), boards(표, 카드), 배치 부품 lineup, rooms, places, cards, cells, chips, timeline, seats, ladder, waterfall, bars, tone(색의 뜻), motion(시간), letters(글자 폭 표)
 │   ├── quiz/quiz.tsx                   # 확인 퀴즈 (데이터는 레슨 옆 <slug>.quiz.ts)
 │   └── mdx/                            # code-block(Shiki, 빌드 시 HTML), external-link(바깥 링크: 글자 + 사이트 칩 + 새 탭), lesson-table(표, "A -> B" 열 정렬), step-link(글 안의 단계 링크 [5단계](?s=1&step=5#anim-1), ADR-0010)
 ├── content/
@@ -142,7 +142,7 @@ src/
 │   ├── nav-nodes.ts, nav-ko.static.ts, nav-en.static.ts   # 왼쪽 목차의 자료. *.static.ts 는 빌드할 때 한 번 셈해 결과만 남는다 (scripts/at-build.cjs, ADR-0023)
 │   ├── outline.ts                      # 빌드 때 MDX 에서 절 제목(##, ###) 추출 -> 검색 색인
 │   ├── quiz.test.ts                    # 모든 <slug>.quiz.ts 형식 검사
-│   ├── readability.test.ts             # 문단 길이 검사 (모든 레슨, ko 260자, en 520자)
+│   ├── readability.test.ts             # 문단 길이 검사 (모든 레슨, ko 260자, en 520자). marks.test.ts 는 풀리지 않는 굵게 표시와 취소선
 │   └── <topic>/<slug>.<ko|en>.mdx      # 레슨 본문 (frontmatter 없음, h2 부터) + <slug>.quiz.ts
 ├── lib/
 │   ├── i18n/                           # config(언어, 주소 변환), messages(화면 틀 문구 ko/en), locale-context(useLocale, useMessages)
@@ -188,7 +188,7 @@ scripts/hooks/                          # env-guard, git-add-guard, format, test
 
 1. `src/animations/<slug>/frames.ts`: 상태 타입 + `scenarios(locale): Scenario<State>[]` + `describe(state): string`(상태를 말로 옮긴 글, 시험만 쓴다). 알고리즘을 실제로 돌리며 단계마다 push. 단계 설명은 locale 별 문구로(한국어 60자, 영어 115자까지)
 2. `frames.test.ts`: 값과 경계. 단계 수, 설명 길이, 금지 글자는 `scenes.test.ts` 가 저절로 본다
-3. `scene.tsx` ("use client"): `export default scene({ ko, en }, { scenarios }, (state, view, ko) => ...)`. 배치가 같으면 배치 부품(`Lineup`, `Rooms`, `Places`, `Cards`, `Cells`, `Timeline`, `Seats`, `Ladder`, `Waterfall`)에 값만 넘기고, 아니면 물건을 직접 놓는다. 같은 물건은 같은 `key`. CSS, 색 값, 무대 크기를 새로 만들지 않는다
+3. `scene.tsx` ("use client"): `export default scene({ ko, en }, { scenarios }, (state, view, ko) => ...)`. 배치가 같으면 배치 부품(`Lineup`, `Rooms`, `Places`, `Cards`, `Cells`, `Timeline`, `Seats`, `Ladder`, `Waterfall`, `Bars`)에 값만 넘기고, 아니면 물건을 직접 놓는다. 같은 물건은 같은 `key`. CSS, 색 값, 무대 크기를 새로 만들지 않는다
 4. `src/animations/registry.tsx` 에 한 줄을 더하고, MDX 두 편에 import 없이 `<Scene of="<slug>" />` 를 쓴다. `npm run scenes -- sheet <slug> --view=both` 로 모든 단계를 보고 `audit <slug>` 로 잰다
 5. 규칙대로 도는 알고리즘이면 직접 입력도 붙인다(ADR-0024, 본보기 `src/animations/insertion-sort/`): `frames.ts` 에서 `input = sceneInput({ fields, samples, frames })` 를 내보내고 `scene(..., { scenarios, input }, ...)` 로 넘긴다. `src/content/gallery.ts` 의 `TYPED_SCENES` 에 이름을 더한다. `frames.test.ts` 는 `typed(input)` 로 답을 따로 셈해 견준다. 레슨 글에 넣어 볼 값 둘을 링크로, 사용법 레슨의 목록에 한 줄
 
