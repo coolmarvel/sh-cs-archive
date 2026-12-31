@@ -4,7 +4,7 @@
 // 주황은 방금 바뀐 것, 빨강과 가위표는 지워지는 진짜 파일, 점선은 사라진 자리다.
 import { Block, Cross, Wire, scene, type StageView, type Tone } from "@/components/stage";
 import { pair, pairFrame, pairNote } from "../windows-links-over-network/pair";
-import { describe, scenarios, type DeleteState, type Spot } from "./frames";
+import { scenarios, type DeleteState, type Spot } from "./frames";
 
 const TONE: Record<Spot, Tone> = { here: "idle", changed: "focus", hit: "danger", gone: "ghost" };
 
@@ -94,4 +94,4 @@ function draw(s: DeleteState, v: StageView, ko: boolean) {
   );
 }
 
-export default scene({ ko: "링크 지우기", en: "Deleting a link" }, { scenarios, describe }, draw);
+export default scene({ ko: "링크 지우기", en: "Deleting a link" }, { scenarios }, draw);

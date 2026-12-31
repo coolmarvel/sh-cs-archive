@@ -3,11 +3,11 @@
 // 받은 패키지를 믿는 길 (OS-023): 왼쪽에서 오른쪽으로 내 열쇠, InRelease, Packages, .deb 이고 한 줄이 한 번의 맞춰 보기다.
 // 왼쪽 칸이 알려 준 값, 오른쪽 칸이 받은 것을 재어 본 값. 초록은 확인된 것, 빨강은 공격자가 바꾼 것이다.
 import { Block, Pill, Wire, Zone, scene, spread, type Tone } from "@/components/stage";
-import { HONEST, KEY, describe, listMark, mark, scenarios, verdicts } from "./frames";
+import { HONEST, KEY, listMark, mark, scenarios, verdicts } from "./frames";
 
 export default scene(
   { ko: "열쇠에서 패키지까지 이어지는 확인", en: "From one key to every package" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say = (a: string, b: string) => (ko ? a : b);
     const { got, checked } = s;

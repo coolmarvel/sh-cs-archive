@@ -3,7 +3,7 @@
 // 일 칸과 요일 칸 (OS-012). 한쪽이 2026년 12월 달력, 다른 쪽이 crontab 의 줄과 두 칸이 고른 날의 색이다.
 // 보라는 일 칸이 고른 날, 청록은 요일 칸이 고른 날, 초록은 명령을 띄우는 날이다.
 import { Block, Say, scene, type StageView, type Tone } from "@/components/stage";
-import { DAYS, describe, scenarios, type CalendarState } from "./frames";
+import { DAYS, scenarios, type CalendarState } from "./frames";
 
 /** 12월 1일은 화요일이라 첫 줄은 셋째 칸부터다 (일요일이 첫 칸) */
 const OFFSET = 2;
@@ -133,7 +133,7 @@ function Rule({ s, v, ko }: { s: CalendarState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "일 칸과 요일 칸: 2026년 12월", en: "Day and weekday fields: December 2026" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (
     <>
       {Calendar({ s, v, ko })}

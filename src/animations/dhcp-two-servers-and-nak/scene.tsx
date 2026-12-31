@@ -2,11 +2,11 @@
 
 // 두 서버 경쟁과 INIT-REBOOT/NAK 장면 (NET-015).
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type DhcpTwoNakState } from "./frames";
+import { scenarios, type DhcpTwoNakState } from "./frames";
 
 export default scene(
   { ko: "두 서버 선택과 INIT-REBOOT NAK", en: "Two competing servers and INIT-REBOOT NAK" },
-  { scenarios, describe },
+  { scenarios },
   (s: DhcpTwoNakState, v, ko) => {
     if (s.mode === "two") {
       const isDisc = s.step === "discover";

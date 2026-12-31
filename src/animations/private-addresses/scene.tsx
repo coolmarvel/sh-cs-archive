@@ -2,11 +2,11 @@
 
 // 사설 주소와 공인 주소 (NET-008): 같은 주소를 쓰는 두 집, 인터넷, 서버. 공유기는 이야기 가운데에 생긴다.
 import { Card, Cross, Device, Say, Wire, Zone, scene, type Point } from "@/components/stage";
-import { PC_IP, PUBLIC_IP, describe, scenarios, type HomeId, type Place } from "./frames";
+import { PC_IP, PUBLIC_IP, scenarios, type HomeId, type Place } from "./frames";
 
 export default scene(
   { ko: "같은 주소를 쓰는 두 집: 답장의 길", en: "Two homes, one address: the way back" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const p = s.packet;
     const homes: { id: HomeId; name: string; zone: Point; pc: Point; router: Point }[] = [

@@ -2,11 +2,11 @@
 
 // HTTP 메시지 한 통: 시작 줄과 헤더 줄 장면 (NET-009).
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type MsgState } from "./frames";
+import { scenarios, type MsgState } from "./frames";
 
 export default scene(
   { ko: "HTTP/1.1 메시지 네 부분과 헤더 줄 규칙", en: "HTTP/1.1 message parts and header rules" },
-  { scenarios, describe },
+  { scenarios },
   (s: MsgState, v, ko) => {
     if (s.mode === "anatomy") {
       const isReq = s.step === "req";

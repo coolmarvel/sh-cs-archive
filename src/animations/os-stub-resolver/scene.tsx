@@ -2,11 +2,11 @@
 
 // 운영체제의 이름 풀이 (NET-007): getent(nsswitch -> hosts) vs dig(resolv.conf -> DNS), 그리고 search + ndots.
 import { Block, Card, Device, Pill, Wire, Zone, scene, type Point } from "@/components/stage";
-import { describe, scenarios, type OsStubState } from "./frames";
+import { scenarios, type OsStubState } from "./frames";
 
 export default scene(
   { ko: "운영체제 스텁 리졸버 경로와 ndots", en: "OS stub resolver paths and ndots" },
-  { scenarios, describe },
+  { scenarios },
   (s: OsStubState, v, ko) => {
     if (s.mode === "diverge") {
       const isSetup = s.step === "setup";

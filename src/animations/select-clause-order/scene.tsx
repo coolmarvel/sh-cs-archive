@@ -13,7 +13,6 @@ import {
   WRITTEN,
   after,
   byPrice,
-  describe,
   scenarios,
   type Clause,
   type ClauseState,
@@ -284,7 +283,7 @@ function limit(s: Of<"limit">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "적은 차례와 일하는 차례", en: "Written order, working order" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "follow" ? follow(s, v, ko) : s.view === "name" ? name(s, v, ko) : limit(s, v, ko),
 );

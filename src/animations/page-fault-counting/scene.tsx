@@ -2,14 +2,14 @@
 
 // 페이지 회수와 부재 세기 (레슨 page-fault-counting).
 import { Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 /** 회수하는 길마다의 색: 버림, 파일 되쓰기, 스왑 */
 const PATHS = ["done", "focus", "violet"] as const;
 
 export default scene(
   { ko: "페이지 회수 경로와 필수 부재", en: "Page reclaim paths and compulsory misses" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     if (s.mode === "compulsory")
       return (

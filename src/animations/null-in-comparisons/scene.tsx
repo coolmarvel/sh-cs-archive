@@ -4,16 +4,7 @@
 import { Block, Say, Wire, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
 import { ORDERS, truthWord, type Truth } from "../join-pairs-rows/shop";
-import {
-  COMPARES,
-  OPS,
-  TESTS,
-  VALUES,
-  describe,
-  kindOf,
-  scenarios,
-  type NullState,
-} from "./frames";
+import { COMPARES, OPS, TESTS, VALUES, kindOf, scenarios, type NullState } from "./frames";
 
 type Of<V extends NullState["view"]> = Extract<NullState, { view: V }>;
 
@@ -227,7 +218,7 @@ function logic(s: Of<"logic">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "모르는 값과 견주면", en: "Comparing with a value we do not know" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "compare"
       ? compare(s, v, ko)

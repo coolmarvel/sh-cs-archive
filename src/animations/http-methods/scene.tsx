@@ -2,14 +2,14 @@
 
 // HTTP 메서드: 안전함과 멱등성 장면 (NET-009).
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type MethodState } from "./frames";
+import { scenarios, type MethodState } from "./frames";
 
 export default scene(
   {
     ko: "HTTP 메서드의 안전함, 멱등성과 재전송 기준",
     en: "HTTP method safety, idempotency and retries",
   },
-  { scenarios, describe },
+  { scenarios },
   (s: MethodState, v, ko) => {
     if (s.mode === "props") {
       const isSafe = s.step === "safe";

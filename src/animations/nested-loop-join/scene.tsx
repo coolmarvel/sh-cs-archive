@@ -7,7 +7,6 @@ import { CUSTOMERS, ORDERS, nameOf } from "../join-pairs-rows/shop";
 import { drawTable, rowsHeight, tableBox, type Table } from "../join-pairs-rows/shop-actors";
 import {
   WANTED,
-  describe,
   outerRows,
   partnerOf,
   rowsUpTo,
@@ -314,6 +313,6 @@ function sides(s: Of<"sides">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "한 줄마다 상대 표에서 찾기", en: "One row, then a search in the other table" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "walk" ? walk(s, v, ko) : sides(s, v, ko)),
 );

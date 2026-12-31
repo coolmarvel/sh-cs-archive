@@ -3,7 +3,7 @@
 // 왼쪽(좁은 화면에서는 위)이 표의 줄, 오른쪽(아래)이 언두 로그다. 옛 값은 줄에 가까운 것이 새것이다.
 // 아래(좁은 화면에서는 오른쪽)의 상자는 지금 일하는 쪽이고, 다루는 값 옆으로 옮겨 다닌다 (DB-005).
 import { Block, Say, Wire, Zone, scene, type StageView, type Tone } from "@/components/stage";
-import { describe, scenarios, type UndoState } from "./frames";
+import { scenarios, type UndoState } from "./frames";
 
 const DOING_TONE: Readonly<Record<UndoState["actor"]["doing"], Tone>> = {
   waits: "idle",
@@ -201,6 +201,6 @@ function draw(s: UndoState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "언두 로그로 옛 값을 보여 주고 되살리기", en: "Old values from the undo log" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

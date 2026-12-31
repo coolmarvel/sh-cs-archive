@@ -2,11 +2,11 @@
 
 // 스래싱과 메모리 한도 (레슨 thrashing-and-oom).
 import { Cards, Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "스래싱과 cgroup OOM killer", en: "Thrashing and cgroup OOM killer" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) =>
     s.mode === "cgroup-oom" ? (
       <Cards

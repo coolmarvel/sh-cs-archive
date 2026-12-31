@@ -13,7 +13,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { FLOW, describe, scenarios, type Door, type DoorState } from "./frames";
+import { FLOW, scenarios, type Door, type DoorState } from "./frames";
 
 const DOORS: readonly Door[] = ["F1", "F2"];
 
@@ -231,6 +231,6 @@ function draw(s: DoorState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "답이 다른 문으로 돌아오면", en: "When the answer comes back through another door" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

@@ -48,7 +48,7 @@ export interface OverlapState {
 export const running = (s: OverlapState) =>
   runs(s.mode).flatMap((r, i) => (phase(r, s.now) === "running" ? [i + 1] : []));
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: OverlapState): string {
   const list = runs(s.mode)
     .map((r, i) => `run ${i + 1}: ${phase(r, s.now)}`)

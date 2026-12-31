@@ -12,7 +12,7 @@ import {
   type Cell,
   type CellTable,
 } from "./cell-table";
-import { describe, scenarios, type AnomalyState } from "./frames";
+import { scenarios, type AnomalyState } from "./frames";
 import { SHEET, say, type Row } from "./ledger";
 
 type Shape = Omit<CellTable, "rows">;
@@ -177,6 +177,6 @@ function draw(s: AnomalyState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "한 표에 다 적으면", en: "Everything in one table" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

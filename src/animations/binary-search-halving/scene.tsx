@@ -14,7 +14,7 @@ import {
   type Tone,
 } from "@/components/stage";
 import { plural } from "@/lib/josa";
-import { describe, input, left, scenarios, type HalvingState } from "./frames";
+import { input, left, scenarios, type HalvingState } from "./frames";
 
 function draw(s: HalvingState, v: StageView, ko: boolean) {
   const n = s.values.length;
@@ -152,6 +152,6 @@ function draw(s: HalvingState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "가운데를 보고 반을 버리기", en: "Look at the middle, throw away half" },
-  { scenarios, describe, input },
+  { scenarios, input },
   draw,
 );

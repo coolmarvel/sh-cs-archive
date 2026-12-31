@@ -23,7 +23,6 @@ import {
   STREAM,
   WORD,
   bytesOf,
-  describe,
   pairs,
   reached,
   readPair,
@@ -322,7 +321,7 @@ function drawShift(s: ShiftState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "한글을 두 바이트에", en: "Korean in two bytes" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.kind === "grid"
       ? drawGrid(s, v, ko)

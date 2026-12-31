@@ -5,7 +5,7 @@ import { Block, Pill, Say, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
 import { hop } from "../bottom-up-table/scene";
 import { COINS, PRICE, fewest, looksAt } from "./coins";
-import { describe, scenarios, type CoinState } from "./frames";
+import { scenarios, type CoinState } from "./frames";
 
 type Of<V extends CoinState["view"]> = Extract<CoinState, { view: V }>;
 
@@ -208,6 +208,6 @@ function table(s: Of<"table">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "가장 적은 동전으로 8원 내기", en: "Paying 8 with the fewest coins" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "pick" ? pick(s, v, ko) : table(s, v, ko)),
 );

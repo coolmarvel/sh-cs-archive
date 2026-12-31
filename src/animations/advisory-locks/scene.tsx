@@ -14,7 +14,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { describe, scenarios, type NameState, type Who } from "./frames";
+import { scenarios, type NameState, type Who } from "./frames";
 
 function draw(s: NameState, v: StageView, ko: boolean) {
   const db = { y: v.pick(126, 84), w: v.pick(330, 214), h: v.pick(148, 108) };
@@ -165,6 +165,6 @@ function draw(s: NameState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "이름을 먼저 잡은 쪽만 일하기", en: "Only the one with the name does the work" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

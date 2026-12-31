@@ -2,7 +2,7 @@
 
 // TTL 로 길 찾기: 줄마다 탐침이 한 칸씩 더 가서 계단이 되고, 돌아온 주소가 왼쪽에 쌓여 tracert 의 출력이 된다.
 import { Block, Cross, Device, Say, Wire, scene, type StageView } from "@/components/stage";
-import { PATH, describe, scenarios, type TraceState } from "./frames";
+import { PATH, scenarios, type TraceState } from "./frames";
 
 function draw(s: TraceState, v: StageView, ko: boolean) {
   const x = (hop: number) => v.pick([184, 384, 538, 692, 846], [84, 180, 240, 300, 362])[hop];
@@ -133,6 +133,6 @@ function draw(s: TraceState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "TTL 을 하나씩 늘려 길을 알아낸다", en: "Raise the TTL one by one to map the path" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

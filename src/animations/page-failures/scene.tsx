@@ -6,7 +6,6 @@ import { Lineup, scene, type CardRow, type Member } from "@/components/stage";
 import {
   FAILURES,
   GATES,
-  describe,
   passed,
   scenarios,
   type Author,
@@ -54,7 +53,7 @@ const AUTHORS = ["browser", "front", "app"] as const;
 
 export default scene(
   { ko: "페이지가 열리지 않을 때", en: "When a page does not open" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const pick = (pair: Pair) => pair[ko ? 0 : 1];
     if (s.view === "authors") {

@@ -2,14 +2,14 @@
 
 // Host 헤더와 가상 호스트 장면 (NET-009).
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type HostState } from "./frames";
+import { scenarios, type HostState } from "./frames";
 
 export default scene(
   {
     ko: "Host 헤더의 가상 호스트 구분과 400 거절 규칙",
     en: "Host header virtual hosting and 400 rejection",
   },
-  { scenarios, describe },
+  { scenarios },
   (s: HostState, v, ko) => {
     if (s.mode === "vhost") {
       const isOrig = s.step === "origin-form";

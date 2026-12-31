@@ -13,20 +13,11 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import {
-  COOKIE,
-  INSIDE,
-  SERVER,
-  describe,
-  hex,
-  scenarios,
-  type AskState,
-  type Row,
-} from "./frames";
+import { COOKIE, INSIDE, SERVER, hex, scenarios, type AskState, type Row } from "./frames";
 
 export default scene(
   { ko: "바깥에서 보이는 내 주소 묻기", en: "Asking for my outside address" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const last = s.nats.length + 1;
     const y = s.body ? v.pick(100, 66) : v.pick(134, 100);

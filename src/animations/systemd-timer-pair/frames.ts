@@ -63,7 +63,7 @@ export const runningAt = (now: number) =>
 export const pendingAt = (now: number) =>
   RUNS.filter((r) => r.from > now).flatMap((r) => r.due.filter((t) => t <= now));
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: TimerState): string {
   if (s.kind === "busy") {
     const waiting = pendingAt(s.now).map((t) => `${t} min`);

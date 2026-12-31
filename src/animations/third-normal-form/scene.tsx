@@ -13,7 +13,7 @@ import {
   nameOf,
   whereIs,
 } from "@/animations/second-normal-form/parts";
-import { describe, partsOf, scenarios, type ThirdState } from "./frames";
+import { partsOf, scenarios, type ThirdState } from "./frames";
 
 /** 표를 나누거나 다시 이을 때, 칸이 어느 배치에서 오나 */
 const BEFORE: Partial<Record<ThirdState["view"], ThirdState["view"]>> = {
@@ -97,6 +97,6 @@ function draw(s: ThirdState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "키가 아닌 열이 정하는 열", en: "Columns determined by a column that is not a key" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

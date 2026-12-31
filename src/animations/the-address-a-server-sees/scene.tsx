@@ -12,11 +12,11 @@ import {
   type Point,
   type Tone,
 } from "@/components/stage";
-import { ADDRESS, PEER, STRANGER, TALK, describe, scenarios } from "./frames";
+import { ADDRESS, PEER, STRANGER, TALK, scenarios } from "./frames";
 
 export default scene(
   { ko: "서버가 보는 손님의 주소", en: "The address a server sees" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const row = v.pick(238, 102);
     const at: Record<"a" | "b" | "lb" | "s1", Point> = {

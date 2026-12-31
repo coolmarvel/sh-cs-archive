@@ -7,7 +7,7 @@ import { hop } from "../bottom-up-table/scene";
 import { tableActors } from "../bottom-up-table/table-actors";
 import { ITEMS, LIMIT } from "../knapsack-01/bag";
 import { VALUES, bagActors, bagLook } from "../knapsack-01/bag-actors";
-import { describe, scenarios, type RowState } from "./frames";
+import { scenarios, type RowState } from "./frames";
 
 type Of<V extends RowState["view"]> = Extract<RowState, { view: V }>;
 
@@ -147,6 +147,6 @@ function line(s: Of<"line">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "표를 한 줄로 줄이기", en: "Cutting the table down to one row" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "rows" ? rows(s, v, ko) : line(s, v, ko)),
 );

@@ -59,7 +59,7 @@ const RENAMED: Label[] = [
 export const FOLDER_PATH = ["C:", "Mnt", "DDrive", "photos", "cat.jpg"];
 export const DIRECT_PATH = ["D:", "photos", "cat.jpg"];
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: DriveState): string {
   if (s.kind === "folder")
     return `${s.parts.join("\\")} | walked ${s.walked} of ${s.parts.length} | on ${s.at ? volumeName(s.at) : "nothing yet"}${s.crossing ? " | crossing" : ""}`;

@@ -17,7 +17,6 @@ import {
   SHELL,
   WRAPS,
   closeWords,
-  describe,
   madeOf,
   scenarios,
   waits,
@@ -187,7 +186,7 @@ function drawClose(s: CloseState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "따옴표마다 셸이 읽는 글자", en: "What the shell still reads inside each kind of quote" },
-  { scenarios, describe },
+  { scenarios },
   (s: QuoteState, v, ko) =>
     s.kind === "wrap"
       ? drawWrap(s, v)

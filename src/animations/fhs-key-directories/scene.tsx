@@ -2,7 +2,7 @@
 
 // 주요 디렉터리: /, /etc, /usr, /var, /home, /run (레슨 fhs-key-directories).
 import { Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 const DIRS = [
   { path: "/etc", ko: "설정", en: "config", tone: "active" },
@@ -13,7 +13,7 @@ const DIRS = [
 
 export default scene(
   { ko: "FHS 디렉터리 역할과 재부팅 보존 규칙", en: "FHS directory roles & reboot rules" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) =>
     s.mode === "by-role" ? (
       <Rooms

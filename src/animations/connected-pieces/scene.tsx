@@ -25,7 +25,6 @@ import {
   PIECES,
   SEA,
   WIDER,
-  describe,
   scenarios,
   type PieceState,
 } from "./frames";
@@ -221,7 +220,7 @@ function drawGrowth(s: PieceState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "이어진 덩어리 세기", en: "Counting connected pieces" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "number"
       ? drawNumbers(s, v, ko)

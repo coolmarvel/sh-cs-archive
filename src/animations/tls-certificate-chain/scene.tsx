@@ -2,11 +2,11 @@
 
 // 인증서 검사: 이름, 기간, 사슬 장면 (NET-011).
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type CertChainState } from "./frames";
+import { scenarios, type CertChainState } from "./frames";
 
 export default scene(
   { ko: "인증서 3단계 검사와 신뢰 사슬", en: "Certificate 3-step check and trust chain" },
-  { scenarios, describe },
+  { scenarios },
   (s: CertChainState, v, ko) => {
     const isValid = s.mode === "valid";
     const isRecv = s.step === "recv";

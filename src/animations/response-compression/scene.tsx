@@ -14,16 +14,7 @@ import {
   scene,
   type Tone,
 } from "@/components/stage";
-import {
-  FIRST,
-  LINES,
-  PAGE,
-  TOKENS,
-  describe,
-  scenarios,
-  segments,
-  type CompressState,
-} from "./frames";
+import { FIRST, LINES, PAGE, TOKENS, scenarios, segments, type CompressState } from "./frames";
 
 const WORDS = { ask: "Accept-Encoding: gzip, br", answer: "Content-Encoding: gzip" } as const;
 const MOST = segments(PAGE.plain.bytes);
@@ -44,7 +35,7 @@ function toneAt(s: CompressState, i: number): { tone: Tone; lift?: boolean } {
 
 export default scene(
   { ko: "줄여서 보내기", en: "Compressing the response" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const name = v.pick(18, 12.5);
     if (s.view === "repeat") {

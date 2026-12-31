@@ -25,7 +25,6 @@ import {
   SAMPLE,
   SHORT,
   binsBelow,
-  describe,
   homeGuess,
   otherGuess,
   scenarios,
@@ -365,7 +364,7 @@ function drawBins(s: BinState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "몇 줄이 나올지 어떻게 어림할까", en: "How the row count is guessed" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.kind === "common"
       ? drawCommon(s, v, ko)

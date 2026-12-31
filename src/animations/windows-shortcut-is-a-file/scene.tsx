@@ -17,7 +17,6 @@ import { cardHeight } from "@/components/stage/boards";
 import {
   LNK_SIZE,
   TARGET,
-  describe,
   scenarios,
   type CarryState,
   type MoveState,
@@ -373,7 +372,7 @@ function move(s: MoveState, v: StageView, say: Words) {
 
 export default scene(
   { ko: "바로 가기는 파일이다", en: "A shortcut is a file" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say: Words = (a, b) => (ko ? a : b);
     return s.view === "open"

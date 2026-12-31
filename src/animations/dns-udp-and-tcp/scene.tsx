@@ -2,11 +2,11 @@
 
 // UDP 53, EDNS, TCP (NET-007): 512B 한도 초과 -> TC=1 -> TCP 2B 길이 재질의, 그리고 EDNS OPT 1232B.
 import { Block, Device, Gauge, Pill, Wire, Zone, scene, type Point } from "@/components/stage";
-import { describe, scenarios, type TransportState } from "./frames";
+import { scenarios, type TransportState } from "./frames";
 
 export default scene(
   { ko: "UDP 512바이트, TCP 재질의, EDNS", en: "UDP 512 bytes, TCP retry, and EDNS" },
-  { scenarios, describe },
+  { scenarios },
   (s: TransportState, v, ko) => {
     const resPos: Point = v.pick({ x: 126, y: 146 }, { x: 76, y: 74 });
     const rootPos: Point = v.pick({ x: 834, y: 146 }, { x: 324, y: 74 });

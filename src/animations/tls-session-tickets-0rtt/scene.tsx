@@ -2,11 +2,11 @@
 
 // 세션 티켓, 0-RTT 와 X25519MLKEM768 장면 (NET-011).
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type TicketPqcState } from "./frames";
+import { scenarios, type TicketPqcState } from "./frames";
 
 export default scene(
   { ko: "세션 티켓 재접속, 0-RTT 와 하이브리드 키", en: "Ticket resumption, 0-RTT and PQC" },
-  { scenarios, describe },
+  { scenarios },
   (s: TicketPqcState, v, ko) => {
     if (s.mode === "resume") {
       const isNst = s.step === "nst";

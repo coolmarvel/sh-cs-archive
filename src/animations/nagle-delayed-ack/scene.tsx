@@ -2,13 +2,13 @@
 
 // 네이글과 지연 ACK (NET-014): 위는 클라이언트, 아래는 서버의 시간 줄. 화살표는 패킷, 줄 위의 막대는 기다린 시간이다.
 import { Block, Device, Gauge, Pill, Say, Wire, scene, type Tone } from "@/components/stage";
-import { describe, scenarios, type Message } from "./frames";
+import { scenarios, type Message } from "./frames";
 
 const TONE: Record<Message["kind"], Tone> = { data: "active", ack: "violet", reply: "done" };
 
 export default scene(
   { ko: "작은 조각 모으기와 ACK 미루기", en: "Holding small segments, delaying ACKs" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const left = v.pick(170, 34);
     const right = v.pick(870, 360);

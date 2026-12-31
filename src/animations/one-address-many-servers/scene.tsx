@@ -19,7 +19,6 @@ import {
   SEATS,
   SERVERS,
   VIP,
-  describe,
   scenarios,
   waiting,
   type CrowdState,
@@ -267,7 +266,7 @@ function Table({ s, v, ko }: { s: TableState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "주소 하나 뒤에 서버 여럿", en: "Many servers behind one address" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "crowd" ? <Crowd s={s} v={v} ko={ko} /> : <Table s={s} v={v} ko={ko} />,
 );

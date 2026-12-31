@@ -43,12 +43,14 @@ export type PlayerAction =
   | { type: "play" }
   | { type: "pause" }
   | { type: "toggle" }
-  | { type: "tick" }
+  /** 한 단계를 다 보였다. hold 면 마지막 단계에 닿아도 멈추지 않고 그 단계를 제 시간만큼 보인다 (애니메이션 모음) */
+  | { type: "tick"; hold?: boolean }
   | { type: "speed"; speed: PlaybackSpeed }
-  | { type: "load"; total: number };
+  /** 새 단계들이 왔다. 처음 단계로 가서, playing 이면 바로 재생하고(애니메이션 모음) 아니면 기다린다 */
+  | { type: "load"; total: number; playing?: boolean };
 
-export function initPlayer(total: number, speed: PlaybackSpeed = 1): PlayerState {
-  return { index: 0, total: Math.max(0, total), playing: false, speed };
+export function initPlayer(total: number, speed: PlaybackSpeed = 1, playing = false): PlayerState {
+  return { index: 0, total: Math.max(0, total), playing: playing && total > 1, speed };
 }
 
 /** 마지막 단계 위치 (프레임이 없으면 0) */
@@ -87,11 +89,11 @@ export function playerReducer(state: PlayerState, action: PlayerAction): PlayerS
     case "tick": {
       if (!state.playing) return state;
       const index = Math.min(last, state.index + 1);
-      return { ...state, index, playing: index < last };
+      return { ...state, index, playing: index < last || action.hold === true };
     }
     case "speed":
       return { ...state, speed: action.speed };
     case "load":
-      return initPlayer(action.total, state.speed);
+      return initPlayer(action.total, state.speed, action.playing);
   }
 }

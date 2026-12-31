@@ -7,7 +7,6 @@ import {
   LETTERS,
   NEW,
   PLACE,
-  describe,
   reachable,
   scenarios,
   type EditState,
@@ -178,6 +177,6 @@ const draw = (s: EditState, v: StageView, ko: boolean) =>
 
 export default scene(
   { ko: "같은 자리에 넣는 두 가지 방법", en: "Two ways to insert at the same place" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

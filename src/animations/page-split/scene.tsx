@@ -6,7 +6,7 @@ import { Block, Pill, scene } from "@/components/stage";
 import type { StageView } from "@/components/stage";
 import { cellSize, treeActors, treePageHeight } from "../b-tree-levels/tree-actors";
 import { customerOf, heightOf, isLeaf, isOver, leavesOf, levelsOf } from "../b-tree-levels/tree";
-import { describe, scenarios, type SplitState } from "./frames";
+import { scenarios, type SplitState } from "./frames";
 
 function draw(s: SplitState, v: StageView, ko: boolean) {
   const page = treePageHeight(v);
@@ -86,6 +86,6 @@ function draw(s: SplitState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "꽉 찬 페이지를 나누는 B-트리", en: "A B-tree splitting a full page" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

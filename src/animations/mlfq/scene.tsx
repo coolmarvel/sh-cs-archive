@@ -13,7 +13,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { describe, scenarios, type MlfqState } from "./frames";
+import { scenarios, type MlfqState } from "./frames";
 
 const LANE = { ko: ["위", "가운데", "아래"], en: ["Top", "Mid", "Low"] };
 
@@ -127,6 +127,6 @@ export default scene(
     ko: "MLFQ: 여러 층의 큐가 일을 배워 간다",
     en: "MLFQ: queues that learn what each job is like",
   },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

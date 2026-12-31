@@ -13,7 +13,7 @@ import {
 } from "@/components/stage";
 import { rowActors, slotX } from "./card-actors";
 import { nameOf, type Card } from "./cards";
-import { describe, input, scenarios, type InsertState } from "./frames";
+import { input, scenarios, type InsertState } from "./frames";
 
 function draw(s: InsertState, v: StageView, ko: boolean) {
   const n = s.slots.length;
@@ -80,6 +80,6 @@ function draw(s: InsertState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "한 장씩 제자리에 끼우며 정렬하기", en: "Sorting by slotting in one card at a time" },
-  { scenarios, describe, input },
+  { scenarios, input },
   draw,
 );

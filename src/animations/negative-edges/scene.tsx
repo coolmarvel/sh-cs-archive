@@ -5,7 +5,7 @@ import { Pill, Say, scene, type StageView, type Tone } from "@/components/stage"
 import { clockActors } from "../dijkstra-closest-first/clock-actors";
 import type { Id } from "../graph-dots-and-lines/graph";
 import { roadActors } from "../weighted-paths/road-actors";
-import { RAISED, SLOPE, describe, scenarios, type NegativeState } from "./frames";
+import { RAISED, SLOPE, scenarios, type NegativeState } from "./frames";
 import { SLOPE_SIDE, slopePlace } from "./slope-actors";
 
 const steps = (path: readonly Id[], a: Id, b: Id) =>
@@ -149,6 +149,6 @@ function drawClock(s: NegativeState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "음수가 섞이면", en: "When a road goes below zero" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "clock" ? drawClock(s, v, ko) : drawMap(s, v, ko)),
 );

@@ -3,7 +3,7 @@
 // 서비스의 의존 관계 (OS-009). 탑의 아래에 놓인 것이 먼저 떠야 하는 것이다. 회색 화살표는 "이것이 있어야 한다" 는 뜻이다.
 // 옆(좁은 화면은 위)의 상자는 지금 받은 요청이고, 알약의 숫자는 띄우거나 멈춘 차례다.
 import { Block, Pill, Say, Wire, scene, type StageView, type Tone } from "@/components/stage";
-import { NAMES, NEEDS, describe, scenarios, type Ask, type Cell, type DependState } from "./frames";
+import { NAMES, NEEDS, scenarios, type Ask, type Cell, type DependState } from "./frames";
 
 const CELL_TONE: Record<Cell, Tone> = {
   STOPPED: "ghost",
@@ -125,6 +125,6 @@ function draw(s: DependState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "먼저 떠야 하는 서비스", en: "Services that must run first" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

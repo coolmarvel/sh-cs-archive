@@ -14,7 +14,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { describe, scenarios, type RelockState, type Who } from "./frames";
+import { scenarios, type RelockState, type Who } from "./frames";
 
 const WHO: readonly Who[] = ["T1", "T2"];
 
@@ -130,6 +130,6 @@ function actors(s: RelockState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "같은 스레드가 다시 잠그면", en: "When the owner locks again" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

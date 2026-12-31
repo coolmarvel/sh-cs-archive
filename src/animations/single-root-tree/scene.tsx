@@ -2,7 +2,7 @@
 
 // 나무 하나: 왜 리눅스에는 C: 드라이브가 없나 (레슨 single-root-tree).
 import { Block, Pill, Say, Wire, Zone, scene, spread, type StageView } from "@/components/stage";
-import { describe, scenarios, type SingleRootState } from "./frames";
+import { scenarios, type SingleRootState } from "./frames";
 
 function actors(s: SingleRootState, v: StageView, ko: boolean) {
   const pillSize = v.pick(19, 13);
@@ -185,6 +185,6 @@ function actors(s: SingleRootState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "단일 루트 나무와 VFS 마운트 분기", en: "Single root tree & VFS dispatch" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

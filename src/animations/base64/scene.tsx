@@ -19,7 +19,6 @@ import {
   ENCODED,
   SECRET,
   WHOLE,
-  describe,
   pads,
   reached,
   scenarios,
@@ -299,7 +298,7 @@ function drawPlain(s: PlainState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "글 속에 바이트 넣기", en: "Putting bytes inside text" },
-  { scenarios, describe },
+  { scenarios },
   (s: Base64State, v, ko) =>
     s.kind === "split"
       ? drawSplit(s, v, ko)

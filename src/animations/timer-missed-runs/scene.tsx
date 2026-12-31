@@ -4,7 +4,7 @@
 // 주황은 켜지거나 깨어난 뒤에 따라잡은 실행, X 는 놓친 때다. 넓은 칸은 서버가 꺼져 있거나 노트북이 잠든 동안이다.
 import { Block, Cross, Pointer, Say, Wire, Zone, scene, type StageView } from "@/components/stage";
 import { at, read, type Minute } from "../crontab-five-fields/model";
-import { GAP, describe, history, isOff, scenarios, type Kind, type MissedState } from "./frames";
+import { GAP, history, isOff, scenarios, type Kind, type MissedState } from "./frames";
 
 /** 시간 줄의 처음과 끝, 글자를 적을 때 */
 const FROM = at(2026, 12, 22);
@@ -162,6 +162,6 @@ function Missed({ s, v, ko }: { s: MissedState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "꺼져 있던 동안의 실행", en: "Runs missed while the machine was off" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => Missed({ s, v, ko }),
 );

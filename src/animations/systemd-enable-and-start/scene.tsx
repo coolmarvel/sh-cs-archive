@@ -2,11 +2,11 @@
 
 // 지금과 부팅 때 (OS-010): 왼쪽 칸이 디스크(링크), 오른쪽 칸이 메모리(프로세스), 가운데 톱니바퀴가 systemd 다.
 import { Block, Cross, Device, Wire, Zone, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "start 는 지금, enable 은 부팅 때", en: "start is for now, enable is for the boot" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const disk = v.pick({ x: 208, y: 320 }, { x: 104, y: 328 });
     const memory = v.pick({ x: 752, y: 320 }, { x: 296, y: 328 });

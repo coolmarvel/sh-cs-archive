@@ -3,11 +3,11 @@
 // 셸이 명령 한 줄을 돌리는 순서 (OS-019). 위에 터미널과 out.txt, 아래에 셸과 자식 카드.
 // 터미널에서 나온 선은 앞쪽 그룹(Ctrl+C 를 받을 쪽)을 가리키고, 자식의 1번이 out.txt 를 가리키면 자식에서 파일로 선이 생긴다.
 import { Card, Device, Pill, Wire, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type ShellState } from "./frames";
+import { scenarios, type ShellState } from "./frames";
 
 export default scene(
   { ko: "셸이 uname > out.txt 를 돌리는 순서", en: "How the shell runs uname > out.txt" },
-  { scenarios, describe },
+  { scenarios },
   (s: ShellState, v, ko) => {
     const tty = v.pick({ x: 170, y: 132 }, { x: 90, y: 92 });
     const doc = v.pick({ x: 790, y: 132 }, { x: 310, y: 92 });

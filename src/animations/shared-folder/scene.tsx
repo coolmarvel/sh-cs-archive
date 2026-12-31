@@ -15,7 +15,7 @@ import {
   type Point,
   type Tone,
 } from "@/components/stage";
-import { describe, scenarios, type Row } from "./frames";
+import { scenarios, type Row } from "./frames";
 
 const CELLS = [0, 1, 2] as const;
 
@@ -24,7 +24,7 @@ export default scene(
     ko: "폴더와 파일의 그룹과 권한 칸",
     en: "Group and permission cells of a folder and its files",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say = (a: string, b: string) => (ko ? a : b);
     const h = v.pick(54, 42);

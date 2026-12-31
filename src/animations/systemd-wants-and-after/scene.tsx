@@ -2,7 +2,7 @@
 
 // 부르기와 순서 (OS-010): 위가 app.service 에 적은 줄, 아래가 상태 세 칸이다. db 와 app 이 칸을 옮겨 간다.
 import { Block, Card, Cross, Wire, Zone, scene, type Tone } from "@/components/stage";
-import { describe, lines, scenarios, type Phase } from "./frames";
+import { lines, scenarios, type Phase } from "./frames";
 
 const TONE: Record<Phase, Tone> = {
   stopped: "idle",
@@ -13,7 +13,7 @@ const TONE: Record<Phase, Tone> = {
 
 export default scene(
   { ko: "Wants= 는 부르고 After= 는 줄을 세운다", en: "Wants= calls, After= sets the order" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const lane = ko
       ? { stopped: "멈춤", starting: "시작 중", running: "도는 중" }

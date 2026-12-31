@@ -15,7 +15,6 @@ import { say } from "@/animations/update-anomalies/ledger";
 import {
   LESSONS,
   cellKey,
-  describe,
   partsOf,
   scenarios,
   type BcnfState,
@@ -185,6 +184,6 @@ function draw(s: BcnfState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "제3정규형이 봐주는 되풀이", en: "The repeat that third normal form lets pass" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

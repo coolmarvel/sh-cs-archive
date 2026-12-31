@@ -35,7 +35,7 @@ export const commandOf = (s: Setup) =>
 export const journalOf = (s: OutputState) =>
   s.journal === "started" ? `(app) CMD (${commandOf(s)})` : "No MTA installed, discarding output";
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: OutputState): string {
   return `${commandOf(s)} | mail program: ${s.mailer ? "yes" : "no"} | stdout: ${s.spots.out} | stderr: ${s.spots.err} | journal: ${journalOf(s)}`;
 }

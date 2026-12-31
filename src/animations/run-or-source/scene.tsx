@@ -3,11 +3,11 @@
 // 실행과 source (OS-021): 가운데 위가 읽히는 파일, 아래 왼쪽이 내 셸, 오른쪽이 새로 뜬 셸이다.
 // 지금 읽는 줄에서 읽는 셸로 선이 간다. 값은 그 줄을 읽은 셸에만 생긴다.
 import { Block, Card, Cross, Wire, Zone, scene, spread, type Point } from "@/components/stage";
-import { LINES, ROWS, START, describe, scenarios } from "./frames";
+import { LINES, ROWS, START, scenarios } from "./frames";
 
 export default scene(
   { ko: "누가 파일을 읽었나", en: "Which shell read the file" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const spot: Record<"mine" | "child", Point> = v.pick(
       { mine: { x: 252, y: 400 }, child: { x: 708, y: 400 } },

@@ -18,7 +18,6 @@ import {
   FALL,
   RISE,
   SERVERS,
-  describe,
   scenarios,
   stillOpen,
   type DrainState,
@@ -269,7 +268,7 @@ function Draining({ s, v, ko }: { s: DrainState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "쓰러진 서버를 알아채고 빼기", en: "Noticing a broken server and taking it out" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "watch" ? <Watching s={s} v={v} ko={ko} /> : <Draining s={s} v={v} ko={ko} />,
 );

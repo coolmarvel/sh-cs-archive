@@ -13,7 +13,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { SERVER_NAMES, describe, scenarios, type OrderLook, type PromotionState } from "./frames";
+import { SERVER_NAMES, scenarios, type OrderLook, type PromotionState } from "./frames";
 
 const LOOK_TONE: Record<OrderLook, Tone> = { both: "done", one: "focus", lost: "danger" };
 const SLOTS = 4;
@@ -55,7 +55,7 @@ function layout(v: StageView, apps: number) {
 
 export default scene(
   { ko: "대기 서버를 주 서버로", en: "A standby becomes the primary" },
-  { scenarios, describe },
+  { scenarios },
   (s: PromotionState, v, ko) => {
     const L = layout(v, s.apps.length);
     return [

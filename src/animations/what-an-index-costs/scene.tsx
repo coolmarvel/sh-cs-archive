@@ -10,7 +10,6 @@ import {
   MEASURED,
   PAGES,
   ROWS_PER_PAGE,
-  describe,
   placeText,
   rowsAt,
   scenarios,
@@ -203,6 +202,6 @@ function chart(s: ChartState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "줄 하나를 쓸 때 함께 쓰는 곳", en: "The places written along with one row" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "write" ? write(s, v, ko) : chart(s, v, ko)),
 );

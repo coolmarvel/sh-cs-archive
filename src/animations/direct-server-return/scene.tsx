@@ -20,7 +20,6 @@ import {
   MAC,
   SENT,
   VIP,
-  describe,
   macOf,
   scenarios,
   type ArpState,
@@ -404,7 +403,7 @@ function Load({ s, v, ko }: { s: LoadState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "답은 서버가 곧장 보내기", en: "Servers that answer directly" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "hop" ? (
       <Hop s={s} v={v} ko={ko} />

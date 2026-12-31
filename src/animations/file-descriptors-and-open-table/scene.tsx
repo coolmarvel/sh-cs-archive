@@ -2,11 +2,11 @@
 
 // 파일 서술자: 번호표와 열린 파일 설명 (레슨 file-descriptors-and-open-table).
 import { Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "fd 3계층 오프셋 공유와 최소 빈 번호", en: "FD 3-layer offset sharing & lowest free fd" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     if (s.mode === "three-layers") {
       // 지금 쓰는 쪽의 색이 서술자에서 파일까지 이어진다

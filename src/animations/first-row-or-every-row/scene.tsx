@@ -20,7 +20,6 @@ import {
   ROWS,
   SORT,
   SORT_TEN,
-  describe,
   every,
   scenarios,
   upTo,
@@ -305,7 +304,7 @@ function drawWalk(s: WalkState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "첫 줄까지, 마지막 줄까지", en: "First row or every row" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.kind === "cost"
       ? drawCost(s, v, ko)

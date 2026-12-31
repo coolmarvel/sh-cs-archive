@@ -9,7 +9,6 @@ import { customerText, groupBy, sumPrice } from "../group-by-piles/groups";
 import { drawPiles, type Item, type Pile } from "../group-by-piles/piles";
 import {
   besideTotals,
-  describe,
   ranked,
   running,
   sameGroup,
@@ -185,7 +184,7 @@ function topOne(s: Of<"top">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "줄을 남긴 채 셈하기", en: "Working out values without losing rows" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "beside"
       ? beside(s, v, ko)

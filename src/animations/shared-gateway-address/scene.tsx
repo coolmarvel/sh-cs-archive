@@ -2,15 +2,7 @@
 
 // 게이트웨이 둘이 주소 하나를 (NET-021): 초록 라우터가 지금 대표다. 주황은 PC 의 패킷, 보라는 라우터끼리의 알림, 빨강은 받을 이가 없는 패킷이다.
 import { Board, scene, type StageView } from "@/components/stage";
-import {
-  OWN,
-  PRIORITY,
-  SHARED,
-  describe,
-  scenarios,
-  type GatewayState,
-  type Router,
-} from "./frames";
+import { OWN, PRIORITY, SHARED, scenarios, type GatewayState, type Router } from "./frames";
 import { Lan } from "./lan";
 
 function draw(s: GatewayState, v: StageView, ko: boolean) {
@@ -107,6 +99,6 @@ function draw(s: GatewayState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "게이트웨이 둘이 주소 하나를 함께 쓰기", en: "Two gateways sharing one address" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

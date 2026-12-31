@@ -255,7 +255,7 @@ export function Stage({
   scenario?: number | string;
   /** 지금 단계의 상태. 단계가 바뀌면 다른 객체여야 한다 */
   step: unknown;
-  /** 이 단계를 말로 옮긴 글. 읽기 프로그램과 e2e 가 읽는다 */
+  /** 그림의 이름: 이 단계의 설명. 읽기 프로그램이 읽는다 */
   label: string;
   /** 물건마다 바뀌지 않는 key 를 준다 */
   children: (view: StageView) => ReactNode;

@@ -2,11 +2,11 @@
 
 // 연결은 양쪽의 기록 (NET-001): 위에는 두 대와 선 하나, 아래에는 각자 든 두꺼운 기록 카드. 선 위는 보낼 때만 찬다.
 import { Block, Card, Cross, Device, Wire, cardHeight, scene } from "@/components/stage";
-import { CLIENT, SERVER, describe, scenarios, type Paper } from "./frames";
+import { CLIENT, SERVER, scenarios, type Paper } from "./frames";
 
 export default scene(
   { ko: "연결은 두 대가 각자 든 기록이다", en: "A connection is a record on each side" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const x = { client: v.pick(220, 102), server: v.pick(740, 290) };
     const top = v.pick(128, 100);

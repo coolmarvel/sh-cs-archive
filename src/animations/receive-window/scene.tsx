@@ -16,11 +16,11 @@ import {
   spread,
   type Point,
 } from "@/components/stage";
-import { CAPACITY, SEG, SEGMENTS, describe, first, scenarios } from "./frames";
+import { CAPACITY, SEG, SEGMENTS, first, scenarios } from "./frames";
 
 export default scene(
   { ko: "바이트 번호 위로 미끄러지는 받는 창", en: "The receive window slides over the bytes" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const gap = v.pick(84, 41.5);
     const size = v.pick(75, 38);

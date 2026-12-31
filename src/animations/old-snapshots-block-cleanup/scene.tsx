@@ -5,7 +5,7 @@
 // 흐린 회색은 아무에게도 보이지 않는 버전, 점선은 치운 자리다 (DB-005).
 import { Block, Pill, Wire, Zone, scene } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { describe, scenarios, type HorizonState } from "./frames";
+import { scenarios, type HorizonState } from "./frames";
 
 const FIRST = 11;
 const LAST = 15;
@@ -157,6 +157,6 @@ function draw(s: HorizonState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "오래 열어 둔 트랜잭션과 청소", en: "Cleaning and a transaction left open" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

@@ -3,11 +3,11 @@
 // 저장소가 여럿일 때 뽑히는 판 (OS-023): apt policy 가 찍는 표를 그대로 옮겼다. 별 셋은 깔려 있는 판이다.
 // 파랑은 아직 남은 줄, 흐린 줄은 빠진 줄, 초록은 뽑힌 후보, 주황은 방금 점수가 바뀐 줄이다.
 import { Block, Board, Pill, scene } from "@/components/stage";
-import { describe, scenarios, standing } from "./frames";
+import { scenarios, standing } from "./frames";
 
 export default scene(
   { ko: "저장소마다의 판과 점수, 뽑힌 후보", en: "Versions, scores and the chosen candidate" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say = (a: string, b: string) => (ko ? a : b);
     const left = standing(s);

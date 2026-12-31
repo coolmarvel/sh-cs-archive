@@ -4,7 +4,7 @@
 // 위: 가상 주소(VPN 36비트 + 위치 12비트). 가운데: 왼쪽 페이지 표 번역, 오른쪽 위치 직통 화살표.
 // 아래: 물리 주소(PFN + 위치 12비트) + 결과 알약.
 import { Block, Pill, Say, Wire, Zone, scene, type StageView } from "@/components/stage";
-import { describe, scenarios, type AddressSplitState } from "./frames";
+import { scenarios, type AddressSplitState } from "./frames";
 
 function actors(s: AddressSplitState, v: StageView, ko: boolean) {
   const pillSize = v.pick(19, 13);
@@ -176,6 +176,6 @@ function actors(s: AddressSplitState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "페이지 크기와 주소 나누기", en: "Page size and address splitting" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

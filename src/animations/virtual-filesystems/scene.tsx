@@ -2,7 +2,7 @@
 
 // 디스크가 아닌 곳: /proc, /sys, /dev, tmpfs (레슨 virtual-filesystems).
 import { Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 const PATHS = [
   { path: "/proc", type: "proc", tone: "violet" },
@@ -13,7 +13,7 @@ const PATHS = [
 
 export default scene(
   { ko: "가상 파일 시스템과 메모리 파일 시스템", en: "Virtual & memory-backed filesystems" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) =>
     s.mode === "proc-read" ? (
       <Rooms

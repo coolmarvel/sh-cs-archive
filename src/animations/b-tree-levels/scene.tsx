@@ -8,7 +8,6 @@ import {
   MEASURED,
   TABLE_PAGES,
   TREE,
-  describe,
   foundPlaces,
   heightNow,
   scenarios,
@@ -203,6 +202,6 @@ function size(s: Of<"size">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "층마다 한 페이지씩 읽는 B-트리", en: "A B-tree, read one page per level" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "find" ? find(s, v, ko) : size(s, v, ko)),
 );

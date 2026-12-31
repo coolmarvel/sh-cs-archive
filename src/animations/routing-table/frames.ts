@@ -36,7 +36,7 @@ export interface RouteState {
   all: "exits" | "sum" | null;
 }
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: RouteState): string {
   if (!s.packet)
     return `table of ${TABLE.length} rows | no packet${s.all === "exits" ? " | each row leads to its exit" : s.all ? " | own subnet direct, known network its way, the rest to the router" : ""}`;

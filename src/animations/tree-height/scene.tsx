@@ -3,7 +3,7 @@
 // 높이 (DSA-009). 보라는 이번에 넣은 값, 파랑은 60 을 찾으며 견준 노드나 가장 깊은 길이다. 위의 줄은 아직 넣지 않은 값이다.
 import { Block, Pill, scene, spread, type StageView } from "@/components/stage";
 import { treeActors } from "../bst-find-and-insert/tree-actors";
-import { describe, input, scenarios, type HeightState } from "./frames";
+import { input, scenarios, type HeightState } from "./frames";
 
 function draw(s: HeightState, v: StageView, ko: boolean) {
   const counting = s.room !== null;
@@ -73,6 +73,6 @@ function draw(s: HeightState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "넣은 차례가 모양을 정한다", en: "The order of insertion sets the shape" },
-  { scenarios, describe, input },
+  { scenarios, input },
   draw,
 );

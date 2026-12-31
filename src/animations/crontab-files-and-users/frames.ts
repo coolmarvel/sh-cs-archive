@@ -65,7 +65,7 @@ export interface ReloadState {
 
 export type FilesState = PlacesState | ReloadState;
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: FilesState): string {
   if (s.kind === "reload")
     return `${s.clock} | on disk: ${s.disk} (changed ${s.changed}) | in memory: ${s.memory} | ${s.act}${s.runs ? " | runs" : ""}`;

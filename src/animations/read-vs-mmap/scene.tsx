@@ -2,11 +2,11 @@
 
 // read 와 mmap: 복사하느냐, 붙이느냐 (레슨 read-vs-mmap).
 import { Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "read 복사와 mmap 매핑, 그리고 시그널", en: "read vs mmap and boundary signals" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     if (s.mode === "copy-vs-map") {
       const mapped = s.step >= 2;

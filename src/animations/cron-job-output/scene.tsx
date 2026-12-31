@@ -5,7 +5,6 @@
 import { Block, Zone, scene, type StageView } from "@/components/stage";
 import {
   commandOf,
-  describe,
   journalOf,
   scenarios,
   type OutputState,
@@ -107,6 +106,6 @@ function Output({ s, v, ko }: { s: OutputState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "cron 작업의 출력이 가는 곳", en: "Where the output of a cron job goes" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => Output({ s, v, ko }),
 );

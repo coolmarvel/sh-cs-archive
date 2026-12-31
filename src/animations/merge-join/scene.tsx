@@ -10,7 +10,6 @@ import {
   SORTED_ORDERS,
   SORTING,
   TIMES,
-  describe,
   scenarios,
   type Item,
   type MergeState,
@@ -242,6 +241,6 @@ function time(s: Of<"time">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "차례로 놓은 두 표를 나란히 훑기", en: "Walking down two ordered tables side by side" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "walk" ? walk(s, v, ko) : time(s, v, ko)),
 );

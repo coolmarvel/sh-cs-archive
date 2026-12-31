@@ -55,7 +55,7 @@ const shell = (
   return { kind: "shell", who, line, places, result: attach(ASKED, places) };
 };
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: KindsState): string {
   if (s.kind === "shape")
     return `${s.path} | ${s.type} | attached ${s.base || "nothing"} | ${s.result}`;

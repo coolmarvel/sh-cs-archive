@@ -2,14 +2,14 @@
 
 // 리눅스 traceroute 장면 (NET-010): TTL 1, 2, 3 UDP 탐침과 Time Exceeded / Port Unreachable.
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type IcmpTraceState } from "./frames";
+import { scenarios, type IcmpTraceState } from "./frames";
 
 export default scene(
   {
     ko: "리눅스 traceroute: Time Exceeded 와 Port Unreachable",
     en: "Linux traceroute: Time Exceeded and Port Unreachable",
   },
-  { scenarios, describe },
+  { scenarios },
   (s: IcmpTraceState, v, ko) => {
     /** 몇 번째 탐침인가. 답이 돌아오는 단계는 back */
     const probe = Number(s.step[1]);

@@ -3,15 +3,7 @@
 // 지난 시간으로 재는 timer (OS-012). 가로가 부팅한 뒤로 지난 분이다. 막대 하나가 서비스의 실행 한 번이고,
 // 막대 위의 주황 화살표가 재는 구간이다. 왼쪽 끝이 재기 시작한 곳, 오른쪽 끝이 다음에 울릴 때다.
 import { Block, Card, Pointer, Say, Wire, scene, type StageView } from "@/components/stage";
-import {
-  LENGTH,
-  describe,
-  history,
-  runningIn,
-  scenarios,
-  type MonotonicState,
-  type Setting,
-} from "./frames";
+import { LENGTH, history, runningIn, scenarios, type MonotonicState, type Setting } from "./frames";
 
 const TICKS = [0, 30, 60, 90];
 
@@ -138,6 +130,6 @@ function Monotonic({ s, v, ko }: { s: MonotonicState; v: StageView; ko: boolean 
 
 export default scene(
   { ko: "무엇에서부터 몇 분을 재나", en: "Measuring minutes: from where?" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => Monotonic({ s, v, ko }),
 );

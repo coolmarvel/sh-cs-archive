@@ -18,7 +18,6 @@ import {
   MIN_FRAME,
   ORDER,
   SIZE,
-  describe,
   scenarios,
   type BuildState,
   type CheckState,
@@ -275,6 +274,6 @@ function drawCheck(s: CheckState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "이더넷 프레임: 패킷의 앞뒤", en: "The Ethernet frame: around the packet" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "build" ? drawBuild(s, v, ko) : drawCheck(s, v, ko)),
 );

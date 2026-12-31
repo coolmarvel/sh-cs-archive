@@ -15,11 +15,11 @@ import {
   type Point,
   type Tone,
 } from "@/components/stage";
-import { LEE, NAMES, NEEDS, describe, scenarios, type Shell } from "./frames";
+import { LEE, NAMES, NEEDS, scenarios, type Shell } from "./frames";
 
 export default scene(
   { ko: "파일의 줄과 셸이 지닌 번호", en: "Lines in a file and numbers in a shell" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say = (a: string, b: string) => (ko ? a : b);
     const titles: Record<Shell["id"], string> = {

@@ -12,7 +12,6 @@ import {
   type Tone,
 } from "@/components/stage";
 import {
-  describe,
   resolve,
   scenarios,
   type AskState,
@@ -290,6 +289,6 @@ function Names({ s, v, ko }: { s: NameState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "같은 경로가 두 폴더로 갈리는 까닭", en: "How one path leads to two folders" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "ask" ? Ask({ s, v, ko }) : Names({ s, v, ko })),
 );

@@ -2,7 +2,7 @@
 
 // 가장 긴 접두사 (NET-006): 줄마다 막대 하나. 막대의 길이가 접두사의 길이라서 누가 이기는지 눈으로 견준다.
 import { Block, Cross, Pill, Wire, scene, type Tone } from "@/components/stage";
-import { describe, scenarios, type Route, type Status } from "./frames";
+import { scenarios, type Route, type Status } from "./frames";
 
 const TONE: Record<Status, Tone> = {
   idle: "idle",
@@ -14,7 +14,7 @@ const TONE: Record<Status, Tone> = {
 
 export default scene(
   { ko: "맞는 줄이 여럿이면 가장 긴 접두사", en: "When several rows match, the longest prefix" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const hops: Record<Route["hop"], string> = {
       R: "R",

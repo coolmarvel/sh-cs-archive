@@ -2,7 +2,7 @@
 
 // ARP 캐시 한 줄의 삶 (NET-005): 네 칸을 시계 방향으로 도는 말판. 말이 캐시의 한 줄이고 가운데 시계가 흐른 시간이다.
 import { Block, Device, Pill, Wire, Zone, scene, type Point, type Tone } from "@/components/stage";
-import { NEIGHBOR, describe, scenarios, type NudEvent, type NudState } from "./frames";
+import { NEIGHBOR, scenarios, type NudEvent, type NudState } from "./frames";
 
 type Corner = "fresh" | "stale" | "delay" | "probe";
 const CORNERS: readonly Corner[] = ["fresh", "stale", "delay", "probe"];
@@ -26,7 +26,7 @@ const TONE: Record<NudState, Tone> = {
 
 export default scene(
   { ko: "ARP 캐시 한 줄의 상태", en: "The states of one ARP cache line" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const why: Record<NudEvent, string> = ko
       ? {

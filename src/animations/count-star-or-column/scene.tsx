@@ -11,7 +11,6 @@ import {
   countAll,
   countDistinct,
   countOf,
-  describe,
   joined,
   numbers,
   oneIf,
@@ -188,7 +187,7 @@ function empty(s: Of<"empty">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "count 는 무엇을 세나", en: "What does count count?" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "three" ? three(s, v, ko) : s.view === "if" ? only(s, v, ko) : empty(s, v, ko),
 );

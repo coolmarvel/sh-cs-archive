@@ -9,7 +9,6 @@ import {
   ENTRIES,
   LEAVES,
   PER_LEAF,
-  describe,
   fits,
   hits,
   leafOf,
@@ -134,6 +133,6 @@ function draw(s: MultiState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "두 열로 차례를 세운 색인", en: "An index in order of two columns" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

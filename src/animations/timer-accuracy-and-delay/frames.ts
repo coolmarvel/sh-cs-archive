@@ -89,7 +89,7 @@ export const most = (from: readonly number[]) =>
 
 export type AccuracyState = WakeState | SpreadState;
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: AccuracyState): string {
   if (s.kind === "wake") {
     const wakes = wakeUps(DUE.map((due, i) => ({ due, accuracy: s.accuracy[i] })));

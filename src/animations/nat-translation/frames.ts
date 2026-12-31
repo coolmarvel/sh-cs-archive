@@ -26,7 +26,7 @@ export interface NatState {
   table: "write" | "find" | null;
 }
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: NatState): string {
   return `${s.kind} at ${s.at} | ${s.src} -> ${s.dst} | table ${s.row ? `${s.row.inside} = ${s.row.outside}` : "empty"}`;
 }

@@ -2,14 +2,14 @@
 
 // 이름은 파일 밖에: 디렉터리 표와 inode (레슨 inode-and-directory-table).
 import { Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   {
     ko: "디렉터리 표, inode 분리와 inode 고갈",
     en: "Directory table, inode separation & exhaustion",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     if (s.mode === "lookup-reuse") {
       const used = s.step === 1 || s.step === 2 || s.step === 4;

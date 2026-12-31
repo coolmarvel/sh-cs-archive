@@ -3,7 +3,7 @@
 // 레드블랙 트리의 색 규칙 (DSA-009). 빨강과 검정은 노드의 색이고, 점선 상자는 자식이 없는 빈자리다.
 import { Block, Pill, Wire, scene, type StageView } from "@/components/stage";
 import { nodeSize, treeActors, treePlace } from "../bst-find-and-insert/tree-actors";
-import { describe, scenarios, type RulesState } from "./frames";
+import { scenarios, type RulesState } from "./frames";
 
 function draw(s: RulesState, v: StageView, ko: boolean) {
   const { w, h } = nodeSize(v);
@@ -63,6 +63,6 @@ function draw(s: RulesState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "두 색으로 높이를 묶는 규칙", en: "Two colors that keep the height down" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

@@ -4,7 +4,7 @@
 import { Say, scene, type StageView, type Tone } from "@/components/stage";
 import { firstBroken, keysOf, larger } from "../heap-in-an-array/heap";
 import { heapActors, heapPlace } from "../heap-in-an-array/heap-actors";
-import { START, describe, scenarios, type SortState } from "./frames";
+import { START, scenarios, type SortState } from "./frames";
 
 function draw(s: SortState, v: StageView, ko: boolean) {
   const few = s.items.length < START.length;
@@ -61,6 +61,6 @@ function draw(s: SortState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "맨 위를 맨 뒤로 보내며 정렬하기", en: "Sorting by sending the top to the back" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

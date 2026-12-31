@@ -3,7 +3,7 @@
 // 넓은 화면은 페이지 1의 오른쪽에 색인 둘을 두고, 페이지 2가 있으면 그 오른쪽에 둔다. 좁은 화면은 색인이 위다. 초록이 지금의 버전, 주황이 방금 쓴 버전과 방금 적은 항목,
 // 흐린 회색이 옛 버전, 어두운 칸이 다른 자리로 가라는 안내, 점선이 빈자리, 파랑이 색인의 항목과 지금 하는 일이다 (DB-005).
 import { Block, Say, Wire, Zone, scene, type StageView } from "@/components/stage";
-import { describe, scenarios, type HotState } from "./frames";
+import { scenarios, type HotState } from "./frames";
 import { SLOTS, type Entry, type Slot } from "./post-table";
 
 function draw(s: HotState, v: StageView, ko: boolean) {
@@ -239,6 +239,6 @@ function draw(s: HotState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "색인을 건드리지 않는 고치기", en: "Updates that leave the indexes alone" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

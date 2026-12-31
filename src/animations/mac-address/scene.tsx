@@ -13,15 +13,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import {
-  PART_OF,
-  PCS,
-  STRIP,
-  describe,
-  scenarios,
-  type PartsState,
-  type ReachState,
-} from "./frames";
+import { PART_OF, PCS, STRIP, scenarios, type PartsState, type ReachState } from "./frames";
 
 const PART_TONE = { prefix: "violet", pool: "teal", number: "done" } as const;
 const STRIP_TONE = { company: "violet", flags: "focus", own: "teal" } as const;
@@ -291,6 +283,6 @@ function drawReach(s: ReachState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "MAC 주소 읽기: 48비트의 뜻", en: "Reading a MAC address: what the 48 bits mean" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "parts" ? drawParts(s, v, ko) : drawReach(s, v, ko)),
 );

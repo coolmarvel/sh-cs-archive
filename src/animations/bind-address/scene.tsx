@@ -3,11 +3,11 @@
 // 0.0.0.0 과 127.0.0.1 (NET-013): 가운데가 서버 컴퓨터, 테두리의 세 상자가 주소마다 하나인 문이다.
 // 소켓에서 지키는 문으로만 선이 이어진다. 루프백 문은 컴퓨터 안쪽에 있어 밖에서 닿지 않는다.
 import { Block, Cross, Device, Pill, Wire, Zone, scene, type Point } from "@/components/stage";
-import { ADDR, DOORS, describe, opens, scenarios, type Door, type Visitor } from "./frames";
+import { ADDR, DOORS, opens, scenarios, type Door, type Visitor } from "./frames";
 
 export default scene(
   { ko: "bind 는 지킬 문을 고르는 일", en: "bind chooses which doors to watch" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const zone = v.pick({ x: 480, y: 270, w: 560, h: 440 }, { x: 200, y: 273, w: 376, h: 314 });
     const sock = v.pick({ x: 480, y: 144 }, { x: 200, y: 182 });

@@ -3,13 +3,13 @@
 // URL 의 조각 (NET-018): 위에 조각으로 자른 URL, 아래에 브라우저와 DNS 와 웹 서버. 선 위의 상자가 지금 쓰는 조각이다.
 import { Block, Board, Device, Say, Wire, scene, type Point, type Tone } from "@/components/stage";
 import { textUnits } from "@/components/stage/view";
-import { CHANGED, describe, scenarios } from "./frames";
+import { CHANGED, scenarios } from "./frames";
 import { PARTS, complete, cut, workBetween, type Work } from "./parts";
 import { PART_TONE, UrlRow, partName, urlPlaces } from "./url-row";
 
 export default scene(
   { ko: "URL 의 여섯 조각", en: "The six pieces of a URL" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     if (s.typed) {
       // 친 글자가 그대로 호스트 조각이 되고, 나머지 자리는 브라우저가 채운다

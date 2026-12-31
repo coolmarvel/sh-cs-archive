@@ -15,16 +15,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import {
-  PLACES,
-  VALUES,
-  behind,
-  describe,
-  positionOf,
-  scenarios,
-  type LagState,
-  type Place,
-} from "./frames";
+import { PLACES, VALUES, behind, positionOf, scenarios, type LagState, type Place } from "./frames";
 
 const SLOTS = VALUES.length - 1;
 const NAMES: Record<Place, [string, string]> = {
@@ -156,6 +147,6 @@ function draw(s: LagState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "로그가 지나는 네 위치", en: "The four positions of the log" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

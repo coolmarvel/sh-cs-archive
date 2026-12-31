@@ -4,7 +4,7 @@
 import { Pill, Say, scene, type StageView } from "@/components/stage";
 import { rowActors, slotX, type RowLook } from "../insertion-sort/card-actors";
 import type { Card } from "../insertion-sort/cards";
-import { describe, scenarios, type MergeState } from "./frames";
+import { scenarios, type MergeState } from "./frames";
 
 function draw(s: MergeState, v: StageView, ko: boolean) {
   const total = s.left.length + s.right.length;
@@ -81,6 +81,6 @@ function draw(s: MergeState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "정렬된 두 줄을 한 줄로 합치기", en: "Merging two sorted lines into one" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

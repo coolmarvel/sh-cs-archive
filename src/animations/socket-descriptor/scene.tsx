@@ -3,11 +3,11 @@
 // 소켓과 파일 디스크립터 (NET-013): 왼쪽은 프로그램의 번호표, 가운데는 커널. 번호마다 줄이 하나씩 물건에 걸린다.
 // 둘째 프로그램이 나오면 첫 프로그램과 커널이 왼쪽으로 비켜 자리를 내준다.
 import { Block, Device, Wire, Zone, scene, type Point, type Tone } from "@/components/stage";
-import { describe, scenarios, type ThingId } from "./frames";
+import { scenarios, type ThingId } from "./frames";
 
 export default scene(
   { ko: "소켓은 커널에, 번호는 프로그램에", en: "Sockets in the kernel, numbers in the program" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const STD = ko ? ["표준 입력", "표준 출력", "표준 오류"] : ["input", "output", "error"];
     const KIND: Record<ThingId, { name: string; sub: string; tone: Tone }> = {

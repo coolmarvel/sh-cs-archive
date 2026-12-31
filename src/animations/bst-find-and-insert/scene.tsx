@@ -2,7 +2,7 @@
 
 // 찾기와 넣기 (DSA-009). 보라는 찾거나 넣는 값, 파랑은 지금 견준 노드와 따라온 길, 흐린 것은 버린 쪽이다.
 import { Block, Pill, scene, type StageView } from "@/components/stage";
-import { describe, input, scenarios, type FindState } from "./frames";
+import { input, scenarios, type FindState } from "./frames";
 import { nodeSize, treeActors } from "./tree-actors";
 
 function draw(s: FindState, v: StageView, ko: boolean) {
@@ -92,6 +92,6 @@ function draw(s: FindState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "견줄 때마다 한쪽을 버리는 나무", en: "A tree that drops one side at every step" },
-  { scenarios, describe, input },
+  { scenarios, input },
   draw,
 );

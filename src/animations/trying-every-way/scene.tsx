@@ -13,7 +13,7 @@ import {
 } from "@/components/stage";
 import { other, type Side } from "../knocking-from-both-sides/frames";
 import { Street, routerOf, streetAt, type Stop } from "../knocking-from-both-sides/street";
-import { WAYS, describe, scenarios, type Result, type Way } from "./frames";
+import { WAYS, scenarios, type Result, type Way } from "./frames";
 
 const SIDES: readonly Side[] = ["a", "b"];
 const COLOR: Record<Side, Tone> = { a: "active", b: "violet" };
@@ -22,7 +22,7 @@ type Glow = { tone: Tone; back?: boolean; both?: boolean };
 
 export default scene(
   { ko: "될 만한 길을 모두 적어 놓고", en: "Trying every way" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const street = streetAt(v, v.pick(222, 196));
     const hub: Point = { x: v.cx, y: v.pick(88, 72) };

@@ -4,7 +4,7 @@
 import { scene, type StageView } from "@/components/stage";
 import { drawLanes, type Lane, type Token } from "../row-locks/lanes";
 import type { RowMode } from "../row-locks/lock-table";
-import { describe, scenarios, type ShareState, type Who } from "./frames";
+import { scenarios, type ShareState, type Who } from "./frames";
 
 const SHARED: readonly RowMode[] = ["FOR SHARE", "FOR KEY SHARE"];
 const NAMES = {
@@ -72,6 +72,6 @@ function draw(s: ShareState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "함께 붙들기와 혼자 붙들기", en: "Holding together and holding alone" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

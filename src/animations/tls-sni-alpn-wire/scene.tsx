@@ -2,11 +2,11 @@
 
 // SNI, ALPN 과 줄에서 보이는 것 장면 (NET-011).
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type SniAlpnState } from "./frames";
+import { scenarios, type SniAlpnState } from "./frames";
 
 export default scene(
   { ko: "SNI, ALPN 선택과 중간 엿보기", en: "SNI, ALPN choice and wire observer" },
-  { scenarios, describe },
+  { scenarios },
   (s: SniAlpnState, v, ko) => {
     if (s.mode === "sni-ok") {
       const isCh = s.step === "ch";

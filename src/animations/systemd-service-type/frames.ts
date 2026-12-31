@@ -35,7 +35,7 @@ export function appState(type: ServiceType, at: Milestone | null, broken: boolea
   return POINTS.indexOf(at) >= POINTS.indexOf(COUNTS_AT[type]) ? "active" : "activating";
 }
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: TypeState): string {
   const at = s.at ? `${s.at}${s.broken ? " failed" : ""}` : "not started";
   return `Type=${s.type} | server ${at}${s.preparing ? ", preparing" : ""} | app.service ${s.app} | next.service ${s.next}${s.calling ? " (connecting)" : ""}`;

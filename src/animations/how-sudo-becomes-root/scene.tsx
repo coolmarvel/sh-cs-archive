@@ -18,7 +18,6 @@ import {
   CHECKS,
   PEOPLE,
   REMEMBER,
-  describe,
   scenarios,
   type Check,
   type Ids,
@@ -357,7 +356,7 @@ function memory(s: MemoryState, v: StageView, say: Words) {
 
 export default scene(
   { ko: "sudo 가 번호를 바꾸는 길", en: "How sudo changes the numbers" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say: Words = (a, b) => (ko ? a : b);
     if (s.view === "path") return path(s, v, say);

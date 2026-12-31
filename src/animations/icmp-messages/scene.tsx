@@ -2,11 +2,11 @@
 
 // ICMP 메시지와 오류 규칙 장면 (NET-010).
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type IcmpMsgState } from "./frames";
+import { scenarios, type IcmpMsgState } from "./frames";
 
 export default scene(
   { ko: "ICMP 오류 메시지 구조와 금지 규칙", en: "ICMP error quoting and suppression rules" },
-  { scenarios, describe },
+  { scenarios },
   (s: IcmpMsgState, v, ko) => {
     if (s.mode === "error") {
       const isSend = s.step === "send";

@@ -5,7 +5,6 @@
 import { Block, Device, Pill, Say, Wire, Zone, scene, type StageView } from "@/components/stage";
 import {
   crosses,
-  describe,
   scenarios,
   sideOf,
   sshAccepts,
@@ -376,7 +375,7 @@ function Rights({ s, v, ko }: { s: RightsState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "WSL 의 두 파일 나무", en: "The two file trees of WSL" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.kind === "gate"
       ? Gate({ s, v, ko })

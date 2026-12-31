@@ -19,7 +19,6 @@ import {
   RING,
   SERVERS,
   countOf,
-  describe,
   marksOf,
   onRing,
   scenarios,
@@ -261,6 +260,6 @@ const stepsTo = (value: number, marks: ReturnType<typeof marksOf>) => {
 
 export default scene(
   { ko: "서버가 빠져도 자리를 지키는 셈", en: "A sum that keeps its places" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "boxes" ? <Boxes s={s} v={v} ko={ko} /> : <Ring s={s} v={v} ko={ko} />),
 );

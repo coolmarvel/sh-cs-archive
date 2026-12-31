@@ -2,7 +2,7 @@
 
 // 페이지에 딸린 파일 (NET-019): 줄 하나가 파일 하나(셋째 장면은 연결 하나)이고, 막대가 청한 때부터 온 때까지다.
 import { Pill, Waterfall, scene, waterfallHeight, type Run, type Tone } from "@/components/stage";
-import { ASSETS, LIMIT, PICTURES, describe, received, scenarios } from "./frames";
+import { ASSETS, LIMIT, PICTURES, received, scenarios } from "./frames";
 import { RTT, load, oneAtATime } from "./load";
 
 /** 파일을 부르는 줄 가운데 가장 긴 것까지 자리를 잡아 둔다 */
@@ -12,7 +12,7 @@ const LINES = Object.values(ASSETS)
 
 export default scene(
   { ko: "페이지에 딸린 파일", en: "The files behind a page" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     /** 지금 시각까지의 막대. 다 오면 초록이다 */
     const bar = (

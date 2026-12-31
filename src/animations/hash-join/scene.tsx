@@ -10,7 +10,6 @@ import {
   MANY,
   SLOTS,
   build,
-  describe,
   matchedIds,
   outRows,
   pieceOf,
@@ -348,6 +347,6 @@ function pieces(s: Of<"pieces">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "해시 표를 만들고 한 칸씩 묻기", en: "Build a hash table, then ask one slot at a time" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "table" ? table(s, v, ko) : pieces(s, v, ko)),
 );

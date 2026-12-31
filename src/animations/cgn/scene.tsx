@@ -3,11 +3,11 @@
 // NAT 뒤의 NAT (NET-008): 망 셋을 나란히 두고 NAT 둘이 그 사이에 선다. 카드는 경계를 넘을 때마다 주소가 바뀐다.
 // 넓은 쪽은 왼쪽이 집, 좁은 쪽은 아래가 집이다.
 import { Card, Cross, Device, Pill, Say, Wire, Zone, scene, type Point } from "@/components/stage";
-import { describe, scenarios, type Band } from "./frames";
+import { scenarios, type Band } from "./frames";
 
 export default scene(
   { ko: "NAT 가 둘이면: 집 공유기와 CGN", en: "Two NATs in a row: home router and CGN" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const p = s.packet;
     const bands: {

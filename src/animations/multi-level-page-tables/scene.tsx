@@ -14,7 +14,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { describe, scenarios, type MultiLevelState } from "./frames";
+import { scenarios, type MultiLevelState } from "./frames";
 
 function actors(s: MultiLevelState, v: StageView, ko: boolean) {
   const pillSize = v.pick(19, 13);
@@ -308,6 +308,6 @@ function actors(s: MultiLevelState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "4단계 페이지 표와 표 칸 비트", en: "Four-level page tables and PTE bits" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

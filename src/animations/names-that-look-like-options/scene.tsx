@@ -6,7 +6,6 @@ import { Typed, Words, rowsOf, wordsWidth, type Part } from "../the-shell-cuts-a
 import {
   HERE,
   LINES,
-  describe,
   goneIn,
   isFolder,
   rolesOf,
@@ -89,6 +88,6 @@ function draw(s: DashState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "별표가 편 이름을 rm 이 옵션으로 읽기", en: "rm reading a name from the star as options" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

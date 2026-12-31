@@ -3,7 +3,7 @@
 // 일부러 만든 충돌 (DSA-006). 보라가 지금 계산을 보이는 낱말, 빨강이 몰린 사슬, 파랑이 흩어진 키다.
 import { Block, Pill, Say, scene, type StageView } from "@/components/stage";
 import { calcActors, shapeOf, tableActors, waitingActors } from "../hash-table-slots/hash-actors";
-import { MANY, describe, hashOf, pileCost, scenarios, type FloodState } from "./frames";
+import { MANY, hashOf, pileCost, scenarios, type FloodState } from "./frames";
 
 function draw(s: FloodState, v: StageView, ko: boolean) {
   const shape = shapeOf(
@@ -105,6 +105,6 @@ function draw(s: FloodState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "골라 보낸 키와 비밀 수", en: "Chosen keys and a secret number" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

@@ -89,7 +89,7 @@ export const spotsOf = (t: Node | null, depth = 0, parent: string | null = null)
       ]
     : [];
 
-/** 괄호로 적은 모양. 시험과 화면 읽기 프로그램이 쓴다 */
+/** 괄호로 적은 모양. 시험이 쓴다 */
 export function shape(t: Node | null): string {
   if (!t) return "-";
   const me = `${t.key}${t.color ? (t.color === "red" ? "R" : "B") : ""}`;

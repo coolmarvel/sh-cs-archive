@@ -10,7 +10,7 @@ import {
   fateText,
   pageLayout,
 } from "../row-versions/version-actors";
-import { describe, scenarios, type RecordState } from "./frames";
+import { scenarios, type RecordState } from "./frames";
 
 function draw(s: RecordState, v: StageView, ko: boolean) {
   const shape = {
@@ -136,6 +136,6 @@ function draw(s: RecordState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "상태표의 칸 하나로 끝나는 확정", en: "A commit is one entry in the status table" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

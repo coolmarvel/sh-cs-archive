@@ -4,7 +4,7 @@
 // 둘째 장면: 위는 프레임의 앞부분, 가운데는 태그의 뒤 2바이트를 편 비트 16개, 아래는 12비트로 쓸 수 있는 번호의 범위다.
 import { Block, Say, Wire, scene, spread, type StageView, type Tone } from "@/components/stage";
 import { bitsOf } from "@/lib/bytes";
-import { MARK, USABLE, describe, hex, packTag, scenarios, type BytesState } from "./frames";
+import { MARK, USABLE, hex, packTag, scenarios, type BytesState } from "./frames";
 import { drawTwoSwitches } from "./two-switches";
 
 const TCI = packTag(10);
@@ -224,6 +224,6 @@ function drawBytes(s: BytesState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "태그와 트렁크: 선 하나로 여러 VLAN", en: "Tags and trunks: many VLANs, one cable" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "bytes" ? drawBytes(s, v, ko) : drawTwoSwitches(s, v, ko)),
 );

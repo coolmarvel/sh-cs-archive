@@ -2,7 +2,7 @@
 
 // 계층별 프로토콜 이름: https 주소를 여는 동안 블록이 위에서 하나씩 떨어져 두 탑이 된다. 블록의 높이가 맡는 계층이다.
 import { Block, Say, scene, type StageView } from "@/components/stage";
-import { PROTOS, describe, scenarios, type TowerState } from "./frames";
+import { PROTOS, scenarios, type TowerState } from "./frames";
 
 function draw(s: TowerState, v: StageView, ko: boolean) {
   const locale = ko ? "ko" : "en";
@@ -78,6 +78,6 @@ export default scene(
     ko: "https 주소 하나를 열 때 쌓이는 프로토콜",
     en: "The protocols that stack up to open one https page",
   },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

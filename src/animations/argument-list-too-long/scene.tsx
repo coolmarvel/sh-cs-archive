@@ -3,11 +3,11 @@
 // 인자가 너무 길 때 (OS-021): 테두리 상자가 새 프로그램에 건네는 자리이고, 폭이 곧 바이트다.
 // 보라는 환경, 파랑은 인자(파일 이름)다. 넘치면 빨간 막대가 상자 밖으로 나가고, 다 건넨 마지막 단계는 초록이다.
 import { Block, Gauge, Pill, Say, Zone, scene } from "@/components/stage";
-import { FILES, LIMIT, describe, fits, scenarios, size } from "./frames";
+import { FILES, LIMIT, fits, scenarios, size } from "./frames";
 
 export default scene(
   { ko: "인자와 환경이 나눠 쓰는 자리", en: "One space for arguments and environment" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say = (a: string, b: string) => (ko ? a : b);
     const num = (n: number) => n.toLocaleString("en-US");

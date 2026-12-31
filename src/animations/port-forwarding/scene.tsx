@@ -3,11 +3,11 @@
 // 포트 포워딩 (NET-008): 위는 바깥, 가운데는 벽(공유기), 아래는 안쪽. 벽에 난 8080번 문이 규칙이다.
 // 헤어핀은 안쪽에서 문까지 올라갔다가 꺾여 내려온다.
 import { Block, Card, Cross, Device, Pill, Say, Wire, scene, type Point } from "@/components/stage";
-import { ADDR, describe, scenarios, type Place } from "./frames";
+import { ADDR, scenarios, type Place } from "./frames";
 
 export default scene(
   { ko: "포트 포워딩: 벽에 문 하나 내기", en: "Port forwarding: a door in the wall" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const p = s.packet;
     const guest = v.pick({ x: 480, y: 78 }, { x: 200, y: 46 });

@@ -2,14 +2,14 @@
 
 // 16비트 ID 고갈과 조각화의 약점 장면 (NET-012): RFC 4963 ID 충돌, RFC 6864, RFC 8900 방화벽/ECMP.
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type FragileState } from "./frames";
+import { scenarios, type FragileState } from "./frames";
 
 export default scene(
   {
     ko: "16비트 ID 고갈과 RFC 8900 조각화 약점",
     en: "16-bit ID wraparound and RFC 8900 fragility",
   },
-  { scenarios, describe },
+  { scenarios },
   (s: FragileState, v, ko) => {
     if (s.mode === "idwrap") {
       const isLeft = s.step === "leftover";

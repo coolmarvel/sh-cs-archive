@@ -17,17 +17,7 @@ import {
 import { rim } from "../graph-dots-and-lines/graph-actors";
 import type { Id } from "../graph-dots-and-lines/graph";
 import { onPath } from "../dfs-one-way-down/walk";
-import {
-  ARROWS,
-  JOBS,
-  LOOP,
-  NAMES,
-  WRONG,
-  describe,
-  scenarios,
-  type Arrow,
-  type OrderState,
-} from "./frames";
+import { ARROWS, JOBS, LOOP, NAMES, WRONG, scenarios, type Arrow, type OrderState } from "./frames";
 
 /** 일이 놓이는 자리: 가로 0 ~ 3, 세로 0 ~ 2. 좁은 화면에서는 볶기를 당겨 두 화살표가 엇갈릴 자리를 낸다 */
 const SPOT: Readonly<Record<Id, readonly [number, number]>> = {
@@ -240,6 +230,6 @@ function draw(s: OrderState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "먼저 할 것부터 한 줄로", en: "First things first, in one line" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

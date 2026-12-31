@@ -12,7 +12,7 @@ import {
   spread,
   type StageView,
 } from "@/components/stage";
-import { describe, scenarios, type TlbPcidState } from "./frames";
+import { scenarios, type TlbPcidState } from "./frames";
 
 function actors(s: TlbPcidState, v: StageView, ko: boolean) {
   const cardSize = v.pick(20, 14);
@@ -149,6 +149,6 @@ function actors(s: TlbPcidState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "TLB 적중, 문맥 교환과 PCID", en: "TLB hits, context switches, and PCID" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

@@ -4,7 +4,7 @@
 // 우선순위, 채운 상자가 지금(동적) 우선순위라 부스트와 AutoBoost 로 올라갔다 내려오는 것이 보인다. 가로 점선은 15 와 16 사이,
 // 그 위가 실시간 클래스의 자리다. 아래는 퀀텀마다 돈 스레드를 적는 간트 칸과 알약 하나(장면의 약속).
 import { Block, Pill, Say, Wire, Zone, scene, type StageView, type Tone } from "@/components/stage";
-import { describe, scenarios, BOOST, type WinState } from "./frames";
+import { scenarios, BOOST, type WinState } from "./frames";
 
 const TICKS = [0, 4, 8, 12, 16, 24, 31];
 
@@ -152,6 +152,6 @@ function actors(s: WinState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "윈도우 스레드 우선순위 0 ~ 31", en: "Windows thread priorities 0 to 31" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

@@ -2,11 +2,11 @@
 
 // OPT: 가장 늦게 쓰일 페이지를 내보내는 최적 교체 (레슨 opt-page-replacement).
 import { Cards, Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "OPT: 미래를 아는 최적 교체", en: "OPT: optimal replacement yardstick" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) =>
     s.mode === "yardstick" ? (
       <Cards

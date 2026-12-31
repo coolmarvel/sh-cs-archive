@@ -35,7 +35,7 @@ export const sumOf = (ip: string, b: number) =>
     .map(weight)
     .join(" + ") || "0";
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: BitsState): string {
   const bits = bitsOf(toInt(s.ip)).join("");
   const shown = [0, 1, 2, 3]

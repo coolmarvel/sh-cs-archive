@@ -13,7 +13,7 @@ import {
   type Point,
   type Tone,
 } from "@/components/stage";
-import { describe, scenarios, type MessageKind, type RecordMessageState } from "./frames";
+import { scenarios, type MessageKind, type RecordMessageState } from "./frames";
 
 interface MessageView {
   badge: string;
@@ -202,7 +202,7 @@ function messageData(kind: MessageKind, ko: boolean): MessageView {
 
 export default scene(
   { ko: "DNS 메시지 구조와 CNAME", en: "DNS message layout and CNAME" },
-  { scenarios, describe },
+  { scenarios },
   (s: RecordMessageState, v, ko) => {
     if (s.mode === "message") {
       const data = messageData(s.kind, ko);

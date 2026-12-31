@@ -12,7 +12,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { BYTES, START, describe, scenarios, type LsnState } from "./frames";
+import { BYTES, START, scenarios, type LsnState } from "./frames";
 
 const TOTAL = BYTES.change * 2 + BYTES.commit;
 
@@ -217,6 +217,6 @@ function draw(s: LsnState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "로그의 위치 둘과 페이지에 찍힌 LSN", en: "Two log positions and the LSN on a page" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

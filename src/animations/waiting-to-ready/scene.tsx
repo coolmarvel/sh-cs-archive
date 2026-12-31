@@ -2,11 +2,11 @@
 
 // 입출력 완료 뒤 왜 Ready 인가 장면 (OS-001).
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type WakeReadyState } from "./frames";
+import { scenarios, type WakeReadyState } from "./frames";
 
 export default scene(
   { ko: "입출력 완료는 Ready 로만 이어진다", en: "I/O completion always goes to Ready" },
-  { scenarios, describe },
+  { scenarios },
   (s: WakeReadyState, v, ko) => {
     const isBusy = s.mode === "busy";
     const isIoReq = s.step === "io-req";

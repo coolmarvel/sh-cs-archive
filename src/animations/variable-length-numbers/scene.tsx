@@ -24,7 +24,6 @@ import {
   RAW,
   SAMPLES,
   STREAM,
-  describe,
   more,
   numbersIn,
   paddedBits,
@@ -297,7 +296,7 @@ function drawSign(s: SignState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "작은 수는 짧게 적기", en: "Fewer bytes for small numbers" },
-  { scenarios, describe },
+  { scenarios },
   (s: NumberState, v, ko) =>
     s.kind === "pack"
       ? drawPack(s, v)

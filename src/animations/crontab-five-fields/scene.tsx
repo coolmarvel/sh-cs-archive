@@ -12,7 +12,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { LINE, clock, dayName, describe, scenarios, type FieldState } from "./frames";
+import { LINE, clock, dayName, scenarios, type FieldState } from "./frames";
 import { FIELDS, at, read, type Field } from "./model";
 
 const COMMAND = "/opt/app/collect.sh";
@@ -170,6 +170,6 @@ function Fields({ s, v, ko }: { s: FieldState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "crontab 의 다섯 칸", en: "The five fields of a crontab line" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => Fields({ s, v, ko }),
 );

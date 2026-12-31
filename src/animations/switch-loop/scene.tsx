@@ -3,13 +3,13 @@
 // 스위치 고리 (NET-017): 바깥에 PC 셋, 안에 고리로 이은 스위치 셋. 선 위의 상자가 지금 건너가는 사본이다.
 // 고리의 안쪽에는 사본의 수와 C 가 들은 횟수, 마지막 장면에서는 스위치마다 적은 A 의 자리를 둔다.
 import { Block, Board, Card, scene, type Tone } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 import { Ring, Words, asWord, crossing, heardBy, ringPlaces, wordBox } from "./ring-art";
 import { SWITCHES, type Copy, type Side, type SwitchId } from "./ring";
 
 export default scene(
   { ko: "스위치 고리: 모두에게 한 말이 돈다", en: "A switch loop: a broadcast going around" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const at = ringPlaces(v);
     const question = ko ? "A 의 질문" : v.pick("A's question", "question");

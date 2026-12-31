@@ -57,7 +57,7 @@ export const offset = (year: number, month: number) =>
 
 export const lengthOf = ({ year, month }: MonthState) => daysIn(year, month);
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: CalendarState): string {
   if (s.kind === "move") {
     const pieces = CALENDAR.split(" ").slice(0, s.moved).join(" ");

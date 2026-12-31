@@ -2,7 +2,7 @@
 
 // ss -ti 로 병목 찾기 (NET-014): 위는 ss 가 보여 준 값, 아래는 용의자 셋. 줄을 읽을 때마다 하나씩 지운다.
 import { Card, Device, Pill, Wire, cardHeight, scene, type DeviceKind } from "@/components/stage";
-import { describe, scenarios, type Suspect } from "./frames";
+import { scenarios, type Suspect } from "./frames";
 
 const SUSPECTS: readonly { id: Suspect; kind: DeviceKind; ko: string; en: string }[] = [
   { id: "writer", kind: "pc", ko: "보내는 앱", en: "Writing app" },
@@ -12,7 +12,7 @@ const SUSPECTS: readonly { id: Suspect; kind: DeviceKind; ko: string; en: string
 
 export default scene(
   { ko: "누가 막고 있나", en: "Who is holding it back?" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const size = v.pick(24, 17);
     const top = v.pick(52, 40);

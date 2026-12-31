@@ -2,11 +2,11 @@
 
 // Content-Type, charset 과 MIME 스니핑 장면 (NET-009).
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type CTypeState } from "./frames";
+import { scenarios, type CTypeState } from "./frames";
 
 export default scene(
   { ko: "Content-Type, charset 과 MIME 스니핑", en: "Content-Type, charset and MIME sniffing" },
-  { scenarios, describe },
+  { scenarios },
   (s: CTypeState, v, ko) => {
     if (s.mode === "charset") {
       const isType = s.step === "media-type";

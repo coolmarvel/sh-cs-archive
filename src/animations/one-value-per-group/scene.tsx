@@ -10,7 +10,6 @@ import { customerLabel, orderSub } from "../group-by-piles/scene";
 import {
   LINES,
   byCustomer,
-  describe,
   kinds,
   lastName,
   scenarios,
@@ -145,7 +144,7 @@ function top(s: Of<"top">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "무리마다 한 줄, 칸마다 값 하나", en: "One row per pile, one value per column" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "name" ? name(s, v, ko) : s.view === "primary" ? primary(s, v, ko) : top(s, v, ko),
 );

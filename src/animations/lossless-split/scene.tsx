@@ -12,16 +12,7 @@ import {
   type CellTable,
 } from "@/animations/update-anomalies/cell-table";
 import { MIA, say } from "@/animations/update-anomalies/ledger";
-import {
-  COLS,
-  ORDERS,
-  describe,
-  isTrue,
-  scenarios,
-  type Col,
-  type Order,
-  type SplitState,
-} from "./frames";
+import { COLS, ORDERS, isTrue, scenarios, type Col, type Order, type SplitState } from "./frames";
 
 type Shape = Omit<CellTable, "rows">;
 const HEAD: Record<Col, [string, string]> = {
@@ -199,6 +190,6 @@ function draw(s: SplitState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "나눈 표를 다시 이으면", en: "Joining the parts again" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

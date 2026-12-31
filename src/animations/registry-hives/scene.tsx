@@ -17,7 +17,6 @@ import {
   HIVES,
   IN_MEMORY,
   MOUNTS,
-  describe,
   hiveOf,
   real,
   scenarios,
@@ -209,6 +208,6 @@ function Find({ s, v, ko }: { s: FindState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "파일이 레지스트리가 되기까지", en: "How files become the registry" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "attach" ? Attach({ s, v, ko }) : Find({ s, v, ko })),
 );

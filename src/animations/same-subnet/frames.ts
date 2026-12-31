@@ -30,7 +30,7 @@ export function judge(host: Host, prefix: number): Verdict {
   return { host, mine: dotted(mine), peer: dotted(peer), same: mine === peer };
 }
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: SubnetState): string {
   const view =
     s.views

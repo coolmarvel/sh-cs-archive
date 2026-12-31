@@ -40,7 +40,7 @@ export interface StopState extends StopSpec {
   unit: string;
 }
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: StopState): string {
   const signal = s.signal ? `${s.signal} to ${s.to.join(" and ")}` : "no signal";
   const time = s.elapsed === null ? "" : ` | ${s.elapsed}s of ${s.timeout}s`;

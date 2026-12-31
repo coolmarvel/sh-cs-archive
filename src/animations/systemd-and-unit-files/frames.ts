@@ -47,7 +47,7 @@ export interface UnitFileState {
   look: "install" | "list" | null;
 }
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: UnitFileState): string {
   const p = s.process ? `${s.process.pid} ${s.process.alive ? "running" : "dead"}` : "none";
   return `${s.command ?? "no command"} | reads ${s.reading ? `[${s.reading}] ${s.line}` : "nothing"} | process ${p} | boot list ${s.linked ? "app.service" : "empty"}`;

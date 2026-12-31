@@ -15,7 +15,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { describe, scenarios, type Act, type FutexState, type Who } from "./frames";
+import { scenarios, type Act, type FutexState, type Who } from "./frames";
 
 const WHO: readonly Who[] = ["T1", "T2"];
 
@@ -228,6 +228,6 @@ function actors(s: FutexState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "futex: 낱말 하나와 커널의 기다림 줄", en: "futex: one word and a kernel wait queue" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

@@ -13,7 +13,7 @@ import {
 } from "@/components/stage";
 import { rowActors, slotX, type RowLook } from "../insertion-sort/card-actors";
 import type { Card } from "../insertion-sort/cards";
-import { RANGES, cellsOf, describe, ones, scenarios, tens, type CountState } from "./frames";
+import { RANGES, cellsOf, ones, scenarios, tens, type CountState } from "./frames";
 
 type Counting = Extract<CountState, { view: "count" }>;
 type Digits = Extract<CountState, { view: "digits" }>;
@@ -208,7 +208,7 @@ function drawRanges(s: Ranges, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "견주지 않고 세어서 놓기", en: "Counting instead of comparing" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "count"
       ? drawCount(s, v, ko)

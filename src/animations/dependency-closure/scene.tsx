@@ -5,7 +5,6 @@
 import { Block, Pill, Wire, lay, scene, type StageView, type Tone } from "@/components/stage";
 import { packs } from "./packs";
 import {
-  describe,
   order,
   scenarios,
   type ChoiceState,
@@ -235,7 +234,7 @@ export default scene(
     ko: "이름표를 따라가며 함께 깔 것을 모으기",
     en: "Collecting what comes along by following the labels",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say: Words = (a, b) => (ko ? a : b);
     return (

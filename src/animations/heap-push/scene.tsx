@@ -3,7 +3,7 @@
 // 넣기 (DSA-004). 보라가 새 값, 주황이 견주는 부모, 파랑이 지나온 길이다. 자리를 잡으면 새 값이 초록이 된다.
 import { Block, Pill, scene, type StageView, type Tone } from "@/components/stage";
 import { heapActors, heapPlace } from "../heap-in-an-array/heap-actors";
-import { BIG, START, describe, input, scenarios, type PushState } from "./frames";
+import { BIG, START, input, scenarios, type PushState } from "./frames";
 
 function draw(s: PushState, v: StageView, ko: boolean) {
   const tall = s.items.length >= BIG.length;
@@ -64,6 +64,6 @@ function draw(s: PushState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "끝에 붙이고 위로 올리기", en: "Add at the end, then move up" },
-  { scenarios, describe, input },
+  { scenarios, input },
   draw,
 );

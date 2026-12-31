@@ -3,7 +3,7 @@
 // UDP 헤더 (NET-003): 데이터 다섯 바이트 앞에 칸 넷이 위에서 내려와 끼워진다. 칸의 폭은 바이트 수 그대로다.
 // 넓은 쪽은 한 줄, 좁은 쪽은 RFC 의 그림처럼 두 칸씩 두 줄로 놓는다.
 import { Block, Pill, Wire, scene, type Point } from "@/components/stage";
-import { DATA, DST_IP, FIELDS, PROTOCOL, SRC_IP, describe, scenarios, type Field } from "./frames";
+import { DATA, DST_IP, FIELDS, PROTOCOL, SRC_IP, scenarios, type Field } from "./frames";
 
 /** 체크섬을 셈할 때만 앞에 붙이는 가짜 헤더. 넓은 쪽은 한 줄, 좁은 쪽은 두 줄로 놓는다 */
 const BORROWED = [
@@ -22,7 +22,7 @@ const BORROWED = [
 
 export default scene(
   { ko: "UDP 헤더: 두 바이트씩 네 칸", en: "The UDP header: four fields of two bytes" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const NAME: Record<Field, string> = {
       src: ko ? "출발 포트" : "Source port",

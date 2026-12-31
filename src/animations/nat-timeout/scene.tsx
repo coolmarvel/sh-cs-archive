@@ -12,11 +12,11 @@ import {
   cardHeight,
   scene,
 } from "@/components/stage";
-import { LIMIT, describe, scenarios } from "./frames";
+import { LIMIT, scenarios } from "./frames";
 
 export default scene(
   { ko: "NAT 표의 한 줄은 얼마나 사나", en: "How long does a line in the NAT table live?" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const minutes = (n: number) => (ko ? `${n}분` : `${n} min`);
     const KIND = {

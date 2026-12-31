@@ -5,7 +5,7 @@
 // 아래에 지금까지 나온 결과 표. 색: 청록은 함께 쓰는 count, 파랑은 이번 단계에 움직인 스레드, 주황은 이번에 읽거나 바뀐 값과
 // 그 읽기나 쓰기의 화살표(한 줄 통째는 쓰기 쪽). 끝 단계의 주황은 첫 시나리오에서 임계 구역, 나머지에서 새 결과 줄이다.
 import { Block, Board, Wire, Zone, scene, type StageView, type Tone } from "@/components/stage";
-import { WHO, describe, scenarios, type Order, type RcState, type Who } from "./frames";
+import { WHO, scenarios, type Order, type RcState, type Who } from "./frames";
 
 const CODE: Record<Who, string> = { T1: "count = count * 2", T2: "count = count + 1" };
 
@@ -232,6 +232,6 @@ export default scene(
     ko: "경쟁 상태: 결과가 차례에 달릴 때",
     en: "Race conditions: when the result depends on the order",
   },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

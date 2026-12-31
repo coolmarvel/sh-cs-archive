@@ -4,13 +4,13 @@
 // 더한 것이다. 표의 우선순위 칸은 지금 값이라 에이징이 수를 줄이는 것이 보인다.
 import { scene } from "@/components/stage";
 import { schedActors } from "../scheduling-metrics/parts";
-import { describe, scenarios, type PrioState } from "./frames";
+import { scenarios, type PrioState } from "./frames";
 
 const COLS = ["arrival", "burst", "prio", "waited"] as const;
 
 export default scene(
   { ko: "우선순위 스케줄링과 에이징", en: "Priority scheduling and aging" },
-  { scenarios, describe },
+  { scenarios },
   (s: PrioState, v, ko) =>
     schedActors(s, v, ko, {
       cols: COLS,

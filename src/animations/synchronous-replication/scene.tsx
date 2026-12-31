@@ -4,7 +4,7 @@
 // 셋째 그림은 확정 기록이 지나는 다섯 자리와, 거기서 답하는 설정이다 (DB-008).
 import { Block, Pill, Say, Wire, Zone, scene, type StageView, type Tone } from "@/components/stage";
 import { drawCommits } from "./commit-tape";
-import { LEVELS, TOOK, describe, scenarios, type LevelState, type SyncState } from "./frames";
+import { LEVELS, TOOK, scenarios, type LevelState, type SyncState } from "./frames";
 
 function drawLevels(s: LevelState, v: StageView, ko: boolean) {
   const wide = !v.narrow;
@@ -106,6 +106,6 @@ function drawLevels(s: LevelState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "확정했다는 답을 언제 하나", en: "When a commit gets its answer" },
-  { scenarios, describe },
+  { scenarios },
   (s: SyncState, v, ko) => (s.kind === "commit" ? drawCommits(s, v, ko) : drawLevels(s, v, ko)),
 );

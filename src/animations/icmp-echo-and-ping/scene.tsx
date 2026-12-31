@@ -2,11 +2,11 @@
 
 // ping: Echo 와 Echo Reply 왕복 및 리눅스 핑 소켓 장면 (NET-010).
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type IcmpPingState } from "./frames";
+import { scenarios, type IcmpPingState } from "./frames";
 
 export default scene(
   { ko: "ping 왕복과 리눅스 핑 소켓", en: "ping round trip and Linux ping sockets" },
-  { scenarios, describe },
+  { scenarios },
   (s: IcmpPingState, v, ko) => {
     if (s.mode === "rtt") {
       const isSend = s.step === "send";

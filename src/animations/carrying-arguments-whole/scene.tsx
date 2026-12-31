@@ -7,7 +7,6 @@ import {
   CODE,
   FOUND,
   cutsAt,
-  describe,
   scenarios,
   streamOf,
   taken,
@@ -145,6 +144,6 @@ function drawPipe(s: PipeState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "낱말 여럿을 나뉘지 않게 넘기기", en: "Passing several words on without splitting them" },
-  { scenarios, describe },
+  { scenarios },
   (s: CarryState, v, ko) => (s.kind === "pipe" ? drawPipe(s, v, ko) : drawPass(s, v, ko)),
 );

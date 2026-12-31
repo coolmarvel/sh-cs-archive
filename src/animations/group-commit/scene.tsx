@@ -12,7 +12,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { describe, scenarios, type GroupState } from "./frames";
+import { scenarios, type GroupState } from "./frames";
 
 function draw(s: GroupState, v: StageView, ko: boolean) {
   const n = s.txs.length;
@@ -135,6 +135,6 @@ function draw(s: GroupState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "한 번 내려 여럿을 확정하기", en: "One flush for several commits" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

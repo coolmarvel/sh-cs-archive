@@ -7,7 +7,7 @@ import { fewest } from "../coin-change/coins";
 import { ITEMS } from "../knapsack-01/bag";
 import { VALUES, bagActors, bagPlace } from "../knapsack-01/bag-actors";
 import { hop } from "../bottom-up-table/scene";
-import { describe, lastCoins, scenarios, type TraceState } from "./frames";
+import { lastCoins, scenarios, type TraceState } from "./frames";
 
 type Of<V extends TraceState["view"]> = Extract<TraceState, { view: V }>;
 
@@ -154,6 +154,6 @@ function coins(s: Of<"coins">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "표를 거꾸로 읽어 고른 것 찾기", en: "Reading the table backwards" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "bag" ? bag(s, v, ko) : coins(s, v, ko)),
 );

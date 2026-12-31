@@ -12,16 +12,7 @@ import {
   spread,
   type StageView,
 } from "@/components/stage";
-import {
-  ADDRESS,
-  count,
-  describe,
-  maskText,
-  scenarios,
-  share,
-  tail,
-  type PrefixState,
-} from "./frames";
+import { ADDRESS, count, maskText, scenarios, share, tail, type PrefixState } from "./frames";
 
 /** 경계: 이름표와 아래로 내려오는 선 */
 function Boundary({
@@ -197,6 +188,6 @@ export default scene(
     ko: "경계를 옮기면 넷마스크와 주소 수가 바뀐다",
     en: "Slide the boundary: mask and size follow",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "bytes" ? Bytes({ s, v, ko }) : Bits({ s, v, ko })),
 );

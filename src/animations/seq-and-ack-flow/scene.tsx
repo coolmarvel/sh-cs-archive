@@ -2,11 +2,11 @@
 
 // seq 와 ack 따라가기 (NET-001): 위아래로 번호 띠 둘. 위는 클라이언트가, 아래는 서버가 쓴 번호다. 봉투는 두 띠 사이를 건너간다.
 import { Block, Card, Device, SEAT, Shelf, Wire, scene } from "@/components/stage";
-import { describe, scenarios, type Piece } from "./frames";
+import { scenarios, type Piece } from "./frames";
 
 export default scene(
   { ko: "방향마다 따로 세는 번호", en: "Each direction counts its own numbers" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const y = { client: v.pick(100, 68), server: v.pick(416, 366) };
     const left = v.pick(236, 98);

@@ -67,7 +67,7 @@ export function cellsOf(block: string, prefix: number): Cell[] {
   return [cell(0), cell(1), { key: "gap", label: "...", role: "gap" }, cell(n - 2), cell(n - 1)];
 }
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: RangeState): string {
   if (s.view === "sieve") {
     const out = s.out.map((b) => b ?? "-").join("");

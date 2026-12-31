@@ -11,7 +11,6 @@ import {
   TIMES,
   UNKNOWN,
   WRONG,
-  describe,
   firstWrong,
   own,
   scenarios,
@@ -233,7 +232,7 @@ function drawTime(s: TimeState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "어림이 처음 틀린 곳 찾기", en: "Find the first wrong guess" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.kind === "look"
       ? drawLook(s, v, ko)

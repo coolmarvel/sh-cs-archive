@@ -12,15 +12,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import {
-  GATES,
-  UNITS,
-  describe,
-  scenarios,
-  type BootState,
-  type NetworkState,
-  type Phase,
-} from "./frames";
+import { GATES, UNITS, scenarios, type BootState, type NetworkState, type Phase } from "./frames";
 
 const TONE: Record<Phase, Tone> = {
   waiting: "dark",
@@ -247,6 +239,6 @@ function Network({ s, v, ko }: { s: NetworkState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "target: 부팅이 맞춰 서는 지점", en: "Targets: the points a boot passes" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "boot" ? Boot({ s, v, ko }) : Network({ s, v, ko })),
 );

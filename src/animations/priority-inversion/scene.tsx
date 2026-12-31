@@ -4,7 +4,7 @@
 // 기다린 시간), 방 넷(CPU, 준비, 잠금 대기, 끝남). 스레드 상자의 작은 글자는 지금 우선순위라 상속이 L 을 10 에서 30 으로
 // 올리는 것이 보인다. 잠금은 보라색 하나로 묶었다: 잠금 줄과 쥔 스레드 아래에 붙어 다니는 잠금 알약.
 import { scene, type Tone } from "@/components/stage";
-import { describe, scenarios, type InvState, type Name } from "./frames";
+import { scenarios, type InvState, type Name } from "./frames";
 import { OneCpu } from "./one-cpu";
 
 /** 한 스레드의 지금 색: 끝 done, 도는 중 active, 잠금에 막힘 danger, 나머지 idle */
@@ -23,7 +23,7 @@ const marksOf = ({ gantt, lockRow }: InvState) =>
 
 export default scene(
   { ko: "우선순위 역전과 우선순위 상속", en: "Priority inversion and priority inheritance" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const boxes = (names: readonly Name[]) =>
       names.map((id) => ({

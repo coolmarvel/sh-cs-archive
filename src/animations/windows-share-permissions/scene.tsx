@@ -18,7 +18,6 @@ import {
 import { aceText } from "../windows-acl/ace";
 import {
   CASES,
-  describe,
   listAllows,
   result,
   scenarios,
@@ -306,7 +305,7 @@ function table(s: TableState, v: StageView, say: Words) {
 
 export default scene(
   { ko: "공유 폴더의 두 문", en: "The two doors of a shared folder" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say: Words = (a, b) => (ko ? a : b);
     return s.view === "gate" ? gate(s, v, say) : table(s, v, say);

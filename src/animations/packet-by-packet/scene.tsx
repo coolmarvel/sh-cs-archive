@@ -14,7 +14,6 @@ import {
 } from "@/components/stage";
 import {
   arrived,
-  describe,
   flying,
   overtaken,
   resent,
@@ -210,6 +209,6 @@ function draw(s: OrderState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "패킷마다 번갈아 보내면 느려지는 까닭", en: "Why taking turns packet by packet is slower" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

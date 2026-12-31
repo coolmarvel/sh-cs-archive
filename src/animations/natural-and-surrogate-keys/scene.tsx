@@ -13,7 +13,7 @@ import {
   type CellTable,
 } from "@/animations/update-anomalies/cell-table";
 import { MIA, say } from "@/animations/update-anomalies/ledger";
-import { describe, scenarios, type KeyChoiceState } from "./frames";
+import { scenarios, type KeyChoiceState } from "./frames";
 
 function draw(s: KeyChoiceState, v: StageView, ko: boolean) {
   const byId = s.key === "id";
@@ -108,8 +108,4 @@ function draw(s: KeyChoiceState, v: StageView, ko: boolean) {
   );
 }
 
-export default scene(
-  { ko: "키로 무엇을 쓸까", en: "What to use as the key" },
-  { scenarios, describe },
-  draw,
-);
+export default scene({ ko: "키로 무엇을 쓸까", en: "What to use as the key" }, { scenarios }, draw);

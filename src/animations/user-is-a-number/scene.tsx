@@ -3,11 +3,11 @@
 // 사용자의 번호와 이름 (OS-022): 왼쪽이 디스크의 파일(작은 글자가 임자의 번호), 가운데가 /etc/passwd, 오른쪽이 화면에 찍힌 임자다.
 // 주황은 지금 찾는 번호, 보라는 방금 바뀐 줄, 초록은 찍힌 이름.
 import { Block, Pill, Wire, Zone, scene, spread } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "파일에 적힌 번호에 이름이 붙는 길", en: "How a file's number gets a name" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say = (a: string, b: string) => (ko ? a : b);
     const x = v.pick({ disk: 180, table: 490, seen: 790 }, { disk: 78, table: 209, seen: 334 });

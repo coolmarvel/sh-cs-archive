@@ -2,14 +2,14 @@
 
 // 리다이렉트: 301, 302, 307, 308 장면 (NET-009).
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type RedirectState } from "./frames";
+import { scenarios, type RedirectState } from "./frames";
 
 export default scene(
   {
     ko: "HTTP 리다이렉트 메서드 규칙, 포트 실종과 curl -L",
     en: "HTTP redirect rules, lost port and curl -L",
   },
-  { scenarios, describe },
+  { scenarios },
   (s: RedirectState, v, ko) => {
     if (s.mode === "method") {
       const isReq = s.step === "post-req";

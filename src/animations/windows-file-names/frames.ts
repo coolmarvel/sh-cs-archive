@@ -31,7 +31,7 @@ export const FOLDER = "C:\\work\\";
 export const ODD = "notes.";
 export const RAW_PREFIX = "\\\\?\\";
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: NamesState): string {
   const files = `folder: ${s.folder.length ? s.folder.join(", ") : "empty"}`;
   if (s.kind === "gates") return `${s.asked} | ${s.verdict.outcome} | ${files}`;

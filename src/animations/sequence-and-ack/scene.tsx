@@ -14,11 +14,11 @@ import {
   spread,
   type Point,
 } from "@/components/stage";
-import { WORD, describe, scenarios } from "./frames";
+import { WORD, scenarios } from "./frames";
 
 export default scene(
   { ko: "빈자리가 있으면 ACK 는 멈춘다", en: "A gap holds the ACK back" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const pitch = v.pick(124, 62);
     const cell = v.pick({ w: 100, h: 96 }, { w: 50, h: 60 });

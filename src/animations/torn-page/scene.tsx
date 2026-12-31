@@ -14,7 +14,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { OLD, describe, scenarios, type Page, type TornState } from "./frames";
+import { OLD, scenarios, type Page, type TornState } from "./frames";
 
 function draw(s: TornState, v: StageView, ko: boolean) {
   const memory = { y: v.pick(118, 66), h: v.pick(172, 108) };
@@ -268,6 +268,6 @@ function draw(s: TornState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "반만 써진 페이지", en: "A page that was only half written" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

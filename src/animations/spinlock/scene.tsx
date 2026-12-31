@@ -4,7 +4,7 @@
 // 알약 둘(버린 칸, 문맥 교환), 방 넷(CPU, 준비, 잠듦, 끝남). 배치는 우선순위 역전 장면과 함께 쓴다.
 import { scene, type Tone } from "@/components/stage";
 import { OneCpu } from "@/animations/priority-inversion/one-cpu";
-import { QUANTUM, describe, scenarios, type CellKind, type Name, type SpinState } from "./frames";
+import { QUANTUM, scenarios, type CellKind, type Name, type SpinState } from "./frames";
 
 const CELL_TONE: Record<CellKind, Tone> = { cs: "active", spin: "danger", try: "focus" };
 
@@ -17,7 +17,7 @@ function toneOf(s: SpinState, n: Name): Tone {
 
 export default scene(
   { ko: "스핀락: CPU 하나에서 기다리기", en: "Spinlocks: waiting on one CPU" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const boxes = (names: readonly Name[]) =>
       names.map((id) => ({

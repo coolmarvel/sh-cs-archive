@@ -16,7 +16,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { describe, scenarios, type SemBufState, type SemName, type Status } from "./frames";
+import { scenarios, type SemBufState, type SemName, type Status } from "./frames";
 
 const SEMS: readonly SemName[] = ["empty", "mutex", "full"];
 
@@ -219,6 +219,6 @@ function actors(s: SemBufState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "세마포어 셋의 유한 버퍼", en: "Bounded buffer with three semaphores" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

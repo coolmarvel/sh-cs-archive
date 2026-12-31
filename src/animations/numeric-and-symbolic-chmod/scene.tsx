@@ -2,11 +2,11 @@
 
 // 8진수 권한 계산과 기호 모드 chmod (레슨 numeric-and-symbolic-chmod).
 import { Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "8진수 계산과 기호 모드 chmod", en: "Octal math & symbolic chmod" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) =>
     s.mode === "octal" ? (
       <Rooms

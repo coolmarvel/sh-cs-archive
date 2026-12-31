@@ -6,7 +6,6 @@ import { Typed, Words, rowsOf, typedBox, typedWidth, wordBox, type Part } from "
 import {
   NAME,
   WAYS,
-  describe,
   lineOf,
   scenarios,
   wordsOf,
@@ -121,6 +120,6 @@ function drawStick(s: StickState, v: StageView) {
 
 export default scene(
   { ko: "셸이 친 줄을 낱말로 나누기", en: "The shell cutting a typed line into words" },
-  { scenarios, describe },
+  { scenarios },
   (s: WordsState, v, ko) => (s.kind === "cut" ? drawCut(s, v, ko) : drawStick(s, v)),
 );

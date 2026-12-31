@@ -12,15 +12,7 @@ import {
   type Point,
   type StageView,
 } from "@/components/stage";
-import {
-  TAGGED,
-  WORD,
-  WRITES,
-  describe,
-  scenarios,
-  type CompareState,
-  type FramedState,
-} from "./frames";
+import { TAGGED, WORD, WRITES, scenarios, type CompareState, type FramedState } from "./frames";
 
 /** 칸 묶음들을 gap 만큼 띄워 가운데에 놓을 때 i 번째 칸의 x */
 function cellX(cx: number, groups: readonly number[], cell: number, gap: number, i: number) {
@@ -233,7 +225,7 @@ export default scene(
     ko: "TCP 는 이어진 바이트, UDP 는 낱개 봉투",
     en: "TCP: a line of bytes. UDP: separate envelopes",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.kind === "compare" ? <Compare s={s} v={v} ko={ko} /> : <Framed s={s} v={v} ko={ko} />,
 );

@@ -52,7 +52,7 @@ export const shared = (r: Route, dst: string) => {
   return diff === 0 ? 32 : Math.clz32(diff);
 };
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: MatchState): string {
   const name = (r: Route) => `${r.net}/${r.len}${r.metric ? ` metric ${r.metric}` : ""}`;
   const of = (status: Status) => s.rows.filter((r) => r.status === status).map(name);

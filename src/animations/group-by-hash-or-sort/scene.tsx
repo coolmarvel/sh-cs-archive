@@ -9,7 +9,6 @@ import {
   IN_ORDER,
   TIMES,
   WAYS,
-  describe,
   faster,
   hashAfter,
   scenarios,
@@ -218,7 +217,7 @@ function time(s: Of<"time">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "주문 넷을 두 방법으로 묶기", en: "Grouping four orders in two ways" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "hash" ? hash(s, v, ko) : s.view === "sort" ? sort(s, v, ko) : time(s, v, ko),
 );

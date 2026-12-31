@@ -3,11 +3,11 @@
 // PATH 로 명령 찾기 (OS-021): 왼쪽 줄이 디렉터리(위가 먼저), 오른쪽이 그 안의 파일이다. 점선은 PATH 에 없는 디렉터리다.
 // 뒤져서 없던 줄은 흐리고, 띄운 파일은 초록이다. 맨 아래에 셸이 띄운 것이나 받은 말을 적는다.
 import { Block, Cross, Pill, Say, Wire, scene, type Tone } from "@/components/stage";
-import { DISK, EXIT, HERE, describe, scenarios } from "./frames";
+import { DISK, EXIT, HERE, scenarios } from "./frames";
 
 export default scene(
   { ko: "PATH 를 앞에서부터 뒤진다", en: "Searching PATH from the front" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const { command, path, others, looked, found, changed } = s;
     const name = command.replace("./", "");

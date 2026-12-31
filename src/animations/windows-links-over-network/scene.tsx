@@ -5,7 +5,6 @@
 import { Block, Cross, Wire, scene, type StageView, type Tone } from "@/components/stage";
 import {
   DEFAULTS,
-  describe,
   resolve,
   scenarios,
   type NetLinkState,
@@ -203,7 +202,7 @@ function routes(s: RouteState, v: StageView, say: Words) {
 
 export default scene(
   { ko: "네트워크 너머의 링크", en: "Links across a network" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say: Words = (a, b) => (ko ? a : b);
     return s.view === "visit" ? visit(s, v, say) : routes(s, v, say);

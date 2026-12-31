@@ -17,7 +17,7 @@ import {
   type CardRow,
   type StageView,
 } from "@/components/stage";
-import { describe, scenarios, type ExecState } from "./frames";
+import { scenarios, type ExecState } from "./frames";
 
 type Swap = Extract<ExecState, { mode: "swap" }>;
 type Fail = Extract<ExecState, { mode: "fail" }>;
@@ -371,7 +371,7 @@ function loopActors(s: Loop, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "exec: 프로세스는 그대로, 프로그램만 바뀐다", en: "exec: same process, new program" },
-  { scenarios, describe },
+  { scenarios },
   (s: ExecState, v, ko) =>
     s.mode === "swap"
       ? swapActors(s, v, ko)

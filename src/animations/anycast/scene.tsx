@@ -13,16 +13,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import {
-  ADDRESS,
-  NETS,
-  SITE,
-  describe,
-  scenarios,
-  type AnycastState,
-  type Net,
-  type Site,
-} from "./frames";
+import { ADDRESS, NETS, SITE, scenarios, type AnycastState, type Net, type Site } from "./frames";
 
 type Spot = Site | Net | "a" | "b";
 const SITES: readonly Site[] = ["seoul", "london"];
@@ -229,6 +220,6 @@ function draw(s: AnycastState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "같은 주소가 여러 곳에", en: "One address in many places" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

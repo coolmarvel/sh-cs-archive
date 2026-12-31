@@ -2,11 +2,11 @@
 
 // 디렉터리의 r, w, x 와 파일 삭제 권한 (레슨 directory-rwx-and-delete).
 import { Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "디렉터리 r, w, x 와 삭제 권한", en: "Directory r, w, x & delete permission" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => (
     <Rooms
       tone={s.verdictTone}

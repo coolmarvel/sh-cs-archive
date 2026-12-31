@@ -2,11 +2,11 @@
 
 // 리다이렉션: 셸이 실행 전에 fd 표를 고치는 법 (레슨 shell-redirection-and-dup2).
 import { Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "셸 리다이렉션 세 걸음과 실행 전 함정", en: "Shell redirection steps & pre-exec traps" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) =>
     s.mode === "three-steps" ? (
       <Rooms

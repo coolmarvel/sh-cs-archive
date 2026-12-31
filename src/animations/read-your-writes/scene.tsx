@@ -4,7 +4,7 @@
 // 앱 위의 보라 상자는 들고 있는 위치, 앱 아래의 상자는 마지막으로 읽은 값이다. 빨강은 옛 값을 읽은 것 (DB-008).
 import { Block, Pill, Wire, scene, type StageView } from "@/components/stage";
 import { appServers, drawApp } from "@/animations/streaming-replication/app-servers";
-import { describe, scenarios, type ReadState } from "./frames";
+import { scenarios, type ReadState } from "./frames";
 
 function draw(s: ReadState, v: StageView, ko: boolean) {
   const L = appServers(v);
@@ -105,6 +105,6 @@ function draw(s: ReadState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "방금 쓴 값을 대기 서버에서 읽기", en: "Reading your own write from a standby" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

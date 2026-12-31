@@ -2,11 +2,11 @@
 
 // fork, exec 와 close-on-exec: fd 가 살아남을 때와 닫힐 때 (레슨 fork-exec-and-close-on-exec).
 import { Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "fork 공유 오프셋과 exec 의 FD_CLOEXEC", en: "fork shared offsets & FD_CLOEXEC on exec" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     if (s.mode === "fork-share") {
       const tone = s.verdictTone === "idle" ? "active" : s.verdictTone;

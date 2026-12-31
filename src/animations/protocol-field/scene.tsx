@@ -2,7 +2,7 @@
 
 // Protocol 칸: 위에 줄 선 패킷이 하나씩 가운데 IP 로 내려오고, 헤더의 번호가 켜지면 알맹이만 아래의 제자리로 떨어진다.
 import { Block, Wire, Zone, scene, type StageView, type Tone } from "@/components/stage";
-import { HANDLERS, describe, handler, scenarios, type ProtocolState, type Upper } from "./frames";
+import { HANDLERS, handler, scenarios, type ProtocolState, type Upper } from "./frames";
 
 const TONE: Record<Upper, Tone> = { TCP: "active", UDP: "teal", ICMP: "violet" };
 
@@ -99,6 +99,6 @@ function draw(s: ProtocolState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "번호를 보고 넘길 곳을 고른다", en: "One number decides who gets the data" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

@@ -2,14 +2,14 @@
 
 // 본문의 끝: Content-Length 와 chunked 장면 (NET-009).
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type BodyState } from "./frames";
+import { scenarios, type BodyState } from "./frames";
 
 export default scene(
   {
     ko: "RFC 9112 6.3절 본문 길이 규칙과 HEAD 함정",
     en: "RFC 9112 sec 6.3 body length rules and HEAD trap",
   },
-  { scenarios, describe },
+  { scenarios },
   (s: BodyState, v, ko) => {
     if (s.mode === "framing") {
       const isStream = s.step === "tcp-stream";

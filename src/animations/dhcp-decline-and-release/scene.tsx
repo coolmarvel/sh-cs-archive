@@ -2,11 +2,11 @@
 
 // 충돌(ARP Probe + DECLINE)과 가짜 서버 방어(DHCP snooping) 장면 (NET-015).
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type DhcpConflictState } from "./frames";
+import { scenarios, type DhcpConflictState } from "./frames";
 
 export default scene(
   { ko: "주소 충돌 DECLINE 과 DHCP snooping", en: "Address conflict DECLINE and DHCP snooping" },
-  { scenarios, describe },
+  { scenarios },
   (s: DhcpConflictState, v, ko) => {
     if (s.mode === "decline") {
       const isAck = s.step === "ack";

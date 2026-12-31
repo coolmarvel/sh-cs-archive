@@ -19,7 +19,6 @@ import {
   FOUR,
   SIZES,
   THREE,
-  describe,
   heldBy,
   holding,
   scenarios,
@@ -206,6 +205,6 @@ function Fresh({ s, v, ko }: { s: FreshState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "다음 손님은 누구에게", en: "Who gets the next customer" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "line" ? <Line s={s} v={v} ko={ko} /> : <Fresh s={s} v={v} ko={ko} />),
 );

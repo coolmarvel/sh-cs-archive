@@ -13,11 +13,11 @@ import {
   scene,
   type Point,
 } from "@/components/stage";
-import { PORTS, describe, scenarios, type Use } from "./frames";
+import { PORTS, scenarios, type Use } from "./frames";
 
 export default scene(
   { ko: "연결마다 번호 하나를 빌린다", en: "Each connection borrows a number" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const pc: Point = v.pick({ x: 128, y: 157 }, { x: 54, y: 127 });
     const server = {

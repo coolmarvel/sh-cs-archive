@@ -2,11 +2,11 @@
 
 // SO_REUSEADDR (NET-013): 왼쪽이 옛 서버, 오른쪽이 새 서버, 아래가 8080번 포트를 잡고 있는 것들이다.
 import { Block, Cross, Device, Pill, Wire, Zone, scene, type Point } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "남은 연결을 건너뛰는 설정", en: "An option to skip leftover connections" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const onOff = (on: boolean) => (ko ? (on ? "켬" : "끔") : on ? "on" : "off");
 

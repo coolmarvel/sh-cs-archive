@@ -11,7 +11,7 @@ import {
   type CardRow,
   type Point,
 } from "@/components/stage";
-import { describe, scenarios, type DhcpRelayState } from "./frames";
+import { scenarios, type DhcpRelayState } from "./frames";
 
 function headerRows(s: DhcpRelayState, ko: boolean): readonly CardRow[] {
   switch (s.step) {
@@ -54,7 +54,7 @@ function headerRows(s: DhcpRelayState, ko: boolean): readonly CardRow[] {
 
 export default scene(
   { ko: "DHCP 릴레이 에이전트와 giaddr", en: "DHCP relay agent and giaddr" },
-  { scenarios, describe },
+  { scenarios },
   (s: DhcpRelayState, v, ko) => {
     const pc: Point = v.pick({ x: 184, y: 158 }, { x: 76, y: 112 });
     const relay: Point = v.pick({ x: 480, y: 158 }, { x: 200, y: 112 });

@@ -4,7 +4,7 @@
 // 초록은 청한 것을 얻은 줄, 빨강은 거부한 줄, 회색은 지나간 줄, 어두운 줄은 아직 읽지 않은 줄이다. 보라는 방금 넣은 줄.
 import { Block, Board, Pill, Say, lay, scene, type Tone } from "@/components/stage";
 import { boardHeight } from "@/components/stage/boards";
-import { describe, scenarios, walked, type Step, type Want, type What } from "./frames";
+import { scenarios, walked, type Step, type Want, type What } from "./frames";
 
 const TONES: Record<Step["mark"], Tone> = {
   other: "idle",
@@ -18,7 +18,7 @@ export default scene(
     ko: "명단을 위에서부터 읽어 답이 나는 길",
     en: "Reading the list from the top until it answers",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say = (a: string, b: string) => (ko ? a : b);
     const { steps, left, ok } = walked(s);

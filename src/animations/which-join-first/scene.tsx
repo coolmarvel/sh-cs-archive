@@ -18,7 +18,6 @@ import {
   ROUTES,
   ROWS,
   WHOLE,
-  describe,
   orders,
   scenarios,
   sets,
@@ -282,7 +281,7 @@ function drawGrow(s: GrowState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "어느 표부터 이을까", en: "Which tables to join first" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.kind === "route"
       ? drawRoute(s, v, ko)

@@ -3,7 +3,7 @@
 // 세마포어: 정수와 두 동작 (레슨 semaphore-basics). 밖, 줄(sem_wait 에서 잠듦), 방.
 // 첫 시나리오의 방에는 점선 자리 셋(동시 입장 한도), 둘째 시나리오의 방 오른쪽에는 함께 쓰는 data 가 있다.
 import { Places, scene, type Thing, type Tone } from "@/components/stage";
-import { describe, insideCount, scenarios, type SemBasicsState, type ThreadId } from "./frames";
+import { insideCount, scenarios, type SemBasicsState, type ThreadId } from "./frames";
 
 function toneOf(s: SemBasicsState, t: ThreadId): Tone {
   if (s.place[t] === "in") return "active";
@@ -16,7 +16,7 @@ export default scene(
     ko: "세마포어: 동시 입장 제한과 순서 맞추기",
     en: "Semaphores: limiting concurrency and ordering",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     const throttle = s.mode === "throttle";
     const inside = insideCount(s);

@@ -2,11 +2,11 @@
 
 // 시작 번호 ISN (NET-001): 긴 번호 줄 하나. 새 연결이 받는 범위가 줄 위에 창처럼 서고, 위에서 조각이 떨어진다.
 import { Block, Cross, Device, Pill, Pointer, Shelf, Zone, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "시작 번호가 어디냐에 달렸다", en: "It depends on where the numbers start" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const comma = (n: number) => n.toLocaleString("en-US");
 

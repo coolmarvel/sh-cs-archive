@@ -19,7 +19,6 @@ import {
   INSIDE,
   LISTS,
   PIECES,
-  describe,
   ownerOf,
   scenarios,
   verdict,
@@ -259,7 +258,7 @@ export default scene(
     ko: "패키지에 든 것과 깔고 나서 남는 기록",
     en: "What a package holds and what dpkg remembers",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say: Words = (a, b) => (ko ? a : b);
     if (s.view === "open") return open(s, v, say);

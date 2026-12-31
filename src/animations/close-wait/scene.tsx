@@ -2,11 +2,11 @@
 
 // CLOSE-WAIT 가 쌓일 때 (NET-001): 왼쪽 더미는 시계가 한 바퀴 돌면 사라지고, 오른쪽 더미는 앱이 닫을 때까지 높아진다.
 import { Block, Device, Pill, SEAT, Shelf, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "하나는 저절로, 하나는 앱이", en: "One clears itself, one needs the app" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const x = { mine: v.pick(230, 102), theirs: v.pick(730, 298) };
     const shelf = v.pick(436, 384);

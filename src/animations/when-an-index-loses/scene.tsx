@@ -15,7 +15,6 @@ import {
   PICKED,
   RANGE,
   TABLE_PAGES,
-  describe,
   fastest,
   scenarios,
   type ChartState,
@@ -219,6 +218,6 @@ function chart(s: ChartState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "고르는 양에 따라 달라지는 가장 빠른 길", en: "The fastest way depends on how many rows" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "scan" ? scan(s, v, ko) : chart(s, v, ko)),
 );

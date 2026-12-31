@@ -13,7 +13,7 @@ import {
   type Point,
   type StageView,
 } from "@/components/stage";
-import { describe, scenarios, type Proc, type ZombieState } from "./frames";
+import { scenarios, type Proc, type ZombieState } from "./frames";
 
 type Pile = Extract<ZombieState, { mode: "pile" }>;
 type Orphan = Extract<ZombieState, { mode: "orphan" }>;
@@ -235,6 +235,6 @@ export default scene(
     ko: "좀비는 거둘 때까지, 고아는 입양된다",
     en: "Zombies wait to be reaped, orphans get adopted",
   },
-  { scenarios, describe },
+  { scenarios },
   (s: ZombieState, v, ko) => (s.mode === "pile" ? pileActors(s, v, ko) : orphanActors(s, v, ko)),
 );

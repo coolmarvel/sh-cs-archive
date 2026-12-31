@@ -12,11 +12,11 @@ import {
   type Tone,
 } from "@/components/stage";
 import { SERVERS, VIP, type ServerId } from "../one-address-many-servers/frames";
-import { BOXES, describe, scenarios, type BoxId } from "./frames";
+import { BOXES, scenarios, type BoxId } from "./frames";
 
 export default scene(
   { ko: "분산 장비가 쓰러지면", en: "When the balancer goes down" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const top = v.pick(148, 52);
     const low = v.pick(376, 186);

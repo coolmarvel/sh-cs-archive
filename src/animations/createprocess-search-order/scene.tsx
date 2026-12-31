@@ -4,7 +4,6 @@
 // 둘째 시나리오는 이름을 친 곳, 폴더들, App Paths 등록표, 결과를 잇는다.
 import { Block, Wire, scene, type StageView, type Tone } from "@/components/stage";
 import {
-  describe,
   knowsRegister,
   looked,
   opens,
@@ -285,6 +284,6 @@ function Register({ s, v, ko }: { s: RegisterState; v: StageView; ko: boolean })
 
 export default scene(
   { ko: "프로그램이 프로그램을 찾는 차례", en: "How a program looks for a program" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "six" ? Six({ s, v, ko }) : Register({ s, v, ko })),
 );

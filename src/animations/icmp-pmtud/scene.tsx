@@ -2,11 +2,11 @@
 
 // 경로 MTU 발견 장면 (NET-010): MTU 1400 병목, Frag Needed(3/4), 경로 캐시, sendmsg 거절, 1400B 통과.
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type IcmpPmtudState } from "./frames";
+import { scenarios, type IcmpPmtudState } from "./frames";
 
 export default scene(
   { ko: "경로 MTU 발견: DF 와 Frag Needed", en: "Path MTU Discovery: DF and Frag Needed" },
-  { scenarios, describe },
+  { scenarios },
   (s: IcmpPmtudState, v, ko) => {
     const isS15 = s.step === "send1500";
     const isFrag = s.step === "frag";

@@ -4,14 +4,7 @@
 //   lock: 스레드 둘과 잠금 m. 자식 쪽에는 T2 자리가 점선(복사되지 않음)으로 남고, m 은 "T2 가 쥠" 그대로 복사된다.
 //   cloexec: 스레드 둘과 3번 서술자. 표시(close-on-exec)가 언제 붙느냐에 따라 exec 뒤 3번이 남거나 닫힌다.
 import { Block, Pill, Wire, Zone, scene, type Point, type StageView } from "@/components/stage";
-import {
-  describe,
-  scenarios,
-  type FdSide,
-  type LockSide,
-  type ThreadState,
-  type Tid,
-} from "./frames";
+import { scenarios, type FdSide, type LockSide, type ThreadState, type Tid } from "./frames";
 
 type Lock = Extract<ThreadState, { mode: "lock" }>;
 type Cloexec = Extract<ThreadState, { mode: "cloexec" }>;
@@ -315,6 +308,6 @@ function cloexecActors(s: Cloexec, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "스레드 둘인 프로세스가 fork 하면", en: "When a two-thread process forks" },
-  { scenarios, describe },
+  { scenarios },
   (s: ThreadState, v, ko) => (s.mode === "lock" ? lockActors(s, v, ko) : cloexecActors(s, v, ko)),
 );

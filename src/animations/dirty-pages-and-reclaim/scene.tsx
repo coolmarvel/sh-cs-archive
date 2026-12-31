@@ -2,11 +2,11 @@
 
 // 더티 페이지와 리눅스 회수 (레슨 dirty-pages-and-reclaim).
 import { Cards, Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "더티 페이지 되쓰기와 리눅스 워터마크", en: "Dirty page writeback and Linux watermarks" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     if (s.mode === "dirty-evict") {
       const evict = ko ? "회수 방법" : "evict";

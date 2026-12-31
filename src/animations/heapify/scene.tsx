@@ -4,7 +4,7 @@
 import { Pill, scene, type StageView, type Tone } from "@/components/stage";
 import { plural } from "@/lib/josa";
 import { heapActors, heapPlace } from "../heap-in-an-array/heap-actors";
-import { START, describe, input, scenarios, type HeapifyState } from "./frames";
+import { START, input, scenarios, type HeapifyState } from "./frames";
 
 function draw(s: HeapifyState, v: StageView, ko: boolean) {
   const head = v.pick(60, 50);
@@ -55,6 +55,6 @@ function draw(s: HeapifyState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "값들을 힙으로 만드는 두 길", en: "Two ways to turn a line of values into a heap" },
-  { scenarios, describe, input },
+  { scenarios, input },
   draw,
 );

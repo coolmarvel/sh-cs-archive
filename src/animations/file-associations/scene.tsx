@@ -20,7 +20,6 @@ import {
   TYPE,
   WHERE,
   commandFor,
-  describe,
   scenarios,
   winner,
   type ChainState,
@@ -257,6 +256,6 @@ function Win({ s, v, ko }: { s: WinState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "더블클릭에서 프로그램까지", en: "From a double-click to a program" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "chain" ? Chain({ s, v, ko }) : Win({ s, v, ko })),
 );

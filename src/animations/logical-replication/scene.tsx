@@ -9,7 +9,7 @@ import {
   type Cell,
   type CellTable,
 } from "@/animations/update-anomalies/cell-table";
-import { describe, scenarios, type LogicalState } from "./frames";
+import { scenarios, type LogicalState } from "./frames";
 import type { Change, RowLook, Table } from "./row-changes";
 
 const ROW_TONE: Record<RowLook, Tone> = { same: "idle", local: "focus", applied: "done" };
@@ -42,7 +42,7 @@ function layout(v: StageView) {
 
 export default scene(
   { ko: "줄의 변경만 보내는 복제", en: "Replication that sends row changes" },
-  { scenarios, describe },
+  { scenarios },
   (s: LogicalState, v, ko) => {
     const changeText = (c: Change) => {
       const value = `${c.balance}${c.note ? `, ${c.note}` : ""}`;

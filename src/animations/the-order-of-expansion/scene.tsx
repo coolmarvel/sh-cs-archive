@@ -3,15 +3,7 @@
 // 펴는 차례 (OS-026): 친 줄과 주어진 것(변수의 값, 폴더의 이름) 밑에, 단계마다의 낱말들을 한 줄씩 쌓는다.
 import { Say, scene, type StageView, type Tone } from "@/components/stage";
 import { Typed, Words, typedWidth, wordsWidth, type Part } from "../the-shell-cuts-at-spaces/line";
-import {
-  LINES,
-  describe,
-  scenarios,
-  stagesOf,
-  type OrderState,
-  type Shown,
-  type Stage,
-} from "./frames";
+import { LINES, scenarios, stagesOf, type OrderState, type Shown, type Stage } from "./frames";
 
 const NAME: Record<Stage, { ko: string; en: string }> = {
   split: { ko: "빈칸에서 끊기", en: "cut at the spaces" },
@@ -138,6 +130,6 @@ function draw({ kind, line, shell, rows }: OrderState, v: StageView, ko: boolean
 
 export default scene(
   { ko: "셸이 한 줄을 차례대로 펴기", en: "The shell expanding one line, stage by stage" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

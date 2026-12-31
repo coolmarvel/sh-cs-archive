@@ -3,15 +3,7 @@
 // 이름은 같은데 다른 프로그램 (OS-005). 첫 시나리오는 위가 친 명령, 아래 두 폴더에 같은 이름의 파일이 하나씩 있다.
 // 둘째는 위가 명령 줄의 조각, 아래가 디스크의 파일이다. 파랑이 프로그램 이름으로 본 조각, 짙은 것이 넘기는 글자다.
 import { Block, Say, Wire, Zone, scene, type StageView, type Tone } from "@/components/stage";
-import {
-  describe,
-  looksHere,
-  PLANTED,
-  REAL,
-  scenarios,
-  type FolderState,
-  type QuoteState,
-} from "./frames";
+import { looksHere, PLANTED, REAL, scenarios, type FolderState, type QuoteState } from "./frames";
 
 function Folders({ s, v, ko }: { s: FolderState; v: StageView; ko: boolean }) {
   const typed = v.pick({ x: 480, y: 112 }, { x: 200, y: 70 });
@@ -227,6 +219,6 @@ function Quotes({ s, v, ko }: { s: QuoteState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "같은 이름, 다른 프로그램", en: "Same name, different program" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "folder" ? Folders({ s, v, ko }) : Quotes({ s, v, ko })),
 );

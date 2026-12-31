@@ -13,7 +13,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { DIRS, DISK, describe, scenarios, type PathState, type PercentState } from "./frames";
+import { DIRS, DISK, scenarios, type PathState, type PercentState } from "./frames";
 
 function Path({ s, v, ko }: { s: PathState; v: StageView; ko: boolean }) {
   const cron = s.who === "cron";
@@ -249,6 +249,6 @@ function Percent({ s, v, ko }: { s: PercentState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "cron 이 명령에 주는 환경", en: "The environment cron gives a command" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "path" ? Path({ s, v, ko }) : Percent({ s, v, ko })),
 );

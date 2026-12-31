@@ -2,7 +2,7 @@
 
 // 해시 테이블 (DSA-006). 보라가 지금 다루는 키, 주황이 계산과 들여다보는 칸, 초록이 답이다. 키 옆의 작은 칸이 값(남은 개수)이다.
 import { Block, Pill, Say, scene, type StageView, type Tone } from "@/components/stage";
-import { COUNTS, describe, scenarios, type SlotsState } from "./frames";
+import { COUNTS, scenarios, type SlotsState } from "./frames";
 import { sumOf } from "./hash";
 import { calcActors, cellAt, shapeOf, tableActors } from "./hash-actors";
 
@@ -83,6 +83,6 @@ function draw(s: SlotsState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "키를 계산해 칸으로 가기", en: "From the key to its cell" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

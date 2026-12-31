@@ -2,11 +2,11 @@
 
 // MTU 와 터널 오버헤드 장면 (NET-012): 터널 캡슐화로 줄어드는 MTU 와 경로 MTU / 68, 576 바닥.
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type MtuState } from "./frames";
+import { scenarios, type MtuState } from "./frames";
 
 export default scene(
   { ko: "MTU 와 터널 오버헤드, 경로 MTU", en: "MTU, tunnel overhead and Path MTU" },
-  { scenarios, describe },
+  { scenarios },
   (s: MtuState, v, ko) => {
     if (s.mode === "tunnel") {
       const isEth = s.step === "eth";

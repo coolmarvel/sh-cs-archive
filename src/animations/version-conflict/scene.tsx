@@ -3,14 +3,14 @@
 // 판이 부딪칠 때 (OS-023): 세로줄이 저장소에 있는 판, 가로줄이 이름표 하나다. 파란 칸은 그 이름표에 맞는 판이다.
 // 맨 아래 줄이 답이다. 초록은 깔리는 판, 빨강은 까닭이 있어 안 되는 판이다.
 import { Block, Pill, Say, scene, type Tone } from "@/components/stage";
-import { against, describe, fits, ruleText, scenarios, solve } from "./frames";
+import { against, fits, ruleText, scenarios, solve } from "./frames";
 
 export default scene(
   {
     ko: "이름표마다 맞는 판과 모두에게 맞는 판",
     en: "Versions that fit each label, and all of them",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say = (a: string, b: string) => (ko ? a : b);
     const left = v.pick({ x: 200, w: 300 }, { x: 76, w: 128 });

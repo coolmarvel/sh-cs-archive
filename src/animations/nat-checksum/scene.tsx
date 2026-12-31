@@ -7,7 +7,6 @@ import {
   COVERS,
   NEW_IP,
   OLD_IP,
-  describe,
   hex,
   scenarios,
   words,
@@ -216,6 +215,6 @@ export default scene(
     ko: "주소를 바꾸면 체크섬 둘도 바뀐다",
     en: "Change the address and two checksums must follow",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "fields" ? Covered({ s, v, ko }) : Difference({ s, v, ko })),
 );

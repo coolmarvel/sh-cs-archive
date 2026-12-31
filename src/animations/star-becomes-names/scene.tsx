@@ -14,7 +14,6 @@ import { args } from "../the-shell-cuts-at-spaces/shell";
 import {
   FIND,
   ROOMS,
-  describe,
   foundIn,
   hitsOf,
   lineOf,
@@ -142,6 +141,6 @@ function drawFind(s: FindState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "별표를 폴더의 이름과 견주기", en: "Comparing a star with the names in a folder" },
-  { scenarios, describe },
+  { scenarios },
   (s: StarState, v, ko) => (s.kind === "match" ? drawMatch(s, v, ko) : drawFind(s, v, ko)),
 );

@@ -2,11 +2,11 @@
 
 // TIME-WAIT (NET-001): 위의 막대가 클라이언트가 기록을 더 들고 있을 시간이다. 아래 길에서 조각이 오간다.
 import { Block, Cross, Device, Gauge, Pill, Wire, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "마지막 답이 사라졌을 때", en: "When the last answer is lost" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const y = v.pick(312, 258);
     const client = { x: v.pick(150, 66), y };

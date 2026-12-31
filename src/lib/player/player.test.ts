@@ -30,9 +30,33 @@ describe("playerReducer", () => {
     expect(s).toMatchObject({ index: 4, playing: false });
   });
 
+  it("이어서 재생할 것이 있으면(hold) 마지막 단계도 제 시간만큼 보인다 (ADR-0025)", () => {
+    const held = playerReducer(at(3, 5, true), { type: "tick", hold: true });
+    expect(held).toMatchObject({ index: 4, playing: true });
+    // 이어질 것이 없으면 그 자리에서 멈춘다
+    expect(playerReducer(held, { type: "pause" })).toMatchObject({ index: 4, playing: false });
+  });
+
+  it("새 단계들은 처음에서 기다린다. 재생하며 보던 중이라고 알려 주면 바로 재생한다 (ADR-0025)", () => {
+    const load = { type: "load", total: 8 } as const;
+    expect(playerReducer(at(2, 5, true), load)).toMatchObject({ index: 0, playing: false });
+    expect(playerReducer(at(4), { ...load, playing: true })).toMatchObject({
+      index: 0,
+      total: 8,
+      playing: true,
+    });
+  });
+
+  it("앞 재생기의 속도와 재생을 이어받는다. 단계가 하나뿐이면 재생하지 않는다", () => {
+    expect(initPlayer(5, 2, true)).toEqual({ index: 0, total: 5, playing: true, speed: 2 });
+    expect(initPlayer(1, 2, true).playing).toBe(false);
+    expect(initPlayer(5)).toEqual({ index: 0, total: 5, playing: false, speed: 1 });
+  });
+
   it("정지 상태의 tick 은 아무것도 바꾸지 않는다", () => {
     const s = at(2);
     expect(playerReducer(s, { type: "tick" })).toBe(s);
+    expect(playerReducer(s, { type: "tick", hold: true })).toBe(s);
   });
 
   it("프레임이 하나뿐이면 재생하지 않는다", () => {

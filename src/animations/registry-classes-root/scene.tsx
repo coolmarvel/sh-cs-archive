@@ -16,7 +16,6 @@ import {
   EXTS,
   HALF,
   MACHINE_HAS,
-  describe,
   merge,
   scenarios,
   type ReadState,
@@ -216,6 +215,6 @@ function Write({ s, v, ko }: { s: WriteState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "두 곳을 겹쳐 본 HKCR", en: "HKCR, two keys laid over each other" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "read" ? Read({ s, v, ko }) : Write({ s, v, ko })),
 );

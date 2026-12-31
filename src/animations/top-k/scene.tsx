@@ -12,7 +12,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { K, STREAM, describe, scenarios, type TopState } from "./frames";
+import { K, STREAM, scenarios, type TopState } from "./frames";
 
 function draw(s: TopState, v: StageView, ko: boolean) {
   const step = v.pick(82, 46);
@@ -112,6 +112,6 @@ function draw(s: TopState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "가장 큰 셋만 남기는 문지기", en: "A gatekeeper for the largest three" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

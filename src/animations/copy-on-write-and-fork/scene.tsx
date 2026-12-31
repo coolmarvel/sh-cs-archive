@@ -2,7 +2,7 @@
 
 // 쓰기 시 복사, 0 페이지, 그리고 fork (레슨 copy-on-write-and-fork).
 import { Block, Pill, Say, Wire, Zone, scene, spread, type StageView } from "@/components/stage";
-import { describe, scenarios, type CowForkState } from "./frames";
+import { scenarios, type CowForkState } from "./frames";
 
 function actors(s: CowForkState, v: StageView, ko: boolean) {
   const pillSize = v.pick(19, 13);
@@ -156,6 +156,6 @@ function actors(s: CowForkState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "0 페이지, fork, 그리고 쓰기 시 복사", en: "Zero page, fork, and copy-on-write" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

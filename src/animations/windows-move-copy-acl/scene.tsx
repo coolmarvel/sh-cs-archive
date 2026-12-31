@@ -20,7 +20,6 @@ import { rewrite } from "../windows-acl-inheritance/frames";
 import {
   COLUMNS,
   METHODS,
-  describe,
   leeReads,
   outcome,
   placeOf,
@@ -280,7 +279,7 @@ export default scene(
     ko: "옮긴 파일과 복사한 파일의 명단",
     en: "The lists of a moved file and a copied file",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say: Words = (a, b) => (ko ? a : b);
     return s.view === "pair" ? pair(s, v, say) : table(s, v, say);

@@ -3,7 +3,7 @@
 // 초록이 표, 청록이 함께 쥔 쪽, 주황이 혼자 쥐거나 고치기를 막는 쪽, 빨강이 기다리는 쪽과 물러난 쪽, 점선이 빈 자리다 (DB-006).
 import { scene, type StageView } from "@/components/stage";
 import { drawLanes, type Lane, type Token } from "../row-locks/lanes";
-import { describe, scenarios, type Job, type TableState, type Turn } from "./frames";
+import { scenarios, type Job, type TableState, type Turn } from "./frames";
 
 const WORDS: Readonly<Record<Job, { ko: string; en: string }>> = {
   read: { ko: "읽기", en: "read" },
@@ -54,6 +54,6 @@ function draw(s: TableState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "표 잠금과 기다리는 줄", en: "Table locks and the waiting line" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

@@ -13,13 +13,13 @@ import {
   Wire,
   scene,
 } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 const SPAN = 1250;
 
 export default scene(
   { ko: "긴 침묵과 창 1", en: "A long silence and a window of 1" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const left = v.pick(104, 38);
     const right = v.pick(880, 380);

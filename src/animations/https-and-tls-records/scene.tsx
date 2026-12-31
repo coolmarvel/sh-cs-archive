@@ -2,11 +2,11 @@
 
 // HTTPS 의 세 성질과 TLS 1.3 레코드 포장 장면 (NET-011).
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type RecordState } from "./frames";
+import { scenarios, type RecordState } from "./frames";
 
 export default scene(
   { ko: "TLS 1.3 암호화 레코드 포장", en: "Wrapping a TLS 1.3 encrypted record" },
-  { scenarios, describe },
+  { scenarios },
   (s: RecordState, v, ko) => {
     const isHttp = s.mode === "http-rec";
     const isPlain = s.step === "plain";

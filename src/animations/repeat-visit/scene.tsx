@@ -6,7 +6,7 @@ import { Block, Board, Waterfall, scene, waterfallHeight, type Tone } from "@/co
 import { LAB } from "../first-visit/frames";
 import type { Leg } from "../first-visit/visit";
 import { again, took, type Memory } from "./again";
-import { LASTS, RETURNS, describe, left, scenarios } from "./frames";
+import { LASTS, RETURNS, left, scenarios } from "./frames";
 
 const TONE: Partial<Record<Leg, Tone>> = { dns: "teal", tcp: "violet", tls: "violet" };
 const NAME: Partial<Record<Leg, readonly [ko: string, en: string]>> = {
@@ -26,7 +26,7 @@ const LONG = 600;
 
 export default scene(
   { ko: "다시 갈 때 남아 있는 것", en: "What is left when you come back" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const pick = (pair: readonly [string, string] | undefined) => pair?.[ko ? 0 : 1] ?? "";
     if (s.view === "later") {

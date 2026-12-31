@@ -3,11 +3,11 @@
 // 시그널: 비동기 알림과 기본 동작, 잡을 수 없는 예외 (레슨 linux-signals-and-defaults).
 import { scene } from "@/components/stage";
 import { FourBoxes } from "./four-boxes";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "시그널 기본 동작과 예외", en: "Signal defaults & exceptions" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => (
     <FourBoxes
       s={s}

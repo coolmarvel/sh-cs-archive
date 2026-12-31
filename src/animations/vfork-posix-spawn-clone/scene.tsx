@@ -14,7 +14,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { describe, scenarios, type FlagName, type SpawnState } from "./frames";
+import { scenarios, type FlagName, type SpawnState } from "./frames";
 
 type Run = Extract<SpawnState, { mode: "copy" | "borrow" }>;
 type Flags = Extract<SpawnState, { mode: "flags" }>;
@@ -266,6 +266,6 @@ function flagsActors(s: Flags, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "자식을 만드는 세 길", en: "Three ways to make a child" },
-  { scenarios, describe },
+  { scenarios },
   (s: SpawnState, v, ko) => (s.mode === "flags" ? flagsActors(s, v, ko) : runActors(s, v, ko)),
 );

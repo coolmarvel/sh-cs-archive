@@ -27,7 +27,6 @@ import {
   PARTS,
   THERE,
   agreed,
-  describe,
   memoryOf,
   partBytes,
   readField,
@@ -420,7 +419,7 @@ function drawAgree(s: AgreeState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "메모리의 모습과 약속한 모습", en: "Memory and the agreed form" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.kind === "address"
       ? drawAddress(s, v, ko)

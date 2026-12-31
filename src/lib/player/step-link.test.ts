@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { figureId, formatStepLink, isStepHref, parseStepLink } from "./step-link";
+import {
+  figureId,
+  formatStepLink,
+  isStepHref,
+  parseStepLink,
+  sceneIn,
+  sceneSearch,
+} from "./step-link";
 
 describe("레슨 글의 단계 링크", () => {
   it("같은 쪽 재생기를 가리키는 주소만 단계 링크로 본다", () => {
@@ -60,6 +67,24 @@ describe("직접 입력한 글 (v)", () => {
   });
 });
 
+describe("애니메이션 모음의 장면 (scene, ADR-0025)", () => {
+  it("고른 장면을 읽고 적는다. 재생기를 가리키지 않아도 된다", () => {
+    expect(sceneIn("?scene=heap-push")).toBe("heap-push");
+    expect(sceneIn("?s=1&step=2")).toBeNull();
+    expect(sceneSearch("heap-push")).toBe("?scene=heap-push");
+    expect(sceneIn(sceneSearch("a&b=1"))).toBe("a&b=1");
+  });
+
+  it("단계 주소에서는 맨 앞에 적고, 레슨 쪽의 주소에는 없다", () => {
+    expect(formatStepLink({ figure: 1, scenario: 1, step: 3, scene: "heap-push" })).toBe(
+      "?scene=heap-push&s=1&step=3#anim-1",
+    );
+    expect(parseStepLink("?scene=heap-push&s=1", "#anim-1")?.scene).toBe("heap-push");
+    expect(parseStepLink("?s=1&step=3", "#anim-1")).not.toHaveProperty("scene");
+    expect(parseStepLink("?scene=&s=1", "#anim-1")).not.toHaveProperty("scene");
+  });
+});
+
 describe("단계 주소 조립", () => {
   it("시나리오가 없으면 s 를 뺀다", () => {
     expect(formatStepLink({ figure: 1, scenario: null, step: 4 })).toBe("?step=4#anim-1");
@@ -77,6 +102,7 @@ describe("단계 주소 조립", () => {
       { figure: 2, scenario: null, step: 7 },
       { figure: 1, scenario: 3, step: 2, texts: ["5 3 4 1"] },
       { figure: 1, scenario: 3, step: 0, texts: ["1,2 & 3#", "가 #anim-2", ""] },
+      { figure: 1, scenario: 3, step: 2, texts: ["5 3 4 1"], scene: "insertion-sort" },
     ]) {
       const url = new URL(formatStepLink(link), "http://localhost/learn/os/cron-day-fields/");
       expect(parseStepLink(url.search, url.hash)).toEqual(link);

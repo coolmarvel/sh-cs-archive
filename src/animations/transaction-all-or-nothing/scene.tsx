@@ -4,16 +4,7 @@
 // 파랑이 이번에 보낸 줄, 보라가 확정 전 변경, 초록이 확정된 값, 주황이 방금 확정되어 바뀐 값과 그 화살표, 빨강이 끊긴 접속과 모자란 합이다.
 import { Block, Cross, Pill, Wire, Zone, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import {
-  AMOUNT,
-  LINES,
-  START,
-  describe,
-  scenarios,
-  total,
-  type Line,
-  type TransferState,
-} from "./frames";
+import { AMOUNT, LINES, START, scenarios, total, type Line, type TransferState } from "./frames";
 import type { Rows } from "./store";
 
 const KEYS = ["X", "Y"] as const;
@@ -155,6 +146,6 @@ function draw(s: TransferState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "이체를 묶기와 묶지 않기", en: "A transfer, grouped and not grouped" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

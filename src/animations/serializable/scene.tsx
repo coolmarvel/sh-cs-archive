@@ -7,7 +7,7 @@ import { Block, Zone, scene, spread } from "@/components/stage";
 import type { StageView } from "@/components/stage";
 import { WANTS } from "../write-skew/oncall";
 import { drawCall } from "../write-skew/oncall-scene";
-import { describe, scenarios, type LaneId, type OrdersState } from "./frames";
+import { scenarios, type LaneId, type OrdersState } from "./frames";
 
 function drawOrders(s: OrdersState, v: StageView, ko: boolean) {
   const zone = { w: v.pick(850, 376), h: v.pick(142, 134) };
@@ -97,6 +97,6 @@ export default scene(
     ko: "하나씩 돌린 것과 같은 결과만 남긴다",
     en: "Only results that one-at-a-time runs could give",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "call" ? drawCall(s.call, v, ko) : drawOrders(s.orders, v, ko)),
 );

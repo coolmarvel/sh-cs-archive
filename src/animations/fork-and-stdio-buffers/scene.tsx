@@ -3,13 +3,13 @@
 // 출력이 두 번 나오는 까닭 (OS-019): 프로세스 넷을 2x2 로 놓고 오른쪽(좁으면 아래)에 out.txt 나 터미널을 둔다.
 // 프로세스 카드의 "버퍼" 줄에 x 가 남아 있다가, 끝날 때 x 한 줄이 그 카드에서 출력 칸으로 날아간다.
 import { Block, Card, Wire, Zone, cardHeight, scene, type Tone } from "@/components/stage";
-import { describe, scenarios, type BufferState, type BufProc } from "./frames";
+import { scenarios, type BufferState, type BufProc } from "./frames";
 
 const TONE: Record<number, Tone> = { 100: "active", 200: "teal", 300: "teal", 400: "violet" };
 
 export default scene(
   { ko: "printf 한 번, fork 두 번, 출력은 몇 줄?", en: "One printf, two forks: how many lines?" },
-  { scenarios, describe },
+  { scenarios },
   (s: BufferState, v, ko) => {
     const slot: Record<number, { x: number; y: number }> = {
       100: { x: v.pick(200, 104), y: v.pick(165, 92) },

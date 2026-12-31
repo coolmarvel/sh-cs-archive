@@ -2,11 +2,11 @@
 
 // ss 와 netstat 읽기 (NET-013): 위는 ss 한 줄의 여섯 칸, 아래는 그 소켓이다. 소켓 안에 두 칸 Recv-Q, Send-Q 가 있다.
 import { Block, Device, Say, Wire, Zone, scene, type Point } from "@/components/stage";
-import { COLUMNS, describe, row, scenarios, type Column } from "./frames";
+import { COLUMNS, row, scenarios, type Column } from "./frames";
 
 export default scene(
   { ko: "ss 한 줄과 그 소켓", en: "One line of ss and its socket" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const cell: Record<Column, { x: number; y: number; w: number }> = v.narrow
       ? {

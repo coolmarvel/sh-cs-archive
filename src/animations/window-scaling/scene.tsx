@@ -3,11 +3,11 @@
 // 창 크기 조절 (NET-014): 위는 창 칸의 비트, 가운데는 창과 속도, 아래는 길에 실린 양.
 // 배율 8 은 비트 줄 오른쪽에 0 여덟 개가 붙는 것으로 보인다.
 import { Block, Device, Gauge, scene, spread, type Point } from "@/components/stage";
-import { FIELD_BITS, ROAD, describe, mb, mbit, scenarios } from "./frames";
+import { FIELD_BITS, ROAD, mb, mbit, scenarios } from "./frames";
 
 export default scene(
   { ko: "16비트 창과 배율", en: "A 16-bit window and its scale" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const total = FIELD_BITS + s.shift;
     const cell = v.pick(30, 36);

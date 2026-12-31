@@ -7,7 +7,6 @@ import {
   BOTH,
   HEAD,
   NODES,
-  describe,
   scenarios,
   type LinkedState,
   type OneWayState,
@@ -248,6 +247,6 @@ const draw = (s: LinkedState, v: StageView, ko: boolean) =>
 
 export default scene(
   { ko: "주소를 따라가는 연결 리스트", en: "A linked list, followed by address" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

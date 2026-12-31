@@ -10,7 +10,6 @@ import {
   DRIVES,
   SHARE,
   WHO,
-  describe,
   scenarios,
   type Account,
   type AccountState,
@@ -202,6 +201,6 @@ function Accounts({ s, v, ko }: { s: AccountState; v: StageView; ko: boolean }) 
 
 export default scene(
   { ko: "서비스는 누구로 도나", en: "Who a service runs as" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "drive" ? Drive({ s, v, ko }) : Accounts({ s, v, ko })),
 );

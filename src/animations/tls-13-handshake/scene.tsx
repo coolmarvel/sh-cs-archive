@@ -2,11 +2,11 @@
 
 // TLS 1.3 핸드셰이크와 1-RTT / HelloRetryRequest 장면 (NET-011).
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type Handshake13State } from "./frames";
+import { scenarios, type Handshake13State } from "./frames";
 
 export default scene(
   { ko: "TLS 1.3 1-RTT 핸드셰이크와 키 전환", en: "TLS 1.3 1-RTT handshake and key switch" },
-  { scenarios, describe },
+  { scenarios },
   (s: Handshake13State, v, ko) => {
     if (s.mode === "rtt1") {
       const isCh = s.step === "ch";

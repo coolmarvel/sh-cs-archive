@@ -12,11 +12,11 @@ import {
   type Point,
   type Tone,
 } from "@/components/stage";
-import { HOST, PEERS, describe, scenarios, type Peer } from "./frames";
+import { HOST, PEERS, scenarios, type Peer } from "./frames";
 
 export default scene(
   { ko: "상대마다 문이 바뀌는 공유기", en: "A router whose door moves" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     // 넓은 화면은 왼쪽에서 오른쪽으로, 좁은 화면은 위에서 아래로 나간다
     const lane: Record<Peer, number> = v.pick(

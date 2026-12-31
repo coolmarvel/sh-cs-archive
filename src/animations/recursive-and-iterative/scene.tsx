@@ -2,7 +2,7 @@
 
 // 누가 누구에게 묻나 (NET-007): 스텁 -> 재귀 리졸버 -> 루트 / com / 권한 서버 3단 반복 질의.
 import { Block, Device, Pill, Wire, scene, type Point, type Tone } from "@/components/stage";
-import { describe, scenarios, type LookupState, type LookupStep } from "./frames";
+import { scenarios, type LookupState, type LookupStep } from "./frames";
 
 function packetInfo(
   step: LookupStep,
@@ -58,7 +58,7 @@ function packetInfo(
 
 export default scene(
   { ko: "스텁, 재귀 리졸버, 권한 서버", en: "Stub, recursive resolver, and authoritative servers" },
-  { scenarios, describe },
+  { scenarios },
   (s: LookupState, v, ko) => {
     const pc: Point = v.pick({ x: 112, y: 270 }, { x: 86, y: 74 });
     const res: Point = v.pick({ x: 382, y: 270 }, { x: 306, y: 74 });

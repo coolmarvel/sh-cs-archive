@@ -3,13 +3,13 @@
 // Address already in use (NET-013): 아래가 8080번 포트의 두 자리, 위가 서버 프로그램들이다.
 // 주소를 적은 명패가 내려와 앉는다. 0.0.0.0 명패는 두 자리를 합친 폭이라 하나라도 차 있으면 앉을 수 없다.
 import { Block, Cross, Device, Pill, Say, Zone, scene, type Point } from "@/components/stage";
-import { PID, SEATS, describe, scenarios, type ServerId, type Want } from "./frames";
+import { PID, SEATS, scenarios, type ServerId, type Want } from "./frames";
 
 const TONE = { 1: "active", 2: "violet", 3: "teal" } as const;
 
 export default scene(
   { ko: "한 자리에 듣는 소켓 하나", en: "One listening socket per seat" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const server = (id: ServerId): Point => ({
       x: v.pick(200, 70) + (id - 1) * v.pick(280, 130),

@@ -68,7 +68,7 @@ export interface NetworkState {
 
 export type TargetState = BootState | NetworkState;
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: TargetState): string {
   if (s.kind === "boot") {
     const units = Object.entries(s.phase).map(([name, p]) => `${name} ${p}`);

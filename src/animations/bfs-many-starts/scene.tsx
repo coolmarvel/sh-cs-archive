@@ -4,7 +4,7 @@
 import { Pill, scene, type StageView, type Tone } from "@/components/stage";
 import type { Cell } from "../bfs-on-a-grid/grid";
 import { gridActors } from "../bfs-on-a-grid/grid-actors";
-import { ALL, SHOPS, TIED, TOWN, best, describe, scenarios, type TownState } from "./frames";
+import { ALL, SHOPS, TIED, TOWN, best, scenarios, type TownState } from "./frames";
 
 const ZONE_TONE: readonly Tone[] = ["teal", "violet", "focus"];
 
@@ -52,6 +52,6 @@ function draw(s: TownState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "가장 가까운 약국까지 몇 걸음", en: "Steps to the nearest pharmacy" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

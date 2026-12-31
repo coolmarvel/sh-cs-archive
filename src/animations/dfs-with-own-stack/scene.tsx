@@ -5,7 +5,7 @@ import { Pill, scene, type Point, type StageView, type Tone } from "@/components
 import { MAP, neighbors, type Id } from "../graph-dots-and-lines/graph";
 import { graphActors, mapPlace } from "../graph-dots-and-lines/graph-actors";
 import { queueActors } from "../bfs-ring-by-ring/queue-actors";
-import { SMALL, describe, scenarios, type Entry, type PileState } from "./frames";
+import { SMALL, scenarios, type Entry, type PileState } from "./frames";
 
 /** 네 곳짜리 그래프의 자리: 가로, 세로 칸 */
 const SMALL_SPOT: Readonly<Record<Id, readonly [number, number]>> = {
@@ -117,6 +117,6 @@ function order(s: PileState): Id[] {
 
 export default scene(
   { ko: "직접 쌓으며 돌기", en: "Going around with your own pile" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

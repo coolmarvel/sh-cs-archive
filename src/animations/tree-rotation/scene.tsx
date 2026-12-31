@@ -4,7 +4,7 @@
 // 가로 자리는 값의 차례라 돌려도 바뀌지 않는다. 아래 줄이 그것을 보여 준다.
 import { Block, Pill, Say, scene, type StageView, type Tone } from "@/components/stage";
 import { treeActors, treePlace } from "../bst-find-and-insert/tree-actors";
-import { describe, scenarios, type RotationState } from "./frames";
+import { scenarios, type RotationState } from "./frames";
 
 function draw(s: RotationState, v: StageView, ko: boolean) {
   const node = { w: v.pick(76, 44), h: v.pick(48, 34) };
@@ -64,6 +64,6 @@ function draw(s: RotationState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "차례를 지키며 모양만 바꾸기", en: "Changing the shape, keeping the order" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

@@ -65,7 +65,7 @@ export interface PercentState {
 
 export type EnvState = PathState | PercentState;
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: EnvState): string {
   if (s.kind === "percent") {
     const parts = s.parts

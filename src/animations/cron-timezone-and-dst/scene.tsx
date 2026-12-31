@@ -19,7 +19,6 @@ import {
   LINES,
   SEOUL,
   TICKS,
-  describe,
   hhmm,
   marks,
   scenarios,
@@ -297,6 +296,6 @@ function Nights({ s, v, ko }: { s: NightState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "cron 이 보는 시계", en: "The clock cron goes by" },
-  { scenarios, describe },
+  { scenarios },
   (s: ClockState, v, ko) => (s.kind === "zone" ? Zones({ s, v, ko }) : Nights({ s, v, ko })),
 );

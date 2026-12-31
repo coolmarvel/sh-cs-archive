@@ -2,11 +2,11 @@
 
 // PCB 와 문맥 교환 장면 (OS-001).
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type PcbSwitchState } from "./frames";
+import { scenarios, type PcbSwitchState } from "./frames";
 
 export default scene(
   { ko: "PCB 저장과 2단계 문맥 교환", en: "PCB storage and two-part context switch" },
-  { scenarios, describe },
+  { scenarios },
   (s: PcbSwitchState, v, ko) => {
     if (s.mode === "switch") {
       const isP1 = s.step === "p1-run";

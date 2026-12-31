@@ -4,11 +4,11 @@
 import { Block, Board, Card, Device, Pill, scene, type Tone } from "@/components/stage";
 import { SERVERS } from "../one-address-many-servers/frames";
 import { FarmDevices, FarmWires, farmAt } from "../one-address-many-servers/farm";
-import { FROM, TO, describe, scenarios, total } from "./frames";
+import { FROM, TO, scenarios, total } from "./frames";
 
 export default scene(
   { ko: "봉투만 볼까, 편지까지 읽을까", en: "The envelope or the letter" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const at = farmAt(v);
     const m = s.moving;

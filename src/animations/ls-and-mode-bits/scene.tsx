@@ -2,11 +2,11 @@
 
 // ls -l 읽기와 9개 권한 비트 (레슨 ls-and-mode-bits).
 import { Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "ls -l 권한 표와 root, 링크 예외", en: "ls -l mode bits, root & symlink rules" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) =>
     s.mode === "ls-columns" ? (
       <Rooms

@@ -3,7 +3,7 @@
 // 재전송 (NET-003): 왼쪽 기둥은 보낸 쪽의 사본, 오른쪽 기둥은 받는 쪽의 자리. 조각은 자기 줄을 따라 건너간다.
 // 위에는 잃은 것을 알아채는 신호 둘(타이머, 중복 ACK)이 있고, 먼저 다 찬 쪽이 다시 보내게 한다.
 import { Block, Cross, Gauge, Say, scene, spread, type Point } from "@/components/stage";
-import { COUNT, FAST, RTO, describe, scenarios } from "./frames";
+import { COUNT, FAST, RTO, scenarios } from "./frames";
 
 const ALL = Array.from({ length: COUNT }, (_, i) => i + 1);
 
@@ -12,7 +12,7 @@ export default scene(
     ko: "무엇이 먼저 알려 주나: 타이머, 중복 ACK",
     en: "Which tells first: timer or duplicate ACKs?",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const x = v.pick({ from: 150, to: 800 }, { from: 56, to: 336 });
     const w = v.pick(150, 84);

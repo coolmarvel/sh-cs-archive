@@ -8,7 +8,6 @@ import {
   DELAY,
   ENDINGS,
   REPORT,
-  describe,
   isFailure,
   scenarios,
   type CrashState,
@@ -154,6 +153,6 @@ function Judge({ s, v, ko }: { s: JudgeState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "실패를 세고 다시 띄우는 SCM", en: "The SCM counts failures and restarts" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "crash" ? Crash({ s, v, ko }) : Judge({ s, v, ko })),
 );

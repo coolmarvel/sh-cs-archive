@@ -16,7 +16,7 @@ import {
   type Tone,
 } from "@/components/stage";
 import { PERIOD, UNIT_MS } from "./model";
-import { describe, scenarios, type RtState } from "./frames";
+import { scenarios, type RtState } from "./frames";
 
 const POLICY: Record<string, string> = { fifo: "FIFO", rr: "RR", other: "OTHER" };
 
@@ -142,6 +142,6 @@ function actors(s: RtState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "SCHED_FIFO, SCHED_RR 과 fair 서버", en: "SCHED_FIFO, SCHED_RR and the fair server" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

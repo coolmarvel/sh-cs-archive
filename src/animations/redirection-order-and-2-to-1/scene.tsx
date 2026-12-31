@@ -2,14 +2,14 @@
 
 // 순서가 중요하다: > out 2>&1 대 2>&1 > out (레슨 redirection-order-and-2-to-1).
 import { Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   {
     ko: "리다이렉션 순서 비교: > out 2>&1 대 2>&1 > out",
     en: "Redirection order: > out 2>&1 vs 2>&1 > out",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     const end = s.step === 3;
     const toFile = s.fd2 === "out.txt";

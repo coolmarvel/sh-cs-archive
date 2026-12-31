@@ -15,7 +15,7 @@ import {
   spread,
   type StageView,
 } from "@/components/stage";
-import { describe, scenarios, type LockOrderState } from "./frames";
+import { scenarios, type LockOrderState } from "./frames";
 
 function actors(s: LockOrderState, v: StageView, ko: boolean) {
   const cardSize = v.pick(20, 14);
@@ -175,6 +175,6 @@ function actors(s: LockOrderState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "잠금 순서로 순환 대기 깨기", en: "Breaking circular wait with lock ordering" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

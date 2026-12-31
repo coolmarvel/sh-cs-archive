@@ -20,7 +20,7 @@ import {
 import { LAB } from "../first-visit/frames";
 import { talk } from "../first-visit/talk";
 import { total, type Version } from "../first-visit/visit";
-import { LOST, VERSIONS, describe, nowOf, ran, scenarios, waits } from "./frames";
+import { LOST, VERSIONS, nowOf, ran, scenarios, waits } from "./frames";
 import { FILES, PIECES, handed } from "./order";
 
 const TITLE: Record<Version, string> = { h2: "HTTP/2", h3: "HTTP/3" };
@@ -30,7 +30,7 @@ type Door = (typeof DOORS)[number];
 
 export default scene(
   { ko: "연결을 한 번에 여는 HTTP/3", en: "HTTP/3 opens in one round trip" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const name = v.pick(18, 12.5);
 

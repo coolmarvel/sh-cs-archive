@@ -72,7 +72,7 @@ export function lines(r: Relation): string[] {
   ];
 }
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: WantsAfterState): string {
   const app = s.waiting ? "waiting" : s.refused ? "not started, dependency failed" : s.app;
   return `${lines(s.relation).join(" ")} | db ${s.db} | app ${app}${s.call ? ` | app to db: ${s.call}` : ""}`;

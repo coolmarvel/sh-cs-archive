@@ -53,7 +53,7 @@ export interface BackoffState {
 
 export type RestartState = LimitState | BackoffState;
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: RestartState): string {
   if (s.kind === "backoff")
     return `waits: ${s.delays.map((d) => `${d}s`).join(", ") || "none yet"}`;

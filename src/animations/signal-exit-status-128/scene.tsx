@@ -3,11 +3,11 @@
 // 시그널과 종료 상태: 128+N, 130, 137, 143 읽기 (레슨 signal-exit-status-128).
 import { scene } from "@/components/stage";
 import { FourBoxes } from "../linux-signals-and-defaults/four-boxes";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "시그널 종료 상태와 128+N", en: "Signal exit status & 128+N" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => (
     <FourBoxes
       s={s}

@@ -3,13 +3,13 @@
 // NAPT (NET-008): 공유기 안에 PC 마다 길이 하나씩 있고, 길의 양 끝이 안쪽 포트와 바깥 포트다. 패킷은 그 칸을 밟고 지나간다.
 // 넓은 쪽은 왼쪽에서 오른쪽으로, 좁은 쪽은 위에서 아래로 흐른다.
 import { Block, Cross, Device, Say, Wire, Zone, scene, type Point } from "@/components/stage";
-import { PC_IP, ROUTER_IP, describe, scenarios, type PcId, type Place } from "./frames";
+import { PC_IP, ROUTER_IP, scenarios, type PcId, type Place } from "./frames";
 
 const IDS: readonly PcId[] = ["A", "B"];
 
 export default scene(
   { ko: "NAPT: 같은 포트를 쓴 두 PC 를 가르는 법", en: "NAPT: telling two PCs on one port apart" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const pc: Record<PcId, Point> = {
       A: v.pick({ x: 130, y: 212 }, { x: 58, y: 52 }),

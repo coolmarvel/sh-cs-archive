@@ -20,7 +20,6 @@ import {
 import { cardHeight } from "@/components/stage/boards";
 import { aceText } from "../windows-acl/ace";
 import {
-  describe,
   outcome,
   scenarios,
   type DeskState,
@@ -310,7 +309,7 @@ export default scene(
     ko: "로그인할 때 적은 표와 그것을 지닌 프로그램",
     en: "Tokens from sign-in and the programs that carry them",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say: Words = (a, b) => (ko ? a : b);
     return s.view === "desk" ? desk(s, v, say) : list(s, v, say);

@@ -2,7 +2,7 @@
 
 // OSI 일곱 계층이 하는 일: 두꺼운 판 일곱 장이 쌓여 있고, 한 장씩 나오면 옆에서 그 층의 일을 작은 그림으로 보인다.
 import { Block, Device, Say, Wire, scene, type StageView } from "@/components/stage";
-import { LAYERS, describe, scenarios, type SevenState } from "./frames";
+import { LAYERS, scenarios, type SevenState } from "./frames";
 
 /** 바꿔 끼우는 두 층의 이름 */
 const LOW = {
@@ -205,6 +205,6 @@ function draw(s: SevenState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "OSI 일곱 계층이 하는 일", en: "What each of the seven OSI layers does" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

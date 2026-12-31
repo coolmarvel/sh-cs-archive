@@ -15,7 +15,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { PREFIX, describe, scenarios, type Role, type RowState, type SieveState } from "./frames";
+import { PREFIX, scenarios, type Role, type RowState, type SieveState } from "./frames";
 
 function Sieve({ s, v, ko }: { s: SieveState; v: StageView; ko: boolean }) {
   const x = (j: number) => spread(v.cx, 8, v.pick(66, 42), j);
@@ -279,6 +279,6 @@ function Row({ s, v, ko }: { s: RowState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "서브넷의 첫 주소와 끝 주소", en: "The first and last address of a subnet" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "sieve" ? Sieve({ s, v, ko }) : Row({ s, v, ko })),
 );

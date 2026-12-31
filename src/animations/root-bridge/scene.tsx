@@ -6,11 +6,11 @@ import { Block, Board, scene, type Point } from "@/components/stage";
 import { Ring, Words, crossing, ringPlaces } from "../switch-loop/ring-art";
 import { LINKS, SWITCHES, type SwitchId } from "../switch-loop/ring";
 import { ROOT_TONE, claim } from "./claim";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "루트 뽑기: 가장 작은 번호", en: "Electing the root: the smallest ID" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const at = ringPlaces(v);
     const tag = v.pick({ w: 132, h: 42 }, { w: 84, h: 28 });

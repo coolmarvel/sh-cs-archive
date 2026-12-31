@@ -2,7 +2,7 @@
 
 // 시작을 마친 때 (OS-010): 위의 세 지점을 server 가 차례로 지난다. 아래 화살표가 Type= 이 시작으로 치는 지점이다.
 import { Block, Cross, Pointer, Say, Wire, scene, type Tone } from "@/components/stage";
-import { COUNTS_AT, POINTS, describe, scenarios, type AppState, type TypeState } from "./frames";
+import { COUNTS_AT, POINTS, scenarios, type AppState, type TypeState } from "./frames";
 
 const APP_TONE: Record<AppState, Tone> = {
   inactive: "idle",
@@ -13,7 +13,7 @@ const APP_TONE: Record<AppState, Tone> = {
 
 export default scene(
   { ko: "Type=: 언제 시작을 마쳤다고 칠까", en: "Type=: when does it count as started" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const name = ko
       ? { fork: "프로세스 생김", exec: "프로그램 실행", ready: "준비 끝" }

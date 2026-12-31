@@ -13,7 +13,7 @@ import {
 } from "@/components/stage";
 import { MAP, type Id } from "../graph-dots-and-lines/graph";
 import { graphActors, mapPlace } from "../graph-dots-and-lines/graph-actors";
-import { describe, scenarios, type PathState } from "./frames";
+import { scenarios, type PathState } from "./frames";
 
 function draw(s: PathState, v: StageView, ko: boolean) {
   const w = v.pick(84, 54);
@@ -133,6 +133,6 @@ function draw(s: PathState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "온 곳을 적어 두고 거꾸로 따라가기", en: "Note where you came from, then follow it back" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

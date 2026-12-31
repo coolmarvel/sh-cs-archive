@@ -3,7 +3,7 @@
 // 다음 버스트 짐작하기 (OS-018). 칸 여덟 개에 실제 버스트 막대(청록)와 그때의 예측 알약(보라)을 함께 세운다.
 // 막대 높이와 알약 높이는 같은 눈금이라, 알약이 막대 꼭대기에서 멀수록 예측이 빗나간 것이다. 맨 위 알약은 이번 단계의 식.
 import { Block, Pill, Say, Zone, scene, type StageView } from "@/components/stage";
-import { BURSTS, describe, scenarios, type PredictState } from "./frames";
+import { BURSTS, scenarios, type PredictState } from "./frames";
 
 function actors(s: PredictState, v: StageView, ko: boolean) {
   const slots = BURSTS.length + 1;
@@ -91,6 +91,6 @@ export default scene(
     ko: "지수 평균으로 다음 버스트 짐작하기",
     en: "Guessing the next burst with an exponential average",
   },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

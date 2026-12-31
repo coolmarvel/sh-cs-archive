@@ -11,16 +11,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import {
-  CLEAN,
-  KEY,
-  LINES,
-  TEMP,
-  describe,
-  scenarios,
-  type LinesState,
-  type RestoreState,
-} from "./frames";
+import { CLEAN, KEY, LINES, TEMP, scenarios, type LinesState, type RestoreState } from "./frames";
 
 /** 장면에 적는 짧은 이름. 파일에는 긴 이름을 그대로 쓴다 */
 const SHORT = "HKCU\\Software\\App";
@@ -176,6 +167,6 @@ function Lines({ s, v, ko }: { s: LinesState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "내보내기와 가져오기", en: "Export and import" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "restore" ? Restore({ s, v, ko }) : Lines({ s, v, ko })),
 );

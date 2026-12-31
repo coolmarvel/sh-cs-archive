@@ -12,7 +12,6 @@ import {
   START,
   THREE,
   WRONG_GUESS,
-  describe,
   guess,
   scenarios,
   type AStarState,
@@ -141,6 +140,6 @@ function drawThree(s: AStarState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "남은 어림을 더해 찾기", en: "Searching with a guess of the rest" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "wrong" ? drawThree(s, v, ko) : drawField(s, v, ko)),
 );

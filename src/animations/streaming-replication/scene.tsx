@@ -4,7 +4,7 @@
 // 기록의 색: 주황은 주 서버에만 있는 것, 파랑은 대기 서버가 받은 것, 초록은 대기 서버가 다시 한 것 (DB-008).
 import { Block, Pill, Wire, scene, type StageView } from "@/components/stage";
 import { appServers, drawApp, type LineLook } from "./app-servers";
-import { describe, scenarios, type AskState, type LogState, type StreamingState } from "./frames";
+import { scenarios, type AskState, type LogState, type StreamingState } from "./frames";
 import { drawServers, drawTapes, serverName, twoServers } from "./two-servers";
 
 function drawLog(s: LogState, v: StageView, ko: boolean) {
@@ -96,6 +96,6 @@ function drawAsk(s: AskState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "로그를 보내 다른 서버에서 다시 하기", en: "Sending the log and redoing it elsewhere" },
-  { scenarios, describe },
+  { scenarios },
   (s: StreamingState, v, ko) => (s.kind === "log" ? drawLog(s, v, ko) : drawAsk(s, v, ko)),
 );

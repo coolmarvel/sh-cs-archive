@@ -4,7 +4,7 @@
 import { Board, scene, type StageView } from "@/components/stage";
 import { PRIORITY } from "../shared-gateway-address/frames";
 import { Lan } from "../shared-gateway-address/lan";
-import { describe, priority, scenarios, type BlindState, type Router } from "./frames";
+import { priority, scenarios, type BlindState, type Router } from "./frames";
 
 const NET = "10.1.0.0/24";
 
@@ -98,6 +98,6 @@ function draw(s: BlindState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "대표 게이트웨이가 모르는 것", en: "What the active gateway cannot see" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

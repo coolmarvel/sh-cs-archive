@@ -25,7 +25,7 @@ export const tail = (s: PrefixState) => lastByteBits(maskOf(s.prefix));
 /** 막대: /24 의 256개를 1 로 본 몫 */
 export const share = (s: PrefixState) => sizeOf(s.prefix) / sizeOf(24);
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: PrefixState): string {
   const mask = s.mask === "none" ? "mask not shown" : `mask ${maskText(s)} as ${s.mask}`;
   return `/${s.prefix} by ${s.view} | ${mask} | ${s.counted ? `${count(s)} addresses` : "not counted"}`;

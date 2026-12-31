@@ -9,7 +9,6 @@ import {
   TIMES,
   WAYS,
   cheapest,
-  describe,
   scenarios,
   type ChooseState,
   type Way,
@@ -327,7 +326,7 @@ const guess = (n: number, ko: boolean) =>
 
 export default scene(
   { ko: "세 방법 가운데 고르기", en: "Choosing one of three ways" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "race" ? race(s, v, ko) : s.view === "plan" ? plan(s, v, ko) : stale(s, v, ko),
 );

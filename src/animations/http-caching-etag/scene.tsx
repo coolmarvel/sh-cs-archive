@@ -2,14 +2,14 @@
 
 // 캐시와 조건부 요청: ETag, 304 장면 (NET-009).
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type CacheState } from "./frames";
+import { scenarios, type CacheState } from "./frames";
 
 export default scene(
   {
     ko: "HTTP 캐시 신선 기간, ETag 와 304, no-cache 대 no-store",
     en: "HTTP caching, ETag 304 and Cache-Control",
   },
-  { scenarios, describe },
+  { scenarios },
   (s: CacheState, v, ko) => {
     if (s.mode === "revalidate") {
       const is200 = s.step === "store-200";

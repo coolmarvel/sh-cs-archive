@@ -3,7 +3,7 @@
 // 기준으로 가르기 (DSA-005). 색은 group-actors 가 정한다. 회색은 아직 보지 않은 카드다.
 import { Pill, Pointer, scene, type StageView } from "@/components/stage";
 import { rowActors, slotX, type RowLook } from "../insertion-sort/card-actors";
-import { describe, input, scenarios, type PartitionState } from "./frames";
+import { input, scenarios, type PartitionState } from "./frames";
 import { GROUP_TONE, groupNames } from "./group-actors";
 
 function draw(s: PartitionState, v: StageView, ko: boolean) {
@@ -55,6 +55,6 @@ function draw(s: PartitionState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "기준보다 작은 것과 큰 것으로 가르기", en: "Splitting around a pivot" },
-  { scenarios, describe, input },
+  { scenarios, input },
   draw,
 );

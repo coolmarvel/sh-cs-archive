@@ -15,7 +15,6 @@ import {
   UNREAD,
   WORD,
   WORD_BYTES,
-  describe,
   scenarios,
   type BackState,
   type LostState,
@@ -232,7 +231,7 @@ function drawPatterns(s: PatternState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "깨진 글자 읽기", en: "Reading garbled text" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.kind === "back"
       ? drawBack(s, v, ko)

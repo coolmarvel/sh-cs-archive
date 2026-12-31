@@ -17,7 +17,6 @@ import {
   DLLS,
   HOST,
   LETTERS,
-  describe,
   listed,
   processes,
   scenarios,
@@ -200,6 +199,6 @@ function Group({ s, v, ko }: { s: GroupState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "껍데기 svchost.exe", en: "The shell svchost.exe" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "load" ? Load({ s, v, ko }) : Group({ s, v, ko })),
 );

@@ -3,7 +3,7 @@
 // 원형 버퍼: 앞에서 빼도 밀지 않는 큐 (DSA-010). 위 이름표는 다음에 꺼낼 칸(앞), 아래 이름표는 다음에 넣을 칸(뒤)이다.
 // 칸 아래를 도는 선은 마지막 칸의 다음이 0번이라는 뜻이다. 번호가 돌아온 단계에서 빛난다.
 import { Block, Pill, Pointer, Say, Wire, scene, spread, type StageView } from "@/components/stage";
-import { SLOTS, describe, scenarios, type RingState } from "./frames";
+import { SLOTS, scenarios, type RingState } from "./frames";
 
 function draw(s: RingState, v: StageView, ko: boolean) {
   const gap = v.pick(122, 56);
@@ -123,6 +123,6 @@ function draw(s: RingState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "배열을 돌려 쓰는 큐", en: "A queue that goes around an array" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

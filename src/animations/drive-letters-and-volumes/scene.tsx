@@ -14,7 +14,6 @@ import {
 } from "@/components/stage";
 import {
   CONTENT,
-  describe,
   scenarios,
   volumeName,
   type FolderState,
@@ -284,6 +283,6 @@ function Folder({ s, v, ko }: { s: FolderState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "드라이브 문자가 볼륨에 닿기까지", en: "From a drive letter to a volume" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "letters" ? Letters({ s, v, ko }) : Folder({ s, v, ko })),
 );

@@ -2,11 +2,11 @@
 
 // kill: 대상 지정(PID, -PGID, 0, -1)과 보낼 권한 (레슨 kill-targets-and-permissions).
 import { Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "kill 대상 지정과 권한 검사", en: "kill targets & permission rules" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) =>
     s.mode === "targets" ? (
       <Rooms

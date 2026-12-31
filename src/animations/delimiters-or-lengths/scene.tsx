@@ -17,7 +17,6 @@ import {
   CHUNKS,
   VALUES,
   cellsOf,
-  describe,
   lengths,
   lineOf,
   scenarios,
@@ -276,7 +275,7 @@ function drawChunk(s: ChunkState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "끝을 표시하기와 길이를 적기", en: "Marking the end or writing the length" },
-  { scenarios, describe },
+  { scenarios },
   (s: SplitState, v, ko) =>
     s.kind === "comma"
       ? drawComma(s, v, ko)

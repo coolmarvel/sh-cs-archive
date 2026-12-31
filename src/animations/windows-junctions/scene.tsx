@@ -3,7 +3,7 @@
 // 정션 (OS-025). 보라는 정션과 거기에 적힌 경로, 파랑은 짚은 칸, 초록은 연 것이다. 빨강과 가위표는 끊기거나 막힌 길, 점선은 없는 자리다.
 // 첫째와 셋째 장면은 위가 청한 경로, 가운데가 정션, 아래가 바꾼 경로다. 둘째 장면은 옛 자리의 폴더와 새 자리의 폴더다.
 import { Block, Cross, Pill, Wire, Zone, scene, type StageView } from "@/components/stage";
-import { NEW, OLD, describe, linkOf, outcome, scenarios, type MoveState } from "./frames";
+import { NEW, OLD, linkOf, outcome, scenarios, type MoveState } from "./frames";
 import { bar, rewriting, type Words } from "./rewrite";
 
 function move(s: MoveState, v: StageView, say: Words) {
@@ -132,7 +132,7 @@ function move(s: MoveState, v: StageView, say: Words) {
 
 export default scene(
   { ko: "폴더 자리에 놓은 표지판", en: "A signpost in place of a folder" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say: Words = (a, b) => (ko ? a : b);
     if (s.view === "move") return move(s, v, say);

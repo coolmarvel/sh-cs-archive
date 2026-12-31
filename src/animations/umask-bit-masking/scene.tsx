@@ -3,11 +3,11 @@
 // umask 비트 마스킹과 상속, 기본 ACL 예외 (레슨 umask-bit-masking).
 import { scene } from "@/components/stage";
 import { FourBoxes } from "../linux-signals-and-defaults/four-boxes";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "umask 비트 마스킹과 상속", en: "umask bitmasking & inheritance" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => (
     <FourBoxes
       s={s}

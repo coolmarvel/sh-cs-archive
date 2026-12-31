@@ -15,15 +15,7 @@ import {
   type Tone,
 } from "@/components/stage";
 import { FAR } from "../distance-vector/frames";
-import {
-  CELLS,
-  describe,
-  namesOf,
-  scenarios,
-  type Name,
-  type RumorState,
-  type Word,
-} from "./frames";
+import { CELLS, namesOf, scenarios, type Name, type RumorState, type Word } from "./frames";
 
 const NET = "10.9.0.0/24";
 const HAND: Record<Name, Tone> = { A: "active", B: "violet", C: "teal" };
@@ -269,6 +261,6 @@ export default scene(
     ko: "무한까지 세기: 끊긴 길이 되살아나는 소문",
     en: "Counting to infinity: a rumor revives a dead way",
   },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

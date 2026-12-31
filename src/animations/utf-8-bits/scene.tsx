@@ -24,7 +24,6 @@ import {
   SIZES,
   SMILE,
   STREAM,
-  describe,
   markOf,
   reached,
   runs,
@@ -278,7 +277,7 @@ function drawLost(s: LostState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "번호의 비트를 나눠 담기", en: "Splitting a number's bits" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.kind === "split"
       ? drawSplit(s, v)

@@ -4,7 +4,7 @@
 import { Zone, scene, type StageView, type Tone } from "@/components/stage";
 import { MAP, type Id } from "../graph-dots-and-lines/graph";
 import { graphActors, mapPlace } from "../graph-dots-and-lines/graph-actors";
-import { describe, scenarios, type RingState } from "./frames";
+import { scenarios, type RingState } from "./frames";
 import { queueActors } from "./queue-actors";
 
 function draw(s: RingState, v: StageView, ko: boolean) {
@@ -95,6 +95,6 @@ const RING_TONE: readonly Tone[] = ["idle", "teal", "violet", "focus"];
 
 export default scene(
   { ko: "가까운 곳부터 한 겹씩", en: "Nearest places first, one ring at a time" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

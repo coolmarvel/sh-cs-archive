@@ -14,7 +14,6 @@ import {
   CASES,
   LEGS,
   STAMPS,
-  describe,
   grown,
   legs,
   scenarios,
@@ -62,7 +61,7 @@ const chain = (sizes: readonly number[]) =>
 
 export default scene(
   { ko: "느린 칸 찾기", en: "Finding the slow part" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const pick = (pair: readonly [string, string]) => pair[ko ? 0 : 1];
     if (s.view === "compare")

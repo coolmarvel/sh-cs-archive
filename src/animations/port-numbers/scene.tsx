@@ -2,20 +2,11 @@
 
 // 포트 번호와 세 범위 (NET-013): 지붕 아래 세 층짜리 건물. 문마다 번호가 있고, 이름은 명부에 오른 것만 있다.
 import { Block, Device, Say, Zone, scene } from "@/components/stage";
-import {
-  DOORS,
-  FLOORS,
-  RANGES,
-  describe,
-  floorOf,
-  scenarios,
-  sizeOf,
-  type FloorId,
-} from "./frames";
+import { DOORS, FLOORS, RANGES, floorOf, scenarios, sizeOf, type FloorId } from "./frames";
 
 export default scene(
   { ko: "번호 붙은 문 65,536개", en: "65,536 numbered doors" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const NAME: Record<FloorId, string> = {
       system: ko ? "시스템 포트" : "System ports",

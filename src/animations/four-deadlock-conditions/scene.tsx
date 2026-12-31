@@ -13,7 +13,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { describe, scenarios, type CondKey, type CondStatus, type FourCondState } from "./frames";
+import { scenarios, type CondKey, type CondStatus, type FourCondState } from "./frames";
 
 const COND_ORDER: readonly CondKey[] = ["mutex", "hold", "nopreempt", "circular"];
 
@@ -252,6 +252,6 @@ function actors(s: FourCondState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "교착 상태의 네 조건", en: "The four conditions for deadlock" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

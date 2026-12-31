@@ -3,11 +3,11 @@
 // 특수 비트 setuid, setgid, sticky 와 s/S, t/T, 해제 규칙 (레슨 special-bits-suid-sgid-sticky).
 import { scene } from "@/components/stage";
 import { FourBoxes } from "../linux-signals-and-defaults/four-boxes";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "특수 비트 setuid, setgid, sticky", en: "Special bits: setuid, setgid, sticky" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => (
     <FourBoxes
       s={s}

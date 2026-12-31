@@ -14,7 +14,7 @@ import {
   type StageView,
 } from "@/components/stage";
 import { hex } from "@/lib/bytes";
-import { BYTES, describe, scenarios, type LengthState, type WallState } from "./frames";
+import { BYTES, scenarios, type LengthState, type WallState } from "./frames";
 
 function Wall({ s, v, ko }: { s: WallState; v: StageView; ko: boolean }) {
   const locale = ko ? "ko" : "en";
@@ -200,6 +200,6 @@ function Lengths({ s, v, ko }: { s: LengthState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "IPv4 헤더 20바이트 읽기", en: "Reading the 20 bytes of an IPv4 header" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "wall" ? Wall({ s, v, ko }) : Lengths({ s, v, ko })),
 );

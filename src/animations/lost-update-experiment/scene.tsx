@@ -8,7 +8,6 @@ import { Block, Pill, Say, scene, type StageView, type Tone } from "@/components
 import {
   WHO,
   clashed,
-  describe,
   lost,
   scenarios,
   totalDone,
@@ -133,6 +132,6 @@ export default scene(
     ko: "언제 증가를 잃나: 시간 조각과 CPU 수",
     en: "When increments get lost: time slices and CPU count",
   },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

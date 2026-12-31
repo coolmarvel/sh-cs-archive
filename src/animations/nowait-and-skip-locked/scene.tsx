@@ -2,7 +2,7 @@
 
 // 위가 할 일, 아래가 일꾼이다. 파랑이 새 일, 주황이 붙든 쪽과 붙들린 일, 빨강이 기다림과 오류, 초록이 끝난 일이다 (DB-006).
 import { Block, Pill, Say, scene, spread, type StageView, type Tone } from "@/components/stage";
-import { describe, scenarios, type QueueState } from "./frames";
+import { scenarios, type QueueState } from "./frames";
 
 function draw(s: QueueState, v: StageView, ko: boolean) {
   const n = s.items.length;
@@ -99,6 +99,6 @@ function draw(s: QueueState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "붙들린 줄을 만났을 때", en: "Meeting a row that is held" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

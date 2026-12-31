@@ -2,11 +2,11 @@
 
 // 파이프: 셸의 연결, EOF, SIGPIPE, 버퍼 막힘 (레슨 unix-pipes-eof-and-sigpipe).
 import { Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "파이프 연결, EOF 조건, 그리고 SIGPIPE", en: "Pipe wiring, EOF rule & SIGPIPE" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     if (s.mode === "wire-eof") {
       const piped = s.step === 1 || s.step === 2;

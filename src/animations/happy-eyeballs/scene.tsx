@@ -3,7 +3,7 @@
 // 해피 아이볼스 (NET-018): 왼쪽(좁은 화면은 줄 위)이 한 이름의 두 주소, 옆의 두 줄이 시간이다.
 // 막대는 연결을 청한 때에 시작해 답이 온 때에 끝난다. 아래의 이름표가 지금 시각이다.
 import { Block, Board, Pill, Pointer, Say, Wire, Zone, scene, type Tone } from "@/components/stage";
-import { ADDRESS, HOST, MEASURED, NEAR, PATHS, describe, scenarios } from "./frames";
+import { ADDRESS, HOST, MEASURED, NEAR, PATHS, scenarios } from "./frames";
 import { HEAD_START, race, type Bar, type Family } from "./race";
 
 const FAMILIES = ["six", "four"] as const;
@@ -12,7 +12,7 @@ const TONE: Record<Bar["state"], Tone> = { asking: "active", open: "done", shut:
 
 export default scene(
   { ko: "먼저 열리는 연결", en: "Whichever opens first" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const family: Record<Family, string> = { six: "IPv6", four: "IPv4" };
     const name = v.pick(18, 12.5);

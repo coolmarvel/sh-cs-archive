@@ -20,7 +20,6 @@ import {
   QUEUE,
   W_MAX,
   cubic,
-  describe,
   reno,
   scenarios,
   type CurveState,
@@ -269,6 +268,6 @@ function Pipe({ s, v, ko }: { s: PipeState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "손실로 재는 CUBIC, 속도를 재는 BBR", en: "CUBIC waits for loss, BBR measures" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "curve" ? <Curve s={s} v={v} ko={ko} /> : <Pipe s={s} v={v} ko={ko} />),
 );

@@ -5,7 +5,7 @@ import { Block, Pill, SEAT, Say, Shelf, Wire, scene, spread } from "@/components
 import type { StageView, Tone } from "@/components/stage";
 import { LEVELS, treeActors } from "../repeated-subproblems/tree-actors";
 import { TOP, ways } from "../repeated-subproblems/stairs";
-import { describe, scenarios, type MemoState } from "./frames";
+import { scenarios, type MemoState } from "./frames";
 
 type Of<V extends MemoState["view"]> = Extract<MemoState, { view: V }>;
 
@@ -272,7 +272,7 @@ function limit(s: Of<"limit">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "답을 적어 두고 꺼내 쓰기", en: "Writing answers down and reading them back" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "notes" ? notes(s, v, ko) : s.view === "wait" ? wait(s, v, ko) : limit(s, v, ko),
 );

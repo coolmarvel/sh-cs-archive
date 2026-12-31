@@ -2,14 +2,14 @@
 
 // IPv6 조각화 장면 (NET-012): 라우터 Packet Too Big 뒤 출발지 직접 분할(1232+228)과 IPv4 비교.
 import { Cards, Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type V6FragState } from "./frames";
+import { scenarios, type V6FragState } from "./frames";
 
 export default scene(
   {
     ko: "IPv6 조각화: 출발지 직접 분할과 IPv4 비교",
     en: "IPv6 fragmentation: source-only splitting vs IPv4",
   },
-  { scenarios, describe },
+  { scenarios },
   (s: V6FragState, v, ko) => {
     if (s.mode === "source") {
       const isSend = s.step === "v6-send";

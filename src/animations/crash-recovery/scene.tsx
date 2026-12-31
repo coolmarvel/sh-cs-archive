@@ -22,7 +22,6 @@ import {
   tapeFloors,
 } from "@/animations/checkpoint/tape-floors";
 import {
-  describe,
   scenarios,
   type RecoveryState,
   type RedoState,
@@ -356,7 +355,7 @@ function drawUndone(s: UndoneState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "로그로 되살리기", en: "Bringing it back from the log" },
-  { scenarios, describe },
+  { scenarios },
   (s: RecoveryState, v, ko) =>
     s.kind === "redo"
       ? drawRedoing(s, v, ko)

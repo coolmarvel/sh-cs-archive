@@ -2,11 +2,11 @@
 
 // rm 이 지우는 것: unlink 와 열린 채 지운 파일 (레슨 unlink-and-deleted-open-files).
 import { Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "열린 채 지운 파일: df 대 du 와 회수", en: "Deleted open files: df vs du & reclaim" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) =>
     s.mode === "df-vs-du" ? (
       <Rooms

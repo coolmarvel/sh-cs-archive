@@ -19,7 +19,6 @@ import {
   MINE,
   SHARED,
   TARGETS,
-  describe,
   found,
   isTree,
   resolve,
@@ -277,6 +276,6 @@ function Caller({ s, v, ko }: { s: CallerState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "이름이 가리키는 곳", en: "Where the names point" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "names" ? Names({ s, v, ko }) : Caller({ s, v, ko })),
 );

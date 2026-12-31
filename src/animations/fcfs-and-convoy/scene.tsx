@@ -4,12 +4,12 @@
 // 작업마다 도착, 버스트, 대기, 끝 시각 표.
 import { scene } from "@/components/stage";
 import { schedActors } from "../scheduling-metrics/parts";
-import { describe, scenarios, type FcfsState } from "./frames";
+import { scenarios, type FcfsState } from "./frames";
 
 const COLS = ["arrival", "burst", "waited", "finish"] as const;
 
 export default scene(
   { ko: "FCFS: 먼저 온 순서대로 끝까지", en: "FCFS: first come, run to the end" },
-  { scenarios, describe },
+  { scenarios },
   (s: FcfsState, v, ko) => schedActors(s, v, ko, { cols: COLS }),
 );

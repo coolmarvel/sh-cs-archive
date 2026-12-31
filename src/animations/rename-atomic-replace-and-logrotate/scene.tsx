@@ -2,14 +2,14 @@
 
 // 이름 바꾸기와 바꿔치기: rename, current 배포, 로그 교체 (레슨 rename-atomic-replace-and-logrotate).
 import { Rooms, scene, type Tone } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 /** 이 단계에서 바뀐 칸 */
 const isNow = (tone: Tone) => tone === "focus" || tone === "done" || tone === "danger";
 
 export default scene(
   { ko: "로그 교체와 원자적 바꿔치기", en: "Log rotation & atomic replace" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) =>
     s.mode === "logrotate" ? (
       <Rooms

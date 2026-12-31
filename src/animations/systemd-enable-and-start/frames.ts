@@ -47,7 +47,7 @@ export interface EnableState extends Machine {
   touched: "disk" | "memory" | null;
 }
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: EnableState): string {
   return `${s.command ?? "no command"}${s.refused ? " (refused)" : ""} | disk: ${s.masked ? "masked" : s.linked ? "link in multi-user.target.wants" : "no link"} | memory: ${s.off ? "power off" : s.running ? "server running" : "not running"}`;
 }

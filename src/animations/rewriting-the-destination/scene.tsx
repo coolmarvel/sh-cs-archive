@@ -12,11 +12,11 @@ import {
   type Point,
   type Tone,
 } from "@/components/stage";
-import { SERVICE, describe, scenarios, type Spot } from "./frames";
+import { SERVICE, scenarios, type Spot } from "./frames";
 
 export default scene(
   { ko: "받는 주소를 고쳐 넘기기", en: "Rewriting the destination" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     // R 이 없는 시나리오는 그만큼 위로 올려 가운데를 맞춘다
     const up = s.side ? 0 : v.pick(66, 46);

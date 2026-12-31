@@ -15,7 +15,6 @@ import {
 import {
   CALENDAR,
   CRONTAB,
-  describe,
   lengthOf,
   offset,
   picks,
@@ -247,6 +246,6 @@ function Month({ s, v, ko }: { s: MonthState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "OnCalendar 의 달력 식", en: "Calendar expressions in OnCalendar=" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "move" ? Move({ s, v, ko }) : Month({ s, v, ko })),
 );

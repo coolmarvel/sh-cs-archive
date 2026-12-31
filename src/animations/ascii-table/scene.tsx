@@ -19,7 +19,6 @@ import {
   COLUMNS,
   cellOf,
   changed,
-  describe,
   lettersIn,
   nameOf,
   reached,
@@ -346,7 +345,7 @@ function drawScreen(s: ScreenState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "128글자의 표", en: "The table of 128 characters" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.kind === "find"
       ? drawFind(s, v, ko)

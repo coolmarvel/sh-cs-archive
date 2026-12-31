@@ -3,11 +3,11 @@
 // 듣는 소켓과 연결 소켓 (NET-013): 아래 줄의 왼쪽이 접수 창구(듣는 소켓), 오른쪽 셋이 손님마다의 상담 창구다.
 // 연결 소켓은 접수 창구에서 나와 제 손님 아래로 미끄러져 간다.
 import { Block, Cross, Device, Pill, Say, Wire, Zone, scene, type Point } from "@/components/stage";
-import { GUESTS, PORT, describe, scenarios, type Guest } from "./frames";
+import { GUESTS, PORT, scenarios, type Guest } from "./frames";
 
 export default scene(
   { ko: "맞는 소켓 하나, 맡는 소켓 여럿", en: "One socket greets, many serve" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const desk = v.pick({ x: 182, y: 366 }, { x: 70, y: 336 });
     const deskSize = v.pick({ w: 204, h: 148 }, { w: 104, h: 118 });

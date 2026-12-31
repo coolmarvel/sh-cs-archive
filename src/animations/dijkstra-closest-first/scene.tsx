@@ -6,7 +6,7 @@ import type { Id } from "../graph-dots-and-lines/graph";
 import { TOWN_SIDE, roadActors, townPlace } from "../weighted-paths/road-actors";
 import { TOWN } from "../weighted-paths/roads";
 import { clockActors } from "./clock-actors";
-import { describe, mapOf, scenarios, type ClosestState } from "./frames";
+import { mapOf, scenarios, type ClosestState } from "./frames";
 
 const toneOf =
   (s: ClosestState) =>
@@ -105,6 +105,6 @@ function drawClock(s: ClosestState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "가장 가까운 곳부터 확정하기", en: "Settling the closest place first" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "clock" ? drawClock(s, v, ko) : drawMap(s, v, ko)),
 );

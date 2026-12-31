@@ -8,11 +8,11 @@ import { claim } from "../root-bridge/claim";
 import { MEASURED as WAITED } from "../stp-waiting/frames";
 import { Ring, Words, crossing, ringPlaces, route, type Word } from "../switch-loop/ring-art";
 import type { Port } from "../switch-loop/ring";
-import { UNDER, describe, scenarios, type Job, type Talk } from "./frames";
+import { UNDER, scenarios, type Job, type Talk } from "./frames";
 
 export default scene(
   { ko: "RSTP: 기다리지 않고 묻는다", en: "RSTP: asking instead of waiting" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const at = ringPlaces(v);
     const role = roleName(ko);

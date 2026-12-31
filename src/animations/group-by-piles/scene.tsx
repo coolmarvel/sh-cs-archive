@@ -4,7 +4,7 @@
 import { Pill, scene } from "@/components/stage";
 import type { StageView } from "@/components/stage";
 import { ORDERS, type Order } from "@/animations/join-pairs-rows/shop";
-import { GUESTS, byBoth, byCustomer, byHow, describe, scenarios, type PilesState } from "./frames";
+import { GUESTS, byBoth, byCustomer, byHow, scenarios, type PilesState } from "./frames";
 import { customerText, groupBy, sumPrice, type Group, type Key } from "./groups";
 import { drawPiles, pileLayout, type Item, type Pile } from "./piles";
 
@@ -132,7 +132,7 @@ function columns(s: Of<"columns">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "이름표가 같은 주문끼리 담기", en: "Sorting orders into piles" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "customer"
       ? customer(s, v, ko)

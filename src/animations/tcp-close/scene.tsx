@@ -2,11 +2,11 @@
 
 // FIN: 연결 끊기 (NET-001): 방향마다 관이 하나. FIN 은 관을 지나가 그 끝에 마개로 남고, 확인이 오면 관이 닫힌다.
 import { Block, Device, Pill, Wire, Zone, scene } from "@/components/stage";
-import { describe, scenarios, type Who } from "./frames";
+import { scenarios, type Who } from "./frames";
 
 export default scene(
   { ko: "길은 둘, 닫는 것도 따로", en: "Two pipes, closed one by one" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const device = {
       client: v.pick({ x: 120, y: 236 }, { x: 72, y: 66 }),

@@ -12,7 +12,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { accept, describe, scenarios, type PlacesState, type ReloadState } from "./frames";
+import { accept, scenarios, type PlacesState, type ReloadState } from "./frames";
 
 function Places({ s, v, ko }: { s: PlacesState; v: StageView; ko: boolean }) {
   const y = (i: number) => v.pick(112 + i * 152, 74 + i * 134);
@@ -232,6 +232,6 @@ function Reload({ s, v, ko }: { s: ReloadState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "crontab 이 사는 세 곳", en: "Three places for a crontab" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "places" ? Places({ s, v, ko }) : Reload({ s, v, ko })),
 );

@@ -3,7 +3,7 @@
 // 유닛의 상태 (OS-010): 왼쪽 줄이 멈춤, 가운데 줄이 옮겨 가는 중, 오른쪽이 돌고 있음.
 // app.service 가 자리를 옮겨 다니고, 이번에 지나온 길만 불이 켜진다.
 import { Block, Wire, scene, type Point, type Tone } from "@/components/stage";
-import { PATHS, describe, scenarios, statusLine, type Active } from "./frames";
+import { PATHS, scenarios, statusLine, type Active } from "./frames";
 
 const TONE: Record<Active, Tone> = {
   inactive: "idle",
@@ -16,7 +16,7 @@ const STATES = Object.keys(TONE) as Active[];
 
 export default scene(
   { ko: "유닛의 상태: ACTIVE 와 SUB", en: "Unit states: ACTIVE and SUB" },
-  { scenarios, describe },
+  { scenarios },
   (s, v) => {
     const at: Record<Active, Point> = {
       inactive: v.pick({ x: 180, y: 228 }, { x: 64, y: 186 }),

@@ -13,7 +13,7 @@ import {
   type Point,
   type StageView,
 } from "@/components/stage";
-import { LINKS, NAMES, describe, scenarios, type MapState, type Name, type Place } from "./frames";
+import { LINKS, NAMES, scenarios, type MapState, type Name, type Place } from "./frames";
 
 const NET = "10.4.0.0/24";
 
@@ -209,6 +209,6 @@ function draw(s: MapState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "링크 상태: 모두가 같은 지도를 갖는다", en: "Link state: everyone holds the same map" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

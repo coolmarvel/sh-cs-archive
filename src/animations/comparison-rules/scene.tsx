@@ -12,7 +12,7 @@ import {
   type Tone,
 } from "@/components/stage";
 import { nameOf } from "../insertion-sort/cards";
-import { describe, scenarios, type Link, type RuleState } from "./frames";
+import { scenarios, type Link, type RuleState } from "./frames";
 
 const WORDS: Record<Link["verdict"], { ko: string; en: string }> = {
   fits: { ko: "규칙대로", en: "fits" },
@@ -93,6 +93,6 @@ function draw(s: RuleState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "앞뒤를 정하는 규칙", en: "Rules that decide who goes first" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

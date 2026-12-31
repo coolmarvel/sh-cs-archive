@@ -12,7 +12,6 @@ import {
   TABLE_PAGES,
   WANTED,
   amountOf,
-  describe,
   scenarios,
   sum,
   type CoverState,
@@ -207,6 +206,6 @@ function draw(s: CoverState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "표에 가지 않고 답하는 색인", en: "An index that answers without the table" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

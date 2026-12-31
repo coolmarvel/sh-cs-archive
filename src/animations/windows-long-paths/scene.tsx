@@ -17,7 +17,6 @@ import {
   LIMIT,
   LONG,
   counted,
-  describe,
   opens,
   scenarios,
   type LengthState,
@@ -279,6 +278,6 @@ function Switches({ s, v, ko }: { s: SwitchState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "260자의 벽과 지나가는 길", en: "The wall at 260 and ways past it" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "length" ? Length({ s, v, ko }) : Switches({ s, v, ko })),
 );

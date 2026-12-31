@@ -18,7 +18,6 @@ import {
   LINKS,
   ME,
   OWNER,
-  describe,
   scenarios,
   shortest,
   type Asn,
@@ -276,6 +275,6 @@ export default scene(
     ko: "경로 벡터: 지나온 네트워크의 번호를 모두 적는다",
     en: "Path vector: every network on the way is written down",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "map" ? <Map s={s} v={v} ko={ko} /> : <Inside s={s} v={v} ko={ko} />),
 );

@@ -13,7 +13,7 @@ import {
   spread,
   type Point,
 } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 const SLOTS = 8;
 /** 장부 칸 수 (창의 가장 큰 값) */
@@ -21,7 +21,7 @@ const CELLS = 11;
 
 export default scene(
   { ko: "길을 비우지 않고 고치기", en: "Repairing without emptying the road" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const gap = v.pick(72, 44);
     const size = v.pick(58, 37);

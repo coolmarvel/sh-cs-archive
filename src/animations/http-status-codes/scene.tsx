@@ -2,14 +2,14 @@
 
 // 상태 코드와 404 다루기 장면 (NET-009).
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type StatusState } from "./frames";
+import { scenarios, type StatusState } from "./frames";
 
 export default scene(
   {
     ko: "HTTP 상태 코드 다섯 종류와 404 를 받은 도구 비교",
     en: "HTTP status classes and how clients handle a 404",
   },
-  { scenarios, describe },
+  { scenarios },
   (s: StatusState, v, ko) => {
     if (s.mode === "codes") {
       const isCls = s.step === "classes";

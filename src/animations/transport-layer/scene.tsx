@@ -3,11 +3,11 @@
 // 전송 계층 (NET-003): 컴퓨터 한 대가 문 셋 달린 건물이다. 패킷은 세 조각(IP 주소, 포트, 데이터)이 붙어 오고,
 // IP 조각은 문 앞에서 할 일을 마치고 떨어진다. 포트 조각이 갈래길 하나를 켠다.
 import { Block, Device, Pill, Wire, Zone, scene, type Point } from "@/components/stage";
-import { MACHINE_IP, PROGRAMS, describe, scenarios, type ProgramId } from "./frames";
+import { MACHINE_IP, PROGRAMS, scenarios, type ProgramId } from "./frames";
 
 export default scene(
   { ko: "포트가 프로그램을 찾는다", en: "The port finds the program" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const NAME: Record<ProgramId, string> = {
       chat: ko ? "채팅 서버" : "Chat server",

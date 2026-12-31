@@ -13,7 +13,7 @@ import {
   type Point,
   type Tone,
 } from "@/components/stage";
-import { HOSTS, OTHERS, describe, scenarios, type HostId } from "./frames";
+import { HOSTS, OTHERS, scenarios, type HostId } from "./frames";
 
 const PACKET_TONE: Record<"question" | "answer" | "data", Tone> = {
   question: "focus",
@@ -23,7 +23,7 @@ const PACKET_TONE: Record<"question" | "answer" | "data", Tone> = {
 
 export default scene(
   { ko: "ARP: 이 IP 를 쓰는 분?", en: "ARP: who has this IP?" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const p = s.packet;
     const a = v.pick({ x: 178, y: 392 }, { x: 200, y: 168 });

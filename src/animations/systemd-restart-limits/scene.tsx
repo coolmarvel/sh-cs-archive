@@ -14,15 +14,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import {
-  BACKOFF,
-  BURST,
-  INTERVAL,
-  describe,
-  scenarios,
-  type BackoffState,
-  type LimitState,
-} from "./frames";
+import { BACKOFF, BURST, INTERVAL, scenarios, type BackoffState, type LimitState } from "./frames";
 
 const TONE: Record<LimitState["service"], Tone> = {
   stopped: "idle",
@@ -217,6 +209,6 @@ function Backoff({ s, v, ko }: { s: BackoffState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "다시 띄우기: 10초에 다섯 번까지", en: "Restarting: five starts in ten seconds" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "limit" ? Limit({ s, v, ko }) : Backoff({ s, v, ko })),
 );

@@ -3,11 +3,11 @@
 // 연결을 가르는 네 값 (NET-013): 왼쪽 큰 상자가 모든 소켓이 함께 쓰는 값, 오른쪽 줄마다 소켓 하나다.
 // 조각의 네 칸은 줄의 칸과 세로로 줄을 맞춰 내려오고, 맞지 않는 줄은 흐려진다.
 import { Block, Say, scene, spread } from "@/components/stage";
-import { PC1, SERVER, describe, scenarios, type Sock } from "./frames";
+import { PC1, SERVER, scenarios, type Sock } from "./frames";
 
 export default scene(
   { ko: "네 값이 모두 같아야 같은 연결", en: "The same connection only if all four match" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const NAME = (k: Sock) =>
       k.peer ? (ko ? `소켓 ${k.id}` : `Socket ${k.id}`) : ko ? "듣는 소켓" : "Listening";

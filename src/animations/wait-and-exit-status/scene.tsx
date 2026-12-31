@@ -25,7 +25,6 @@ import {
   WIFSTOPPED,
   WSTOPSIG,
   WTERMSIG,
-  describe,
   hex,
   scenarios,
   type WaitState,
@@ -270,6 +269,6 @@ function bitsActors(s: Bits, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "waitpid 와 상태 값 16비트", en: "waitpid and the 16-bit status" },
-  { scenarios, describe },
+  { scenarios },
   (s: WaitState, v, ko) => (s.mode === "reap" ? reapActors(s, v, ko) : bitsActors(s, v, ko)),
 );

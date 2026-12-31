@@ -21,7 +21,6 @@ import {
   TRIALS,
   TWO,
   VICTIM,
-  describe,
   passes,
   scenarios,
   type Line,
@@ -347,6 +346,6 @@ const draw = (s: ReverseState, v: StageView, ko: boolean) =>
 
 export default scene(
   { ko: "온 길을 거꾸로 따져 보기", en: "Checking the way back" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

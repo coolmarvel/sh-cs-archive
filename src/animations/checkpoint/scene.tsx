@@ -15,7 +15,6 @@ import {
 } from "@/components/stage";
 import {
   CHANGES,
-  describe,
   scenarios,
   type CheckpointState,
   type LogItem,
@@ -184,6 +183,6 @@ function drawRate(s: RateState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "로그의 어디부터 다시 하나", en: "Where in the log to start again" },
-  { scenarios, describe },
+  { scenarios },
   (s: CheckpointState, v, ko) => (s.kind === "one" ? drawOne(s, v, ko) : drawRate(s, v, ko)),
 );

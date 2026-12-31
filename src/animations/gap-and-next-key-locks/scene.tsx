@@ -2,7 +2,7 @@
 
 // 초록이 예약, 점선이 줄 사이의 틈, 주황이 T1 과 T1 이 잠근 곳, 빨강이 기다리는 쪽, 파랑이 기다리지 않는 쪽이다 (DB-006).
 import { Block, Pill, Say, Wire, Zone, scene, type StageView } from "@/components/stage";
-import { HOURS, TABLE, describe, gapOf, numberOf, scenarios, type GapState } from "./frames";
+import { HOURS, TABLE, gapOf, numberOf, scenarios, type GapState } from "./frames";
 
 /** 갈 곳의 차례로 늘어놓고, 겹치지 않게 벌리면서 무대 안에 둔다 */
 function settle(targets: readonly number[], pitch: number, lo: number, hi: number) {
@@ -170,6 +170,6 @@ function draw(s: GapState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "줄과 줄 사이의 틈을 잠그기", en: "Locking the gaps between rows" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

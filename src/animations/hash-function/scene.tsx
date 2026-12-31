@@ -3,7 +3,7 @@
 // 해시 함수 (DSA-006). 보라가 표 밖의 키와 지금 계산하는 키, 주황이 계산, 빨강이 몰린 칸이다.
 import { Pill, scene, type StageView } from "@/components/stage";
 import { calcActors, shapeOf, tableActors, waitingActors } from "../hash-table-slots/hash-actors";
-import { describe, scenarios, type FunctionState } from "./frames";
+import { scenarios, type FunctionState } from "./frames";
 
 function draw(s: FunctionState, v: StageView, ko: boolean) {
   const shape = shapeOf(v, { links: s.links, max: v.pick(120, 84) });
@@ -45,6 +45,6 @@ function draw(s: FunctionState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "같은 키, 다른 계산", en: "Same keys, different calculations" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

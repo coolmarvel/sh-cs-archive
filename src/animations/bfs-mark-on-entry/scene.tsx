@@ -15,7 +15,7 @@ import {
 import { queueActors } from "../bfs-ring-by-ring/queue-actors";
 import { MAP, type Id } from "../graph-dots-and-lines/graph";
 import { graphActors, mapPlace } from "../graph-dots-and-lines/graph-actors";
-import { FLOOD, describe, scenarios, type Entry, type MarkState } from "./frames";
+import { FLOOD, scenarios, type Entry, type MarkState } from "./frames";
 
 function drawQueue(s: MarkState, v: StageView, ko: boolean) {
   const w = v.pick(72, 50);
@@ -142,6 +142,6 @@ function drawFlood(s: MarkState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "언제 표시하느냐에 달린 줄의 길이", en: "When you mark decides how long the queue gets" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "flood" ? drawFlood(s, v, ko) : drawQueue(s, v, ko)),
 );

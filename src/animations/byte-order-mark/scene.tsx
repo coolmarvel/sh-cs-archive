@@ -25,7 +25,6 @@ import {
   SCRIPT,
   WANTED,
   cellOf,
-  describe,
   fileOf,
   same,
   scenarios,
@@ -344,7 +343,7 @@ function drawTable(s: TableState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "글 앞의 표시 BOM", en: "The BOM in front of a text" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.kind === "order"
       ? drawOrder(s, v, ko)

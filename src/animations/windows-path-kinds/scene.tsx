@@ -2,15 +2,7 @@
 
 // 경로의 앞부분이 기준을 정한다 (OS-003). 위가 적은 경로, 가운데가 기준이 되는 자리의 목록, 아래가 붙인 결과다.
 import { Block, Board, Device, Pill, Say, Wire, scene, type StageView } from "@/components/stage";
-import {
-  ASKED,
-  PLACES,
-  describe,
-  prefixLength,
-  scenarios,
-  type ShapeState,
-  type ShellState,
-} from "./frames";
+import { ASKED, PLACES, prefixLength, scenarios, type ShapeState, type ShellState } from "./frames";
 import type { PathKind, Places } from "./model";
 
 const KIND_NAME: Record<PathKind, { ko: string; en: string }> = {
@@ -288,6 +280,6 @@ function Shell({ s, v, ko }: { s: ShellState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "경로 앞에 무엇이 붙나", en: "What is put in front of a path" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "shape" ? Shape({ s, v, ko }) : Shell({ s, v, ko })),
 );

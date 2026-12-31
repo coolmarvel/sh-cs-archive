@@ -16,7 +16,6 @@ import {
   TEXT,
   WANTED,
   WAYS,
-  describe,
   hex,
   read,
   scenarios,
@@ -181,6 +180,6 @@ function Num({ s, v, ko }: { s: NumberState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "종류가 정하는 것", en: "What the type decides" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "text" ? Text({ s, v, ko }) : Num({ s, v, ko })),
 );

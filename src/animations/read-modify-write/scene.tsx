@@ -15,17 +15,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import {
-  LISTING,
-  WHO,
-  describe,
-  lost,
-  scenarios,
-  type Op,
-  type RmwState,
-  type Th,
-  type Who,
-} from "./frames";
+import { LISTING, WHO, lost, scenarios, type Op, type RmwState, type Th, type Who } from "./frames";
 
 const STATE_LABEL: Record<Th["state"], [string, string]> = {
   run: ["CPU", "CPU"],
@@ -214,6 +204,6 @@ export function actors(s: RmwState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "count = count + 1 의 세 걸음", en: "The three steps of count = count + 1" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

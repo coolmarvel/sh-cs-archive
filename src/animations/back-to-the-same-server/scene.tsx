@@ -4,11 +4,11 @@
 import { Block, Cross, Device, Pill, Wire, Zone, scene, type Tone } from "@/components/stage";
 import { SERVERS } from "../taking-a-server-out/frames";
 import { BalancerSign, Road, Store, Visitor, hallAt } from "../taking-a-server-out/hall";
-import { describe, known, scenarios } from "./frames";
+import { known, scenarios } from "./frames";
 
 export default scene(
   { ko: "지난번 그 서버로", en: "Back to the same server" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const pc = v.pick(58, 42);
     const drop = v.pick(44, 34);

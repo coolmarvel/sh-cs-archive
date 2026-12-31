@@ -9,7 +9,6 @@ import {
   PACKS,
   PARTS,
   PATHS,
-  describe,
   orphans,
   scenarios,
   type FilesState,
@@ -131,7 +130,7 @@ export default scene(
     ko: "remove, purge, autoremove 가 지우는 것",
     en: "What remove, purge and autoremove take away",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say: Words = (a, b) => (ko ? a : b);
     return (

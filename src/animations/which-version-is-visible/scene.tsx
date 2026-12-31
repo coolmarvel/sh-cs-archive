@@ -11,7 +11,7 @@ import {
   fateText,
   type Tile,
 } from "../row-versions/version-actors";
-import { describe, scenarios, type Noted, type PickState } from "./frames";
+import { scenarios, type Noted, type PickState } from "./frames";
 
 const NOTED: Readonly<Record<Noted, { tone: Tone; ko: string; en: string }>> = {
   done: { tone: "teal", ko: "끝남", en: "done" },
@@ -92,6 +92,6 @@ function draw(s: PickState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "스냅숏으로 버전 고르기", en: "Choosing versions with a snapshot" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

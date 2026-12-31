@@ -3,7 +3,7 @@
 // 조건 변수: 잠금을 놓고 잠들기 (레슨 condition-variable-basics).
 // 밖 / m 대기, 방(잠금 m 을 쥔 스레드와 함께 쓰는 item), 조건 대기열 cv. 아래 알약은 이번 단계의 사건이다.
 import { Places, scene, type Thing, type Tone } from "@/components/stage";
-import { describe, scenarios, WHOS, type CvBasicsState, type Spot, type Who } from "./frames";
+import { scenarios, WHOS, type CvBasicsState, type Spot, type Who } from "./frames";
 
 function toneOf(s: CvBasicsState, w: Who): Tone {
   const spot = s.spot[w];
@@ -47,7 +47,7 @@ function verdict(s: CvBasicsState, ko: boolean): { text: string; tone: Tone } {
 
 export default scene(
   { ko: "조건 변수: 잠금을 놓고 잠들기", en: "Condition variables: releasing the lock to sleep" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     const asleep = s.spot.C === "cv";
     const notes: Record<Spot, string | undefined> = {

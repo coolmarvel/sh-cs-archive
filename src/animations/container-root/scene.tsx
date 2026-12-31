@@ -3,11 +3,11 @@
 // 컨테이너의 root (OS-022): 왼쪽이 컨테이너 안에서 보이는 사용자, 가운데가 디스크에 적힌 번호, 오른쪽이 밖에서 보이는 임자다.
 // 아래 표가 안의 번호를 밖의 번호로 옮긴다(/proc/self/uid_map 그대로). 주황이 방금 쓴 줄이다.
 import { Block, Board, Cross, Pill, Wire, Zone, lay, scene, type Tone } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "안의 번호가 디스크와 밖에서 읽히는 길", en: "How an inside number reads outside" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say = (a: string, b: string) => (ko ? a : b);
     const [inside, disk, outside] = lay(

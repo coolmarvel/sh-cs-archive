@@ -16,7 +16,7 @@ import {
   type Truth,
 } from "../join-pairs-rows/shop";
 import { drawTable, link, rowsHeight, type Table } from "../join-pairs-rows/shop-actors";
-import { describe, listOf, lookFor, notIn, scenarios, stays, type ExistsState } from "./frames";
+import { listOf, lookFor, notIn, scenarios, stays, type ExistsState } from "./frames";
 
 type Of<V extends ExistsState["view"]> = Extract<ExistsState, { view: V }>;
 
@@ -320,7 +320,7 @@ function all(s: Of<"all">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "맞는 주문이 있는지만 묻기", en: "Only asking whether a match exists" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "list" ? list(s, v, ko) : s.view === "all" ? all(s, v, ko) : scan(s, v, ko),
 );

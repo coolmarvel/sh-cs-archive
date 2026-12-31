@@ -3,7 +3,7 @@
 // 막는 유한 큐: 용량, 배압, 종료 (레슨 blocking-bounded-queue).
 // 생산자 / not_full, 유한 큐 두 칸, 소비자 / not_empty. 스레드의 작은 글자는 부른 함수나 그 결과다.
 import { Places, scene, type Place, type Tone } from "@/components/stage";
-import { countSlots, describe, scenarios, type QueueThread, type TState } from "./frames";
+import { countSlots, scenarios, type QueueThread, type TState } from "./frames";
 
 const TONES: Record<TState, Tone> = {
   idle: "idle",
@@ -18,7 +18,7 @@ export default scene(
     ko: "막는 유한 큐: 배압과 안전한 종료",
     en: "Blocking bounded queue: backpressure and shutdown",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     const filled = countSlots(s);
     const side = (label: string, name: QueueThread["side"]): Place => {

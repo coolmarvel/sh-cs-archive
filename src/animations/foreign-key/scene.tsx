@@ -15,7 +15,6 @@ import { say } from "@/animations/update-anomalies/ledger";
 import {
   CELLS,
   MS,
-  describe,
   orphans,
   scenarios,
   type ForeignKeyState,
@@ -323,6 +322,6 @@ const draw = (s: ForeignKeyState, v: StageView, ko: boolean) =>
 
 export default scene(
   { ko: "없는 줄을 가리키지 않게", en: "Never pointing at a missing row" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

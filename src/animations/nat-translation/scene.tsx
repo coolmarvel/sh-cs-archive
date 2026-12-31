@@ -2,14 +2,14 @@
 
 // NAT 한 왕복 (NET-008): PC, 공유기, 서버를 한 줄로 놓고 패킷 카드 하나가 오간다. 아래는 공유기의 표.
 import { Board, Card, Device, Wire, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   {
     ko: "NAT: 공유기가 주소를 바꿔 적고 되돌린다",
     en: "NAT: the router rewrites the address and puts it back",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const px = { pc: v.pick(190, 64), router: v.cx, server: v.pick(770, 336) };
     const dy = v.pick(262, 222);

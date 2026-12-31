@@ -14,6 +14,7 @@ import {
   sectionLessons,
   type LessonRef,
 } from "../src/content/catalog";
+import { galleryHref, galleryTopics } from "../src/content/gallery";
 
 export interface E2eScope {
   mode: "full" | "changed";
@@ -93,6 +94,9 @@ function isSharedCodeChange(file: string): boolean {
 
 const ALL_PUBLISHED = publishedLessons();
 const ALL_SECTIONS = allSections();
+/** 애니메이션 모음의 첫 쪽(주제 없음)과 주제 쪽, 두 언어 (ADR-0025) */
+const galleryPages = (topics: readonly (string | undefined)[]) =>
+  topics.flatMap((topic) => [galleryHref("ko", topic), galleryHref("en", topic)]);
 
 export const ALL_SITE_PAGES: readonly string[] = [
   "/",
@@ -102,6 +106,7 @@ export const ALL_SITE_PAGES: readonly string[] = [
     lessonHref("en", topic.id, lesson.slug),
   ]),
   ...ALL_SECTIONS.flatMap((s) => [sectionHref("ko", s), sectionHref("en", s)]),
+  ...galleryPages([undefined, ...galleryTopics().map(({ id }) => id)]),
 ];
 
 function buildScope(): E2eScope {
@@ -194,6 +199,9 @@ function buildScope(): E2eScope {
     pages.add(lessonHref("ko", ref.topic.id, ref.lesson.slug));
     pages.add(lessonHref("en", ref.topic.id, ref.lesson.slug));
   }
+  // 레슨의 이름과 요약은 모음에도 나온다
+  const touched = galleryTopics().filter(({ id }) => lessons.some(({ topic }) => topic.id === id));
+  for (const page of galleryPages([undefined, ...touched.map(({ id }) => id)])) pages.add(page);
   for (const sec of ALL_SECTIONS) {
     const has = sectionLessons(sec).some(({ topic, lesson }) =>
       pickedKeys.has(`${topic.id}/${lesson.slug}`),

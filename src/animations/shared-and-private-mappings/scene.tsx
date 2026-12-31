@@ -2,7 +2,7 @@
 
 // MAP_SHARED 와 MAP_PRIVATE: 공유와 개인 (레슨 shared-and-private-mappings).
 import { Block, Pill, Say, Wire, Zone, scene, spread, type StageView } from "@/components/stage";
-import { describe, scenarios, type SharedPrivateState } from "./frames";
+import { scenarios, type SharedPrivateState } from "./frames";
 
 function actors(s: SharedPrivateState, v: StageView, ko: boolean) {
   const pillSize = v.pick(19, 13);
@@ -159,6 +159,6 @@ function actors(s: SharedPrivateState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "MAP_SHARED 와 MAP_PRIVATE 동작 비교", en: "MAP_SHARED vs MAP_PRIVATE behavior" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

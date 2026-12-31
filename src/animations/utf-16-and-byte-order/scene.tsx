@@ -26,7 +26,6 @@ import {
   SMILE,
   UNITS,
   WORD,
-  describe,
   reached,
   readAs,
   scenarios,
@@ -342,7 +341,7 @@ function drawCount(s: CountState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "16비트 칸과 바이트의 차례", en: "16-bit units and byte order" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.kind === "order"
       ? drawOrder(s, v, ko)

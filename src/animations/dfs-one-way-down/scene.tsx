@@ -5,7 +5,7 @@ import { scene, type StageView, type Tone } from "@/components/stage";
 import { EXIT, MAZE, START } from "../bfs-on-a-grid/frames";
 import type { Cell } from "../bfs-on-a-grid/grid";
 import { gridActors } from "../bfs-on-a-grid/grid-actors";
-import { describe, scenarios, type DownState } from "./frames";
+import { scenarios, type DownState } from "./frames";
 import { mapActors, standTone } from "./path-actors";
 
 function drawMap(s: DownState, v: StageView) {
@@ -45,6 +45,6 @@ function drawMaze(s: DownState, v: StageView) {
 
 export default scene(
   { ko: "막힐 때까지 가고 되돌아오기", en: "Go until stuck, then step back" },
-  { scenarios, describe },
+  { scenarios },
   (s, v) => (s.view === "maze" ? drawMaze(s, v) : drawMap(s, v)),
 );

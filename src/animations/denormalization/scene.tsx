@@ -14,7 +14,6 @@ import {
 import { say } from "@/animations/update-anomalies/ledger";
 import {
   COST,
-  describe,
   scenarios,
   totalOf,
   type CopyLessonState,
@@ -302,8 +301,4 @@ const draw = (s: CopyLessonState, v: StageView, ko: boolean) =>
       ? drawRace(s, v, ko)
       : drawCost(s, v, ko);
 
-export default scene(
-  { ko: "알고 남기는 사본", en: "Copies kept on purpose" },
-  { scenarios, describe },
-  draw,
-);
+export default scene({ ko: "알고 남기는 사본", en: "Copies kept on purpose" }, { scenarios }, draw);

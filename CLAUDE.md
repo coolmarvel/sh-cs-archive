@@ -79,7 +79,7 @@ algomaster.io 의 단계 재생 방식만 참고하고 내용은 모두 직접 �
 | `docs/session-log.md` | 세션별 진행 이력. **"언제 무슨 일" SSOT** (최신이 위) |
 | `docs/todo.md` | 미해결·향후 작업만 (P1~P4). 완료분은 session-log 로 |
 | `docs/changelog.md` | 릴리스 단위 사람용 요약 |
-| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로, 0004 묶음 페이지, 0005 줄바꿈, 0006 역슬래시 글리프, 0007 쪽 목차, 0008 좁은 장면 배치, 0009 터치 크기, 0010 단계 주소, 0011 재생기 전체 화면, 0012 목차 기본 펼침, 0013 Vercel 배포, 0014 정지 장면(v1.79.1 에서 뺌), 0015 같은 크기의 무대와 장면 도구, 0016 큰 레슨 나누기, 0017 e2e 단일 스윕과 변경분 검증, 0018 윈도우에서 Docker 와 WSL 없이 검사하기(Docker 가 없는 PC 용), 0019 검색 색인을 파일 하나로, 0020 배포가 바뀌는 순간에 멈춘 화면을 저절로 되살리기, 0021 개발과 검사를 작업 컨테이너 안에서 돌리기, 0022 장면을 기성 아이콘과 새 도구로 다시 그리기, 0023 쪽을 가볍게(미리 받기, 목차 자료, 재생기), 0024 장면에 값을 직접 넣기 |
+| `docs/adr/*.md` | 구조적 결정 기록 - 0001 하네스, 0002 스택·저장·디자인, 0003 언어 경로, 0004 묶음 페이지, 0005 줄바꿈, 0006 역슬래시 글리프, 0007 쪽 목차, 0008 좁은 장면 배치, 0009 터치 크기, 0010 단계 주소, 0011 재생기 전체 화면, 0012 목차 기본 펼침, 0013 Vercel 배포, 0014 정지 장면(v1.79.1 에서 뺌), 0015 같은 크기의 무대와 장면 도구, 0016 큰 레슨 나누기, 0017 e2e 단일 스윕과 변경분 검증, 0018 윈도우에서 Docker 와 WSL 없이 검사하기(Docker 가 없는 PC 용), 0019 검색 색인을 파일 하나로, 0020 배포가 바뀌는 순간에 멈춘 화면을 저절로 되살리기, 0021 개발과 검사를 작업 컨테이너 안에서 돌리기, 0022 장면을 기성 아이콘과 새 도구로 다시 그리기, 0023 쪽을 가볍게(미리 받기, 목차 자료, 재생기), 0024 장면에 값을 직접 넣기, 0025 애니메이션 모음 |
 | `docs/plans/*.md` | 앞으로 만들 것 - 0001 MVP(M1, v1.0, 로드맵), 0002 참고 사이트 관찰, 0003 콘텐츠 로드맵(자율 확장 순서), 0004 레슨 가독성과 다듬기 차례, 0005 큰 레슨 나누기와 새 장면(끝남), 0006 레슨에서 언어와 프레임워크 빼기(끝남), 0007 장면의 그림 품질 다시 세우기(끝남, v2.0.0) |
 | `docs/guides/*.md` | 현재 구현된 동작·코드 위치 (기능별) - deploy(Vercel 운영, 로컬의 작업 컨테이너와 serve:out) |
 | `docs/feedback-archive/` | 처리 완료한 사용자 피드백 보관소 |
@@ -118,16 +118,18 @@ src/
 │   ├── (ko)/page.tsx, (ko)/learn/[topic]/page.tsx(주제), (ko)/learn/[topic]/[...path]/page.tsx(레슨 또는 묶음)   # 얇은 route: 공용 부품에 locale 만 넘긴다
 │   ├── (en)/layout.tsx                 # 영어 루트 레이아웃 (html lang=en)
 │   ├── (en)/en/page.tsx, (en)/en/learn/[topic]/page.tsx, (en)/en/learn/[topic]/[...path]/page.tsx
+│   ├── (ko)/gallery/, (en)/en/gallery/  # 애니메이션 모음: page.tsx(재생 목록 표), [topic]/page.tsx(재생기와 재생 목록, ?scene=<장면>, ADR-0025)
 │   ├── icon.svg, favicon.ico, apple-icon.png   # 탭 아이콘. 원본은 icon.svg, 나머지는 scripts/make-icons.mjs 가 만든다 (DESIGN.md 17.11)
 │   ├── search/[file]/route.ts          # 검색 색인 파일 /search/ko.json, /search/en.json (빌드 때 만든다, ADR-0019)
 │   ├── global-not-found.tsx            # 두 언어 404 (out/404.html, 실험 기능 experimental.globalNotFound)
 │   ├── global-error.tsx                # 화면 스크립트가 멈췄을 때의 두 언어 안내 (ADR-0020)
 │   └── globals.css                     # 토큰·부품 CSS import + 프로젝트 화면 규칙 (DESIGN.md 17절)
 ├── components/
-│   ├── pages/                          # RootDocument(html 골격), NoticeDocument(404 와 오류 화면), HomePage, LearnPage(주소 해석: 레슨 또는 묶음), LessonPage(MDX 동적 import, 이전/다음), SectionPage(주제, 묶음 표), CatalogTable(레슨 표 공용), Crumbs(갈피)
+│   ├── pages/                          # RootDocument(html 골격), NoticeDocument(404 와 오류 화면), HomePage, LearnPage(주소 해석: 레슨 또는 묶음), LessonPage(MDX 동적 import, 이전/다음), SectionPage(주제, 묶음 표), GalleryHomePage, GalleryTopicPage(애니메이션 모음), CatalogTable(레슨 표와 재생 목록 표 공용), Crumbs(갈피)
+│   ├── gallery/gallery.tsx             # 모음의 주제 쪽: 주소를 읽어 장면을 갈아 끼우고, 끝까지 재생하면 다음 것으로 (ADR-0025)
 │   ├── quiet-link.tsx                  # 마우스를 올리거나 초점이 갈 때만 미리 받는 링크. 목차, 표, 갈피처럼 링크가 많은 곳 (ADR-0023)
-│   ├── player/                         # StepPlayer(조작 줄, 상태 줄, 키보드, 주소 복사, 전체 화면, 화면 밖이면 기다림), step-link-dom(단계 주소 적용), input-form(직접 입력 줄, ADR-0024), 아이콘
-│   ├── shell/                          # AppShell(메뉴바, 상태 줄), SiteNav(검색칸 + 여러 단계 목차 트리, 검색 색인은 검색칸에 들어갈 때 받음, 주제만 펼치고 지금 길을 펼침, 좁은 화면 서랍. site-nav-ko, site-nav-en 이 언어의 목차 자료를 붙인다), NavSplitter(목차 폭 끌기), LanguageSwitch
+│   ├── player/                         # StepPlayer(조작 줄, 상태 줄, 키보드, 주소 복사, 전체 화면, 화면 밖이면 기다림), step-link-dom(단계 주소 적용), input-form(직접 입력 줄, ADR-0024), playlist(모음과의 약속: 다음으로 넘기기, 재생 중이었나와 속도와 초점 이어받기, ADR-0025), 아이콘
+│   ├── shell/                          # AppShell(메뉴바, 상태 줄), SiteNav(검색칸 + 여러 단계 목차 트리, 검색 색인은 검색칸에 들어갈 때 받음, 주제만 펼치고 지금 길을 펼침, 좁은 화면 서랍. site-nav-ko, site-nav-en 이 언어의 목차 자료를 붙인다), NavSplitter(목차 폭 끌기), LanguageSwitch(보던 시나리오, 단계, 장면도 옮긴다)
 │   ├── stage/                          # 장면 도구(ADR-0015, 0022): scene(장면 하나를 만드는 함수), stage(무대: 선 잇기, 나타남과 사라짐), geometry(자리 셈), actors(상자, 선, 구역, 눈금), devices + art(장비 그림), boards(표, 카드), 배치 부품 lineup, rooms, places, cards, cells, chips, timeline, seats, ladder, waterfall, tone(색의 뜻), motion(시간), letters(글자 폭 표)
 │   ├── quiz/quiz.tsx                   # 확인 퀴즈 (데이터는 레슨 옆 <slug>.quiz.ts)
 │   └── mdx/                            # code-block(Shiki, 빌드 시 HTML), external-link(바깥 링크: 글자 + 사이트 칩 + 새 탭), lesson-table(표, "A -> B" 열 정렬), step-link(글 안의 단계 링크 [5단계](?s=1&step=5#anim-1), ADR-0010)
@@ -136,6 +138,7 @@ src/
 │   ├── <topic>/<이름>.group.ts         # 큰 레슨을 나눈 묶음 하나. catalog.ts 가 가져온다
 │   ├── catalog.ts                      # 레슨 목록 SSOT. 주제 > 묶음(여러 단계) > 레슨 트리, 두 언어 제목·요약·검색 키워드, published/planned. 레슨 주소는 묶음과 무관하게 평평, 주제와 묶음 페이지는 /learn/<주제>/<묶음>/ (ADR-0004)
 │   ├── catalog.test.ts                 # 목록과 언어별 MDX 파일 1:1 검사
+│   ├── gallery.ts                      # 애니메이션 모음의 재생 목록을 catalog 에서 뽑는다. TYPED_SCENES 는 직접 입력이 있는 장면 (gallery.test.ts 가 견준다)
 │   ├── nav-nodes.ts, nav-ko.static.ts, nav-en.static.ts   # 왼쪽 목차의 자료. *.static.ts 는 빌드할 때 한 번 셈해 결과만 남는다 (scripts/at-build.cjs, ADR-0023)
 │   ├── outline.ts                      # 빌드 때 MDX 에서 절 제목(##, ###) 추출 -> 검색 색인
 │   ├── quiz.test.ts                    # 모든 <slug>.quiz.ts 형식 검사
@@ -143,7 +146,7 @@ src/
 │   └── <topic>/<slug>.<ko|en>.mdx      # 레슨 본문 (frontmatter 없음, h2 부터) + <slug>.quiz.ts
 ├── lib/
 │   ├── i18n/                           # config(언어, 주소 변환), messages(화면 틀 문구 ko/en), locale-context(useLocale, useMessages)
-│   ├── home-table.ts                   # 레슨 표 줄 합치기(주제, 단원 rowspan)
+│   ├── home-table.ts                   # 레슨 표와 재생 목록 표의 줄 합치기(주제, 단원 rowspan)
 │   ├── search.ts                       # 목차 검색 (정규화: 공백·대소문자·하이픈 무시, 제목 > 키워드 > 절 > 요약). search-docs.ts 는 색인 파일 받기 (ADR-0019)
 │   ├── recover-files.ts                # 화면 파일을 못 받으면 다시 받아 쪽을 한 번 다시 여는 <head> 스크립트 (ADR-0020)
 │   ├── heading.ts                      # 절 제목 앵커 id 규칙 (MDX h2/h3 와 outline 이 함께 쓴다)
@@ -183,11 +186,11 @@ scripts/hooks/                          # env-guard, git-add-guard, format, test
 
 **새 애니메이션 추가** (본보기 `src/animations/nat-translation/`, 규칙 `docs/writing-guide.md` "장면", `DESIGN.md` 17.4)
 
-1. `src/animations/<slug>/frames.ts`: 상태 타입 + `scenarios(locale): Scenario<State>[]` + `describe(state): string`. 알고리즘을 실제로 돌리며 단계마다 push. 단계 설명은 locale 별 문구로(한국어 60자, 영어 115자까지)
+1. `src/animations/<slug>/frames.ts`: 상태 타입 + `scenarios(locale): Scenario<State>[]` + `describe(state): string`(상태를 말로 옮긴 글, 시험만 쓴다). 알고리즘을 실제로 돌리며 단계마다 push. 단계 설명은 locale 별 문구로(한국어 60자, 영어 115자까지)
 2. `frames.test.ts`: 값과 경계. 단계 수, 설명 길이, 금지 글자는 `scenes.test.ts` 가 저절로 본다
-3. `scene.tsx` ("use client"): `export default scene({ ko, en }, { scenarios, describe }, (state, view, ko) => ...)`. 배치가 같으면 배치 부품(`Lineup`, `Rooms`, `Places`, `Cards`, `Cells`, `Timeline`, `Seats`, `Ladder`, `Waterfall`)에 값만 넘기고, 아니면 물건을 직접 놓는다. 같은 물건은 같은 `key`. CSS, 색 값, 무대 크기를 새로 만들지 않는다
+3. `scene.tsx` ("use client"): `export default scene({ ko, en }, { scenarios }, (state, view, ko) => ...)`. 배치가 같으면 배치 부품(`Lineup`, `Rooms`, `Places`, `Cards`, `Cells`, `Timeline`, `Seats`, `Ladder`, `Waterfall`)에 값만 넘기고, 아니면 물건을 직접 놓는다. 같은 물건은 같은 `key`. CSS, 색 값, 무대 크기를 새로 만들지 않는다
 4. `src/animations/registry.tsx` 에 한 줄을 더하고, MDX 두 편에 import 없이 `<Scene of="<slug>" />` 를 쓴다. `npm run scenes -- sheet <slug> --view=both` 로 모든 단계를 보고 `audit <slug>` 로 잰다
-5. 규칙대로 도는 알고리즘이면 직접 입력도 붙인다(ADR-0024, 본보기 `src/animations/insertion-sort/`): `frames.ts` 에서 `input = sceneInput({ fields, samples, frames })` 를 내보내고 `scene(..., { scenarios, describe, input }, ...)` 로 넘긴다. `frames.test.ts` 는 `typed(input)` 로 답을 따로 셈해 견준다. 레슨 글에 넣어 볼 값 둘을 링크로, 사용법 레슨의 목록에 한 줄
+5. 규칙대로 도는 알고리즘이면 직접 입력도 붙인다(ADR-0024, 본보기 `src/animations/insertion-sort/`): `frames.ts` 에서 `input = sceneInput({ fields, samples, frames })` 를 내보내고 `scene(..., { scenarios, input }, ...)` 로 넘긴다. `src/content/gallery.ts` 의 `TYPED_SCENES` 에 이름을 더한다. `frames.test.ts` 는 `typed(input)` 로 답을 따로 셈해 견준다. 레슨 글에 넣어 볼 값 둘을 링크로, 사용법 레슨의 목록에 한 줄
 
 **어기면 재발하는 함정**
 
@@ -195,6 +198,8 @@ scripts/hooks/                          # env-guard, git-add-guard, format, test
 - 루트 레이아웃이 언어별로 둘이다. 새 페이지는 `(ko)` 와 `(en)/en` 양쪽에 route 파일을 두고 내용은 `components/pages/` 공용 부품으로 (ADR-0003). `app/layout.tsx`, `app/not-found.tsx` 를 다시 만들지 않는다.
 - 함수가 든 문구 객체(messages)는 서버에서 클라이언트 부품 props 로 넘길 수 없다. 클라이언트는 `useMessages()` 로 직접 읽는다.
 - 레이아웃에서 클라이언트 부품에 넘긴 props 는 **모든 쪽의 HTML 에 통째로** 적힌다. 레슨 수만큼 커지는 자료(검색 색인, 목차)는 넘기지 말고 파일로 내보내 받거나(ADR-0019. 색인을 넘기던 때 한 쪽이 432KB, 전체가 324MB 였다) `*.static.ts` 모듈로 만들어 부품이 직접 가져온다(ADR-0023).
+- 클라이언트 부품은 `src/content/catalog.ts` 와 `gallery.ts` 를 값으로 가져오지 않는다(형만). 레슨 556편의 두 언어 글이 통째로 묶인다. 서버 부품이 그 쪽에 쓸 것만 골라 props 로 넘긴다(ADR-0025).
+- 쪽 제목을 브라우저에서 바꿔야 하면 `document.title` 을 한 번 적는 것으로는 남지 않는다. Next 가 화면이 뜬 뒤에 `<title>` 을 다시 쓴다(`gallery.tsx` 의 `useTabTitle`).
 - `next/link` 는 화면에 보이는 링크의 쪽을 모두 미리 받는다. 링크가 여럿인 곳에는 `QuietLink` 를 쓴다. 레슨 한 쪽을 열 때 요청 133개 가운데 115개가 이것이던 때가 있었다(ADR-0023).
 - 화면 틀은 100dvh 이고 본문 칸만 스크롤한다. `position: absolute` 요소(예: `.sr-only`)는 반드시 기준 상자(position: relative) 안에 둔다. 아니면 페이지 전체 기준으로 놓여 문서가 세로로 늘어난다(2026-12-15 바깥 링크 사고, e2e 가 검사).
 - 레슨 출처는 날것 주소 대신 `[글자](주소)` 로 쓴다. MDX 의 바깥 링크는 자동으로 사이트 칩 + 새 탭이 된다.

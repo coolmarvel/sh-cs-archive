@@ -19,7 +19,6 @@ import {
   KINDS_FIXED,
   LINKED,
   SEEN,
-  describe,
   product,
   scenarios,
   type LimitState,
@@ -273,7 +272,7 @@ function drawLimits(s: LimitState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "함께 다니는 조건", en: "Conditions that go together" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.kind === "product"
       ? drawProduct(s, v, ko)

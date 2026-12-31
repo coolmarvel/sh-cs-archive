@@ -8,7 +8,6 @@ import {
   NAMES,
   TYPES,
   WAKERS,
-  describe,
   scenarios,
   type AfterState,
   type Moment,
@@ -158,6 +157,6 @@ function Wake({ s, v, ko }: { s: WakeState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "시작 유형과 서비스가 뜨는 때", en: "Start types and the moment a service starts" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "after" ? After({ s, v, ko }) : Wake({ s, v, ko })),
 );

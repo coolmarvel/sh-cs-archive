@@ -14,7 +14,7 @@ import {
   type Point,
   type StageView,
 } from "@/components/stage";
-import { TCP, describe, isShared, scenarios, size, type FieldId } from "./frames";
+import { TCP, isShared, scenarios, size, type FieldId } from "./frames";
 
 /** 지금 칸이 하는 일 한 장면. 가운데는 at */
 function job(id: FieldId | null, at: Point, v: StageView) {
@@ -109,7 +109,7 @@ function job(id: FieldId | null, at: Point, v: StageView) {
 
 export default scene(
   { ko: "TCP 헤더: 8바이트에서 20바이트로", en: "The TCP header: from 8 bytes to 20" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const NAME: Record<FieldId, string> = {
       src: ko ? "출발 포트" : "Source port",

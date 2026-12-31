@@ -14,7 +14,6 @@ import {
 } from "@/components/stage";
 import {
   answerOf,
-  describe,
   falseLink,
   lines,
   roadOf,
@@ -204,6 +203,6 @@ function draw(s: TraceState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "없는 길이 보이는 traceroute", en: "When traceroute shows a path that is not there" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

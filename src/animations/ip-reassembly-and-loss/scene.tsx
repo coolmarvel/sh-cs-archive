@@ -2,14 +2,14 @@
 
 // 재조립, 구멍, 조각 손실 장면 (NET-012): 목적지 구멍 목록 채우기와 가운데/첫 조각 손실 시한 비교.
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type ReasmState } from "./frames";
+import { scenarios, type ReasmState } from "./frames";
 
 export default scene(
   {
     ko: "목적지 재조립 버퍼와 조각 손실 시한",
     en: "Destination reassembly buffer and loss timeout",
   },
-  { scenarios, describe },
+  { scenarios },
   (s: ReasmState, v, ko) => {
     if (s.mode === "holes") {
       const isPass = s.step === "rtr-pass";

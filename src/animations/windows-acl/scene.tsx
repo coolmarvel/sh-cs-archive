@@ -9,7 +9,6 @@ import {
   RIGHTS,
   answer,
   applies,
-  describe,
   nameOf,
   scenarios,
   type BundleState,
@@ -266,7 +265,7 @@ function bundles(s: BundleState, v: StageView, say: Words) {
 
 export default scene(
   { ko: "파일에 붙은 명단과 그 줄을 읽는 법", en: "The list on a file and how to read its lines" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say: Words = (a, b) => (ko ? a : b);
     if (s.view === "list") return list(s, v, say);

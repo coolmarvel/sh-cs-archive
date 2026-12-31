@@ -53,8 +53,8 @@ domain: development
 
 움직임을 보고 "아, 이게 이렇게 동작하는구나" 하게 만드는 것이 목적이다. 근거는 `adr/0015-fixed-stage.md` 와 `adr/0022-scene-kit.md`, 모양 규칙은 `DESIGN.md` 17.4.
 
-1. `src/animations/<slug>/` 에 `frames.ts`(`scenarios(locale)`, `describe(state)`), `frames.test.ts`, `scene.tsx`(`export default scene(제목, 단계, 그리는 함수)`). `registry.tsx` 에 한 줄을 더하고 레슨 글에는 `<Scene of="<slug>" />` 를 쓴다. 무대와 물건은 `@/components/stage` 도구만 쓰고, 같은 모양의 배치 부품이 있으면 물건을 손으로 놓지 않는다. 장면마다 CSS 를 더하지 않는다.
-2. 시나리오는 셋까지(하나나 둘이 좋다), 단계는 3 ~ 14, 한 단계 설명은 한국어 60자, 영어 115자까지. 설명은 까닭을, 그림은 일어난 일을 보인다.
+1. `src/animations/<slug>/` 에 `frames.ts`(`scenarios(locale)`, 시험이 쓰는 `describe(state)`), `frames.test.ts`, `scene.tsx`(`export default scene(제목, 단계, 그리는 함수)`). `registry.tsx` 에 한 줄을 더하고 레슨 글에는 `<Scene of="<slug>" />` 를 쓴다. 무대와 물건은 `@/components/stage` 도구만 쓰고, 같은 모양의 배치 부품이 있으면 물건을 손으로 놓지 않는다. 장면마다 CSS 를 더하지 않는다.
+2. 시나리오는 셋까지(하나나 둘이 좋다), 단계는 3 ~ 14, 한 단계 설명은 한국어 60자, 영어 115자까지. 설명은 까닭을, 그림은 일어난 일을 보인다. 설명은 그림의 이름(`aria-label`)이기도 하다. 애니메이션 모음(ADR-0025)에서는 글 없이 장면만 이어 보므로, 단계 설명만 읽어도 무엇을 보는지 알 수 있게 쓴다.
 3. 가운데를 쓴다. 모퉁이에 범례, 시각, 명령 줄을 두지 않는다. 한꺼번에 보이는 물건은 아홉 개 안팎.
 4. 같은 물건은 같은 `key` 로 이어서 움직이고, 한 단계 안의 다른 물건은 `key` 도 다르다(겹치면 단계를 넘길 때 앞의 물건이 남는다. `scene-keys.test.tsx` 가 센다). 새 물건은 나온 곳에서 나온다(`from`), 오가는 물건은 선을 따라간다(`via`. 첫 점은 앞 단계의 자리), 한 단계 안의 앞뒤는 `after` 로 나눈다. 다른 두 물건을 잇는 선은 다른 선이니 `key` 도 다르다.
 5. `frames.ts` 는 작은 모형(표, 큐, 알고리즘)을 실제로 돌려 값을 만들고 `frames.test.ts` 가 그 값을 검사한다.

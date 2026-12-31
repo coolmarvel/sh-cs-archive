@@ -7,7 +7,7 @@ import { PortTags, roleWidth, type PortTag } from "../blocked-port/roles";
 import { claim } from "../root-bridge/claim";
 import { Ring, Words, crossing, ringPlaces, route } from "../switch-loop/ring-art";
 import type { Port } from "../switch-loop/ring";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 import { planFrom, type Phase } from "./timer";
 
 const TONE: Record<Phase, Tone> = {
@@ -19,7 +19,7 @@ const TONE: Record<Phase, Tone> = {
 
 export default scene(
   { ko: "막힌 포트가 열리기까지", en: "Until a blocked port opens" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const at = ringPlaces(v);
     const name: Record<Phase, string> = ko

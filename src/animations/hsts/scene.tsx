@@ -15,7 +15,7 @@ import {
   scene,
   type Point,
 } from "@/components/stage";
-import { HOST, MEASURED, describe, isAnswer, plan, scenarios, type Scheme } from "./frames";
+import { HOST, MEASURED, isAnswer, plan, scenarios, type Scheme } from "./frames";
 
 const PORT = { http: "80", https: "443" } as const;
 const TONE = { http: "danger", https: "done" } as const;
@@ -23,7 +23,7 @@ const SCHEMES = ["http", "https"] as const;
 
 export default scene(
   { ko: "http 를 https 로 바꾸는 기록", en: "The record that turns http into https" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const name = v.pick(18, 12.5);
     const bar = { y: v.pick(76, 34), h: v.pick(50, 30), size: v.pick(22, 13.5) };

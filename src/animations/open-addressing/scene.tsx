@@ -5,7 +5,7 @@ import { scene, type StageView, type Tone } from "@/components/stage";
 import { sumOf } from "../hash-table-slots/hash";
 import { calcActors, shapeOf } from "../hash-table-slots/hash-actors";
 import { flatActors } from "./flat-actors";
-import { describe, scenarios, type OpenState } from "./frames";
+import { scenarios, type OpenState } from "./frames";
 
 function draw(s: OpenState, v: StageView, ko: boolean) {
   const shape = shapeOf(v, { links: 1, side: true, max: v.pick(140, 120) });
@@ -60,6 +60,6 @@ function draw(s: OpenState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "차 있으면 다음 칸", en: "If it is taken, the next cell" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

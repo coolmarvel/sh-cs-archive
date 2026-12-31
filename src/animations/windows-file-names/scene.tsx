@@ -12,15 +12,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import {
-  FOLDER,
-  ODD,
-  RAW_PREFIX,
-  describe,
-  scenarios,
-  type GatesState,
-  type SkipState,
-} from "./frames";
+import { FOLDER, ODD, RAW_PREFIX, scenarios, type GatesState, type SkipState } from "./frames";
 
 function Files({
   v,
@@ -283,6 +275,6 @@ function Skip({ s, v, ko }: { s: SkipState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "이름이 파일이 되기까지", en: "From a name to a file" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "gates" ? Gates({ s, v, ko }) : Skip({ s, v, ko })),
 );

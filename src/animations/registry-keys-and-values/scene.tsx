@@ -3,16 +3,7 @@
 // 레지스트리의 키와 값 (OS-008). 첫 시나리오는 위에서 아래로 키를 열고, 맨 아래 표가 연 키 안의 값이다.
 // 둘째 시나리오는 키 하나를 왼쪽(하위 키)과 오른쪽(값)으로 갈라 본다.
 import { Block, Board, Wire, Zone, scene, spread, type StageView } from "@/components/stage";
-import {
-  ASK,
-  PATH,
-  describe,
-  open,
-  scenarios,
-  type UnlikeState,
-  type Value,
-  type WalkState,
-} from "./frames";
+import { ASK, PATH, open, scenarios, type UnlikeState, type Value, type WalkState } from "./frames";
 
 /** 이름 없는 값을 편집기와 reg 가 보여 주는 글자 */
 const cells = (v: Value, ko: boolean) => [
@@ -184,6 +175,6 @@ function Unlike({ s, v, ko }: { s: UnlikeState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "키를 따라가 값을 읽기", en: "Following keys to read a value" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "walk" ? Walk({ s, v, ko }) : Unlike({ s, v, ko })),
 );

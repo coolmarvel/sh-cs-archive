@@ -12,7 +12,7 @@ import {
   type Point,
   type StageView,
 } from "@/components/stage";
-import { SIZES, SMALL, describe, scenarios, type StoreState } from "./frames";
+import { SIZES, SMALL, scenarios, type StoreState } from "./frames";
 import { joined, lineId, neighbors, type Graph, type Id } from "../graph-dots-and-lines/graph";
 import { graphActors } from "../graph-dots-and-lines/graph-actors";
 
@@ -256,7 +256,7 @@ function drawSize(s: StoreState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "같은 그래프를 담는 두 가지 방법", en: "Two ways to store the same graph" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "list"
       ? drawList(s, v, ko)

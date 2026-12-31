@@ -13,7 +13,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { describe, scenarios, type Line, type ThreadView, type VisState } from "./frames";
+import { scenarios, type Line, type ThreadView, type VisState } from "./frames";
 
 const TONE: readonly Tone[] = ["active", "teal"];
 
@@ -179,6 +179,6 @@ function actors(s: VisState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "보이는 것과 끼어들지 못하는 것", en: "Visible is not indivisible" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

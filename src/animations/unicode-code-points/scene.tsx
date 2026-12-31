@@ -13,7 +13,6 @@ import {
   PARTS,
   SAME,
   cell,
-  describe,
   reached,
   scenarios,
   type FormState,
@@ -195,7 +194,7 @@ function drawForm(s: FormState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "모든 글자에 번호 하나", en: "One number for every letter" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.kind === "number"
       ? drawNumber(s, v, ko)

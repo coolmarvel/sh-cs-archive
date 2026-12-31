@@ -3,13 +3,13 @@
 // 환경에 둔 비밀 (OS-021): 왼쪽이 도는 프로그램(위가 인자, 아래가 환경)과 그것이 띄운 프로그램, 오른쪽이 들여다보는 사람들이다.
 // 빨강은 비밀이 보이는 자리, 초록은 막힌 자리다. 아래 왼쪽은 물려받은 프로그램, 아래 오른쪽은 기록으로 남은 것이나 비밀을 둔 파일이다.
 import { Block, Device, Say, Wire, Zone, scene, type Tone } from "@/components/stage";
-import { HANDED, PID, SECRET, describe, scenarios, type Who } from "./frames";
+import { HANDED, PID, SECRET, scenarios, type Who } from "./frames";
 
 const PEOPLE: readonly Who[] = ["lee", "kim", "root"];
 
 export default scene(
   { ko: "비밀이 보이는 자리", en: "Where a secret shows" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say = (a: string, b: string) => (ko ? a : b);
     const { args, env } = HANDED[s.way];

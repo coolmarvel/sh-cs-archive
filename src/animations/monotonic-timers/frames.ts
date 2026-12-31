@@ -72,7 +72,7 @@ export const history = ({ rule, now, byHand }: MonotonicState) => simulate(rule,
 export const runningIn = (s: MonotonicState) =>
   history(s).runs.findIndex((r) => s.now >= r.from && s.now < r.from + LENGTH);
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: MonotonicState): string {
   const { runs, next } = history(s);
   const rule = Object.entries(s.rule)

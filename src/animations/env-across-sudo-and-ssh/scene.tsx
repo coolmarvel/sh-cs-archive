@@ -5,7 +5,7 @@
 // 셋째 장면은 줄 하나를 위에서 아래로: 친 줄, sudo 가 받은 것, 나온 것.
 import { Block, Cross, Pill, Say, Wire, Zone, lay, scene, type Tone } from "@/components/stage";
 import { textUnits } from "@/components/stage/view";
-import { describe, scenarios, type How } from "./frames";
+import { scenarios, type How } from "./frames";
 
 const TONE: Record<How, Tone> = {
   kept: "done",
@@ -16,7 +16,7 @@ const TONE: Record<How, Tone> = {
 
 export default scene(
   { ko: "문을 건너는 환경 변수", en: "Environment variables crossing a gate" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say = (a: string, b: string) => (ko ? a : b);
     if (s.view === "line") {

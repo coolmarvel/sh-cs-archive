@@ -3,7 +3,7 @@
 // 늘리기 (DSA-006). 파랑이 이번에 옮긴 키, 보라가 새로 넣는 키, 초록이 찾은 키다. 8번부터는 옆 줄이라 여덟 칸 뒤가 바로 옆이다.
 import { Block, Pill, Say, scene, type StageView, type Tone } from "@/components/stage";
 import { cellAt, shapeOf, tableActors } from "../hash-table-slots/hash-actors";
-import { FILL, SEVENTH, describe, scenarios, type ResizeState } from "./frames";
+import { FILL, SEVENTH, scenarios, type ResizeState } from "./frames";
 
 function drawAll(s: ResizeState, v: StageView, ko: boolean) {
   // 사슬은 왼쪽 줄에서만 한 칸 더 나간다. 비는 오른쪽만큼 표를 가운데로 민다
@@ -115,6 +115,6 @@ function drawBit(s: ResizeState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "칸을 늘려 다시 놓기", en: "More cells, and everything placed again" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "all" ? drawAll(s, v, ko) : drawBit(s, v, ko)),
 );

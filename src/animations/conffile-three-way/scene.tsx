@@ -3,11 +3,11 @@
 // 고친 설정 파일과 새 판 (OS-023): 가운데가 지난번에 받은 것, 왼쪽이 지금 내 것, 오른쪽이 새 판의 것이고, 아래가 디스크에 남는 파일이다.
 // 파랑은 내 것, 보라는 새 판의 것. 견준 선이 이어지면 같다는 뜻이고, 점선이면 달라졌다는 뜻이다.
 import { Block, Pill, Say, Wire, Zone, scene, spread } from "@/components/stage";
-import { decide, describe, scenarios } from "./frames";
+import { decide, scenarios } from "./frames";
 
 export default scene(
   { ko: "설정 파일 셋을 견주어 정하는 길", en: "Three settings files compared" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say = (a: string, b: string) => (ko ? a : b);
     const h = v.pick(60, 48);

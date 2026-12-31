@@ -2,7 +2,7 @@
 
 // IP 가 하는 일: 가운데가 위아래 두 길로 갈라진 망. 번호가 적힌 상자 셋이 저마다 길을 골라 가고, B 위에 온 차례로 쌓인다.
 import { Block, Cross, Device, Wire, scene, type StageView } from "@/components/stage";
-import { describe, scenarios, type IpState, type Place } from "./frames";
+import { scenarios, type IpState, type Place } from "./frames";
 
 const LINKS: readonly [Place, Place][] = [
   ["A", "R1"],
@@ -140,6 +140,6 @@ function draw(s: IpState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "IP 는 패킷을 하나씩 따로 나른다", en: "IP carries every packet on its own" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

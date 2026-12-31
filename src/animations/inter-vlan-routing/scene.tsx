@@ -13,11 +13,11 @@ import {
   type Point,
   type Tone,
 } from "@/components/stage";
-import { IP, describe, scenarios, type RouteState } from "./frames";
+import { IP, scenarios, type RouteState } from "./frames";
 
 export default scene(
   { ko: "VLAN 사이는 라우터가 잇는다", en: "A router joins the VLANs" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const router = v.pick({ x: 480, y: 140 }, { x: 200, y: 84 });
     const hub = v.pick({ x: 480, y: 300 }, { x: 200, y: 206 });

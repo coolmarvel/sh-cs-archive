@@ -4,7 +4,7 @@
 // 셋째 장면은 위가 폴더에서 보이는 이름과 크기, 아래가 디스크에서 쓰는 자리다. 점선은 빈자리다.
 import { Block, Card, Pill, Wire, Zone, lay, scene, type StageView } from "@/components/stage";
 import { cardHeight } from "@/components/stage/boards";
-import { BIG, MB, describe, scenarios, sum, used, type NamesState, type SizeState } from "./frames";
+import { BIG, MB, scenarios, sum, used, type NamesState, type SizeState } from "./frames";
 
 type Words = (ko: string, en: string) => string;
 
@@ -191,7 +191,7 @@ function sizes(s: SizeState, v: StageView, say: Words) {
 
 export default scene(
   { ko: "파일 하나에 이름 둘", en: "One file, two names" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say: Words = (a, b) => (ko ? a : b);
     return s.view === "size" ? sizes(s, v, say) : names(s, v, say);

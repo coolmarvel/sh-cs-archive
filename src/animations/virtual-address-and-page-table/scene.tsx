@@ -14,7 +14,7 @@ import {
   spread,
   type StageView,
 } from "@/components/stage";
-import { describe, scenarios, type VirtualAddrState } from "./frames";
+import { scenarios, type VirtualAddrState } from "./frames";
 
 function actors(s: VirtualAddrState, v: StageView, ko: boolean) {
   const cardSize = v.pick(20, 14);
@@ -131,6 +131,6 @@ function actors(s: VirtualAddrState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "가상 주소와 페이지 표: 격리와 공유", en: "Virtual addresses and page tables" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

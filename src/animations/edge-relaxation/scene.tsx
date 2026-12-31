@@ -5,7 +5,7 @@ import { Pill, scene, type StageView, type Tone } from "@/components/stage";
 import type { Id } from "../graph-dots-and-lines/graph";
 import { TOWN_SIDE, roadActors, townPlace } from "../weighted-paths/road-actors";
 import { TOWN } from "../weighted-paths/roads";
-import { describe, lookSum, scenarios, type RelaxState } from "./frames";
+import { lookSum, scenarios, type RelaxState } from "./frames";
 
 function footer(s: RelaxState, ko: boolean): { text: string; tone: Tone } {
   if (s.view === "order")
@@ -92,6 +92,6 @@ function draw(s: RelaxState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "더 싼 경로를 찾으면 고쳐 적기", en: "Found a cheaper path? Write it down" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

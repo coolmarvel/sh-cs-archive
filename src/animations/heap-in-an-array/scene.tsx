@@ -3,7 +3,7 @@
 // 배열 하나에 담은 나무 (DSA-004). 주황이 지금 보는 칸, 파랑이 거기서 찾은 칸이다. 초록 선은 규칙을 지킨 곳, 빨간 선은 어긴 곳.
 import { Say, scene, type StageView, type Tone } from "@/components/stage";
 import { heapActors, heapPlace } from "./heap-actors";
-import { describe, scenarios, type HeapState } from "./frames";
+import { scenarios, type HeapState } from "./frames";
 
 function draw(s: HeapState, v: StageView) {
   const sums = v.pick(44, 42);
@@ -40,6 +40,6 @@ function draw(s: HeapState, v: StageView) {
 
 export default scene(
   { ko: "나무이면서 배열인 힙", en: "A heap is a tree and an array" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

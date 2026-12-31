@@ -13,11 +13,11 @@ import {
   type Point,
   type Tone,
 } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "뚫린 서비스가 닿는 곳", en: "How far a broken service can reach" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say = (a: string, b: string) => (ko ? a : b);
     const n = s.targets.length;

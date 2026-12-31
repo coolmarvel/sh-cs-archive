@@ -2,7 +2,7 @@
 
 // 조각 나누기와 8바이트 오프셋 장면 (NET-012): 1500B -> 572/572/396 분할과 조각 재분할.
 import { Lineup, scene, type CardRow, type Road, type Tone } from "@/components/stage";
-import { describe, scenarios, type FragFieldState } from "./frames";
+import { scenarios, type FragFieldState } from "./frames";
 
 /** A - R1 (1500) - B (576). 앞 길과 뒤 길에 지금 조각이 지나가나 */
 const roadsOf = (first: boolean, second: Tone | false): Road[] => [
@@ -27,7 +27,7 @@ export default scene(
     ko: "IPv4 조각 나누기: 오프셋 계산과 조각 재분할",
     en: "IPv4 fragmentation: offset math and re-splitting",
   },
-  { scenarios, describe },
+  { scenarios },
   (s: FragFieldState, v, ko) => {
     if (s.mode === "split576") {
       const isSend = s.step === "send-1500";

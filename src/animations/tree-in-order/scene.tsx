@@ -3,7 +3,7 @@
 // 차례로 돌기 (DSA-009). 파랑은 지금 보는 노드, 주황은 왼쪽이 끝나기를 기다리는 노드, 초록은 적힌 노드다.
 import { Block, Say, scene, spread, type StageView } from "@/components/stage";
 import { nodeSize, treeActors, treePlace } from "../bst-find-and-insert/tree-actors";
-import { describe, scenarios, type OrderState } from "./frames";
+import { scenarios, type OrderState } from "./frames";
 
 function draw(s: OrderState, v: StageView, ko: boolean) {
   const columns = [...s.spots].sort((a, b) => a.key - b.key).map((x) => x.id);
@@ -76,6 +76,6 @@ function draw(s: OrderState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "왼쪽, 나, 오른쪽 차례로 돌기", en: "Left, then me, then right" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

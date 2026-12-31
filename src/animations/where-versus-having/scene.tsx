@@ -6,15 +6,7 @@ import type { StageView, Tone } from "@/components/stage";
 import { ORDERS } from "@/animations/join-pairs-rows/shop";
 import { drawPiles, pileLayout, type Item, type Pile } from "../group-by-piles/piles";
 import { customerLabel, orderSub, totals } from "../group-by-piles/scene";
-import {
-  LEAST_COUNT,
-  LEAST_PRICE,
-  describe,
-  passes,
-  run,
-  scenarios,
-  type FilterState,
-} from "./frames";
+import { LEAST_COUNT, LEAST_PRICE, passes, run, scenarios, type FilterState } from "./frames";
 
 /** 조건 상자가 차지하는 만큼 아래의 그림을 내린다 */
 const shift = (v: StageView) => (v.pick(46, 32) + v.pick(24, 16)) / 2;
@@ -98,6 +90,6 @@ function draw(s: FilterState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "줄을 거르기와 무리를 거르기", en: "Filtering rows, filtering piles" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

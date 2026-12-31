@@ -12,7 +12,7 @@ import {
   type Point,
   type Tone,
 } from "@/components/stage";
-import { describe, scenarios, type Side } from "./frames";
+import { scenarios, type Side } from "./frames";
 import { Street, routerOf, streetAt, type Stop } from "./street";
 
 const COLOR: Record<Side, Tone> = { a: "active", b: "violet" };
@@ -20,7 +20,7 @@ const SIDES: readonly Side[] = ["a", "b"];
 
 export default scene(
   { ko: "양쪽에서 함께 두드리기", en: "Knocking from both sides" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const size = v.pick(16, 12.5);
     if (s.intro) {

@@ -3,7 +3,7 @@
 // 가운데가 표의 한 페이지, 왼쪽이 고치는 T1, 오른쪽이 읽는 T2, 아래가 트랜잭션마다의 상태다.
 // 주황이 이번에 적은 것과 하는 중, 초록이 읽은 버전과 확정, 빨강이 되돌림이다 (DB-005).
 import { Block, Wire, scene, type StageView, type Tone } from "@/components/stage";
-import { describe, scenarios, type PageState } from "./frames";
+import { scenarios, type PageState } from "./frames";
 import { FATE_TONE, asRow, drawPage, drawTiles, fateText, pageLayout } from "./version-actors";
 
 function draw(s: PageState, v: StageView, ko: boolean) {
@@ -123,6 +123,6 @@ function draw(s: PageState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "고칠 때마다 늘어나는 버전", en: "Every change adds a version" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

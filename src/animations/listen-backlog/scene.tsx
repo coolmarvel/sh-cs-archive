@@ -13,11 +13,11 @@ import {
   spread,
   type Point,
 } from "@/components/stage";
-import { SLOTS, describe, scenarios } from "./frames";
+import { SLOTS, scenarios } from "./frames";
 
 export default scene(
   { ko: "맺는 것은 커널, 꺼내는 것은 앱", en: "The kernel connects, the app only picks up" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const zone = v.pick({ x: 474, y: 264, w: 470, h: 424 }, { x: 200, y: 212, w: 376, h: 224 });
     const row = { half: v.pick(196, 178), ready: v.pick(396, 278) };

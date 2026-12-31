@@ -4,7 +4,7 @@
 import { Block, Pill, Say, Wire, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
 import { TOP, ways } from "../repeated-subproblems/stairs";
-import { COLS, ROWS, describe, scenarios, type Spot, type TableState } from "./frames";
+import { COLS, ROWS, scenarios, type Spot, type TableState } from "./frames";
 import { tableActors, tablePlace } from "./table-actors";
 
 type Of<V extends TableState["view"]> = Extract<TableState, { view: V }>;
@@ -242,7 +242,7 @@ function grid(s: Of<"grid">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "작은 칸부터 채우는 표", en: "A table filled from the small end" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "grid" ? grid(s, v, ko) : s.view === "pair" ? pair(s, v, ko) : row(s, v, ko),
 );

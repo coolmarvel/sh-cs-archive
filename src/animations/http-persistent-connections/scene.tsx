@@ -2,14 +2,14 @@
 
 // 지속 연결, 파이프라이닝, 쿠키 장면 (NET-009).
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type PersistState } from "./frames";
+import { scenarios, type PersistState } from "./frames";
 
 export default scene(
   {
     ko: "지속 연결, 파이프라이닝과 상태 없음, 쿠키",
     en: "Persistent connections, pipelining and cookies",
   },
-  { scenarios, describe },
+  { scenarios },
   (s: PersistState, v, ko) => {
     if (s.mode === "reuse") {
       const isKeep = s.step === "keep-alive";

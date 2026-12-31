@@ -14,7 +14,7 @@ import {
   type Point,
   type StageView,
 } from "@/components/stage";
-import { describe, scenarios, type DetectionState } from "./frames";
+import { scenarios, type DetectionState } from "./frames";
 
 function actors(s: DetectionState, v: StageView) {
   const pillSize = v.pick(19, 13);
@@ -112,6 +112,6 @@ function actors(s: DetectionState, v: StageView) {
 
 export default scene(
   { ko: "교착 상태 탐지와 복구", en: "Deadlock detection and recovery" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

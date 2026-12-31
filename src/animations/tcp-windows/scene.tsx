@@ -14,11 +14,11 @@ import {
   spread,
   type Point,
 } from "@/components/stage";
-import { SLOTS, describe, scenarios } from "./frames";
+import { SLOTS, scenarios } from "./frames";
 
 export default scene(
   { ko: "브레이크 둘: 받는 창과 혼잡 창", en: "Two brakes: receive window, congestion window" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const size = v.pick(58, 33);
     const gap = v.pick(66, 37);

@@ -3,11 +3,11 @@
 // 터미널 키, 작업 제어, ps 상태 글자 (레슨 job-control-and-process-groups).
 import { scene } from "@/components/stage";
 import { FourBoxes } from "../linux-signals-and-defaults/four-boxes";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "터미널 키, 작업 제어, ps 상태", en: "Terminal keys, job control & ps states" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => (
     <FourBoxes
       s={s}

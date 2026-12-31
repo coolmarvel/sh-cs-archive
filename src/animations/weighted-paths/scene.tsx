@@ -3,7 +3,7 @@
 // 적게 건너는 경로와 싼 경로 (DSA-003). 보라가 지금 견주는 경로, 초록이 가장 빠른 경로나 번져서 닿은 곳, 파랑이 지금 둘러보는 곳, 주황이 방금 찾은 곳, 빨강이 너비 우선이 고른 경로다.
 import { Block, Pill, scene, type StageView, type Tone } from "@/components/stage";
 import { lineId, type Id } from "../graph-dots-and-lines/graph";
-import { ARRIVE, CHEAPEST, describe, reachedBeads, scenarios, type PathsState } from "./frames";
+import { ARRIVE, CHEAPEST, reachedBeads, scenarios, type PathsState } from "./frames";
 import { TOWN_SIDE, roadActors, townPlace } from "./road-actors";
 import { TOWN, partsOf, pathCost } from "./roads";
 
@@ -130,6 +130,6 @@ function draw(s: PathsState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "적게 건너는 경로와 빠른 경로", en: "Fewest roads or fewest minutes" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

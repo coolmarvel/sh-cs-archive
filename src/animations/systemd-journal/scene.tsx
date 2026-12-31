@@ -2,13 +2,13 @@
 
 // 저널 (OS-010): 위가 쓰는 쪽(모을 때)이나 친 명령(골라 볼 때), 아래 표가 저널이다. 조건에 맞지 않는 줄은 흐려진다.
 import { Block, Board, Wire, Zone, scene, spread } from "@/components/stage";
-import { LINES, command, describe, match, scenarios } from "./frames";
+import { LINES, command, match, scenarios } from "./frames";
 
 const WRITERS = ["server", "systemd", "db"] as const;
 
 export default scene(
   { ko: "저널: 한곳에 모으고 골라 본다", en: "The journal: gathered in one place" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const who: Record<(typeof WRITERS)[number], string> = ko
       ? { server: "app 의 프로세스", systemd: "서비스 관리자", db: "다른 서비스" }

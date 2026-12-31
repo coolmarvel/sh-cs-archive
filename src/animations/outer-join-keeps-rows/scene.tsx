@@ -5,7 +5,7 @@ import { Block, Pill, Say, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
 import { CUSTOMERS, ORDERS, nameOf, sameCustomer } from "../join-pairs-rows/shop";
 import { drawTable, link, rowsHeight, type Table } from "../join-pairs-rows/shop-actors";
-import { KEEPS, alone, describe, rowsOf, scenarios, type Keep, type OuterState } from "./frames";
+import { KEEPS, alone, rowsOf, scenarios, type Keep, type OuterState } from "./frames";
 
 type Of<V extends OuterState["view"]> = Extract<OuterState, { view: V }>;
 
@@ -181,6 +181,6 @@ function counts(v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "짝이 없는 줄을 남기거나 빼기", en: "Keeping or dropping rows without a partner" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "tables" ? tables(s, v, ko) : counts(v, ko)),
 );

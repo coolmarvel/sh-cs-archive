@@ -3,13 +3,13 @@
 // 환경 변수의 복사 (OS-021): 왼쪽(좁은 화면은 위)이 셸, 오른쪽(아래)이 셸이 띄운 프로그램이다.
 // 셸의 아래 목록만 옆으로 베껴진다. 칸의 색은 COLOR 의 값과 같다.
 import { Block, Device, Say, Wire, Zone, scene, type Point, type Tone } from "@/components/stage";
-import { PATH, describe, scenarios, type Color } from "./frames";
+import { PATH, scenarios, type Color } from "./frames";
 
 const TONE: Record<Color, Tone> = { blue: "active", red: "danger", green: "done" };
 
 export default scene(
   { ko: "셸의 변수와 자식이 받는 목록", en: "A shell's variables and the list a child gets" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const { shell, child, command, now } = s;
     const at: Record<"own" | "color" | "path" | "childColor" | "childPath", Point> = v.pick(

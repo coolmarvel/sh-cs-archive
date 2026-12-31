@@ -15,7 +15,7 @@ import {
   type Point,
   type StageView,
 } from "@/components/stage";
-import { WORD, describe, scenarios, type LettersState, type RetryState } from "./frames";
+import { WORD, scenarios, type LettersState, type RetryState } from "./frames";
 
 const road = (v: StageView) => ({
   pc: v.pick({ x: 168, y: 170 }, { x: 60, y: 78 }),
@@ -195,7 +195,7 @@ function Retry({ s, v, ko }: { s: RetryState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "UDP: 보내고 나면 아무도 모른다", en: "UDP: once sent, nobody keeps track" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const { pc, cloud, server } = road(v);
     const busy =

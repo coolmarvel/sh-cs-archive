@@ -6,17 +6,7 @@ import { graphActors } from "../graph-dots-and-lines/graph-actors";
 import type { Id } from "../graph-dots-and-lines/graph";
 import { onPath } from "../dfs-one-way-down/walk";
 import { standTone } from "../dfs-one-way-down/path-actors";
-import {
-  FOLDERS,
-  INSIDE,
-  NUMBERS,
-  OWN,
-  TOTAL,
-  describe,
-  holds,
-  scenarios,
-  type VisitState,
-} from "./frames";
+import { FOLDERS, INSIDE, NUMBERS, OWN, TOTAL, holds, scenarios, type VisitState } from "./frames";
 
 /** 나무 모양의 자리: 가로, 세로 칸 */
 const SPOT: Readonly<Record<Id, readonly [number, number]>> = {
@@ -177,6 +167,6 @@ function drawBars(s: VisitState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "들어갈 때와 나올 때", en: "On the way in and on the way out" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "bars" ? drawBars(s, v, ko) : drawTree(s, v, ko)),
 );

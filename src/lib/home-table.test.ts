@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { allLessons, findSection, sectionLessons } from "@/content/catalog";
-import { homeRows, topicGroups } from "./home-table";
+import { playlists } from "@/content/gallery";
+import { homeRows, playlistRows, tableRows, topicGroups } from "./home-table";
 
 describe("홈 표 줄 합치기", () => {
   const rows = homeRows(allLessons());
@@ -68,5 +69,37 @@ describe("홈 표 줄 합치기", () => {
     expect(fs[0].unit?.title.ko).toBe("리눅스 디렉터리와 마운트");
     expect(fs[5].unit?.title.ko).toBe("리눅스 파일 권한과 umask");
     expect(fs[11].unit?.title.ko).toBe("inode 와 링크");
+  });
+});
+
+describe("재생 목록 표 (애니메이션 모음, ADR-0025)", () => {
+  const groups = playlistRows("ko");
+  const rows = groups.flat();
+
+  it("재생 목록 하나가 한 줄이고, 그 안의 첫 애니메이션으로 간다", () => {
+    expect(rows).toHaveLength(playlists().length);
+    expect(rows.find(({ title }) => title === "정렬")).toMatchObject({
+      href: "/gallery/dsa/?scene=insertion-sort",
+      clips: 12,
+      // 주제에 바로 달린 묶음이라 단원 칸에 이름이 없다
+      unitCell: { title: "", rows: 1 },
+    });
+    expect(rows.find(({ title }) => title === "inode 와 링크")).toMatchObject({
+      unit: "리눅스",
+      rest: "파일 시스템",
+    });
+  });
+
+  it("주제 칸과 단원 칸도 그 안의 첫 애니메이션으로 가고, 줄을 빠짐없이 합친다", () => {
+    expect(groups.map(([first]) => first.topic?.href)).toEqual(groups.map(([first]) => first.href));
+    expect(rows.reduce((n, { topic }) => n + (topic?.rows ?? 0), 0)).toBe(rows.length);
+    expect(rows.reduce((n, { unitCell }) => n + (unitCell?.rows ?? 0), 0)).toBe(rows.length);
+    for (const { unitCell, href } of rows) if (unitCell?.title) expect(unitCell.href).toBe(href);
+  });
+
+  it("레슨 표의 줄에는 애니메이션 수가 없다", () => {
+    const [[row]] = tableRows(sectionLessons(findSection("dsa", ["sorting"])!), 1, "ko");
+    expect(row).not.toHaveProperty("clips");
+    expect(row.href).toBe("/learn/dsa/insertion-sort/");
   });
 });

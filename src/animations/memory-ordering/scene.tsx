@@ -15,7 +15,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { describe, scenarios, type CpuView, type MoState } from "./frames";
+import { scenarios, type CpuView, type MoState } from "./frames";
 
 const CPU_TONE: readonly Tone[] = ["active", "teal"];
 
@@ -193,6 +193,6 @@ export default scene(
     ko: "쓴 차례와 보이는 차례: 저장 버퍼",
     en: "Write order and visibility order: the store buffer",
   },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

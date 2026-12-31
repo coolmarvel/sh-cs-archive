@@ -16,7 +16,6 @@ import {
 } from "@/components/stage";
 import {
   DEAD,
-  describe,
   scenarios,
   type Hop,
   type LiftState,
@@ -532,7 +531,7 @@ function Lift({ s, v, ko }: { s: LiftState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "라우터가 하는 두 가지 일", en: "The two jobs of a router" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "plan" ? (
       <Plan s={s} v={v} ko={ko} />

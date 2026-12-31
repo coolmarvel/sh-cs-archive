@@ -11,7 +11,7 @@ import {
   type CellTable,
 } from "@/animations/update-anomalies/cell-table";
 import { say } from "@/animations/update-anomalies/ledger";
-import { describe, scenarios, type Col, type FdState } from "./frames";
+import { scenarios, type Col, type FdState } from "./frames";
 
 const NAMES: Record<Col, { ko: string; en: string; wide: number; narrow: number }> = {
   no: { ko: "주문", en: "order", wide: 84, narrow: 52 },
@@ -126,6 +126,6 @@ function draw(s: FdState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "하나를 알면 다른 하나가 정해지나", en: "Does one determine the other?" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

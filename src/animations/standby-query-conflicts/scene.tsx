@@ -13,7 +13,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { describe, scenarios, type ConflictState, type Turn } from "./frames";
+import { scenarios, type ConflictState, type Turn } from "./frames";
 import type { Entry, Table, VersionLook } from "./replay";
 
 const VERSION_TONE: Record<VersionLook, Tone> = {
@@ -44,7 +44,7 @@ function layout(v: StageView) {
 
 export default scene(
   { ko: "대기 서버의 질의와 다시 하기", en: "Queries and replay on a standby" },
-  { scenarios, describe },
+  { scenarios },
   (s: ConflictState, v, ko) => {
     const entry = (e: Entry) =>
       e.kind === "cleanup" ? (ko ? "청소" : "cleanup") : e.kind === "alter" ? "ALTER" : e.text;

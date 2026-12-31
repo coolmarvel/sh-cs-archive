@@ -2,11 +2,11 @@
 
 // 169.254 링크 로컬(APIPA) 자가 할당과 DHCPv6 비교 장면 (NET-015).
 import { Cards, Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type DhcpFallbackState } from "./frames";
+import { scenarios, type DhcpFallbackState } from "./frames";
 
 export default scene(
   { ko: "169.254 링크 로컬 주소와 DHCPv6 비교", en: "169.254 link-local fallback and DHCPv6" },
-  { scenarios, describe },
+  { scenarios },
   (s: DhcpFallbackState, v, ko) => {
     if (s.mode === "apipa") {
       const isTo = s.step === "timeout";

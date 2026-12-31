@@ -5,7 +5,6 @@
 import { Block, Wire, Zone, scene, type StageView } from "@/components/stage";
 import { pairBar, pairNote } from "../windows-links-over-network/pair";
 import {
-  describe,
   scenarios,
   type Copied,
   type CopyLinksState,
@@ -258,7 +257,7 @@ function looping(s: LoopState, v: StageView, say: Words) {
 
 export default scene(
   { ko: "링크가 든 폴더 베끼기", en: "Copying a folder with links in it" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say: Words = (a, b) => (ko ? a : b);
     return s.kind === "copy" ? copying(s, v, say) : looping(s, v, say);

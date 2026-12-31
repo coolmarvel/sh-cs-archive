@@ -12,7 +12,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { LENGTH, describe, phase, running, runs, scenarios, type OverlapState } from "./frames";
+import { LENGTH, phase, running, runs, scenarios, type OverlapState } from "./frames";
 
 /** 시간 줄에 그리는 끝 (분) */
 const END = 20;
@@ -176,6 +176,6 @@ function Overlap({ s, v, ko }: { s: OverlapState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "5분마다 뜨는 7분짜리 작업", en: "A 7-minute job started every 5 minutes" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => Overlap({ s, v, ko }),
 );

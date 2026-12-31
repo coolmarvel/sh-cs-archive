@@ -10,7 +10,6 @@ import {
   NEW_DESKTOP,
   OLD_DESKTOP,
   appears,
-  describe,
   scenarios,
   target,
   type AskState,
@@ -251,6 +250,6 @@ function Place({ s, v, ko }: { s: PlaceState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "폴더의 자리를 묻기, 자료의 자리를 고르기", en: "Asking for a folder, choosing a place" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "ask" ? Ask({ s, v, ko }) : Place({ s, v, ko })),
 );

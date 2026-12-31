@@ -21,7 +21,7 @@ import {
 } from "@/animations/update-anomalies/cell-table";
 import type { RowLook, Table } from "@/animations/logical-replication/row-changes";
 import { LIMIT, type Entry } from "./binlog";
-import { describe, scenarios, type MysqlState } from "./frames";
+import { scenarios, type MysqlState } from "./frames";
 
 const ROW_TONE: Record<RowLook, Tone> = { same: "idle", local: "focus", applied: "done" };
 type Side = "source" | "replica";
@@ -63,7 +63,7 @@ function layout(v: StageView) {
 
 export default scene(
   { ko: "바이너리 로그로 하는 복제", en: "Replication with the binary log" },
-  { scenarios, describe },
+  { scenarios },
   (s: MysqlState, v, ko) => {
     const entryText = (e: Entry) => {
       if (e.kind === "note") return ko ? "메모 열 더하기" : "add a note column";

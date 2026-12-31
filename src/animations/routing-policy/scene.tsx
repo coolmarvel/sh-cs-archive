@@ -21,7 +21,6 @@ import {
   ROUTES,
   THEIRS,
   choose,
-  describe,
   scenarios,
   type Kind,
   type PolicyState,
@@ -398,7 +397,7 @@ function Ring({ s, v, ko }: Props) {
 
 export default scene(
   { ko: "정책: 번호 수보다 먼저 보는 값", en: "Policy: the value looked at before the count" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "lanes" ? (
       <Lanes s={s} v={v} ko={ko} />

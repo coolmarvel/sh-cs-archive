@@ -4,7 +4,7 @@
 // 파랑이 지금 쓰는 규칙, 남색이 쓰지 않는 규칙, 빨강이 쓸 수 없는 규칙과 끝내 모르는 열과 군더더기다.
 import { Block, Pill, SEAT, Say, Shelf, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { describe, scenarios, tableOf, type Col, type KeyState } from "./frames";
+import { scenarios, tableOf, type Col, type KeyState } from "./frames";
 
 const NAMES: Record<Col, [string, string]> = {
   no: ["주문", "order"],
@@ -115,6 +115,6 @@ function draw(s: KeyState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "어떤 열을 알면 줄 하나가 정해지나", en: "Which columns identify one row?" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

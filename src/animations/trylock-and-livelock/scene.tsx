@@ -14,7 +14,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { describe, scenarios, type TrylockState } from "./frames";
+import { scenarios, type TrylockState } from "./frames";
 
 function actors(s: TrylockState, v: StageView, ko: boolean) {
   const cardSize = v.pick(20, 14);
@@ -167,6 +167,6 @@ function actors(s: TrylockState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "trylock 물러서기와 라이브락", en: "trylock back-off and livelock" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

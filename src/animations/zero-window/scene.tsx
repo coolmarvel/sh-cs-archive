@@ -12,11 +12,11 @@ import {
   type Point,
   type Tone,
 } from "@/components/stage";
-import { RECV_MAX, SEND_MAX, describe, free, scenarios } from "./frames";
+import { RECV_MAX, SEND_MAX, free, scenarios } from "./frames";
 
 export default scene(
   { ko: "찬 탱크 둘과 창 탐색", en: "Two full tanks and a window probe" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const tank = { w: v.pick(150, 96), h: v.pick(230, 150), y: v.pick(190, 190) };
     const send: Point = { x: v.pick(298, 78), y: tank.y };

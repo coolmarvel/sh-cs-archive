@@ -2,11 +2,11 @@
 
 // 없다는 답도 캐시한다 (NET-007): NXDOMAIN 부정 캐시와 빈 답 구역(NXDOMAIN / NODATA / 위임 안내) 구별.
 import { Cards, Lineup, scene, type Tone } from "@/components/stage";
-import { describe, scenarios, type NegativeCacheState } from "./frames";
+import { scenarios, type NegativeCacheState } from "./frames";
 
 export default scene(
   { ko: "부정 캐시와 빈 답 구역 판별", en: "Negative caching and empty-Answer replies" },
-  { scenarios, describe },
+  { scenarios },
   (s: NegativeCacheState, v, ko) => {
     if (s.mode === "nx") {
       const isAsk = s.step === "ask";

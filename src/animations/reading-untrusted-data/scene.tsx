@@ -25,7 +25,6 @@ import {
   LIMIT,
   NAMES,
   allowed,
-  describe,
   grown,
   scenarios,
   type ClaimState,
@@ -347,7 +346,7 @@ function drawKind(s: KindState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "믿지 못할 자료를 읽을 때", en: "Reading data you can't trust" },
-  { scenarios, describe },
+  { scenarios },
   (s: UntrustedState, v, ko) =>
     s.kind === "claim"
       ? drawClaim(s, v, ko)

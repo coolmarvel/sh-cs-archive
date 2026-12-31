@@ -19,7 +19,6 @@ import { cardHeight } from "@/components/stage/boards";
 import {
   HANDLERS,
   LIMIT,
-  describe,
   handlerOf,
   scenarios,
   type AliasState,
@@ -422,7 +421,7 @@ function count(s: CountState, v: StageView, say: Words) {
 
 export default scene(
   { ko: "열다가 멈추는 표시", en: "A mark that stops the opening" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say: Words = (a, b) => (ko ? a : b);
     if (s.view === "open") return open(s, v, say);

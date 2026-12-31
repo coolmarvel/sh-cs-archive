@@ -10,7 +10,6 @@ import {
   HERE,
   LOOP,
   REMOVE,
-  describe,
   findRow,
   missing,
   scenarios,
@@ -202,7 +201,7 @@ function drawFind(s: FindState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "별표에 걸리는 이름이 없을 때", en: "When no name fits the star" },
-  { scenarios, describe },
+  { scenarios },
   (s: EmptyState, v, ko) =>
     s.kind === "none"
       ? drawNone(s, v, ko)

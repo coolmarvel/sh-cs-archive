@@ -12,7 +12,7 @@ import {
   type CellTable,
 } from "@/animations/update-anomalies/cell-table";
 import { say } from "@/animations/update-anomalies/ledger";
-import { describe, listText, rowKey, scenarios, type ListState } from "./frames";
+import { listText, rowKey, scenarios, type ListState } from "./frames";
 
 type Shape = Omit<CellTable, "rows">;
 
@@ -139,6 +139,6 @@ function draw(s: ListState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "상품이 여럿이면 어디에 적나", en: "Where to write several items" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

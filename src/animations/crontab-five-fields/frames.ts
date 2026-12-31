@@ -53,7 +53,7 @@ const DAYS: Record<Locale, readonly string[]> = {
 };
 export const dayName = (locale: Locale, t: Minute) => DAYS[locale][read(t).weekday];
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: FieldState): string {
   const now = s.t === null || !s.ok ? "no time yet" : `${dayName("en", s.t)} ${clock(s.t)}`;
   const off = s.ok ? FIELDS.filter((f) => !s.ok![f]) : [];

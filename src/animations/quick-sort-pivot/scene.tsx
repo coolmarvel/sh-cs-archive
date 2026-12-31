@@ -3,7 +3,7 @@
 // 기준 고르기 (DSA-005). 층 그림의 색은 퀵 정렬 장면과 같다. 적어 두기 그림은 파랑이 먼저 하는 무리, 주황이 적어 둔 무리, 초록이 기준이다.
 import { Block, Pill, SEAT, Say, Shelf, scene, type StageView } from "@/components/stage";
 import { layerActors } from "../quick-sort/layer-actors";
-import { describe, scenarios, type PivotState } from "./frames";
+import { scenarios, type PivotState } from "./frames";
 
 type Notes = Extract<PivotState, { view: "notes" }>;
 
@@ -133,7 +133,7 @@ function drawNotes(s: Notes, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "기준을 고르는 법과 무리의 크기", en: "How the pivot decides the sizes" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "layers" ? <>{layerActors(v, ko, s.rows, s.total, s.sum)}</> : drawNotes(s, v, ko),
 );

@@ -3,7 +3,7 @@
 // 해시와 같음 (DSA-006). 상자의 큰 글자가 키, 작은 수가 적어 둔 해시다. 아래의 표시가 해시와 글자를 견준 결과다.
 import { Block, Pill, Say, Wire, scene, type StageView, type Tone } from "@/components/stage";
 import { sumOf, type Entry } from "../hash-table-slots/hash";
-import { describe, scenarios, type EqualityState, type Verdict } from "./frames";
+import { scenarios, type EqualityState, type Verdict } from "./frames";
 
 const toneOf: Record<Verdict, Tone> = {
   number: "idle",
@@ -179,6 +179,6 @@ function draw(s: EqualityState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "해시를 견주고 글자를 견주기", en: "Compare the hash, then the letters" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

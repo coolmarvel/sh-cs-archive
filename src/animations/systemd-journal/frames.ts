@@ -70,7 +70,7 @@ export interface JournalState {
   filter: Filter | null;
 }
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: JournalState): string {
   const shown = s.filter ? s.lines.filter((l) => match(l, s.filter!)) : s.lines;
   const list = shown.map((l) => `${l.from} ${l.priority} "${l.text}"`).join(", ");

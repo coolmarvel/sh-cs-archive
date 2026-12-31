@@ -16,7 +16,6 @@ import {
 } from "@/components/stage";
 import {
   best,
-  describe,
   fits,
   follow,
   name,
@@ -299,7 +298,7 @@ function Match({ s, v, ko }: { s: MatchState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "라우팅 표의 줄은 누가 적나", en: "Who writes the rows of a routing table" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "grow" ? (
       <Grow s={s} v={v} ko={ko} />

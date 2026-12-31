@@ -2,11 +2,11 @@
 
 // 이름 나무와 위임 (NET-007): 1) 루트에서 잎까지 나무와 3개 영역 나누기, 2) glue 로 순환 끊기.
 import { Block, Cross, Device, Pill, Wire, Zone, scene, type Point } from "@/components/stage";
-import { describe, scenarios, type TreeState } from "./frames";
+import { scenarios, type TreeState } from "./frames";
 
 export default scene(
   { ko: "DNS 이름 나무와 위임", en: "DNS name tree and delegation" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.mode === "tree" ? <TreeView s={s} v={v} ko={ko} /> : <GlueView s={s} v={v} ko={ko} />,
 );

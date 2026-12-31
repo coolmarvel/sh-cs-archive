@@ -3,7 +3,7 @@
 // 초록이 확정된 값과 끝난 쪽, 주황이 줄을 붙든 쪽, 빨강이 기다리는 쪽과 고리와 되돌려진 쪽, 점선이 빈 자리다 (DB-006).
 import { Block, Pill, Wire, scene, type Point, type StageView } from "@/components/stage";
 import { drawLanes, type Lane } from "../row-locks/lanes";
-import { describe, scenarios, type DeadlockState, type Who } from "./frames";
+import { scenarios, type DeadlockState, type Who } from "./frames";
 
 const signed = (n: number) => (n < 0 ? `-${-n}` : `+${n}`);
 /** 이름 뒤의 조사. 1 과 3 은 받침이 있고 2 는 없다 */
@@ -156,6 +156,6 @@ function ring(s: DeadlockState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "서로를 기다리는 트랜잭션", en: "Transactions waiting for each other" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "ring" ? ring(s, v, ko) : lanes(s, v, ko)),
 );

@@ -9,7 +9,6 @@ import {
   RUSSIAN,
   TABLES,
   WORD,
-  describe,
   letterIn,
   scenarios,
   wordIn,
@@ -212,7 +211,7 @@ function drawMix(s: MixState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "같은 바이트, 나라마다 다른 글자", en: "One byte, a different letter in each country" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.kind === "half"
       ? drawHalf(s, v, ko)

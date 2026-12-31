@@ -17,7 +17,6 @@ import { aceText, type Ace } from "../windows-acl/ace";
 import {
   TREE,
   counts,
-  describe,
   has,
   reachDown,
   scenarios,
@@ -431,7 +430,7 @@ export default scene(
     ko: "폴더의 줄이 안에 든 것으로 내려가는 길",
     en: "How a folder's lines get down to what is inside",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say: Words = (a, b) => (ko ? a : b);
     if (s.view === "copy") return copying(s, v, say);

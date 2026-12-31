@@ -18,7 +18,6 @@ import {
   RUNS,
   SHOPS,
   TOTAL,
-  describe,
   reused,
   scenarios,
   type FitState,
@@ -289,7 +288,7 @@ function drawWorth(s: WorthState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "같은 문장, 다른 값", en: "Same statement, different values" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.kind === "fit"
       ? drawFit(s, v, ko)

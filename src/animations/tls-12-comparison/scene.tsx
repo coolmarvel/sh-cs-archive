@@ -2,11 +2,11 @@
 
 // TLS 1.2 와 비교: 2-RTT 와 평문 인증서 장면 (NET-011).
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type Tls12State } from "./frames";
+import { scenarios, type Tls12State } from "./frames";
 
 export default scene(
   { ko: "TLS 1.2 2-RTT 핸드셰이크와 1.3 비교", en: "TLS 1.2 2-RTT handshake vs TLS 1.3" },
-  { scenarios, describe },
+  { scenarios },
   (s: Tls12State, v, ko) => {
     if (s.mode === "flow12") {
       const isCh = s.step === "ch";

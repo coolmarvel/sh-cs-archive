@@ -4,7 +4,14 @@ import type { Locale } from "./config";
 const ko = {
   siteName: "sh-cs-archive",
   siteDescription: "단계별 애니메이션으로 CS 개념을 공부하는 개인 학습 아카이브",
-  menu: { label: "주 메뉴", home: "홈", guide: "사용법", toc: "목차", otherLanguage: "English" },
+  menu: {
+    label: "주 메뉴",
+    home: "홈",
+    gallery: "애니메이션",
+    guide: "사용법",
+    toc: "목차",
+    otherLanguage: "English",
+  },
   nav: {
     title: "목차",
     treeLabel: "레슨 목차",
@@ -50,6 +57,26 @@ const ko = {
       planned > 0
         ? `레슨 ${published + planned}개: 공개 ${published}개, 준비 중 ${planned}개`
         : `레슨 ${published}개`,
+  },
+  gallery: {
+    title: "애니메이션 모음",
+    lead: "레슨의 애니메이션만 이어서 봅니다. 재생 목록을 고르고 재생을 누르면 그 안의 애니메이션이 차례로 넘어갑니다.",
+    topicTitle: (topic: string) => `${topic} 애니메이션`,
+    total: (lists: number, clips: number) => `재생 목록 ${lists}개, 애니메이션 ${clips}개`,
+    list: "재생 목록",
+    clips: "애니메이션",
+    count: (clips: number) => `${clips}개`,
+    controls: "이어 보기",
+    prev: "이전 애니메이션",
+    prevKey: "이전 애니메이션 (P)",
+    next: "다음 애니메이션",
+    nextKey: "다음 애니메이션 (N)",
+    place: (n: number, total: number) => `${n} / ${total}`,
+    auto: "이어서 재생",
+    autoHint: "끝까지 재생하면 재생 목록의 다음 애니메이션으로 넘어갑니다",
+    read: "레슨 읽기",
+    typed: "직접 입력",
+    watch: "애니메이션만 이어 보기",
   },
   notFound: {
     title: "페이지를 찾을 수 없습니다",
@@ -114,6 +141,7 @@ const en: Messages = {
   menu: {
     label: "Main menu",
     home: "Home",
+    gallery: "Animations",
     guide: "Guide",
     toc: "Contents",
     otherLanguage: "한국어",
@@ -170,6 +198,26 @@ const en: Messages = {
       const head = `${total} lesson${total === 1 ? "" : "s"}`;
       return planned > 0 ? `${head}: ${published} available, ${planned} coming soon` : head;
     },
+  },
+  gallery: {
+    title: "Animations",
+    lead: "Just the animations from the lessons. Pick a playlist and press play, and its animations run one after another.",
+    topicTitle: (topic: string) => `${topic} animations`,
+    total: (lists: number, clips: number) => `${lists} playlists, ${clips} animations`,
+    list: "Playlist",
+    clips: "Animations",
+    count: (clips: number) => `${clips}`,
+    controls: "Playlist controls",
+    prev: "Previous animation",
+    prevKey: "Previous animation (P)",
+    next: "Next animation",
+    nextKey: "Next animation (N)",
+    place: (n: number, total: number) => `${n} / ${total}`,
+    auto: "Autoplay next",
+    autoHint: "When an animation ends, the next one in the playlist starts",
+    read: "Read the lesson",
+    typed: "Your values",
+    watch: "Watch just the animations",
   },
   notFound: {
     title: "Page not found",

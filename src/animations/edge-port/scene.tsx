@@ -16,11 +16,11 @@ import {
   type Tone,
 } from "@/components/stage";
 import { roleWidth, type PortTag } from "../blocked-port/roles";
-import { ADDRESS, MEASURED, describe, scenarios, type EdgeState } from "./frames";
+import { ADDRESS, MEASURED, scenarios, type EdgeState } from "./frames";
 
 export default scene(
   { ko: "엣지 포트와 BPDU 가드", en: "Edge ports and BPDU guard" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     // 시계가 없는 장면은 넓은 화면에서 조금 올려 가운데를 맞춘다
     const row = s.beyond === "dhcp" ? 236 : 196;

@@ -3,11 +3,11 @@
 // 3-way 핸드셰이크 (NET-001): 양옆의 두 대는 번호 자리 둘씩을 채우려 한다. 가운데 길로 봉투가 하나씩 건너간다.
 // 보라색은 클라이언트의 번호, 청록색은 서버의 번호이고, 내 번호는 확인을 들으면 초록이 된다.
 import { Block, Device, Pill, Wire, Zone, scene, type Tone } from "@/components/stage";
-import { describe, scenarios, type Envelope } from "./frames";
+import { scenarios, type Envelope } from "./frames";
 
 export default scene(
   { ko: "시작 번호를 알리고 확인받기", en: "Announce a starting number, hear it confirmed" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const side = { client: v.pick(140, 66), server: v.pick(820, 334) };
     const deviceY = v.pick(122, 66);

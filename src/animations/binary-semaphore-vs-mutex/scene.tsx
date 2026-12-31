@@ -3,7 +3,7 @@
 // 이진 세마포어와 뮤텍스의 차이 (레슨 binary-semaphore-vs-mutex).
 // 위 알약은 도구의 값과 주인 기록, 가운데는 밖, 줄, 방, 아래 알약은 이번 단계의 판정이다.
 import { Places, scene, type Thing, type Tone } from "@/components/stage";
-import { describe, insideThreads, scenarios, TNAMES, type BinSemState, type TName } from "./frames";
+import { insideThreads, scenarios, TNAMES, type BinSemState, type TName } from "./frames";
 
 function toneOf(s: BinSemState, t: TName, broken: boolean): Tone {
   if (s.place[t] === "room") return broken ? "danger" : "active";
@@ -48,7 +48,7 @@ function verdict(s: BinSemState, inside: number, ko: boolean): { text: string; t
 
 export default scene(
   { ko: "이진 세마포어와 오류 검사 뮤텍스", en: "Binary semaphore versus error-checking mutex" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     const inside = insideThreads(s);
     const broken = inside.length > 1;

@@ -3,14 +3,14 @@
 // 이중 fork 와 프로세스 나무 (OS-019). 카드마다 PPID, PGID, SID, 터미널 네 줄을 적고,
 // 같은 세션의 카드를 구역(Zone)으로 묶는다. setsid 가 성공하면 그 카드가 새 구역으로 옮겨 간다.
 import { Block, Card, Pill, Wire, Zone, scene, type Point } from "@/components/stage";
-import { describe, scenarios, type SProc, type TreeState } from "./frames";
+import { scenarios, type SProc, type TreeState } from "./frames";
 
 export default scene(
   {
     ko: "이중 fork: 터미널과 끊긴 데몬 만들기",
     en: "Double fork: making a daemon cut off from the terminal",
   },
-  { scenarios, describe },
+  { scenarios },
   (s: TreeState, v, ko) => {
     const eperm = s.mode === "eperm";
     const at: Record<number, Point> = {

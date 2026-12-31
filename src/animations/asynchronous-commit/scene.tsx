@@ -3,13 +3,7 @@
 // 맨 위가 확정하는 트랜잭션, 가운데가 메모리, 아래가 디스크다. 셋째 그림은 운영체제의 메모리와 저장 장치다.
 // 주황은 메모리에만 있는 것과 기다리는 쪽, 초록은 디스크에 있는 것과 답을 받은 쪽, 빨강은 잃었거나 어긋난 것이다 (DB-007).
 import { Block, Wire, Zone, scene, spread, type StageView, type Tone } from "@/components/stage";
-import {
-  describe,
-  scenarios,
-  type AnswerState,
-  type CommitState,
-  type NoFlushState,
-} from "./frames";
+import { scenarios, type AnswerState, type CommitState, type NoFlushState } from "./frames";
 
 function drawAnswer(s: AnswerState, v: StageView, ko: boolean) {
   const n = s.txs.length;
@@ -185,6 +179,6 @@ function drawNoFlush(s: NoFlushState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "답을 언제 하나", en: "When the answer comes" },
-  { scenarios, describe },
+  { scenarios },
   (s: CommitState, v, ko) => (s.kind === "answer" ? drawAnswer(s, v, ko) : drawNoFlush(s, v, ko)),
 );

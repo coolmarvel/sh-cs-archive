@@ -2,10 +2,11 @@
 
 // 장면 하나를 만든다. 장면 파일은 제목, 단계, "이 상태를 어떻게 그리나" 만 넘기고
 // 언어, 시나리오 고르기, 직접 입력, 재생기는 여기서 맡는다. 자바로 치면 템플릿 메서드다.
-//   export default scene({ ko: "제목", en: "Title" }, { scenarios, describe }, (s, v, ko) => <Block ... />);
-//   export default scene({ ... }, { scenarios, describe, input }, draw);     보는 사람이 값을 넣을 수 있는 장면
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+//   export default scene({ ko: "제목", en: "Title" }, { scenarios }, (s, v, ko) => <Block ... />);
+//   export default scene({ ... }, { scenarios, input }, draw);     보는 사람이 값을 넣을 수 있는 장면
+import { useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { InputForm } from "@/components/player/input-form";
+import { PlaylistContext } from "@/components/player/playlist";
 import { StepPlayer } from "@/components/player/step-player";
 import type { Locale } from "@/lib/i18n/config";
 import { useLocale, useMessages } from "@/lib/i18n/locale-context";
@@ -18,8 +19,6 @@ import type { StageView } from "./view";
 /** 장면의 frames.ts 가 내보내는 것 */
 export interface Steps<S> {
   scenarios: (locale: Locale) => readonly Scenario<S>[];
-  /** 이 단계의 장면을 말로 옮긴 한국어 글 (읽기 프로그램, e2e). 영어 쪽에서는 단계 설명을 읽는다 */
-  describe: (state: S) => string;
   /** 보는 사람이 넣은 값으로 만드는 단계 (ADR-0024). 시나리오 단추의 맨 끝에 "직접 입력" 이 생긴다 */
   input?: Input<S>;
 }
@@ -57,7 +56,7 @@ function useInput(input: Input<unknown> | undefined) {
   return { texts, used, whys, type, apply };
 }
 
-function ScenePlayer<S>({ title, scenarios, describe, input, draw }: SceneParts<S>) {
+function ScenePlayer<S>({ title, scenarios, input, draw }: SceneParts<S>) {
   const locale = useLocale();
   const ko = locale === "ko";
   const m = useMessages().player;
@@ -74,16 +73,20 @@ function ScenePlayer<S>({ title, scenarios, describe, input, draw }: SceneParts<
     [mine, input, locale, used, list, choice],
   );
   const labels = [...list.map((s) => s.label), ...(input ? [m.input] : [])];
+  const playlist = useContext(PlaylistContext);
+  /** 모음에서 이어서 재생: 다음 시나리오로, 마지막 시나리오면 다음 장면으로. 제 값을 넣어 보는 중이면 그대로 둔다 */
+  const goOn = () => {
+    if (!playlist?.auto || mine) return false;
+    if (choice === list.length - 1) return playlist.next();
+    setChoice(choice + 1);
+    return true;
+  };
   return (
     <StepPlayer
       title={title[locale]}
       frames={frames}
       renderStage={({ state, caption }) => (
-        <Stage
-          scenario={mine ? `= ${used.join("|")}` : choice}
-          step={state}
-          label={ko ? describe(state) : caption}
-        >
+        <Stage scenario={mine ? `= ${used.join("|")}` : choice} step={state} label={caption}>
           {(view) => draw(state, view, ko)}
         </Stage>
       )}
@@ -123,6 +126,7 @@ function ScenePlayer<S>({ title, scenarios, describe, input, draw }: SceneParts<
           fill: apply,
         }
       }
+      onEnd={playlist ? goOn : undefined}
     />
   );
 }
@@ -130,10 +134,10 @@ function ScenePlayer<S>({ title, scenarios, describe, input, draw }: SceneParts<
 /** 돌려주는 부품에는 넘긴 것이 그대로 달려 있다. 시험과 시험대(scripts/scenes)는 화면 없이 그것만 본다 */
 export function scene<S>(
   title: SceneParts<S>["title"],
-  { scenarios, describe, input }: Steps<S>,
+  { scenarios, input }: Steps<S>,
   draw: SceneParts<S>["draw"],
 ) {
-  const parts: SceneParts<S> = { title, scenarios, describe, input, draw };
+  const parts: SceneParts<S> = { title, scenarios, input, draw };
   const Scene = () => <ScenePlayer {...parts} />;
   return Object.assign(Scene, { parts });
 }

@@ -12,7 +12,6 @@ import {
 } from "@/animations/update-anomalies/cell-table";
 import { say } from "@/animations/update-anomalies/ledger";
 import {
-  describe,
   holds,
   monthAt,
   scenarios,
@@ -209,6 +208,6 @@ const draw = (s: HistoryState, v: StageView, ko: boolean) =>
 
 export default scene(
   { ko: "그때의 값과 지금의 값", en: "The value then and the value now" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

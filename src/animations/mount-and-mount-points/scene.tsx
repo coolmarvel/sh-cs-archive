@@ -2,11 +2,11 @@
 
 // 마운트: 파일 시스템을 붙이고 떼기 (레슨 mount-and-mount-points).
 import { Cards, Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "마운트 가림과 fstab, EBUSY", en: "Mount shadowing, fstab & EBUSY" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     if (s.mode !== "mount-hide") {
       const live = (["dark", "active", "danger", "done"] as const)[s.step] ?? "dark";

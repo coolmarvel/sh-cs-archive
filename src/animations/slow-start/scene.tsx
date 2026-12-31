@@ -2,14 +2,14 @@
 
 // 느린 시작과 혼잡 회피 (NET-014): 왕복마다 기둥이 하나 선다. 새로 는 블록만 다른 색이다.
 import { Block, Pill, SEAT, Say, Shelf, Wire, scene, spread } from "@/components/stage";
-import { SSTHRESH, describe, scenarios } from "./frames";
+import { SSTHRESH, scenarios } from "./frames";
 
 /** 기둥 자리 수 */
 const COLUMNS = 7;
 
 export default scene(
   { ko: "두 배씩, 그다음은 하나씩", en: "Doubling, then one at a time" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const gap = v.pick(110, 48);
     const unit = v.pick(27, 24);

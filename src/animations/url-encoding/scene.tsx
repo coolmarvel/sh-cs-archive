@@ -25,7 +25,6 @@ import {
   REST,
   WORD,
   bytesOf,
-  describe,
   past,
   percentOf,
   reached,
@@ -526,13 +525,10 @@ function drawHost(s: HostState, v: StageView, ko: boolean) {
   );
 }
 
-export default scene(
-  { ko: "URL 의 글자", en: "Characters in a URL" },
-  { scenarios, describe },
-  (s, v, ko) =>
-    s.kind === "letter"
-      ? drawLetter(s, v, ko)
-      : s.kind === "query"
-        ? drawQuery(s, v, ko)
-        : drawHost(s, v, ko),
+export default scene({ ko: "URL 의 글자", en: "Characters in a URL" }, { scenarios }, (s, v, ko) =>
+  s.kind === "letter"
+    ? drawLetter(s, v, ko)
+    : s.kind === "query"
+      ? drawQuery(s, v, ko)
+      : drawHost(s, v, ko),
 );

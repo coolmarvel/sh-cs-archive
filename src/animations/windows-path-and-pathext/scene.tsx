@@ -2,15 +2,7 @@
 
 // 명령을 찾는 차례 (OS-005). 줄이 폴더, 칸이 확장자다. 위 줄부터, 한 줄 안에서는 왼쪽 칸부터 본다.
 import { Block, Say, scene, type StageView, type Tone } from "@/components/stage";
-import {
-  describe,
-  FOLDERS,
-  PATHEXT,
-  scenarios,
-  type Ext,
-  type Folder,
-  type SearchState,
-} from "./frames";
+import { FOLDERS, PATHEXT, scenarios, type Ext, type Folder, type SearchState } from "./frames";
 
 const rowAt = (v: StageView, i: number) => v.pick(206 + i * 84, 152 + i * 78);
 const colAt = (v: StageView, i: number) => v.pick(400 + i * 146, 152 + i * 68);
@@ -140,6 +132,6 @@ function Search({ s, v, ko }: { s: SearchState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "이름만 친 명령을 찾는 차례", en: "The search for a command by name" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => Search({ s, v, ko }),
 );

@@ -64,7 +64,7 @@ export const history = ({ story, now, reading }: MissedState, kind: Kind) =>
 
 export const isOff = ({ now, reading }: MissedState) => now >= GAP.off && now < GAP.on && !reading;
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: MissedState): string {
   const rows = s.rows.map((kind) => {
     const { runs, missed } = history(s, kind);

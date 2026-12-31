@@ -2,7 +2,7 @@
 
 // 드롭인과 daemon-reload (OS-010): 위의 두 카드가 디스크의 파일, 아래 카드가 systemd 가 메모리에 쥔 값이다.
 import { Block, Card, Device, Wire, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type DropInState, type Settings } from "./frames";
+import { scenarios, type DropInState, type Settings } from "./frames";
 
 function lines(s: DropInState, where: "main" | "dropIn" | "memory", settings: Settings): CardRow[] {
   return Object.entries(settings).map(([key, value]) => ({
@@ -21,7 +21,7 @@ export default scene(
     ko: "드롭인: 본 파일은 두고 한 줄만 덮는다",
     en: "Drop-in: leave the main file, override one line",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const main = v.pick({ x: 248, y: 158 }, { x: 105, y: 108 });
     const drop = v.pick({ x: 712, y: 158 }, { x: 295, y: 108 });

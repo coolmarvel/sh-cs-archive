@@ -3,13 +3,13 @@
 // sudoers 읽기 (OS-022): 위가 친 명령, 가운데가 규칙이고 위에서 아래로 읽는다. 오른쪽 알약이 줄마다의 결과다.
 // 맨 아래는 지금까지의 답이다. 주황은 묻는다, 초록은 묻지 않는다, 빨강은 거절. 흰 테가 답을 낸 줄이다.
 import { Block, Pill, Say, Zone, scene, spread, type Tone } from "@/components/stage";
-import { describe, scenarios, textOf, type Answer } from "./frames";
+import { scenarios, textOf, type Answer } from "./frames";
 
 const TONE: Record<Answer, Tone> = { refuse: "danger", ask: "focus", free: "done" };
 
 export default scene(
   { ko: "마지막에 맞은 줄이 답이 되는 길", en: "How the last match becomes the answer" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say = (a: string, b: string) => (ko ? a : b);
     const answers: Record<Answer, string> = {

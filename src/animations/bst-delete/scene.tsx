@@ -3,7 +3,7 @@
 // 지우기 (DSA-009). 빨강은 뺄 노드, 보라는 다음 값이 든 노드, 초록은 이번에 바뀐 노드, 파랑은 찾아간 길이다.
 import { Block, Say, scene, type StageView, type Tone } from "@/components/stage";
 import { nodeSize, treeActors, treePlace } from "../bst-find-and-insert/tree-actors";
-import { COLUMNS, describe, scenarios, type DeleteState } from "./frames";
+import { COLUMNS, scenarios, type DeleteState } from "./frames";
 
 function draw(s: DeleteState, v: StageView, ko: boolean) {
   const level = v.pick(84, 70);
@@ -60,6 +60,6 @@ function draw(s: DeleteState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "나무에서 값 하나 빼기", en: "Taking a value out of the tree" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

@@ -7,7 +7,6 @@ import {
   ACTS,
   MAY,
   TOOLS,
-  describe,
   reached,
   scenarios,
   upgrades,
@@ -163,7 +162,7 @@ export default scene(
     ko: "새 판에 필요한 일과 명령마다 해도 되는 일",
     en: "What an update needs and what each command may do",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say: Words = (a, b) => (ko ? a : b);
     return (

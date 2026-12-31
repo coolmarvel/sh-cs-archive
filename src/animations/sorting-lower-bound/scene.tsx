@@ -15,7 +15,6 @@ import {
   LEAVES,
   SPOTS,
   VALUES,
-  describe,
   ordersOf,
   questionsFor,
   scenarios,
@@ -190,6 +189,6 @@ function drawTable(s: TableState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "몇 번을 물어야 차례를 알 수 있나", en: "How many questions reveal the order" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "tree" ? drawTree(s, v, ko) : drawTable(s, v, ko)),
 );

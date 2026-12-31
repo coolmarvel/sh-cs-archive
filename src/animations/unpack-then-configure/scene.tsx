@@ -3,13 +3,13 @@
 // 설치의 두 걸음 (OS-023): 한 줄이 패키지 하나이고, 왼쪽에서 오른쪽으로 풀기, 차리기, dpkg 가 적는 두 글자다.
 // 파랑은 지금 하는 일, 초록은 끝난 일, 빨강은 거절되거나 끊긴 일이다.
 import { Block, Pill, Say, Wire, Zone, lay, scene, spread, type Tone } from "@/components/stage";
-import { describe, scenarios, type Pack, type Status } from "./frames";
+import { scenarios, type Pack, type Status } from "./frames";
 
 const LETTERS: Record<Status, Tone> = { un: "ghost", iU: "focus", iF: "danger", ii: "done" };
 
 export default scene(
   { ko: "풀고 나서 차리는 설치의 두 걸음", en: "Installing in two steps: unpack, then configure" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say = (a: string, b: string) => (ko ? a : b);
     const cols = v.pick(lay(v.cx, [236, 196, 196, 104], 42), lay(v.cx, [118, 74, 74, 40], 22));

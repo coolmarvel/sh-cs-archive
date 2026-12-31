@@ -12,7 +12,7 @@ import {
   type Point,
   type StageView,
 } from "@/components/stage";
-import { BFD, HELLO, allowed, describe, missed, rule, scenarios, type LinkState } from "./frames";
+import { BFD, HELLO, allowed, missed, rule, scenarios, type LinkState } from "./frames";
 
 function Compare({ v, ko }: { v: StageView; ko: boolean }) {
   const bars = [
@@ -240,6 +240,6 @@ function Path({ s, v, ko }: { s: LinkState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "끊긴 것을 아는 데 걸리는 시간", en: "How long it takes to notice a dead link" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.compare ? <Compare v={v} ko={ko} /> : <Path s={s} v={v} ko={ko} />),
 );

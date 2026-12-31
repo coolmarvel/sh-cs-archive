@@ -4,7 +4,7 @@
 // 방 오른쪽에는 더하기 시나리오에서 함께 쓰는 count 를, 줄 서기 시나리오에서 주인이 안에서 한 일의 눈금을 둔다.
 // 스레드 상자의 작은 글자는 더하기 시나리오에서 그 스레드의 r, 줄 서기 시나리오에서 그때까지 기다린 시간이다.
 import { Places, scene, type Thing, type Tone } from "@/components/stage";
-import { describe, scenarios, totalWait, type MutexState, type Name } from "./frames";
+import { scenarios, totalWait, type MutexState, type Name } from "./frames";
 
 function toneOf(s: MutexState, n: Name): Tone {
   if (s.place[n] === "room") return "active";
@@ -14,7 +14,7 @@ function toneOf(s: MutexState, n: Name): Tone {
 
 export default scene(
   { ko: "뮤텍스: 주인 하나, 나머지는 줄에서", en: "A mutex: one owner, the rest in line" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     const guard = s.mode === "guard";
     const wait = ko ? "대기" : "wait";

@@ -2,11 +2,11 @@
 
 // 프로그램이 끝난 모습과 판정 (OS-010): 위가 유닛 파일의 두 줄, 아래가 왼쪽(좁은 화면은 위)부터 프로세스, 끝난 모습, 판정, 다음 일.
 import { Block, Card, Wire, scene, type Point, type Tone } from "@/components/stage";
-import { command, describe, scenarios, type Reason } from "./frames";
+import { command, scenarios, type Reason } from "./frames";
 
 export default scene(
   { ko: "어떻게 끝났나: 깨끗함과 실패", en: "How it ended: clean or failure" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const why: Record<Reason, string> = ko
       ? {

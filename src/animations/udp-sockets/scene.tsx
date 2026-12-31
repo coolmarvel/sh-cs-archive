@@ -3,14 +3,14 @@
 // UDP 소켓 (NET-013): 가운데가 우편함(소켓 하나), 왼쪽이 편지를 보내는 PC, 오른쪽이 프로그램이다.
 // 편지는 아래부터 쌓이고, 먼저 온 맨 아래 것부터 나간다.
 import { Block, Cross, Device, Wire, scene, type Point } from "@/components/stage";
-import { PORT, describe, scenarios, type Peer } from "./frames";
+import { PORT, scenarios, type Peer } from "./frames";
 
 const PEERS = ["A", "B", "C"] as const;
 const TONE = { A: "active", B: "violet", C: "teal" } as const;
 
 export default scene(
   { ko: "우편함 하나로 모두를 받는다", en: "One mailbox for everyone" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const two = !s.peers.includes("C") && s.peers.length === 2;
     const guest = (p: Peer): Point =>

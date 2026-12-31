@@ -21,7 +21,6 @@ import {
   LINKS,
   S,
   T,
-  describe,
   found,
   scenarios,
   together,
@@ -154,6 +153,6 @@ function drawCrowd(s: EndsState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "한쪽에서 찾기와 양쪽에서 찾기", en: "Searching from one end and from both" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "field" ? drawField(s, v, ko) : drawCrowd(s, v, ko)),
 );

@@ -4,7 +4,7 @@
 import { Pill, Say, scene, type StageView, type Tone } from "@/components/stage";
 import { rowActors, slotX, type RowLook } from "../insertion-sort/card-actors";
 import type { Card } from "../insertion-sort/cards";
-import { describe, scenarios, type StableState } from "./frames";
+import { scenarios, type StableState } from "./frames";
 
 const NOTES: Record<NonNullable<StableState["note"]>, { ko: string; en: string; tone: Tone }> = {
   busy: { ko: "정렬하는 중", en: "sorting", tone: "focus" },
@@ -65,6 +65,6 @@ function draw(s: StableState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "값이 같은 것끼리의 차례", en: "The order among equals" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

@@ -80,7 +80,7 @@ export const CLEAN = fullPath(RAW, PLACES);
 
 export type NormalState = StepsState | StackState | CheckState;
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: NormalState): string {
   if (s.kind === "steps") return `step ${s.now} of 5 | ${joined(s.parts)}`;
   if (s.kind === "stack")

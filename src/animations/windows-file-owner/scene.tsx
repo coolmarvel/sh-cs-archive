@@ -17,7 +17,6 @@ import { aceText } from "../windows-acl/ace";
 import {
   CASES,
   decide,
-  describe,
   doorsOf,
   scenarios,
   type Ask,
@@ -227,7 +226,7 @@ function deleting(s: DeleteState, v: StageView, say: Words) {
 
 export default scene(
   { ko: "파일의 주인과 소유권 가져오기", en: "The owner of a file and taking ownership" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say: Words = (a, b) => (ko ? a : b);
     return s.view === "gate" ? gate(s, v, say) : deleting(s, v, say);

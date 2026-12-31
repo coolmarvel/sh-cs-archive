@@ -4,7 +4,6 @@
 // 첫 시나리오: 왼쪽(좁은 화면은 위)이 세션 0, 오른쪽(아래)이 세션 1. 둘째 시나리오: 세션 셋이 나란하다.
 import { Block, Wire, Zone, scene, type StageView } from "@/components/stage";
 import {
-  describe,
   scenarios,
   visible,
   type PeopleState,
@@ -250,6 +249,6 @@ function People({ s, v, ko }: { s: PeopleState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "서비스가 사는 세션 0", en: "Session 0, where services live" },
-  { scenarios, describe },
+  { scenarios },
   (s: SessionState, v, ko) => (s.kind === "window" ? Window({ s, v, ko }) : People({ s, v, ko })),
 );

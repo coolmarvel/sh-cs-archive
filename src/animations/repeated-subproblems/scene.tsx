@@ -3,7 +3,7 @@
 // 같은 문제를 몇 번이나 푸나 (DSA-008). 주황이 지금 나누거나 적은 것, 파랑이 그 답을 얻으려고 보는 것, 초록이 처음 묻는 것, 빨강이 되물은 것이다.
 import { Block, Board, Device, Pill, Wire, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { describe, scenarios, isFirst, timesAsked, type SplitState } from "./frames";
+import { scenarios, isFirst, timesAsked, type SplitState } from "./frames";
 import { TOP, ways } from "./stairs";
 import { LEVELS, treeActors } from "./tree-actors";
 
@@ -188,7 +188,7 @@ function grow(s: Of<"grow">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "같은 물음이 되풀이된다", en: "The same questions again and again" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "stairs" ? stairs(s, v, ko) : s.view === "tree" ? tree(s, v, ko) : grow(s, v, ko),
 );

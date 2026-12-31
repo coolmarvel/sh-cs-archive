@@ -2,14 +2,14 @@
 
 // TCP MSS, 경로 MTU, MSS 고정 장면 (NET-012): Frag Needed 뒤 MSS 축소 대 라우터 TCPMSS 고정.
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type MssState } from "./frames";
+import { scenarios, type MssState } from "./frames";
 
 export default scene(
   {
     ko: "TCP MSS 축소와 라우터 TCPMSS 고정 비교",
     en: "TCP MSS reduction vs router TCPMSS clamping",
   },
-  { scenarios, describe },
+  { scenarios },
   (s: MssState, v, ko) => {
     if (s.mode === "pmtud") {
       const isSyn = s.step === "syn-1460";

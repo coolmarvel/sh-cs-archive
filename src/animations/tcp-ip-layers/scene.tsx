@@ -3,7 +3,7 @@
 // TCP/IP 4계층과 OSI: 일곱 판이 네 번에 나눠 오른쪽으로 날아가 두꺼운 덩어리 넷이 된다. 왼쪽에는 점선 이름이 남는다.
 import { Block, Say, scene, type StageView } from "@/components/stage";
 import { LAYERS } from "../osi-seven-layers/frames";
-import { MERGES, describe, scenarios, type MergeState } from "./frames";
+import { MERGES, scenarios, type MergeState } from "./frames";
 
 function draw(s: MergeState, v: StageView, ko: boolean) {
   const locale = ko ? "ko" : "en";
@@ -86,6 +86,6 @@ function draw(s: MergeState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "OSI 일곱 층이 TCP/IP 네 층이 된다", en: "OSI's seven layers become TCP/IP's four" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

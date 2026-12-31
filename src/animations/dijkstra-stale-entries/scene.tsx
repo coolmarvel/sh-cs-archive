@@ -6,7 +6,7 @@ import { queueActors } from "../bfs-ring-by-ring/queue-actors";
 import type { Id } from "../graph-dots-and-lines/graph";
 import { TOWN_SIDE, roadActors, townPlace } from "../weighted-paths/road-actors";
 import { TOWN } from "../weighted-paths/roads";
-import { describe, scenarios, type Entry, type QueueState } from "./frames";
+import { scenarios, type Entry, type QueueState } from "./frames";
 
 /** 낡은 것을 버리면 열두 번이면 된다: 길 여섯을 양쪽에서 한 번씩 */
 const NEEDED = 2 * TOWN.roads.length;
@@ -106,6 +106,6 @@ function draw(s: QueueState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "큐에 남은 낡은 항목", en: "Stale entries in the queue" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

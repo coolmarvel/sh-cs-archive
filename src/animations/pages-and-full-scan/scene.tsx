@@ -4,7 +4,7 @@
 // 회색이 아직 읽지 않은 줄, 흐린 줄이 견주고 버린 줄이다. 남색은 디스크에 있는 페이지, 보라는 찾는 것이다.
 import { Block, Gauge, Pill, Wire, Zone, scene, spread } from "@/components/stage";
 import type { StageView } from "@/components/stage";
-import { MEASURED, NEEDED, PAGES, TARGET, describe, scenarios, type ScanState } from "./frames";
+import { MEASURED, NEEDED, PAGES, TARGET, scenarios, type ScanState } from "./frames";
 import { pageHeight, pageName, tablePage, type PageSize } from "./table-actors";
 
 type Of<V extends ScanState["view"]> = Extract<ScanState, { view: V }>;
@@ -234,7 +234,7 @@ function grow(s: Of<"grow">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "한 손님을 찾으려고 읽는 페이지", en: "The pages read to find one customer" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "scan" ? scan(s, v, ko) : s.view === "unit" ? unit(s, v, ko) : grow(s, v, ko),
 );

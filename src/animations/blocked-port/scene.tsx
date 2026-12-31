@@ -5,12 +5,12 @@
 import { Board, Say, scene } from "@/components/stage";
 import { Ring, Words, asWord, crossing, heardBy, ringPlaces } from "../switch-loop/ring-art";
 import { LINKS, endsOf, portOf, type Copy } from "../switch-loop/ring";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 import { PortTags, roleName, roleTags, roleWidth } from "./roles";
 
 export default scene(
   { ko: "막을 포트 고르기", en: "Choosing the port to block" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const at = ringPlaces(v);
     const word = (c: Copy) => asWord(c, ko ? "A 의 질문" : v.pick("A's question", "question"));

@@ -2,11 +2,11 @@
 
 // 심볼릭 링크: 경로 파일, 매달린 링크, 끝 슬래시 함정 (레슨 symbolic-links-and-traps).
 import { Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "심볼릭 링크, 매달린 링크와 끝 슬래시", en: "Symbolic links, dangling & trailing slash" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     if (s.mode === "dangling") {
       const now = s.step === 5 ? "done" : s.step === 2 ? "focus" : "active";

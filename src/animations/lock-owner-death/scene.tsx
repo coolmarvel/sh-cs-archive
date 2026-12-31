@@ -17,7 +17,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { EXIT_LINES, describe, scenarios, type DeathState, type Who } from "./frames";
+import { EXIT_LINES, scenarios, type DeathState, type Who } from "./frames";
 
 const WHO: readonly Who[] = ["T1", "T2"];
 
@@ -339,6 +339,6 @@ function holdActors(s: DeathState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "잠금을 쥔 채 사라지면", en: "When the owner disappears holding the lock" },
-  { scenarios, describe },
+  { scenarios },
   (s: DeathState, v, ko) => (s.mode === "exit" ? exitActors(s, v, ko) : holdActors(s, v, ko)),
 );

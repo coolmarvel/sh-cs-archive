@@ -23,7 +23,6 @@ import {
   NUMBERS,
   SOLID,
   SOUNDS,
-  describe,
   scenarios,
   secondOf,
   type FamilyState,
@@ -290,7 +289,7 @@ function drawFamily(s: FamilyState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "글자 하나와 번호 여럿", en: "One letter, many numbers" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.kind === "form"
       ? drawForm(s, v, ko)

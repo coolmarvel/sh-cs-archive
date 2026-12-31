@@ -2,14 +2,14 @@
 
 // 주소가 둘인 이유 (NET-005): 큰 상자(프레임) 안에 작은 상자(패킷)를 담아 나른다. 다 쓴 큰 상자는 벗겨져 위에 남는다.
 import { Block, Device, Wire, scene, type Point, type Tone } from "@/components/stage";
-import { MAC, SERVER_IP, describe, scenarios, type FrameBox, type Place } from "./frames";
+import { MAC, SERVER_IP, scenarios, type FrameBox, type Place } from "./frames";
 
 const ORDER: readonly Place[] = ["pc", "router", "server"];
 const HOP_TONE: Record<number, Tone> = { 1: "violet", 2: "teal" };
 
 export default scene(
   { ko: "패킷 하나, 프레임 둘", en: "One packet, two frames" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const names: Record<Place, string> = {
       pc: "PC",

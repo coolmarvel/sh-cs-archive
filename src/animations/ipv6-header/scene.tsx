@@ -2,7 +2,7 @@
 
 // IPv4 헤더가 IPv6 헤더로: 한 줄이 32비트인 칸들이 놓여 있고, 빠지는 칸은 아래로 떨어지고 남은 칸은 새 자리로 미끄러진다.
 import { Block, scene, type StageView, type Tone } from "@/components/stage";
-import { describe, scenarios, type Placed, type SwapState } from "./frames";
+import { scenarios, type Placed, type SwapState } from "./frames";
 
 function draw(s: SwapState, v: StageView, ko: boolean) {
   const bit = v.pick(25, 11.6);
@@ -74,6 +74,6 @@ function draw(s: SwapState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "IPv4 헤더가 IPv6 헤더로 바뀐다", en: "An IPv4 header turns into an IPv6 header" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

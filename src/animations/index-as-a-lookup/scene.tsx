@@ -6,7 +6,7 @@ import { Block, Pill, Say, Wire, Zone, scene } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
 import { byId, placeOf, placeText, tablePages } from "../pages-and-full-scan/orders";
 import { pageHeight, rowAt, tablePage, type PageSize } from "../pages-and-full-scan/table-actors";
-import { describe, pagesRead, scenarios, type LookupState } from "./frames";
+import { pagesRead, scenarios, type LookupState } from "./frames";
 
 function draw(s: LookupState, v: StageView, ko: boolean) {
   const size: PageSize = {
@@ -198,6 +198,6 @@ export default scene(
     ko: "번호 차례로 적은 색인과 들어온 차례의 표",
     en: "An index in number order, a table in order of arrival",
   },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

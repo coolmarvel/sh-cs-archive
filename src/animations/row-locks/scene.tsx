@@ -3,7 +3,7 @@
 // 초록이 확정된 값, 주황이 줄을 붙든 쪽, 빨강이 기다리는 쪽, 파랑이 붙들지 않고 읽은 값, 점선이 빈 자리다 (DB-006).
 import { scene, type StageView } from "@/components/stage";
 import { drawLanes, type Lane } from "./lanes";
-import { describe, scenarios, type RowState } from "./frames";
+import { scenarios, type RowState } from "./frames";
 
 const signed = (n: number) => (n < 0 ? `-${-n}` : `+${n}`);
 
@@ -59,6 +59,6 @@ function draw(s: RowState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "줄 잠금: 같은 줄을 고치는 차례", en: "Row locks: taking turns on one row" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

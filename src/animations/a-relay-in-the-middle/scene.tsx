@@ -22,7 +22,6 @@ import {
   PER_SECOND,
   PLACE,
   VOICE,
-  describe,
   scenarios,
   type Mail,
   type RelayState,
@@ -34,7 +33,7 @@ const LINE: readonly Stop[] = ["a", "ra", "t", "rb", "b"];
 
 export default scene(
   { ko: "가운데서 건네받기", en: "A relay in the middle" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     if (s.sizes) return <Sizes sizes={s.sizes} v={v} ko={ko} />;
     const y = v.pick(116, 92);

@@ -2,7 +2,7 @@
 
 // 네 메시지: 주소 받기 (NET-015): DISCOVER, OFFER, REQUEST, ACK 흐름과 브로드캐스트 범위.
 import { Lineup, scene, type Tone } from "@/components/stage";
-import { describe, scenarios, type DoraState } from "./frames";
+import { scenarios, type DoraState } from "./frames";
 
 interface Message {
   label: string;
@@ -52,7 +52,7 @@ function messageOf(step: DoraState["step"], ko: boolean): Message | null {
 
 export default scene(
   { ko: "DHCP 네 메시지 (DORA)", en: "DHCP four messages (DORA)" },
-  { scenarios, describe },
+  { scenarios },
   (s: DoraState, v, ko) => {
     const message = messageOf(s.step, ko);
     const all = Boolean(message?.broadcast);

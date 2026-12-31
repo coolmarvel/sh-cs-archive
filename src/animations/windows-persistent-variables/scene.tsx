@@ -4,7 +4,6 @@
 // 초록은 새 값을 가진 곳이다. 둘째는 두 목록을 한 목록으로 합친다.
 import { Block, Pill, Say, Wire, Zone, scene, type StageView, type Tone } from "@/components/stage";
 import {
-  describe,
   HOLDERS,
   merge,
   PARENT,
@@ -250,6 +249,6 @@ function Merge({ s, v, ko }: { s: MergeState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "저장된 변수가 창에 닿기까지", en: "How stored variables reach a window" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "route" ? Route({ s, v, ko }) : Merge({ s, v, ko })),
 );

@@ -5,7 +5,7 @@ import { Block, Pill, pillSize, scene } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
 import { CUSTOMERS, ORDERS, nameOf, truthWord } from "../join-pairs-rows/shop";
 import { drawTable, link, rowsHeight, tableBox, type Table } from "../join-pairs-rows/shop-actors";
-import { answer, ask, describe, joined, pairs, scenarios, type OnState } from "./frames";
+import { answer, ask, joined, pairs, scenarios, type OnState } from "./frames";
 
 function draw(s: OnState, v: StageView, ko: boolean) {
   const size = v.pick(22, 13);
@@ -156,6 +156,6 @@ function draw(s: OnState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "같은 조건을 다른 자리에", en: "The same condition in two places" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

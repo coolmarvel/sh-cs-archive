@@ -16,7 +16,6 @@ import {
   FOLDER,
   askLine,
   askWords,
-  describe,
   goneOf,
   lineOf,
   scenarios,
@@ -197,6 +196,6 @@ function drawAsk(s: AskState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "값을 넣은 뒤에 한 번 더 끊기", en: "Cutting once more after the value is put in" },
-  { scenarios, describe },
+  { scenarios },
   (s: SplitState, v, ko) => (s.kind === "remove" ? drawRemove(s, v, ko) : drawAsk(s, v, ko)),
 );

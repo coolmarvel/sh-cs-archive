@@ -5,7 +5,7 @@
 import { Pill, scene } from "@/components/stage";
 import type { StageView } from "@/components/stage";
 import { drawTables } from "@/animations/update-anomalies/cell-table";
-import { describe, partsOf, scenarios, type SecondState } from "./frames";
+import { partsOf, scenarios, type SecondState } from "./frames";
 import { LINES, secondOf } from "./lines";
 import { arrange, drawRules, fillParts, nameOf, whereIs } from "./parts";
 
@@ -76,6 +76,6 @@ function draw(s: SecondState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "키의 일부가 정하는 열", en: "Columns determined by part of the key" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

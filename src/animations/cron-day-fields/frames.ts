@@ -39,7 +39,7 @@ export interface CalendarState {
   ask: boolean;
 }
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: CalendarState): string {
   const part = (name: string, days: number[] | null) =>
     days ? ` | ${name}: ${days.join(" ")}` : "";

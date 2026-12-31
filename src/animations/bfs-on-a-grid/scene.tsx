@@ -2,7 +2,7 @@
 
 // 미로와 격자 (DSA-001). 어두운 칸이 벽이다. 주황은 방금 번진 칸, 초록은 거리를 적은 칸, 보라는 되돌아온 길, 파랑은 지금 보는 칸이다.
 import { scene, type StageView, type Tone } from "@/components/stage";
-import { DIST, EXIT, MAZE, START, describe, scenarios, type MazeState } from "./frames";
+import { DIST, EXIT, MAZE, START, scenarios, type MazeState } from "./frames";
 import type { Cell } from "./grid";
 import { gridActors } from "./grid-actors";
 
@@ -38,6 +38,6 @@ function draw(s: MazeState, v: StageView) {
 
 export default scene(
   { ko: "칸에서 칸으로 번지는 거리", en: "Distances spreading from cell to cell" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

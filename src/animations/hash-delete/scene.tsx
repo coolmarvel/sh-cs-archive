@@ -5,7 +5,7 @@ import { scene, type StageView, type Tone } from "@/components/stage";
 import { sumOf } from "../hash-table-slots/hash";
 import { calcActors, shapeOf } from "../hash-table-slots/hash-actors";
 import { flatActors } from "../open-addressing/flat-actors";
-import { describe, scenarios, type DeleteState } from "./frames";
+import { scenarios, type DeleteState } from "./frames";
 
 function draw(s: DeleteState, v: StageView, ko: boolean) {
   const shape = shapeOf(v, { links: 1, side: true, max: v.pick(140, 120) });
@@ -70,6 +70,6 @@ function draw(s: DeleteState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "지운 자리를 어떻게 둘까", en: "What to leave where a key was" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

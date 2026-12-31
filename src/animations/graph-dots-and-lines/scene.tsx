@@ -2,7 +2,7 @@
 
 // 그래프: 점과 선 (DSA-001). 파랑은 지금 보는 점, 초록은 이웃과 밝힌 선, 주황은 견주는 선이다.
 import { Pill, Say, scene, type Point, type StageView } from "@/components/stage";
-import { ROADS, describe, scenarios, type DrawState, type Shape } from "./frames";
+import { ROADS, scenarios, type DrawState, type Shape } from "./frames";
 import { PEOPLE, lineId, neighbors, type Id } from "./graph";
 import { graphActors, type GraphLook } from "./graph-actors";
 
@@ -105,6 +105,6 @@ function draw(s: DrawState, v: StageView) {
 
 export default scene(
   { ko: "점과 선으로 옮긴 관계", en: "Relations as dots and lines" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

@@ -3,14 +3,7 @@
 // 서비스의 상태 (OS-009). 한쪽이 SCM 이 적어 둔 표, 다른 쪽이 서비스 프로그램이다. 사이의 선은 이번 단계에 오간 것이고
 // 화살표의 방향이 말한 쪽을 알려 준다. 표에서 주황 줄은 이번에 바뀐 칸이다.
 import { Block, Card, Pill, Wire, scene, type StageView, type Tone } from "@/components/stage";
-import {
-  describe,
-  scenarios,
-  type Message,
-  type ServiceState,
-  type StatesState,
-  type Work,
-} from "./frames";
+import { scenarios, type Message, type ServiceState, type StatesState, type Work } from "./frames";
 
 const STATE_TONE: Record<ServiceState, "idle" | "active" | "done"> = {
   STOPPED: "idle",
@@ -132,6 +125,6 @@ function draw(s: StatesState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "서비스가 보고하고 SCM 이 적는 상태", en: "States reported by a service" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

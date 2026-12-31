@@ -3,7 +3,7 @@
 // 세그먼트, 패킷, 프레임: 한 줄로 선 조각을 테두리가 안쪽부터 하나씩 감싸고, 테두리마다 이름표가 붙는다.
 import { Block, Pill, Zone, scene, type StageView } from "@/components/stage";
 import { PART_TONE, partLabel, type Part } from "../encapsulation/parts";
-import { describe, scenarios, type PduState } from "./frames";
+import { scenarios, type PduState } from "./frames";
 
 /** 다 붙은 프레임을 가운데 놓고 조각과 테두리의 자리를 바깥부터 셈한다 */
 function layout(v: StageView) {
@@ -144,6 +144,6 @@ export default scene(
     ko: "세그먼트, 패킷, 프레임: 어디까지를 부르는 이름인가",
     en: "Segment, packet, frame: how much each name covers",
   },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

@@ -3,13 +3,13 @@
 // 서브넷 나누기 (NET-006): 위에서 아래로 갈라지는 나무. 가지의 수가 빌린 비트다.
 import { Block, Say, Wire, scene, spread, type Tone } from "@/components/stage";
 import { sizeOf } from "@/lib/ipv4";
-import { describe, first, last, nameOf, scenarios, usable, type Piece } from "./frames";
+import { first, last, nameOf, scenarios, usable, type Piece } from "./frames";
 
 const TONES: readonly Tone[] = ["teal", "active", "violet", "done"];
 
 export default scene(
   { ko: "한 비트를 빌릴 때마다 둘로 갈라진다", en: "Every borrowed bit splits a block in two" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const deepest = s.levels.length - 1;
     // 층이 늘어나면 위로 올라가 그림이 늘 가운데에 있게 한다

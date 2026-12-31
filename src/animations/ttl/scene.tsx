@@ -2,7 +2,7 @@
 
 // TTL: 장비 다섯이 한 줄로 서 있고 그 위로 큰 숫자를 단 패킷이 지나간다. 아래 눈금이 남은 수명이다.
 import { Block, Cross, Device, Gauge, Wire, scene, type StageView } from "@/components/stage";
-import { NODES, describe, scenarios, type Node, type TtlState } from "./frames";
+import { NODES, scenarios, type Node, type TtlState } from "./frames";
 
 function draw(s: TtlState, v: StageView, ko: boolean) {
   const x = (n: Node) => v.cx + (NODES.indexOf(n) - 2) * v.pick(186, 80);
@@ -157,6 +157,6 @@ function draw(s: TtlState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "TTL: 라우터마다 하나씩 줄어드는 수명", en: "TTL: a life that shrinks at every router" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

@@ -18,7 +18,6 @@ import {
 } from "@/components/stage";
 import { hex } from "@/lib/bytes";
 import {
-  describe,
   fileBytes,
   firstLine,
   found,
@@ -294,13 +293,6 @@ function drawGit(s: GitState, v: StageView, ko: boolean) {
   );
 }
 
-export default scene(
-  { ko: "줄의 끝", en: "How a line ends" },
-  { scenarios, describe },
-  (s, v, ko) =>
-    s.kind === "file"
-      ? drawFile(s, v, ko)
-      : s.kind === "run"
-        ? drawRun(s, v, ko)
-        : drawGit(s, v, ko),
+export default scene({ ko: "줄의 끝", en: "How a line ends" }, { scenarios }, (s, v, ko) =>
+  s.kind === "file" ? drawFile(s, v, ko) : s.kind === "run" ? drawRun(s, v, ko) : drawGit(s, v, ko),
 );

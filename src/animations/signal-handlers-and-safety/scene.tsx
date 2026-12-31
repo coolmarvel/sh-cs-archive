@@ -3,11 +3,11 @@
 // 시그널 처리기, async-signal-safety, 블록 합쳐짐, fork/exec 상속 (레슨 signal-handlers-and-safety).
 import { scene } from "@/components/stage";
 import { FourBoxes } from "../linux-signals-and-defaults/four-boxes";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "시그널 처리기, 차단, fork/exec", en: "Signal handlers, masks & fork/exec" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => (
     <FourBoxes
       s={s}

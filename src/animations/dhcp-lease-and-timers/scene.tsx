@@ -2,7 +2,7 @@
 
 // DHCP 임대와 타이머 장면 (NET-015): T1 유니캐스트 갱신, 서버 A 장애 시 T2 브로드캐스트 재바인딩.
 import { Lineup, scene, type CardRow, type Parcel } from "@/components/stage";
-import { describe, scenarios, type DhcpLeaseState } from "./frames";
+import { scenarios, type DhcpLeaseState } from "./frames";
 
 function cardRows(s: DhcpLeaseState, ko: boolean): readonly CardRow[] {
   const state = ko ? "상태" : "State";
@@ -133,7 +133,7 @@ function parcelOf({ step }: DhcpLeaseState, ko: boolean): Parcel | null {
 
 export default scene(
   { ko: "DHCP 임대 타이머 T1 과 T2", en: "DHCP lease timers T1 and T2" },
-  { scenarios, describe },
+  { scenarios },
   (s: DhcpLeaseState, v, ko) => {
     const aDown = s.mode === "t2";
     const isRetry = s.step === "t1-retry";

@@ -3,7 +3,7 @@
 // 조건 변수 둘: 맞는 쪽만 깨우기 (레슨 two-condition-variables).
 // 윗줄은 준비와 방(잠금 m 과 한 칸짜리 버퍼), 아랫줄은 조건 대기열 하나 또는 not_full 과 not_empty 둘이다.
 import { Places, scene, type Place, type Tone } from "@/components/stage";
-import { describe, scenarios, WHOS, type TwoCvState, type Who } from "./frames";
+import { scenarios, WHOS, type TwoCvState, type Who } from "./frames";
 
 function toneOf(s: TwoCvState, w: Who): Tone {
   if (s.place[w] === "room") return "active";
@@ -39,7 +39,7 @@ function verdict(s: TwoCvState, ko: boolean): { text: string; tone: Tone } {
 
 export default scene(
   { ko: "조건 변수 하나 대 둘, 그리고 모두 깨우기", en: "One CV versus two CVs and broadcast" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     const thread = (w: Who) => ({
       id: w,

@@ -6,7 +6,7 @@ import type { Id } from "../graph-dots-and-lines/graph";
 import { graphActors } from "../graph-dots-and-lines/graph-actors";
 import { onPath } from "../dfs-one-way-down/walk";
 import { standTone } from "../dfs-one-way-down/path-actors";
-import { GRAPH, cycleOf, describe, scenarios, type CycleState } from "./frames";
+import { GRAPH, cycleOf, scenarios, type CycleState } from "./frames";
 
 /** 점이 놓이는 자리: 가로 0 ~ 3, 세로 0 ~ 1 */
 const SPOT: Readonly<Record<CycleState["view"], Readonly<Record<Id, readonly [number, number]>>>> =
@@ -82,4 +82,4 @@ function draw(s: CycleState, v: StageView, ko: boolean) {
   );
 }
 
-export default scene({ ko: "사이클 찾기", en: "Finding a cycle" }, { scenarios, describe }, draw);
+export default scene({ ko: "사이클 찾기", en: "Finding a cycle" }, { scenarios }, draw);

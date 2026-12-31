@@ -4,7 +4,7 @@
 // 재생기가 등록한 fill, seek 로 넣고 옮긴다. 적용하는 때는 셋이다: 재생기가 마운트될 때(새로 연 주소, 다시 불러오기, 다른 쪽에서 온 이동),
 // 레슨 글 안의 단계 링크를 누를 때(followStepLink: pushState 로 주소만 바꿔 쪽을 다시 불러오지 않는다),
 // 같은 쪽 안에서 뒤로, 앞으로 가거나 해시를 고칠 때(popstate).
-import { figureId, parseStepLink } from "@/lib/player/step-link";
+import { figureId, parseStepLink, sceneIn } from "@/lib/player/step-link";
 
 const figures = () => Array.from(document.querySelectorAll<HTMLElement>("figure.anim"));
 const radiosOf = (fig: HTMLElement) =>
@@ -20,21 +20,23 @@ export interface PlayerHandle {
 /** figure -> 그 재생기의 손잡이. figure 가 사라지면 함께 사라진다 */
 const handles = new WeakMap<HTMLElement, PlayerHandle>();
 
-/** 재생기가 떠 있는 쪽의 경로. 다른 쪽으로 가는 popstate 는 새 쪽의 재생기가 마운트될 때 적용하므로 건너뛴다 */
-let shownPath = "";
+/** 쪽의 경로와, 애니메이션 모음이면 고른 장면 */
+const place = () => `${window.location.pathname} ${sceneIn(window.location.search) ?? ""}`;
+/** 재생기가 떠 있는 자리. 다른 자리로 가는 popstate 는 그 자리의 재생기가 마운트될 때 적용하므로 건너뛴다 */
+let shown = "";
 let listening = false;
 
 function listenHistory() {
   if (listening) return;
   listening = true;
   window.addEventListener("popstate", () => {
-    if (window.location.pathname === shownPath) void applyStepLink();
+    if (place() === shown) void applyStepLink();
   });
 }
 
 export function registerPlayer(fig: HTMLElement, handle: PlayerHandle): void {
   handles.set(fig, handle);
-  shownPath = window.location.pathname;
+  shown = place();
   listenHistory();
   fig.id = figureId(figureNumber(fig));
 }

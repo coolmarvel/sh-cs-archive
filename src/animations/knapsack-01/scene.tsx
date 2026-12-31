@@ -5,15 +5,7 @@ import { Block, Board, Pill, scene } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
 import { ITEMS, LIMIT } from "./bag";
 import { VALUES, bagActors, bagPlace } from "./bag-actors";
-import {
-  cellsOf,
-  describe,
-  scenarios,
-  valueOf,
-  weightOf,
-  type BagState,
-  type Spot,
-} from "./frames";
+import { cellsOf, scenarios, valueOf, weightOf, type BagState, type Spot } from "./frames";
 
 type Of<V extends BagState["view"]> = Extract<BagState, { view: V }>;
 
@@ -185,7 +177,7 @@ function size(s: Of<"size">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "6kg 가방에 가장 값지게 담기", en: "Packing the most value into 6 kg" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "pack" ? pack(s, v, ko) : s.view === "table" ? table(s, v, ko) : size(s, v, ko),
 );

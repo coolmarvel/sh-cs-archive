@@ -3,11 +3,11 @@
 // 같은 서브넷인가 (NET-006): 두 기계와 스위치, 위의 라우터. 울타리는 지금 판단하는 기계의 눈에 보이는 "내 망"이다.
 // 주소와 선은 그대로인데 마스크가 바뀌면 울타리가 줄고 길이 달라진다.
 import { Block, Card, Device, Pill, Say, Wire, Zone, scene } from "@/components/stage";
-import { IP, describe, scenarios, type Host } from "./frames";
+import { IP, scenarios, type Host } from "./frames";
 
 export default scene(
   { ko: "같은 서브넷인지는 보내는 쪽의 마스크가 정한다", en: "The sender's own mask decides" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const y = v.pick(356, 218);
     const spot = {

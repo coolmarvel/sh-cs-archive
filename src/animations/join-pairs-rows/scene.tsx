@@ -3,7 +3,7 @@
 // 조인은 짝짓기다 (DB-001). 파랑이 지금 보는 줄과 물어볼 짝, 초록이 짝이 된 줄과 참, 회색이 거짓, 보라가 모름, 빨강이 짝이 없어 빠진 줄, 주황이 방금 적은 결과다.
 import { Block, Pill, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { GIFTS, describe, earns, scenarios, type PairState } from "./frames";
+import { GIFTS, earns, scenarios, type PairState } from "./frames";
 import { CUSTOMERS, ORDERS, join, nameOf, sameCustomer, truthWord, type Truth } from "./shop";
 import { drawTable, link, rowsHeight, tableBox, type Table } from "./shop-actors";
 
@@ -230,6 +230,6 @@ function grid(s: Of<"grid">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "주문과 손님을 짝짓기", en: "Pairing orders with customers" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "look" ? look(s, v, ko) : grid(s, v, ko)),
 );

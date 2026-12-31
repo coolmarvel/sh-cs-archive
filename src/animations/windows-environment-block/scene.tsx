@@ -2,7 +2,7 @@
 
 // 환경 블록 (OS-005). 상자 하나가 프로세스이고, 안쪽 칸의 색이 곧 그 프로세스가 가진 COLOR 의 값이다.
 import { Block, Wire, Zone, scene, type StageView, type Tone } from "@/components/stage";
-import { describe, scenarios, type BlockState, type Color, type Process } from "./frames";
+import { scenarios, type BlockState, type Color, type Process } from "./frames";
 
 const TONE: Record<Color, Tone> = { blue: "active", red: "danger", green: "done" };
 
@@ -60,7 +60,7 @@ function ProcessBox({ v, s, p, name }: { v: StageView; s: BlockState; p: Process
 
 export default scene(
   { ko: "프로세스마다 따로 가진 목록", en: "Every process has its own list" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const names: Record<string, string> = ko
       ? {

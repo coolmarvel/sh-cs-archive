@@ -8,7 +8,7 @@ import { TREE } from "../b-tree-levels/frames";
 import { treeActors, treePageHeight } from "../b-tree-levels/tree-actors";
 import { customerOf, heightOf, isLeaf } from "../b-tree-levels/tree";
 import { pageName } from "../pages-and-full-scan/table-actors";
-import { FROM, PAGES, TO, TOP, describe, scenarios, type RangeState } from "./frames";
+import { FROM, PAGES, TO, TOP, scenarios, type RangeState } from "./frames";
 
 type Of<V extends RangeState["view"]> = Extract<RangeState, { view: V }>;
 
@@ -164,6 +164,6 @@ function scan(s: Of<"scan">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "잎을 따라 옆으로 읽는 색인", en: "Reading an index sideways, leaf by leaf" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "walk" ? walk(s, v, ko) : scan(s, v, ko)),
 );

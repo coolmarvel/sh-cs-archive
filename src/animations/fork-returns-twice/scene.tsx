@@ -14,11 +14,11 @@ import {
   scene,
   type CardRow,
 } from "@/components/stage";
-import { describe, scenarios, type ForkState, type Proc } from "./frames";
+import { scenarios, type ForkState, type Proc } from "./frames";
 
 export default scene(
   { ko: "fork: 한 번 부르고 두 번 돌아온다", en: "fork: one call, two returns" },
-  { scenarios, describe },
+  { scenarios },
   (s: ForkState, v, ko) => {
     const withFile = s.file !== null;
     const [parent, child] = s.procs as [Proc, Proc | undefined];

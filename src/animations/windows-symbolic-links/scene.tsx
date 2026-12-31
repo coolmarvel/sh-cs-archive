@@ -23,7 +23,6 @@ import {
   PRIVILEGE,
   STANDARD,
   WORK,
-  describe,
   follow,
   homeOf,
   scenarios,
@@ -353,7 +352,7 @@ function right(s: RightState, v: StageView, say: Words) {
 
 export default scene(
   { ko: "상대 경로도 적는 링크", en: "Links that can hold a relative path" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say: Words = (a, b) => (ko ? a : b);
     if (s.view === "pair") return pair(s, v, say);

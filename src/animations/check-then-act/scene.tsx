@@ -20,7 +20,6 @@ import {
   PID,
   PROCS,
   believers,
-  describe,
   scenarios,
   type CtaState,
   type P,
@@ -176,6 +175,6 @@ export function actors(s: CtaState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "확인과 만들기 사이의 틈", en: "The gap between check and create" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

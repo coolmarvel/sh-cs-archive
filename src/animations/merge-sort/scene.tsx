@@ -14,7 +14,7 @@ import {
   type Tone,
 } from "@/components/stage";
 import { nameOf } from "../insertion-sort/cards";
-import { describe, input, isLeft, linesAt, passesOf, scenarios, type SortState } from "./frames";
+import { input, isLeft, linesAt, passesOf, scenarios, type SortState } from "./frames";
 
 function draw(s: SortState, v: StageView, ko: boolean) {
   // 맨 위는 한 장짜리 줄이라 줄의 수가 카드의 수다. 직접 넣으면 두 장에서 여덟 장까지 온다
@@ -121,6 +121,6 @@ function draw(s: SortState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "옆끼리 합쳐 두 배씩 긴 줄 만들기", en: "Merging neighbors into lines twice as long" },
-  { scenarios, describe, input },
+  { scenarios, input },
   draw,
 );

@@ -17,7 +17,6 @@ import {
   ASKED,
   CLEAN,
   RAW,
-  describe,
   joined,
   pileText,
   scenarios,
@@ -330,7 +329,7 @@ function Check({ s, v, ko }: { s: CheckState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "윈도우가 경로를 다듬는 법", en: "How Windows tidies a path" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.kind === "steps"
       ? Steps({ s, v, ko })

@@ -12,16 +12,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import {
-  comma,
-  describe,
-  mark,
-  maxOf,
-  minOf,
-  results,
-  scenarios,
-  type OverflowState,
-} from "./frames";
+import { comma, mark, maxOf, minOf, results, scenarios, type OverflowState } from "./frames";
 
 function draw(s: OverflowState, v: StageView, ko: boolean) {
   const r = results(s.bits);
@@ -136,6 +127,6 @@ function draw(s: OverflowState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "정해진 크기를 넘은 합", en: "A sum that does not fit" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

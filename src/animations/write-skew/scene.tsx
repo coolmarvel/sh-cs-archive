@@ -6,7 +6,7 @@
 import { Block, Pill, Wire, scene } from "@/components/stage";
 import type { StageView } from "@/components/stage";
 import { drawSeats, seats } from "../transaction-all-or-nothing/trio";
-import { describe, scenarios, type RoomState } from "./frames";
+import { scenarios, type RoomState } from "./frames";
 import { drawCall, flow, places } from "./oncall-scene";
 import type { Who } from "./oncall";
 
@@ -157,6 +157,6 @@ function drawRoom(s: RoomState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "저마다 지킨 규칙이 함께 깨진다", en: "Each keeps the rule, together they break it" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "call" ? drawCall(s.call, v, ko) : drawRoom(s.room, v, ko)),
 );

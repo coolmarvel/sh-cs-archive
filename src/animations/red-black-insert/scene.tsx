@@ -4,7 +4,7 @@
 // 주황 이름표는 삼촌이다. 점선 상자는 빈자리이고 검정으로 친다.
 import { Block, Pill, Say, Wire, scene, type StageView } from "@/components/stage";
 import { nodeSize, treeActors, treePlace } from "../bst-find-and-insert/tree-actors";
-import { describe, scenarios, type InsertState } from "./frames";
+import { scenarios, type InsertState } from "./frames";
 
 function draw(s: InsertState, v: StageView, ko: boolean) {
   const { w, h } = nodeSize(v);
@@ -79,6 +79,6 @@ function draw(s: InsertState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "빨강으로 넣고, 겹치면 고친다", en: "Insert red, repair if two meet" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

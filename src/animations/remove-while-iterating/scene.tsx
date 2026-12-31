@@ -12,7 +12,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { START, TARGET, describe, scenarios, type Item, type SweepState } from "./frames";
+import { START, TARGET, scenarios, type Item, type SweepState } from "./frames";
 
 function draw(s: SweepState, v: StageView, ko: boolean) {
   const gap = v.pick(122, 61);
@@ -123,6 +123,6 @@ function draw(s: SweepState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "훑으면서 8 을 모두 빼는 세 가지 방법", en: "Three ways to remove every 8 in one sweep" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

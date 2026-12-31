@@ -3,7 +3,7 @@
 // "이 아카이브 읽는 법" 의 예제 장면: 수를 차례로 더하기. 위는 더할 수, 아래의 보라 상자는 지금까지의 합이다.
 // 회색은 아직 더하지 않은 수, 주황은 지금 더하는 수, 초록은 더한 수다.
 import { Block, Pointer, Wire, scene, spread, type StageView } from "@/components/stage";
-import { describe, input, scenarios, type SumState } from "./frames";
+import { input, scenarios, type SumState } from "./frames";
 
 /** 더한 수를 식으로: 3 + 1 - 4 */
 const formula = (values: readonly number[]) =>
@@ -73,6 +73,6 @@ function draw(s: SumState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "수를 차례로 더하기", en: "Adding numbers one by one" },
-  { scenarios, describe, input },
+  { scenarios, input },
   draw,
 );

@@ -18,7 +18,6 @@ import {
   LIAR,
   OWNER,
   WATCHED,
-  describe,
   fooled,
   scenarios,
   used,
@@ -212,6 +211,6 @@ function draw(s: HijackState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "남의 주소를 알리면", en: "Announcing someone else's address" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

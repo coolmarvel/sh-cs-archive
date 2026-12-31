@@ -2,7 +2,7 @@
 
 // 유닛 파일의 세 칸 (OS-010): 왼쪽이 파일, 가운데가 systemd, 오른쪽이 도는 프로세스와 부팅 때 띄울 목록.
 import { Block, Card, Device, Pill, Wire, Zone, scene } from "@/components/stage";
-import { SECTIONS, UNIT_TEXT, describe, parseUnit, scenarios } from "./frames";
+import { SECTIONS, UNIT_TEXT, parseUnit, scenarios } from "./frames";
 
 const FILE = parseUnit(UNIT_TEXT);
 
@@ -11,7 +11,7 @@ export default scene(
     ko: "유닛 파일: 칸마다 읽는 때가 다르다",
     en: "Unit file: each section is read at its own time",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const gear = v.pick({ x: 492, y: 285 }, { x: 200, y: 218 });
     const part = {

@@ -9,7 +9,6 @@ import {
   NODE_CELLS,
   PER_LINE,
   VALUES,
-  describe,
   lineOf,
   scenarios,
   type CacheState,
@@ -90,6 +89,6 @@ function draw(s: CacheState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "캐시 줄 단위로 오는 메모리", en: "Memory comes in cache lines" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

@@ -2,11 +2,11 @@
 
 // msync, munmap, 그리고 윈도우의 파일 매핑 (레슨 msync-munmap-and-windows).
 import { Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "msync, munmap 과 윈도우 파일 매핑", en: "msync, munmap & Windows file mapping" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     const boxes = {
       f0: { tone: s.f0Tone, label: s.f0Label, sub: s.f0Sub },

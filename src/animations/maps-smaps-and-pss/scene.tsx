@@ -2,11 +2,11 @@
 
 // smaps 의 네 분류와 RSS, PSS (레슨 maps-smaps-and-pss).
 import { Cards, Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "smaps 분류 전환과 RSS 대 PSS", en: "smaps classification & RSS vs PSS" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     if (s.mode === "smaps-flip") {
       const shared = s.step === 1 ? "active" : undefined;

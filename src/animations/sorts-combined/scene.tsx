@@ -7,7 +7,6 @@ import { cardsOf } from "../insertion-sort/cards";
 import {
   NINE,
   WHOLE,
-  describe,
   findRuns,
   scenarios,
   sorterFor,
@@ -180,6 +179,6 @@ function drawChoice(s: Choice, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "여러 정렬을 섞어 쓰기", en: "Sorts that work together" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "runs" ? drawRuns(s, v, ko) : drawChoice(s, v, ko)),
 );

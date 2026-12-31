@@ -3,11 +3,11 @@
 // root 의 힘을 나눈 조각들 (OS-022): 위가 돌린 명령과 사람, 가운데 칸 마흔한 개가 조각(숫자는 커널의 번호)이다.
 // 켜진 칸은 파랑, 하려는 일에 필요한 칸은 흰 테다. 초록이면 있어서 된 것, 빨강이면 없어서 거절된 것이다.
 import { Block, Pill, Zone, scene, spread } from "@/components/stage";
-import { COUNT, describe, scenarios } from "./frames";
+import { COUNT, scenarios } from "./frames";
 
 export default scene(
   { ko: "root 의 힘 마흔한 조각", en: "The forty-one pieces of root's power" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say = (a: string, b: string) => (ko ? a : b);
     const cols = v.pick(14, 9);

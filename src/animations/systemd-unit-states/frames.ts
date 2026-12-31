@@ -45,7 +45,7 @@ export function statusLine(s: UnitState): string {
   return `Active: ${s.active}${sub}${s.result ? ` (Result: ${s.result})` : ""}`;
 }
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: UnitState): string {
   const move = s.move ? ` | moved ${s.move.from} to ${s.move.to}` : "";
   return `${statusLine(s)}${move}${s.look ? " | look at the status line" : ""}`;

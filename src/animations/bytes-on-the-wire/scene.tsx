@@ -11,7 +11,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { arrived, describe, scenarios, type BytesState } from "./frames";
+import { arrived, scenarios, type BytesState } from "./frames";
 
 const TONE: Record<BytesState["look"], Tone> = {
   text: "idle",
@@ -155,6 +155,6 @@ export default scene(
     ko: "글자가 바이트와 비트가 되었다가 돌아온다",
     en: "Text becomes bytes and bits, then comes back",
   },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

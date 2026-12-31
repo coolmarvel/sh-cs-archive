@@ -8,7 +8,6 @@ import { leafSize, leaves } from "../multicolumn-index/leaf-actors";
 import {
   LEAVES,
   PER_LEAF,
-  describe,
   hits,
   leafOf,
   leavesRead,
@@ -100,6 +99,6 @@ export default scene(
     ko: "색인의 차례에서 이어진 것과 흩어진 것",
     en: "What sits together in an index, and what does not",
   },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

@@ -13,7 +13,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { VALUES, describe, scenarios, type PromiseState } from "./frames";
+import { VALUES, scenarios, type PromiseState } from "./frames";
 
 function draw(s: PromiseState, v: StageView, ko: boolean) {
   const gap = v.pick(104, 45);
@@ -136,6 +136,6 @@ function draw(s: PromiseState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "lo 와 hi 가 지키는 약속", en: "The promise that lo and hi keep" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

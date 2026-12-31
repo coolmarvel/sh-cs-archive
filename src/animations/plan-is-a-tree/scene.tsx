@@ -19,7 +19,6 @@ import {
   OVER,
   SORTED,
   WANTED,
-  describe,
   indent,
   parentOf,
   scenarios,
@@ -267,7 +266,7 @@ function drawSort(s: SortState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "실행 계획은 나무다", en: "A plan is a tree" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.kind === "text"
       ? drawText(s, v)

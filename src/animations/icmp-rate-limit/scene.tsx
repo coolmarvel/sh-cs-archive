@@ -2,11 +2,11 @@
 
 // ICMP 오류 속도 제한 장면 (NET-010): 6개 토큰 버킷과 icmp_ratemask 6168 / 예외.
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type IcmpRateState } from "./frames";
+import { scenarios, type IcmpRateState } from "./frames";
 
 export default scene(
   { ko: "ICMP 속도 제한: 토큰 버킷과 예외", en: "ICMP rate limiting: token bucket and exemptions" },
-  { scenarios, describe },
+  { scenarios },
   (s: IcmpRateState, v, ko) => {
     if (s.mode === "bucket") {
       const isFull = s.step === "full";

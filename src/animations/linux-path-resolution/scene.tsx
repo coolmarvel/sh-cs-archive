@@ -2,11 +2,11 @@
 
 // 경로 해석: 커널이 이름을 한 조각씩 따라가는 법 (레슨 linux-path-resolution).
 import { Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "경로 해석: 마운트 건너기, 링크, 오류", en: "Path resolution: mounts, symlinks & errors" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     const tone = s.verdictTone === "idle" ? "active" : s.verdictTone;
     if (s.mode === "walk-cross") {

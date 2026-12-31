@@ -15,7 +15,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { describe, scenarios, LEE_SALT, type LoginState, type TwinsState } from "./frames";
+import { scenarios, LEE_SALT, type LoginState, type TwinsState } from "./frames";
 
 type Words = (ko: string, en: string) => string;
 
@@ -225,7 +225,7 @@ function twins(s: TwinsState, v: StageView, say: Words) {
 
 export default scene(
   { ko: "비밀번호 대신 섞은 결과를 견주는 길", en: "Comparing mixed results, not passwords" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say: Words = (a, b) => (ko ? a : b);
     if (s.view === "login") return login(s, v, say);

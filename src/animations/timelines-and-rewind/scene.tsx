@@ -15,7 +15,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { NODE_NAMES, describe, scenarios, type NodeView, type SplitState } from "./frames";
+import { NODE_NAMES, scenarios, type NodeView, type SplitState } from "./frames";
 
 const LINE_TONE: Record<1 | 2, Tone> = { 1: "active", 2: "violet" };
 const SLOTS = 3;
@@ -44,7 +44,7 @@ function layout(v: StageView, pages: boolean) {
 
 export default scene(
   { ko: "갈라진 로그와 되감기", en: "A split log and rewinding" },
-  { scenarios, describe },
+  { scenarios },
   (s: SplitState, v, ko) => {
     const orderText = (n: number) => (ko ? `주문 ${n}` : `order ${n}`);
 

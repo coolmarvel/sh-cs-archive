@@ -12,7 +12,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { VALUES, describe, scenarios, type BoundState } from "./frames";
+import { VALUES, scenarios, type BoundState } from "./frames";
 
 function draw(s: BoundState, v: StageView, ko: boolean) {
   const n = VALUES.length;
@@ -128,6 +128,6 @@ function draw(s: BoundState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "아니오가 예로 바뀌는 자리", en: "Where no turns into yes" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

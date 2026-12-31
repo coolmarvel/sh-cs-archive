@@ -2,7 +2,7 @@
 
 // 우선순위 큐 (DSA-004). 위는 기다리는 줄, 아래는 부른 차례다. 주황이 다음에 부를 사람, 보라가 방금 온 사람, 초록이 부른 사람.
 import { Block, Pointer, Say, scene, spread, type StageView } from "@/components/stage";
-import { describe, scenarios, type Person, type QueueState } from "./frames";
+import { scenarios, type Person, type QueueState } from "./frames";
 
 const SLOTS = 5;
 
@@ -83,6 +83,6 @@ function draw(s: QueueState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "같은 사람들, 다른 줄", en: "The same people in different lines" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

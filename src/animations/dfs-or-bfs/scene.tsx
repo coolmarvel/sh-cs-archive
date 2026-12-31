@@ -6,7 +6,7 @@ import { graphActors } from "../graph-dots-and-lines/graph-actors";
 import type { Id } from "../graph-dots-and-lines/graph";
 import { gridActors } from "../bfs-on-a-grid/grid-actors";
 import { EXIT, MAZE, START } from "../bfs-on-a-grid/frames";
-import { AVERAGE, CHAIN, TREE, describe, scenarios, type CompareState } from "./frames";
+import { AVERAGE, CHAIN, TREE, scenarios, type CompareState } from "./frames";
 
 const nameOf = (way: CompareState["way"], ko: boolean) =>
   way === "wide" ? (ko ? "너비 우선" : "breadth-first") : ko ? "깊이 우선" : "depth-first";
@@ -228,15 +228,12 @@ function drawJobs(s: CompareState, v: StageView, ko: boolean) {
   );
 }
 
-export default scene(
-  { ko: "깊은 쪽과 넓은 쪽", en: "Deep or wide" },
-  { scenarios, describe },
-  (s, v, ko) =>
-    s.view === "path"
-      ? drawPath(s, v, ko)
-      : s.view === "average"
-        ? drawAverage(v, ko)
-        : s.view === "hold"
-          ? drawHold(s, v, ko)
-          : drawJobs(s, v, ko),
+export default scene({ ko: "깊은 쪽과 넓은 쪽", en: "Deep or wide" }, { scenarios }, (s, v, ko) =>
+  s.view === "path"
+    ? drawPath(s, v, ko)
+    : s.view === "average"
+      ? drawAverage(v, ko)
+      : s.view === "hold"
+        ? drawHold(s, v, ko)
+        : drawJobs(s, v, ko),
 );

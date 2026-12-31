@@ -5,7 +5,7 @@
 // 빨강이 실제로 생기는 현상, 점선 칸이 막으라고 하지 않았거나 아직 보지 않은 현상이다.
 import { Block, Zone, scene } from "@/components/stage";
 import type { StageView } from "@/components/stage";
-import { describe, scenarios, type Level, type NamesState, type Problem } from "./frames";
+import { scenarios, type Level, type NamesState, type Problem } from "./frames";
 
 const NAME: Readonly<Record<Level, string>> = {
   RU: "READ UNCOMMITTED",
@@ -98,6 +98,6 @@ function draw(s: NamesState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "수준의 이름과 실제로 막는 것", en: "The names of the levels and what they stop" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

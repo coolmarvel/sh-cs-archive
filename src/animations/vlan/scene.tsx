@@ -14,7 +14,7 @@ import {
   type Point,
   type Tone,
 } from "@/components/stage";
-import { MAC, PCS, PORT, describe, scenarios, type PcId } from "./frames";
+import { MAC, PCS, PORT, scenarios, type PcId } from "./frames";
 
 /** VLAN 번호의 색 */
 const COLOR: Record<number, Tone> = { 1: "idle", 10: "violet", 20: "teal" };
@@ -24,7 +24,7 @@ const top = (pc: PcId) => pc === "a" || pc === "b";
 
 export default scene(
   { ko: "VLAN: 번호가 같은 포트끼리만", en: "VLAN: only ports with the same number" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const hub = v.pick({ x: 480, y: 214 }, { x: 200, y: 158 });
     const desk = v.pick({ x: 480, y: 92 }, { x: 200, y: 62 });

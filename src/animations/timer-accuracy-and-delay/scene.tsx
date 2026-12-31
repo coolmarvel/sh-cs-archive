@@ -8,7 +8,6 @@ import {
   LENGTH,
   SERVERS,
   SPOT,
-  describe,
   most,
   scenarios,
   starts,
@@ -274,6 +273,6 @@ function Spread({ s, v, ko }: { s: SpreadState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "timer 가 늦게 울리는 두 까닭", en: "Two reasons why a timer fires late" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "wake" ? Wake({ s, v, ko }) : Spread({ s, v, ko })),
 );

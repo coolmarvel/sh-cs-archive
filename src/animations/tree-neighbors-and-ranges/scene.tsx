@@ -4,7 +4,7 @@
 // 초록은 구간에서 찾은 값, 흐린 것은 건너뛴 쪽이다.
 import { Block, Say, scene, spread, type StageView, type Tone } from "@/components/stage";
 import { nodeSize, treeActors } from "../bst-find-and-insert/tree-actors";
-import { ASK, RANGE, describe, scenarios, type NearState } from "./frames";
+import { ASK, RANGE, scenarios, type NearState } from "./frames";
 
 function draw(s: NearState, v: StageView, ko: boolean) {
   const columns = [...s.spots].sort((a, b) => a.key - b.key).map((x) => x.id);
@@ -94,6 +94,6 @@ function draw(s: NearState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "가까운 값과 구간 찾기", en: "Finding neighbors and ranges" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

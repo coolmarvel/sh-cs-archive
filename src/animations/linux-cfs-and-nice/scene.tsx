@@ -15,7 +15,7 @@ import {
   type StageView,
 } from "@/components/stage";
 import { TURN } from "./model";
-import { describe, scenarios, type CfsState } from "./frames";
+import { scenarios, type CfsState } from "./frames";
 
 function actors(s: CfsState, v: StageView, ko: boolean) {
   const size = v.pick(17, 12.5);
@@ -164,6 +164,6 @@ function actors(s: CfsState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "vruntime 이 가장 작은 일이 돈다", en: "The task with the smallest vruntime runs" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

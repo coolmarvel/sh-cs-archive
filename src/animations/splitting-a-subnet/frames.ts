@@ -44,7 +44,7 @@ export const lost = (pieces: readonly Piece[]) => pieces.length * 2;
 export const usable = (pieces: readonly Piece[]) =>
   pieces.reduce((sum, p) => sum + sizeOf(p.prefix) - 2, 0);
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: SplitState): string {
   const now = s.levels[s.levels.length - 1];
   const size = sizeOf(now[0].prefix);

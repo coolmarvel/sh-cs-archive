@@ -3,7 +3,7 @@
 // 셸이 시작할 때 읽는 파일 (OS-021): 왼쪽 열은 로그인할 때만, 오른쪽 열은 대화형일 때 읽는다. 위가 모두의 것, 아래가 내 것이다.
 // 번호가 읽은 차례이고, 파일에서 나온 화살표는 그 파일이 부른 것이다. 맨 아래가 셸이 갖게 된 것이다.
 import { Block, Say, Wire, Zone, scene, type Point, type Tone } from "@/components/stage";
-import { describe, scenarios, type FileName } from "./frames";
+import { scenarios, type FileName } from "./frames";
 
 const FILES: Record<FileName, { gives: readonly [string, string] }> = {
   "/etc/profile": { gives: ["모두의 설정", "for everyone"] },
@@ -15,7 +15,7 @@ const FILES: Record<FileName, { gives: readonly [string, string] }> = {
 
 export default scene(
   { ko: "셸을 띄우는 길마다 읽는 파일", en: "Files read for each way to start a shell" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const left = v.pick(270, 111);
     const right = v.pick(690, 289);

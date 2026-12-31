@@ -43,7 +43,7 @@ const line = (s: Settings | null) =>
         .join(" ")
     : "none";
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: DropInState): string {
   return `package ${s.version}: ${line(s.main)} | drop-in: ${line(s.dropIn)} | systemd holds: ${line(s.memory)} | reads ${s.reading ?? "nothing"}`;
 }

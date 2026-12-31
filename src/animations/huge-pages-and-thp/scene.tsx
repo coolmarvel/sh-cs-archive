@@ -15,7 +15,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { describe, scenarios, type HugePageState } from "./frames";
+import { scenarios, type HugePageState } from "./frames";
 
 function actors(s: HugePageState, v: StageView, ko: boolean) {
   const pillSize = v.pick(19, 13);
@@ -235,6 +235,6 @@ function actors(s: HugePageState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "큰 페이지(2 MiB)와 TLB 범위", en: "Huge pages (2 MiB) and TLB reach" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

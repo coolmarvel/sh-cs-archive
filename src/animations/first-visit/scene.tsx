@@ -3,7 +3,7 @@
 // 첫 방문의 왕복 (NET-018): 위에 DNS, 브라우저, 웹 서버가 서고 시간은 아래로 흐른다. 비스듬한 선이 오가는 말이다.
 // 둘째 장면은 같은 방문을 막대로 눕혀, 왕복의 길이만 다른 길들을 견준다.
 import { Block, Board, Ladder, Say, scene } from "@/components/stage";
-import { LAB, ROADS, describe, scenarios } from "./frames";
+import { LAB, ROADS, scenarios } from "./frames";
 import { talk } from "./talk";
 import { total, trips, visit } from "./visit";
 
@@ -11,7 +11,7 @@ const LONGEST = Math.max(...ROADS.map((road) => total(road)));
 
 export default scene(
   { ko: "페이지가 오기까지의 왕복", en: "Round trips before the page" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     if (s.roads.length) {
       const name = v.pick(18, 12.5);

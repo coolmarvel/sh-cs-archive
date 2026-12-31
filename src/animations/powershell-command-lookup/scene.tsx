@@ -3,7 +3,7 @@
 // PowerShell 이 명령을 찾는 차례 (OS-005). 네 칸을 왼쪽부터(좁은 화면은 위부터) 지나고, 아래 줄(좁은 화면은 오른쪽)에
 // 그 칸에서 찾은 것이 나온다. 둘째 시나리오에는 PowerShell 이 보지 않는 지금 폴더가 따로 놓인다.
 import { Block, Say, Wire, Zone, scene, type StageView, type Tone } from "@/components/stage";
-import { describe, KINDS, scenarios, type Kind, type LookupState } from "./frames";
+import { KINDS, scenarios, type Kind, type LookupState } from "./frames";
 
 function Lookup({ s, v, ko }: { s: LookupState; v: StageView; ko: boolean }) {
   const names: Record<Kind, [string, string]> = ko
@@ -141,6 +141,6 @@ function Lookup({ s, v, ko }: { s: LookupState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "이름이 지나가는 네 칸", en: "Four places a name goes through" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => Lookup({ s, v, ko }),
 );

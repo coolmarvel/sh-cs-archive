@@ -17,7 +17,7 @@ import {
 import { mapPlace } from "../graph-dots-and-lines/graph-actors";
 import { mapActors } from "../dfs-one-way-down/path-actors";
 import { queueActors, slotAt } from "../bfs-ring-by-ring/queue-actors";
-import { NOTE, describe, scenarios, usedKb, type CallState } from "./frames";
+import { NOTE, scenarios, usedKb, type CallState } from "./frames";
 
 const SLOTS = 6;
 
@@ -198,7 +198,7 @@ function drawDeep(s: CallState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "쌓이고 빠지는 부름", en: "Calls piling up and going away" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "calls"
       ? drawCalls(s, v, ko)

@@ -15,7 +15,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { FILE_MB, SLOTS, describe, scenarios, type SlotState } from "./frames";
+import { FILE_MB, SLOTS, scenarios, type SlotState } from "./frames";
 
 function draw(s: SlotState, v: StageView, ko: boolean) {
   const step = v.pick(104, 44);
@@ -175,6 +175,6 @@ function draw(s: SlotState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "어느 로그 파일까지 지워도 되나", en: "Which log files may be removed" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

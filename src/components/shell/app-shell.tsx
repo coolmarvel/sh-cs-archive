@@ -31,6 +31,9 @@ export function AppShell({
             <QuietLink href={withLocale(locale, "/")} className="sh-menubar__item">
               {m.menu.home}
             </QuietLink>
+            <QuietLink href={withLocale(locale, "/gallery/")} className="sh-menubar__item">
+              {m.menu.gallery}
+            </QuietLink>
             <QuietLink
               href={lessonHref(locale, "start", "how-to-read")}
               className="sh-menubar__item"

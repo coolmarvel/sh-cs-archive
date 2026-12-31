@@ -2,14 +2,14 @@
 
 // 스위치의 MAC 표 (NET-005): 네 모퉁이에 장비, 가운데 스위치와 그 표. 프레임 카드가 스위치에 와서 읽히고 나간다.
 import { Board, Card, Cross, Device, Say, Wire, scene, type Point } from "@/components/stage";
-import { IDS, MAC, PORT, describe, scenarios, type HostId } from "./frames";
+import { IDS, MAC, PORT, scenarios, type HostId } from "./frames";
 
 export default scene(
   {
     ko: "스위치: 출발지로 배우고 목적지로 보낸다",
     en: "A switch: learn by source, send by destination",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const host: Record<HostId, Point> = {
       a: v.pick({ x: 118, y: 122 }, { x: 46, y: 58 }),

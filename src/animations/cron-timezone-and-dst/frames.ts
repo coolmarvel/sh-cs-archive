@@ -125,7 +125,7 @@ export type ClockState = ZoneState | NightState;
 /** 서울은 UTC 보다 9시간 빠르다 */
 export const SEOUL = 9 * 60;
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: ClockState): string {
   if (s.kind === "zone") {
     const runs = runsAt(parseLine(s.line), s.t);

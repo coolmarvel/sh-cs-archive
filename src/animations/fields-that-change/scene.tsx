@@ -25,7 +25,6 @@ import {
   ONE,
   TWO,
   VALUES,
-  describe,
   readOld,
   scenarios,
   write,
@@ -340,7 +339,7 @@ function drawReuse(s: ReuseState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "약속이 바뀌어도 읽히게", en: "When the format has to change" },
-  { scenarios, describe },
+  { scenarios },
   (s: FieldState, v, ko) =>
     s.kind === "place"
       ? drawPlace(s, v, ko)

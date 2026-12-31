@@ -3,11 +3,11 @@
 // ARP 를 믿을 수 있을까 (NET-005): 왼쪽에 A 와 그 캐시, 오른쪽 두 갈래 끝에 라우터와 다른 장비.
 // 세 장면이 같은 그림이라 "누가 보낸 말인가"와 "줄이 고정인가"만 달라 보인다.
 import { Block, Card, Cross, Device, Say, Wire, scene, type Tone } from "@/components/stage";
-import { ROUTER_IP, ROUTER_MAC, describe, scenarios } from "./frames";
+import { ROUTER_IP, ROUTER_MAC, scenarios } from "./frames";
 
 export default scene(
   { ko: "ARP 의 덮어쓰기: 누구의 말이든", en: "ARP overwrites, whoever is speaking" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const a = v.pick({ x: 208, y: 336 }, { x: 200, y: 166 });
     const fork = v.pick({ x: 550, y: 336 }, { x: 200, y: 266 });

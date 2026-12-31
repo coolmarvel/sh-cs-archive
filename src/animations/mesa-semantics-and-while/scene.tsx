@@ -3,7 +3,7 @@
 // 조건 변수는 왜 if 가 아니라 while 인가 (레슨 mesa-semantics-and-while).
 // 밖 / m 대기, 방(잠금 m 을 쥔 스레드와 한 칸짜리 버퍼), 조건 대기열 cv. 위 알약에 지금 쓰는 조건문을 적는다.
 import { Places, scene, type Thing, type Tone } from "@/components/stage";
-import { describe, scenarios, WHOS, type MesaState, type Spot, type Who } from "./frames";
+import { scenarios, WHOS, type MesaState, type Spot, type Who } from "./frames";
 
 function toneOf(s: MesaState, w: Who): Tone {
   if (w === "C1" && s.underflow) return "danger";
@@ -39,7 +39,7 @@ function verdict(s: MesaState, ko: boolean): { text: string; tone: Tone } {
 
 export default scene(
   { ko: "Mesa 의미론: if 와 while 의 차이", en: "Mesa semantics: if versus while" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     const notes: Record<Spot, string | undefined> = {
       out: undefined,

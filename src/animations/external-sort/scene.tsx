@@ -12,7 +12,7 @@ import {
   type Tone,
 } from "@/components/stage";
 import { nameOf, type Card } from "../insertion-sort/cards";
-import { PIECES, ROOM, WAYS, describe, roundsOf, scenarios, type ExternalState } from "./frames";
+import { PIECES, ROOM, WAYS, roundsOf, scenarios, type ExternalState } from "./frames";
 
 type Disk = Extract<ExternalState, { view: "disk" }>;
 type Rounds = Extract<ExternalState, { view: "rounds" }>;
@@ -188,6 +188,6 @@ function drawRounds(s: Rounds, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "메모리보다 큰 줄 정렬하기", en: "Sorting more than fits in memory" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "disk" ? drawDisk(s, v, ko) : drawRounds(s, v, ko)),
 );

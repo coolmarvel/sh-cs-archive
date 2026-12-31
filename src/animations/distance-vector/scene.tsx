@@ -18,7 +18,6 @@ import {
   GARBAGE,
   LINE,
   TIMEOUT,
-  describe,
   scenarios,
   type ChooseState,
   type Name,
@@ -368,7 +367,7 @@ export default scene(
     ko: "거리 벡터: 이웃의 말만 듣고 배우는 길",
     en: "Distance vector: learning ways from neighbors alone",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "spread" ? (
       <Spread s={s} v={v} ko={ko} />

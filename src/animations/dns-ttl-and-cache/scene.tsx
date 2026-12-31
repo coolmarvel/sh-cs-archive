@@ -13,11 +13,11 @@ import {
   type BoardRow,
   type Point,
 } from "@/components/stage";
-import { describe, scenarios, type TtlCacheState } from "./frames";
+import { scenarios, type TtlCacheState } from "./frames";
 
 export default scene(
   { ko: "TTL 카운트다운과 캐시 전파", en: "TTL countdown and cache propagation" },
-  { scenarios, describe },
+  { scenarios },
   (s: TtlCacheState, v, ko) => {
     if (s.mode === "ttl") {
       const pc: Point = v.pick({ x: 112, y: 148 }, { x: 68, y: 92 });

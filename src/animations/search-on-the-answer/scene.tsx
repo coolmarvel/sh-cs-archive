@@ -12,7 +12,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { DAYS, LOADS, describe, scenarios, type AnswerState } from "./frames";
+import { DAYS, LOADS, scenarios, type AnswerState } from "./frames";
 
 function draw(s: AnswerState, v: StageView, ko: boolean) {
   const truck = s.kind === "truck";
@@ -159,6 +159,6 @@ function draw(s: AnswerState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "안 되다가 되는 첫 값 찾기", en: "Finding the first value that works" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

@@ -8,7 +8,6 @@ import {
   CALENDAR,
   LENGTH,
   RUNS,
-  describe,
   runningAt,
   scenarios,
   type BusyState,
@@ -270,6 +269,6 @@ function Busy({ s, v, ko }: { s: BusyState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "timer 와 service 는 짝이다", en: "A timer and its service" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "pair" ? Pair({ s, v, ko }) : Busy({ s, v, ko })),
 );

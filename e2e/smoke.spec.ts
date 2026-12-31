@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./test";
 
 // 데스크톱(1440x900)과 모바일(Pixel 7) 두 프로젝트에서 같은 시나리오를 돈다 (playwright.config.ts).
@@ -94,9 +94,11 @@ async function findBrokenWords(opts?: { root?: string; player?: number }) {
           found.push(`${where}: 재생기가 본문 칸보다 높음`);
       }
     }
-    // 무대는 어느 레슨에서나 같은 크기이고, 쓰는 캔버스 하나만 그린다 (ADR-0015, 0022)
+    // 무대는 어느 레슨에서나 같은 크기이고, 쓰는 캔버스 하나만 그린다 (ADR-0015, 0022).
+    // 애니메이션 모음의 무대는 창 높이에 맞추므로(ADR-0025) 단계마다 같은지만 본다
+    const height = narrow || figure.closest(".gallery") ? "" : "540";
     for (const size of sizes)
-      if (sizes.size > 1 || !size.startsWith(`${canvas} 높이 ${narrow ? "" : "540"}`))
+      if (sizes.size > 1 || !size.startsWith(`${canvas} 높이 ${height}`))
         found.push(`무대 ${size}`);
     return found;
   }
@@ -406,23 +408,27 @@ test("언어 전환: 같은 페이지의 영어와 한국어를 오간다", asyn
   await player.getByRole("button", { name: "Next step" }).click();
   const added = "Add number 1, which is 3. The sum is now 3.";
   await expect(player.getByText(added)).toBeVisible();
-  // 그림의 이름도 영어다 (한국어 쪽은 장면을 말로 옮긴 글)
+  // 그림의 이름은 그 언어의 단계 설명이다
   await expect(player.getByRole("img", { name: added })).toBeVisible();
   await snap(page, "lesson-en", testInfo.project.name);
 
   await page.getByTestId("language-switch").click();
   await expect(page).toHaveURL(new RegExp(`${LESSON}$`));
   await expect(page.locator("html")).toHaveAttribute("lang", "ko");
+  await page.getByRole("button", { name: "다음 단계" }).click();
+  await expect(
+    page.getByRole("img", { name: "1번째 수 3 을 더합니다. 합은 3 입니다." }),
+  ).toBeVisible();
   await page.goto("/en/");
   await expect(page.getByRole("heading", { level: 1, name: "CS Study Archive" })).toBeVisible();
   await snap(page, "home-en", testInfo.project.name);
   expect(errors).toEqual([]);
 });
 
-test("메뉴바에는 홈, 사용법, 언어 전환만 있다", async ({ page }) => {
+test("메뉴바에는 홈, 애니메이션, 사용법, 언어 전환만 있다", async ({ page }) => {
   await page.goto("/");
   const menu = page.getByRole("navigation", { name: "주 메뉴" });
-  await expect(menu.getByRole("link")).toHaveText(["홈", "사용법"]);
+  await expect(menu.getByRole("link")).toHaveText(["홈", "애니메이션", "사용법"]);
   await expect(page.getByRole("banner").getByRole("link", { name: "sh-cs-archive" })).toHaveCount(
     0,
   );
@@ -820,12 +826,190 @@ test("재생기 전체 화면: 단추와 F 키로 들어가고 나오며, 장면
   expect(errors).toEqual([]);
 });
 
+/** 재생기를 마지막 단계 바로 앞에 두고 스페이스바로 재생한다 */
+async function playLastStep(player: Locator) {
+  const slider = player.getByRole("slider");
+  await slider.fill(String(Number(await slider.getAttribute("max")) - 1));
+  await player.focus();
+  await player.press("Space");
+}
+
+test("애니메이션 모음: 재생 목록을 골라 끝까지 재생하면 다음 시나리오, 다음 애니메이션으로 이어진다 (ADR-0025, CASE-843)", async ({
+  page,
+}, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/");
+  await page.getByRole("link", { name: "애니메이션", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "애니메이션 모음" })).toBeVisible();
+  await snap(page, "gallery", testInfo.project.name);
+  await page.getByRole("table").getByRole("link", { name: "정렬", exact: true }).click();
+  await expect(page).toHaveURL(/\/gallery\/dsa\/\?scene=insertion-sort$/);
+
+  // 재생기는 한 번에 하나이고, 이름, 목록, 탭 제목이 지금 장면을 가리킨다
+  const player = page.locator("figure.anim");
+  const chosen = player.getByRole("radio", { checked: true });
+  const status = player.locator(".sh-statusbar .sh-pane--grow");
+  const list = page.getByRole("navigation", { name: "재생 목록" });
+  const now = list.locator("[aria-current]");
+  await expect(player).toHaveAccessibleName("한 장씩 제자리에 끼우며 정렬하기");
+  await expect(now).toContainText("삽입 정렬");
+  await expect(page).toHaveTitle(/^삽입 정렬: 손에 든 카드처럼 제자리에 끼운다 \| /);
+  await snap(page, "gallery-player", testInfo.project.name);
+
+  // 시나리오의 끝에서는 다음 시나리오로
+  await player.getByRole("combobox", { name: "재생 속도" }).selectOption("2");
+  await playLastStep(player);
+  await expect(chosen).toHaveText("거의 정렬됨", { timeout: 10_000 });
+  await expect(status).toHaveText("재생 중");
+
+  // 재생하며 보던 중에 고른 시나리오는 바로 재생한다
+  await player.getByRole("radio", { name: "거꾸로 놓임" }).click();
+  await expect(player.getByTestId("step-counter")).toHaveText(/^단계 0 \/ /);
+  await expect(status).toHaveText("재생 중");
+
+  // 마지막 시나리오의 끝에서는 다음 장면으로. 전체 화면, 초점, 속도, 재생이 이어지고 방문 기록은 늘지 않는다
+  await player.focus();
+  await page.keyboard.press("f");
+  const screen = page.locator(".gallery__screen");
+  const isFull = () => screen.evaluate((el) => document.fullscreenElement === el);
+  await expect.poll(isFull).toBe(true);
+  const entries = await page.evaluate(() => history.length);
+  await playLastStep(player);
+  await expect(player).toHaveAccessibleName("정렬된 두 줄을 한 줄로 합치기", { timeout: 10_000 });
+  await expect(page).toHaveURL(/\?scene=merge-two-runs$/);
+  await expect(status).toHaveText("재생 중");
+  await expect(player).toBeFocused();
+  await expect(player.getByRole("combobox", { name: "재생 속도" })).toHaveValue("2");
+  expect(await isFull()).toBe(true);
+  expect(await page.evaluate(() => history.length)).toBe(entries);
+
+  // N 다음, P 이전. 손으로 멈춘 뒤에는 다음 장면도 멈춰서 기다린다
+  await page.keyboard.press("n");
+  await expect(player).toHaveAccessibleName("옆끼리 합쳐 두 배씩 긴 줄 만들기");
+  await expect(status).toHaveText("재생 중");
+  await page.keyboard.press("ArrowRight");
+  await expect(status).toHaveText("정지");
+  await page.keyboard.press("p");
+  await expect(player).toHaveAccessibleName("정렬된 두 줄을 한 줄로 합치기");
+  await expect(status).toHaveText("정지");
+  await page.keyboard.press("f");
+  await expect.poll(isFull).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test("애니메이션 모음: 재생 목록의 끝과, 이어서 재생을 끈 시나리오의 끝에서 멈춘다 (CASE-844)", async ({
+  page,
+}) => {
+  await page.goto("/gallery/dsa/?scene=external-sort");
+  const player = page.locator("figure.anim");
+  const status = player.locator(".sh-statusbar .sh-pane--grow");
+  const auto = page.getByRole("checkbox", { name: "이어서 재생" });
+  await expect(page.locator(".gallery__place")).toHaveText("12 / 12");
+  await player.getByRole("combobox", { name: "재생 속도" }).selectOption("2");
+  await player.getByRole("radio").last().click();
+  await playLastStep(player);
+  await expect(status).toHaveText("끝", { timeout: 10_000 });
+  await expect(page).toHaveURL(/\?scene=external-sort$/);
+
+  // 단추로는 다음 재생 목록으로 넘어간다
+  await page.getByRole("button", { name: "다음 애니메이션" }).click();
+  await expect(page.locator(".gallery__place")).toHaveText(/^1 \/ /);
+  await auto.uncheck();
+  const chosen = player.getByRole("radio", { checked: true });
+  const first = await chosen.innerText();
+  await playLastStep(player);
+  await expect(status).toHaveText("끝", { timeout: 10_000 });
+  await expect(chosen).toHaveText(first);
+});
+
+test("애니메이션 모음: 장면의 파일이 늦게 와도 마지막에 고른 장면으로 간다 (CASE-848)", async ({
+  page,
+}) => {
+  await page.goto("/gallery/dsa/?scene=insertion-sort");
+  const player = page.locator("figure.anim");
+  const first = "한 장씩 제자리에 끼우며 정렬하기";
+  await expect(player).toHaveAccessibleName(first);
+  await page.route("**/_next/static/**", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    await route.continue();
+  });
+
+  // 빨리 두 번 누르면 두 칸을 간다. 파일을 받는 동안에는 앞 장면이 그대로 보인다
+  await player.focus();
+  await page.keyboard.press("n");
+  await page.keyboard.press("n");
+  await expect(page).toHaveURL(/\?scene=merge-sort$/);
+  await expect(player).toHaveAccessibleName(first);
+  await expect(player).toHaveAccessibleName("옆끼리 합쳐 두 배씩 긴 줄 만들기", {
+    timeout: 10_000,
+  });
+
+  // 고른 장면의 파일을 받는 동안 앞 장면이 끝나도 재생 목록의 다음 장면으로 가지 않는다
+  const count = player.getByTestId("step-counter");
+  await player.getByRole("combobox", { name: "재생 속도" }).selectOption("2");
+  const radios = player.getByRole("radio");
+  if ((await radios.count()) > 0) await radios.last().click();
+  await playLastStep(player);
+  await expect(count).toHaveText(/^단계 (\d+) \/ \1$/, { timeout: 10_000 });
+  await page.getByRole("navigation", { name: "재생 목록" }).getByRole("link").last().click();
+  await expect(player).toHaveAccessibleName("메모리보다 큰 줄 정렬하기", { timeout: 10_000 });
+  await expect(page).toHaveURL(/\?scene=external-sort$/);
+});
+
+test("애니메이션 모음: 고른 장면은 주소에 남아 뒤로 가기, 새로 고침, 단계 주소, 언어 전환이 그대로 듣는다 (CASE-845)", async ({
+  page,
+}) => {
+  const errors = trackErrors(page);
+  // 묶음 쪽에서 그 묶음의 첫 장면으로
+  await page.goto("/learn/dsa/sorting/");
+  await page.getByRole("link", { name: "애니메이션만 이어 보기" }).click();
+  await expect(page).toHaveURL(/\/gallery\/dsa\/\?scene=insertion-sort$/);
+  const player = page.locator("figure.anim");
+  const list = page.getByRole("navigation", { name: "재생 목록" });
+
+  // 목록에서 고르면 재생기가 보이는 곳으로 가고, 초점을 받아 화살표가 바로 듣는다
+  await list.getByRole("link", { name: /퀵 정렬: 기준은 제자리에/ }).click();
+  await expect(player).toHaveAccessibleName("기준이 한 장씩 제자리에 앉기");
+  await expect(player).toBeFocused();
+  await expect(player.locator(".anim__stage")).toBeInViewport();
+  await page.keyboard.press("ArrowRight");
+  await expect(player.getByTestId("step-counter")).toHaveText(/^단계 1 \/ /);
+  await page.goBack();
+  await expect(player).toHaveAccessibleName("한 장씩 제자리에 끼우며 정렬하기");
+  await page.goForward();
+  await expect(player).toHaveAccessibleName("기준이 한 장씩 제자리에 앉기");
+
+  // 단계 주소에 장면이 담긴다. 새로 고쳐도, 영어로 바꿔도 같은 장면의 같은 단계다
+  await player.getByRole("radio", { name: "층으로 보기" }).click();
+  await player.getByRole("slider", { name: "진행 위치" }).fill("2");
+  await player.getByRole("button", { name: "이 단계 주소 복사" }).click();
+  await expect(page).toHaveURL(/\/gallery\/dsa\/\?scene=quick-sort&s=1&step=2#anim-1$/);
+  await page.reload();
+  await expect(player.getByRole("radio", { checked: true })).toHaveText("층으로 보기");
+  await expect(player.getByTestId("step-counter")).toHaveText(/^단계 2 \/ /);
+  await page.getByTestId("language-switch").click();
+  await expect(page).toHaveURL(/\/en\/gallery\/dsa\/\?scene=quick-sort&s=1&step=2#anim-1$/);
+  await expect(player).toHaveAccessibleName("Pivots taking their seats, one by one");
+  await expect(player.getByRole("radio", { checked: true })).toHaveText("Layer by layer");
+  await expect(player.getByTestId("step-counter")).toHaveText(/^Step 2 \/ /);
+
+  // 재생 목록을 바꾸면 그 목록의 첫 장면, 없는 이름이면 주제의 첫 장면, [레슨 읽기]는 그 장면의 레슨
+  await page.getByRole("combobox", { name: "Playlist" }).selectOption("Heaps and priority queues");
+  await expect(page).toHaveURL(/\/en\/gallery\/dsa\/\?scene=priority-queue$/);
+  await expect(page.locator(".gallery__place")).toHaveText(/^1 \/ /);
+  await page.getByRole("link", { name: "Read the lesson" }).click();
+  await expect(page).toHaveURL(/\/en\/learn\/dsa\/priority-queue\/$/);
+  await page.goto("/gallery/dsa/?scene=no-such");
+  await expect(list.locator("[aria-current]")).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
 test("레슨 글의 바로 가기 링크는 같은 쪽 재생기를 그 단계로 옮기고 뒤로 가기로 앞 단계에 돌아간다 (ADR-0010)", async ({
   page,
 }) => {
   const errors = trackErrors(page);
-  const firstLost = "반면 첫 조각(오프셋 0)이 빠지면 INET_FRAG_FIRST_IN 거짓으로 ICMP 없이 폐기";
-  const holeStep1 = "B 가 4개 필드로 버퍼 생성: frag1(0..551) 채움, 끝 길이는 아직 모름";
+  const firstLost = "첫 조각(오프셋 0)을 잃었다면 ICMP 없이 카운터만 올리고 조용히 버린다.";
+  const holeStep1 = "B 가 frag1(0..551)을 채운다. MF=1 이라 전체 길이는 아직 모른다.";
   await page.goto("/learn/network/ip-reassembly-and-loss/");
   const player = page.getByRole("figure", {
     name: "목적지 재조립 버퍼와 조각 손실 시한",
@@ -1355,6 +1539,8 @@ for (const [n, paths] of PAGE_CHUNKS.entries()) {
 
       // 4) 레슨: 처음 보이는 글만 보면 놓치는 것. 단계 설명은 단계마다 바뀌고, 퀴즈 해설은 답한 뒤에야 보인다
       const widths = isMobile ? [baseSize.width] : [1440, 820];
+      // 모음의 재생기는 HTML 에 없고 브라우저가 주소를 읽은 다음에 뜬다 (ADR-0025)
+      if (/\/gallery\/./.test(path)) await page.locator("figure.anim").waitFor();
       const players = await page.locator("figure.anim").count();
       const items = page.locator("fieldset.quiz__item");
       const questions = await items.count();
@@ -1393,7 +1579,6 @@ test("작은 레슨 영어 쪽: 갈피, 재생기, 퀴즈 (CASE-014)", async ({ 
     await player.getByRole("slider", { name: "Position" }).fill("3");
     await expect(player.getByTestId("step-counter")).toHaveText("Step 3 / 8", { timeout: 1000 });
   }).toPass();
-  // 영어 쪽 그림의 이름은 그 단계의 설명이다 (한국어 쪽은 장면을 말로 옮긴 글)
   await expect(player.getByRole("img")).toHaveAccessibleName(/adds an Ethernet header in front/);
   const quiz = page.getByRole("region", { name: "Check quiz" });
   const q1 = quiz.getByRole("group", { name: "Question 1 / 4" });

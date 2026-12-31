@@ -12,7 +12,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { BALANCERS, COUNT, DRAWS, describe, loads, scenarios, type SpreadState } from "./frames";
+import { BALANCERS, COUNT, DRAWS, loads, scenarios, type SpreadState } from "./frames";
 
 function Columns({ s, v, ko }: { s: SpreadState; v: StageView; ko: boolean }) {
   const news = s.news;
@@ -157,6 +157,6 @@ function Columns({ s, v, ko }: { s: SpreadState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "둘만 뽑아 덜 바쁜 쪽으로", en: "Draw two, take the quieter one" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => <Columns s={s} v={v} ko={ko} />,
 );

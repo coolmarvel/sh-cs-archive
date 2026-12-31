@@ -2,7 +2,7 @@
 
 // DHCP 메시지와 옵션 (NET-015): 고정 236B + 매직 쿠키 4B + TLV 옵션, 그리고 브로드캐스트 플래그.
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type DhcpMsgState, type MsgStep } from "./frames";
+import { scenarios, type DhcpMsgState, type MsgStep } from "./frames";
 
 function formatRows(
   step: MsgStep,
@@ -89,7 +89,7 @@ function formatRows(
 
 export default scene(
   { ko: "DHCP 메시지 구조와 브로드캐스트 플래그", en: "DHCP message layout and broadcast flag" },
-  { scenarios, describe },
+  { scenarios },
   (s: DhcpMsgState, v, ko) => {
     if (s.mode === "format") {
       const rows = formatRows(s.step, ko);

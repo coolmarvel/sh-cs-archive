@@ -3,11 +3,11 @@
 // 점잖게 끝내기: SIGTERM, 유예 시간, SIGKILL 과 컨테이너 PID 1 (레슨 graceful-shutdown-and-pid1).
 import { scene } from "@/components/stage";
 import { FourBoxes } from "../linux-signals-and-defaults/four-boxes";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "점잖게 끝내기와 컨테이너 PID 1", en: "Graceful shutdown & container PID 1" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => (
     <FourBoxes
       s={s}

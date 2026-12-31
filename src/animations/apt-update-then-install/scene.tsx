@@ -3,14 +3,14 @@
 // apt update 는 목록만 받는다 (OS-023): 넓은 화면은 왼쪽이 내 컴퓨터, 오른쪽이 저장소다. 좁은 화면은 위가 저장소, 아래가 내 컴퓨터다.
 // 목록은 보라, 파일은 파랑, 깔린 것은 초록. 저장소로 가는 길은 목록을 받는 길과 파일을 받는 길 둘뿐이다.
 import { Block, Pill, Say, Wire, Zone, scene } from "@/components/stage";
-import { describe, found, scenarios } from "./frames";
+import { found, scenarios } from "./frames";
 
 export default scene(
   {
     ko: "저장소의 목록, 받아 둔 목록, 깔린 것",
     en: "The repository's list, my list, and what is installed",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const say = (a: string, b: string) => (ko ? a : b);
     const w = v.pick(292, 168);

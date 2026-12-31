@@ -5,16 +5,7 @@ import { Pill, scene } from "@/components/stage";
 import type { BoardRow, StageView, Tone } from "@/components/stage";
 import { ORDERS } from "@/animations/join-pairs-rows/shop";
 import { drawTable, rowsHeight, type Table } from "@/animations/join-pairs-rows/shop-actors";
-import {
-  RATINGS,
-  TOO_HIGH,
-  describe,
-  prices,
-  ratings,
-  scenarios,
-  take,
-  type AggregateState,
-} from "./frames";
+import { RATINGS, TOO_HIGH, prices, ratings, scenarios, take, type AggregateState } from "./frames";
 
 type Of<V extends AggregateState["view"]> = Extract<AggregateState, { view: V }>;
 
@@ -204,7 +195,7 @@ function none(s: Of<"none">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "여러 줄을 값 하나로", en: "Many rows, one value" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "run" ? run(s, v, ko) : s.view === "blank" ? blank(s, v, ko) : none(s, v, ko),
 );

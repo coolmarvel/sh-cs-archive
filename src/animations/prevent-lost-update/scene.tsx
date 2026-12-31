@@ -8,7 +8,7 @@ import type { Point, StageView, Tone } from "@/components/stage";
 import { BOTH, PUTS, type Who } from "../lost-update/deposit";
 import { drawSeats, seats } from "../transaction-all-or-nothing/trio";
 import type { FixState } from "./fix";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 function draw(s: FixState, v: StageView, ko: boolean) {
   const seat = seats(v);
@@ -278,6 +278,6 @@ function draw(s: FixState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "두 입금이 모두 들어가게 하는 세 방법", en: "Three ways to get both deposits in" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

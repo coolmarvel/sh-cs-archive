@@ -3,7 +3,7 @@
 // IP 헤더 체크섬: 위에는 헤더 조각 열 개, 아래에는 합의 비트를 나타내는 등 열여섯 개. 모두 켜지면 통과다.
 import { Block, Pill, Say, Zone, scene, spread, type StageView } from "@/components/stage";
 import { hexOf } from "@/lib/bytes";
-import { SUM_WORD, TTL_WORD, bits, describe, scenarios, type SumState } from "./frames";
+import { SUM_WORD, TTL_WORD, bits, scenarios, type SumState } from "./frames";
 
 const PLACE: Record<SumState["place"], { ko: string; en: string }> = {
   make: { ko: "A 가 만드는 헤더", en: "The header A is making" },
@@ -162,6 +162,6 @@ function draw(s: SumState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "등 16개가 모두 켜지면 멀쩡한 헤더", en: "Sixteen lamps: all lit means a sound header" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

@@ -19,7 +19,6 @@ import {
   PHASES,
   SERVICES,
   appOf,
-  describe,
   loggedOn,
   outcome,
   scenarios,
@@ -276,6 +275,6 @@ function Promised({ s, v, ko }: { s: PromiseState; v: StageView; ko: boolean }) 
 
 export default scene(
   { ko: "SCM 이 띄우는 서비스", en: "Services started by the SCM" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "who" ? Who({ s, v, ko }) : Promised({ s, v, ko })),
 );

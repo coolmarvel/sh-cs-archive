@@ -2,7 +2,7 @@
 
 // 서비스 멈추기 (OS-010): 위가 systemd, 가운데 칸이 app.service 의 cgroup, 아래가 기다린 시간과 유닛의 상태다.
 import { Block, Cross, Device, Gauge, Say, Wire, Zone, scene, type Tone } from "@/components/stage";
-import { PID, describe, scenarios, type Phase, type Role } from "./frames";
+import { PID, scenarios, type Phase, type Role } from "./frames";
 
 const TONE: Record<Phase, Tone> = {
   running: "done",
@@ -14,7 +14,7 @@ const TONE: Record<Phase, Tone> = {
 
 export default scene(
   { ko: "멈추기: 부탁하고, 기다리고, 끝낸다", en: "Stopping: ask, wait, then kill" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const role: Record<Role, string> = ko
       ? { main: "주 프로세스", child: "자식" }

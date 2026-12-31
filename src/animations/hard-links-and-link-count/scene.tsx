@@ -2,11 +2,11 @@
 
 // 하드 링크: 같은 inode 에 이름 하나 더 (레슨 hard-links-and-link-count).
 import { Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "하드 링크 공유와 디렉터리 링크 수", en: "Hard link sharing & directory link count" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     if (s.mode === "hard-link") {
       const shared = s.step >= 1 && s.step <= 3;

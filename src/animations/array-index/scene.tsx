@@ -21,7 +21,6 @@ import {
   WORD_BASE,
   WORD_CELL,
   addressOf,
-  describe,
   scenarios,
   type ArrayState,
   type CellState,
@@ -247,6 +246,6 @@ const draw = (s: ArrayState, v: StageView, ko: boolean) =>
 
 export default scene(
   { ko: "번호로 계산하는 배열의 자리", en: "A place in an array, computed from its number" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

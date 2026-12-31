@@ -3,7 +3,7 @@
 // 라우팅 표 따라가기 (NET-006): 표가 갈림길의 이정표다. 줄마다 나가는 길이 하나씩 이어져 있다.
 // 넓은 쪽은 왼쪽에서 오른쪽으로, 좁은 쪽은 위에서 아래로 흐른다.
 import { Block, Board, Device, Wire, scene, type DeviceKind, type Tone } from "@/components/stage";
-import { TABLE, describe, scenarios, type Route } from "./frames";
+import { TABLE, scenarios, type Route } from "./frames";
 
 const TONE: Record<Route["id"], Tone> = { lan: "teal", vpn: "violet", default: "active" };
 
@@ -12,7 +12,7 @@ export default scene(
     ko: "라우팅 표: 목적지마다 나가는 길",
     en: "The routing table: a way out for each destination",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const none = ko ? "없음" : "none";
     const exits: Record<Route["id"], { kind: DeviceKind; name: string }> = {

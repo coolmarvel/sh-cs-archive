@@ -2,11 +2,11 @@
 
 // 다섯 상태와 여섯 전이 장면 (OS-001).
 import { Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type FiveStatesState } from "./frames";
+import { scenarios, type FiveStatesState } from "./frames";
 
 export default scene(
   { ko: "프로세스 다섯 상태와 여섯 전이", en: "Five process states and six transitions" },
-  { scenarios, describe },
+  { scenarios },
   (s: FiveStatesState, v, ko) => {
     if (s.mode === "lifecycle") {
       const isNew = s.step === "new";

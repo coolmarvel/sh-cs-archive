@@ -5,16 +5,7 @@ import { Pill, scene } from "@/components/stage";
 import type { StageView } from "@/components/stage";
 import { CUSTOMERS, ORDERS, nameOf } from "../join-pairs-rows/shop";
 import { drawTable, link, rowsHeight, tableBox, type Table } from "../join-pairs-rows/shop-actors";
-import {
-  COUPONS,
-  couponsOf,
-  describe,
-  lines,
-  scenarios,
-  spentBy,
-  sumOf,
-  type MultiplyState,
-} from "./frames";
+import { COUPONS, couponsOf, lines, scenarios, spentBy, sumOf, type MultiplyState } from "./frames";
 
 type Of<V extends MultiplyState["view"]> = Extract<MultiplyState, { view: V }>;
 
@@ -253,6 +244,6 @@ function grouped(s: Of<"grouped">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "표를 더 이으면 합계가 달라진다", en: "One more table, and the sum changes" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.view === "pairs" ? pairs(s, v, ko) : grouped(s, v, ko)),
 );

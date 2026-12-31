@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { readInput, startOf, type Input } from "@/lib/player/input";
 import { parseStepLink } from "@/lib/player/step-link";
 import { findLegacySection, findLesson, findSection } from "./catalog";
+import { galleryTopics } from "./gallery";
 
 const ROOT = join(process.cwd(), "src", "content");
 const LINK = /\]\((\/[^)\s]*)\)/g;
@@ -35,6 +36,13 @@ export function checkLink(href: string, english: boolean): string | null {
   const [pathname] = (english ? href.slice(3) : href).split("#");
   if (!pathname.endsWith("/")) return "끝 슬래시";
   const [first, topic, ...rest] = pathname.split("/").filter(Boolean);
+  // 애니메이션 모음의 첫 쪽과 주제 쪽 (ADR-0025)
+  if (
+    first === "gallery" &&
+    rest.length === 0 &&
+    (!topic || galleryTopics().some((t) => t.id === topic))
+  )
+    return null;
   if (first !== "learn" || !topic) return "레슨 주소 아님";
   const lesson = rest.length === 1 ? findLesson(topic, rest[0]) : undefined;
   if (lesson?.lesson.status === "published") return null;
@@ -138,6 +146,9 @@ describe("레슨 안 링크 (CASE-046)", () => {
     expect(checkLink("/learn/dsa/dfs", false)).toBe("끝 슬래시");
     expect(checkLink("/learn/dsa/no-such/", false)).toBe("없는 주소");
     expect(checkLink("/learn/os/linux/filesystem/", false)).toBeNull();
+    expect(checkLink("/gallery/", false)).toBeNull();
+    expect(checkLink("/en/gallery/dsa/", true)).toBeNull();
+    expect(checkLink("/gallery/start/", false)).toBe("레슨 주소 아님");
     expect(checkLink("/en/learn/dsa/bfs/#bfs-와-dfs", true)).toBeNull();
   });
 });

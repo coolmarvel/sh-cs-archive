@@ -16,7 +16,7 @@ import {
 import { lineId, type Id } from "../graph-dots-and-lines/graph";
 import { SLOPE_SIDE, slopePlace } from "../negative-edges/slope-actors";
 import { roadActors } from "../weighted-paths/road-actors";
-import { MAPS, changes, describe, scenarios, type Map, type RoundState, type Seen } from "./frames";
+import { MAPS, changes, scenarios, type Map, type RoundState, type Seen } from "./frames";
 
 const SPOTS: Readonly<Record<Exclude<Map, "slope">, Readonly<Record<Id, Point>>>> = {
   chain: {
@@ -148,6 +148,6 @@ function draw(s: RoundState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "모든 길을 되풀이해서 보기", en: "Going over every road again and again" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

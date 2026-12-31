@@ -6,7 +6,7 @@
 import { Block, Pill, scene } from "@/components/stage";
 import type { StageView } from "@/components/stage";
 import { drawCall } from "../write-skew/oncall-scene";
-import { LIMIT, describe, scenarios, type TriesState } from "./frames";
+import { LIMIT, scenarios, type TriesState } from "./frames";
 
 function drawTries(s: TriesState, v: StageView, ko: boolean) {
   const w = v.pick(330, 176);
@@ -80,6 +80,6 @@ export default scene(
     ko: "실패한 트랜잭션은 처음부터 다시 한다",
     en: "A failed transaction starts over from the top",
   },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "call" ? drawCall(s.call, v, ko, false) : drawTries(s.tries, v, ko)),
 );

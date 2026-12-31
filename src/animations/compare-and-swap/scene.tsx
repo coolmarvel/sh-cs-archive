@@ -15,7 +15,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { describe, scenarios, type Act, type CasState, type CasThread } from "./frames";
+import { scenarios, type Act, type CasState, type CasThread } from "./frames";
 
 const TONE: readonly Tone[] = ["active", "teal", "violet"];
 
@@ -162,6 +162,6 @@ function actors(s: CasState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "CAS: 잠그지 않고 바꾸기", en: "Compare-and-swap: changing without a lock" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

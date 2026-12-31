@@ -2,11 +2,11 @@
 
 // 한 부류만 본다: 커널의 권한 검사 순서 (레슨 permission-check-order).
 import { Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "한 부류 검사 순서와 경로 길목 x", en: "One-class check order & path x" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     if (s.mode === "no-fallthrough")
       return (

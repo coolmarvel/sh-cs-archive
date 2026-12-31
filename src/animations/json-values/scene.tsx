@@ -22,7 +22,6 @@ import {
   SEATS,
   SENT,
   VALUE,
-  describe,
   endOf,
   fits,
   held,
@@ -331,7 +330,7 @@ function drawQuote(s: QuoteState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "글로 적은 구조, JSON", en: "Structure written as JSON" },
-  { scenarios, describe },
+  { scenarios },
   (s: JsonState, v, ko) =>
     s.kind === "tree"
       ? drawTree(s, v, ko)

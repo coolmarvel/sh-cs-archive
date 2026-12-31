@@ -5,7 +5,7 @@
 // 셋째 시나리오의 막대는 실제 비율이다. 파랑은 청소, 주황은 경고, 빨강은 거절이다 (DB-005).
 import { Block, Gauge, Pill, Say, Wire, Zone, scene } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
-import { describe, scenarios, type AgeState, type RingState, type WrapState } from "./frames";
+import { scenarios, type AgeState, type RingState, type WrapState } from "./frames";
 import { FORCE, isPast, isVisible, LIMIT, offset, RING, STOP, WARN, YOUNG } from "./xid-ring";
 
 function drawRing(s: RingState, v: StageView, ko: boolean) {
@@ -269,6 +269,6 @@ const draw = (s: WrapState, v: StageView, ko: boolean) =>
 
 export default scene(
   { ko: "고리처럼 도는 번호와 얼리기", en: "Numbers that go around, and freezing" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

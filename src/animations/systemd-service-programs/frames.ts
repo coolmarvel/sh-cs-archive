@@ -48,7 +48,7 @@ export function command(s: ProgramState): string | null {
   return s.asked === "stop" ? "systemctl stop app" : `kill ${s.pid}`;
 }
 
-/** 장면을 말로 옮긴 글 (읽기 프로그램, e2e) */
+/** 장면을 말로 옮긴 글 (시험) */
 export function describe(s: ProgramState): string {
   const rules = `SuccessExitStatus=${s.rules.success.join(" ") || "(none)"} Restart=${s.rules.restart}`;
   const end = s.ending

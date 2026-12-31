@@ -19,11 +19,11 @@ import {
   type Point,
   type Tone,
 } from "@/components/stage";
-import { SLOW, describe, scenarios, type Stop } from "./frames";
+import { SLOW, scenarios, type Stop } from "./frames";
 
 export default scene(
   { ko: "앱 앞에 선 서버", en: "The server in front of the app" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     if (s.view === "slow") {
       const seconds = (n: number) => (ko ? `${n}초` : `${n} s`);

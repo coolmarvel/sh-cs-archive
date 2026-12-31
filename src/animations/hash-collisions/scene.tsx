@@ -4,7 +4,7 @@
 import { Gauge, Pill, Say, scene, type StageView, type Tone } from "@/components/stage";
 import { sumOf } from "../hash-table-slots/hash";
 import { calcActors, cellAt, shapeOf, tableActors } from "../hash-table-slots/hash-actors";
-import { DRAWN, describe, scenarios, type CollisionState } from "./frames";
+import { DRAWN, scenarios, type CollisionState } from "./frames";
 
 function draw(s: CollisionState, v: StageView, ko: boolean) {
   const pile = s.kind === "pile";
@@ -98,6 +98,6 @@ function draw(s: CollisionState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "같은 칸을 받은 키 잇기", en: "Linking keys that share a cell" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

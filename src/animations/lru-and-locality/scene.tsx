@@ -2,11 +2,11 @@
 
 // LRU: 최근 사용 기록과 스택 성질 (레슨 lru-and-locality).
 import { Cards, Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "LRU 최근 사용 갱신과 스택 성질", en: "LRU recency tracking and stack property" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     if (s.mode === "stack-prop") {
       const [three, four, nested] = ko

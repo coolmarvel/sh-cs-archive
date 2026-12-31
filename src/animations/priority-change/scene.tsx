@@ -4,7 +4,7 @@
 import { Block, Say, scene, spread, type StageView, type Tone } from "@/components/stage";
 import { heapActors, heapPlace } from "../heap-in-an-array/heap-actors";
 import { parentOf } from "../heap-in-an-array/heap";
-import { START, describe, nameOf, scenarios, type ChangeState } from "./frames";
+import { START, nameOf, scenarios, type ChangeState } from "./frames";
 
 function draw(s: ChangeState, v: StageView, ko: boolean) {
   // 셋째 시나리오만 여섯 칸이고, 꺼낸 것을 위에 늘어놓는다
@@ -86,6 +86,6 @@ function draw(s: ChangeState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "힙에 든 것의 순위 고치기", en: "Changing a priority inside the heap" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

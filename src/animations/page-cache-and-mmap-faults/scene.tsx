@@ -2,7 +2,7 @@
 
 // 페이지 캐시와 첫 접근 부재 (레슨 page-cache-and-mmap-faults).
 import { Block, Pill, Say, Wire, Zone, scene, spread, type StageView } from "@/components/stage";
-import { describe, scenarios, type MmapFaultsState } from "./frames";
+import { scenarios, type MmapFaultsState } from "./frames";
 
 function actors(s: MmapFaultsState, v: StageView, ko: boolean) {
   const pillSize = v.pick(19, 13);
@@ -165,6 +165,6 @@ export default scene(
     ko: "페이지 캐시, 첫 접근 부재와 fault-around",
     en: "Page cache, first-touch faults & fault-around",
   },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

@@ -8,7 +8,6 @@ import {
   FAR,
   averageText,
   copiesPerAdd,
-  describe,
   scenarios,
   total,
   type CostState,
@@ -191,6 +190,6 @@ const draw = (s: DynamicState, v: StageView, ko: boolean) =>
 
 export default scene(
   { ko: "가득 차면 옮기는 배열", en: "An array that moves when it is full" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

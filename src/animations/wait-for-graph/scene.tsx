@@ -15,7 +15,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import { describe, scenarios, type NodeId, type WaitGraphState } from "./frames";
+import { scenarios, type NodeId, type WaitGraphState } from "./frames";
 
 function edgeTone(
   hl?: "danger" | "focus" | "done",
@@ -251,6 +251,6 @@ function actors(s: WaitGraphState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "자원 할당 그래프와 기다림 그래프", en: "Resource allocation and wait-for graphs" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

@@ -2,7 +2,7 @@
 
 // 캡슐화: 왼쪽 PC 안에서 내려오며 싸이고, 아래 선을 건너, 오른쪽 서버 안에서 올라가며 풀린다. 가운데 판이 층이다.
 import { Block, Wire, Zone, scene, type StageView } from "@/components/stage";
-import { LEVELS, describe, scenarios, type EncapState, type Level } from "./frames";
+import { LEVELS, scenarios, type EncapState, type Level } from "./frames";
 import { PART_TONE, partLabel, rowOffsets, type Part } from "./parts";
 
 const NAMES: Record<Level, { ko: string; en: string }> = {
@@ -132,6 +132,6 @@ export default scene(
     ko: "캡슐화: 내려가며 싸고 올라가며 푼다",
     en: "Encapsulation: wrap going down, unwrap going up",
   },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

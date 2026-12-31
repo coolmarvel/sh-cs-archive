@@ -5,7 +5,7 @@ import { Block, Pill, Wire, scene, spread } from "@/components/stage";
 import type { StageView, Tone } from "@/components/stage";
 import { tableActors, tablePlace } from "../bottom-up-table/table-actors";
 import { FROM, TO, type Op } from "./edit";
-import { TABLE, describe, scenarios, type EditState, type Spot } from "./frames";
+import { TABLE, scenarios, type EditState, type Spot } from "./frames";
 
 type Of<V extends EditState["view"]> = Extract<EditState, { view: V }>;
 
@@ -229,7 +229,7 @@ function trace(s: Of<"trace">, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "FLAW 를 LAWN 으로 고치기", en: "Turning FLAW into LAWN" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "line" ? line(s, v, ko) : s.view === "table" ? table(s, v, ko) : trace(s, v, ko),
 );

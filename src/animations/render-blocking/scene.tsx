@@ -12,12 +12,12 @@ import {
   type Run,
   type Tone,
 } from "@/components/stage";
-import { LINES, PAGES, describe, painted, scenarios } from "./frames";
+import { LINES, PAGES, painted, scenarios } from "./frames";
 import { HTML_END, paintedAt } from "./paint";
 
 export default scene(
   { ko: "화면이 뜨는 때", en: "When the page appears" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     if (s.compare)
       return (

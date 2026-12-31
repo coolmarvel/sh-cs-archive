@@ -13,11 +13,11 @@ import {
   Wire,
   scene,
 } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "거절은 바로, 침묵은 오래 걸린다", en: "A refusal is quick, silence is slow" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const sec = (n: number) => (ko ? `${n}초` : `${n} s`);
 

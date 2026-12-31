@@ -2,11 +2,11 @@
 
 // PMTUD 블랙홀과 ICMPv6 비교 장면 (NET-010).
 import { Cards, Lineup, scene, type CardRow } from "@/components/stage";
-import { describe, scenarios, type IcmpBhV6State } from "./frames";
+import { scenarios, type IcmpBhV6State } from "./frames";
 
 export default scene(
   { ko: "PMTUD 블랙홀과 ICMPv6 비교", en: "PMTUD black holes and ICMPv6" },
-  { scenarios, describe },
+  { scenarios },
   (s: IcmpBhV6State, v, ko) => {
     if (s.mode === "bh") {
       const isHdr = s.step === "hdr-ok";

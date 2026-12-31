@@ -7,7 +7,6 @@ import {
   NAME,
   NAMES,
   REAL,
-  describe,
   found,
   isSplit,
   resolve,
@@ -203,6 +202,6 @@ function Split({ s, v, ko }: { s: SplitState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "같은 이름, 다른 자리", en: "One name, two places" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => (s.kind === "find" ? Find({ s, v, ko }) : Split({ s, v, ko })),
 );

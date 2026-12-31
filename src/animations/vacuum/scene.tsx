@@ -4,7 +4,7 @@
 // 작은 점선이 빈자리, 큰 점선이 파일에 없는 페이지, 파랑이 이번에 하는 일과 그 일이 훑은 페이지다 (DB-005).
 import { Block, Say, Zone, scene, spread } from "@/components/stage";
 import type { StageView } from "@/components/stage";
-import { describe, scenarios, type VacuumState } from "./frames";
+import { scenarios, type VacuumState } from "./frames";
 import { SLOTS, count } from "./page-file";
 
 const PAGES = 3;
@@ -106,6 +106,6 @@ function draw(s: VacuumState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "죽은 버전을 치우는 청소", en: "Cleaning away dead versions" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

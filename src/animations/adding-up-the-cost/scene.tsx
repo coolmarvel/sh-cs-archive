@@ -19,7 +19,6 @@ import {
   WAYS,
   cheapest,
   costOf,
-  describe,
   lookupCost,
   scanCost,
   scenarios,
@@ -341,7 +340,7 @@ function drawRace(s: RaceState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "비용 숫자는 무엇을 더한 것일까", en: "What the cost adds up" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.kind === "scan"
       ? drawScan(s, v, ko)

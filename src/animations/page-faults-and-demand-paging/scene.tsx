@@ -3,7 +3,7 @@
 // 페이지 부재, 요구 페이징과 SIGSEGV (레슨 page-faults-and-demand-paging).
 // 위 구역: 접근 명령 + 3단계(PTE -> 커널 처리기 -> VMA 영역). 아래: 오류 코드/통계 상자 둘 + 결과 알약.
 import { Block, Cross, Pill, Wire, Zone, scene, spread, type StageView } from "@/components/stage";
-import { describe, scenarios, type PageFaultState } from "./frames";
+import { scenarios, type PageFaultState } from "./frames";
 
 function actors(s: PageFaultState, v: StageView, ko: boolean) {
   const pillSize = v.pick(19, 13);
@@ -151,6 +151,6 @@ function actors(s: PageFaultState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "페이지 부재, 요구 페이징과 SIGSEGV", en: "Page faults, demand paging, and SIGSEGV" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

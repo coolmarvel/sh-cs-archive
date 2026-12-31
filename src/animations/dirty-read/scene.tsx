@@ -5,7 +5,7 @@
 import { Block, Cross, Pill, Wire, scene } from "@/components/stage";
 import type { Point, StageView, Tone } from "@/components/stage";
 import { drawSeats, seats } from "../transaction-all-or-nothing/trio";
-import { ASKED, OTHER, describe, scenarios, type DirtyState } from "./frames";
+import { ASKED, OTHER, scenarios, type DirtyState } from "./frames";
 
 function draw(s: DirtyState, v: StageView, ko: boolean) {
   const seat = seats(v);
@@ -166,6 +166,6 @@ function draw(s: DirtyState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "확정 전 값을 읽기와 덮어쓰기", en: "Reading and overwriting uncommitted values" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

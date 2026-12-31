@@ -2,11 +2,11 @@
 
 // FIFO 와 Belady 의 이상 현상 (레슨 fifo-and-belady-anomaly).
 import { Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "FIFO 3칸 대 4칸: Belady 의 이상 현상", en: "FIFO 3 vs 4 frames: Belady's anomaly" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) => {
     const bad = s.verdictTone === "danger";
     return (

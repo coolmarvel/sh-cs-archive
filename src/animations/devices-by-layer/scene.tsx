@@ -3,7 +3,7 @@
 // 장비는 몇 계층까지 보나: 장비 넷이 한 줄로 서 있고 그 위로 프레임이 지나간다. 장비가 연 상자만 밝다.
 import { Block, Device, Pointer, Wire, scene, spread, type StageView } from "@/components/stage";
 import { PART_TONE, partLabel, rowOffsets, type Part } from "../encapsulation/parts";
-import { DEVICES, PARTS, describe, scenarios, type Box, type PassState } from "./frames";
+import { DEVICES, PARTS, scenarios, type Box, type PassState } from "./frames";
 
 const NAMES: Record<Box["kind"], { ko: string; en: string }> = {
   hub: { ko: "허브", en: "Hub" },
@@ -99,6 +99,6 @@ function draw(s: PassState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "장비마다 여는 상자가 다르다", en: "Each device opens a different number of boxes" },
-  { scenarios, describe },
+  { scenarios },
   draw,
 );

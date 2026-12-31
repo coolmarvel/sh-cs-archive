@@ -4,10 +4,10 @@
 // 상자의 색: 주황은 주 서버에만 있는 것, 파랑은 대기 서버가 받은 것, 초록은 대기 서버의 디스크에도 있는 것 (DB-008).
 import { drawCommits } from "@/animations/synchronous-replication/commit-tape";
 import { scene } from "@/components/stage";
-import { describe, scenarios, type StopState } from "./frames";
+import { scenarios, type StopState } from "./frames";
 
 export default scene(
   { ko: "답할 대기 서버가 없을 때의 확정", en: "Commits with no standby to answer" },
-  { scenarios, describe },
+  { scenarios },
   (s: StopState, v, ko) => drawCommits(s, v, ko),
 );

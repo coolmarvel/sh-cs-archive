@@ -16,7 +16,6 @@ import {
 } from "@/components/stage";
 import {
   NET,
-  describe,
   flowKey,
   movers,
   pathOf,
@@ -373,7 +372,7 @@ function Regions({ s, v, ko }: { s: RegionState; v: StageView; ko: boolean }) {
 
 export default scene(
   { ko: "비용이 같은 길 둘에 나눠 보내기", en: "Sharing two equal paths" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) =>
     s.view === "fork" ? <Fork s={s} v={v} ko={ko} /> : <Regions s={s} v={v} ko={ko} />,
 );

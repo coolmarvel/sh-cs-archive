@@ -3,11 +3,11 @@
 // 주소 하나를 비트로 (NET-006): 위는 우리가 적는 수, 아래는 비트 32칸. 넓은 쪽은 한 줄, 좁은 쪽은 바이트마다 한 줄.
 import { Block, Say, scene, spread } from "@/components/stage";
 import { bitsOf, toInt } from "@/lib/ipv4";
-import { CUT, bytesOf, describe, scenarios, sumOf } from "./frames";
+import { CUT, bytesOf, scenarios, sumOf } from "./frames";
 
 export default scene(
   { ko: "주소 하나를 비트로 펼치기", en: "Unfolding one address into bits" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const bytes = bytesOf(s.ip);
     const bits = bitsOf(toInt(s.ip));

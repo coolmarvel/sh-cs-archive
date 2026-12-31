@@ -16,13 +16,7 @@ import {
   type StageView,
   type Tone,
 } from "@/components/stage";
-import {
-  describe,
-  scenarios,
-  type LockId,
-  type OppositeLockState,
-  type ThreadStatus,
-} from "./frames";
+import { scenarios, type LockId, type OppositeLockState, type ThreadStatus } from "./frames";
 
 function statusLabel(st: ThreadStatus, ko: boolean): string {
   if (st === "wait") return ko ? "잠듦(대기)" : "sleeping";
@@ -288,6 +282,6 @@ function actors(s: OppositeLockState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "반대 순서 잠금과 교착 상태", en: "Opposite lock order and deadlock" },
-  { scenarios, describe },
+  { scenarios },
   actors,
 );

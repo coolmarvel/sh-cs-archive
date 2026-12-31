@@ -2,11 +2,11 @@
 
 // 시계 알고리즘과 리눅스 활성/비활성 목록 (레슨 clock-and-two-lists).
 import { Rooms, scene } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "시계 알고리즘과 리눅스 두 목록", en: "Clock algorithm and Linux two-list LRU" },
-  { scenarios, describe },
+  { scenarios },
   (s, _view, ko) =>
     s.mode === "linux-lists" ? (
       <Rooms

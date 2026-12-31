@@ -2,11 +2,11 @@
 
 // TCP 상태 열한 가지 (NET-001): 말판. 말이 칸을 하나씩 옮겨 가고, 옮기게 한 사건이 가운데에 뜬다.
 import { Block, Device, Wire, scene, spread } from "@/components/stage";
-import { describe, scenarios } from "./frames";
+import { scenarios } from "./frames";
 
 export default scene(
   { ko: "한쪽 끝이 지나는 칸", en: "The squares one end passes" },
-  { scenarios, describe },
+  { scenarios },
   (s, v, ko) => {
     const cols = v.pick(Math.ceil(s.track.length / 2), 2);
     const pitch = v.pick(cols === 4 ? 222 : 286, 194);

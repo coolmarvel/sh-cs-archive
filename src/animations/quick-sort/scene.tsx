@@ -4,7 +4,7 @@
 import { Pill, scene, type StageView } from "@/components/stage";
 import { rowActors, type RowLook } from "../insertion-sort/card-actors";
 import { GROUP_TONE, groupNames } from "../quick-partition/group-actors";
-import { describe, input, scenarios, type QuickState } from "./frames";
+import { input, scenarios, type QuickState } from "./frames";
 import { layerActors } from "./layer-actors";
 
 function draw(s: QuickState, v: StageView, ko: boolean) {
@@ -45,6 +45,6 @@ function draw(s: QuickState, v: StageView, ko: boolean) {
 
 export default scene(
   { ko: "기준이 한 장씩 제자리에 앉기", en: "Pivots taking their seats, one by one" },
-  { scenarios, describe, input },
+  { scenarios, input },
   draw,
 );
