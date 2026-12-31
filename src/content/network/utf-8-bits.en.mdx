@@ -1,0 +1,120 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { UTF_8_BITS_QUIZ } from "./utf-8-bits.quiz";
+
+When a big shipment goes out in several boxes, each box gets a note. The first says "three boxes in all" and the others say "continued from the box before". Even if one box goes missing, you can still tell where the next shipment begins.
+
+UTF-8 puts [a letter's number](/en/learn/network/unicode-code-points/) into bytes in the same way. It spreads the bits of the number over several bytes, and the front of every byte says **whether it starts a letter or continues one**.
+
+## At a glance
+
+- A letter whose number is `7F` or lower takes one byte, which starts with `0`. The byte is the same as in [ASCII](/en/learn/network/ascii-table/).
+- Higher numbers take two to four bytes. Count the 1s at the very front of the first byte to get the number of bytes.
+- Every continuing byte (continuation byte) starts with `10` and holds six bits of the number.
+- Any single byte tells you whether it starts a letter. Lose one byte and only that letter is damaged.
+
+## Watch it work
+
+The first scene turns the number of 한 into bytes. Teal is a bit that came from the number, orange is a mark that UTF-8 adds, and a white outline marks what has just appeared. The resulting bytes are at the bottom (at the right end of each row, on a narrow screen): **the first byte is blue and the continuing bytes are gray**.
+
+The second scene has one letter on each line, with its first byte spelled out in bits. The colors mean the same as in the first scene, and the white outline shows which marks to look at in that step. The face is the emoji `U+1F600`.
+
+The third scene receives the text 돌아온다 and reads it. A blue frame is one letter, grouped by looking at its first byte, and green is a letter that was read. A dashed box is a lost byte, and red is a byte that couldn't be read, along with the mark put in its place (`�`).
+
+<Scene of="utf-8-bits" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): the bits of the number are cut into sixes, starting from the back.
+- [Step 3](?s=0&step=3#anim-1): with a mark in front, each piece becomes eight bits.
+- [Step 4](?s=1&step=4#anim-1): the count of 1s at the very front is the number of bytes.
+- [Step 3](?s=2&step=3#anim-1): the first byte was lost, yet the three letters after it are fine.
+
+## Bigger numbers take more bytes
+
+[How many bytes a letter takes](/en/learn/network/bytes-on-the-wire/) depends on the range its number falls in. There are four shapes, and the shortest one that fits the number is used. An `x` is a place for a bit of the number.
+
+| Numbers | Shape of the bytes | Bits held | Letters in this range |
+|---|---|---|---|
+| `U+0000` to `U+007F` | `0xxxxxxx` | 7 | Latin letters, digits, control characters |
+| `U+0080` to `U+07FF` | `110xxxxx 10xxxxxx` | 11 | é, Greek and Cyrillic letters |
+| `U+0800` to `U+FFFF` | `1110xxxx 10xxxxxx 10xxxxxx` | 16 | Korean letters, common Chinese characters, kana |
+| `U+10000` to `U+10FFFF` | `11110xxx`, then `10xxxxxx` three times | 21 | most emoji |
+
+You can pack 한 yourself with shell arithmetic and get the same bytes as in the scene. `>>` moves the bits to the right, `& 0x3F` keeps the last six, and `|` puts the mark in front.
+
+```bash
+$ n=0xD55C; printf '%02X %02X %02X\n' $((0xE0 | n >> 12)) $((0x80 | n >> 6 & 0x3F)) $((0x80 | n & 0x3F))
+ED 95 9C
+$ printf '한' | xxd -b -c 1 | cut -d' ' -f2
+11101101
+10010101
+10011100
+```
+
+## Reading the first hexadecimal digit
+
+The first hexadecimal digit is the first four bits of a byte. So a plain list of bytes in hexadecimal is enough to see where letters begin.
+
+| First digit | Front bits | What it is |
+|---|---|---|
+| `0` to `7` | `0` | a one-byte letter (ASCII) |
+| `8`, `9`, `A`, `B` | `10` | a byte continuing the letter before it |
+| `C`, `D` | `110` | the start of a two-byte letter |
+| `E` | `1110` | the start of a three-byte letter |
+| `F` | `1111` | the start of a four-byte letter |
+
+All 11,172 Korean letters start with `EA`, `EB`, `EC` or `ED`. If a list of bytes shows one of those every three places, it is a fair guess that you are looking at Korean text in UTF-8.
+
+The same rule counts the code points in a text: delete the continuing bytes (`80` to `BF`, or `200` to `277` in octal) and count the bytes that are left.
+
+```bash
+$ printf '한글 A' | wc -c
+8
+$ printf '한글 A' | LC_ALL=C tr -d '\200-\277' | wc -c
+4
+```
+
+## After a loss, the next letter is right again
+
+[돌아온다 written in EUC-KR](/en/learn/network/hangul-in-two-bytes/) turned into 뭬틸쨈 when its first byte was lost. In UTF-8 the reader passes over the bytes that start with `10` and picks up at the start of the next letter. The option `-c` means skip what can't be read.
+
+```bash
+$ printf '돌아온다' | tail -c +2 | iconv -f UTF-8 -t UTF-8 -c; echo
+아온다
+```
+
+The same rule helps when text is cut to a number of bytes. If the byte right after the cut starts with `10`, the cut is in the middle of a letter, so **move back until it doesn't** and cut there. You never have to move back more than three bytes.
+
+## It gets along with tools that see only bytes
+
+A letter of two or more bytes never contains a byte equal to an ASCII number, because the first bit of all its bytes is 1. So searching the bytes for `/`, a line feed or `c` never hits the inside of some other letter by mistake.
+
+```bash
+$ printf '똠방각하' | LC_ALL=C grep -c c
+0
+```
+
+Write the same text in [CP949, the Korean table of Windows](/en/learn/network/hangul-in-two-bytes/), and a byte inside 똠 is taken for a `c`. Sorting by the value of the bytes also gives exactly the order of the numbers.
+
+## Bytes that can't occur
+
+The rules are strict enough that some bytes never appear in UTF-8 text: `C0`, `C1` and everything from `F5` to `FF`, 13 in all. There is also only one way to write each number, so `C0 AF`, an overlong form that stretches `/` (`2F`) over two bytes, is wrong.
+
+```bash
+$ printf '\xC0\xAF' | iconv -f UTF-8 -t UTF-8
+iconv: illegal input sequence at position 0
+```
+
+That strictness is useful. Text with letters beyond ASCII, such as Korean, seldom happens to fit UTF-8 when it was written with some other table, and the longer the text the less likely it is. So if a text has bytes of `80` or higher and **nothing is wrong all the way to the end**, you can be fairly sure it is UTF-8.
+
+> Accepting stretched bytes as letters opens a security hole. A server that checks the bytes of an address for `../` (go up one folder) and then reads `C0 AE` as a dot lets through a path to the very folder it meant to protect. A virus that attacked web servers in 2001 used this gap.
+
+## Check yourself
+
+<Quiz questions={UTF_8_BITS_QUIZ} />
+
+## Sources
+
+- [RFC 3629](https://www.rfc-editor.org/rfc/rfc3629), section 1 (the same bytes as ASCII, letter boundaries, the sorting order, bytes that never appear, chance matches being unlikely), section 3 (how the bits are spread, one way for each number) and section 10 (bytes that slip past a check, and the virus of 2001).
+- [Unicode 18.0.0, chapter 3](https://www.unicode.org/versions/Unicode18.0.0/core-spec/chapter-3/), tables 3-6 and 3-7 (the shapes of the bytes and the ranges allowed). How many `�` replace the unreadable bytes follows the decoder in section 8.1.1 of the [WHATWG Encoding Standard](https://encoding.spec.whatwg.org/#utf-8-decoder).
+- The command output comes from an Ubuntu 26.04 container cut off from the outside network (bash 5.3.9, `iconv` from glibc 2.43, GNU grep 3.12, the ko_KR.UTF-8 locale).

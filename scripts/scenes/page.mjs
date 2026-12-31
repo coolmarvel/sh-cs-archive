@@ -14,10 +14,18 @@ const clear = () => {
   root?.unmount();
   root = createRoot(host);
 };
-/** 글꼴을 모두 받고 화면이 한 번 그려질 때까지. 글꼴 파일은 쓰는 글자가 나올 때 받으므로 미리 다 부른다 */
+const count = (query) => host.querySelectorAll(query).length;
+/**
+ * 글꼴을 모두 받고 화면이 한 번 그려질 때까지. 글꼴 파일은 쓰는 글자가 나올 때 받으므로 미리 다 부른다.
+ * 무대는 제 폭을 재기 전까지 넓은 그림과 좁은 그림을 둘 다 그려 둔다. 바쁜 PC 에서는 그 일이 늦어,
+ * 기다리지 않으면 좁은 화면을 재면서 넓은 그림을 잰다. 장면마다 그림이 하나만 남을 때까지 기다린다.
+ */
 async function settled() {
   await Promise.all([...document.fonts].map((font) => font.load()));
-  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  const frame = () => new Promise(requestAnimationFrame);
+  await frame();
+  do await frame();
+  while (count("svg.stage-canvas") > count(".anim__scene"));
 }
 
 /** 재생기 없이 장면만: 단계들과, 상태를 물건으로 바꾸는 draw */

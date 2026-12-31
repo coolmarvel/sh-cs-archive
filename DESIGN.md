@@ -948,7 +948,7 @@ PACS 뷰어, 메신저 PC 판)의 문법을 지금 기술로 다시 만든다.
 바탕
 
 - 캔버스는 둘: 넓은 960 x 540, 좁은 400 x 460(재생기 폭 600px 미만). 재생기 폭에 맞는 하나만 그린다. 가장자리 비움 40 / 12, 가장 작은 글자 15 / 12. 모든 단계를 겹친 그림의 가운데가 캔버스 가운데에 온다.
-- 글꼴은 한글과 라틴에 SH Stage Sans(Pretendard), 값과 주소에 SH Stage Mono(JetBrains Mono)(`stage-fonts.css`). 글자 크기는 글꼴의 폭 표(`letters.ts`)로 셈해 상자에 맞춘다. 흰 테를 두른 상자에서도 글자와 앞면의 옆 끝 사이에 3 / 2 가 남는다(`CLEAR`).
+- 글꼴은 한글과 라틴에 SH Stage Sans(Pretendard), 값과 주소에 SH Stage Mono(JetBrains Mono)(`stage-fonts.css`). 한자는 쓰는 글자만 Pretendard JP 에서 담는다(지금은 占 하나). 글자 크기는 글꼴의 폭 표(`letters.ts`)로 셈해 상자에 맞춘다. 흰 테를 두른 상자에서도 글자와 앞면의 옆 끝 사이에 3 / 2 가 남는다(`CLEAR`).
 - 색은 뜻이다(`tone.ts`, 값은 `stage.css` 의 `.t-*`): idle 아직, active 지금, done 끝남, focus 가리키거나 바뀐 값, danger 막히거나 버려짐, violet 과 teal 두 무리, dark 배경 물건, ghost 빈 자리. 물건 위 글자와 무대 위 글자의 대비는 4.5 이상(`stage-kit.test.ts`).
 - 그림자, 흐림, 빛 번짐, 번지는 색(그라데이션), 두께를 쓰지 않는다.
 

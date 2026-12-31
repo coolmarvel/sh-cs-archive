@@ -1,0 +1,115 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { BYTE_ORDER_MARK_QUIZ } from "./byte-order-mark.quiz";
+
+A box with an arrow sticker saying "this side up" tells you at once whether it is upside down. Put the same sticker on the first line of a letter and it is another story. Someone who doesn't know about it will read the sticker as part of the letter.
+
+The BOM (byte order mark) of a text file is such a sticker. It is one character (`U+FEFF`) at the very front, invisible on the screen, that tells **which end of each unit was written first**. It causes trouble when a program doesn't know about it.
+
+## At a glance
+
+- The BOM is `U+FEFF` written at the very front of a text. It doesn't show on the screen.
+- UTF-16 text that starts with `FE FF` was written big end first, and text that starts with `FF FE` little end first.
+- UTF-8 has only one byte order, so it needs no BOM. If one is there, it is the three bytes `EF BB BF` and serves only as a sign that the text is UTF-8.
+- A program that doesn't know the BOM takes it for the first character. The first line of a script or the first column name of a table then goes wrong.
+
+## Watch it work
+
+**Orange is the BOM** in all three scenes. The first one puts a BOM in front of 가, writes it in both orders and reads it back, with blue and violet for [the front and back byte](/en/learn/network/utf-16-and-byte-order/) of 가. The two bytes with a white outline are tried first: green if the result is a real character, red if there is no such character.
+
+The second scene lines up the bytes of a shell script's first line, with the letters underneath. The two bytes in a frame are the ones the kernel checks to see whether the file is a script, and the gear is the kernel. Green means the script runs and red means it is refused.
+
+The third scene compares the first column name of a table (CSV) with the name a program is looking for. On each row the bytes are on the left and what you see on the screen is on the right, and the result of the comparison appears at the bottom.
+
+<Scene of="byte-order-mark" />
+
+Four spots to watch.
+
+- [Step 3](?s=0&step=3#anim-1): there is no character `U+FFFE`, which is how the reader knows the order is reversed.
+- [Step 3](?s=1&step=3#anim-1): the two bytes the kernel looks at are now `EF BB`, so it doesn't see a script.
+- [Step 1](?s=2&step=1#anim-1): both look like `id` on the screen, but one has three more bytes.
+- [Step 3](?s=2&step=3#anim-1): take the three bytes off and the names are the same.
+
+## Telling by the first bytes
+
+| The file starts with | Meaning |
+|---|---|
+| `EF BB BF` | UTF-8 |
+| `FE FF` | UTF-16, big end first |
+| `FF FE` | UTF-16, little end first |
+| anything else | None of the common BOMs. You have to find out the encoding some other way |
+
+The mark works because `U+FFFE` was **set aside and will never be a character**. If reading `FF FE` big end first gives `U+FFFE`, that can't be text, so the only explanation left is that the order is reversed.
+
+UTF-16BE and UTF-16LE already state the order in their names, and the rule is not to add a BOM to them. It is added to text labeled just `UTF-16`, which doesn't state the order. Windows programs, though, often call a file UTF-16LE even when it has a BOM.
+
+```bash
+$ printf '가' | iconv -t UTF-16LE | xxd -p
+00ac
+$ printf '가' | iconv -t UTF-16 | xxd -p
+fffe00ac
+```
+
+## When a program doesn't know it
+
+The BOM in UTF-8 comes from Windows programs, which have used it to say "this file is UTF-8". Most Linux tools give it no special treatment, so the three bytes stay in the text.
+
+| Where it was added | What you see |
+|---|---|
+| A shell script | The kernel refuses it with `Exec format error` |
+| A CSV file | The name of the first column is no longer `id` |
+| JSON | Some receivers report an error. The standard says not to add one when sending |
+| A settings file of `name=value` lines | Only the name on the first line goes missing |
+| Several files joined into one | The BOM of a later file stays in the middle of the text |
+
+Running the script from a shell looks a little different. On the screen it seems to complain about a perfectly good first line, but `cat -v` reveals the three bytes in front of `#!` as `M-oM-;M-?`.
+
+```bash
+$ ./run.sh
+./run.sh: line 1: #!/bin/sh: No such file or directory
+ok
+$ ./run.sh 2>&1 | cat -v
+./run.sh: line 1: M-oM-;M-?#!/bin/sh: No such file or directory
+ok
+```
+
+When the kernel refused, the shell (bash) read the file itself and ran it line by line. The first line doesn't start with `#`, so it was taken as a command rather than a comment, and the remaining lines ran.
+
+Use the same script as the **start command of a container**, where no shell is involved, and all you get is `exec format error`. Not a single line runs.
+
+## Finding and removing it
+
+You can't see it, so check the bytes (read with a Western table by mistake, it shows up as `ï»¿`). `file` can tell you, or you can look at the first three bytes yourself.
+
+```bash
+$ file run.sh
+run.sh: POSIX shell script, Unicode text, UTF-8 (with BOM) text executable
+$ head -c 3 run.sh | xxd -p
+efbbbf
+$ sed -i '1s/^\xef\xbb\xbf//' run.sh
+$ ./run.sh
+ok
+```
+
+If it keeps coming back, your editor is adding it. In the list of encodings you see when saving, choose plain UTF-8 rather than "UTF-8 with BOM".
+
+## Sometimes you do need one
+
+Some programs fall back to an old table when there is no BOM. Add one to files meant for them.
+
+| Where the file goes | Without a BOM |
+|---|---|
+| CSV in UTF-8 that people open directly in Excel | Excel may not know it is UTF-8, and Korean text can come out garbled |
+| UTF-8 scripts for PowerShell 5.1, which comes with Windows | They are read with [the old code page](/en/learn/network/one-byte-many-tables/), and Korean text comes out garbled |
+| Text files in UTF-16 | The file alone doesn't tell which end comes first |
+
+A rule that usually works: **leave it out where the reader knows the text is UTF-8, and add it only where the reader has to guess**.
+
+## Check yourself
+
+<Quiz questions={BYTE_ORDER_MARK_QUIZ} />
+
+## Sources
+
+- [RFC 2781](https://www.rfc-editor.org/rfc/rfc2781), section 3.2 (learning the order from the BOM, `FFFE` is not a character) and section 3.3 (no BOM with UTF-16BE or UTF-16LE), [RFC 3629](https://www.rfc-editor.org/rfc/rfc3629), section 6 (the BOM in UTF-8), [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259), section 8.1 (no BOM in JSON), and the [Unicode questions and answers](https://www.unicode.org/faq/utf_bom.html).
+- Microsoft on [using byte order marks](https://learn.microsoft.com/en-us/windows/win32/intl/using-byte-order-marks), [opening UTF-8 CSV files in Excel](https://support.microsoft.com/en-us/office/opening-csv-utf-8-files-correctly-in-excel-8a935af5-3416-4edd-ba7e-3dfd2bc4a032) and [character encoding in PowerShell 5.1](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_character_encoding?view=powershell-5.1).
+- The kernel's answer is `ENOEXEC` in [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html). The command output comes from an Ubuntu 26.04 container cut off from the outside network (bash 5.3.9, `iconv` from glibc 2.43). The invisible BOM in the first output of `./run.sh` was left out here.

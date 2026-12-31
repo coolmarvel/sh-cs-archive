@@ -39,6 +39,16 @@ const SAMPLES = [
   "틸",
   "쨈",
   "똠방각하",
+  "보고서",
+  "안",
+  "녕",
+  "가나다",
+  "나",
+  "쏙옙",
+  "쏙",
+  "옙",
+  "싫놂옙",
+  "덈뀞",
 ];
 const foreign = (value: unknown) =>
   (JSON.stringify(value).match(/[가-힣]+/g) ?? []).filter((word) => !SAMPLES.includes(word));

@@ -1,0 +1,125 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { ONE_LETTER_MANY_CODE_POINTS_QUIZ } from "./one-letter-many-code-points.quiz";
+
+You can build the same toy house from one molded piece, or by fitting the walls, the roof and the door together. The finished houses look identical. But if you compare them by counting pieces, they are two different houses.
+
+Letters can be like that too. 각 can be written with one [code point](/en/learn/network/unicode-code-points/), or with three, for ㄱ, ㅏ and ㄱ. **To the eye it is the same letter, but the bytes differ**, so a file can't be found by its name, or two files seem to have the same name.
+
+## At a glance
+
+- One letter on the screen can be several code points. Korean letters, letters with accents and emoji can all work this way.
+- Korean letters and most letters with accents can be written either composed (one code point) or decomposed (several), and the bytes are different.
+- Turning both sides into the same form before comparing is called normalization. The composed form is NFC and the decomposed form is NFD.
+- When you count or cut letters, use the group that a person sees as one letter, not the code point.
+
+## Watch it work
+
+The first scene writes 각 in two ways and compares them. **Blue is the composed form and violet is the decomposed form**, and gray is a byte of UTF-8. The result of comparing the bytes appears at the bottom.
+
+The second scene shows how one folder ends up with two files whose names look the same. Blue and violet mean the same as before, and in the last step a green line points to the file with a white outline, the one found by typing the name on a keyboard. The dimmed one is the file that wasn't found.
+
+The third scene takes apart the family emoji shown in blue at the top. Gray is the code point of one person, orange is a code point that joins its neighbors, and a white outline shows what to look at in that step. In the last step, red is what you see when only one code point is kept, and the ones that were cut off are dimmed.
+
+<Scene of="one-letter-many-code-points" />
+
+Four spots to watch.
+
+- [Step 2](?s=0&step=2#anim-1): the same 각 takes three bytes one way and nine the other.
+- [Step 3](?s=0&step=3#anim-1): once the second text is composed, even the bytes are the same.
+- [Step 3](?s=1&step=3#anim-1): the typed name finds only one of the two files.
+- [Step 2](?s=2&step=2#anim-1): `U+200D`, a code point you can't see, joins three people into one picture.
+
+## The same to the eye, different in bytes
+
+`uconv -x nfd` is a command that decomposes text. `wc -c -m` prints the number of code points, then the number of bytes.
+
+```bash
+$ printf '각' | wc -c -m
+      1       3
+$ printf '각' | uconv -x nfd | wc -c -m
+      3       9
+$ [ "$(printf '각' | uconv -x nfd)" = 각 ] && echo same || echo different
+different
+```
+
+Letters with accents behave the same way. é can be `U+00E9` alone, or `e` followed by `U+0301`, a mark that says "put this on top of the letter before". That is why tools that search text or drop repeated lines can call the same text different.
+
+## Turn both into one form, then compare
+
+Either form will do as long as both sides use it. This is **normalization**, and Unicode defines four forms. You will often meet three of them.
+
+| Form | What it does | 각 becomes | Where it is used |
+|---|---|---|---|
+| NFC | composes | `U+AC01` | text on the web, text you store |
+| NFD | decomposes | `U+1100` `U+1161` `U+11A8` | when you need to take accents off |
+| NFKC | composes, and also turns variants such as full-width or superscript characters into plain ones | `U+AC01` | a copy used only for searching |
+
+```bash
+$ printf '각\n' > a.txt; printf '각\n' | uconv -x nfd >> a.txt
+$ sort -u a.txt | wc -l
+2
+$ uconv -x nfc a.txt | sort -u | wc -l
+1
+```
+
+For text that has to match exactly, such as user names or product names, **use NFC both when you store it and when you look it up**. NFKC turns the full-width `Ａ` into `A`, `㎏` into `kg` and `²` into `2`. That is good for searching, but you can't get the original back, so don't convert the text you store this way.
+
+## Two files with the same name
+
+Two common file systems, ext4 on Linux and NTFS on Windows, keep names exactly as given, and they don't normalize them when comparing, either. So you can end up with two files called `보고서.txt`.
+
+```bash
+$ ls
+보고서.txt
+보고서.txt
+$ ls | grep -c 보고서
+1
+$ ls | uconv -x nfc | grep -c 보고서
+2
+```
+
+Macs are different. Their current file system (APFS) also keeps the name as given, but treats both forms as the same name when comparing. The one before it (HFS+) stored names decomposed.
+
+Programs on a Mac often hand over file names in the decomposed form. If a file name from a Mac looks scattered, like ㅂㅗㄱㅗㅅㅓ, the program showing it doesn't put the pieces together.
+
+To fix it, change the names to the composed form. If a file or folder with that name already exists, `mv -nT` leaves both alone instead of overwriting the file or moving into the folder. `|| continue` skips names that aren't UTF-8, which `uconv` can't read.
+
+```bash
+for f in *; do
+  n=$(printf '%s' "$f" | uconv -x nfc) || continue
+  [ "$f" = "$n" ] || mv -nT -- "$f" "$n"
+done
+```
+
+## What a person sees as one letter
+
+Many emoji are built by joining several code points. The flag of a country is two code points that stand for the two letters of its country code, and a skin tone is a color code point after the picture. The `U+200D` that joins several pictures, as in the family, is called ZWJ (zero width joiner).
+
+| On the screen | Code points | UTF-16 units | UTF-8 bytes |
+|---|---|---|---|
+| 각 (composed) | 1 | 1 | 3 |
+| 각 (decomposed) | 3 | 3 | 9 |
+| the emoji of the Korean flag | 2 | 4 | 8 |
+| the family emoji | 5 | 8 | 18 |
+
+Unicode calls a group that people see as one letter a **grapheme cluster**, and it has rules for finding where one ends. Even a cut between two code points gives a different letter if it lands inside a group. Below, only the first two code points of a decomposed 각 are kept.
+
+```bash
+$ printf '각' | uconv -x nfd | head -c 6; echo
+가
+```
+
+To show the number of letters, shorten a text to a given length or reverse it, look for **a feature that counts these groups**. The rules and data change with each version of Unicode, so don't work it out yourself. A single group can be any size, so also limit incoming text in bytes, as in "300 letters and at most 3,000 bytes".
+
+What Backspace deletes is up to each program. In an input box in Chromium, one press removed the whole family emoji, but it took only the final ㄱ off a decomposed 각 and left 가.
+
+## Check yourself
+
+<Quiz questions={ONE_LETTER_MANY_CODE_POINTS_QUIZ} />
+
+## Sources
+
+- [UAX #15](https://www.unicode.org/reports/tr15/) (the four normalization forms, NFC recommended for text on the web) and [UAX #29](https://www.unicode.org/reports/tr29/), section 3 (groups people see as one letter, pictures joined with `U+200D` and flags, an example with two limits at once).
+- Apple's [questions and answers about APFS](https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/APFS_Guide/FAQ/FAQ.html) (how names are compared), [the layout of HFS+](https://developer.apple.com/library/archive/technotes/tn/tn1150.html) (names stored decomposed) and [text in file systems](https://developer.apple.com/library/archive/qa/qa1173/_index.html) (from 2011: Mac programs mostly pass decomposed names), Microsoft on [normalization](https://learn.microsoft.com/en-us/windows/win32/intl/using-unicode-normalization-to-represent-strings) (Windows keyboards produce NFC, and NFKC should not be used for stored text), and [uconv(1)](https://manpages.debian.org/trixie/icu-devtools/uconv.1.en.html).
+- For file systems that keep names as given: [the ext4 document of Linux kernel 7.3](https://www.kernel.org/doc/html/v7.3/admin-guide/ext4.html) (normalizing before comparing is a feature you have to turn on) and [the Windows document on paths](https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation) (a name is a row of 16-bit units whose meaning isn't examined). I also created files with both names on each of them.
+- The command output comes from an Ubuntu 26.04 container cut off from the outside network (`uconv` from ICU 78.2, the ko_KR.UTF-8 locale), and letters that came out decomposed are written composed here. I tried Backspace in Chromium 160.

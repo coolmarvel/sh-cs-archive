@@ -1,0 +1,110 @@
+import { Quiz } from "@/components/quiz/quiz";
+import { UTF_16_AND_BYTE_ORDER_QUIZ } from "./utf-16-and-byte-order.quiz";
+
+The date "03/04" is March 4 where people write the month first, and April 3 where they write the day first. The digits are the same, but if you don't know **which end was written first**, you get a different day.
+
+Text in UTF-16 has the same problem. It puts [a letter's number](/en/learn/network/unicode-code-points/) into a 16-bit unit, and a unit is two bytes, so you can read it correctly only if you know which byte was written first.
+
+## At a glance
+
+- UTF-16 stores numbers in 16-bit units, also called code units. Numbers up to `U+FFFF` take one unit and higher ones take two.
+- The two bytes of a unit can be written in two orders. Big end first is UTF-16BE and little end first is UTF-16LE.
+- Read in the wrong order, the text usually turns into different characters without any error.
+- The length of a text depends on what you count. The number of code points, of 16-bit units and of bytes can all differ.
+
+## Watch it work
+
+The first scene writes and reads the one unit of 가 in both orders. **Blue is the front byte of the number (the big end) and violet is the back byte (the little end)**. Green is a letter read correctly, and red is what came out when the order was turned around.
+
+The second scene splits the emoji `U+1F600`, which is too big for one unit, into two units. Teal is a bit that came from the number, red is the bit that didn't fit into one unit, and orange is a mark that UTF-16 adds. In the last step, blue is the first unit and violet is the second, and in every step a white outline shows what to look at.
+
+The third scene measures a text made of 한 and an emoji by its numbers (code points), its UTF-16 units and its UTF-8 bytes. Each gray box is one thing being counted, and only the emoji's two units are blue and violet, as in the second scene. In the last step the unit that was cut off is dashed, the one left alone is red, and the other rows are dimmed.
+
+<Scene of="utf-16-and-byte-order" />
+
+Four spots to watch.
+
+- [Step 3](?s=0&step=3#anim-1): read in the order they were written, both rows give 가.
+- [Step 4](?s=0&step=4#anim-1): little-end-first bytes were read big end first, and `¬` came out.
+- [Step 3](?s=1&step=3#anim-1): each ten-bit piece gets a six-bit mark in front.
+- [Step 1](?s=2&step=1#anim-1): a text of two code points takes three units in UTF-16.
+
+## Big end first, little end first
+
+Writing the byte with the high digits first, such as the `AC` of `AC00`, is called **big-endian** (BE). Writing the low digits first is **little-endian** (LE). [Numbers on a network](/en/learn/network/ipv4-32-bits/) go big end first, the processors of ordinary PCs store the little end first, and so does the UTF-16 that Windows uses.
+
+The trouble is that reading in the wrong order often gives no error, because the swapped bytes are usually the number of some other character. Some Korean letters are an exception: 시 (`C2DC`) turns into `DCC2`, a number never given to a character, so a tool like `iconv` may stop partway through a longer text.
+
+```bash
+$ printf 'Hi' | iconv -t UTF-16LE | xxd -p
+48006900
+$ printf 'Hi' | iconv -t UTF-16LE | iconv -f UTF-16BE; echo
+䠀椀
+```
+
+The number of `H` is `0048`, and there is a Chinese character at the swapped number, `4800`. Swapping the numbers of the Latin letters gives `4100`, `4200` and so on up to `7A00`, and every one of these is the number of a Chinese character. So **if a whole English text shows up as Chinese**, suspect that the order was turned around.
+
+If the number of letters is also cut in half, the cause is different. Text with one byte per letter was read as UTF-16, so two letters became one unit. Read as UTF-16LE, `Hi there` turns into `楈琠敨敲`.
+
+## Numbers too big for one unit
+
+Unicode was first meant to fit every character into one 16-bit unit. When that proved too small and numbers above `FFFF` appeared, a way to **write one character with a pair of units** was added. The pair is called a surrogate pair.
+
+| Value of the unit | What it is |
+|---|---|
+| `0000` to `D7FF`, `E000` to `FFFF` | one character with that number |
+| `D800` to `DBFF` | the first unit of a pair |
+| `DC00` to `DFFF` | the second unit of a pair |
+
+The 2,048 numbers from `D800` to `DFFF` are set aside for this and are never given to characters. So the value of a single unit tells you whether it is the first of a pair, the second, or a character on its own.
+
+Two units hold ten bits each, twenty in all. That covers 1,048,576 numbers starting from hexadecimal `10000`, which makes `10FFFF` the last one. This is why the numbers of Unicode [end at `U+10FFFF`](/en/learn/network/unicode-code-points/).
+
+```bash
+$ printf '한\U1F600' | iconv -t UTF-16BE | xxd -p -c 2
+d55c
+d83d
+de00
+```
+
+## The length depends on what you count
+
+"How many letters is it?" has several answers. The same text gives different numbers depending on what is counted.
+
+| What is counted | 한 and an emoji | Where it is counted this way |
+|---|---|---|
+| Code points | 2 | `wc -m` on Linux, in a UTF-8 locale |
+| UTF-16 units | 3 | `maxlength` of an input box on the web |
+| UTF-8 bytes | 7 | `wc -c`, [`Content-Length` in HTTP](/en/learn/network/http-body-length/) |
+
+Say an input box accepts ten UTF-16 units and the storage behind it accepts twenty bytes of UTF-8. Ten Korean letters are thirty bytes, so they pass the first check and are then cut off or refused. When you set a limit, write down **what is being counted along with the number**.
+
+If a cut lands in the middle of a pair, only half of it is left. Half a pair is not a character, so it can't be written in UTF-8, and on the screen it usually shows up as `�`. When you cut by UTF-16 units and the unit right after the cut is between `DC00` and `DFFF`, move back by one unit.
+
+## The word is there, but the search can't find it
+
+Sometimes `grep` finds nothing in a log file made on Windows. The `>` of PowerShell 5.1, which comes with Windows, writes text in UTF-16LE. The newer PowerShell that you install separately (version 6 and later) writes UTF-8.
+
+```bash
+$ xxd log.txt
+00000000: fffe 6800 6500 6c00 6c00 6f00 0d00 0a00  ..h.e.l.l.o.....
+$ grep -c hello log.txt
+0
+$ iconv -f UTF-16 -t UTF-8 log.txt | grep -c hello
+1
+```
+
+There is a `00` after every letter, so the bytes don't match `hello`. Convert the file to UTF-8 first and the search works. The `FF FE` at the front is [a mark saying that the little end comes first](/en/learn/network/byte-order-mark/).
+
+The size changes too. An English sentence of 45 characters, counting the line break, took 45 bytes in UTF-8 and 90 in UTF-16, while a Korean one of 16 took 38 and 32. UTF-16 is smaller for mostly Korean text, but **files and networks mostly use UTF-8**, because there is no order to worry about and tools made for ASCII keep working.
+
+## Check yourself
+
+<Quiz questions={UTF_16_AND_BYTE_ORDER_QUIZ} />
+
+## Sources
+
+- [Unicode 18.0.0, chapter 2](https://www.unicode.org/versions/Unicode18.0.0/core-spec/chapter-2/), section 2.5 (how it began with 16 bits, one unit or two), table 3-5 in [chapter 3](https://www.unicode.org/versions/Unicode18.0.0/core-spec/chapter-3/) (how the bits are split), and the [questions and answers about UTF](https://www.unicode.org/faq/utf_bom.html) (the last number follows from UTF-16).
+- [RFC 2781](https://www.rfc-editor.org/rfc/rfc2781), section 2 (the steps for writing two units) and section 3.1 (big-endian and little-endian), and [byteorder(3)](https://man7.org/linux/man-pages/man3/byteorder.3.html) (PC processors put the little end first). `maxlength` in the [HTML standard](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#limiting-user-input-length:-the-maxlength-attribute) and [what length means there](https://infra.spec.whatwg.org/#string-length) (the number of 16-bit units). In Chromium 160, a box with a limit of 10 stopped at five of this emoji.
+- [Character encoding in PowerShell 5.1](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_character_encoding?view=powershell-5.1). I also checked the bytes of a file made with PowerShell 5.1 on Windows 10.
+- The command output comes from an Ubuntu 26.04 container cut off from the outside network (bash 5.3.9, `iconv` from glibc 2.43, the ko_KR.UTF-8 locale). The sizes are those of `The quick brown fox jumps over the lazy dog.` and `다람쥐 헌 쳇바퀴에 타고파.`, each with a line break and without the mark at the front (`FF FE`).

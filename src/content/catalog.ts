@@ -32,6 +32,7 @@ import { TCP_FLOW_GROUP } from "./network/tcp-flow.group";
 import { LOAD_BALANCER_GROUP } from "./network/load-balancer.group";
 import { CHOOSING_A_SERVER_GROUP } from "./network/choosing-a-server.group";
 import { NUMBERING_LETTERS_GROUP } from "./network/numbering-letters.group";
+import { NUMBERS_TO_BYTES_GROUP } from "./network/numbers-to-bytes.group";
 import { DNS_GROUP } from "./network/dns.group";
 import { DHCP_GROUP } from "./network/dhcp.group";
 import { ICMP_GROUP } from "./network/icmp.group";
@@ -306,10 +307,10 @@ export const TOPICS: readonly Topic[] = [
         "representation",
         { ko: "자료의 표현", en: "Representing data" },
         {
-          ko: "글자를 바이트로 적는 약속: 128글자의 ASCII, 나라마다 다른 표, 모두를 하나로 모은 유니코드",
-          en: "How text is written as bytes: ASCII and its 128 characters, tables that differ by country, and Unicode, which gathers them into one",
+          ko: "글자를 바이트로 적는 약속: 128글자의 ASCII, 나라마다 다른 표, 모두를 하나로 모은 유니코드, 그 번호를 적는 UTF-8 과 UTF-16",
+          en: "How text is written as bytes: ASCII and its 128 characters, tables that differ by country, Unicode, which gathers them into one, and UTF-8 and UTF-16, which write its numbers",
         },
-        [NUMBERING_LETTERS_GROUP],
+        [NUMBERING_LETTERS_GROUP, NUMBERS_TO_BYTES_GROUP],
       ),
       group(
         "application",

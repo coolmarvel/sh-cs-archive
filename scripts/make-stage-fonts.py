@@ -1,15 +1,16 @@
 """장면 글꼴을 만든다 (ADR-0022). 한 번 만들어 커밋해 두고, 레슨을 더해도 다시 돌리지 않는다.
 다만 새 장면이 여기 없는 글자를 쓰면 그림 검사가 "글자 폭이 셈과 다름" 으로 알린다. 그때는 more 를 붙여 돌린다.
 
-받아 둘 것 (둘 다 SIL Open Font License 1.1):
+받아 둘 것 (모두 SIL Open Font License 1.1):
   Pretendard-Regular.otf    https://github.com/orioncactus/pretendard/releases/tag/v1.3.9
+  PretendardJP-Regular.otf  같은 곳. 한자가 들어 있는 판이다
   JetBrainsMono-Regular.ttf https://github.com/JetBrains/JetBrainsMono
 쓰는 법: python scripts/make-stage-fonts.py <글꼴을 받은 폴더> [more]   (fonttools 와 brotli 가 필요하다)
-  more 를 붙이면 이미 만든 파일은 그대로 두고 stage-sans-more 와 stage-mono-more 만 다시 만든다.
+  more 를 붙이면 이미 만든 파일은 그대로 두고 이름이 -more 로 끝나는 세 파일만 다시 만든다.
 
 한글은 KS X 1001 의 2,350자를 이 저장소의 글에 자주 나오는 차례로 나눠 여러 파일에 담는다. 브라우저는 쪽에 나온
 글자가 든 파일만 받는다(unicode-range). 고친 글꼴에는 원래 이름을 쓸 수 없어(예약 이름) 이름을 바꾼다.
-서유럽, 그리스, 키릴 글자와 KS X 1001 밖의 한글은 글자 표를 다루는 레슨만 쓰므로 more 파일에 따로 담는다.
+서유럽, 그리스, 키릴 글자와 KS X 1001 밖의 한글, 한자는 글자 표를 다루는 레슨만 쓰므로 more 파일에 따로 담는다.
 """
 import re
 import sys
@@ -23,7 +24,8 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "src" / "app" / "fonts"
 CSS = ROOT / "src" / "app" / "stage-fonts.css"
 FIRST, REST = 256, 256
-MORE = [*range(0xA1, 0x100), *range(0x391, 0x3CA), 0x401, *range(0x410, 0x450), 0x451]
+MORE = [*range(0xA1, 0x100), 0x233, 0x2C6, *range(0x391, 0x3CA), 0x401, *range(0x410, 0x450), 0x451, 0x2022]
+HANJA = [0x5360]  # 깨진 한글에 나오는 한 글자
 UNREADABLE = [0xFFFD]  # 읽지 못한 바이트의 자리에 그리는 글자. 본문 글꼴에는 없어 고정폭 글꼴의 것을 함께 쓴다
 LATIN = [*range(0x20, 0x7F), *map(ord, "\u00a0·×÷°€ê…₩‘’“”"), *range(0x3131, 0x3164)]
 
@@ -102,6 +104,7 @@ def more(source, have, hangul):
     codes = [c for c in [*MORE, *hangul] if c in known and c not in have]
     return [
         cut(source / "Pretendard-Regular.otf", codes, "SH Stage Sans", "stage-sans-more.woff2", ["kern", "tnum"]),
+        cut(source / "PretendardJP-Regular.otf", HANJA, "SH Stage Sans", "stage-hanja-more.woff2", []),
         cut(source / "JetBrainsMono-Regular.ttf", UNREADABLE, "SH Stage Mono", "stage-mono-more.woff2", []),
         face("SH Stage Sans", "stage-mono-more.woff2", UNREADABLE),
     ]
